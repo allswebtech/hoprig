@@ -661,6 +661,26 @@ test('back 4: the background work ends: the next look ends the process once, wit
   assert.equal(words(c)[1], 'Back on Max: it is free again.');
 });
 
+test('back 4b: an agent asks a question while the first is free: one waiting line names the question; after the answer and the end: back once', async (t) => {
+  const { M } = await setup(t, ['sub', 'sub2']);
+  await subscriptions();
+  const tasks = work(agent('a1', 'Review'));
+  const c = started('sub2', { tasks, busy: () => tasks.busy(), pending: new Map([['r1', { kind: 'ask', request: 'r1' }]]) });
+  for (let i = 0; i < 3; i++) assert.equal(M.backTo(c, { label }), false, 'the question is open and the agent runs');
+  assert.equal(c.stops, 0);
+  assert.deepEqual(words(c), ['Max is free again. This chat goes back to it when you have answered and its background work has ended: 1 question waiting for your answer, 1 agent.']);
+  c.pending.delete('r1'); // answered: the agent goes on
+  assert.equal(M.backTo(c, { label }), false, 'the agent still runs');
+  assert.equal(words(c).length, 1, 'not said again after the answer');
+  tasks.apply({ kind: 'task', taskId: 'a1', status: 'completed' });
+  tasks.turnStarted();
+  assert.equal(M.backTo(c, { label }), true);
+  assert.equal(c.stops, 1);
+  assert.equal(M.backTo(c, { label }), false);
+  assert.deepEqual(words(c).slice(1), ['Back on Max: it is free again.']);
+  assert.equal(M.workWords({ tasks: work(agent('a2', 'x')), pending: new Map([['r', {}], ['s', {}]]) }), '1 agent', 'the count of work itself is unchanged');
+});
+
 test('back 10: a chat moved onto one provider with a shell running: no change of provider, the line; when it ends, back', async (t) => {
   const { M } = await setup(t, ['sub', 'sub2']);
   await subscriptions();
@@ -771,12 +791,12 @@ test('back 7: a change of provider with background work only: 409 background wit
   assert.equal(c.stops, 0);
 });
 
-test('back 8: with end the process stops once; agents and workflows come back by type and id, never a shell', async (t) => {
+test('back 8: with end the process stops once; agents and workflows come back by type and id, a shell apart', async (t) => {
   await setup(t, ['sub', 'sub2']);
   const tasks = work(agent('a1', 'Review lane'), { taskId: 'w1', type: 'workflow', title: 'Build', status: 'running' }, { taskId: 's1', type: 'shell', title: 'npm run dev', status: 'running' });
   const { c, setProfile } = await chatFake(tasks);
   const ended = setProfile('sub', 'Max', { end: true });
   assert.equal(c.stops, 1);
-  assert.deepEqual(ended, { agents: ['agent a1', 'workflow w1'], words: '1 agent, 1 workflow and 1 shell' });
+  assert.deepEqual(ended, { agents: ['agent a1', 'workflow w1'], shells: ['shell s1'], words: '1 agent, 1 workflow and 1 shell' }, 'a shell is named apart: it cannot be resumed, only run again');
   assert.equal(c.profile, 'sub');
 });

@@ -22,7 +22,7 @@ const played = { version: TOOL_VERSION };
 const KEY = 'sk-ant-api03-MADEUPKEY0000000000000000';
 
 /** A stand-in: serves the names in `served`, refuses the others as an ambiguous name, and refuses pictures. */
-async function relay(t, { served = new Set(), pictures = false, status = 400 } = {}) {
+async function relay(t, { served = new Set(), pictures = false, status = 400, gateway = false } = {}) {
   const asked = [];
   const srv = http.createServer((req, res) => {
     let raw = '';
@@ -32,6 +32,9 @@ async function relay(t, { served = new Set(), pictures = false, status = 400 } =
       const image = JSON.stringify(b.messages).includes('"type":"image"');
       asked.push({ url: req.url, model: b.model, max: b.max_tokens, image, key: req.headers['x-api-key'] || null, words: JSON.stringify(b.messages).length });
       const leak = ` (key ${KEY}, account alex.relay@example.com, Authorization: Bearer tok-MADEUP-123456)`;
+      // The words of TRouteAI 1.1.0 (seen in a real run): a combo none of whose steps can see, and a name nothing serves.
+      if (gateway && image && !pictures) return res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `No model in combo ${b.model} accepts images, and this request has images (sa/standin-ok cannot see). Remove the images or add a model that can see to the combo.` } }));
+      if (gateway && !served.has(b.model)) return res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', code: 'model_not_found', message: `Model not found: no combo or account serves '${b.model}'. Your combos: claude-opus-5-5. Make a combo named '${b.model}' or use one of these.` } }));
       if (image && !pictures) return res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `Image input is not supported for model ${b.model}${leak}` } }));
       if (served.has(b.model)) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'message', content: [{ type: 'text', text: 'H' }] }));
       res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `Ambiguous model '${b.model}': it matches more than one model of this gateway${leak}` } }));
@@ -76,6 +79,19 @@ test('a refused fallback name gets a combo line and a MODELS line that names a s
   // The mend keeps the profile's own rules after the new one.
   const mapped = await runCheck(profile(r.url, { models: 'relay-x=relay-y' }), played);
   assert.equal(mapped.rows.find((x) => x.sends === 'claude-opus-5').mend.models, 'MODELS=claude-opus-5=claude-opus-5-5,relay-x=relay-y');
+});
+
+test('TRouteAI 1.1.0 words: a name no combo serves is not served with its combo line; a combo that cannot see is a refused picture', async (t) => {
+  const r = await relay(t, { served: new Set(['claude-opus-5-5']), gateway: true });
+  const res = await runCheck(profile(r.url), played);
+  assert.equal(res.rows.find((x) => x.sends === 'claude-opus-5-5').verdict, 'served');
+  const gap = res.rows.find((x) => x.sends === 'claude-sonnet-5-5');
+  assert.deepEqual([gap.verdict, gap.status], ['refused', 404]);
+  assert.match(gap.said, /^Model not found: no combo or account serves 'claude-sonnet-5-5'/);
+  assert.equal(gap.mend.combo, 'Add a combo named "claude-sonnet-5-5" at the gateway');
+  assert.equal(res.endpoint, null, 'words that name each model are no endpoint fault');
+  assert.equal(res.picture.verdict, 'refused');
+  assert.equal(res.picture.mend.line, 'At the gateway, let claude-opus-5-5 take pictures, or send its pictures to a model that does');
 });
 
 test('no key, token or e-mail address is kept, returned or written', async (t) => {

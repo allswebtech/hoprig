@@ -42,6 +42,7 @@
 //                    /m/<name>/api/*, /m/<name>/ws/term      relayed to that computer
 //                    /m/<name>/<page or file>                this dashboard's own page (rewritten, see below)
 import { RateLimiter } from '../server/auth.mjs';
+import { meStatus } from '../server/devices.mjs';
 import { createHub, HubError } from './hub.mjs';
 import { JoinKeeper, joinByAddress, joinHub, leaveHub, loadJoined, publicJoined } from './join.mjs';
 import { LinkHub, createLinkCode, linkCodeStatus } from './link.mjs';
@@ -386,7 +387,10 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
   /** /m/<name>/...: relay the API, answer login questions here, serve this dashboard's own page for the rest. */
   async function machinePath(req, res, url, name, rest) {
     if (!machineName(name)) return send(res, 404, { error: 'no such computer' });
-    if (rest === '/api/me') return send(res, 200, { authed: authed(req) });
+    if (rest === '/api/me') {
+      const ok = authed(req);
+      return send(res, meStatus(ok, req), { authed: ok });
+    }
     if (rest === '/api/login' || rest === '/api/logout' || rest === '/login') {
       // The login is this dashboard's own: hand the request to the server under its plain path.
       req.url = rest + url.search;

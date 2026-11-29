@@ -240,7 +240,18 @@ test('Sign out of this computer, from the app: the key ends; a browser has no de
     assert.equal(r.status, 200);
     assert.equal((await call('GET', '/api/state', { key: a.key })).status, 401);
     assert.equal((await call('GET', '/api/state', { key: b.key })).status, 200, 'only this phone');
+    // The key that was signed out gets 401 everywhere, /api/me too (the app's me() then hears it is signed out), also
+    // through another computer's path; a request without any key still learns plainly that it is not signed in.
+    for (const p of ['/api/me', '/m/other/api/me', '/api/chats', '/api/devices']) {
+      const r = await json(await call('GET', p, { key: a.key }));
+      assert.equal(r.status, 401, p);
+      if (p.endsWith('/api/me')) assert.deepEqual(r.body, { authed: false }, p);
+    }
+    assert.equal((await call('GET', '/api/me', { key: `hpd_${'A'.repeat(43)}` })).status, 401, 'a key nobody was given');
+    assert.deepEqual((await json(await call('GET', '/api/me'))).body, { authed: false });
+    assert.equal((await call('GET', '/api/me')).status, 200, 'no key: the login page asks this');
     const cookie = await browser();
+    assert.deepEqual((await json(await call('GET', '/api/me', { key: a.key, cookie }))).body, { authed: true }, 'the browser\'s own session is not held back by a stale key');
     const web = await json(await call('POST', '/api/devices/self/signout', { cookie, origin, body: {} }));
     assert.equal(web.status, 409);
     assert.equal(web.body.code, 'not-a-device');

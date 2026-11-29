@@ -107,7 +107,7 @@ test.after(async () => {
 
 test('the shipped gateway names the version Install puts into Hoprig\'s own folder, and no defined one can', () => {
   assert.equal(SHIPPED[0].own.pin, GATEWAY_PIN);
-  assert.equal(GATEWAY_PIN, '1.0.13');
+  assert.equal(GATEWAY_PIN, '1.1.0');
 });
 
 test('an own copy older than the pin is not changed by itself: status says a newer one is there, and nothing is run', { skip }, async () => {
@@ -315,7 +315,7 @@ test('Update that fails its own check and cannot start: it says it is down and w
     assert.equal(r.ok, false);
     assert.doesNotMatch(r.error, /started again as it was/);
     assert.match(r.error, /not running/);
-    assert.match(r.error, /1\.0\.13/);
+    assert.ok(r.error.includes(`${GATEWAY_PIN} is on disk`), r.error);
   } finally {
     await gone(g);
   }

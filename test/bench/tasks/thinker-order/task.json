@@ -1,0 +1,7 @@
+{
+  "id": "thinker-order",
+  "kind": "thinker",
+  "brief": "The check spec/loadall.spec.mjs fails. Find the cause and fix it in src/loadall.mjs. Do not change the spec.",
+  "may": ["src/loadall.mjs"],
+  "specs": ["spec/loadall.spec.mjs"]
+}

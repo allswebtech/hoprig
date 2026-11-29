@@ -1,0 +1,7 @@
+{
+  "id": "runner-log",
+  "kind": "runner",
+  "brief": "Read logs/app.log. Write numbers.json with three numbers: requests (lines that are requests), errors (requests with a status of 500 or more) and slowestMs (the longest time of a request, in ms).",
+  "may": ["numbers.json"],
+  "specs": []
+}

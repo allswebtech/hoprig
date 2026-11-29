@@ -214,6 +214,7 @@ function limitBody(start, accounts, onSaved, startWhy = null) {
         rows.length ? list : h('p.muted', accounts.length ? 'No provider takes part yet: open a provider and turn on "Use in Auto mode".' : 'Add a provider first.'),
         toggle('Also use pay-per-use providers', auto.payPerUse === true, (v) => save({ payPerUse: v }),
           PAY_PER_USE_HELP),
+        auto.mode === 'order' ? backWhenBlock(auto.backWhen, (v) => save({ backWhen: v })) : null,
       ] : null,
       // Sessions on one provider: one fold from the list, as it was before.
       fold('limit-advanced', 'Advanced', fixedPanel(auto)));
@@ -231,6 +232,19 @@ export function autoModeBlock(mode, sentence, pick) {
   return h('div.modechoice',
     radioCards('auto-mode', [{ value: 'chooses', title: 'Hoprig chooses' }, { value: 'order', title: 'My order' }], mode, pick),
     sentence ? h('p.mode-why', sentence) : null);
+}
+
+/**
+ * My order: when a session goes back to the first provider once it is usable again (src/autoswitch.mjs backWhen).
+ * At once: background agents and workflows are ended and started again there (a running shell is waited for).
+ */
+export function backWhenBlock(value, pick) {
+  return h('div.modechoice',
+    h('div.field-label', 'Back to the first provider'),
+    radioCards('auto-back', [
+      { value: 'now', title: 'At once', sub: 'Background work is started again on the first provider.' },
+      { value: 'idle', title: 'When background work has ended', sub: 'The work finishes on the provider it runs on.' },
+    ], value === 'now' ? 'now' : 'idle', pick));
 }
 
 /** Advanced: sessions started on one fixed account while Auto mode is on. */

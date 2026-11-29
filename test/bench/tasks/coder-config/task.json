@@ -1,0 +1,7 @@
+{
+  "id": "coder-config",
+  "kind": "coder",
+  "brief": "The app does not start: its settings file cannot be loaded (run spec/load.spec.mjs to see it). Mend config/app.json so that it loads with the values it means. Do not change the code or the spec.",
+  "may": ["config/app.json"],
+  "specs": ["spec/load.spec.mjs"]
+}

@@ -171,12 +171,22 @@ export function gatewayFeature(ctx, { hub = null, addons = null, now = Date.now,
 
   // ---------- this computer's gateways ----------
 
-  const statusCache = new Map(); // id → { at, st }: status() runs the gateway's command for its version
+  const statusCache = new Map(); // id → { at, st, files }: status() runs the gateway's command for its version
+  // What the files of a copy in Hoprig's own folder say (no program is run): a Set up, an Update or a Remove changes it,
+  // and the version shown must change with it at once, not up to 30 seconds later.
+  const filesOf = (g) => {
+    try {
+      return typeof g.addon.copyInfo === 'function' ? JSON.stringify(g.addon.copyInfo()) : '';
+    } catch {
+      return '';
+    }
+  };
   async function addonStatus(g) {
     const hit = statusCache.get(g.id);
-    if (hit && now() - hit.at < 30_000) return hit.st;
+    const files = filesOf(g);
+    if (hit && now() - hit.at < 30_000 && hit.files === files) return hit.st;
     const st = await Promise.resolve(g.addon.status()).catch(() => ({ installed: false, version: null }));
-    statusCache.set(g.id, { at: now(), st });
+    statusCache.set(g.id, { at: now(), st, files });
     return st;
   }
 

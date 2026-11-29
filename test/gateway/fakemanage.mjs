@@ -15,7 +15,9 @@ export const SECRET = ['sk-', 'super-secret-provider-key-0123456789abcdef'].join
 // What the real gateway sends: a one-time code and a code challenge are 43 characters of base64url, as long as a key.
 export const LINK_CODE = 'Ab3dEf6hIj9lMn2pQr5tUv8xYz1BcDe4GhJkLmN7pQr';
 export const CHALLENGE = 'Zy9wVu6sTr3qPo0nMl7kJi4hGf1eDc8bAz5YxWvUtSr';
-export async function fakeManage({ catalog = null, authLink = false, pendingPolls = 1, quota = true } = {}) {
+// `openaiModels`: the OpenAI models the combo builder lists (the ids of the gateway's own catalog).
+export const REFUSED_KEY = 'refused-key-for-the-stand-in';
+export async function fakeManage({ catalog = null, authLink = false, pendingPolls = 1, quota = true, openaiModels = null, failDelete = false } = {}) {
   let n = 0;
   const state = {
     calls: [],
@@ -54,7 +56,7 @@ export async function fakeManage({ catalog = null, authLink = false, pendingPoll
       if (req.method === 'GET' && p === '/api/providers') return out(200, { connections: state.providers, total: state.providers.length });
       if (req.method === 'POST' && p === '/api/providers') {
         if (!json?.apiKey) return out(400, { error: { message: 'API key is required' } });
-        const c = { id: `p${++n + 2}`, provider: json.provider, name: json.name, apiKey: json.apiKey, isActive: true };
+        const c = { id: `p${++n + 2}`, provider: json.provider, name: json.name, apiKey: json.apiKey, isActive: true, authType: 'apikey' };
         state.providers.push(c);
         return out(201, { connection: c });
       }
@@ -66,6 +68,7 @@ export async function fakeManage({ catalog = null, authLink = false, pendingPoll
         return out(200, { message: `${json.isActive ? 'Activated' : 'Deactivated'} ${json.ids.length} connection(s)`, updated: json.ids.length, notFound: [] });
       }
       if ((m = /^\/api\/providers\/([^/]+)$/.exec(p)) && req.method === 'DELETE') {
+        if (failDelete) return out(500, { error: 'Could not delete the connection' });
         const i = state.providers.findIndex((x) => x.id === m[1]);
         if (i < 0) return out(404, { error: 'Connection not found' });
         state.providers.splice(i, 1);
@@ -74,7 +77,7 @@ export async function fakeManage({ catalog = null, authLink = false, pendingPoll
       if ((m = /^\/api\/providers\/([^/]+)\/test$/.exec(p)) && req.method === 'POST') {
         const c = state.providers.find((x) => x.id === m[1]);
         if (!c) return out(404, { error: 'Connection not found' });
-        return out(200, c.id === 'p2' ? { valid: false, error: `Invalid API key ${SECRET}`, testedAt: '2026-11-27T09:00:00Z', accessToken: SECRET } : { valid: true, latencyMs: 120, testedAt: '2026-11-27T09:00:00Z' });
+        return out(200, c.id === 'p2' || c.apiKey === REFUSED_KEY ? { valid: false, error: `Invalid API key ${SECRET}`, testedAt: '2026-11-27T09:00:00Z', accessToken: SECRET } : { valid: true, latencyMs: 120, testedAt: '2026-11-27T09:00:00Z' });
       }
       if (req.method === 'GET' && p === '/api/providers/catalog') return catalog ? out(200, { providers: catalog }) : out(404, { error: 'Connection not found' });
       if (req.method === 'GET' && p === '/api/usage/provider-limits') {
@@ -88,6 +91,12 @@ export async function fakeManage({ catalog = null, authLink = false, pendingPoll
         state.combos.push(c);
         return out(201, c);
       }
+      if ((m = /^\/api\/combos\/([^/]+)$/.exec(p)) && req.method === 'PUT') {
+        const c = state.combos.find((x) => x.id === m[1]);
+        if (!c) return out(404, { error: 'Combo not found' });
+        Object.assign(c, json.models ? { models: json.models } : {}, json.strategy ? { strategy: json.strategy } : {});
+        return out(200, c);
+      }
       if ((m = /^\/api\/combos\/([^/]+)$/.exec(p)) && req.method === 'DELETE') {
         const i = state.combos.findIndex((x) => x.id === m[1]);
         if (i < 0) return out(404, { error: 'Combo not found' });
@@ -96,7 +105,7 @@ export async function fakeManage({ catalog = null, authLink = false, pendingPoll
       }
       if (req.method === 'GET' && p === '/api/combos/builder/options') {
         return out(200, { schemaVersion: 1, providers: [
-          { providerId: 'openai', displayName: 'OpenAI', activeConnectionCount: 1, models: [{ id: 'gpt-5', qualifiedModel: 'openai/gpt-5', name: 'GPT-5' }, { id: 'claude-sonnet-4-5', qualifiedModel: 'openai/claude-sonnet-4-5', name: 'Sonnet 4.5' }], connections: [{ id: 'p1', label: 'My OpenAI', lastError: SECRET }] },
+          { providerId: 'openai', displayName: 'OpenAI', activeConnectionCount: 1, models: openaiModels ? openaiModels.map((id) => ({ id, qualifiedModel: `openai/${id}`, name: id })) : [{ id: 'gpt-5', qualifiedModel: 'openai/gpt-5', name: 'GPT-5' }, { id: 'claude-sonnet-4-5', qualifiedModel: 'openai/claude-sonnet-4-5', name: 'Sonnet 4.5' }], connections: [{ id: 'p1', label: 'My OpenAI', lastError: SECRET }] },
           { providerId: 'gemini', displayName: 'Gemini', activeConnectionCount: 0, models: [{ id: 'gemini-3', qualifiedModel: 'gemini/gemini-3', name: 'Gemini 3' }] },
         ], comboRefs: [] });
       }

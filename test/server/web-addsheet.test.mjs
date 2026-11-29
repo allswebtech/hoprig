@@ -108,7 +108,7 @@ globalThis.fetch = async (u, o = {}) => {
 };
 
 
-const { presetChips, presetSheet, readyRows, addedToast } = await import('../../web/addsheet.js');
+const { presetChips, presetSheet, readyRows, addedToast, gatewayToast } = await import('../../web/addsheet.js');
 const { fill, h } = await import('../../web/lib.js');
 function all(n, out = []) {
   if (n && typeof n === 'object') {
@@ -263,4 +263,73 @@ test('the sheet lists, in this order: the subscription, the chips, one Key or ad
   const css = fs.readFileSync('web/page-providers.css', 'utf8');
   assert.match(css, /\.add-chip\s*\{[^}]*min-height:\s*44px/, 'a chip is a 44 px press');
   assert.match(css, /\.add-chips\s*\{[^}]*flex-wrap:\s*wrap/, 'the chips wrap on a phone');
+});
+
+// The OpenAI chip on a computer with the gateway Hoprig sets up itself: the set-up first (kept when it is there), then
+// the key to the gateway once, the provider's Test, the toast with Undo, and Undo takes it away.
+const GW = { id: 'trouteai', title: 'TRouteAI', setup: true };
+const openaiThrough = () => {
+  let picked = null;
+  const chips = presetChips({ presets: ROWS, gateways: [{ id: 'mine', title: 'Mine', setup: false }, GW] }, (p) => (picked = p));
+  find(chips, (x) => x.tag === 'button' && text(x) === 'OpenAI').fire('click');
+  return picked;
+};
+
+test('OpenAI: the chip carries the gateway Hoprig sets up itself; without one it hands over to the gateway steps', () => {
+  assert.deepEqual(openaiThrough().gateway, { id: 'trouteai', title: 'TRouteAI' });
+  let picked = null;
+  const chips = presetChips({ presets: ROWS, gateways: [{ id: 'mine', title: 'Mine', setup: false }] }, (p) => (picked = p));
+  find(chips, (x) => x.tag === 'button' && text(x) === 'OpenAI').fire('click');
+  assert.equal(picked.gateway, undefined);
+  let handed = 0;
+  setup(picked, { openai: () => { handed++; } });
+  assert.equal(handed, 1);
+});
+
+test('OpenAI: three presses; the gateway is set up first, the key goes once to it, the toast has Undo, Undo takes it away', async () => {
+  answers['/api/gatewayhost'] = { computer: 'box2' };
+  answers['/api/gatewayhost/trouteai/setup'] = { ok: true };
+  answers['/api/gatewayhost/trouteai/setup/job'] = { running: false, lines: ['TRouteAI is set up.'], next: 1, result: { ok: true } };
+  answers['/api/gatewayhost/trouteai/preset'] = { ok: true, name: 'openai', label: 'OpenAI', paid: true, autoOn: false, needsAllow: true };
+  answers['/api/accounts/openai/test'] = { ok: true };
+  answers['/api/gatewayhost/trouteai/preset/openai/remove'] = { ok: true };
+  calls.length = 0;
+  const { panel, done } = setup(openaiThrough());
+  assert.match(text(panel), /GPT models for Claude Code/);
+  assert.equal(find(panel, (x) => x.classList.contains('radiocards')), undefined, 'billed per use: nothing to choose');
+  const add = button(panel, 'Add');
+  assert.equal(off(add), true);
+  const key = find(panel, (x) => x.attrs.type === 'password');
+  key.value = KEY;
+  key.fire('input');
+  add.fire('click');
+  await settle();
+  assert.deepEqual(calls.map(([u]) => u.split('?')[0]), ['/api/gatewayhost', '/api/gatewayhost/trouteai/setup', '/api/gatewayhost/trouteai/setup/job', '/api/gatewayhost/trouteai/preset', '/api/accounts/openai/test']);
+  assert.deepEqual(calls[3][1], { confirm: 'box2', preset: 'openai', apiKey: KEY });
+  assert.equal(JSON.stringify(calls.filter((c, i) => i !== 3)).includes(KEY), false, 'the key was sent once');
+  assert.equal(key.value, '');
+  assert.equal(done().finished, 1);
+  assert.equal(toasts().slice(-1)[0], 'OpenAI works through TRouteAI. Auto mode uses it once you allow pay-per-use providers. Undo');
+  const t = all(body).filter((x) => x instanceof FakeElement && x.classList.contains('toast')).pop();
+  find(t, (x) => x.tag === 'button' && text(x) === 'Undo').fire('click');
+  await settle();
+  assert.deepEqual(calls.slice(-1)[0], ['/api/gatewayhost/trouteai/preset/openai/remove', { confirm: 'box2' }]);
+  assert.equal(toasts().slice(-1)[0], 'OpenAI is taken away again.');
+  assert.equal(done().finished, 2, 'the page is drawn again without it');
+  assert.equal(gatewayToast({ label: 'OpenAI', gateway: GW }, { autoOn: true }, () => {}).text, 'OpenAI works through TRouteAI. It takes over when Claude is at its limit.');
+});
+
+test('OpenAI: a set-up that fails says its sentence and the key is not sent', async () => {
+  answers['/api/gatewayhost/trouteai/setup/job'] = { running: false, lines: [], next: 0, result: { ok: false, error: 'TRouteAI could not be installed. Next step: try again.' } };
+  calls.length = 0;
+  const { panel, done } = setup(openaiThrough());
+  const key = find(panel, (x) => x.attrs.type === 'password');
+  key.value = KEY;
+  key.fire('input');
+  button(panel, 'Add').fire('click');
+  await settle();
+  assert.match(text(panel), /TRouteAI could not be installed\. Next step: try again\./);
+  assert.equal(calls.some(([u]) => u.includes('/preset')), false);
+  assert.equal(off(button(panel, 'Add')), false, 'Add can be pressed again');
+  assert.equal(done().finished, 0);
 });

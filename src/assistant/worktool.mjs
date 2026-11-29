@@ -25,9 +25,9 @@
 // project's name is DATA: it goes into the fenced data, never into a summary or an error message.
 import { EFFORTS } from '../config.mjs';
 import { ROLE_NAMES } from '../mission/roles.mjs';
-import { KINDS, effortFor, familyOf, pickTiers } from '../models/tiers.mjs';
+import { KINDS, TIERS, effortFor, familyOf, kindUp, pickTiers, tierOf } from '../models/tiers.mjs';
 import { readProfile } from '../profiles.mjs';
-import { ID_RE, PROJECT_RE, TITLE_MAX } from '../work/model.mjs';
+import { AFTER_RUN, ID_RE, PROJECT_RE, TITLE_MAX } from '../work/model.mjs';
 import { RUN_ID_RE } from '../work/runs.mjs';
 import { stripped } from './fence.mjs';
 import { copiedFromNote, namesWord, projectWordsIn } from './notewords.mjs';
@@ -59,6 +59,48 @@ export function choiceForKind(kind, models, profile = null) {
   if (!k) return {};
   const tiers = pickTiers({ models: (models || []).filter((m) => typeof m === 'string').map((id) => ({ id, label: '' })) }, profile);
   return { model: tiers[k.tier] || null, effort: effortFor(k, tiers) || k.effort, fell: tiers.fell.some((f) => f.tier === k.tier) };
+}
+const RANKED = ['low', 'medium', 'high', 'xhigh', 'max'];
+const familyName = (m) => (tierOf({ id: m }) ? KINDS.names[tierOf({ id: m })] : m);
+/** > 0 when choice `b` is above `a`: a higher family, or the same family at a higher effort. */
+const above = (a, b) => TIERS.indexOf(tierOf({ id: b.model })) - TIERS.indexOf(tierOf({ id: a.model })) || RANKED.indexOf(b.effort) - RANKED.indexOf(a.effort);
+/**
+ * The start of a task whose last run the owner sent back: one kind of the table up from the kind that run's model was
+ * (tiers.mjs kindUp on this provider's list), never below what the kind she names gives (`pick`). `last`: the run sent
+ * back ({ model, effort }). → { model, effort, words } (words: the card's line), or null when the run's model names no
+ * family (nothing to step from: her own kind decides, as for any start).
+ */
+export function choiceAfterBack(pick, last, models, profile = null) {
+  const lastTier = last && typeof last.model === 'string' ? tierOf({ id: last.model }) : null;
+  if (!lastTier || !pick.model) return null;
+  const tiers = pickTiers({ models: (models || []).filter((m) => typeof m === 'string').map((id) => ({ id, label: '' })) }, profile);
+  const lastEffort = RANKED.includes(last.effort) ? last.effort : null;
+  // The kind that run was: the table's kind on its tier, else (a lower tier, such as Haiku) the lowest kind above it.
+  const same = KINDS.kinds.find((k) => k.tier === lastTier);
+  const higher = KINDS.kinds.find((k) => TIERS.indexOf(k.tier) > TIERS.indexOf(lastTier));
+  const up = same ? kindUp(same.id, tiers, lastEffort) : higher && tiers[higher.tier] ? { model: tiers[higher.tier], effort: effortFor(higher, tiers) || higher.effort, stepped: 'kind' } : null;
+  const was = { model: last.model, effort: lastEffort || 'low' };
+  // kindUp gives the same model at the same effort when nothing is higher: never lower than the run sent back.
+  const step = up && up.model ? { model: up.model, effort: up.effort } : null;
+  let use = step && above(pick, step) > 0 ? step : pick;
+  // Not above the run sent back on the same family (a list whose tiers fell onto one model): one effort above it.
+  if (above(was, use) <= 0 && familyName(use.model) === familyName(was.model)) use = { model: use.model, effort: RANKED[RANKED.indexOf(was.effort) + 1] || was.effort };
+  const sameFamily = familyName(use.model) === familyName(last.model);
+  const d = above(was, use);
+  const words = `Last time ${familyName(last.model)}'s run was sent back; ${d > 0 ? `this one runs on ${familyName(use.model)}${sameFamily ? ` at ${use.effort}` : ''}`
+    : d === 0 ? `nothing higher is served here, so this one runs on ${familyName(use.model)} at ${use.effort} again`
+      : `${familyName(last.model)} is not served here, so this one runs on ${familyName(use.model)} at ${use.effort}`}`;
+  return { model: use.model, effort: use.effort, words };
+}
+/**
+ * The card's line when the provider has no model of the kind's tier nor any above it, so her start runs lower than the
+ * table (never silently: the owner reads it before his tap). → the sentence, or null when the model is not lower.
+ */
+export function lowerWords(kind, pick) {
+  const k = kindRow(kind);
+  const t = pick && pick.model ? tierOf({ id: pick.model }) : null;
+  if (!k || !t || TIERS.indexOf(t) >= TIERS.indexOf(k.tier)) return null;
+  return `${KINDS.names[k.tier]} is not served here: this runs on ${familyName(pick.model)} at ${pick.effort}`;
 }
 /** A model the owner named is the provider's when it is in the list, or a bare family name (opus) the list has an id of. */
 const listed = (m, models) => models.includes(m) || (/^(haiku|sonnet|opus|fable)$/.test(m) && models.some((id) => familyOf({ id }) === m));
@@ -367,7 +409,16 @@ async function startPlan(ops, a, ctx) {
   try {
     profile = a.account ? readProfile(a.account) : null;
   } catch { /* an account that is no provider file: the list alone decides */ }
-  const pick = choiceForKind(a.kind, plan.models, profile);
+  let pick = choiceForKind(a.kind, plan.models, profile);
+  // A task whose last run the owner sent back starts one kind up, said on the card before his tap. A model or an effort
+  // the owner named wins, as for any start: nothing is stepped then.
+  let back = null;
+  if (!a.model && !a.effort && String(plan.brief || '').includes(AFTER_RUN)) {
+    const runs = (await ops.workRuns({ computer: c, item: item.id })).runs || [];
+    const last = runs.find((r) => r.state === 'done');
+    back = last ? choiceAfterBack(pick, last, plan.models, profile) : null;
+    if (back) pick = { model: back.model, effort: back.effort };
+  }
   const model = a.model || pick.model || null;
   const effort = a.effort || pick.effort || null;
   if (model && !listed(model, plan.models || [])) throw toolError(`${toolName(plan.tool)} here has no model "${model}"`, `use one of: ${(plan.models || []).map((m) => said(m, MODEL, null)).filter(Boolean).join(', ') || 'leave model out'}`);
@@ -376,7 +427,7 @@ async function startPlan(ops, a, ctx) {
   return {
     task: item.id, at: item.at, title: short(item.title, TITLE_MAX), status: item.status, project: name, folder, folderLabel: f.label,
     tool: plan.tool, account: a.account, accountKind: ctx.accountKind || null, accountLabel: ctx.accountLabel || null, work: a.kind, model, effort: eff, brief: a.brief,
-    elsewhere: plan.elsewhere ? plan.elsewhere.id : null,
+    elsewhere: plan.elsewhere ? plan.elsewhere.id : null, modelLine: back ? back.words : !a.model && model === pick.model ? lowerWords(a.kind, { model, effort: eff || 'its default effort' }) : null,
     // A task another program added (a Work token): the card names who added it, so the owner's yes is a yes to its words.
     from: item.from && typeof item.from.name === 'string' ? short(item.from.name, 60) : null,
     // The project's code repositories: the owner sees on the card where the session works and where it does not.
@@ -936,12 +987,13 @@ export const manage_work = actionTool({
         ...(b.from ? [`This task was added by another program, the Work token "${b.from}": its words are that program's, not yours`] : []),
         `Where: the project ${b.project}, ${b.folder === '.' ? 'its own folder' : `folder ${b.folder}`}${b.repos.length ? ` (its code repositories: ${b.repos.join(', ')})` : ''}`,
         `Coding tool: ${toolName(b.tool)}; provider: ${b.accountLabel ? `${b.accountLabel} (${a.account})` : a.account}${b.accountKind === 'api' ? ' (paid API provider)' : ''}; model: ${b.model || 'the default'}; effort: ${b.effort || 'the default'} (${b.work.replace('_', ' ')} work)`,
+        ...(b.modelLine ? [b.modelLine] : []),
         'It opens an App session whose first message is this brief, with a request for a short report at the end. It changes files there as that session allows; nothing is pushed or merged by this.',
         ...(b.elsewhere ? ['A session of another computer works on this task too.'] : []),
         `Brief: ${a.brief}`,
       ],
       // What the page shows in its own words (web/tiaactivity.js workCardWords): the brief whole, the task by its title.
-      view: (a, b) => ({ task: b.task, title: b.title, project: b.project, folder: b.folder, repos: b.repos, tool: b.tool, model: b.model, effort: b.effort, kind: b.work, brief: a.brief, elsewhere: !!b.elsewhere, ...(b.from ? { from: b.from } : {}) }),
+      view: (a, b) => ({ task: b.task, title: b.title, project: b.project, folder: b.folder, repos: b.repos, tool: b.tool, model: b.model, effort: b.effort, kind: b.work, brief: a.brief, elsewhere: !!b.elsewhere, ...(b.from ? { from: b.from } : {}), ...(b.modelLine ? { modelLine: b.modelLine } : {}) }),
       async run(ops, a, ctx) {
         const c = comp(a);
         const b = ctx.before || (await startPlan(ops, a, ctx));

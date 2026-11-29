@@ -114,7 +114,7 @@ import { findWorkUser, rootFacts, rootView, STAY_ROOT_KEY, stayRootChoice } from
 import { desktopFeature } from '../desktop/feature.mjs';
 import { localKey, removeDashboardFile, stateKey, writeDashboardFile } from './dashboardfile.mjs';
 import { createLoginLink, loginLinkStatus, qrRows, useLoginLink } from './loginlink.mjs';
-import { DeviceStore, deviceKeyOf, platformOf } from './devices.mjs';
+import { DeviceStore, deviceKeyOf, meStatus, platformOf } from './devices.mjs';
 import { devicesFeature } from './devicesfeature.mjs';
 import { installId } from './installid.mjs';
 import { recordHubActivity } from '../machines/tokenaudit.mjs';
@@ -1333,7 +1333,10 @@ export function createServer(opts = {}) {
 
     if (p === '/api/login' && method === 'POST') return login(req, res);
     if (p === '/api/login/link' && method === 'POST') return loginByLink(req, res);
-    if (p === '/api/me' && method === 'GET') return send(res, 200, { authed: authed(req) });
+    if (p === '/api/me' && method === 'GET') {
+      const ok = authed(req);
+      return send(res, meStatus(ok, req), { authed: ok });
+    }
     // What set-up and doctor ask the running dashboard: its version, where it really listens, and the sessions in its
     // built-in terminals (they end with it; tmux sessions do not). Only from this computer, with the key of the
     // dashboard file only this user can read; anything else is told nothing.

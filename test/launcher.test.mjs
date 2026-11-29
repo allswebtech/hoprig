@@ -376,7 +376,7 @@ test('the start menu with no provider for Claude Code: it adds the stored sign-i
 });
 
 test('auto-switch: off and empty by default; settings are validated', () => {
-  assert.deepEqual(A.getAutoSwitch(), { enabled: false, mode: 'chooses', order: [], payPerUse: false, returnToPreferred: false, prompt: 'Continue from where you stopped.', cooldownMinutes: 300 });
+  assert.deepEqual(A.getAutoSwitch(), { enabled: false, mode: 'chooses', order: [], payPerUse: false, returnToPreferred: false, backWhen: 'idle', prompt: 'Continue from where you stopped.', cooldownMinutes: 300 });
   assert.throws(() => A.setAutoSwitch({ order: ['sub', 'nope'] }), /no profile "nope"/);
   assert.throws(() => A.setAutoSwitch({ prompt: 'two\nlines' }));
   assert.throws(() => A.setAutoSwitch({ cooldownMinutes: 0 }));

@@ -40,7 +40,8 @@ import { scriptNames } from './boxrun.mjs';
 import { box as seamBox, mayDo } from './seam.mjs';
 import { changesOf, dropChanges, writeChanges, writePrinted } from './changes.mjs';
 import { budgetFor, clockIn, inHours, overloaded, providerOrder, spentOn, whyNot } from './limits.mjs';
-import { choiceOf, loadRoles, takeOf, toolsFor } from './roles.mjs';
+import { choiceOf, loadRoles, stepUp, takeOf, toolsFor } from './roles.mjs';
+import { KINDS, tierOf } from '../models/tiers.mjs';
 import { SELF_KINDS, autoOn, missionSettings, worksOn } from './settings.mjs';
 import { AUTO_WHO, STARTED_WORDS, addEnded, notReady, readEnded, readyTask } from './auto.mjs';
 import { DEFAULTS as TIA_DEFAULTS, LEVELS } from '../assistant/tia.mjs';
@@ -48,6 +49,10 @@ import { parseVerdict } from './verdict.mjs';
 
 export const FIXES_MAX = 2; // fix and review at most twice, then it is his
 export const GATE_FAILS_MAX = 2;
+/** Which fix of its task a fix run is: the gate's fixes and the reviewer's together (each counts when it is queued). */
+export const fixNumber = (t) => t.fixes + t.gateFails;
+/** A model as the task line says it: a bare family alias by its name (opus: Opus), any other id as it is. */
+const modelWords = (m) => (/^(haiku|sonnet|opus|fable)$/.test(m) ? KINDS.names[tierOf({ id: m })] : m);
 export const RESTARTS_MAX = 1;
 export const LIMIT_MS = 60 * 60_000; // a provider that reached its usage limit is tried again after an hour
 export const BUSY_SAY_MS = 3_600_000; // Auto says that a ready task waits for a calm computer once in this time at most
@@ -745,7 +750,11 @@ export function missionEngine(o) {
       await back(!s.providers.length ? 'no provider is allowed yet (Work → Team)' : until ? `every provider of your order reached its usage limit: it waits until ${until}, then tries again${d ? byWords(d) : ''}` : 'no provider of your order is free (each reports no cost, or is not on this computer)');
       return 'stop';
     }
-    const choice = s.model ? { model: s.model, effort: choiceOf(role).effort } : choiceOf(role);
+    const first = s.model ? { model: s.model, effort: choiceOf(role).effort } : choiceOf(role);
+    // The second fix and later: one kind of the table up (his own model kept, its effort up), never down; said below.
+    const n = kind === 'fix' ? fixNumber(t) : 0;
+    const up = n >= 2 ? stepUp(role, first, { own: !!s.model }) : null;
+    const choice = up ? { model: up.model, effort: up.effort } : first;
     // A review: what the branch changed, read here and now. A branch that changes a file which tells a coding tool
     // what to do (CLAUDE.md, AGENTS.md and the like) gets no reviewer session: those words would be the reviewer's
     // own instructions, written by the session it is to judge. It is the owner's to read first.
@@ -875,6 +884,7 @@ export function missionEngine(o) {
       // session, not the sum of every session of the task. A review does not run the tests itself, so it keeps the count.
       if (kind !== 'review') delete y.selfTests;
       if (x.state !== 'stopped') x.why = null; // his Stop or End during the start keeps its words
+      if (up) say(x, iso(), tid, `Fix ${n} runs on ${modelWords(choice.model)} at ${choice.effort}${up.stepped ? '' : ' again (nothing is higher)'}: fix ${n - 1} did not pass`);
       say(x, iso(), tid, `${kind === 'work' ? 'Started' : kind === 'fix' ? 'Fix started' : 'Review started'}: ${role.name} on ${r.run.branch}, ${order[0]}, ${choice.model} at ${choice.effort} effort`);
     });
     // Tia OFF (or Stop this mission) pressed while this run was starting: off() and stop() saw no run of it in `live`.

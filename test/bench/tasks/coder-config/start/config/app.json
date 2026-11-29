@@ -1,0 +1,6 @@
+{
+  "name": "mailer",
+  "timout": 30,
+  "workers": "4",
+  "queue": "mail",
+}

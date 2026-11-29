@@ -409,7 +409,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 407 in all (46 commands, 334 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 279 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 409 in all (46 commands, 336 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 281 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -563,7 +563,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 407 in all (46
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (91):
+**A sign-in, a password, a key or a token, and who may control this computer** (93):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
@@ -599,6 +599,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 407 in all (46
 - `POST /api/gatewayhost/<id>/add/link`: Adding an account to the gateway hands it a provider key or a sign-in, so it is your own step on Providers.
 - `POST /api/gatewayhost/<id>/add/finish`: Adding an account to the gateway hands it a provider key or a sign-in, so it is your own step on Providers.
 - `POST /api/gatewayhost/<id>/add/cancel`: Adding an account to the gateway hands it a provider key or a sign-in, so it is your own step on Providers.
+- `POST /api/gatewayhost/<id>/preset`: Adding a ready provider through the gateway hands it a provider key and makes a provider billed per use, so it is your own step on Providers.
+- `POST /api/gatewayhost/<id>/preset/<id>/remove`: Undo of a ready provider added through the gateway removes its account, its key and the provider: your own press on Providers.
 - `POST /api/gatewayhost/<id>/keys/<id>/remove`: A key of the gateway lets a program use it: removing one is your own press on Providers.
 - `POST /api/gatewayhost/<id>/open`: The one-time link signs you in to the gateway's own page, so it is made only on your press.
 - `POST /api/accounts/probe`: Adding, testing, naming or removing a provider handles its key or its sign-in.

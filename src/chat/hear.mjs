@@ -229,6 +229,10 @@ function turnEnd(chat, ev) {
 const ENDS = { start: 'could not start', provider: 'cannot use this provider', server: 'lost its server' };
 
 function exited(chat, { code, why }) {
+  // What it ran as and what ran in it, for a move that is owed now (automove.mjs noteExit, by the 'exited' event).
+  const as = chat.autoAs || null;
+  const work = chat.tasks.work ? chat.tasks.work() : [];
+  const cut = !!chat.turn; // a turn ran when it ended: its answer was cut
   chat.session = null;
   chat.autoAs = null;
   delete chat.usage.contextRaw; // a new process, a new answer
@@ -246,6 +250,7 @@ function exited(chat, { code, why }) {
   lostWork(chat);
   chat.knowSize();
   chat.changed();
+  chat.emit('exited', { as, work, cut });
 }
 
 /**

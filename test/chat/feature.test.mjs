@@ -153,6 +153,7 @@ test('the coding chat in the dashboard', { timeout: 120_000, skip: process.platf
   const needs = await until('Home to see it', async () => (await owner('GET', '/api/state')).json.sessions.find((s) => s.name === `chat:${id}` && s.status === 'attention'));
   assert.match(needs.note, /^Claude wants to write: out.txt$/, 'the file, inside the folder');
   assert.equal(needs.ask.subject, path.join(proj, 'out.txt'), 'the whole path, for Tia\'s rules');
+  assert.equal(needs.ask.risky, true, 'a change to a file is no one-tap OK of the phone\'s Home (src/assistant/askrisk.mjs)');
   assert.equal((await owner('POST', `/api/chats/${id}/answer`, { request: ask.request })).status, 400, 'allow must be said');
   assert.equal((await owner('POST', `/api/chats/${id}/answer`, { request: ask.request, allow: true })).status, 200);
   assert.equal((await owner('POST', `/api/chats/${id}/answer`, { request: ask.request, allow: true })).status, 409, 'once');

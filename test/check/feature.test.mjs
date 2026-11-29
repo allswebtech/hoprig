@@ -243,3 +243,34 @@ test('the address route refuses when the preview is not running', async () => {
   const f = mk({ addresses: fakeAddresses() });
   await assert.rejects(() => call(f, 'POST', '/api/preview/address', { chat: 'c1', action: 'random' }), (e) => e.status === 409);
 });
+
+test('the Check also says the project rows of hoprig check: site faults over the preview are problems, a tool waiting for his yes a note', async () => {
+  const http = await import('node:http');
+  const page = '<html><head><title>Plants</title></head><body><h1>a</h1></body></html>';
+  const server = http.createServer((q, s) => (q.url === '/' ? s.writeHead(200, { 'content-type': 'text/html' }).end(page) : s.writeHead(404).end()));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const site = path.join(box.root, 'site-shop');
+  fs.mkdirSync(site, { recursive: true });
+  fs.writeFileSync(path.join(site, 'package.json'), JSON.stringify({ scripts: { lint: 'eslint .' } }));
+  try {
+    const f = checkFeature(ctxOf(), {
+      chat: { recordOf: () => ({ cwd: site }) },
+      previews: { state: () => ({ state: 'running', port, tail: [] }), start: async () => {}, stop: async () => {}, portOf: () => port },
+      dir: () => path.join(box.state, 'checks-rows'),
+      look: async () => ({ reached: true, status: 200, problems: [], sizes: ['phone'], pictures: [], darkFound: false, browser: true, partial: false, seconds: 0 }),
+      box: () => ({ check: () => ({ ok: true }), run: () => assert.fail('nothing runs before his yes') }),
+      rows: { site: { choice: () => 'yes' }, tools: { allowed: () => false } },
+    });
+    const r = await call(f, 'POST', '/api/preview/check', { chat: 'c1' });
+    assert.ok(r.lines.includes('site: /: no description'), r.lines.join('\n'));
+    assert.ok(r.lines.includes('site: robots.txt not found'));
+    assert.equal(r.count, r.lines.length);
+    assert.ok(r.notes.includes('lint and types: not checked: found npm run lint (package.json script "lint"); it runs in the box after your yes: hoprig check --confirm'), r.notes.join('\n'));
+    assert.match(r.fix, /site: \/: no canonical address/);
+    const kept = await call(f, 'GET', '/api/preview/check?chat=c1');
+    assert.deepEqual(kept.notes, r.notes, 'the kept Check says the same');
+  } finally {
+    server.close();
+  }
+});
