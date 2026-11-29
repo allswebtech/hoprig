@@ -28,15 +28,15 @@ const { runAction, actionLabel } = await import('../../web/getstarted.js');
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
 test('the step says what its press makes, and the sheet does not offer the same code twice', async () => {
-  assert.equal(actionLabel({ kind: 'page', target: 'settings/signin-device' }), 'Show a sign-in code');
+  assert.equal(actionLabel({ kind: 'page', target: 'settings/signin-device' }), 'Connect a phone');
   assert.equal(actionLabel({ kind: 'page', target: 'pc/setup' }), 'Open');
   const done = runAction({ kind: 'page', target: 'settings/signin-device' });
   await tick();
   const sheet = document.body.querySelector('dialog');
   assert.equal(made.length, 1);
   const said = texts(sheet).join(' ');
-  assert.equal((said.match(/no password to type/g) || []).length, 1, 'the scan sentence once');
-  assert.doesNotMatch(said, /Show a sign-in code/, 'no button for a code already on screen');
+  assert.equal((said.match(/scan this code/g) || []).length, 1, 'the scan sentence once');
+  assert.ok(![...sheet.querySelectorAll('button')].some((x) => texts(x).join('') === 'Connect a phone'), 'no button for a code already on screen');
   const b = [...sheet.querySelectorAll('button')].find((x) => texts(x).join('') === 'Make a new code');
   assert.ok(b, 'the button makes a new code');
   assert.match(b.className, /\bsecondary\b/);

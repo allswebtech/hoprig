@@ -11,7 +11,8 @@
 //                                                typed once when the stored one was never judged (need: check-password).
 //                                                Answers at once; the start goes on (state: installing, starting, on).
 //   POST /api/public-link/custom/<step>          the Custom set-up: sign-in | cancel | create | token | forget |
-//                                                add-service | remove-service, as a job (like an add-on's actions)
+//                                                add-service | remove-service | previews-on | previews-off |
+//                                                preview-name | previews-check, as a job (like an add-on's actions)
 //   POST /api/public-link/temporary/<step>       add-service | remove-service: a second temporary address, as a job
 //   GET  /api/public-link/job?from=N             that job's output
 //
@@ -25,7 +26,7 @@ import { notePassword } from '../server/strength.mjs';
 import { tokenIdOf } from '../machines/index.mjs';
 import { KINDS, status, turnOff, turnOn } from './linkswitch.mjs';
 
-const CUSTOM = ['sign-in', 'cancel', 'create', 'token', 'forget', 'add-service', 'remove-service'];
+const CUSTOM = ['sign-in', 'cancel', 'create', 'token', 'forget', 'add-service', 'remove-service', 'previews-on', 'previews-off', 'preview-name', 'previews-check'];
 const TEMPORARY = { 'add-service': 'quick-service-start', 'remove-service': 'quick-service-stop' };
 
 /** `run(addon, action, body, by)` and `jobs`: the add-ons feature's jobs; `addon`: the public link's add-on object. */

@@ -15,6 +15,7 @@ import { openNewSession } from './newsession-popup.js';
 import { sessionCard } from './sessionitem.js';
 import { connectionBanner, emptyState, frame, groupHead } from './shell.js';
 import { pageNotify, store } from './store.js';
+import { weekArea } from './workweek.js';
 
 // Where Home's note about bypass leads: New sessions, opened at the switch itself (showpart.js).
 export const BYPASS_SWITCH = '#/settings/new-sessions?show=bypass';
@@ -125,7 +126,7 @@ export function viewHome() {
     primaryInHead: true,
     body: [
       insecure() ? h('div.banner.muted', icon('lock', { size: 18 }), h('span', 'Not encrypted. Use only on a network you trust, or put it behind HTTPS.')) : null,
-      top, bypassNote, fixed ? null : fieldLines(), gs.el, filters, accountsRow, list,
+      top, bypassNote, fixed ? null : fieldLines(), gs.el, filters, accountsRow, fixed ? null : weekArea(), list,
     ],
   });
   // Said once: the update kept "Allow bypass permissions mode" on, because this dashboard used bypass (src/bypassgate.mjs).

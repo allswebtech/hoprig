@@ -1,0 +1,314 @@
+// A phone signs in with a one-time code or the password and gets a device key: the owner's own login in a header,
+// with a name, listed and ended one by one. Over real HTTP with a stand-in backend.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { sandbox } from './helpers.mjs';
+
+const box = sandbox('devices');
+test.after(() => box.cleanup());
+
+const { saveConfig } = await import('../../src/config.mjs');
+const { hashPassword } = await import('../../src/server/auth.mjs');
+const { createServer } = await import('../../src/server/server.mjs');
+const { createLoginLink } = await import('../../src/server/loginlink.mjs');
+const tokens = await import('../../src/machines/tokens.mjs');
+
+const backend = { list: async () => [], capture: async () => '' };
+const PW = 'right-password';
+const CHAT = '11111111-2222-3333-4444-555555555555';
+const keyShape = /^hpd_[A-Za-z0-9_-]{43}$/;
+const linkToken = (origin) => createLoginLink({ baseUrl: origin }).url.split('#link=').pop();
+
+async function withServer(fn) {
+  saveConfig({ server: { passwordHash: await hashPassword(PW), tokens: [] } });
+  const app = createServer({ backend, watch: false });
+  const { port } = await app.listen(0, '127.0.0.1');
+  const origin = `http://127.0.0.1:${port}`;
+  // A native app: no Origin, no cookie. `as` is a device key; `cookie` a browser session.
+  const call = (method, p, { body, key, cookie, origin: o, headers = {} } = {}) =>
+    fetch(`${origin}${p}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...(o ? { Origin: o } : {}),
+        ...headers,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  const json = async (r) => ({ status: r.status, headers: r.headers, body: await r.json().catch(() => null) });
+  const phone = async (name = 'Pixel 8', platform = 'android') => {
+    const r = await json(await call('POST', '/api/devices/signin', { body: { password: PW, name, platform } }));
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body;
+  };
+  const browser = async () => {
+    const r = await call('POST', '/api/login', { body: { password: PW }, origin });
+    assert.equal(r.status, 200);
+    return r.headers.get('set-cookie').split(';')[0];
+  };
+  try {
+    await fn({ origin, call, json, phone, browser, app });
+  } finally {
+    await app.close();
+  }
+}
+
+test('the password gives a device key; the answer holds the key once, the device and the computer; no cookie', async () => {
+  await withServer(async ({ call, json, origin }) => {
+    const r = await json(await call('POST', '/api/devices/signin', { body: { password: PW, name: 'iPhone 15', platform: 'ios' } }));
+    assert.equal(r.status, 200);
+    assert.match(r.body.key, keyShape);
+    assert.equal(r.body.device.name, 'iPhone 15');
+    assert.match(r.body.device.id, /^[0-9a-f]{12}$/);
+    assert.deepEqual(Object.keys(r.body.computer).sort(), ['id', 'name', 'version']);
+    assert.ok(r.body.computer.name && /^[0-9a-f]{32}$/.test(r.body.computer.id) && /^\d+\.\d+\.\d+/.test(r.body.computer.version));
+    assert.equal(r.headers.get('set-cookie'), null, 'a phone is not given a browser session');
+    assert.equal(JSON.stringify(r.body).includes(PW), false);
+    // The key is not stored, not logged: neither the file nor the activity log holds it.
+    const files = [path.join(box.state, 'devices.json'), path.join(box.state, 'automation.log')];
+    for (const f of files) assert.equal(fs.readFileSync(f, 'utf8').includes(r.body.key), false, path.basename(f));
+    assert.ok(origin);
+  });
+});
+
+test('a sign-in code gives a device key once; the second use, a bad code and a mix of both are refused', async () => {
+  await withServer(async ({ call, json, origin }) => {
+    const link = linkToken(origin);
+    const r = await json(await call('POST', '/api/devices/signin', { body: { link, name: 'Pixel 8', platform: 'android' } }));
+    assert.equal(r.status, 200);
+    assert.match(r.body.key, keyShape);
+    const again = await json(await call('POST', '/api/devices/signin', { body: { link, name: 'Pixel 8', platform: 'android' } }));
+    assert.equal(again.status, 401);
+    assert.equal(again.body.code, 'bad-link');
+    assert.equal(JSON.stringify(again.body).includes('hpd_'), false);
+    assert.equal((await json(await call('POST', '/api/devices/signin', { body: { link: 'x'.repeat(43) } }))).status, 401);
+    const both = await json(await call('POST', '/api/devices/signin', { body: { link: linkToken(origin), password: PW } }));
+    assert.equal(both.status, 400);
+    assert.equal((await json(await call('POST', '/api/devices/signin', { body: {} }))).status, 400);
+    assert.equal((await json(await call('POST', '/api/devices/signin', { body: { password: 42 } }))).status, 400);
+  });
+});
+
+test('a wrong password is 401 and counted like the login: five tries, then 429 with Retry-After; a code has a count of its own', async () => {
+  await withServer(async ({ call, json, origin }) => {
+    for (let i = 0; i < 5; i++) {
+      const r = await json(await call('POST', '/api/devices/signin', { body: { password: `wrong-${i}` } }));
+      assert.equal(r.status, 401);
+      assert.equal(r.body.code, 'bad-password');
+    }
+    const locked = await call('POST', '/api/devices/signin', { body: { password: PW } });
+    assert.equal(locked.status, 429);
+    assert.ok(Number(locked.headers.get('retry-after')) > 0);
+    // Wrong passwords never fill the count of the codes: the owner's way in stays open.
+    const ok = await json(await call('POST', '/api/devices/signin', { body: { link: linkToken(origin) } }));
+    assert.equal(ok.status, 200);
+    // Six wrong codes lock the codes.
+    let last = 0;
+    for (let i = 0; i < 7; i++) last = (await call('POST', '/api/devices/signin', { body: { link: `${'a'.repeat(42)}${i}` } })).status;
+    assert.equal(last, 429);
+  });
+});
+
+test('a device key is the owner: it reaches what a cookie reaches, a change needs no Origin, and a wrong key is nobody', async () => {
+  await withServer(async ({ call, json, phone, browser, origin }) => {
+    const { key } = await phone();
+    assert.deepEqual((await json(await call('GET', '/api/me', { key }))).body, { authed: true });
+    assert.equal((await call('GET', '/api/state', { key })).status, 200);
+    assert.equal((await call('GET', '/api/state')).status, 401);
+    assert.equal((await call('GET', '/api/state', { key: `hpd_${'A'.repeat(43)}` })).status, 401);
+    assert.equal((await call('GET', '/api/state', { key: 'garbage' })).status, 401);
+    // A change from the phone has no Origin; the same change with only a cookie and no Origin is still refused.
+    assert.equal((await call('POST', '/api/chats/not-there/send', { key, body: { text: 'x' } })).status, 404);
+    const cookie = await browser();
+    assert.equal((await call('POST', '/api/chats/not-there/send', { cookie, body: { text: 'x' } })).status, 403, 'a cookie still needs its own site');
+    assert.equal((await call('POST', '/api/chats/not-there/send', { cookie, key: `hpd_${'A'.repeat(43)}`, body: { text: 'x' } })).status, 403, 'a wrong key does not lift the Origin check');
+    // The relay path of a hub answers a device key like a cookie (an unknown computer is 404, not 401 or 403).
+    assert.equal((await call('GET', '/m/nobody/api/state', { key })).status, 404);
+    assert.equal((await call('GET', '/m/nobody/api/state')).status, 401);
+    assert.ok(origin);
+  });
+});
+
+test('the live chat stream and its pictures take a device key, as they take the cookie', async () => {
+  await withServer(async ({ call, phone }) => {
+    const { key } = await phone();
+    assert.equal((await call('GET', `/api/chats/${CHAT}/stream`)).status, 401);
+    assert.equal((await call('GET', `/api/chats/${CHAT}/stream`, { key })).status, 404, 'past the login: no such chat');
+    assert.equal((await call('GET', `/api/chats/${CHAT}/attachment?name=a.png`, { key })).status, 404);
+  });
+});
+
+test('a device key is not a computer token, and a computer token is not a device key', async () => {
+  await withServer(async ({ call, json, phone }) => {
+    const { key } = await phone();
+    const { token } = tokens.createToken('office');
+    // The gate of the other computers leaves a device key alone: it ends at the login, not at the token's 401 "token".
+    const wrong = await json(await call('GET', '/api/state', { key: `hpd_${'B'.repeat(43)}` }));
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.body.code, undefined);
+    // A computer token still works as before, and the phones' routes are not its.
+    assert.equal((await call('GET', '/api/state', { key: token })).status, 200);
+    for (const [m, p] of [['GET', '/api/devices'], ['POST', '/api/devices/0123456789ab/revoke'], ['POST', '/api/devices/self/signout']]) {
+      const r = await json(await call(m, p, { key: token, body: m === 'POST' ? {} : undefined }));
+      assert.equal(r.status, 403, `${m} ${p}`);
+      assert.equal(r.body.code, 'token-forbidden');
+    }
+    assert.equal((await call('GET', '/api/devices', { key })).status, 200);
+  });
+});
+
+test('where a route is for the browser only, a device key is refused', async () => {
+  await withServer(async ({ call, json, phone, browser }) => {
+    const { key } = await phone();
+    const cookie = await browser();
+    assert.notEqual((await call('GET', '/api/assistant', { cookie })).status, 403, 'the page may');
+    const r = await json(await call('GET', '/api/assistant', { key }));
+    assert.equal(r.status, 403);
+    // The terminal's socket wants the page's own Origin: a phone has none.
+    const net = await import('node:net');
+    const port = Number(new URL((await call('GET', '/healthz')).url).port);
+    const status = await new Promise((resolve) => {
+      const s = net.connect(port, '127.0.0.1', () => s.write(`GET /ws/term?name=x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer ${key}\r\n\r\n`));
+      s.once('data', (d) => { resolve(Number(/^HTTP\/1.1 (\d+)/.exec(String(d))[1])); s.destroy(); });
+    });
+    assert.ok([401, 403].includes(status), String(status));
+  });
+});
+
+test('the list shows each phone, marks the one asking, and never a key or a hash; a browser asks too', async () => {
+  await withServer(async ({ call, json, phone, browser }) => {
+    const a = await phone('iPhone 15', 'ios');
+    const b = await phone('Pixel 8', 'android');
+    const r = await json(await call('GET', '/api/devices', { key: a.key }));
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.devices.map((d) => d.name).sort(), ['Pixel 8', 'iPhone 15']);
+    assert.deepEqual(r.body.devices.filter((d) => d.current).map((d) => d.id), [a.device.id]);
+    for (const d of r.body.devices) assert.deepEqual(Object.keys(d).sort(), ['created', 'current', 'id', 'lastUsed', 'name', 'platform']);
+    const text = JSON.stringify(r.body);
+    assert.equal(text.includes(a.key) || text.includes(b.key) || text.includes('hash') || text.includes('hpd_'), false);
+    const cookie = await browser();
+    const page = await json(await call('GET', '/api/devices', { cookie }));
+    assert.equal(page.status, 200);
+    assert.equal(page.body.devices.some((d) => d.current), false);
+    assert.equal((await call('GET', '/api/devices')).status, 401);
+  });
+});
+
+test('Sign out of one phone ends its key at once and leaves the other; a browser may press it with its own site; an unknown id is 404', async () => {
+  await withServer(async ({ call, json, phone, browser, origin }) => {
+    const a = await phone('iPhone 15', 'ios');
+    const b = await phone('Pixel 8', 'android');
+    const cookie = await browser();
+    assert.equal((await call('POST', `/api/devices/${a.device.id}/revoke`, { cookie, body: {} })).status, 403, 'a cookie needs its Origin');
+    const r = await json(await call('POST', `/api/devices/${a.device.id}/revoke`, { cookie, origin, body: {} }));
+    assert.equal(r.status, 200);
+    assert.equal(r.body.revoked.name, 'iPhone 15');
+    assert.equal((await call('GET', '/api/state', { key: a.key })).status, 401, 'its next call');
+    assert.equal((await call('GET', '/api/chats/' + CHAT + '/stream', { key: a.key })).status, 401);
+    assert.equal((await call('GET', '/api/state', { key: b.key })).status, 200);
+    assert.equal((await call('POST', `/api/devices/${a.device.id}/revoke`, { cookie, origin, body: {} })).status, 404);
+    // A phone ends no phone by its id (only the browser does); it ends itself by self/signout.
+    assert.equal((await call('POST', `/api/devices/${b.device.id}/revoke`, { key: b.key, body: {} })).status, 403);
+    assert.equal((await call('POST', '/api/devices/self/signout', { key: b.key, body: {} })).status, 200);
+    assert.equal((await call('GET', '/api/state', { key: b.key })).status, 401);
+  });
+});
+
+test('rename: a phone gets a new name; a bad one is made fit, a missing one is 400', async () => {
+  await withServer(async ({ call, json, phone, browser, origin }) => {
+    const a = await phone('iPhone 15', 'ios');
+    const cookie = await browser();
+    const r = await json(await call('POST', `/api/devices/${a.device.id}/rename`, { cookie, origin, body: { name: "Kitchen's phone" } }));
+    assert.equal(r.status, 200);
+    assert.equal(r.body.device.name, "Kitchen's phone");
+    assert.equal((await json(await call('GET', '/api/devices', { cookie }))).body.devices[0].name, "Kitchen's phone");
+    assert.equal((await call('POST', `/api/devices/${a.device.id}/rename`, { cookie, origin, body: {} })).status, 400);
+    assert.equal((await call('POST', `/api/devices/${a.device.id}/rename`, { cookie, origin, body: { name: '   ' } })).status, 400);
+    assert.equal((await call('POST', '/api/devices/0123456789ab/rename', { cookie, origin, body: { name: 'x' } })).status, 404);
+  });
+});
+
+test('Sign out of this computer, from the app: the key ends; a browser has no device to sign out', async () => {
+  await withServer(async ({ call, json, phone, browser, origin }) => {
+    const a = await phone();
+    const b = await phone('Other', 'ios');
+    const r = await json(await call('POST', '/api/devices/self/signout', { key: a.key, body: {} }));
+    assert.equal(r.status, 200);
+    assert.equal((await call('GET', '/api/state', { key: a.key })).status, 401);
+    assert.equal((await call('GET', '/api/state', { key: b.key })).status, 200, 'only this phone');
+    const cookie = await browser();
+    const web = await json(await call('POST', '/api/devices/self/signout', { cookie, origin, body: {} }));
+    assert.equal(web.status, 409);
+    assert.equal(web.body.code, 'not-a-device');
+    assert.equal((await call('GET', '/api/state', { cookie })).status, 200, 'the browser stays signed in');
+  });
+});
+
+test('a new password ends every device key, also while the server runs; a new key under it works', async () => {
+  await withServer(async ({ call, json, phone, browser, origin }) => {
+    const a = await phone('iPhone 15', 'ios');
+    const b = await phone('Pixel 8', 'android');
+    const cookie = await browser();
+    const r = await call('POST', '/api/settings/password', { cookie, origin, body: { current: PW, next: 'another-password-9' } });
+    assert.equal(r.status, 200);
+    assert.equal((await call('GET', '/api/state', { key: a.key })).status, 401);
+    assert.equal((await call('GET', '/api/state', { key: b.key })).status, 401);
+    const old = await call('POST', '/api/devices/signin', { body: { password: PW } });
+    assert.equal(old.status, 401);
+    const c = await json(await call('POST', '/api/devices/signin', { body: { password: 'another-password-9', name: 'Pixel 8', platform: 'android' } }));
+    assert.equal(c.status, 200);
+    assert.equal((await call('GET', '/api/state', { key: c.body.key })).status, 200);
+  });
+});
+
+test('the Activity log has a line when a phone signs in and when one is signed out, without any key', async () => {
+  await withServer(async ({ call, phone, browser, origin }) => {
+    const a = await phone('iPhone 15', 'ios');
+    const cookie = await browser();
+    await call('POST', `/api/devices/${a.device.id}/revoke`, { cookie, origin, body: {} });
+    const lines = fs.readFileSync(path.join(box.state, 'automation.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const did = lines.map((l) => l.did);
+    assert.ok(did.includes('iPhone 15 signed in'), did.join(' | '));
+    assert.ok(did.includes('iPhone 15 was signed out'), did.join(' | '));
+    assert.equal(JSON.stringify(lines).includes('hpd_'), false);
+  });
+});
+
+test('a device key alone, or with a dummy Cookie header, is refused on what is the browser only; the app routes still work', async () => {
+  await withServer(async ({ call, json, phone, browser }) => {
+    const { key } = await phone();
+    const refused = [
+      ['POST', '/api/pair/code'],
+      ['POST', '/api/login/links'],
+      ['POST', '/api/links/code'],
+      ['POST', '/api/joins'],
+      ['GET', '/api/tokens'],
+      ['POST', '/api/tokens/abc/hub'],
+      ['POST', '/api/public-link'],
+      ['POST', '/api/gatewayhost/abc/public'],
+      ['POST', '/api/gateways/defined/add'],
+      ['POST', '/api/devices/abc123abc123/revoke'],
+      ['POST', '/api/devices/abc123abc123/rename'],
+      ['POST', '/api/settings/password'],
+    ];
+    for (const [m, p] of refused) {
+      for (const extra of [{}, { headers: { Cookie: 'x=1' } }]) {
+        const r = await json(await call(m, p, { key, body: m === 'POST' ? {} : undefined, ...extra }));
+        assert.equal(r.status, 403, `${m} ${p} ${JSON.stringify(extra)}`);
+        assert.equal(r.body.code, 'device-forbidden');
+      }
+    }
+    for (const p of ['/api/me', '/api/devices', '/api/chats']) {
+      const r = await call('GET', p, { key });
+      assert.equal(r.status, 200, p);
+    }
+    // The person's own browser session is not held back by the list.
+    const cookie = await browser();
+    const r = await json(await call('GET', '/api/tokens', { cookie }));
+    assert.equal(r.status, 200);
+  });
+});

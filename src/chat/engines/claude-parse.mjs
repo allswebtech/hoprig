@@ -182,6 +182,7 @@ export class ClaudeParser {
     this.thinking = null; // the thinking block being streamed (its token count comes on its own line)
     this.thinkAt = new Map(); // thinking block id → when it started (how long it thought)
     this.usageOf = null; // the message whose prompt size was told last
+    this.mainModel = null; // the model of the newest message of the conversation itself (not a helper's)
     this.todos = newTodos();
     this.n = 0;
   }
@@ -227,6 +228,7 @@ export class ClaudeParser {
       case 'assistant': {
         if (!m.message) return [];
         const id = m.message.id || `m${++this.n}`;
+        if (!agent && typeof m.message.model === 'string' && m.message.model !== SYNTHETIC) this.mainModel = m.message.model;
         const out = assistantEvents(m.message.content, this.#blockId(id), agent);
         // What Claude Code answers by itself (/cost, /context, /model …) is no reply of the model: a notice.
         if (m.message.model === SYNTHETIC && !m.error && !m.isApiErrorMessage) return out.filter((e) => e.kind === 'text').map((e) => localNotice(e.text));
@@ -260,7 +262,14 @@ export class ClaudeParser {
       case 'system':
         return this.#system(m);
       case 'tool_progress':
-        return m.tool_use_id ? [{ kind: 'tool-progress', id: String(m.tool_use_id), elapsedS: num(m.elapsed_time_seconds), agent }] : [];
+      {
+        if (!m.tool_use_id) return [];
+        // A heartbeat (every 30 s while a tool runs) comes under a made-up id: it is the time of the real card.
+        const beat = /-heartbeat-\d+$/.test(String(m.tool_use_id)) && m.parent_tool_use_id;
+        if (beat && /^hook-/.test(String(m.tool_use_id))) return [];
+        if (beat) return [{ kind: 'tool-progress', id: String(m.parent_tool_use_id), elapsedS: num(m.elapsed_time_seconds), agent: null }];
+        return [{ kind: 'tool-progress', id: String(m.tool_use_id), elapsedS: num(m.elapsed_time_seconds), agent }];
+      }
       case 'command_lifecycle':
         return m.command_uuid ? [{ kind: 'queue-state', messageId: String(m.command_uuid), state: String(m.state || '') }] : [];
       case 'conversation_reset':
@@ -404,6 +413,7 @@ export class ClaudeParser {
       manualOnly: r.classifier_approvable === false,
       noAlways: r.suppress_always_allow_rule === true,
       agent: r.agent_id ? this.taskTool.get(String(r.agent_id)) || null : null,
+      agentTask: r.agent_id ? String(r.agent_id).slice(0, 100) : null, // the task of the agent that asks (the chat's task table)
     };
     const about = askSubject(tool, full);
     a.subject = about.subject;
@@ -429,8 +439,10 @@ export class ClaudeParser {
     const out = [];
     const mu = m.modelUsage && typeof m.modelUsage === 'object' ? m.modelUsage : null;
     if (mu || Number.isFinite(m.total_cost_usd)) {
+      // The window of the model that leads the conversation: a helper on a bigger model must not widen it.
+      const main = mu && this.mainModel && mu[this.mainModel] && mu[this.mainModel].contextWindow;
       const windows = mu ? Object.values(mu).map((x) => x && x.contextWindow).filter(Number.isFinite) : [];
-      out.push({ kind: 'usage', costTotal: num(m.total_cost_usd), ...(windows.length ? { contextWindow: Math.max(...windows) } : {}) });
+      out.push({ kind: 'usage', costTotal: num(m.total_cost_usd), ...(Number.isFinite(main) ? { contextWindow: main } : windows.length ? { contextWindow: Math.max(...windows) } : {}) });
     }
     out.push({ kind: 'turn-end', ok, subtype: m.subtype || null, error, costUsd: num(m.total_cost_usd), usage: usageOf(m.usage), durationMs: num(m.duration_ms) });
     return out;

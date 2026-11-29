@@ -43,3 +43,20 @@ article.card .cmd-word { white-space: nowrap; }
 article.card .card-meta .badge { margin-left: 0; }
 /* A short title and its pill share a line only when both fit whole; else the pill goes under the title. The title never breaks for it. */
 article.card .card-name.short { flex: 0 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The weekly line (workuse.js): one plain line, the table by kind folded behind one press, and the one row when it asks. */
+body.first-run .use-week-area { display: none; }
+.use-week { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 2px; padding: 8px 12px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-sm); }
+.use-week p { margin: 0; overflow-wrap: anywhere; }
+.use-week-line { flex: 1 1 240px; min-width: 0; }
+.use-week-cache { flex-basis: 100%; color: var(--muted); font-size: var(--fs-xs); }
+.use-week-table { flex-basis: 100%; overflow-x: auto; }
+.use-week-table[hidden] { display: none; }
+.use-week-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
+.use-week-table th, .use-week-table td { text-align: left; padding: 4px 6px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+/* A kind's name stays whole (Running, Plain chats break only between words). */
+.use-week-table tbody th { overflow-wrap: normal; word-break: normal; }
+.use-week-table thead th { color: var(--muted); font-weight: 600; border-top: 0; }
+.use-week-alarm, .use-week-chosen { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.use-week-alarm p { flex: 1 1 240px; color: var(--text); font-weight: 600; }
+.use-week-actions { display: flex; flex-wrap: wrap; gap: 8px; }

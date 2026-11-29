@@ -56,7 +56,8 @@ export function workflowView(t) {
       h('span.chat-wf-meta', [a.state, a.model ? modelName(a.model) : null, a.effort ? `effort ${a.effort}` : null, a.tools ? `${a.tools} tools` : null, a.tokens ? `${kilo(a.tokens)} tokens` : null, a.ms ? took(a.ms) : null].filter(Boolean).join(' · '))))) : null)));
 }
 
-const running = (tasks) => tasks.filter((t) => t.status === 'running');
+// A shell that Claude Code runs in the foreground (background: false) is the step of the turn, not a task beside it.
+const running = (tasks) => tasks.filter((t) => t.status === 'running' && t.background !== false);
 
 /** "4 background tasks · 2 agents · 1 shell · 1 workflow" (the part's head), or '' when nothing runs. */
 export function taskCounts(tasks) {

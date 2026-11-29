@@ -34,7 +34,10 @@ test('chat page words: the mode chip, Shift+Tab order, model and effort, paths, 
   assert.equal(W.modeOf({ liveMode: null, permissionMode: 'plan' }), 'plan');
   assert.equal(W.modelName('sonnet'), 'Sonnet');
   assert.equal(W.modelName(null), 'Auto');
-  assert.equal(W.modelName('claude-opus-5-5'), 'opus-5-5');
+  assert.equal(W.modelName('claude-opus-5-5'), 'Opus 5.5', 'a name, as Claude Code writes it, not an id fragment');
+  assert.equal(W.modelName('claude-sonnet-4-5-20250929'), 'Sonnet 4.5');
+  assert.equal(W.modelName('claude-opus-5'), 'Opus 5');
+  assert.equal(W.modelName('deepseek-v3'), 'deepseek-v3', 'a model the dashboard does not know keeps its id');
   assert.equal(W.effortName('xhigh'), 'Extra high');
   assert.equal(W.inFolder('/p/shop/src/a.js', '/p/shop'), 'src/a.js');
   assert.equal(W.inFolder('/elsewhere/a.js', '/p/shop'), '/elsewhere/a.js');
@@ -122,7 +125,7 @@ test('agents: the strip counts what runs, a task line names its model and effort
   const wf = Ag.workflowView({ phases: [{ index: 0, title: 'Ask' }], agents: [{ phase: 0, label: 'one', state: 'done', model: 'claude-sonnet-5-5', tokens: 6500 }, { phase: 3, label: 'stray', state: 'running' }] });
   const t = texts(wf);
   assert.ok(t.includes('Ask') && t.includes('one') && t.includes('Other') && t.includes('stray'));
-  assert.ok(t.some((x) => /done · sonnet-5-5 · 6\.5k tokens/.test(x)));
+  assert.ok(t.some((x) => /done · Sonnet 5.5 · 6\.5k tokens/.test(x)));
 });
 
 test('the limit card: its actions are a list, so another part adds one line; none while a terminal runs it', () => {
@@ -142,6 +145,13 @@ test('the limit card: its actions are a list, so another part adds one line; non
   assert.doesNotMatch(texts(L.limitCard({ ...v, profile: { label: 'Gateway', kind: 'api' } }, { moveProvider() {} })).join(''), /free again/, 'no plan window on a gateway');
   assert.equal(L.limitCard({ ...v, terminal: { name: 'x' } }, {}), null);
   assert.equal(L.limitCard({ ...v, limit: null }, {}), null);
+});
+
+test('the limit card says when every provider of the order is at its limit, in one plain line', () => {
+  const every = 'Every provider in the order is at its limit. Max is free again at 14:00.';
+  const v = { limit: { text: 'You\'ve hit your usage limit', every }, profile: { label: 'Max' } };
+  assert.match(texts(L.limitCard(v, { moveProvider() {} })).join(''), /Max cannot answer now: You've hit your usage limit Every provider in the order is at its limit\. Max is free again at 14:00\./);
+  assert.doesNotMatch(texts(L.limitCard({ ...v, limit: { text: 'You\'ve hit your usage limit' } }, { moveProvider() {} })).join(''), /Every provider/);
 });
 
 test('the limit card on Claude Code\'s stored sign-in: another Claude account, and going on once one signed in', async () => {

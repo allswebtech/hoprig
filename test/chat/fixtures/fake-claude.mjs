@@ -18,6 +18,9 @@
 //   "task <words>"   TaskCreate → "Task #1 created successfully"
 //   "call <base64>"  any tool with any input (base64 of {"name", "input"}): asks for the OK
 //   "big"            a 200 KB reply, then a usage-limit result, then it exits at once (code 1)
+//   "limit5h" / "limitweek"  a result that says what real Claude Code says at a plan limit ("You've hit your 5-hour
+//                    limit · resets 10:50pm (Asia/Kolkata)", "You've hit your weekly limit · resets Dec 4, 4:30am (…)")
+//   "revoked"        a result that says a sign-in was refused ("Failed to authenticate: OAuth token revoked. …")
 //   anything else    "echo: <message>"
 // What asks in every mode, bypassPermissions too, as Claude Code does:
 //   "question"       AskUserQuestion (the card is the answer)
@@ -430,6 +433,17 @@ async function turn(text, content = [{ type: 'text', text }]) {
     const last = JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: "You've hit your usage limit · resets 5pm", session_id: sessionId, total_cost_usd: cost, num_turns: 1 }) + '\n';
     process.stdout.write(last, () => process.exit(1));
     return new Promise(() => {});
+  }
+  if (text === 'revoked') {
+    cost += 0.01;
+    out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', session_id: sessionId, total_cost_usd: cost, duration_ms: 50, num_turns: 1 });
+    return;
+  }
+  if (text === 'limit5h' || text === 'limitweek') {
+    cost += 0.01;
+    const said = text === 'limit5h' ? "You've hit your 5-hour limit · resets 10:50pm (Asia/Kolkata)" : "You've hit your weekly limit · resets Dec 4, 4:30am (Asia/Kolkata)";
+    out({ type: 'result', subtype: 'success', is_error: true, result: said, session_id: sessionId, total_cost_usd: cost, duration_ms: 50, num_turns: 1 });
+    return;
   }
   if ((m = /^task (.+)/.exec(text))) {
     const id = tool('TaskCreate', { subject: m[1], activeForm: `Doing ${m[1]}` });

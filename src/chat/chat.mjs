@@ -20,7 +20,7 @@ import { MessageQueue } from './queue.mjs';
 import { checkWaiting, earlier, knowSize, load, markRecord, refresh, restoredMark } from './reading.mjs';
 import { ensure, start, stop, stopAndWait } from './run.mjs';
 import { LiveBlocks } from './streaming.mjs';
-import { OWED_MS, TaskTable } from './tasks.mjs';
+import { OWED_MS, TaskTable, countWords } from './tasks.mjs';
 import { Timeline } from './timeline.mjs';
 
 import { ticksOf } from '../models/others.mjs';
@@ -29,7 +29,7 @@ export const IDLE_MS = 20 * 60_000; // a process with nothing to do is stopped a
 const STOP_GRACE_MS = 8000; // after Stop, how long the coding tool gets to end the turn itself
 const MESSAGE_ENDS_MAX = 1000; // the newest message ends a chat keeps in memory (messageEnd)
 
-const fail = (status, message) => Object.assign(new Error(message), { status });
+const fail = (status, message, details) => Object.assign(new Error(message), { status }, details ? { details } : {});
 const ownStatOf = (x) => (x && Number.isFinite(x.size) && x.size >= 0 && Number.isFinite(x.mtimeMs) ? { size: x.size, mtimeMs: x.mtimeMs } : null);
 const busyWords = (chat) => `${chat.engine.id === 'claude' ? 'Claude' : chat.engine.label} is working. Wait until it is done, or press Stop first.`;
 
@@ -45,6 +45,9 @@ export class Chat extends Timeline {
     this.o = o;
     this.id = o.id; // the chat's own id: its page and card
     this.conversationId = o.conversationId || o.id; // the coding tool's conversation (a clear or a rewind gives a new one)
+    // The dashboard stopped while a turn ran (feature.mjs close): { at, work: [what ran] }; it goes on by itself at the next start.
+    this.cut = o.cut && typeof o.cut === 'object' && Number.isFinite(o.cut.at) ? o.cut : null;
+    this.limitWait = o.limitWait && typeof o.limitWait === 'object' && Number.isFinite(o.limitWait.until) ? { until: o.limitWait.until } : null; // waiting for a provider to be free (automove.mjs)
     // A rewind to an earlier message: { from (the old conversation), at (the message it goes on after; null: from
     // the start), messageId (the owner's message it went back to) }, until the new conversation has its own file.
     this.fork = o.fork && typeof o.fork === 'object' && typeof o.fork.from === 'string' ? o.fork : null;
@@ -94,6 +97,7 @@ export class Chat extends Timeline {
     this.held = new Map(); // request id → { timer, ev } of an ask the hook may still answer (asks.mjs): no card yet
     this.allowedShown = new Set(); // record file#number of what the hook allowed that the chat has shown (asks.mjs hookAllowed)
     this.tasks = new TaskTable(); // subagents, background shells and workflows (tasks.mjs)
+    this.tasks.staleMs = this.o.owedMs ?? OWED_MS;
     this.queue = new MessageQueue(() => this.emit('state')); // messages written while a turn runs (queue.mjs)
     this.live = new LiveBlocks(); // what still streams (streaming.mjs)
     this.shown = new Set(); // ids of the owner's messages shown (the coding tool's echo of one is not shown twice)
@@ -201,6 +205,7 @@ export class Chat extends Timeline {
   /** Idle now? Then a restart asked for happens, or the idle timer starts. */
   settle() {
     if (!this.turn) this.tasks.waitOwed(this.o.owedMs ?? OWED_MS, () => this.settle());
+    this.tasks.watchStale(() => this.settle());
     if (!this.busy() && !this.pending.size) {
       if (this.restart && this.session) {
         this.restart = false;
@@ -214,7 +219,11 @@ export class Chat extends Timeline {
 
   idleLater() {
     clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => !this.busy() && !this.pending.size && this.stop(), this.o.idleMs ?? IDLE_MS);
+    this.idleTimer = setTimeout(() => {
+      if (this.busy() || this.pending.size) return;
+      this.emit('idle'); // the weekly line keeps this chat's totals now (work/use.mjs)
+      this.stop();
+    }, this.o.idleMs ?? IDLE_MS);
     this.idleTimer.unref?.();
   }
 
@@ -226,7 +235,7 @@ export class Chat extends Timeline {
    * turn), else held here until the turn ends. m: { images: [{ mime, data }], attachments: [{ type, name, mime }] }
    * → { id, queued }.
    */
-  async send(text, { images = [], attachments = [] } = {}) {
+  async send(text, { images = [], attachments = [], clientId } = {}) {
     if (this.closed) throw fail(409, 'this chat is closed');
     clearTimeout(this.idleTimer);
     // A terminal may have gone on with the conversation meanwhile: read it first, so the page shows it all.
@@ -239,7 +248,7 @@ export class Chat extends Timeline {
     }
     if (!this.title) this.title = oneLine(text, 80);
     this.handsOffRow = 0; // a message of the owner's: work between Hands-off's answers
-    const msg = { id: crypto.randomUUID(), text, images, attachments };
+    const msg = { id: crypto.randomUUID(), text, images, attachments, ...(clientId ? { clientId } : {}) };
     if (this.turn) {
       this.queue.add(msg, this.engine.capabilities.queue ? this.session : null);
       return { id: msg.id, queued: true };
@@ -268,7 +277,7 @@ export class Chat extends Timeline {
   #begin(msg) {
     this.turn = { messageId: msg.id, auto: false, at: Date.now() };
     this.shown.add(msg.id);
-    this.push({ kind: 'user', text: msg.text, attachments: msg.attachments, messageId: msg.id });
+    this.push({ kind: 'user', text: msg.text, attachments: msg.attachments, messageId: msg.id, ...(msg.clientId ? { clientId: msg.clientId } : {}) });
     this.changed();
   }
 
@@ -546,14 +555,29 @@ export class Chat extends Timeline {
     return this.stopAndWait(ms);
   }
 
-  /** Continue on another provider (`label`: its name as the owner reads it): the next turn starts there with the conversation resumed. */
-  setProfile(name, label = name) {
-    if (this.busy()) throw fail(409, busyWords(this));
+  /**
+   * Continue on another provider (`label`: its name as the owner reads it): the next turn starts there with the conversation resumed.
+   * A turn that runs: refused (nothing moves in the middle of one). Background work that runs (it lives in the process that
+   * ends): refused with the list of it (409, code "background"), unless `end` is true: then it is ended, and what was ended
+   * comes back as { agents: ['agent id', ...] (the ones to resume), words: '2 agents, 1 shell' }; else null.
+   */
+  setProfile(name, label = name, { quiet = false, end = false } = {}) {
+    if (this.turn) throw fail(409, `${this.engine.id === 'claude' ? 'Claude' : this.engine.label} is answering. The move waits for this reply to end.`, { code: 'turn' });
+    let ended = null;
+    if (this.tasks.busy()) {
+      const list = this.tasks.work();
+      if (!end) throw fail(409, `Background work is running: ${list.length ? countWords(list) : 'a result of it is still owed'}. Moving ends it.`, { code: 'background', tasks: list.map(({ type, title }) => ({ type, title })) });
+      ended = { agents: list.filter((w) => (w.type === 'agent' || w.type === 'workflow') && /^[A-Za-z0-9_-]{1,100}$/.test(String(w.taskId))).map((w) => `${w.type} ${w.taskId}`), words: countWords(list, true) };
+    }
     this.stop();
     this.profile = name;
     this.limit = null;
+    this.limits = {}; // the limits of the provider it leaves were of another account
     this.autoSeen = false; // another provider may not have auto mode: its own process says so
+    if (quiet) return ended; // Hoprig's own move at a limit says its own line (automove.mjs)
+    this.carried = null; // the owner chose: Hoprig does not take the chat back to an earlier provider
     this.push({ kind: 'notice', level: 'info', text: `The next message goes to another provider (${label}).` });
+    return ended;
   }
 
   /** Tia's mark goes for good (also one still waiting for its check after a restart). Did it have one? */
@@ -571,7 +595,7 @@ export class Chat extends Timeline {
       cwd: this.cwd, profile: this.profile, model: this.model, effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
       ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}),
       title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
-      ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
+      ...(this.cut ? { cut: this.cut } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
       ...(this.hers ? { hers: true } : {}), ...(this.paidBudget ? { paidBudget: true } : {}), ...(this.handsOff ? { handsOff: this.handsOff } : {}), ...(this.handsOffStop ? { handsOffStop: this.handsOffStop } : {}),
       ...(this.handsOffRow ? { handsOffRow: this.handsOffRow } : {}), ...(this.handsOffTimes.length ? { handsOffTimes: this.handsOffTimes } : {}),
     };

@@ -3,7 +3,7 @@
 // else the id of the tool call that started the subagent the event belongs to (so the page nests it there).
 //
 // Kept in the chat's numbered list (and rebuilt from the transcript):
-//   user          { text, attachments: [{ type: "image" | "file", name, mime }], messageId }
+//   user          { text, attachments: [{ type: "image" | "file", name, mime }], messageId, clientId? }   clientId: the phone app's own key for the message
 //   text          { blockId, text }                       thinking { blockId, text, durationMs }
 //   tool          { id, name, title, toolKind, input }    toolKind: edit shell read search web agent workflow plan
 //                                                           question todo other

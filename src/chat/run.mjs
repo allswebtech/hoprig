@@ -59,6 +59,7 @@ export function start(chat) {
 /** The coding tool's process for chat `chat` (its record `hold` is written): the session, or null when a stop() came meanwhile. */
 async function open(chat, gen, hold) {
   // The provider's environment may take a while (its PRERUN starts a gateway, Auto mode starts the router).
+  const envAt = Date.now();
   let env = await (chat.o.resolveEnv || providerEnv)(chat.profile);
   // A session Tia started is marked hers (the hold src/hook.mjs sessionByTia reads to hold her administrator commands
   // below Full, hermark.mjs) and signs in to the git server with the file the owner chose in place of his own;
@@ -112,6 +113,8 @@ async function open(chat, gen, hold) {
   session.hold = hold.file;
   session.holds = chat.conversationId;
   chat.session = session;
+  chat.autoAs = chat.profile === 'auto' ? ((/\/as\/([^/]{1,64})$/.exec(String((env && env.ANTHROPIC_BASE_URL) || '')) || [])[1] || null) : null; // the account this process runs as (automove.mjs backTo)
+  chat.envStamp = envAt; // the provider's file is read here: a token written later is not in this process (providerlimit.mjs tokenRenewed)
   chat.liveMode = null;
   chat.modeLater = null; // this process starts in the mode set
   chat.autoSeen = false; // auto mode is a fact about one process (its provider and model): it says so again or not at all
@@ -192,6 +195,8 @@ export function stop(chat) {
   clearTimeout(chat.stopTimer);
   const session = chat.session;
   chat.session = null;
+  chat.autoAs = null; // heard() ignores the ended process, so its exit would never clear the chip
+  delete chat.usage.contextRaw;
   if (session) processGone(chat, !!chat.turn); // a turn cut short has not reported its cost
   chat.restart = false;
   // What the ended process reported is not the chat's mode any more: the next one starts in the mode set.

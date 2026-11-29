@@ -8,7 +8,7 @@
 // Settings stored on the computer are saved with POST /api/settings (checked there); look and in-page alerts are per
 // device (localStorage). With several computers the switcher picks whose settings these are (#/m/<computer>/settings).
 import { APP_NAME, COMMAND } from './brand.js';
-import { PUBLIC_LINK_SWITCH, signIn } from './computers.js';
+import { PUBLIC_LINK_SWITCH } from './computers.js';
 import { cmdLine } from './joinlink.js';
 import { icon } from './icons.js';
 import { api, applyPageTheme, btn, confirmSheet, fill, h, link, machine, prefs, toast, url } from './lib.js';
@@ -271,7 +271,6 @@ function thisDevicePanel() {
 
 function securityPage(ctx) {
   return [
-    ctx.here ? panel({ icon: 'user', title: 'Sign in another device', desc: 'A phone or tablet signs in by scanning a code instead of typing the password.' }, ...signIn(ctx)) : null,
     ctx.here ? passwordPanel() : h('p.banner.muted', icon('lock', { size: 18 }), h('span', `The password of ${openLabel()} is changed on that computer.`)),
     foldersPanel(ctx.settings),
     ctx.here ? thisDevicePanel() : null,
@@ -279,15 +278,15 @@ function securityPage(ctx) {
   ];
 }
 
-// The list's line says what a person looks for here: the password and his phone (the sign-in code is on this page).
-export const securitySummary = ({ settings: s, here }) => (here ? 'Password · sign in your phone' : loopbackOnly(s) ? 'this computer only' : 'open to the network');
+// The list's line says what a person looks for here: the password and his phone (a phone is signed in under Phones).
+export const securitySummary = ({ settings: s, here }) => (here ? 'Password · folders' : loopbackOnly(s) ? 'this computer only' : 'open to the network');
 
 registerSettingsPage({ id: 'notifications', title: 'Notifications', icon: 'bell', order: 20, desc: 'Get told when a session needs you, so you do not have to keep looking.', summary: notifySummary, render: notifyPage });
 registerSettingsPage({
   id: 'appearance', title: 'Appearance', icon: 'sun', order: 30, desc: 'How Hoprig looks and types on this device.', summary: lookSummary,
   render: ({ settings: s }) => [lookPanel(), editorPanel(), desktopSettings(), voicePanel(), quickPanel(s.server.quickActions), fold('settings-appearance', 'Advanced', terminalsPanel(s.backend))],
 });
-registerSettingsPage({ id: 'security', title: 'Security and sign-in', icon: 'lock', order: 40, desc: 'The password, signing in a phone, the folders Hoprig may open, and where this page can be reached from.', summary: securitySummary, render: securityPage });
+registerSettingsPage({ id: 'security', title: 'Security and sign-in', icon: 'lock', order: 40, desc: 'The password, the folders Hoprig may open, and where this page can be reached from.', summary: securitySummary, render: securityPage });
 
 // ======================= the Settings page =======================
 
@@ -296,7 +295,7 @@ registerSettingsPage({ id: 'security', title: 'Security and sign-in', icon: 'loc
  * whose content moved: Editor and Coding tools are cards now, About and Field reports are part of Version and updates.
  * Used only when no page has the name itself.
  */
-export const SETTINGS_ALIASES = Object.freeze({ 'signin-device': 'security', editor: 'appearance', codingtools: 'new-sessions', about: 'updates', field: 'updates' });
+export const SETTINGS_ALIASES = Object.freeze({ 'signin-device': 'phones', editor: 'appearance', codingtools: 'new-sessions', about: 'updates', field: 'updates' });
 /** The part of the page that a moved name opens at (the card it became). */
 const MOVED_PART = Object.freeze({ editor: 'code-editor', codingtools: 'coding-tools', field: 'field-send' });
 /** A page that left Settings for a page of its own: its old address goes there. */

@@ -81,3 +81,14 @@
 .acct-read .hint { margin: 0; }
 .pasterow { display: flex; gap: 8px; align-items: center; }
 .pasterow .field { flex: 1; min-width: 0; }
+/* Add provider: the ready providers as chips that wrap, each a 44 px press (web/addsheet.js) */
+.add-ready { display: grid; gap: 8px; padding: 6px 0; }
+.add-ready-head { margin: 0; font-size: var(--fs-sm); font-weight: 650; color: var(--text-2); }
+.add-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-chip { min-height: 44px; padding: 0 16px; font-size: var(--fs-sm); }
+.add-ready-title { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+
+/* Auto mode's choice: two cards side by side, one sentence under them (design E4). */
+.modechoice { display: grid; gap: 8px; }
+.modechoice .radiocards { grid-template-columns: 1fr 1fr; }
+.mode-why { margin: 0; font-size: 0.9rem; color: var(--muted, inherit); overflow-wrap: anywhere; }

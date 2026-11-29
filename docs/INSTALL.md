@@ -74,7 +74,7 @@ Everything that used to be asked in the terminal is on a page now, when you want
 | Git and GitHub | the **Git and GitHub** row of **Setup** |
 | The workspace folders and your workspace on GitHub | **Workspace** and **Settings → Workspace** ([WORKSPACE.md](WORKSPACE.md)) |
 | Skills | **Skills** ([SKILLS.md](SKILLS.md)) |
-| Your phone, or another device | **Settings → Security and sign-in → Sign in another device** |
+| Your phone, or another device | **Settings → Phones → Connect a phone** |
 | From anywhere | **Settings → Public link**, or a main computer ([HUB.md](HUB.md)) |
 
 Run `hoprig setup` again later (it is no longer a first run once the settings exist) and it takes the computer further
@@ -183,7 +183,7 @@ browser. In a terminal instead: run `claude`, type `/login`, sign in in the brow
 - **Other ways:** `hoprig setup --access tailscale` serves the page at an https address that only your own
   [Tailscale](https://tailscale.com/download) devices can open, for when you want no public sign-in page.
 
-Run `hoprig setup` any time to see the QR code again; **Settings → Security and sign-in → Sign in another device** shows one on the page.
+Run `hoprig setup` any time to see the QR code again; **Settings → Phones → Connect a phone** shows one on the page.
 
 ### Change a choice
 

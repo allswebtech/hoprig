@@ -96,7 +96,7 @@ export function strongestServed(profile, name = profile && profile.name) {
   const view = knownModelsFor(profile);
   const real = REAL.has(view.source);
   const tiers = pickTiers(real ? view : { models: [] }, typeof profile === 'object' ? profile : null);
-  if (!tiers.strongest || tiers.fell.some((f) => f.tier === 'strongest')) {
+  if (!tiers.strongest || tiers.fell.some((f) => f.tier === 'strongest' && f.to !== 'top')) {
     return { why: real ? `${name} serves no model of the strongest family (Opus or Fable), so no look starts on it`
       : `the models of ${name} have not been asked for yet (open its models once on Providers), so no look starts on it` };
   }

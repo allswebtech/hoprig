@@ -7,6 +7,8 @@
 //                                      (optional; "from=to" pairs separated by commas, * matches anything)
 //   API=messages,responses,chat,models the API shapes the endpoint answers, saved by "Test" (optional, see below)
 //   TOOLS=claude,opencode              narrows the coding tools that may use it (optional)
+//   BILLING=plan | metered             how the key is billed: a plan (a fixed price) or per use (optional; decides
+//                                      Auto mode's pay-per-use rule before the address does; absent: the address rule)
 //   SIGNIN=codex                       the sign-in Codex keeps itself (`codex login`), see "chatgpt" below
 //   CLAUDE_CODE_OAUTH_TOKEN=...        every other line is exported to the coding tool
 //
@@ -36,10 +38,13 @@ import { replaceFile } from './replacefile.mjs';
 export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 // Words that are commands (hoprig's own, and common wrapper commands), so they cannot name a profile.
 export const RESERVED = new Set([
-  'run', 'add', 'rm', 'profiles', 'serve', 'hook', 'help', 'passwd', 'service', 'doctor', 'version', 'setup', 'claude', 'auto', 'pair', 'tokens', 'machines', 'mcp', 'addons', 'router', 'router-url', 'assistant', 'link', 'join', 'public', 'pc', 'demo', 'project', 'skills', 'workspace', 'tools', 'codex', 'opencode', 'chat', 'tasks', 'gateways', 'get', 'sync', 'drop', 'field', 'ship', 'adopt', 'sessions', 'box', 'move-to-user',
+  'run', 'add', 'rm', 'profiles', 'serve', 'hook', 'help', 'passwd', 'service', 'doctor', 'version', 'setup', 'claude', 'auto', 'pair', 'tokens', 'machines', 'mcp', 'addons', 'router', 'router-url', 'assistant', 'link', 'join', 'public', 'pc', 'demo', 'project', 'skills', 'workspace', 'tools', 'codex', 'opencode', 'check', 'chat', 'tasks', 'gateways', 'get', 'sync', 'drop', 'field', 'ship', 'adopt', 'sessions', 'box', 'move-to-user',
   'x', 'start', 'stop', 'keep', 'restart', 'update', 'log', 'logs', 'open', 'status',
 ]);
-const META = new Set(['LABEL', 'PRERUN', 'MODELS', 'MAPSESSIONS', 'API', 'TOOLS', 'SIGNIN']);
+const META = new Set(['LABEL', 'PRERUN', 'MODELS', 'MAPSESSIONS', 'API', 'TOOLS', 'SIGNIN', 'BILLING']);
+/** The two words of a BILLING line. */
+export const BILLINGS = Object.freeze(['plan', 'metered']);
+const billingOf = (v) => (BILLINGS.includes(String(v || '').trim().toLowerCase()) ? String(v).trim().toLowerCase() : '');
 const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /**
  * Auth variables a profile decides, for every coding tool. They are cleared before a profile is applied, so one
@@ -99,9 +104,12 @@ const listOf = (v, known) => {
  * Pay-per-use: an Anthropic API key that goes straight to Anthropic (no address, or Anthropic's own). A key that
  * goes through a gateway (one on this computer, a proxy, another computer's gateway) is not: what it costs is the gateway's
  * business. Auto mode uses pay-per-use providers only when the owner turns that on. The one place of this rule:
- * the page gets it as `paid` on every provider.
+ * the page gets it as `paid` on every provider. A BILLING line (`billing`: plan | metered; a caller that parsed a file
+ * itself may leave it in `env`) says it first, for a key on any address; a file without one keeps the rule above.
  */
-export function isPayPerUse(env) {
+export function isPayPerUse(env, billing = env && env.BILLING) {
+  const b = billingOf(billing);
+  if (b && kindOf(env) === 'api' && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN)) return b === 'metered';
   if (kindOf(env) === 'openai') {
     // The same rule for OpenAI's own API: a key straight to it is paid; through a gateway it is not ours to say.
     if (!env.OPENAI_API_KEY) return false;
@@ -150,13 +158,13 @@ export function readOwnProfile(name) {
   for (const [k, v] of Object.entries(all)) if (!META.has(k)) env[k] = v;
   const kind = kindOf(env, all);
   return {
-    name, label: all.LABEL || DEFAULT_LABEL[kind], prerun: all.PRERUN || '', models: all.MODELS || '', mapSessions: all.MAPSESSIONS === 'on', kind, paid: isPayPerUse(env), env,
+    name, label: all.LABEL || DEFAULT_LABEL[kind], prerun: all.PRERUN || '', models: all.MODELS || '', mapSessions: all.MAPSESSIONS === 'on', billing: billingOf(all.BILLING), kind, paid: isPayPerUse(env, all.BILLING), env,
     api: listOf(all.API, API_SHAPES), tools: listOf(all.TOOLS, TOOL_IDS), signin: all.SIGNIN === 'codex' ? 'codex' : all.SIGNIN === 'claude' ? 'claude' : '',
   };
 }
 
 /** The lines of a profile that are not its environment, to write it again unchanged (rename, new model, sign-in). */
-export const metaOf = (p) => ({ label: p.label, prerun: p.prerun, models: p.models, mapSessions: p.mapSessions === true, api: p.api || [], tools: p.tools || [], signin: p.signin || '' });
+export const metaOf = (p) => ({ label: p.label, prerun: p.prerun, models: p.models, mapSessions: p.mapSessions === true, billing: p.billing || '', api: p.api || [], tools: p.tools || [], signin: p.signin || '' });
 
 /**
  * The API shapes a key provider is known to answer: its API= line, else what its kind implies (a Claude key:
@@ -269,7 +277,7 @@ export function publicProfile(p) {
 }
 
 /** Create or replace a profile. The folder is 700 and the file 600. */
-export function writeProfile(name, { label = '', prerun = '', models = '', mapSessions = false, api = [], tools = [], signin = '', env = {} } = {}) {
+export function writeProfile(name, { label = '', prerun = '', models = '', mapSessions = false, billing = '', api = [], tools = [], signin = '', env = {} } = {}) {
   if (!validName(name)) throw new Error(`"${name}" is not a usable profile name (a-z, 0-9, - and _, not a command word)`);
   for (const k of Object.keys(env)) {
     if (!KEY_RE.test(k) || META.has(k)) throw new Error(`"${k}" is not a usable variable name`);
@@ -282,6 +290,7 @@ export function writeProfile(name, { label = '', prerun = '', models = '', mapSe
   if (models) lines.push(`MODELS=${quote(models)}`);
   // Only the owner turns it on (his page or his command): what an update changes in what runs stays off until then.
   if (mapSessions === true) lines.push('MAPSESSIONS=on');
+  if (billingOf(billing)) lines.push(`BILLING=${billingOf(billing)}`);
   const apiList = listOf((api || []).join(','), API_SHAPES);
   if (apiList.length) lines.push(`API=${apiList.join(',')}`);
   const toolList = listOf((tools || []).join(','), TOOL_IDS);

@@ -62,6 +62,8 @@ test('expect waiting: a waiting session gets the words', { skip }, async () => {
 test('expect waiting: a session whose run record says it works gets nothing, with the sentence', { skip }, async () => {
   const name = await start();
   await send(name, { text: 'SLOW job' }); // the stand-in's record says "working" for 1.5 s
+  // The stand-in takes the line when its process gets to it: the next send is made only once its record says so.
+  await until('the record says working', async () => ((await card(name)) || {}).status === 'working');
   const r = await send(name, { text: 'reply two', expect: 'waiting' });
   assert.equal(r.status, 409);
   assert.equal(r.json.error, `Nothing was sent: ${name} is no longer waiting for an answer.`);

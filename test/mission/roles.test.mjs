@@ -23,8 +23,8 @@ test('the six roles ship as files and read strictly; each says what it is for, m
     assert.deepEqual(roles.get(n).allow, [...FILE_TOOLS], n);
     assert.match(roles.get(n).text, /the dashboard itself commits what you changed/, `${n} is told who commits`);
   }
-  assert.deepEqual(choiceOf(roles.get('developer')), { model: 'opus', effort: 'medium' }, 'the strong model writes code');
-  assert.deepEqual(choiceOf(roles.get('writer')), { model: 'sonnet', effort: 'low' }, 'the fast model runs and records');
+  assert.deepEqual(choiceOf(roles.get('developer')), { model: 'opus', effort: 'medium' }, 'the coder of the table writes code');
+  assert.deepEqual(choiceOf(roles.get('writer')), { model: 'sonnet', effort: 'low' }, 'the runner of the table runs and records');
   assert.deepEqual(takeOf('tester'), { role: 'tester' });
   assert.deepEqual(takeOf('ai'), { role: 'developer' });
   assert.equal(takeOf('me').role, null, 'the owner\'s own task is never a session\'s');
@@ -60,7 +60,7 @@ test('a broken role file is refused: an unknown key, a missing key, a reviewer t
   assert.throws(() => parseRole(good.replace('readonly: yes', 'readonly: yes\nsudo: yes'), 'reviewer'), /unknown key "sudo"/);
   assert.throws(() => parseRole(good.replace(/^check: .*\n/m, ''), 'reviewer'), /has no "check"/);
   assert.throws(() => parseRole(good.replace('allow: Read', 'allow: Write,Read'), 'reviewer'), /may not write/);
-  assert.throws(() => parseRole(good.replace('model-code: opus/medium', 'model-code: gpt/medium'), 'reviewer'), /model-code/);
+  assert.throws(() => parseRole(good.replace('readonly: yes', 'readonly: yes\nmodel-code: gpt/medium'), 'reviewer'), /model-code/);
   assert.throws(() => parseRole(good, 'developer'), /names another role/);
 });
 
@@ -89,4 +89,19 @@ test('a role file that allows anything but the file tools is refused by name: a 
   }
   // The file tools themselves, in any order, are a role.
   assert.deepEqual(parseRole(good.replace(/^allow: .*$/m, 'allow: Write,Read,Edit'), 'developer').allow, ['Write', 'Read', 'Edit']);
+});
+
+test('the model of a role comes from the table; a role file may still override it, and may name Fable', () => {
+  const KINDS_ = JSON.parse(fs.readFileSync(new URL('../../src/models/kinds.json', import.meta.url), 'utf8')).kinds;
+  const roles = loadRoles();
+  for (const r of roles.values()) {
+    assert.deepEqual(r.models, {}, `${r.name}: its file repeats nothing the table says`);
+    const k = KINDS_.find((x) => x.id === (r.work === 'run' ? 'runner' : 'coder'));
+    assert.equal(choiceOf(r).effort, k.effort, r.name);
+  }
+  assert.deepEqual(choiceOf(roles.get('developer'), { strongest: 'claude-opus-5-5' }), { model: 'claude-opus-5-5', effort: 'medium' }, 'a provider\'s own id where its tiers are known');
+  const good = fs.readFileSync(`${ROLES_DIR}/developer/ROLE.md`, 'utf8');
+  const over = parseRole(good.replace('readonly: no', 'readonly: no\nmodel-code: fable/high'), 'developer');
+  assert.deepEqual(choiceOf(over, { strongest: 'x-1' }), { model: 'fable', effort: 'high' }, 'an override wins');
+  assert.throws(() => parseRole(good.replace('readonly: no', 'readonly: no\nmodel-code: fable/turbo'), 'developer'), /model-code/);
 });

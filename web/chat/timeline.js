@@ -440,6 +440,8 @@ export function createTimeline(o) {
         if (ev.local && /^\s*Compacted\.?\s*$/i.test(ev.text)) return null;
         // What Claude Code answered by itself (/cost, /context): its text as it wrote it, in a box.
         if (ev.local) return add(groupOf(at), h('div.chat-item.chat-local', h('p.chat-local-head', icon('terminal', { size: 13 }), h('span', 'Claude Code')), outputView(ev.text, { cls: 'chat-local-text' })));
+        // "X is free again. This chat goes back to it when its background work has ended": with the one way to end it now.
+        if (ev.topic === 'back-wait' && o.goBack) return add(groupOf(at), h('p.chat-item.chat-note', ev.text, ' ', h('button.btn.secondary.chat-note-btn', { type: 'button', onclick: () => o.goBack() }, 'Go back now')));
         return add(groupOf(at), h(`p.chat-item.chat-note${ev.level === 'error' ? '.chat-is-err' : ''}`, ev.text));
       default:
         return null;
@@ -615,7 +617,7 @@ export function createTimeline(o) {
             live.text = b.text || '';
             paintBlock(live);
           }
-        } else if (b.kind === 'tool' && !tools.has(b.id)) this.live([{ kind: 'tool-start', id: b.id, name: b.name, title: b.title, toolKind: b.toolKind, agent: b.agent }]);
+        } else if (b.kind === 'tool' && b.name && !tools.has(b.id)) this.live([{ kind: 'tool-start', id: b.id, name: b.name, title: b.title, toolKind: b.toolKind, agent: b.agent }]);
         if (b.kind === 'tool' && Number.isFinite(b.elapsedS)) tools.get(b.id)?.progress(b.elapsedS);
       }
     },

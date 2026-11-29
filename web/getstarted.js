@@ -125,7 +125,7 @@ export function actionLabel(a) {
   if (a.kind === 'request') return a.label || 'Do it';
   if (a.kind === 'link-brain') return 'Switch on';
   // The phone step's press makes a sign-in code at once (phoneSheet): the button says so.
-  if (a.kind === 'page' && a.target === 'settings/signin-device') return 'Show a sign-in code';
+  if (a.kind === 'page' && a.target === 'settings/signin-device') return 'Connect a phone';
   return 'Open';
 }
 
@@ -165,13 +165,13 @@ function installClaude(after) {
 }
 
 /**
- * The phone step's sheet: the sign-in code of Settings → Security and sign-in (signIn of computers.js), made at once.
- * Only his press of the step's button makes a code; an address alone (#/settings/security) never does.
+ * The phone step's sheet: the code of Settings → Phones (signIn of computers.js), made at once.
+ * Only his press of the step's button makes a code; an address alone (#/settings/phones) never does.
  */
 export function phoneSheet(after) {
   let alive = true;
   // No subtitle: the line under the code says how to scan it (it was said twice).
-  return openSheet({ title: 'Sign in your phone' }, () => {
+  return openSheet({ title: 'Connect a phone' }, () => {
     const parts = signIn({ isAlive: () => alive });
     // He pressed the step's button to get the code: it is shown now, not after a second press of the same words. The
     // button then makes another code, so it says so, as a second choice: an earlier code still works once until its

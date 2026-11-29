@@ -13,8 +13,9 @@ import { copyBranch, railFits } from './rail.js';
 import { notPickable } from './deletes.js';
 import { sideFits } from './sidebar.js';
 import * as W from './words.js';
-import { VIEWS, canCompact, caps, failText, toolWord, touchScreen, turnRuns, viewChoices } from './words.js';
+import { VIEWS, canCompact, caps, failText, providerLabel, toolWord, touchScreen, turnRuns, viewChoices } from './words.js';
 import { hasKeys } from './keys.js';
+import { createPreview } from './preview.js';
 
 const phone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 599px)').matches;
 const base = (p) => String(p || '').split('/').filter(Boolean).pop() || String(p || '');
@@ -227,11 +228,14 @@ export function createHeader(o) {
     railBtn);
   // Wide: the more menu. A phone: the one menu, the same sheet the title opens.
   const moreBtn = h('button.btn.icon.ghost.chat-morebtn', { type: 'button', title: 'More for this session', 'aria-label': 'More for this session', onclick: () => (phone() ? phoneMenu() : more()) }, icon('moreV'));
+  // Preview: starts the project's site and opens it, and checks how it came out (preview.js). On a phone too: one button.
+  const preview = o.preview ? createPreview(o.preview) : null;
   const el = h('header.chat-bar',
     o.way && h('a.btn.ghost.chatback', { href: o.way.hash, 'aria-label': `Back to ${o.way.label}`, title: `Back to ${o.way.label}` }, icon('back'), h('span.chatback-label', o.way.label)),
     sideBtn, homeBtn,
     h('div.chat-head', h('div.chat-h1row', titleH1, caretBtn), h('div.chat-sub', toolSlot, stateSlot, folderLabel, provBtn)),
     tbtns,
+    preview && preview.el,
     moreBtn);
 
   const saveTitle = async (text) => {
@@ -328,6 +332,7 @@ export function createHeader(o) {
     if (pick && pick !== now) o.view.set(pick);
   }
 
+  const BACK = '@back'; // the menu's first row while the way back waits for background work
   async function providerMenu() {
     // Only the providers that serve the chat's coding tool: a conversation stays in its tool.
     const tool = (v.engine && v.engine.id) || 'claude';
@@ -337,12 +342,13 @@ export function createHeader(o) {
     const pick = await chooseSheet({
       title: 'Continue on…',
       subtitle: `${(v.engine && v.engine.label) || 'Claude Code'} goes on with the same conversation on the provider you choose, from the next message.`,
-      items: profiles.map((p) => ({
+      items: [...(v.backWait ? [{ value: BACK, label: `Go back to ${v.backWait.label} now`, sub: `Ends ${v.backWait.work}`, icon: 'user' }] : []), ...profiles.map((p) => ({
         value: p.name, label: p.label, icon: profileIcon(p),
         sub: [p.virtual ? null : kindLabel(p), profileState(p).text, usageWords(p)].filter(Boolean).join(' · '),
         current: p.name === cur, disabled: p.name === cur,
-      })),
+      }))],
     });
+    if (pick === BACK) return o.act.moveTo(v.backWait ? v.backWait.name : 'auto', v.backWait ? v.backWait.label : 'Auto'); // the server refuses with the list; the page asks, then ends it
     if (pick && pick !== cur) o.act.moveTo(pick, (profiles.find((p) => p.name === pick) || {}).label || pick);
   }
 
@@ -419,7 +425,7 @@ export function createHeader(o) {
         railBtn.title = word;
         railBtn.setAttribute('aria-label', word);
       }
-      fill(provLabel, v.profile ? v.profile.label : '…');
+      fill(provLabel, providerLabel(v));
       fill(toolSlot, toolBadge(v.engine && v.engine.id));
       provBtn.setAttribute('aria-label', `Provider ${v.profile ? v.profile.label : ''}: move to another`);
     },

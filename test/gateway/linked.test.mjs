@@ -143,8 +143,10 @@ test('a linked computer\'s gateway: listed, used with one click, streamed throug
   const mine = gw.writes.slice(wrote);
   const t0 = mine.length ? mine[0].at : r.chunks[0].at;
   assert.ok(mine.some((w) => w.what === 'the reader has the first part'), `streamed through both dashboards: ${r.chunks.length} chunk(s) arrived at ${r.chunks.map((c) => `+${c.at - t0} ms (${Buffer.byteLength(c.text)} bytes)`).join(', ')}; the gateway wrote ${mine.map((w) => `${w.what} at +${w.at - t0} ms`).join(', ') || 'nothing recorded'}`);
-  const seen = gw.seen.slice(before);
-  assert.equal(seen.length, 1);
+  // Only the messages are counted: the dashboard's own look at a gateway that runs (GET /health, on its own schedule) comes
+  // whenever its turn is, and is no part of what Claude Code sent.
+  const seen = gw.seen.slice(before).filter((x) => x.url.startsWith('/v1/messages'));
+  assert.equal(seen.length, 1, JSON.stringify(gw.seen.slice(before).map((x) => [x.method, x.url])));
   assert.equal(seen[0].headers.authorization, `Bearer ${GW_KEY}`);
   assert.equal(JSON.stringify(seen[0].headers).includes('hop_'), false, 'neither the gateway key nor a machine token reaches the gateway');
   const wrong = await stream(`http://127.0.0.1:${a.port}/gateway/m/b/trouteai/v1/messages`, { headers: { authorization: `Bearer hop_gw_${'z'.repeat(43)}` }, body: '{}' });

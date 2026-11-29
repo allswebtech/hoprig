@@ -143,6 +143,7 @@ test('another subscription is never used by the router: Claude Code hears "limit
   assert.equal(gateway.seen.length, 0, 'the API account is not used while a subscription comes before it');
   assert.ok(!everything().includes('sk-ant-oat01-second'), 'the second subscription\'s token never leaves the router');
   assert.match(lines[0], /sub:429 \(continue as sub2\)$/);
+  assert.equal((await import('../src/routerstate.mjs')).handoffSince(SID, Date.now() - 60_000)?.to, 'sub2', 'the hand-off is written down for an App chat, which has no launcher');
   // Asked again while sub is known to be at its limit: not even tried, and the answer is one Claude Code does not retry.
   anthropic.seen.length = 0;
   r = await fetch(`${base}/as/sub/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer sk-ant-oat01-login' }, body: '{"model":"m","messages":[]}' });

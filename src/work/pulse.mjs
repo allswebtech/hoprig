@@ -21,6 +21,9 @@ import { folderChoices, projectsByName } from './folders.mjs';
 import { cutter, endedWorkflows, finishedWorkflows, transcriptTokens, workflowsOf } from './pulsefiles.mjs';
 import { RUN_FILE_RE, readRun, runsDir, tokensOf, writerId } from './runs.mjs';
 import { partsOf } from '../models/parts.mjs';
+import { listMissions } from '../mission/file.mjs';
+import { loadRoles } from '../mission/roles.mjs';
+import { keepNew, missionRecords, runRecords } from './use.mjs';
 
 export const REASON_MAX = 80;
 // One formatter for every count: toLocaleString makes a new one at each call, which over thousands of units held the
@@ -46,7 +49,7 @@ export async function partsByItem(o = {}) {
   return m;
 }
 
-const TIER_ORDER = ['fast', 'strong', 'strongest', 'other'];
+const TIER_ORDER = ['fast', 'strong', 'strongest', 'top', 'other'];
 /**
  * A plan's "Who did what": its tasks' runs summed per tier, and per task the models that worked on it (the lead's
  * first). `tasks`: the plan's tasks in its order ([{ id, title }]); `byItem`: partsByItem's map. → { lead: null,
@@ -149,6 +152,19 @@ async function runsOf(place, cut) {
   return out;
 }
 const RUNS_MAX = 1000;
+
+/**
+ * Keep what finished work cost (use.mjs: work-use.jsonl, this computer only): the mission tasks that ended and the Work
+ * runs no mission owns. Each id is kept once, so this may be called at every look. → how many records were written.
+ */
+export async function syncUse(place) {
+  if (!place) return 0;
+  const { missions } = listMissions(place);
+  const roles = loadRoles();
+  const owned = new Set(missions.flatMap((m) => m.tasks.flatMap((t) => (t.runs || []).map((r) => r.id))));
+  const runs = await runsOf(place, cutter());
+  return keepNew([...missionRecords(missions, (role) => (roles.get(role) || {}).work), ...runRecords(runs, owned)]);
+}
 
 /**
  * Everything there is to follow, as units. o: { place (Work's, or null), cfg, alive (a stand-in, tests), since (ms: the

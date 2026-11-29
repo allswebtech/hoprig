@@ -397,10 +397,21 @@ export function hookAllowed(chat, what, toolId = null) {
   return true;
 }
 
-/** Every open ask is closed (the turn ended, the process stopped). */
-export function cancelAsks(chat) {
-  for (const r of chat.pending.keys()) chat.push({ kind: 'ask-closed', request: r, outcome: 'cancelled' });
-  chat.pending.clear();
-  for (const h of chat.held.values()) clearTimeout(h.timer);
-  chat.held.clear();
+/**
+ * Every open ask is closed (the process stopped). At a turn's end (`turnEnd`) the question of a background agent that
+ * still runs stays: it belongs to the agent, not to the turn, and Claude Code goes on waiting for its answer (a
+ * cancelled one is never answered, so the agent would hang for good and count as running for good).
+ */
+export function cancelAsks(chat, { turnEnd = false } = {}) {
+  const stays = (ev) => turnEnd && !!ev && !!ev.agentTask && !!chat.tasks && chat.tasks.get(ev.agentTask)?.status === 'running';
+  for (const [r, ev] of [...chat.pending]) {
+    if (stays(ev)) continue;
+    chat.push({ kind: 'ask-closed', request: r, outcome: 'cancelled' });
+    chat.pending.delete(r);
+  }
+  for (const [r, h] of [...chat.held]) {
+    if (stays(h.ev)) continue;
+    clearTimeout(h.timer);
+    chat.held.delete(r);
+  }
 }

@@ -30,7 +30,7 @@ import { createTermPane } from './termpane.js';
 import { follow } from './stream.js';
 import { createTimeline } from './timeline.js';
 import { opensAsChat } from './start.js';
-import { backWords, beforeState, billed, canCompact, caps as capsOf, chatState, failText, goneWords, liveWords, planModes, toolWord, turnRuns, viewChoices } from './words.js';
+import { backWords, beforeState, billed, canCompact, caps as capsOf, chatState, failText, goBackSheet, goneWords, liveWords, planModes, toolWord, turnRuns, viewChoices } from './words.js';
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -160,11 +160,17 @@ function viewChat({ sub }) {
         toast(failText(e), { from: e, kind: 'error' });
       }
     },
-    async moveTo(name, label) {
+    async moveTo(name, label, { end = false } = {}) {
       try {
-        await api(`${A}/provider`, { profile: name });
-        toast(`The next message goes to ${label}`);
+        const r = await api(`${A}/provider`, { profile: name, ...(end ? { end: true } : {}) });
+        toast(r && r.ended ? `Moved. You ended ${r.ended}` : `The next message goes to ${label}`);
       } catch (e) {
+        // Background work runs in the process that ends: named first, ended only on his yes (the server refused with its list).
+        if (e && e.code === 'background' && !end) {
+          const way = !!(v && v.backWait && v.backWait.name === name); // only a move to the waiting provider is the way back
+          if (await confirmSheet(goBackSheet(label, e.data && e.data.tasks, way))) return act.moveTo(name, label, { end: true });
+          return;
+        }
         toast(failText(e), { from: e, kind: 'error' });
       }
     },
@@ -224,7 +230,7 @@ function viewChat({ sub }) {
       header.paintSide();
     },
   };
-  const header = createHeader({ A, way: inWindow === null ? null : way, act, view, rail: railCtl, side: sideCtl });
+  const header = createHeader({ A, way: inWindow === null ? null : way, act, view, rail: railCtl, side: sideCtl, preview: { id, put: (t) => composer.putBack(t) } });
   const notes = h('div.chat-notes'); // a terminal runs it, a limit
   const conn = h('div.chat-conn'); // the connection
   const scroll = h('div.chat-scroll', { role: 'region', 'aria-label': 'Conversation', tabindex: '-1' });
@@ -233,7 +239,7 @@ function viewChat({ sub }) {
   const canRewind = () => !!(v && (caps().rewind || caps().fork) && !v.terminal);
   const canFork = () => !!caps().fork;
   const timeline = createTimeline({
-    scroll, A, cwd: () => (v ? v.cwd : ''), stopTask: act.stopTask, after: () => store.refresh(), who: () => toolWord(v), provider: () => (v ? { profile: v.profile || null, tool: v.engine && v.engine.id, remote: !!machine.current } : null), canStopTask: () => !v || caps().stopTask !== false,
+    scroll, A, cwd: () => (v ? v.cwd : ''), stopTask: act.stopTask, goBack: () => (v && v.backWait ? act.moveTo(v.backWait.name, v.backWait.label) : toast('Nothing waits any more')), after: () => store.refresh(), who: () => toolWord(v), provider: () => (v ? { profile: v.profile || null, tool: v.engine && v.engine.id, remote: !!machine.current } : null), canStopTask: () => !v || caps().stopTask !== false,
     modes: () => planModes(v), // a plan's answers: auto mode only once the session showed it has it
     // The jump-down button says the step while a turn runs (Thinking, Writing, Running) and where an OK waits.
     down: () => {

@@ -25,6 +25,7 @@ import {
   add, ago, api, at, btn, speedWords, confirmSheet, copyText, fill, h, insecure, isPaid, kindLabel, link, machine, openSheet, profileState, promptSheet,
   servesClaude, clockAt, startOrder, subscriptionsNote, toast, toolsText, until,
 } from './lib.js';
+import { presetChips, presetSheet } from './addsheet.js';
 import { gatewayPageLink, gatewaysPanel, programFacts, setupBlock } from './gateways.js';
 import { viewTrouteai } from './trouteai.js';
 import { ownBackupPanel, ownEndpointPanel, ownNote } from './ownendpoint.js';
@@ -118,6 +119,12 @@ export const PAY_PER_USE_HELP = 'API keys billed for every use, and a Claude sig
  * (src/autoswitch.mjs usableOrder), so its row says so instead of "Available".
  */
 export const leftOut = (p, payPerUse) => !payPerUse && isPaid(p);
+/**
+ * A provider billed by use that works ("Available") but is outside Auto mode's order while the switch is off: Auto mode
+ * does not use it, and its row says so in the words of a left-out row. Its group does not change; a provider that needs
+ * something else first (a sign-in, a limit) keeps saying that.
+ */
+export const unusedByAuto = (p, autoOn, payPerUse, ps) => !!autoOn && leftOut(p, payPerUse) && ps.key === 'free';
 // Left out: the kind of a billed sign-in says "billed by use" already, so its row says it once.
 const stateWords = (p, payPerUse) =>
   !leftOut(p, payPerUse) ? profileState(p).text
@@ -146,14 +153,17 @@ export const autoToast = (a, on, r = {}) =>
  * "At a limit": stop and ask (the default) or carry on with the next one (Auto mode), on the Providers page itself: the
  * two choices, how it works, the order, and Advanced. `onSaved(auto)` tells the page.
  */
-function limitBody(start, accounts, onSaved) {
+function limitBody(start, accounts, onSaved, startWhy = null) {
   let auto = start;
+  let why = startWhy;
   const box = h('div.limitsheet');
   const mark = savedMark();
   const save = async (patch) => {
     try {
       await api('/api/settings', { autoSwitch: patch });
-      auto = (await api('/api/settings')).autoSwitch;
+      const got = await api('/api/settings');
+      auto = got.autoSwitch;
+      why = got.autoWhy || null;
       onSaved(auto);
       draw(true);
     } catch (e) {
@@ -190,14 +200,16 @@ function limitBody(start, accounts, onSaved) {
       flash ? mark : null,
       fold('auto-how', 'How it works',
         h('ul.howlist',
+          auto.mode === 'chooses' ? h('li', 'Hoprig chooses at the start of work, when a conversation has paused, and before a limit at the end of a reply, so that the cache is kept.') : null,
           h('li', 'On an API provider the session goes on without stopping.'),
           h('li', 'On another subscription, Claude Code restarts on that provider and carries on with the same conversation.'),
-          h('li', 'Providers lower in the order are used only while the ones above are at their limit.'),
+          auto.mode === 'order' ? h('li', 'Providers lower in the order are used only while the ones above are at their limit.') : null,
           h('li', 'While Auto mode\'s provider is slow or refusing, a new session starts on another provider that is free of charge and signed in, also one not in this order.'),
           h('li', 'An API key straight to Anthropic costs money for every use; Auto mode uses one only when you allow it.'),
           h('li', 'Auto mode and plan usage work with Claude Code only: an OpenCode session is never moved by itself. Tia starts an OpenCode session in the App when you name it, and every OK of one comes to you.')),
         subscriptionsNote(rows.map((n) => accounts.find((p) => p.name === n)))),
       choice === 'carry' ? [
+        autoModeBlock(auto.mode, why && why.sentence, (v) => save({ mode: v })),
         h('div.field-label', 'Order of providers'),
         rows.length ? list : h('p.muted', accounts.length ? 'No provider takes part yet: open a provider and turn on "Use in Auto mode".' : 'Add a provider first.'),
         toggle('Also use pay-per-use providers', auto.payPerUse === true, (v) => save({ payPerUse: v }),
@@ -209,6 +221,16 @@ function limitBody(start, accounts, onSaved) {
   }
   draw();
   return box;
+}
+
+/**
+ * While the switch is on: ONE choice of two, "Hoprig chooses" or "My order", and under it the one sentence that says
+ * why the provider in use was chosen (src/autoswitch.mjs autoWhy; none to say without an order). `pick(mode)` saves.
+ */
+export function autoModeBlock(mode, sentence, pick) {
+  return h('div.modechoice',
+    radioCards('auto-mode', [{ value: 'chooses', title: 'Hoprig chooses' }, { value: 'order', title: 'My order' }], mode, pick),
+    sentence ? h('p.mode-why', sentence) : null);
 }
 
 /** Advanced: sessions started on one fixed account while Auto mode is on. */
@@ -248,7 +270,7 @@ function accountRow(a, place, autoOn, signIn, another, own = null, payPerUse = f
   const page = link(`#/providers/${encodeURIComponent(a.name)}`);
   const button = rowButton(a, Boolean(signIn), usesStoredLogin(a));
   const plan = planWord(a);
-  const sub = off ? stateWords(a, false) : ps.text;
+  const sub = off || unusedByAuto(a, autoOn, payPerUse, ps) ? stateWords(a, false) : ps.text;
   const extra = [remoteText(a), a.kind === 'api' && a.viaGateway && ps.key === 'free' ? 'billed by your gateway' : null].filter(Boolean).join(' · ');
   const slow = a.speed && ['slow', 'refusing'].includes(a.speed.verdict) ? speedWords(a.speed) : null;
   const press = (fn) => (e) => { e.stopPropagation(); fn(a); };
@@ -383,7 +405,7 @@ function viewAccounts({ frame, sub, query }) {
     auto = settings.autoSwitch;
     // The limit rule is on the list itself, open, no press away: after the answer to who can work, because it decides
     // what the numbers on the rows mean. Wide, it is the first card of the right-hand column.
-    const limit = data.accounts.length ? panel({ id: 'at-limit', icon: 'zap', title: 'When an account reaches its limit' }, limitBody(auto, data.accounts.filter(servesClaude), () => store.refresh())) : null;
+    const limit = data.accounts.length ? panel({ id: 'at-limit', icon: 'zap', title: 'When an account reaches its limit' }, limitBody(auto, data.accounts.filter(servesClaude), () => store.refresh(), settings.autoWhy)) : null;
     paint();
     fill(body,
       h('div.prov-grid',
@@ -792,7 +814,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
   openSheet(signIn ? { title: another ? `Sign in to ${signIn.label} with another account` : `Sign in again to ${signIn.label}`, subtitle: 'With the Claude account this provider uses. Until the code is accepted, nothing changes.' } : { title: 'Add provider', subtitle: 'Choose what you want to add' }, (close) => {
     const panel = h('div.wizard');
     const finish = (text) => {
-      toast(text);
+      if (text) toast(text);
       cleanup = null;
       close(true);
       done();
@@ -801,8 +823,9 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       fill(panel,
         h('div.choice-list',
           choice('user', 'Claude subscription', 'Another Claude Pro or Max account. You sign in through a link; nothing to install.', () => subscription()),
-          choice('key', 'Claude API key', 'A key from console.anthropic.com, or a gateway that speaks Claude\'s API.', () => apiForm({ via: 'api' })),
-          choice('key', 'OpenAI API key', 'For OpenCode: a key from platform.openai.com, or a service that speaks OpenAI\'s API.', () => apiForm({ via: 'openai' })),
+          // The ready providers (web/addsheet.js): one chip each; a chip opens its own small sheet.
+          presetChips(data, (p) => presetSheet(p, { panel, back, finish, close, openai: () => { const o = otherProvidersChoice(gateways()); return o ? (o.pick ? pickGateway() : viaGateway(o.id)) : null; } })),
+          choice('key', 'Key or address', 'Anthropic, OpenAI, or any address that speaks their API.', () => apiForm({ via: 'key' })),
           // Only while Codex is offered (src/codetools/offered.mjs): the server sends its defaults then.
           data.defaults && data.defaults.codex ? choice('user', 'Codex sign-in', 'The ChatGPT account Codex signs in to on this computer. For Codex only.', () => codexSignin()) : null,
           otherProviders()),
@@ -916,10 +939,21 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
     }
 
     // `gw`: the gateway this key is for (via is then its id).
+    // via 'key': one row for both. An sk-ant- key starts on Anthropic's address and another key on OpenAI's (until the
+    // address is typed over); the address decides at "Find models": OpenAI's own host is OpenAI's API, any other is Claude's shape.
     function apiForm({ via, gw = null, baseUrl: fixedBase = null, intro = null }) {
-      const d = gw ? gw.defaults : via === 'openai' ? data.defaults.openai || { name: 'openai', label: 'OpenAI API', baseUrl: 'https://api.openai.com' } : data.defaults.api;
+      const merged = via === 'key';
+      if (merged) via = 'api';
+      const dApi = data.defaults.api;
+      const dOpenai = data.defaults.openai || { name: 'openai', label: 'OpenAI API', baseUrl: 'https://api.openai.com' };
+      const d = gw ? gw.defaults : via === 'openai' ? dOpenai : dApi;
       const baseUrl = h('input.field.mono', { type: 'url', value: fixedBase || d.baseUrl, autocapitalize: 'off', spellcheck: 'false' });
-      const key = h('input.field.mono', { type: 'password', placeholder: gw ? `The key you created in ${gw.title}` : via === 'openai' ? 'sk-…' : 'sk-ant-…', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+      const key = h('input.field.mono', { type: 'password', placeholder: gw ? `The key you created in ${gw.title}` : merged ? 'sk-ant-… or sk-…' : via === 'openai' ? 'sk-…' : 'sk-ant-…', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+      if (merged) {
+        let typed = false;
+        baseUrl.addEventListener('input', () => { typed = true; });
+        key.addEventListener('input', () => { if (!typed) baseUrl.value = key.value.trim() && !/^sk-ant-/.test(key.value.trim()) ? dOpenai.baseUrl : dApi.baseUrl; });
+      }
       const name = h('input.field.mono', { value: d.name, autocapitalize: 'off', spellcheck: 'false', maxlength: 32 });
       const label = h('input.field', { value: d.label, maxlength: 60 });
       const find = h('button.btn.primary.block', { type: 'button' }, h('span', 'Find models'));
@@ -928,20 +962,31 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
         find.disabled = true;
         fill(out, busy('Asking the service for its models…'));
         try {
+          if (merged) {
+            let host = '';
+            try { host = new URL(baseUrl.value).hostname; } catch { /* the server says what is wrong with the address */ }
+            const was = via;
+            via = host === 'api.openai.com' ? 'openai' : 'api';
+            if (via !== was) {
+              if (name.value === dApi.name) name.value = dOpenai.name;
+              if (label.value === dApi.label) label.value = dOpenai.label;
+            }
+          }
           const probe = await api(A('/probe'), { baseUrl: baseUrl.value, key: key.value, ...(via === 'openai' ? { via } : {}) });
           key.value = ''; // sent once; it stays on the computer from here
-          fill(panel, back(), h('div.picked-value', icon('key', { size: 18 }), h('span', probe.baseUrl), btn('small ghost', { label: 'Change', onclick: () => apiForm({ via, gw, baseUrl: fixedBase, intro }) })), out);
+          fill(panel, back(), h('div.picked-value', icon('key', { size: 18 }), h('span', probe.baseUrl), btn('small ghost', { label: 'Change', onclick: () => apiForm({ via: merged ? 'key' : via, gw, baseUrl: fixedBase, intro }) })), out);
           modelStep(probe, { via, name, label, out, find });
         } catch (e) {
           fill(out, errorBox(e));
           find.disabled = false;
         }
       });
+      const addrRow = field('Address of the API', baseUrl, gw ? `${gw.title} on this computer. Change it only if you moved ${gw.title}.` : merged ? 'Leave it for a key from console.anthropic.com or platform.openai.com; change it for any other address that speaks their API.' : via === 'openai' ? 'Leave it for a key from platform.openai.com; change it for a service that speaks OpenAI\'s API.' : 'Leave it for a key from console.anthropic.com; change it for a gateway.');
+      const warnRow = insecure() ? h('div.banner.warn', icon('lock', { size: 18 }), h('span', 'This page is not encrypted: the key would travel over the network in plain text. Use it only on a network you trust, or ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); terminalWay(); } }, 'use the terminal instead'), '.')) : null;
+      const keyRow = field('API key', key, 'Sent to the computer once, checked, and kept only in its provider file there.');
       fill(panel, back(),
         intro,
-        field('Address of the API', baseUrl, gw ? `${gw.title} on this computer. Change it only if you moved ${gw.title}.` : via === 'openai' ? 'Leave it for a key from platform.openai.com; change it for a service that speaks OpenAI\'s API.' : 'Leave it for a key from console.anthropic.com; change it for a gateway.'),
-        insecure() ? h('div.banner.warn', icon('lock', { size: 18 }), h('span', 'This page is not encrypted: the key would travel over the network in plain text. Use it only on a network you trust, or ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); terminalWay(); } }, 'use the terminal instead'), '.')) : null,
-        field('API key', key, 'Sent to the computer once, checked, and kept only in its provider file there.'),
+        ...(merged ? [keyRow, addrRow, warnRow] : [addrRow, warnRow, keyRow]),
         h('details.adv', h('summary', 'Names'), field('Short name', name, 'Used on the command line.'), field('Name to show', label)),
         find, out);
     }

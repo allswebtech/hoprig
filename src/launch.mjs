@@ -6,7 +6,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getAutoSwitch, leftOutOfOrder, limitedProfiles, markLimited, nextProfile, parseResets, preferredAvailable, usableOrder } from './autoswitch.mjs';
+import { getAutoSwitch, leftOutOfOrder, markLimited, nextProfile, parseResets, preferredAvailable, unavailableProfiles, usableOrder } from './autoswitch.mjs';
 import { claudeLoginStatus, claudeVersionQuick } from './claudecode.mjs';
 import { WALL_MATCHER, handsOffOffered } from './handsoff.mjs';
 import { loadConfig, sessionArgs } from './config.mjs';
@@ -19,7 +19,9 @@ import { hasConversation, isSessionId } from './sessions.mjs';
 import { refuseIfHeld } from './held.mjs';
 import { endRun, removeLocked, settleInput } from './typinglock.mjs';
 import { compareVersions } from './setup/system.mjs';
-import { AUTO, autoIdentity, ensureRouter, nothingUsableLine } from './router.mjs';
+import { AUTO, autoIdentityChosen, ensureRouter, nothingUsableLine } from './router.mjs';
+import { autoMove, terminalStep } from './router/back.mjs';
+export { autoMove };
 import { providerName } from './operator/detect/util.mjs';
 import { mapEnv, mapSettings, sessionMap } from './providers/sessionmap.mjs';
 import { resolveWindowsBin, windowsSpawnPlan } from './winspawn.mjs';
@@ -36,15 +38,15 @@ import { revokeSessionKeys } from './hubprov/localkeys.mjs';
  */
 export async function autoIdentityFor({ loginStatus = claudeLoginStatus, names = usableOrder() } = {}) {
   const profiles = listProfiles();
-  const limited = limitedProfiles();
-  const identity = autoIdentity(names, profiles, limited);
+  const limited = unavailableProfiles();
+  const identity = autoIdentityChosen(names, profiles, limited);
   // Claude Code refuses to send anything while its stored login is expired, whatever the router could do. So
   // when nobody is logged in, run as another account of the order: a subscription token, else an API account.
   // The check reads the default folder's sign-in: a provider with a folder of its own keeps its own, so it is not asked.
   if (!identity || identity.kind !== 'login' || ownFolder(identity)) return identity;
   const status = await loginStatus().catch(() => ({ loggedIn: null }));
   if (status.loggedIn !== false) return identity;
-  const other = autoIdentity(names, profiles, limited, [identity.name]);
+  const other = autoIdentityChosen(names, profiles, limited, [identity.name]);
   if (!other) return identity;
   console.error(`hoprig: nobody is logged in to Claude Code on this computer (run: claude auth login). Auto mode runs as "${providerName(other.name, other.label)}" meanwhile.`);
   return other;
@@ -63,22 +65,6 @@ export async function autoProfile({ loginStatus = claudeLoginStatus } = {}) {
     name: AUTO, label: `Auto: ${names.join(' → ')}`, kind: 'auto', prerun: '', models: '', router: true, identity: identity.name,
     env: { ...identity.env, ANTHROPIC_BASE_URL: `${url}/as/${identity.name}` },
   };
-}
-
-/**
- * In an Auto session that runs as `current`: the subscription Claude Code should be restarted as, or null.
- * `why` "limit": the current account cannot serve any more and another subscription comes next in the order.
- * `why` "return": a reply just ended and a more preferred subscription is free again.
- */
-export function autoMove(current, why) {
-  const profiles = listProfiles();
-  const names = usableOrder();
-  const limited = limitedProfiles();
-  const best = autoIdentity(names, profiles, limited);
-  if (!best || best.name === current || best.name in limited) return null;
-  if (why === 'limit') return current in limited ? best.name : null;
-  const at = (n) => (names.indexOf(n) < 0 ? Infinity : names.indexOf(n));
-  return at(best.name) < at(current) ? best.name : null;
 }
 
 const profileNamed = async (name) => (name === AUTO ? autoProfile() : readProfile(name));
@@ -511,6 +497,7 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
     let auto = null; // { to, why } once we decided to move the session
     let seenLimit = 0;
     let seenStop = 0;
+    const seen = { limit: 0, stop: 0 }; // what the Auto look has answered (router/back.mjs terminalStep)
     let killTimer = null;
     const stopForMove = (to, why) => {
       auto = { to, why };
@@ -527,13 +514,8 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
         if (++ticks % 20 === 0) ensureRouter().catch(() => {});
         const run = readRun(file);
         if (!run || !interactive || !run.sessionId) return;
-        if (run.limit && run.limit.at !== seenLimit) {
-          seenLimit = run.limit.at;
-          if (autoMove(profile.identity, 'limit')) stopForMove(AUTO, 'limit');
-        } else if (run.stopAt && run.stopAt !== seenStop) {
-          seenStop = run.stopAt;
-          if (autoMove(profile.identity, 'return')) stopForMove(AUTO, 'return');
-        }
+        const step = terminalStep(run, seen, profile.identity);
+        if (step) stopForMove(AUTO, step);
         return;
       }
       const run = readRun(file);

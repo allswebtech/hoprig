@@ -1,0 +1,12 @@
+{
+  "rememberMinutes": 60,
+  "errorTextMax": 65536,
+  "rows": [
+    { "name": "toolong", "words": ["prompt is too long", "context length", "maximum context", "input length and `max_tokens` exceed", "input length and max_tokens exceed"] },
+    { "name": "signature", "words": ["signature", "thinking", "reasoning_content", "redacted_thinking"] },
+    { "name": "beta", "words": ["anthropic-beta", "beta", "unsupported header"] },
+    { "name": "cachettl", "words": ["ttl", "cache_control"] }
+  ],
+  "keepBeta": ["oauth-", "claude-code-", "interleaved-thinking-", "fine-grained-tool-streaming-"],
+  "steps": { "signature": ["signature:1", "signature:2"], "beta": ["beta"], "cachettl": ["cachettl:1", "cachettl:2"] }
+}

@@ -157,8 +157,9 @@ page's own route, so the dashboard checks her as it checks the page:
 **"Do the cart fix in the shop project"**, typed or spoken: she finds the project (asking only when two fit, and
 never guessing one that is not in the workspace), finds or adds the task, writes the brief (what to do, where, what
 done means, what the session must not do) and picks the model and effort by the kind of work, as the working rules
-say: mechanical work on the fast model at low effort, code on the strong one at medium, a defect whose cause is not
-known on the strongest at high. The provider is one she may use (Settings → Tia), as for any session she starts.
+say (one table, the same one Lead and missions read): mechanical work on Sonnet at low effort, code on Opus at medium,
+a defect whose cause is not known on Fable at high (Opus where the provider has no Fable); the card names a model the
+provider has. The provider is one she may use (Settings → Tia), as for any session she starts.
 One card shows the task, the project and folder, the brief as it will be sent, the provider, the model and the
 effort; your yes starts exactly that (the "Do it" start above, with that brief kept on the task), and a task that
 changed after the card was made starts nothing. The session is yours, not hers: every OK it asks for comes to you,
@@ -547,8 +548,8 @@ project's default branch (your checkout must stand on it), in the mode that asks
   never a session's: it is in the mission as yours, and the mission waits for it.
   A plan's task for the reviewer is not a session either: every task of a mission is reviewed after its work; it
   is yours to close. A role is a file of the product (`roles/<name>/ROLE.md`): what it is for, what it may touch, the model
-  and effort for its kind of work (writing and checking code: the strong model at medium effort; running and recording:
-  the fast model at low effort), the tools its session has, and how its result is
+  and effort for its kind of work (from the one model table unless the file names its own: writing and checking code on Opus at medium effort; running
+  and recording on Sonnet at low effort), the tools its session has, and how its result is
   checked.
   **A session of hers has the file tools only**: Read, Glob and Grep to look, Edit and Write to change (a reviewer
   has only the first three). It has no shell, no git, nothing that reaches the network, no tool server and no helper
@@ -604,6 +605,8 @@ writer and the researcher, every named file is on the branch and changed (a brie
 writes them, passes when the branch changed documentation or plain text by its ending alone — so code placed under a
 docs/ folder does not count — and the review judges which). A check that
 does not pass gives the task one fix session with what failed; failed twice, the task is yours.
+
+For a code task the check also reads what the branch added: to-do marks and debug lines, a key or token, a block copied from elsewhere in the project, and the dependencies it adds ([CHECK.md](CHECK.md)). A task with a failed line does not pass; the words name the file and line, never the value of a key.
 
 **The review.** A task whose check passed is read by a **reviewer** session (the reviewer role: it may read and run
 git's reads, never write) on the same branch. Its answer ends in one line, `{"verdict":"pass"}` or

@@ -36,7 +36,7 @@ test('in the real box: a need folder with nothing denied is read; one with denie
     hidden: path.join(w.parts, 'hidden', 'x.txt'), // denied by the need's own .claude rules
     private: path.join(w.parts, 'ai-ignore-dir', 'secret.txt'), // a private folder
   };
-  fs.writeFileSync(path.join(tree, 'check.cjs'), `const fs = require('fs');\nconst f = ${JSON.stringify(files)};\nconst seen = {};\nfor (const [k, p] of Object.entries(f)) { try { seen[k] = fs.readFileSync(p, 'utf8').trim(); } catch (e) { seen[k] = e.code; } }\nconsole.log(JSON.stringify(seen));\nprocess.exit(seen.blog === 'blog' && seen.parts === 'ENOENT' && seen.hidden === 'ENOENT' && seen.private === 'ENOENT' ? 0 : 9);\n`);
+  fs.writeFileSync(path.join(tree, 'check.cjs'), `const fs = require('fs');\nconst f = ${JSON.stringify(files)};\nconst seen = {};\nfor (const [k, p] of Object.entries(f)) { try { seen[k] = fs.readFileSync(p, 'utf8').trim(); } catch (e) { seen[k] = e.code; } }\nconsole.log(JSON.stringify(seen)) /* hoprig-check-ok */;\nprocess.exit(seen.blog === 'blog' && seen.parts === 'ENOENT' && seen.hidden === 'ENOENT' && seen.private === 'ENOENT' ? 0 : 9);\n`);
   git(tree, 'add', '-A');
   git(tree, 'commit', '-qm', 'the task');
   const g = await gate({ check: 'tests', top: fs.realpathSync(top), tree: fs.realpathSync(tree), base, branch: 'work/needs', brief: 'Files: check.cjs', test: [process.execPath, 'check.cjs'], box: box() });

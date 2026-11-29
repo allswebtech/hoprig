@@ -52,7 +52,7 @@ export async function demoWork(projects) {
   const sub = path.join(dir, CONVERSATION, 'subagents');
   fs.mkdirSync(sub, { recursive: true });
   fs.writeFileSync(path.join(dir, `${CONVERSATION}.jsonl`), `${line(null, 'lead-1', 'claude-opus-5-5', [2400, 1900, 186000], started + 36 * 60_000)}\n`);
-  fs.writeFileSync(path.join(sub, 'agent-runner1.jsonl'), `${line('hoprig-runner', 'run-1', 'claude-haiku-5-5', [9100, 1400, 52000], started + 9 * 60_000)}\n`);
-  fs.writeFileSync(path.join(sub, 'agent-coder1.jsonl'), `${line('hoprig-coder', 'code-1', 'claude-sonnet-5-5', [14800, 6200, 98000], started + 24 * 60_000)}\n`);
-  fs.writeFileSync(path.join(sub, 'agent-thinker1.jsonl'), `${line('hoprig-thinker', 'think-1', 'claude-opus-5-5', [3900, 2100, 41000], started + 31 * 60_000)}\n`);
+  fs.writeFileSync(path.join(sub, 'agent-runner1.jsonl'), `${line('hoprig-runner', 'run-1', 'claude-sonnet-5-5', [9100, 1400, 52000], started + 9 * 60_000)}\n`);
+  fs.writeFileSync(path.join(sub, 'agent-coder1.jsonl'), `${line('hoprig-coder', 'code-1', 'claude-opus-5-5', [14800, 6200, 98000], started + 24 * 60_000)}\n`);
+  fs.writeFileSync(path.join(sub, 'agent-thinker1.jsonl'), `${line('hoprig-thinker', 'think-1', 'claude-fable-5-2', [3900, 2100, 41000], started + 31 * 60_000)}\n`);
 }

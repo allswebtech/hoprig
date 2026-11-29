@@ -3,7 +3,7 @@
 import '../src/nodeguard.mjs'; // first: on a Node.js that is too old, one plain sentence and exit code 1
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { getAutoSwitch, limitedProfiles, setAutoSwitch } from '../src/autoswitch.mjs';
+import { autoStatusLines, getAutoSwitch, limitedProfiles, setAutoSwitch } from '../src/autoswitch.mjs';
 import { hookMain } from '../src/hook.mjs';
 import { hasSessionFlag, launch } from '../src/launch.mjs';
 import { applyLaunch } from '../src/launchfile.mjs';
@@ -50,7 +50,7 @@ Projects and other computers
   hoprig tasks                your tasks and what needs you today
   hoprig machines             the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, box, field, skills, addons,
+More: workspace, project, pc, drop, adopt, sessions, ship, check, box, field, skills, addons,
   gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
   passwd, service, move-to-user, tools, claude, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
@@ -87,7 +87,7 @@ function autoCommand(args) {
     return 2;
   }
   const as = getAutoSwitch();
-  console.log(`Auto mode: ${as.enabled ? 'on (new sessions start under "auto")' : 'off'}`);
+  for (const line of autoStatusLines()) console.log(line);
   console.log(`Order:     ${as.order.length ? as.order.join(' → ') : '(not set: hoprig auto order sub api)'}`);
   const pct = (w) => (w ? `${w.pct}%${w.resetsAt ? ` (resets ${clock(w.resetsAt)})` : ''}` : 'n/a');
   for (const [name, u] of Object.entries(profileUsage())) {
@@ -261,6 +261,10 @@ async function main() {
       const demo = await import('../src/demo/cli.mjs');
       const code = await demo.main(cmd, rest);
       return Number.isInteger(code) ? code : null; // the demo dashboard keeps running until Ctrl+C
+    }
+    case 'check': {
+      const check = await import('../src/check/index.mjs');
+      return check.main(rest);
     }
     case 'box': {
       const box = await import('../src/box/cli.mjs');

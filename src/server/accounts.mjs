@@ -29,9 +29,15 @@
 //                                              installed, version, running, url, defaults: { name, label, baseUrl } }]
 //   POST /api/accounts/probe                   { baseUrl, key } or { account }: models + which header works → { probe,
 //                                              auth, models|null, note }. The key stays on the server under `probe`.
+//   POST /api/accounts/probe                   … or { preset: "kimi"|"glm"|"deepseek"|"minimax", key }: the row's own address
+//                                              (src/providers/presets.json), never the page's; adds pick: { model, smallModel }
 //   POST /api/accounts/test                    { probe, model } → { ok, error? }   one request, max_tokens 1
 //   POST /api/accounts/probe                   … with via: "openai" for an OpenAI-compatible key (Bearer first)
 //   POST /api/accounts/save                    { probe, name, label, model?, smallModel?, via: "api"|"openai"|<gateway id> }
+//                                              or { probe, preset, billing?, model?, smallModel? } for a ready row: written with
+//                                              BILLING=plan|metered (GLM and MiniMax need the word) → { ok, name, billing, paid,
+//                                              autoOn, needsAllow }; a plan row, or a per-use row while pay-per-use is on, joins
+//                                              Auto mode's order at its rank
 //   POST /api/accounts/<name>/test             {} the API shapes the provider answers, saved as API= → { ok, shapes, tools, error? }
 //   POST /api/accounts/codex-signin            { name?, label? } a provider for the sign-in Codex keeps itself (404
 //                                              while Codex is not offered)
@@ -64,6 +70,7 @@ import { createLimitReader } from '../providers/readlimits.mjs';
 import { lastBackup, ownEndpoint, ownEndpointWords, ownGatewaySecret, removeOwnEndpoint, restoreBackup } from '../codetools/ownsettings.mjs';
 import { hasSetUp } from '../gateway/trouteai.mjs';
 import { firstCheck } from '../providers/check.mjs';
+import { billingFor, getPreset, pickModels, publicPresets } from '../providers/presets.mjs';
 import { deleteProfile, knownShapes, listProfiles, metaOf, ownFolder, readProfile, servesTools, validName, writeProfile } from '../profiles.mjs';
 import { isKept, relayable, sharing } from '../hubprov/list.mjs';
 import { loadMachines } from '../machines/store.mjs';
@@ -351,6 +358,33 @@ export function accountsFeature(ctx, opts = {}) {
     return env;
   }
 
+
+  // ---------- the ready providers (src/providers/presets.json) ----------
+  const hostOf = (preset) => new URL(preset.keyPage).hostname.replace(/^www\./, '');
+  const refusedWords = (preset) => `${preset.label} refused the key. Check it at ${hostOf(preset)} and paste it again.`;
+  const silentWords = (preset) => `${preset.label} does not answer from here.`;
+  /** The row a page named, only one that has an address of its own (OpenAI goes through the gateway). */
+  function presetOf(id) {
+    const preset = typeof id === 'string' ? getPreset(id) : null;
+    if (!preset || !preset.address) throw fail(400, 'That ready provider is not one this page can add with a key.');
+    return preset;
+  }
+  // Where a provider stands in Auto mode's order: Claude sign-ins, then plan keys, then gateways, then keys billed per use.
+  const autoRank = (p) => (p.kind === 'login' || p.kind === 'subscription' ? 0 : p.paid === true ? 3 : p.billing === 'plan' ? 1 : 2);
+  /** Put `name` into the order at its rank's place, the others where they were; returns the order. */
+  function placeInOrder(name) {
+    const order = (auto.getAutoSwitch().order || []).filter((n) => n !== name);
+    const mine = autoRank(readProfile(name));
+    let at = 0;
+    order.forEach((n, i) => {
+      const p = readProfile(n);
+      if (p && autoRank(p) <= mine) at = i + 1;
+    });
+    order.splice(at, 0, name);
+    auto.setAutoSwitch({ order });
+    return order;
+  }
+
   function ownInfo() {
     const o = ownEndpoint();
     return o ? { words: ownEndpointWords(o), where: o.where, local: o.local, file: o.file, lines: o.lines, stamp: o.stamp, hasKey: o.hasKey } : null;
@@ -417,7 +451,7 @@ export function accountsFeature(ctx, opts = {}) {
         /* bad address in the file */
       }
       return {
-        name: p.name, label: p.label, kind: p.kind, paid: p.paid === true || billedLogin(p), host, model: KEYED.includes(p.kind) ? k.model : '', smallModel: p.kind === 'api' ? k.smallModel : '',
+        name: p.name, label: p.label, kind: p.kind, paid: p.paid === true || billedLogin(p), billing: p.billing || '', host, model: KEYED.includes(p.kind) ? k.model : '', smallModel: p.kind === 'api' ? k.smallModel : '',
         tools, api: p.api || [], ...(tools.length ? {} : { unusable: true }), ...(ownFolder(p) ? { ownFolder: true } : {}),
         viaGateway: ((g) => (g ? { id: g.id, title: g.title } : null))(gatewayOfPrerun(p.prerun, gws)),
         ...oldVia(gws, gatewayOfPrerun(p.prerun, gws)),
@@ -462,6 +496,7 @@ export function accountsFeature(ctx, opts = {}) {
       }
       return {
         accounts: await list(),
+        presets: publicPresets(),
         limitsReadAt: limits.lastAt(),
         // The hub's one switch (More fold of the page): only where another computer of his own is linked.
         ...(loadMachines().some((m) => m.own !== false) ? { hubShare: { on: sharing() } } : {}),
@@ -536,24 +571,40 @@ export function accountsFeature(ctx, opts = {}) {
       let baseUrl;
       let key;
       let account = null;
+      let preset = null;
       if (b.account !== undefined) {
         const p = validName(b.account) ? readProfile(b.account) : null;
         if (!p || !KEYED.includes(p.kind)) throw fail(404, 'There is no such API provider');
         ({ baseUrl, key } = stored(p));
         if (!key) throw fail(400, 'This provider has no key stored');
         account = p.name;
+      } else if (b.preset !== undefined) {
+        // A ready row: its own address, never the page's, so a key goes only where the row says.
+        preset = presetOf(b.preset);
+        baseUrl = cleanBaseUrl(preset.address);
+        key = cleanKey(b.key);
       } else {
         baseUrl = cleanBaseUrl(b.baseUrl);
         key = cleanKey(b.key);
       }
       const openai = account ? readProfile(account).kind === 'openai' : b.via === 'openai';
-      let prefer = openai ? 'bearer' : 'x';
+      let prefer = openai ? 'bearer' : preset ? preset.auth : 'x';
       if (account) prefer = stored(readProfile(account)).auth || prefer; // the header the account already uses first
-      const r = await listModels(fetchImpl, baseUrl, key, prefer);
+      let r;
+      try {
+        r = await listModels(fetchImpl, baseUrl, key, prefer);
+      } catch (e) {
+        if (preset && e.status === 400) throw fail(400, refusedWords(preset));
+        if (preset && e.status === 502) throw fail(502, silentWords(preset));
+        throw e;
+      }
       const id = crypto.randomBytes(12).toString('base64url');
       for (const [k, v] of probes) if (now() - v.at > PROBE_TTL_MS) probes.delete(k);
-      probes.set(id, { baseUrl, key, auth: r.auth, at: now(), account, openai });
-      return { probe: id, auth: r.auth === 'bearer' ? 'Authorization: Bearer' : r.auth === 'x' ? 'x-api-key' : null, models: r.models, note: r.note, baseUrl };
+      probes.set(id, { baseUrl, key, auth: r.auth || (preset ? preset.auth : null), at: now(), account, openai, preset: preset ? preset.id : null });
+      return {
+        probe: id, auth: r.auth === 'bearer' ? 'Authorization: Bearer' : r.auth === 'x' ? 'x-api-key' : null, models: r.models, note: r.note, baseUrl,
+        ...(preset ? { pick: pickModels(preset, r.models) } : {}),
+      };
     }],
     ['POST', /^\/api\/accounts\/test$/, async (req) => {
       const b = await ctx.readJson(req);
@@ -568,6 +619,11 @@ export function accountsFeature(ctx, opts = {}) {
       }
       const r = await testModel(fetchImpl, p.baseUrl, p.key, p.auth, model);
       if (r.ok) p.auth = r.auth;
+      if (!r.ok && p.preset) {
+        const row = getPreset(p.preset);
+        if (/^The key was refused/.test(r.error)) return { ok: false, error: refusedWords(row) };
+        if (/^Cannot reach/.test(r.error)) return { ok: false, error: silentWords(row) };
+      }
       return r.ok ? { ok: true } : { ok: false, error: r.error };
     }],
     ['POST', /^\/api\/accounts\/save$/, async (req) => {
@@ -582,6 +638,21 @@ export function accountsFeature(ctx, opts = {}) {
         writeProfile(name, { label, models: model ? `*=${model}` : '', api: p.shapes || [], env });
         probes.delete(b.probe);
         return { ok: true, name };
+      }
+      if (p.preset) {
+        // A ready row: its own words, address and billing. Billing is the row's, or the person's word where the row asks.
+        const row = presetOf(p.preset);
+        const billing = billingFor(row, b.billing);
+        const name = cleanNewName(b.name, freeName(row.id));
+        const label = cleanLabel(b.label, row.label);
+        const smallModel = cleanModel(b.smallModel, { optional: true });
+        const made = writeProfile(name, { label, billing, models: model ? `*=${model}` : '', env: envFor({ ...p, auth: p.auth || row.auth, model, smallModel }) });
+        probes.delete(b.probe);
+        firstCheck(made, { fetchImpl, now });
+        // Plan keys join Auto mode at once; a key billed per use only when pay-per-use is already on: this press never turns it on.
+        const autoOn = made.paid !== true || auto.getAutoSwitch().payPerUse === true;
+        if (autoOn) placeInOrder(name);
+        return { ok: true, name, label, billing, paid: made.paid === true, autoOn, needsAllow: !autoOn };
       }
       // `via`: a gateway's id (0.2.6 sent the shipped one's the same way), else Claude's API itself.
       const gw = gatewayOf(b.via);

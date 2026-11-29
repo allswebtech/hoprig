@@ -26,6 +26,7 @@ import { gitRead } from '../gitread.mjs';
 import { stateDir } from '../paths.mjs';
 import { capture } from '../setup/system.mjs';
 import { cleanText, pathsOf } from '../work/runs.mjs';
+import { changeRows, summary } from '../check/change.mjs';
 import { clearLink, runInBox, waitIdle } from './boxed.mjs';
 
 export const GATE_MS = 10 * 60_000;
@@ -207,6 +208,20 @@ export async function gate(o) {
     if (!ok) return { ok, words: failed.map((w) => w.slice(0, 300)) };
     return { ok: false, held: true, words: ['the check could not finish: another dashboard was still running the tests of this worktree in the box after the time one run may take, so its worktree was not read and its tests were not run'] };
   }
+  // The check's rows that read the change (leftovers, secrets, copies, dependencies; src/check): a task of a code kind
+  // that changed something. The tests below stay first in the words; a failed row fails the gate, after the tests ran.
+  let rows = null;
+  let rowFails = [];
+  if (o.check !== 'file' && changed && changed.length) {
+    rows = await changeRows({ dir: o.top, tree: o.tree, base: o.base, branch: o.branch, run });
+    rowFails = rows.filter((r) => r.state === 'failed');
+    if (!rowFails.length) words.push(summary(rows));
+  }
+  const rowsNo = () => {
+    for (const r of rowFails) no(`check ${r.id} failed: ${r.places.slice(0, 3).join('; ')}${r.places.length > 3 ? ` and ${r.places.length - 3} more` : ''}`);
+    if (rows && rowFails.length) failed.push(summary(rows));
+  };
+  const rowsOut = () => (rows ? { check: { rows: rows.map((r) => ({ id: r.id, state: r.state, ...(r.state === 'failed' ? { places: r.places.slice(0, 3) } : {}), ...(r.why ? { why: String(r.why).slice(0, 120) } : {}), ...(r.note ? { note: String(r.note).slice(0, 200) } : {}) })) } } : {});
   if (o.check === 'tests') {
     if (!Array.isArray(o.test) || !o.test.length) no('no test command is set for this project (Work → Team), so the tests could not be run');
     else if (ok) {
@@ -214,7 +229,7 @@ export async function gate(o) {
       // The task waits in review, and the owner runs the tests himself if he wants them ("Run the tests here"). Not a
       // failure of the work.
       // notRunWhy (and noBox, step): why, for his card; noBox: this computer has no box that answered yes.
-      const notRun = (why, { noBox = false, step = '' } = {}) => ({ ok, testsNotRun: true, notRunWhy: String(why).slice(0, 300), ...(noBox ? { noBox: true } : {}), ...(step ? { step } : {}), words: [...words, `tests not run: yours to check (${why})`].map((w) => w.slice(0, 300)) });
+      const notRun = (why, { noBox = false, step = '' } = {}) => rowFails.length ? (rowsNo(), { ok: false, words: failed.map((w) => w.slice(0, 300)), ...rowsOut() }) : ({ ok, ...rowsOut(), testsNotRun: true, notRunWhy: String(why).slice(0, 300), ...(noBox ? { noBox: true } : {}), ...(step ? { step } : {}), words: [...words, `tests not run: yours to check (${why})`].map((w) => w.slice(0, 300)) });
       const ready = await boxReady(o.box, o.checkMs ? { limitMs: o.checkMs } : {});
       if (!ready.ok) return notRun(ready.why, { noBox: !!ready.noBox || !o.box, step: ready.step || '' });
       let b;
@@ -248,5 +263,6 @@ export async function gate(o) {
       if (printed && r.dropped) printed = `(The tests printed more than the box keeps: these are the last lines it kept.)\n${printed}`;
     }
   }
-  return { ok, words: (ok ? words : failed).map((w) => w.slice(0, 300)), ...(boxed ? { boxed: true, tests: result } : {}), ...(printed ? { printed } : {}) };
+  rowsNo();
+  return { ok, words: (ok ? words : failed).map((w) => w.slice(0, 300)), ...rowsOut(), ...(boxed ? { boxed: true, tests: result } : {}), ...(printed ? { printed } : {}) };
 }

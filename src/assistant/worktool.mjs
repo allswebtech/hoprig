@@ -25,6 +25,8 @@
 // project's name is DATA: it goes into the fenced data, never into a summary or an error message.
 import { EFFORTS } from '../config.mjs';
 import { ROLE_NAMES } from '../mission/roles.mjs';
+import { KINDS, effortFor, familyOf, pickTiers } from '../models/tiers.mjs';
+import { readProfile } from '../profiles.mjs';
 import { ID_RE, PROJECT_RE, TITLE_MAX } from '../work/model.mjs';
 import { RUN_ID_RE } from '../work/runs.mjs';
 import { stripped } from './fence.mjs';
@@ -40,10 +42,26 @@ const STATUSES = ['open', 'doing', 'review', 'waiting', 'done', 'dropped'];
 const CLOSED = ['done', 'dropped'];
 const FOLDER = /^(\.|code\/[A-Za-z0-9._-]{1,100})$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]{0,119}$/;
-// The kind of work → the model and the effort, as the dashboard's working rules say (templates/working-rules.md): the
-// fast model at low effort for mechanical work, the strong one at medium for code, the strongest at high for a defect
-// whose cause is not known.
-export const KIND_CHOICE = Object.freeze({ mechanical: { model: 'sonnet', effort: 'low' }, code: { model: 'opus', effort: 'medium' }, unknown_cause: { model: 'opus', effort: 'high' } });
+// The kind of work she names → the kind of the model table (src/models/kinds.json, the one table Lead and Work missions
+// read too): the model and the effort come from it, as the dashboard's working rules say (templates/working-rules.md).
+const KIND_OF = Object.freeze({ mechanical: 'runner', code: 'coder', unknown_cause: 'thinker' });
+const kindRow = (kind) => KINDS.kinds.find((k) => k.id === KIND_OF[kind]);
+/** The table's own choice per kind of her work, as bare aliases (what a provider's list is matched against). */
+export const KIND_CHOICE = Object.freeze(Object.fromEntries(Object.keys(KIND_OF).map((w) => [w, Object.freeze({ model: KINDS.names[kindRow(w).tier].toLowerCase(), effort: kindRow(w).effort })])));
+
+/**
+ * The model and effort for a kind of work on a provider: the table's tier resolved on that provider's own list of model
+ * ids (`models`, `profile` for its own model map), so the card names a model the provider has, whether its list holds
+ * bare aliases or full ids. A list that names no family gives no model (the tool's own default). → { model, effort, fell }.
+ */
+export function choiceForKind(kind, models, profile = null) {
+  const k = kindRow(kind);
+  if (!k) return {};
+  const tiers = pickTiers({ models: (models || []).filter((m) => typeof m === 'string').map((id) => ({ id, label: '' })) }, profile);
+  return { model: tiers[k.tier] || null, effort: effortFor(k, tiers) || k.effort, fell: tiers.fell.some((f) => f.tier === k.tier) };
+}
+/** A model the owner named is the provider's when it is in the list, or a bare family name (opus) the list has an id of. */
+const listed = (m, models) => models.includes(m) || (/^(haiku|sonnet|opus|fable)$/.test(m) && models.some((id) => familyOf({ id }) === m));
 const UNDO_MAX = 10;
 // What an act of hers changes is in the list file on that computer; it reaches git with the owner's Save (docs/WORK.md).
 const UNSAVED = 'The change is in the list file there; it reaches git with the owner\'s next Save on the Work page.';
@@ -345,10 +363,14 @@ async function startPlan(ops, a, ctx) {
   if (!f) throw toolError(`"${folder}" is not a folder of that project`, `use "." (the project's own folder) or one of: ${(inProject.folders || []).map((x) => said(x.value, FOLDER, null)).filter(Boolean).join(', ') || 'none'}`);
   const plan = folder === inProject.folder ? inProject : await ops.workPlan({ computer: c, id: item.id, at: item.at, project: name, folder });
   // The model and the effort: what she named, else by the kind of work; only what this coding tool offers.
-  const pick = KIND_CHOICE[a.kind] || {};
+  let profile = null;
+  try {
+    profile = a.account ? readProfile(a.account) : null;
+  } catch { /* an account that is no provider file: the list alone decides */ }
+  const pick = choiceForKind(a.kind, plan.models, profile);
   const model = a.model || pick.model || null;
   const effort = a.effort || pick.effort || null;
-  if (model && !(plan.models || []).includes(model)) throw toolError(`${toolName(plan.tool)} here has no model "${model}"`, `use one of: ${(plan.models || []).map((m) => said(m, MODEL, null)).filter(Boolean).join(', ') || 'leave model out'}`);
+  if (model && !listed(model, plan.models || [])) throw toolError(`${toolName(plan.tool)} here has no model "${model}"`, `use one of: ${(plan.models || []).map((m) => said(m, MODEL, null)).filter(Boolean).join(', ') || 'leave model out'}`);
   const eff = effort && (plan.efforts || []).includes(effort) ? effort : null;
   if (effort && !eff && a.effort) throw toolError(`${toolName(plan.tool)} here has no effort "${effort}"`, `use one of: ${(plan.efforts || []).filter((x) => EFFORTS.includes(x)).join(', ') || 'leave effort out'}`);
   return {
@@ -395,7 +417,7 @@ export const manage_work = actionTool({
     status: str({ enum: [...STATUSES, 'all'], desc: 'list: only tasks of this status; default the open ones (all: also done and dropped).' }),
     brief: str({ max: 4000, desc: 'start: the brief the session gets as its first message: what to do, where, what done means, what it must not do.' }),
     folder: str({ max: 110, pattern: FOLDER, desc: 'start: where the session works: the code repository the change belongs in ("code/<name>", from action task\'s folders), or "." (the project\'s own folder, the default) for work across its repositories.' }),
-    kind: str({ enum: Object.keys(KIND_CHOICE), desc: 'start: the kind of work; it picks the model and effort as the working rules say. mechanical (sonnet, low): run, record, a mechanical edit. code (opus, medium): write or change code, review, also a bug whose symptom is known (most work). unknown_cause (opus, high): only when something fails and nobody can say why (no lead: a flaky failure, a crash), or the owner says the cause is unknown.' }),
+    kind: str({ enum: Object.keys(KIND_OF), desc: 'start: the kind of work; it picks the model and effort from the table the working rules say. mechanical (Sonnet, low): run, record, a mechanical edit. code (Opus, medium): write or change code, review, also a bug whose symptom is known (most work). unknown_cause (Fable, high; Opus where the provider has no Fable): only when something fails and nobody can say why (no lead: a flaky failure, a crash), or the owner says the cause is unknown.' }),
     model: str({ max: 120, pattern: MODEL, desc: 'start: a model, only when the owner named one.' }),
     effort: str({ enum: EFFORTS, desc: 'start: an effort, only when the owner named one.' }),
     account,

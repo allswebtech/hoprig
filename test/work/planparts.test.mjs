@@ -78,9 +78,9 @@ test('a plan\'s route gives who did what: its tasks\' runs per tier, and per tas
   assert.equal(got.parts.lead, null);
   assert.deepEqual(got.parts.parts, []);
   assert.deepEqual(got.parts.tiers.map((x) => [x.tier, x.parts, x.tokens, x.models, x.use]), [
-    ['fast', 1, 120, ['claude-haiku-5-5'], { in: 100, out: 20, cached: 0 }],
-    ['strong', 2, 600, ['claude-sonnet-5-5'], { in: 500, out: 100, cached: 0 }],
-    ['strongest', 1, 550, ['claude-opus-5-5'], { in: 500, out: 50, cached: 0 }],
+    ['strong', 1, 120, ['claude-haiku-5-5'], { in: 100, out: 20, cached: 0 }],
+    ['strongest', 2, 600, ['claude-sonnet-5-5'], { in: 500, out: 100, cached: 0 }],
+    ['top', 1, 550, ['claude-opus-5-5'], { in: 500, out: 50, cached: 0 }],
   ]);
   // Per task, in the plan's order (its milestones' tasks, then the loose ones); a task without a helper run is not
   // listed. Its models: the newest run's lead first, each model once.

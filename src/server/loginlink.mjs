@@ -1,4 +1,4 @@
-// One-time sign-in links: `hoprig link` (and Settings → "Sign in another device") make an address that logs
+// One-time sign-in links: `hoprig link` (and Settings → Phones → Connect a phone) make an address that logs
 // the browser opening it in once, so a phone is signed in by scanning a QR code instead of typing the password.
 //
 // The secret travels in the address's #fragment: browsers never send a fragment to a server, so it stays out of

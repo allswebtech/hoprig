@@ -11,7 +11,7 @@ globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 
 const { chooseSettingsPage, SETTINGS_ALIASES } = await import('../../web/settings.js');
 const { TARGETS } = await import('../../web/getstarted.js');
-const pages = [{ id: 'new-sessions' }, { id: 'notifications' }, { id: 'security' }, { id: 'about' }];
+const pages = [{ id: 'new-sessions' }, { id: 'notifications' }, { id: 'phones' }, { id: 'about' }];
 
 test('settings address: its own name, another name of it, none, and one that is no page', () => {
   assert.deepEqual(chooseSettingsPage(pages, 'about'), { chosen: pages[3], missing: false });

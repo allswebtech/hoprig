@@ -20,7 +20,7 @@ The official phone and remote features are built for subscriptions. [Claude Code
 
 1. On the **Providers** page, press **Add provider** to add the provider: an API key (a secret code that lets a program use an AI provider, billed per use), or a gateway's address and key. The key stays in a file readable by you only, and is given to the coding tool in its environment when it starts, never written into the tool's own files. In a terminal (the window where you type commands): `hop add`.
 2. **New session**, pick the project and that provider. The chat looks and works the same as on a subscription: the diffs, the OKs, the terminal one tap away.
-3. Reach it from your phone with a sign-in QR code (**Settings → Security and sign-in**), or from anywhere with the public link (**Settings → Public link**).
+3. Reach it from your phone with a sign-in QR code (**Settings → Phones**), or from anywhere with the public link (**Settings → Public link**).
 4. A gateway on another of your computers: the providers of your main computer, a gateway among them, show on every linked computer with a small muted tag, and a session there uses them without adding anything. The key stays on the main computer.
 5. On **Settings → Add-ons**, press **Install** on an optional add-on gateway that lets Claude Code use other AI providers, and **Settings → Add-ons → Add a gateway** defines another gateway program of your own, which Hoprig runs only after you confirm it. In a terminal: `hop addons`, and `hop gateways add`.
 6. OpenCode, the second coding tool, runs on API keys and gateways that speak its API, with the same rules, skills and memory as Claude Code.

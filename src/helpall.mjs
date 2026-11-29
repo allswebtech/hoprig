@@ -67,6 +67,8 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
   hoprig setup                install what is missing and set everything up, step by step
   hoprig doctor               check that everything works
   hoprig move-to-user         move Hoprig from root to an ordinary user of this server (--dry-run shows it first)
+  hoprig check                before you say done: tests, leftovers, secrets, copies, new dependencies
+                                 (check [--base <commit>] [--look <address>] [-- <test command>]; one line each)
   hoprig box check | run      a box for commands: no network, not your home, only the folders named
                                  (box run --write DIR -- <command>; docs/BOX.md)
   hoprig field                field reports: what Hoprig's own work showed, kept on this computer

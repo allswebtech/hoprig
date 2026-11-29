@@ -173,7 +173,7 @@ at the root of its files, and Hoprig has one:
    (`HOPRIG_HUB=1`, `HOPRIG_CONFIG_DIR`, `HOPRIG_STATE_DIR`, `HOPRIG_PUBLIC_URL=${SITE_URL}`).
 3. Give the website its domain in SixPanel (it makes the certificate).
 4. Your password is in `data/dashboard-password.txt` in the website's files. Sign in with it, then sign in your
-   phone from **Settings → Security and sign-in → Sign in another device**.
+   phone from **Settings → Phones → Connect a phone**.
 
 Nothing to fill in by hand. What we could not check in SixPanel's schema: which variable carries the port (the main computer
 reads `PORT`), and whether its web server passes WebSockets through (the main computer needs that). See the note at the end.

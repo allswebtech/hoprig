@@ -105,13 +105,24 @@ function manageFold(ctx, gw) {
       manageRow('trash', 'Remove TRouteAI', null, () => removeIt(ctx), '.tr-danger')));
 }
 
+/**
+ * When TRouteAI runs but does not work (its pages or its model list fail), or does not start because a part of its
+ * install is missing: the first line, the one line why (the server's words) and the one press that mends it. Null when the
+ * server said nothing is wrong.
+ */
+export function brokenFacts(g) {
+  if (!g || g.works !== false || !g.worksWhy) return null;
+  return { first: 'TRouteAI runs but does not work.', why: g.worksWhy, button: g.mend === 'update' ? 'Update' : 'Restart' };
+}
+
 /** The status line: a dot, the state, the version, the computer, and whether sessions use it (and which gateway they use instead). */
 function statusLine(ctx, gw, others = []) {
   const { g } = ctx;
   const used = gw && gw.usedAs;
-  const first = g.running ? ['Running', gw && gw.version ? `version ${gw.version}` : null, `on ${ctx.computer}`].filter(Boolean).join(' · ') : 'Not running';
+  const broken = g.running ? brokenFacts(g) : null;
+  const first = broken ? broken.first : g.running ? ['Running', gw && gw.version ? `version ${gw.version}` : null, `on ${ctx.computer}`].filter(Boolean).join(' · ') : 'Not running';
   return h('div.tr-status', { role: 'status' },
-    h('div.tr-state', h(`span.tr-dot.${g.running ? 'on' : 'off'}`, { 'aria-hidden': 'true' }), h('span.tr-state-text', first),
+    h('div.tr-state', h(`span.tr-dot.${g.running && !broken ? 'on' : 'off'}`, { 'aria-hidden': 'true' }), h('span.tr-state-text', first),
       g.running ? null : btn('primary', { icon: 'play', label: 'Start', onclick: () => startIt(ctx) })),
     used
       ? h('p.hint', 'Your sessions use it as ', h('a', { href: link(`#/providers/${encodeURIComponent(used.name)}`) }, used.label || used.name), g.running ? null : ', so they cannot answer until it runs.')
@@ -126,11 +137,12 @@ export const otherWords = (others) => {
 };
 
 /** Why it is not running, as far as the computer knows: what Start does, and the end of its log. Filled when the log is read. */
-function whyStopped(ctx) {
-  const box = h('div.tr-why', { role: 'status' }, h('p.hint', `Start runs it on port ${ctx.g.port}, listening on ${ctx.computer} only.`));
+function whyStopped(ctx, { start = true } = {}) {
+  const lead = start ? h('p.hint', `Start runs it on port ${ctx.g.port}, listening on ${ctx.computer} only.`) : null;
+  const box = h('div.tr-why', { role: 'status' }, lead);
   api(T('/log')).then((r) => {
     const tail = (r.lines || []).slice(-4);
-    fill(box, h('p.hint', `Start runs it on port ${ctx.g.port}, listening on ${ctx.computer} only.`),
+    fill(box, lead,
       tail.length ? [h('p.hint', 'The end of its log:'), h('pre.output', tail.join('\n'))] : h('p.hint', 'Its log is empty: it has not written anything yet.'));
   }).catch(() => {});
   return box;
@@ -200,12 +212,24 @@ export function trouteaiPage({ frame }) {
     }
     const others = ((accts && accts.accounts) || []).filter((a) => (a.viaGateway && a.viaGateway.id !== ID) || a.remote);
     const parts = [statusLine(ctx, gw, others)];
-    if (!(gw && gw.usedAs) && g.running) parts.push(setupBlock(mine, { done: load, label: 'Use it for my sessions' }));
-    const problem = g.problem || g.restart;
+    if (!(gw && gw.usedAs) && g.running && !brokenFacts(g)) parts.push(setupBlock(mine, { done: load, label: 'Use it for my sessions' }));
+    const broken = brokenFacts(g);
+    const problem = broken ? g.problem : g.problem || g.restart; // a Restart line would repeat the press of the line why
+    if (broken) {
+      // It listens but does not work, or a part of its install is missing: the line why and the one press, before anything
+      // that would ask it for its accounts (nothing is asked of a copy that is known to fail).
+      const brokenBanner = h('div.banner.warn', icon('alert', { size: 18 }), h('span', broken.why),
+        btn('small secondary', { label: broken.button, onclick: () => (broken.button === 'Update' ? updateIt(ctx) : restartIt(ctx)) }));
+      parts.push(brokenBanner);
+      if (g.running) {
+        parts.push(whyStopped(ctx, { start: false }), addSharedRow(load), manageFold(ctx, gw));
+        return fill(body, ...parts);
+      }
+    }
     if (problem) {
       parts.push(h('div.banner.warn', icon('alert', { size: 18 }), h('span', problem),
         g.problem ? btn('small secondary', { label: 'Update', onclick: () => updateIt(ctx) }) : btn('small secondary', { label: 'Restart', onclick: () => restartIt(ctx) })));
-    } else if (g.newer) {
+    } else if (g.newer && !broken) {
       // Its own copy is older than the one Install puts there now: nothing changes by itself, Update is the owner's press.
       parts.push(h('div.banner.warn', icon('alert', { size: 18 }), h('span', 'A newer TRouteAI is there.'), btn('small secondary', { label: 'Update', onclick: () => updateIt(ctx) })));
     }

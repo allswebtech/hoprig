@@ -10,6 +10,8 @@
 //                      (routerstate.mjs billedLogin, a Console account's key). Off: Auto never serves or moves a
 //                      session through one. Never chosen: on when the saved order already holds one (the owner put it
 //                      there). Turning it on adds them at the end of the order; turning it off takes them out.
+//   mode               "chooses" (Hoprig chooses the provider, design E) or "order" (My order). Never picked: a new
+//                      install has "chooses", one that already has an order keeps "order" (his order is his word).
 //   returnToPreferred  when a session runs on a later profile and an earlier one is available again, move it back
 //                      at the end of the current reply
 //   prompt             what is typed after a switch so Claude carries on with the interrupted work
@@ -20,7 +22,8 @@ import { loadConfig, saveConfig } from './config.mjs';
 import { hubRows } from './hubprov/rows.mjs';
 import { stateDir } from './paths.mjs';
 import { listProfiles, servesTools, validName } from './profiles.mjs';
-import { billedLogin } from './routerstate.mjs';
+import { billedLogin, profileUsage, providerFacts, refusedAll, speedVerdicts, stillRefused } from './routerstate.mjs';
+import { choose } from './router/choose.mjs';
 import { replaceFile } from './replacefile.mjs';
 
 export const DEFAULTS = {
@@ -50,12 +53,15 @@ function orderHasPaid(order) {
   return order.some((n) => keys.has(n));
 }
 
+export const MODES = ['chooses', 'order'];
+
 export function getAutoSwitch() {
   const a = rawSettings();
   const cooldown = Number(a.cooldownMinutes);
   const order = Array.isArray(a.order) ? [...new Set(a.order.filter(validName))] : [];
   return {
     enabled: a.enabled === true,
+    mode: MODES.includes(a.mode) ? a.mode : order.length ? 'order' : 'chooses',
     order,
     payPerUse: typeof a.payPerUse === 'boolean' ? a.payPerUse : orderHasPaid(order),
     returnToPreferred: a.returnToPreferred === true,
@@ -72,6 +78,10 @@ export function setAutoSwitch(patch) {
   const next = { ...getAutoSwitch() };
   const before = next.order;
   if ('enabled' in patch) next.enabled = patch.enabled === true;
+  if ('mode' in patch) {
+    if (!MODES.includes(patch.mode)) throw new Error('"mode" must be "chooses" or "order"');
+    next.mode = patch.mode;
+  } else if (!MODES.includes(rawSettings().mode)) delete next.mode; // never picked: it keeps following the order
   if ('returnToPreferred' in patch) next.returnToPreferred = patch.returnToPreferred === true;
   if ('order' in patch) {
     if (!Array.isArray(patch.order)) throw new Error('"order" must be a list of profile names');
@@ -131,6 +141,22 @@ export function limitedProfiles(now = Date.now()) {
   const out = {};
   for (const [name, l] of Object.entries(readLimits())) {
     if (l && Number.isFinite(l.until) && l.until > now) out[name] = l;
+  }
+  return out;
+}
+
+/**
+ * Profiles that cannot take work now: the ones at their limit and, as the same kind of unusable, those Claude refused
+ * the sign-in of, until the token is renewed. Every chooser reads this list so that none moves onto them; a refused
+ * sign-in is not a limit, so what shows or counts limits reads limitedProfiles ("needs a sign-in" is the provider page's).
+ */
+export function unavailableProfiles(now = Date.now()) {
+  const out = limitedProfiles(now);
+  // A provider Claude refused the sign-in of is as unusable as one at its limit, until its token is renewed: every
+  // chooser reads this one list, so none moves onto it ("needs a sign-in" is shown by the provider's own page).
+  for (const name of Object.keys(refusedAll())) {
+    const r = !(name in out) && stillRefused(name, now);
+    if (r) out[name] = { until: r.at + 12 * 3600_000, at: r.at, reason: 'auth', text: r.text || '' };
   }
   return out;
 }
@@ -229,7 +255,7 @@ function splitOrder(names) {
 export function nextProfile(current, now = Date.now()) {
   const order = usableOrder();
   if (!order.length) return null;
-  const limited = limitedProfiles(now);
+  const limited = unavailableProfiles(now);
   const i = order.indexOf(current);
   const ring = i < 0 ? order : [...order.slice(i + 1), ...order.slice(0, i)];
   return ring.find((n) => n !== current && !(n in limited)) || null;
@@ -240,8 +266,113 @@ export function preferredAvailable(current, now = Date.now()) {
   const order = usableOrder();
   const i = order.indexOf(current);
   if (i <= 0) return null;
-  const limited = limitedProfiles(now);
+  const limited = unavailableProfiles(now);
   return order.slice(0, i).find((n) => !(n in limited)) || null;
+}
+
+// ---- why the provider in use was chosen (design E: what a person sees) ----
+
+const localTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+const localDay = (ms) => new Date(ms).toLocaleDateString('en-US', { weekday: 'short' });
+const MODE_WORDS = { chooses: 'Hoprig chooses', order: 'My order' };
+
+// The facts choose() wants, from the files this computer keeps: the order, the usage figures, the limit marks, the
+// speed the router saw. Models are not read here (the tier of a model is lane E7's), so every provider counts as
+// serving every level: the sentence says why among the providers that may take work, not which model.
+function whyFacts(now, as) {
+  const profiles = listProfiles();
+  const usage = profileUsage(now);
+  const limited = unavailableProfiles(now); // a refused sign-in is marked as refused below, not as a limit
+  const speed = speedVerdicts(now);
+  const any = { fast: 'any', strong: 'any', strongest: 'any' };
+  const providers = [];
+  for (const name of as.order) {
+    const p = profiles.find((x) => x.name === name);
+    if (!p) continue;
+    const f = providerFacts(p);
+    const l = limited[name];
+    const u = usage[name] || {};
+    const left = (w) => (w && Number.isFinite(w.pct) ? { left: Math.max(0, 100 - w.pct), ...(Number.isFinite(w.resetsAt) ? { resetsAt: w.resetsAt } : {}) } : undefined);
+    const windows = {};
+    if (left(u.fiveHour)) windows.fiveHour = left(u.fiveHour);
+    if (left(u.week)) windows.week = left(u.week);
+    const s = speed[name];
+    providers.push({
+      id: name,
+      name: p.label || name,
+      billing: billed(p) ? 'use' : 'plan',
+      subscription: p.kind === 'login' || p.kind === 'subscription',
+      servesClaudeCode: servesTools(p).includes('claude'),
+      signedIn: f.signedIn !== false,
+      signInRefused: Boolean(l && l.reason === 'auth'),
+      atLimit: Boolean(l && l.reason !== 'auth'),
+      ...(l && l.reason !== 'auth' ? { limitUntil: l.until } : {}),
+      refusals5m: s && s.verdict === 'refusing' ? 3 : 0,
+      models: any,
+      windows,
+      ...(s && s.verdict !== 'refusing' ? { speed: { medianFirstByteMs: s.seconds * 1000, samples: 3 } } : {}),
+    });
+  }
+  return providers;
+}
+
+/**
+ * Why the provider a new piece of work would get was chosen, in the person's words:
+ * { mode, chosen (a name or null), sentence ('' with no order), left_out: [{ name, reason }] }. The same words in
+ * the Providers page and `hoprig auto status`. Hoprig chooses: choose() by room, speed and the order; My order: the
+ * first provider of the order that may take work. `now`, `fmtTime`, `fmtDay` are for tests.
+ */
+export function autoWhy({ now = Date.now(), fmtTime = localTime, fmtDay = localDay } = {}) {
+  const as = getAutoSwitch();
+  const providers = whyFacts(now, as);
+  const out = { mode: as.mode, chosen: null, sentence: '', left_out: [] };
+  if (!providers.length) return out;
+  const r = choose({ now, providers, fmtTime, fmtDay }, { tier: 'fast', paidOn: as.payPerUse === true });
+  if (as.mode !== 'order') {
+    out.left_out = r.filtered.map((f) => ({ name: f.name, reason: f.reason }));
+    out.chosen = r.chosen ? r.chosen.name : r.fallback ? r.fallback.name : null;
+    out.sentence = r.sentence;
+    return out;
+  }
+  // My order: the rule of autoIdentity and of the router's pick, nothing else: the first provider of the order that is
+  // not at its limit (or refused its sign-in). Room, speed and refusals are not read.
+  const limited = unavailableProfiles(now);
+  const names = usableOrder().filter((n) => providers.some((p) => p.id === n));
+  const said = (n) => {
+    const p = providers.find((x) => x.id === n);
+    const f = r.filtered.find((x) => x.id === n);
+    const refused = limited[n].reason === 'auth';
+    return { name: p.name, refused, reason: f ? f.reason : refused ? `${p.name}'s sign-in was refused.` : `${p.name} is at its limit${limited[n].until ? ` until ${fmtTime(limited[n].until)}` : ''}.`, until: limited[n].until };
+  };
+  const held = names.filter((n) => n in limited).map(said);
+  out.left_out = held.map((x) => ({ name: x.name, reason: x.reason }));
+  const first = names.find((n) => !(n in limited));
+  const pick = first ? providers.find((p) => p.id === first) : null;
+  out.chosen = pick ? pick.name : null;
+  if (!pick) {
+    out.sentence = `No provider can take this work now.${held.length ? ` ${held.map((x) => x.reason).join(' ')}` : ''}`;
+    return out;
+  }
+  const before = names.slice(0, names.indexOf(first)).map(said);
+  const limits = before.filter((x) => !x.refused && x.until);
+  const list = limits.map((x) => x.name);
+  const text = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list.join('');
+  const untils = limits.map((x) => fmtTime(x.until)).join(' and ');
+  const skipped = before.filter((x) => x.refused).map((x) => x.name);
+  const skip = skipped.length ? ` ${skipped.join(' and ')} ${skipped.length > 1 ? 'were' : 'was'} skipped: the sign-in was refused.` : '';
+  out.sentence = limits.length ? `${pick.name}: next in your order; ${text} ${limits.length > 1 ? 'are' : 'is'} at ${limits.length > 1 ? 'their limits' : 'its limit'} until ${untils}.${skip}` : skipped.length ? `${pick.name}: next in your order.${skip}` : `${pick.name}: first in your order.`;
+  return out;
+}
+
+/** The lines of `hoprig auto status` about the choice: the mode, the sentence, and each provider left out with its reason. */
+export function autoStatusLines(o = {}) {
+  const as = getAutoSwitch();
+  if (!as.enabled) return ['Auto mode: off'];
+  const why = autoWhy(o);
+  const lines = [`Auto mode: on, ${MODE_WORDS[as.mode]}`];
+  if (why.sentence) lines.push(`Now:       ${why.sentence}`);
+  for (const l of why.left_out) lines.push(`Left out:  ${l.reason}`);
+  return lines;
 }
 
 // ---- reading "resets 5pm (Europe/Berlin)" ----

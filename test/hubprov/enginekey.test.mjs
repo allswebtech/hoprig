@@ -20,11 +20,10 @@ const rowEnv = () => {
   const key = mintKey({ row: 'mykey' }); // made in this process, as the dashboard makes it for a chat
   return { key, env: { ...process.env, ANTHROPIC_BASE_URL: 'http://127.0.0.1:1/hub/p/mykey', ANTHROPIC_AUTH_TOKEN: key } };
 };
-const finish = async () => {
-  fs.writeFileSync(go, '1');
-  await new Promise((r) => setTimeout(r, 400));
-  fs.rmSync(go, { force: true });
-};
+// The tool looks for the file every 50 ms, and how soon it gets to look depends on the computer: the file stays until the
+// test has seen the key refused (which only happens once the tool ended), then goes, so the next test's tool does not leave at once.
+const finish = () => fs.writeFileSync(go, '1');
+const reset = () => fs.rmSync(go, { force: true });
 
 test('a chat: the key works while the chat\'s tool process runs and is refused when it has ended', async () => {
   const { key, env } = rowEnv();
@@ -33,8 +32,8 @@ test('a chat: the key works while the chat\'s tool process runs and is refused w
   assert.equal(keyRow(key), 'mykey', 'while it runs');
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(keyRow(key), 'mykey', 'still, a moment later');
-  await finish();
-  await until('the key refused after the tool ended', () => keyRow(key) === null);
+  finish();
+  await until('the key refused after the tool ended', () => keyRow(key) === null).finally(reset);
   session.close?.();
 });
 
@@ -44,7 +43,7 @@ test('Tia: the key works while her tool process runs and is refused when it has 
   engine.send('hello', { timeoutMs: 200 }).catch(() => {});
   await until('her process started', () => !!engine.child);
   assert.equal(keyRow(key), 'mykey', 'while it runs');
-  await finish();
-  await until('the key refused after her process ended', () => keyRow(key) === null);
+  finish();
+  await until('the key refused after her process ended', () => keyRow(key) === null).finally(reset);
   engine.stop?.();
 });
