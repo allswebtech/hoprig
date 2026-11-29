@@ -186,3 +186,16 @@ test('the Providers page says what Auto mode does with a provider billed by use'
   assert.equal(listRowSub(signIn, false), orderRowSub(signIn, false));
   assert.equal(listRowSub(signIn, true), orderRowSub(signIn, true));
 });
+
+test('a provider billed by use that works shows, while pay-per-use is off, that Auto mode does not use it', async () => {
+  const { unusedByAuto } = await import('../../web/accounts.js');
+  const { profileState } = await import('../../web/lib.js');
+  const key = { name: 'key', label: 'Key', kind: 'api', paid: true };
+  const free = profileState(key);
+  assert.equal(free.key, 'free', 'it can work: it stays under Can work now');
+  assert.equal(unusedByAuto(key, true, false, free), true);
+  assert.equal(unusedByAuto(key, true, true, free), false, 'the switch is on: Auto mode uses it');
+  assert.equal(unusedByAuto(key, false, false, free), false, 'Auto mode is off: nothing is said about it');
+  assert.equal(unusedByAuto({ name: 'plan', kind: 'subscription' }, true, false, free), false, 'a plan is not billed by use');
+  assert.equal(unusedByAuto(key, true, false, { key: 'signin' }), false, 'a provider that needs a sign-in keeps saying so');
+});

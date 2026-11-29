@@ -293,3 +293,16 @@ test('(9) Stop while the chat starts: the running message ends without a cost, t
   assert.deepEqual(c.messageEnd('m3'), { back: true }, 'm3 never ran: its hold is given back');
   assert.deepEqual(ends(l), [['act-1', null], ['act-2', 'back'], ['act-3', 'back']]);
 });
+
+test('(F11) the turn ends with a question of a running background agent open: it stays and the chat shows it; the main one closes', () => {
+  const c = newChat();
+  c.turn = { messageId: 'm1', auto: false, at: 0 };
+  hear(c, { kind: 'task', taskId: 'A', type: 'agent', status: 'running', background: true });
+  const ask = (request, agentTask) => ({ kind: 'ask', request, tool: 'Bash', type: 'permission', full: { command: 'ls' }, input: {}, agentTask, grant: null, subject: 'ls', owner: false, settled: false });
+  c.pending.set('mine', ask('mine', null));
+  c.pending.set('hers', ask('hers', 'A'));
+  end(c, 0.1);
+  assert.deepEqual([...c.pending.keys()], ['hers']);
+  assert.equal(c.status(), 'attention');
+  assert.deepEqual(c.events.filter((e) => e.kind === 'ask-closed').map((e) => [e.request, e.outcome]), [['mine', 'cancelled']]);
+});

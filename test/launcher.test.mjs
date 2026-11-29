@@ -289,6 +289,7 @@ process.exit(7);
   const got = JSON.parse(fs.readFileSync(outFile, 'utf8'));
   assert.deepEqual(got.env, { key: null, token: 'tok', base: 'http://localhost:1234', oauth: null, profile: 'api', run: true, pre: true });
   assert.deepEqual(got.args.slice(0, 8), ['--permission-mode', 'plan', '--effort', 'high', '-c', '--model', 'default', '--settings']);
+  assert.deepEqual(got.args.slice(9), [], 'a terminal session leaves no tool out');
   assert.ok(got.settings.hooks.SessionStart, 'the hooks arrive as a settings file');
   assert.equal(fs.existsSync(got.settingsFile), false, 'and the file is removed when Claude exits');
   assert.deepEqual(R.listRuns(), [], 'the run file is removed when Claude exits');
@@ -375,7 +376,7 @@ test('the start menu with no provider for Claude Code: it adds the stored sign-i
 });
 
 test('auto-switch: off and empty by default; settings are validated', () => {
-  assert.deepEqual(A.getAutoSwitch(), { enabled: false, order: [], payPerUse: false, returnToPreferred: false, prompt: 'Continue from where you stopped.', cooldownMinutes: 300 });
+  assert.deepEqual(A.getAutoSwitch(), { enabled: false, mode: 'chooses', order: [], payPerUse: false, returnToPreferred: false, prompt: 'Continue from where you stopped.', cooldownMinutes: 300 });
   assert.throws(() => A.setAutoSwitch({ order: ['sub', 'nope'] }), /no profile "nope"/);
   assert.throws(() => A.setAutoSwitch({ prompt: 'two\nlines' }));
   assert.throws(() => A.setAutoSwitch({ cooldownMinutes: 0 }));
@@ -660,6 +661,11 @@ test('Auto mode runs as the first subscription that is free; an expired login or
     assert.equal(L.autoMove('sub2', 'return'), 'sub', 'sub is free again: go back between replies');
     assert.equal(L.autoMove('sub', 'return'), null);
     assert.equal(L.autoMove('sub', 'limit'), null, 'no move without a limit');
+    // Nobody signed in to the stored login: the real start skips sub, so a return to it would loop.
+    const { rememberLogin } = await import('../src/routerstate.mjs');
+    rememberLogin({ loggedIn: false });
+    assert.equal(L.autoMove('sub2', 'return'), null, 'sub is skipped at the start: no return to it');
+    rememberLogin({ loggedIn: true });
     // Both subscriptions at their limit: stay (the router uses the API account without a restart).
     A.markLimited('sub', { until: Date.now() + 3600_000 });
     A.markLimited('sub2', { until: Date.now() + 3600_000 });
@@ -969,4 +975,28 @@ process.exit(0);
   assert.equal(rows[1].runId, rows[0].runId, 'the move keeps the run id the owner\'s Off sits under');
   assert.equal(rows[1].stop, null, 'no stop is made up');
   assert.equal(rows[1].row, null, 'no count is made up');
+});
+
+test('back 11: a terminal Auto return does not end a session with background work; a later reply end with none does', async () => {
+  const { terminalStep, holdsWork } = await import('../src/router/back.mjs');
+  const seen = { limit: 0, stop: 0 };
+  for (const n of ['sub', 'sub2']) A.clearLimited(n);
+  A.setAutoSwitch({ order: ['sub', 'sub2'] });
+  assert.equal(L.autoMove('sub2', 'return'), 'sub', 'the first is free: a return is due');
+  assert.equal(holdsWork({ background: ['agent'], bgCommands: 0 }), true);
+  assert.equal(holdsWork({ background: [], bgCommands: 1 }), true);
+  assert.equal(holdsWork({ background: [], bgCommands: 0 }), false);
+  assert.equal(terminalStep({ stopAt: 10, background: ['agent'], bgCommands: 0 }, seen, 'sub2'), null, 'an agent runs');
+  assert.equal(terminalStep({ stopAt: 10, background: [], bgCommands: 2 }, seen, 'sub2'), null, 'a shell runs');
+  assert.equal(seen.stop, 10, 'that reply end is used up: only a later one decides');
+  assert.equal(terminalStep({ stopAt: 20, background: [], bgCommands: 0 }, seen, 'sub2'), 'return', 'a later reply end with nothing running');
+  assert.equal(terminalStep({ stopAt: 20, background: [], bgCommands: 0 }, seen, 'sub2'), null, 'once');
+  // A prompt typed meanwhile empties the background list; the used-up reply end must not end that turn.
+  const typed = { limit: 0, stop: 0 };
+  assert.equal(terminalStep({ stopAt: 30, background: [], bgCommands: 1 }, typed, 'sub2'), null, 'Stop with a shell running');
+  assert.equal(terminalStep({ stopAt: 30, background: [], bgCommands: 0, status: 'working' }, typed, 'sub2'), null, 'after UserPromptSubmit: the same Stop');
+  assert.equal(terminalStep({ stopAt: 40, background: [], bgCommands: 0 }, typed, 'sub2'), 'return', 'only a later Stop decides');
+  A.markLimited('sub2', { until: Date.now() + 3600_000 });
+  assert.equal(terminalStep({ limit: { at: 6 }, background: ['agent'], bgCommands: 0 }, seen, 'sub2'), 'limit', 'a limit move is the same as before, work or not');
+  A.clearLimited('sub2');
 });

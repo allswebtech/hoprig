@@ -8,7 +8,7 @@
 import { icon } from '../icons.js';
 import { api, chooseSheet, confirmSheet, copyText, errorWords, fill, h, toast } from '../lib.js';
 import { place } from './agents.js';
-import { CONTEXT_SAID, billed, caps, contextPercent, hasPlan, inFolder, kilo, limitsLine, money, toolWord } from './words.js';
+import { CONTEXT_FULL, CONTEXT_SAID, billed, caps, contextPercent, hasPlan, inFolder, kilo, limitsLine, money, toolWord } from './words.js';
 import { partsCard } from './parts.js';
 
 
@@ -237,12 +237,13 @@ export function createRail(o) {
     // A coding tool that does not say how full its context is gets no card (never an empty box).
     ctxCard.classList.toggle('hidden', p === null);
     if (p === null) return;
-    fill(ctxPct, `${p}%`);
+    fill(ctxPct, p >= 100 ? 'Full' : `${p}%`);
     const cats = Array.isArray(u.contextCategories) ? u.contextCategories : [];
     const total = Number.isFinite(u.contextWindow) && u.contextWindow > 0 ? u.contextWindow : null;
     fill(ctxBody,
       h('div.chat-rail-bar', { role: 'img', 'aria-label': `${p}% of the context used` }, h('span', { style: { width: `${Math.min(100, p)}%` } })),
       Number.isFinite(u.contextUsed) ? h('p.chat-hint', `${kilo(u.contextUsed)} of ${kilo(u.contextWindow || 0)} tokens`) : null,
+      p >= 100 ? h('p.chat-hint', `${CONTEXT_FULL}.`) : null,
       cats.length ? h('dl.chat-rail-rows', cats.map((c) => [h('dt', c.name), h('dd', `${kilo(c.tokens)}${total ? ` · ${Math.round((c.tokens / total) * 1000) / 10}%` : ''}`)])) : caps(v).usage ? h('p.chat-hint', v.running ? 'Open again for what fills it.' : `What fills it is known while ${toolWord(v)} runs.`) : null);
   }
 

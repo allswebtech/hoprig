@@ -108,3 +108,11 @@ test('the whole tree has an Output button for each task, named for a screen read
   const cards = css('chat-cards.css');
   assert.match(cards, /\.chat-task-out \{[^}]*max-height[^}]*overflow: auto[^}]*white-space: pre-wrap[^}]*overflow-wrap: anywhere/, 'a long line never widens the sheet');
 });
+
+test('a shell that runs in the foreground is not "in the background"', () => {
+  const fore = T('f', 'shell', { title: 'sleep 90', background: false });
+  assert.equal(Ag.bgWords([fore, T('w', 'workflow', { title: 'check' })]), Ag.bgWords([T('w', 'workflow', { title: 'check' })]), 'the foreground shell is not counted');
+  assert.equal(Ag.bgWords([fore]), '');
+  assert.equal(Ag.taskCounts([fore]), '');
+  assert.equal(Ag.bgWords([T('x', 'agent', { background: undefined }), T('y', 'agent')]), '2 in the background: 2 agents', 'unknown counts as background');
+});

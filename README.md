@@ -60,7 +60,7 @@ wget -qO- https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh |
 - **One AI brain for both tools.** The same working rules, skills and memory, kept in one git repository and
   linked into each coding tool.
 - **Sessions carry on at a usage limit.** Subscriptions, API keys and gateways are all "providers". A session
-  belongs to its folder, not to a provider: one tap moves it to another provider, or Auto mode does it for you.
+  belongs to its folder, not to a provider: one tap moves it to another provider, or Auto mode does it for you, a chat in the App too.
 - **A code editor in the page**: VS Code's editor core with Explorer, Search and Source Control.
 - **A desktop in the browser**: windows for a computer's terminal, files, editor, processes, services and logs.
 - **From anywhere**: one switch, **Settings → Public link**, makes the dashboard reachable from the internet, with no
@@ -338,9 +338,10 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
 
 **Lead model** (off by default; in the chat's Lead chip, Plan with AI, Settings → New sessions and
 Settings → Tia) makes the model you chose the lead: it plans the task and hands each part to a helper by its kind of
-work. Running and recording (tests, builds, searches, logs, mechanical edits) goes to the provider's fastest model at
-low effort, writing and reviewing code to its strong model, an unknown cause, a design decision or the last check to
-its strongest at high effort. The models are picked from the chosen provider's own list, never another provider's; a
+work. Running and recording (tests, builds, searches, logs, mechanical edits) goes to Sonnet at
+low effort, writing and reviewing code to Opus at medium, an unknown cause, a design decision or the last check to
+Fable at high effort (to Opus where the provider has no Fable). The same table decides for Work missions and for the
+tasks Tia starts. The models are picked from the chosen provider's own list, never another provider's; a
 tier it lacks falls to the next it has, and one line under the switch says which models it will use before anything
 starts. The helpers are Claude Code's own (given at the start), so no other process runs them, and a helper's model
 and effort are its kind's: a call in which the lead names another model or effort runs without it (a hook takes it
@@ -446,7 +447,11 @@ model…) through Claude's API, so Claude Code can use them. Hoprig ships one as
 - **Needs TRouteAI 1.0.13.** Install puts that version into Hoprig's own folder. Adding an account from a list of
   providers, Open TRouteAI signed in and the public address need it: with an older copy the page says so in one line,
   with **Update** beside it, and the public address stays off (only from 1.0.13 does the gateway treat a request for a
-  public name as from outside). A copy that is older is never changed by itself.
+  public name as from outside). A copy that is older is never changed by itself. **Update** brings that tested
+  version, never the newest one; a copy at that version or newer is left as it is.
+- **Running means it works.** Hoprig asks TRouteAI for its health route, its model list and its first page. One that
+  listens but fails is shown as **TRouteAI runs but does not work.**, with one line why and one button (**Update** or
+  **Restart**), not as **Running**; the same for a copy that does not start because a part of its install is missing.
 - **Still in TRouteAI's own page:** adding a provider that its list does not offer, and its other settings.
 
 Any other gateway can be added as a definition of your own:
@@ -501,8 +506,14 @@ hop auto                    # start a session in Auto mode
 In the dashboard: **Providers**, then **When an account reaches its limit**, and choose **Carry on with the next
 provider** and put the providers in order. A chat or a session on the provider "Auto" then talks to a small
 router on your own computer: your subscription answers as long as it can, and the moment it reaches its limit
-the same request is answered by the next provider, with no error on screen and nothing to type. When the
-subscription is free again, requests go back to it.
+the same request is answered by the next provider, with no error on screen and nothing to type. A provider whose
+sign-in was refused is skipped like one at its limit, until its token is renewed. Under the switch, **Hoprig chooses**
+or **My order** says how the provider is picked, with one sentence on why the one in use was chosen (`hop auto status`
+says the same). With **My order**, the first provider of the order takes the work, and a conversation goes back to it
+when it is free again, at the start of the next turn, never in the middle of a run of tool calls. With **Hoprig
+chooses**, a conversation stays on its provider while its cache is warm; Hoprig picks again at the start of work, at a
+limit and after a pause, by the room each plan has left, how soon it answers and your order. A request is never moved
+to another provider inside a run of tool calls, except at a limit.
 
 <p align="center">
   <img src="docs/screenshots/auto-mode-desktop-light.webp" alt="Providers, When an account reaches its limit: Carry on with the next provider chosen, the order of providers, and the switch for pay-per-use providers" width="760">
@@ -1078,6 +1089,7 @@ hop workspace status | setup | link | map | restore | sync | git   the workspace
 hop workspace group | find | tool | mylink | rules | needs | label   groups, their commands, your own links
 hop tasks [today] | list | add | edit | done | open | drop | do | runs | plans | save   Work: your tasks (docs/WORK.md)
 hop ship status | together | check | allow | live | back | auto | drop   Go live: finished task branches together, checked (docs/GO-LIVE.md)
+hop check [--base <commit>] [--look <address>]   before you say done: tests, leftovers, secrets, copies, new dependencies (docs/CHECK.md)
 hop box check | run              run a command in a box: no network, and it cannot see your home folder (docs/BOX.md)
 hop skills suggest | find | add | list | update  skills
 hop field [show <id> | inbox <folder>]   field reports of Hoprig's own work (docs/FIELD-REPORTS.md)

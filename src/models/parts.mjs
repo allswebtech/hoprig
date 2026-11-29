@@ -1,5 +1,6 @@
 // "Who did what" of a Lead session: per helper, its kind, model and tokens, read from Claude Code's own records (the
-// helpers' transcripts beside the conversation: <projects>/<slug>/<conversation>/subagents/agent-*.jsonl), never from
+// helpers' transcripts beside the conversation: <projects>/<slug>/<conversation>/subagents/agent-*.jsonl and a
+// workflow's agents in subagents/workflows/<run>/agent-*.jsonl), never from
 // what a model says of itself. One message is written on several lines (one per block) with the same usage: it is
 // counted once, by its id. The lead's own use is read from the conversation's file the same way.
 import fs from 'node:fs';
@@ -7,8 +8,10 @@ import path from 'node:path';
 import { projectDir } from '../sessions.mjs';
 import { KINDS } from './tiers.mjs';
 
-const MAX_FILES = 200;
-const MAX_BYTES = 20 * 1024 * 1024; // of one transcript
+const MAX_FILES = 2000;
+const CHUNK = 1024 * 1024;
+const CACHE_MAX = 3000;
+const readCache = new Map(); // file → { key (size and time of change), value }: a big conversation is read again only when it grew
 const TIER_OF = Object.fromEntries(KINDS.kinds.map((k) => [`hoprig-${k.id}`, k.tier]));
 const LABEL_OF = Object.fromEntries(KINDS.kinds.map((k) => [`hoprig-${k.id}`, k.label]));
 const AGENT_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
@@ -27,13 +30,45 @@ const ZERO = Object.freeze({ in: 0, out: 0, cached: 0 });
  * last (the times of its first and last message, ms; null when a message has none), messages } (null when it cannot be read).
  */
 export function readTranscriptUse(file) {
-  let text;
+  let st;
   try {
-    if (fs.statSync(file).size > MAX_BYTES) return null;
-    text = fs.readFileSync(file, 'utf8');
+    st = fs.statSync(file);
   } catch {
     return null;
   }
+  const key = `${st.size}:${st.mtimeMs}`;
+  const hit = readCache.get(file);
+  if (hit && hit.key === key) return hit.value;
+  const value = readUse(file);
+  if (readCache.size >= CACHE_MAX) readCache.delete(readCache.keys().next().value);
+  readCache.set(file, { key, value });
+  return value;
+}
+
+/** The lines of a file, read in chunks: a conversation of any size is read, never held whole. */
+function* linesOf(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.allocUnsafe(CHUNK);
+    let rest = '';
+    const dec = new TextDecoder('utf-8');
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, CHUNK, null);
+      if (!n) break;
+      const parts = (rest + dec.decode(buf.subarray(0, n), { stream: true })).split('\n');
+      rest = parts.pop();
+      yield* parts;
+    }
+    yield rest + dec.decode();
+  } catch {
+    /* unreadable from here on: what was read counts */
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+function readUse(file) {
   const seen = new Set();
   const models = new Map();
   let agent = null;
@@ -43,7 +78,7 @@ export function readTranscriptUse(file) {
   let first = Infinity;
   let last = -Infinity;
   let untimed = false;
-  for (const line of text.split('\n')) {
+  for (const line of linesOf(file)) {
     if (!line.includes('"assistant"')) continue;
     let x;
     try {
@@ -88,20 +123,28 @@ export function partsOf(cwd, conversation, { dir = projectDir(cwd) } = {}) {
   if (typeof conversation !== 'string' || !/^[A-Za-z0-9-]{1,100}$/.test(conversation)) return { lead: null, parts: [], tiers: [] };
   const lead = readTranscriptUse(path.join(dir, `${conversation}.jsonl`));
   const sub = path.join(dir, conversation, 'subagents');
-  let names = [];
-  try {
-    names = fs.readdirSync(sub).filter((n) => /^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/.test(n)).sort();
-  } catch {
-    /* no helper ran */
+  const files = [];
+  const list = (d) => {
+    try {
+      return fs.readdirSync(d).sort();
+    } catch {
+      return []; // no helper ran
+    }
+  };
+  for (const n of list(sub)) if (/^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/.test(n)) files.push(path.join(sub, n));
+  // A workflow's agents: one folder per run, each agent a file of its own, with the same kind name.
+  for (const w of list(path.join(sub, 'workflows'))) {
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(w)) continue;
+    for (const n of list(path.join(sub, 'workflows', w))) if (/^agent-[A-Za-z0-9_-]{1,100}\.jsonl$/.test(n)) files.push(path.join(sub, 'workflows', w, n));
   }
   const parts = [];
-  for (const n of names.slice(0, MAX_FILES)) {
-    const f = path.join(sub, n);
+  for (const f of files.slice(0, MAX_FILES)) {
     const u = readTranscriptUse(f);
     if (!u || !u.messages) continue;
     let at = 0;
     try {
-      at = fs.statSync(f).birthtimeMs || fs.statSync(f).mtimeMs;
+      const st = fs.statSync(f);
+      at = st.birthtimeMs || st.mtimeMs;
     } catch {
       /* gone */
     }
@@ -112,14 +155,15 @@ export function partsOf(cwd, conversation, { dir = projectDir(cwd) } = {}) {
   for (const p of parts) {
     const key = p.tier || 'other';
     let t = tiers.find((x) => x.tier === key);
-    if (!t) tiers.push((t = { tier: key, models: [], tokens: 0, use: ZERO, parts: 0 }));
+    if (!t) tiers.push((t = { tier: key, models: [], tokens: 0, use: ZERO, cacheWrite: 0, parts: 0 }));
     if (p.model && !t.models.includes(p.model)) t.models.push(p.model);
     t.tokens += p.tokens;
     t.use = add(t.use, p.use);
+    t.cacheWrite += p.cacheWrite;
     t.parts++;
   }
   // When the conversation's messages were written, the lead's and every helper's: null when one of them carries no time.
   const all = [...(lead && lead.messages ? [lead] : []), ...parts];
   const span = all.length && all.every((x) => x.first !== null) ? { first: Math.min(...all.map((x) => x.first)), last: Math.max(...all.map((x) => x.last)) } : null;
-  return { lead: lead && lead.messages ? { model: lead.model, tokens: lead.tokens, use: lead.use } : null, parts: parts.map(({ at, first, last, ...p }) => p), tiers, ...(span ? { span } : {}) };
+  return { lead: lead && lead.messages ? { model: lead.model, tokens: lead.tokens, use: lead.use, cacheWrite: lead.cacheWrite } : null, parts: parts.map(({ at, first, last, ...p }) => p), tiers, ...(span ? { span } : {}) };
 }

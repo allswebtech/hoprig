@@ -76,6 +76,7 @@ export const PROBES = [
   ['hoprig mcp', ['mcp', '--help']],
   ['hoprig field', ['field', '--help']],
   ['hoprig move-to-user', ['move-to-user', '--help']],
+  ['hoprig check', ['check', '--help']],
   ['hoprig box', ['box', '--help']],
   ['hoprig demo', ['demo', '--help']],
 ];

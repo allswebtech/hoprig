@@ -62,7 +62,7 @@ import { RAW_BODY, legEncrypted, relayLeg } from './legs.mjs';
 import { auditToken } from './tokenaudit.mjs';
 import { neverClassOf } from '../assistant/door.mjs';
 import { SHEET_STEP } from '../workspace/whomay.mjs';
-import { bearerOf, createToken, listTokens, markHub, revokeToken, touchToken, verifyToken } from './tokens.mjs';
+import { bearerOf, createToken, listTokens, markHub, machineBearerOf, revokeToken, touchToken, verifyToken } from './tokens.mjs';
 
 const BODY_MAX = 64 * 1024;
 // Changes that can take minutes on the computer (git, and large files in Files): the hub waits longer for them.
@@ -70,7 +70,7 @@ const SLOW = /^\/api\/workspace\/drop(\/check)?$|^\/api\/code\/git\/(commit|stag
 const TOKEN = Symbol('hoprig.token');
 
 // Never reachable with a token, even where the server has the route.
-const TOKEN_FORBIDDEN = [/^\/api\/assistant(?!\/run$)(\/|$)/, /^\/api\/machine\/label$/, /^\/api\/(login|logout|me)(\/|$)/, /^\/api\/settings\/password$/, /^\/api\/herrights$/, /^\/api\/hersignin(\/|$)/, /^\/api\/pair(\/|$)/, /^\/api\/tokens(\/|$)/, /^\/api\/machines(\/|$)/, /^\/api\/joins(\/|$)/, /^\/api\/links?(\/|$)/, /^\/api\/accounts(\/|$)/, /^\/api\/gateways\/defined(\/|$)/];
+const TOKEN_FORBIDDEN = [/^\/api\/assistant(?!\/run$)(\/|$)/, /^\/api\/machine\/label$/, /^\/api\/(login|logout|me)(\/|$)/, /^\/api\/settings\/password$/, /^\/api\/herrights$/, /^\/api\/hersignin(\/|$)/, /^\/api\/pair(\/|$)/, /^\/api\/tokens(\/|$)/, /^\/api\/devices(\/|$)/, /^\/api\/machines(\/|$)/, /^\/api\/joins(\/|$)/, /^\/api\/links?(\/|$)/, /^\/api\/accounts(\/|$)/, /^\/api\/gateways\/defined(\/|$)/];
 // The one token-list change a token may make: revoke itself (a hub that removes this computer gives its right back).
 /** The page's choice for a root login: true, or { name, noAdmin } from its sheet; anything else is no. */
 const workUserOf = (w) => (w === true ? true : w && typeof w === 'object' ? { ...(typeof w.name === 'string' ? { name: w.name } : {}), noAdmin: w.noAdmin === true } : false);
@@ -439,7 +439,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       }
       const p = url.pathname;
       try {
-        if (bearerOf(req) !== null) {
+        if (machineBearerOf(req) !== null) {
           const refused = gate(req, p);
           if (refused) {
             send(res, refused.status, refused.body);
@@ -498,7 +498,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
         return false;
       }
       const p = url.pathname;
-      if (bearerOf(req) !== null) {
+      if (machineBearerOf(req) !== null) {
         const refused = gate(req, p);
         if (refused) {
           rejectUpgrade(socket, refused.status, refused.status === 401 ? 'Unauthorized' : 'Forbidden', JSON.stringify(refused.body));

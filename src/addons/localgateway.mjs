@@ -500,15 +500,59 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     return { copy: c.kind, version: c.version, ...(problem ? { problem } : {}) };
   }
 
-  /** Does its health route say it is up (GET /healthz)? Asked when someone looks, never by status(): a port that answers it not yet is "starting". */
-  async function healthy() {
+  // What its log says when a package its install needs is missing (the build's hashed copies of a package that is not there).
+  const MISSING_PART = /ERR_MODULE_NOT_FOUND|Cannot find package|Failed to load external module/;
+  /** Does the end of its log say a part of its install is missing? Only a log written after the copy was (a repair clears it). */
+  function missingPart() {
     try {
-      const r = await fetch(`http://127.0.0.1:${port()}/healthz`, { signal: AbortSignal.timeout(2000) });
-      return r.ok;
+      const st = fs.statSync(logFile());
+      const found = copy();
+      const pj = found && !found.broken && found.version ? packageJsonOf(found.entry || found.bin, def.npm) : null;
+      if (pj && fs.statSync(pj).mtimeMs > st.mtimeMs) return false;
+      const fd = fs.openSync(logFile(), 'r');
+      try {
+        const len = Math.min(st.size, 16_384);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, st.size - len);
+        return MISSING_PART.test(buf.toString('utf8'));
+      } finally {
+        fs.closeSync(fd);
+      }
     } catch {
       return false;
     }
   }
+
+  /**
+   * Does it WORK, not only run: its health route says ok, its model list (asked with `auth`, the headers of the key
+   * Hoprig made, when it is given) and its first page answer below 500. → { works: true }, or { works: false, why: one
+   * plain line, mend: 'update' | 'restart', missing: true when the log says so } (update: the copy is older than the version Hoprig was tested with, or the
+   * log says a part of its install is missing). Asked when someone looks, never by status().
+   */
+  async function works({ auth = {} } = {}) {
+    const ask = async (p, headers = {}) => {
+      try {
+        return (await fetch(`http://127.0.0.1:${port()}${p}`, { redirect: 'manual', headers, signal: AbortSignal.timeout(4000) })).status;
+      } catch {
+        return null;
+      }
+    };
+    const [h, m, pg] = await Promise.all([ask('/healthz'), ask('/v1/models', auth), ask('/')]);
+    if (h === 200 && m !== null && m < 500 && pg !== null && pg < 500) return { works: true };
+    const said = (n) => (n === null ? 'no answer' : `HTTP ${n}`);
+    const missing = missingPart();
+    const old = !atLeast(copy()?.version, def.own.pin);
+    const mend = missing || old ? 'update' : 'restart';
+    let why;
+    if (h === null && m === null && pg === null) why = missing ? `A part of ${title}'s install is missing, so it does not start.` : `${title} does not answer on port ${port()}.`;
+    else if (h !== 200) why = `${title} runs, but it does not say it is ready (its health check: ${said(h)}).`;
+    else if (m === null || m >= 500) why = `${title} runs, but its model list does not answer (${said(m)}).`;
+    else why = `${title} runs, but its pages do not answer (${said(pg)}).`;
+    if (mend === 'update' && !/install is missing/.test(why)) why += missing ? ' A part of its install is missing: Update puts it back.' : ` The tested version ${def.own.pin} mends this.`;
+    else if (mend === 'update') why += ` Update puts it back (version ${def.own.pin}).`;
+    return { works: false, why, mend, ...(missing ? { missing: true } : {}) };
+  }
+  const healthy = async () => (await works()).works;
 
   // A program, not a package: nothing to install or update; it is there or it is not.
   async function there(onLine) {
@@ -550,11 +594,18 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
   };
 
   /**
-   * Update the own copy to the newest from npm. A running gateway is stopped first and started again after: through its
+   * Update the own copy to the version Hoprig was tested with (the pin). A running gateway is stopped first and started again after: through its
    * service when its service runs it (the service's file is written again when the copy it names changed), else by
    * Hoprig. A stop that is refused ends it here: the copy under a running program is not touched.
    */
   async function updateOwn({ onLine }) {
+    // The version Hoprig was tested with is what Update brings, never the newest. A copy at that version or above is left
+    // alone, unless it does not work because a part of its install is missing: then the tested version is put there again.
+    const have = copy()?.version;
+    if (atLeast(have, def.own.pin) && !(missingPart() && !(await healthy()))) {
+      onLine(`${title} ${have} is the version Hoprig was tested with (${def.own.pin}) or newer: it was left as it is.`);
+      return { ok: true, version: have };
+    }
     if (copy()?.kind === 'global') onLine(`There is no copy of ${title} in Hoprig's own folder yet: a copy of its own is put there and runs instead. The copy installed with npm is left as it was.`);
     const was = (await runs()).mine;
     const svc = was ? await serviceOf() : null;
@@ -564,7 +615,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       if (!r.ok) return { ok: false, error: `${title} was not updated: it could not be stopped (${r.error || 'no reason given'}). Nothing was changed.` };
     }
     const before = own.installedVersion();
-    const r = await own.install({ version: 'latest', onLine, ...toolOptions() }); // npm resolves the newest
+    const r = await own.install({ onLine, ...toolOptions() }); // the pin: the version Hoprig was tested with
     let started = { ok: true };
     if (was) {
       onLine(`Starting ${title}…`);
@@ -804,7 +855,12 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     const rec = readPidFile();
     const was = await ours(rec);
     // Run by its service: stopped through it (Health → Gateways), never by a signal here, which its service may undo.
-    if (was.service || (shipped && (await serviceRunsIt()))) return { ok: false, error: `${title} runs as a service on this computer: stop it under Health → Gateways, which stops its service`, code: 'gateway-service' };
+    if (was.service || (shipped && (await serviceRunsIt()))) {
+      // TRouteAI has a page of its own with Stop under Manage; a gateway the owner defined is stopped under Health.
+      return shipped
+        ? { ok: false, error: `${title} runs as a service on this computer: stop it on its own page (Providers → ${title} → Manage → Stop), which stops its service`, code: 'gateway-service-own' }
+        : { ok: false, error: `${title} runs as a service on this computer: stop it under Health → Gateways, which stops its service`, code: 'gateway-service' };
+    }
     // The group the spawned process leads, once that process is shown to be ours. POSIX hands a group's id out again
     // only when no process is left in it, so it stays ours for the SIGKILL below, also after its leader has ended.
     let group = null;
@@ -922,7 +978,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     stop,
     // Only a gateway with a copy of its own in Hoprig's folder (a shipped one) is removed here; one the owner defined is
     // removed as a definition (gateways.mjs removeDefinition).
-    ...(own ? { copyInfo, ready: healthy, folders: () => ({ copy: own.dir(), data: dataFolder(), global: which(def.bin) || ownNodeProgram() }), remove, /** Where its output goes: the one log file Hoprig reads, also for its service. */ logPath: logFile, ownCopy: true } : {}),
+    ...(own ? { copyInfo, ready: healthy, works, folders: () => ({ copy: own.dir(), data: dataFolder(), global: which(def.bin) || ownNodeProgram() }), remove, /** Where its output goes: the one log file Hoprig reads, also for its service. */ logPath: logFile, ownCopy: true } : {}),
     /** The profile `addons setup` writes. The key comes from the gateway's own page and is typed by the owner. */
     profile: () => ({
       name: def.profile?.name || id,

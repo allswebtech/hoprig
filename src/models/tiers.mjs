@@ -1,16 +1,17 @@
 // "Lead model": which of the provider's own models does which kind of work (kinds.json), picked by code from the list
 // of src/models/catalog.mjs, and the helpers Claude Code is given at the start (its own agent definitions, --agents).
 //
-// A model's tier comes from its family as its id names it (or, for an id that names none, its label) (haiku: fast; sonnet: strong; opus and fable:
-// strongest), else from the model variables the profile itself sets (ANTHROPIC_DEFAULT_HAIKU_MODEL and the like). A
-// tier the provider lacks falls to the next it has (fast → strong → strongest, and back down from the top), and each
-// fall is said. Nothing here asks anyone: it works on a list already had.
+// A model's tier comes from its family as its id names it (or, for an id that names none, its label) (haiku: fast; sonnet:
+// strong; opus: strongest; fable: top), else from the model variables the profile itself sets
+// (ANTHROPIC_DEFAULT_HAIKU_MODEL and the like). A tier the provider lacks falls to the next it has (higher first, then
+// lower, see FALL), and each fall is said. Nothing here asks anyone: it works on a list already had.
 import fs from 'node:fs';
+import { mapModel } from '../router.mjs';
 import { MODEL_RE } from './catalog.mjs';
 
 export const KINDS = Object.freeze(JSON.parse(fs.readFileSync(new URL('./kinds.json', import.meta.url), 'utf8')));
 export const TIERS = Object.freeze([...KINDS.tiers]);
-const FAMILY_TIER = [['haiku', 'fast'], ['sonnet', 'strong'], ['opus', 'strongest'], ['fable', 'strongest']];
+const FAMILY_TIER = [['haiku', 'fast'], ['sonnet', 'strong'], ['opus', 'strongest'], ['fable', 'top']];
 const VAR_TIER = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'fast', ANTHROPIC_SMALL_FAST_MODEL: 'fast', ANTHROPIC_DEFAULT_SONNET_MODEL: 'strong', ANTHROPIC_DEFAULT_OPUS_MODEL: 'strongest' };
 // What Claude Code's agent definition takes as a named effort (read from 2.1.328's own schema: low, medium, high, xhigh,
 // max, or a number).
@@ -49,6 +50,16 @@ function newer(a, b) {
   return x.date - y.date;
 }
 
+// Where a missing tier goes: the tiers above first (never down while something higher is served), then below.
+const FALL = { fast: ['strong', 'strongest', 'top'], strong: ['strongest', 'top', 'fast'], strongest: ['top', 'strong', 'fast'], top: ['strongest', 'strong', 'fast'] };
+
+/** Whether the profile's own MODELS map sends Fable (the picked id, or any rule naming it) to a model of another family. */
+function fableMappedAway(id, profile) {
+  const rules = String((profile && profile.models) || '').split(',').map((r) => r.split('=').map((x) => x.trim()));
+  if (rules.some(([from, to]) => from && to && /fable/i.test(from) && familyOf({ id: to }) !== 'fable')) return true;
+  return mapModel(id, profile || {}) !== id;
+}
+
 /**
  * One model per tier from `view` (catalog.mjs: { source, models }) and the profile's own variables: { fast, strong,
  * strongest, fell: [{ tier, to }], missing: bool }. Never by its place in the list (a gateway may list its oldest ids
@@ -68,11 +79,10 @@ export function pickTiers(view, profile = null) {
       found[t] = own;
       continue;
     }
-    let of = models.filter((m) => tierOf(m) === t && !/\[1m\]|plan$/.test(m.id));
-    // Opus is the strongest a person meets most; Fable only where the list has no Opus, bare or exact.
-    if (t === 'strongest' && of.some((m) => familyOf(m) === 'opus')) of = of.filter((m) => familyOf(m) === 'opus');
+    const of = models.filter((m) => tierOf(m) === t && !/\[1m\]|plan$/.test(m.id));
     const pick = of.find(bare) || of.reduce((best, m) => (!best || newer(m.id, best.id) > 0 ? m : best), null);
-    if (pick) found[t] = pick.id;
+    // Fable is not served where the profile's own MODELS map sends it to another model: the top tier then falls to Opus.
+    if (pick && (t !== 'top' || !fableMappedAway(pick.id, profile))) found[t] = pick.id;
   }
   // The efforts the provider lists for a model (catalog.mjs entryOf), where it lists any: a helper's effort keeps to them.
   const effortsOf = (id) => {
@@ -80,12 +90,11 @@ export function pickTiers(view, profile = null) {
     return m && Array.isArray(m.efforts) && m.efforts.length ? m.efforts : null;
   };
   const fell = [];
-  const order = { fast: ['strong', 'strongest'], strong: ['strongest', 'fast'], strongest: ['strong', 'fast'] };
   const out = {};
   for (const t of TIERS) {
     if (found[t]) out[t] = found[t];
     else {
-      const to = order[t].find((x) => found[x]);
+      const to = FALL[t].find((x) => found[x]);
       if (to) {
         out[t] = found[to];
         fell.push({ tier: t, to });
@@ -109,10 +118,10 @@ export function effortFor(k, tiers) {
   return known[0] || null;
 }
 
-const TIER_NAME = { fast: 'Fast', strong: 'Strong', strongest: 'Strongest' };
+const TIER_NAME = { fast: 'Fast', strong: 'Strong', strongest: 'Strongest', top: 'Top' };
 /**
- * The words said when Lead is turned on: which model does which kind of work on this provider, one short line per tier
- * (a tier the provider lacks says so on its line), or one sentence when every tier is the same model.
+ * The words said when Lead is turned on: which model does which kind of work on this provider, one short line per kind
+ * (the hard-thinking line says in words when Fable is not served here), or one sentence when every tier is the same model.
  */
 export function costLine(tiers) {
   if (tiers.missing) return 'This provider\'s list names no Haiku, Sonnet or Opus model, so Lead model will not split the work on this provider.';
@@ -122,9 +131,12 @@ export function costLine(tiers) {
     return `no ${k.effort} effort for ${tiers[k.tier]}, so ${k.label.toLowerCase()} runs ${e ? `at ${e}` : 'at its default effort'}`;
   }).join('; ');
   const effortLine = moved ? `The provider lists ${moved}.` : null;
-  if (TIERS.every((t) => tiers[t] === tiers.fast)) return [`This provider has one model: every part runs on ${tiers.fast}, so Lead saves nothing here.`, effortLine].filter(Boolean).join('\n');
+  const used = KINDS.kinds.map((k) => tiers[k.tier]).filter(Boolean);
+  if (used.every((m) => m === used[0])) return [`This provider has one model: every part runs on ${used[0]}, so Lead saves nothing here.`, effortLine].filter(Boolean).join('\n');
   const fell = new Set(tiers.fell.map((f) => f.tier));
-  return [...KINDS.kinds.map((k) => `${TIER_NAME[k.tier]}, ${k.label.toLowerCase()}: ${tiers[k.tier]}${fell.has(k.tier) ? ` (it has no ${k.tier} model)` : ''}`), effortLine].filter(Boolean).join('\n');
+  return [...KINDS.kinds.map((k) => (k.tier === 'top' && fell.has('top')
+    ? `${KINDS.names.top} is not served here: ${k.label.toLowerCase()} runs on ${tiers[k.tier]} at ${effortFor(k, tiers) || k.effort}`
+    : `${TIER_NAME[k.tier]}, ${k.label.toLowerCase()}: ${tiers[k.tier]}${fell.has(k.tier) ? ` (it has no ${k.tier} model)` : ''}`)), effortLine].filter(Boolean).join('\n');
 }
 
 /**
@@ -148,13 +160,42 @@ export function agentsFor(tiers) {
 
 /** The short instruction the lead gets at the start (appended to its system prompt). */
 export function leadWords(tiers) {
-  const lines = KINDS.kinds.filter((k) => tiers[k.tier]).map((k) => `- ${k.label.toLowerCase()} (${k.work}): the helper hoprig-${k.id}`);
+  const names = KINDS.kinds.filter((k) => tiers[k.tier]).map((k) => `hoprig-${k.id}`);
+  const withModels = KINDS.kinds.filter((k) => tiers[k.tier]).map((k) => `hoprig-${k.id} (${tiers[k.tier]})`);
+  const fell = tiers.fell.some((f) => f.tier === 'top') && tiers.top ? KINDS.kinds.find((k) => k.tier === 'top') : null;
   return [
-    'You lead this task. Plan it first, then hand each part to the helper for its kind of work, through your Agent tool:',
-    ...lines,
+    `You lead this task. Plan it first, then hand each part to the helper for its kind of work, through your Agent tool: ${withModels.join(', ')}.`,
     // Seen on Claude Code 2.1.328: a model or effort passed with the call wins over the helper's own, so a search ran on
     // the middle model. The helper's own are the owner's choice: the call names none.
     'Never pass a model or an effort when you call a helper: each one has its own, chosen for its kind of work.',
-    'Do the planning, the joining of the parts and the answer to the owner yourself. The highest effort is for a part whose brief says why it needs it; no helper uses it otherwise.',
+    'A part of fewer than about 5 tool calls: do it yourself only when its helper\'s model is not stronger than yours; a helper costs thousands of tokens before its first step.',
+    'Independent parts: hand them over in one message, so they run at once.',
+    `A part that failed its check: give the retry to the next helper up (${names.join(', ')}), never a lower one.`,
+    ...(fell ? [`${KINDS.names.top} is not served here: hard thinking runs on ${tiers.top} at ${effortFor(fell, tiers) || fell.effort}.`] : []),
+    'Do the planning, the joining of the parts and the answer to the owner yourself.',
   ].join('\n');
+}
+
+/**
+ * The kind one step above `id`, for a retry that failed its check (never lower): the first kind above whose model
+ * differs or whose effort is higher; at the top (or where nothing above differs) the same kind's model one effort
+ * higher. `effort`: the effort the failed part ran at, when it is not the kind's own (a step already made).
+ * → { id, tier, model, effort, stepped: 'kind' | 'effort' | null } (null stepped: nothing is higher), or null for no such kind.
+ */
+export function kindUp(id, tiers, effort = null) {
+  const kinds = KINDS.kinds;
+  const at = kinds.findIndex((k) => k.id === id);
+  if (at < 0 || !tiers) return null;
+  const k0 = kinds[at];
+  const model = tiers[k0.tier] || null;
+  const e0 = effort || effortFor(k0, tiers) || k0.effort;
+  const rank = (e) => EFFORTS.indexOf(e);
+  for (const k of kinds.slice(at + 1)) {
+    const m = tiers[k.tier];
+    const e = effortFor(k, tiers) || k.effort;
+    if (m && (m !== model || rank(e) > rank(e0))) return { id: k.id, tier: k.tier, model: m, effort: e, stepped: 'kind' };
+  }
+  const listed = (tiers.efforts && tiers.efforts[k0.tier]) || EFFORTS;
+  const next = EFFORTS.slice(rank(e0) + 1).find((e) => listed.includes(e));
+  return { id: k0.id, tier: k0.tier, model, effort: next || e0, stepped: next ? 'effort' : null };
 }

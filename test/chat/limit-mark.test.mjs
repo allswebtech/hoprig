@@ -161,3 +161,17 @@ test('a chat\'s other ends that read like a limit do not mark the provider (a fu
   limitMark(end('API Error: 429', { five_hour: { status: 'rejected', resetsAt: Date.now() + 3600_000 } }), { ok: false });
   assert.ok(limitedProfiles().sub, 'the plan said the window refused');
 });
+
+test('a turn that asked the model nothing (a background notice at the limit) leaves the mark; one with output takes it off', async (t) => {
+  const box = sandbox('chatlimit3');
+  t.after(() => box.cleanup());
+  const { limitMark } = await import('../../src/chat/providerlimit.mjs');
+  const { markLimited, limitedProfiles } = await import('../../src/autoswitch.mjs');
+  markLimited('sub2', { until: Date.now() + 3600_000, reason: 'chat' });
+  const c = { profile: 'sub2', engine: { id: 'claude' }, lastEnd: 'ok', limit: null, limits: {} };
+  limitMark(c, { ok: true, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }, { auto: 'auto' });
+  limitMark(c, { ok: true, usage: null }, { auto: 'auto' });
+  assert.ok(limitedProfiles().sub2, 'no request was made: the mark stays');
+  limitMark(c, { ok: true, usage: { input: 5, output: 40, cacheRead: 0, cacheWrite: 0 } }, { auto: 'auto' });
+  assert.equal(limitedProfiles().sub2, undefined, 'a real answer takes it off');
+});

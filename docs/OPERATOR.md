@@ -409,7 +409,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 395 in all (45 commands, 323 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 267 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 407 in all (46 commands, 334 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 279 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -563,7 +563,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 395 in all (45
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (87):
+**A sign-in, a password, a key or a token, and who may control this computer** (91):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
@@ -648,6 +648,10 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 395 in all (45
 - `POST /api/link/leave`: Pairing, joining, links and tokens decide who may control a computer.
 - `POST /api/login`: Signing in, sign-in links and signing out are yours alone.
 - `POST /api/login/link`: Signing in, sign-in links and signing out are yours alone.
+- `POST /api/devices/signin`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
+- `POST /api/devices/<id>/revoke`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
+- `POST /api/devices/<id>/rename`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
+- `POST /api/devices/self/signout`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
 - `POST /api/accounts/own-endpoint/remove`: It takes a gateway's address and key out of the coding tool's own settings file.
 - `POST /api/accounts/own-endpoint/restore`: It puts a gateway's address and key back into the coding tool's own settings file.
 - `POST /api/accounts/own-endpoint/takeover`: It reads a gateway's key from the coding tool's settings file into a provider of its own.
@@ -742,10 +746,12 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 395 in all (45
 - `POST /api/chats/<id>/settings`: A chat's permission mode, model and effort are your choice in its page.
 - `POST /api/settings/bypass/everything`: Accepting the mode that allows every permission, also what Hoprig would hold, switches a safety rule off.
 
-**Raising her own rights (her settings, her cards, her jobs, a shell without a card)** (26):
+**Raising her own rights (her settings, her cards, her jobs, a shell without a card)** (28):
 
+- `hoprig check`: Running the check runs the project's test command in the box, which asks no one, which would raise her rights; run_command shows the exact command on a card.
 - `hoprig box`: Running a command in the box asks no one, which would raise her rights; run_command shows the exact command on a card.
 - `POST /api/shells`: A plain shell runs whatever is typed, and her one command goes through run_command's card instead.
+- `POST /api/preview/free`: Ending a program that holds a port is your press, after you were told what holds it.
 - `POST /api/herrights`: The level of Tia's administrator rights is your own choice on your page, per computer; a change of hers would raise her own rights.
 - `POST /api/assistant/cards/<id>/(confirm|reject)`: Her settings, her token, her jobs and the taps on her cards are yours, or she would raise her own rights.
 - `POST /api/assistant/jobs/<id>/stop`: Her settings, her token, her jobs and the taps on her cards are yours, or she would raise her own rights.
@@ -771,11 +777,12 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 395 in all (45
 - `POST /api/work/missions/settings`: The switches and limits of missions say how far she works by herself, which is yours to set.
 - `POST /api/work/missions/off`: Tia OFF is your own press on the switch of her work by herself.
 
-**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (41):
+**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (42):
 
 - `hoprig adopt`: Adopting is your yes to the plan per project you read; its apply copies outside any session's folder and its retire removes the originals.
 - `hoprig sessions`: Moving the coding tool's conversations to a new folder follows the adopt plan you read and writes outside every project.
 - `POST /api/folders/extras/accept`: A project's need is allowed only by your press on its page, after you read what it opens.
+- `POST /api/preview/command`: The command a preview runs, and your yes for a project's own words, are yours alone, as you were shown them.
 - `POST /api/parts/<id>/answer`: Your yes or no to a part a Lead session asks to hand to another provider is your own tap on that card.
 - `POST /api/health/restart`: Restarting the dashboard from Health is your own press, after its sheet says what happens to your sessions; her card restarts it only after an update.
 - `POST /api/pcsetup/project/needs`: A project's needs are got and opened to its sessions only by your press after Get, once you read what each one is.
@@ -826,7 +833,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 395 in all (45
 - `POST /api/code/git/discard`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 - `POST /api/code/git/commit`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 
-**Not an act of a person: a view of the page, a file from your device, a program's own door** (25):
+**Not an act of a person: a view of the page, a file from your device, a program's own door** (30):
 
 - `hoprig hook`: Claude Code starts it for a hook event; no person runs it.
 - `hoprig router`: The local router is a program's own door, started by the dashboard.
@@ -841,6 +848,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 395 in all (45
 - `POST /api/assistant/views`: The page asks for the cards on your screen as they are now; nothing changes.
 - `POST /api/parts`: It is the door of a Lead session, reached only with that session's own token, never by a person.
 - `POST /api/models/check`: The page checks a model name while you type it; nothing changes.
+- `POST /api/work/week`: Using a stronger model for a kind of work, or keeping the model, is your own press on the row of Home.
 - `POST /api/work/alone/run`: This is the door of another dashboard, the command line or a program with a Work token.
 - `POST /api/chats/<id>/upload`: An upload is a file from your own device, chosen in your browser.
 - `POST /api/chats/<id>/take`: Taking a conversation back from a terminal into its chat stops the terminal you may be typing in.
@@ -852,6 +860,10 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 395 in all (45
 - `POST /api/assistant/call`: This is the door through which you or an MCP client talk to her, not an act of its own.
 - `POST /api/work/command/do`: This is the door of another dashboard, the command line or a program with a Work token.
 - `POST /api/work/token/tasks`: This is the door of another dashboard, the command line or a program with a Work token.
+- `POST /api/preview/start`: Starting the project's site from the chat's Preview button is your own press; it runs the project's start command on this computer.
+- `POST /api/preview/stop`: Stopping the project's site is your own press on the Preview sheet.
+- `POST /api/preview/address`: Getting the address of a preview (set up previews on your domain, a temporary address, installing cloudflared) is your own press on the Preview sheet.
+- `POST /api/preview/check`: The Check opens the running site in a browser and shows you pictures: it is for your eyes on the Preview sheet.
 - `hoprig keep`: The service manager runs it while the dashboard is down; no person or Tia does.
 
 <!-- /tia-acts -->

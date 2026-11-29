@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './config.mjs';
 import { ownFolder } from './profiles.mjs';
-import { stateDir } from './paths.mjs';
+import { profilesDir, stateDir } from './paths.mjs';
 import { replaceFile } from './replacefile.mjs';
 
 export const DEFAULT_ROUTER_PORT = 7434;
@@ -51,6 +51,17 @@ export function routerSessions(now = Date.now()) {
   const out = {};
   for (const [id, s] of Object.entries(all)) if (s && typeof s.profile === 'string' && now - s.at < 24 * 3600 * 1000) out[id] = s;
   return out;
+}
+
+/** The router had to hand session `id` to another subscription since `since` (epoch ms): { to, at }, or null. */
+/** The words the router answers with when it hands a conversation to another provider (src/router.mjs writes them, src/chat/automove.mjs reads them). */
+export const HANDOFF_WORDS = 'This provider is at its usage limit. Hoprig continues the session on';
+export const handoffMessage = (to) => `${HANDOFF_WORDS} ${to}.`;
+export const isHandoffText = (text) => String(text || '').includes(HANDOFF_WORDS);
+
+export function handoffSince(id, since, now = Date.now()) {
+  const h = routerSessions(now)[id]?.handoff;
+  return h && Number.isFinite(h.at) && h.at >= since && typeof h.to === 'string' ? h : null;
 }
 
 export function saveRouterSessions(map) {
@@ -247,6 +258,21 @@ export const refusedOf = (name) => {
   const r = refusedAll()[name];
   return r && Number.isFinite(r.at) ? r : null;
 };
+const REFUSED_FOR_MS = 12 * 3600_000; // a refusal that nothing mended is tried again after this (it may have been a passing one)
+/**
+ * Claude refused this provider's sign-in and nothing has changed since: its provider file (the token) is not newer than
+ * the refusal, no other sign-in was made (clearRefused), and no good answer came. Every chooser skips such a provider.
+ */
+export function stillRefused(name, now = Date.now()) {
+  const r = refusedOf(name);
+  if (!r || now - r.at >= REFUSED_FOR_MS) return null;
+  try {
+    if (fs.statSync(path.join(profilesDir(), `${name}.env`)).mtimeMs > r.at) return null; // a new token was written
+  } catch {
+    /* no file of its own: a stored sign-in, mended by clearRefused */
+  }
+  return r;
+}
 export function noteRefused(name, text = '', now = Date.now()) {
   if (!name) return;
   writeJson('signin-refused.json', { ...refusedAll(), [name]: { at: now, text: String(text || '').slice(0, 200) } });

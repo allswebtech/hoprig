@@ -39,7 +39,7 @@ test('install and update pass the README\'s options, from the definition, into t
   await g.update();
   const prefix = path.join(toolsDir(), def.id);
   const own = `install --prefix ${prefix} --save-exact --no-audit --no-fund --update-notifier=false --loglevel=error`;
-  assert.deepEqual(fs.readFileSync(calls, 'utf8').trim().split(/\r?\n/), [`${own} ${def.npm}@${def.own.pin}`, `${own} ${def.npm}@latest`]);
+  assert.deepEqual(fs.readFileSync(calls, 'utf8').trim().split(/\r?\n/), [`${own} ${def.npm}@${def.own.pin}`, `${own} ${def.npm}@${def.own.pin}`], 'Update installs the pin, never the newest');
 });
 
 test('a gateway defined without a copy of its own is still installed and updated with npm -g, and its options', async () => {

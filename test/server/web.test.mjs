@@ -151,7 +151,7 @@ test('structure: the main pages, the second group, the Settings pages, and old a
   const rank = Object.fromEntries([...order.matchAll(/'?([a-z-]+)'?: (\d+)/g)].map((m) => [m[1], Number(m[2])]));
   const fileOrder = [...pageFiles().map(src).join('\n').matchAll(/registerSettingsPage\(\{\s*id: '([a-z-]+)', title: ([^,]+), icon: '[a-z]+', order: (\d+)/g)].map((m) => [m[1], Number(m[3])]);
   const settingsPages = fileOrder.map(([id, o]) => [id, rank[id] ?? o]).sort((a, b) => a[1] - b[1]).map((m) => m[0]);
-  assert.deepEqual(settingsPages, ['new-sessions', 'root', 'notifications', 'appearance', 'security', 'public-link', 'handsoff', 'workspace', 'automations', 'tia', 'updates', 'addons']);
+  assert.deepEqual(settingsPages, ['new-sessions', 'root', 'notifications', 'appearance', 'security', 'phones', 'public-link', 'handsoff', 'workspace', 'automations', 'tia', 'updates', 'addons']);
   for (const gone of ['editor', 'codingtools', 'about', 'work', 'field', 'golive', 'learn']) assert.ok(!settingsPages.includes(gone), `${gone} is not a page of its own`);
   const app = src('app.js');
   for (const [from, to] of [['/pc', '/computer'], ['/pc/projects', '/workspace'], ['/settings/accounts', '/providers'], ['/settings/computers', '/computers'], ['/settings/skills', '/skills'], ['/settings/signin', '/settings/security'], ['/settings/auto', '/providers'], ['/tia-settings', '/settings/tia'], ['/settings/claude', '/settings/updates'], ['/settings/golive', '/work/golive'], ['/settings/learn', '/skills/learned']]) {
@@ -394,7 +394,7 @@ test('Get started: the next step, the count, collapse when done, hidden when clo
   assert.equal(actionLabel({ kind: 'request', method: 'POST', path: '/api/x' }), 'Do it');
   assert.equal(actionLabel({ kind: 'request', method: 'POST', path: '/api/x', label: 'Add the rules' }), 'Add the rules', 'the server\'s label for what one press does');
   for (const t of ['pc/setup', 'pc/projects', 'settings/skills', 'settings/signin-device', 'settings/accounts', 'settings/computers']) assert.ok(TARGETS[t], t);
-  assert.deepEqual([TARGETS['pc/projects'], TARGETS['settings/accounts'], TARGETS['settings/signin-device']], ['#/workspace', '#/providers', '#/settings/security']);
+  assert.deepEqual([TARGETS['pc/projects'], TARGETS['settings/accounts'], TARGETS['settings/signin-device']], ['#/workspace', '#/providers', '#/settings/phones']);
   // the card: one prominent button (the next step's), a one-line summary once done, nothing once closed
   const texts = (n) => (n instanceof FakeText ? [n.text] : n.children.flatMap(texts));
   const buttons = (n) => (n instanceof FakeText ? [] : [...(n.tag === 'button' ? [n] : []), ...n.children.flatMap(buttons)]);
@@ -1424,10 +1424,10 @@ test('a sentence that sends him to a switch in Settings opens the page at that s
   assert.match(fs.readFileSync(path.join(WEB, 'settings.js'), 'utf8'), /const part = partFor\(sub, partOf\(query\), pages\);\n\s*if \(part\) showPart\(part, \{ alive: isAlive \}\);/);
 });
 
-test('the sign-in code\'s banner opens the switch it names', async () => {
+test('the phone ways open the switch it names', async () => {
   const { PUBLIC_LINK_SWITCH } = await import('../../web/computers.js');
   assert.equal(PUBLIC_LINK_SWITCH, '#/settings/public-link?show=public-link-switch');
   const src = (f) => fs.readFileSync(path.join(WEB, f), 'utf8');
-  assert.match(src('computers.js'), /by its network address\. ', h\('a', \{ href: link\(PUBLIC_LINK_SWITCH\) \}, 'Open the switch'\)/);
+  assert.match(src('computers.js'), /turn on the public link\. ', h\('a', \{ href: link\(PUBLIC_LINK_SWITCH\) \}, 'Open the switch'\)/);
   assert.match(src('publiclink.js'), /return panel\(\{ id: 'public-link-switch' \},\n\s*h\('label\.switchrow\.pl-switch'/);
 });

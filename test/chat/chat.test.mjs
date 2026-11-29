@@ -425,6 +425,17 @@ test('a new process starts only after the old one ended; one that ignores SIGTER
   assert.equal(starts(c).length, 2);
 });
 
+test('a stopped chat forgets which account Auto ran it as (the chip would be false)', async (t) => {
+  const c = newChat({});
+  t.after(() => c.stopAndWait(1000));
+  const done = turnEnd(c);
+  await c.send('one');
+  await done;
+  c.autoAs = 'sub2';
+  c.stop();
+  assert.equal(c.autoAs, null);
+});
+
 test('a control request an older Claude Code does not know: plain words, not its protocol\'s', async (t) => {
   const { refusalWords } = await import('../../src/chat/engines/claude.mjs');
   assert.equal(refusalWords('rewind_files', 'Unsupported control request subtype: rewind_files', 'unsupported_request'), 'This version of Claude Code cannot undo its changes to files from the App. Updating Claude Code may help.');

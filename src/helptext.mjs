@@ -93,6 +93,7 @@ const COMMAND = {
   tasks: async () => (await import('./work/cli.mjs')).USAGE,
   ship: async () => (await import('./ship/cli.mjs')).USAGE,
   demo: async () => (await import('./demo/cli.mjs')).DEMO_USAGE,
+  check: async () => (await import('./check/index.mjs')).USAGE,
   box: async () => (await import('./box/cli.mjs')).USAGE,
   'move-to-user': async () => (await import('./setup/movecli.mjs')).MOVE_USAGE,
   field: async () => (await import('./field/cli.mjs')).USAGE,

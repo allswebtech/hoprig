@@ -1,6 +1,6 @@
 ---
 name: hoprig
-description: Use Hoprig on this computer: check the setup, see sessions, providers and usage limits, continue a session on another provider after a limit, keep the user's tasks, get projects into the workspace, manage other computers and skills. Use when the user mentions Hoprig or hop, a usage limit, another provider or account, continuing a session elsewhere, the dashboard, their tasks, or setting up this computer or a project, and whenever a file, a note or a command line names hop or hoprig commands.
+description: Use Hoprig on this computer: check the setup, sessions, providers and usage limits, continue a session on another provider, keep tasks, manage projects, computers and skills. Use when the user mentions Hoprig, hop, a usage limit or another provider, or a file or command names hoprig.
 ---
 
 # Hoprig

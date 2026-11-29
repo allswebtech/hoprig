@@ -14,6 +14,7 @@ export class LiveBlocks extends Map {
       return;
     }
     const key = `tool:${ev.id}`;
+    if (ev.kind === 'tool-progress' && !this.has(key)) return; // the time of a tool that is not here: no entry of its own
     const t = this.get(key) || { kind: 'tool', id: ev.id, agent: ev.agent };
     if (ev.kind === 'tool-start') Object.assign(t, { name: ev.name, title: ev.title || t.title || '', toolKind: ev.toolKind });
     else t.elapsedS = ev.elapsedS;

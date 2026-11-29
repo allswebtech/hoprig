@@ -25,13 +25,19 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import { Readable } from 'node:stream';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { gatewayOfPrerun } from './addons/gateways.mjs';
-import { billedOutOfOrder, clearLimited, leftOutOfOrder, limitedProfiles, markLimited, usableOrder } from './autoswitch.mjs';
+import { billedOutOfOrder, clearLimited, getAutoSwitch, leftOutOfOrder, limitedProfiles, markLimited, unavailableProfiles, usableOrder } from './autoswitch.mjs';
 import { binFile, stateDir } from './paths.mjs';
 import { listProfiles } from './profiles.mjs';
 import { providerName } from './operator/detect/util.mjs';
-import { clearRefused, noteRefused, noteSpeed, routerAddress, routerSessions, routerSpeed, saveProfileUsage, saveRouterSessions, saveRouterSpeed, usageFromHeaders } from './routerstate.mjs';
+import { choose } from './router/choose.mjs';
+import { autoMode, routerFacts, tierOfModel } from './router/facts.mjs';
+import { createConversations, decide, isTurnStart, isWarm, markLifeMs, recordOf } from './router/sticky.mjs';
+import { applyStep, createMendMemory, ERROR_TEXT_MAX, mendsFor, STEPS, tooLongWords } from './router/mend.mjs';
+import { clearRefused, handoffMessage, noteRefused, noteSpeed, routerAddress, routerSessions, routerSpeed, saveProfileUsage, saveRouterSessions, saveRouterSpeed, usageFromHeaders } from './routerstate.mjs';
 import { isSubscriptionToken } from './secretenv.mjs';
 
 export const AUTO = 'auto';
@@ -44,6 +50,48 @@ const HOP = new Set(['host', 'connection', 'keep-alive', 'proxy-connection', 'pr
 const anthropicBase = () => (process.env.HOPRIG_ANTHROPIC_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
 
 const isSubscription = (p) => p.kind === 'login' || p.kind === 'subscription';
+
+/** Is this account Anthropic's own (a subscription, or a key with no other address)? The mend ladder treats it differently. */
+const isAnthropicAccount = (p) => {
+  if (isSubscription(p)) return true;
+  const base = String(p.env?.ANTHROPIC_BASE_URL || '').replace(/\/+$/, '');
+  return !base || base === anthropicBase();
+};
+
+// The words of a refusal, for reading only (some providers compress even an error).
+function errorText(raw, headers) {
+  let buf = raw;
+  try {
+    const enc = String(headers['content-encoding'] || '').toLowerCase();
+    if (enc === 'gzip') buf = zlib.gunzipSync(raw);
+    else if (enc === 'br') buf = zlib.brotliDecompressSync(raw);
+    else if (enc === 'deflate') buf = zlib.inflateSync(raw);
+  } catch {
+    /* read it as it is */
+  }
+  return buf.subarray(0, ERROR_TEXT_MAX).toString('utf8');
+}
+
+/** One step of a mend applied to what would be sent ({ headers, body }): the mended inputs, or null when it takes nothing away. */
+function stepOn(inputs, step, text, extras) {
+  let json = null;
+  try { json = JSON.parse(inputs.body.toString('utf8')); } catch { /* a body that is not JSON: only a header can be mended */ }
+  const ctx = { json: json || {}, headers: { ...inputs.headers }, text, ...extras(json) };
+  if (!applyStep(step, ctx)) return null;
+  return { headers: ctx.headers, body: json ? Buffer.from(JSON.stringify(ctx.json)) : inputs.body };
+}
+
+/** The next mend a refusal's words ask for: { inputs, step } or null when nothing can help (only removing, ever). */
+function mendOnce(inputs, applied, text, extras) {
+  for (const name of mendsFor(text)) {
+    for (const step of STEPS[name] || []) {
+      if (applied.includes(step)) continue;
+      const out = stepOn(inputs, step, text, extras);
+      if (out) return { inputs: out, step };
+    }
+  }
+  return null;
+}
 
 const WHY_LEFT = { missing: ['does not exist any more', 'do not exist any more'], tools: ['does not serve Claude Code', 'do not serve Claude Code'], billed: ['is billed by use', 'are billed by use'] };
 const listed = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0]);
@@ -90,6 +138,21 @@ export function autoIdentity(order, profiles, limited = {}, unusable = []) {
 }
 
 /**
+ * autoIdentity where Hoprig chooses (autoSwitch.mode "choose"): the provider choose() names for work that starts now,
+ * over the providers of the order that are not in `unusable`; with My order, or when choose() names nobody, exactly
+ * autoIdentity. `model` (optional) is the model the work asks for: a provider that cannot serve its level is not chosen.
+ */
+export function autoIdentityChosen(order, profiles, limited = {}, unusable = [], { mode = autoMode(), now = Date.now(), model = '' } = {}) {
+  const plain = autoIdentity(order, profiles, limited, unusable);
+  if (mode !== 'choose') return plain;
+  const list = order.map((n) => profiles.find((p) => p.name === n)).filter((p) => p && !unusable.includes(p.name));
+  if (!list.length) return plain;
+  const r = choose(routerFacts(list, { now, limited, model, isAnthropic: isAnthropicAccount, mapModel }), { tier: tierOfModel(model), paidOn: getAutoSwitch().payPerUse, byClaudeCode: true });
+  if (r.fallback) return list.find((p) => p.name === r.fallback.id) || plain; // every provider under the reserve: the first of the order
+  return (r.chosen && !r.lowerTier && list.find((p) => p.name === r.chosen.id)) || plain;
+}
+
+/**
  * What to do with one model request: { next: the account to try now, or null; handoff: a subscription Claude
  * Code should be restarted as, or null }. `limited` are the accounts at their limit, `tried` those that already
  * refused this request.
@@ -108,6 +171,31 @@ export function pick(order, profiles, identity, limited, tried = new Set()) {
   const otherSub = inOrder.find((p) => free(p) && isSubscription(p) && p.name !== identity.name);
   if (otherSub && (!usable.length || inOrder.indexOf(otherSub) < inOrder.indexOf(usable[0]))) return { next: null, handoff: otherSub.name };
   return { next: usable[0] || null, handoff: null };
+}
+
+/**
+ * `pick` for a conversation that stays (src/router/sticky.mjs): the same accounts may take the request, but the one the
+ * conversation is on keeps it inside a loop of tool calls, and the first of the order takes it back only at a turn start.
+ * `sticky`: { mode, current, turnStart, warm, choose(profiles, running) } ('choose' is asked only in the mode where
+ * Hoprig chooses). Without `sticky` it is `pick`. Returns { next, handoff, rule }.
+ */
+export function pickFor(order, profiles, identity, limited, tried = new Set(), sticky = null) {
+  if (!sticky) return pick(order, profiles, identity, limited, tried);
+  const inOrder = order.map((n) => profiles.find((p) => p.name === n)).filter(Boolean);
+  if (!inOrder.some((p) => p.name === identity.name)) inOrder.unshift(identity);
+  const free = (p) => !(p.name in limited) && !tried.has(p.name);
+  // The router itself serves the identity and the API accounts; another subscription only by a restart of Claude Code
+  // (a hand-off), which is asked for only when the identity cannot serve.
+  const may = (p) => free(p) && (p.name === identity.name || p.kind === 'api' || (!free(identity) && isSubscription(p)));
+  const names = inOrder.filter(may);
+  const d = decide({
+    mode: sticky.mode, order: names.map((p) => p.name), current: sticky.current, turnStart: sticky.turnStart, warm: sticky.warm,
+    choose: (running) => sticky.choose(names, running),
+  });
+  const to = names.find((p) => p.name === d.to);
+  if (!to) return { next: null, handoff: null, rule: d.rule };
+  if (isSubscription(to) && to.name !== identity.name) return { next: null, handoff: to.name, rule: d.rule };
+  return { next: to, handoff: null, rule: d.rule };
 }
 
 const glob = (pattern) => new RegExp(`^${pattern.split('*').map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
@@ -229,6 +317,8 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
   const prefix = `/${key}`;
   const preran = new Set();
   const sessions = routerSessions();
+  const convs = createConversations(); // the conversations this router serves: provider, model, last start, mark life (sticky.mjs)
+  const mends = createMendMemory(clock);
   let sessionsDirty = false;
   let inflight = 0;
   const usageSeen = new Map();
@@ -290,8 +380,14 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
   function noteSession(req, profile) {
     const id = req.headers['x-claude-code-session-id'];
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return;
-    if (sessions[id]?.profile !== profile.name) sessionsDirty = true;
+    const changed = sessions[id]?.profile !== profile.name;
+    if (changed) sessionsDirty = true;
     sessions[id] = { profile: profile.name, at: Date.now() };
+    // A change is written at once: the chat reads who answered when its turn ends, before the next flush.
+    if (changed) {
+      sessionsDirty = false;
+      try { saveRouterSessions(sessions); } catch { sessionsDirty = true; }
+    }
   }
   const flush = setInterval(() => {
     if (speedDirty) {
@@ -332,7 +428,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const body = await readBody(req, BODY_MAX);
     const profiles = listProfiles();
     const order = usableOrder(); // pay-per-use keys only when the owner allows them
-    const identity = (as && profiles.find((p) => p.name === as[1])) || (probeAs ? null : autoIdentity(order, profiles, limitedProfiles()));
+    const identity = (as && profiles.find((p) => p.name === as[1])) || (probeAs ? null : autoIdentity(order, profiles, unavailableProfiles()));
     if (probeAs && !(identity && isSubscription(identity) && !identity.hub && !identity.virtual)) return notFound(res, 'no such provider'); // a read is of a subscription only
     if (!identity) {
       // An order whose every provider is left out (gone, not serving Claude Code, billed by use) is there, it may not
@@ -355,18 +451,46 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     }
     const abort = new AbortController();
     res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+    const sid = typeof req.headers['x-claude-code-session-id'] === 'string' ? req.headers['x-claude-code-session-id'] : '';
+    let tooLong = null; // a provider's refusal for a conversation longer than it takes: Anthropic's words, if nobody else can
     const tried = [];
     const refusedBy = new Set();
     let held = null; // the first refusal, kept in case no account can serve the request
     let handoff = null;
     let first = true;
-    for (;;) {
+    // A conversation stays on its provider (sticky.mjs): what its last request was, and whether this one starts a turn.
+    const live = routed && !probeAs && sid !== '';
+    const startedAt = clock();
+    let turn = { turnStart: false, lifeMs: undefined, model: '' };
+    if (live) {
+      try {
+        const json = JSON.parse(body.toString('utf8'));
+        turn = { turnStart: timed && isTurnStart(json), lifeMs: markLifeMs(json), model: typeof json.model === 'string' ? json.model : '' };
+      } catch { /* not a conversation: nothing is kept of it */ }
+    }
+    // A helper of Claude Code (a title, a summary, an agent) shares the session id: it never moves the main thread. Only the
+    // main thread (no agent id, the record's own model) may start a move or rewrite the record; a helper with an agent id has
+    // a record of its own, begun from the main thread's provider; any other request follows the record's provider.
+    const agent = typeof req.headers['x-claude-code-agent-id'] === 'string' ? req.headers['x-claude-code-agent-id'] : '';
+    const mainRecord = live ? convs.get(sid) || (sessions[sid] ? recordOf({ provider: sessions[sid].profile, startedAt: sessions[sid].at }) : null) : null;
+    const known = live && agent ? convs.get(`${sid}\u0000${agent}`) || mainRecord : mainRecord;
+    const isMain = !agent && (!known || !known.model || !turn.model || known.model === turn.model);
+    const recordKey = agent ? `${sid}\u0000${agent}` : sid;
+    const mayWrite = Boolean(agent) || isMain;
+    const sticky = live ? {
+      mode: autoMode(), current: known ? known.provider : null, turnStart: turn.turnStart && isMain, warm: isWarm(known, startedAt),
+      choose: (list, running) => choose(
+        routerFacts(list, { now: startedAt, limited: limitedProfiles(), excluded: refusedBy, model: turn.model, isAnthropic: isAnthropicAccount, mapModel }),
+        { tier: tierOfModel(turn.model), paidOn: getAutoSwitch().payPerUse, byClaudeCode: true, running, currentId: known ? known.provider : undefined },
+      ),
+    } : null;
+    routing: for (;;) {
       let profile;
       if (!routed || probeAs) {
         if (!first) break; // a read is never moved to another provider
         profile = identity;
       } else {
-        const choice = pick(order, profiles, identity, limitedProfiles(), refusedBy);
+        const choice = pickFor(order, profiles, identity, unavailableProfiles(), refusedBy, sticky);
         handoff = choice.handoff;
         profile = choice.next;
         // Every account is at its limit: ask the identity anyway, so Claude Code shows its real limit message.
@@ -376,7 +500,18 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       first = false;
       refusedBy.add(profile.name);
       // A read never applies a model map: Claude Code's one question stays on the smallest model it asked for.
-      const request = upstreamRequest(probeAs ? { ...profile, models: '' } : profile, { isIdentity: profile.name === identity.name, rest, headers: req.headers, body });
+      const mendable = routed && !probeAs;
+      const mkey = isAnthropicAccount(profile) ? sid : '';
+      const anthropicSide = isAnthropicAccount(profile);
+      const extras = (json) => ({ profileIsAnthropic: anthropicSide, elsewhere: anthropicSide && json ? mends.elsewhere(sid, Array.isArray(json.messages) ? json.messages.length : 0) : new Set() });
+      let inputs = { headers: req.headers, body };
+      let applied = [];
+      // A mend this account needed before is applied at once, so what it is sent (and what its cache holds) stays the same.
+      for (const step of mendable ? mends.get(profile.name, mkey) : []) {
+        const out = stepOn(inputs, step, '', extras);
+        if (out) { inputs = out; applied.push(step); }
+      }
+      let request = upstreamRequest(probeAs ? { ...profile, models: '' } : profile, { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body });
       if (!request) continue;
       await prerun(profile);
       let foreign = await foreignGateway(profile);
@@ -397,9 +532,38 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         held = held || { status: 502, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ type: 'error', error: { type: 'api_error', message: `hoprig router: ${providerName(profile.name, profile.label)} cannot be reached (${answer.error.code || answer.error.message})` } })) };
         continue;
       }
+      // The mend ladder: this provider refused the request (400) for something only another provider understands.
+      // At most two mends per request, each sent once more; a refusal no mend can help goes to Claude Code as it is.
+      while (mendable && answer.status === 400) {
+        const raw = await collect(answer.res, ERROR_BODY_MAX);
+        const text = errorText(raw, answer.headers);
+        const wants = mendsFor(text);
+        const mend = !wants.includes('toolong') && applied.length < 2 ? mendOnce(inputs, applied, text, extras) : null;
+        if (!mend) {
+          if (wants.includes('toolong') && !anthropicSide) { // Anthropic's own wording already makes Claude Code shorten the conversation
+            tried.push(`${profile.name}:400`);
+            tooLong = tooLongWords(text, body.length);
+            continue routing; // the next account of the order, or Anthropic's words for "too long" when none is left
+          }
+          if (applied.length) mends.forget(profile.name, mkey); // what was kept did not help any more
+          answer = { ...answer, res: Readable.from([raw]) };
+          break;
+        }
+        applied.push(mend.step);
+        inputs = mend.inputs;
+        request = upstreamRequest(profile, { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body });
+        answer = await send(request, req.method, abort.signal);
+        if (abort.signal.aborted) return;
+        if (answer.error) {
+          tried.push(`${profile.name}:${answer.error.code || 'error'}`);
+          held = held || { status: 502, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ type: 'error', error: { type: 'api_error', message: `hoprig router: ${providerName(profile.name, profile.label)} cannot be reached (${answer.error.code || answer.error.message})` } })) };
+          continue routing;
+        }
+      }
+      const mendNote = applied.length ? `~${applied.join(',')}` : '';
       const verdict = routed ? judge(answer.status, answer.headers) : { next: false, mark: null };
       if (routed) noteUsage(profile, answer.headers, Boolean(probeAs));
-      tried.push(`${profile.name}:${answer.status}`);
+      tried.push(`${profile.name}:${answer.status}${mendNote}`);
       if (verdict.mark && !(probeAs && verdict.mark.reason !== 'rate_limit')) markLimited(profile.name, verdict.mark); // a read learns a limit, never a ten-minute pause
       // A refused sign-in is kept as that (the mark above is only a pause); a good answer takes the refusal away.
       if (routed && (answer.status === 401 || answer.status === 403)) noteRefused(profile.name, `Claude answered ${answer.status}`);
@@ -415,7 +579,16 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         held = held || refused;
         continue;
       }
+      if (mendable && answer.status >= 200 && answer.status < 300) {
+        if (applied.length) mends.note(profile.name, mkey, applied);
+        // A provider other than Anthropic made the next assistant message: its position is kept (never its text), so that a
+        // later refusal from Anthropic can be mended by taking away exactly those messages' thinking.
+        if (timed && !anthropicSide && sid) {
+          try { mends.noteElsewhere(sid, JSON.parse(body.toString('utf8')).messages.length); } catch { /* not a conversation */ }
+        }
+      }
       if (routed && !probeAs) noteSession(req, profile);
+      if (live && timed && mayWrite) convs.note(recordKey, recordOf({ provider: profile.name, model: turn.model, startedAt, lifeMs: turn.lifeMs }));
       if (routed && !probeAs) log(`${new Date().toISOString()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ')}`);
       const headers = { ...answer.headers };
       delete headers.connection;
@@ -429,10 +602,24 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       return;
     }
     if (routed && !probeAs) log(`${new Date().toISOString()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ') || '-'} (${handoff ? `continue as ${handoff}` : 'no account could answer'})`);
+    if (routed && !probeAs && handoff && sid) {
+      // An App chat has no launcher to restart it as the next subscription: it reads this (handoffSince) at its turn end.
+      const now = Date.now();
+      sessions[sid] = { profile: identity.name, ...sessions[sid], at: now, handoff: { to: handoff, at: now } };
+      try { saveRouterSessions(sessions); } catch { /* the 2 s flush tries again */ }
+      sessionsDirty = true;
+    }
+    if (tooLong && !handoff) {
+      // Every account that could take the request refused it as too long: Anthropic's own words, so that Claude Code
+      // shortens the conversation by itself and asks again.
+      const text = JSON.stringify(tooLong);
+      res.writeHead(400, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(text)) });
+      return res.end(text);
+    }
     if (!held && handoff) {
       // The identity was already known to be at its limit, so it was not even asked. Claude Code must still hear
       // "limit reached": that is what makes the launcher restart it as the next subscription. Not to be retried.
-      const text = JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: `This provider is at its usage limit. Hoprig continues the session on ${providerName(handoff, profiles.find((p) => p.name === handoff)?.label)}.` } });
+      const text = JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: handoffMessage(providerName(handoff, profiles.find((p) => p.name === handoff)?.label)) } });
       res.writeHead(429, { 'content-type': 'application/json', 'x-should-retry': 'false', 'content-length': String(Buffer.byteLength(text)) });
       return res.end(text);
     }
@@ -441,7 +628,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       return res.end('{"type":"error","error":{"type":"api_error","message":"hoprig router: no provider in the Auto order can be used from here. Check: hoprig auto status"}}');
     }
     const headers = { ...held.headers };
-    if (probeAs) headers['x-should-retry'] = 'false'; // Claude Code asks once: the limit is the answer
+    if (probeAs || (handoff && held.status === 429)) headers['x-should-retry'] = 'false'; // asked once: the limit is the answer, and a restart is planned
     delete headers.connection;
     delete headers['keep-alive'];
     delete headers['transfer-encoding'];

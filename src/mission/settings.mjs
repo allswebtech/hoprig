@@ -16,7 +16,7 @@
 //   minutes     the time limit of each session (1 to 240)          model   null (each role's own) or one model for all
 //   rolesOff    roles she does not use (their tasks are his)
 //   projects.<name>.build  the command that builds the project (argv, like test): what a role's "build" runs in the box
-import { MODELS } from '../config.mjs';
+import { OVERRIDE_MODELS } from '../config.mjs';
 import { ROLE_NAMES } from './roles.mjs';
 
 export const DEFAULTS = Object.freeze({ on: false, projects: {}, atOnce: 1, hours: null, capUsd: 0, capTokens: 0, providers: [], selfAccept: [], offStops: false, minutes: 30, model: null, rolesOff: [] });
@@ -69,7 +69,7 @@ export function missionSettings(cfg = {}) {
     selfAccept: Array.isArray(raw.selfAccept) ? Object.keys(SELF_KINDS).filter((k) => raw.selfAccept.includes(k)) : [],
     offStops: raw.offStops === true,
     minutes: int(raw.minutes, 1, 240, 30),
-    model: MODELS.includes(raw.model) ? raw.model : null,
+    model: OVERRIDE_MODELS.includes(raw.model) ? raw.model : null,
     rolesOff: Array.isArray(raw.rolesOff) ? ROLE_NAMES.filter((r) => raw.rolesOff.includes(r)) : [],
   };
 }
@@ -109,7 +109,7 @@ export function cleanPatch(patch, current, { projects = [], providers = [] } = {
       if (!Array.isArray(v) || v.some((x) => !(x in SELF_KINDS))) throw fail('Tia accepts by herself only docs and tests');
       next.selfAccept = Object.keys(SELF_KINDS).filter((x) => v.includes(x));
     } else if (k === 'model') {
-      if (v !== null && !MODELS.includes(v)) throw fail(`the model is one of: ${MODELS.join(', ')}, or none`);
+      if (v !== null && !OVERRIDE_MODELS.includes(v)) throw fail(`the model is one of: ${OVERRIDE_MODELS.join(', ')}, or none`);
       next.model = v;
     } else if (k === 'rolesOff') {
       if (!Array.isArray(v) || v.some((x) => !ROLE_NAMES.includes(x))) throw fail(`the roles are: ${ROLE_NAMES.join(', ')}`);

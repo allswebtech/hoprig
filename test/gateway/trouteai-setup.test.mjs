@@ -80,6 +80,22 @@ test('a fresh computer: installed, started, the key made by the gateway\'s own c
   }
 });
 
+test('the provider Hoprig makes for its own gateway uses its model names for every session; one that was there keeps what it had', async () => {
+  reset();
+  const gw = await fakeGateway({ managed: { token: TOKEN } });
+  try {
+    await setup(gw, addonOf(gw));
+    assert.equal(readProfile('api').mapSessions, true, 'a fresh provider: the names are used for every session, so a name Claude Code falls back to is mapped');
+    // A provider of the owner\'s own whose key is refused: only its key changes, his choice about the names stays off.
+    reset();
+    writeProfile('api', { label: 'Mine', prerun: 'x', mapSessions: false, env: { ANTHROPIC_BASE_URL: `http://localhost:${gw.port}`, ANTHROPIC_AUTH_TOKEN: 'refused-key-0123456789' } });
+    await setup(gw, addonOf(gw));
+    assert.equal(readProfile('api').mapSessions, false);
+  } finally {
+    await gw.close();
+  }
+});
+
 test('the token goes only in its own header to 127.0.0.1, with no forwarding header', async () => {
   reset();
   const gw = await fakeGateway({ managed: { token: TOKEN } });

@@ -503,11 +503,11 @@ test('the look\'s switch names the model a look runs on, or says in one line why
   const lw = await import('../../web/operator-look.js');
   const base = { on: false, perDay: 2, dollarsPerDay: 3, today: { looks: 0, dollars: 0, reserved: 0 }, frozen: null };
   const est = { model: 'Claude Fable 5.2', modelId: 'claude-fable-5-2', usd: 0.2336, tokens: 26_616, measuredOn: '2026-11-19', measuredModel: 'haiku', unknown: [], prices: { input: 8, output: 40, read: '2026-11-19' } };
-  assert.match(lw.lookCostWords({ ...base, estimate: est, runsOn: { provider: 'relay', model: 'claude-fable-5-2', label: 'Relay Team' } }), /priced at the list price of Claude Fable 5\.2 \(\$8 a million input tokens.*A look now runs on fable-5-2 of Relay Team\./);
+  assert.match(lw.lookCostWords({ ...base, estimate: est, runsOn: { provider: 'relay', model: 'claude-fable-5-2', label: 'Relay Team' } }), /priced at the list price of Claude Fable 5\.2 \(\$8 a million input tokens.*A look now runs on Fable 5\.2 of Relay Team\./);
   // The provider by the label the server hands; Auto mode as the Providers page names it; an older server hands none.
   assert.match(lw.lookCostWords({ ...base, estimate: est, runsOn: { provider: 'auto', model: 'opus', label: 'Auto mode' } }), /A look now runs on Opus of Auto mode\./);
   assert.match(lw.lookCostWords({ ...base, estimate: est, runsOn: { provider: 'auto', model: 'opus' } }), /A look now runs on Opus of Auto mode\./, 'an older server: Auto mode all the same');
-  assert.match(lw.lookCostWords({ ...base, estimate: est, runsOn: { provider: 'relay', model: 'claude-fable-5-2' } }), /A look now runs on fable-5-2 of relay\./);
+  assert.match(lw.lookCostWords({ ...base, estimate: est, runsOn: { provider: 'relay', model: 'claude-fable-5-2' } }), /A look now runs on Fable 5\.2 of relay\./);
   const words = texts(lw.lookPart({ look: { ...base, estimate: est, runsOn: null, cannot: 'relay serves no model of the strongest family (Opus or Fable), so no look starts on it' } }, () => {})).join(' ');
   assert.match(words, /No look can start now: relay serves no model of the strongest family \(Opus or Fable\), so no look starts on it\./);
 });

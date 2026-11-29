@@ -173,11 +173,11 @@ export async function setupShippedGateway({ addon, onLine = () => {}, computer, 
   const key = String(made.stdout || '').trim();
   if (!made.ok || !/^[\x21-\x7e]{8,400}$/.test(key)) return no(`${title} could not make the key${made.stderr ? ` (${scrub(String(made.stderr).trim().split('\n').pop())})` : ''}. Next step: press Set up again; if it repeats, make a key in ${title}'s own page and paste it under Claude API key.`);
 
-  // 7. the profile: a profile that exists keeps its name, label, models and start line; only its key changes
+  // 7. the profile: a profile that exists keeps its name, label, models, names switch and start line; only its key changes
   const v = existing ? varOf(existing) : prof.tokenVar;
   const written = existing
     ? writeProfile(existing.name, { ...metaOf(existing), env: { ...existing.env, [v]: key } })
-    : writeProfile(found ? freeProfileName(prof.name) : prof.name, { label: prof.label, prerun: prof.prerun, env: { ...prof.env, [v]: key } });
+    : writeProfile(found ? freeProfileName(prof.name) : prof.name, { label: prof.label, prerun: prof.prerun, mapSessions: true, env: { ...prof.env, [v]: key } }); // mapSessions: a new provider of Hoprig's own gateway maps its names for every session (a name Claude Code falls back to never meets "Ambiguous model")
   say(`Saved the provider ${written.name} with the key "${name}".`);
   (deps.firstCheck || (await import('../providers/check.mjs')).firstCheck)(written, { fetchImpl });
   return { ok: true, kept: false, name: written.name, lines: [] };

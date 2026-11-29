@@ -10,13 +10,36 @@ const any = (r) => !!(r && ((r.parts && r.parts.length) || (r.others && r.others
  * What a part used, the tokens first: new input, output, and cache reads apart (a cache read costs about a tenth of new
  * input, so one sum would make every tier look the same). An older computer sends one number only.
  */
-const useWords = (x) => (x.use ? `${num(x.use.in)} new · ${num(x.use.out)} written · ${num(x.use.cached)} cached` : `${num(x.tokens)} tokens`);
+const useWords = (x) => {
+  if (!x.use) return `${num(x.tokens)} tokens`;
+  // A gateway answers with 0 for both cache numbers: that is "not reported", not "not used".
+  const none = !x.use.cached && x.cacheWrite === 0;
+  return `${num(x.use.in)} new · ${num(x.use.out)} written · ${none ? 'cache not reported by this provider' : `${num(x.use.cached)} cached`}`;
+};
+
+/** The runs of one kind on one model as one part: sums, and how many runs. */
+function byKind(parts) {
+  const rows = new Map();
+  for (const p of parts) {
+    const key = `${p.kind || 'Other part'}\n${p.model || ''}`;
+    const r = rows.get(key);
+    if (!r) {
+      rows.set(key, { ...p, runs: 1, use: p.use && { ...p.use }, cacheWrite: p.cacheWrite });
+      continue;
+    }
+    r.runs++;
+    r.tokens = (r.tokens || 0) + (p.tokens || 0);
+    if (r.use && p.use) for (const k of ['in', 'out', 'cached']) r.use[k] += p.use[k] || 0;
+    if (r.cacheWrite !== undefined) r.cacheWrite = p.cacheWrite === undefined ? undefined : r.cacheWrite + p.cacheWrite;
+  }
+  return [...rows.values()];
+}
 
 /** The card's rows from the route's answer: pure, for the tests. → [[label, text]] */
 export function partRows(r) {
   const rows = [];
   if (r.lead) rows.push(['Lead', `${useWords(r.lead)} · ${r.lead.model || '?'}`]);
-  for (const p of r.parts) rows.push([p.kind || 'Other part', `${useWords(p)} · ${p.model || '?'}`]);
+  for (const p of byKind(r.parts)) rows.push([p.kind || 'Other part', `${useWords(p)}${p.runs > 1 ? ` · ${p.runs} runs` : ''} · ${p.model || '?'}`]);
   for (const p of r.others || []) rows.push([`On ${p.provider}${p.kind ? ` (${KIND_WORD[p.kind] || p.kind})` : ''}`, `${p.use ? useWords(p) : `${num(p.tokens)} tokens`} · ${p.model || 'not started yet'}`]);
   for (const t of r.tiers) rows.push([`${TIER_WORD[t.tier] || t.tier}, in all`, `${t.parts} part${t.parts === 1 ? '' : 's'} · ${useWords(t)} · ${t.models.join(', ') || '?'}`]);
   return rows;

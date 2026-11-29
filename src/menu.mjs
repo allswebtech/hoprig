@@ -1,13 +1,14 @@
 // The terminal menus: choose a profile, continue a session elsewhere, add a profile.
 import { spawnSync } from 'node:child_process';
 import readline from 'node:readline';
-import { getAutoSwitch, limitedProfiles, usableOrder } from './autoswitch.mjs';
+import { getAutoSwitch, limitedProfiles, unavailableProfiles, usableOrder } from './autoswitch.mjs';
 import { isOffered } from './codetools/offered.mjs';
 import { loadConfig } from './config.mjs';
 import { chooseDefault, lastProviderIn } from './defaultprovider.mjs';
 import { providerFacts, speedVerdicts } from './routerstate.mjs';
 import { tilde } from './paths.mjs';
 import { isSubscriptionToken, SUBSCRIPTION_TOKEN_SENTENCE, withoutSecrets } from './secretenv.mjs';
+import { presetProfile, presetRows } from './providers/presets.mjs';
 import { listProfiles, publicProfile, readProfile, servesTools, validName, writeProfile } from './profiles.mjs';
 import { sessionsIn } from './sessions.mjs';
 
@@ -169,7 +170,7 @@ export async function chooseProfile({ sessionChosen = false } = {}) {
     const profiles = menuProfiles();
     const limited = limitedProfiles();
     const as = getAutoSwitch();
-    const def = enterDefault(profiles, limited) || profiles[0] || null;
+    const def = enterDefault(profiles, unavailableProfiles()) || profiles[0] || null;
     const sessions = sessionChosen ? [] : sessionsIn(process.cwd());
     out();
     out(`${bold('Hoprig')} ${dim('·')} ${tilde(process.cwd())}`);
@@ -267,6 +268,7 @@ export async function addProfile(nameArg) {
   const codex = isOffered('codex');
   out(`  ${bold('5')}  an OpenAI API key, or a service that speaks OpenAI's API (for ${codex ? 'Codex and ' : ''}OpenCode)`);
   if (codex) out(`  ${bold('6')}  the ChatGPT account Codex signs in to on this computer (for Codex)`);
+  for (const { n, preset } of presetRows()) out(`  ${bold(n)}  ${preset.label}${preset.address ? ` (a key from ${new URL(preset.keyPage).hostname.replace(/^www\./, '')})` : ': GPT models for Claude Code, through the gateway'}`);
   const kind = await ask('> ');
   if (kind === null || kind === '') return null;
 
@@ -275,7 +277,35 @@ export async function addProfile(nameArg) {
   let defaultLabel = '';
   let models = '';
   let signin = '';
-  if (kind === '1') {
+  let billing = '';
+  const row = presetRows().find((r) => r.n === kind);
+  if (row && !row.preset.address) {
+    out(`${row.preset.label} for Claude Code goes through the gateway. Add it from the Providers page (Add provider, ${row.preset.label}), or see: hoprig gateways`);
+    return null;
+  }
+  if (row) {
+    const key = await askHidden(`${row.preset.label} key (it is not shown): `);
+    if (!key) return null;
+    if (isSubscriptionToken(key)) {
+      out(`${SUBSCRIPTION_TOKEN_SENTENCE} Nothing was saved.`);
+      return null;
+    }
+    let said;
+    if (row.preset.billing === 'choose') {
+      const w = await ask('Is it a coding plan (p) or billed per use (u)? ');
+      if (w === null) return null;
+      said = /^p/i.test(w) ? 'plan' : /^u/i.test(w) ? 'metered' : undefined;
+      if (!said) {
+        out('Say p for a coding plan or u for billed per use. Nothing was saved.');
+        return null;
+      }
+    }
+    const made = presetProfile(row.preset, key, said);
+    Object.assign(env, made.env);
+    models = made.models || '';
+    billing = made.billing;
+    defaultLabel = made.label;
+  } else if (kind === '1') {
     out();
     out('A browser sign-in starts now. Sign in with THE ACCOUNT FOR THIS PROFILE (check which account the');
     out('browser is logged in with first). At the end Claude Code shows a long-lived token: copy it.');
@@ -359,10 +389,11 @@ export async function addProfile(nameArg) {
   }
   const label = await ask(`Label shown in menus [${defaultLabel}]: `);
   if (label === null) return null;
-  const saved = writeProfile(name, { label: label || defaultLabel, prerun, models, signin, env });
+  const saved = writeProfile(name, { label: label || defaultLabel, prerun, models, billing, signin, env });
   if (kind === '5') {
     out(`Saved. Start ${codex ? `Codex with: hoprig codex ${name}  (or OpenCode: hoprig opencode ${name})` : `OpenCode with: hoprig opencode ${name}`}. The dashboard's Test on the provider finds out whether Claude Code can use it too.`);
   }
+  else if (row) out(`Saved. Press Test on its page to prove the address and the model (they were not tried live). Start it with: hoprig ${name}${billing === 'metered' ? '. It is billed for every use: Auto mode uses it only after you allow pay-per-use providers.' : ''}`);
   else if (kind === '6') out(`Saved. Sign Codex in first: hoprig codex login --device-auth  Then start it with: hoprig codex ${name}`);
   else out(`Saved. Start it with: hoprig ${name}`);
   return saved ? name : null;

@@ -26,7 +26,7 @@ globalThis.Node = FakeNode;
 globalThis.document ??= { createElement: (t) => new FakeElement(t), createElementNS: (ns, t) => new FakeElement(t), createTextNode: (t) => t, getElementById: () => null, addEventListener: () => {}, visibilityState: 'visible' };
 const read = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
 const page = read('trouteaipage.js');
-const { publicNeed, PUBLIC_SENTENCE, ROWS_SHOWN, GATEWAY_NEEDS } = await import('../../web/trouteaipage.js');
+const { publicNeed, PUBLIC_SENTENCE, ROWS_SHOWN, GATEWAY_NEEDS, brokenFacts } = await import('../../web/trouteaipage.js');
 const { GATEWAY_NEEDS: SERVER_NEEDS, GATEWAY_PIN } = await import('../../src/addons/gateways.mjs');
 const { publicOffWords } = await import('../../web/trouteai.js');
 
@@ -141,8 +141,28 @@ test('what needs a newer TRouteAI says so plainly, with Update beside it, and th
   assert.equal(kind, 'update');
   assert.match(sentence, /needs TRouteAI 1\.0\.13/);
   assert.match(page, /kind === 'update' \? btn\('secondary', \{ icon: 'download', label: 'Update'/, 'the refusal has its Update press');
-  assert.match(page, /\} else if \(g\.newer\) \{[^]*A newer TRouteAI is there\.[^]*label: 'Update'/, 'an own copy older than the pin: one line and the existing Update, nothing run');
+  assert.match(page, /\} else if \(g\.newer && !broken\) {[^]*A newer TRouteAI is there\.[^]*label: 'Update'/, 'an own copy older than the pin: one line and the existing Update, nothing run');
   const sheet = read('trouteai.js');
   assert.match(sheet, /catalog\.needs && state\.update[^]*label: 'Update'/, 'the Add sheet offers Update when the list needs a newer one');
   assert.match(sheet, /r\.needs && state\.update \? btn\('small secondary', \{ label: 'Update'/, 'Open signed in offers Update beside its line');
+});
+
+test('running means it works: a copy that listens but fails says "does not work", the one line why, and one press', () => {
+  assert.equal(brokenFacts({ running: true }), null, 'nothing said by the server: nothing shown');
+  assert.equal(brokenFacts({ running: true, works: true }), null);
+  const update = brokenFacts({ running: true, works: false, worksWhy: 'TRouteAI runs, but its pages do not answer (HTTP 500). The tested version 1.0.13 mends this.', mend: 'update' });
+  assert.deepEqual(update, { first: 'TRouteAI runs but does not work.', why: 'TRouteAI runs, but its pages do not answer (HTTP 500). The tested version 1.0.13 mends this.', button: 'Update' });
+  assert.equal(brokenFacts({ running: true, works: false, worksWhy: 'x', mend: 'restart' }).button, 'Restart');
+  // The status line says "Running" only for a copy that works, and the accounts are not asked for from a copy that fails.
+  const status = page.slice(page.indexOf('function statusLine'), page.indexOf('/** Which provider the sessions use instead'));
+  assert.match(status, /brokenFacts\(g\)/);
+  assert.match(status, /broken \? broken\.first : g\.running/);
+  const load = page.slice(page.indexOf('async function load'));
+  assert.ok(load.indexOf('brokenFacts(g)') > -1 && load.indexOf('brokenFacts(g)') < load.indexOf("api(T('/accounts'))"), 'checked before the accounts are asked for (no 409 in the browser log)');
+  assert.match(load, /broken\.button === 'Update' \? updateIt\(ctx\) : restartIt\(ctx\)/);
+});
+
+test('a copy that does not start because a part of its install is missing says so on the page with Update', () => {
+  const stopped = page.slice(page.indexOf('const broken = brokenFacts(g)'), page.indexOf('if (!g.running) {'));
+  assert.match(stopped, /parts\.push\(brokenBanner/, 'the line and the press come before the stopped branch, so a stopped copy shows them too');
 });

@@ -236,7 +236,7 @@ test('a task without a project, a folder that is not the project\'s, a model thi
 });
 
 test('the kind of work picks the model and the effort as the working rules say; a named one wins', async () => {
-  assert.deepEqual(KIND_CHOICE, { mechanical: { model: 'sonnet', effort: 'low' }, code: { model: 'opus', effort: 'medium' }, unknown_cause: { model: 'opus', effort: 'high' } });
+  assert.deepEqual(KIND_CHOICE, { mechanical: { model: 'sonnet', effort: 'low' }, code: { model: 'opus', effort: 'medium' }, unknown_cause: { model: 'fable', effort: 'high' } });
   const { call, core } = setup();
   await call({ action: 'list' });
   for (const [kind, want] of [['mechanical', 'model: sonnet; effort: low'], ['unknown_cause', 'model: opus; effort: high']]) {

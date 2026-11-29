@@ -14,6 +14,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const { mayDelete } = await import('../src/asking.mjs');
+const { unit } = await import('./plainjudge.mjs');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const lines = (file) => fs.readFileSync(path.join(HERE, 'fixtures', file), 'utf8');
 
@@ -243,9 +244,14 @@ test('every call ends, fast: 200,000 random strings of up to 4,000 characters an
     const ms = Math.min(time(line), time(line), time(line));
     if (ms > slowest.ms) slowest = { ms, line };
   }
+  const before = unit(os.tmpdir());
   const again = Math.min(...Array.from({ length: 5 }, () => time(slowest.line)));
-  process.stdout.write(`# time: 200,000 random strings and the worst lines; slowest call ${again.toFixed(2)} ms (${slowest.line.length} characters)\n`);
-  assert.ok(again < 5, `slowest call ${again.toFixed(2)} ms`);
+  // 5 ms on a desktop; as much more as this computer is slower at this moment, measured around the call by the unit of work
+  // the other timing tests use (about 6 ms on a desktop): a computer that runs other suites beside this one is not a defect.
+  const u = Math.max(before, unit(os.tmpdir()));
+  const bound = 5 * Math.max(1, u / 6);
+  process.stdout.write(`# time: 200,000 random strings and the worst lines; slowest call ${again.toFixed(2)} ms (${slowest.line.length} characters), bound ${bound.toFixed(1)} ms\n`);
+  assert.ok(again < bound, `slowest call ${again.toFixed(2)} ms, bound ${bound.toFixed(1)} ms (a unit of work took ${u.toFixed(2)} ms)`);
   assert.equal(mayDelete('x'.repeat(4001)), true, 'over 4,000 characters');
 });
 

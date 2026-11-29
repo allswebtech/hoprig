@@ -355,7 +355,13 @@ test('tmux attach: a whole paste written just before the page leaves reaches the
   stream.write(paste);
   stream.close(); // the page left at once: the socket hands over a paste only when it is whole
   const read = () => (fs.existsSync(got) ? fs.readFileSync(got, 'latin1').replace(/\x1b\[[IO]/g, '') : '');
-  for (const end = Date.now() + 8000; !read().endsWith('\x1b[201~') && Date.now() < end;) await wait(100);
+  // A megabyte through tmux takes as long as the computer lets it: the wait ends when the end mark is there, or when nothing
+  // more came for 5 s (a paste cut off stops for good), and never after a minute.
+  for (let end = Date.now() + 60_000, size = -1, grew = Date.now(); !read().endsWith('\x1b[201~') && Date.now() < end && Date.now() - grew < 5000;) {
+    await wait(100);
+    const now = read().length;
+    if (now !== size) { size = now; grew = Date.now(); }
+  }
   assert.equal(read().length, paste.length, 'cut off, the program stays inside the paste and takes the next keys as paste text');
   await new Promise((r) => stream.onExit(r));
 });

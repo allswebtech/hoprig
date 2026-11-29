@@ -815,11 +815,12 @@ export async function chooseProfileFor(s, profiles) {
 export const isPaid = (p) => p.paid === true || (p.paid === undefined && p.kind === 'api');
 
 /**
- * The order Auto mode starts with when the owner turns it on: subscriptions, then gateways; pay-per-use keys only
- * with "also use pay-per-use providers" on, and then last. Returns the names.
+ * The order Auto mode starts with when the owner turns it on: Claude sign-ins, then keys on a plan (`billing`: plan),
+ * then gateways and the rest; pay-per-use keys only with "also use pay-per-use providers" on, and then last. Returns
+ * the names.
  */
 export function startOrder(accounts, payPerUse = false) {
-  const rank = (a) => (SUBSCRIPTION_KINDS.has(a.kind) ? 0 : isPaid(a) ? 2 : 1);
+  const rank = (a) => (SUBSCRIPTION_KINDS.has(a.kind) ? 0 : isPaid(a) ? 3 : a.billing === 'plan' ? 1 : 2);
   return accounts.filter((a) => servesClaude(a) && (payPerUse || !isPaid(a))).map((a, i) => [rank(a), i, a.name]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
 }
 

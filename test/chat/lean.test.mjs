@@ -1,6 +1,6 @@
 // A chat without the many-agents chip starts Claude Code without its Workflow tool (its definition is in every
-// request and is used only when the person opted in); switching the chip on starts it again with the tool. A
-// terminal session has no chip and is left as it is.
+// request and is used only when the person opted in); switching the chip on starts it again with it. A terminal session
+// has no chip and leaves nothing out: see token-budget.test.mjs.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -55,9 +55,4 @@ test('switching the chip on starts the tool again, off keeps the process', async
   assert.equal(left(s1), null);
   assert.ok(s1.includes('--resume'));
   assert.equal((await c.setSettings({ ultracode: false })).restart, false, 'off again: the tool is only unused, nothing restarts');
-});
-
-test('a terminal session is started as before: no tool is left out', () => {
-  const src = fs.readFileSync(new URL('../../src/launch.mjs', import.meta.url), 'utf8');
-  assert.equal(/Workflow/.test(src), false);
 });

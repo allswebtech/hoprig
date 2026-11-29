@@ -1,6 +1,6 @@
 ---
 name: new-project
-description: Sets up a new project from its owner's brief - asks once, writes the plan, then builds it. Fitted to each project - it works out its kind, its size (a rows tier and a traffic tier) and which parts of this skill apply (the applies table), asks the owner ONCE (every open question with a recommended answer), writes the project's own documents (brief, flows, test matrix, checklist, decisions) before any code, builds in the work order (the whole product, or the set-up only), then makes a final review and a final report with proof for every requirement. Use when a new or empty project is to be started from a brief, when docs/brief.md exists and nothing is built yet, when the owner says "new project", "set up this project" or "start from the brief", and in every later session of a project set up with it (its AGENTS.md names this skill).
+description: Sets up a new project from its owner's brief - asks once, writes the plan, then builds it. Use when a project is new or empty, docs/brief.md exists and nothing is built, the owner says "new project", and in every later session of a project set up with it.
 license: Apache-2.0
 compatibility: Written for coding agents that read project skills (Claude Code, OpenCode and others). Works in any project; made for the folder layout of `hoprig project new`.
 ---

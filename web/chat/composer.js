@@ -17,7 +17,7 @@ import { asSheet, closeMenu, openMenu } from './menu.js';
 import { createMenus, ownSlash } from './popovers.js';
 import { micButton } from '../voice.js';
 import { askOnce } from '../allowall.js';
-import { MODE, backWords, boxWords, canCompact, modeMenu, caps, contextPercent, effortName, failText, hasPlan, kilo, modeChip, modeInfo, modeOf, modelName, modelWords, nextMode, planWindows, ringOf, toolWord, touchScreen, turnRuns, modelSub } from './words.js';
+import { CONTEXT_FULL, MODE, backWords, boxWords, canCompact, modeMenu, caps, contextPercent, effortName, failText, hasPlan, kilo, modeChip, modeInfo, modeOf, modelName, modelWords, nextMode, planWindows, ringOf, toolWord, touchScreen, turnRuns, modelSub } from './words.js';
 
 // Enter sends unless the screen is touched (a phone's Enter makes a new line; its Send button sends).
 const finePointer = () => !touchScreen();
@@ -490,7 +490,7 @@ export function createComposer(o) {
           : ask ? h('p.sheet-text', `${who} did not say how much of your plan is used.`) : null);
       const u = v.usage || {};
       const p = contextPercent(u);
-      fill(contextLine, p === null ? `Not known yet: it comes with ${who}'s next answer.` : `${p}% used${Number.isFinite(u.contextUsed) ? ` · ${kilo(u.contextUsed)} of ${kilo(u.contextWindow || 0)} tokens` : ''}.`);
+      fill(contextLine, p === null ? `Not known yet: it comes with ${who}'s next answer.` : `${p >= 100 ? CONTEXT_FULL : `${p}% used`}${Number.isFinite(u.contextUsed) ? ` · ${kilo(u.contextUsed)} of ${kilo(u.contextWindow || 0)} tokens` : ''}.`);
     };
     const withPlan = ask || planNow().length > 0;
     paintUsage(ask);

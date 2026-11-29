@@ -126,7 +126,7 @@ test('GET /api/models/lead on a subscription: the one line under "Lead model", n
   const f = modelsFeature({ HttpError, readJson: async () => ({}) }, { fetchImpl: async () => assert.fail('asks nobody') });
   const [, , route] = f.routes.find(([m, re]) => m === 'GET' && re.test('/api/models/lead'));
   const r = await route({}, null, new URLSearchParams('provider=teamlead&tool=claude'));
-  assert.deepEqual(r, { can: true, line: 'Fast, running and recording: haiku\nStrong, writing and reviewing code: sonnet\nStrongest, hard thinking: opus' });
+  assert.deepEqual(r, { can: true, line: 'Strong, running and recording: sonnet\nStrongest, writing and reviewing code: opus\nTop, hard thinking: fable' });
   await assert.rejects(route({}, null, new URLSearchParams('provider=nobody&tool=claude')), /no provider/);
 });
 
@@ -164,7 +164,7 @@ test('GET /api/models/lead on a gateway never asked yet: it waits for the list t
   // The picker and the switch are drawn at the same moment: one ask, and the line names the gateway's own models.
   const [, line] = await Promise.all([route('/api/models')({}, null, q), route('/api/models/lead')({}, null, q)]);
   assert.equal(calls, 1, 'one shared ask');
-  assert.match(line.line, /gw-haiku-1.*gw-sonnet-2.*gw-opus-3/s);
+  assert.match(line.line, /gw-sonnet-2.*gw-opus-3/s);
   // A list that cannot be had: the reason it was not had, and that Lead will not split the work, never "not known yet"
   // nor "no such model".
   forgetModels();

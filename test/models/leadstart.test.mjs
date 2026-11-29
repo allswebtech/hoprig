@@ -65,7 +65,7 @@ test('a Lead chat on a gateway whose list is not known yet asks for it at its st
   const work = path.join(box.root, 'work');
   const shop = path.join(work, 'shop');
   fs.mkdirSync(shop, { recursive: true });
-  const gw = await gateway(t, ['gw-haiku-1', 'gw-sonnet-1', 'gw-opus-1']);
+  const gw = await gateway(t, ['gw-sonnet-1', 'gw-opus-1', 'gw-opus-1']);
   const dead = await gateway(t, []);
   dead.down();
   const { saveConfig } = await import('../../src/config.mjs');
@@ -105,7 +105,7 @@ test('a Lead chat on a gateway whose list is not known yet asks for it at its st
   const open = await owner('POST', '/api/chats', { dir: shop, profile: 'gw', lead: true, text: 'hello' });
   assert.equal(open.status, 200, JSON.stringify(open.json));
   const first = await until('the first start', () => starts()[0]);
-  assert.deepEqual(agentsOf(first), ['gw-haiku-1', 'gw-sonnet-1', 'gw-opus-1']);
+  assert.deepEqual(agentsOf(first), ['gw-sonnet-1', 'gw-opus-1', 'gw-opus-1']);
   assert.equal(gw.asked.length, 1, 'one ask');
   assert.ok(!(await notices(open.json.id)).some((n) => /without helpers/.test(n)));
 
@@ -115,7 +115,7 @@ test('a Lead chat on a gateway whose list is not known yet asks for it at its st
   forgetModels();
   assert.equal((await owner('POST', `/api/chats/${open.json.id}/send`, { text: 'again' })).status, 200);
   const second = await until('the second start', () => starts()[1]);
-  assert.deepEqual(agentsOf(second), ['gw-haiku-1', 'gw-sonnet-1', 'gw-opus-1']);
+  assert.deepEqual(agentsOf(second), ['gw-sonnet-1', 'gw-opus-1', 'gw-opus-1']);
 
   // No list can be had: no helpers, and the timeline says so with the reason.
   const down = await owner('POST', '/api/chats', { dir: shop, profile: 'down', lead: true, text: 'hello' });

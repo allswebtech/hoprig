@@ -4,9 +4,6 @@ purpose: Writes or repairs tests for what a task names; the check runs them, in 
 skills: get-coding-done
 touch: the task's worktree only
 work: code
-model-run: sonnet/low
-model-code: opus/medium
-model-unknown: opus/high
 allow: Read,Glob,Grep,Edit,Write
 deny: NotebookEdit,Bash,WebFetch,WebSearch,Task
 never: push, merge, delete or move a branch other than its own, weaken a test to make it pass, ask the owner directly

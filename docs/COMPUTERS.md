@@ -25,7 +25,7 @@ address, SixPanel, Docker, what it needs) is in [HUB.md](HUB.md).
 The one that is **always on and can be reached**: a server, or a cheap VPS. The main computer is the page you open, so when
 it is off you see nothing, even if the other computers are fine. Open the main computer's page from your phone at its HTTPS
 address (see [HUB.md](HUB.md)). To sign the phone in without typing the password, open
-**Settings → Security and sign-in → Sign in another device** on a computer that is already signed in (or run
+**Settings → Phones → Connect a phone** on a computer that is already signed in (or run
 `hoprig link` on the main computer)
 and scan the code with the phone's camera.
 

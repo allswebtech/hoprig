@@ -150,6 +150,7 @@ test('an account at its limit is learnt as at its limit, with its time back; Aut
   assert.equal(Math.round(l.limited.until / 1000), reset);
   assert.equal(RS.profileUsage().limited.status, 'rejected');
   assert.ok(!('good' in l) && !('revoked' in l), 'a refused sign-in is not a limit and only the limited one is marked');
+  assert.ok('revoked' in AS.unavailableProfiles() && !('good' in AS.unavailableProfiles()), 'a refused sign-in is still skipped by every chooser');
   // the request of the limited account went to it alone, never to the API key that follows it in the order
   assert.deepEqual(up.filter((x) => x.token === 'made-up-key-limited').length, 1);
   assert.ok(up.every((x) => x.token !== 'made-up-key-apik' && x.apiKey !== 'made-up-key-apik'));

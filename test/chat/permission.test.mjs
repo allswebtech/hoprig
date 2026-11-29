@@ -421,6 +421,36 @@ test('two cards at once: each is answered by itself; the status says "needs your
   assert.equal(c.events.filter((e) => e.kind === 'text').at(-1).text, 'Read 1 of 2.');
 });
 
+test('a background agent\'s question stays open at the end of the turn; the main turn\'s is closed; a stopped process closes both', async () => {
+  const { TaskTable } = await import('../../src/chat/tasks.mjs');
+  const ask = (request, agent) => P.parseLines([
+    { type: 'system', subtype: 'task_started', task_id: 'A', tool_use_id: 'ta', description: 'Find it', task_type: 'local_agent', is_backgrounded: true },
+    { type: 'control_request', request_id: request, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'ls' }, ...(agent ? { agent_id: agent } : {}) } },
+  ]).find((e) => e.kind === 'ask');
+  const make = () => {
+    const tasks = new TaskTable();
+    tasks.apply({ kind: 'task', taskId: 'A', type: 'agent', status: 'running', background: true });
+    const chat = { tasks, pending: new Map(), held: new Map(), pushed: [], push(e) { this.pushed.push(e); } };
+    for (const [r, who] of [['m1', null], ['a1', 'A'], ['x1', 'Z']]) chat.pending.set(r, ask(r, who));
+    chat.held.set('h1', { timer: setTimeout(() => {}, 1000).unref(), ev: ask('h1', 'A') });
+    chat.held.set('h2', { timer: setTimeout(() => {}, 1000).unref(), ev: ask('h2', null) });
+    return chat;
+  };
+  assert.equal(ask('a1', 'A').agentTask, 'A');
+  assert.equal(ask('m1', null).agentTask, null);
+  const c = make();
+  A.cancelAsks(c, { turnEnd: true });
+  assert.deepEqual([...c.pending.keys()], ['a1'], 'the running agent\'s question stays; the main turn\'s and an unknown agent\'s close');
+  assert.deepEqual([...c.held.keys()], ['h1']);
+  assert.deepEqual(c.pushed.map((e) => [e.request, e.outcome]), [['m1', 'cancelled'], ['x1', 'cancelled']]);
+  c.tasks.apply({ kind: 'task', taskId: 'A', status: 'failed' });
+  A.cancelAsks(c, { turnEnd: true });
+  assert.equal(c.pending.size, 0, 'an agent that ended no longer holds its question');
+  const d = make();
+  A.cancelAsks(d);
+  assert.equal(d.pending.size + d.held.size, 0, 'a stopped process closes every one');
+});
+
 // ---------- Home and the notifications ----------
 
 test('a new state that comes while the sessions are being read is seen by one more look right after', async () => {

@@ -12,9 +12,9 @@ import { tierOf } from '../models/tiers.mjs';
 import { PRICES, PRICES_READ } from '../operator/prices.mjs';
 import { addDays } from './model.mjs';
 
-const RANK = { fast: 0, strong: 1, strongest: 2 };
+const RANK = { fast: 0, strong: 1, strongest: 2, top: 3 };
 const FIELDS = ['input', 'output', 'cacheWrite', 'cacheRead'];
-const TIER_ORDER = ['fast', 'strong', 'strongest', 'other'];
+const TIER_ORDER = ['fast', 'strong', 'strongest', 'top', 'other'];
 // The run's file is written when its session's turn ends; a message of the session written later than that (or before
 // its start) is not this run's. A few seconds of room for the order of two writes on one computer.
 const SLACK_MS = 5000;

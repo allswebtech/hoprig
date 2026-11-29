@@ -287,11 +287,11 @@ test('the sign-in page: a wrong password says where the way in without one is', 
   assert.match(login, /r\.status === 401 \? ` \$\{NO_PASSWORD_WAY\}`/, 'said under a wrong password');
   const way = /NO_PASSWORD_WAY = '([^']+)'/.exec(login);
   assert.ok(way, 'the line is there');
-  assert.match(way[1], /Settings → Security and sign-in/);
-  assert.match(way[1], /Show a sign-in code/);
+  assert.match(way[1], /Settings → Phones/);
+  assert.match(way[1], /Connect a phone/);
   assert.match(way[1], /on the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link and a QR code/, 'and for someone with no other device');
-  assert.ok(read('web/settings.js').includes("title: 'Security and sign-in'"), 'the page it names is called that');
-  assert.ok(read('web/computers.js').includes("label: 'Show a sign-in code'"), 'the button it names is called that');
+  assert.ok(read('web/phones.js').includes("title: 'Phones'"), 'the page it names is called that');
+  assert.ok(read('web/computers.js').includes("label: 'Connect a phone'"), 'the button it names is called that');
 });
 
 test('words: the git step, its rows and its sheets never say commit, push or upstream', () => {

@@ -106,6 +106,14 @@ A provider whose key the gateway accepts is left as it is; a copy of the gateway
 stays in use until Install is pressed. Hoprig keeps no management key: the gateway's command token (a file in its data
 folder) goes only from this computer, only to a program that runs as your own user, and a key for a sign-in step is made
 for that step and removed right after. If another user's program answers on its port, Set up and Start refuse and send it nothing.
+The provider it makes uses the gateway's model names for every session (see the model map below), so a name Claude Code
+falls back to is not refused as ambiguous; a provider you already had keeps its own settings.
+
+**Running means it works.** Hoprig asks the gateway for its health route, its model list (with the key it made) and its
+first page. A copy that listens but fails is shown as "TRouteAI runs but does not work." with one line why and one
+button: **Update** when its copy is older than the version Hoprig was tested with or a part of its install is missing,
+else **Restart**. Update installs the tested version, never the newest, and leaves a copy at that version or newer as it
+is. Nothing restarts or updates by itself.
 
 On Providers its panel lists the accounts it holds (state, last test, limit windows), and you can test, turn off and on,
 remove and add accounts, make and remove combos and remove the keys Hoprig made. Health → Gateways has Restart, Log,
@@ -133,6 +141,24 @@ A map renames a model on the same provider's endpoint and key: it never changes 
 A session moved to another provider gets that provider's map, if its switch is on. Auto mode's router maps by itself,
 with the switch on or off, so an Auto session gets no map here.
 
+## A chat in the App at a usage limit
+
+With **Carry on with the next provider** on, a chat in the App that reaches its provider's usage limit goes on by itself
+under the next provider of the order, also when you chose its provider by hand, with the continue prompt as Hoprig's own
+message (it names the agents and workflows the limit stopped, by id only), and says it in one line in the conversation
+("Moved to Kimi at the end of this reply: Max reached its limit."; the line names the provider that really took the work
+and says "(billed by use)" where it is). If background work of the chat still runs, nothing is ended: one line says what the move waits for and it follows by itself. A provider whose
+sign-in was refused is skipped like one at its limit, until its token is renewed, and never takes one billed by use while
+**Also use pay-per-use providers** is off. A subscription is used only by Claude Code itself, started again as that
+account. A chat that runs as a later provider of your order, started there or moved there, goes back to the first one by
+itself within about half a minute once that one is free again ("Back on Max: it is free again."; with **My order**,
+not with **Hoprig chooses**), never in the middle of a turn. With background work running, the line says what the move
+waits for, and **Go back now** (on that line and in the provider menu) names what it would end and asks first. When every provider of the order is at
+its limit or refused, nothing moves, the card says when the first one is free again ("Hoprig carries on by itself at 14:20."), and the chat looks again by itself a
+second after it, once; it does not move in a loop. A dashboard restart in the middle of a turn only says so in the chat
+("The dashboard restarted at 14:05 during this turn."): it never goes on by itself, you decide. With the switch off nothing
+moves: the card asks, as before. A chat of another coding tool is not moved.
+
 ## Auto mode and providers billed by use
 
 Auto mode (on Providers, **When an account reaches its limit**, **Carry on with the next provider**) uses a
@@ -148,6 +174,45 @@ chat says that Claude Code could not start, and a run of Work that it did not st
 then: she starts or moves the session on the next provider she may use, and with none she says why in the same words.
 A session that already runs under Auto mode on a provider billed by use gets nothing more while the switch is off: its
 message says to turn that switch on, or to start the session again under Auto mode.
+
+## When a provider refuses what only another provider understands
+
+When Auto mode moves a request to another provider and that provider answers 400 for a part another provider made, the
+router takes away exactly that part and sends the request once more, at most twice. What it can take away: the
+signatures and the redacted notes of thinking blocks (then the thinking blocks and the thinking setting), a beta header
+value the provider names (or every value Claude Code does not need to run), and the time of a cache mark (then the marks).
+It only removes, only after a refusal, and a request the provider accepts is sent as Claude Code made it. What worked is
+kept in memory for an hour for that provider (toward Anthropic also for that session; there only the messages made by
+another provider lose their thinking, never the latest one Anthropic made), so the next requests are the same and the
+provider's own cache warms again. A refusal that no step knows, or one left after two steps, reaches Claude Code as it
+is. A conversation too long for a provider that is not Anthropic goes to the next provider of the order; when none is
+left, Claude Code gets Anthropic's own words ("prompt is too long") and shortens the conversation by itself. The router
+keeps no text of a request or a refusal; its log names only the steps, for example `kimi:200~signature:1,beta`. The
+steps are listed in `src/router/mends.json`.
+
+## Ready providers: Kimi, GLM, DeepSeek, MiniMax and OpenAI
+
+**Add provider** shows one chip each under **Other AI companies**: Kimi, GLM, DeepSeek, MiniMax and OpenAI (OpenAI only
+on a computer that has a gateway, because Claude Code speaks Claude's API and OpenAI's needs the gateway to translate).
+Three presses: **Add provider**, the chip, **Add** (paste the key in the same small sheet). The same four are rows 7 to
+10 of `hoprig add`; row 11, OpenAI, tells you to add it from the page. The rows are data in `src/providers/presets.json`:
+the address, how the key is sent, the model names by preference and how the key is billed. Hoprig never fixes a model
+name in code: it asks the company for its model list and takes the first that the preference list names.
+
+**Not proven live.** The addresses and the model names were taken from a public table of another project and were
+never tried with a real key by Hoprig. Every row says so in the file (`provenLive: false`). **Add** sends one tiny
+request and says plainly when the key is refused ("Kimi refused the key. Check it at kimi.com and paste it again.") or
+the address does not answer ("Kimi does not answer from here."), with **Save anyway** as for any key. **Test** on the
+provider's own page is how you prove it again later.
+
+**How a key is billed** is written in its provider file as a line `BILLING=plan` or `BILLING=metered`. Kimi is a plan,
+DeepSeek and OpenAI are billed for every use, and for GLM and MiniMax the sheet asks you (**Coding plan** or **Billed
+per use**, none chosen). The line decides first whether Auto mode counts the key as billed by use; a provider file
+without it keeps the older rule (a key on Anthropic's own address is billed by use, any other address is not). A plan
+key joins the order of **When an account reaches its limit** at once, after the Claude sign-ins and before the
+gateways; a key billed for every use joins it only while **Also use pay-per-use providers** is on. Otherwise the toast
+says "Auto mode uses it once you allow pay-per-use providers" with **Allow**; adding a provider never turns that
+switch on by itself.
 
 ## How soon a provider answers
 

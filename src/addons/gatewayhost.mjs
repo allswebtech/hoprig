@@ -113,12 +113,15 @@ export function gatewayHostFeature(ctx, opts = {}) {
   // A service starts its program and returns at once: the answer waits until the gateway answers on its port (as a
   // start without a service does), so the list drawn after it shows what runs. [] when it answers, else one line.
   const waitMs = opts.answerWaitMs ?? 15_000;
-  async function answered(a) {
+  async function answered(a, plan) {
     if (typeof a.answering !== 'function') return [];
     for (const end = Date.now() + waitMs; Date.now() < end; await new Promise((r) => setTimeout(r, 250))) {
       if ((await Promise.resolve(a.answering()).catch(() => ({}))).mine) return [];
     }
-    return [`${a.title} does not answer on port ${a.gateway ? a.gateway.port() : '?'} yet: press Refresh in a moment`];
+    const where = a.gateway ? a.gateway.port() : '?';
+    // Its service is not active (killed from outside, or it exited): it does not come back by itself, so "yet" and Refresh would be untrue.
+    if ((await serviceState(plan, { run }).catch(() => ({}))).active === false) return [`${a.title} is stopped and does not answer on port ${where}: press Start`];
+    return [`${a.title} does not answer on port ${where} yet: press Refresh in a moment`];
   }
   /** The shipped gateway that Hoprig sets up and manages itself; one the owner defined is not. */
   const shippedOnly = (a) => {
@@ -143,7 +146,7 @@ export function gatewayHostFeature(ctx, opts = {}) {
       const x = await serviceNow(plan, 'start', { run });
       if (!x.ok) return x;
       if (st.running) return { ok: true, service: true, lines: [`${a.title}'s service runs already`] };
-      return { ok: true, service: true, lines: [`Started ${a.title}'s service`, ...(await answered(a))] };
+      return { ok: true, service: true, lines: [`Started ${a.title}'s service`, ...(await answered(a, plan))] };
     }
     const x = await serviceNow(plan, 'stop', { run });
     if (!x.ok) return x;
@@ -199,6 +202,27 @@ export function gatewayHostFeature(ctx, opts = {}) {
     };
   }
 
+  /**
+   * Does TRouteAI WORK, not only run? { works: false, worksWhy, mend } when it listens but its health route, its model
+   * list (asked with the key of Hoprig's own provider for its port) or its first page fails, or when a part of its
+   * install is missing (said also when it is stopped); {} when all is well or nothing is known (a gateway Hoprig does
+   * not set up, a stopped one with no sign of damage).
+   */
+  async function worksOf(a, st) {
+    if (!hasSetUp(a) || typeof a.works !== 'function' || !a.gateway || (!st.running && !st.installed)) return {};
+    try {
+      const { listProfiles } = await import('../profiles.mjs');
+      const { upstreamAuth } = await import('../gateway/index.mjs');
+      const port = Number(a.gateway.port());
+      const auth = listProfiles().map((p) => upstreamAuth(p, port)).find(Boolean) || {};
+      const w = await a.works({ auth });
+      if (w.works !== false || (!st.running && !w.missing)) return {};
+      return { works: false, worksWhy: String(w.why || '').slice(0, 300), mend: w.mend === 'update' ? 'update' : 'restart' };
+    } catch {
+      return {};
+    }
+  }
+
   return {
     name: 'gatewayhost',
     routes: [
@@ -206,7 +230,8 @@ export function gatewayHostFeature(ctx, opts = {}) {
         const gateways = await Promise.all(list().map(async (a) => {
           const st = await Promise.resolve(a.status()).catch(() => ({ installed: false, running: false }));
           const plan = planOf(a);
-          return { id: a.id, title: a.title, marksFirst: a.marksFirst === true, firstWaiting: Boolean(a.firstLines && a.firstLines.waiting()), defined: a.defined === true, manage: hasSetUp(a), listens: hasSetUp(a) ? listensSentence(a) : null, installed: !!st.installed, running: !!st.running, ...(st.version ? { version: st.version } : {}), ...(st.newer === true ? { newer: true } : {}), ...(st.copy ? { copy: st.copy } : {}), ...(st.note ? { note: st.note } : {}), ...(st.restart ? { restart: st.restart } : {}), ...(st.problem ? { problem: st.problem } : {}), ...(st.foreign ? { foreign: true } : {}), port: a.gateway ? Number(a.gateway.port()) : null, service: { kind: plan.kind, ...(plan.sentence ? { sentence: plan.kind === 'missing' && st.installed ? missingProgram(a.title, st.copy) : plan.sentence } : {}), ...(await serviceState(plan, { run })) } };
+          const look = await worksOf(a, st);
+          return { id: a.id, title: a.title, marksFirst: a.marksFirst === true, firstWaiting: Boolean(a.firstLines && a.firstLines.waiting()), defined: a.defined === true, manage: hasSetUp(a), listens: hasSetUp(a) ? listensSentence(a) : null, installed: !!st.installed, running: !!st.running, ...(st.version ? { version: st.version } : {}), ...(st.newer === true ? { newer: true } : {}), ...(st.copy ? { copy: st.copy } : {}), ...(st.note ? { note: st.note } : {}), ...(st.restart ? { restart: st.restart } : {}), ...(st.problem ? { problem: st.problem } : {}), ...(st.foreign ? { foreign: true } : {}), ...look, port: a.gateway ? Number(a.gateway.port()) : null, service: { kind: plan.kind, ...(plan.sentence ? { sentence: plan.kind === 'missing' && st.installed ? missingProgram(a.title, st.copy) : plan.sentence } : {}), ...(await serviceState(plan, { run })) } };
         }));
         const linger = await lingerOf({ run }).catch(() => null);
         const signedIn = typeof ctx.signedInHosts === 'function' ? ctx.signedInHosts() : [];
@@ -249,7 +274,7 @@ export function gatewayHostFeature(ctx, opts = {}) {
             stopped = true;
           }
           const made = await makeService(plan, { run });
-          const wait = made.ok && !made.already ? await answered(a) : [];
+          const wait = made.ok && !made.already ? await answered(a, plan) : [];
           return stopped ? { ...made, lines: [`Stopped the ${a.title} Hoprig had started`, ...made.lines, ...wait] } : { ...made, lines: [...made.lines, ...wait] };
         }, busy(a));
         if (!r.ok) throw fail(409, r.lines.join(' · '));
