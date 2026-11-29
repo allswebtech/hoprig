@@ -1,0 +1,7 @@
+{
+  "id": "coder-slug",
+  "kind": "coder",
+  "brief": "Write the function slugify in src/slug.mjs so that the check spec/slug.spec.mjs passes. Do not change the spec.",
+  "may": ["src/slug.mjs"],
+  "specs": ["spec/slug.spec.mjs"]
+}

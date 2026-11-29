@@ -54,7 +54,10 @@ test('a clean change: every row that reads files passes, tests are not checked w
   assert.match(lines[0], /^tests: not checked: no box on this computer/);
   for (const id of ['leftovers', 'secrets', 'copies', 'dependencies']) assert.ok(lines.includes(`${id}: passed`), `${id}: ${o.text}`);
   assert.match(lines.find((l) => l.startsWith('look:')), /not checked: no preview is running/);
-  assert.match(lines.at(-1), /^Check: 4 passed, 2 not checked \(tests, look\)$/);
+  assert.ok(lines.includes('lint and types: not checked: no lint or type tool known for this kind of project'), o.text);
+  assert.ok(lines.includes('dead code: not checked: no dead-code tool known for this kind of project'), o.text);
+  assert.ok(!lines.some((l) => l.startsWith('site')), 'not a public website: no site lines');
+  assert.match(lines.at(-1), /^Check: 4 passed, 4 not checked \(tests, lint and types, dead code, look\)$/);
 });
 
 test('leftovers and secrets fail with the place, and the value is never printed', async () => {
@@ -160,7 +163,7 @@ test('exit codes, the summary line and the length of the output', () => {
 });
 
 test('options: a wrong one is refused with exit 2 and runs nothing', async () => {
-  assert.deepEqual(parseArgs(['--base', 'main', '--look', 'http://127.0.0.1:1/', '--', 'npm', 'test']), { base: 'main', look: 'http://127.0.0.1:1/', test: ['npm', 'test'] });
+  assert.deepEqual(parseArgs(['--base', 'main', '--look', 'http://127.0.0.1:1/', '--', 'npm', 'test']), { base: 'main', look: 'http://127.0.0.1:1/', test: ['npm', 'test'], confirm: false });
   assert.match(parseArgs(['--what']).why, /unknown option/);
   assert.match(parseArgs(['--base']).why, /needs a value/);
   assert.match(parseArgs(['--base', '-x']).why, /needs a value/);

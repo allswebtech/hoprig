@@ -559,7 +559,7 @@ export class Chat extends Timeline {
    * Continue on another provider (`label`: its name as the owner reads it): the next turn starts there with the conversation resumed.
    * A turn that runs: refused (nothing moves in the middle of one). Background work that runs (it lives in the process that
    * ends): refused with the list of it (409, code "background"), unless `end` is true: then it is ended, and what was ended
-   * comes back as { agents: ['agent id', ...] (the ones to resume), words: '2 agents, 1 shell' }; else null.
+   * comes back as { agents: ['agent id', ...] (the ones to resume), shells?: ['shell id', ...], words: '2 agents, 1 shell' }; else null.
    */
   setProfile(name, label = name, { quiet = false, end = false } = {}) {
     if (this.turn) throw fail(409, `${this.engine.id === 'claude' ? 'Claude' : this.engine.label} is answering. The move waits for this reply to end.`, { code: 'turn' });
@@ -567,7 +567,11 @@ export class Chat extends Timeline {
     if (this.tasks.busy()) {
       const list = this.tasks.work();
       if (!end) throw fail(409, `Background work is running: ${list.length ? countWords(list) : 'a result of it is still owed'}. Moving ends it.`, { code: 'background', tasks: list.map(({ type, title }) => ({ type, title })) });
-      ended = { agents: list.filter((w) => (w.type === 'agent' || w.type === 'workflow') && /^[A-Za-z0-9_-]{1,100}$/.test(String(w.taskId))).map((w) => `${w.type} ${w.taskId}`), words: countWords(list, true) };
+      const ok = (w) => /^[A-Za-z0-9_-]{1,100}$/.test(String(w.taskId));
+      const resumes = (w) => w.type === 'agent' || w.type === 'workflow';
+      ended = { agents: list.filter((w) => resumes(w) && ok(w)).map((w) => `${w.type} ${w.taskId}`), words: countWords(list, true) };
+      const shells = list.filter((w) => !resumes(w) && ok(w)).map((w) => `${w.type || 'task'} ${w.taskId}`);
+      if (shells.length) ended.shells = shells; // a shell does not survive the process: named, so the model can run it again
     }
     this.stop();
     this.profile = name;

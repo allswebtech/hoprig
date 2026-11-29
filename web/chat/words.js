@@ -619,7 +619,7 @@ export function goBackSheet(label, tasks, way = true) {
   const shells = (tasks || []).some((t) => t.type !== 'agent' && t.type !== 'workflow');
   return {
     title: way ? `Go back to ${label} now?` : `Move to ${label} now?`,
-    text: `This ends ${endedWords(tasks)}.${resumes ? ' The agents are told to resume' : ''}${resumes && shells ? '; the shell is not started again' : shells ? ' It is not started again' : ''}.`,
+    text: `This ends ${endedWords(tasks)}.${resumes ? ' The agents are told to resume' : ''}${resumes && shells ? '; the shell is named, to be run again if needed' : shells ? ' It is named, to be run again if needed' : ''}.`,
     ok: way ? 'Go back now' : 'Move now',
   };
 }

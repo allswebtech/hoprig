@@ -43,6 +43,12 @@ test('a picture the endpoint will not take for that model is named `input`', () 
   const c = classify({ error: 'unknown', status: 400, type: 'invalid_request_error', text: 'Image input is not supported for model relay-large' });
   assert.equal(c.reason, 'input');
   assert.equal(c.step, 'session');
+  // TRouteAI 1.1.0 (and since 1.0.11): a combo none of whose steps can see, refused before any upstream is asked.
+  const combo = classify({ status: 400, type: 'invalid_request_error', text: 'No model in combo claude-opus-5-5 accepts images, and this request has images (sa/standin-ok cannot see). Remove the images or add a model that can see to the combo.' });
+  assert.equal(combo.reason, 'input');
+  // TRouteAI 1.1.0 for a name no combo or account serves: a model that is not served.
+  const unserved = classify({ status: 404, type: 'invalid_request_error', text: "Model not found: no combo or account serves 'claude-sonnet-5-5'. Your combos: claude-opus-5-5. Make a combo named 'claude-sonnet-5-5' or use one of these." });
+  assert.equal(unserved.reason, 'model');
 });
 
 test("the provider's own refusal is named `refusal` and is never retried or moved", () => {

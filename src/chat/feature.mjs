@@ -59,12 +59,13 @@ import { Chat } from './chat.mjs';
 import { makeWorktree } from './worktree.mjs';
 import { engineOf } from './engines/index.mjs';
 import { askNote, previewText } from './events.mjs';
+import { askRisky } from '../assistant/askrisk.mjs';
 import { readTurns } from './turns.mjs';
 import { gitBranch, readAttachments } from './files.mjs';
 import { folderMemory } from './folders.mjs';
 import { handoffRoutes, terminals } from './handoff.mjs';
 import { liveRoutes, stateOf } from './live.mjs';
-import { carryOn, backTo, clearWait, noteAnswer, resumeWait, wakeIfFree, workWords } from './automove.mjs';
+import { carryOn, backTo, clearWait, lookOn, moveDue, noteAnswer, noteExit, resumeWait, wakeIfFree, workWords } from './automove.mjs';
 import { limitMark, tokenRenewed } from './providerlimit.mjs';
 import { readTitles } from '../titles.mjs';
 import { ALL, ALL_ROOT_LINE, BYPASS, allAllowed, bypassAllowed, gateModes, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
@@ -196,15 +197,22 @@ export function chatFeature(ctx, o = {}) {
     };
   }
 
-  const carryOpts = { auto: AUTO.name, label: (n) => profileView(n).label, send: (x, text) => deliver(x, text, {}, true) };
-  /** One look at the open chats (the watcher's tick): an idle Auto chat, or one moved at a limit, goes back to the first free provider. */
+  // send: Hoprig's own continue prompt; resend: a message of the person's that was queued in the process a move ended.
+  const carryOpts = { auto: AUTO.name, label: (n) => profileView(n).label, send: (x, text) => deliver(x, text, {}, true), resend: (x, q) => deliver(x, q.text, { images: q.images || [], attachments: q.attachments || [] }) };
+  /**
+   * One look at the open chats (the watcher's tick): a chat whose provider is out, or whose move is owed, moves on now
+   * (automove.mjs lookOn, also with no process and an agent's question open); an idle Auto chat, or one moved at a
+   * limit, goes back to the first free provider.
+   */
   function backLook() {
     for (const c of chats.values()) {
       try {
-        if (c.closed || c.turn || c.queue.length || c.pending.size) continue;
+        if (c.closed || c.turn) continue;
         if (c.limitWait && wakeIfFree(c, carryOpts)) continue;
+        if (lookOn(c, carryOpts)) continue;
+        if (c.queue.length || (c.pending.size && !c.busy())) continue; // an agent's open question: the waiting line names it
         if (!c.session && !c.carried) continue;
-        if (c.profile === AUTO.name || c.carried) backTo(c, { label: (n) => profileView(n).label });
+        if (c.profile === AUTO.name || c.carried) backTo(c, carryOpts);
       } catch {
         /* the next look */
       }
@@ -227,8 +235,9 @@ export function chatFeature(ctx, o = {}) {
       limitMark(c, ev, { auto: AUTO.name, poke: () => ctx.poke?.() });
       noteAnswer(c, ev, carryOpts); // who really answered, said once per change (a provider billed by use too)
       carryOn(c, ev, carryOpts); // the owner's "Keep working at a limit"
-      if (!c.busy() && !c.queue.length) backTo(c, { label: (n) => profileView(n).label }); // idle at a turn's end (also one a background task started): back on the first provider when free
+      if (!c.busy() && !c.queue.length) backTo(c, carryOpts); // idle at a turn's end (also one a background task started): back on the first provider when free
     });
+    c.on('exited', (info) => noteExit(c, info, carryOpts)); // its process ended by itself: a move may be owed (the next look carries it on)
     c.on('idle', () => { try { keepChat(c); } catch { /* the weekly line is never worth a chat's trouble */ } }); // what it cost, kept on this computer only
     c.on('record', save); // "allow in this chat" was given: it is kept with the chat
     c.on('closed', () => {
@@ -369,6 +378,7 @@ export function chatFeature(ctx, o = {}) {
     if (!hers) clearWait(c); // the person wrote: whatever the chat waited for is theirs to decide
     const send = () => c.send(text, opts);
     if (!c.busy() && tokenRenewed(c)) c.stop(); // a token renewed since this process started: the next start takes it
+    if (!hers && !c.busy() && moveDue(c, carryOpts)?.kind === 'on') c.stop(); // its process runs as a provider that is out: the message starts under the next
     if (!c.busy() && !c.queue.length) backTo(c, { label: (n) => profileView(n).label }); // a chat Hoprig moved at a limit: back on its first provider when free
     const r = c.busy() ? await send() : await sendOne(c, send);
     if (!hers && c.dropMark()) save();
@@ -389,6 +399,7 @@ export function chatFeature(ctx, o = {}) {
   function card(c) {
     const status = c.status();
     const ask = status === 'attention' ? [...c.pending.values()][0] : null;
+    const note = ask ? askNote(ask, c.cwd, c.engine.id === 'claude' ? 'Claude' : c.engine.label) : '';
     return {
       name: cardName(c.id), kind: 'chat', chatId: c.id, display: c.currentTitle() || 'New session', title: c.title,
       cwd: c.cwd, short: tilde(c.cwd), profile: profileView(c.profile), status, statusAt: c.statusAt, activity: c.statusAt,
@@ -398,19 +409,21 @@ export function chatFeature(ctx, o = {}) {
       lastMessage: previewText(c.lastText), // plain words: a card shows no Markdown marks
       running: !!c.session, // its process runs on the provider now (idle care keeps that provider's gateway up)
       costTotal: Number.isFinite(c.costTotal) ? c.costTotal : null, // what its coding tool reported it has cost so far (Tia's daily limit for paid use reads it)
-      note: ask ? askNote(ask, c.cwd, c.engine.id === 'claude' ? 'Claude' : c.engine.label) : '',
+      note,
       tool: c.engine.id, // the coding tool (Home shows its chip when it is not Claude Code)
       ...(c.extras && c.extras.length ? { extras: [...c.extras] } : c.withs.length ? { extras: [...c.withs] } : {}), // its extra folders, by map name
       // The OK it waits for, so a card can answer it (Allow, Allow in this chat, Do not allow); a question or a plan
       // is answered in the chat itself. `subject` is what it is really about (the whole command or path; `cut` when it
       // was too long to carry whole), `owner` says the chat keeps it for the owner (his settings, a hook or a safety
       // check ask him) and `known` that it is a call Tia's rules can judge at all (claude-parse.mjs askSubject), with
-      // `judged`, its strings by their keys, for her allow-list: her rules read them all.
+      // `judged`, its strings by their keys, for her allow-list: her rules read them all. `risky` is false only for an OK
+      // Hoprig can call harmless by her rules (src/assistant/askrisk.mjs): the phone's Home allows only that with one tap.
       ask: ask ? {
         request: ask.request, type: ask.type, tool: ask.tool, subject: ask.subject || '', cut: !!ask.subjectCut, owner: !!ask.owner, known: ask.known === true,
         judged: ask.known === true && ask.judged ? ask.judged : null,
         canAlways: !!ask.grant, always: ask.grant ? (ask.grant.edits ? 'edits' : 'rule') : null, alwaysText: ask.grant && !ask.grant.edits ? ask.grant.text : '',
         canProject: !!(ask.grant && ask.grant.project),
+        risky: askRisky({ ...ask, cut: !!ask.subjectCut }, { cwd: c.cwd, codingTool: c.engine.id, note }),
       } : null,
       // The turn is over but subagents, shells or a workflow still run (Home: "Working in the background").
       background: status === 'working' && !c.turn,
@@ -419,7 +432,8 @@ export function chatFeature(ctx, o = {}) {
     };
   }
   /** What the page shows beside the chat's state. */
-  const about = (c) => ({ cwd: c.cwd, short: tilde(c.cwd), conversationId: c.conversationId, branch: gitBranch(c.cwd), profile: profileView(c.profile), ...(c.profile === AUTO.name && c.autoAs ? { autoAs: profileView(c.autoAs).label } : {}), ...(c.backWait && c.busy() ? { backWait: { name: c.profile === AUTO.name ? AUTO.name : c.backWait, label: profileView(c.backWait).label, work: workWords(c) } } : {}), choices: choices(c), toolOff: toolOff(c) });
+  // backWait is null, not absent, when nothing waits: the page merges each state into the one before.
+  const about = (c) => ({ cwd: c.cwd, short: tilde(c.cwd), conversationId: c.conversationId, branch: gitBranch(c.cwd), profile: profileView(c.profile), ...(c.profile === AUTO.name && c.autoAs ? { autoAs: profileView(c.autoAs).label } : {}), backWait: c.backWait && c.busy() ? { name: c.profile === AUTO.name ? AUTO.name : c.backWait, label: profileView(c.backWait).label, work: workWords(c) } : null, choices: choices(c), toolOff: toolOff(c) });
   /** The terminal that runs the chat's conversation, as the page names it ({ name }), or null. */
   const terminalView = async (c) => (c.session && c.busy() ? null : await terminalOf(c.conversationId, c.engine.id).then((t) => (t ? { name: t.name } : null)));
   async function view(c, { from, epoch }) {
@@ -784,13 +798,18 @@ export function chatFeature(ctx, o = {}) {
       // His tap on Auto while Auto runs as a later provider than the first free one: "Go back now" (automove.mjs backTo).
       const first = b.profile === AUTO.name && c.profile === AUTO.name && c.autoAs ? autoMove(c.autoAs, 'return') : null;
       const ended = c.setProfile(b.profile, profileView(b.profile).label, { end: b.end === true, quiet: !!first }); // the owner's name for it in the timeline, not its id
-      if (first) c.push({ kind: 'notice', level: 'info', text: `Back on ${profileView(first).label}.${ended ? ` You ended ${ended.words}.` : ''}` });
+      if (first) {
+        c.push({ kind: 'notice', level: 'info', text: `Back on ${profileView(first).label}.${ended ? ` You ended ${ended.words}.` : ''}` });
+        c.lastAnswer = first; // its own line is this one: the next answer is not said again (automove.mjs noteAnswer)
+      }
       else if (ended) c.push({ kind: 'notice', level: 'info', text: `You ended ${ended.words}.` });
       c.emit('state'); // a page that streams shows the new provider
       save();
       remember(c, req);
       // What the move ended is named to the model by type and id, so that it starts the agents and workflows again.
-      if (ended && ended.agents.length) await deliver(c, `Hoprig ended this chat's background work to move it. Resume it (for a workflow, Workflow resume with its id) and do not start it over: ${ended.agents.join('; ')}.`, {}, true);
+      // A shell does not survive the process end: it is named too, so the model can run it again where it is still needed.
+      const shellsEnded = ended && ended.shells ? ended.shells : [];
+      if (ended && (ended.agents.length || shellsEnded.length)) await deliver(c, `Hoprig ended this chat's background work to move it.${ended.agents.length ? ` Resume it (for a workflow, Workflow resume with its id) and do not start it over: ${ended.agents.join('; ')}.` : ''}${shellsEnded.length ? ` Ended by the move: ${shellsEnded.join('; ')} (run it again if it is still needed).` : ''}`, {}, true);
       return { profile: profileView(c.profile), ...(ended ? { ended: ended.words } : {}) };
     }],
     ['POST', new RegExp(`^/api/chats/${ID}/upload$`), async (req, m) => {

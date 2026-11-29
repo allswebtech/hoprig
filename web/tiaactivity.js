@@ -188,6 +188,9 @@ export function workCardWords(v, a, p) {
           // A task another program added: its words are that program's, said first and in sight (the yes is given here).
           ...(said(v.from) ? [`Another program added this task (the Work token "${v.from.trim()}"): its words are that program's, not yours.`] : []),
           `${codingTool(v.tool || 'claude')} works in ${v.folder && v.folder !== '.' ? `the folder ${v.folder}` : `the project's own folder${Array.isArray(v.repos) && v.repos.length ? ` (its code repositories: ${v.repos.join(', ')})` : ''}`} on ${p.provider(a.account)}: model ${said(v.model) || 'the default'}, effort ${said(v.effort) || 'the default'}${KIND_WORDS[v.kind] ? ` (${KIND_WORDS[v.kind]})` : ''}.`,
+          // Why the model is not the table's own for the kind (its last run was sent back, so one kind up; or nothing
+          // that high is served): the server's own sentence.
+          ...(said(v.modelLine) ? [`${v.modelLine.trim()}.`] : []),
           ...(v.elsewhere ? ['A session of another computer works on this task too.'] : []),
           'Nothing is pushed or merged by this; the result waits for your Accept.',
         ],

@@ -1,0 +1,7 @@
+{
+  "id": "coder-doc",
+  "kind": "coder",
+  "brief": "The table of default settings in README.md is wrong in places. Correct it from the code in src/config.mjs, which is right. Change nothing else.",
+  "may": ["README.md"],
+  "specs": []
+}

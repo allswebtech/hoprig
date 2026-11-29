@@ -40,8 +40,8 @@ with an error or the model writing "timed out" makes no item.
 |---|---|---|
 | a usage limit | `rate_limit`, 429 `rate_limit_error`: "Request rejected (429) · This request would exceed your account's rate limit."; `billing_error` | Continue on the next provider, or wait for the reset |
 | the sign-in is gone | `authentication_failed`, 401 `authentication_error`: "Invalid API key · Fix external API key"; a 403 | Sign in on the Providers page |
-| the endpoint refuses this model name | `model_not_found`, 404 `not_found_error`: "There's an issue with the selected model (relay-small)…"; `unknown`, 400: "Ambiguous model 'relay-large': it matches more than one model of this gateway" | Open the session; the mend is a combo of that name at the gateway, or a model the endpoint lists |
-| the model does not take this kind of input | `unknown`, 400: "Image input is not supported for model relay-large" | Open the session |
+| the endpoint refuses this model name | `model_not_found`, 404 `not_found_error`: "There's an issue with the selected model (relay-small)…"; `unknown`, 400: "Ambiguous model 'relay-large': it matches more than one model of this gateway"; 404 from TRouteAI: "Model not found: no combo or account serves 'relay-small'…" | Open the session; the mend is a combo of that name at the gateway, or a model the endpoint lists |
+| the model does not take this kind of input | `unknown`, 400: "Image input is not supported for model relay-large"; 400 from TRouteAI: "No model in combo relay-large accepts images, and this request has images (…)" | Open the session |
 | the provider refused the request | `invalid_request` with stop reason `refusal`: "… can't help with this. Start a new session to continue." or "…'s safeguards flagged this message" | Open the session; nothing is sent again or elsewhere |
 | the endpoint did not answer | `server_error` with no status: "Request timed out…" or "Connection refused … (ECONNREFUSED)" | Restart the gateway, when the provider runs through a gateway on this computer; else open the session and continue it when the endpoint answers again |
 | the provider failed past its retries | `server_error`, 500 `api_error` or 529 `overloaded_error` | Open the session |
@@ -147,13 +147,24 @@ With **Carry on with the next provider** on, a chat in the App that reaches its 
 under the next provider of the order, also when you chose its provider by hand, with the continue prompt as Hoprig's own
 message (it names the agents and workflows the limit stopped, by id only), and says it in one line in the conversation
 ("Moved to Kimi at the end of this reply: Max reached its limit."; the line names the provider that really took the work
-and says "(billed by use)" where it is). If background work of the chat still runs, nothing is ended: one line says what the move waits for and it follows by itself. A provider whose
+and says "(billed by use)" where it is). A provider that is out (at its limit, its sign-in refused, signed out, or taken
+out of the order) is left at once, also outside a turn and while background work runs: that work dies there anyway, so
+the move ends it and the continue prompt names the agents, workflows and shells it ended; a message you queued goes
+along. The line names why the provider was left: "reached its limit", "refused its sign-in", "is not signed in" or "is
+no longer in your order". A chat at rest gets no message: its process ends and one line says "The next reply goes to
+Kimi: Max reached its limit.". A move that could not continue says so in one line ("Could not continue under Kimi: …
+Hoprig tries again.") and is tried again by itself, three times at most while no provider's state changes. A provider whose
 sign-in was refused is skipped like one at its limit, until its token is renewed, and never takes one billed by use while
 **Also use pay-per-use providers** is off. A subscription is used only by Claude Code itself, started again as that
 account. A chat that runs as a later provider of your order, started there or moved there, goes back to the first one by
 itself within about half a minute once that one is free again ("Back on Max: it is free again."; with **My order**,
-not with **Hoprig chooses**), never in the middle of a turn. With background work running, the line says what the move
-waits for, and **Go back now** (on that line and in the provider menu) names what it would end and asks first. When every provider of the order is at
+not with **Hoprig chooses**), never in the middle of a turn. With background work running, **Back to the first
+provider** (under **My order**) decides: **At once** ends background agents and workflows and starts them again there by
+the continue prompt ("The move back ended 2 agents"), **When background work has ended** waits for them. An install that
+had **Go back to the first provider** on starts with **At once**, every other one with **When background work has
+ended**. A running shell is waited for either way: the line says what the move waits for (an agent's question that is
+open too: "when you have answered and its background work has ended"), and **Go back now** (on that line and in the
+provider menu) names what it would end and asks first; the button is there only while that way back waits. When every provider of the order is at
 its limit or refused, nothing moves, the card says when the first one is free again ("Hoprig carries on by itself at 14:20."), and the chat looks again by itself a
 second after it, once; it does not move in a loop. A dashboard restart in the middle of a turn only says so in the chat
 ("The dashboard restarted at 14:05 during this turn."): it never goes on by itself, you decide. With the switch off nothing
@@ -213,6 +224,19 @@ key joins the order of **When an account reaches its limit** at once, after the 
 gateways; a key billed for every use joins it only while **Also use pay-per-use providers** is on. Otherwise the toast
 says "Auto mode uses it once you allow pay-per-use providers" with **Allow**; adding a provider never turns that
 switch on by itself.
+
+**OpenAI goes through TRouteAI.** On a computer where Hoprig sets TRouteAI up itself, the OpenAI chip's sheet has the
+line, the key and **Add**. Add says "Setting up TRouteAI on this computer (about a minute)." and runs the one-press set-up
+(a TRouteAI that is set up already is kept as it is), then "Giving the key to TRouteAI…": the key goes to TRouteAI once,
+over this computer only, as an account named "Hoprig openai (<computer>)", and TRouteAI tests it. Hoprig keeps one combo
+of its own there, named `hoprig`: one model for each account it added by key, never an account that signs in (a Claude
+subscription is used only by Claude Code itself). The new provider, **OpenAI**, is billed for every use (`BILLING=metered`)
+and sends every model name Claude Code asks for to that combo, and its small model to OpenAI's small one, in every session.
+The toast says "OpenAI works through TRouteAI. Auto mode uses it once you allow pay-per-use providers." (or "It takes
+over when Claude is at its limit." when that switch is on) with **Undo**, which takes the account, its key, the combo row
+and the provider away again ("OpenAI is taken away again."). A refused key: "OpenAI refused the key. Check it at
+platform.openai.com and paste it again." The models come from TRouteAI's own list by the preference list of the row; no
+real OpenAI key has answered Hoprig yet. Without such a TRouteAI the chip opens the gateway steps of Add provider.
 
 ## How soon a provider answers
 

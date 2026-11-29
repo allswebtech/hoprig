@@ -223,6 +223,7 @@ test('in the real dashboard: in her chat she allows by herself only looking and 
   ]) {
     const { r, card } = await level(tool, input);
     assert.equal(card.ask.known, true);
+    assert.equal(card.ask.risky, false, `the phone may allow it with one tap: ${tool} ${JSON.stringify(input)}`);
     assert.equal(r.isError, false, r.text);
     assert.doesNotMatch(r.text, /Waiting for the owner's OK/, `${tool} ${JSON.stringify(input)}`);
   }
@@ -275,6 +276,7 @@ test('in the real dashboard: in her chat she allows by herself only looking and 
   ]) {
     const { r, card } = await level(tool, input);
     assert.equal(card.ask.known, true, `${tool} ${JSON.stringify(input)}`);
+    assert.equal(card.ask.risky, true, `the phone opens the session first: ${tool} ${JSON.stringify(input)}`);
     assert.match(r.text, new RegExp(`Waiting for the owner's OK.*${why.source}`, 's'), `${tool} ${JSON.stringify(input)}`);
   }
   assert.equal((await cardOf(id)).byTia, true, 'her own messages keep the chat hers');

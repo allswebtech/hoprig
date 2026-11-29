@@ -1,0 +1,7 @@
+{
+  "id": "coder-page",
+  "kind": "coder",
+  "brief": "The check spec/page.spec.mjs fails. Fix the bug in src/page.mjs so that it passes. Do not change the spec.",
+  "may": ["src/page.mjs"],
+  "specs": ["spec/page.spec.mjs"]
+}

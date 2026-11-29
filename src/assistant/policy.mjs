@@ -16,9 +16,8 @@
 //     (session.notice: the card is a question of the coding tool itself, askcard.mjs: always the owner's)
 //   }
 // Returns { level: "L0" | "L1" | "L2", why } or { refuse, next }.
-import fs from 'node:fs';
-import os from 'node:os';
 import { allowsHerself } from './allowlist.mjs';
+import { homes } from './askrisk.mjs';
 import { FULL_ADMIN_PER_HOUR } from './herrights.mjs';
 import { ASSISTANT_NAME, riskyPermission } from './tia.mjs';
 import { aloneOf } from './takeback.mjs';
@@ -34,16 +33,6 @@ const typing = (tool, a) =>
 // Calls that would answer (or type over) an OK the session waits for.
 const answering = (tool, a) => keys(tool, a) || (tool === 'send_to_chat' && (a.text !== undefined || (!!a.answer && a.answer !== 'deny')));
 const STARTS = new Set(['start_session', 'start_chat']);
-// This computer's home folder as written and by its real path: a chat's folder is a real path, so a home reached
-// through a link (HOME=/home/me where /home links elsewhere) is seen only by the second. The allow-list touches no disk.
-function homes() {
-  const home = os.homedir();
-  try {
-    return [home, fs.realpathSync(home)];
-  } catch {
-    return [home];
-  }
-}
 
 
 /**

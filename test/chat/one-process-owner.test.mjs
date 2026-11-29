@@ -3,7 +3,7 @@
 // taken by another process later (after a reboot, small pids are all taken again). Such a record must not keep a
 // conversation from anyone, and nothing may be sent to the process that has its pid now.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +16,7 @@ test.after(() => box.cleanup());
 for (const k of ['TMUX', 'TMUX_PANE', 'HOPRIG_TERM_ID', 'HOPRIG_TERM_NAME']) delete process.env[k];
 
 const R = await import('../../src/runs.mjs');
-const { makeIdentity, system } = await import('../../src/procid.mjs');
+const { makeIdentity, parseLstarts, system } = await import('../../src/procid.mjs');
 /** The identity of the process that had `pid` before the one that has it now (a launcher that died, its pid handed out again). */
 const earlier = (pid) => {
   const id = system.of([pid]).get(pid);
@@ -50,7 +50,13 @@ test('a record whose pid another living process has now does not count, and goes
 });
 
 test('without /proc (macOS: ps, here the suite\'s, which tells only this test\'s processes) a record of a process of the test\'s own whose pid another has now goes', { skip: process.platform === 'win32' && 'no ps' }, (t) => {
-  const mac = makeIdentity({ platform: 'darwin' });
+  // This process's start as the suite's ps tells it, not as Node's clock works it out: that one differs from ps's by the
+  // second ps cuts off, by a slow start under load, and by a clock that was set meanwhile (the self check of the
+  // identity, which allows 3 s, is proved with a made-up system in procid.test.mjs). What is proved here is ps's reach.
+  const own = spawnSync('ps', ['-o', 'pid=,lstart=', '-p', String(process.pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } });
+  const ownStart = parseLstarts(own.stdout).get(process.pid);
+  assert.ok(Number.isFinite(ownStart), 'ps tells the start of this test\'s own process');
+  const mac = makeIdentity({ platform: 'darwin', ownStart });
   const other = sleeper(t);
   const now = mac.of([other.pid]).get(other.pid);
   assert.match(now || '', /^T:\d+$/, 'ps tells the start of a process of this test\'s');
@@ -137,7 +143,9 @@ test('who runs a conversation asks the system only about the records on it', (t)
   clear();
   const other = sleeper(t);
   const elsewhere = record({ pid: other.pid, conversation: 'another' });
-  const on = record({ pid: other.pid, proc: system.of([other.pid]).get(other.pid) });
+  // Started a minute before the chat's record: two records made in one millisecond (this test is that fast) are ordered
+  // by their run ids, and the chat's may then come first, which holds nothing (runs.mjs heldBefore).
+  const on = record({ pid: other.pid, proc: system.of([other.pid]).get(other.pid), startedAt: Date.now() - 60_000 });
   const asked = [];
   const ident = { of: (pids) => (asked.push(pids), system.of(pids)), bootAt: system.bootAt };
   assert.deepEqual(listed({ ident, only: (r) => r.conversation === ID }), [idOf(on)]);
@@ -145,6 +153,18 @@ test('who runs a conversation asks the system only about the records on it', (t)
   assert.equal(fs.existsSync(elsewhere), true, 'the others are left as they are');
   const mine = R.createChatRun({ chat: 'c3', conversation: ID, tool: 'claude', cwd: box.root, profile: 'work' });
   assert.equal(R.heldBefore(mine.run, ID).runId, idOf(on), 'the other process\'s own record holds it');
+  clear();
+});
+
+test('of two records started in the same millisecond exactly one holds the other, whatever their run ids', () => {
+  clear();
+  const at = Date.now();
+  const a = R.createRun({ profile: 'work', cwd: box.root, conversation: ID });
+  const b = R.createChatRun({ chat: 'c4', conversation: ID, tool: 'claude', cwd: box.root, profile: 'work' });
+  for (const r of [a, b]) fs.writeFileSync(r.file, JSON.stringify({ ...r.run, startedAt: at }));
+  const held = [R.heldBefore({ ...a.run, startedAt: at }, ID), R.heldBefore({ ...b.run, startedAt: at }, ID)];
+  assert.equal(held.filter(Boolean).length, 1, 'one goes on, the other starts nothing');
+  assert.equal(held[0] ? held[0].runId : held[1].runId, [a.run.runId, b.run.runId].sort()[0], 'the smaller run id goes on');
   clear();
 });
 

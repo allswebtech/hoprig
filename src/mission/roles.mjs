@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EFFORTS, OVERRIDE_MODELS } from '../config.mjs';
-import { KINDS } from '../models/tiers.mjs';
+import { KINDS, TIERS, kindUp, tierOf } from '../models/tiers.mjs';
 
 export const ROLES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'roles');
 export const ROLE_NAMES = Object.freeze(['developer', 'reviewer', 'tester', 'researcher', 'writer', 'ops']);
@@ -136,4 +136,25 @@ export function choiceOf(role, tiers = null) {
   if (role.models[role.work]) return role.models[role.work];
   const k = KINDS.kinds.find((x) => x.id === KIND_OF_WORK[role.work]);
   return { model: (tiers && tiers[k.tier]) || ALIAS[k.tier], effort: k.effort };
+}
+
+// The bare aliases as a tier set (pickTiers' shape), for a step up when no provider list is at hand.
+const ALIAS_TIERS = Object.freeze({ ...ALIAS, fell: [{ tier: 'top', to: 'strongest' }], efforts: {} });
+const rankOf = (model) => TIERS.indexOf(tierOf({ id: model })); // -1: a name that says no family
+
+/**
+ * The choice for a task's second fix and later: one kind of the table up from the role's kind (tiers.mjs kindUp: a
+ * runner's fix on the coder, a coder's on the thinker), or, where that would be no higher than `from` (the thinker, a
+ * role file's override above its kind, a model whose family is not known), `from`'s model one effort higher. Never a
+ * lower model or effort than `from`. `own`: the model is the owner's own choice, kept; only the effort goes up.
+ * → { model, effort, stepped: 'kind' | 'effort' | null } (null: nothing is higher, the same choice again).
+ */
+export function stepUp(role, from, { tiers = null, own = false } = {}) {
+  const up = own ? null : kindUp(KIND_OF_WORK[role.work], tiers || ALIAS_TIERS, from.effort);
+  if (up && up.stepped === 'kind' && rankOf(from.model) >= 0 && rankOf(up.model) >= 0) {
+    const higher = rankOf(up.model) > rankOf(from.model) || (rankOf(up.model) === rankOf(from.model) && EFFORTS.indexOf(up.effort) > EFFORTS.indexOf(from.effort));
+    if (higher) return { model: up.model, effort: up.effort, stepped: 'kind' };
+  }
+  const next = EFFORTS[EFFORTS.indexOf(from.effort) + 1];
+  return next ? { model: from.model, effort: next, stepped: 'effort' } : { model: from.model, effort: from.effort, stepped: null };
 }

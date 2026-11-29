@@ -83,7 +83,8 @@ export function classify(record = {}) {
   if (turnedDown) {
     if (/safeguards flagged|can't help with this|\/legal\/aup\b/i.test(text)) return name('refusal');
     if (/ambiguous model|issue with the selected model|\bmodel:?\b[^.]{0,80}\b(not found|does not exist|doesn't exist)\b/i.test(text)) return name('model');
-    if (/image input is not supported|input is not supported|does not support image/i.test(text)) return name('input');
+    // A gateway's combo none of whose steps can see: "No model in combo <name> accepts images, and this request has images (…)".
+    if (/image input is not supported|input is not supported|does not support image|\baccepts images\b[^.]{0,40}\bhas images\b/i.test(text)) return name('input');
   }
   // The endpoint did not answer: a gateway that hangs, is down, or the connection broke. An HTTP status means it
   // answered, so only a stop with none counts; Claude Code says `server_error` (or `unknown`) with these words.

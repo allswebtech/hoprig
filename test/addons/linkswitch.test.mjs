@@ -349,6 +349,10 @@ test('after an update: a Custom link that ran keeps running until the password i
   const { spawn } = await import('node:child_process');
   const old = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:7655'], { stdio: 'ignore' });
   try {
+    // A new process shows its command line only once it started the program: the old tunnel counts as one of ours
+    // (the first look of the switch) only from then on, so wait for exactly that, not for a time.
+    const { ours } = await import('../../src/addons/linkmigrate.mjs');
+    assert.ok(await until(() => ours(old.pid)), 'the old tunnel\'s command line shows');
     fs.writeFileSync(path.join(tmp, 'state', 'addons', 'public-link.json'), JSON.stringify({ pid: old.pid, url: 'https://old-words.trycloudflare.com', restored: false, restore: null }));
     const n = runs();
     await S.attach({ installFn, notifyFn, everyMs: 100 });

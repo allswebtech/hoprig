@@ -98,6 +98,9 @@ export function createTimeline(o) {
   const asks = new Map(); // request id → its card
   const partAsks = new Map(); // a part's card for the owner, by part id (part-ask)
   const blocks = new Map(); // block id → its element (live while it streams, then final)
+  let backOn = null; // whether the session state has a way back waiting (backWait); null before the first state
+  let backBtn = null; // "Go back now" of the newest waiting line, while it is there
+  let backLine = null; // the newest waiting line: a later backWait(true) puts the button on it (live, events come first)
   const orphans = new Map(); // agent id → where its steps go when its call is not drawn (an earlier window)
   const said = h('div.chat-sr', { role: 'status', 'aria-live': 'polite' }); // what a screen reader hears
   // The end of the conversation: the living line while a turn runs, then the messages waiting to be read (page.js puts them here).
@@ -441,12 +444,19 @@ export function createTimeline(o) {
         // What Claude Code answered by itself (/cost, /context): its text as it wrote it, in a box.
         if (ev.local) return add(groupOf(at), h('div.chat-item.chat-local', h('p.chat-local-head', icon('terminal', { size: 13 }), h('span', 'Claude Code')), outputView(ev.text, { cls: 'chat-local-text' })));
         // "X is free again. This chat goes back to it when its background work has ended": with the one way to end it now.
-        if (ev.topic === 'back-wait' && o.goBack) return add(groupOf(at), h('p.chat-item.chat-note', ev.text, ' ', h('button.btn.secondary.chat-note-btn', { type: 'button', onclick: () => o.goBack() }, 'Go back now')));
+        // Only the newest such line has it, and only while that way back still waits (backWait): an old line keeps its words.
+        if (ev.topic === 'back-wait' && o.goBack) {
+          backBtn?.remove();
+          backBtn = backOn === false ? null : goBackBtn();
+          backLine = h('p.chat-item.chat-note', ev.text, backBtn);
+          return add(groupOf(at), backLine);
+        }
         return add(groupOf(at), h(`p.chat-item.chat-note${ev.level === 'error' ? '.chat-is-err' : ''}`, ev.text));
       default:
         return null;
     }
   }
+  const goBackBtn = () => h('span.chat-note-act', ' ', h('button.btn.secondary.chat-note-btn', { type: 'button', onclick: () => o.goBack() }, 'Go back now'));
   // An OK no longer waited for (Stop, the turn ended): once its tool card says how the call ended ("Did not write …
   // stopped by you") the card goes, so the step is said once; until then it stays, closed (that tool card may never
   // get a result). → whether it went
@@ -624,6 +634,17 @@ export function createTimeline(o) {
     /** The task table: each task on the card of the call that started it. */
     tasks(list2) {
       for (const t of list2 || []) if (t.toolId) tools.get(t.toolId)?.task(t);
+    },
+    /** The session state's way back (backWait): once nothing waits any more, the waiting line loses its "Go back now". */
+    backWait(on) {
+      backOn = !!on;
+      if (backOn && !backBtn && backLine && o.goBack) {
+        backBtn = goBackBtn();
+        add(backLine, backBtn);
+      } else if (!backOn && backBtn) {
+        backBtn.remove();
+        backBtn = null;
+      }
     },
     /** Cards that no longer wait (answered elsewhere, or the turn ended) close. */
     pending(ids) {

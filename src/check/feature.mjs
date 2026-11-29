@@ -8,8 +8,10 @@
 //   POST /api/preview/start { chat, command? }   start it (command: the words he typed, kept for this folder)
 //   POST /api/preview/stop  { chat }             stop it
 //   POST /api/preview/check { chat }             the Check (src/check/look.mjs): pictures at three sizes, page errors,
-//                                            failed requests, sideways scroll; one at a time per computer, a second
-//                                            press waits; the result is kept (the last 10 per project)
+//                                            failed requests, sideways scroll; and the project's rows of `hoprig check`
+//                                            (src/check/index.mjs projectRows: its tools in the box after his yes, and
+//                                            for a public website the site rows over this preview); one at a time per
+//                                            computer, a second press waits; the result is kept (the last 10 per project)
 //   GET  /api/preview/check?chat=<id>        the last Check of the chat's project, or null
 //   GET  /api/preview/check/<id>/<file>      one picture (WebP) of a kept Check
 //
@@ -35,6 +37,23 @@ const KEEP = 10; // checks kept per project
 const FILE_RE = /^(phone|tablet|wide)-(light|dark)\.webp$/;
 const ID_RE = /^[0-9a-f]{22}$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const TOOLS_MS = 3 * 60_000; // a tool's run in the box for the Check, which a person waits on
+
+/**
+ * The project's rows of `hoprig check` as the Check says them: a failed row's places are problems ("site: index.html: no
+ * title"), a row not checked is a note, the rows that passed one note.
+ */
+export function rowsWords(rows) {
+  const problems = [];
+  const more = [];
+  for (const r of rows) {
+    if (r.state === 'failed') for (const p of r.places || []) problems.push({ kind: r.id, text: `${r.id}: ${p}` });
+    else if (r.state === 'notchecked') more.push(`${r.id}: not checked: ${r.why}`);
+  }
+  const ok = rows.filter((r) => r.state === 'passed').map((r) => r.id);
+  if (ok.length) more.push(`Also passed: ${ok.join(', ')}.`);
+  return { problems, more };
+}
 
 /** The host name of a Host header: no port. */
 export const hostName = (h) => String(h || '').toLowerCase().replace(/^(\[[^\]]*\]|[^:]*)(:\d+)?$/, '$1');
@@ -58,7 +77,11 @@ export function kindsFor(pageHost, extra = []) {
   return [{ id: 'computer', label: 'This computer', offered: here }, ...extra];
 }
 
-/** o: { chat (the chat feature: recordOf), previews (the adapter, or a function that gives it), look, dir (where Checks are kept), addressOf, publicAddressOf, now } */
+/**
+ * o: { chat (the chat feature: recordOf), previews (the adapter, or a function that gives it), look, dir (where Checks are
+ * kept), addressOf, publicAddressOf, now, box (a function that gives the box; default the product's), rows (o for
+ * projectRows, such as tools and site, for a test) }
+ */
 export function checkFeature(ctx, o = {}) {
   // Without the runner (a build that has no Preview runner), the state says nothing runs and a start says so.
   const none = {
@@ -108,11 +131,26 @@ export function checkFeature(ctx, o = {}) {
     const rows = ids.map((id) => ({ id, at: (readResult(key, id) || { at: 0 }).at })).sort((a, b) => b.at - a.at);
     for (const x of rows.slice(KEEP)) fs.rmSync(path.join(root(), key, x.id), { recursive: true, force: true });
   };
-  const shown = (res, key) => ({
-    id: res.id, at: res.at, reached: res.reached, count: res.count, browser: res.browser, sizes: res.sizes, darkFound: res.darkFound, seconds: res.seconds,
-    pictures: (res.pictures || []).map((p) => ({ ...p, url: `/api/preview/check/${res.id}/${p.file}` })), key,
-    ...verdict(res), last: lastLine(res, now()),
-  });
+  const shown = (res, key) => {
+    const v = verdict(res);
+    return {
+      id: res.id, at: res.at, reached: res.reached, count: res.count, browser: res.browser, sizes: res.sizes, darkFound: res.darkFound, seconds: res.seconds,
+      pictures: (res.pictures || []).map((p) => ({ ...p, url: `/api/preview/check/${res.id}/${p.file}` })), key,
+      ...v, notes: [...v.notes, ...(Array.isArray(res.more) ? res.more : [])], last: lastLine(res, now()),
+    };
+  };
+  // The box is found only when a tool of the project is to run in it.
+  let theBox = null;
+  const boxNow = async () => (theBox ||= o.box ? o.box() : (await import('../mission/seam.mjs')).box());
+  const lazyBox = { check: async () => (await boxNow()).check(), run: async (...a) => (await boxNow()).run(...a) };
+  const projectRowsOf = async (dir, address) => {
+    try {
+      const { projectRows } = await import('./index.mjs');
+      return rowsWords(await projectRows({ dir, box: lazyBox, address, ...(o.rows || {}), tools: { timeoutMs: TOOLS_MS, ...((o.rows && o.rows.tools) || {}) } }));
+    } catch (e) {
+      return { problems: [], more: [`The project's lines could not be checked: ${String((e && e.message) || e).slice(0, 100)}`] };
+    }
+  };
 
   let running = 0; // checks under way or waiting on this computer
   let tail = Promise.resolve();
@@ -193,8 +231,10 @@ export function checkFeature(ctx, o = {}) {
         const id = `${key}${crypto.randomBytes(6).toString('hex')}`;
         const out = path.join(root(), key, id);
         const r = port ? await look(`http://127.0.0.1:${port}/`, { dir: out, publicAddress: o.publicAddressOf ? o.publicAddressOf(dir) : addressesNow() && addressesNow().publicOf ? addressesNow().publicOf(previews.state(dir).id) : null }) : { reached: false, problems: [], sizes: [], pictures: [] };
-        const res = { ...r, id, at: now(), count: (r.problems || []).length };
-        if (!r.reached) return shown(res, key); // not kept: nothing was looked at
+        if (!r.reached) return shown({ ...r, id, at: now(), count: (r.problems || []).length }, key); // not kept: nothing was looked at
+        const extra = await projectRowsOf(dir, `http://127.0.0.1:${port}/`);
+        const problems = [...(r.problems || []), ...extra.problems];
+        const res = { ...r, problems, more: extra.more, id, at: now(), count: problems.length };
         fs.mkdirSync(out, { recursive: true });
         fs.writeFileSync(path.join(out, 'result.json'), `${JSON.stringify(res)}\n`, { mode: 0o600 });
         prune(key);

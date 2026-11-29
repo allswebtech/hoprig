@@ -1,0 +1,7 @@
+{
+  "id": "coder-shapes",
+  "kind": "coder",
+  "brief": "src/shapes.mjs repeats the same check of a size in every function. Move it into one function that the others call. What the functions do, and the check spec/shapes.spec.mjs, stay as they are.",
+  "may": ["src/shapes.mjs"],
+  "specs": ["spec/shapes.spec.mjs"]
+}

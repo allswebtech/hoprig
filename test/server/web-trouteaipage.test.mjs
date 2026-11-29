@@ -28,6 +28,7 @@ const read = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 
 const page = read('trouteaipage.js');
 const { publicNeed, PUBLIC_SENTENCE, ROWS_SHOWN, GATEWAY_NEEDS, brokenFacts } = await import('../../web/trouteaipage.js');
 const { GATEWAY_NEEDS: SERVER_NEEDS, GATEWAY_PIN } = await import('../../src/addons/gateways.mjs');
+const { atLeast } = await import('../../src/addons/owncopy.mjs');
 const { publicOffWords } = await import('../../web/trouteai.js');
 
 test('the parts come in the order of the design: status, problem, Open, Accounts, Add account, then the folds', () => {
@@ -136,7 +137,7 @@ test('a gateway that runs but does not answer is not asked for its accounts: one
 
 test('what needs a newer TRouteAI says so plainly, with Update beside it, and the page names the same version as the server', () => {
   assert.equal(GATEWAY_NEEDS, SERVER_NEEDS, 'the page and the server name one version');
-  assert.equal(GATEWAY_NEEDS, GATEWAY_PIN, 'the version Install gets has what the page needs');
+  assert.ok(atLeast(GATEWAY_PIN, GATEWAY_NEEDS), 'the version Install gets has what the page needs');
   const [sentence, kind] = publicNeed({ need: 'gateway-old' });
   assert.equal(kind, 'update');
   assert.match(sentence, /needs TRouteAI 1\.0\.13/);

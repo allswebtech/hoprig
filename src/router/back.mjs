@@ -10,21 +10,23 @@ import { unavailableProfiles, usableOrder } from '../autoswitch.mjs';
  * In an Auto session that runs as `current`: the subscription Claude Code should be restarted as, or null.
  * `why` "limit": the current account cannot serve any more and another subscription comes next in the order.
  * `why` "return": a reply just ended and a more preferred subscription is free again.
+ * `out`: the current account cannot serve although it has no mark (a stored sign-in Claude Code says is logged out, or
+ * one taken out of the order): "limit" then gives the first usable one other than it.
  */
-export function autoMove(current, why) {
+export function autoMove(current, why, { out = false } = {}) {
   const profiles = listProfiles();
   const names = usableOrder();
   const limited = unavailableProfiles();
   // Where Hoprig chooses a conversation stays where it is (its cache is warm at a reply's end): no way back to the first one here.
   if (why !== 'limit' && autoMode() === 'choose') return null;
-  let best = autoIdentityChosen(names, profiles, limited);
+  let best = autoIdentityChosen(names, profiles, limited, out ? [current] : []);
   // The real start skips the stored sign-in when Claude Code says nobody is logged in (autoIdentityFor): a return to it
   // would restart as the same second account again and again.
   if (why !== 'limit' && best && best.kind === 'login' && !ownFolder(best) && loginSeen()?.loggedIn === false) {
     best = autoIdentityChosen(names, profiles, limited, [best.name]);
   }
   if (!best || best.name === current || best.name in limited) return null;
-  if (why === 'limit') return current in limited ? best.name : null;
+  if (why === 'limit') return current in limited || out ? best.name : null;
   const at = (n) => (names.indexOf(n) < 0 ? Infinity : names.indexOf(n));
   return at(best.name) < at(current) ? best.name : null;
 }

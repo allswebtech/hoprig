@@ -391,6 +391,7 @@ function viewChat({ sub }) {
     timeline.liveState(v.live);
     timeline.status();
     timeline.billed(billed(v));
+    timeline.backWait(!!v.backWait);
     if (Array.isArray(v.pending)) timeline.pending(v.pending);
     paintTodos(v.todos);
   }

@@ -31,14 +31,14 @@ import { branchOf } from './alone.mjs';
 import { dropRunBranch, keptTree, repoTop, treeFor } from './alonegit.mjs';
 import { dirtyOf, folderChoices, folderOf, headsOf, leftIn, projectsByName, reposOf } from './folders.mjs';
 import { withLock } from './lock.mjs';
-import { BRIEF_MAX, CLOSED, FROM_FENCE, briefOf, checkBrief, fencedFrom, findItem, fromOf, setBrief, setStatus, statusOf, todayIn } from './model.mjs';
+import { AFTER_RUN, BRIEF_MAX, CLOSED, FROM_FENCE, briefOf, checkBrief, fencedFrom, findItem, fromOf, setBrief, setStatus, statusOf, todayIn } from './model.mjs';
 import { WAIT_OVER } from './planview.mjs';
 import { resolvePlace } from './place.mjs';
 import { chatFacts, cleanFolder, cleanText, dropStart, endsByItself, keepStart, listRuns, newRunId, pathsOf, readRun, readStart, treePaths, viewRun, writeRun, writerId } from './runs.mjs';
 import { afterClose, changeHeld, readDoc } from './store.mjs';
 
 // What every brief ends with: the run's answer is the session's last message, so it is asked to be a report.
-const AFTER = '\n\nAfter the last run: '; // what stands before each text the owner sent back, in the brief
+const AFTER = AFTER_RUN; // what stands before each text the owner sent back, in the brief
 export const REPORT_ASK = 'When you are done, end with a short report: what you did, what you checked, and what is left.';
 const TICK_MS = 30_000; // how often running runs are looked at besides their chat's own events
 const REASONS = {

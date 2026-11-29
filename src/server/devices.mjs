@@ -36,6 +36,10 @@ export function deviceKeyOf(req) {
   return m && KEY_RE.test(m[1]) ? m[1] : null;
 }
 
+/** The status of GET /api/me ({ authed }): 401 for a device key that opens nothing (signed out, or never given), as
+ * every other route answers it, so the app hears it is signed out; 200 otherwise (the login page asks it signed out). */
+export const meStatus = (authed, req) => (!authed && deviceKeyOf(req) !== null ? 401 : 200);
+
 const valid = (e) => e && typeof e === 'object' && ID_RE.test(e.id) && /^[0-9a-f]{64}$/.test(e.hash) && typeof e.name === 'string';
 const publicOf = (e) => ({ id: e.id, name: e.name, platform: e.platform, created: e.created, lastUsed: e.lastUsed });
 

@@ -14,6 +14,10 @@
 //                      install has "chooses", one that already has an order keeps "order" (his order is his word).
 //   returnToPreferred  when a session runs on a later profile and an earlier one is available again, move it back
 //                      at the end of the current reply
+//   backWhen           "now" or "idle": the way back to the first provider of the order. "now": at the first moment no
+//                      turn runs, background agents and workflows are ended and resumed by the continue prompt (a
+//                      running shell is waited for). "idle": when the background work has ended. Never picked: "now"
+//                      where returnToPreferred is on (the owner asked for the first provider), else "idle".
 //   prompt             what is typed after a switch so Claude carries on with the interrupted work
 //   cooldownMinutes    how long a profile counts as "at its limit" when the reset time is not known
 import fs from 'node:fs';
@@ -54,6 +58,7 @@ function orderHasPaid(order) {
 }
 
 export const MODES = ['chooses', 'order'];
+export const BACK_WHEN = ['now', 'idle'];
 
 export function getAutoSwitch() {
   const a = rawSettings();
@@ -65,6 +70,7 @@ export function getAutoSwitch() {
     order,
     payPerUse: typeof a.payPerUse === 'boolean' ? a.payPerUse : orderHasPaid(order),
     returnToPreferred: a.returnToPreferred === true,
+    backWhen: BACK_WHEN.includes(a.backWhen) ? a.backWhen : a.returnToPreferred === true ? 'now' : 'idle',
     prompt: typeof a.prompt === 'string' && a.prompt.trim() ? a.prompt.trim().slice(0, 500) : DEFAULTS.prompt,
     cooldownMinutes: Number.isFinite(cooldown) && cooldown >= 1 && cooldown <= 7 * 24 * 60 ? cooldown : DEFAULTS.cooldownMinutes,
   };
@@ -83,6 +89,10 @@ export function setAutoSwitch(patch) {
     next.mode = patch.mode;
   } else if (!MODES.includes(rawSettings().mode)) delete next.mode; // never picked: it keeps following the order
   if ('returnToPreferred' in patch) next.returnToPreferred = patch.returnToPreferred === true;
+  if ('backWhen' in patch) {
+    if (!BACK_WHEN.includes(patch.backWhen)) throw new Error('"backWhen" must be "now" or "idle"');
+    next.backWhen = patch.backWhen;
+  } else if (!BACK_WHEN.includes(rawSettings().backWhen)) delete next.backWhen; // never picked: it keeps following returnToPreferred
   if ('order' in patch) {
     if (!Array.isArray(patch.order)) throw new Error('"order" must be a list of profile names');
     const known = new Set(listProfiles().map((p) => p.name));

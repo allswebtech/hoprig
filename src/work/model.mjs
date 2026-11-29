@@ -422,6 +422,8 @@ export function setStatus(doc, ref, status, ctx) {
 }
 
 export const BRIEF_MAX = 4000;
+/** What stands before each text the owner sent back, in a task's brief (doit.mjs sendBack): a brief with it came back. */
+export const AFTER_RUN = '\n\nAfter the last run: ';
 // Characters nobody sees: format characters (zero-width ones, invisible tags, a byte-order mark), the others Unicode
 // says are drawn as nothing (variation selectors, Hangul fillers: the way to hide words behind an emoji) and the
 // blank braille pattern. In a brief they would reach the coding tool unseen. What is text: a joiner between two
