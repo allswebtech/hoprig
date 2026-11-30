@@ -166,9 +166,34 @@ ended**. A running shell is waited for either way: the line says what the move w
 open too: "when you have answered and its background work has ended"), and **Go back now** (on that line and in the
 provider menu) names what it would end and asks first; the button is there only while that way back waits. When every provider of the order is at
 its limit or refused, nothing moves, the card says when the first one is free again ("Hoprig carries on by itself at 14:20."), and the chat looks again by itself a
-second after it, once; it does not move in a loop. A dashboard restart in the middle of a turn only says so in the chat
-("The dashboard restarted at 14:05 during this turn."): it never goes on by itself, you decide. With the switch off nothing
+second after it, once; it does not move in a loop. With the switch off nothing
 moves: the card asks, as before. A chat of another coding tool is not moved.
+
+Auto mode also moves a chat before its provider's limit, at the end of a reply, so the limit does not fall in the
+middle of work: when the provider in use has less of its 5-hour or weekly window left than a reserve, the next reply
+starts under the next provider of the order that can take the work ("The next reply goes to Kimi: Max had 4% of its
+5-hour limit left."; with background work running, "Moved to Kimi at the end of this reply: …" and the continue
+prompt). The reserve is 5% of the window, or twice what one reply of this conversation takes there once three replies
+are measured. It never happens in the middle of a turn, after you pressed Stop, or while a message of yours is queued,
+and the provider it left takes no conversation back until its window resets. When the conversation is more than half of
+what the next provider can hold, Claude Code's own compact runs on the old provider first, once per limit ahead ("Compacted on
+Max before the move, so Kimi starts from the shorter conversation."); one that has not ended within 3 minutes is
+stopped and the move goes on without it. The way back to the first provider (with **My order**) waits while that
+provider has less than 5% of its window left ("Max has 3% of its window left: this chat stays on Kimi until 15:00.");
+after a new sign-in its usage is read first ("Max is signed in again but has …"). A way back whose first reply fails at
+once holds the chat for ten minutes ("Max was not usable after all: this chat stays on Kimi until 14:40 at least.").
+`hoprig auto status` and **What the last moves cost** on the Providers page list what the last moves cost: the tokens
+the first answer read without the cache, how soon it came, how much came from the cache next and what it cost of the
+new provider's window; a provider that says nothing about its cache reads "cache not reported".
+
+After a restart of the dashboard, a chat that was working (a turn or background work ran) carries on by itself while
+**Carry on after a restart** is on (on the Providers page, beside the choice at a limit; on where Auto mode is on and on
+a new install): it says "The dashboard restarted at 14:05. Carrying on." (or "Carrying on under Max 2: Max reached its limit." when its provider cannot answer any more) and Hoprig sends a continue message that says a
+step that was running may already have been done, to check before repeating it, and names the agents and workflows to
+resume and the shells to run again. A chat at rest gets nothing. A chat you stopped, one with a question open for you
+and Tia's own chats are not carried on: at most the chat says "The dashboard restarted at 14:05 during this turn." and
+you decide; a chat of another coding tool gets nothing. A second restart within a minute of a carry sends nothing again.
+The restart that brings 0.4.5 still shows only that line, once: the version before did not write down what was running.
 
 ## Auto mode and providers billed by use
 
@@ -185,6 +210,15 @@ chat says that Claude Code could not start, and a run of Work that it did not st
 then: she starts or moves the session on the next provider she may use, and with none she says why in the same words.
 A session that already runs under Auto mode on a provider billed by use gets nothing more while the switch is off: its
 message says to turn that switch on, or to start the session again under Auto mode.
+
+Auto mode gives each provider only the work it can serve: it reads which model the provider really sends, by its model
+map and its last **Check this provider**, and a model of another company counts as below every Claude model for now.
+With **Hoprig chooses**, such a provider takes work only when no Claude provider can, the sentence on the Providers page
+says so, and a running conversation is never moved down to it. With **My order** the order decides, and the sentence
+says so when its first provider serves no model of the level of writing code. A move before a limit never goes to a
+provider below the work. A short "too many requests" (no reset, or a wait of 15 seconds or less) pauses a provider for
+30 seconds without marking it at its limit; at a limit whose exact reset is within 3 minutes, a request waits for it
+rather than starting cold on a provider billed by use.
 
 ## When a provider refuses what only another provider understands
 

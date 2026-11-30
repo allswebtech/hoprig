@@ -155,7 +155,29 @@ export function forgetUsage(name, now = Date.now()) {
   const prev = all[name] && typeof all[name] === 'object' ? all[name] : {};
   const forgot = { ...(keptForgot(prev, now) || {}) };
   for (const win of ['fiveHour', 'week']) if (resetOf(prev[win]) !== null && resetOf(prev[win]) > now) forgot[win] = resetOf(prev[win]);
-  writeJson('usage.json', { ...all, [name]: Object.keys(forgot).length ? { at: now, forgot } : { at: now } });
+  // unread: nothing is known of the new account yet; the way back waits for a read of it (router/back.mjs returnHold).
+  writeJson('usage.json', { ...all, [name]: Object.keys(forgot).length ? { at: now, forgot, unread: true } : { at: now, unread: true } });
+}
+
+/**
+ * Has a provider's account changed with no figures of the new one seen since (forgetUsage)? For a quarter hour at most:
+ * a read that could not be made must not keep a chat off that provider for good.
+ */
+export function usageUnread(name, now = Date.now()) {
+  const e = usageStore()[name];
+  return !!(e && e.unread === true && !e.fiveHour && !e.week && Number.isFinite(e.at) && now - e.at < 15 * 60_000);
+}
+
+/** Was another account signed in to this provider, whose earlier figures were forgotten (their resets still ahead)? */
+export const signedInAgain = (name, now = Date.now()) => !!keptForgot(usageStore()[name], now);
+
+/** A read of the new account was made (whatever it found): the way back decides on what is known now. */
+export function markRead(name) {
+  const all = usageStore();
+  const e = all[name];
+  if (!e || e.unread !== true) return;
+  const { unread, ...rest } = e;
+  writeJson('usage.json', { ...all, [name]: rest });
 }
 
 /**
@@ -392,4 +414,42 @@ export function usageFromHeaders(headers, now = Date.now()) {
   if (week) out.week = week;
   if (typeof status === 'string') out.status = status;
   return out;
+}
+
+// ---- walls: a provider a conversation left at its wall (design E, R1) ----
+// { name: { at, until, left } } in walls.json: written by whoever moved a conversation off a provider near its wall (the
+// router, the launcher, the chat through src/router/back.mjs replyEndFor), read by the way back, so that no conversation is
+// moved back onto it until its window resets (a window's room only shrinks until then).
+export const wallsAll = () => readJson('walls.json', {});
+/** The walls still standing at `now`. */
+export function wallsNow(now = Date.now()) {
+  const out = {};
+  for (const [name, w] of Object.entries(wallsAll())) if (w && Number.isFinite(w.until) && w.until > now) out[name] = w;
+  return out;
+}
+/**
+ * A provider was signed in again (the Providers page's sign-in, claudecode.mjs accountChanged): what was known of the
+ * earlier sign-in goes: its refusal, its figures (the new account is read before any way back onto it) and its wall.
+ */
+export function newSignIn(name, now = Date.now()) {
+  clearRefused(name);
+  forgetUsage(name, now);
+  clearWall(name, now);
+}
+/** Another account signed in to `name`: the wall was the earlier account's. */
+export function clearWall(name, now = Date.now()) {
+  const w = wallsNow(now);
+  if (!(name in w)) return;
+  delete w[name];
+  try {
+    writeJson('walls.json', w);
+  } catch { /* the next read decides */ }
+}
+/** Keep that `name` was left at its wall with `left` percent, until `until` (its window's reset; five hours when not known). */
+export function noteWall(name, { left = null, until = null } = {}, now = Date.now()) {
+  if (!name) return;
+  const end = Number.isFinite(until) && until > now ? until : now + 5 * 3600_000;
+  try {
+    writeJson('walls.json', { ...wallsNow(now), [name]: { at: now, until: end, left: Number.isFinite(left) ? left : null } });
+  } catch { /* the move still happens */ }
 }

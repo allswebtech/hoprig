@@ -8,6 +8,7 @@ import { hookMain } from '../src/hook.mjs';
 import { hasSessionFlag, launch } from '../src/launch.mjs';
 import { applyLaunch } from '../src/launchfile.mjs';
 import { routerMain } from '../src/router.mjs';
+import { moveStatusLines } from '../src/router/moves.mjs';
 import { profileUsage, routerAddress } from '../src/routerstate.mjs';
 import { addProfile, ago, askNext, chooseProfile, clock, menuProfiles } from '../src/menu.mjs';
 import { profilesDir } from '../src/paths.mjs';
@@ -98,6 +99,7 @@ function autoCommand(args) {
   for (const [name, l] of Object.entries(limited)) {
     console.log(`At its limit: ${name}, until ${l.exact ? '' : 'about '}${clock(l.until)}${l.text ? `  (${l.text})` : ''}`);
   }
+  for (const line of moveStatusLines()) console.log(line);
   if (as.order.length === 1) console.log('With one provider in the order there is nowhere to move to. Add another: hoprig auto order <provider> <provider>');
   const subs = as.order.map((n) => readProfile(n)).filter((p) => p && p.kind !== 'api');
   if (subs.length > 1) {

@@ -71,23 +71,28 @@ export function decide({ mode, order, current = null, turnStart = false, warm = 
     if (here) return { to: first, rule: first === current ? 'stay' : 'turn' };
     return { to: first, rule: current != null ? 'L' : 'S' };
   }
-  // A lower tier is not a choice here: its line (E7) is not there yet, so the order decides as in My order.
-  const pick = (r) => (r && r.chosen && !r.lowerTier && may(r.chosen.id) ? r.chosen.id : null);
+  // A lower tier comes only from the person's order when no Claude provider can take the work, and choose() says it in
+  // its sentence (E7): it is taken then (rather than the first of the order, which may be lower still), marked `lower`.
+  const pick = (r) => (r && r.chosen && may(r.chosen.id) ? r.chosen.id : null);
+  // A running conversation never moves to a lower tier: that is for a start or a limit only.
+  const same = (r) => (r && r.lowerTier ? null : pick(r));
+  const lowered = (r, to) => (r && r.lowerTier && r.chosen && r.chosen.id === to ? { lower: true, sentence: r.sentence } : {});
   if (here) {
     if (warm) {
       const r = choose(true);
       if (r && r.how === 'stay') return { to: current, rule: 'stay' };
-      const to = pick(r);
+      const to = same(r);
       return to && to !== current ? { to, rule: 'W' } : { to: current, rule: 'stay' };
     }
     const r = choose(false);
-    const to = pick(r);
+    const to = same(r);
     if (!to || to === current) return { to: current, rule: 'stay' };
     const mine = (r.left || []).find((x) => x.id === current);
     const best = (r.left || []).find((x) => x.id === to);
     if (mine && best && mine.score !== null && best.score !== null && best.score - mine.score <= TIE_KEEP) return { to: current, rule: 'stay' };
     return { to, rule: 'C' };
   }
-  const to = pick(choose(false));
-  return { to: to ?? first, rule: current != null ? 'L' : 'S' };
+  const r = choose(false);
+  const to = pick(r);
+  return { to: to ?? first, rule: current != null ? 'L' : 'S', ...lowered(r, to) };
 }

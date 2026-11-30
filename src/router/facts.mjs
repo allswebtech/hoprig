@@ -2,8 +2,11 @@
 // answers (routerstate.mjs), the limit marks (autoswitch.mjs), the speed and refusals the router saw, refused sign-ins,
 // billing, and the model each provider serves for the model the conversation asks for. The one place that reads files
 // for the choice; choose.mjs and sticky.mjs stay pure.
+import fs from 'node:fs';
+import path from 'node:path';
 import { loadConfig } from '../config.mjs';
-import { tierOf } from '../models/tiers.mjs';
+import { servedTier, tierOf } from '../models/tiers.mjs';
+import { stateDir } from '../paths.mjs';
 import { providerName } from '../operator/detect/util.mjs';
 import { billedLogin, profileUsage, providerFacts, routerSpeed, speedVerdict, stillRefused } from '../routerstate.mjs';
 import { servesTools } from '../profiles.mjs';
@@ -33,15 +36,27 @@ const left = (w) => (w && Number.isFinite(w.pct) ? { left: Math.max(0, Math.min(
  *   model     the model the conversation asks for: each provider serves what its own map turns it into
  *   isAnthropic(p), mapModel(model, p)   the router's own rules, passed in
  */
+// The last "Check this provider" of each provider, as providers/check.mjs keeps it (providers/checks.json in the state
+// folder; read here directly, so that the router does not load the check's own modules).
+export function lastChecks() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(stateDir(), 'providers', 'checks.json'), 'utf8'));
+    return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
+  } catch {
+    return {};
+  }
+}
+
 export function routerFacts(profiles, { now, limited = {}, excluded = new Set(), model = '', isAnthropic, mapModel }) {
   const usage = profileUsage(now);
   const speed = routerSpeed();
+  const checks = lastChecks();
   const sub = (p) => p.kind === 'login' || p.kind === 'subscription';
   return {
     now,
     providers: profiles.map((p) => {
-      const mapped = mapModel ? mapModel(model, p) : model;
-      const tier = tierOfModel(mapped);
+      // What it really serves for this model: its own map, its last check, another company's tier (src/models/tiers.mjs).
+      const served = mapModel ? servedTier(model, p, { check: checks[p.name] }) : (tierOfModel(model) ? { tier: tierOfModel(model), model } : null);
       const u = usage[p.name] || {};
       const fiveHour = left(u.fiveHour);
       const week = left(u.week);
@@ -60,10 +75,29 @@ export function routerFacts(profiles, { now, limited = {}, excluded = new Set(),
         signInRefused: Boolean(refused),
         ...(atLimit ? { atLimit: true, limitUntil: atLimit.until } : {}),
         refusals5m: excluded.has(p.name) || (verdict && verdict.verdict === 'refusing') ? 3 : 0,
-        models: tier ? { [tier]: mapped } : {},
+        models: served ? { [served.tier]: served.model } : {},
         ...(fiveHour || week ? { windows: { ...(fiveHour ? { fiveHour } : {}), ...(week ? { week } : {}) } } : {}),
         ...(verdict && verdict.seconds ? { speed: { medianFirstByteMs: verdict.seconds * 1000, samples: 3 } } : {}),
       };
     }),
   };
+}
+
+/**
+ * The providers of routerFacts() as src/router/rules.mjs replyEnd wants them: { id: { name, billing, windows, out,
+ * belowKind } }. `tier`: the tier the work asks for (a provider that serves no model of it is below the kind). `walls`:
+ * providers a conversation was moved off at their wall (routerstate.mjs wallsNow): out until their window resets.
+ */
+export function replyProviders(facts, tier, walls = {}) {
+  const RANK = { fast: 0, strong: 1, strongest: 2, top: 3 };
+  const out = {};
+  for (const p of facts.providers) {
+    const served = Object.keys(p.models || {}).map((t) => RANK[t]).filter((r) => r !== undefined);
+    out[p.id] = {
+      name: p.name, billing: p.billing, windows: p.windows || {},
+      out: Boolean((p.id in walls) || p.atLimit || p.signInRefused || p.signedIn === false || p.servesClaudeCode === false || (p.refusals5m || 0) >= 3),
+      belowKind: tier in RANK ? !served.some((r) => r >= RANK[tier]) : false,
+    };
+  }
+  return out;
 }

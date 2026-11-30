@@ -110,11 +110,11 @@ test('the two hours: no move inside a loop, moves fewer or equal, fewer tokens r
   assert.ok(chosen.tokensWithoutCache < today.tokensWithoutCache, 'choosing keeps the cache: strictly fewer');
 });
 
-test('a lower tier is no choice: the conversation stays, and a start or a limit falls back to the order', () => {
-  const lower = () => ({ chosen: { id: 'one' }, how: 'lower-tier', lowerTier: true, left: [{ id: 'one', score: 90 }] });
+test('a lower tier: a running conversation stays; a start or a limit takes it from the order, marked lower with its line (E7)', () => {
+  const lower = () => ({ chosen: { id: 'two' }, how: 'lower-tier', lowerTier: true, sentence: 'carried on with Two, because it is in your order.', left: [{ id: 'two', score: 90 }] });
   const base = { mode: 'choose', order: ['one', 'two'], choose: lower };
-  assert.deepEqual(decide({ ...base, current: 'two', turnStart: true, warm: true }), { to: 'two', rule: 'stay' });
-  assert.deepEqual(decide({ ...base, current: 'two', turnStart: true, warm: false }), { to: 'two', rule: 'stay' });
-  assert.deepEqual(decide({ ...base, current: null, turnStart: true }), { to: 'one', rule: 'S' }, 'a start: the order, not the lower tier');
-  assert.deepEqual(decide({ ...base, current: 'two', turnStart: false, refused: new Set(['two']) }), { to: 'one', rule: 'L' }, 'a limit: the first of the order');
+  assert.deepEqual(decide({ ...base, current: 'one', turnStart: true, warm: true }), { to: 'one', rule: 'stay' });
+  assert.deepEqual(decide({ ...base, current: 'one', turnStart: true, warm: false }), { to: 'one', rule: 'stay' });
+  assert.deepEqual(decide({ ...base, current: null, turnStart: true }), { to: 'two', rule: 'S', lower: true, sentence: 'carried on with Two, because it is in your order.' }, 'a start: the lower one of the order, said');
+  assert.deepEqual(decide({ ...base, current: 'one', turnStart: false, refused: new Set(['one']) }), { to: 'two', rule: 'L', lower: true, sentence: 'carried on with Two, because it is in your order.' }, 'a limit: the same');
 });

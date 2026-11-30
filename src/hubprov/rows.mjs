@@ -36,16 +36,27 @@ function load() {
   return data;
 }
 
-// One key per row for this process's own requests (the router): the session's own key is made at its start.
+// One key per row for this process's own requests (the router): the session's own key is made at its start. A key
+// lives 24 hours: a router that runs longer gets a new one at 20 hours, and at once when the row answered 401
+// (renewRouterKey), so that it never sends a key that ran out.
+const KEY_LIFE_MS = 24 * 3600_000;
+const KEY_RENEW_MS = 20 * 3600_000;
 const routerKeys = new Map();
 const routerKey = (row) => {
+  const now = Date.now();
   let k = routerKeys.get(row);
-  if (!k) {
-    k = mintKey({ row, ttlMs: 24 * 3600_000 });
+  if (!k || now - k.at >= KEY_RENEW_MS || now < k.at) {
+    k = { key: mintKey({ row, ttlMs: KEY_LIFE_MS, now }), at: now };
     routerKeys.set(row, k);
   }
-  return k;
+  return k.key;
 };
+
+/** A new key for the row behind provider `name` at its next use (the row refused the one it had). */
+export function renewRouterKey(name) {
+  const r = load().rows.find((x) => x.name === name);
+  if (r) routerKeys.delete(r.hubRow);
+}
 
 const baseOf = (data, r) => `http://127.0.0.1:${data.port || 0}/hub/p/${r.hubRow}`;
 

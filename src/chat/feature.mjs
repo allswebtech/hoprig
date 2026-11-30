@@ -34,7 +34,7 @@ import { CLIENT_ID_RE, SendOnce } from './sendonce.mjs';
 import { ledger as keptLedger } from '../operator/money.mjs';
 import { paidName, partShare } from '../assistant/spend.mjs';
 import { readSettings } from '../automation/settings.mjs';
-import { billedLogin } from '../routerstate.mjs';
+import { billedLogin, markRead } from '../routerstate.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -65,6 +65,7 @@ import { gitBranch, readAttachments } from './files.mjs';
 import { folderMemory } from './folders.mjs';
 import { handoffRoutes, terminals } from './handoff.mjs';
 import { liveRoutes, stateOf } from './live.mjs';
+import { RESTART_GAP_MS, carryAll, noteWorking, restartWay } from './restart.mjs';
 import { carryOn, backTo, clearWait, lookOn, moveDue, noteAnswer, noteExit, resumeWait, wakeIfFree, workWords } from './automove.mjs';
 import { limitMark, tokenRenewed } from './providerlimit.mjs';
 import { readTitles } from '../titles.mjs';
@@ -93,7 +94,7 @@ export function chatQuestion(c) {
   return ask ? { request: ask.request, card: ask.card || null, handsOff: chatSwitch(c), only: c.pending.size === 1 } : null;
 }
 
-/** o: { command, resolveEnv, spawnImpl, engineOpts, idleMs, stopGraceMs, owedMs } (tests), file (where the open chats are kept) */
+/** o: { command, resolveEnv, spawnImpl, engineOpts, idleMs, stopGraceMs, owedMs, restartGapMs } (tests), file (where the open chats are kept) */
 export function chatFeature(ctx, o = {}) {
   // Hoprig runs as root here: Claude Code refuses bypass permissions mode, and the flag that allows it, for root.
   const asRoot = ctx.root !== undefined ? ctx.root === true : runsAsRoot();
@@ -126,6 +127,7 @@ export function chatFeature(ctx, o = {}) {
   const endShells = (id) => Promise.all(shells.take(id).map((n) => Promise.resolve(ctx.backend.kill(n)).catch(() => {})));
   const archived = archivedSessions({ file: () => path.join(path.dirname(file()), 'chat-archived.json'), openChatOf: (id) => openChatOf(id) });
   let loaded = false;
+  let closing = false; // the dashboard stops: what each chat was doing stays as it was last written (restart.mjs)
   let stopPurge = () => {};
   let unTick = () => {};
 
@@ -198,7 +200,19 @@ export function chatFeature(ctx, o = {}) {
   }
 
   // send: Hoprig's own continue prompt; resend: a message of the person's that was queued in the process a move ended.
-  const carryOpts = { auto: AUTO.name, label: (n) => profileView(n).label, send: (x, text) => deliver(x, text, {}, true), resend: (x, q) => deliver(x, q.text, { images: q.images || [], attachments: q.attachments || [] }) };
+  // A provider signed in again is read once before any way back onto it (automove.mjs heldBack): one run of the coding
+  // tool itself (providers/readlimits.mjs); whatever it finds, the way back then decides on what is known.
+  let reader = null;
+  const readUsage = async (name) => {
+    try {
+      if (o.readUsage) return await o.readUsage(name);
+      if (!reader) reader = (await import('../providers/readlimits.mjs')).createLimitReader();
+      return await reader.read({ name });
+    } finally {
+      markRead(name);
+    }
+  };
+  const carryOpts = { auto: AUTO.name, label: (n) => profileView(n).label, send: (x, text) => deliver(x, text, {}, true), resend: (x, q) => deliver(x, q.text, { images: q.images || [], attachments: q.attachments || [] }), readUsage };
   /**
    * One look at the open chats (the watcher's tick): a chat whose provider is out, or whose move is owed, moves on now
    * (automove.mjs lookOn, also with no process and an agent's question open); an idle Auto chat, or one moved at a
@@ -230,11 +244,18 @@ export function chatFeature(ctx, o = {}) {
     if (c.permissionMode === ALL && (c.byTia || c.hers || c.restoredMark)) c.permissionMode = BYPASS;
     c.setMaxListeners(200); // one per page that waits for news
     c.on('status', () => ctx.poke?.()); // Home and the notifications see a new state at once
+    // What it does (a turn, background work, a question) goes into its record when that changes, so a restart knows.
+    c.wasWorking = rec.restored ? c.working : null;
+    const track = () => {
+      if (!closing && noteWorking(c)) save();
+    };
+    c.on('status', track);
+    c.on('state', track);
     c.on('turn', save);
     c.on('turn', (ev) => {
       limitMark(c, ev, { auto: AUTO.name, poke: () => ctx.poke?.() });
       noteAnswer(c, ev, carryOpts); // who really answered, said once per change (a provider billed by use too)
-      carryOn(c, ev, carryOpts); // the owner's "Keep working at a limit"
+      carryOn(c, ev, { ...carryOpts, replyEnd: true }); // the owner's "Keep working at a limit"; at this reply's end also R1, the move before the wall (automove.mjs moveDue)
       if (!c.busy() && !c.queue.length) backTo(c, carryOpts); // idle at a turn's end (also one a background task started): back on the first provider when free
     });
     c.on('exited', (info) => noteExit(c, info, carryOpts)); // its process ended by itself: a move may be owed (the next look carries it on)
@@ -275,20 +296,45 @@ export function chatFeature(ctx, o = {}) {
     for (const c of chats.values()) resumeWait(c, carryOpts); // a chat that waited for a provider keeps waiting
     if (marks) save(); // a mark that went (the conversation went on while the dashboard was down) goes on disk too
   }
-  // A chat the last stop cut in the middle of a turn (written by close above): it only says so, in one plain line. It is
-  // never sent on by itself: the call that was running may have done its work already, so the person decides.
+  // A chat the last stop found working (its cut, written by close below, or what its record kept at its last change,
+  // for a dashboard that ended without its own stop). "Carry on after a restart" on (restart.mjs): one line, and the
+  // continue message sent by Hoprig, chat after chat, RESTART_GAP_MS apart. Off (or Tia's own chat, one the person
+  // stopped, a question open for him): one plain line, nothing sent; the person decides.
   function resumeCut() {
     let changed = false;
+    const carry = [];
     for (const c of chats.values()) {
-      if (!c.cut || c.closed) continue;
+      // A record with only a cut (written by an older close, no `working`) cannot tell whether a question for the person
+      // was open: never carried on; it gets the one line of before, nothing sent.
+      const was = c.wasWorking;
+      c.wasWorking = null;
+      if (!c.cut && !c.working && !was) continue;
       changed = true;
-      const { at } = c.cut;
+      const cut = c.cut;
       c.cut = null;
+      const at = cut ? cut.at : (was && was.at) || Date.now();
+      const hh = new Date(cut ? cut.at : Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+      if (was && !c.closed && Date.now() - at <= 6 * 3600_000 && c.engine.id === 'claude' && restartWay(c, was) === 'carry') {
+        // Its record keeps what it did until its continue message is sent (carryAfterRestart): a dashboard that stops
+        // again before this chat's turn comes carries it on at the next start. The line is said at that send.
+        c.working = { ...was, at };
+        c.restartOwed = true;
+        carry.push({ c, was, hh });
+        continue;
+      }
+      c.working = null;
+      if ((!was && !cut) || c.closed) continue;
       if (Date.now() - at > 6 * 3600_000 || c.engine.id !== 'claude') continue;
-      const hh = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-      c.push({ kind: 'notice', level: 'info', text: `The dashboard restarted at ${hh} during this turn.` });
+      if (cut) sayRead(c, `The dashboard restarted at ${hh} during this turn.`);
     }
     if (changed) save(); // nothing cut: nothing written, no new file
+    if (carry.length) setTimeout(() => carryAll(carry, carryOpts, o.restartGapMs ?? RESTART_GAP_MS, () => closing), 0).unref?.();
+  }
+  // A line said at the start: after the conversation's read (a long one is read later, and its read starts the page over).
+  function sayRead(c, text) {
+    const say = () => c.push({ kind: 'notice', level: 'info', text });
+    if (c.loading) c.loading.then(say, say);
+    else say();
   }
   function save() {
     const out = [...chats.values()].map((c) => c.record());
@@ -376,6 +422,7 @@ export function chatFeature(ctx, o = {}) {
   const sentOnce = new SendOnce(); // POST …/send with a clientId: a resend after a lost answer is taken once (sendonce.mjs)
   async function deliver(c, text, opts = {}, hers = false) {
     if (!hers) clearWait(c); // the person wrote: whatever the chat waited for is theirs to decide
+    if (!hers) c.handStop = false; // …and a Stop of his is over
     const send = () => c.send(text, opts);
     if (!c.busy() && tokenRenewed(c)) c.stop(); // a token renewed since this process started: the next start takes it
     if (!hers && !c.busy() && moveDue(c, carryOpts)?.kind === 'on') c.stop(); // its process runs as a provider that is out: the message starts under the next
@@ -789,6 +836,9 @@ export function chatFeature(ctx, o = {}) {
       const c = chatOr404(m[1]);
       // What is queued is taken back first (it goes back into the box): after Stop nothing starts by itself.
       const back = c.turn ? await c.takeBack() : [];
+      c.handStop = true; // stopped by the person: a restart does not carry it on (restart.mjs) until he writes again
+      noteWorking(c);
+      save();
       return { stopped: c.interrupt(), back };
     }],
     ['POST', new RegExp(`^/api/chats/${ID}/provider$`), async (req, m) => {
@@ -995,6 +1045,8 @@ export function chatFeature(ctx, o = {}) {
       return r.started ? r.started : { existing: r.terminal ? { terminal: { name: r.terminal.name } } : { chat: r.chat } };
     },
     async close() {
+      closing = true;
+      if (reader) reader.close(); // a read in flight ends with the dashboard
       unTick();
       stopPurge();
       // A turn that is cut by this stop goes on by itself at the next start (resumeCut): written down before it ends.

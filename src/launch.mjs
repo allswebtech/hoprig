@@ -13,7 +13,7 @@ import { loadConfig, sessionArgs } from './config.mjs';
 import { rememberFolderProvider } from './defaultprovider.mjs';
 import { claudeDir, hookFile, hookSettingsDir } from './paths.mjs';
 import { listProfiles, notServedLines, ownFolder, profileEnv, readProfile, servesTools } from './profiles.mjs';
-import { loginSeen, rememberLogin } from './routerstate.mjs';
+import { loginSeen, rememberLogin, wallsNow } from './routerstate.mjs';
 import { createRun, noteUsage, readRun, readUsage, updateRun, usageFile } from './runs.mjs';
 import { hasConversation, isSessionId } from './sessions.mjs';
 import { refuseIfHeld } from './held.mjs';
@@ -21,6 +21,7 @@ import { endRun, removeLocked, settleInput } from './typinglock.mjs';
 import { compareVersions } from './setup/system.mjs';
 import { AUTO, autoIdentityChosen, ensureRouter, nothingUsableLine } from './router.mjs';
 import { autoMove, terminalStep } from './router/back.mjs';
+import { RULE_WORDS } from './router/moves.mjs';
 export { autoMove };
 import { providerName } from './operator/detect/util.mjs';
 import { mapEnv, mapSettings, sessionMap } from './providers/sessionmap.mjs';
@@ -36,17 +37,23 @@ import { revokeSessionKeys } from './hubprov/localkeys.mjs';
 /**
  * The account Auto mode runs Claude Code as (see router.mjs), or null when no order is set. The router is not started.
  */
-export async function autoIdentityFor({ loginStatus = claudeLoginStatus, names = usableOrder() } = {}) {
+export async function autoIdentityFor({ loginStatus = claudeLoginStatus, names = usableOrder(), avoid = [], prefer = null } = {}) {
   const profiles = listProfiles();
   const limited = unavailableProfiles();
-  const identity = autoIdentityChosen(names, profiles, limited);
+  // `prefer`: where the move this start belongs to said it goes (its line names it), while that one is usable. Else
+  // every provider a conversation was left at its wall (walls.json) is skipped, and `avoid` (the one this session is
+  // moved off), while another one is free: a walled one still comes before a provider at its limit.
+  const said = prefer && names.includes(prefer) && !(prefer in limited) ? profiles.find((p) => p.name === prefer) : null;
+  avoid = [...new Set([...avoid, ...Object.keys(wallsNow())])];
+  const skipping = !said && avoid.length ? autoIdentityChosen(names, profiles, limited, avoid) : null;
+  const identity = said || (skipping && !(skipping.name in limited) ? skipping : null) || autoIdentityChosen(names, profiles, limited);
   // Claude Code refuses to send anything while its stored login is expired, whatever the router could do. So
   // when nobody is logged in, run as another account of the order: a subscription token, else an API account.
   // The check reads the default folder's sign-in: a provider with a folder of its own keeps its own, so it is not asked.
   if (!identity || identity.kind !== 'login' || ownFolder(identity)) return identity;
   const status = await loginStatus().catch(() => ({ loggedIn: null }));
   if (status.loggedIn !== false) return identity;
-  const other = autoIdentityChosen(names, profiles, limited, [identity.name]);
+  const other = autoIdentityChosen(names, profiles, limited, [identity.name, ...avoid]);
   if (!other) return identity;
   console.error(`hoprig: nobody is logged in to Claude Code on this computer (run: claude auth login). Auto mode runs as "${providerName(other.name, other.label)}" meanwhile.`);
   return other;
@@ -56,9 +63,9 @@ export async function autoIdentityFor({ loginStatus = claudeLoginStatus, names =
  * The profile behind the name "auto": Claude Code runs as the identity account (see router.mjs) and talks to the
  * router, which spreads its requests over the accounts in the owner's order. null when no order is set.
  */
-export async function autoProfile({ loginStatus = claudeLoginStatus } = {}) {
+export async function autoProfile({ loginStatus = claudeLoginStatus, avoid = [], prefer = null } = {}) {
   const names = usableOrder();
-  const identity = await autoIdentityFor({ loginStatus, names });
+  const identity = await autoIdentityFor({ loginStatus, names, avoid, prefer });
   if (!identity) return null;
   const url = await ensureRouter();
   return {
@@ -66,6 +73,16 @@ export async function autoProfile({ loginStatus = claudeLoginStatus } = {}) {
     env: { ...identity.env, ANTHROPIC_BASE_URL: `${url}/as/${identity.name}` },
   };
 }
+
+/**
+ * The restart of a terminal Auto session at a reply's end (router/back.mjs terminalStep 'wall', its look `end`): R1 keeps
+ * the provider left at its wall off the next start (avoid); R2 (rule 'B', back to a plan) avoids nothing: a provider
+ * billed by use has no window.
+ */
+export const replyEndRestart = (end, identity, work) => ({ ...(end.rule === 'B' ? { rule: 'B' } : { avoid: [identity] }), to: end.to, line: end.why, work });
+
+/** Its line: R2's true reason in the words of the record of moves (router/moves.mjs RULE_WORDS); R1's own (replyEnd's). */
+export const replyEndLine = (auto, from, to) => (auto.rule === 'B' ? `Moved to ${to} at the end of this reply: it has room again, and ${from} is ${RULE_WORDS.B}.` : auto.line);
 
 const profileNamed = async (name) => (name === AUTO ? autoProfile() : readProfile(name));
 
@@ -499,8 +516,8 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
     let seenStop = 0;
     const seen = { limit: 0, stop: 0 }; // what the Auto look has answered (router/back.mjs terminalStep)
     let killTimer = null;
-    const stopForMove = (to, why) => {
-      auto = { to, why };
+    const stopForMove = (to, why, more = {}) => {
+      auto = { to, why, ...more };
       try { child.kill('SIGTERM'); } catch { /* gone */ }
       killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 5000);
     };
@@ -515,7 +532,9 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
         const run = readRun(file);
         if (!run || !interactive || !run.sessionId) return;
         const step = terminalStep(run, seen, profile.identity);
-        if (step) stopForMove(AUTO, step);
+        // R1 or R2 (router/back.mjs replyEndFor) at this reply's end: restarted now as the subscription it names.
+        if (step === 'wall') stopForMove(AUTO, step, replyEndRestart(seen.end, profile.identity, seen.work));
+        else if (step) stopForMove(AUTO, step);
         return;
       }
       const run = readRun(file);
@@ -699,13 +718,19 @@ export async function launch(profileName, args, { askNext = null } = {}) {
     // A session nobody typed into has nothing on disk to resume: it starts on the next profile under the same id.
     const fresh = Boolean(sessionId) && !hasConversation(process.cwd(), sessionId);
     if (auto && sessionId && !signalled) {
-      const target = await profileNamed(auto.to);
+      // A wall move starts where its line says (auto.to, replyEnd's choice) while that one is usable.
+      const target = auto.why === 'wall' ? await autoProfile({ avoid: auto.avoid, prefer: auto.to }) : await profileNamed(auto.to);
       if (target) {
         // Named as the Providers page names them: the label (an account Auto mode runs as, by its own profile).
         const named = (p) => (p.identity ? providerName(p.identity, readProfile(p.identity)?.label) : providerName(p.name, p.label));
         const from = named(profile);
         const to = named(target);
-        if (auto.why === 'limit') {
+        if (auto.why === 'wall') {
+          console.error(`hoprig: ${replyEndLine(auto, from, to)}`);
+          // Nothing was cut: the reply had ended. Background work the restart ended is carried on by the prompt.
+          current = [...moveArgs(target, current, sessionId, { fresh }), ...(fresh || !auto.work ? [] : [getAutoSwitch().prompt])];
+          fallback = true;
+        } else if (auto.why === 'limit') {
           console.error(`hoprig: ${from} reached its usage limit. Continuing this session on ${to}.`);
           // The interrupted request is in the transcript; this prompt makes Claude pick it up again.
           current = [...moveArgs(target, current, sessionId, { fresh }), ...(fresh ? [] : [getAutoSwitch().prompt])];

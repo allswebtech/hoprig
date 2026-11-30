@@ -116,8 +116,9 @@ test('a token written after the process started is noticed', async (t) => {
   assert.equal(tokenRenewed({ ...c, session: null }), false, 'no process: the next start reads the file anyway');
 });
 
-test('a restart of the dashboard in the middle of a turn: one plain line, nothing is sent by itself', { timeout: 90_000, skip: process.platform === 'win32' && 'the stand-ins are POSIX' }, async (t) => {
-  const { proj, owner, until, restart } = await dashboard(t, 'restartcut', ['sub2', 'sub']);
+test('a restart of the dashboard in the middle of a turn, Carry on after a restart off: one plain line, nothing is sent by itself', { timeout: 90_000, skip: process.platform === 'win32' && 'the stand-ins are POSIX' }, async (t) => {
+  const { A, proj, owner, until, restart } = await dashboard(t, 'restartcut', ['sub2', 'sub']);
+  A.setAutoSwitch({ carryRestart: false }); // on, the chat goes on by itself (test/chat/restart-carry.test.mjs)
   const made = await owner('POST', '/api/chats', { dir: proj, profile: 'sub2', text: 'sleep' });
   const id = made.json.id;
   await until('the long command runs', async () => ((await owner('GET', `/api/chats/${id}`)).json.events || []).some((e) => e.kind === 'tool' && e.name === 'Bash'));

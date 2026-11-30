@@ -25,6 +25,7 @@ import { endWith } from '../../hubprov/localkeys.mjs';
 
 const TERM_MS = 3000; // after its input ends, how long a process gets to exit before SIGTERM
 const KILL_MS = 8000; // … and before SIGKILL
+const KILL_NOW_MS = 1000; // a stop for a move: SIGTERM at once, SIGKILL after this
 const DRAIN_MS = 2000; // after it exits, how long its output may take to arrive (a child that holds the pipe open)
 const CONTROL_MS = 15_000; // how long an answer to a control request may take
 
@@ -271,9 +272,18 @@ class ClaudeSession {
     return this.child ? this.child.pid : null;
   }
 
-  /** End the process: its input first (Claude Code cancels a waiting permission prompt then), SIGTERM, then SIGKILL. */
-  close() {
+  /**
+   * End the process: its input first (Claude Code cancels a waiting permission prompt then), SIGTERM, then SIGKILL.
+   * now (a move to another provider): no request may leave it after the decision, and its background agents go on
+   * making them while it winds down (fault F23). So the turn and each task in `tasks` are told to stop, and SIGTERM
+   * comes at once, SIGKILL soon after. `tasks` never holds an agent or a workflow: stopped by stop_task, Claude Code
+   * keeps it cancelled for good and no resume can take it up again (F26; run.mjs stop).
+   */
+  close({ now = false, tasks = [] } = {}) {
     const child = this.child;
+    if (now && this.alive) {
+      for (const req of [{ subtype: 'interrupt' }, ...tasks.map((id) => ({ subtype: 'stop_task', task_id: id }))]) this.#control(req).catch(() => {});
+    }
     const kill = (sig) => {
       try {
         child.kill(sig);
@@ -282,8 +292,8 @@ class ClaudeSession {
       }
     };
     if (child.exitCode === null && child.signalCode === null) {
-      const term = setTimeout(() => kill('SIGTERM'), this.o.termMs ?? TERM_MS);
-      const hard = setTimeout(() => kill('SIGKILL'), this.o.killMs ?? KILL_MS);
+      const term = setTimeout(() => kill('SIGTERM'), now ? 0 : this.o.termMs ?? TERM_MS);
+      const hard = setTimeout(() => kill('SIGKILL'), now ? KILL_NOW_MS : this.o.killMs ?? KILL_MS);
       term.unref?.();
       hard.unref?.();
       this.ended.then(() => {

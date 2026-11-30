@@ -91,8 +91,14 @@ export const SHIPPED = [
     // (`<state>` and `defaults.<state>`, `<via>` on each provider). They are sent beside the new ones, so a page left
     // open across an update (a phone's saved page too) keeps working until it is reloaded.
     oldNames: { state: 'trouteai', via: 'viaTrouteai' },
+    // The answer headers in which it tells its own prompt cache (newer name first): the router's record of moves keeps
+    // the word as the gateway's own report (router/moves.mjs).
+    cacheHeaders: ['x-trouteai-prompt-cache', 'x-trouteai-cache-hit'],
   },
 ];
+
+/** The answer headers in which the shipped gateways tell their prompt cache, in the order they are read. */
+export const CACHE_HEADERS = SHIPPED.flatMap((g) => g.cacheHeaders || []);
 
 // Ids a definition may not take: the other add-ons (index.mjs; a test keeps this in step), the words the routes use
 // after /gateway/ and /api/gateways/, and the ways of the accounts route's `via`.

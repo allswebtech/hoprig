@@ -199,3 +199,31 @@ export function kindUp(id, tiers, effort = null) {
   const next = EFFORTS.slice(rank(e0) + 1).find((e) => listed.includes(e));
   return { id: k0.id, tier: k0.tier, model, effort: next || e0, stepped: next ? 'effort' : null };
 }
+
+// ---- the tier a provider really serves (design E, E7) ----
+
+/** The tiers of other companies' models (othertiers.json): { about, models: [{ match, tier, source, read }] }. */
+export const OTHER_TIERS = Object.freeze(JSON.parse(fs.readFileSync(new URL('./othertiers.json', import.meta.url), 'utf8')));
+const globRe = (pattern) => new RegExp(`^${String(pattern).toLowerCase().split('*').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+
+/** The tier of a model of another company by the file, or null (below every Claude tier). */
+export function otherTierOf(model, table = OTHER_TIERS) {
+  const id = String(model || '').toLowerCase();
+  const hit = ((table && table.models) || []).find((m) => m && typeof m.match === 'string' && TIERS.includes(m.tier) && globRe(m.match).test(id));
+  return hit ? hit.tier : null;
+}
+
+/**
+ * What a provider really serves when the work asks for `model`: { tier, model } (the model its own map sends, and that
+ * model's tier), or null when it serves nothing of a known tier: the name it sends was refused by its last check
+ * ("Check this provider", `check` as providers/check.mjs keeps it), or it is another company's model not in the file.
+ */
+export function servedTier(model, profile, { check = null, other = OTHER_TIERS } = {}) {
+  const sent = mapModel(model, profile || {});
+  if (typeof sent !== 'string' || !sent) return null;
+  const rows = check && Array.isArray(check.rows) ? check.rows : [];
+  const row = rows.find((r) => r && (r.sends === sent || (Array.isArray(r.also) && r.also.includes(model))));
+  if (row && row.verdict === 'refused') return null;
+  const tier = tierOf({ id: sent }) || otherTierOf(sent, other);
+  return tier ? { tier, model: sent } : null;
+}

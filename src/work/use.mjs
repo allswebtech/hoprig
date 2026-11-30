@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { readTranscriptUse } from '../models/parts.mjs';
+import { readMoves, weekMoves } from '../router/moves.mjs';
 
 export const USE_FILE = 'work-use.jsonl';
 export const CHOICES_FILE = 'work-use-choices.json';
@@ -317,10 +318,16 @@ export function choose(kind, action, now = Date.now()) {
 }
 
 /** What Home and the table draw: the line, the table, the one row (or null), the cache note. null: nothing to show. */
-export function homeView(list = readUse(), now = Date.now()) {
+export function homeView(list = readUse(), now = Date.now(), moves = readMoves()) {
   const w = weekLine(list, now);
   const choices = readChoices();
   const overrides = Object.entries(choices.use).filter(([k, v]) => v && v.model in RANK && UP[k]).map(([kind, v]) => ({ kind, label: LABEL[kind], model: v.model }));
-  if (!w && !overrides.length) return null;
-  return { line: w ? w.line : null, table: weekTable(list, now), alarm: alarm(list, now, choices), overrides, cache: cacheNote(list, now) };
+  // Auto's moves of the week (src/router/moves.mjs): one more part of the line, and by reason behind the same press.
+  const weekly = weekMoves(moves, now);
+  if (!w && !overrides.length && !weekly) return null;
+  const line = w ? (weekly ? `${w.line} ${weekly.text[0].toUpperCase()}${weekly.text.slice(1)}.` : w.line) : weekly ? `This week: ${weekly.text}.` : null;
+  return {
+    line, table: weekTable(list, now), alarm: alarm(list, now, choices), overrides, cache: cacheNote(list, now),
+    ...(weekly ? { moves: `Moves by reason: ${weekly.byRule.map((r) => `${r.label} ${r.n}`).join(', ')}.` } : {}),
+  };
 }

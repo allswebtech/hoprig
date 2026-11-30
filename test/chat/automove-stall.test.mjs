@@ -135,6 +135,32 @@ test('the process ends after a hand-off: the next look continues under Max 2', a
   assert.equal(M.lookOn(c, o(sent)), false, 'once');
 });
 
+test('one move at a time: two looks and a turn end during a slow send give one continue prompt', async (t) => {
+  const S = await setup(t, { returnToPreferred: true });
+  const { M } = S;
+  refuse(S);
+  const c = chat('sub', table({ taskId: 'a1', type: 'agent', title: 'Worker', status: 'running' }));
+  M.noteExit(c, { as: 'sub', work: c.tasks.work() }, o([]));
+  Object.assign(c, { session: null, autoAs: null }); // what hear.mjs exited leaves: the move is owed
+  c.tasks.lost();
+  const sent = [];
+  let let_go;
+  const slow = o(sent, { send: async (x, text) => { sent.push(text); await new Promise((r) => (let_go = r)); } }); // the start of the new process takes its time
+  assert.equal(M.lookOn(c, slow), true, 'the first look moves');
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(M.lookOn(c, slow), false, 'a second look while the prompt is on its way');
+  assert.equal(await M.carryOn(c, { ok: true, usage: { output: 0 } }, slow), false, 'a turn end in between');
+  assert.equal(M.backTo(c, slow), false);
+  assert.equal(M.wakeIfFree({ ...c, limitWait: { until: 0 } }, slow), false);
+  assert.equal(M.moveDue(c, slow), null, 'nothing is due while a move runs');
+  let_go();
+  await settle();
+  assert.equal(sent.length, 1, 'one continue prompt');
+  assert.equal(c.moving, false, 'the hold ends with the send');
+  assert.equal(M.lookOn(c, slow), false, 'and the move is done');
+});
+
 test('the process ends by itself at rest on an out provider: nothing owed, no prompt', async (t) => {
   const S = await setup(t);
   const { M } = S;
@@ -408,8 +434,40 @@ test('back to Max fails at once: forward once, no second back until a newer fact
     assert.equal(M.lookOn(c, o(sent)), false);
   }
   assert.equal(c.stops, 2, 'exactly two moves');
-  A.clearLimited('sub'); // a newer fact: signed in again
-  assert.equal(M.backTo(c, o(sent)), true);
+  assert.deepEqual(words(c).filter((w) => /not usable/.test(w)).map((w) => w.replace(/\d\d:\d\d/, 'HH:MM')), ['Max was not usable after all: this chat stays on Max 2 until HH:MM at least.'], 'said once');
+  A.clearLimited('sub'); // a newer fact one minute later: signed in again
+  for (let i = 0; i < 3; i++) assert.equal(M.backTo(c, o(sent)), false, 'no second swing before the ten minutes');
+  assert.equal(c.stops, 2);
+  c.swing.at -= 10 * 60_000; // the ten minutes since the failed return have passed
+  assert.equal(M.backTo(c, o(sent)), true, 'both: a newer fact and ten minutes: back');
+});
+
+test('the swing guard: ten minutes alone are not enough while Max is still out; a return that answered first is no swing', async (t) => {
+  const S = await setup(t, { returnToPreferred: true });
+  const { M, A } = S;
+  const c = chat('sub2');
+  const sent = [];
+  assert.equal(M.backTo(c, o(sent)), true, 'back 1');
+  Object.assign(c, { session: {}, autoAs: 'sub' });
+  A.markLimited('sub', { until: Date.now() + 3600_000 });
+  Object.assign(c, { lastEnd: 'limit', limit: { at: Date.now(), error: 'rate_limit', text: "You've hit your usage limit · resets 5pm" } });
+  assert.equal(await M.carryOn(c, { ok: false }, o(sent)), true, 'forward 1');
+  Object.assign(c, { session: {}, autoAs: 'sub2', lastEnd: 'ok', limit: null });
+  c.swing.at -= 11 * 60_000;
+  assert.equal(M.backTo(c, o(sent)), false, 'Max is still marked: no newer fact');
+  A.clearLimited('sub');
+  assert.equal(M.backTo(c, o(sent)), true, 'back 2');
+  // back on Max, and its first turn answered: a limit later is an ordinary move, no hold
+  Object.assign(c, { session: {}, autoAs: 'sub' });
+  await M.carryOn(c, { ok: true, usage: { output: 12 } }, o(sent));
+  A.markLimited('sub', { until: Date.now() + 3600_000 });
+  Object.assign(c, { lastEnd: 'limit', limit: { at: Date.now(), error: 'rate_limit', text: "You've hit your usage limit · resets 5pm" } });
+  const before = words(c).filter((w) => /not usable/.test(w)).length;
+  assert.equal(await M.carryOn(c, { ok: false }, o(sent)), true, 'forward 2');
+  assert.equal(words(c).filter((w) => /not usable/.test(w)).length, before, 'no swing line');
+  Object.assign(c, { session: {}, autoAs: 'sub2', lastEnd: 'ok', limit: null });
+  A.clearLimited('sub');
+  assert.equal(M.backTo(c, o(sent)), true, 'back at once when Max is free again');
 });
 
 test('the auth pause ends, sign-in still refused: nothing goes back over three looks', async (t) => {

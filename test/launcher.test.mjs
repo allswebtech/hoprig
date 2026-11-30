@@ -376,7 +376,7 @@ test('the start menu with no provider for Claude Code: it adds the stored sign-i
 });
 
 test('auto-switch: off and empty by default; settings are validated', () => {
-  assert.deepEqual(A.getAutoSwitch(), { enabled: false, mode: 'chooses', order: [], payPerUse: false, returnToPreferred: false, backWhen: 'idle', prompt: 'Continue from where you stopped.', cooldownMinutes: 300 });
+  assert.deepEqual(A.getAutoSwitch(), { enabled: false, mode: 'chooses', order: [], payPerUse: false, returnToPreferred: false, backWhen: 'idle', prompt: 'Continue from where you stopped.', cooldownMinutes: 300, carryRestart: true });
   assert.throws(() => A.setAutoSwitch({ order: ['sub', 'nope'] }), /no profile "nope"/);
   assert.throws(() => A.setAutoSwitch({ prompt: 'two\nlines' }));
   assert.throws(() => A.setAutoSwitch({ cooldownMinutes: 0 }));
@@ -999,4 +999,28 @@ test('back 11: a terminal Auto return does not end a session with background wor
   A.markLimited('sub2', { until: Date.now() + 3600_000 });
   assert.equal(terminalStep({ limit: { at: 6 }, background: ['agent'], bgCommands: 0 }, seen, 'sub2'), 'limit', 'a limit move is the same as before, work or not');
   A.clearLimited('sub2');
+});
+
+test('a terminal Auto session moved back to a plan at a reply end (R2): the true words, no avoid and no wall for the key', async () => {
+  const B = await import('../src/router/back.mjs');
+  const RS = await import('../src/routerstate.mjs');
+  P.writeProfile('keyk', { label: 'Key K', billing: 'metered', env: { ANTHROPIC_API_KEY: 'test-value' } });
+  P.writeProfile('maxp', { label: 'Max', env: { CLAUDE_CODE_OAUTH_TOKEN: 'made-up-subscription-token' } });
+  A.setAutoSwitch({ enabled: true, order: ['maxp', 'keyk'], mode: 'chooses', payPerUse: true });
+  RS.saveProfileUsage('maxp', { at: Date.now(), fiveHour: { pct: 20, resetsAt: Date.now() + 2 * 3600_000 } });
+  const sid = '88888888-8888-4888-8888-888888888888';
+  const seen = { limit: 0, stop: 0 };
+  assert.equal(B.terminalStep({ stopAt: 10, sessionId: sid, background: [], bgCommands: 0 }, seen, 'keyk'), 'wall');
+  assert.equal(seen.end.rule, 'B');
+  const move = L.replyEndRestart(seen.end, 'keyk', false);
+  assert.equal(move.avoid, undefined, 'the next start may use the key again');
+  assert.ok(!('keyk' in RS.wallsNow()), 'no wall noted for the key');
+  assert.equal(L.replyEndLine(move, 'Key K', 'Max'), 'Moved to Max at the end of this reply: it has room again, and Key K is billed by use.');
+  // R1 keeps its own: the provider left at its wall is avoided, its line is replyEnd's.
+  const wall = L.replyEndRestart({ to: 'maxp', rule: 'W', why: 'Moved to Max at the end of this reply: Key K had 3% of its 5-hour limit left.' }, 'keyk', true);
+  assert.deepEqual(wall.avoid, ['keyk']);
+  assert.equal(L.replyEndLine(wall, 'Key K', 'Max'), wall.line);
+  A.setAutoSwitch({ order: [], payPerUse: false });
+  P.deleteProfile('keyk');
+  P.deleteProfile('maxp');
 });

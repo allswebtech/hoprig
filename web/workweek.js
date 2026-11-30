@@ -5,7 +5,7 @@
 import { api, fill, h } from './lib.js';
 
 /**
- * The weekly area for the server's `week` ({ line, table, alarm, overrides, cache }), or null when there is nothing to
+ * The weekly area for the server's `week` ({ line, table, alarm, overrides, cache, moves }), or null when there is nothing to
  * show. `again(week)`: the page draws itself again with the server's new answer after a press.
  */
 export function weekView(week, { again = () => {} } = {}) {
@@ -17,7 +17,8 @@ export function weekView(week, { again = () => {} } = {}) {
   let open = false;
   const table = h('div.use-week-table', { hidden: true },
     h('table', h('thead', h('tr', h('th', 'Kind'), h('th', 'This week'), h('th', 'Last week'))),
-      h('tbody', week.table.rows.map((r) => h('tr', h('th', { scope: 'row' }, r.label), h('td', r.nowText), h('td', r.beforeText))))));
+      h('tbody', week.table.rows.map((r) => h('tr', h('th', { scope: 'row' }, r.label), h('td', r.nowText), h('td', r.beforeText))))),
+    week.moves ? h('p.use-week-moves', week.moves) : null);
   const more = h('button.btn.small.secondary.use-week-more', {
     type: 'button', 'aria-expanded': 'false',
     onclick: () => {

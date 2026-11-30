@@ -7,6 +7,9 @@
 //   "bgagent <ms>"   a background subagent (model sonnet, effort low): the turn ends at once; after <ms> it ends,
 //                    and Claude Code goes on by itself (a new turn: init, text, result)
 //   "bgsleep"        a background command that runs until stop_task
+//   "bgsteps <ms>"   a background subagent that makes one request every 100 ms (a line "<pid> <time>" in
+//                    $FAKE_CLAUDE_REQS) until stop_task or <ms>; as the real one, it goes on while the process lingers
+//                    after its input ended ($FAKE_CLAUDE_LINGER_MS, fake-claude.mjs)
 //   "workflow <ms>"  a background workflow of two phases and three agents, then the turn of its own
 //   "limits"         a plan-limit line (rate_limit_event), then text
 //   "compact"        compacting: status, compact_boundary
@@ -83,6 +86,27 @@ export function tasks({ out, assistant, user, tool, result, sessionId, ownTurn }
         });
       });
       return true;
+    }
+    if ((m = /^bgsteps (\d+)/.exec(text))) {
+      const id = tool('Agent', { description: 'Background steps', prompt: 'take steps', subagent_type: 'general-purpose', run_in_background: true });
+      const task = taskId('a');
+      sys('background_tasks_changed', { tasks: [{ task_id: task, task_type: 'local_agent', description: 'Background steps' }] });
+      sys('task_started', { task_id: task, tool_use_id: id, description: 'Background steps', subagent_type: 'general-purpose', is_backgrounded: true, spawn_depth: 1, task_type: 'local_agent', prompt: 'take steps' });
+      user([{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: `Async agent launched successfully.\nagentId: ${task}` }] }]);
+      assistant([{ type: 'text', text: 'It takes steps in the background.' }]);
+      const step = setInterval(() => {
+        if (process.env.FAKE_CLAUDE_REQS) fs.appendFileSync(process.env.FAKE_CLAUDE_REQS, `${process.pid} ${Date.now()}\n`);
+      }, 100);
+      const end = later(Number(m[1]), () => running.get(task)?.());
+      running.set(task, () => {
+        clearInterval(step);
+        clearTimeout(end);
+        running.delete(task);
+        sys('task_updated', { task_id: task, patch: { status: 'killed', end_time: Date.now() } });
+        sys('task_notification', { task_id: task, tool_use_id: id, status: 'stopped', summary: 'Background steps' });
+        sys('background_tasks_changed', { tasks: [] });
+      });
+      return result(true) || true;
     }
     if (text === 'bgsleep') {
       const id = tool('Bash', { command: 'sleep 600', description: 'wait in the background', run_in_background: true });
