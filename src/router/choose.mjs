@@ -19,15 +19,15 @@
 //   signInRefused?: boolean,           // the sign-in was refused and its token has not changed since
 //   atLimit?: boolean, limitUntil?: number,   // marked at its limit, and when it comes back (ms)
 //   refusals5m?: number,               // refusals in the last 5 minutes (3 or more: refusing now)
-//   models?: { fast?: string, strong?: string, strongest?: string },  // the model it serves per tier, by its own map
+//   models?: { fast?: string, strong?: string, strongest?: string, top?: string },  // the model it serves per tier, by its own map and check
 //   windows?: { fiveHour?: { left: number, resetsAt?: number }, week?: { left: number, resetsAt?: number } },
 //                                      // left is a percent 0 to 100; absent windows: no figures
 //   speed?: { medianFirstByteMs: number, samples: number },
 //   warm?: boolean,                    // its cache is warm for this conversation
 // }
 // need = {
-//   tier: 'fast' | 'strong' | 'strongest',  // the tier of the kind of work (src/models/tiers.mjs, kinds.json), or of the model chosen
-//   tierName?: string,                 // how the sentence names that tier (default Haiku, Sonnet, Opus)
+//   tier: 'fast' | 'strong' | 'strongest' | 'top',  // the tier of the kind of work (src/models/tiers.mjs, kinds.json), or of the model chosen
+//   tierName?: string,                 // how the sentence names that tier (default Haiku, Sonnet, Opus, Fable)
 //   paidOn?: boolean,                  // "Also use pay-per-use providers" is on (default false)
 //   byClaudeCode?: boolean,            // the work runs inside Claude Code itself (default true); a subscription is used by nothing else
 //   reservePct?: number,               // least room (percent of the tightest window) to take work (default 10)
@@ -88,10 +88,12 @@ export function choose(facts, need) {
   }
 
   // Nothing passed. The person's yes: a provider of his order that fails only the tier may take the work when every
-  // Claude provider is out, and the sentence says so. Every other filter still holds for it.
+  // Claude provider is out (at its limit, refused, signed out, refusing: not merely short of the reserve, and not merely
+  // under the tier itself), and the sentence says so. Every other filter still holds for it.
   const claude = all.filter((x) => (x.p.company || 'anthropic') === 'anthropic');
   const onlyTier = all.filter((x) => x.fails.length === 1 && x.fails[0].code === 'tier' && (x.p.company || 'anthropic') !== 'anthropic');
-  if (onlyTier.length && claude.every((x) => x.fails.length > 0)) {
+  const out = (x) => x.fails.some((f) => f.code !== 'no-room' && f.code !== 'tier');
+  if (onlyTier.length && claude.every(out)) {
     const plans = onlyTier.filter((x) => x.p.billing !== 'use');
     const pick = (plans.length ? plans : onlyTier)[0];
     const allLimit = claude.length > 0 && claude.every((x) => x.fails[0].code === 'limit');
@@ -121,9 +123,9 @@ const TIE_POINTS = 10;
 const SLOW_MS = 5000;
 const SLOW_SAMPLES = 3;
 const DAY = 24 * 3600 * 1000;
-const TIER_RANK = { fast: 0, strong: 1, strongest: 2 };
-const TIERS = ['fast', 'strong', 'strongest'];
-const TIER_NAME = { fast: 'Haiku', strong: 'Sonnet', strongest: 'Opus' };
+const TIER_RANK = { fast: 0, strong: 1, strongest: 2, top: 3 };
+const TIERS = ['fast', 'strong', 'strongest', 'top'];
+const TIER_NAME = { fast: 'Haiku', strong: 'Sonnet', strongest: 'Opus', top: 'Fable' };
 
 const pad = (n) => String(n).padStart(2, '0');
 const utcTime = (ms) => `${pad(new Date(ms).getUTCHours())}:${pad(new Date(ms).getUTCMinutes())}`;

@@ -47,6 +47,12 @@ export class Chat extends Timeline {
     this.conversationId = o.conversationId || o.id; // the coding tool's conversation (a clear or a rewind gives a new one)
     // The dashboard stopped while a turn ran (feature.mjs close): { at, work: [what ran] }; it goes on by itself at the next start.
     this.cut = o.cut && typeof o.cut === 'object' && Number.isFinite(o.cut.at) ? o.cut : null;
+    // What it was doing at the last change (restart.mjs workingNow, written only when that changes): a dashboard that
+    // stopped without its own stop (a crash, a kill) still knows which chats were working. handStop: the person pressed
+    // Stop and has not written since. restartCarried: when Hoprig last carried it on after a restart.
+    this.working = o.working && typeof o.working === 'object' && Number.isFinite(o.working.at) ? o.working : null;
+    this.handStop = o.handStop === true;
+    this.restartCarried = Number.isFinite(o.restartCarried) ? o.restartCarried : null;
     this.limitWait = o.limitWait && typeof o.limitWait === 'object' && Number.isFinite(o.limitWait.until) ? { until: o.limitWait.until } : null; // waiting for a provider to be free (automove.mjs)
     // A rewind to an earlier message: { from (the old conversation), at (the message it goes on after; null: from
     // the start), messageId (the owner's message it went back to) }, until the new conversation has its own file.
@@ -538,9 +544,9 @@ export class Chat extends Timeline {
     allowPending(this);
   }
 
-  /** End the process (the conversation stays in its transcript). */
-  stop() {
-    stop(this);
+  /** End the process (the conversation stays in its transcript). now: for a move, at once (run.mjs stop). */
+  stop(o) {
+    stop(this, o);
   }
 
   /** stop(), and resolve once the process has really ended (SIGKILL after `ms`): nothing else may run it before. */
@@ -573,7 +579,7 @@ export class Chat extends Timeline {
       const shells = list.filter((w) => !resumes(w) && ok(w)).map((w) => `${w.type || 'task'} ${w.taskId}`);
       if (shells.length) ended.shells = shells; // a shell does not survive the process: named, so the model can run it again
     }
-    this.stop();
+    this.stop({ now: !!ended }); // work ended by the move: none of it asks the provider it leaves again
     this.profile = name;
     this.limit = null;
     this.limits = {}; // the limits of the provider it leaves were of another account
@@ -599,7 +605,7 @@ export class Chat extends Timeline {
       cwd: this.cwd, profile: this.profile, model: this.model, effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
       ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}),
       title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
-      ...(this.cut ? { cut: this.cut } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
+      ...(this.cut ? { cut: this.cut } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
       ...(this.hers ? { hers: true } : {}), ...(this.paidBudget ? { paidBudget: true } : {}), ...(this.handsOff ? { handsOff: this.handsOff } : {}), ...(this.handsOffStop ? { handsOffStop: this.handsOffStop } : {}),
       ...(this.handsOffRow ? { handsOffRow: this.handsOffRow } : {}), ...(this.handsOffTimes.length ? { handsOffTimes: this.handsOffTimes } : {}),
     };

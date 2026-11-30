@@ -32,7 +32,7 @@ const until = async (what, fn, ms = 20_000) => {
   throw new Error(`timed out waiting for ${what}`);
 };
 
-function dashboard(t, name) {
+function dashboard(t, name, envOf = null) {
   const proj = path.join(box.root, 'proj', name);
   fs.mkdirSync(proj, { recursive: true });
   saveConfig({ server: { roots: [path.dirname(proj)] } });
@@ -45,7 +45,7 @@ function dashboard(t, name) {
   let tick = null;
   const ctx = { HttpError, config: () => loadConfig(), readJson: async (req) => req.body || {}, backend: { list: async () => [] }, caller: () => 'page', onTick: (fn) => { tick = fn; return () => { tick = null; }; } };
   const starts = [];
-  const resolveEnv = async () => {
+  const resolveEnv = envOf ? (profile, base, opts) => envOf(starts, opts) : async () => {
     const first = ['sub', 'sub2'].find((n) => !(n in A.unavailableProfiles()));
     starts.push(first);
     return { ...process.env, ANTHROPIC_BASE_URL: `http://127.0.0.1:9/as/${first}` };
@@ -103,4 +103,69 @@ test('the way back with backWhen now: an agent runs on Max 2, Max is free again:
   assert.ok(notices.includes('Back on Max: it is free again.'), notices.join(' | '));
   assert.ok(notices.some((x) => /^The move back ended 1 agent/.test(x)), notices.join(' | '));
   assert.ok(!notices.some((x) => /goes back to it when its background work has ended/.test(x)), 'it did not wait for the agent');
+});
+
+test('no request from the ended process: the way back ends it at once, its agents not cancelled for good (F23, F26)', { skip: process.platform === 'win32' && 'POSIX stand-in', timeout: 90_000 }, async (t) => {
+  R.clearRefused('sub');
+  A.clearLimited('sub');
+  A.setAutoSwitch({ enabled: true, order: ['sub', 'sub2'], mode: 'order', returnToPreferred: true });
+  const reqs = path.join(box.root, 'requests.txt');
+  process.env.FAKE_CLAUDE_REQS = reqs; // the agent's steps, one line each: "<pid> <time>"
+  process.env.FAKE_CLAUDE_LINGER_MS = '2500'; // the process lingers after its input ends, as the real one did
+  const stops = path.join(box.root, 'stops.txt');
+  process.env.FAKE_CLAUDE_STOPS = stops;
+  t.after(() => {
+    delete process.env.FAKE_CLAUDE_REQS;
+    delete process.env.FAKE_CLAUDE_LINGER_MS;
+    delete process.env.FAKE_CLAUDE_STOPS;
+  });
+  const d = dashboard(t, 'dying');
+  A.markLimited('sub', { until: Date.now() + 3600_000 });
+  const c = await d.f.open({ dir: d.proj, profile: 'auto', text: 'bgsteps 60000' });
+  await until('the agent at work', async () => fs.existsSync(reqs) && fs.readFileSync(reqs, 'utf8').split('\n').filter(Boolean).length >= 3);
+  const old = fs.readFileSync(reqs, 'utf8').split('\n')[0].split(' ')[0];
+  A.clearLimited('sub');
+  await d.tick(); // the way back: decided and the old process stopped inside this look
+  const decided = Date.now();
+  await until('the continue prompt', async () => (await d.events(c.id)).find((e) => e.kind === 'user' && /The move back ended this work: agent /.test(e.text || '')));
+  await new Promise((r) => setTimeout(r, 3000)); // longer than the old process could linger
+  const late = fs.readFileSync(reqs, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ')).filter(([pid, at]) => pid === old && Number(at) > decided + 50);
+  assert.deepEqual(late, [], 'no step of the ended process after the decision');
+  // Claude Code keeps an agent stopped by stop_task cancelled for good: Max could never resume it (F26).
+  assert.equal(fs.existsSync(stops) ? fs.readFileSync(stops, 'utf8') : '', '', 'no stop_task for the agent');
+});
+
+// R1 wired into the turn handler (feature.mjs 'turn' → carryOn with replyEnd): the reply ends on Max near its wall; the
+// chat moves at that end by itself, the next start skips Max (run.mjs avoid), and a big conversation is compacted on Max
+// first (E8: the tool's own /compact, then the move). Labels: Max, Max 2.
+test('the live wall: a reply ends on Max near its wall: compacted there, moved to Max 2, nobody typed', { skip: process.platform === 'win32' && 'POSIX stand-in', timeout: 90_000 }, async (t) => {
+  R.clearRefused('sub');
+  A.clearLimited('sub');
+  fs.rmSync(path.join(process.env.HOPRIG_STATE_DIR, 'walls.json'), { force: true });
+  A.setAutoSwitch({ enabled: true, order: ['sub', 'sub2'], mode: 'order', returnToPreferred: true });
+  process.env.FAKE_CLAUDE_CACHE_READ = '150000'; // the conversation is over half of a 200k window
+  t.after(() => delete process.env.FAKE_CLAUDE_CACHE_READ);
+  const avoided = [];
+  const d = dashboard(t, 'wall', async (starts, opts = {}) => {
+    const avoid = (opts && opts.avoid) || [];
+    avoided.push(avoid.join(','));
+    const first = ['sub', 'sub2'].find((n) => !(n in A.unavailableProfiles()) && !avoid.includes(n));
+    starts.push(first);
+    return { ...process.env, ANTHROPIC_BASE_URL: `http://127.0.0.1:9/as/${first}` };
+  });
+  const { f, events } = d;
+  const used = (name, pct) => R.saveProfileUsage(name, { at: Date.now(), fiveHour: { pct, resetsAt: Date.now() + 2 * 3600_000 } });
+  used('sub', 97);
+  used('sub2', 20);
+  const c = await f.open({ dir: d.proj, profile: 'auto', text: 'hello' });
+  await until('the compact sent by Hoprig', async () => (await events(c.id)).some((e) => e.kind === 'user' && e.text === '/compact'));
+  await until('the move line', async () => (await events(c.id)).some((e) => e.kind === 'notice' && e.text === 'The next reply goes to Max 2: Max had 3% of its 5-hour limit left.'));
+  const notices = (await events(c.id)).filter((e) => e.kind === 'notice').map((e) => e.text);
+  assert.ok(notices.includes('Compacted on Max before the move, so Max 2 starts from the shorter conversation.'), notices.join(' | '));
+  assert.ok(R.wallsNow().sub, 'the wall is kept');
+  assert.deepEqual(d.starts, ['sub'], 'nothing more started: the reply had ended');
+  await d.route('POST', `/api/chats/${c.id}/send`, { body: { text: 'again' } });
+  await until('the next start', async () => d.starts.length >= 2);
+  assert.deepEqual(d.starts, ['sub', 'sub2'], 'the next reply on Max 2');
+  assert.equal(avoided[1], 'sub', 'the start was told to skip Max');
 });

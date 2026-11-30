@@ -107,3 +107,61 @@ test('Tia: her start on the kind\'s tier, lower only with the card line; a sent-
     }
   }
 });
+
+// ---- Auto (design E, E7): no start path of Auto puts work on a provider under the kind's tier without the line ----
+
+test('Auto: choose() over the four tiers; a provider that maps Fable to Opus is under hard thinking, another one first', async () => {
+  const { choose } = await import('../../src/router/choose.mjs');
+  const plan = (id, models, o = {}) => ({ id, name: id, billing: 'plan', models, windows: { fiveHour: { left: 80 } }, ...o });
+  const opusOnly = plan('Plan A', { strongest: 'claude-opus-5-5' }, { windows: { fiveHour: { left: 95 } } });
+  const fable = plan('Plan B', { top: 'claude-fable-5' }, { windows: { fiveHour: { left: 30 } } });
+  const r = choose({ now: 0, providers: [opusOnly, fable] }, { tier: 'top' });
+  assert.equal(r.chosen.id, 'Plan B', 'the one that serves Fable, though the other has more room');
+  assert.match(r.filtered.find((f) => f.id === 'Plan A').reason, /serves no model of Fable level/);
+  for (const kind of KINDS.kinds) {
+    const got = choose({ now: 0, providers: [opusOnly, fable] }, { tier: kind.tier });
+    assert.ok(TIERS.indexOf(got.chosen.tier) >= TIERS.indexOf(kind.tier), `${kind.id}: ${JSON.stringify(got.chosen)}`);
+  }
+});
+
+test('Auto: the router facts give each provider the tier it really serves (its map, its check, another company)', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-neverdown-auto-'));
+  process.env.HOPRIG_STATE_DIR = path.join(tmp, 'state');
+  try {
+    const { routerFacts } = await import('../../src/router/facts.mjs');
+    const R = await import('../../src/router.mjs');
+    const profiles = [
+      { name: 'plana', label: 'Plan A', kind: 'api', models: 'claude-fable-*=claude-opus-5-5', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/', ANTHROPIC_AUTH_TOKEN: 'x' } },
+      { name: 'planb', label: 'Plan B', kind: 'api', models: 'claude-*=some-other-model', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/', ANTHROPIC_AUTH_TOKEN: 'x' } },
+      { name: 'planc', label: 'Plan C', kind: 'api', models: '', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/', ANTHROPIC_AUTH_TOKEN: 'x' } },
+    ];
+    fs.mkdirSync(path.join(tmp, 'state', 'providers'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'state', 'providers', 'checks.json'), JSON.stringify({ planc: { rows: [{ asks: 'claude-fable-5', also: ['claude-fable-5'], sends: 'claude-fable-5', verdict: 'refused' }] } }));
+    const f = routerFacts(profiles, { now: Date.now(), model: 'claude-fable-5', isAnthropic: R.isAnthropicAccount, mapModel: R.mapModel });
+    assert.deepEqual(f.providers.map((p) => p.models), [{ strongest: 'claude-opus-5-5' }, {}, {}]);
+    const { choose } = await import('../../src/router/choose.mjs');
+    const r = choose(f, { tier: 'top', byClaudeCode: true });
+    // None serves Fable and none is Anthropic's own: the lower one comes only from his order, and the sentence says it.
+    assert.equal(r.lowerTier, true);
+    assert.match(r.sentence, /carried on with Plan A, which is below Fable, because it is in your order\./);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Auto: a lower provider only from the order, with the line; where Hoprig chooses the router takes it then, not the first of the order', async () => {
+  const { decide } = await import('../../src/router/sticky.mjs');
+  const lower = { chosen: { id: 'k' }, lowerTier: true, how: 'lower-tier', sentence: 'Every Claude provider is at its limit; carried on with Plan K, which is below Opus, because it is in your order.' };
+  const d = decide({ mode: 'choose', order: ['a', 'k'], current: null, choose: () => lower });
+  assert.equal(d.to, 'k');
+  assert.equal(d.lower, true, 'the router says it in its log line');
+  assert.match(lower.sentence, /because it is in your order/);
+});
+
+test('Auto, My order: a weaker provider first in the order is his word, and the sentence says so', async () => {
+  const { orderWordLine } = await import('../../src/autoswitch.mjs');
+  assert.equal(orderWordLine('Plan K', 'Opus'), 'Your order puts Plan K first, though it serves no model of Opus level: your order is your word.');
+});

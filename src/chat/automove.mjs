@@ -13,15 +13,21 @@
 //   limit, the process starts again so that Auto picks the next free account.
 import { getAutoSwitch, nextProfile, unavailableProfiles, usableOrder } from '../autoswitch.mjs';
 import { endedOnUsageLimit, usageLimitText } from './providerlimit.mjs';
-import { billedLogin, handoffSince, isHandoffText, loginSeen, routerSessions } from '../routerstate.mjs';
+import { billedLogin, handoffSince, isHandoffText, loginSeen, routerSessions, wallsNow } from '../routerstate.mjs';
 import { countWords } from './tasks.mjs';
 import { listProfiles, ownFolder, readProfile } from '../profiles.mjs';
-import { autoMove } from '../router/back.mjs';
+import { autoMove, replyEndFor, returnHold } from '../router/back.mjs';
+import { compactFirst } from '../router/rules.mjs';
+import { RULE_WORDS } from '../router/moves.mjs';
 import { cancelAsks } from './asks.mjs';
 import { AUTH_TEXT, LIMIT_TEXT } from './hear.mjs';
 
 const RECHECK_MS = 30_000; // background work still runs at the limit: look again this often
 const TRIES = 3; // a move that could not continue is tried again by the look this often per change of the marks
+const SWING_FAIL_MS = 2 * 60_000; // a way back whose first turn fails within this time was a swing…
+const SWING_HOLD_MS = 10 * 60_000; // …and the chat does not go back there again for at least this long
+const COMPACT_MS = 3 * 60_000; // the compact before a move (E8) may take this long; then the move goes on without it
+const COMPACT_STOP_MS = 15_000; // a compact past its bound is stopped (its own turn); its end is waited for this long
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const named = (t) => ({ id: `${t.type || 'task'} ${t.taskId}`, type: t.type || 'task', title: String(t.title || '').replace(/\s+/g, ' ').slice(0, 60) });
 const resumable = (t) => (t.type === 'agent' || t.type === 'workflow') && ID_RE.test(String(t.taskId || ''));
@@ -71,7 +77,7 @@ const merge = (a = [], b = []) => [...a, ...b.filter((x) => !a.some((y) => y.id 
 const kept = (c, key) => (c.resumeOwed && c.resumeOwed[key]) || [];
 
 /** The continue prompt: Hoprig's own words, then what the move ended by type and id only (never a title). */
-const promptOf = (base, lost = [], shells = [], head = 'The limit stopped') => `${base}${lost.length ? ` ${head} this work: ${lost.map((x) => x.id).join('; ')}. Resume it (for a workflow, Workflow resume with its id) and do not start it over.` : ''}${shells.length ? ` Ended by the move: ${shells.map((x) => x.id).join('; ')} (run it again if it is still needed).` : ''}`;
+export const promptOf = (base, lost = [], shells = [], head = 'The limit stopped', shellHead = 'Ended by the move') => `${base}${lost.length ? ` ${head} this work: ${lost.map((x) => x.id).join('; ')}. Resume it (for a workflow, Workflow resume with its id) and do not start it over.` : ''}${shells.length ? ` ${shellHead}: ${shells.map((x) => x.id).join('; ')} (run it again if it is still needed).` : ''}`;
 
 // "2 agents and 1 workflow" for a list of named work.
 const countOf = (all) => {
@@ -89,8 +95,11 @@ const killedLine = (lost, to, head = 'The limit stopped', shells = []) => {
   return [a, s].filter(Boolean).join(' ');
 };
 
-const WHY = { auth: 'refused its sign-in', limit: 'reached its limit', signout: 'is not signed in', order: 'is no longer in your order' };
-const HEAD = { auth: 'The refused sign-in stopped', limit: 'The limit stopped', signout: 'The sign-out stopped', order: 'The move ended' };
+export const WHY = { auth: 'refused its sign-in', limit: 'reached its limit', signout: 'is not signed in', order: 'is no longer in your order', wall: 'was near its limit', billed: `is ${RULE_WORDS.B}` };
+const HEAD = { auth: 'The refused sign-in stopped', limit: 'The limit stopped', signout: 'The sign-out stopped', order: 'The move ended', wall: 'The move ended', billed: 'The move ended' };
+// What a move line says after its colon: the provider left and its reason; for R2 (back to a plan, router/rules.mjs
+// replyEnd rule 'B') the true reason: the plan has room again and the one left is billed by use (it has no window).
+const leftWords = (o, from, reason, why) => (why === 'billed' ? `it has room again, and ${from ? o.label(from) : 'the provider'} ${reason}` : `${from ? o.label(from) : 'The provider'} ${reason}`);
 
 // A stored sign-in (Claude Code's own folder) that Claude Code says nobody is logged in to any more.
 function loggedOut(name) {
@@ -102,24 +111,32 @@ function loggedOut(name) {
   }
 }
 
+/** Why provider `as` cannot serve now (the marks): 'auth' | 'limit' | 'signout' | 'order' (Auto: out of the order) | null. */
+export function outWhy(as, auto, limited = unavailableProfiles()) {
+  return as in limited ? (limited[as].reason === 'auth' ? 'auth' : 'limit') : loggedOut(as) ? 'signout' : auto && !usableOrder().includes(as) ? 'order' : null;
+}
+
 // The marks as they are now: a move that could not continue is tried again only so often while they stay the same.
 const marksKey = () => Object.entries(unavailableProfiles()).map(([n, v]) => `${n}:${v.at}`).sort().join(',');
 
 /**
  * The one place that decides whether chat \`c\` must move on now: its process runs (or a move is owed) as a provider that
- * is out: marked at a limit, its sign-in refused, a stored sign-in logged out, or (Auto) no longer in the order.
+ * is out: marked at a limit, its sign-in refused, a stored sign-in logged out, or (Auto) no longer in the order; or, at a
+ * reply's end only (o.replyEnd: the turn handler), the provider in use is near its wall (R1, router/rules.mjs replyEnd).
  * → null | { kind: 'on', from, to, why } | { kind: 'wait', from, why } (nobody to move to). Never while a turn or a start
- * runs: nothing moves in the middle of a turn. why: 'auth' | 'limit' | 'signout' | 'order'.
+ * runs (nothing moves in the middle of a turn), nor while a move runs (c.moving: from its decision until its continue
+ * prompt was sent; one move at a time). why: 'auth' | 'limit' | 'signout' | 'order' | 'wall' (then also `reason`, the
+ * words after the provider's name, and `compact`: E8 says compact on it first).
  */
 export function moveDue(c, o = {}) {
   try {
-    if (!c || c.closed || c.turn || c.starting || !getAutoSwitch().enabled || ((c.engine && c.engine.id) || 'claude') !== 'claude') return null;
+    if (!c || c.closed || c.turn || c.starting || c.moving || !getAutoSwitch().enabled || ((c.engine && c.engine.id) || 'claude') !== 'claude') return null;
     const auto = c.profile === (o.auto || 'auto');
     const as = auto ? c.autoAs || (c.owed && c.owed.as) || null : c.profile;
     if (!as || !(c.session || c.owed)) return null;
     const limited = unavailableProfiles();
-    const why = as in limited ? (limited[as].reason === 'auth' ? 'auth' : 'limit') : loggedOut(as) ? 'signout' : auto && !usableOrder().includes(as) ? 'order' : null;
-    if (!why) return null;
+    const why = outWhy(as, auto, limited);
+    if (!why) return o.replyEnd && c.session ? wallDue(c, as, o) : null;
     const to = auto ? autoMove(as, 'limit', { out: !(as in limited) }) : nextProfile(as);
     if (to) return { kind: 'on', from: as, to, why };
     // Nobody to restart as, but another provider of the order is not out (a key the router serves through): it works.
@@ -128,6 +145,79 @@ export function moveDue(c, o = {}) {
   } catch {
     return null;
   }
+}
+
+// R1 at a reply's end: the provider in use is near its wall, so the chat moves on now, before a request fails there. Asked
+// once per reply end (kept on \`o\`, which the turn handler makes for that end); not after the person's own Stop (his
+// word holds until he writes), not onto a provider the swing guard holds, and not while his message is queued (Claude Code
+// starts that turn right after the result: its end decides again).
+function wallDue(c, as, o) {
+  if (!('wall' in o)) {
+    o.wall = null;
+    if (c.handStop || (c.queue && c.queue.length)) return null;
+    const r = replyEndFor(as, c.conversationId, { model: c.model || '', size: finiteOr(c.usage && c.usage.contextUsed), window: finiteOr(c.usage && c.usage.contextWindow) });
+    if (r && r.to && r.to !== as && !swingHeld(c, r.to)) {
+      const m = / (had \d+% of its .+ limit left)\.$/.exec(String(r.why || ''));
+      // R2 (rule 'B'): back to a plan because the one in use is billed by use: no wall, no limit of it is said.
+      const why = r.rule === 'B' ? 'billed' : 'wall';
+      // One compact per wall: once sent for this wall (c.compactTried), a later reply end moves without another.
+      o.wall = { kind: 'on', from: as, to: r.to, why, reason: why === 'billed' ? WHY.billed : m ? m[1] : WHY.wall, compact: r.compactFirst === true && c.compactTried !== as };
+    } else if (c.compactTried === as) c.compactTried = null; // no wall here any more: a later wall may compact again
+  }
+  return o.wall;
+}
+const finiteOr = (n) => (Number.isFinite(n) ? n : null);
+
+// E8: does the conversation want a compact before it goes to \`to\`? Its size against the context window known.
+function compactWanted(c) {
+  const u = c.usage || {};
+  return compactFirst({ size: u.contextUsed, nextWindow: u.contextWindow }).compact;
+}
+
+// E8 before a move off a provider that still serves (R1): the tool's own /compact on the old provider, sent as Hoprig's
+// message; its turn's end is waited for, COMPACT_MS at most. Past that its own turn (never the person's) is stopped and
+// its end waited for, COMPACT_STOP_MS at most. → null when it compacted, else why not (the move goes on).
+function compactOn(c, o) {
+  if (typeof o.send !== 'function' || typeof c.on !== 'function') return Promise.resolve('it could not be sent');
+  return new Promise((resolve) => {
+    let done = false;
+    let timer = null;
+    let own = null; // the id of the message that started the compact's turn, once the send says it
+    const sentAt = Date.now();
+    const end = (why) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      c.off?.('turn', heard);
+      resolve(why);
+    };
+    const heard = (ev) => end(ev && ev.ok ? null : String((ev && (ev.error || ev.text)) || 'it ended with an error').replace(/\s+/g, ' ').slice(0, 120));
+    const mins = Math.max(1, Math.round((o.compactMs ?? COMPACT_MS) / 60_000));
+    const late = `it did not end within ${mins} minute${mins === 1 ? '' : 's'}`;
+    timer = setTimeout(async () => {
+      c.off?.('turn', heard);
+      const t = c.turn;
+      if (t && (own ? t.messageId === own : (t.at || 0) >= sentAt) && typeof c.interrupt === 'function') {
+        try {
+          c.interrupt();
+        } catch {
+          /* its end is waited for all the same */
+        }
+        const until = Date.now() + (o.compactStopMs ?? COMPACT_STOP_MS);
+        while (c.turn === t && !c.closed && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+      }
+      end(late);
+    }, o.compactMs ?? COMPACT_MS);
+    timer.unref?.();
+    c.on('turn', heard);
+    Promise.resolve()
+      .then(() => o.send(c, '/compact'))
+      .then((r) => {
+        if (r && r.id) own = r.id;
+        if (r && r.queued === false && !c.session && !c.starting) end('the coding tool did not start');
+      })
+      .catch((e) => end(String((e && e.message) || 'it could not be sent').slice(0, 120)));
+  });
 }
 
 // A move that could not continue (the send failed, or left no process): one line, owed, tried again by the look.
@@ -184,7 +274,7 @@ export function noteExit(c, info = {}, o = {}) {
  */
 export function lookOn(c, o = {}) {
   try {
-    if (c.closed || c.turn || c.starting || c.limitWait) return false;
+    if (c.closed || c.turn || c.starting || c.limitWait || c.moving) return false;
     if (c.owed && (c.owed.tries || 0) >= TRIES && c.owed.marks === marksKey()) return false;
     const d = moveDue(c, o);
     if (!d && !c.owed) return false;
@@ -241,7 +331,7 @@ function waitForFree(c, ev, o, until, idle = false) {
  */
 export function wakeIfFree(c, o = {}) {
   try {
-    if (!c.limitWait || c.closed || c.turn || (c.queue && c.queue.length) || !getAutoSwitch().enabled) return false;
+    if (!c.limitWait || c.closed || c.turn || c.moving || (c.queue && c.queue.length) || !getAutoSwitch().enabled) return false;
     const limited = unavailableProfiles();
     if (!usableOrder().some((n) => !(n in limited))) return false;
     const idle = !!c.limitWait.idle;
@@ -316,7 +406,7 @@ export function noteAnswer(c, ev, o = {}) {
     const paid = billed(who) ? ' (billed by use)' : '';
     let line;
     if (pend && pend.timed) line = `${o.label(who)}${paid} is free again: carried on.`;
-    else if (pend || (from && limited[from])) line = `Moved to ${o.label(who)}${paid}${pend && pend.looked ? '' : ' at the end of this reply'}: ${from ? o.label(from) : 'The provider'} ${pend ? pend.reason : refusedReason(limited, from)}.`;
+    else if (pend || (from && limited[from])) line = `Moved to ${o.label(who)}${paid}${pend && pend.looked ? '' : ' at the end of this reply'}: ${leftWords(o, from, pend ? pend.reason : refusedReason(limited, from), pend && pend.why)}.`;
     else if (from && usableOrder().indexOf(who) < usableOrder().indexOf(from)) line = `Back on ${o.label(who)}${paid}: it is free again.`;
     else if (from) line = `Moved to ${o.label(who)}${paid} at the end of this reply: ${o.label(from)} could not take the work.`;
     else if (paid) {
@@ -355,6 +445,35 @@ function sayWaiting(c, to, o) {
 
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
+// The way back would go to provider `to` but it is held (router/back.mjs returnHold): signed in again and not read
+// yet: one read of it (o.readUsage), which decides at a later look; under the reserve: ONE line, until when. `stay`: the
+// provider the chat stays on. The one check of both ways back (an Auto chat's, a carried chat's: backTo). → true: held.
+function heldBack(c, to, stay, o) {
+  const h = to && !swingHeld(c, to) ? returnHold(to) : null;
+  if (!h || !h.unread) c.readAsked = null;
+  if (!h) return false;
+  if (h.unread) {
+    if (c.readAsked !== to && typeof o.readUsage === 'function') {
+      c.readAsked = to;
+      Promise.resolve().then(() => o.readUsage(to)).catch(() => {});
+    }
+    return true;
+  }
+  const key = `${to}:${h.until}`;
+  if (c.holdSaid === key) return true;
+  c.holdSaid = key;
+  const until = h.until ? clock(h.until) : 'its window resets';
+  c.push({ kind: 'notice', level: 'info', text: `${o.label(to)} ${h.again ? 'is signed in again but has' : 'has'} ${Math.round(h.left)}% of its window left: this chat stays on ${o.label(stay)} until ${until}.` });
+  c.emit?.('record');
+  return true;
+}
+
+// The swing guard (design G step 8): after a way back to `to` whose first turn failed at a limit or a refusal within
+// two minutes (c.swing, carryOn), the chat goes back there only when BOTH hold: a newer fact about `to` (the mark it
+// failed with is gone: a sign-in, a good read, an end that passed; the caller asks only for a provider that is usable)
+// and ten minutes since that failed return.
+const swingHeld = (c, to) => !!(c.swing && c.swing.to === to && Date.now() < c.swing.at + SWING_HOLD_MS);
+
 /**
  * After a turn of chat `c` (call it after limitMark, which has marked the provider), at a look of the watcher
  * (o.looked: lookOn), or when a wait for a free provider ends (o.timed). o: { auto (the name of Auto mode), label(name)
@@ -363,6 +482,9 @@ const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', min
  * → true when the chat was moved (and the continue prompt sent when work was owed).
  */
 export async function carryOn(c, ev, o = {}) {
+  if (c.moving) return false; // one move at a time: the one under way sends the only continue prompt
+  let held = false;
+  const hold = () => (held = c.moving = true); // from the decision until the prompt (and what was queued) went
   try {
     const as = getAutoSwitch();
     if (ev && ev.ok) c.autoCarried = null;
@@ -383,7 +505,7 @@ export async function carryOn(c, ev, o = {}) {
     // Work that runs on a provider that is out dies there (every request of it is refused or handed off): the move does
     // not wait for it, it ends it and names it (a shell too: it would hold the chat on the dead provider for ever).
     const owes = !!(c.limitRestored || c.limitOwed || endedOnUsageLimit(c) || c.owed || (on && (c.busy() || c.resumeOwed)));
-    if (!owes && !(o.looked && due)) return false;
+    if (!owes && !(due && (o.looked || due.why === 'wall' || due.why === 'billed'))) return false;
     if (c.busy() && !due && !(o.timed && c.session)) {
       // Background work still runs and the provider is not known to be out: the move waits until it has ended, looking again soon.
       c.limitOwed = true;
@@ -412,6 +534,7 @@ export async function carryOn(c, ev, o = {}) {
       // Woken because a provider is free, and it is the one this process runs as: the work goes on in it, nothing ends.
       const lost = merge(stoppedWork(c, (c.limit && c.limit.at) || Date.now()), kept(c, 'lost'));
       const shells = kept(c, 'shells');
+      hold();
       c.push({ kind: 'notice', level: 'info', text: `${o.label(c.autoAs)} is free again: carried on.` });
       c.lastAnswer = c.autoAs; // its own line is this one: the answer is not said again
       c.emit?.('record');
@@ -419,6 +542,7 @@ export async function carryOn(c, ev, o = {}) {
     }
     if (c.owed && !due) {
       // Owed work, and the provider it ran on is usable again (or the start picks one): it only goes on.
+      hold();
       const owed = { ...c.owed, lost: merge(c.owed.lost, kept(c, 'lost')), shells: merge(c.owed.shells, kept(c, 'shells')) };
       const went = await sendOn(c, promptOf(as.prompt, owed.lost, owed.shells), owed, c.profile === o.auto ? nextProfile(o.auto) || owed.as : c.profile, o);
       if (went) for (const q of owed.queue || []) await (o.resend ? o.resend(c, q) : o.send(c, q.text));
@@ -428,6 +552,7 @@ export async function carryOn(c, ev, o = {}) {
       // Woken by its timer (or restarted) and its own provider is free again: it goes on there, once per limit.
       if (!o.timed || (c.limit && c.limit.waked === c.limit.at)) return false;
       if (c.limit) c.limit = { ...c.limit, waked: c.limit.at };
+      hold();
       c.push({ kind: 'notice', level: 'info', text: `${o.label(c.profile)} is free again. Carrying on.` });
       c.emit?.('record');
       await o.send(c, as.prompt);
@@ -456,11 +581,28 @@ export async function carryOn(c, ev, o = {}) {
     }
     // Auto leaves the account its process ran as (moveDue), else the one the router marked last among the order's.
     const from = on ? due.from : auto ? usableOrder().filter((n) => limited[n]).sort((a, b) => limited[b].at - limited[a].at)[0] : c.profile;
-    const reason = on ? WHY[due.why] : refusedReason(limited, from, c.limit && c.limit.error === 'auth');
+    const reason = on ? due.reason || WHY[due.why] : refusedReason(limited, from, c.limit && c.limit.error === 'auth');
+    const wall = on && (due.why === 'wall' || due.why === 'billed'); // a move at a reply end (R1 or R2): the old one still serves
+    // E8, once the move is decided and before the old process stops. Near the wall (it still serves): its own /compact
+    // there first, then the move. Out already (a limit, a refused sign-in): no compact can run there; said with the move.
+    let compactLine = '';
+    if (wall && due.compact) {
+      hold();
+      c.compactTried = from; // one compact per wall (wallDue): a reply end before this move goes moves without another
+      const failed = await compactOn(c, o);
+      if (c.closed || c.turn) return false; // the person wrote meanwhile: his turn runs; its end decides again
+      compactLine = failed ? `The compact on ${o.label(from)} before the move did not work (${failed}): moved without it.` : `Compacted on ${o.label(from)} before the move, so ${o.label(to)} starts from the shorter conversation.`;
+    } else if (on && !wall && from && ['limit', 'auth', 'signout'].includes(due.why) && compactWanted(c)) {
+      // Only a provider that cannot serve any more could not compact (one taken out of the order still serves).
+      compactLine = `Moved without a compact first: ${o.label(from)} ${reason}, so it could not compact.`;
+    }
+    if (on && c.compactTried === from) c.compactTried = null; // it leaves that provider now: its wall is behind it
+    if (wall && due.why === 'wall' && auto && from) c.avoidAs = [from]; // its next start skips the provider left at its wall (run.mjs)
+    if (on && auto) c.autoTo = to; // …and goes where this line says, while that one is usable (run.mjs, launch.mjs)
     if (!owes) {
       // At rest, nothing owed (a look saw the provider out): the idle process ends, no prompt; the next message goes on there.
       if (auto) {
-        c.stop();
+        c.stop({ now: true });
         c.lastAnswer = to;
       } else {
         const was = c.carried ? c.carried.from : c.profile;
@@ -468,7 +610,8 @@ export async function carryOn(c, ev, o = {}) {
         c.carried = { from: was };
         c.emit?.('state');
       }
-      c.push({ kind: 'notice', level: 'info', text: `The next reply goes to ${o.label(to)}: ${o.label(from)} ${reason}.` });
+      c.push({ kind: 'notice', level: 'info', text: `The next reply goes to ${o.label(to)}: ${leftWords(o, from, reason, due && due.why)}.` });
+      if (compactLine) c.push({ kind: 'notice', level: 'info', text: compactLine });
       c.emit?.('record');
       return true;
     }
@@ -480,6 +623,7 @@ export async function carryOn(c, ev, o = {}) {
       if (c.autoCarried && marked.every((n) => c.autoCarried.includes(n))) return false;
     }
     if (auto) c.autoCarried = marked;
+    hold();
     const since = (from && limited[from] && limited[from].at) || (c.limit && c.limit.at) || Date.now();
     const lost = merge(merge(stoppedWork(c, since, on), c.owed ? c.owed.lost : []), kept(c, 'lost'));
     const shells = merge(merge(on ? endedShells(c) : [], c.owed ? c.owed.shells : []), kept(c, 'shells'));
@@ -502,13 +646,13 @@ export async function carryOn(c, ev, o = {}) {
     }
     // One plain line with its reason: where the work really went (billed by use said), and why the provider before it was left.
     const when = o.looked ? '' : ' at the end of this reply';
-    const line = o.timed ? `${o.label(took)}${billed(took) ? ' (billed by use)' : ''} is free again: carried on.` : `Moved to ${o.label(took)}${billed(took) ? ' (billed by use)' : ''}${when}: ${from ? o.label(from) : 'The provider'} ${reason}.`;
+    const line = o.timed ? `${o.label(took)}${billed(took) ? ' (billed by use)' : ''} is free again: carried on.` : `Moved to ${o.label(took)}${billed(took) ? ' (billed by use)' : ''}${when}: ${leftWords(o, from, reason, on && due.why)}.`;
     // An Auto chat whose answer is not there yet: the router may still pass a provider that refuses and serve a key, so the
     // line is written when the continue has been answered (noteAnswer), with the name of who really answered.
     const later = auto && !known && !!c.conversationId;
-    c.pendingMove = later ? { from: from || null, to, reason, at: Date.now(), timed: o.timed === true, looked: o.looked === true } : null; // a move replaces an older one that was never answered
+    c.pendingMove = later ? { from: from || null, to, reason, why: on ? due.why : null, at: Date.now(), timed: o.timed === true, looked: o.looked === true } : null; // a move replaces an older one that was never answered
     if (auto) {
-      c.stop();
+      c.stop({ now: true });
     } else {
       const was = c.carried ? c.carried.from : c.profile;
       c.setProfile(to, o.label(to), { quiet: true, end: true });
@@ -520,12 +664,23 @@ export async function carryOn(c, ev, o = {}) {
       if (auto) c.lastAnswer = took;
     }
     c.emit?.('record');
+    // It left the provider a way back had just taken it to, before any answer there: a swing. Said once; no way back
+    // to it before ten minutes and a newer fact (swingHeld).
+    const tried = c.backTried;
+    if (tried && from && tried.to === from && Date.now() - tried.at < SWING_FAIL_MS && !((c.lastGoodAt || 0) >= tried.at)) {
+      c.swing = { to: from, at: Date.now() };
+      c.push({ kind: 'notice', level: 'info', text: `${o.label(from)} was not usable after all: this chat stays on ${o.label(took)} until ${clock(c.swing.at + SWING_HOLD_MS)} at least.` });
+    }
+    c.backTried = null;
+    if (compactLine) c.push({ kind: 'notice', level: 'info', text: compactLine });
     if (lost.length || shells.length) c.push({ kind: 'notice', level: 'info', text: killedLine(lost, o.label(took), on ? HEAD[due.why] : HEAD.limit, shells) });
-    const went = await sendOn(c, promptOf(as.prompt, lost, shells, on && due.why === 'order' ? HEAD.order : HEAD.limit), { as: from, lost, shells, queue: carry }, took, o);
+    const went = await sendOn(c, promptOf(as.prompt, lost, shells, on && (due.why === 'order' || wall) ? HEAD.order : HEAD.limit), { as: from, lost, shells, queue: carry }, took, o);
     if (went) for (const q of carry) await (o.resend ? o.resend(c, q) : o.send(c, q.text));
     return went;
   } catch {
     return false; // a move that fails leaves the chat as it was: the card still asks
+  } finally {
+    if (held) c.moving = false;
   }
 }
 
@@ -542,7 +697,10 @@ function backEnds(c, o) {
 function backResume(c, to, ends, o) {
   if (!ends || !ends.lost.length) return;
   c.push({ kind: 'notice', level: 'info', text: killedLine(ends.lost, o.label(to), 'The move back ended') });
-  void sendOn(c, promptOf(getAutoSwitch().prompt, ends.lost, [], 'The move back ended'), { as: null, lost: ends.lost, shells: [] }, to, o);
+  c.moving = true; // one move at a time, until its prompt went
+  void sendOn(c, promptOf(getAutoSwitch().prompt, ends.lost, [], 'The move back ended'), { as: null, lost: ends.lost, shells: [] }, to, o).finally(() => {
+    c.moving = false;
+  });
 }
 
 /**
@@ -553,6 +711,7 @@ function backResume(c, to, ends, o) {
  */
 export function backTo(c, o = {}) {
   try {
+    if (c.moving) return false; // one move at a time
     // A question open while no work runs: nothing moves, nothing is said. One of running work (an agent's OK) only waits.
     if (!(c.queue && c.queue.length) && !c.turn && (!(c.pending && c.pending.size) || c.busy()) && getAutoSwitch().enabled) {
       if (c.profile === (o.auto || 'auto') && c.session && c.autoAs) {
@@ -565,7 +724,8 @@ export function backTo(c, o = {}) {
         // preferred one is free, the process ends, so that the next turn (the owner's, or one a background task
         // starts) begins on the account Auto picks first. Started there or moved there: the same.
         const first = autoMove(c.autoAs, 'return');
-        if (!first) {
+        if (!first || swingHeld(c, first)) {
+          if (!first) heldBack(c, autoMove(c.autoAs, 'return', { held: false }), c.autoAs, o);
           c.backWait = null;
           return false;
         }
@@ -579,8 +739,9 @@ export function backTo(c, o = {}) {
         }
         c.autoAs = null;
         c.backWait = null;
+        c.backTried = { to: first, at: Date.now() }; // its first turn there tells whether this was a swing (carryOn)
         c.lastAnswer = first; // its own line is this one: the next answer is not said again
-        c.stop();
+        c.stop({ now: true });
         c.push({ kind: 'notice', level: 'info', text: `Back on ${o.label(first)}: it is free again.` });
         c.emit?.('record');
         backResume(c, first, ends, o);
@@ -593,7 +754,7 @@ export function backTo(c, o = {}) {
       c.carried = null;
       return false;
     }
-    if (from in unavailableProfiles() || !usableOrder().includes(from)) {
+    if (from in unavailableProfiles() || !usableOrder().includes(from) || swingHeld(c, from) || from in wallsNow() || heldBack(c, from, c.profile, o)) {
       c.backWait = null;
       return false;
     }
@@ -608,6 +769,7 @@ export function backTo(c, o = {}) {
     c.backWait = null;
     c.setProfile(from, o.label(from), { quiet: true, end: !!ends });
     c.carried = null;
+    c.backTried = { to: from, at: Date.now() };
     c.push({ kind: 'notice', level: 'info', text: `Back on ${o.label(from)}: it is free again.` });
     c.emit?.('state');
     c.emit?.('record');

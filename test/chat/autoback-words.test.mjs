@@ -41,6 +41,18 @@ test('My order says when the chat goes back: at once, or when background work ha
   assert.match(all, /When background work has ended \| The work finishes on the provider it runs on\./);
 });
 
+test('the Providers page has the switch Carry on after a restart beside the choice at a limit, saved as carryRestart', async () => {
+  const { texts } = await import('./fakedom.mjs');
+  const { restartToggle } = await import('../../web/accounts.js');
+  const picked = [];
+  const row = restartToggle(true, (v) => picked.push(v));
+  assert.match(texts(row).join(' | '), /Carry on after a restart \| A session that was working when the dashboard restarted goes on by itself\./);
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../../web/accounts.js', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('function limitBody'), src.indexOf('/** Advanced: sessions'));
+  assert.match(body, /\], choice, \(v\) => save\(\{ enabled: v === 'carry'[^\n]*\n\s*restartToggle\(auto\.carryRestart === true, \(v\) => save\(\{ carryRestart: v \}\)\),/, 'right under the two choices, shown with either');
+});
+
 test('the waiting line keeps its words; "Go back now" only while that way back waits, on the newest line only', async () => {
   globalThis.window = globalThis.window || { addEventListener() {} };
   globalThis.requestAnimationFrame ||= () => 0;

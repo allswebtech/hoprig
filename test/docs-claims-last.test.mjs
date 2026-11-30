@@ -367,7 +367,9 @@ test('PROVIDERS: Auto mode and providers billed by use, the row, and the message
   assert.ok(router.includes('which is billed by use, and "Also use pay-per-use providers" is off, so Auto mode does not use it: turn that switch on on the Providers page, or start the session again under Auto mode.'), 'a running session on a provider billed by use');
   assert.ok(read('src/launch.mjs').includes('why = [nothingUsableLine(leftOutOfOrder())'), 'a start says it');
   assert.ok(read('src/assistant/engine.mjs').includes("throw new Error(nothingUsableWhy(leftOutOfOrder()) || 'Auto mode has no order of providers yet');"), 'a chat and a run of Work get the same reason');
-  assert.ok(read('src/chat/run.mjs').includes('let env = await (chat.o.resolveEnv || providerEnv)(chat.profile);'), 'a chat asks it at its start');
+  assert.ok(read('src/chat/run.mjs').includes('let env = await (chat.o.resolveEnv || providerEnv)(chat.profile, undefined, Object.keys(pick).length ? pick : undefined);'), 'a chat asks it at its start');
+  // avoid and prefer only narrow the pick: with them unusable, the plain choice of the order (so "nothing left" stays the order's)
+  assert.ok(read('src/launch.mjs').includes('const identity = said || (skipping && !(skipping.name in limited) ? skipping : null) || autoIdentityChosen(names, profiles, limited);'), 'a narrowed pick falls back to the order');
   assert.ok(read('src/chat/chat.mjs').includes("error: `${this.engine.label} could not start: ${e.message}`"), 'a chat says it could not start');
   assert.ok(read('src/work/alone.mjs').includes("env = await env;\n    } catch (e) {\n      return { run: await settle(r, j, repos, { state: 'failed', reason: `The run did not start: ${e.message}`"), 'a run of Work whose provider cannot be used says it did not start');
   const tia = read('src/assistant/tia.mjs');
@@ -745,3 +747,37 @@ test('README: the usage-limit picture says one button in front and the other way
   assert.ok(lib.includes("h('summary.limit-more-summary', { onclick: (e) => e.stopPropagation() }, 'Other ways', icon('chevronDown', { size: 16 })),"), 'the rest under Other ways');
 });
 }
+
+test('PROVIDERS: a chat in the App moves before the limit, waits for room on the way back, and carries on after a restart', () => {
+  const own = flat(part('docs/PROVIDERS.md', 'A chat in the App at a usage limit'));
+  assert.ok(!own.includes('it never goes on by itself, you decide'), 'the 0.4.3 rule of a restart is gone');
+  // Before the limit: the reserve (src/router/rules.mjs), the line, and when it never moves (src/chat/automove.mjs wallDue).
+  assert.ok(own.includes('The reserve is 5% of the window, or twice what one reply of this conversation takes there once three replies are measured.'));
+  const rules = read('src/router/rules.mjs');
+  assert.ok(rules.includes('export const FIXED_RESERVE = 5;') && rules.includes('const MEASURED_AT = 3;'), 'the reserve');
+  assert.ok(rules.includes('const base = measured ? Math.max(2 * median(ok), FIXED_RESERVE) : FIXED_RESERVE;'), 'twice the median share, never under 5%');
+  assert.ok(rules.includes('had ${Math.round(wall.left)}% of its ${WINDOW_WORDS[wall.name]} limit left.'), 'the words of the line');
+  assert.ok(own.includes('It never happens in the middle of a turn, after you pressed Stop, or while a message of yours is queued'));
+  const move = read('src/chat/automove.mjs');
+  assert.ok(move.includes('if (c.handStop || (c.queue && c.queue.length)) return null;'), 'not after Stop, not while a message is queued');
+  assert.ok(move.includes('const COMPACT_MS = 3 * 60_000;'), 'the compact gets 3 minutes');
+  assert.ok(move.includes('Compacted on ${o.label(from)} before the move, so ${o.label(to)} starts from the shorter conversation.'));
+  // The way back: under 5% held (src/router/back.mjs returnHold), a swing held ten minutes.
+  assert.ok(read('src/router/back.mjs').includes('if (!t || t.left >= FIXED_RESERVE) return null;'), 'held under 5%');
+  assert.ok(move.includes("${h.again ? 'is signed in again but has' : 'has'} ${Math.round(h.left)}% of its window left: this chat stays on ${o.label(stay)} until ${until}."));
+  assert.ok(move.includes('const SWING_HOLD_MS = 10 * 60_000;') && move.includes('was not usable after all: this chat stays on'), 'ten minutes after a swing');
+  assert.ok(own.includes('a provider that says nothing about its cache reads "cache not reported"'));
+  assert.ok(read('src/router/moves.mjs').includes("if (!reported) segs.push('cache not reported');"));
+  assert.ok(read('web/accounts.js').includes("fold('auto-moves', 'What the last moves cost',"), 'the fold on the Providers page');
+  // After a restart (src/chat/restart.mjs, src/autoswitch.mjs carryRestart).
+  assert.ok(own.includes('**Carry on after a restart** is on (on the Providers page, beside the choice at a limit; on where Auto mode is on and on a new install)'));
+  assert.ok(read('src/autoswitch.mjs').includes("carryRestart: typeof a.carryRestart === 'boolean' ? a.carryRestart : a.enabled === true || !Object.keys(a).length,"), 'its default');
+  assert.ok(read('web/accounts.js').includes("return toggle('Carry on after a restart', on, pick,"), 'the switch');
+  const restart = read('src/chat/restart.mjs');
+  assert.ok(restart.includes('text: `The dashboard restarted at ${at}. Carrying on${under}.`'), 'the line');
+  assert.ok(restart.includes('A step that was running may already have been done: check before you repeat it.'), 'the message');
+  assert.ok(restart.includes("if (c.engine.id !== 'claude' || c.byTia || c.hers || c.paidBudget || c.restoredMark || c.handStop || was.asked) return 'old';"), 'who is not carried on');
+  assert.ok(restart.includes('const AGAIN_MS = 60_000;'), 'a second restart within a minute');
+  assert.ok(own.includes('The restart that brings 0.4.5 still shows only that line, once: the version before did not write down what was running.'));
+  assert.ok(read('src/chat/feature.mjs').includes("if (cut) sayRead(c, `The dashboard restarted at ${hh} during this turn.`);"), 'a record with only a cut gets the line of before');
+});

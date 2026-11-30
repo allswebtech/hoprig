@@ -47,11 +47,12 @@ export const ISOLATION_ENV = Object.freeze({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1'
  * without a run file or terminal of its own. Runs the profile's PRERUN (a gateway that starts on demand) first.
  * Throws with a plain message when the account cannot be used. The coding chat (src/chat) uses it as it is.
  */
-export async function providerEnv(name, base = process.env) {
+export async function providerEnv(name, base = process.env, { avoid = [], prefer = null } = {}) {
   let p;
   if (name === 'auto') {
     const { autoProfile } = await import('../launch.mjs');
-    p = await autoProfile();
+    // avoid: providers an Auto chat was moved off at their wall; prefer: where its move said it goes (automove.mjs)
+    p = await autoProfile({ avoid, prefer });
     // No provider it may use: an order whose every provider is left out (gone, not serving Claude Code, billed by use)
     // says why in the router's own words; only an empty order has no order yet.
     if (!p) {

@@ -20,6 +20,10 @@
 //                      where returnToPreferred is on (the owner asked for the first provider), else "idle".
 //   prompt             what is typed after a switch so Claude carries on with the interrupted work
 //   cooldownMinutes    how long a profile counts as "at its limit" when the reset time is not known
+//   carryRestart       "Carry on after a restart": a chat that was working when the dashboard stopped is sent on by
+//                      Hoprig once it is up again (src/chat/restart.mjs). Never picked: on where Auto mode is on, and for
+//                      a new install (no Auto mode settings yet, kept on at its first save); off keeps the one line that
+//                      says the turn was cut.
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, saveConfig } from './config.mjs';
@@ -29,6 +33,8 @@ import { listProfiles, servesTools, validName } from './profiles.mjs';
 import { billedLogin, profileUsage, providerFacts, refusedAll, speedVerdicts, stillRefused } from './routerstate.mjs';
 import { choose } from './router/choose.mjs';
 import { replaceFile } from './replacefile.mjs';
+import { KINDS, TIERS, servedTier } from './models/tiers.mjs';
+import { lastChecks } from './router/facts.mjs';
 
 export const DEFAULTS = {
   enabled: false,
@@ -73,6 +79,7 @@ export function getAutoSwitch() {
     backWhen: BACK_WHEN.includes(a.backWhen) ? a.backWhen : a.returnToPreferred === true ? 'now' : 'idle',
     prompt: typeof a.prompt === 'string' && a.prompt.trim() ? a.prompt.trim().slice(0, 500) : DEFAULTS.prompt,
     cooldownMinutes: Number.isFinite(cooldown) && cooldown >= 1 && cooldown <= 7 * 24 * 60 ? cooldown : DEFAULTS.cooldownMinutes,
+    carryRestart: typeof a.carryRestart === 'boolean' ? a.carryRestart : a.enabled === true || !Object.keys(a).length,
   };
 }
 
@@ -121,6 +128,8 @@ export function setAutoSwitch(patch) {
     if (!Number.isFinite(c) || c < 1 || c > 7 * 24 * 60) throw new Error('"cooldownMinutes" must be between 1 and 10080');
     next.cooldownMinutes = c;
   }
+  if ('carryRestart' in patch) next.carryRestart = patch.carryRestart === true;
+  else if (Object.keys(rawSettings()).length && typeof rawSettings().carryRestart !== 'boolean') delete next.carryRestart; // never picked: it keeps its default (a new install's first save keeps it on)
   const { payPerUse, ...rest } = next;
   saveConfig({ autoSwitch: chosen ? next : rest });
   return { ...rest, payPerUse: chosen ? payPerUse : orderHasPaid(rest.order) };
@@ -287,14 +296,13 @@ const localDay = (ms) => new Date(ms).toLocaleDateString('en-US', { weekday: 'sh
 const MODE_WORDS = { chooses: 'Hoprig chooses', order: 'My order' };
 
 // The facts choose() wants, from the files this computer keeps: the order, the usage figures, the limit marks, the
-// speed the router saw. Models are not read here (the tier of a model is lane E7's), so every provider counts as
-// serving every level: the sentence says why among the providers that may take work, not which model.
+// speed the router saw, and the tier each provider really serves for the work a chat or a session usually is (writing
+// code: whyModels below, src/models/tiers.mjs servedTier).
 function whyFacts(now, as) {
   const profiles = listProfiles();
   const usage = profileUsage(now);
   const limited = unavailableProfiles(now); // a refused sign-in is marked as refused below, not as a limit
   const speed = speedVerdicts(now);
-  const any = { fast: 'any', strong: 'any', strongest: 'any' };
   const providers = [];
   for (const name of as.order) {
     const p = profiles.find((x) => x.name === name);
@@ -318,7 +326,7 @@ function whyFacts(now, as) {
       atLimit: Boolean(l && l.reason !== 'auth'),
       ...(l && l.reason !== 'auth' ? { limitUntil: l.until } : {}),
       refusals5m: s && s.verdict === 'refusing' ? 3 : 0,
-      models: any,
+      models: whyModels(p),
       windows,
       ...(s && s.verdict !== 'refusing' ? { speed: { medianFirstByteMs: s.seconds * 1000, samples: 3 } } : {}),
     });
@@ -337,7 +345,7 @@ export function autoWhy({ now = Date.now(), fmtTime = localTime, fmtDay = localD
   const providers = whyFacts(now, as);
   const out = { mode: as.mode, chosen: null, sentence: '', left_out: [] };
   if (!providers.length) return out;
-  const r = choose({ now, providers, fmtTime, fmtDay }, { tier: 'fast', paidOn: as.payPerUse === true });
+  const r = choose({ now, providers, fmtTime, fmtDay }, { tier: whyKind().tier, paidOn: as.payPerUse === true });
   if (as.mode !== 'order') {
     out.left_out = r.filtered.map((f) => ({ name: f.name, reason: f.reason }));
     out.chosen = r.chosen ? r.chosen.name : r.fallback ? r.fallback.name : null;
@@ -371,6 +379,8 @@ export function autoWhy({ now = Date.now(), fmtTime = localTime, fmtDay = localD
   const skipped = before.filter((x) => x.refused).map((x) => x.name);
   const skip = skipped.length ? ` ${skipped.join(' and ')} ${skipped.length > 1 ? 'were' : 'was'} skipped: the sign-in was refused.` : '';
   out.sentence = limits.length ? `${pick.name}: next in your order; ${text} ${limits.length > 1 ? 'are' : 'is'} at ${limits.length > 1 ? 'their limits' : 'its limit'} until ${untils}.${skip}` : skipped.length ? `${pick.name}: next in your order.${skip}` : `${pick.name}: first in your order.`;
+  // A provider under the work's tier first in his order: his word, said (never a weaker model silently).
+  if (belowWork(pick)) out.sentence += ` ${orderWordLine(pick.name, KINDS.names[whyKind().tier])}`;
   return out;
 }
 
@@ -442,3 +452,18 @@ export function parseResets(text, now = Date.now()) {
   if (t <= now) t = instantOf({ y: today.y, mo: today.mo, d: today.d + 1, h, mi }, tz);
   return t;
 }
+
+// ---- the tier of the work the sentence is about (design E, E7) ----
+
+// A chat or a session is writing code most of the time: the sentence of the Providers page and of `hoprig auto status` is
+// about that kind's tier (Opus), by the model each provider really sends for it (its map and its last check).
+// Read when asked, not when the module loads (the modules of the models and of the router load each other).
+const whyKind = () => KINDS.kinds.find((k) => k.id === 'coder');
+function whyModels(p) {
+  const s = servedTier(KINDS.names[whyKind().tier].toLowerCase(), p, { check: lastChecks()[p.name] });
+  return s ? { [s.tier]: s.model } : {};
+}
+const belowWork = (p) => !Object.keys(p.models || {}).some((t) => TIERS.indexOf(t) >= TIERS.indexOf(whyKind().tier));
+
+/** My order with a provider under the work's tier first: the line that says his order is his word. */
+export const orderWordLine = (name, tierName) => `Your order puts ${name} first, though it serves no model of ${tierName} level: your order is your word.`;

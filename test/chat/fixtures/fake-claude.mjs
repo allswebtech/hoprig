@@ -49,6 +49,10 @@
 // $FAKE_CLAUDE_TITLE: generate_session_title is known: its answer (and, with persist, the ai-title line it writes) is
 // this text, "%s" in it replaced by the request's description. Without it the request is unknown, as on older versions.
 // $FAKE_CLAUDE_STUBBORN=1: it keeps running when its input ends and ignores SIGTERM (only SIGKILL ends it).
+// $FAKE_CLAUDE_STOPS: the task id of every stop_task it is sent, one line each.
+// $FAKE_CLAUDE_LINGER_MS: when its input ends it exits only that much later, its background agents still at work
+// (as the real one did after a move, fault F23); a SIGTERM ends it at once.
+// $FAKE_CLAUDE_CACHE_READ: the cache tokens each answer reports (the context's size; 2000 without it).
 // $FAKE_CLAUDE_NO_LIVE=1: model, effort and mode cannot change while it runs (the control requests are refused).
 // $FAKE_CLAUDE_NO_BYPASS=1: the settings turn bypassPermissions off: it starts in the default mode instead.
 // $FAKE_CLAUDE_EXIT_LINE=1: as Claude Code 2.1.327, a line (its cost) is appended to the transcript when it ends.
@@ -127,7 +131,7 @@ let msgs = 0;
 const assistant = (content, { parent = null, noRecord = false } = {}) => {
   if (!noRecord) record('assistant', content);
   const id = `msg_fake_${++msgs}`;
-  const line = (c) => out({ type: 'assistant', message: { id, role: 'assistant', content: c, usage: { input_tokens: 100, cache_read_input_tokens: 2000, cache_creation_input_tokens: 0, output_tokens: 20 } }, parent_tool_use_id: parent, session_id: sessionId });
+  const line = (c) => out({ type: 'assistant', message: { id, role: 'assistant', content: c, usage: { input_tokens: 100, cache_read_input_tokens: Number(process.env.FAKE_CLAUDE_CACHE_READ) || 2000, cache_creation_input_tokens: 0, output_tokens: 20 } }, parent_tool_use_id: parent, session_id: sessionId });
   if (!partial || parent) return line(content);
   const se = (event) => out({ type: 'stream_event', event, parent_tool_use_id: null, session_id: sessionId, uuid: `se${Math.random()}` });
   se({ type: 'message_start', message: { id, role: 'assistant', content: [] } });
@@ -524,6 +528,7 @@ function control(m) {
     case 'get_settings':
       return answerControl(m, { applied: { model, effort: flags.effortLevel, ultracode: flags.ultracode } });
     case 'stop_task':
+      if (process.env.FAKE_CLAUDE_STOPS) fs.appendFileSync(process.env.FAKE_CLAUDE_STOPS, `${r.task_id}\n`);
       return stopTask(r.task_id) ? answerControl(m, {}) : refuse(m, 'No such task', 'not_found');
     case 'rewind_files': {
       if (process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING !== '1') return answerControl(m, { canRewind: false, error: 'File checkpointing is not enabled' });
@@ -576,7 +581,10 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
   } else if (m.type === 'control_request') control(m);
 }).on('close', () => {
   if (process.env.FAKE_CLAUDE_EXIT_LINE && fs.existsSync(transcript)) fs.appendFileSync(transcript, JSON.stringify({ type: 'cost-state', sessionId }) + '\n');
-  if (!process.env.FAKE_CLAUDE_STUBBORN) process.exit(0);
+  if (process.env.FAKE_CLAUDE_STUBBORN) return;
+  const linger = Number(process.env.FAKE_CLAUDE_LINGER_MS) || 0;
+  if (linger) setTimeout(() => process.exit(0), linger);
+  else process.exit(0);
 });
 if (process.env.FAKE_CLAUDE_STUBBORN) {
   process.on('SIGTERM', () => {});

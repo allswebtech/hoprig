@@ -65,7 +65,7 @@ import { codexSignedIn } from '../codetools/codexsignin.mjs';
 import { findTool } from '../codetools/index.mjs';
 import { MODEL_RE, listModels, probeShapes, scrub, shapesAfterTest, testModel } from './endpoint.mjs';
 import { isSubscriptionToken, SUBSCRIPTION_TOKEN_SENTENCE, withoutSecrets } from '../secretenv.mjs';
-import { billedLogin, clearRefused } from '../routerstate.mjs';
+import { billedLogin, clearRefused, newSignIn } from '../routerstate.mjs';
 import { createLimitReader } from '../providers/readlimits.mjs';
 import { lastBackup, ownEndpoint, ownEndpointWords, ownGatewaySecret, removeOwnEndpoint, restoreBackup } from '../codetools/ownsettings.mjs';
 import { hasSetUp } from '../gateway/trouteai.mjs';
@@ -818,7 +818,7 @@ export function accountsFeature(ctx, opts = {}) {
           const prof = signinProvider(f.name);
           label = prof.label;
           writeProfile(prof.name, { ...metaOf(prof), signin: '', env: { ...prof.env, CLAUDE_CODE_OAUTH_TOKEN: token } });
-          clearRefused(prof.name);
+          newSignIn(prof.name); // the earlier sign-in's refusal, figures and wall go; the new one is read before a way back
           try { auto.clearLimited(prof.name); } catch { /* nothing recorded */ }
         } else {
           if (readProfile(f.name)) throw fail(409, `There is already a provider called "${f.name}"`);

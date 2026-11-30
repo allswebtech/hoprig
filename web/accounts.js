@@ -153,9 +153,10 @@ export const autoToast = (a, on, r = {}) =>
  * "At a limit": stop and ask (the default) or carry on with the next one (Auto mode), on the Providers page itself: the
  * two choices, how it works, the order, and Advanced. `onSaved(auto)` tells the page.
  */
-function limitBody(start, accounts, onSaved, startWhy = null) {
+function limitBody(start, accounts, onSaved, startWhy = null, startMoves = []) {
   let auto = start;
   let why = startWhy;
+  let moves = startMoves || [];
   const box = h('div.limitsheet');
   const mark = savedMark();
   const save = async (patch) => {
@@ -164,6 +165,7 @@ function limitBody(start, accounts, onSaved, startWhy = null) {
       const got = await api('/api/settings');
       auto = got.autoSwitch;
       why = got.autoWhy || null;
+      moves = got.autoMoves || [];
       onSaved(auto);
       draw(true);
     } catch (e) {
@@ -197,6 +199,7 @@ function limitBody(start, accounts, onSaved, startWhy = null) {
         { value: 'stop', title: 'Stop and ask me', sub: 'The session waits. You pick another account, or wait.' },
         { value: 'carry', title: 'Carry on with the next provider', sub: 'The work moves to the next provider in the order. This is called Auto mode.' },
       ], choice, (v) => save({ enabled: v === 'carry', ...(v === 'carry' && !rows.length ? { order: startOrder(accounts, auto.payPerUse === true) } : {}) })),
+      restartToggle(auto.carryRestart === true, (v) => save({ carryRestart: v })),
       flash ? mark : null,
       fold('auto-how', 'How it works',
         h('ul.howlist',
@@ -210,6 +213,7 @@ function limitBody(start, accounts, onSaved, startWhy = null) {
         subscriptionsNote(rows.map((n) => accounts.find((p) => p.name === n)))),
       choice === 'carry' ? [
         autoModeBlock(auto.mode, why && why.sentence, (v) => save({ mode: v })),
+        movesFold(moves),
         h('div.field-label', 'Order of providers'),
         rows.length ? list : h('p.muted', accounts.length ? 'No provider takes part yet: open a provider and turn on "Use in Auto mode".' : 'Add a provider first.'),
         toggle('Also use pay-per-use providers', auto.payPerUse === true, (v) => save({ payPerUse: v }),
@@ -232,6 +236,20 @@ export function autoModeBlock(mode, sentence, pick) {
   return h('div.modechoice',
     radioCards('auto-mode', [{ value: 'chooses', title: 'Hoprig chooses' }, { value: 'order', title: 'My order' }], mode, pick),
     sentence ? h('p.mode-why', sentence) : null);
+}
+
+/** "Carry on after a restart" (src/chat/restart.mjs): a session that was working when the dashboard restarted goes on. */
+export function restartToggle(on, pick) {
+  return toggle('Carry on after a restart', on, pick, 'A session that was working when the dashboard restarted goes on by itself.');
+}
+
+/**
+ * What the last moves of the day cost, in the server's own words (src/router/moves.mjs recentMoveLines): one fold, shut,
+ * only while there was a move today. null without one.
+ */
+export function movesFold(lines) {
+  if (!Array.isArray(lines) || !lines.length) return null;
+  return fold('auto-moves', 'What the last moves cost', h('ul.howlist.mode-moves', lines.map((l) => h('li', l))));
 }
 
 /**
@@ -419,7 +437,7 @@ function viewAccounts({ frame, sub, query }) {
     auto = settings.autoSwitch;
     // The limit rule is on the list itself, open, no press away: after the answer to who can work, because it decides
     // what the numbers on the rows mean. Wide, it is the first card of the right-hand column.
-    const limit = data.accounts.length ? panel({ id: 'at-limit', icon: 'zap', title: 'When an account reaches its limit' }, limitBody(auto, data.accounts.filter(servesClaude), () => store.refresh(), settings.autoWhy)) : null;
+    const limit = data.accounts.length ? panel({ id: 'at-limit', icon: 'zap', title: 'When an account reaches its limit' }, limitBody(auto, data.accounts.filter(servesClaude), () => store.refresh(), settings.autoWhy, settings.autoMoves)) : null;
     paint();
     fill(body,
       h('div.prov-grid',

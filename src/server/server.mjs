@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { Readable, Writable } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import * as autoswitchModule from '../autoswitch.mjs';
+import { recentMoveLines } from '../router/moves.mjs';
 import { chooseDefault, folderProviders, lastProviderIn } from '../defaultprovider.mjs';
 import { EFFORTS, MODELS, PERMISSION_MODES, cleanSessionDefaults, loadConfig, saveConfig } from '../config.mjs';
 import { ALL, BYPASS, allAllowed, bypassAllowed, gateModes, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
@@ -622,6 +623,8 @@ export function createServer(opts = {}) {
       autoSwitch: autoswitch.getAutoSwitch(),
       // Why the provider a new piece of work would get was chosen: one sentence for the Providers page (empty with no order).
       autoWhy: typeof autoswitch.autoWhy === 'function' ? autoswitch.autoWhy() : null,
+      // What the last moves of the day cost, in plain words (src/router/moves.mjs): at most three, newest first.
+      autoMoves: recentMoveLines({ arrow: ' to ', max: 3 }),
       backend: { kind: backend.kind, capabilities: backend.capabilities || {} },
       network: (() => {
         const a = server.address();
