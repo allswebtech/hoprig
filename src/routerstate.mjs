@@ -297,7 +297,9 @@ export function authGone(name, rec) {
   if (!rec) return true;
   if (rec.tag) return tagGone(name, rec);
   try {
-    return fs.statSync(path.join(profilesDir(), `${name}.env`)).mtimeMs > rec.at; // no tag (an older mark): the file is newer
+    // No tag (an older mark, or a provider with no token in its file): the file is newer. A file's time carries parts of
+    // a millisecond and the mark's does not: a file written in the mark's own millisecond is not newer.
+    return Math.floor(fs.statSync(path.join(profilesDir(), `${name}.env`)).mtimeMs) > rec.at;
   } catch {
     return false;
   }

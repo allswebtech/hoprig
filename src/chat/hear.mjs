@@ -234,6 +234,7 @@ function exited(chat, { code, why }) {
   const work = chat.tasks.work ? chat.tasks.work() : [];
   const cut = !!chat.turn; // a turn ran when it ended: its answer was cut
   chat.session = null;
+  chat.startTag = '';
   chat.autoAs = null;
   delete chat.usage.contextRaw; // a new process, a new answer
   processGone(chat, !!chat.turn);
