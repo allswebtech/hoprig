@@ -132,6 +132,9 @@ const ALIAS = { fast: 'haiku', strong: 'sonnet', strongest: 'opus', top: 'opus' 
  * code. `tiers`: the provider's picked tiers (tiers.mjs pickTiers) where known, so the model is one it has; without
  * them the bare alias (the top tier is Opus here: a provider's Fable is never assumed).
  */
+/** The kind of the table that does a role's work (runner, coder, thinker), or null where its file names its own model. */
+export const kindOf = (role) => (role.models[role.work] ? null : KIND_OF_WORK[role.work] || null);
+
 export function choiceOf(role, tiers = null) {
   if (role.models[role.work]) return role.models[role.work];
   const k = KINDS.kinds.find((x) => x.id === KIND_OF_WORK[role.work]);
@@ -147,13 +150,14 @@ const rankOf = (model) => TIERS.indexOf(tierOf({ id: model })); // -1: a name th
  * runner's fix on the coder, a coder's on the thinker), or, where that would be no higher than `from` (the thinker, a
  * role file's override above its kind, a model whose family is not known), `from`'s model one effort higher. Never a
  * lower model or effort than `from`. `own`: the model is the owner's own choice, kept; only the effort goes up.
- * → { model, effort, stepped: 'kind' | 'effort' | null } (null: nothing is higher, the same choice again).
+ * → { model, effort, stepped: 'kind' | 'effort' | null, kind? } (null: nothing is higher, the same choice again; kind:
+ * the table's kind it stepped to, with 'kind').
  */
 export function stepUp(role, from, { tiers = null, own = false } = {}) {
   const up = own ? null : kindUp(KIND_OF_WORK[role.work], tiers || ALIAS_TIERS, from.effort);
   if (up && up.stepped === 'kind' && rankOf(from.model) >= 0 && rankOf(up.model) >= 0) {
     const higher = rankOf(up.model) > rankOf(from.model) || (rankOf(up.model) === rankOf(from.model) && EFFORTS.indexOf(up.effort) > EFFORTS.indexOf(from.effort));
-    if (higher) return { model: up.model, effort: up.effort, stepped: 'kind' };
+    if (higher) return { model: up.model, effort: up.effort, stepped: 'kind', kind: up.id };
   }
   const next = EFFORTS[EFFORTS.indexOf(from.effort) + 1];
   return next ? { model: from.model, effort: next, stepped: 'effort' } : { model: from.model, effort: from.effort, stepped: null };

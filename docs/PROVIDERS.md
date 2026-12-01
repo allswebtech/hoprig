@@ -155,7 +155,11 @@ no longer in your order". A chat at rest gets no message: its process ends and o
 Kimi: Max reached its limit.". A move that could not continue says so in one line ("Could not continue under Kimi: …
 Hoprig tries again.") and is tried again by itself, three times at most while no provider's state changes. A provider whose
 sign-in was refused is skipped like one at its limit, until its token is renewed, and never takes one billed by use while
-**Also use pay-per-use providers** is off. A subscription is used only by Claude Code itself, started again as that
+**Also use pay-per-use providers** is off. A refusal counts only for the sign-in that was refused: a chat that still runs
+with the sign-in from before you signed the provider in again does not make it look signed out, and no other provider is
+asked in its place; one good answer from the provider ends the pause a refusal started. Such a chat, or a session in a
+terminal, starts again with the new sign-in by itself at its next safe moment, on the same provider ("Max was signed in
+again: this chat starts again with the new sign-in."). A subscription is used only by Claude Code itself, started again as that
 account. A chat that runs as a later provider of your order, started there or moved there, goes back to the first one by
 itself within about half a minute once that one is free again ("Back on Max: it is free again."; with **My order**,
 not with **Hoprig chooses**), never in the middle of a turn. With background work running, **Back to the first
@@ -176,12 +180,14 @@ starts under the next provider of the order that can take the work ("The next re
 prompt). The reserve is 5% of the window, or twice what one reply of this conversation takes there once three replies
 are measured. It never happens in the middle of a turn, after you pressed Stop, or while a message of yours is queued,
 and the provider it left takes no conversation back until its window resets. When the conversation is more than half of
-what the next provider can hold, Claude Code's own compact runs on the old provider first, once per limit ahead ("Compacted on
-Max before the move, so Kimi starts from the shorter conversation."); one that has not ended within 3 minutes is
+what the next provider can hold, Claude Code's own compact runs on the old provider first, once per limit ahead; it is
+Hoprig's own, never shown as your message, and the move's one line says it ("…; compacted on Max before the move, so
+Kimi starts from the shorter conversation."). One that has not ended within 3 minutes is
 stopped and the move goes on without it. The way back to the first provider (with **My order**) waits while that
 provider has less than 5% of its window left ("Max has 3% of its window left: this chat stays on Kimi until 15:00.");
 after a new sign-in its usage is read first ("Max is signed in again but has …"). A way back whose first reply fails at
-once holds the chat for ten minutes ("Max was not usable after all: this chat stays on Kimi until 14:40 at least.").
+once holds the chat for ten minutes ("Max was not usable after all: this chat stays on Kimi until 14:40 at least."),
+also across a restart of the dashboard.
 `hoprig auto status` and **What the last moves cost** on the Providers page list what the last moves cost: the tokens
 the first answer read without the cache, how soon it came, how much came from the cache next and what it cost of the
 new provider's window; a provider that says nothing about its cache reads "cache not reported".

@@ -12,7 +12,7 @@
 // - A chat that runs as Auto: the router moves a request inside a turn wherever it may; when the turn still ended at a
 //   limit, the process starts again so that Auto picks the next free account.
 import { getAutoSwitch, nextProfile, unavailableProfiles, usableOrder } from '../autoswitch.mjs';
-import { endedOnUsageLimit, usageLimitText } from './providerlimit.mjs';
+import { endedOnUsageLimit, oldSignin, usageLimitText } from './providerlimit.mjs';
 import { billedLogin, handoffSince, isHandoffText, loginSeen, routerSessions, wallsNow } from '../routerstate.mjs';
 import { countWords } from './tasks.mjs';
 import { listProfiles, ownFolder, readProfile } from '../profiles.mjs';
@@ -95,10 +95,13 @@ const killedLine = (lost, to, head = 'The limit stopped', shells = []) => {
   return [a, s].filter(Boolean).join(' ');
 };
 
-export const WHY = { auth: 'refused its sign-in', limit: 'reached its limit', signout: 'is not signed in', order: 'is no longer in your order', wall: 'was near its limit', billed: `is ${RULE_WORDS.B}` };
-const HEAD = { auth: 'The refused sign-in stopped', limit: 'The limit stopped', signout: 'The sign-out stopped', order: 'The move ended', wall: 'The move ended', billed: 'The move ended' };
+export const WHY = { signin: 'was signed in again', auth: 'refused its sign-in', limit: 'reached its limit', signout: 'is not signed in', order: 'is no longer in your order', wall: 'was near its limit', billed: `is ${RULE_WORDS.B}` };
+const HEAD = { signin: 'The new start ended', auth: 'The refused sign-in stopped', limit: 'The limit stopped', signout: 'The sign-out stopped', order: 'The move ended', wall: 'The move ended', billed: 'The move ended' };
 // What a move line says after its colon: the provider left and its reason; for R2 (back to a plan, router/rules.mjs
 // replyEnd rule 'B') the true reason: the plan has room again and the one left is billed by use (it has no window).
+// A move with a compact before it says ONE line: the move's words, then the compact's (E8), in one sentence.
+export const withCompact = (line, compact) => (compact ? `${line.replace(/\.$/, '')}; ${compact[0].toLowerCase()}${compact.slice(1)}` : line);
+
 const leftWords = (o, from, reason, why) => (why === 'billed' ? `it has room again, and ${from ? o.label(from) : 'the provider'} ${reason}` : `${from ? o.label(from) : 'The provider'} ${reason}`);
 
 // A stored sign-in (Claude Code's own folder) that Claude Code says nobody is logged in to any more.
@@ -134,6 +137,8 @@ export function moveDue(c, o = {}) {
     const auto = c.profile === (o.auto || 'auto');
     const as = auto ? c.autoAs || (c.owed && c.owed.as) || null : c.profile;
     if (!as || !(c.session || c.owed)) return null;
+    // Its process holds the sign-in from before the provider was signed in again: it starts again there, with the new one.
+    if (oldSignin(c, as)) return { kind: 'on', from: as, to: as, why: 'signin' };
     const limited = unavailableProfiles();
     const why = outWhy(as, auto, limited);
     if (!why) return o.replyEnd && c.session ? wallDue(c, as, o) : null;
@@ -187,6 +192,7 @@ function compactOn(c, o) {
     const end = (why) => {
       if (done) return;
       done = true;
+      c.ownCompact = false;
       clearTimeout(timer);
       c.off?.('turn', heard);
       resolve(why);
@@ -210,8 +216,9 @@ function compactOn(c, o) {
     }, o.compactMs ?? COMPACT_MS);
     timer.unref?.();
     c.on('turn', heard);
+    c.ownCompact = true; // its "compacted" is Hoprig's (hear.mjs): the move's one line says it
     Promise.resolve()
-      .then(() => o.send(c, '/compact'))
+      .then(() => o.send(c, '/compact', { by: 'hoprig' }))
       .then((r) => {
         if (r && r.id) own = r.id;
         if (r && r.queued === false && !c.session && !c.starting) end('the coding tool did not start');
@@ -414,7 +421,7 @@ export function noteAnswer(c, ev, o = {}) {
       line = `Answered by ${o.label(who)}${paid}${m ? `: ${o.label(m)} ${refusedReason(limited, m)}` : ''}.`;
     }
     else return false; // the first answer seen: nothing changed
-    c.push({ kind: 'notice', level: 'info', text: line });
+    c.push({ kind: 'notice', level: 'info', text: withCompact(line, pend && pend.compact) });
     c.emit?.('record');
     return true;
   } catch {
@@ -583,6 +590,9 @@ export async function carryOn(c, ev, o = {}) {
     const from = on ? due.from : auto ? usableOrder().filter((n) => limited[n]).sort((a, b) => limited[b].at - limited[a].at)[0] : c.profile;
     const reason = on ? due.reason || WHY[due.why] : refusedReason(limited, from, c.limit && c.limit.error === 'auth');
     const wall = on && (due.why === 'wall' || due.why === 'billed'); // a move at a reply end (R1 or R2): the old one still serves
+    const again = on && due.why === 'signin'; // the same provider, signed in again: the process starts again, nothing moves
+    const againLine = again ? `${o.label(to)} was signed in again: this chat starts again with the new sign-in.` : '';
+    if (again) c.limit = null; // a refusal of the old sign-in is over with it
     // E8, once the move is decided and before the old process stops. Near the wall (it still serves): its own /compact
     // there first, then the move. Out already (a limit, a refused sign-in): no compact can run there; said with the move.
     let compactLine = '';
@@ -601,17 +611,16 @@ export async function carryOn(c, ev, o = {}) {
     if (on && auto) c.autoTo = to; // …and goes where this line says, while that one is usable (run.mjs, launch.mjs)
     if (!owes) {
       // At rest, nothing owed (a look saw the provider out): the idle process ends, no prompt; the next message goes on there.
-      if (auto) {
+      if (auto || again) {
         c.stop({ now: true });
-        c.lastAnswer = to;
+        if (auto) c.lastAnswer = to;
       } else {
         const was = c.carried ? c.carried.from : c.profile;
         c.setProfile(to, o.label(to), { quiet: true });
         c.carried = { from: was };
         c.emit?.('state');
       }
-      c.push({ kind: 'notice', level: 'info', text: `The next reply goes to ${o.label(to)}: ${leftWords(o, from, reason, due && due.why)}.` });
-      if (compactLine) c.push({ kind: 'notice', level: 'info', text: compactLine });
+      c.push({ kind: 'notice', level: 'info', text: withCompact(againLine || `The next reply goes to ${o.label(to)}: ${leftWords(o, from, reason, due && due.why)}.`, compactLine) });
       c.emit?.('record');
       return true;
     }
@@ -637,7 +646,7 @@ export async function carryOn(c, ev, o = {}) {
     // refused one onto a provider billed by use inside the turn); a chat on one provider is served by the one it moved to.
     let took = to;
     let known = false;
-    if (auto && c.conversationId) {
+    if (auto && c.conversationId && !again) {
       const sv = routerSessions()[c.conversationId];
       if (sv && sv.profile !== from && sv.profile !== o.auto && usableOrder().includes(sv.profile) && sv.at >= ((c.limit && c.limit.at) || 0) - 120_000) {
         took = sv.profile;
@@ -646,12 +655,12 @@ export async function carryOn(c, ev, o = {}) {
     }
     // One plain line with its reason: where the work really went (billed by use said), and why the provider before it was left.
     const when = o.looked ? '' : ' at the end of this reply';
-    const line = o.timed ? `${o.label(took)}${billed(took) ? ' (billed by use)' : ''} is free again: carried on.` : `Moved to ${o.label(took)}${billed(took) ? ' (billed by use)' : ''}${when}: ${leftWords(o, from, reason, on && due.why)}.`;
+    const line = again ? againLine : o.timed ? `${o.label(took)}${billed(took) ? ' (billed by use)' : ''} is free again: carried on.` : `Moved to ${o.label(took)}${billed(took) ? ' (billed by use)' : ''}${when}: ${leftWords(o, from, reason, on && due.why)}.`;
     // An Auto chat whose answer is not there yet: the router may still pass a provider that refuses and serve a key, so the
     // line is written when the continue has been answered (noteAnswer), with the name of who really answered.
-    const later = auto && !known && !!c.conversationId;
-    c.pendingMove = later ? { from: from || null, to, reason, why: on ? due.why : null, at: Date.now(), timed: o.timed === true, looked: o.looked === true } : null; // a move replaces an older one that was never answered
-    if (auto) {
+    const later = auto && !known && !again && !!c.conversationId;
+    c.pendingMove = later ? { from: from || null, to, reason, why: on ? due.why : null, at: Date.now(), timed: o.timed === true, looked: o.looked === true, ...(compactLine ? { compact: compactLine } : {}) } : null; // a move replaces an older one that was never answered
+    if (auto || again) {
       c.stop({ now: true });
     } else {
       const was = c.carried ? c.carried.from : c.profile;
@@ -660,7 +669,7 @@ export async function carryOn(c, ev, o = {}) {
       c.emit?.('state');
     }
     if (!later) {
-      c.push({ kind: 'notice', level: 'info', text: line });
+      c.push({ kind: 'notice', level: 'info', text: withCompact(line, compactLine) });
       if (auto) c.lastAnswer = took;
     }
     c.emit?.('record');
@@ -670,11 +679,11 @@ export async function carryOn(c, ev, o = {}) {
     if (tried && from && tried.to === from && Date.now() - tried.at < SWING_FAIL_MS && !((c.lastGoodAt || 0) >= tried.at)) {
       c.swing = { to: from, at: Date.now() };
       c.push({ kind: 'notice', level: 'info', text: `${o.label(from)} was not usable after all: this chat stays on ${o.label(took)} until ${clock(c.swing.at + SWING_HOLD_MS)} at least.` });
+      c.emit?.('record'); // kept with the chat: a restart within the hold keeps it (chat.mjs)
     }
     c.backTried = null;
-    if (compactLine) c.push({ kind: 'notice', level: 'info', text: compactLine });
     if (lost.length || shells.length) c.push({ kind: 'notice', level: 'info', text: killedLine(lost, o.label(took), on ? HEAD[due.why] : HEAD.limit, shells) });
-    const went = await sendOn(c, promptOf(as.prompt, lost, shells, on && (due.why === 'order' || wall) ? HEAD.order : HEAD.limit), { as: from, lost, shells, queue: carry }, took, o);
+    const went = await sendOn(c, promptOf(as.prompt, lost, shells, again ? HEAD.signin : on && (due.why === 'order' || wall) ? HEAD.order : HEAD.limit), { as: from, lost, shells, queue: carry }, took, o);
     if (went) for (const q of carry) await (o.resend ? o.resend(c, q) : o.send(c, q.text));
     return went;
   } catch {

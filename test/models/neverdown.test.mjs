@@ -1,12 +1,13 @@
 // Never down: no start path of the product picks a lower model or effort than the table's kind (src/models/kinds.json)
 // for a start, a retry or a fallback without the line that says it. Walked over every caller of the table: Lead model's
 // helpers (tiers.mjs pickTiers, agentsFor, costLine, leadWords; parts on other providers take the same tiers), Work
-// missions' run and fix (roles.mjs choiceOf, stepUp), Tia's start (worktool.mjs choiceForKind, choiceAfterBack,
+// missions' run and fix (roles.mjs choiceOf, stepUp, on the provider's served tiers as the engine reads them, with the
+// task line's words), Tia's start (worktool.mjs choiceForKind, choiceAfterBack,
 // lowerWords), and the step itself (kindUp), on lists that have every tier, lack some, or hold only one model.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { choiceAfterBack, choiceForKind, lowerWords } from '../../src/assistant/worktool.mjs';
-import { choiceOf, loadRoles, stepUp } from '../../src/mission/roles.mjs';
+import { choiceAfterBack, choiceForKind, lowerKindWords, lowerWords, noClaudeWords, servedTiers } from '../../src/assistant/worktool.mjs';
+import { choiceOf, kindOf, loadRoles, stepUp } from '../../src/mission/roles.mjs';
 import { KINDS, TIERS, agentsFor, costLine, effortFor, kindUp, leadWords, pickTiers, tierOf } from '../../src/models/tiers.mjs';
 
 const EFF = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -104,6 +105,58 @@ test('Tia: her start on the kind\'s tier, lower only with the card line; a sent-
         assert.ok(rank(r.model) > rank(pick.model) || (rank(r.model) === rank(pick.model) && EFF.indexOf(r.effort) >= EFF.indexOf(pick.effort)), `${name}/${kind} after ${last.model}: below her kind`);
         assert.ok(rank(r.model) > rank(last.model) || (rank(r.model) === rank(last.model) && EFF.indexOf(r.effort) >= EFF.indexOf(last.effort)), `${name}/${kind} after ${last.model}: below the run sent back`);
       }
+    }
+  }
+});
+
+test('Work missions\' start paths: on the served tiers the engine reads, a run or a stepped fix lower than its kind only with the task line', () => {
+  const roles = loadRoles();
+  const LISTS2 = { ...LISTS, bareFable: ['haiku', 'sonnet', 'opus', 'fable'], fallback: ['opus', 'sonnet', 'haiku'] };
+  // Auto's rule on the same lists (tiers.mjs servedTier): a provider whose map sends Fable to Opus, one whose last check
+  // refused Fable, one whose map sends every Claude name to another company's model (below every Claude tier).
+  const prof = (models) => ({ name: 'p', kind: 'api', models, env: {} });
+  const refusedFable = { rows: [{ asks: 'claude-fable-5', also: ['claude-fable-5', 'fable'], sends: 'claude-fable-5', verdict: 'refused' }] };
+  const CASES = [];
+  for (const [name, ids] of Object.entries(LISTS2)) {
+    CASES.push([name, ids, null, null, ids]);
+    const noTop = ids.filter((id) => rank(id) !== TIERS.indexOf('top'));
+    CASES.push([`${name}+fableMapped`, ids, prof('claude-fable-*=claude-opus-5-5,fable=claude-opus-5-5'), null, noTop]);
+    CASES.push([`${name}+fableRefused`, ids, null, refusedFable, noTop]);
+    CASES.push([`${name}+allRefused`, ids, null, { rows: [...ids, 'haiku', 'sonnet', 'opus', 'fable'].map((id) => ({ asks: id, also: [id], sends: id, verdict: 'refused' })) }, []]);
+    CASES.push([`${name}+otherCompany`, ids, prof('claude-*=some-other-model,haiku=some-other-model,sonnet=some-other-model,opus=some-other-model,fable=some-other-model'), null, []]);
+  }
+  for (const [name, listed, profile, check, ids] of CASES) {
+    // The engine's own way (engine.mjs tiersOf): worktool.mjs servedTiers on the provider's ids, as Tia's start reads them,
+    // each model by Auto's rule; `ids`: what the provider really serves at its own tier.
+    const tiers = servedTiers(listed, profile, check);
+    if (!ids.length) {
+      assert.equal(tiers.missing, true, `${name}: nothing of a Claude tier is served, the engine reads no tiers`);
+      // The engine's start then runs on the bare names (no tiers), never silently: the task line says what it runs on.
+      for (const role of roles.values()) {
+        const run = choiceOf(role);
+        for (const c of [run, stepUp(role, run)]) {
+          // Where the map tells no other model (every name refused by its check): the Claude name it is sent for.
+          const runsOn = check ? `the model this provider sends for ${KINDS.names[tierOf({ id: c.model })]}` : `some-other-model at ${c.effort}`;
+          assert.equal(noClaudeWords(c, listed, profile, check), `No Claude model is served here: this runs on ${runsOn}`, `${name}/${role.name}`);
+        }
+      }
+      continue;
+    }
+    for (const role of roles.values()) assert.equal(noClaudeWords(choiceOf(role, tiers), listed, profile, check), null, `${name}/${role.name}: a Claude tier is served, no such line`);
+    for (const role of roles.values()) {
+      const run = choiceOf(role, tiers);
+      const up = stepUp(role, run, { tiers });
+      for (const [kindId, c] of [[kindOf(role), run], [up.stepped === 'kind' ? up.kind : null, up]]) {
+        if (!kindId) continue;
+        const k = KINDS.kinds.find((x) => x.id === kindId);
+        const words = lowerKindWords(kindId, c);
+        if (rank(c.model) < TIERS.indexOf(k.tier)) {
+          assert.ok(!ids.some((id) => rank(id) >= TIERS.indexOf(k.tier)), `${name}/${role.name}/${kindId}: lower although a model that high is served`);
+          assert.equal(words, `${KINDS.names[k.tier]} is not served here: this runs on ${KINDS.names[tierOf({ id: c.model })]} at ${c.effort}`, `${name}/${role.name}/${kindId}`);
+        } else assert.equal(words, null, `${name}/${role.name}/${kindId}: no line when the model is not lower`);
+      }
+      // The top model is reached where it is served: a coder's stepped fix runs on Fable.
+      if (role.work === 'code' && ids.some((id) => rank(id) === TIERS.indexOf('top'))) assert.equal(rank(up.model), TIERS.indexOf('top'), `${name}/${role.name}: Fable is served, the stepped fix reaches it`);
     }
   }
 });

@@ -202,7 +202,7 @@ const fakeAddresses = () => {
   return {
     calls,
     kick: (w) => calls.kick.push(w),
-    view: (w) => (/^localhost/.test(w.host) ? { kind: 'computer', address: `http://127.0.0.1:${w.s.port}/`, open: `http://127.0.0.1:${w.s.port}/`, need: null, note: null, making: false } : { kind: 'domain', address: null, open: null, need: { kind: 'setup-domain', words: 'Previews on example.com are not set up yet.', press: 'Set up previews on example.com' }, note: null, making: false }),
+    view: (w) => (/^localhost/.test(w.host) ? { kind: 'computer', address: 'http://127.0.0.1:8830/', open: '/preview/go/p1-l', need: null, note: null, making: false } : { kind: 'domain', address: null, open: null, need: { kind: 'setup-domain', words: 'Previews on example.com are not set up yet.', press: 'Set up previews on example.com' }, note: null, making: false }),
     act: async (w) => { calls.act.push(w); return w.action === 'random' ? { ok: false, error: 'No tunnel.' } : { ok: true }; },
   };
 };
@@ -213,8 +213,8 @@ test('with addresses, the state carries the address, how to open it and what is 
   await call(f, 'POST', '/api/preview/start', { chat: 'c1', command: ['node', 'site.mjs'] });
   const here = await call(f, 'GET', '/api/preview?chat=c1', null, 'localhost:7433');
   assert.equal(here.kind, 'computer');
-  assert.equal(here.address, 'http://127.0.0.1:5100/');
-  assert.equal(here.open, here.address);
+  assert.equal(here.address, 'http://127.0.0.1:8830/');
+  assert.equal(here.open, '/preview/go/p1-l');
   const far = await call(f, 'GET', '/api/preview?chat=c1', null, 'hop.example.com');
   assert.equal(far.kind, 'domain');
   assert.equal(far.address, null);
@@ -242,6 +242,53 @@ test('the address route runs one press for the chat\'s project, from the host th
 test('the address route refuses when the preview is not running', async () => {
   const f = mk({ addresses: fakeAddresses() });
   await assert.rejects(() => call(f, 'POST', '/api/preview/address', { chat: 'c1', action: 'random' }), (e) => e.status === 409);
+});
+
+test('the state says whether the pane beside the chat can show the running site, read once from its first page', async () => {
+  const asked = [];
+  let headers = { 'content-security-policy': "frame-ancestors 'none'" };
+  const f = mk({ addresses: fakeAddresses(), pageOrigin: (r) => `http://${r.headers.host}`, frameHeaders: async (port) => (asked.push(port), headers) });
+  const before = await call(f, 'GET', '/api/preview?chat=c1', null, 'localhost:7433');
+  assert.equal(before.frame, null, 'nothing runs: nothing is asked');
+  assert.deepEqual(asked, []);
+  await call(f, 'POST', '/api/preview/start', { chat: 'c1', command: ['node', 'site.mjs'] });
+  const here = await call(f, 'GET', '/api/preview?chat=c1', null, 'localhost:7433');
+  assert.equal(here.frame, 'refused', 'the app\'s own frame-ancestors counts, also on the local way through the proxy');
+  assert.deepEqual(asked, [5100]);
+  headers = {};
+  assert.equal((await call(f, 'GET', '/api/preview?chat=c1', null, 'localhost:7433')).frame, 'refused', 'kept a while: the pane asks every few seconds');
+  assert.deepEqual(asked, [5100]);
+  const far = await call(f, 'GET', '/api/preview?chat=c1', null, 'hop.example.com');
+  assert.equal(far.frame, null, 'no address to open yet: nothing to frame');
+  // Nothing answering is unknown, not refused: the pane tries the frame.
+  const g = mk({ addresses: fakeAddresses(), frameHeaders: async () => null });
+  await call(g, 'POST', '/api/preview/start', { chat: 'c1', command: ['node', 'site.mjs'] });
+  assert.equal((await call(g, 'GET', '/api/preview?chat=c1', null, 'localhost:7433')).frame, null);
+  const h = mk({ addresses: fakeAddresses(), frameHeaders: async () => ({}) });
+  await call(h, 'POST', '/api/preview/start', { chat: 'c1', command: ['node', 'site.mjs'] });
+  assert.equal((await call(h, 'GET', '/api/preview?chat=c1', null, 'localhost:7433')).frame, 'allowed');
+});
+
+test('the proxy knows a preview from the PRESS: the address part is told the port while it still starts', async () => {
+  const ad = fakeAddresses();
+  const starting = { state: () => ({ id: 'p1', state: 'starting', port: 5100, command: ['flutter', 'run'], guess: null, needCommand: false, reason: null, tail: [] }), portOf: () => null, async start() {}, async stop() {} };
+  const f = mk({ addresses: ad, previews: starting });
+  await call(f, 'GET', '/api/preview?chat=c1', null, 'localhost:7433');
+  assert.equal(ad.calls.kick.at(-1).s.state, 'starting');
+  assert.equal(ad.calls.kick.at(-1).s.port, 5100, 'not the running-only port: the entry (and its waiting page) is made at once');
+});
+
+test('the Check goes in through the proxy\'s local address with a ticket of its own; the dev server\'s port only for the first knock', async () => {
+  const ad = { ...fakeAddresses(), checkAddress: async (w) => ({ address: `http://${/^localhost/.test(w.host) ? '127.0.0.1' : 'localhost'}:8830/`, enter: 'http://127.0.0.1:8830/__hoprig/enter?t=one', asked: w }) };
+  const seen = [];
+  const look = async (address, o) => (seen.push({ address, o }), { reached: true, problems: [], sizes: ['phone'], pictures: [] });
+  const f = mk({ addresses: ad, look });
+  await call(f, 'POST', '/api/preview/start', { chat: 'c1', command: ['node', 'site.mjs'] });
+  await call(f, 'POST', '/api/preview/check', { chat: 'c1' }, 'localhost:7433');
+  assert.equal(seen[0].address, 'http://127.0.0.1:8830/');
+  assert.equal(seen[0].o.enter, 'http://127.0.0.1:8830/__hoprig/enter?t=one');
+  assert.equal(seen[0].o.probe, 'http://localhost:5100/', 'its first knock asks the dev server under the Host the proxy gives it');
+  await f.close();
 });
 
 test('the Check also says the project rows of hoprig check: site faults over the preview are problems, a tool waiting for his yes a note', async () => {

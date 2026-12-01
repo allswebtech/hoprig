@@ -39,7 +39,7 @@ import { FIXED_RESERVE, replyEnd, waitInstead, waitWords, wallOf } from './route
 import { createConversations, decide, isTurnStart, isWarm, markLifeMs, recordOf } from './router/sticky.mjs';
 import { applyStep, createMendMemory, ERROR_TEXT_MAX, mendsFor, STEPS, tooLongWords } from './router/mend.mjs';
 import { createMoveBook, tightest } from './router/moves.mjs';
-import { billedLogin, clearRefused, handoffMessage, noteRefused, noteSpeed, noteWall, profileUsage, wallsNow, routerAddress, routerSessions, routerSpeed, saveProfileUsage, saveRouterSessions, saveRouterSpeed, speedVerdict, usageFromHeaders } from './routerstate.mjs';
+import { billedLogin, clearRefused, fileTag, handoffMessage, noteRefused, tokenTag, noteSpeed, noteWall, profileUsage, wallsNow, routerAddress, routerSessions, routerSpeed, saveProfileUsage, saveRouterSessions, saveRouterSpeed, speedVerdict, usageFromHeaders } from './routerstate.mjs';
 import { isSubscriptionToken } from './secretenv.mjs';
 import { renewRouterKey } from './hubprov/rows.mjs';
 
@@ -700,18 +700,28 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       const mendNote = applied.length ? `~${applied.join(',')}` : '';
       const verdict = routed ? judge(answer.status, answer.headers) : { next: false, mark: null };
       if (routed) noteUsage(profile, answer.headers, Boolean(probeAs));
-      tried.push(`${profile.name}:${answer.status}${mendNote}`);
-      if (verdict.mark && !(probeAs && verdict.mark.reason !== 'rate_limit')) markLimited(profile.name, verdict.mark); // a read learns a limit, never a ten-minute pause
+      // A subscription's own process sends its token itself: the one it started with. A refusal of a token that is no longer
+      // the one in its file (signed in again since) is a fact about that process, not about the provider: nothing is marked.
+      const carried = profile.name === identity.name && profile.kind === 'subscription' ? tokenTag(inputs.headers.authorization) : '';
+      const current = carried ? fileTag(profile.name) : '';
+      const oldSignin = !!(carried && current && carried !== current);
+      const authAnswer = answer.status === 401 || answer.status === 403;
+      tried.push(`${profile.name}:${answer.status}${mendNote}${oldSignin && authAnswer ? ' old sign-in' : ''}`); // an old sign-in: the process needs a new start, the provider is fine
+      if (verdict.mark && !(probeAs && verdict.mark.reason !== 'rate_limit') && !(oldSignin && authAnswer)) markLimited(profile.name, carried ? { ...verdict.mark, tag: carried } : verdict.mark); // a read learns a limit, never a ten-minute pause
       // A refused sign-in is kept as that (the mark above is only a pause); a good answer takes the refusal away.
-      if (routed && (answer.status === 401 || answer.status === 403)) noteRefused(profile.name, `Claude answered ${answer.status}`);
-      else if (routed && answer.status >= 200 && answer.status < 300) {
+      if (routed && authAnswer) {
+        if (!oldSignin) noteRefused(profile.name, `Claude answered ${answer.status}`, undefined, carried || undefined);
+      } else if (routed && answer.status >= 200 && answer.status < 300 && !oldSignin) {
         clearRefused(profile.name);
-        // A read that was answered proves the sign-in works: the ten-minute pause of an earlier refusal goes too.
-        if (probeAs && limitedProfiles()[profile.name]?.reason === 'auth') clearLimited(profile.name);
+        // A good answer proves the sign-in works: the ten-minute pause of an earlier refusal goes too (only that one:
+        // a mark of a real limit stays, whatever let this request through).
+        if (limitedProfiles()[profile.name]?.reason === 'auth') clearLimited(profile.name);
       }
       if (timed && (answer.status === 429 || answer.status === 529)) noteAnswer(profile, { refused: true });
       if (routed && !probeAs && answer.status === 429 && !verdict.mark) bursts.set(profile.name, clock() + BURST_MS);
-      if (verdict.next) {
+      // An old sign-in's refusal goes back to its process as it is: that process starts again with the new sign-in, and no
+      // other provider is asked for it (the provider is fine; only the process is behind).
+      if (verdict.next && !(oldSignin && authAnswer)) {
         // Keep the refusal: if nobody else can answer, Claude Code gets the first one (the preferred account's).
         const refused = { status: answer.status, headers: answer.headers, body: await collect(answer.res, ERROR_BODY_MAX) };
         held = held || refused;

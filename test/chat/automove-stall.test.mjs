@@ -427,7 +427,10 @@ test('back to Max fails at once: forward once, no second back until a newer fact
   Object.assign(c, { session: {}, autoAs: 'sub' }); // the next start runs as Max, which fails at once
   A.markLimited('sub', { until: Date.now() + 3600_000, reason: 'auth' });
   Object.assign(c, { lastEnd: 'limit', limit: { at: Date.now(), error: 'auth', text: 'Failed to authenticate' } });
+  const kept = [];
+  c.on('record', () => kept.push(c.swing ? c.swing.to : null));
   assert.equal(await M.carryOn(c, { ok: false }, o(sent)), true, 'forward 1');
+  assert.equal(kept.at(-1), 'sub', 'the hold is written to the chat\'s record when it is set');
   Object.assign(c, { session: {}, autoAs: 'sub2', lastEnd: 'ok', limit: null });
   for (let i = 0; i < 3; i++) {
     assert.equal(M.backTo(c, o(sent)), false);

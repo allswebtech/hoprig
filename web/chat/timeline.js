@@ -238,6 +238,8 @@ export function createTimeline(o) {
   function draw(ev, at) {
     switch (ev.kind) {
       case 'user': {
+        // Hoprig's own compact before a move (by: 'hoprig'): never a bubble of the person's; the move's one line says it.
+        if (ev.by === 'hoprig') return null;
         const g = group(at);
         const { text, files } = ownMessageView(ev.text, Array.isArray(ev.attachments) ? ev.attachments : []);
         const fold = startFold(text);
@@ -374,6 +376,7 @@ export function createTimeline(o) {
         }
       case 'session-changed':
         at.group = null;
+        if (ev.by === 'hoprig') return null; // Hoprig's compact: said in the move's one line
         return add(at.root, h('div.chat-item.chat-divider', h('span', ev.reason === 'compact' ? `Conversation compacted: ${who()} goes on from a summary` : ev.reason === 'clear' ? 'Conversation cleared' : ev.reason === 'fork' ? 'Rewound to here' : 'A new conversation')));
       case 'part-ask': {
         // "Use other providers": a part on a provider billed by use waits for the owner's yes (src/models/partdoor.mjs).

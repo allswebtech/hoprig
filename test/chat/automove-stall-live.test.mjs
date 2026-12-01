@@ -159,9 +159,11 @@ test('the live wall: a reply ends on Max near its wall: compacted there, moved t
   used('sub2', 20);
   const c = await f.open({ dir: d.proj, profile: 'auto', text: 'hello' });
   await until('the compact sent by Hoprig', async () => (await events(c.id)).some((e) => e.kind === 'user' && e.text === '/compact'));
-  await until('the move line', async () => (await events(c.id)).some((e) => e.kind === 'notice' && e.text === 'The next reply goes to Max 2: Max had 3% of its 5-hour limit left.'));
+  assert.ok((await events(c.id)).filter((e) => e.kind === 'user' && e.text === '/compact').every((e) => e.by === 'hoprig'), 'shown as Hoprig\'s, never the person\'s');
+  const ONE = 'The next reply goes to Max 2: Max had 3% of its 5-hour limit left; compacted on Max before the move, so Max 2 starts from the shorter conversation.';
+  await until('the move line', async () => (await events(c.id)).some((e) => e.kind === 'notice' && e.text === ONE));
   const notices = (await events(c.id)).filter((e) => e.kind === 'notice').map((e) => e.text);
-  assert.ok(notices.includes('Compacted on Max before the move, so Max 2 starts from the shorter conversation.'), notices.join(' | '));
+  assert.equal(notices.filter((n) => /Max 2|compact/i.test(n)).length, 1, `one line for the move: ${notices.join(' | ')}`);
   assert.ok(R.wallsNow().sub, 'the wall is kept');
   assert.deepEqual(d.starts, ['sub'], 'nothing more started: the reply had ended');
   await d.route('POST', `/api/chats/${c.id}/send`, { body: { text: 'again' } });

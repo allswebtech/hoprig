@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { profilesDir } from '../paths.mjs';
 import { clearLimited, limitedProfiles, markLimited, parseResets } from '../autoswitch.mjs';
-import { clearRefused, handoffSince, noteRefused, refusedOf } from '../routerstate.mjs';
+import { clearRefused, fileTag, handoffSince, noteRefused, refusedOf } from '../routerstate.mjs';
 import { detectLimit } from '../server/limits.mjs';
 
 /**
@@ -50,6 +50,7 @@ export function limitMark(c, ev, o = {}) {
     const text = (c.limit && c.limit.text) || '';
     const refused = refusedWindows(c);
     if (c.lastEnd === 'limit' && c.limit?.error === 'auth') {
+      if (oldSignin(c, c.profile)) return; // its process holds the token from before a new sign-in: it starts again (automove.mjs)
       // Claude refused this provider's sign-in: every chooser skips it until its token is renewed (routerstate.mjs).
       noteRefused(c.profile, text);
       o.poke?.();
@@ -64,6 +65,13 @@ export function limitMark(c, ev, o = {}) {
   } catch {
     /* a state folder that cannot be written does not break the chat */
   }
+}
+
+/** Chat `c`'s process runs as subscription `as` with an older sign-in than the one in its file now (by short hash). */
+export function oldSignin(c, as) {
+  if (!c || !c.session || !c.startTag || !as) return false;
+  const now = fileTag(as);
+  return !!now && now !== c.startTag;
 }
 
 /** The provider's file (its token) was written after this chat's process started: the process still holds the old one. */

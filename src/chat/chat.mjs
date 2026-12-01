@@ -53,6 +53,8 @@ export class Chat extends Timeline {
     this.working = o.working && typeof o.working === 'object' && Number.isFinite(o.working.at) ? o.working : null;
     this.handStop = o.handStop === true;
     this.restartCarried = Number.isFinite(o.restartCarried) ? o.restartCarried : null;
+    // The swing guard (automove.mjs swingHeld): kept in the record, so a restart within its ten minutes keeps it.
+    this.swing = o.swing && typeof o.swing === 'object' && typeof o.swing.to === 'string' && Number.isFinite(o.swing.at) ? { to: o.swing.to, at: o.swing.at } : null;
     this.limitWait = o.limitWait && typeof o.limitWait === 'object' && Number.isFinite(o.limitWait.until) ? { until: o.limitWait.until } : null; // waiting for a provider to be free (automove.mjs)
     // A rewind to an earlier message: { from (the old conversation), at (the message it goes on after; null: from
     // the start), messageId (the owner's message it went back to) }, until the new conversation has its own file.
@@ -241,7 +243,7 @@ export class Chat extends Timeline {
    * turn), else held here until the turn ends. m: { images: [{ mime, data }], attachments: [{ type, name, mime }] }
    * → { id, queued }.
    */
-  async send(text, { images = [], attachments = [], clientId } = {}) {
+  async send(text, { images = [], attachments = [], clientId, by } = {}) {
     if (this.closed) throw fail(409, 'this chat is closed');
     clearTimeout(this.idleTimer);
     // A terminal may have gone on with the conversation meanwhile: read it first, so the page shows it all.
@@ -254,7 +256,8 @@ export class Chat extends Timeline {
     }
     if (!this.title) this.title = oneLine(text, 80);
     this.handsOffRow = 0; // a message of the owner's: work between Hands-off's answers
-    const msg = { id: crypto.randomUUID(), text, images, attachments, ...(clientId ? { clientId } : {}) };
+    // by: 'hoprig' for Hoprig's own message (its compact before a move): the page shows it as Hoprig's, never the person's.
+    const msg = { id: crypto.randomUUID(), text, images, attachments, ...(clientId ? { clientId } : {}), ...(by === 'hoprig' ? { by } : {}) };
     if (this.turn) {
       this.queue.add(msg, this.engine.capabilities.queue ? this.session : null);
       return { id: msg.id, queued: true };
@@ -283,7 +286,7 @@ export class Chat extends Timeline {
   #begin(msg) {
     this.turn = { messageId: msg.id, auto: false, at: Date.now() };
     this.shown.add(msg.id);
-    this.push({ kind: 'user', text: msg.text, attachments: msg.attachments, messageId: msg.id, ...(msg.clientId ? { clientId: msg.clientId } : {}) });
+    this.push({ kind: 'user', text: msg.text, attachments: msg.attachments, messageId: msg.id, ...(msg.clientId ? { clientId: msg.clientId } : {}), ...(msg.by ? { by: msg.by } : {}) });
     this.changed();
   }
 
@@ -605,7 +608,7 @@ export class Chat extends Timeline {
       cwd: this.cwd, profile: this.profile, model: this.model, effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
       ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}),
       title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
-      ...(this.cut ? { cut: this.cut } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
+      ...(this.cut ? { cut: this.cut } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
       ...(this.hers ? { hers: true } : {}), ...(this.paidBudget ? { paidBudget: true } : {}), ...(this.handsOff ? { handsOff: this.handsOff } : {}), ...(this.handsOffStop ? { handsOffStop: this.handsOffStop } : {}),
       ...(this.handsOffRow ? { handsOffRow: this.handsOffRow } : {}), ...(this.handsOffTimes.length ? { handsOffTimes: this.handsOffTimes } : {}),
     };

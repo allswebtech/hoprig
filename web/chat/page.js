@@ -27,6 +27,7 @@ import { chooseRewind, historySheet, rewindSheet } from './sheets.js';
 import { deleteNow, pickToDelete, trashSheet } from './deletes.js';
 import { createLiveLine } from './statusline.js';
 import { createTermPane } from './termpane.js';
+import { createPreviewPane } from './previewpane.js';
 import { follow } from './stream.js';
 import { createTimeline } from './timeline.js';
 import { opensAsChat } from './start.js';
@@ -230,7 +231,13 @@ function viewChat({ sub }) {
       header.paintSide();
     },
   };
-  const header = createHeader({ A, way: inWindow === null ? null : way, act, view, rail: railCtl, side: sideCtl, preview: { id, put: (t) => composer.putBack(t) } });
+  // The running preview beside the chat on a wide screen (previewpane.js): the diff pane's place; one of the two at a time.
+  const panesOpen = () => wrap.classList.toggle('chat-diff-open', diffPane.isOpen() || pvPane.isOpen());
+  const pvPane = createPreviewPane({ id, put: (t) => composer.putBack(t), onToggle: (on) => {
+    if (on) diffPane.close();
+    panesOpen();
+  } });
+  const header = createHeader({ A, way: inWindow === null ? null : way, act, view, rail: railCtl, side: sideCtl, preview: { id, put: (t) => composer.putBack(t), pane: pvPane } });
   const notes = h('div.chat-notes'); // a terminal runs it, a limit
   const conn = h('div.chat-conn'); // the connection
   const scroll = h('div.chat-scroll', { role: 'region', 'aria-label': 'Conversation', tabindex: '-1' });
@@ -305,11 +312,14 @@ function viewChat({ sub }) {
   // The diff pane (diffpane.js): beside the chat, in the rail's place while it is open; comments go as one message.
   const diffPane = createDiffPane({
     A, send: (text) => api(`${A}/send`, { text }), editor: () => v && openEditor(v.cwd, 'changes'),
-    onToggle: (on) => wrap.classList.toggle('chat-diff-open', on),
+    onToggle: (on) => {
+      if (on) pvPane.close();
+      panesOpen();
+    },
   });
   const termPane = createTermPane({ id, cwd: () => (v ? v.cwd : ''), onToggle: (on) => header.paintTerm(on) });
   const pane = h('div.chat-pane', header.el, notes, conn,
-    h('div.chat-body', h('div.chat-main', h('div.chat-mid', scroll, timeline.downBtn), dock, termPane.el), diffPane.el, rail.el));
+    h('div.chat-body', h('div.chat-main', h('div.chat-mid', scroll, timeline.downBtn), dock, termPane.el), diffPane.el, pvPane.el, rail.el));
   const wrap = h(`div.chat-wrap${rail.hidden() ? '.chat-rail-off' : ''}${side ? '.chat-has-side' : ''}${side && sideCtl.hidden() ? '.chat-side-off' : ''}`, side && side.el, pane);
   fill(app, wrap);
   fill(timeline.el.querySelector('.chat-list'), h('div.chat-loading', h('div.spinner', { 'aria-hidden': 'true' })));
@@ -402,6 +412,7 @@ function viewChat({ sub }) {
     unfollow();
     rail.stop(); // the rail is not drawn any more
     diffPane.close();
+    pvPane.close();
     unkeys(); // Esc, Shift+Tab, a number: the page's keys act on nothing now (gone only comes after a request)
     forgetHere(); // a chat that is not open any more is never a way back
     // What is known of it: as the server remembers a chat it closed (it names the conversation only when there is one
@@ -524,6 +535,7 @@ function viewChat({ sub }) {
     live.stop();
     strip.stopClock();
     rail.stop();
+    pvPane.stop();
     side?.stop();
     header.stop(); // its session menu, drawn on the page's body
     unfollow();

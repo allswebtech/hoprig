@@ -5,10 +5,12 @@
 //
 // look(address, o) → { reached, status, problems: [{ kind, size?, text }], sizes (looked at), pictures: [{ size, theme,
 // file, width, height }], darkFound, browser, partial, privateAddress, seconds }
-// The address is the one the runner reports on 127.0.0.1: no cookie, no proxy, no tunnel between. Pictures are WebP
+// The address is the dev server's own on a loopback name (the one the sheet's Open uses, src/check/feature.mjs): no
+// cookie, no proxy, no tunnel between. Pictures are WebP
 // files written to o.dir.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isBlank, isSteady } from './blank.mjs';
 import { findChrome, launchChrome } from './browser.mjs';
 
 export const SIZES = [
@@ -17,6 +19,13 @@ export const SIZES = [
   { id: 'wide', width: 1440, height: 900 },
 ];
 export const CAP_MS = 90_000;
+// After its load a page gets this long to draw something that is not one flat colour (a Flutter web app draws on a
+// canvas a few seconds after the load). Still flat then: a problem, never "No problems found" over a white picture.
+export const PAINT_MS = 10_000;
+const PAINT_EVERY_MS = 250;
+// Drawn is not done: a page shows its frame (a bar) before its content. The picture is taken once two pictures this far
+// apart are the same (blank.mjs isSteady) and not blank; a page that never stands still (an animation) at PAINT_MS.
+export const STEADY_MS = 400;
 export const PRIVATE_MARK = 'This preview is private';
 const SCREENS_MAX = 5; // a picture is the whole page up to five screens tall
 
@@ -105,7 +114,9 @@ const isFavicon = (r) => /\/favicon\.ico(\?|$)/.test(r.url); // a dev server wit
 
 /**
  * o: { dir (where the pictures go), publicAddress (his domain or random address, to test that it is private), sizes,
- * dark (default true), capMs, launch and find (stand-ins for the browser module), fetchImpl }
+ * dark (default true), capMs, launch and find (stand-ins for the browser module), fetchImpl,
+ * enter (a one-time sign-in address of the private proxy: the browser loads it once, first; its cookie opens `address`),
+ * probe (the address of the first knock, when `address` itself is private: the dev server under the proxy's Host) }
  */
 export async function look(address, o = {}) {
   const started = Date.now();
@@ -113,7 +124,7 @@ export async function look(address, o = {}) {
   const sizes = o.sizes || SIZES;
   const r = { reached: false, status: null, problems: [], sizes: [], pictures: [], darkFound: false, browser: true, partial: false, privateAddress: null, seconds: 0 };
   const origin = originOf(address);
-  const first = await answers(address, o);
+  const first = await answers(o.probe || address, o);
   if (first.error || !first.status) {
     r.seconds = Math.round((Date.now() - started) / 100) / 10;
     return r; // nothing answers: "Could not check: the preview is not running."
@@ -152,6 +163,7 @@ export async function look(address, o = {}) {
   };
   try {
     if (o.dir) fs.mkdirSync(o.dir, { recursive: true });
+    if (o.enter) await b.goto(o.enter, 400); // signed in to the private proxy: its cookie is in this browser now
     for (const size of sizes) {
       if (Date.now() - started > cap) {
         r.partial = true;
@@ -165,6 +177,21 @@ export async function look(address, o = {}) {
         if ((await b.evaluate('document.readyState')) === 'complete') break;
         await sleep(300);
       }
+      // Drawn and still? A picture of the screen that is not one flat colour (the picture itself: canvas apps too) and
+      // the same as the one STEADY_MS before it, asked until PAINT_MS (or the time cap) runs out.
+      const paintUntil = Math.min(Date.now() + (o.paintMs ?? PAINT_MS), started + cap);
+      let last = await b.shot({ format: 'png' });
+      let blank = isBlank(last);
+      while (Date.now() < paintUntil) {
+        await sleep(blank ? PAINT_EVERY_MS : STEADY_MS);
+        const now = await b.shot({ format: 'png' });
+        const wasDrawn = !blank;
+        blank = isBlank(now);
+        const steady = wasDrawn && !blank && isSteady(last, now);
+        last = now;
+        if (steady) break;
+      }
+      if (blank) add({ kind: 'blank', size: size.id, text: `The page stayed blank at ${size.id} size.` });
       await sleep(800); // what the page asks for once it has loaded
       const m = await b.evaluate(MEASURE);
       for (const e of c.out.errors) add({ kind: 'error', size: size.id, text: `Page error: ${e}.`.replace(/\.\.$/, '.') });

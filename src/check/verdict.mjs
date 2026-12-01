@@ -8,11 +8,11 @@ export const SIZE_NAMES = { phone: 'phone', tablet: 'tablet', wide: 'wide' };
 /** The size in a sentence: "on a phone", "on a tablet", "on a wide screen". */
 export const onSize = (s) => (s === 'wide' ? 'on a wide screen' : `on a ${SIZE_NAMES[s] || s}`);
 
-export const TESTED_LINE = 'Tested: page loads, page errors, failed requests, sideways scroll. Only looked at: the pictures. Look at them yourself.';
+export const TESTED_LINE = 'Tested: page loads, a page that stays blank, page errors, failed requests, sideways scroll. Only looked at: the pictures. Look at them yourself.';
 export const SHOW_MAX = 10;
 
-// Worst first: an open address, a page that does not load, errors, failed requests, then the layout.
-const RANK = { open: 0, page: 1, error: 2, request: 3, sideways: 4 };
+// Worst first: an open address, a page that does not load, a page that stays blank, errors, failed requests, then the layout.
+const RANK = { open: 0, page: 1, blank: 1.5, error: 2, request: 3, sideways: 4 };
 
 /** "phone, tablet and wide" from the sizes that were looked at. */
 export const sizesWords = (sizes) => {

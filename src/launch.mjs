@@ -13,14 +13,14 @@ import { loadConfig, sessionArgs } from './config.mjs';
 import { rememberFolderProvider } from './defaultprovider.mjs';
 import { claudeDir, hookFile, hookSettingsDir } from './paths.mjs';
 import { listProfiles, notServedLines, ownFolder, profileEnv, readProfile, servesTools } from './profiles.mjs';
-import { loginSeen, rememberLogin, wallsNow } from './routerstate.mjs';
+import { fileTag, loginSeen, rememberLogin, tokenTag, wallsNow } from './routerstate.mjs';
 import { createRun, noteUsage, readRun, readUsage, updateRun, usageFile } from './runs.mjs';
 import { hasConversation, isSessionId } from './sessions.mjs';
 import { refuseIfHeld } from './held.mjs';
 import { endRun, removeLocked, settleInput } from './typinglock.mjs';
 import { compareVersions } from './setup/system.mjs';
 import { AUTO, autoIdentityChosen, ensureRouter, nothingUsableLine } from './router.mjs';
-import { autoMove, terminalStep } from './router/back.mjs';
+import { autoMove, holdsWork, terminalStep } from './router/back.mjs';
 import { RULE_WORDS } from './router/moves.mjs';
 export { autoMove };
 import { providerName } from './operator/detect/util.mjs';
@@ -83,6 +83,28 @@ export const replyEndRestart = (end, identity, work) => ({ ...(end.rule === 'B' 
 
 /** Its line: R2's true reason in the words of the record of moves (router/moves.mjs RULE_WORDS); R1's own (replyEnd's). */
 export const replyEndLine = (auto, from, to) => (auto.rule === 'B' ? `Moved to ${to} at the end of this reply: it has room again, and ${from} is ${RULE_WORDS.B}.` : auto.line);
+
+/** The one line of a start again with a new sign-in (a chat and a terminal session say the same). */
+export const signinWords = (name) => `${name} was signed in again: this chat starts again with the new sign-in.`;
+
+/**
+ * A terminal session's process holds an older sign-in (startTag) than its provider's file now (nowTag): it starts again
+ * at its next safe moment: a refusal of that old sign-in (never a move to another provider for it), or a reply's end
+ * with no background work and no turn. `seen` keeps what was answered. → 'refused' (a turn was cut) or 'rest' when it
+ * starts again now, false when not.
+ */
+export function signinStep(run, seen, startTag, nowTag) {
+  if (!run || !run.sessionId || !startTag || !nowTag || nowTag === startTag) return false;
+  // The session's own reply refused (hookrecord.mjs failure: the hook's error name, never a limit mark for it).
+  const f = run.failure;
+  if (f && f.own && f.at !== seen.limit && /^(authentication_failed|oauth_org_not_allowed)$/.test(String(f.error || ''))) return (seen.limit = f.at), 'refused';
+  // An own failure still in the record (Stop and the next prompt clear it) means the last turn was cut: continue it.
+  if (run.stopAt && run.stopAt !== seen.stop && run.status !== 'working' && !holdsWork(run)) return (seen.stop = run.stopAt), f && f.own ? 'refused' : 'rest';
+  return false;
+}
+
+/** What a start again with a new sign-in sends: the continue prompt only after a refusal cut a turn; at rest nothing. */
+export const signinTail = (step, fresh) => (fresh || step !== 'refused' ? [] : [getAutoSwitch().prompt]);
 
 const profileNamed = async (name) => (name === AUTO ? autoProfile() : readProfile(name));
 
@@ -522,8 +544,18 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
       killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 5000);
     };
     let ticks = 0;
+    // The sign-in this process started with (a short hash, never the token) and the subscription it belongs to: once the
+    // provider is signed in again, the session starts again with the new one at its next safe moment (signinStep).
+    const startTag = tokenTag(env.CLAUDE_CODE_OAUTH_TOKEN);
+    const signinOf = profile.router ? profile.identity : profile.name;
+    const signinSeen = { stop: 0, limit: 0 };
     const watch = setInterval(() => {
       if (auto) return;
+      const signin = interactive && startTag ? signinStep(readRun(file), signinSeen, startTag, fileTag(signinOf)) : false;
+      if (signin) {
+        stopForMove(profile.name, 'signin', { step: signin });
+        return;
+      }
       if (profile.router) {
         // Auto mode: the router moves to API accounts by itself. What it cannot do is use another subscription
         // (only Claude Code itself may), so for that this launcher restarts Claude Code as that account: at once
@@ -730,6 +762,9 @@ export async function launch(profileName, args, { askNext = null } = {}) {
           // Nothing was cut: the reply had ended. Background work the restart ended is carried on by the prompt.
           current = [...moveArgs(target, current, sessionId, { fresh }), ...(fresh || !auto.work ? [] : [getAutoSwitch().prompt])];
           fallback = true;
+        } else if (auto.why === 'signin') {
+          console.error(`hoprig: ${signinWords(named(profile))}`);
+          current = [...moveArgs(target, current, sessionId, { fresh }), ...signinTail(auto.step, fresh)];
         } else if (auto.why === 'limit') {
           console.error(`hoprig: ${from} reached its usage limit. Continuing this session on ${to}.`);
           // The interrupted request is in the transcript; this prompt makes Claude pick it up again.

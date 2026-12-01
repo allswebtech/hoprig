@@ -34,3 +34,29 @@
 .pv-pic { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--fs-xs); text-decoration: none; min-width: 0; }
 .pv-pic img { width: 100%; max-height: 220px; object-fit: cover; object-position: top; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
 .pv-addr .btn { min-width: 44px; min-height: 44px; }
+/* The Device list of a mobile app: one row per device, the Recommended one first with a filled button. */
+.pv-dev { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.pv-devtext { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pv-devname { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.pv-devmark { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.pv-dev .btn { flex: none; min-height: 44px; min-width: 44px; justify-content: center; }
+.pv-away summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: var(--fs-sm); cursor: pointer; list-style: none; }
+.pv-away summary::-webkit-details-marker { display: none; }
+.pv-awaylist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pv-awaylist .btn { min-height: 44px; margin-top: 4px; }
+/* My own phone's APK: one block under the actions; the QR code on white so a phone camera reads it in the dark theme. */
+.pv-apk { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.pv-qr { justify-self: start; }
+.pv-qr .qrbox { background: #fff; padding: 8px; border-radius: var(--r-sm); }
+/* The pane beside the chat (previewpane.js): the diff pane's frame and head (diffpane.css); under the head the widths
+   and the address, then the site in a frame, fitted to the chosen width (made smaller, never cut). */
+.pvp-gap { flex: 1; }
+.pvp-tab[hidden], .pvp-addr[hidden] { display: none; }
+.pvp-bar { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px; border-bottom: 1px solid var(--border); background: var(--surface); min-width: 0; }
+.pvp-bar .dp-segs { flex: none; }
+.pvp-addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--fs-sm); user-select: all; }
+.pvp-stage { flex: 1; min-height: 0; min-width: 0; display: flex; justify-content: center; overflow: hidden; background: var(--surface-2); }
+.pvp-box { position: relative; flex: none; overflow: hidden; }
+.pvp-frame { position: absolute; left: 0; top: 0; border: 0; background: #fff; transform-origin: 0 0; }
+.pvp-words { align-self: center; display: flex; flex-direction: column; gap: 10px; max-width: 440px; padding: 24px; }
+.pvp-words p { margin: 0; }

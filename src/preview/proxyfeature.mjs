@@ -3,9 +3,14 @@
 //
 //   GET /preview/go/<id>      the link behind Open: for the signed-in owner on this dashboard's own page, a one-time
 //                             ticket and a redirect to the preview's own address (…/__hoprig/enter?t=…). A plain
-//                             link, so that a phone's browser does not block it as a pop-up.
+//                             link, so that a phone's browser does not block it as a pop-up. A local preview (the
+//                             computer itself) opens on the loopback name the page is NOT on, at its own proxy port.
+//                             No such preview: the small page "This preview is not running." (a person reads it).
+//                             Not signed in: a browser's page load goes to the sign-in page, which brings the person
+//                             back to this link (login?back=/preview/go/<id>, made from the id only); anything else 401.
 //   open(entry)               show a preview: starts the proxy's listener the first time (nothing listens before), then
-//                             proxy.add(entry). entry: { id, origin, port, target?, ancestors? }
+//                             proxy.add(entry). entry: { id, origin, port, target?, ancestors? }; a local one
+//                             { id, of, local: true, port } gets a listener of its own instead (proxy.local) → the entry
 //   proxy                     stop(id), remove(id), has(id), ticket(id), frameBy(id, origin)
 //   port()                    the proxy's port now (the address kinds put it in front of cloudflared); null when closed
 //   configuredPort()          the fixed port of the settings (config "preview": { "port" }), 7435 when none is set
@@ -16,12 +21,20 @@
 import { bearerOf } from '../machines/tokens.mjs';
 import { isHttps, loopbackPeer, requestHost } from '../server/security.mjs';
 import { PreviewProxy } from './proxy.mjs';
+import { notRunningPage, pageHeaders } from './pages.mjs';
 
 export const DEFAULT_PORT = 7435;
 const GO = /^\/preview\/go\/([A-Za-z0-9_-]{1,64})$/;
+/** A page load of the browser (a link opened in a tab), not a script's request. */
+const pageLoad = (req) => {
+  const mode = req.headers['sec-fetch-mode'];
+  if (mode !== undefined) return mode === 'navigate';
+  return /text\/html/i.test(String(req.headers.accept || ''));
+};
 
 export function previewProxyFeature(ctx, opts = {}) {
-  const proxy = opts.proxy || new PreviewProxy();
+  // status(id): how a preview stands (adapter.mjs proxyStatus): the proxy shows its waiting page while it starts
+  const proxy = opts.proxy || new PreviewProxy(opts.status ? { status: opts.status } : {});
   const cfg = () => (ctx.config ? ctx.config() : {});
   const configuredPort = () => {
     if (Number.isInteger(opts.port)) return opts.port;
@@ -73,7 +86,8 @@ export function previewProxyFeature(ctx, opts = {}) {
       return proxy.port;
     },
     async open(entry) {
-      await listening();
+      if (entry && entry.local === true) await proxy.local(entry.id);
+      else await listening();
       return proxy.add(entry);
     },
     async handle(req, res) {
@@ -81,7 +95,10 @@ export function previewProxyFeature(ctx, opts = {}) {
       if (!m) return false;
       if (req.method !== 'GET' && req.method !== 'HEAD') return false; // not this link: the dashboard's own 404
       if (!ctx.authed(req)) {
-        send(res, 401, { error: 'log in first' });
+        if (pageLoad(req)) {
+          res.writeHead(302, { Location: `/login?back=${encodeURIComponent(`/preview/go/${m[1]}`)}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+          res.end();
+        } else send(res, 401, { error: 'log in first' });
         return true;
       }
       // The owner's own page only: not a bearer token, not Tia's door, not another computer's relay.
@@ -96,9 +113,11 @@ export function previewProxyFeature(ctx, opts = {}) {
         send(res, 403, { error: 'open a preview from the dashboard' });
         return true;
       }
-      const url = proxy.ticket(m[1]);
+      const trustProxy = (cfg().server || {}).trustProxy === true && loopbackPeer(req.socket && req.socket.remoteAddress);
+      const url = proxy.ticket(m[1], { name: PreviewProxy.localName(requestHost(req, { trustProxy })) });
       if (!url) {
-        send(res, 404, { error: 'there is no such preview running' });
+        res.writeHead(404, pageHeaders());
+        res.end(req.method === 'HEAD' ? '' : notRunningPage());
         return true;
       }
       proxy.frameBy(m[1], pageOrigin(req));

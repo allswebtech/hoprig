@@ -30,7 +30,7 @@ import { loadConfig, saveConfig } from './config.mjs';
 import { hubRows } from './hubprov/rows.mjs';
 import { stateDir } from './paths.mjs';
 import { listProfiles, servesTools, validName } from './profiles.mjs';
-import { billedLogin, profileUsage, providerFacts, refusedAll, speedVerdicts, stillRefused } from './routerstate.mjs';
+import { authGone, billedLogin, fileTag, profileUsage, providerFacts, refusedAll, speedVerdicts, stillRefused } from './routerstate.mjs';
 import { choose } from './router/choose.mjs';
 import { replaceFile } from './replacefile.mjs';
 import { KINDS, TIERS, servedTier } from './models/tiers.mjs';
@@ -159,7 +159,8 @@ function writeLimits(data) {
 export function limitedProfiles(now = Date.now()) {
   const out = {};
   for (const [name, l] of Object.entries(readLimits())) {
-    if (l && Number.isFinite(l.until) && l.until > now) out[name] = l;
+    // A refused sign-in's pause ends as its token is renewed: it was about the token it names (routerstate.mjs authGone).
+    if (l && Number.isFinite(l.until) && l.until > now && !(l.reason === 'auth' && authGone(name, l))) out[name] = l;
   }
   return out;
 }
@@ -184,8 +185,9 @@ export function unavailableProfiles(now = Date.now()) {
  * Remember that `name` reached its limit. `until` (epoch ms) is when it is usable again; when it is not known the
  * cooldown from the settings applies. `text` is the line Claude Code showed, for display.
  */
-export function markLimited(name, { until = null, reason = 'limit', text = '' } = {}, now = Date.now()) {
+export function markLimited(name, { until = null, reason = 'limit', text = '', tag = null } = {}, now = Date.now()) {
   if (!validName(name)) return null;
+  const about = reason === 'auth' ? tag || fileTag(name) : ''; // a refused sign-in names the token it refused (by its tag)
   const good = Number.isFinite(until) && until > now && until < now + 8 * 24 * 3600 * 1000;
   const entry = {
     at: now,
@@ -193,6 +195,7 @@ export function markLimited(name, { until = null, reason = 'limit', text = '' } 
     reason: String(reason).slice(0, 40),
     text: String(text || '').slice(0, 300),
     exact: good, // false: the end is our estimate, not what Claude Code said
+    ...(about ? { tag: about } : {}),
   };
   writeLimits({ ...limitedProfiles(now), [name]: entry });
   return entry;

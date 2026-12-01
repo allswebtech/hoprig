@@ -2,14 +2,16 @@
 // kind took. No model writes or changes a number; with fewer than two finished ones there is no estimate, and the
 // basis (how many like it) is always said with the number.
 //
-//   a kind      a Work run: its project and its kind of work (mechanical, code, unknown_cause: read from the model and
-//               effort the run had, as Tia's working rules pick them), else the project alone; a run a schedule started:
+//   a kind      a Work run: its project and its kind of work (mechanical, code, unknown_cause: the kind of the model table,
+//               src/models/kinds.json, whose tier the run's model is; Opus at high or above is hard thinking, as the
+//               table runs it where the provider has no Fable), else the project alone; a run a schedule started:
 //               the schedule's id; a workflow of a coding tool: its name
 //   the basis   the last ten `done` ones of that kind at most; a duration below zero or over seven days (a clock set
 //               back, a lost end) does not count
 //   the range   shortest to longest, rounded to five minutes: "about 5 h 30 to 8 h 30, from 4 like it"
 //   running     "done by about 14:30 to 17:30" (the local time of the computer, or the zone of Work → Tasks → Work settings (at the foot)); past
 //               the longest one: "longer than any like it (the longest took 2 h)", never a new number
+import { KINDS, TIERS, tierOf } from '../models/tiers.mjs';
 
 export const BASIS_MAX = 10;
 export const MIN_BASIS = 2;
@@ -18,14 +20,26 @@ const STEP_MS = 5 * 60_000;
 // The words of a row without a basis, short enough for a phone.
 export const NO_ESTIMATE = 'no time estimate yet';
 
-// The model and effort each kind of work starts with (src/assistant/worktool.mjs KIND_CHOICE): read back from a run.
-const KINDS = [['mechanical', 'sonnet', 'low'], ['code', 'opus', 'medium'], ['unknown_cause', 'opus', 'high']];
+// The words of Work and Tia for the table's kinds (src/assistant/worktool.mjs KIND_OF): the keys of the estimates.
+const WORDS = Object.freeze({ runner: 'mechanical', coder: 'code', thinker: 'unknown_cause' });
 
-/** The kind of work a run's model and effort say, or null. */
-export function workKind(model, effort) {
-  const m = String(model || '').toLowerCase();
-  const k = KINDS.find(([, mm, e]) => m.startsWith(mm) && effort === e);
-  return k ? k[0] : null;
+// The hard-thinking kind and the tier the table runs it on where the provider lacks its own (Opus where no Fable).
+const TOP_KIND = KINDS.kinds.reduce((a, b) => (TIERS.indexOf(b.tier) > TIERS.indexOf(a.tier) ? b : a));
+const TOP_FALL = TIERS[TIERS.indexOf(TOP_KIND.tier) - 1];
+const EFFORT_RANK = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * The kind of work a run's model says, read from the model table (src/models/kinds.json): the kind on the tier of the
+ * model's family (a bare alias or a full id), else (a lower tier, such as Haiku) the lowest kind above it; null for a
+ * model whose family is not known. One exception, as the table says: the tier just below the hard-thinking kind's
+ * (Opus) at that kind's effort or above is that kind (hard thinking where the provider has no Fable, a stepped fix).
+ */
+export function workKind(model, effort = null) {
+  const t = typeof model === 'string' ? tierOf({ id: model }) : null;
+  if (!t) return null;
+  if (t === TOP_FALL && EFFORT_RANK.indexOf(effort) >= EFFORT_RANK.indexOf(TOP_KIND.effort)) return WORDS[TOP_KIND.id] || null;
+  const k = KINDS.kinds.find((x) => x.tier === t) || KINDS.kinds.find((x) => TIERS.indexOf(x.tier) > TIERS.indexOf(t));
+  return k ? WORDS[k.id] || null : null;
 }
 
 /** The kind key of a Work run: its schedule's, or its project's with its kind of work. */

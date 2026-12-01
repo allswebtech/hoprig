@@ -84,13 +84,15 @@ test('never below the kind she names, and the owner\'s own model wins', async ()
   assert.ok(!card(c.core).lines.join('\n').includes('Last time'));
 });
 
-test('choiceAfterBack: nothing higher is said as such; a run whose model names no family is not stepped', () => {
+test('choiceAfterBack: nothing higher is said as such; a run whose model names no family is not stepped; none recorded is said', () => {
   const pick = { model: 'claude-opus-5-5', effort: 'high' };
   const r = choiceAfterBack(pick, { model: 'claude-opus-5-5', effort: 'max' }, FULL);
   assert.deepEqual([r.model, r.effort], ['claude-opus-5-5', 'max']);
   assert.match(r.words, /nothing higher is served here, so this one runs on Opus at max again/);
   assert.equal(choiceAfterBack(pick, { model: 'my-own-model', effort: 'low' }, FULL), null);
-  assert.equal(choiceAfterBack(pick, { model: null, effort: null }, FULL), null);
+  // No model recorded: from the kind's own tier, and the card says why there is no step.
+  assert.deepEqual(choiceAfterBack(pick, { model: null, effort: null }, FULL), { model: 'claude-opus-5-5', effort: 'high', words: 'The last run\'s model is not known: this one runs on Opus at high' });
+  assert.deepEqual(choiceAfterBack(pick, { model: null, effort: 'max' }, FULL), { model: 'claude-opus-5-5', effort: 'max', words: 'The last run\'s model is not known: this one runs on Opus at max' }, 'its recorded effort is kept');
 });
 
 test('a provider with nothing as high as the kind: the card says the lower model before the tap', async () => {

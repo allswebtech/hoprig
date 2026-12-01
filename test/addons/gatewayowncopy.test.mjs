@@ -107,7 +107,7 @@ test.after(async () => {
 
 test('the shipped gateway names the version Install puts into Hoprig\'s own folder, and no defined one can', () => {
   assert.equal(SHIPPED[0].own.pin, GATEWAY_PIN);
-  assert.equal(GATEWAY_PIN, '1.1.0');
+  assert.equal(GATEWAY_PIN, '1.1.1');
 });
 
 test('an own copy older than the pin is not changed by itself: status says a newer one is there, and nothing is run', { skip }, async () => {
@@ -480,4 +480,11 @@ test('a gateway started before its copy was updated says so: restart it to run t
     await new Promise((r) => child.once('exit', r));
     fs.rmSync(globalPkg, { force: true });
   }
+});
+
+test('the README says Install and Update bring the tested version (GATEWAY_PIN), never the version a feature needs', () => {
+  const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.ok(readme.includes("Install puts the version this Hoprig was tested with into Hoprig's own folder."));
+  assert.ok(readme.includes('**Update** brings the tested version, never the newest one'));
+  assert.ok(!/Install puts that version|brings that tested version/.test(readme), 'that: the version 1.0.13 the features need, not the pin');
 });

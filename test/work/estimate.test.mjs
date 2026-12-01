@@ -49,10 +49,15 @@ test('a running one: "done by about" in local time from its start; past the long
   assert.equal(fut.text, 'done by about 11:00 to 12:00', 'a start in the future (clock set back) counts from now');
 });
 
-test('the kind of a run: its schedule, else its project and the kind of work its model and effort say', () => {
+test('the kind of a run: its schedule, else its project and the kind of work its model says (the model table)', () => {
   assert.equal(workKind('opus', 'medium'), 'code');
   assert.equal(workKind('sonnet', 'low'), 'mechanical');
-  assert.equal(workKind('opus', 'high'), 'unknown_cause');
+  assert.equal(workKind('fable', 'high'), 'unknown_cause');
+  assert.equal(workKind('opus', 'high'), 'unknown_cause', 'Opus at high is the hard thinking of a provider without Fable');
+  assert.equal(workKind('claude-opus-5-5', 'xhigh'), 'unknown_cause');
+  assert.equal(workKind('claude-opus-5-5', 'medium'), 'code', 'a full id is read by its family');
+  assert.equal(workKind('haiku', 'low'), 'mechanical', 'a tier below every kind: the lowest kind above it');
+  assert.equal(workKind('some-model', 'low'), null);
   assert.equal(workKind(null, null), null);
   assert.equal(runKind({ schedule: 'nightly1', project: 'shop' }), 'schedule:nightly1');
   assert.equal(runKind({ schedule: null, project: 'shop', model: 'opus', effort: 'medium' }), 'project:shop:code');
@@ -78,4 +83,30 @@ test('"longer than any like it" only past the real longest, and the done-by time
   assert.equal(at111.doneTo, new Date(start + 112 * MIN).toISOString());
   const at113 = e(basis, start, start + 113 * MIN, 'UTC');
   assert.equal(at113.text, 'longer than any like it (the longest took 1 h 52)');
+});
+
+test('one kind table: an estimate of each kind of the table and of a stepped fix names the kind the table names', async () => {
+  const { KINDS, pickTiers } = await import('../../src/models/tiers.mjs');
+  const { KIND_CHOICE } = await import('../../src/assistant/worktool.mjs');
+  const { loadRoles, choiceOf, stepUp } = await import('../../src/mission/roles.mjs');
+  const WORD = { runner: 'mechanical', coder: 'code', thinker: 'unknown_cause' };
+  const LISTS = { all: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5'], bare: ['haiku', 'sonnet', 'opus', 'fable'] };
+  for (const [name, ids] of Object.entries(LISTS)) {
+    const tiers = pickTiers({ models: ids.map((id) => ({ id, label: '' })) });
+    for (const k of KINDS.kinds) {
+      assert.equal(runKind({ schedule: null, project: 'shop', model: tiers[k.tier], effort: k.effort }), `project:shop:${WORD[k.id]}`, `${name}/${k.id}`);
+    }
+  }
+  // Tia's own choice per kind of work (the table's bare aliases) reads back as that kind.
+  for (const [w, c] of Object.entries(KIND_CHOICE)) assert.equal(workKind(c.model, c.effort), w, w);
+  // A stepped fix: a coder's fix 2 steps to the thinker kind, on Opus at high without Fable, on Fable with it: both
+  // are counted as that kind, whatever the provider serves.
+  const dev = loadRoles().get('developer');
+  const noFable = pickTiers({ models: LISTS.all.slice(0, 3).map((id) => ({ id, label: '' })) });
+  const up = stepUp(dev, choiceOf(dev, noFable), { tiers: noFable });
+  assert.deepEqual([up.model, up.effort, up.kind], ['claude-opus-5-5', 'high', 'thinker']);
+  assert.equal(runKind({ schedule: null, project: 'shop', model: up.model, effort: up.effort }), 'project:shop:unknown_cause');
+  const all = pickTiers({ models: LISTS.all.map((id) => ({ id, label: '' })) });
+  const top = stepUp(dev, choiceOf(dev, all), { tiers: all });
+  assert.equal(runKind({ schedule: null, project: 'shop', model: top.model, effort: top.effort }), 'project:shop:unknown_cause');
 });

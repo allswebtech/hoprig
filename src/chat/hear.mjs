@@ -125,7 +125,7 @@ export function hear(chat, ev) {
         chat.emit('record');
         chat.emit('state');
       }
-      chat.push(ev);
+      chat.push(ev.reason === 'compact' && chat.ownCompact ? { ...ev, by: 'hoprig' } : ev); // Hoprig's compact before a move
       return;
     case 'usage':
       // A new size of the context: the percent and the parts of an older /context answer (controls.mjs usageNow)

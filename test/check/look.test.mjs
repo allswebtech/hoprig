@@ -28,8 +28,15 @@ const pages = {
   '/dark': '<!doctype html><meta name=viewport content="width=device-width"><style>body{background:#fff}@media (prefers-color-scheme:dark){body{background:#111;color:#eee}}</style><p>Hello</p>',
   '/wide': '<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0}</style><div class="hero" style="width:600px;height:20px;background:#c00"></div>',
   '/throws': '<!doctype html><meta name=viewport content="width=device-width"><p>x</p><script>setTimeout(function () { throw new TypeError("items is undefined"); }, 50)</script>',
-  '/logs': '<!doctype html><meta name=viewport content="width=device-width"><script>console.error("made-up console error")</script>',
-  '/fetches': '<!doctype html><meta name=viewport content="width=device-width"><script>fetch("/api/products"); fetch("/api/fine")</script>',
+  '/logs': '<!doctype html><meta name=viewport content="width=device-width"><p>x</p><script>console.error("made-up console error")</script>',
+  '/fetches': '<!doctype html><meta name=viewport content="width=device-width"><p>x</p><script>fetch("/api/products"); fetch("/api/fine")</script>',
+  // paints late (as a Flutter app does, seconds after its load), never, or only on a canvas
+  '/late': '<!doctype html><meta name=viewport content="width=device-width"><body style="margin:0;background:#fff"><script>setTimeout(function () { document.body.insertAdjacentHTML("beforeend", "<h1>Counter</h1>"); }, 2000)</script>',
+  // the app's frame first (a bar, and a loading bar that moves), its content 1.5 s later: a tall page
+  '/barfirst': '<!doctype html><meta name=viewport content="width=device-width"><body style="margin:0;background:#fff"><div style="height:56px;background:#2962ff"></div><div id="load" style="position:relative;height:6px"><div id="seg" style="position:absolute;left:0;width:120px;height:6px;background:#2962ff"></div></div><script>var i = 0; var t = setInterval(function () { i += 1; document.getElementById("seg").style.left = ((i * 97) % 260) + "px"; }, 100); setTimeout(function () { clearInterval(t); document.getElementById("load").remove(); document.body.insertAdjacentHTML("beforeend", "<h1>Counter</h1><div id=content style=height:2400px;background:#e8eaf6></div>"); }, 1500)</script>',
+  '/never': '<!doctype html><meta name=viewport content="width=device-width"><body style="margin:0;background:#fff"><div id="app"></div><script src="/never.js"></script>',
+  '/flat': '<!doctype html><meta name=viewport content="width=device-width"><body style="margin:0;background:#2a6"><p style="color:#2a6">same colour as the page</p>',
+  '/canvas': '<!doctype html><meta name=viewport content="width=device-width"><body style="margin:0;background:#fff"><canvas id="c" style="display:block;width:100vw;height:100vh"></canvas><script>setTimeout(function () { var c = document.getElementById("c"); c.width = innerWidth; c.height = innerHeight; var g = c.getContext("2d"); g.fillStyle = "#6750a4"; g.fillRect(0, 0, c.width, 56); g.beginPath(); g.arc(c.width - 40, c.height - 40, 28, 0, 7); g.fill(); }, 1200)</script>',
 };
 const server = http.createServer((req, res) => {
   const p = req.url.split('?')[0];
@@ -38,6 +45,7 @@ const server = http.createServer((req, res) => {
   if (p === '/favicon.ico') { res.writeHead(404); return res.end(); }
   if (p === '/private') { res.writeHead(401); return res.end(`<p>${PRIVATE_MARK}. Open it from your Hoprig.</p>`); }
   if (p === '/gone') { res.writeHead(500); return res.end('boom'); }
+  if (p === '/never.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('/* an app whose script loads and never draws */'); }
   if (pages[p]) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(pages[p]); }
   res.writeHead(404); res.end();
 });
@@ -125,4 +133,51 @@ test('the time cap stops it and says it got only part', { skip }, async () => {
   const r = await look(`${base}/clean`, { capMs: -1 });
   assert.equal(r.partial, true);
   assert.deepEqual(r.sizes, []);
+});
+
+const PHONE = [{ id: 'phone', width: 390, height: 844 }];
+
+test('a page that paints late is waited for: its picture shows it, and no blank problem', { skip }, async () => {
+  const out = path.join(dir, 'late');
+  const r = await look(`${base}/late`, { dir: out, sizes: PHONE, dark: false });
+  assert.deepEqual(r.problems, [], 'drawn within the wait');
+  assert.ok(r.seconds >= 2, `the picture was taken after it painted (2 s after its load), not at the load: ${r.seconds} s`);
+  assert.equal(r.pictures.length, 1);
+});
+
+test('a page that draws its frame first and its content later is shot once it stands still: the picture holds the content', { skip }, async () => {
+  const out = path.join(dir, 'barfirst');
+  const r = await look(`${base}/barfirst`, { dir: out, sizes: PHONE, dark: false });
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.pictures.length, 1);
+  assert.ok(r.pictures[0].height > 2000, `the picture was taken with the content (a page 2400 px tall), not over the bar: ${r.pictures[0].height} px`);
+});
+
+test('a page that never paints is a problem in plain words, and the card never says No problems found over it', { skip }, async () => {
+  const { verdict } = await import('../../src/check/verdict.mjs');
+  const t0 = Date.now();
+  const r = await look(`${base}/never`, { sizes: [...PHONE, { id: 'wide', width: 1440, height: 900 }], paintMs: 1500, dark: false });
+  assert.deepEqual(r.problems.map((p) => p.text), ['The page stayed blank at phone size.', 'The page stayed blank at wide size.']);
+  assert.ok(Date.now() - t0 < 15000, 'the wait is bounded');
+  const v = verdict(r);
+  assert.equal(v.headline, '2 problems found.');
+  assert.ok(!/No problems/.test(v.headline));
+  const flat = await look(`${base}/flat`, { sizes: PHONE, paintMs: 800, dark: false });
+  assert.deepEqual(flat.problems.map((p) => p.text), ['The page stayed blank at phone size.'], 'one flat colour of any colour, text the same colour included');
+});
+
+test('an app that draws only on a canvas, after its load, counts as drawn', { skip }, async () => {
+  const r = await look(`${base}/canvas`, { sizes: PHONE, dark: false });
+  assert.deepEqual(r.problems, []);
+});
+
+test('through the proxy: the first knock goes to the probe address, and the browser signs in once with the ticket first', async () => {
+  const went = [];
+  const knocked = [];
+  const stand = { launch: async () => ({ on() {}, viewport: async () => {}, goto: async (u) => { went.push(u); }, evaluate: async (x) => (x === 'document.readyState' ? 'complete' : { sw: 390, iw: 390, h: 800, widest: [] }), shot: async () => Buffer.alloc(1), close: async () => {} }), sizes: [{ id: 'phone', width: 390, height: 844 }, { id: 'wide', width: 1440, height: 900 }], dark: false, paintMs: 0 };
+  const fetchImpl = async (u) => (knocked.push(u), { status: 200, text: async () => 'ok' });
+  const r = await look('http://localhost:8830/', { ...stand, enter: 'http://localhost:8830/__hoprig/enter?t=one', probe: 'http://localhost:5100/', fetchImpl });
+  assert.equal(r.reached, true);
+  assert.deepEqual(knocked, ['http://localhost:5100/'], 'the private address is not knocked without the sign-in');
+  assert.deepEqual(went, ['http://localhost:8830/__hoprig/enter?t=one', 'http://localhost:8830/', 'http://localhost:8830/'], 'the ticket once, then the address at each size');
 });
