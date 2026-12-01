@@ -226,9 +226,11 @@ test('a named folder is one place: a spelling that reads to another place than i
     ['".." after a name that is not there', `${proj}/nope/../vendor`],
     ['".." after a link of the system', `/bin/..${proj}/vendor`],
   ];
+  // A Node.js whose realpath walks the way the system does finds no folder at the first look ("is not there"); one
+  // that reads the spelling first finds the link, and the walk refuses it. Either way it is refused and nothing is bound.
   for (const [label, d] of twoWays) {
     const p = plan(d);
-    assert.match(p.why || '', /^read: .* (does not name one place|is reached through a link a command could have made)/, label);
+    assert.match(p.why || '', /^read: (the folder is not there: |.* (does not name one place|is reached through a link a command could have made))/, label);
     assert.equal(p.read, undefined, `${label}: no plan, so nothing is bound`);
   }
   // Spelt with ".", a doubled slash or a closing slash, the link is still seen as the link.
