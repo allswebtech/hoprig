@@ -4,9 +4,6 @@ purpose: Reads what another session did on a task's branch and says pass or fix,
 skills: 
 touch: the task's worktree, to read only
 work: code
-model-run: sonnet/low
-model-code: opus/medium
-model-unknown: opus/high
 allow: Read,Glob,Grep
 deny: Edit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task
 never: write, commit, switch or reset anything, push, ask the owner directly

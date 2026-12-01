@@ -2,8 +2,8 @@
 // page (pc.js), where it is renamed, tested and removed. "Add a computer" (#/computers/add) asks where the other
 // computer is and shows the steps for that case: by SSH, a computer that connects by itself (at home, behind a
 // router), or by its address and a pairing code. Its Advanced part holds the rarer things about this computer:
-// whether it is linked to your main Hoprig (and the button that links it), connecting it to another dashboard, a pairing code for another one, and who may control it. "Sign in another
-// device" is part of Settings → Security and sign-in (signIn below). Everything here talks to this dashboard
+// connecting it to another dashboard, a pairing code for another one, and who may control it. "Sign in another
+// device" is Settings → Phones (signIn below). Everything here talks to this dashboard
 // ("~/api/...") except what asks one computer (at(m, ...)). Linking a computer that cannot be reached (the line to
 // paste, "Link to my main", what it is linked to) is in joinlink.js.
 import { APP_NAME, COMMAND } from './brand.js';
@@ -54,6 +54,7 @@ export function computerLine(s, m, update) {
 
 function computerRow(s, m, update) {
   const l = computerLine(s, m, update);
+  // The row opens the computer; "Health" beside it goes straight to its checks (two presses from the list, not three).
   return h(`div.row.cp-row.cp-rowwrap${l.online ? '' : '.cp-off'}`,
     h('a.cp-rowlink', { href: link('#/computer', s.machine) },
       h('span.row-icon', icon('cpu')),
@@ -61,7 +62,8 @@ function computerRow(s, m, update) {
         h('span.row-title', s.machineLabel, s.machine === null ? h('span.badge.soft', 'This computer') : null),
         h('span.row-sub', h(`span.cp-dot${l.online ? '.on' : ''}`, { 'aria-hidden': 'true' }), l.first),
         h('span.row-sub.cp-claude', l.claude)),
-      h('span.row-end', icon('chevronRight', { size: 18 }))));
+      h('span.row-end', icon('chevronRight', { size: 18 }))),
+    h('a.btn.small.ghost.cp-health', { href: link('#/computer/health', s.machine), 'aria-label': `Health of ${s.machineLabel}` }, 'Health'));
 }
 
 // ======================= the list =======================
@@ -78,9 +80,9 @@ function viewList(frame) {
   frame({
     title: 'Computers',
     page: 'computers',
+    intro: 'Every computer whose sessions you see here. Open one to see how it is doing, set it up or change it.',
     primary: { label: 'Add a computer', icon: 'plus', href: '#/computers/add' },
-    primaryInHead: true, // on a phone in the page head: a floating button lay over a computer's row
-    body: [list, after],
+    body: [list, after, h('div.rows', h('a.row', { href: link('#/leave') }, h('span.row-icon', icon('archive')), h('span.row-main', h('span.row-title', 'Before you format this computer'), h('span.row-sub', 'What exists only on this computer, and what to do about each before it is erased.')), h('span.row-end', icon('chevronRight', { size: 18 }))))],
   });
   const paint = () => {
     if (!alive) return;
@@ -90,9 +92,26 @@ function viewList(frame) {
     }
     if (!store.all.length) return;
     fill(list, store.all.map((s) => computerRow(s, known.get(k(s.machine)) || null, updates.get(k(s.machine)))));
-    // Only this one: one line; linking it to a main Hoprig is under Add a computer → Advanced.
-    fill(after, store.all.length === 1 ? emptyState('cpu', 'Only this computer so far. Add another one to see its sessions here too.') : null);
+    // Only this one: it may be the main one (add others) or not: then it is linked to the main one (which shows it,
+    // not this list), or it can be linked from here.
+    fill(after, store.all.length === 1
+      ? [joined && joined.length ? null : emptyState('cpu', 'Only this computer so far. Add another one to see its sessions here too, and to look after it from here.'),
+        joined ? mainLinkCard(joined, loadJoins) : null]
+      : null);
   };
+  let joined = null; // the main computers this one is linked to (GET ~/api/joins), null until known
+  let joinTimer = null;
+  async function loadJoins() {
+    clearTimeout(joinTimer);
+    try {
+      joined = (await api('~/api/joins')).joined;
+    } catch {
+      joined = joined || [];
+    }
+    paint();
+    // While linked, keep its state fresh (a dropped connection comes back by itself).
+    if (alive && joined.length) joinTimer = setTimeout(loadJoins, 5000);
+  }
   async function load() {
     try {
       const d = await api('~/api/machines');
@@ -116,8 +135,10 @@ function viewList(frame) {
   }
   const unsubscribe = store.subscribe(paint);
   load();
+  loadJoins();
   return () => {
     alive = false;
+    clearTimeout(joinTimer);
     unsubscribe();
   };
 }
@@ -134,22 +155,6 @@ const WAYS = [
 
 function viewAdd(frame) {
   let alive = true;
-  // Is this computer linked to a main Hoprig (GET ~/api/joins), or can it be: part of Advanced, so drawn when it answers.
-  const mainBox = h('div');
-  let joinTimer = null;
-  async function loadJoins() {
-    clearTimeout(joinTimer);
-    let joined = [];
-    try {
-      joined = (await api('~/api/joins')).joined;
-    } catch {
-      /* the card then offers the link */
-    }
-    if (!alive) return;
-    fill(mainBox, mainLinkCard(joined, loadJoins));
-    // While linked, keep its state fresh (a dropped connection comes back by itself).
-    if (joined.length) joinTimer = setTimeout(loadJoins, 5000);
-  }
   const isAlive = () => alive;
   let way = null;
   const choice = h('div');
@@ -166,20 +171,18 @@ function viewAdd(frame) {
     page: 'computers',
     back: '#/computers',
     backLabel: 'Computers',
+    intro: 'Show another computer\'s sessions here and look after it from this page. It needs ' + APP_NAME + ' installed there.',
     body: [
       groupHead('What is the other computer?'),
       choice, how,
       fold('computers-add', 'Advanced',
-        mainBox,
         panel({ icon: 'swap', title: 'Show this computer on another dashboard', desc: 'The other way round: this computer connects out to a dashboard on another computer, such as a server.' }, ...joinOther({ isAlive })),
         panel({ icon: 'key', title: 'Let another computer add this one', desc: 'Shows a pairing code to type on the other computer\'s page. Adding by SSH there needs no code.' }, ...pairCode({ isAlive })),
         panel({ icon: 'lock', title: 'Who may control this computer', desc: 'Other computers\' dashboards that can see and drive the sessions here. They cannot change the password or this list.' }, ...tokens({ isAlive }))),
     ],
   });
-  loadJoins();
   return () => {
     alive = false;
-    clearTimeout(joinTimer);
   };
 }
 
@@ -372,29 +375,60 @@ function tokens({ isAlive }) {
   return [list];
 }
 
-/** Settings → Security and sign-in → "Sign in another device": the QR code of a one-time sign-in link. */
-export function signIn({ isAlive }) {
+/** Where a phone will connect, in words: the address, and how far it reaches (a home address, or from anywhere). */
+export function phoneWhere(address) {
+  let u;
+  try {
+    u = new URL(address);
+  } catch {
+    return '';
+  }
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(u.hostname);
+  const [a, b] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+  const home = u.protocol === 'http:' && (/\.local$/.test(u.hostname) || (m && (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127))));
+  return `Your phone will use ${u.origin} (${home ? 'this Wi-Fi only' : 'from anywhere'})`;
+}
+
+/** The three ways to let a phone reach this computer, when it is open only to itself. */
+function phoneWays() {
+  return h('div.hint',
+    h('p', 'Your phone cannot reach this computer yet. Pick a way, then press Connect a phone again.'),
+    h('ul',
+      h('li', h('b', 'On this Wi-Fi'), `: on this computer, run ${COMMAND} setup --access network, then open Hoprig again.`),
+      h('li', h('b', 'From anywhere'), ': turn on the public link. ', h('a', { href: link(PUBLIC_LINK_SWITCH) }, 'Open the switch')),
+      h('li', h('b', 'Your own domain'), ': set it in Settings → Public link. ', h('a', { href: link('#/settings/public-link') }, 'Open Public link'))));
+}
+
+/**
+ * Settings → Phones → "Connect a phone": the QR code of a one-time sign-in link, and where the phone will connect.
+ * `onUsed()` is called when the phone has signed in (the list of phones is drawn again).
+ */
+export function signIn({ isAlive, onUsed = null }) {
   const box = h('div.signin');
   let timer = null;
   async function show() {
     clearTimeout(timer);
     let l;
     try {
-      l = await api('~/api/login/links', {});
+      l = await api('~/api/login/links', { for: 'phone' });
     } catch (e) {
-      return fill(box, h('p.form-error', e.message));
+      return fill(box, e.code === 'phone-address' ? phoneWays() : h('p.form-error', e.message));
     }
+    if (l.local) return fill(box, phoneWays());
     fill(box,
       l.qr ? h('div.qrbox', qrSvg(l.qr)) : null,
-      h('p.hint', `Scan it with the phone's camera. It signs that device in once, until ${new Date(l.expires).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}; no password to type.`),
-      l.local ? h('p.banner.warn', icon('alert', { size: 18 }), h('span', 'This page is open on this computer\'s own address, which a phone cannot reach. Turn on Settings → Public link and show the code again there, or open the page by its network address. ', h('a', { href: link(PUBLIC_LINK_SWITCH) }, 'Open the switch'))) : null,
-      h('div.cmdline', h('code', l.url), btn('icon ghost', { icon: 'copy', title: 'Copy the link', onclick: async () => toast((await copyText(l.url)) ? 'Copied — it works once' : 'Select and copy it by hand') })));
+      h('p.hint', 'Open the Hoprig app on your phone and scan this code. It works once, for 15 minutes.'),
+      h('p.hint', phoneWhere(l.url)),
+      h('div.cmdline', h('code', l.url), btn('icon ghost', { icon: 'copy', title: 'Copy the link', onclick: async () => toast((await copyText(l.url)) ? 'Copied: it works once' : 'Select and copy it by hand') })));
     const poll = async () => {
       if (!isAlive()) return;
       try {
         const s = await api(`~/api/login/links/${l.id}`);
-        if (s.status === 'used') return fill(box, h('p.banner.info', icon('check', { size: 18 }), h('span', 'Signed in. The code no longer works.')));
-        if (s.status === 'expired') return fill(box, h('p.hint', 'The code expired. Show a new one when you need it.'));
+        if (s.status === 'used') {
+          fill(box, h('p.banner.info', icon('check', { size: 18 }), h('span', 'Phone signed in. The code no longer works.')));
+          return onUsed?.();
+        }
+        if (s.status === 'expired') return fill(box, h('p.hint', 'The code expired. Press Connect a phone for a new one.'));
       } catch {
         /* try again */
       }
@@ -402,7 +436,7 @@ export function signIn({ isAlive }) {
     };
     timer = setTimeout(poll, 2000);
   }
-  return [box, h('div.savebar', btn('primary', { icon: 'plus', label: 'Show a sign-in code', onclick: show }))];
+  return [box, h('div.savebar', btn('primary', { icon: 'plus', label: 'Connect a phone', onclick: show }))];
 }
 
 // ---- the page ----

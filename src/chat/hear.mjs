@@ -3,14 +3,18 @@
 // and the turn. The Chat class (chat.mjs) calls hear() for the events of its current process only.
 import { allToolSeen, askArrived, askCancelled, cancelAsks } from './asks.mjs';
 import { workSeen } from './handsoff.mjs';
-import { mergeLimit } from './controls.mjs';
+import { mergeLimit, noteUsage } from './controls.mjs';
 import { rememberTurn } from './turns.mjs';
 import { ownEndpoint, retryCause } from '../codetools/ownsettings.mjs';
+import { usageLimitText } from './providerlimit.mjs';
 
 // Errors that mean "this provider cannot serve now" (the coding tool's error categories).
 export const LIMIT_ERRORS = new Set(['rate_limit', 'billing_error']);
 // A full context ("Context limit reached · /compact or /clear to continue") is not one: another provider would not help.
 export const LIMIT_TEXT = /usage limit|(?<!context )limit reached|rate.?limit|out of (credit|quota)|credit balance/i;
+
+// Claude refused the provider's sign-in (a revoked or expired token): no other message of the coding tool says it so.
+export const AUTH_TEXT = /OAuth (?:access )?token (?:has been )?(?:revoked|expired)|Failed to authenticate|authentication_error|Invalid (?:API key|bearer token)/i;
 
 const strip = ({ full, ...rest }) => rest; // a tool's whole input stays on the server (an answer needs it)
 
@@ -121,16 +125,18 @@ export function hear(chat, ev) {
         chat.emit('record');
         chat.emit('state');
       }
-      chat.push(ev);
+      chat.push(ev.reason === 'compact' && chat.ownCompact ? { ...ev, by: 'hoprig' } : ev); // Hoprig's compact before a move
       return;
     case 'usage':
       // A new size of the context: the percent and the parts of an older /context answer (controls.mjs usageNow)
       // were of another size, so the page reckons the percent from the size again and shows no old parts.
       if (Number.isFinite(ev.contextUsed) && ev.contextUsed !== chat.usage.contextUsed) {
         delete chat.usage.contextPercent;
+        delete chat.usage.contextOver;
         delete chat.usage.contextCategories;
       }
-      for (const k of ['contextUsed', 'contextWindow', 'costTotal']) if (ev[k] !== undefined && ev[k] !== null) chat.usage[k] = ev[k];
+      for (const k of ['contextUsed', 'contextWindow', 'costTotal']) if (ev[k] !== undefined && ev[k] !== null && !(k === 'contextWindow' && chat.usage.contextRaw)) chat.usage[k] = ev[k];
+      if (ev.contextUsed !== undefined || ev.contextWindow !== undefined) noteUsage(chat, { source: ev.contextUsed !== undefined ? 'message' : 'result', used: ev.contextUsed ?? null, window: ev.contextWindow ?? null, rawMax: null, percent: null });
       chat.emit('state');
       return;
     case 'limits':
@@ -165,7 +171,7 @@ function taken(chat, messageId, ev) {
     const src = item || ev;
     if (src) {
       if (messageId) chat.shown.add(messageId);
-      chat.push({ kind: 'user', text: src.text, attachments: src.attachments || [], messageId });
+      chat.push({ kind: 'user', text: src.text, attachments: src.attachments || [], messageId, ...(item && item.clientId ? { clientId: item.clientId } : {}) });
     }
   }
   if (!chat.turn && (item || ev)) {
@@ -189,15 +195,17 @@ function turnEnd(chat, ev) {
   // Stop was pressed: the end is the owner's, not an error. A usage limit says itself in the banner (with what to do
   // next): not also as the turn's error box.
   const stopped = !ev.ok && (ev.error === 'stopped' || chat.stopping);
-  // LIMIT_TEXT is Claude Code's own words for a usage limit. Another coding tool's turn is a usage limit only when its
+  // LIMIT_TEXT and usageLimitText (the words the terminal watcher knows: "You've hit your 5-hour limit", "…weekly limit")
+  // are Claude Code's own words for a usage limit. Another coding tool's turn is a usage limit only when its
   // engine says so (ev.limited): a gateway's passing "rate limit" through it is an error, and never marks the provider
   // as at its limit for hours (providerlimit.mjs).
-  const limited = !ev.ok && !stopped && (ev.limited === true || (chat.engine.id === 'claude' && !!ev.error && LIMIT_TEXT.test(ev.error)));
+  const signin = !ev.ok && !stopped && chat.engine.id === 'claude' && !!ev.error && AUTH_TEXT.test(ev.error) && !usageLimitText(ev.error);
+  const limited = !ev.ok && !stopped && (ev.limited === true || signin || (chat.engine.id === 'claude' && !!ev.error && (LIMIT_TEXT.test(ev.error) || usageLimitText(ev.error))));
   chat.stopping = false;
   chat.lastError = ev.ok || stopped || limited ? null : ev.error;
   chat.lastEnd = ev.ok ? 'ok' : stopped ? 'stopped' : limited ? 'limit' : 'error';
-  chat.limit = limited ? { at: Date.now(), error: 'rate_limit', text: ev.error.slice(0, 300) } : ev.ok ? null : chat.limit;
-  cancelAsks(chat);
+  chat.limit = limited ? { at: Date.now(), error: signin ? 'auth' : 'rate_limit', text: ev.error.slice(0, 300) } : ev.ok ? null : chat.limit;
+  cancelAsks(chat, { turnEnd: true });
   chat.live.turnEnded();
   const end = chat.push({ kind: 'turn-end', ok: ev.ok, subtype: ev.subtype, error: ev.ok || stopped || limited ? null : ev.error, limited, turnCostUsd: turnCost, usage: ev.usage, durationMs: ev.durationMs, stopped });
   // Read back on a reload; with the chat's total after this turn, for Tia's ledger after a restart (feature.mjs messageEnd).
@@ -221,7 +229,14 @@ function turnEnd(chat, ev) {
 const ENDS = { start: 'could not start', provider: 'cannot use this provider', server: 'lost its server' };
 
 function exited(chat, { code, why }) {
+  // What it ran as and what ran in it, for a move that is owed now (automove.mjs noteExit, by the 'exited' event).
+  const as = chat.autoAs || null;
+  const work = chat.tasks.work ? chat.tasks.work() : [];
+  const cut = !!chat.turn; // a turn ran when it ended: its answer was cut
   chat.session = null;
+  chat.startTag = '';
+  chat.autoAs = null;
+  delete chat.usage.contextRaw; // a new process, a new answer
   processGone(chat, !!chat.turn);
   clearTimeout(chat.stopTimer);
   if (chat.turn || chat.pending.size) {
@@ -236,6 +251,7 @@ function exited(chat, { code, why }) {
   lostWork(chat);
   chat.knowSize();
   chat.changed();
+  chat.emit('exited', { as, work, cut });
 }
 
 /**

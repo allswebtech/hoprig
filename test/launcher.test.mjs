@@ -220,6 +220,25 @@ test('runs: created, updated, listed while the launcher lives, dropped when it i
   assert.deepEqual(R.listRuns(), []);
 });
 
+test('runs: records made in one millisecond by one process each get a file of their own', () => {
+  const real = Date.now;
+  const made = [];
+  try {
+    Date.now = () => 1_800_000_000_000; // a clock that never moves: the worst case of a fast computer
+    for (let i = 0; i < 5; i++) made.push(R.createRun({ profile: 'api', cwd: '/w' }));
+  } finally {
+    Date.now = real;
+  }
+  try {
+    assert.equal(new Set(made.map((m) => m.file)).size, 5, 'five records, five files');
+    assert.equal(new Set(made.map((m) => m.run.runId)).size, 5);
+    for (const m of made) assert.match(m.run.runId, /^[0-9a-z]{1,12}-\d{1,10}(?:-[0-9a-f]{8})?$/, 'the shape every reader of a run id accepts');
+    for (const m of made) assert.equal(R.readRun(m.file).runId, m.run.runId, 'each file holds its own record');
+  } finally {
+    for (const m of made) R.removeRun(m.file);
+  }
+});
+
 test('`hoprig hook` writes the session id and state into the run file, silently', () => {
   const { file } = R.createRun({ profile: 'sub', cwd: '/w' });
   const id = '33333333-3333-4333-8333-333333333333';
@@ -270,6 +289,7 @@ process.exit(7);
   const got = JSON.parse(fs.readFileSync(outFile, 'utf8'));
   assert.deepEqual(got.env, { key: null, token: 'tok', base: 'http://localhost:1234', oauth: null, profile: 'api', run: true, pre: true });
   assert.deepEqual(got.args.slice(0, 8), ['--permission-mode', 'plan', '--effort', 'high', '-c', '--model', 'default', '--settings']);
+  assert.deepEqual(got.args.slice(9), [], 'a terminal session leaves no tool out');
   assert.ok(got.settings.hooks.SessionStart, 'the hooks arrive as a settings file');
   assert.equal(fs.existsSync(got.settingsFile), false, 'and the file is removed when Claude exits');
   assert.deepEqual(R.listRuns(), [], 'the run file is removed when Claude exits');
@@ -356,7 +376,7 @@ test('the start menu with no provider for Claude Code: it adds the stored sign-i
 });
 
 test('auto-switch: off and empty by default; settings are validated', () => {
-  assert.deepEqual(A.getAutoSwitch(), { enabled: false, order: [], payPerUse: false, returnToPreferred: false, prompt: 'Continue from where you stopped.', cooldownMinutes: 300 });
+  assert.deepEqual(A.getAutoSwitch(), { enabled: false, mode: 'chooses', order: [], payPerUse: false, returnToPreferred: false, backWhen: 'idle', prompt: 'Continue from where you stopped.', cooldownMinutes: 300, carryRestart: true });
   assert.throws(() => A.setAutoSwitch({ order: ['sub', 'nope'] }), /no profile "nope"/);
   assert.throws(() => A.setAutoSwitch({ prompt: 'two\nlines' }));
   assert.throws(() => A.setAutoSwitch({ cooldownMinutes: 0 }));
@@ -641,6 +661,11 @@ test('Auto mode runs as the first subscription that is free; an expired login or
     assert.equal(L.autoMove('sub2', 'return'), 'sub', 'sub is free again: go back between replies');
     assert.equal(L.autoMove('sub', 'return'), null);
     assert.equal(L.autoMove('sub', 'limit'), null, 'no move without a limit');
+    // Nobody signed in to the stored login: the real start skips sub, so a return to it would loop.
+    const { rememberLogin } = await import('../src/routerstate.mjs');
+    rememberLogin({ loggedIn: false });
+    assert.equal(L.autoMove('sub2', 'return'), null, 'sub is skipped at the start: no return to it');
+    rememberLogin({ loggedIn: true });
     // Both subscriptions at their limit: stay (the router uses the API account without a restart).
     A.markLimited('sub', { until: Date.now() + 3600_000 });
     A.markLimited('sub2', { until: Date.now() + 3600_000 });
@@ -950,4 +975,72 @@ process.exit(0);
   assert.equal(rows[1].runId, rows[0].runId, 'the move keeps the run id the owner\'s Off sits under');
   assert.equal(rows[1].stop, null, 'no stop is made up');
   assert.equal(rows[1].row, null, 'no count is made up');
+});
+
+test('back 11: a terminal Auto return does not end a session with background work; a later reply end with none does', async () => {
+  const { terminalStep, holdsWork } = await import('../src/router/back.mjs');
+  const seen = { limit: 0, stop: 0 };
+  for (const n of ['sub', 'sub2']) A.clearLimited(n);
+  A.setAutoSwitch({ order: ['sub', 'sub2'] });
+  assert.equal(L.autoMove('sub2', 'return'), 'sub', 'the first is free: a return is due');
+  assert.equal(holdsWork({ background: ['agent'], bgCommands: 0 }), true);
+  assert.equal(holdsWork({ background: [], bgCommands: 1 }), true);
+  assert.equal(holdsWork({ background: [], bgCommands: 0 }), false);
+  assert.equal(terminalStep({ stopAt: 10, background: ['agent'], bgCommands: 0 }, seen, 'sub2'), null, 'an agent runs');
+  assert.equal(terminalStep({ stopAt: 10, background: [], bgCommands: 2 }, seen, 'sub2'), null, 'a shell runs');
+  assert.equal(seen.stop, 10, 'that reply end is used up: only a later one decides');
+  assert.equal(terminalStep({ stopAt: 20, background: [], bgCommands: 0 }, seen, 'sub2'), 'return', 'a later reply end with nothing running');
+  assert.equal(terminalStep({ stopAt: 20, background: [], bgCommands: 0 }, seen, 'sub2'), null, 'once');
+  // A prompt typed meanwhile empties the background list; the used-up reply end must not end that turn.
+  const typed = { limit: 0, stop: 0 };
+  assert.equal(terminalStep({ stopAt: 30, background: [], bgCommands: 1 }, typed, 'sub2'), null, 'Stop with a shell running');
+  assert.equal(terminalStep({ stopAt: 30, background: [], bgCommands: 0, status: 'working' }, typed, 'sub2'), null, 'after UserPromptSubmit: the same Stop');
+  assert.equal(terminalStep({ stopAt: 40, background: [], bgCommands: 0 }, typed, 'sub2'), 'return', 'only a later Stop decides');
+  A.markLimited('sub2', { until: Date.now() + 3600_000 });
+  assert.equal(terminalStep({ limit: { at: 6 }, background: ['agent'], bgCommands: 0 }, seen, 'sub2'), 'limit', 'a limit move is the same as before, work or not');
+  A.clearLimited('sub2');
+});
+
+test('a terminal Auto session moved back to a plan at a reply end (R2): the true words, no avoid and no wall for the key', async () => {
+  const B = await import('../src/router/back.mjs');
+  const RS = await import('../src/routerstate.mjs');
+  P.writeProfile('keyk', { label: 'Key K', billing: 'metered', env: { ANTHROPIC_API_KEY: 'test-value' } });
+  P.writeProfile('maxp', { label: 'Max', env: { CLAUDE_CODE_OAUTH_TOKEN: 'made-up-subscription-token' } });
+  A.setAutoSwitch({ enabled: true, order: ['maxp', 'keyk'], mode: 'chooses', payPerUse: true });
+  RS.saveProfileUsage('maxp', { at: Date.now(), fiveHour: { pct: 20, resetsAt: Date.now() + 2 * 3600_000 } });
+  const sid = '88888888-8888-4888-8888-888888888888';
+  const seen = { limit: 0, stop: 0 };
+  assert.equal(B.terminalStep({ stopAt: 10, sessionId: sid, background: [], bgCommands: 0 }, seen, 'keyk'), 'wall');
+  assert.equal(seen.end.rule, 'B');
+  const move = L.replyEndRestart(seen.end, 'keyk', false);
+  assert.equal(move.avoid, undefined, 'the next start may use the key again');
+  assert.ok(!('keyk' in RS.wallsNow()), 'no wall noted for the key');
+  assert.equal(L.replyEndLine(move, 'Key K', 'Max'), 'Moved to Max at the end of this reply: it has room again, and Key K is billed by use.');
+  // R1 keeps its own: the provider left at its wall is avoided, its line is replyEnd's.
+  const wall = L.replyEndRestart({ to: 'maxp', rule: 'W', why: 'Moved to Max at the end of this reply: Key K had 3% of its 5-hour limit left.' }, 'keyk', true);
+  assert.deepEqual(wall.avoid, ['keyk']);
+  assert.equal(L.replyEndLine(wall, 'Key K', 'Max'), wall.line);
+  A.setAutoSwitch({ order: [], payPerUse: false });
+  P.deleteProfile('keyk');
+  P.deleteProfile('maxp');
+});
+
+test('a terminal session with an older sign-in than its file starts again at a refusal of it or at a quiet reply end', () => {
+  const seen = { stop: 0, limit: 0 };
+  const run = { sessionId: 's1' };
+  assert.equal(L.signinStep(run, seen, 'aaa', 'aaa'), false, 'the same sign-in: nothing');
+  assert.equal(L.signinStep({ ...run, stopAt: 5, status: 'working' }, seen, 'aaa', 'bbb'), false, 'never in a turn');
+  assert.equal(L.signinStep({ ...run, stopAt: 6, background: ['agent'] }, seen, 'aaa', 'bbb'), false, 'not with background work');
+  assert.equal(L.signinStep({ ...run, stopAt: 7, status: 'waiting' }, seen, 'aaa', 'bbb'), 'rest', 'a quiet reply end');
+  const refused = { ...run, status: 'attention', failure: { at: 9, error: 'authentication_failed', own: true } };
+  assert.equal(L.signinStep(refused, seen, 'aaa', 'bbb'), 'refused', 'a refusal of the old sign-in');
+  assert.equal(L.signinStep(refused, seen, 'aaa', 'bbb'), false, 'once');
+  assert.equal(L.signinStep({ ...run, failure: { at: 10, error: 'server_error', own: true } }, seen, 'aaa', 'bbb'), false, 'another error is not a refusal');
+  const cut = { ...run, stopAt: 8, status: 'attention', failure: { at: 12, error: 'rate_limit', own: true } };
+  assert.equal(L.signinTail(L.signinStep(cut, seen, 'aaa', 'bbb'), false).length, 1, 'a turn cut by a limit: the continue prompt');
+  assert.equal(L.signinWords('Max'), 'Max was signed in again: this chat starts again with the new sign-in.');
+  // At rest it starts again and says its one line: nothing is sent. Only a refusal that cut a turn gets the continue prompt.
+  assert.deepEqual(L.signinTail('rest', false), [], 'at rest: no continue message');
+  assert.deepEqual(L.signinTail('refused', true), [], 'a session with nothing on disk: nothing to continue');
+  assert.equal(L.signinTail('refused', false).length, 1, 'a cut turn: the continue prompt');
 });

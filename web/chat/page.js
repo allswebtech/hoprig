@@ -27,10 +27,11 @@ import { chooseRewind, historySheet, rewindSheet } from './sheets.js';
 import { deleteNow, pickToDelete, trashSheet } from './deletes.js';
 import { createLiveLine } from './statusline.js';
 import { createTermPane } from './termpane.js';
+import { createPreviewPane } from './previewpane.js';
 import { follow } from './stream.js';
 import { createTimeline } from './timeline.js';
 import { opensAsChat } from './start.js';
-import { backWords, beforeState, billed, canCompact, caps as capsOf, chatState, failText, goneWords, liveWords, planModes, toolWord, turnRuns, viewChoices } from './words.js';
+import { backWords, beforeState, billed, canCompact, caps as capsOf, chatState, failText, goBackSheet, goneWords, liveWords, planModes, toolWord, turnRuns, viewChoices } from './words.js';
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -160,11 +161,17 @@ function viewChat({ sub }) {
         toast(failText(e), { from: e, kind: 'error' });
       }
     },
-    async moveTo(name, label) {
+    async moveTo(name, label, { end = false } = {}) {
       try {
-        await api(`${A}/provider`, { profile: name });
-        toast(`The next message goes to ${label}`);
+        const r = await api(`${A}/provider`, { profile: name, ...(end ? { end: true } : {}) });
+        toast(r && r.ended ? `Moved. You ended ${r.ended}` : `The next message goes to ${label}`);
       } catch (e) {
+        // Background work runs in the process that ends: named first, ended only on his yes (the server refused with its list).
+        if (e && e.code === 'background' && !end) {
+          const way = !!(v && v.backWait && v.backWait.name === name); // only a move to the waiting provider is the way back
+          if (await confirmSheet(goBackSheet(label, e.data && e.data.tasks, way))) return act.moveTo(name, label, { end: true });
+          return;
+        }
         toast(failText(e), { from: e, kind: 'error' });
       }
     },
@@ -224,7 +231,13 @@ function viewChat({ sub }) {
       header.paintSide();
     },
   };
-  const header = createHeader({ A, way: inWindow === null ? null : way, act, view, rail: railCtl, side: sideCtl });
+  // The running preview beside the chat on a wide screen (previewpane.js): the diff pane's place; one of the two at a time.
+  const panesOpen = () => wrap.classList.toggle('chat-diff-open', diffPane.isOpen() || pvPane.isOpen());
+  const pvPane = createPreviewPane({ id, put: (t) => composer.putBack(t), onToggle: (on) => {
+    if (on) diffPane.close();
+    panesOpen();
+  } });
+  const header = createHeader({ A, way: inWindow === null ? null : way, act, view, rail: railCtl, side: sideCtl, preview: { id, put: (t) => composer.putBack(t), pane: pvPane } });
   const notes = h('div.chat-notes'); // a terminal runs it, a limit
   const conn = h('div.chat-conn'); // the connection
   const scroll = h('div.chat-scroll', { role: 'region', 'aria-label': 'Conversation', tabindex: '-1' });
@@ -233,7 +246,7 @@ function viewChat({ sub }) {
   const canRewind = () => !!(v && (caps().rewind || caps().fork) && !v.terminal);
   const canFork = () => !!caps().fork;
   const timeline = createTimeline({
-    scroll, A, cwd: () => (v ? v.cwd : ''), stopTask: act.stopTask, after: () => store.refresh(), who: () => toolWord(v), provider: () => (v ? { profile: v.profile || null, tool: v.engine && v.engine.id, remote: !!machine.current } : null), canStopTask: () => !v || caps().stopTask !== false,
+    scroll, A, cwd: () => (v ? v.cwd : ''), stopTask: act.stopTask, goBack: () => (v && v.backWait ? act.moveTo(v.backWait.name, v.backWait.label) : toast('Nothing waits any more')), after: () => store.refresh(), who: () => toolWord(v), provider: () => (v ? { profile: v.profile || null, tool: v.engine && v.engine.id, remote: !!machine.current } : null), canStopTask: () => !v || caps().stopTask !== false,
     modes: () => planModes(v), // a plan's answers: auto mode only once the session showed it has it
     // The jump-down button says the step while a turn runs (Thinking, Writing, Running) and where an OK waits.
     down: () => {
@@ -299,11 +312,14 @@ function viewChat({ sub }) {
   // The diff pane (diffpane.js): beside the chat, in the rail's place while it is open; comments go as one message.
   const diffPane = createDiffPane({
     A, send: (text) => api(`${A}/send`, { text }), editor: () => v && openEditor(v.cwd, 'changes'),
-    onToggle: (on) => wrap.classList.toggle('chat-diff-open', on),
+    onToggle: (on) => {
+      if (on) pvPane.close();
+      panesOpen();
+    },
   });
   const termPane = createTermPane({ id, cwd: () => (v ? v.cwd : ''), onToggle: (on) => header.paintTerm(on) });
   const pane = h('div.chat-pane', header.el, notes, conn,
-    h('div.chat-body', h('div.chat-main', h('div.chat-mid', scroll, timeline.downBtn), dock, termPane.el), diffPane.el, rail.el));
+    h('div.chat-body', h('div.chat-main', h('div.chat-mid', scroll, timeline.downBtn), dock, termPane.el), diffPane.el, pvPane.el, rail.el));
   const wrap = h(`div.chat-wrap${rail.hidden() ? '.chat-rail-off' : ''}${side ? '.chat-has-side' : ''}${side && sideCtl.hidden() ? '.chat-side-off' : ''}`, side && side.el, pane);
   fill(app, wrap);
   fill(timeline.el.querySelector('.chat-list'), h('div.chat-loading', h('div.spinner', { 'aria-hidden': 'true' })));
@@ -385,6 +401,7 @@ function viewChat({ sub }) {
     timeline.liveState(v.live);
     timeline.status();
     timeline.billed(billed(v));
+    timeline.backWait(!!v.backWait);
     if (Array.isArray(v.pending)) timeline.pending(v.pending);
     paintTodos(v.todos);
   }
@@ -395,6 +412,7 @@ function viewChat({ sub }) {
     unfollow();
     rail.stop(); // the rail is not drawn any more
     diffPane.close();
+    pvPane.close();
     unkeys(); // Esc, Shift+Tab, a number: the page's keys act on nothing now (gone only comes after a request)
     forgetHere(); // a chat that is not open any more is never a way back
     // What is known of it: as the server remembers a chat it closed (it names the conversation only when there is one
@@ -517,6 +535,7 @@ function viewChat({ sub }) {
     live.stop();
     strip.stopClock();
     rail.stop();
+    pvPane.stop();
     side?.stop();
     header.stop(); // its session menu, drawn on the page's body
     unfollow();

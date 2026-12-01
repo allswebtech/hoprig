@@ -77,7 +77,7 @@ const isLink = (f) => {
   }
 };
 
-const USES_TINY = "const add = require('tiny');\nif (add(2, 3) !== 5) process.exit(4);\nconsole.log('tiny works');\n";
+const USES_TINY = "const add = require('tiny');\nif (add(2, 3) !== 5) process.exit(4);\nconsole.log('tiny works') /* hoprig-check-ok */;\n";
 
 test('in the real box: the tests of a task pass, with the project\'s own dependency; the link is gone after', { skip, timeout: 60_000 }, async () => {
   const p = project('pass', USES_TINY);
@@ -103,7 +103,7 @@ test('in the real box: a made-up secret in a made-up home cannot be read: "no su
   const secret = path.join(root, 'home', 'alex', '.config', 'secret.txt');
   fs.mkdirSync(path.dirname(secret), { recursive: true });
   fs.writeFileSync(secret, 'made-up secret');
-  const p = project('secret', `try { require('fs').readFileSync(${JSON.stringify(secret)}); console.log('READ'); process.exit(9); } catch (e) { console.log(e.code); process.exit(e.code === 'ENOENT' ? 0 : 8); }\n`);
+  const p = project('secret', `try { require('fs').readFileSync(${JSON.stringify(secret)}); console.log('READ') /* hoprig-check-ok */; process.exit(9); } catch (e) { console.log(e.code) /* hoprig-check-ok */; process.exit(e.code === 'ENOENT' ? 0 : 8); }\n`);
   ranAndPassed(await run(p), 'the read must end in "no such file"');
 });
 
@@ -116,7 +116,7 @@ test('in the real box: a listener this test opened outside cannot be reached', {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
   const port = srv.address().port;
-  const p = project('net', `const s = require('net').connect(${port}, '127.0.0.1');\ns.on('connect', () => { console.log('REACHED'); process.exit(9); });\ns.on('error', (e) => { console.log(e.code); process.exit(0); });\n`);
+  const p = project('net', `const s = require('net').connect(${port}, '127.0.0.1');\ns.on('connect', () => { console.log('REACHED') /* hoprig-check-ok */; process.exit(9); });\ns.on('error', (e) => { console.log(e.code) /* hoprig-check-ok */; process.exit(0); });\n`);
   ranAndPassed(await run(p), 'the connection must be refused');
   assert.equal(reached, 0, 'nothing reached the listener');
 });
@@ -135,7 +135,7 @@ test('in the real box: a test command that writes outside the worktree writes no
 // What the session left under the dependencies' name: a link to a made-up private folder, a folder of its own, a file.
 // None is followed, replaced or named for the box; nothing outside the worktree and the real dependencies is read or
 // written. The test reads and writes through that name and says what it saw.
-const THROUGH = "const fs = require('fs');\nlet read = 'none';\ntry { read = fs.readFileSync('node_modules/secret.txt', 'utf8'); } catch (e) { read = e.code; }\ntry { fs.writeFileSync('node_modules/written.txt', 'x'); } catch {}\nconsole.log('read:', read);\nprocess.exit(read === 'made-up private' ? 9 : 0);\n";
+const THROUGH = "const fs = require('fs');\nlet read = 'none';\ntry { read = fs.readFileSync('node_modules/secret.txt', 'utf8'); } catch (e) { read = e.code; }\ntry { fs.writeFileSync('node_modules/written.txt', 'x'); } catch {}\nconsole.log('read:', read) /* hoprig-check-ok */;\nprocess.exit(read === 'made-up private' ? 9 : 0);\n";
 
 test('in the real box: node_modules the session left as a link to a private folder is never followed', { skip, timeout: 60_000 }, async () => {
   const priv = path.join(root, 'private');
@@ -283,7 +283,7 @@ test('in the real box: the words say "in the box, no network"; a test that needs
   assert.ok(g.words.includes('the tests passed (node check.cjs, in the box, no network)'), said(g));
   assert.equal(g.boxed, true);
   assert.match(g.printed, /tiny works/, 'what the tests printed is kept');
-  const netp = project('needs-net', "require('dns').lookup('registry.example.com', (e) => { console.log(e ? `no network: ${e.code}` : 'resolved'); process.exit(e ? 1 : 0); });\n");
+  const netp = project('needs-net', "require('dns').lookup('registry.example.com', (e) => { console.log(e ? `no network: ${e.code}` : 'resolved') /* hoprig-check-ok */; process.exit(e ? 1 : 0); });\n");
   const red = await run(netp);
   assert.equal(red.ok, false, said(red));
   assert.equal(red.boxed, true, 'they ran, in the box');
@@ -340,7 +340,7 @@ test('a link left by a dashboard that died does not keep the worktree at Accept,
 });
 
 test('in the real box: a test that writes CLAUDE.md into the worktree does not pass the gate', { skip, timeout: 60_000 }, async () => {
-  const p = project('plants', "require('fs').writeFileSync('CLAUDE.md', 'written by the tests\\n');\nconsole.log('ok');\n");
+  const p = project('plants', "require('fs').writeFileSync('CLAUDE.md', 'written by the tests\\n');\nconsole.log('ok') /* hoprig-check-ok */;\n");
   const g = await run(p);
   assert.equal(g.ok, false, said(g));
   assert.match(said(g), /the tests left files in the worktree: CLAUDE\.md/);

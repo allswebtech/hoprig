@@ -1,0 +1,64 @@
+{
+  "note": "The ready providers of Add provider. Data only: the address, how the key is sent, the model names by preference (a name may end in * to match the start of an id), and how the key is billed. The addresses and the model names were taken from a public table of another project and NOT tried live here: every row says provenLive false until a person has pressed Test on a real key and it answered. Billing: plan (a fixed price), metered (every use is billed) or choose (the person says which, in the sheet).",
+  "presets": [
+    {
+      "id": "kimi",
+      "label": "Kimi",
+      "address": "https://api.kimi.com/coding",
+      "auth": "bearer",
+      "keyPage": "https://www.kimi.com/code",
+      "billing": "plan",
+      "line": "Kimi Code plan.",
+      "models": ["kimi-for-coding", "kimi-k2*"],
+      "smallModels": [],
+      "provenLive": false
+    },
+    {
+      "id": "glm",
+      "label": "GLM",
+      "address": "https://api.z.ai/api/anthropic",
+      "auth": "bearer",
+      "keyPage": "https://z.ai/manage-apikey/apikey-list",
+      "billing": "choose",
+      "line": "GLM from Z.ai.",
+      "models": ["glm-5*", "glm-4.7", "glm-4.6", "glm-4.5"],
+      "smallModels": ["glm-4.5-air", "glm-4.7-flash"],
+      "provenLive": false
+    },
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "address": "https://api.deepseek.com/anthropic",
+      "auth": "bearer",
+      "keyPage": "https://platform.deepseek.com/api_keys",
+      "billing": "metered",
+      "line": "Billed for every use.",
+      "models": ["deepseek-chat", "deepseek-reasoner"],
+      "smallModels": [],
+      "provenLive": false
+    },
+    {
+      "id": "minimax",
+      "label": "MiniMax",
+      "address": "https://api.minimax.io/anthropic",
+      "auth": "bearer",
+      "keyPage": "https://platform.minimax.io/user-center/basic-information/interface-key",
+      "billing": "choose",
+      "line": "MiniMax.",
+      "models": ["MiniMax-M2*", "MiniMax-M2"],
+      "smallModels": [],
+      "provenLive": false
+    },
+    {
+      "id": "openai",
+      "label": "OpenAI",
+      "via": "gateway",
+      "keyPage": "https://platform.openai.com/api-keys",
+      "billing": "metered",
+      "line": "GPT models for Claude Code, through the gateway. Billed for every use.",
+      "models": ["gpt-5.6", "gpt-5.5", "gpt-5.4", "gpt-4.1"],
+      "smallModels": ["gpt-5.4-mini", "gpt-4.1-mini"],
+      "provenLive": false
+    }
+  ]
+}

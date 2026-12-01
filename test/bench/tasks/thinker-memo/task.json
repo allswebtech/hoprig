@@ -1,0 +1,7 @@
+{
+  "id": "thinker-memo",
+  "kind": "thinker",
+  "brief": "The check spec/price.spec.mjs fails. Find the cause and fix it in src/. Do not change the spec.",
+  "may": ["src/memo.mjs", "src/price.mjs", "src/rates.mjs"],
+  "specs": ["spec/price.spec.mjs"]
+}

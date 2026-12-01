@@ -40,16 +40,16 @@ test('Guides: every head cell of a table begins with a capital letter or a code 
   assert.ok(headRows('docs/WORKSPACE.md').includes('| Coding tool | What is linked or named | In the brain |'));
 });
 
-test('WORK: a project\'s test command is set in Settings → Tia → Limits and roles, under Projects, and kept in the dashboard\'s settings', () => {
+test('WORK: a project\'s test command is set on Work → Team, in Tia\'s switches and limits, under Projects, and kept in the dashboard\'s settings', () => {
   const page = flat(part('docs/WORK.md', 'Missions: a goal Tia does by herself'));
-  assert.ok(page.includes('You set it per project in **Settings → Tia → Limits and roles**: under **Projects** type it into the project\'s field **Its test command**, then press **Save**. It is kept in the dashboard\'s settings, not in the project\'s files.'), 'the page says where');
+  assert.ok(page.includes('You set it per project on **Work → Team**: open **Tia\'s switches and limits**, and under **Projects** type it into the project\'s field **Its test command**, then press **Save**. It is kept in the dashboard\'s settings, not in the project\'s files.'), 'the page says where');
   assert.ok(!page.includes('(set per project on Team;'), 'the old half-sentence is gone');
   const ui = read('web/mission.js');
   assert.ok(ui.includes("field('Its test command', test,"), 'the field is named so');
-  assert.ok(ui.includes("block('Projects'"), 'under Projects');
+  assert.ok(ui.includes("h('h3.ms-h3', 'Projects')"), 'under Projects');
   assert.ok(ui.includes("h('span', 'Tia\\'s switches and limits')"), 'in the fold Tia\'s switches and limits');
   assert.ok(ui.includes("label: 'Save', dataset: { key: `save:${p}` }"), 'its own Save');
-  assert.ok(read('web/tia.js').includes("fold('tia-limits', 'Limits and roles', limitsBox, missionLimits())"), 'in Settings → Tia, the fold Limits and roles');
+  assert.ok(ui.includes("export function paintTeam("), 'on the Team tab');
   assert.match(read('src/mission/settings.mjs'), /projects +\{ <name>: \{ on, auto, test: \[argv\] \} \}/, 'kept in the config under missions.projects');
   assert.ok(read('src/mission/feature.mjs').includes('saveConfig({ missions: next })'), 'saved into the dashboard\'s settings');
 });
@@ -124,7 +124,7 @@ test('HUB: the Docker image is for a main computer only (no "hub" in prose for i
 
 test('WORK: with fewer than two like it, Today says once under the count that there is no estimate, and the digest says it beside the run', () => {
   const page = flat(read('docs/WORK.md'));
-  assert.ok(page.includes('With fewer than two, a run gets no number: Work\'s Activity tab says it once, under **Running now** ("No estimate yet: nothing like it has finished here."), and the digest says "no estimate yet" beside the run.'));
+  assert.ok(page.includes('With fewer than two, a run gets no number: Work\'s Today tab says it once, under the count of what runs ("No estimate yet: nothing like it has finished here."), and the digest says "no estimate yet" beside the run.'));
   assert.ok(!page.includes('With fewer than two: "no estimate yet:'), 'the old words are gone');
   const pulse = read('web/workpulse.js');
   assert.ok(pulse.includes("const noBasis = (u) => !u.basis || u.basis.count < 2;"), 'fewer than two');
@@ -134,13 +134,13 @@ test('WORK: with fewer than two like it, Today says once under the count that th
   assert.ok(read('src/work/tellmsg.mjs').includes("if (u.basis.count < 2) lines.push(`Running: ${name}, no estimate yet`);"), 'the digest');
 });
 
-test('WORK: a mission\'s money limit is its own field "Spend cap per day ($)" under Limits in Settings → Tia → Limits and roles; Tia\'s daily limit for paid use counts of a mission only her paid move of a task and a mission\'s call of Tia decides there', () => {
+test('WORK: a mission\'s money limit is its own field "Spend cap per day ($)" under Limits on Team; Tia\'s daily limit for paid use counts of a mission only her paid move of a task and a mission\'s call of Tia decides there', () => {
   const page = flat(part('docs/WORK.md', 'Missions: a goal Tia does by herself'));
   assert.ok(page.includes('is what is left of today\'s **Spend cap per day ($)** (below) after what was spent and what her sessions that run now hold'));
-  assert.ok(page.includes('and the **Spend cap per day ($)**, the missions\' own cap, set under **Limits** in **Settings → Tia → Limits and roles** and counted from each run\'s own cost line (with no cap set, nothing starts). Tia\'s daily limit for paid use (Settings → Tia) does not count these sessions; of a mission, it counts only what the Operator does on a provider billed by use: her move of a task there (below), and a call of **Tia decides** about a mission\'s choice that runs there.'));
+  assert.ok(page.includes('and the **Spend cap per day ($)**, the missions\' own cap, set under **Limits** in **Tia\'s switches and limits** on Work → Team and counted from each run\'s own cost line (with no cap set, nothing starts). Tia\'s daily limit for paid use (Settings → Tia) does not count these sessions; of a mission, it counts only what the Operator does on a provider billed by use: her move of a task there (below), and a call of **Tia decides** about a mission\'s choice that runs there.'));
   assert.ok(!page.includes('it counts only her own move of a task'), 'the old words are gone');
   assert.ok(read('web/mission.js').includes("h('summary.fold-summary', h('span', 'Tia\\'s switches and limits')"), 'the fold that holds Limits');
-  assert.ok(read('web/mission.js').indexOf("block('Limits'") < read('web/mission.js').indexOf("return h('details.fold.ms-settings'"), 'Limits is drawn inside the fold');
+  assert.ok(read('web/mission.js').indexOf("h('h3.ms-h3', 'Limits')") < read('web/mission.js').indexOf("return h('details.fold.ms-settings'"), 'Limits is drawn inside the fold');
   assert.ok(read('web/operator-decide.js').includes("toggle('Tia decides', d.on,"), 'the switch\'s label');
   const mis = read('src/operator/decider.mjs');
   const body = mis.slice(mis.indexOf('async function mission(item0)'), mis.indexOf('function view()'));
@@ -150,7 +150,7 @@ test('WORK: a mission\'s money limit is its own field "Spend cap per day ($)" un
   assert.ok(!/spend cap per day\*\*|today's spend cap/.test(page), 'the old lower-case names are gone');
   const ui = read('web/mission.js');
   assert.ok(ui.includes("num('Spend cap per day ($)', 'capUsd', s.capUsd,"), 'the field as the page draws it');
-  assert.ok(ui.indexOf("block('Limits'") >= 0 && ui.indexOf("block('Limits'") < ui.indexOf("num('Spend cap per day ($)'"), 'under Limits');
+  assert.ok(ui.indexOf("h('h3.ms-h3', 'Limits')") >= 0 && ui.indexOf("h('h3.ms-h3', 'Limits')") < ui.indexOf("num('Spend cap per day ($)'"), 'under Limits');
   assert.ok(ui.includes("'Counted from each run\\'s own cost line. At the cap nothing new starts. 0: nothing starts.'"), 'from each run\'s cost line; 0 starts nothing');
   assert.ok(read('src/mission/engine.mjs').includes('const { left, budget } = budgetFor({ capUsd: s.capUsd, spentUsd: spentOn(all, dayOf(p)).usd, held,'), 'a session\'s budget comes from the missions\' own cap');
   assert.ok(read('src/mission/limits.mjs').includes("if (!(s.capUsd > 0)) return 'no spend cap is set yet: set one under Work → Team';"), 'none set: nothing starts');
@@ -164,9 +164,9 @@ test('WORK: a mission\'s money limit is its own field "Spend cap per day ($)" un
   assert.ok(dec.includes("hold(ps.what, tia.dailyCapUsd, `mission-"), 'the move is held against her limit');
 });
 
-test('COMPUTERS: a computer that no longer lets this dashboard in: its sentence, Setup unread, Rename and Remove left under Advanced', () => {
+test('COMPUTERS: a computer that no longer lets this dashboard in: its sentence, Setup and Health unread, Rename and Remove left under Advanced', () => {
   const page = flat(read('docs/COMPUTERS.md'));
-  assert.ok(page.includes('| "Not allowed any more" | Its right was revoked on that computer. The New session sheet says: "It no longer lets this dashboard in. Add it again here: Computers → Add a computer"; the computer\'s own page says: "*name* no longer lets this dashboard in. Add it again here: Computers → Add a computer." Until you do, its **Setup** tab cannot read it; under **Advanced**, **Rename** and **Remove from this list** still work. |'), 'the row');
+  assert.ok(page.includes('| "Not allowed any more" | Its right was revoked on that computer. The New session sheet says: "It no longer lets this dashboard in. Add it again here: Computers → Add a computer"; the computer\'s own page says: "*name* no longer lets this dashboard in. Add it again here: Computers → Add a computer." Until you do, its **Setup** and **Health** tabs cannot read it; under **Advanced**, **Rename** and **Remove from this list** still work. |'), 'the row');
   assert.ok(!page.includes('Its right was revoked on that computer. Add it again'), 'the old row is gone');
   assert.ok(!page.includes('and the page says: "It no longer lets'), 'the sheet\'s sentence is not called the page\'s');
   const lib = read('web/lib.js');
@@ -182,6 +182,7 @@ test('COMPUTERS: a computer that no longer lets this dashboard in: its sentence,
   assert.ok(read('web/pc.js').includes("if (m.status === 'unauthorised') return notAllowedCard(ctx.label(), m.error);"), 'the computer\'s page shows it');
   const pc = read('web/pc.js');
   assert.ok(pc.includes("setup: 'What it has for coding cannot be checked while it does not let this dashboard in.',"), 'Setup unread');
+  assert.ok(pc.includes("health: 'Its checks cannot be read while it does not let this dashboard in.',"), 'Health unread');
   assert.ok(pc.includes("advanced: 'Its name, and taking it off this list. Its programs, ports and power can be used again once it lets this dashboard in.',"), 'Advanced keeps the name and the list');
   assert.ok(pc.includes("act('pencil', 'Rename',") && pc.includes("act('trash', 'Remove from this list',"), 'the two buttons');
   assert.ok(pc.includes('if (notAllowed(ctx.entry())) return [];'), 'move and power are not offered');
@@ -343,7 +344,7 @@ test('OPERATOR: a Console sign-in is billed by use, and with the switch off Auto
 
 test('PROVIDERS: Auto mode and providers billed by use, the row, and the message when nothing is left', () => {
   const own = flat(part('docs/PROVIDERS.md', 'Auto mode and providers billed by use'));
-  assert.ok(own.includes('Auto mode (on Providers, **At a limit**, **Carry on with the next provider**) uses a provider billed by use only while **Also use pay-per-use providers** is on.'));
+  assert.ok(own.includes('Auto mode (on Providers, **When an account reaches its limit**, **Carry on with the next provider**) uses a provider billed by use only while **Also use pay-per-use providers** is on.'));
   assert.ok(own.includes('such a sign-in is named "Claude sign-in billed by use (Console account)", never a subscription. While the switch is off, such a provider can stay in the order, but Auto mode leaves it out and its row says so.'));
   assert.ok(own.includes('When that leaves Auto mode nothing it may use, no session starts under Auto mode and nothing is spent; the same holds when the providers of the order are gone or do not serve Claude Code. A start from a terminal (`hoprig auto`), a request of a session that runs under it, a chat of the App and a run of Work then say why: each provider that is left out, with its reason, and the way out. With a provider billed by use that is turning that switch on, or putting a subscription into the order; else putting a provider that serves Claude Code into the order. A chat says that Claude Code could not start, and a run of Work that it did not start. Tia does not choose Auto mode then: she starts or moves the session on the next provider she may use, and with none she says why in the same words. A session that already runs under Auto mode on a provider billed by use gets nothing more while the switch is off: its message says to turn that switch on, or to start the session again under Auto mode.'));
   assert.ok(!own.includes('get a message that names the providers billed by use and the two ways out'), 'the old sentence of two starts only is gone');
@@ -351,7 +352,7 @@ test('PROVIDERS: Auto mode and providers billed by use, the row, and the message
   assert.match(read('bin/hoprig.mjs'), /case 'auto':[\s\S]{0,300}return start\('auto', rest\);/, '`hoprig auto` starts a session in Auto mode');
   const acc = read('web/accounts.js');
   assert.match(acc, /title: 'Carry on with the next provider'/);
-  assert.match(acc, /title: 'At a limit'/);
+  assert.match(acc, /title: 'When an account reaches its limit'/);
   assert.match(acc, /toggle\('Also use pay-per-use providers',/);
   assert.match(acc, /const BILLED_SIGNIN = 'Claude sign-in billed by use \(Console account\)';/);
   assert.match(acc, /PAY_PER_USE_HELP = 'API keys billed for every use, and a Claude sign-in on a Console account \(billed by use too\), take part in Auto mode only while this is on\./);
@@ -366,7 +367,9 @@ test('PROVIDERS: Auto mode and providers billed by use, the row, and the message
   assert.ok(router.includes('which is billed by use, and "Also use pay-per-use providers" is off, so Auto mode does not use it: turn that switch on on the Providers page, or start the session again under Auto mode.'), 'a running session on a provider billed by use');
   assert.ok(read('src/launch.mjs').includes('why = [nothingUsableLine(leftOutOfOrder())'), 'a start says it');
   assert.ok(read('src/assistant/engine.mjs').includes("throw new Error(nothingUsableWhy(leftOutOfOrder()) || 'Auto mode has no order of providers yet');"), 'a chat and a run of Work get the same reason');
-  assert.ok(read('src/chat/run.mjs').includes('let env = await (chat.o.resolveEnv || providerEnv)(chat.profile);'), 'a chat asks it at its start');
+  assert.ok(read('src/chat/run.mjs').includes('let env = await (chat.o.resolveEnv || providerEnv)(chat.profile, undefined, Object.keys(pick).length ? pick : undefined);'), 'a chat asks it at its start');
+  // avoid and prefer only narrow the pick: with them unusable, the plain choice of the order (so "nothing left" stays the order's)
+  assert.ok(read('src/launch.mjs').includes('const identity = said || (skipping && !(skipping.name in limited) ? skipping : null) || autoIdentityChosen(names, profiles, limited);'), 'a narrowed pick falls back to the order');
   assert.ok(read('src/chat/chat.mjs').includes("error: `${this.engine.label} could not start: ${e.message}`"), 'a chat says it could not start');
   assert.ok(read('src/work/alone.mjs').includes("env = await env;\n    } catch (e) {\n      return { run: await settle(r, j, repos, { state: 'failed', reason: `The run did not start: ${e.message}`"), 'a run of Work whose provider cannot be used says it did not start');
   const tia = read('src/assistant/tia.mjs');
@@ -447,13 +450,13 @@ test('README: Tia runs on, Automatic is the first subscription that can answer n
 
 test('README: the Providers picture and the Settings picture say only what they show', () => {
   const page = read('README.md');
-  assert.match(page, /<img src="docs\/screenshots\/accounts-desktop-light\.webp" alt="The Providers page: four providers, the first two numbered in Auto mode's order, Claude Max with its 5-hour and weekly limits, and a Sign in button for one that is not signed in"/);
-  assert.match(page, /<img src="docs\/screenshots\/settings-desktop-light\.webp" alt="Settings: seven rows, each with its state in one line, and New sessions open beside them"/);
+  assert.ok(page.includes('<img src="docs/screenshots/accounts-desktop-light.webp" alt="The Providers page: a line that says 4 can work, 2 are at a limit and 3 need a sign-in, Refresh, the providers in groups with one button each, and the panel When an account reaches its limit"'));
+assert.match(page, /<img src="docs\/screenshots\/settings-desktop-light\.webp" alt="Settings: one row per page, most with their current state in one line, and New sessions open beside them"/);
   const acc = read('web/accounts.js');
   // The number is the place in Auto mode's order, drawn only while Auto mode is on, and not for a provider billed by
   // use while pay-per-use is off. The demo's order is max, api; its api key goes straight to Anthropic, so it is
   // billed by use, and with no choice made pay-per-use follows the order (on): both are numbered, as the picture shows.
-  assert.match(acc, /autoOn && place && !off \? h\('span\.badge\.soft', `\$\{ORDINAL\(place\)\} in the order`\) : null/);
+  assert.match(acc, /autoOn && place && !off \? h\('span\.order-n', \{ title: `\$\{ORDINAL\(place\)\} in Auto mode's order` \}, String\(place\)\) : null/);
   assert.match(acc, /const off = autoOn && place && leftOut\(a, payPerUse\);/);
   assert.match(acc, /export const leftOut = \(p, payPerUse\) => !payPerUse && isPaid\(p\);/);
   const demo = read('src/demo/index.mjs');
@@ -463,7 +466,7 @@ test('README: the Providers picture and the Settings picture say only what they 
   assert.match(read('src/autoswitch.mjs'), /payPerUse: typeof a\.payPerUse === 'boolean' \? a\.payPerUse : orderHasPaid\(order\),/);
   assert.match(read('src/profiles.mjs'), /if \(!env\.ANTHROPIC_BASE_URL\) return true;/);
   assert.match(acc, /bar\('5-hour limit', u\.fiveHour\), bar\('Weekly limit', u\.week\)/);
-  assert.match(acc, /h\('span', 'Sign in'\)/);
+  assert.match(read('web/providerwords.js'), /label: a\.signinRefused \|\| \(a\.limited && a\.limited\.reason === 'auth'\) \? 'Sign in again' : 'Sign in'/);
   assert.match(acc, /'This plan does not report its usage\.'/);
   assert.match(read('src/demo/index.mjs'), /writeProfile\('max', \{ label: 'Claude Max'/);
   assert.match(read('web/sessiondefaults.js'), /title: 'New sessions'/);
@@ -730,7 +733,7 @@ test('README: a part started by your yes counts $0.50 until its turn reports a c
 
 test('README: the New session picture on a phone shows the recent projects, as the sheet draws them', () => {
   const page = read('README.md');
-  assert.ok(page.includes('<img src="docs/screenshots/new-session-phone-light.webp" alt="New session on a phone: Tap a project to start, the computers to choose from, a search box, the recent projects with Continue and all projects"'));
+  assert.ok(page.includes('<img src="docs/screenshots/new-session-phone-light.webp" alt="New session on a phone: one line that names the computer, the App and the coding tool, with Change beside it, and the recent projects"'));
   const popup = read('web/newsession-popup.js');
   assert.ok(popup.includes("groupHead('Recent')"), 'the recent projects');
 });
@@ -744,3 +747,67 @@ test('README: the usage-limit picture says one button in front and the other way
   assert.ok(lib.includes("h('summary.limit-more-summary', { onclick: (e) => e.stopPropagation() }, 'Other ways', icon('chevronDown', { size: 16 })),"), 'the rest under Other ways');
 });
 }
+
+test('PROVIDERS: a chat in the App moves before the limit, waits for room on the way back, and carries on after a restart', () => {
+  const own = flat(part('docs/PROVIDERS.md', 'A chat in the App at a usage limit'));
+  assert.ok(!own.includes('it never goes on by itself, you decide'), 'the 0.4.3 rule of a restart is gone');
+  // Before the limit: the reserve (src/router/rules.mjs), the line, and when it never moves (src/chat/automove.mjs wallDue).
+  assert.ok(own.includes('The reserve is 5% of the window, or twice what one reply of this conversation takes there once three replies are measured.'));
+  const rules = read('src/router/rules.mjs');
+  assert.ok(rules.includes('export const FIXED_RESERVE = 5;') && rules.includes('const MEASURED_AT = 3;'), 'the reserve');
+  assert.ok(rules.includes('const base = measured ? Math.max(2 * median(ok), FIXED_RESERVE) : FIXED_RESERVE;'), 'twice the median share, never under 5%');
+  assert.ok(rules.includes('had ${Math.round(wall.left)}% of its ${WINDOW_WORDS[wall.name]} limit left.'), 'the words of the line');
+  assert.ok(own.includes('It never happens in the middle of a turn, after you pressed Stop, or while a message of yours is queued'));
+  const move = read('src/chat/automove.mjs');
+  assert.ok(move.includes('if (c.handStop || (c.queue && c.queue.length)) return null;'), 'not after Stop, not while a message is queued');
+  assert.ok(move.includes('const COMPACT_MS = 3 * 60_000;'), 'the compact gets 3 minutes');
+  assert.ok(move.includes('Compacted on ${o.label(from)} before the move, so ${o.label(to)} starts from the shorter conversation.'));
+  // The way back: under 5% held (src/router/back.mjs returnHold), a swing held ten minutes.
+  assert.ok(read('src/router/back.mjs').includes('if (!t || t.left >= FIXED_RESERVE) return null;'), 'held under 5%');
+  assert.ok(move.includes("${h.again ? 'is signed in again but has' : 'has'} ${Math.round(h.left)}% of its window left: this chat stays on ${o.label(stay)} until ${until}."));
+  assert.ok(move.includes('const SWING_HOLD_MS = 10 * 60_000;') && move.includes('was not usable after all: this chat stays on'), 'ten minutes after a swing');
+  assert.ok(own.includes('a provider that says nothing about its cache reads "cache not reported"'));
+  assert.ok(read('src/router/moves.mjs').includes("if (!reported) segs.push('cache not reported');"));
+  assert.ok(read('web/accounts.js').includes("fold('auto-moves', 'What the last moves cost',"), 'the fold on the Providers page');
+  // After a restart (src/chat/restart.mjs, src/autoswitch.mjs carryRestart).
+  assert.ok(own.includes('**Carry on after a restart** is on (on the Providers page, beside the choice at a limit; on where Auto mode is on and on a new install)'));
+  assert.ok(read('src/autoswitch.mjs').includes("carryRestart: typeof a.carryRestart === 'boolean' ? a.carryRestart : a.enabled === true || !Object.keys(a).length,"), 'its default');
+  assert.ok(read('web/accounts.js').includes("return toggle('Carry on after a restart', on, pick,"), 'the switch');
+  const restart = read('src/chat/restart.mjs');
+  assert.ok(restart.includes('text: `The dashboard restarted at ${at}. Carrying on${under}.`'), 'the line');
+  assert.ok(restart.includes('A step that was running may already have been done: check before you repeat it.'), 'the message');
+  assert.ok(restart.includes("if (c.engine.id !== 'claude' || c.byTia || c.hers || c.paidBudget || c.restoredMark || c.handStop || was.asked) return 'old';"), 'who is not carried on');
+  assert.ok(restart.includes('const AGAIN_MS = 60_000;'), 'a second restart within a minute');
+  assert.ok(own.includes('The restart that brings 0.4.5 still shows only that line, once: the version before did not write down what was running.'));
+  assert.ok(read('src/chat/feature.mjs').includes("if (cut) sayRead(c, `The dashboard restarted at ${hh} during this turn.`);"), 'a record with only a cut gets the line of before');
+});
+
+test('PROVIDERS: a refusal counts only for the sign-in refused, an old sign-in starts again, the compact is Hoprig own', () => {
+  const own = flat(part('docs/PROVIDERS.md', 'A chat in the App at a usage limit'));
+  // The router marks nothing and asks no other provider for a refused old sign-in; a good answer ends the auth pause.
+  assert.ok(own.includes('A refusal counts only for the sign-in that was refused: a chat that still runs with the sign-in from before you signed the provider in again does not make it look signed out, and no other provider is asked in its place; one good answer from the provider ends the pause a refusal started.'));
+  const router = read('src/router.mjs');
+  assert.ok(router.includes('if (verdict.next && !(oldSignin && authAnswer)) {'), 'no other provider for an old sign-in');
+  assert.ok(router.includes("if (limitedProfiles()[profile.name]?.reason === 'auth') clearLimited(profile.name);"), 'a good answer ends the pause');
+  // The start again with the new sign-in (src/launch.mjs signinWords, src/chat/automove.mjs againLine).
+  assert.ok(own.includes('Such a chat, or a session in a terminal, starts again with the new sign-in by itself at its next safe moment, on the same provider ("Max was signed in again: this chat starts again with the new sign-in.").'));
+  assert.ok(read('src/launch.mjs').includes('`${name} was signed in again: this chat starts again with the new sign-in.`'));
+  assert.ok(read('src/chat/automove.mjs').includes('`${o.label(to)} was signed in again: this chat starts again with the new sign-in.`'));
+  // The compact before a move is Hoprig's own (web/chat/timeline.js) and said in the move's one line (withCompact).
+  assert.ok(own.includes("it is Hoprig's own, never shown as your message, and the move's one line says it"));
+  assert.ok(read('web/chat/timeline.js').includes("if (ev.by === 'hoprig') return null;"));
+  assert.ok(read('src/chat/automove.mjs').includes('export const withCompact = (line, compact) =>'));
+  // The swing hold is kept in the chat's record (src/chat/chat.mjs).
+  assert.ok(own.includes('also across a restart of the dashboard.'));
+  assert.ok(read('src/chat/chat.mjs').includes('...(this.swing ? { swing: this.swing } : {})'));
+});
+
+test('README, Auto mode: a chat moves before the limit at a reply end, goes back when the first has room, carries on after a restart', () => {
+  const own = flat(part('README.md', 'Auto mode (Claude Code)'));
+  assert.ok(own.includes('A chat also moves a little before the limit, at the end of a reply, so the limit does not fall in the middle of work, and (with **My order**) goes back to the first provider by itself once that one has room again.'));
+  assert.ok(own.includes('After a restart of the dashboard, a chat that was working carries on by itself (**Carry on after a restart**, on where Auto mode is on).'));
+  const move = read('src/chat/automove.mjs');
+  assert.ok(move.includes("if (!why) return o.replyEnd && c.session ? wallDue(c, as, o) : null;"), 'before the limit: only at a reply end');
+  assert.ok(read('src/autoswitch.mjs').includes("carryRestart: typeof a.carryRestart === 'boolean' ? a.carryRestart : a.enabled === true || !Object.keys(a).length,"), 'on where Auto mode is on');
+  assert.ok(read('src/chat/restart.mjs').includes('if (!was || !getAutoSwitch().carryRestart) return'), 'carried on by the switch');
+});

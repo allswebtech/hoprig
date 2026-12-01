@@ -40,7 +40,13 @@ import { scriptNames } from './boxrun.mjs';
 import { box as seamBox, mayDo } from './seam.mjs';
 import { changesOf, dropChanges, writeChanges, writePrinted } from './changes.mjs';
 import { budgetFor, clockIn, inHours, overloaded, providerOrder, spentOn, whyNot } from './limits.mjs';
-import { choiceOf, loadRoles, takeOf, toolsFor } from './roles.mjs';
+import { choiceOf, kindOf, loadRoles, stepUp, takeOf, toolsFor } from './roles.mjs';
+import { EFFORTS } from '../config.mjs';
+import { KINDS, TIERS, tierOf } from '../models/tiers.mjs';
+import { idsWith, knownModelsFor } from '../models/catalog.mjs';
+import { lowerKindWords, noClaudeWords, servedTiers } from '../assistant/worktool.mjs';
+import { readProfile } from '../profiles.mjs';
+import { lastChecks } from '../router/facts.mjs';
 import { SELF_KINDS, autoOn, missionSettings, worksOn } from './settings.mjs';
 import { AUTO_WHO, STARTED_WORDS, addEnded, notReady, readEnded, readyTask } from './auto.mjs';
 import { DEFAULTS as TIA_DEFAULTS, LEVELS } from '../assistant/tia.mjs';
@@ -48,6 +54,31 @@ import { parseVerdict } from './verdict.mjs';
 
 export const FIXES_MAX = 2; // fix and review at most twice, then it is his
 export const GATE_FAILS_MAX = 2;
+/**
+ * The choice of fix `n` (the second and later; else null): one step up from the fix before it (`prev`, the task's
+ * lastFix), or from the role's own choice (`first`) when that is higher or no fix ran yet. Never below the fix before
+ * it; stepped null only when it is truly the same level as `from`.
+ */
+export function fixChoice(role, first, prev, n, { tiers = null, own = false } = {}) {
+  if (n < 2) return null;
+  const rank = (m) => TIERS.indexOf(tierOf({ id: m }));
+  const eff = (e) => EFFORTS.indexOf(e);
+  if (!prev || typeof prev.model !== 'string') return stepUp(role, first, { tiers, own });
+  // The fix before by its family, on this provider's own ids, never its id itself: a usage limit may have sent this fix
+  // to another provider, whose list names that family otherwise or not at all.
+  if (prev.model === first.model || (rank(prev.model) >= 0 && rank(prev.model) === rank(first.model))) {
+    return stepUp(role, eff(prev.effort) > eff(first.effort) ? { model: first.model, effort: prev.effort } : first, { tiers, own });
+  }
+  const t = tierOf({ id: prev.model });
+  // A higher family: this provider's own id of it; where its tiers have none (a fall), from `first`, so the fall is said.
+  const mine = tiers ? (tiers.fell.some((f) => f.tier === t) ? null : tiers[t]) : /^(haiku|sonnet|opus)$/.test(prev.model) ? prev.model : null;
+  const higher = !own && rank(first.model) >= 0 && rank(prev.model) > rank(first.model) && mine;
+  return stepUp(role, higher ? { model: mine, effort: prev.effort } : first, { tiers, own });
+}
+/** Which fix of its task a fix run is: the gate's fixes and the reviewer's together (each counts when it is queued). */
+export const fixNumber = (t) => t.fixes + t.gateFails;
+/** A model as the task line says it: a bare family alias by its name (opus: Opus), any other id as it is. */
+const modelWords = (m) => (/^(haiku|sonnet|opus|fable)$/.test(m) ? KINDS.names[tierOf({ id: m })] : m);
 export const RESTARTS_MAX = 1;
 export const LIMIT_MS = 60 * 60_000; // a provider that reached its usage limit is tried again after an hour
 export const BUSY_SAY_MS = 3_600_000; // Auto says that a ready task waits for a calm computer once in this time at most
@@ -143,6 +174,29 @@ export function missionEngine(o) {
   const iso = () => now().toISOString();
   const dayOf = (p) => todayIn(p.settings.timeZone, now());
   const roles = () => loadRoles(o.rolesDir);
+  // The model ids provider `name` serves, as Tia's start reads them (catalog.mjs, never asking anyone); a test hands in its own.
+  const modelsOf = o.models || ((name) => idsWith(knownModelsFor(name)));
+  /**
+   * The tiers provider `name` serves (worktool.mjs servedTiers, the way Tia's start reads them, each model by Auto's
+   * rule tiers.mjs servedTier with the provider's last check); null: none known.
+   */
+  const providerOf = (name) => {
+    let profile = null;
+    try {
+      profile = readProfile(name);
+    } catch { /* no provider file: the list alone decides */ }
+    return { models: modelsOf(name), profile, check: lastChecks()[name] || null };
+  };
+  const tiersOf = (name) => {
+    const p = providerOf(name);
+    const t = servedTiers(p.models, p.profile, p.check);
+    return t.missing ? null : t;
+  };
+  /** The task line when provider `name` serves no Claude tier at all (worktool.mjs noClaudeWords), else null. */
+  const noClaudeOf = (name, choice) => {
+    const p = providerOf(name);
+    return noClaudeWords(choice, p.models, p.profile, p.check);
+  };
   const projectDir = (name) => projectsByName(places().projects || projectsIn(cfg())).get(name) || null;
   const live = new Map(); // run id → { mission, task } of runs this process started
   const tools = o.tools || null; // boxtool.mjs boxTools(): the tokens of the sessions that may run the tests in the box
@@ -745,7 +799,19 @@ export function missionEngine(o) {
       await back(!s.providers.length ? 'no provider is allowed yet (Work → Team)' : until ? `every provider of your order reached its usage limit: it waits until ${until}, then tries again${d ? byWords(d) : ''}` : 'no provider of your order is free (each reports no cost, or is not on this computer)');
       return 'stop';
     }
-    const choice = s.model ? { model: s.model, effort: choiceOf(role).effort } : choiceOf(role);
+    // The model of the table's kind on the provider it starts on (its own list: Fable where it serves it); his own model
+    // in the settings always wins.
+    const tiers = tiersOf(order[0]);
+    const first = s.model ? { model: s.model, effort: choiceOf(role).effort } : choiceOf(role, tiers);
+    // The second fix and later: one kind of the table up (his own model kept, its effort up), never down; said below.
+    const n = kind === 'fix' ? fixNumber(t) : 0;
+    const up = fixChoice(role, first, t.lastFix, n, { tiers, own: !!s.model });
+    const choice = up ? { model: up.model, effort: up.effort } : first;
+    // A kind whose tier this provider does not serve runs on the next it has: the task line says so (Tia's card's words).
+    const meant = s.model ? null : up ? (up.stepped === 'kind' ? up.kind : null) : kindOf(role);
+    const lower = meant && tiers ? lowerKindWords(meant, choice) : null;
+    // A provider that serves no Claude model at all: the run goes on there, and the task line says it once, before it starts.
+    const noClaude = tiers ? null : noClaudeOf(order[0], choice);
     // A review: what the branch changed, read here and now. A branch that changes a file which tells a coding tool
     // what to do (CLAUDE.md, AGENTS.md and the like) gets no reviewer session: those words would be the reviewer's
     // own instructions, written by the session it is to judge. It is the owner's to read first.
@@ -870,11 +936,14 @@ export function missionEngine(o) {
     await update(p, mid, (x) => {
       const y = x.tasks.find((z) => z.id === tid);
       // A review's snapshot goes into the file with its run: a restart before its end still compares against it.
-      Object.assign(y, { run: { id: r.run.id, kind, budget, ...(before ? { before } : {}) }, branch: r.run.branch, base, provider: order[0], model: choice.model, effort: choice.effort, why: null, next: null });
+      Object.assign(y, { run: { id: r.run.id, kind, budget, ...(before ? { before } : {}) }, branch: r.run.branch, base, provider: order[0], model: choice.model, effort: choice.effort, why: null, next: null, ...(kind === 'fix' ? { lastFix: { model: choice.model, effort: choice.effort } } : {}) });
       // Each work or fix session's own test runs are its own: the count starts again, so the card's line is about this
       // session, not the sum of every session of the task. A review does not run the tests itself, so it keeps the count.
       if (kind !== 'review') delete y.selfTests;
       if (x.state !== 'stopped') x.why = null; // his Stop or End during the start keeps its words
+      if (up) say(x, iso(), tid, `Fix ${n} runs on ${modelWords(choice.model)} at ${choice.effort}${up.stepped ? '' : ' again (nothing is higher)'}: fix ${n - 1} did not pass`);
+      if (lower) say(x, iso(), tid, lower);
+      if (noClaude) say(x, iso(), tid, noClaude);
       say(x, iso(), tid, `${kind === 'work' ? 'Started' : kind === 'fix' ? 'Fix started' : 'Review started'}: ${role.name} on ${r.run.branch}, ${order[0]}, ${choice.model} at ${choice.effort} effort`);
     });
     // Tia OFF (or Stop this mission) pressed while this run was starting: off() and stop() saw no run of it in `live`.

@@ -165,6 +165,7 @@ export const ALLOWED = [
   { id: 'limit-live', method: 'GET', re: new RegExp(`^/api/usage/${ID}$`), pick: pickOneLimit, ms: 20_000 },
   { id: 'combos', method: 'GET', re: /^\/api\/combos$/, pick: pickCombos },
   { id: 'combo-make', method: 'POST', re: /^\/api\/combos$/, pick: pickMade },
+  { id: 'combo-change', method: 'PUT', re: new RegExp(`^/api/combos/${ID}$`), pick: pickMade },
   { id: 'combo-remove', method: 'DELETE', re: new RegExp(`^/api/combos/${ID}$`), pick: pickMessage },
   { id: 'combo-options', method: 'GET', re: /^\/api\/combos\/builder\/options$/, pick: pickOptions },
   { id: 'keys', method: 'GET', re: /^\/api\/keys$/, pick: pickKeys },

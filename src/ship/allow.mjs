@@ -52,7 +52,7 @@ function saveShip(fn) {
   return next;
 }
 
-/** Whether the owner confirmed exactly `block` of kind 'check' | 'live' for the project at real path `real` here. */
+/** Whether the owner confirmed exactly `block` of kind 'check' | 'live' | 'preview' | 'tools' | 'site' for the project at real path `real` here. */
 export function isAllowed(real, kind, block, cfg = loadConfig()) {
   if (!block) return false;
   const key = computerKey();
@@ -65,7 +65,7 @@ export function isAllowed(real, kind, block, cfg = loadConfig()) {
 
 /** Keep the owner's yes for `block` (his press after he saw it). */
 export function allow(real, kind, block) {
-  if (!['check', 'live'].includes(kind) || !block) throw new Error('nothing to confirm');
+  if (!['check', 'live', 'preview', 'tools', 'site'].includes(kind) || !block) throw new Error('nothing to confirm');
   const key = computerKey({ make: true });
   saveShip((s) => {
     const all = isObj(s.allowed) ? s.allowed : {};

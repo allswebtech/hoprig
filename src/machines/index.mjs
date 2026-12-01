@@ -42,6 +42,7 @@
 //                    /m/<name>/api/*, /m/<name>/ws/term      relayed to that computer
 //                    /m/<name>/<page or file>                this dashboard's own page (rewritten, see below)
 import { RateLimiter } from '../server/auth.mjs';
+import { meStatus } from '../server/devices.mjs';
 import { createHub, HubError } from './hub.mjs';
 import { JoinKeeper, joinByAddress, joinHub, leaveHub, loadJoined, publicJoined } from './join.mjs';
 import { LinkHub, createLinkCode, linkCodeStatus } from './link.mjs';
@@ -52,6 +53,7 @@ import { joinLine, parseJoinLine } from './joinline.mjs';
 import { label as cleanLabel, machineName, tokenName } from './names.mjs';
 import { claimCode, codeStatus, createCode, machineInfo } from './pairing.mjs';
 import { OWNER_PAGE_HEADER, SELF_HEADER, errorBody, relayHttp, relayUpgrade, rejectUpgrade } from './relay.mjs';
+import { SCREEN_PATH } from '../preview/screenwire.mjs';
 import { getMachine } from './store.mjs';
 import { keyAdder } from './keyadd.mjs';
 import { Forwards, fromThisComputer } from './forward.mjs';
@@ -61,7 +63,8 @@ import { callJson } from './relay.mjs';
 import { RAW_BODY, legEncrypted, relayLeg } from './legs.mjs';
 import { auditToken } from './tokenaudit.mjs';
 import { neverClassOf } from '../assistant/door.mjs';
-import { bearerOf, createToken, listTokens, markHub, revokeToken, touchToken, verifyToken } from './tokens.mjs';
+import { SHEET_STEP } from '../workspace/whomay.mjs';
+import { bearerOf, createToken, listTokens, markHub, machineBearerOf, revokeToken, touchToken, verifyToken } from './tokens.mjs';
 
 const BODY_MAX = 64 * 1024;
 // Changes that can take minutes on the computer (git, and large files in Files): the hub waits longer for them.
@@ -69,7 +72,7 @@ const SLOW = /^\/api\/workspace\/drop(\/check)?$|^\/api\/code\/git\/(commit|stag
 const TOKEN = Symbol('hoprig.token');
 
 // Never reachable with a token, even where the server has the route.
-const TOKEN_FORBIDDEN = [/^\/api\/assistant(?!\/run$)(\/|$)/, /^\/api\/machine\/label$/, /^\/api\/(login|logout|me)(\/|$)/, /^\/api\/settings\/password$/, /^\/api\/herrights$/, /^\/api\/hersignin(\/|$)/, /^\/api\/pair(\/|$)/, /^\/api\/tokens(\/|$)/, /^\/api\/machines(\/|$)/, /^\/api\/joins(\/|$)/, /^\/api\/links?(\/|$)/, /^\/api\/accounts(\/|$)/, /^\/api\/gateways\/defined(\/|$)/];
+const TOKEN_FORBIDDEN = [/^\/api\/assistant(?!\/run$)(\/|$)/, /^\/api\/machine\/label$/, /^\/api\/(login|logout|me)(\/|$)/, /^\/api\/settings\/password$/, /^\/api\/herrights$/, /^\/api\/hersignin(\/|$)/, /^\/api\/pair(\/|$)/, /^\/api\/tokens(\/|$)/, /^\/api\/devices(\/|$)/, /^\/api\/machines(\/|$)/, /^\/api\/joins(\/|$)/, /^\/api\/links?(\/|$)/, /^\/api\/accounts(\/|$)/, /^\/api\/gateways\/defined(\/|$)/];
 // The one token-list change a token may make: revoke itself (a hub that removes this computer gives its right back).
 /** The page's choice for a root login: true, or { name, noAdmin } from its sheet; anything else is no. */
 const workUserOf = (w) => (w === true ? true : w && typeof w === 'object' ? { ...(typeof w.name === 'string' ? { name: w.name } : {}), noAdmin: w.noAdmin === true } : false);
@@ -175,7 +178,10 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
     if (!entry) return { status: 401, body: { error: 'this computer does not accept that token (unknown or revoked)', code: 'token' } };
     if (!tokenMayReach(p) && p !== '/ws/term') return { status: 403, body: { error: 'not allowed from another dashboard', code: 'token-forbidden' } };
     // Her relay carries her mark: what her own door never gives her (sign-in, credentials, opening out, pairing, deleting work, her rights) is refused here too, whatever the other dashboard let through.
-    if (req.headers && req.headers[SELF_HEADER] === '1' && !['owner', null].includes(neverClassOf(p))) return { status: 403, body: { error: 'that is the owner\'s own step, never Tia\'s', code: 'her-never' } };
+    if (req.headers && req.headers[SELF_HEADER] === '1' && !['owner', null].includes(neverClassOf(p))) {
+      const sheet = /^\/api\/workspace\/(drop|group\/remove|rules)(\/|$)/.test(p);
+      return { status: 403, body: { error: sheet ? `that is ${SHEET_STEP}` : 'that is the owner\'s own step, never Tia\'s', code: 'her-never' } };
+    }
     req[TOKEN] = entry;
     touchToken(entry.id);
     return null;
@@ -382,7 +388,10 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
   /** /m/<name>/...: relay the API, answer login questions here, serve this dashboard's own page for the rest. */
   async function machinePath(req, res, url, name, rest) {
     if (!machineName(name)) return send(res, 404, { error: 'no such computer' });
-    if (rest === '/api/me') return send(res, 200, { authed: authed(req) });
+    if (rest === '/api/me') {
+      const ok = authed(req);
+      return send(res, meStatus(ok, req), { authed: ok });
+    }
     if (rest === '/api/login' || rest === '/api/logout' || rest === '/login') {
       // The login is this dashboard's own: hand the request to the server under its plain path.
       req.url = rest + url.search;
@@ -435,7 +444,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       }
       const p = url.pathname;
       try {
-        if (bearerOf(req) !== null) {
+        if (machineBearerOf(req) !== null) {
           const refused = gate(req, p);
           if (refused) {
             send(res, refused.status, refused.body);
@@ -494,13 +503,14 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
         return false;
       }
       const p = url.pathname;
-      if (bearerOf(req) !== null) {
+      if (machineBearerOf(req) !== null) {
         const refused = gate(req, p);
         if (refused) {
           rejectUpgrade(socket, refused.status, refused.status === 401 ? 'Unauthorized' : 'Forbidden', JSON.stringify(refused.body));
           return true;
         }
-        if (p !== '/ws/term') {
+        // A terminal, or a device's screen of a preview (src/preview/screenfeature.mjs takes it from here).
+        if (p !== '/ws/term' && !SCREEN_PATH.test(p)) {
           rejectUpgrade(socket, 403, 'Forbidden');
           return true;
         }
@@ -510,7 +520,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       if (p === '/api/link') return links.upgrade(req, socket, head);
       const mm = /^\/m\/([^/]+)(\/.*)?$/.exec(p);
       if (!mm) return false;
-      if (mm[2] !== '/ws/term' || !machineName(mm[1])) {
+      if ((mm[2] !== '/ws/term' && !SCREEN_PATH.test(mm[2] || '')) || !machineName(mm[1])) {
         rejectUpgrade(socket, 404, 'Not Found');
         return true;
       }
@@ -529,7 +539,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       }
       try {
         const ep = await hub.endpoint(m);
-        await relayUpgrade(req, socket, head, ep, { machine: m.label || m.name, path: `/ws/term${url.search}`, token: m.token });
+        await relayUpgrade(req, socket, head, ep, { machine: m.label || m.name, path: `${mm[2]}${url.search}`, token: m.token });
       } catch (e) {
         const { status, body } = errorBody(m.label || m.name, e);
         rejectUpgrade(socket, status, 'Bad Gateway', JSON.stringify(body));

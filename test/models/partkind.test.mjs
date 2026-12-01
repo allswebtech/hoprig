@@ -38,5 +38,5 @@ test('a part runs on its kind\'s model of the ticked provider\'s own list, not o
   assert.match(first.text || '', /^Started part/, JSON.stringify(first));
   assert.ok(!(await post(door, token, { action: 'start', provider: 'alpha', kind: 'runner', brief: 'find the TODOs' })).isError);
   assert.ok(!(await post(door, token, { action: 'start', provider: 'alpha', brief: 'no kind' })).isError);
-  assert.deepEqual(opened.map((b) => [b.profile, b.model, b.effort]), [['alpha', 'relay-sonnet-2', 'medium'], ['alpha', 'relay-haiku-1', 'low'], ['alpha', 'relay-sonnet-2', 'medium']]);
+  assert.deepEqual(opened.map((b) => [b.profile, b.model, b.effort]), [['alpha', 'relay-opus-3', 'medium'], ['alpha', 'relay-sonnet-2', 'low'], ['alpha', 'relay-opus-3', 'medium']]);
 });

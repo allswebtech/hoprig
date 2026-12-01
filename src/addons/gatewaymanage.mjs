@@ -18,6 +18,10 @@
 //   POST /api/gatewayhost/<id>/add/link { confirm, provider }                { ticket, link }
 //   POST /api/gatewayhost/<id>/add/finish { confirm, ticket, address }       { done, id }
 //   POST /api/gatewayhost/<id>/add/cancel { confirm, ticket }
+//   POST /api/gatewayhost/<id>/preset { confirm, preset, apiKey }  { name, label, paid, autoOn, needsAllow }: a ready row the
+//                                                      gateway carries (OpenAI): its account, the combo "hoprig", a provider
+//                                                      (src/gateway/trouteai.mjs addGatewayKey; the key: never returned)
+//   POST /api/gatewayhost/<id>/preset/<name>/remove { confirm }   Undo of that: account, key, combo row and provider go
 //   GET  /api/gatewayhost/<id>/combos              { combos: [{ id, name, strategy, models }] }
 //   GET  /api/gatewayhost/<id>/combos/options?name=<model>   { providers: [{ id, name, models }], suggested: [qualified] }
 //   POST /api/gatewayhost/<id>/combos/make { confirm, name, models? }        { id, name, models }
@@ -34,6 +38,10 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as autoswitch from '../autoswitch.mjs';
+import { readProfile, validName } from '../profiles.mjs';
+import { getPreset } from '../providers/presets.mjs';
+import { addGatewayKey, removeGatewayKey } from '../gateway/trouteai.mjs';
 import { callGateway, ManageError, plain, withManageKey } from '../gateway/trouteaimanage.mjs';
 import { dataFolder } from '../gateway/trouteaibase.mjs';
 import { defaultHubLabel } from '../machines/hub.mjs';
@@ -75,6 +83,7 @@ export function gatewayManageFeature(ctx, opts = {}) {
   const keyed = opts.withKey || withManageKey;
   const folderOf = opts.folder || (() => dataFolder()); // the one data folder rule, as the start line and Set up use it
   const now = opts.now || Date.now;
+  const auto = opts.auto || autoswitch;
   const tickets = new Map();
   const fail = (status, message, extra = {}) => Object.assign(new ctx.HttpError(status, message), extra);
   const URLS = '[a-z][a-z0-9-]{0,30}';
@@ -107,6 +116,11 @@ export function gatewayManageFeature(ctx, opts = {}) {
     if (typeof b.confirm !== 'string' || b.confirm !== name()) throw Object.assign(fail(400, `confirm it for this computer: send confirm with its name (${name()})`), { details: { code: 'confirm' } });
     return { b, ...target(id) };
   }
+  const pastedKey = (b) => {
+    const key = typeof b.apiKey === 'string' ? b.apiKey.trim() : '';
+    if (!key || key.length > 4000 || /[\s\x00-\x1f]/.test(key)) throw fail(400, 'Paste the key as it is, on one line, without spaces.'); // eslint-disable-line no-control-regex
+    return key;
+  };
   const sId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(v) ? v : null);
   const provId = (v) => (typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,59}$/.test(v) ? v : null);
   const needProvider = (b) => provId(b.provider) || (() => { throw fail(400, 'say which provider to add'); })();
@@ -189,8 +203,7 @@ export function gatewayManageFeature(ctx, opts = {}) {
       ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/add/key$`), async (req, m) => {
         const { b, opts: o } = await post(req, m[1]);
         const provider = needProvider(b);
-        const key = typeof b.apiKey === 'string' ? b.apiKey.trim() : '';
-        if (!key || key.length > 4000 || /[\s\x00-\x1f]/.test(key)) throw fail(400, 'Paste the key as it is, on one line, without spaces.'); // eslint-disable-line no-control-regex
+        const key = pastedKey(b);
         const label = typeof b.name === 'string' && b.name.trim() ? plain(b.name, 100) : provider;
         const flow = await run(() => flowOf(o, provider));
         if (flow && flow !== 'api-key') throw fail(409, 'This provider does not take a pasted key here: choose its sign-in instead.');
@@ -263,6 +276,34 @@ export function gatewayManageFeature(ctx, opts = {}) {
       ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/add/cancel$`), async (req, m) => {
         const { b } = await post(req, m[1]);
         if (typeof b.ticket === 'string') tickets.delete(b.ticket);
+        return { ok: true };
+      }],
+      // A ready row the gateway carries (OpenAI for Claude Code): the account, the combo "hoprig" and the provider, in one press.
+      // Billed per use: it joins Auto mode's order only when "Also use pay-per-use providers" is on already.
+      ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/preset$`), async (req, m) => {
+        const { b, addon, opts: o } = await post(req, m[1]);
+        const provider = provId(b.preset);
+        if (!provider || getPreset(provider)?.via !== 'gateway') throw fail(400, 'say which ready provider to add through the gateway');
+        const key = pastedKey(b);
+        const bound = (method, p, extra = {}) => call(method, p, { ...o, ...extra });
+        const r = await run(() => addGatewayKey({ call: bound, gateway: addon.profile(), provider, key, computer: name(), ManageError }));
+        const paid = readProfile(r.name)?.paid === true;
+        const autoOn = !paid || auto.getAutoSwitch().payPerUse === true;
+        if (autoOn) auto.setAutoSwitch({ order: [...(auto.getAutoSwitch().order || []).filter((n) => n !== r.name), r.name] });
+        return { ok: true, name: r.name, label: r.label, paid, autoOn, needsAllow: !autoOn };
+      }],
+      ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/preset/([a-z0-9][a-z0-9_-]{0,31})/remove$`), async (req, m) => {
+        const { opts: o } = await post(req, m[1]);
+        if (!validName(m[2])) throw fail(400, 'say which provider');
+        const bound = (method, p, extra = {}) => call(method, p, { ...o, ...extra });
+        await run(() => removeGatewayKey({ call: bound, name: m[2], ManageError }));
+        try {
+          const a = auto.getAutoSwitch();
+          if ((a.order || []).includes(m[2])) auto.setAutoSwitch({ order: a.order.filter((n) => n !== m[2]) });
+          auto.clearLimited(m[2]);
+        } catch {
+          /* nothing recorded */
+        }
         return { ok: true };
       }],
       ['GET', new RegExp(`^/api/gatewayhost/(${URLS})/combos$`), async (req, m) => {

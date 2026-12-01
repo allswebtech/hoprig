@@ -1,0 +1,7 @@
+{
+  "id": "runner-failing",
+  "kind": "runner",
+  "brief": "One of the named checks in spec/price.spec.mjs fails. Change no code. Write ANSWER.md with two lines: the name of the failing check, then the file and the function where the fault is.",
+  "may": ["ANSWER.md"],
+  "specs": []
+}

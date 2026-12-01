@@ -45,6 +45,7 @@ import { ALL } from '../../bypassgate.mjs';
 
 
 import { askType } from '../../asking.mjs';
+import { LEAVE_OUT } from '../../models/leaveout.mjs';
 
 /** The environment a chat's process gets on top of the provider's: file checkpoints, so a turn's edits can be undone. */
 export const CHAT_ENV = { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: '1' };
@@ -71,9 +72,9 @@ export function chatArgs({ sessionId, resume = false, fork = null, permissionMod
     ...(settings ? ['--settings', settings] : []),
     ...(effort ? ['--effort', effort] : []),
     ...(model ? ['--model', model] : []),
-    // Without the many-agents chip the Workflow tool is left out: its definition is in every request and its own text
-    // says it is for a person who opted in. Only this tool (the owner decides about any other).
-    ...(noWorkflow ? ['--disallowed-tools', 'Workflow'] : []),
+    // Without the many-agents chip the Workflow tool is left out: its definition is in every
+    // request and it is for a person who opted in (models/leaveout.mjs). The owner decides about any other tool.
+    ...(noWorkflow ? ['--disallowed-tools', LEAVE_OUT.join(',')] : []),
     ...lead, // "Lead model" (src/models/lead.mjs leadArgs): its helpers and the lead's instruction; [] when off
     ...where,
   ];

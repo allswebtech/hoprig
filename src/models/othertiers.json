@@ -1,0 +1,4 @@
+{
+  "about": "The tier of models of other companies than Anthropic, for Auto's rule that work never goes under its kind's tier (design E, section 3). Each entry is one company's own claim for its model, with its source and the day it was read; a model not listed here counts as below every Claude tier. The file ships empty: no claim was read and checked for it yet, so every model of another company counts as below every Claude tier, the safe side. Add an entry only from the company's own published claim, with match (a name pattern, * for any part), tier (fast, strong, strongest, top), source and read (the day).",
+  "models": []
+}

@@ -20,6 +20,7 @@
 //                                        shownChanged, cut } (the sheet's part of the difference, and how much that is)
 //   POST /api/work/tidy { hash }         write it, only while the file is still the one whose difference was shown
 //   POST /api/work/settings { place?, project?, path?, saveSubject?, timeZone?, ownerId? }
+//   GET  /api/work/week                  the weekly line, its table and the one row (use.mjs); POST { kind, action: use | keep | undo }
 //   GET  /api/work/progress?since=&item=&run=   what runs, how far, the estimate with its basis, what waits for him, what
 //                                        finished and failed (pulse.mjs progress: read from the files, never told)
 //
@@ -47,7 +48,8 @@ import { ID_RE, todayIn } from './model.mjs';
 import { RUN_ID_RE } from './runs.mjs';
 import { schedPart } from './schedfeature.mjs';
 import { missionPart } from '../mission/feature.mjs';
-import { partsByItem, partsByRun, readProgress, sinceOf } from './pulse.mjs';
+import { partsByItem, partsByRun, readProgress, sinceOf, syncUse } from './pulse.mjs';
+import { choose, homeView } from './use.mjs';
 import { teller } from './tell.mjs';
 import { reachableUrl } from '../addons/reach.mjs';
 import { tiaWorder } from './tellwire.mjs';
@@ -287,6 +289,25 @@ export function workFeature(sctx, opts = {}) {
         /* no Work list: the sessions and their workflows still count */
       }
       return await readProgress({ cfg: cfg(), place: p, items, now, since, item, run: runId, ...(opts.alive ? { alive: opts.alive } : {}) });
+    }],
+    // Home's weekly line (use.mjs): what finished work cost this week beside last week, the table by kind, the one row.
+    ['GET', /^\/api\/work\/week$/, async (req) => {
+      ownerOnly(req);
+      try {
+        await syncUse(place());
+      } catch {
+        /* no Work list: the chats' records are still there */
+      }
+      return { week: homeView(undefined, opts.now ? opts.now().getTime() : Date.now()) };
+    }],
+    // The owner's press on the row: use (the next model for that kind), keep, or undo. Never a move down.
+    ['POST', /^\/api\/work\/week$/, async (req) => {
+      ownerOnly(req);
+      const b = await sctx.readJson(req);
+      keys(b, ['kind', 'action']);
+      const now = opts.now ? opts.now().getTime() : Date.now();
+      choose(b.kind, b.action, now);
+      return { week: homeView(undefined, now) };
     }],
     // Whether Work's notifications can keep their record (tell.mjs): Settings → Notifications says so when not.
     ['GET', /^\/api\/work\/tell$/, async (req) => {

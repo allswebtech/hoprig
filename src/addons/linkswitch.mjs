@@ -432,6 +432,11 @@ export async function customStep(name, body, opts = {}) {
   return r;
 }
 
+/** Run the Custom tunnel again with the config as it is now (previews on his domain were just turned on): once, never per preview. */
+export async function restartCustom() {
+  if (cur && cur.kind === 'custom') await reconcile({ restart: true });
+}
+
 /**
  * The Temporary kind's extra: a second temporary address for one more local service. It is part of the switch: only
  * while the link is on as Temporary, and it stops when the switch goes off or to Custom (reconcile).

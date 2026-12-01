@@ -43,6 +43,6 @@ export function limitCard(v, ctx) {
   }
   return h('div.banner.error-box.chat-banner.chat-limit', { role: 'alert' },
     icon('alert', { size: 18 }),
-    h('span', `${v.profile ? v.profile.label : 'This provider'} cannot answer now: ${v.limit.text}${again ? ` It is free again ${again}.` : ''}`),
+    h('span', `${v.profile ? v.profile.label : 'This provider'} cannot answer now: ${v.limit.text}${v.limit.every ? ` ${v.limit.every}` : again ? ` It is free again ${again}.` : ''}`),
     h('span.chat-banner-actions', lead ? [lead, ...buttons.filter((b) => b !== lead)] : buttons));
 }

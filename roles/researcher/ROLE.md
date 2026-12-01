@@ -4,9 +4,6 @@ purpose: Finds out what a task asks from what is in the project and writes it do
 skills: 
 touch: the task's worktree only
 work: run
-model-run: sonnet/low
-model-code: opus/medium
-model-unknown: opus/high
 allow: Read,Glob,Grep,Edit,Write
 deny: NotebookEdit,Bash,WebFetch,WebSearch,Task
 never: push, merge, sign in anywhere, buy anything, send anything out, ask the owner directly

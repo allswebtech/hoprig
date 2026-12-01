@@ -10,7 +10,23 @@ document.getElementById('name').textContent = APP_NAME;
   document.getElementById('mark').replaceWith(mark);
 }
 /** Said under a wrong password: a device that is signed in already lets this one in by a code. */
-export const NO_PASSWORD_WAY = 'Signed in on another device, such as your computer? There, open Settings → Security and sign-in and press Show a sign-in code: then no password is needed here. Or, on the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link and a QR code.';
+export const NO_PASSWORD_WAY = 'Signed in on another device, such as your computer? There, open Settings → Phones and press Connect a phone: then no password is needed here. Or, on the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link and a QR code.';
+/**
+ * Where to go once signed in: the `back` of this page's address when it is a path of this dashboard (a preview's Open
+ * link opened without a sign-in sends the person here with it), else the dashboard. Never another site: a full
+ * address, //host or /\host is not a path here.
+ */
+export function backTarget(search, origin) {
+  const b = new URLSearchParams(search).get('back');
+  if (!b || !/^\/(?![/\\])[^\\\s]*$/.test(b)) return './';
+  try {
+    const u = new URL(b, origin);
+    return u.origin === origin ? u.pathname + u.search : './';
+  } catch {
+    return './';
+  }
+}
+const onward = () => backTarget(location.search, location.origin);
 const form = document.getElementById('form');
 const input = document.getElementById('password');
 const error = document.getElementById('error');
@@ -32,7 +48,7 @@ function signInWithLink(hash) {
   note.textContent = 'Signing in…';
   fetch('api/login/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: link[1] }) })
     .then(async (r) => {
-      if (r.ok) return location.replace('./');
+      if (r.ok) return location.replace(onward());
       const body = await r.json().catch(() => ({}));
       note.textContent = body.error || `Signing in failed (${r.status}). Use the password instead.`;
     })
@@ -46,7 +62,7 @@ if (!signInWithLink(location.hash)) {
   fetch('api/me')
     .then((r) => r.json())
     .then((me) => {
-      if (me.authed) location.replace('./');
+      if (me.authed) location.replace(onward());
     })
     .catch(() => {});
 }
@@ -63,7 +79,7 @@ form.addEventListener('submit', async (e) => {
       body: JSON.stringify({ password: input.value }),
     });
     if (r.ok) {
-      location.replace('./');
+      location.replace(onward());
       return;
     }
     const body = await r.json().catch(() => ({}));

@@ -89,10 +89,21 @@ export function skillhubFeature(sctx, opts = {}) {
   };
   let timer = null;
 
+  let checking = false; // one check at a time: the hourly look starts no second one while a slow network holds the first
+
   async function weeklyCheck() {
     const s = readSettings();
     const now = (opts.now || Date.now)();
-    if (!s.weekly || now - s.lastCheck < WEEK) return null;
+    if (checking || !s.weekly || now - s.lastCheck < WEEK) return null;
+    checking = true;
+    try {
+      return await weeklyRun(now);
+    } finally {
+      checking = false;
+    }
+  }
+
+  async function weeklyRun(now) {
     const found = [];
     const scopes = [{}];
     for (const f of recentFolders([], roots(), 30)) if (fs.existsSync(path.join(f.path, '.claude', 'skills', '.hoprig-skills.json'))) scopes.push({ project: f.path });

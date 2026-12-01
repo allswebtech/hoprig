@@ -37,7 +37,7 @@ import { claudeDir } from './paths.mjs';
 import { clearLimited, limitedProfiles } from './autoswitch.mjs';
 import { listProfiles, ownFolder } from './profiles.mjs';
 import { forInstalls, withoutSecrets } from './secretenv.mjs';
-import { forgetUsage, rememberLogin } from './routerstate.mjs';
+import { newSignIn, rememberLogin } from './routerstate.mjs';
 import { capture, compareVersions, npmArgv, stream, which } from './setup/system.mjs';
 import { execFile } from 'node:child_process';
 import { resolveWindowsBin, windowsSpawnPlan } from './winspawn.mjs';
@@ -466,7 +466,7 @@ function accountChanged() {
     if (p.kind !== 'login' || ownFolder(p)) continue; // a folder of its own keeps its own account
     try {
       clearLimited(p.name);
-      forgetUsage(p.name);
+      newSignIn(p.name); // its figures (the way back waits for a read of the new one), its refusal and its wall
     } catch {
       /* a state folder that cannot be written must not break a check */
     }

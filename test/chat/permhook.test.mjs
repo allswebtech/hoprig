@@ -101,7 +101,9 @@ test('the start line: the hook in a settings file for a Claude Code that knows t
 });
 
 test('bypass with the hook: a plain delete runs unasked, read in the shell\'s folder, and shows in the chat as allowed by Hoprig; the chat answers nothing itself', { skip: POSIX }, async (t) => {
-  const c = newChat({ permissionMode: 'bypassPermissions', ...hooked('2.1.326') });
+  // The hook is a process of its own: how long it takes depends on the computer. A hold that ends first shows the card, so this
+  // test, where the hook answers, holds for long; the hold ends the moment the hook's allow is taken back.
+  const c = newChat({ permissionMode: 'bypassPermissions', hookWaitMs: 30_000, ...hooked('2.1.326') });
   t.after(() => c.stopAndWait());
   await turn(c, 'rmrel t1/*/*');
   assert.equal(lastResult(c).text, 'ran: rm -rf t1/*/*');
@@ -266,7 +268,7 @@ test('a hook slower than the hold: the card that showed closes as allowed by Hop
 
 test('the allowed line names the folder it ran in when not the chat\'s, and is there again after a restart', { skip: POSIX }, async (t) => {
   const turnsDir = path.join(box.root, `turns-${crypto.randomUUID()}`);
-  const c = newChat({ permissionMode: 'bypassPermissions', turnsDir, ...hooked('2.1.326') });
+  const c = newChat({ permissionMode: 'bypassPermissions', turnsDir, hookWaitMs: 30_000, ...hooked('2.1.326') });
   t.after(() => c.stopAndWait());
   fs.mkdirSync(path.join(c.cwd, 'sub'));
   await turn(c, 'cd sub');
@@ -276,7 +278,7 @@ test('the allowed line names the folder it ran in when not the chat\'s, and is t
   assert.deepEqual([line.tool, line.what, line.folder], ['Bash', 'rm -rf t1/*/*', 'sub']);
   await c.stopAndWait();
   // The same conversation opened again (a dashboard restart): the line is back, after its tool call.
-  const again = newChat({ cwd: c.cwd, id: c.id, conversationId: c.conversationId, turnsDir, permissionMode: 'bypassPermissions', ...hooked('2.1.326') });
+  const again = newChat({ cwd: c.cwd, id: c.id, conversationId: c.conversationId, turnsDir, permissionMode: 'bypassPermissions', hookWaitMs: 30_000, ...hooked('2.1.326') });
   t.after(() => again.stopAndWait());
   const i = again.events.findIndex((e) => e.kind === 'allowed');
   assert.ok(i > 0, 'kept');

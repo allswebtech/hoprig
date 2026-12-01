@@ -37,6 +37,7 @@ import { loadConfig } from '../config.mjs';
 import { binFile, stateDir } from '../paths.mjs';
 import { profileEnv, readProfile } from '../profiles.mjs';
 import { resolveWindowsBin, windowsSpawnPlan } from '../winspawn.mjs';
+import { endWith } from '../hubprov/localkeys.mjs';
 
 /** What Tia's engine adds to the profile's environment, so no instructions or memory of the owner reach her. */
 export const ISOLATION_ENV = Object.freeze({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
@@ -46,11 +47,12 @@ export const ISOLATION_ENV = Object.freeze({ CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1'
  * without a run file or terminal of its own. Runs the profile's PRERUN (a gateway that starts on demand) first.
  * Throws with a plain message when the account cannot be used. The coding chat (src/chat) uses it as it is.
  */
-export async function providerEnv(name, base = process.env) {
+export async function providerEnv(name, base = process.env, { avoid = [], prefer = null } = {}) {
   let p;
   if (name === 'auto') {
     const { autoProfile } = await import('../launch.mjs');
-    p = await autoProfile();
+    // avoid: providers an Auto chat was moved off at their wall; prefer: where its move said it goes (automove.mjs)
+    p = await autoProfile({ avoid, prefer });
     // No provider it may use: an order whose every provider is left out (gone, not serving Claude Code, billed by use)
     // says why in the router's own words; only an empty order has no order yet.
     if (!p) {
@@ -201,6 +203,7 @@ export class Engine extends EventEmitter {
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const plan = this.o.command ? { command: this.o.command.command, args: [...this.o.command.args, ...args], options: {} } : claudeCommand(args, env);
     const child = (this.o.spawnImpl || spawn)(plan.command, plan.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...plan.options });
+    endWith(child, env); // a hub provider's session key ends with her process
     this.started = true;
     let buf = '';
     child.stdout.setEncoding('utf8');

@@ -11,6 +11,7 @@ import { stateDir } from '../paths.mjs';
 import { tokenName } from './names.mjs';
 import { recordHubActivity, revokedWords } from './tokenaudit.mjs';
 import { replaceFile } from '../replacefile.mjs';
+import { DEVICE_PREFIX } from '../server/devices.mjs';
 
 export const TOKEN_PREFIX = 'hop_';
 const TOKEN_RE = /^hop_[A-Za-z0-9_-]{43}$/;
@@ -71,6 +72,17 @@ export function markHub(id, hub) {
   saveConfig({ server: { tokens: next } });
   recordHubActivity(hub ? `The token of ${t.name} was marked as your main computer` : `The token of ${t.name} is no longer marked as your main computer`);
   return publicToken(next.find((x) => x.id === id), readUse());
+}
+
+/**
+ * `hoprig tokens mark-main`: the token presented (read from standard input, never an argument) is one of the stored
+ * tokens: it is marked as a hub's of the owner's, once. A hub that added this computer by SSH before tokens carried the mark
+ * brings its own token up to date this way. → the public entry, or null when no stored token matches.
+ */
+export function markHubByToken(token) {
+  const t = verifyToken(typeof token === 'string' ? token.trim() : token);
+  if (!t) return null;
+  return t.hub === true ? publicToken(t, readUse()) : markHub(t.id, true);
 }
 
 const revokeListeners = new Set();
@@ -165,4 +177,13 @@ export function bearerOf(req) {
   if (typeof h !== 'string') return null;
   const m = /^Bearer\s+(\S+)\s*$/i.exec(h);
   return m ? m[1] : null;
+}
+
+/**
+ * The bearer a computer's gate (index.mjs) looks at: any bearer but a phone's device key (src/server/devices.mjs), which
+ * is the owner's own login and is checked by the server beside the cookie, never as a computer's token.
+ */
+export function machineBearerOf(req) {
+  const b = bearerOf(req);
+  return b !== null && b.startsWith(DEVICE_PREFIX) ? null : b;
 }

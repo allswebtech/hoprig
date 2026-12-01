@@ -98,6 +98,9 @@ export function createTimeline(o) {
   const asks = new Map(); // request id → its card
   const partAsks = new Map(); // a part's card for the owner, by part id (part-ask)
   const blocks = new Map(); // block id → its element (live while it streams, then final)
+  let backOn = null; // whether the session state has a way back waiting (backWait); null before the first state
+  let backBtn = null; // "Go back now" of the newest waiting line, while it is there
+  let backLine = null; // the newest waiting line: a later backWait(true) puts the button on it (live, events come first)
   const orphans = new Map(); // agent id → where its steps go when its call is not drawn (an earlier window)
   const said = h('div.chat-sr', { role: 'status', 'aria-live': 'polite' }); // what a screen reader hears
   // The end of the conversation: the living line while a turn runs, then the messages waiting to be read (page.js puts them here).
@@ -235,6 +238,8 @@ export function createTimeline(o) {
   function draw(ev, at) {
     switch (ev.kind) {
       case 'user': {
+        // Hoprig's own compact before a move (by: 'hoprig'): never a bubble of the person's; the move's one line says it.
+        if (ev.by === 'hoprig') return null;
         const g = group(at);
         const { text, files } = ownMessageView(ev.text, Array.isArray(ev.attachments) ? ev.attachments : []);
         const fold = startFold(text);
@@ -367,10 +372,11 @@ export function createTimeline(o) {
         {
           const lead = ev.by === 'all' ? 'Allowed without asking (Allow everything): ' : 'Allowed by Hoprig in bypass mode: ';
           const what = `${ev.tool && ev.tool !== 'Bash' ? `${ev.tool}: ` : ''}${ev.what || ev.tool}${ev.folder ? ` · in ${ev.folder}` : ''}`;
-          return add(groupOf(at), h('p.chat-item.chat-note.chat-allowed', { role: 'status', title: `${lead}${what}` }, h('strong', lead), what));
+          return add(groupOf(at), h('p.chat-item.chat-note.chat-allowed', { role: 'status' }, h('strong', lead), what));
         }
       case 'session-changed':
         at.group = null;
+        if (ev.by === 'hoprig') return null; // Hoprig's compact: said in the move's one line
         return add(at.root, h('div.chat-item.chat-divider', h('span', ev.reason === 'compact' ? `Conversation compacted: ${who()} goes on from a summary` : ev.reason === 'clear' ? 'Conversation cleared' : ev.reason === 'fork' ? 'Rewound to here' : 'A new conversation')));
       case 'part-ask': {
         // "Use other providers": a part on a provider billed by use waits for the owner's yes (src/models/partdoor.mjs).
@@ -440,11 +446,20 @@ export function createTimeline(o) {
         if (ev.local && /^\s*Compacted\.?\s*$/i.test(ev.text)) return null;
         // What Claude Code answered by itself (/cost, /context): its text as it wrote it, in a box.
         if (ev.local) return add(groupOf(at), h('div.chat-item.chat-local', h('p.chat-local-head', icon('terminal', { size: 13 }), h('span', 'Claude Code')), outputView(ev.text, { cls: 'chat-local-text' })));
+        // "X is free again. This chat goes back to it when its background work has ended": with the one way to end it now.
+        // Only the newest such line has it, and only while that way back still waits (backWait): an old line keeps its words.
+        if (ev.topic === 'back-wait' && o.goBack) {
+          backBtn?.remove();
+          backBtn = backOn === false ? null : goBackBtn();
+          backLine = h('p.chat-item.chat-note', ev.text, backBtn);
+          return add(groupOf(at), backLine);
+        }
         return add(groupOf(at), h(`p.chat-item.chat-note${ev.level === 'error' ? '.chat-is-err' : ''}`, ev.text));
       default:
         return null;
     }
   }
+  const goBackBtn = () => h('span.chat-note-act', ' ', h('button.btn.secondary.chat-note-btn', { type: 'button', onclick: () => o.goBack() }, 'Go back now'));
   // An OK no longer waited for (Stop, the turn ended): once its tool card says how the call ended ("Did not write …
   // stopped by you") the card goes, so the step is said once; until then it stays, closed (that tool card may never
   // get a result). → whether it went
@@ -615,13 +630,24 @@ export function createTimeline(o) {
             live.text = b.text || '';
             paintBlock(live);
           }
-        } else if (b.kind === 'tool' && !tools.has(b.id)) this.live([{ kind: 'tool-start', id: b.id, name: b.name, title: b.title, toolKind: b.toolKind, agent: b.agent }]);
+        } else if (b.kind === 'tool' && b.name && !tools.has(b.id)) this.live([{ kind: 'tool-start', id: b.id, name: b.name, title: b.title, toolKind: b.toolKind, agent: b.agent }]);
         if (b.kind === 'tool' && Number.isFinite(b.elapsedS)) tools.get(b.id)?.progress(b.elapsedS);
       }
     },
     /** The task table: each task on the card of the call that started it. */
     tasks(list2) {
       for (const t of list2 || []) if (t.toolId) tools.get(t.toolId)?.task(t);
+    },
+    /** The session state's way back (backWait): once nothing waits any more, the waiting line loses its "Go back now". */
+    backWait(on) {
+      backOn = !!on;
+      if (backOn && !backBtn && backLine && o.goBack) {
+        backBtn = goBackBtn();
+        add(backLine, backBtn);
+      } else if (!backOn && backBtn) {
+        backBtn.remove();
+        backBtn = null;
+      }
     },
     /** Cards that no longer wait (answered elsewhere, or the turn ended) close. */
     pending(ids) {

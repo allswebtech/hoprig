@@ -1,7 +1,8 @@
 /* The diff pane (web/chat/diffpane.js), as the desktop app's diff view: the whole screen on a phone, over the chat
-   from 900 px, beside it from 1280 px (the session rail gives it its place while it is open). */
-.chat-diffpane.hidden { display: none; }
-.chat-diffpane {
+   from 900 px, beside it from 1280 px (the session rail gives it its place while it is open). The preview pane
+   (web/chat/previewpane.js) is the same frame, opened in the same place; one of the two is open at a time. */
+.chat-diffpane.hidden, .chat-pvpane.hidden { display: none; }
+.chat-diffpane, .chat-pvpane {
   position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--bg); padding-top: env(safe-area-inset-top);
 }
@@ -9,11 +10,11 @@
    from 1280 px it sits beside the chat, in the session rail's place. */
 @media (min-width: 900px) {
   .chat-body { position: relative; }
-  .chat-diffpane { position: absolute; inset: 0; z-index: 5; padding-top: 0; }
+  .chat-diffpane, .chat-pvpane { position: absolute; inset: 0; z-index: 5; padding-top: 0; }
   .chat-wrap.chat-diff-open .chat-rail { display: none !important; }
 }
 @media (min-width: 1280px) {
-  .chat-diffpane { position: static; z-index: auto; flex: 0 0 min(50%, 760px); border-left: 1px solid var(--border); }
+  .chat-diffpane, .chat-pvpane { position: static; z-index: auto; flex: 0 0 min(50%, 760px); border-left: 1px solid var(--border); }
 }
 .dp-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .dp-title { margin: 0; font-size: var(--fs); font-weight: 650; }

@@ -29,15 +29,15 @@ test('Lead off: the start\'s arguments are exactly those before the switch came'
   }
 });
 
-test('Lead on, a subscription: haiku runs, sonnet codes, opus thinks, given as Claude Code\'s own helpers', () => {
+test('Lead on, a subscription: sonnet runs, opus codes, fable thinks, given as Claude Code\'s own helpers', () => {
   const plan = leadPlan(sub);
   assert.equal(plan.can, true);
   const a = chatArgs({ sessionId: 'S1', model: 'sonnet', lead: leadArgs(plan) });
   const agents = JSON.parse(a[a.indexOf('--agents') + 1]);
-  assert.deepEqual(Object.entries(agents).map(([n, x]) => [n, x.model, x.effort]), [['hoprig-runner', 'haiku', 'low'], ['hoprig-coder', 'sonnet', 'medium'], ['hoprig-thinker', 'opus', 'high']]);
+  assert.deepEqual(Object.entries(agents).map(([n, x]) => [n, x.model, x.effort]), [['hoprig-runner', 'sonnet', 'low'], ['hoprig-coder', 'opus', 'medium'], ['hoprig-thinker', 'fable', 'high']]);
   assert.match(a[a.indexOf('--append-system-prompt') + 1], /You lead this task/);
   assert.deepEqual(a.slice(-2), ['--session-id', 'S1'], 'the conversation still comes last');
-  assert.equal(plan.line, 'Fast, running and recording: haiku\nStrong, writing and reviewing code: sonnet\nStrongest, hard thinking: opus');
+  assert.equal(plan.line, 'Strong, running and recording: sonnet\nStrongest, writing and reviewing code: opus\nTop, hard thinking: fable');
 });
 
 test('Lead on a gateway: only its own models, never another provider\'s; nothing asked to decide', async () => {
@@ -49,7 +49,8 @@ test('Lead on a gateway: only its own models, never another provider\'s; nothing
   const plan = leadPlan(relay);
   assert.equal(plan.can, true);
   assert.deepEqual([plan.tiers.fast, plan.tiers.strong, plan.tiers.strongest], ['relay-sonnet-2', 'relay-sonnet-2', 'relay-opus-3']);
-  assert.match(plan.line, /^Fast, running and recording: relay-sonnet-2 \(it has no fast model\)$/m);
+  assert.match(plan.line, /^Strong, running and recording: relay-sonnet-2$/m);
+  assert.match(plan.line, /^Fable is not served here: hard thinking runs on relay-opus-3 at high$/m);
   const all = JSON.stringify(leadArgs(plan));
   assert.ok(!all.includes('sk-relay') && !all.includes('127.0.0.1'), 'no key or address in what the model is given');
   assert.ok(!/haiku|"opus"|"sonnet"/.test(all), 'no model of another provider');

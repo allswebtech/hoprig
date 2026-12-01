@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './config.mjs';
-import { ownFolder } from './profiles.mjs';
-import { stateDir } from './paths.mjs';
+import { ownFolder, readOwnProfile } from './profiles.mjs';
+import { profilesDir, stateDir } from './paths.mjs';
 import { replaceFile } from './replacefile.mjs';
 
 export const DEFAULT_ROUTER_PORT = 7434;
@@ -51,6 +51,17 @@ export function routerSessions(now = Date.now()) {
   const out = {};
   for (const [id, s] of Object.entries(all)) if (s && typeof s.profile === 'string' && now - s.at < 24 * 3600 * 1000) out[id] = s;
   return out;
+}
+
+/** The router had to hand session `id` to another subscription since `since` (epoch ms): { to, at }, or null. */
+/** The words the router answers with when it hands a conversation to another provider (src/router.mjs writes them, src/chat/automove.mjs reads them). */
+export const HANDOFF_WORDS = 'This provider is at its usage limit. Hoprig continues the session on';
+export const handoffMessage = (to) => `${HANDOFF_WORDS} ${to}.`;
+export const isHandoffText = (text) => String(text || '').includes(HANDOFF_WORDS);
+
+export function handoffSince(id, since, now = Date.now()) {
+  const h = routerSessions(now)[id]?.handoff;
+  return h && Number.isFinite(h.at) && h.at >= since && typeof h.to === 'string' ? h : null;
 }
 
 export function saveRouterSessions(map) {
@@ -144,7 +155,29 @@ export function forgetUsage(name, now = Date.now()) {
   const prev = all[name] && typeof all[name] === 'object' ? all[name] : {};
   const forgot = { ...(keptForgot(prev, now) || {}) };
   for (const win of ['fiveHour', 'week']) if (resetOf(prev[win]) !== null && resetOf(prev[win]) > now) forgot[win] = resetOf(prev[win]);
-  writeJson('usage.json', { ...all, [name]: Object.keys(forgot).length ? { at: now, forgot } : { at: now } });
+  // unread: nothing is known of the new account yet; the way back waits for a read of it (router/back.mjs returnHold).
+  writeJson('usage.json', { ...all, [name]: Object.keys(forgot).length ? { at: now, forgot, unread: true } : { at: now, unread: true } });
+}
+
+/**
+ * Has a provider's account changed with no figures of the new one seen since (forgetUsage)? For a quarter hour at most:
+ * a read that could not be made must not keep a chat off that provider for good.
+ */
+export function usageUnread(name, now = Date.now()) {
+  const e = usageStore()[name];
+  return !!(e && e.unread === true && !e.fiveHour && !e.week && Number.isFinite(e.at) && now - e.at < 15 * 60_000);
+}
+
+/** Was another account signed in to this provider, whose earlier figures were forgotten (their resets still ahead)? */
+export const signedInAgain = (name, now = Date.now()) => !!keptForgot(usageStore()[name], now);
+
+/** A read of the new account was made (whatever it found): the way back decides on what is known now. */
+export function markRead(name) {
+  const all = usageStore();
+  const e = all[name];
+  if (!e || e.unread !== true) return;
+  const { unread, ...rest } = e;
+  writeJson('usage.json', { ...all, [name]: rest });
 }
 
 /**
@@ -238,10 +271,71 @@ export function rememberLogin({ loggedIn = null, plan = null, account = null, me
 // Enterprise seat signs in the same way and reports none.
 const PLANS_WITH_USAGE = new Set(['pro', 'max', 'ultra']);
 
+// ---- refused sign-ins: a key Claude answered 401 or 403 to ------------------------------------------------------
+// { name: { at, text } } in signin-refused.json. Fed by the router and by the read of the limits, cleared by a new
+// sign-in or by the next good answer: the page says "Sign-in refused" and not "Limit reached" (the router's own mark of
+// such an answer is a ten-minute pause, which is not a limit).
+export const refusedAll = () => readJson('signin-refused.json', {});
+/** A short hash of a sign-in token (a "Bearer" header too), to tell tokens apart without keeping one: '' for none. */
+export function tokenTag(token) {
+  const t = String(token || '').trim().replace(/^Bearer\s+/i, '');
+  return t ? crypto.createHash('sha256').update(t).digest('hex').slice(0, 12) : '';
+}
+/** The tag of the token in subscription `name`'s own file now: '' when it has none (no file, a stored sign-in, a key). */
+export function fileTag(name) {
+  try {
+    const p = readOwnProfile(name);
+    return p && p.kind === 'subscription' ? tokenTag(p.env.CLAUDE_CODE_OAUTH_TOKEN) : '';
+  } catch {
+    return '';
+  }
+}
+// A refusal (or the router's 'auth' mark) is about the token it names (`tag`): one written to the file since is not refused.
+const tagGone = (name, r) => !!(r && r.tag && r.tag !== fileTag(name));
+/** A refusal of `rec` ({ at, tag? }, a refusal or an 'auth' mark) that a new token in the provider's file has ended. */
+export function authGone(name, rec) {
+  if (!rec) return true;
+  if (rec.tag) return tagGone(name, rec);
+  try {
+    // No tag (an older mark, or a provider with no token in its file): the file is newer. A file's time carries parts of
+    // a millisecond and the mark's does not: a file written in the mark's own millisecond is not newer.
+    return Math.floor(fs.statSync(path.join(profilesDir(), `${name}.env`)).mtimeMs) > rec.at;
+  } catch {
+    return false;
+  }
+}
+export const refusedOf = (name) => {
+  const r = refusedAll()[name];
+  return r && Number.isFinite(r.at) && !tagGone(name, r) ? r : null;
+};
+const REFUSED_FOR_MS = 12 * 3600_000; // a refusal that nothing mended is tried again after this (it may have been a passing one)
+/**
+ * Claude refused this provider's sign-in and nothing has changed since: its provider file (the token) is not newer than
+ * the refusal, no other sign-in was made (clearRefused), and no good answer came. Every chooser skips such a provider.
+ */
+export function stillRefused(name, now = Date.now()) {
+  const r = refusedOf(name);
+  if (!r || now - r.at >= REFUSED_FOR_MS) return null;
+  return authGone(name, r) ? null : r; // a new token was written (no file of its own: a stored sign-in, mended by clearRefused)
+}
+/** Claude refused `name`'s sign-in: kept with the tag of the token refused (`tag`; by default the one in its file now). */
+export function noteRefused(name, text = '', now = Date.now(), tag = fileTag(name)) {
+  if (!name) return;
+  writeJson('signin-refused.json', { ...refusedAll(), [name]: { at: now, text: String(text || '').slice(0, 200), ...(tag ? { tag } : {}) } });
+}
+export function clearRefused(name) {
+  const all = refusedAll();
+  if (!(name in all)) return false;
+  delete all[name];
+  writeJson('signin-refused.json', all);
+  return true;
+}
+
 /**
  * What the page shows of a provider that signs in, beyond the public profile (an API key has none of these):
  *   signedIn       "login": the stored sign-in as last checked: true, false, or null when nobody checked yet.
- *                  "subscription": true (it carries its own token; whether Anthropic still takes it shows at use)
+ *                  "subscription": true while its token is there and Anthropic did not refuse it (signinRefused: { at });
+ *                  false with signedOut when the token was taken away here
  *   plan           "login": the plan Claude Code names for the sign-in ("pro", "max", "team", …), else null
  *   usageReported  true: figures were seen for this provider, or its plan reports them; false: its plan does not
  *                  report them (the page says so instead of showing nothing); null: not known yet
@@ -251,13 +345,22 @@ export function providerFacts(profile) {
   if (!profile || (profile.kind !== 'login' && profile.kind !== 'subscription')) return {};
   const kept = usageStore()[profile.name];
   const seen = Boolean(kept && (kept.fiveHour || kept.week)); // not what forgetUsage left
-  if (profile.kind === 'subscription') return { signedIn: true, plan: null, usageReported: seen ? true : null };
+  const hasKey = Boolean(profile.env && profile.env.CLAUDE_CODE_OAUTH_TOKEN);
+  const refused = profile.kind === 'login' || hasKey ? refusedOf(profile.name) : null; // a stored sign-in Claude refused shows as refused as well
+  if (profile.kind === 'subscription') {
+    return {
+      // Signed out here (no key line): not signed in. A key Claude refused: not signed in either. Else the key is there.
+      signedIn: hasKey ? !refused : false, plan: null, usageReported: seen ? true : null,
+      ...(hasKey ? {} : { signedOut: true }), ...(refused ? { signinRefused: { at: refused.at } } : {}),
+    };
+  }
   // A folder of its own: the check that is kept is the default folder's, which says nothing about this one.
-  if (ownFolder(profile)) return { signedIn: null, plan: null, usageReported: seen ? true : null, accountAt: null };
+  if (ownFolder(profile)) return { signedIn: refused ? false : null, plan: null, usageReported: seen ? true : null, accountAt: null, ...(refused ? { signinRefused: { at: refused.at } } : {}) };
   const login = loginSeen();
   const plan = login && login.loggedIn ? login.plan : null;
   return {
-    signedIn: login ? login.loggedIn : null, plan, usageReported: seen ? true : plan ? PLANS_WITH_USAGE.has(plan.toLowerCase()) : null,
+    // The hub's subscription on a linked computer (src/hubprov) is signed in only when THIS computer's own sign-in is seen: not known is not signed in, so the row says Sign in here and no new session starts on it first.
+    signedIn: refused ? false : profile.signinHere ? !!(login && login.loggedIn) : login ? login.loggedIn : null, plan, ...(refused ? { signinRefused: { at: refused.at } } : {}), usageReported: seen ? true : plan ? PLANS_WITH_USAGE.has(plan.toLowerCase()) : null,
     // when another account was last signed in here: a limit seen before that moment was the earlier account's
     accountAt: login ? login.accountAt : null,
     // a sign-in on a key billed by use (billedLogin): `paid` as every provider billed by use has it
@@ -335,4 +438,42 @@ export function usageFromHeaders(headers, now = Date.now()) {
   if (week) out.week = week;
   if (typeof status === 'string') out.status = status;
   return out;
+}
+
+// ---- walls: a provider a conversation left at its wall (design E, R1) ----
+// { name: { at, until, left } } in walls.json: written by whoever moved a conversation off a provider near its wall (the
+// router, the launcher, the chat through src/router/back.mjs replyEndFor), read by the way back, so that no conversation is
+// moved back onto it until its window resets (a window's room only shrinks until then).
+export const wallsAll = () => readJson('walls.json', {});
+/** The walls still standing at `now`. */
+export function wallsNow(now = Date.now()) {
+  const out = {};
+  for (const [name, w] of Object.entries(wallsAll())) if (w && Number.isFinite(w.until) && w.until > now) out[name] = w;
+  return out;
+}
+/**
+ * A provider was signed in again (the Providers page's sign-in, claudecode.mjs accountChanged): what was known of the
+ * earlier sign-in goes: its refusal, its figures (the new account is read before any way back onto it) and its wall.
+ */
+export function newSignIn(name, now = Date.now()) {
+  clearRefused(name);
+  forgetUsage(name, now);
+  clearWall(name, now);
+}
+/** Another account signed in to `name`: the wall was the earlier account's. */
+export function clearWall(name, now = Date.now()) {
+  const w = wallsNow(now);
+  if (!(name in w)) return;
+  delete w[name];
+  try {
+    writeJson('walls.json', w);
+  } catch { /* the next read decides */ }
+}
+/** Keep that `name` was left at its wall with `left` percent, until `until` (its window's reset; five hours when not known). */
+export function noteWall(name, { left = null, until = null } = {}, now = Date.now()) {
+  if (!name) return;
+  const end = Number.isFinite(until) && until > now ? until : now + 5 * 3600_000;
+  try {
+    writeJson('walls.json', { ...wallsNow(now), [name]: { at: now, until: end, left: Number.isFinite(left) ? left : null } });
+  } catch { /* the move still happens */ }
 }

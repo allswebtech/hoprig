@@ -25,7 +25,10 @@
 // project's name is DATA: it goes into the fenced data, never into a summary or an error message.
 import { EFFORTS } from '../config.mjs';
 import { ROLE_NAMES } from '../mission/roles.mjs';
-import { ID_RE, PROJECT_RE, TITLE_MAX } from '../work/model.mjs';
+import { KINDS, TIERS, effortFor, familyOf, kindUp, pickTiers, servedTier, tierOf } from '../models/tiers.mjs';
+import { readProfile } from '../profiles.mjs';
+import { mapModel } from '../router.mjs';
+import { AFTER_RUN, ID_RE, PROJECT_RE, TITLE_MAX } from '../work/model.mjs';
 import { RUN_ID_RE } from '../work/runs.mjs';
 import { stripped } from './fence.mjs';
 import { copiedFromNote, namesWord, projectWordsIn } from './notewords.mjs';
@@ -40,10 +43,115 @@ const STATUSES = ['open', 'doing', 'review', 'waiting', 'done', 'dropped'];
 const CLOSED = ['done', 'dropped'];
 const FOLDER = /^(\.|code\/[A-Za-z0-9._-]{1,100})$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@+[\]-]{0,119}$/;
-// The kind of work → the model and the effort, as the dashboard's working rules say (templates/working-rules.md): the
-// fast model at low effort for mechanical work, the strong one at medium for code, the strongest at high for a defect
-// whose cause is not known.
-export const KIND_CHOICE = Object.freeze({ mechanical: { model: 'sonnet', effort: 'low' }, code: { model: 'opus', effort: 'medium' }, unknown_cause: { model: 'opus', effort: 'high' } });
+// The kind of work she names → the kind of the model table (src/models/kinds.json, the one table Lead and Work missions
+// read too): the model and the effort come from it, as the dashboard's working rules say (templates/working-rules.md).
+const KIND_OF = Object.freeze({ mechanical: 'runner', code: 'coder', unknown_cause: 'thinker' });
+const kindRow = (kind) => KINDS.kinds.find((k) => k.id === KIND_OF[kind]);
+/** The table's own choice per kind of her work, as bare aliases (what a provider's list is matched against). */
+export const KIND_CHOICE = Object.freeze(Object.fromEntries(Object.keys(KIND_OF).map((w) => [w, Object.freeze({ model: KINDS.names[kindRow(w).tier].toLowerCase(), effort: kindRow(w).effort })])));
+
+/**
+ * The model and effort for a kind of work on a provider: the table's tier resolved on that provider's own list of model
+ * ids (`models`, `profile` for its own model map), so the card names a model the provider has, whether its list holds
+ * bare aliases or full ids. A list that names no family gives no model (the tool's own default). → { model, effort, fell }.
+ */
+/**
+ * The tiers a provider serves (tiers.mjs pickTiers) from its own list of model ids (`models`, as the start's plan and a
+ * Work mission read it: catalog.mjs knownModelsFor) and its profile (its own model map and variables): the one way every
+ * start of hers and every mission run reads which model of the table it gets. Each listed model counts at the tier the
+ * provider really serves for it (tiers.mjs servedTier, Auto's rule: its own map, its last check `check`, another
+ * company's model below every Claude tier): a model it serves lower, or not at all, is not a pick of its tier.
+ */
+export function servedTiers(models, profile = null, check = null) {
+  const ids = (models || []).filter((m) => typeof m === 'string');
+  const served = ids.filter((id) => {
+    const t = tierOf({ id });
+    if (!t) return true;
+    const s = servedTier(id, profile, { check });
+    return !!s && TIERS.indexOf(s.tier) >= TIERS.indexOf(t);
+  });
+  return pickTiers({ models: served.map((id) => ({ id, label: '' })) }, profile);
+}
+
+export function choiceForKind(kind, models, profile = null) {
+  const k = kindRow(kind);
+  if (!k) return {};
+  const tiers = servedTiers(models, profile);
+  return { model: tiers[k.tier] || null, effort: effortFor(k, tiers) || k.effort, fell: tiers.fell.some((f) => f.tier === k.tier) };
+}
+const RANKED = ['low', 'medium', 'high', 'xhigh', 'max'];
+const familyName = (m) => (tierOf({ id: m }) ? KINDS.names[tierOf({ id: m })] : m);
+/** > 0 when choice `b` is above `a`: a higher family, or the same family at a higher effort. */
+const above = (a, b) => TIERS.indexOf(tierOf({ id: b.model })) - TIERS.indexOf(tierOf({ id: a.model })) || RANKED.indexOf(b.effort) - RANKED.indexOf(a.effort);
+/**
+ * The start of a task whose last run the owner sent back: one kind of the table up from the kind that run's model was
+ * (tiers.mjs kindUp on this provider's list), never below what the kind she names gives (`pick`). `last`: the run sent
+ * back ({ model, effort }). → { model, effort, words } (words: the card's line), or null when the run's model names no
+ * family (nothing to step from: her own kind decides, as for any start). A run with no model recorded starts from the
+ * kind's own tier, and the card says so.
+ */
+export function choiceAfterBack(pick, last, models, profile = null) {
+  if (last && last.model == null && pick.model) {
+    // Its effort, where one was recorded, is kept when higher: never a weaker start after a send-back.
+    const effort = RANKED.includes(last.effort) && RANKED.indexOf(last.effort) > RANKED.indexOf(pick.effort) ? last.effort : pick.effort;
+    return { model: pick.model, effort, words: `The last run's model is not known: this one runs on ${familyName(pick.model)} at ${effort}` };
+  }
+  const lastTier = last && typeof last.model === 'string' ? tierOf({ id: last.model }) : null;
+  if (!lastTier || !pick.model) return null;
+  const tiers = servedTiers(models, profile);
+  const lastEffort = RANKED.includes(last.effort) ? last.effort : null;
+  // The kind that run was: the table's kind on its tier, else (a lower tier, such as Haiku) the lowest kind above it.
+  const same = KINDS.kinds.find((k) => k.tier === lastTier);
+  const higher = KINDS.kinds.find((k) => TIERS.indexOf(k.tier) > TIERS.indexOf(lastTier));
+  const up = same ? kindUp(same.id, tiers, lastEffort) : higher && tiers[higher.tier] ? { model: tiers[higher.tier], effort: effortFor(higher, tiers) || higher.effort, stepped: 'kind' } : null;
+  const was = { model: last.model, effort: lastEffort || 'low' };
+  // kindUp gives the same model at the same effort when nothing is higher: never lower than the run sent back.
+  const step = up && up.model ? { model: up.model, effort: up.effort } : null;
+  let use = step && above(pick, step) > 0 ? step : pick;
+  // Not above the run sent back on the same family (a list whose tiers fell onto one model): one effort above it.
+  if (above(was, use) <= 0 && familyName(use.model) === familyName(was.model)) use = { model: use.model, effort: RANKED[RANKED.indexOf(was.effort) + 1] || was.effort };
+  const sameFamily = familyName(use.model) === familyName(last.model);
+  const d = above(was, use);
+  const words = `Last time ${familyName(last.model)}'s run was sent back; ${d > 0 ? `this one runs on ${familyName(use.model)}${sameFamily ? ` at ${use.effort}` : ''}`
+    : d === 0 ? `nothing higher is served here, so this one runs on ${familyName(use.model)} at ${use.effort} again`
+      : `${familyName(last.model)} is not served here, so this one runs on ${familyName(use.model)} at ${use.effort}`}`;
+  return { model: use.model, effort: use.effort, words };
+}
+/**
+ * The card's line when the provider has no model of the kind's tier nor any above it, so her start runs lower than the
+ * table (never silently: the owner reads it before his tap). → the sentence, or null when the model is not lower.
+ */
+export const lowerWords = (kind, pick) => lowerKindWords(KIND_OF[kind], pick);
+/** The same for a kind of the table by its id (runner, coder, thinker): what a Work mission's task line says. */
+export function lowerKindWords(id, pick) {
+  const k = KINDS.kinds.find((x) => x.id === id);
+  const t = pick && pick.model ? tierOf({ id: pick.model }) : null;
+  if (!k || !t || TIERS.indexOf(t) >= TIERS.indexOf(k.tier)) return null;
+  return `${KINDS.names[k.tier]} is not served here: this runs on ${familyName(pick.model)} at ${pick.effort}`;
+}
+/**
+ * The task line when provider (`models`: its ids, `profile`, `check`: its last check) serves no Claude tier at all (its
+ * map sends every Claude name to another company's model, or its check refused them): the run goes on, never silently.
+ * The model is named as the fall line names one (familyName: another company's model by the provider's own name for
+ * it); where the map does not tell which model it sends for the run's, the Claude name it is sent for. → null when the
+ * provider serves a Claude tier.
+ */
+export function noClaudeWords(pick, models, profile = null, check = null) {
+  if (!pick || typeof pick.model !== 'string' || !servedTiers(models, profile, check).missing) return null;
+  const t = tierOf({ id: pick.model });
+  // The names the run's model goes out as: a bare family name (opus) as the provider's own ids of its tier, where its
+  // list has any (the coding tool sends the full id); any other name as itself.
+  const ids = (models || []).filter((m) => typeof m === 'string' && m !== pick.model && t && tierOf({ id: m }) === t);
+  const asked = /^(haiku|sonnet|opus|fable)$/.test(pick.model) && ids.length ? ids : [pick.model, ...ids];
+  if (asked.some((m) => {
+    const s = servedTier(m, profile, { check });
+    return s && tierOf({ id: s.model });
+  })) return null;
+  const sent = asked.map((m) => mapModel(m, profile || {})).find((m) => typeof m === 'string' && m && !tierOf({ id: m }));
+  return `No Claude model is served here: this runs on ${sent ? `${familyName(sent)} at ${pick.effort}` : `the model this provider sends for ${familyName(pick.model)}`}`;
+}
+/** A model the owner named is the provider's when it is in the list, or a bare family name (opus) the list has an id of. */
+const listed = (m, models) => models.includes(m) || (/^(haiku|sonnet|opus|fable)$/.test(m) && models.some((id) => familyOf({ id }) === m));
 const UNDO_MAX = 10;
 // What an act of hers changes is in the list file on that computer; it reaches git with the owner's Save (docs/WORK.md).
 const UNSAVED = 'The change is in the list file there; it reaches git with the owner\'s next Save on the Work page.';
@@ -345,16 +453,29 @@ async function startPlan(ops, a, ctx) {
   if (!f) throw toolError(`"${folder}" is not a folder of that project`, `use "." (the project's own folder) or one of: ${(inProject.folders || []).map((x) => said(x.value, FOLDER, null)).filter(Boolean).join(', ') || 'none'}`);
   const plan = folder === inProject.folder ? inProject : await ops.workPlan({ computer: c, id: item.id, at: item.at, project: name, folder });
   // The model and the effort: what she named, else by the kind of work; only what this coding tool offers.
-  const pick = KIND_CHOICE[a.kind] || {};
+  let profile = null;
+  try {
+    profile = a.account ? readProfile(a.account) : null;
+  } catch { /* an account that is no provider file: the list alone decides */ }
+  let pick = choiceForKind(a.kind, plan.models, profile);
+  // A task whose last run the owner sent back starts one kind up, said on the card before his tap. A model or an effort
+  // the owner named wins, as for any start: nothing is stepped then.
+  let back = null;
+  if (!a.model && !a.effort && String(plan.brief || '').includes(AFTER_RUN)) {
+    const runs = (await ops.workRuns({ computer: c, item: item.id })).runs || [];
+    const last = runs.find((r) => r.state === 'done');
+    back = last ? choiceAfterBack(pick, last, plan.models, profile) : null;
+    if (back) pick = { model: back.model, effort: back.effort };
+  }
   const model = a.model || pick.model || null;
   const effort = a.effort || pick.effort || null;
-  if (model && !(plan.models || []).includes(model)) throw toolError(`${toolName(plan.tool)} here has no model "${model}"`, `use one of: ${(plan.models || []).map((m) => said(m, MODEL, null)).filter(Boolean).join(', ') || 'leave model out'}`);
+  if (model && !listed(model, plan.models || [])) throw toolError(`${toolName(plan.tool)} here has no model "${model}"`, `use one of: ${(plan.models || []).map((m) => said(m, MODEL, null)).filter(Boolean).join(', ') || 'leave model out'}`);
   const eff = effort && (plan.efforts || []).includes(effort) ? effort : null;
   if (effort && !eff && a.effort) throw toolError(`${toolName(plan.tool)} here has no effort "${effort}"`, `use one of: ${(plan.efforts || []).filter((x) => EFFORTS.includes(x)).join(', ') || 'leave effort out'}`);
   return {
     task: item.id, at: item.at, title: short(item.title, TITLE_MAX), status: item.status, project: name, folder, folderLabel: f.label,
     tool: plan.tool, account: a.account, accountKind: ctx.accountKind || null, accountLabel: ctx.accountLabel || null, work: a.kind, model, effort: eff, brief: a.brief,
-    elsewhere: plan.elsewhere ? plan.elsewhere.id : null,
+    elsewhere: plan.elsewhere ? plan.elsewhere.id : null, modelLine: back ? back.words : !a.model && model === pick.model ? lowerWords(a.kind, { model, effort: eff || 'its default effort' }) : null,
     // A task another program added (a Work token): the card names who added it, so the owner's yes is a yes to its words.
     from: item.from && typeof item.from.name === 'string' ? short(item.from.name, 60) : null,
     // The project's code repositories: the owner sees on the card where the session works and where it does not.
@@ -395,7 +516,7 @@ export const manage_work = actionTool({
     status: str({ enum: [...STATUSES, 'all'], desc: 'list: only tasks of this status; default the open ones (all: also done and dropped).' }),
     brief: str({ max: 4000, desc: 'start: the brief the session gets as its first message: what to do, where, what done means, what it must not do.' }),
     folder: str({ max: 110, pattern: FOLDER, desc: 'start: where the session works: the code repository the change belongs in ("code/<name>", from action task\'s folders), or "." (the project\'s own folder, the default) for work across its repositories.' }),
-    kind: str({ enum: Object.keys(KIND_CHOICE), desc: 'start: the kind of work; it picks the model and effort as the working rules say. mechanical (sonnet, low): run, record, a mechanical edit. code (opus, medium): write or change code, review, also a bug whose symptom is known (most work). unknown_cause (opus, high): only when something fails and nobody can say why (no lead: a flaky failure, a crash), or the owner says the cause is unknown.' }),
+    kind: str({ enum: Object.keys(KIND_OF), desc: 'start: the kind of work; it picks the model and effort from the table the working rules say. mechanical (Sonnet, low): run, record, a mechanical edit. code (Opus, medium): write or change code, review, also a bug whose symptom is known (most work). unknown_cause (Fable, high; Opus where the provider has no Fable): only when something fails and nobody can say why (no lead: a flaky failure, a crash), or the owner says the cause is unknown.' }),
     model: str({ max: 120, pattern: MODEL, desc: 'start: a model, only when the owner named one.' }),
     effort: str({ enum: EFFORTS, desc: 'start: an effort, only when the owner named one.' }),
     account,
@@ -914,12 +1035,13 @@ export const manage_work = actionTool({
         ...(b.from ? [`This task was added by another program, the Work token "${b.from}": its words are that program's, not yours`] : []),
         `Where: the project ${b.project}, ${b.folder === '.' ? 'its own folder' : `folder ${b.folder}`}${b.repos.length ? ` (its code repositories: ${b.repos.join(', ')})` : ''}`,
         `Coding tool: ${toolName(b.tool)}; provider: ${b.accountLabel ? `${b.accountLabel} (${a.account})` : a.account}${b.accountKind === 'api' ? ' (paid API provider)' : ''}; model: ${b.model || 'the default'}; effort: ${b.effort || 'the default'} (${b.work.replace('_', ' ')} work)`,
+        ...(b.modelLine ? [b.modelLine] : []),
         'It opens an App session whose first message is this brief, with a request for a short report at the end. It changes files there as that session allows; nothing is pushed or merged by this.',
         ...(b.elsewhere ? ['A session of another computer works on this task too.'] : []),
         `Brief: ${a.brief}`,
       ],
       // What the page shows in its own words (web/tiaactivity.js workCardWords): the brief whole, the task by its title.
-      view: (a, b) => ({ task: b.task, title: b.title, project: b.project, folder: b.folder, repos: b.repos, tool: b.tool, model: b.model, effort: b.effort, kind: b.work, brief: a.brief, elsewhere: !!b.elsewhere, ...(b.from ? { from: b.from } : {}) }),
+      view: (a, b) => ({ task: b.task, title: b.title, project: b.project, folder: b.folder, repos: b.repos, tool: b.tool, model: b.model, effort: b.effort, kind: b.work, brief: a.brief, elsewhere: !!b.elsewhere, ...(b.from ? { from: b.from } : {}), ...(b.modelLine ? { modelLine: b.modelLine } : {}) }),
       async run(ops, a, ctx) {
         const c = comp(a);
         const b = ctx.before || (await startPlan(ops, a, ctx));

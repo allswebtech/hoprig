@@ -2,6 +2,7 @@
 // stopped after a quiet while, on Stop, on a restart or when the chat closes. The conversation stays in its
 // transcript, so the next start resumes it; nothing but the process is lost.
 import { providerEnv } from '../assistant/engine.mjs';
+import { tokenTag, wallsNow } from '../routerstate.mjs';
 import { startAsHers } from '../assistant/hersignin.mjs';
 import { loadConfig } from '../config.mjs';
 import { credsDir } from '../workspace/credlinks.mjs';
@@ -59,7 +60,14 @@ export function start(chat) {
 /** The coding tool's process for chat `chat` (its record `hold` is written): the session, or null when a stop() came meanwhile. */
 async function open(chat, gen, hold) {
   // The provider's environment may take a while (its PRERUN starts a gateway, Auto mode starts the router).
-  let env = await (chat.o.resolveEnv || providerEnv)(chat.profile);
+  const envAt = Date.now();
+  // An Auto chat moved off a provider at its wall (automove.mjs, R1) does not start there again until its window resets.
+  const avoid = chat.profile === 'auto' && Array.isArray(chat.avoidAs) ? chat.avoidAs.filter((n) => n in wallsNow()) : [];
+  // …and starts where its move's line said it goes (automove.mjs c.autoTo), once, while that one is usable (launch.mjs).
+  const prefer = chat.profile === 'auto' && chat.autoTo ? chat.autoTo : null;
+  chat.autoTo = null;
+  const pick = { ...(avoid.length ? { avoid } : {}), ...(prefer ? { prefer } : {}) };
+  let env = await (chat.o.resolveEnv || providerEnv)(chat.profile, undefined, Object.keys(pick).length ? pick : undefined);
   // A session Tia started is marked hers (the hold src/hook.mjs sessionByTia reads to hold her administrator commands
   // below Full, hermark.mjs) and signs in to the git server with the file the owner chose in place of his own;
   // both through the one startAsHers, keyed to this chat's run record. With no file chosen the sign-in is his, as
@@ -112,6 +120,9 @@ async function open(chat, gen, hold) {
   session.hold = hold.file;
   session.holds = chat.conversationId;
   chat.session = session;
+  chat.autoAs = chat.profile === 'auto' ? ((/\/as\/([^/]{1,64})$/.exec(String((env && env.ANTHROPIC_BASE_URL) || '')) || [])[1] || null) : null; // the account this process runs as (automove.mjs backTo)
+  chat.startTag = tokenTag(env && env.CLAUDE_CODE_OAUTH_TOKEN); // a short hash of the sign-in it starts with, never the token (providerlimit.mjs oldSignin)
+  chat.envStamp = envAt; // the provider's file is read here: a token written later is not in this process (providerlimit.mjs tokenRenewed)
   chat.liveMode = null;
   chat.modeLater = null; // this process starts in the mode set
   chat.autoSeen = false; // auto mode is a fact about one process (its provider and model): it says so again or not at all
@@ -179,8 +190,11 @@ function heard(chat, session, ev) {
   hear(chat, ev);
 }
 
-/** End the process (the conversation stays in its transcript). */
-export function stop(chat) {
+/**
+ * End the process (the conversation stays in its transcript). now: a move to another provider: its turn and background
+ * tasks are told to stop and the process ends at once (engine close), so nothing of it asks the old provider again.
+ */
+export function stop(chat, { now = false } = {}) {
   chat.gen++; // a start that is still getting ready does not go on
   // …and holds nothing from now on: its record goes at once, not when its provider's environment is ready (a terminal
   // the chat is handed to must not find it).
@@ -192,6 +206,12 @@ export function stop(chat) {
   clearTimeout(chat.stopTimer);
   const session = chat.session;
   chat.session = null;
+  chat.startTag = '';
+  chat.autoAs = null; // heard() ignores the ended process, so its exit would never clear the chip
+  delete chat.usage.contextRaw;
+  // Not its agents and workflows: Claude Code keeps one stopped that way as cancelled for good, so the next provider could
+  // never resume it (F26). They end with the process, which SIGTERM ends at once.
+  const tasks = now && chat.tasks && chat.tasks.work ? chat.tasks.work().filter((w) => w.type !== 'agent' && w.type !== 'workflow').map((w) => String(w.taskId || '')).filter(Boolean) : [];
   if (session) processGone(chat, !!chat.turn); // a turn cut short has not reported its cost
   chat.restart = false;
   // What the ended process reported is not the chat's mode any more: the next one starts in the mode set.
@@ -209,7 +229,7 @@ export function stop(chat) {
   for (const q of chat.queue.items) chat.gaveBack(q.id); // they never ran
   chat.queue.clear();
   if (session) {
-    const ended = session.close().then(() => {
+    const ended = session.close(now ? { now: true, tasks } : undefined).then(() => {
       // What it wrote until it ended is the chat's own: taken now, before its record goes. Its 'exit' event comes
       // later (its output is read to the end first), when a terminal may already have gone on with the conversation.
       chat.knowSize();

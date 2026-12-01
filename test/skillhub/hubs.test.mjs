@@ -172,6 +172,23 @@ test('the scout runs only with the weekly switch on, once a week, and only offer
   assert.equal(t.calls(), 2);
 });
 
+test('a weekly check that still runs is not started a second time by the next hourly look', async () => {
+  let open;
+  const held = new Promise((r) => (open = r));
+  let listed = 0;
+  const t = harness({ hubs: [good], hubListing: async (h, o) => (listed++, await held, hubs.listHub(h, o)) });
+  await t.call('POST', '/api/skillhub/settings', { weekly: true });
+  t.later(60 * DAY);
+  const first = t.f.weeklyCheck();
+  const second = t.f.weeklyCheck();
+  open();
+  assert.equal(await second, null, 'the second look starts nothing while the first still reads the hubs');
+  assert.ok(Array.isArray(await first), 'the first one ends as always');
+  assert.equal(listed, 1, 'the hub was read once');
+  t.later(8 * DAY);
+  assert.ok(Array.isArray(await t.f.weeklyCheck()), 'and a week later the check runs again');
+});
+
 test('the search also lists the hub skills the last scout read, marked with the hub\'s name', async () => {
   const t = harness();
   const r = await t.call('GET', '/api/skillhub/find?q=flutter');

@@ -4,9 +4,6 @@ purpose: Writes down what would have to be run for a task, step by step, and wha
 skills: 
 touch: the task's worktree only
 work: run
-model-run: sonnet/low
-model-code: opus/medium
-model-unknown: opus/high
 allow: Read,Glob,Grep,Edit,Write
 deny: NotebookEdit,Bash,WebFetch,WebSearch,Task
 never: use sudo, install anything globally, restart a service, push, merge, send anything out, ask the owner directly

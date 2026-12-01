@@ -1,0 +1,90 @@
+/* The chat's Preview button and its sheet (preview.js). Phone first: one column, presses of 44 px. */
+.chat-pvbtn { flex: none; gap: 6px; color: var(--text-2); min-height: 34px; padding: 0 8px; position: relative; }
+.chat-pvword { display: none; font-size: var(--fs-sm); font-weight: 600; }
+.chat-pvdot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok-solid); }
+.chat-pvdot[hidden] { display: none; }
+@media (pointer: coarse) { .chat-pvbtn { min-width: 44px; min-height: 44px; } }
+@media (min-width: 600px) {
+  .chat-pvword { display: inline; }
+  .chat-pvdot { position: static; }
+}
+.pv { display: flex; flex-direction: column; gap: 10px; }
+.pv p { margin: 0; }
+.pv-state { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: var(--fs-lg, 1.05rem); }
+.pv-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.pv-state[data-tone='ok'] .pv-dot { background: var(--ok-solid); }
+.pv-state[data-tone='busy'] .pv-dot { background: var(--accent); }
+.pv-state[data-tone='bad'] .pv-dot { background: var(--danger); }
+.pv-line { color: var(--text-2); }
+.pv-note { color: var(--muted); font-size: var(--fs-xs); }
+.pv-addr { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pv-url { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; font-size: var(--fs-sm); }
+.pv-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pv-actions .btn { flex: 1 1 auto; min-height: 44px; justify-content: center; }
+.pv-cmd { width: 100%; min-height: 44px; font-family: var(--mono, monospace); }
+.pv-tail { margin: 0; padding: 10px; max-height: 40vh; overflow: auto; background: var(--surface-2); border-radius: 8px; font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pv-last { all: unset; box-sizing: border-box; min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: var(--fs-sm); cursor: pointer; }
+.pv-last:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pv-card { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px solid var(--border); }
+.pv-verdict { font-weight: 700; }
+.pv-verdict[data-tone='ok'] { color: var(--ok); }
+.pv-verdict[data-tone='bad'] { color: var(--danger); }
+.pv-lines { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.pv-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.pv-pic { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--fs-xs); text-decoration: none; min-width: 0; }
+.pv-pic img { width: 100%; max-height: 220px; object-fit: cover; object-position: top; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.pv-addr .btn { min-width: 44px; min-height: 44px; }
+/* The Device list of a mobile app: one row per device, the Recommended one first with a filled button. */
+.pv-dev { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.pv-devtext { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pv-devname { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.pv-devmark { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.pv-dev .btn { flex: none; min-height: 44px; min-width: 44px; justify-content: center; }
+.pv-away summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: var(--fs-sm); cursor: pointer; list-style: none; }
+.pv-away summary::-webkit-details-marker { display: none; }
+.pv-awaylist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pv-awaylist .btn { min-height: 44px; margin-top: 4px; }
+/* My own phone's APK: one block under the actions; the QR code on white so a phone camera reads it in the dark theme. */
+.pv-apk { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+/* The Android emulator: its block, and its screen's picture at a phone's shape, never wider than the sheet. */
+.pv-emu { display: grid; gap: 8px; }
+.pv-emu .pv-pics { grid-template-columns: 1fr; justify-items: center; }
+.pv-emushot { width: 100%; max-width: 280px; max-height: 60vh; object-fit: contain; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
+.pv-qr { justify-self: start; }
+.pv-qr .qrbox { background: #fff; padding: 8px; border-radius: var(--r-sm); }
+/* The pane beside the chat (previewpane.js): the diff pane's frame and head (diffpane.css); under the head the widths
+   and the address, then the site in a frame, fitted to the chosen width (made smaller, never cut). */
+.pvp-gap { flex: 1; }
+.pvp-tab[hidden], .pvp-addr[hidden] { display: none; }
+.pvp-bar { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px; border-bottom: 1px solid var(--border); background: var(--surface); min-width: 0; }
+.pvp-bar .dp-segs { flex: none; }
+.pvp-addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--fs-sm); user-select: all; }
+.pvp-stage { flex: 1; min-height: 0; min-width: 0; display: flex; justify-content: center; overflow: hidden; background: var(--surface-2); }
+.pvp-box { position: relative; flex: none; overflow: hidden; }
+.pvp-frame { position: absolute; left: 0; top: 0; border: 0; background: #fff; transform-origin: 0 0; }
+.pvp-words { align-self: center; display: flex; flex-direction: column; gap: 10px; max-width: 440px; padding: 24px; }
+.pvp-words p { margin: 0; }
+
+/* The device's screen (devicescreen.js): in the pane beside the chat, or the whole screen of a phone. */
+.dscr { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; min-width: 0; padding: 8px 12px 12px; container-type: inline-size; }
+.dscr p { margin: 0; }
+.dscr-full { position: fixed; inset: 0; z-index: 70; padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: var(--bg, var(--surface)); }
+.dscr-bar { display: flex; align-items: center; gap: 2px; min-height: 44px; min-width: 0; }
+.dscr-full .dscr-bar .btn.icon { min-width: 44px; min-height: 44px; }
+.dscr-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.dscr-gap { flex: 1; }
+/* Narrow (a phone, a narrow pane): never a name cut to a few letters. Full screen: the whole name on its own line
+   beside the way back, the device's buttons under it; a pane: the short true name, the size left out. */
+@container (max-width: 520px) {
+  .dscr-full .dscr-bar { flex-wrap: wrap; justify-content: space-between; }
+  .dscr-full .dscr-name { flex: 1; }
+  .dscr-full .dscr-gap { flex-basis: 100%; }
+  .dscr:not(.dscr-full) .dscr-name-more { display: none; }
+}
+.dscr-stage { flex: 1; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 12px; background: #000; }
+.dscr-canvas, .dscr-img { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.dscr-canvas:focus-visible, .dscr-img:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dscr-state[hidden], .dscr-line[hidden], .dscr-actions[hidden], .dscr-img[hidden] { display: none; }
+/* Its room is kept from the start (one line, never two): the screen does not shrink when the measured line comes. */
+.dscr-measure { min-height: 1lh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dscr-type { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

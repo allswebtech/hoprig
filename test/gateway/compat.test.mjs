@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { publicPresets } from '../../src/providers/presets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -27,10 +28,11 @@ function CHANGED(old) {
   // An install says in one line that two of the gateway's parts build a helper (decided for 0.2.x: the README's own
   // install line); in the own folder those parts are named in that folder's package.json, which npm reads instead of
   // the --allow-scripts flag it refuses there.
-  // Install and Update (the owner's own press) put it into Hoprig's own folder, pinned (Install) or the newest npm
-  // resolves (Update), never `npm install -g`: the first of the decided differences of the own folder.
+  // Install and Update (the owner's own press) put it into Hoprig's own folder, pinned (Install and Update), never `npm install -g`: the first of the decided differences of the own folder.
   const own = `install --prefix <HOME>/state/tools/trouteai --save-exact --no-audit --no-fund --update-notifier=false --loglevel=error`;
-  old.disk.npm = old.disk.npm.map((l) => `${own} ${l.endsWith('@latest') ? 'trouteai@latest' : `trouteai@${GATEWAY_PIN}`}`);
+  // Update brings the version Hoprig was tested with, never the newest, and leaves a copy at that version or above
+  // alone: this home's copy (the stand-in, 9.8.7) is above it, so Update runs no npm and does not restart the gateway.
+  old.disk.npm = old.disk.npm.filter((l) => !l.endsWith('@latest')).map(() => `${own} trouteai@${GATEWAY_PIN}`);
   // The command's usage names the new `remove`.
   for (const c of old.commands) if (c.stderr.includes('hoprig addons install|update|start|stop|status <id>\n')) c.stderr = c.stderr.replace('hoprig addons install|update|start|stop|status <id>\n', `hoprig addons install|update|start|stop|status <id>\n       hoprig addons remove <id>         take its copy out of Hoprig's folder (its data is kept)\n`);
   // A gateway Hoprig starts listens no wider than the dashboard: this home's dashboard is on this computer only (its
@@ -38,7 +40,8 @@ function CHANGED(old) {
   // the home's own (compat-home.mjs starts the program itself: one running before, one as 0.2.6 started it).
   // And every start by Hoprig names the folder of the gateway's data (--data-dir: the folder its own rule picks, so a
   // service and a session cannot choose two); a copy that is on the computer takes it from 1.0.11 on (this stand-in says 9.8.7).
-  old.disk.gatewayArgs = old.disk.gatewayArgs.map((l, i) => (i === 0 || i === 4 ? l : `${l} --host 127.0.0.1 --data-dir <HOME>/.trouteai`));
+  // (The start after the Update is not there any more: an Update that leaves the copy alone does not stop the gateway.)
+  old.disk.gatewayArgs = old.disk.gatewayArgs.filter((l, i) => i !== 2).map((l, i) => (i === 0 || i === 3 ? l : `${l} --host 127.0.0.1 --data-dir <HOME>/.trouteai`));
   // `hoprig addons setup trouteai` asks nothing now (no terminal needed): it installs, starts, waits until the gateway is
   // ready and makes its key itself (src/gateway/trouteai.mjs). This home's gateway keeps no command token, so it ends in
   // one sentence with the next step, where 0.2.6 ended with the words for a terminal.
@@ -51,9 +54,9 @@ function CHANGED(old) {
   const builds = 'Two of its parts (tls-client-node, koffi) build a helper program each on this computer while it installs.';
   // The install now runs npm into the own folder and checks the program (the stand-in has no program running).
   install.stdout = `${builds}\n  $ npm ${own} trouteai@${GATEWAY_PIN}\n${install.stdout}  TRouteAI 9.8.7 is installed in Hoprig's tools folder.\n  TRouteAI is running from the copy that was there before: it uses this one from its next start.\n`;
-  // Update: a running gateway is stopped, the newest installed into the own folder, and started again.
+  // Update: a copy at the tested version or above is left as it is: nothing is stopped, installed or started.
   const update = old.commands.find((c) => c.args === 'addons update trouteai');
-  update.stdout = `  Stopping TRouteAI…\n  $ npm ${own} trouteai@latest\n${update.stdout}  TRouteAI 9.8.7 is installed in Hoprig's tools folder.\n  Starting TRouteAI…\n`;
+  update.stdout = `  TRouteAI 9.8.7 is the version Hoprig was tested with (${GATEWAY_PIN}) or newer: it was left as it is.\n`;
   // The page's list carries that line and the install command for its Install confirmation: two fields added, every
   // field 0.2.6 sent kept.
   // Its Install command is the own folder's; `copy` says which copy runs (the one npm -g made).
@@ -65,7 +68,10 @@ function CHANGED(old) {
   for (const g of old.routes.gateways.json.gateways) Object.assign(g, { needsConfirm: null, runs: ['trouteai', '--port', '<PORT>', '--host', '127.0.0.1', '--data-dir', '<HOME>/.trouteai'] });
   for (const k of ['accounts', 'after']) {
     const j = old.routes[k].json;
-    for (const a of j.accounts) a.viaGateway = a.viaTrouteai ? { id: 'trouteai', title: 'TRouteAI' } : null;
+    // Also added: `billing` on every provider ('' for a file written before the BILLING line) and `presets`, the ready
+    // providers of Add provider (src/providers/presets.json). Two fields added, every field 0.2.6 sent kept.
+    for (const a of j.accounts) Object.assign(a, { viaGateway: a.viaTrouteai ? { id: 'trouteai', title: 'TRouteAI' } : null, billing: '' });
+    j.presets = publicPresets();
     j.trouteai.copy = 'global';
     const { baseUrl, ...state } = j.trouteai;
     // Also added: `setup`, true for the gateway Hoprig sets up itself, so the page offers one press (Set up) in place of the key step.
@@ -79,6 +85,8 @@ function CHANGED(old) {
     // Also added: whether "Also use pay-per-use providers" is on, so a provider's page says before "Use in Auto mode"
     // that the press turns it on (off in this home). One field added, every field 0.2.6 sent kept.
     j.payPerUse = false;
+    // Also added: when the limits were last read on the Providers page's Refresh (null: not yet). One field added.
+    j.limitsReadAt = null;
   }
   return old;
 }

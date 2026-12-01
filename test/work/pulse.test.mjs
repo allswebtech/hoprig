@@ -291,13 +291,13 @@ test('who did what on a Work run: its helpers\' records read through workUnits, 
     const w = await workUnits({ place, cfg: {} });
     const u = w.units.find((x) => x.run === r.id);
     assert.ok(u && u.parts, 'the run has its parts');
-    assert.deepEqual(u.parts.tiers.map((t) => [t.tier, t.parts, t.tokens, t.models]), [['fast', 1, 120, ['claude-haiku-5-5']], ['strong', 1, 390, ['claude-sonnet-5-5']]]);
+    assert.deepEqual(u.parts.tiers.map((t) => [t.tier, t.parts, t.tokens, t.models]), [['strong', 1, 120, ['claude-haiku-5-5']], ['strongest', 1, 390, ['claude-sonnet-5-5']]]);
     // The same shape as the chat page's route (models/parts.mjs partsOf): the lead, each part with its kind, model and
     // tokens new/written/cached, and the tiers with theirs.
     assert.deepEqual(u.parts.lead, { model: 'claude-opus-5-5', tokens: 110, use: { in: 50, out: 60, cached: 9000 } });
     assert.deepEqual(u.parts.parts.map((p) => [p.kind, p.tier, p.model, p.tokens, p.use]), [
-      ['Running and recording', 'fast', 'claude-haiku-5-5', 120, { in: 100, out: 20, cached: 0 }],
-      ['Writing and reviewing code', 'strong', 'claude-sonnet-5-5', 390, { in: 300, out: 90, cached: 0 }],
+      ['Running and recording', 'strong', 'claude-haiku-5-5', 120, { in: 100, out: 20, cached: 0 }],
+      ['Writing and reviewing code', 'strongest', 'claude-sonnet-5-5', 390, { in: 300, out: 90, cached: 0 }],
     ]);
     assert.deepEqual(u.parts.tiers.map((t) => t.use), [{ in: 100, out: 20, cached: 0 }, { in: 300, out: 90, cached: 0 }]);
     assert.equal(w.units.find((x) => x.run === running.id)?.parts, undefined, 'a run without helpers has none');

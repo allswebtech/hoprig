@@ -1,4 +1,4 @@
-# Hoprig 0.3.6: every command
+# Hoprig 0.4.7: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -41,7 +41,7 @@ Projects and other computers
   hoprig tasks                your tasks and what needs you today
   hoprig machines             the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, box, field, skills, addons,
+More: workspace, project, pc, drop, adopt, sessions, ship, check, box, field, skills, addons,
   gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
   passwd, service, move-to-user, tools, claude, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
@@ -565,6 +565,8 @@ usage:
   hoprig tokens [--json]              who may control this computer
   hoprig tokens revoke <id | name> [--yes]
                                          take that right away (asks first; --yes: without asking)
+  hoprig tokens mark-main             mark the token on standard input as your main computer's (the main
+                                         computer does this over SSH for a link made by an early build; not typed by hand)
 ```
 
 ## hoprig machines
@@ -694,6 +696,29 @@ usage:
       not there yet, or one Hoprig made (the main computer passes it when its look said the move makes the user).
   hoprig move-to-user --back [--user NAME]
       the step back: the user's dashboard stopped, root's started again.
+```
+
+## hoprig check
+
+`hoprig check --help` prints:
+
+```text
+usage: hoprig check [--base <commit>] [--look <address>] [--confirm] [-- <test command...>]
+  Run in a project before you say done. One line per check, passed, failed or not checked:
+    tests         the test command (the one after "--", or the one set for the project), in the box
+    leftovers     to-do marks and debug lines in the lines you changed
+    secrets       a key, token or password in the lines you changed (named by place, never printed)
+    copies        a block of 8 or more lines you added that stands elsewhere in the project
+    dependencies  the dependencies you added or changed
+    lint and types, dead code
+                  the project's own tools, found from its files, in the box after your yes
+    site, page weight
+                  a public website only, after your yes: search basics and the weight of each page
+    look          with --look: a preview that already runs on this computer, looked at for page errors
+  --confirm shows the tools found and whether the project looks like a public website, and asks you once.
+  The change is your work against --base (default: where your branch left the main one) and the new files.
+  A line you mean to keep, such as a program's own output, carries the words hoprig-check-ok.
+  Exit code: 0 all passed, 1 a check failed, 3 a check could not run, 2 a wrong option.
 ```
 
 ## hoprig box

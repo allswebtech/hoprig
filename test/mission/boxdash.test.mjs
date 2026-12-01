@@ -30,7 +30,7 @@ const skip = !real.ok && `no box here: ${real.why}`;
 
 // The tests note that they started, wait as long as delay.txt says, then note that they finished. Neither file is the branch's (ignored); the
 // dependencies' link is not ignored, so a link left behind is an uncommitted file to the gate.
-const SLOW = "const fs = require('fs');\nconst add = require('tiny');\nfs.appendFileSync('started.txt', 'x');\nconst d = Number(fs.readFileSync('delay.txt', 'utf8'));\nsetTimeout(() => { fs.appendFileSync('finished.txt', 'x'); console.log('tiny says', add(2, 3)); }, d);\n";
+const SLOW = "const fs = require('fs');\nconst add = require('tiny');\nfs.appendFileSync('started.txt', 'x');\nconst d = Number(fs.readFileSync('delay.txt', 'utf8'));\nsetTimeout(() => { fs.appendFileSync('finished.txt', 'x'); console.log('tiny says', add(2, 3)) /* hoprig-check-ok */; }, d);\n";
 const shop = path.join(t.projects, 'shop');
 t.repo(shop, { 'README.md': '# shop\n', 'docs/plans/tasks.json': '{\n  "items": []\n}\n', '.gitignore': 'delay.txt\nfinished.txt\nstarted.txt\n' });
 fs.mkdirSync(path.join(shop, DEPS, 'tiny'), { recursive: true });

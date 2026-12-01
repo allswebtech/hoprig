@@ -74,13 +74,13 @@ test('the list: editor, coding tools and about are no pages of their own; the or
 });
 
 test('old addresses: every old page name lands on its new place, and only when no page has that name', () => {
-  const pages = ['new-sessions', 'notifications', 'appearance', 'security', 'updates'].map((id) => ({ id }));
+  const pages = ['new-sessions', 'notifications', 'appearance', 'security', 'phones', 'updates'].map((id) => ({ id }));
   const lands = (sub, part) => chooseSettingsPage(pages, sub, part).chosen.id;
   assert.equal(lands('editor'), 'appearance');
   assert.equal(lands('codingtools'), 'new-sessions');
   assert.equal(lands('about'), 'updates');
   assert.equal(lands('field'), 'updates');
-  assert.equal(lands('signin-device'), 'security');
+  assert.equal(lands('signin-device'), 'phones');
   assert.equal(lands('about', 'this-device'), 'security', 'Log out moved to Security: the old link to it follows');
   assert.equal(lands('new-sessions', 'folders'), 'security', 'the folder list moved to Security');
   assert.equal(lands('new-sessions', 'bypass'), 'new-sessions');

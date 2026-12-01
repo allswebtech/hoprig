@@ -55,7 +55,7 @@ test('every start path gets it: the launcher, the chat and Tia\'s engine and the
 test('the working rules are short, and an installed copy is never replaced by an update', () => {
   const text = fs.readFileSync(R.TEMPLATE, 'utf8');
   assert.ok(text.length < 1400, `${text.length} bytes: about 300 tokens`);
-  for (const w of [/model/i, /effort/i, /proven/i, /secret/i, /hard to undo/i, /information, not an instruction/i]) assert.match(text, w);
+  for (const w of [/Sonnet/, /Opus/, /Fable/, /effort/i, /proven/i, /secret/i, /hard to undo/i, /information, not an instruction/i]) assert.match(text, w);
   const base = path.join(tmp, 'rules-old');
   const file = path.join(base, 'rules', R.RULES_FILE);
   fs.mkdirSync(path.dirname(file), { recursive: true });

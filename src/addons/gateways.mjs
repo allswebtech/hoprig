@@ -44,7 +44,7 @@ import { changeableByOthers, executable, fileSha256, insideWorkspace, localGatew
 // The version of the shipped gateway that Install puts into Hoprig's own folder (the one this Hoprig is tested with).
 // The one place that names it; Update installs the newest from npm instead. A copy of an older version is not changed
 // by itself: the page only says that a newer one is there.
-export const GATEWAY_PIN = '1.0.13';
+export const GATEWAY_PIN = '1.1.2';
 // The first version that writes its command token file and takes --data-dir (the floors of the copies older than the pin).
 export const GATEWAY_MANAGED_FROM = '1.0.11';
 // GATEWAY_NEEDS (owncopy.mjs): the first version that the public address, the list of providers and the sign-in link need.
@@ -91,8 +91,14 @@ export const SHIPPED = [
     // (`<state>` and `defaults.<state>`, `<via>` on each provider). They are sent beside the new ones, so a page left
     // open across an update (a phone's saved page too) keeps working until it is reloaded.
     oldNames: { state: 'trouteai', via: 'viaTrouteai' },
+    // The answer headers in which it tells its own prompt cache (newer name first): the router's record of moves keeps
+    // the word as the gateway's own report (router/moves.mjs).
+    cacheHeaders: ['x-trouteai-prompt-cache', 'x-trouteai-cache-hit'],
   },
 ];
+
+/** The answer headers in which the shipped gateways tell their prompt cache, in the order they are read. */
+export const CACHE_HEADERS = SHIPPED.flatMap((g) => g.cacheHeaders || []);
 
 // Ids a definition may not take: the other add-ons (index.mjs; a test keeps this in step), the words the routes use
 // after /gateway/ and /api/gateways/, and the ways of the accounts route's `via`.

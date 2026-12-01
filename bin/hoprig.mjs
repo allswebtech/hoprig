@@ -3,11 +3,12 @@
 import '../src/nodeguard.mjs'; // first: on a Node.js that is too old, one plain sentence and exit code 1
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { getAutoSwitch, limitedProfiles, setAutoSwitch } from '../src/autoswitch.mjs';
+import { autoStatusLines, getAutoSwitch, limitedProfiles, setAutoSwitch } from '../src/autoswitch.mjs';
 import { hookMain } from '../src/hook.mjs';
 import { hasSessionFlag, launch } from '../src/launch.mjs';
 import { applyLaunch } from '../src/launchfile.mjs';
 import { routerMain } from '../src/router.mjs';
+import { moveStatusLines } from '../src/router/moves.mjs';
 import { profileUsage, routerAddress } from '../src/routerstate.mjs';
 import { addProfile, ago, askNext, chooseProfile, clock, menuProfiles } from '../src/menu.mjs';
 import { profilesDir } from '../src/paths.mjs';
@@ -50,7 +51,7 @@ Projects and other computers
   hoprig tasks                your tasks and what needs you today
   hoprig machines             the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, box, field, skills, addons,
+More: workspace, project, pc, drop, adopt, sessions, ship, check, box, field, skills, addons,
   gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
   passwd, service, move-to-user, tools, claude, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
@@ -87,7 +88,7 @@ function autoCommand(args) {
     return 2;
   }
   const as = getAutoSwitch();
-  console.log(`Auto mode: ${as.enabled ? 'on (new sessions start under "auto")' : 'off'}`);
+  for (const line of autoStatusLines()) console.log(line);
   console.log(`Order:     ${as.order.length ? as.order.join(' → ') : '(not set: hoprig auto order sub api)'}`);
   const pct = (w) => (w ? `${w.pct}%${w.resetsAt ? ` (resets ${clock(w.resetsAt)})` : ''}` : 'n/a');
   for (const [name, u] of Object.entries(profileUsage())) {
@@ -98,7 +99,9 @@ function autoCommand(args) {
   for (const [name, l] of Object.entries(limited)) {
     console.log(`At its limit: ${name}, until ${l.exact ? '' : 'about '}${clock(l.until)}${l.text ? `  (${l.text})` : ''}`);
   }
-  if (as.order.length === 1) console.log('With one provider in the order there is nowhere to move to. Add another: hoprig auto order <provider> <provider>');
+  for (const line of moveStatusLines()) console.log(line);
+  // One provider: with Auto mode on there is nowhere to move to; off, nothing moves at all, whatever the order.
+  if (as.order.length === 1) console.log(as.enabled ? 'With one provider in the order there is nowhere to move to. Add another: hoprig auto order <provider> <provider>' : 'Auto mode is off: a session stays on the provider it was started on.');
   const subs = as.order.map((n) => readProfile(n)).filter((p) => p && p.kind !== 'api');
   if (subs.length > 1) {
     console.log('Note: this order has more than one subscription. Going from one of your subscriptions to another restarts');
@@ -261,6 +264,10 @@ async function main() {
       const demo = await import('../src/demo/cli.mjs');
       const code = await demo.main(cmd, rest);
       return Number.isInteger(code) ? code : null; // the demo dashboard keeps running until Ctrl+C
+    }
+    case 'check': {
+      const check = await import('../src/check/index.mjs');
+      return check.main(rest);
     }
     case 'box': {
       const box = await import('../src/box/cli.mjs');

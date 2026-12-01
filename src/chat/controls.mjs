@@ -26,6 +26,7 @@ export async function applySettings(chat, { model, effort, ultracode, mode, lead
   let restart = false;
   if (model !== undefined && model !== chat.model) {
     chat.model = model;
+    if (chat.usage) delete chat.usage.contextRaw; // another model, another window
     chat.autoSeen = false; // auto mode needs a model that has it: learned again from the process's next report
     if (!(await tryLive(caps.liveModel, (s) => s.setModel(model)))) restart = true;
   }
@@ -86,12 +87,30 @@ export function mergeLimit(limits, window, { status, percent, resetsAt }) {
   limits[window] = { ...old, ...Object.fromEntries(Object.entries(now).filter(([, x]) => x !== null)), at: Date.now() };
 }
 
+const RING_MAX = 20;
+/** A small record of the last figures of a chat's context and where each came from (to find which window gave a percent). */
+export function noteUsage(chat, e) {
+  const ring = chat.usageRing || (chat.usageRing = []);
+  ring.push({ at: Date.now(), ...e });
+  if (ring.length > RING_MAX) ring.shift();
+}
+
 /** Context and plan usage, asked of `chat`'s running process (null when it does not run). */
 export async function usageNow(chat) {
   if (!chat.session || !chat.engine.capabilities.usage) return null;
   const [context, usage] = await Promise.all([chat.session.contextUsage().catch(() => null), chat.session.usage().catch(() => null)]);
   if (context && Number.isFinite(context.totalTokens)) {
-    Object.assign(chat.usage, { contextUsed: context.totalTokens, contextWindow: context.maxTokens, contextPercent: context.percentage });
+    // The window the percent is measured against (raw: the compaction window, which may be smaller than the model's),
+    // so the used part, the window and the percent come from one answer and agree.
+    const win = Number.isFinite(context.rawMaxTokens) && context.rawMaxTokens > 0 ? context.rawMaxTokens : context.maxTokens;
+    Object.assign(chat.usage, { contextUsed: context.totalTokens, contextWindow: win, contextPercent: context.percentage });
+    // The raw window stays this process's window: a later result's model window does not replace it (hear.mjs), so the figure never flips.
+    if (win === context.rawMaxTokens) chat.usage.contextRaw = win;
+    else delete chat.usage.contextRaw;
+    const over = context.overLimit || context.over_limit;
+    if (over && typeof over.kind === 'string') chat.usage.contextOver = over.kind.slice(0, 40);
+    else delete chat.usage.contextOver;
+    noteUsage(chat, { source: 'context', used: context.totalTokens, window: context.maxTokens, rawMax: context.rawMaxTokens ?? null, percent: context.percentage });
     // What fills it, as Claude Code's /context counts it (the session rail's Context card, when opened).
     const cats = Array.isArray(context.categories) ? context.categories : [];
     chat.usage.contextCategories = cats.filter((x) => x && typeof x.name === 'string' && Number.isFinite(x.tokens) && x.tokens > 0)

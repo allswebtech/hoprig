@@ -91,6 +91,11 @@ const make = (extra = {}) => {
   const g = localGateway(SHIPPED[0], { shipped: true, reason: () => null, tools: { run: npm.run, check: npm.check }, sameUser: async () => 'own', ...extra });
   return { g, npm };
 };
+// The own copy after Install, made to be an older one (what an owner has who installed before the pin moved).
+const older = (version = '1.0.11') => {
+  const pj = path.join(toolsDir(), 'trouteai', 'node_modules', 'trouteai', 'package.json');
+  fs.writeFileSync(pj, JSON.stringify({ ...JSON.parse(fs.readFileSync(pj, 'utf8')), version }));
+};
 const gone = async (g) => {
   await g.stop().catch(() => {});
 };
@@ -102,7 +107,7 @@ test.after(async () => {
 
 test('the shipped gateway names the version Install puts into Hoprig\'s own folder, and no defined one can', () => {
   assert.equal(SHIPPED[0].own.pin, GATEWAY_PIN);
-  assert.equal(GATEWAY_PIN, '1.0.13');
+  assert.equal(GATEWAY_PIN, '1.1.2');
 });
 
 test('an own copy older than the pin is not changed by itself: status says a newer one is there, and nothing is run', { skip }, async () => {
@@ -276,16 +281,17 @@ test('a global copy stays in use until Install is pressed; --data-dir only where
   assert.equal((await g.status()).copy, 'own');
 });
 
-test('Update: the newest from npm into the own folder; a running one is stopped, updated and started again', { skip }, async () => {
+test('Update: the tested version from npm into the own folder; a running one is stopped, updated and started again', { skip }, async () => {
   const { g, npm } = make();
   await g.install({ onLine: () => {} });
+  older();
   try {
     assert.equal((await g.start()).ok, true);
     const first = starts().at(-1).pid;
     const r = await g.update({ onLine: () => {} });
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.equal(npm.calls.at(-1).at(-1), 'trouteai@latest', 'npm resolves the newest');
-    assert.equal((await g.status()).version, '1.0.14');
+    assert.equal(npm.calls.at(-1).at(-1), `trouteai@${GATEWAY_PIN}`, 'the pin, never the newest');
+    assert.equal((await g.status()).version, GATEWAY_PIN);
     assert.equal((await g.status()).running, true);
     assert.notEqual(starts().at(-1).pid, first, 'it was started again');
   } finally {
@@ -296,11 +302,12 @@ test('Update: the newest from npm into the own folder; a running one is stopped,
 test('Update that fails its own check and cannot start: it says it is down and which version is on disk, never "started again as it was"', { skip }, async () => {
   const { g, npm } = make();
   await g.install({ onLine: () => {} });
+  older();
   try {
     assert.equal((await g.start()).ok, true);
     const crash = async (argv, o) => {
       const r = await npm.run(argv, o);
-      if (argv.at(-1) === 'trouteai@latest') fs.writeFileSync(path.join(toolsDir(), 'trouteai', 'node_modules', 'trouteai', 'bin', 'trouteai.mjs'), 'process.exit(1);\n');
+      if (argv.at(-1) === `trouteai@${GATEWAY_PIN}`) fs.writeFileSync(path.join(toolsDir(), 'trouteai', 'node_modules', 'trouteai', 'bin', 'trouteai.mjs'), 'process.exit(1);\n');
       return r;
     };
     const down = localGateway(SHIPPED[0], { shipped: true, reason: () => null, tools: { run: crash, check: async () => ({ ok: false, stdout: '', stderr: 'boom' }) }, sameUser: async () => 'own' });
@@ -308,7 +315,7 @@ test('Update that fails its own check and cannot start: it says it is down and w
     assert.equal(r.ok, false);
     assert.doesNotMatch(r.error, /started again as it was/);
     assert.match(r.error, /not running/);
-    assert.match(r.error, /1\.0\.14/);
+    assert.ok(r.error.includes(`${GATEWAY_PIN} is on disk`), r.error);
   } finally {
     await gone(g);
   }
@@ -362,6 +369,7 @@ exit 0
 test('Update of a gateway that its service runs: stopped through the service, updated, started through it; a refused stop is not ignored', { skip: skip || process.platform !== 'linux' }, async () => {
   const { g, npm } = make();
   await g.install({ onLine: () => {} });
+  older();
   systemdStandin();
   fs.writeFileSync(mainPid, '0\n');
   process.env.PATH = trap.path(standins, path.join(box.root, 'npm', 'bin'));
@@ -385,7 +393,7 @@ test('Update of a gateway that its service runs: stopped through the service, up
     const log = fs.readFileSync(ctl, 'utf8');
     assert.match(log, /--user stop hoprig-gateway-trouteai\.service/);
     assert.match(log, /(--user start hoprig-gateway-trouteai\.service|enable --now hoprig-gateway-trouteai\.service)/);
-    assert.equal((await g.status()).version, '1.0.14');
+    assert.equal((await g.status()).version, GATEWAY_PIN);
     assert.equal((await g.status()).running, true);
   } finally {
     killMain();
@@ -472,4 +480,11 @@ test('a gateway started before its copy was updated says so: restart it to run t
     await new Promise((r) => child.once('exit', r));
     fs.rmSync(globalPkg, { force: true });
   }
+});
+
+test('the README says Install and Update bring the tested version (GATEWAY_PIN), never the version a feature needs', () => {
+  const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.ok(readme.includes("Install puts the version this Hoprig was tested with into Hoprig's own folder."));
+  assert.ok(readme.includes('**Update** brings the tested version, never the newest one'));
+  assert.ok(!/Install puts that version|brings that tested version/.test(readme), 'that: the version 1.0.13 the features need, not the pin');
 });

@@ -81,7 +81,7 @@ test('Lead through the routes: chosen, the folder\'s last, Settings; saved; one 
   // Turned on in the chat: kept, and the folder's next chat takes it.
   const on = await d.owner('POST', `/api/chats/${plain}/settings`, { lead: true });
   assert.equal(on.json.lead, true);
-  assert.equal((await view(plain)).leadLine, 'Fast, running and recording: haiku\nStrong, writing and reviewing code: sonnet\nStrongest, hard thinking: opus', 'on: the line of what it uses');
+  assert.equal((await view(plain)).leadLine, 'Strong, running and recording: sonnet\nStrongest, writing and reviewing code: opus\nTop, hard thinking: fable', 'on: the line of what it uses');
   assert.equal((await d.owner('POST', `/api/chats/${plain}/settings`, { lead: 'yes' })).status, 400);
   const next = await view((await d.owner('POST', '/api/chats', { dir: shop })).json.id);
   assert.equal(next.lead, true, 'as the last chat in the folder');

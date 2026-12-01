@@ -1,27 +1,31 @@
 # Operator: what stopped or is about to
 
-The **Operator** is what stopped or is about to, from everything Hoprig already watches, so you do not
-have to look at every page in turn. It has no page of its own: its cards are rows of **Home**'s **Needs you** group, and the
-address `#/operator` opens Home. It recommends one step for each thing; nothing happens until you tap it, unless you switch on one of Tia's rules,
+The **Operator** page is one place that says what stopped or is about to, from everything Hoprig already watches, so you do not
+have to look at every page in turn. It recommends one step for each thing; nothing happens until you tap it, unless you switch on one of Tia's rules,
 **Tia decides** or **Tia looks into what nobody can explain** (below). All of them are off after an install and after an update.
 
-## Where it is
+## The page
 
-- **Needs you** (on **Home**): the attention list. Each row says what it is about, a fact that matters, and has the
-  recommended step as the one button; the other steps and **Not now** are under **More**. Items are in this order: stopped
-  work (a usage limit, a session with no progress, a provider that is signed out or at its limit), what waits for you (a
-  question or an OK), this computer. What only informs (among it repositories with commits or changes that exist only on this
-  computer: work in progress) is not a row.
-- **Computers**: each computer's room for new work (**Has room**, **Busy**, **Full** or **Not known**) and why, in the
-  computer's own **Overview**, with **Refresh** to read them again. The switch **Look at my other computers too** is off at
+**Operator** is in the sidebar's second group, **More**, with the number of things that need you next to it.
+
+![The Operator page: a list of sessions, providers and repositories that need you, each with one button for the recommended step, and beside it the switches for what Tia may do, all off](screenshots/operator-desktop-light.webp)
+
+- **Needs you**: the attention list. Each item says what it is about, since when, a few facts, and why the step it
+  recommends is the right one. The recommended step is the one button; the other steps and **Not now** are under
+  **More**. Items are in this order: stopped work (a usage limit, a session with no progress, a provider that is
+  signed out or at its limit), what waits for you (a question or an OK), this computer, then information (among it
+  repositories with commits or changes that exist only on this computer: work in progress, said, but it can wait).
+  Inside each group the oldest comes first.
+- **Watched**: every place Hoprig looks at, when it was last read, or why it could not be read
+  ("could not be read: …"). A place that could not be read is never shown as if all were fine.
+- **Computers**: each computer of this dashboard with its room for new work (**Has room**, **Busy**, **Full** or
+  **Not known**) and why, with **Refresh** to read them again. The switch **Look at my other computers too** is off at
   first: then the other computers are read only when you open the page or press Refresh.
-- **What Tia does by herself** (under **Settings**, **Tia**): the main switch **Tia acts by herself**, the button **Tia OFF**
-  (shown while she may act), **Tia decides**, her other switches and her seven rules (below).
-- **Tia herself**: the round button at the foot of the page (the sparkle in the head on a phone) opens her chat, and **Open the full page** gives her **Chat**, **Jobs** and **Activity**. All her switches are in Settings → Tia; with her off, that is where to turn her on.
-- **Done by Tia** (in the same part): every step a rule or a decision of hers did, or was refused, with Undo where the step has one. A line never shows a
-  path or an address, so a word with a slash in it (such as "and/or") may show as "...".
-- Every step you tap is still one line in `operator/timeline.jsonl` of the state folder, and every place Hoprig looks at is still
-  read; one that could not be read is never shown as if all were fine.
+- **What Tia does by herself**: the main switch **Tia acts by herself**, the button **Tia OFF** (shown while she may
+  act), **Tia decides**, her other switches and her seven rules (below).
+- **Done by Tia**: every step a rule or a decision of hers did, or was refused, with Undo where the step has one. A line never shows a
+  path or an address, so a word with a slash in it (such as "and/or") may show as "…".
+- **Done by you**: the steps you tapped, with what happened.
 
 ## What it watches
 
@@ -87,7 +91,7 @@ written by a look only when it sees a new one).
 ## What Tia does by herself (her rules)
 
 Hoprig mends by itself what costs nothing, with no model: the rules marked "costs nothing" below are on from the first
-run under **Settings → Automations → Mend problems by itself**, whether or not Tia is on, and each step is one line under
+run under **Settings → While you are away → Mend problems by itself**, whether or not Tia is on, and each step is one line under
 **Done by Tia**. Tia may do any other step by herself only by a rule you switched on or by **Tia decides** (below), and only
 while **Tia acts by herself** is on and Tia herself is on (Settings → Tia): those are off after an install and after an
 update. No model is asked: a rule is code that does the item's recommended step, and it reads only what the Operator
@@ -97,8 +101,8 @@ only these:
 
 | Rule | What it does | Undo |
 |---|---|---|
-| limit | When a session stops at a usage limit, continue it on the next provider of my order (the **Order of providers** under **At a limit** on Providers). Only when Claude Code itself reported the limit (a limit line that only shows on the screen stays yours), only to a provider Tia may use (Settings → Tia), to a provider billed by use only when her level is Hands off, never while Auto mode is on (Auto mode does it then), never back to a provider the session left within the hour, whoever moved it then (your tap, Auto mode, the rule, or you by hand in a terminal). | Move it back with one tap under Done by Tia, once the old provider is free again; refused in plain words when the session ended, moved since, or the old provider is still at its limit. |
-| gateway | When a gateway that open sessions go through does not answer, or answers with server errors, restart it (costs nothing). Not a gateway that is only not started yet, never another program that holds its port (that is said, never ended), and never one you stopped yourself (Settings → Security and sign-in → Advanced → Add-ons → Stop, or `hoprig addons stop`) until it is started again. | none |
+| limit | When a session stops at a usage limit, continue it on the next provider of my order (the **Order of providers** under **When an account reaches its limit** on Providers). Only when Claude Code itself reported the limit (a limit line that only shows on the screen stays yours), only to a provider Tia may use (Settings → Tia), to a provider billed by use only when her level is Hands off, never while Auto mode is on (Auto mode does it then), never back to a provider the session left within the hour, whoever moved it then (your tap, Auto mode, the rule, or you by hand in a terminal). | Move it back with one tap under Done by Tia, once the old provider is free again; refused in plain words when the session ended, moved since, or the old provider is still at its limit. |
+| gateway | When a gateway that open sessions go through does not answer, or answers with server errors, restart it (costs nothing). Not a gateway that is only not started yet, never another program that holds its port (that is said, never ended), and never one you stopped yourself (Settings → Add-ons → Stop, or `hoprig addons stop`) until it is started again. | none |
 | link | When the public link is on and does not answer, restart it (costs nothing). | none |
 | leftover | End a test's left-over processes (costs nothing): only what this page calls left over, once older than an hour, and only a test's: an idle tmux server that a test or a try of Hoprig started (its state folder is in the temporary folder), or a test's dashboard. Your own tmux servers stay yours, also one started in the temporary folder. | none: an ended process cannot be undone |
 | reopen | When a session's coding tool died without ending (its run record never said it ended), reopen the same conversation with resume, and send it nothing (costs nothing). Not one you ended yourself, not one whose conversation is not known. | **Close** on the session's page. |
@@ -113,7 +117,7 @@ in one line, with the button **Set a daily limit for paid use**. Your own tap on
 
 - **Limits.** Each rule does at most 3 steps an hour and 10 a day, and waits 10 minutes (the rules that cost nothing: 2 minutes) before it acts on the same
   thing again (change them under each rule). After two tries on the same thing within a day that did not help (it came
-  back within the hour after each), the rule leaves it to you: its row says "Yours: Tia tried twice …", or "Yours: Hoprig tried twice …" for a rule that costs nothing. It tries again a day later, or after you
+  back within the hour after each), the rule leaves it to you: its card says "Yours: Tia tried twice …", or "Yours: Hoprig tried twice …" for a rule that costs nothing. It tries again a day later, or after you
   tapped it yourself. A step a limit refuses is one line under Done by Tia, never skipped in silence.
 - **Projects.** On a project's page, under Advanced, **Tia never acts in this project**: no rule acts for its
   sessions, its Work runs or its processes, also through a link to its folder, and also for a project in a group.
@@ -273,10 +277,10 @@ transcript). At most 200 in 24 hours, no model, no cost. They are kept 90 days, 
 state folder: an older record goes from the file at the next read, whatever the switch says. They never leave this
 computer: no field report has a place for a word of them.
 
-Nothing changes by itself from them. They are shown where you decide: in **Settings → Tia → What she may do alone** under each rule and under **Tia
+Nothing changes by itself from them. They are shown where you decide: on this page under each rule and under **Tia
 decides** ("You took this back 3 times this week": an Undo of her decision or a hold of hers you lifted; a step you
-picked yourself, a chat card you declined and a plan you changed each have a line of their own), in **Settings → Tia → Limits and roles**
-under each role ("You sent back 4 of its tasks this week") and on **Projects → Skills** per skill. **Forget these** removes
+picked yourself, a chat card you declined and a plan you changed each have a line of their own), on Work's Team tab
+under each role ("You sent back 4 of its tasks this week") and on the Skills page per skill. **Forget these** removes
 them all in one press, with the evidence file written from them. **Use these as
 evidence** writes the corrections of skills, in the evidence shape of an improvement loop
 (`{"target":"skill:<name>","kind":"correction","text":…,"seen":"YYYY-MM-DD"}`), into one file of the state folder
@@ -296,7 +300,8 @@ reads her rules (on or off, what is left of their limits), and with `show: "done
 ## Administrator rights and the git sign-in of her sessions
 
 Two settings under **Settings → Tia**, per computer: **Administrator rights on this computer** and **Git sign-in for
-her sessions**. Both stand in that page's **Rights** fold, closed at first, so open it. Only you change them, on this computer's own signed-in page: never Tia, a token, another computer or a session.
+her sessions**. Both stand below that page's first **Save** button and its **Advanced** fold, so scroll on past
+them. Only you change them, on this computer's own signed-in page: never Tia, a token, another computer or a session.
 
 ### Administrator rights: three levels
 
@@ -404,7 +409,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45 commands, 317 changes in the dashboard, 7 skills). Tia does 124 of them with a tool of hers, 7 more by another route of the same effect, and 258 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 419 in all (46 commands, 346 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 291 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -424,13 +429,13 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 | `hoprig get` | manage_project get | always asks you |
 | `hoprig project` | manage_project new, manage_project get, manage_project sync, manage_project install | always asks you; asks you when the facts say so |
 | `hoprig drop` | manage_project drop_check | does it (the rest is yours: the drop itself is your answer on the Workspace sheet; she says what drop_check found and shows the page, no card) |
-| `hoprig workspace` | manage_project workspace_map, manage_project workspace_sync, manage_project workspace_restore, manage_project workspace_places, manage_project workspace_forget, manage_project where, manage_project find | asks you when the facts say so; always asks you; does it (the rest is yours: its git sign-in, link, rules and label stay your own steps) |
+| `hoprig workspace` | manage_project workspace_map, manage_project workspace_sync, manage_project workspace_restore, manage_project workspace_places, manage_project workspace_forget, manage_project where, manage_project find | asks you when the facts say so; always asks you; does it (the rest is yours: its git sign-in, link, rules and label stay your own steps: she opens the Workspace page) |
 | `hoprig sync` | manage_project workspace_sync | asks you when the facts say so (the rest is yours: publishing commits, into a default branch too, is your own press on the Workspace page; her sync only fetches and fast-forwards) |
 | `hoprig tasks` | manage_work today, manage_work list, manage_work add, manage_work edit, manage_work done, manage_work start | does it; asks you when the facts say so; always asks you (the rest is yours: saving the Work file to git, and making a plan or changing its own title, goal and milestones, stay yours) |
 | `hoprig skills` | manage_skills installed, manage_skills suggested, manage_skills find, manage_skills install, manage_skills check_updates | does it; always asks you |
-| `hoprig addons` | manage_computer addon | asks you when the facts say so (the rest is yours: an add-on's set-up as a provider handles its keys) |
-| `hoprig public` | manage_computer public_link | does it |
-| `hoprig machines` | manage_computer rename | does it (the rest is yours: removing a computer and adding one, by its address or by SSH, hand out its token; her card only opens Computers) |
+| `hoprig addons` | manage_computer addon | always asks you (the rest is yours: an add-on set-up as a provider handles its keys: your own press on the add-ons page) |
+| `hoprig public` | manage_computer public_link | does it (the rest is yours: turning the public link on opens this computer to the internet: your own press) |
+| `hoprig machines` | manage_computer rename | does it (the rest is yours: adding or removing a computer hands out its token: your own press on the Computers page) |
 | `POST /api/sessions` | start_session | asks you when the facts say so |
 | `POST /api/sessions/<id>/key` | send_to_session | asks you when the facts say so |
 | `POST /api/sessions/<id>/send` | send_to_session | asks you when the facts say so |
@@ -448,10 +453,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 | `POST /api/automation/settings` | manage_automation set_rule, manage_automation set_upkeep_hours, manage_automation pause, manage_automation resume | always asks you; does it |
 | `POST /api/automation/queue/<id>` | manage_automation queue_message, manage_automation queue_clear | asks you when the facts say so; does it |
 | `POST /api/automation/schedules` | manage_automation add_schedule, manage_automation change_schedule, manage_automation delete_schedule | asks you when the facts say so; always asks you |
-| `POST /api/addons/<id>/(install|update|start|stop)` | manage_computer addon | asks you when the facts say so |
+| `POST /api/addons/<id>/(install|update|start|stop)` | manage_computer addon | always asks you |
 | `POST /api/public-link` | manage_computer public_link | does it (the rest is yours: turning it on opens the computer to the internet, your own press; she only turns it off or opens that page) |
-| `POST /api/gatewayhost/<id>/(start|stop)` | hoprig_act restart-gateway, hoprig_act stop-gateway | asks you when the facts say so; always asks you |
-| `POST /api/gatewayhost/<id>/restart` | hoprig_act restart-gateway | asks you when the facts say so |
 | `POST /api/pcsetup/setup` | manage_computer set_up | always asks you |
 | `POST /api/pcsetup/fix` | manage_computer setup_fix | always asks you |
 | `POST /api/pcsetup/install` | manage_project install | always asks you |
@@ -515,14 +518,14 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 | `skill handle-usage-limit` | manage_procedures find | does it |
 | `skill morning-status` | manage_procedures find | does it |
 | `skill triage-sessions` | manage_procedures find | does it |
-| `act restart-gateway` | hoprig_act restart-gateway | asks you when the facts say so |
+| `act restart-gateway` | hoprig_act restart-gateway | always asks you |
 | `act stop-gateway` | hoprig_act stop-gateway | always asks you |
 | `act restart-hoprig` | hoprig_act restart-hoprig | always asks you |
 | `act probe-provider` | hoprig_act probe-provider | does it |
 | `act reopen-session` | hoprig_act reopen-session | asks you when the facts say so |
 | `act continue-session` | hoprig_act continue-session | asks you when the facts say so |
 | `act hold-starts` | hoprig_act hold-starts | asks you when the facts say so |
-| `act clean-own-temp` | hoprig_act clean-own-temp | asks you when the facts say so |
+| `act clean-own-temp` | hoprig_act clean-own-temp | always asks you |
 | `act change-plan` | hoprig_act change-plan | asks you when the facts say so |
 | `act undo-act` | hoprig_act undo-act | asks you when the facts say so |
 | `act auto-order` | hoprig_act auto-order | always asks you |
@@ -542,17 +545,15 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 | `POST /api/pcsetup/clone` | manage_project get | Cloning repositories into the projects folder is what her get action does by name. |
 | `POST /api/pcsetup/tool` | manage_computer update | Installing a coding tool from Setup is what her update action does, with its card. |
 | `POST /api/pcsetup/project/start` | start_chat | A new project's first session is a chat she can start in its folder, with the brief as its message. |
-| `POST /api/onboarding/run` | manage_computer set_up | Get started runs the same setup of this computer as her set_up action, with its card. |
 | `POST /api/onboarding/install-claude` | manage_computer update | Installing Claude Code is her update action, with its card. |
 | `POST /api/system/processes/end` | manage_computer end_process | The desktop's Task manager ends a process the same way her end_process action does, with its card. |
 | `POST /api/pcsetup/project/command/start` | start_chat | A new project's first session is a chat she can start in its folder, with the brief as its message. |
 
 ### What stays yours
 
-**Money and prices: what a provider costs, which provider billed by use or model is used** (10):
+**Money and prices: what a provider costs, which provider billed by use or model is used** (9):
 
 - `POST /api/profiles/<id>/available`: Marking a provider usable again decides which provider spends next.
-- `POST /api/gateways/use`: Which gateway a provider goes through decides what is paid and to whom.
 - `POST /api/gatewayhost/<id>/combos/make`: A combo decides which provider answers a model name, and so what is spent.
 - `POST /api/gatewayhost/<id>/combos/<id>/remove`: A combo decides which provider answers a model name, and so what is spent.
 - `POST /api/accounts/<id>/model`: A provider's model and its place in Auto mode decide what is spent.
@@ -562,7 +563,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (80):
+**A sign-in, a password, a key or a token, and who may control this computer** (93):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
@@ -577,12 +578,16 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/profiles/<id>/delete`: A provider file holds a key or a sign-in.
 - `POST /api/login/links`: Signing in, sign-in links and signing out are yours alone.
 - `POST /api/logout`: Signing in, sign-in links and signing out are yours alone.
+- `POST /api/hubprov/switch`: Whether your other computers may use this computer's providers spends its keys and limits; it is your own choice on your page.
+- `POST /api/hubprov/<id>/keep`: Keeping a provider to this computer decides which keys other computers may use; it is your own choice on your page.
+- `POST /api/hubprov/push`: The hub tells a linked computer its list of providers; only the hub's own token does it.
 - `POST /api/hersignin`: Which credentials file signs Tia's sessions in to the git server is your own choice on your page; a change of hers could point her sessions at a token with more rights than you gave them.
 - `POST /api/hersignin/check`: Checking what the git-server token may do reads the token and asks the server with it, which is your own press on your page.
 - `POST /api/gateways/<id>/share`: Sharing a gateway makes and removes the keys other computers sign in with.
 - `POST /api/gateways/<id>/keys`: Sharing a gateway makes and removes the keys other computers sign in with.
 - `POST /api/gateways/keys/<id>/remove`: Sharing a gateway makes and removes the keys other computers sign in with.
 - `POST /api/gateways/add`: Sharing a gateway makes and removes the keys other computers sign in with.
+- `POST /api/gateways/use`: Sharing a gateway makes and removes the keys other computers sign in with.
 - `POST /api/gatewayhost/<id>/password`: A gateway's own password is set by you, on its Health row.
 - `POST /api/gatewayhost/<id>/first`: A gateway's first password is shown once, to you, on its page.
 - `POST /api/gatewayhost/<id>/accounts/<id>/test`: An account of the gateway holds a provider key or sign-in: testing, turning it off and removing it are your own presses on Providers.
@@ -594,6 +599,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/gatewayhost/<id>/add/link`: Adding an account to the gateway hands it a provider key or a sign-in, so it is your own step on Providers.
 - `POST /api/gatewayhost/<id>/add/finish`: Adding an account to the gateway hands it a provider key or a sign-in, so it is your own step on Providers.
 - `POST /api/gatewayhost/<id>/add/cancel`: Adding an account to the gateway hands it a provider key or a sign-in, so it is your own step on Providers.
+- `POST /api/gatewayhost/<id>/preset`: Adding a ready provider through the gateway hands it a provider key and makes a provider billed per use, so it is your own step on Providers.
+- `POST /api/gatewayhost/<id>/preset/<id>/remove`: Undo of a ready provider added through the gateway removes its account, its key and the provider: your own press on Providers.
 - `POST /api/gatewayhost/<id>/keys/<id>/remove`: A key of the gateway lets a program use it: removing one is your own press on Providers.
 - `POST /api/gatewayhost/<id>/open`: The one-time link signs you in to the gateway's own page, so it is made only on your press.
 - `POST /api/accounts/probe`: Adding, testing, naming or removing a provider handles its key or its sign-in.
@@ -602,6 +609,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/accounts/<id>/label`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/<id>/test`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/codex-signin`: Adding, testing, naming or removing a provider handles its key or its sign-in.
+- `POST /api/accounts/<id>/signout`: Adding, testing, naming or removing a provider handles its key or its sign-in.
+- `POST /api/accounts/limits/read`: Refresh starts the coding tool with your sign-ins and spends a small part of their limit: it is your own press on Providers.
 - `POST /api/accounts/<id>/delete`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/subscription/start`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/subscription/code`: Adding, testing, naming or removing a provider handles its key or its sign-in.
@@ -610,6 +619,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/accounts/claude-login/logout`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/claude-login/code`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/claude-login/cancel`: Adding, testing, naming or removing a provider handles its key or its sign-in.
+- `POST /api/onboarding/run`: Its one command signs in to Claude in a terminal: the owner own step.
 - `POST /api/workspace/git/identity`: Signing in to GitHub, the commit name and the brain's repository are your own steps.
 - `POST /api/workspace/git/signin`: Signing in to GitHub, the commit name and the brain's repository are your own steps.
 - `POST /api/workspace/git/signin/cancel`: Signing in to GitHub, the commit name and the brain's repository are your own steps.
@@ -640,6 +650,10 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/link/leave`: Pairing, joining, links and tokens decide who may control a computer.
 - `POST /api/login`: Signing in, sign-in links and signing out are yours alone.
 - `POST /api/login/link`: Signing in, sign-in links and signing out are yours alone.
+- `POST /api/devices/signin`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
+- `POST /api/devices/<id>/revoke`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
+- `POST /api/devices/<id>/rename`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
+- `POST /api/devices/self/signout`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
 - `POST /api/accounts/own-endpoint/remove`: It takes a gateway's address and key out of the coding tool's own settings file.
 - `POST /api/accounts/own-endpoint/restore`: It puts a gateway's address and key back into the coding tool's own settings file.
 - `POST /api/accounts/own-endpoint/takeover`: It reads a gateway's key from the coding tool's settings file into a provider of its own.
@@ -699,7 +713,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/adopt/retire/check`: It opens the sheet that removes your old folders after Arrange, and that sheet is yours alone on your own page.
 - `POST /api/adopt/retire`: Removing your old folders cannot be undone, so only you do it, on your own page, with the project's name typed.
 
-**Administrator rights** (17):
+**Administrator rights** (19):
 
 - `hoprig gateways`: A gateway of your own is a program the dashboard will run.
 - `hoprig move-to-user`: Moving Hoprig from root to an ordinary user stops root's dashboard and changes which user its services run as.
@@ -708,6 +722,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/gateways/defined/add`: A gateway of your own is a program the dashboard will run on this computer.
 - `POST /api/gateways/defined/confirm`: A gateway of your own is a program the dashboard will run on this computer.
 - `POST /api/gateways/defined/remove`: A gateway of your own is a program the dashboard will run on this computer.
+- `POST /api/gatewayhost/<id>/(start|stop)`: A gateway of your own is a program this computer runs; its start and stop on Health are your own presses.
+- `POST /api/gatewayhost/<id>/restart`: Restarting a gateway stops and starts a program of this computer, and every session it answers loses its request: your own press on Health.
 - `POST /api/gatewayhost/<id>/setup`: Setting up a gateway installs and starts a program and makes a key for it: your own press, naming this computer.
 - `POST /api/gatewayhost/<id>/service`: Making or removing a gateway's service changes what this computer starts by itself.
 - `POST /api/gatewayhost/linger`: Turning lingering on runs a command with administrator rights.
@@ -732,10 +748,12 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/chats/<id>/settings`: A chat's permission mode, model and effort are your choice in its page.
 - `POST /api/settings/bypass/everything`: Accepting the mode that allows every permission, also what Hoprig would hold, switches a safety rule off.
 
-**Raising her own rights (her settings, her cards, her jobs, a shell without a card)** (25):
+**Raising her own rights (her settings, her cards, her jobs, a shell without a card)** (28):
 
+- `hoprig check`: Running the check runs the project's test command in the box, which asks no one, which would raise her rights; run_command shows the exact command on a card.
 - `hoprig box`: Running a command in the box asks no one, which would raise her rights; run_command shows the exact command on a card.
 - `POST /api/shells`: A plain shell runs whatever is typed, and her one command goes through run_command's card instead.
+- `POST /api/preview/free`: Ending a program that holds a port is your press, after you were told what holds it.
 - `POST /api/herrights`: The level of Tia's administrator rights is your own choice on your page, per computer; a change of hers would raise her own rights.
 - `POST /api/assistant/cards/<id>/(confirm|reject)`: Her settings, her token, her jobs and the taps on her cards are yours, or she would raise her own rights.
 - `POST /api/assistant/jobs/<id>/stop`: Her settings, her token, her jobs and the taps on her cards are yours, or she would raise her own rights.
@@ -743,6 +761,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/assistant/client-token`: Her settings, her token, her jobs and the taps on her cards are yours, or she would raise her own rights.
 - `POST /api/assistant/client-token/revoke`: Her settings, her token, her jobs and the taps on her cards are yours, or she would raise her own rights.
 - `POST /api/assistant/views/<id>/undo`: Undo on one of her result cards is your tap; she takes her own last act back with manage_work undo.
+- `POST /api/assistant/undo`: Undo in her Activity is your press: she only does alone what it can put back, and she cannot press it herself.
 - `POST /api/skillhub/fit/choice`: Whether skills that fit a project's technology go in by themselves is your switch on its Skills page; her token is refused on it.
 - `POST /api/chats/<id>/shell`: A chat's shell runs a command with no card, which would raise her rights.
 - `POST /api/chats/<id>/shell/stop`: A chat's shell runs a command with no card, which would raise her rights.
@@ -760,11 +779,12 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/work/missions/settings`: The switches and limits of missions say how far she works by herself, which is yours to set.
 - `POST /api/work/missions/off`: Tia OFF is your own press on the switch of her work by herself.
 
-**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (41):
+**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (42):
 
 - `hoprig adopt`: Adopting is your yes to the plan per project you read; its apply copies outside any session's folder and its retire removes the originals.
 - `hoprig sessions`: Moving the coding tool's conversations to a new folder follows the adopt plan you read and writes outside every project.
 - `POST /api/folders/extras/accept`: A project's need is allowed only by your press on its page, after you read what it opens.
+- `POST /api/preview/command`: The command a preview runs, and your yes for a project's own words, are yours alone, as you were shown them.
 - `POST /api/parts/<id>/answer`: Your yes or no to a part a Lead session asks to hand to another provider is your own tap on that card.
 - `POST /api/health/restart`: Restarting the dashboard from Health is your own press, after its sheet says what happens to your sessions; her card restarts it only after an update.
 - `POST /api/pcsetup/project/needs`: A project's needs are got and opened to its sessions only by your press after Get, once you read what each one is.
@@ -815,7 +835,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/code/git/discard`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 - `POST /api/code/git/commit`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 
-**Not an act of a person: a view of the page, a file from your device, a program's own door** (25):
+**Not an act of a person: a view of the page, a file from your device, a program's own door** (40):
 
 - `hoprig hook`: Claude Code starts it for a hook event; no person runs it.
 - `hoprig router`: The local router is a program's own door, started by the dashboard.
@@ -830,6 +850,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/assistant/views`: The page asks for the cards on your screen as they are now; nothing changes.
 - `POST /api/parts`: It is the door of a Lead session, reached only with that session's own token, never by a person.
 - `POST /api/models/check`: The page checks a model name while you type it; nothing changes.
+- `POST /api/work/week`: Using a stronger model for a kind of work, or keeping the model, is your own press on the row of Home.
 - `POST /api/work/alone/run`: This is the door of another dashboard, the command line or a program with a Work token.
 - `POST /api/chats/<id>/upload`: An upload is a file from your own device, chosen in your browser.
 - `POST /api/chats/<id>/take`: Taking a conversation back from a terminal into its chat stops the terminal you may be typing in.
@@ -841,6 +862,20 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 389 in all (45
 - `POST /api/assistant/call`: This is the door through which you or an MCP client talk to her, not an act of its own.
 - `POST /api/work/command/do`: This is the door of another dashboard, the command line or a program with a Work token.
 - `POST /api/work/token/tasks`: This is the door of another dashboard, the command line or a program with a Work token.
+- `POST /api/preview/start`: Starting the project's site from the chat's Preview button is your own press; it runs the project's start command on this computer.
+- `POST /api/preview/stop`: Stopping the project's site is your own press on the Preview sheet.
+- `POST /api/preview/address`: Getting the address of a preview (set up previews on your domain, a temporary address, installing cloudflared) is your own press on the Preview sheet.
+- `POST /api/preview/check`: The Check opens the running site in a browser and shows you pictures: it is for your eyes on the Preview sheet.
+- `POST /api/preview/device`: Which device a mobile app opens on is your own press on the Preview sheet; it only remembers your choice for the project.
+- `POST /api/preview/reload`: Reloading a Flutter app's web look (its hot restart) is your own press on the Preview sheet.
+- `POST /api/preview/apk`: Making an APK of the app for your own phone is your own press on the Preview sheet; it runs the Flutter build on this computer.
+- `POST /api/preview/apk/stop`: Stopping the APK build or removing the built APK is your own press on the Preview sheet.
+- `POST /api/preview/emulator/open`: Opening the app on the Android emulator is your own press on the Preview sheet; it starts the emulator and runs the app on it.
+- `POST /api/preview/emulator/reload`: Reloading or restarting the app on the Android emulator is your own press on the Preview sheet.
+- `POST /api/preview/emulator/stop`: Stopping the app and the Android emulator is your own press on the Preview sheet.
+- `POST /api/preview/emulator/setup`: Setting up the Android emulator downloads parts from Google after you read their licences and say yes on the Preview sheet: your own press.
+- `POST /api/preview/emulator/setup/stop`: Stopping the Android emulator's set-up is your own press on the Preview sheet.
+- `POST /api/preview/emulator/remove`: Removing what Hoprig set up for the Android emulator is your own press on the Preview sheet.
 - `hoprig keep`: The service manager runs it while the dashboard is down; no person or Tia does.
 
 <!-- /tia-acts -->

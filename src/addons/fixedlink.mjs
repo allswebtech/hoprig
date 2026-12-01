@@ -31,6 +31,7 @@ import { capture } from '../setup/system.mjs';
 import { cloudflaredEnv, dashboardPort, findBin, fixedDir, fixedStateFile, hasPassword, readFixed, writeAtomic } from './cloudflared.mjs';
 import { checkPort, exposureQuestion, serviceLogin } from './localservice.mjs';
 import { GATEWAY, OWN_PAGE, gatewayPort } from './trouteaipublic.mjs';
+import { RECONNECT_WORDS, previewLabels, previewPort, tokenWords, zoneOf } from './previewdomain.mjs';
 
 const homeDir = () => path.join(fixedDir(), 'home');
 const emptyDir = () => path.join(fixedDir(), 'empty');
@@ -128,10 +129,12 @@ export function parseToken(text) {
   return { token: m[0], tunnelId: j.t };
 }
 
-/** The tunnel's config: the dashboard first, then each other service, then nothing (404). Values as JSON strings. */
-export function configYaml({ tunnelId, creds, hostname, port, extra = [] }) {
+/** The tunnel's config: the dashboard first, then each other service, then the preview wildcard, then nothing (404). Values as JSON strings. */
+export function configYaml({ tunnelId, creds, hostname, port, extra = [], wildcard = null }) {
   const q = JSON.stringify;
-  const rules = [{ hostname, port }, ...extra].map((r) => `  - hostname: ${q(r.hostname)}\n    service: ${q(`http://127.0.0.1:${r.port}`)}\n`).join('');
+  // `wildcard` { zone, port }: the one rule for previews (previewdomain.mjs), after every exact name, before the 404.
+  const all = [{ hostname, port }, ...extra, ...(wildcard ? [{ hostname: `*.${wildcard.zone}`, port: wildcard.port }] : [])];
+  const rules = all.map((r) => `  - hostname: ${q(r.hostname)}\n    service: ${q(`http://127.0.0.1:${r.port}`)}\n`).join('');
   return `# Written by Hoprig for the fixed address; it is written again at each start.\ntunnel: ${q(tunnelId)}\ncredentials-file: ${q(creds)}\ningress:\n${rules}  - service: "http_status:404"\n`;
 }
 
@@ -413,7 +416,7 @@ export function customRun(bin = findBin()) {
   prepare();
   const yml = st.mode === 'token'
     ? '# Written by Hoprig: a tunnel run by its token; its names are set in the Cloudflare dashboard.\nno-autoupdate: true\n'
-    : configYaml({ tunnelId: st.tunnelId, creds: credsFile(), hostname: st.hostname, port: dashboardPort(), extra: st.extra || [] });
+    : configYaml({ tunnelId: st.tunnelId, creds: credsFile(), hostname: st.hostname, port: dashboardPort(), extra: st.extra || [], wildcard: st.previews?.on ? { zone: zoneOf(st.hostname), port: previewPort() } : null });
   writeAtomic(configFile(), yml);
   return { argv: st.mode === 'token' ? runTokenArgv(bin, configFile(), tokenFile()) : runArgv(bin, configFile(), st.tunnelId), env: env(), origin: `https://${st.hostname}` };
 }
@@ -429,11 +432,11 @@ async function forget(_body, { onLine = () => {} } = {}) {
     onLine(r.ok ? `Deleted the tunnel "${st.tunnelName || st.tunnelId}" in your Cloudflare account.`
       : `Cloudflare could not delete the tunnel "${st.tunnelName || st.tunnelId}" (${r.last}). Delete it in the Cloudflare dashboard under Tunnels.`);
   }
-  const hosts = [st.hostname, ...(st.extra || []).map((x) => x.hostname)].filter(Boolean);
+  const hosts = [st.hostname, ...(st.extra || []).map((x) => x.hostname), ...previewsOf(st).names.map((n) => n.hostname)].filter(Boolean);
   if (st.mode === 'named' && hosts.length) {
     onLine(`The DNS record${hosts.length > 1 ? 's' : ''} for ${hosts.join(', ')} stay${hosts.length > 1 ? '' : 's'} in Cloudflare: cloudflared cannot remove DNS records. Delete ${hosts.length > 1 ? 'them' : 'it'} under your domain → DNS → Records; until then the address shows a Cloudflare error page.`);
   }
-  if (st.mode === 'token') onLine('The tunnel and its address stay in your Cloudflare dashboard: delete them there under Tunnels if you no longer need them.');
+  if (st.mode === 'token') onLine(`The tunnel and its address${previewsOf(st).on ? ` (and its wildcard hostname *.${zoneOf(st.hostname)})` : ''} stay in your Cloudflare dashboard: delete them there under Tunnels if you no longer need them.`);
   fs.rmSync(fixedDir(), { recursive: true, force: true });
   onLine('The sign-in to Cloudflare and every file of the Custom address are removed from this computer.');
   return { ok: true };
@@ -453,7 +456,7 @@ async function addService({ port, hostname, confirmed } = {}, { onLine = () => {
   } catch (e) {
     return fail(e.message);
   }
-  if (host === st.hostname || (st.extra || []).some((x) => x.hostname === host)) return fail(`${host} is in use already.`);
+  if (host === st.hostname || (st.extra || []).some((x) => x.hostname === host) || previewsOf(st).names.some((n) => n.hostname === host)) return fail(`${host} is in use already.`);
   if ((st.extra || []).length >= 5) return fail('At most 5 other services.');
   const look = await serviceLogin(p.port, { fetchImpl });
   if (!look.answers) return fail(`Nothing answers on port ${p.port} on this computer. Start that service first.`);
@@ -481,6 +484,153 @@ async function removeService({ hostname } = {}, { onLine = () => {}, internal = 
   writeState({ ...st, extra: st.extra.filter((x) => x.hostname !== hostname) });
   onLine(`${hostname} no longer leads here. Its DNS record stays in Cloudflare (cloudflared cannot remove it): delete it under your domain → DNS → Records.`);
   return { ok: true, changed: true };
+}
+
+// ---------- previews on his domain (previewdomain.mjs; docs/PREVIEW.md) ----------
+
+// One at a time: two names asked together must not both read the state and then each write it without the other.
+let previewQueue = Promise.resolve();
+const oneAtATime = (fn) => {
+  const r = previewQueue.then(fn);
+  previewQueue = r.catch(() => {});
+  return r;
+};
+const OFF_WORDS = 'Turn on previews on your domain first.';
+const NEED_CUSTOM = 'Previews on your domain need your Custom address first.';
+const previewsOf = (st) => ({ on: false, names: [], ...(st && st.previews) });
+const PING = '/__hoprig/ping';
+
+/** The one-time turn-on (named tunnel): the wildcard rule joins the config; the tunnel starts once more (`changed`). */
+function previewsOn(_body, { onLine = () => {} } = {}) {
+  return oneAtATime(() => {
+    const st = readFixed();
+    if (!st || !st.mode) return fail(NEED_CUSTOM, 'no-custom');
+    if (st.mode === 'token') return fail(tokenWords(zoneOf(st.hostname), previewPort()), 'token-mode');
+    const p = checkPort(previewPort(), dashboardPort());
+    if (p.error) return fail(`The preview proxy cannot use port ${previewPort()}: ${p.error}`);
+    if (previewsOf(st).on) return { ok: true, already: true };
+    writeState({ ...st, previews: { on: true, names: [] } });
+    onLine(`Previews are on for *.${zoneOf(st.hostname)}. ${RECONNECT_WORDS}`);
+    return { ok: true, changed: true };
+  });
+}
+
+/** "Stop using previews on my domain": the rule goes (the tunnel starts once more); the names are listed for Cloudflare. */
+function previewsOff(_body, { onLine = () => {} } = {}) {
+  return oneAtATime(() => {
+    const st = readFixed();
+    const pv = previewsOf(st);
+    if (!st || !st.mode || (!pv.on && !pv.names.length)) return { ok: true };
+    const { previews: _gone, ...rest } = st;
+    writeState(rest);
+    if (st.mode === 'token') {
+      onLine(`Previews are off. The wildcard hostname *.${zoneOf(st.hostname)} stays in your Cloudflare dashboard: delete it there under your tunnel → Public hostnames.`);
+      return { ok: true };
+    }
+    const hosts = pv.names.map((n) => n.hostname);
+    onLine(`Previews are off. ${RECONNECT_WORDS}`);
+    if (hosts.length) onLine(`The DNS record${hosts.length > 1 ? 's' : ''} for ${hosts.join(', ')} stay${hosts.length > 1 ? '' : 's'} in Cloudflare: cloudflared cannot remove DNS records. Delete ${hosts.length > 1 ? 'them' : 'it'} under your domain → DNS → Records.`);
+    return { ok: true, changed: pv.on };
+  });
+}
+
+/**
+ * The preview name of one project on one computer: kept, so a second ask gets the same. The first ask makes ONE exact
+ * DNS record (a name that is taken becomes -2, then -3); the tunnel's config does not change, so nothing restarts.
+ * With a token, Cloudflare's own wildcard hostname makes the record: nothing runs.
+ */
+function previewName({ project, computer } = {}, { onLine = () => {} } = {}) {
+  return oneAtATime(async () => {
+    const who = { project: typeof project === 'string' ? project.trim().slice(0, 200) : '', computer: typeof computer === 'string' ? computer.trim().slice(0, 100) : '' };
+    if (!who.project) return fail('Which project is the preview for?');
+    const st = readFixed();
+    if (!st || !st.mode) return fail(NEED_CUSTOM, 'no-custom');
+    const pv = previewsOf(st);
+    if (!pv.on) return fail(OFF_WORDS, 'previews-off');
+    const kept = pv.names.find((n) => n.project === who.project && n.computer === who.computer);
+    if (kept) return { ok: true, hostname: kept.hostname, url: `https://${kept.hostname}`, kept: true };
+    const zone = zoneOf(st.hostname);
+    const used = new Set([st.hostname, ...(st.extra || []).map((x) => x.hostname), ...pv.names.map((n) => n.hostname)]);
+    let from = null;
+    for (const label of previewLabels(who)) {
+      const host = `${label}.${zone}`;
+      if (used.has(host)) {
+        from ||= host;
+        continue;
+      }
+      if (st.mode === 'named') {
+        const bin = findBin();
+        if (!bin || !fs.existsSync(certFile())) return fail('cloudflared or its sign-in is missing: stop using the Custom address and set it up again.');
+        prepare();
+        const d = await cf(routeArgv(bin, files(), st.tunnelId, host), onLine);
+        const route = parseRoute(d.text);
+        if (route && route.taken) {
+          from ||= host;
+          continue;
+        }
+        const made = route && (route.added || route.already);
+        if (!d.ok || !made) return fail(`cloudflared could not point ${host} to the tunnel: ${d.last}`);
+        if (made !== host) return fail(`Cloudflare made the record ${made} instead: ${host} is not under the domain of ${st.hostname}. Delete ${made} in Cloudflare (DNS → Records).`);
+      }
+      if (from) onLine(`${from} is already used on your domain: Hoprig will use ${host}.`);
+      const now = readFixed();
+      writeState({ ...now, previews: { ...previewsOf(now), on: true, names: [...previewsOf(now).names, { ...who, hostname: host }] } });
+      return { ok: true, hostname: host, url: `https://${host}`, ...(from ? { changedName: true } : {}) };
+    }
+    return fail(`The names ${previewLabels(who).map((l) => `${l}.${zone}`).join(', ')} are all used on your domain. Delete one of those records in Cloudflare, or rename the project.`);
+  });
+}
+
+/**
+ * Check: does the preview proxy answer under this domain? It asks one name (a kept one, or for a token a made-up one
+ * under the zone, whose DNS the wildcard hostname makes). The proxy marks every answer with X-Hoprig-Preview, also its
+ * 404 and its "private" page. With a token a good answer turns previews on (no restart: the rule is Cloudflare's).
+ */
+function previewsCheck(_body, { fetchImpl = fetch, onLine = () => {} } = {}) {
+  return oneAtATime(async () => {
+    const st = readFixed();
+    if (!st || !st.mode) return fail(NEED_CUSTOM, 'no-custom');
+    const pv = previewsOf(st);
+    const zone = zoneOf(st.hostname);
+    if (st.mode === 'named' && !pv.on) return fail(OFF_WORDS, 'previews-off');
+    const host = pv.names[0]?.hostname || (st.mode === 'token' ? `hoprig-check.${zone}` : null);
+    if (!host) return { ok: true, words: 'The rule is in place. Each name is checked when its first preview starts.' };
+    onLine(`Asking https://${host}…`);
+    let seen = false;
+    try {
+      const r = await fetchImpl(`https://${host}${PING}`, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+      seen = !!r.headers.get('x-hoprig-preview');
+    } catch {
+      /* no answer */
+    }
+    if (!seen) return fail(`${host} did not answer as the Hoprig preview. ${st.mode === 'token' ? tokenWords(zone, previewPort()) : 'Check the name in Cloudflare (DNS), and that Hoprig is running.'}`);
+    if (st.mode === 'token' && !pv.on) writeState({ ...st, previews: { ...pv, on: true } });
+    return { ok: true };
+  });
+}
+
+/** The kept name of a project on a computer, or null: for the runner (no cloudflared, no state change). */
+export function fixedPreviewHost(project, computer) {
+  const n = previewsOf(readFixed()).names.find((x) => x.project === String(project).trim() && x.computer === String(computer ?? '').trim());
+  return n ? n.hostname : null;
+}
+
+/** Are previews on his domain turned on? The dashboard then holds the proxy's port from its start (the rule points at it). */
+export const previewsWanted = () => !!previewsOf(readFixed()).on;
+
+/** What the page shows of previews on his domain. */
+function previewStatus(st) {
+  const pv = previewsOf(st);
+  const zone = st.hostname ? zoneOf(st.hostname) : null;
+  return {
+    on: !!pv.on,
+    zone,
+    wildcard: zone ? `*.${zone}` : null,
+    port: previewPort(),
+    tokenMode: st.mode === 'token',
+    words: st.mode === 'token' && zone ? tokenWords(zone, previewPort()) : null,
+    names: pv.names.map((n) => ({ project: n.project, computer: n.computer, hostname: n.hostname, url: `https://${n.hostname}` })),
+  };
 }
 
 /**
@@ -520,6 +670,7 @@ export function fixedStatus() {
     extra: (st.extra || []).map((x) => ({ hostname: x.hostname, port: x.port, url: `https://${x.hostname}`, ...(x.gateway === GATEWAY ? { gateway: GATEWAY } : {}) })),
     suggested: suggestName(),
     port: dashboardPort(),
+    previews: previewStatus(st),
   };
 }
 
@@ -532,6 +683,10 @@ export const customSteps = {
   forget: (b, o) => forget(b, o),
   'add-service': (b, o) => addService(b, o),
   'remove-service': (b, o) => removeService(b, o),
+  'previews-on': (b, o) => previewsOn(b, o),
+  'previews-off': (b, o) => previewsOff(b, o),
+  'preview-name': (b, o) => previewName(b, o),
+  'previews-check': (b, o) => previewsCheck(b, o),
 };
 
 /** When the dashboard stops: a sign-in that waits ends with it. */

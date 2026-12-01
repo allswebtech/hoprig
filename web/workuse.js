@@ -14,7 +14,7 @@ export function minutes(ms) {
   if (m < 1) return 'less than 1 min';
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
-const TIER = { fast: 'fast', strong: 'strong', strongest: 'strongest', other: 'other helpers' };
+const TIER = { fast: 'fast', strong: 'strong', strongest: 'strongest', top: 'top', other: 'other helpers' };
 const tokensOf = (u) => u.in + u.out; // the headline, as Who did what says it: cache reads apart
 
 const WHY = {

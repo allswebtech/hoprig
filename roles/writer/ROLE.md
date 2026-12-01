@@ -4,9 +4,6 @@ purpose: Writes or changes documentation the brief names.
 skills: 
 touch: the task's worktree only
 work: run
-model-run: sonnet/low
-model-code: opus/medium
-model-unknown: opus/high
 allow: Read,Glob,Grep,Edit,Write
 deny: NotebookEdit,Bash,WebFetch,WebSearch,Task
 never: change code, push, merge, publish, send anything out, ask the owner directly

@@ -11,7 +11,7 @@
 // removal. Every failure ends in one plain sentence with the next step. The key itself is never in a line, an answer
 // or a log: it goes from the gateway's command straight into the profile file.
 import path from 'node:path';
-import { readProfile, metaOf, writeProfile } from '../profiles.mjs';
+import { deleteProfile, readProfile, metaOf, writeProfile } from '../profiles.mjs';
 import { stateDir } from '../paths.mjs';
 import { capture, which } from '../setup/system.mjs';
 import { startPlan } from '../addons/localgateway.mjs';
@@ -173,11 +173,11 @@ export async function setupShippedGateway({ addon, onLine = () => {}, computer, 
   const key = String(made.stdout || '').trim();
   if (!made.ok || !/^[\x21-\x7e]{8,400}$/.test(key)) return no(`${title} could not make the key${made.stderr ? ` (${scrub(String(made.stderr).trim().split('\n').pop())})` : ''}. Next step: press Set up again; if it repeats, make a key in ${title}'s own page and paste it under Claude API key.`);
 
-  // 7. the profile: a profile that exists keeps its name, label, models and start line; only its key changes
+  // 7. the profile: a profile that exists keeps its name, label, models, names switch and start line; only its key changes
   const v = existing ? varOf(existing) : prof.tokenVar;
   const written = existing
     ? writeProfile(existing.name, { ...metaOf(existing), env: { ...existing.env, [v]: key } })
-    : writeProfile(found ? freeProfileName(prof.name) : prof.name, { label: prof.label, prerun: prof.prerun, env: { ...prof.env, [v]: key } });
+    : writeProfile(found ? freeProfileName(prof.name) : prof.name, { label: prof.label, prerun: prof.prerun, mapSessions: true, env: { ...prof.env, [v]: key } }); // mapSessions: a new provider of Hoprig's own gateway maps its names for every session (a name Claude Code falls back to never meets "Ambiguous model")
   say(`Saved the provider ${written.name} with the key "${name}".`);
   (deps.firstCheck || (await import('../providers/check.mjs')).firstCheck)(written, { fetchImpl });
   return { ok: true, kept: false, name: written.name, lines: [] };
@@ -234,4 +234,139 @@ export function listensSentence(addon) {
   return local
     ? `When Hoprig starts ${addon.title}, it listens on this computer only (as your dashboard does), so other computers cannot reach it. There is nothing to set.`
     : `When Hoprig starts ${addon.title}, it adds no address of its own, because your dashboard is open to the network: ${addon.title} then keeps to its own HOST setting (this computer only, unless you changed it). A copy you started yourself keeps the setting you gave it.`;
+}
+
+// ---------- OpenAI for Claude Code, through the gateway ----------
+//
+// Claude Code speaks Claude's API only; an OpenAI key speaks OpenAI's. The gateway translates. The OpenAI row of Add
+// provider (src/providers/presets.json, via "gateway") does, after the one-press set-up above:
+//   1. the key goes into the gateway as an account named "Hoprig <provider> (<computer>)" (the gateway's own manage route,
+//      in the request body over 127.0.0.1 only: never on a command line, never in a log), and the gateway tests it;
+//   2. the combo "hoprig" is kept in step: one model per account Hoprig added there, in the order they were added; never
+//      an account that signs in (a Claude subscription above all: only Claude Code itself may use one);
+//   3. a key of the gateway of the same name, for the new provider only (so a new session key of Set up leaves it alone);
+//   4. the provider: the gateway's address and that key, BILLING=metered (out of Auto mode until "Also use pay-per-use
+//      providers" is on), every name Claude Code sends mapped to the combo and the small one to OpenAI's small model, for
+//      every session (MAPSESSIONS=on). The rule is "claude-*=hoprig", not "*=hoprig": on a provider billed per use a bare
+//      "*=" is not spread over the other names (src/providers/sessionmap.mjs), and every name Claude Code sends starts so.
+// Undo (removeGatewayKey) takes the account, the key, the combo row and the provider away again.
+export const HOPRIG_COMBO = 'hoprig';
+/** The name of the account and of the key in the gateway for one provider of this computer. */
+export const gatewayTag = (profile, computer) => `Hoprig ${profile} (${computer})`;
+const tagged = (name, profile) => typeof name === 'string' && name.startsWith(`Hoprig ${profile} (`);
+const HOPRIG_MADE = /^Hoprig \S+ \(/;
+const SIGNS_IN = /claude|anthropic/i; // a provider of a Claude sign-in: never in the combo, whatever its account says
+
+/** The ready row of a provider the gateway carries (presets.json, via "gateway"), or null. */
+async function gatewayRow(provider) {
+  const { getPreset } = await import('../providers/presets.mjs');
+  const row = getPreset(provider);
+  return row && row.via === 'gateway' ? row : null;
+}
+
+/** The big and the small model of a row, qualified as the gateway names them, from the gateway's own list of its models. */
+async function modelsOf(row, options) {
+  const { pickModels } = await import('../providers/presets.mjs');
+  const p = (options.providers || []).find((x) => x.id === row.id);
+  const pick = pickModels(row, p ? p.models.map((m) => ({ id: m.id })) : null);
+  const q = (id) => (id ? `${row.id}/${id}` : '');
+  return { model: q(pick.model), small: q(pick.smallModel) };
+}
+
+/**
+ * The models of the combo for the accounts the gateway lists: one per account Hoprig added (named "Hoprig …"), that takes a
+ * pasted key, of a provider a ready row carries through the gateway, in the gateway's order, each model once. An account
+ * that signs in, or of a Claude provider, is never taken.
+ */
+export async function comboModels(accounts, options) {
+  const out = [];
+  for (const a of accounts || []) {
+    if (!a || !HOPRIG_MADE.test(a.name || '') || a.authType !== 'apikey' || SIGNS_IN.test(String(a.provider || ''))) continue;
+    const row = await gatewayRow(String(a.provider || ''));
+    if (!row) continue;
+    const { model } = await modelsOf(row, options);
+    if (model && !out.includes(model) && !SIGNS_IN.test(model.split('/')[0])) out.push(model);
+  }
+  return out;
+}
+
+/** Keep the combo "hoprig" in step with the accounts (made, changed or removed). `call(method, path, extra)`. → its models. */
+export async function keepHoprigCombo(call) {
+  const [acc, options, list] = await Promise.all([call('GET', '/api/providers'), call('GET', '/api/combos/builder/options'), call('GET', '/api/combos')]);
+  const models = await comboModels(acc.accounts, options);
+  const mine = (list.combos || []).filter((c) => c.name === HOPRIG_COMBO);
+  if (!models.length) {
+    for (const c of mine) await call('DELETE', `/api/combos/${c.id}`);
+    return models;
+  }
+  if (!mine.length) await call('POST', '/api/combos', { body: { name: HOPRIG_COMBO, models, strategy: 'priority' } });
+  else if (mine[0].models.join() !== models.join()) await call('PUT', `/api/combos/${mine[0].id}`, { body: { models, strategy: 'priority' } });
+  return models;
+}
+
+/** The first free provider name for a row: openai, openai2 … */
+function freeRowName(base) {
+  if (!readProfile(base)) return base;
+  return freeProfileName(base);
+}
+
+/**
+ * Add a key of a ready row the gateway carries. `call(method, path, extra)`: the management client bound to the gateway;
+ * `gateway`: its provider of Hoprig (addon.profile(): address, key variable, start line); `provider`: the row's id;
+ * `computer`; `ManageError` for a refusal. → { name, label }. Whatever was made is taken away again when a later step fails.
+ */
+export async function addGatewayKey({ call, gateway, provider, key, computer, ManageError }) {
+  const row = await gatewayRow(provider);
+  if (!row) throw new ManageError('That provider is not one Hoprig adds through the gateway.', 400, 'bad');
+  const name = freeRowName(row.id);
+  const tag = gatewayTag(name, computer);
+  // Undo; when it fails too, the sentence says what is still in the gateway.
+  const undo = async (e) => {
+    const ok = await removeGatewayKey({ call, name, ManageError, quiet: true }).then(() => true, () => false);
+    if (!ok && e instanceof Error) e.message += ` Hoprig could not take back the account "${tag}" in TRouteAI: remove it under Providers → TRouteAI.`;
+    return e;
+  };
+  const made = await call('POST', '/api/providers', { body: { provider: row.id, apiKey: key, name: tag } });
+  if (!made.id) {
+    throw await undo(new ManageError(`The gateway did not take the ${row.label} key. Try again.`, 502, 'refused'));
+  }
+  try {
+    const t = await call('POST', `/api/providers/${made.id}/test`, { body: {} });
+    if (!t.valid) {
+      const host = new URL(row.keyPage).hostname.replace(/^www\./, '');
+      throw new ManageError(/401|403|invalid|unauthori|incorrect/i.test(t.error || '') ? `${row.label} refused the key. Check it at ${host} and paste it again.` : `${row.label} does not answer through the gateway${t.error ? `: ${t.error}` : '.'}`, 409, 'refused');
+    }
+    const models = await keepHoprigCombo(call);
+    if (!models.length) throw new ManageError(`The gateway lists no ${row.label} model Hoprig knows.`, 409, 'refused');
+    const options = await call('GET', '/api/combos/builder/options');
+    const { small } = await modelsOf(row, options);
+    const k = await call('POST', '/api/keys', { allowSecret: true, body: { name: tag } });
+    if (!k.id || !k.key) throw new ManageError('The gateway did not make a key for the new provider. Try again.', 502, 'refused');
+    const base = String(gateway.env.ANTHROPIC_BASE_URL || '');
+    const tokenVar = gateway.tokenVar || 'ANTHROPIC_AUTH_TOKEN';
+    writeProfile(name, {
+      label: row.label, prerun: gateway.prerun || '', billing: row.billing, mapSessions: true,
+      models: `${small ? `claude-haiku-*=${small},` : ''}claude-*=${HOPRIG_COMBO}`,
+      env: { ANTHROPIC_BASE_URL: base, [tokenVar]: k.key, ANTHROPIC_MODEL: HOPRIG_COMBO, ...(small ? { ANTHROPIC_DEFAULT_HAIKU_MODEL: small } : {}) },
+    });
+    return { name, label: row.label };
+  } catch (e) {
+    throw await undo(e);
+  }
+}
+
+/**
+ * Undo of addGatewayKey: the gateway's accounts and keys named for this provider, the combo row (the combo goes when it
+ * is empty) and the provider itself. Only a provider Hoprig made this way is touched. → { ok: true }.
+ */
+export async function removeGatewayKey({ call, name, ManageError, quiet = false }) {
+  const prof = readProfile(name);
+  if (!quiet && (!prof || !String(prof.models || '').split(',').includes(`claude-*=${HOPRIG_COMBO}`))) throw new ManageError('Hoprig takes away only a provider it added through the gateway.', 409, 'bad');
+  const acc = await call('GET', '/api/providers');
+  for (const a of acc.accounts.filter((x) => tagged(x.name, name))) await call('DELETE', `/api/providers/${a.id}`);
+  const keys = await call('GET', '/api/keys');
+  for (const k of keys.keys.filter((x) => tagged(x.name, name))) await call('DELETE', `/api/keys/${k.id}`);
+  await keepHoprigCombo(call);
+  if (prof && String(prof.models || '').includes(`=${HOPRIG_COMBO}`)) deleteProfile(name);
+  return { ok: true };
 }

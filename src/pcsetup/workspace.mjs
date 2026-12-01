@@ -279,8 +279,8 @@ repositories under \`code/\` (listed in \`project.json\`).
 ## Working rules
 - Prove the most important case first, then the rest side by side. Estimate before anything long.
 - Done means proven: run the check before saying it works; report a skip as a skip.
-- The fast model for running and recording, the strong one for writing and reviewing code, the strongest
-  for an unknown cause or a design decision. Effort high only where thinking decides the result.
+- Sonnet for running and recording, Opus for writing and reviewing code, Fable (Opus where it is not served)
+  for an unknown cause, a design decision or the last check. Effort high only where thinking decides the result.
 - Ask before anything hard to undo or that others see. Never print or commit a secret.
 
 ## Conventions

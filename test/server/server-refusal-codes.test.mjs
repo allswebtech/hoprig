@@ -90,7 +90,7 @@ test('a used or old sign-in code: the sign-in page says to show one again on the
   t.after(() => d.close());
   const r = await fetch(`${d.base}/api/login/link`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: d.base }, body: JSON.stringify({ token: 'not-a-real-code' }) });
   assert.equal(r.status, 401);
-  assert.deepEqual(await r.json(), { error: 'This sign-in code was used already or is too old. On the computer, press Show a sign-in code again.' });
+  assert.deepEqual(await r.json(), { error: 'This sign-in code was used already or is too old. On the computer, press Connect a phone again.' });
 });
 
 test('as root, a start with bypass in every launch\'s arguments is still refused, now with root-bypass', async (t) => {

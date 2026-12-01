@@ -66,7 +66,6 @@ export function ownCopyOf(def, flags = []) {
     isolate: (dir) => ({ DATA_DIR: path.join(dir, 'data'), TMPDIR: path.join(dir, 'tmp') }),
     npmFlags: flags,
     allowScripts: def.allowScripts || [],
-    allowLatest: true, // Update lets npm resolve the newest
   });
   /** The file Node runs, or null when the copy has none (not installed, or its package names no script). */
   const entry = () => {

@@ -26,14 +26,15 @@ globalThis.Node = FakeNode;
 globalThis.document ??= { createElement: (t) => new FakeElement(t), createElementNS: (ns, t) => new FakeElement(t), createTextNode: (t) => t, getElementById: () => null, addEventListener: () => {}, visibilityState: 'visible' };
 const read = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
 const page = read('trouteaipage.js');
-const { publicNeed, PUBLIC_SENTENCE, ROWS_SHOWN, GATEWAY_NEEDS } = await import('../../web/trouteaipage.js');
+const { publicNeed, PUBLIC_SENTENCE, ROWS_SHOWN, GATEWAY_NEEDS, brokenFacts } = await import('../../web/trouteaipage.js');
 const { GATEWAY_NEEDS: SERVER_NEEDS, GATEWAY_PIN } = await import('../../src/addons/gateways.mjs');
-const { accountLine, lowestLeft, publicOffWords } = await import('../../web/trouteai.js');
+const { atLeast } = await import('../../src/addons/owncopy.mjs');
+const { publicOffWords } = await import('../../web/trouteai.js');
 
 test('the parts come in the order of the design: status, problem, Open, Accounts, Add account, then the folds', () => {
   const run = page.slice(page.indexOf('const parts = [statusLine'));
   const at = (s) => run.indexOf(s);
-  const order = ['statusLine(ctx, gw)', 'const problem', "'Open TRouteAI'", 'accountsPart(ctx, accounts.accounts, limits)', "label: 'Add account'", 'combosPart(', 'publicFold(pub, ctx)', 'sharing(gw, load', 'otherComputers(gws, load)', 'manageFold(ctx, gw));\n    fill(body'];
+  const order = ['statusLine(ctx, gw, others)', 'const problem', "'Open TRouteAI'", 'accountsPart(ctx, accounts.accounts, limits)', "label: 'Add account'", 'combosPart(', 'pubFold);', 'sharing(gw, load', 'manageFold(ctx, gw));\n    fill(body'];
   let last = -1;
   for (const s of order) {
     assert.ok(at(s) > last, `${s} comes after the part before it`);
@@ -76,20 +77,21 @@ test('each state of the page: not set up, not running, running with a problem', 
   assert.match(page, /label: 'Use it for my sessions'/);
 });
 
-test('the account line says the state, and the lowest window left while it works', () => {
-  const lim = { windows: [{ name: 'a', percentLeft: 80 }, { name: 'b', percentLeft: 62 }] };
-  assert.equal(lowestLeft(lim), 62);
-  assert.equal(accountLine({ state: 'ok' }, lim), 'Works · 62% left');
-  assert.equal(accountLine({ state: 'ok' }, null), 'Works');
-  assert.equal(accountLine({ state: 'off' }, lim), 'Turned off');
-  assert.equal(accountLine({ state: 'error' }, lim), 'Needs attention');
-  assert.equal(accountLine({ state: 'limited' }, lim), 'Limit reached');
+test('an account row keeps Test, Turn off or on and Remove on the row itself, with its limits', () => {
+  const src = read('trouteai.js');
+  const row = src.slice(src.indexOf('export function accountRow'), src.indexOf('/** The keys Hoprig made'));
+  for (const w of ["label: 'Test'", "a.on ? 'Turn off' : 'Turn on'", "label: 'Remove'", 'lim.windows.map(limitLine)', '/remove`']) assert.ok(row.includes(w), w);
+  assert.doesNotMatch(row, /openSheet/, 'no sheet between the row and its buttons');
+  assert.match(read('trouteaipage.js'), /accountRow\(a, limits && limits\[a\.id\], ctx, ctx\.reload\)/);
 });
 
 test('every refusal of the public address has one sentence and at most one press', () => {
   const need = (n, extra = {}) => publicNeed({ need: n, hostname: 'tai-pc.example.com', ...extra });
-  assert.deepEqual(need('link-custom'), ['Set up Hoprig\'s public link as Custom first (Settings, Public link).', 'settings']);
-  assert.deepEqual(need('link-off'), ['Turn Hoprig\'s public link on first (Settings, Public link).', 'settings']);
+  // Each says the one thing to do in Settings, Public link, and has the one press that opens it.
+  assert.deepEqual(need('link-custom'), ['Hoprig\'s public link is not a Custom one yet. In Settings, Public link, choose Custom (your own domain on a named tunnel), then come back here.', 'settings']);
+  assert.deepEqual(need('link-off'), ['Hoprig\'s public link is off. In Settings, Public link, turn it on, then come back here.', 'settings']);
+  // A tunnel token: the server's own sentence says why the address cannot be made from here.
+  assert.match(need('link-custom', { why: 'With a tunnel token the names are set in the Cloudflare dashboard, so TRouteAI\'s address cannot be made from here. Set up Hoprig\'s public link as Custom first (Settings, Public link).' })[0], /^With a tunnel token/);
   assert.deepEqual(need('first-password'), ['TRouteAI still uses its first password. Set your own first.', 'password']);
   assert.deepEqual(need('no-password'), ['TRouteAI has no password. Set one first.', 'password']);
   assert.deepEqual(need('open-api'), ['TRouteAI answers its model address without a key, so it stays private.', null]);
@@ -111,7 +113,8 @@ test('switching the public address on or off asks first, names what becomes reac
 test('a page that is not on this computer says where TRouteAI opens until the public address is on', () => {
   assert.match(publicOffWords({ computer: 'pc', port: 20017 }), /^TRouteAI opens from here once its public address is on \(Public address, below\)\. On pc itself it opens at http:\/\/127\.0\.0\.1:20017\/\.$/);
   const t = read('trouteai.js');
-  assert.match(t, /if \(!onThatComputer && !state\.publicUrl\) return hint\(publicOffWords\(state\)\);/, 'no tab is opened');
+  // No tab is opened; the line comes with a press that goes to the Public address fold.
+  assert.match(t, /if \(!onThatComputer && !state\.publicUrl\) return hint\(publicOffWords\(state\), state\.goPublic \? btn\('small secondary', \{ label: 'Go to Public address', onclick: state\.goPublic \}\) : null\);/);
 });
 
 test('Settings, Public link shows the name of TRouteAI as turned on and off on its page, with no Remove', () => {
@@ -134,13 +137,33 @@ test('a gateway that runs but does not answer is not asked for its accounts: one
 
 test('what needs a newer TRouteAI says so plainly, with Update beside it, and the page names the same version as the server', () => {
   assert.equal(GATEWAY_NEEDS, SERVER_NEEDS, 'the page and the server name one version');
-  assert.equal(GATEWAY_NEEDS, GATEWAY_PIN, 'the version Install gets has what the page needs');
+  assert.ok(atLeast(GATEWAY_PIN, GATEWAY_NEEDS), 'the version Install gets has what the page needs');
   const [sentence, kind] = publicNeed({ need: 'gateway-old' });
   assert.equal(kind, 'update');
   assert.match(sentence, /needs TRouteAI 1\.0\.13/);
   assert.match(page, /kind === 'update' \? btn\('secondary', \{ icon: 'download', label: 'Update'/, 'the refusal has its Update press');
-  assert.match(page, /\} else if \(g\.newer\) \{[^]*A newer TRouteAI is there\.[^]*label: 'Update'/, 'an own copy older than the pin: one line and the existing Update, nothing run');
+  assert.match(page, /\} else if \(g\.newer && !broken\) {[^]*A newer TRouteAI is there\.[^]*label: 'Update'/, 'an own copy older than the pin: one line and the existing Update, nothing run');
   const sheet = read('trouteai.js');
   assert.match(sheet, /catalog\.needs && state\.update[^]*label: 'Update'/, 'the Add sheet offers Update when the list needs a newer one');
   assert.match(sheet, /r\.needs && state\.update \? btn\('small secondary', \{ label: 'Update'/, 'Open signed in offers Update beside its line');
+});
+
+test('running means it works: a copy that listens but fails says "does not work", the one line why, and one press', () => {
+  assert.equal(brokenFacts({ running: true }), null, 'nothing said by the server: nothing shown');
+  assert.equal(brokenFacts({ running: true, works: true }), null);
+  const update = brokenFacts({ running: true, works: false, worksWhy: 'TRouteAI runs, but its pages do not answer (HTTP 500). The tested version 1.0.13 mends this.', mend: 'update' });
+  assert.deepEqual(update, { first: 'TRouteAI runs but does not work.', why: 'TRouteAI runs, but its pages do not answer (HTTP 500). The tested version 1.0.13 mends this.', button: 'Update' });
+  assert.equal(brokenFacts({ running: true, works: false, worksWhy: 'x', mend: 'restart' }).button, 'Restart');
+  // The status line says "Running" only for a copy that works, and the accounts are not asked for from a copy that fails.
+  const status = page.slice(page.indexOf('function statusLine'), page.indexOf('/** Which provider the sessions use instead'));
+  assert.match(status, /brokenFacts\(g\)/);
+  assert.match(status, /broken \? broken\.first : g\.running/);
+  const load = page.slice(page.indexOf('async function load'));
+  assert.ok(load.indexOf('brokenFacts(g)') > -1 && load.indexOf('brokenFacts(g)') < load.indexOf("api(T('/accounts'))"), 'checked before the accounts are asked for (no 409 in the browser log)');
+  assert.match(load, /broken\.button === 'Update' \? updateIt\(ctx\) : restartIt\(ctx\)/);
+});
+
+test('a copy that does not start because a part of its install is missing says so on the page with Update', () => {
+  const stopped = page.slice(page.indexOf('const broken = brokenFacts(g)'), page.indexOf('if (!g.running) {'));
+  assert.match(stopped, /parts\.push\(brokenBanner/, 'the line and the press come before the stopped branch, so a stopped copy shows them too');
 });

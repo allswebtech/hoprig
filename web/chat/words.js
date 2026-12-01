@@ -452,8 +452,14 @@ export const caps = (v) => (v && v.engine && v.engine.capabilities) || {};
 export const canCompact = (v) => caps(v).compact !== false && !(v && (v.terminal || v.toolOff));
 
 const MODEL_NAMES = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable' };
-/** "Opus", or the model's own id for one the dashboard does not name. */
-export const modelName = (m) => MODEL_NAMES[m] || (m ? String(m).replace(/^claude-/, '') : 'Auto');
+/** "Opus", "Opus 5.5" for a Claude model's id, or the model's own id for one the dashboard does not name. */
+export const modelName = (m) => {
+  if (MODEL_NAMES[m]) return MODEL_NAMES[m];
+  if (!m) return 'Auto';
+  const id = String(m).replace(/^claude-/, '');
+  const x = /^(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$/.exec(id);
+  return x ? `${MODEL_NAMES[x[1]]} ${x[2]}${x[3] ? `.${x[3]}` : ''}` : id;
+};
 /** The line under a model of the chat's menu: a saved model the provider's list leaves out says so (choices.notListed). */
 export const modelSub = (m, choices) => (choices && Array.isArray(choices.notListed) && choices.notListed.includes(m) ? 'Not in this provider\'s list' : '');
 export const EFFORT_NAMES = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
@@ -509,6 +515,7 @@ export function ringOf(v) {
   if (plan) return { kind: 'plan', percent: plan.percent, text: `Plan ${plan.percent}%`, said: `Plan usage ${plan.percent}% (${plan.name})` };
   const p = contextPercent(v && v.usage);
   if (p === null) return null;
+  if (p >= 100) return { kind: 'context', percent: 100, text: 'Context full', said: `${CONTEXT_SAID}. ${CONTEXT_FULL}` };
   return { kind: 'context', percent: p, text: `Context ${p}%`, said: `${CONTEXT_SAID} (${p}%)` };
 }
 
@@ -525,14 +532,16 @@ export function modelWords(v) {
   return { text: effort ? `${model} · ${effort}` : model, said: `Model: ${model}, effort: ${over ? 'highest (ultracode)' : v && v.effort ? effortName(v.effort) : 'auto'}` };
 }
 
-/** Context used, in percent (null when not known). */
+/** Context used, in percent: 0 to 100, never more (null when not known). Past the window it is full, and says so. */
 export function contextPercent(u) {
   if (!u) return null;
-  if (Number.isFinite(u.contextPercent)) return Math.round(u.contextPercent);
-  if (Number.isFinite(u.contextUsed) && Number.isFinite(u.contextWindow) && u.contextWindow > 0) return Math.round((u.contextUsed / u.contextWindow) * 100);
-  return null;
+  let p = null;
+  if (Number.isFinite(u.contextPercent)) p = Math.round(u.contextPercent);
+  else if (Number.isFinite(u.contextUsed) && Number.isFinite(u.contextWindow) && u.contextWindow > 0) p = Math.round((u.contextUsed / u.contextWindow) * 100);
+  return p === null ? null : Math.max(0, Math.min(100, p));
 }
 
+export const CONTEXT_FULL = 'Full: Claude compacts by itself next';
 /** The exit code a shell's result names ("Exit code 2"), or null. */
 export const exitCode = (text) => {
   const m = /(?:^|\n)\s*(?:Exit code|exit code:?|exited with code)\s+(-?\d+)/i.exec(String(text || ''));
@@ -592,3 +601,27 @@ export const touchScreen = () => typeof matchMedia !== 'undefined' && (matchMedi
 
 /** After Stop: the messages sent while Claude worked are back in the box; only files to attach again are said. */
 export const backWords = (n, files) => `${n === 1 ? 'The message you sent is' : 'The messages you sent are'} back in the box; attach ${files === 1 ? 'its file' : 'their files'} again`;
+
+const KIND_WORDS = { agent: 'agent', workflow: 'workflow', shell: 'shell', monitor: 'monitor', task: 'task' };
+/** "2 agents (Review lane, Build) and 1 shell (npm run dev)": what a move to another provider would end, by kind and title. */
+export function endedWords(tasks) {
+  const by = new Map();
+  for (const t of tasks || []) {
+    const k = KIND_WORDS[t.type] || 'task';
+    by.set(k, [...(by.get(k) || []), String(t.title || '').trim()]);
+  }
+  const parts = [...by].map(([k, titles]) => `${titles.length} ${k}${titles.length === 1 ? '' : 's'}${titles.filter(Boolean).length ? ` (${titles.filter(Boolean).join(', ')})` : ''}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || 'its background work';
+}
+/** The sheet before "Go back now" ends running work: the words, and whether anything is told to resume. */
+export function goBackSheet(label, tasks, way = true) {
+  const resumes = (tasks || []).some((t) => t.type === 'agent' || t.type === 'workflow');
+  const shells = (tasks || []).some((t) => t.type !== 'agent' && t.type !== 'workflow');
+  return {
+    title: way ? `Go back to ${label} now?` : `Move to ${label} now?`,
+    text: `This ends ${endedWords(tasks)}.${resumes ? ' The agents are told to resume' : ''}${resumes && shells ? '; the shell is named, to be run again if needed' : shells ? ' It is named, to be run again if needed' : ''}.`,
+    ok: way ? 'Go back now' : 'Move now',
+  };
+}
+/** The provider chip: "Auto · Plan 2" while Auto's process runs as another account, else the provider's own name. */
+export const providerLabel = (v) => (v && v.profile ? (v.autoAs ? `${v.profile.label} · ${v.autoAs}` : v.profile.label) : '…');

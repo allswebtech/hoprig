@@ -39,7 +39,7 @@ function harness(sysOver = {}) {
   const runs = [];
   const answers = { 'php -v': 'PHP 8.5.4 (cli)', 'apt-cache policy php-cli': '  Candidate: 2:8.5+99ubuntu1\n', 'apt-cache pkgnames php': 'php-cli\n' };
   const sys = {
-    platform: 'linux', pm: 'pacman', root: false, user: 'dev', arch: 'x64', tmp: '/tmp', home: process.env.HOME, env: { PATH: '/usr/bin' }, clt: true,  // seal: simulated sys facts; which() is stubbed, no program is started
+    platform: 'linux', pm: 'pacman', root: false, user: 'dev', arch: 'x64', tmp: '/tmp', home: process.env.HOME, env: { PATH: '/usr/bin' }, clt: true, release: { PRETTY_NAME: 'Linux' },  // seal: simulated sys facts; which() is stubbed, no program is started
     has: (b) => ['php', 'dart', 'sudo'].includes(b), exists: () => false, list: () => [], which: () => null,
     run: async (argv) => (answers[argv.join(' ')] ? { ok: true, stdout: answers[argv.join(' ')], stderr: '' } : { ok: false, stdout: '', stderr: '' }),
     ...sysOver,
@@ -194,7 +194,7 @@ test('MariaDB\'s sentence only when the plan installs MariaDB: held for a MySQL 
     const php = (await call('GET', '/api/pcsetup/kits')).kits.find((k) => k.id === 'php');
     assert.ok(php.commands.length && !php.commands.join(' ').includes('mariadb'), `${name}: PHP and Composer are planned, MariaDB is not`);
     assert.deepEqual([php.after, php.start], [null, []], `${name}: nothing about MariaDB starting`);
-    const sys = { platform: 'linux', root: false, user: 'dev', arch: 'x64', tmp: '/tmp', home: process.env.HOME, env: { PATH: '/usr/bin' }, clt: true, dnf5: false, exists: () => false, list: () => [], which: () => null, ...over };  // seal: simulated sys facts; which() is stubbed, no program is started
+    const sys = { platform: 'linux', root: false, user: 'dev', arch: 'x64', tmp: '/tmp', home: process.env.HOME, env: { PATH: '/usr/bin' }, clt: true, dnf5: false, release: { PRETTY_NAME: 'Linux' }, exists: () => false, list: () => [], which: () => null, ...over };  // seal: simulated sys facts; which() is stubbed, no program is started
     const out = [];
     const ui = makeUi({ yes: true, interactive: false, write: (x) => out.push(x), askLine: async () => '' });
     await runPcSetup({ ui, kits: ['php'], sys, runner: async () => ({ ok: true, code: 0, output: '' }), extras: { suggested: [], php: [], java: null } });
@@ -235,7 +235,7 @@ test('a Java that works beside a JAVA_HOME that does not: a warning note, so the
 test('the kits route says, for Flutter: what it downloads and from which host, about how big, what it changes, what was found', { skip: process.platform === 'win32' && 'the Flutter kit is for Linux and macOS (not offered on Windows): its plan reads this computer\'s real folders as a Linux home' }, async () => {
   const ws = path.join(tmp, 'ws');
   fs.mkdirSync(ws, { recursive: true });
-  const real = { ws, blockHas: () => false, has: (b) => ['tar', 'xz', 'sudo', 'curl', 'git', 'unzip', 'zip'].includes(b), exists: (f) => fs.existsSync(f) };
+  const real = { ws, blockHas: () => false, has: (b) => ['tar', 'xz', 'sudo', 'curl', 'git', 'unzip', 'zip'].includes(b), exists: (f) => f.startsWith(`${tmp}${path.sep}`) && fs.existsSync(f) };  // only this test's own folder: the computer's libGLU is not asked
   const fresh = (await harness(real).call('GET', '/api/pcsetup/kits')).kits.find((k) => k.id === 'flutter');
   assert.equal(fresh.defaultOn, false);
   assert.deepEqual(fresh.downloads.map((d) => [d.host, d.checksum, d.text]), [['storage.googleapis.com', 'sha256', "Flutter's current stable release, from storage.googleapis.com over https (checked against its sha256)"]]);

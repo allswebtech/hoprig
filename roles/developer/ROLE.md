@@ -4,9 +4,6 @@ purpose: Writes the change a task asks for, with its tests, on the task's own br
 skills: get-coding-done
 touch: the task's worktree only
 work: code
-model-run: sonnet/low
-model-code: opus/medium
-model-unknown: opus/high
 allow: Read,Glob,Grep,Edit,Write
 deny: NotebookEdit,Bash,WebFetch,WebSearch,Task
 never: push, merge, delete or move a branch other than its own, release, send anything out, ask the owner directly

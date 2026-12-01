@@ -24,7 +24,7 @@ function stubCtx(answer = () => ({})) {
   const seen = [];
   const ctx = {
     seen,
-    config: () => ({ server: { roots: ['/home/owner/projects'] }, sessionDefaults: { permissionMode: 'default' }, assistant: { enabled: true, level: 'work' } }),
+    config: () => ({ server: { roots: ['/home/owner/projects'] }, sessionDefaults: { permissionMode: 'default' }, assistant: { enabled: true, level: 'work' }, operator: { acts: true } }),
     poke() {},
     notify: async () => ({ sent: false }),
     async dispatch(method, url, body) {
@@ -184,7 +184,7 @@ test('every route her tools use is in the table, and nothing else', async () => 
     runConfirmed({ id: 'c_inst', tool: 'manage_computer', input: { action: 'addon', addon: 'a', addon_action: 'install' } }, () => ops.addon({ computer: c, id: 'a', action: 'install', confirm: 'box2' })),
     ops.setUp({ computer: c, kits: ['k'] }), ops.updateClaude({ computer: c }), ops.killProcess({ computer: c, pid: 9 }), ops.power({ computer: c, action: 'reboot' }),
     ops.renameComputer({ computer: c, label: 'l' }), ops.renameComputer({ computer: 'box2', label: 'l' }), ops.addons({ computer: c }),
-    ops.addon({ computer: c, id: 'a', action: 'stop' }), ops.publicLink({ computer: c }), ops.setPublicLink({ computer: c, on: false }), ops.automation({ computer: c }), ops.automationSettings({ computer: c, patch: { paused: true } }),
+    runConfirmed({ id: 'c_stop', tool: 'manage_computer', input: { action: 'addon', addon: 'a', addon_action: 'stop' } }, () => ops.addon({ computer: c, id: 'a', action: 'stop' })), ops.publicLink({ computer: c }), ops.setPublicLink({ computer: c, on: false }), ops.automation({ computer: c }), ops.automationSettings({ computer: c, patch: { paused: true } }),
     ops.schedules({ computer: c, body: { op: 'delete', id: 'x' } }), ops.queue({ computer: c, session: 's', body: { op: 'clear' } }), ops.skillsInstalled({ computer: c }),
     ops.skillsSuggested({ computer: c }), ops.skillsFind({ computer: c, query: 'q' }), ops.skillReview({ computer: c, spec: 's' }), ops.skillUpdateReview({ computer: c, name: 'n' }),
     ops.skillApprove({ computer: c, id: 'i' }), ops.skillRemove({ computer: c, name: 'n' }), ops.skillsCheck({ computer: c }), ops.skillCancel({ computer: c, id: 'a'.repeat(24) }), ops.skillUndo({ computer: c, name: 'n' }),
@@ -200,7 +200,7 @@ test('every route her tools use is in the table, and nothing else', async () => 
     ops.answerChat({ computer: c, id: '44444444-4444-4444-8444-444444444444', request: 'r', allow: true, always: false }), ops.stopChat({ computer: c, id: '44444444-4444-4444-8444-444444444444' }),
     ops.startChat({ computer: c, folder: '/p', profile: 'sub', tool: 'opencode' }), ops.startSession({ computer: c, folder: '/p', profile: 'sub', mode: 'new', tool: 'opencode' }),
     ops.codingTools({ computer: c }), ops.setCodingTool({ computer: c, id: 'opencode', on: true }), ops.updates({ computer: c }),
-    ops.checkUpdates({ computer: c }), ops.runUpdate({ computer: c, id: 'claude' }), ops.restartDashboard({ computer: c }),
+    ops.checkUpdates({ computer: c }), ops.runUpdate({ computer: c, id: 'claude' }), runConfirmed({ id: 'c_rs', tool: 'manage_computer', input: { action: 'restart_dashboard', computer: c } }, () => ops.restartDashboard({ computer: c })),
     ops.moveChat({ computer: c, id: '44444444-4444-4444-8444-444444444444', profile: 'sub2' }),
     ops.renameChat({ computer: c, id: '44444444-4444-4444-8444-444444444444', title: 'n' }), ops.closeChat({ computer: c, id: '44444444-4444-4444-8444-444444444444' }), ops.forkChat({ computer: c, id: '44444444-4444-4444-8444-444444444444' }),
     ops.chatToTerminal({ computer: c, id: '44444444-4444-4444-8444-444444444444' }), ops.chatFromSession({ computer: c, session: 's' }), ops.continueSession({ computer: c, session: 's' }),
@@ -213,7 +213,6 @@ test('every route her tools use is in the table, and nothing else', async () => 
     ops.workMissions({ computer: c }), ops.workMission({ computer: c, id: 'm-20261118-abcdef' }), ops.workMissionStop({ computer: c, id: 'm-20261118-abcdef' }), ops.workFixIds({ computer: c }), ops.workTidyPlan({ computer: c }), ops.workTidy({ computer: c, hash: 'a'.repeat(32) }),
     ops.workMissionAdd({ computer: c, id: 'm-20261118-abcdef', task: 't' }), ops.workMissionTests({ computer: c, id: 'm-20261118-abcdef', task: 't' }),
     ops.workPlans({ computer: c }), ops.workPlanOne({ computer: c, id: 'launch-the-shop' }), ops.workTaskPlan({ computer: c, id: 'write-the-notes', at: 0, plan: 'launch-the-shop', milestone: 'ship', after: [] }),
-    ops.route({ computer: c, method: 'POST', path: '/api/gatewayhost/gw1/restart', body: { confirm: 'box2' } }),
     ops.route({ computer: c, method: 'POST', path: '/api/work/plans', body: { title: 'Launch', goal: 'Ship it' } }), ops.route({ computer: c, method: 'POST', path: '/api/work/plans/launch-the-shop', body: { seen: 'a'.repeat(16), title: 'Launch two' } }),
     ops.workGoal({ computer: c, goal: 'Make the shop load fast on a phone', project: 'shop', dryRun: true }), ops.workGoal({ computer: c, goal: 'Make the shop load fast on a phone', project: 'shop' }),
   ];
@@ -257,7 +256,7 @@ test('typing into a session: only her text; never the owner\'s own typing (owner
   const ctx = stubCtx();
   ctx.dispatch = async (method, url) => {
     const u = new URL(url, 'http://x');
-    const sessions = [{ name: 's1', kind: 'claude', status: 'waiting', profile: { name: 'sub' }, cwd: '/home/owner/projects/x' }];
+    const sessions = [{ name: 's1', kind: 'claude', status: 'waiting', profile: { name: 'sub' }, cwd: '/home/owner/projects/x', created: 1_700_000_000_000 }];
     if (u.pathname === '/api/state') return { status: 200, json: { sessions } };
     if (u.pathname === '/api/machines/sessions') return { status: 200, json: { machines: [{ status: 'online', sessions }] } };
     if (u.pathname.endsWith('/send')) return { status: 409, json: { error: 'whatever the other computer says', code: 'not_in_front' } };
@@ -267,6 +266,7 @@ test('typing into a session: only her text; never the owner\'s own typing (owner
     ops: createOps({ ctx, runShell: async () => ({}), jobWaitMs: 0 }), cards: new CardStore(), audit: new AuditLog({ file: null }), jobs: new JobStore({ dir: null }),
     skills: new Skills({ dirs: [{ dir: '/nonexistent', source: 'owner' }] }),
   });
+  core.jobs.markStarted('this', 's1', 1_700_000_000_000); // hers: a message into one of his is a card
   await core.call('list_sessions', {}, { conversation: 'door' }); // ids only from her own tool results
   const r = await core.call('send_to_session', { session: 's1', text: 'yes' }, { conversation: 'door' });
   assert.equal(r.isError, true, r.text);
@@ -284,7 +284,7 @@ test('her keys: only the key, never the owner\'s own; refused or half-sent typin
   let answer = null;
   ctx.dispatch = async (method, url) => {
     const u = new URL(url, 'http://x');
-    const sessions = [{ name: 's1', kind: 'claude', status: 'waiting', profile: { name: 'sub' }, cwd: '/home/owner/projects/x' }];
+    const sessions = [{ name: 's1', kind: 'claude', status: 'waiting', profile: { name: 'sub' }, cwd: '/home/owner/projects/x', created: 1_700_000_000_000 }];
     if (u.pathname === '/api/state') return { status: 200, json: { sessions } };
     if (u.pathname === '/api/machines/sessions') return { status: 200, json: { machines: [{ status: 'online', sessions }] } };
     if (u.pathname.endsWith('/send') || u.pathname.endsWith('/key')) return answer;
@@ -294,6 +294,7 @@ test('her keys: only the key, never the owner\'s own; refused or half-sent typin
     ops: createOps({ ctx, runShell: async () => ({}), jobWaitMs: 0 }), cards: new CardStore(), audit: new AuditLog({ file: null }), jobs: new JobStore({ dir: null }),
     skills: new Skills({ dirs: [{ dir: '/nonexistent', source: 'owner' }] }),
   });
+  core.jobs.markStarted('this', 's1', 1_700_000_000_000);
   await core.call('list_sessions', {}, { conversation: 'keys' });
   answer = { status: 409, json: { error: 'whatever the other computer says', code: 'not_in_front' } };
   let r = await core.call('send_to_session', { session: 's1', key: 'Enter' }, { conversation: 'keys' });
@@ -316,11 +317,12 @@ test('setup and fix: Tia sends the kits or the check, never a password and never
   assert.throws(() => checkRoute('POST', '/api/public-link', { on: true }, stubCtx()), /turning the public link on is the owner's own press/);
   assert.throws(() => checkRoute('POST', '/api/public-link', { on: true, kind: 'custom' }, stubCtx()), /"kind" is the owner's to send/);
   assert.throws(() => checkRoute('POST', '/api/public-link', { on: false, password: 'x' }, stubCtx()), /"password" is the owner's to send/);
-  assert.throws(() => checkRoute('POST', '/api/machines/ssh', { target: 'a@b' }, stubCtx()), /not a route Tia's tools use/);
+  // Adding a computer is the owner's own step (pair): the acts file names it, so the door says so.
+  assert.throws(() => checkRoute('POST', '/api/machines/ssh', { target: 'a@b' }, stubCtx()), /not a route Tia's tools use|owner's own step/);
   for (const p of ['/api/addons/public-link/start', '/api/addons/public-link/do/fixed-on', '/api/public-link/custom/sign-in', '/api/public-link/temporary/add-service']) {
     assert.throws(() => checkRoute('POST', p, {}, stubCtx()), `${p} is refused`);
   }
-  assert.equal(checkRoute('POST', '/api/addons/trouteai/start', {}, stubCtx()).tool, 'manage_computer addon');
+  assert.throws(() => checkRoute('POST', '/api/addons/trouteai/start', {}, stubCtx()), /owner's own/, 'a start is his card');
   assert.equal(runConfirmed({ id: 'c_fix', tool: 'manage_computer', input: { action: 'setup_fix', check: 'extras.tmux', computer: 'box2' } }, () => checkRoute('POST', '/m/box2/api/pcsetup/fix', { id: 'extras.tmux' }, stubCtx())).computer, 'box2');
   for (const [p, b] of [['/api/pcsetup/setup', { kits: ['basics'], password: 'x' }], ['/api/pcsetup/setup', { kits: ['basics'], terminal: true }], ['/api/pcsetup/fix', { id: 'x', password: 'x' }], ['/api/pcsetup/fix', 'x']]) {
     refused(() => checkRoute('POST', p, b, stubCtx()));
@@ -336,8 +338,9 @@ test('an encoded spelling is read as the route reads it: the public link\'s old 
     '/api/updates/%73ettings', '/api/codetools/opencode/%73ignin', '/api/%61ssistant/settings', '/api/sessions/a%5cb/send', '/api/sessions/a%00b/send',
   ]) refused(() => checkRoute('POST', p, {}, stubCtx()));
   // What her tools send still passes, and an encoded character that is an ordinary one is read as that character.
-  assert.equal(checkRoute('POST', '/api/addons/trouteai/start', {}, stubCtx()).tool, 'manage_computer addon');
-  assert.equal(checkRoute('POST', '/api/addons/%74routeai/start', {}, stubCtx()).route, '/api/addons/trouteai/start');
+  const startCard = { id: 'c_s', tool: 'manage_computer', input: { action: 'addon', addon: 'trouteai', addon_action: 'start' } };
+  assert.equal(runConfirmed(startCard, () => checkRoute('POST', '/api/addons/trouteai/start', {}, stubCtx())).tool, 'manage_computer addon');
+  assert.equal(runConfirmed(startCard, () => checkRoute('POST', '/api/addons/%74routeai/start', {}, stubCtx())).route, '/api/addons/trouteai/start');
   assert.equal(checkRoute('POST', '/api/sessions/my%20work/send', {}, stubCtx()).route, '/api/sessions/my work/send');
 });
 
@@ -408,7 +411,20 @@ test('a Fix, and an add-on\'s install or update, pass the door only as the act o
   }
   assert.throws(() => runConfirmed(card({ action: 'addon', addon: 'trouteai', addon_action: 'install' }), () => checkRoute('POST', '/api/pcsetup/fix', { id: 'extras.tmux' }, stubCtx())), /owner's own/, 'an install card is not a Fix');
   assert.throws(() => runConfirmed(inst, () => checkRoute('POST', '/api/addons/trouteai/install', { confirm: 'box2', password: 'x' }, stubCtx())), /"password" is the owner's to send/);
-  // Start and stop stay hers at their level: no card needed.
-  assert.equal(checkRoute('POST', '/api/addons/trouteai/start', {}, stubCtx()).tool, 'manage_computer addon');
-  assert.equal(checkRoute('POST', '/api/addons/trouteai/stop', {}, stubCtx()).tool, 'manage_computer addon');
+  // The restart of Hoprig itself ends her own turn: only as the act of a card he confirmed (her tool or her act), for this computer.
+  for (const p of ['/api/updates/restart', '/m/box2/api/updates/restart']) assert.throws(() => checkRoute('POST', p, {}, stubCtx()), /the owner's own: it runs only when he confirms her card/, p);
+  const here = { action: 'restart_dashboard' };
+  assert.equal(runConfirmed(card(here), () => checkRoute('POST', '/api/updates/restart', {}, stubCtx())).tool, 'manage_computer restart_dashboard, hoprig_act restart-hoprig');
+  assert.equal(runConfirmed({ id: 'c_a', tool: 'hoprig_act', input: { act: 'restart-hoprig' } }, () => checkRoute('POST', '/api/updates/restart', {}, stubCtx())).computer, null);
+  assert.equal(runConfirmed({ id: 'c_a', tool: 'hoprig_act', input: { act: 'restart-hoprig', computer: 'box2' } }, () => checkRoute('POST', '/m/box2/api/updates/restart', {}, stubCtx())).computer, 'box2');
+  assert.throws(() => runConfirmed(card({ action: 'update' }), () => checkRoute('POST', '/api/updates/restart', {}, stubCtx())), /owner's own/, 'a card for another action');
+  assert.throws(() => runConfirmed({ id: 'c_a', tool: 'hoprig_act', input: { act: 'clean-own-temp' } }, () => checkRoute('POST', '/api/updates/restart', {}, stubCtx())), /owner's own/, 'a card for another act');
+  assert.throws(() => runConfirmed(card(here), () => checkRoute('POST', '/m/box2/api/updates/restart', {}, stubCtx())), /owner's own/, 'a card for this computer is not one for another');
+  // Start and stop of an add-on (a gateway is one) change what runs for every session: only as the act of his card.
+  for (const a of ['start', 'stop']) {
+    assert.throws(() => checkRoute('POST', `/api/addons/trouteai/${a}`, {}, stubCtx()), /the owner's own: it runs only when he confirms her card/, a);
+    const c = card({ action: 'addon', addon: 'trouteai', addon_action: a });
+    assert.equal(runConfirmed(c, () => checkRoute('POST', `/api/addons/trouteai/${a}`, {}, stubCtx())).tool, 'manage_computer addon');
+    assert.throws(() => runConfirmed(c, () => checkRoute('POST', `/api/addons/relay/${a}`, {}, stubCtx())), /owner's own/, 'another add-on');
+  }
 });

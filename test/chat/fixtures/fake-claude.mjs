@@ -18,6 +18,9 @@
 //   "task <words>"   TaskCreate → "Task #1 created successfully"
 //   "call <base64>"  any tool with any input (base64 of {"name", "input"}): asks for the OK
 //   "big"            a 200 KB reply, then a usage-limit result, then it exits at once (code 1)
+//   "limit5h" / "limitweek"  a result that says what real Claude Code says at a plan limit ("You've hit your 5-hour
+//                    limit · resets 10:50pm (Asia/Kolkata)", "You've hit your weekly limit · resets Dec 4, 4:30am (…)")
+//   "revoked"        a result that says a sign-in was refused ("Failed to authenticate: OAuth token revoked. …")
 //   anything else    "echo: <message>"
 // What asks in every mode, bypassPermissions too, as Claude Code does:
 //   "question"       AskUserQuestion (the card is the answer)
@@ -46,6 +49,10 @@
 // $FAKE_CLAUDE_TITLE: generate_session_title is known: its answer (and, with persist, the ai-title line it writes) is
 // this text, "%s" in it replaced by the request's description. Without it the request is unknown, as on older versions.
 // $FAKE_CLAUDE_STUBBORN=1: it keeps running when its input ends and ignores SIGTERM (only SIGKILL ends it).
+// $FAKE_CLAUDE_STOPS: the task id of every stop_task it is sent, one line each.
+// $FAKE_CLAUDE_LINGER_MS: when its input ends it exits only that much later, its background agents still at work
+// (as the real one did after a move, fault F23); a SIGTERM ends it at once.
+// $FAKE_CLAUDE_CACHE_READ: the cache tokens each answer reports (the context's size; 2000 without it).
 // $FAKE_CLAUDE_NO_LIVE=1: model, effort and mode cannot change while it runs (the control requests are refused).
 // $FAKE_CLAUDE_NO_BYPASS=1: the settings turn bypassPermissions off: it starts in the default mode instead.
 // $FAKE_CLAUDE_EXIT_LINE=1: as Claude Code 2.1.327, a line (its cost) is appended to the transcript when it ends.
@@ -124,7 +131,7 @@ let msgs = 0;
 const assistant = (content, { parent = null, noRecord = false } = {}) => {
   if (!noRecord) record('assistant', content);
   const id = `msg_fake_${++msgs}`;
-  const line = (c) => out({ type: 'assistant', message: { id, role: 'assistant', content: c, usage: { input_tokens: 100, cache_read_input_tokens: 2000, cache_creation_input_tokens: 0, output_tokens: 20 } }, parent_tool_use_id: parent, session_id: sessionId });
+  const line = (c) => out({ type: 'assistant', message: { id, role: 'assistant', content: c, usage: { input_tokens: 100, cache_read_input_tokens: Number(process.env.FAKE_CLAUDE_CACHE_READ) || 2000, cache_creation_input_tokens: 0, output_tokens: 20 } }, parent_tool_use_id: parent, session_id: sessionId });
   if (!partial || parent) return line(content);
   const se = (event) => out({ type: 'stream_event', event, parent_tool_use_id: null, session_id: sessionId, uuid: `se${Math.random()}` });
   se({ type: 'message_start', message: { id, role: 'assistant', content: [] } });
@@ -431,6 +438,17 @@ async function turn(text, content = [{ type: 'text', text }]) {
     process.stdout.write(last, () => process.exit(1));
     return new Promise(() => {});
   }
+  if (text === 'revoked') {
+    cost += 0.01;
+    out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', session_id: sessionId, total_cost_usd: cost, duration_ms: 50, num_turns: 1 });
+    return;
+  }
+  if (text === 'limit5h' || text === 'limitweek') {
+    cost += 0.01;
+    const said = text === 'limit5h' ? "You've hit your 5-hour limit · resets 10:50pm (Asia/Kolkata)" : "You've hit your weekly limit · resets Dec 4, 4:30am (Asia/Kolkata)";
+    out({ type: 'result', subtype: 'success', is_error: true, result: said, session_id: sessionId, total_cost_usd: cost, duration_ms: 50, num_turns: 1 });
+    return;
+  }
   if ((m = /^task (.+)/.exec(text))) {
     const id = tool('TaskCreate', { subject: m[1], activeForm: `Doing ${m[1]}` });
     user([{ type: 'tool_result', tool_use_id: id, content: `Task #1 created successfully: ${m[1]}` }]);
@@ -510,6 +528,7 @@ function control(m) {
     case 'get_settings':
       return answerControl(m, { applied: { model, effort: flags.effortLevel, ultracode: flags.ultracode } });
     case 'stop_task':
+      if (process.env.FAKE_CLAUDE_STOPS) fs.appendFileSync(process.env.FAKE_CLAUDE_STOPS, `${r.task_id}\n`);
       return stopTask(r.task_id) ? answerControl(m, {}) : refuse(m, 'No such task', 'not_found');
     case 'rewind_files': {
       if (process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING !== '1') return answerControl(m, { canRewind: false, error: 'File checkpointing is not enabled' });
@@ -562,7 +581,10 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
   } else if (m.type === 'control_request') control(m);
 }).on('close', () => {
   if (process.env.FAKE_CLAUDE_EXIT_LINE && fs.existsSync(transcript)) fs.appendFileSync(transcript, JSON.stringify({ type: 'cost-state', sessionId }) + '\n');
-  if (!process.env.FAKE_CLAUDE_STUBBORN) process.exit(0);
+  if (process.env.FAKE_CLAUDE_STUBBORN) return;
+  const linger = Number(process.env.FAKE_CLAUDE_LINGER_MS) || 0;
+  if (linger) setTimeout(() => process.exit(0), linger);
+  else process.exit(0);
 });
 if (process.env.FAKE_CLAUDE_STUBBORN) {
   process.on('SIGTERM', () => {});

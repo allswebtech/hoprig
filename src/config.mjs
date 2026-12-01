@@ -25,6 +25,9 @@ export const OWNER_MODES = [...PERMISSION_MODES, ALL];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // The model aliases a session may start with from the page (Claude Code resolves each to its newest model).
 export const MODELS = ['opus', 'sonnet', 'haiku'];
+// What an override of the model table may name (a role's file, a mission's setting): the aliases, and Fable, which a
+// picker does not offer on every provider but a task may ask for (the table's top tier, src/models/kinds.json).
+export const OVERRIDE_MODELS = [...MODELS, 'fable'];
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@+\-[\]]{0,119}$/; // as src/server/endpoint.mjs
 
 /** A clean copy of session defaults: unknown keys and values that Claude Code would refuse are an error. */

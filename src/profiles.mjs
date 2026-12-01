@@ -7,6 +7,8 @@
 //                                      (optional; "from=to" pairs separated by commas, * matches anything)
 //   API=messages,responses,chat,models the API shapes the endpoint answers, saved by "Test" (optional, see below)
 //   TOOLS=claude,opencode              narrows the coding tools that may use it (optional)
+//   BILLING=plan | metered             how the key is billed: a plan (a fixed price) or per use (optional; decides
+//                                      Auto mode's pay-per-use rule before the address does; absent: the address rule)
 //   SIGNIN=codex                       the sign-in Codex keeps itself (`codex login`), see "chatgpt" below
 //   CLAUDE_CODE_OAUTH_TOKEN=...        every other line is exported to the coding tool
 //
@@ -30,15 +32,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { offeredOnly } from './codetools/offered.mjs';
 import { profilesDir } from './paths.mjs';
+import { hubRows } from './hubprov/rows.mjs';
 import { replaceFile } from './replacefile.mjs';
 
 export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 // Words that are commands (hoprig's own, and common wrapper commands), so they cannot name a profile.
 export const RESERVED = new Set([
-  'run', 'add', 'rm', 'profiles', 'serve', 'hook', 'help', 'passwd', 'service', 'doctor', 'version', 'setup', 'claude', 'auto', 'pair', 'tokens', 'machines', 'mcp', 'addons', 'router', 'router-url', 'assistant', 'link', 'join', 'public', 'pc', 'demo', 'project', 'skills', 'workspace', 'tools', 'codex', 'opencode', 'chat', 'tasks', 'gateways', 'get', 'sync', 'drop', 'field', 'ship', 'adopt', 'sessions', 'box', 'move-to-user',
-  'x', 'start', 'stop', 'restart', 'update', 'log', 'logs', 'open', 'status',
+  'run', 'add', 'rm', 'profiles', 'serve', 'hook', 'help', 'passwd', 'service', 'doctor', 'version', 'setup', 'claude', 'auto', 'pair', 'tokens', 'machines', 'mcp', 'addons', 'router', 'router-url', 'assistant', 'link', 'join', 'public', 'pc', 'demo', 'project', 'skills', 'workspace', 'tools', 'codex', 'opencode', 'check', 'chat', 'tasks', 'gateways', 'get', 'sync', 'drop', 'field', 'ship', 'adopt', 'sessions', 'box', 'move-to-user',
+  'x', 'start', 'stop', 'keep', 'restart', 'update', 'log', 'logs', 'open', 'status',
 ]);
-const META = new Set(['LABEL', 'PRERUN', 'MODELS', 'MAPSESSIONS', 'API', 'TOOLS', 'SIGNIN']);
+const META = new Set(['LABEL', 'PRERUN', 'MODELS', 'MAPSESSIONS', 'API', 'TOOLS', 'SIGNIN', 'BILLING']);
+/** The two words of a BILLING line. */
+export const BILLINGS = Object.freeze(['plan', 'metered']);
+const billingOf = (v) => (BILLINGS.includes(String(v || '').trim().toLowerCase()) ? String(v).trim().toLowerCase() : '');
 const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /**
  * Auth variables a profile decides, for every coding tool. They are cleared before a profile is applied, so one
@@ -82,6 +88,9 @@ export function kindOf(env, meta = {}) {
   if (env.CLAUDE_CODE_OAUTH_TOKEN) return 'subscription';
   if (env.OPENAI_API_KEY || env.OPENAI_BASE_URL) return 'openai';
   if (meta.SIGNIN === 'codex') return 'chatgpt';
+  // A provider with its own key that was signed out here (the key line is gone, the SIGNIN=claude line stays): it is
+  // still that provider, signed out, until Sign in again writes a key back.
+  if (meta.SIGNIN === 'claude') return 'subscription';
   return 'login';
 }
 
@@ -95,9 +104,12 @@ const listOf = (v, known) => {
  * Pay-per-use: an Anthropic API key that goes straight to Anthropic (no address, or Anthropic's own). A key that
  * goes through a gateway (one on this computer, a proxy, another computer's gateway) is not: what it costs is the gateway's
  * business. Auto mode uses pay-per-use providers only when the owner turns that on. The one place of this rule:
- * the page gets it as `paid` on every provider.
+ * the page gets it as `paid` on every provider. A BILLING line (`billing`: plan | metered; a caller that parsed a file
+ * itself may leave it in `env`) says it first, for a key on any address; a file without one keeps the rule above.
  */
-export function isPayPerUse(env) {
+export function isPayPerUse(env, billing = env && env.BILLING) {
+  const b = billingOf(billing);
+  if (b && kindOf(env) === 'api' && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN)) return b === 'metered';
   if (kindOf(env) === 'openai') {
     // The same rule for OpenAI's own API: a key straight to it is paid; through a gateway it is not ours to say.
     if (!env.OPENAI_API_KEY) return false;
@@ -122,8 +134,17 @@ function fileOf(name) {
   return path.join(profilesDir(), `${name}.env`);
 }
 
-/** Read one profile, or null when it does not exist. */
+// The hub's providers on a linked computer (src/hubprov/rows.mjs): rows that are no file, kept by the dashboard in a file
+// of its state folder. A row of its own (a file) always wins over a hub row of the same name.
+const hubSource = hubRows;
+
+/** Read one profile, or null when it does not exist. A name that is no file may be a row of the hub's (hubSource). */
 export function readProfile(name) {
+  return readOwnProfile(name) || (validName(name) && name.startsWith('hub-') ? hubSource.read(name) : null);
+}
+
+/** Read one profile of this computer (its file), or null: never a row of the hub's. The hub's own relay reads only these. */
+export function readOwnProfile(name) {
   if (!validName(name)) return null;
   let text;
   try {
@@ -137,13 +158,13 @@ export function readProfile(name) {
   for (const [k, v] of Object.entries(all)) if (!META.has(k)) env[k] = v;
   const kind = kindOf(env, all);
   return {
-    name, label: all.LABEL || DEFAULT_LABEL[kind], prerun: all.PRERUN || '', models: all.MODELS || '', mapSessions: all.MAPSESSIONS === 'on', kind, paid: isPayPerUse(env), env,
-    api: listOf(all.API, API_SHAPES), tools: listOf(all.TOOLS, TOOL_IDS), signin: all.SIGNIN === 'codex' ? 'codex' : '',
+    name, label: all.LABEL || DEFAULT_LABEL[kind], prerun: all.PRERUN || '', models: all.MODELS || '', mapSessions: all.MAPSESSIONS === 'on', billing: billingOf(all.BILLING), kind, paid: isPayPerUse(env, all.BILLING), env,
+    api: listOf(all.API, API_SHAPES), tools: listOf(all.TOOLS, TOOL_IDS), signin: all.SIGNIN === 'codex' ? 'codex' : all.SIGNIN === 'claude' ? 'claude' : '',
   };
 }
 
 /** The lines of a profile that are not its environment, to write it again unchanged (rename, new model, sign-in). */
-export const metaOf = (p) => ({ label: p.label, prerun: p.prerun, models: p.models, mapSessions: p.mapSessions === true, api: p.api || [], tools: p.tools || [], signin: p.signin || '' });
+export const metaOf = (p) => ({ label: p.label, prerun: p.prerun, models: p.models, mapSessions: p.mapSessions === true, billing: p.billing || '', api: p.api || [], tools: p.tools || [], signin: p.signin || '' });
 
 /**
  * The API shapes a key provider is known to answer: its API= line, else what its kind implies (a Claude key:
@@ -214,22 +235,29 @@ export function hiddenProfiles() {
   }
 }
 
-/** All profiles, sorted by name. */
-export function listProfiles() {
+/** The profiles of this computer (files), sorted by name; never the hub's rows. */
+export function ownProfiles() {
   let names;
   try {
     names = fs.readdirSync(profilesDir());
   } catch (e) {
-    if (e.code === 'ENOENT') return [];
-    throw e;
+    if (e.code !== 'ENOENT') throw e;
+    names = [];
   }
-  return names
+  const own = names
     .filter((f) => f.endsWith('.env'))
     .map((f) => f.slice(0, -4))
     .filter(validName)
     .sort()
     .map(readProfile)
     .filter(Boolean);
+  return own;
+}
+
+/** All profiles: this computer's own, sorted by name, then the hub's rows in the hub's order (see hubSource). */
+export function listProfiles() {
+  const own = ownProfiles();
+  return [...own, ...hubSource.list().filter((h) => !own.some((o) => o.name === h.name))];
 }
 
 /**
@@ -245,11 +273,11 @@ export const ownFolder = (p) => !!(p && p.env && p.env.CLAUDE_CONFIG_DIR);
 export function publicProfile(p) {
   const tools = offeredOnly(servesTools(p));
   // ownFolder: a fact, never the folder.
-  return { name: p.name, label: p.label, kind: p.kind, paid: p.paid === true, tools, ...(tools.length ? {} : { unusable: true }), ...(ownFolder(p) ? { ownFolder: true } : {}) };
+  return { name: p.name, label: p.label, kind: p.kind, paid: p.paid === true, tools, ...(tools.length ? {} : { unusable: true }), ...(ownFolder(p) ? { ownFolder: true } : {}), ...(p.hub ? { hub: true, ...(p.hubOffline ? { hubOffline: true } : {}), ...(p.signinHere ? { signinHere: true } : {}) } : {}) };
 }
 
 /** Create or replace a profile. The folder is 700 and the file 600. */
-export function writeProfile(name, { label = '', prerun = '', models = '', mapSessions = false, api = [], tools = [], signin = '', env = {} } = {}) {
+export function writeProfile(name, { label = '', prerun = '', models = '', mapSessions = false, billing = '', api = [], tools = [], signin = '', env = {} } = {}) {
   if (!validName(name)) throw new Error(`"${name}" is not a usable profile name (a-z, 0-9, - and _, not a command word)`);
   for (const k of Object.keys(env)) {
     if (!KEY_RE.test(k) || META.has(k)) throw new Error(`"${k}" is not a usable variable name`);
@@ -262,11 +290,12 @@ export function writeProfile(name, { label = '', prerun = '', models = '', mapSe
   if (models) lines.push(`MODELS=${quote(models)}`);
   // Only the owner turns it on (his page or his command): what an update changes in what runs stays off until then.
   if (mapSessions === true) lines.push('MAPSESSIONS=on');
+  if (billingOf(billing)) lines.push(`BILLING=${billingOf(billing)}`);
   const apiList = listOf((api || []).join(','), API_SHAPES);
   if (apiList.length) lines.push(`API=${apiList.join(',')}`);
   const toolList = listOf((tools || []).join(','), TOOL_IDS);
   if (toolList.length) lines.push(`TOOLS=${toolList.join(',')}`);
-  if (signin === 'codex') lines.push('SIGNIN=codex');
+  if (signin === 'codex' || signin === 'claude') lines.push(`SIGNIN=${signin}`);
   for (const [k, v] of Object.entries(env)) lines.push(`${k}=${quote(v)}`);
   fs.mkdirSync(profilesDir(), { recursive: true, mode: 0o700 });
   const file = fileOf(name);
@@ -296,7 +325,8 @@ export function profileEnv(profile, base = process.env) {
   assertServes(profile, 'claude');
   const env = { ...base };
   for (const k of AUTH_VARS) delete env[k];
-  Object.assign(env, profile.env);
+  // A hub's provider: this computer's loopback address and a key made for this session, never the hub's key.
+  Object.assign(env, profile.hub ? hubSource.sessionEnv(profile) : profile.env);
   env.HOPRIG_PROFILE = profile.name;
   // A key or gateway provider: Claude Code's first system line holds a fingerprint of the first message, so no two
   // sessions share a cached start; off, they do (measured 27 Nov 2026: byte-identical system text). Not for a

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
+import { OWNER_PAGE_HEADER, SELF_HEADER } from '../../src/machines/relay.mjs';
 
 const box = sandbox('gatewayhost');
 test.after(() => box.cleanup());
@@ -42,6 +43,14 @@ const route = (method, p) => {
   }
   throw new Error(`no route ${method} ${p}`);
 };
+// A request as another computer's dashboard relays it: a machine token (caller computer) and the headers it set.
+const relayed = (p, headers, body = { confirm: 'box2' }) => {
+  for (const [m, re, fn] of feature.routes) {
+    const hit = re.exec(p);
+    if (hit && m === 'POST') return fn({ body, caller: 'computer', headers }, hit);
+  }
+  throw new Error(`no route ${p}`);
+};
 const unitFile = path.join(env.XDG_CONFIG_HOME, 'systemd', 'user', 'hoprig-gateway-relay.service');
 
 test('the lines it would add are shown first, and nothing is written or run for that', async () => {
@@ -75,6 +84,18 @@ test('a press without the computer\'s name, with another name, or from Tia\'s do
   for (const p of ['/api/gatewayhost/relay/service', '/api/gatewayhost/relay/start', '/api/gatewayhost/linger', '/m/box2/api/gatewayhost/relay/stop']) {
     assert.throws(() => checkRoute('POST', p, { confirm: 'box2' }), (e) => e.status === 403, `Tia's door: ${p}`);
   }
+});
+
+test('her mark on a relayed request is refused on every computer; the hub relaying the owner\'s own page still works', async () => {
+  running = false;
+  for (const verb of ['start', 'restart', 'stop']) {
+    await assert.rejects(relayed(`/api/gatewayhost/relay/${verb}`, { [SELF_HEADER]: '1' }), (e) => e.status === 403, verb);
+  }
+  assert.equal(running, false, 'nothing ran');
+  assert.equal((await relayed('/api/gatewayhost/relay/start', { [OWNER_PAGE_HEADER]: '1' })).ok, true);
+  assert.equal(running, true);
+  assert.equal((await relayed('/api/gatewayhost/relay/stop', {})).ok, true);
+  assert.equal(running, false);
 });
 
 test('made on his press, once; a second press changes nothing; removed the same way', async () => {
@@ -250,8 +271,9 @@ test('idle care leaves a gateway its service runs alone: no stop, no line in Act
 test('Start through the service and Run as a service answer when the gateway answers, or say it does not yet', async () => {
   let up = 0;
   let asked = 0;
+  let live = 'inactive';
   const own = { ...relay, status: async () => ({ installed: true, running: false }), answering: async () => ((asked += 1), { up: asked > up, mine: asked > up }) };
-  const make = (waitMs) => gatewayHostFeature({ HttpError, readJson: async (req) => req.body, caller: () => 'page' }, { run: async (argv) => ({ ok: true, stdout: /is-active/.test(argv.join(' ')) ? 'inactive\n' : '', stderr: '' }), addons: () => [own], computer: () => 'box2', answerWaitMs: waitMs, plan: (a) => servicePlan(a, { platform: 'linux', env, home: box.home }) });
+  const make = (waitMs) => gatewayHostFeature({ HttpError, readJson: async (req) => req.body, caller: () => 'page' }, { run: async (argv) => ({ ok: true, stdout: /is-active/.test(argv.join(' ')) ? `${live}\n` : '', stderr: '' }), addons: () => [own], computer: () => 'box2', answerWaitMs: waitMs, plan: (a) => servicePlan(a, { platform: 'linux', env, home: box.home }) });
   const post = (f, p, body) => {
     const [, re, fn] = f.routes.find(([m, x]) => m === 'POST' && x.test(p));
     return fn({ body }, re.exec(p));
@@ -270,7 +292,15 @@ test('Start through the service and Run as a service answer when the gateway ans
     asked = 0;
     up = 1e9;
     const late = await post(make(600), '/api/gatewayhost/relay/start', { confirm: 'box2' });
-    assert.match(late.lines.at(-1), /^Relay does not answer on port 8197 yet: press Refresh in a moment$/);
+    // Its service is not active after the wait (killed from outside, or it exited): it does not come back by itself.
+    assert.match(late.lines.at(-1), /^Relay is stopped and does not answer on port 8197: press Start$/);
+    assert.ok(!late.lines.some((l) => /Refresh|yet/.test(l)), late.lines.join(' | '));
+    // A start still in progress (its service is active, the port does not answer yet) keeps the "yet" words.
+    live = 'active';
+    asked = 0;
+    const slow = await post(make(600), '/api/gatewayhost/relay/start', { confirm: 'box2' });
+    live = 'inactive';
+    assert.match(slow.lines.at(-1), /^Relay does not answer on port 8197 yet: press Refresh in a moment$/);
   } finally {
     await post(f, '/api/gatewayhost/relay/service', { on: false, confirm: 'box2' });
   }

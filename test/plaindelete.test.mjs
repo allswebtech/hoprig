@@ -11,7 +11,7 @@ import { sealed } from './seal.mjs';
 
 const { bypassAllows, plainDelete, projectFolders } = await import('../src/asking.mjs');
 const D = await import('./fixtures/deletes.mjs');
-const { SHARE, scaled } = await import('./plainjudge.mjs');
+const { SHARE, scaled, unit } = await import('./plainjudge.mjs');
 
 const HOME = '/home/alex';
 const WS = '/home/alex/Workspace';
@@ -389,24 +389,6 @@ test('the reader says no to what it does not know', () => {
   assert.equal(plainDelete(`rm -rf ${'a/'.repeat(997)}b`, IN), false, 'longer than 2,000 characters');
   assert.equal(plainDelete(`rm -rf ${'a/'.repeat(995)}b`, IN), true, 'just under');
 });
-
-// A unit of work to measure the computer by, in this process and at this moment (a CI runner is slower, and slower still
-// while other tests run beside it): what the reader does per character, over an ordinary line of 2,000 characters,
-// and 1,000 looks at a path that is not there (what the look does per target). About 6 ms on a desktop of 2026.
-function unit(dir) {
-  const t = performance.now();
-  const line = 'rm -rf dist/a b/c '.repeat(111);
-  let n = 0;
-  for (const c of line) n += /^[\p{L}\p{Nd}._\-/*?@+,=:%]$/u.test(c) ? 1 : 0;
-  for (let i = 0; i < 1000; i++) {
-    try {
-      fs.statSync(path.join(dir, `none${i}`));
-    } catch {
-      n++;
-    }
-  }
-  return n ? performance.now() - t : 0;
-}
 
 test('the reader is fast on any input: a 200 KB line and the worst shapes of 2,000 characters take well under ten units of work (50 ms on a desktop)', (t) => {
   // Its folders lie in the temporary folder and do not exist: on macOS /home is an automounter's folder, where every

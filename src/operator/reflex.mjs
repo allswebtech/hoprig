@@ -8,7 +8,7 @@
 // refusal of the same item as it is now (its rev) is written once, not on every tick.
 
 import { randomBytes } from 'node:crypto';
-import { resolveTia } from '../assistant/tia.mjs';
+import { resolveTia, tiaRaw } from '../assistant/tia.mjs';
 import { BUDGET_DEFAULTS, RULES, RULE_IDS, readOperator, ruleById, ruleFor, ruleOn } from './rules.mjs';
 import { TICK_LINE, mayEndFor, readDecide } from './decide-store.mjs';
 import { engineOwns } from '../mission/seam.mjs';
@@ -54,7 +54,7 @@ function cardWords(s) {
 export const DECIDE = 'decide';
 /** Who the owner reads as the doer of an act of this rule: Tia for a decision and for a rule that spends usage, Hoprig for a rule that needs no model. */
 const doerOf = (id) => (id === DECIDE || ruleById(id)?.cost !== 'none' ? 'Tia' : 'Hoprig');
-const decisionRule = (act, why = null) => ({ id: DECIDE, act, why, undo: act === 'switch' ? ruleById('limit').undo : null, noUndo: act === 'switch' ? null : act === 'hold' ? 'Lift the hold in Settings → Tia.' : 'It cannot be undone.', ...(act === 'hold' ? { noUndoWays: ['operator-page'] } : {}) });
+const decisionRule = (act, why = null) => ({ id: DECIDE, act, why, undo: act === 'switch' ? ruleById('limit').undo : null, noUndo: act === 'switch' ? null : act === 'hold' ? 'Lift the hold on the Operator page.' : 'It cannot be undone.', ...(act === 'hold' ? { noUndoWays: ['operator-page'] } : {}) });
 
 /**
  * A refusal of a rule's act: `code` names it (one line per item rev and code), `say: false` writes no line. `keep`: the
@@ -172,7 +172,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     const { session, to } = it.target;
     const acc = await accounts();
     if (acc?.autoSwitch?.enabled === true) throw refusal('auto', 'Auto mode is on and moves sessions at a limit by itself: Tia leaves it to Auto mode');
-    const tia = resolveTia(ctx.config().assistant, acc || { profiles: [] });
+    const tia = resolveTia(tiaRaw(ctx.config()), acc || { profiles: [] });
     if (!tia.allowed.includes(to)) throw refusal('allowed', `${to} is not a provider Tia may use (Settings → Tia). You decide this move yourself.`, true, [], ['tia-settings']);
     // A provider paid per use: her own switch_account asks the owner first unless her level is "Hands off"
     // (policy.mjs), so a rule of hers does not spend that money either.
@@ -195,7 +195,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     const acc = (await accounts()) || { profiles: [] };
     const pt = paidTyping(it, board, acc);
     if (!pt) return null;
-    const tia = resolveTia(ctx.config().assistant, acc);
+    const tia = resolveTia(tiaRaw(ctx.config()), acc);
     if (tia.level !== 'handsoff') throw refusal('paid', `${pt.what} costs money by use, and Tia types into such a session only at "Hands off" (Settings → Tia): it is yours`, true, [], ['tia-settings']);
     return { what: pt.what, cap: tia.dailyCapUsd, kind: 'type' };
   }
@@ -396,7 +396,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     });
     const frozen = d?.frozenUntil != null && t < d.frozenUntil;
     const anyOn = RULE_IDS.some((id) => s.rules[id]);
-    const said = !s.acts ? '"Tia acts by herself" is off: she follows none of her rules on her own and decides nothing by herself. Work you ask of her is not affected.'
+    const said = !s.acts ? '"Tia acts by herself" is off: she follows none of the Operator\'s rules on her own and decides nothing by herself. Work you ask of her is not affected.'
       : !s.tia ? 'Tia is turned off in Settings → Tia, so she does nothing by herself.'
         : frozen ? `The record of what Tia did could not be read, so she does nothing by herself until ${clock(d.frozenUntil, t)}.`
           : !anyOn ? 'Tia may act, but every rule is off, so she does nothing by herself.'

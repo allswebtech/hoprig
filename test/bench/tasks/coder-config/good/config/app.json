@@ -1,0 +1,6 @@
+{
+  "name": "mailer",
+  "timeout": 30,
+  "workers": 4,
+  "queue": "mail"
+}

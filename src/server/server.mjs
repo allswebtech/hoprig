@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { Readable, Writable } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import * as autoswitchModule from '../autoswitch.mjs';
+import { recentMoveLines } from '../router/moves.mjs';
 import { chooseDefault, folderProviders, lastProviderIn } from '../defaultprovider.mjs';
 import { EFFORTS, MODELS, PERMISSION_MODES, cleanSessionDefaults, loadConfig, saveConfig } from '../config.mjs';
 import { ALL, BYPASS, allAllowed, bypassAllowed, gateModes, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
@@ -86,7 +87,10 @@ import { addonsFeature } from '../addons/feature.mjs';
 import { reachableUrl } from '../addons/reach.mjs';
 import { accountsFeature } from './accounts.mjs';
 import { claudeLoginFeature, sameComputer } from './claudelogin.mjs';
+import { helloFeature } from './hello.mjs';
+import { phoneBase } from './phoneaddr.mjs';
 import { gatewayFeature } from '../gateway/index.mjs';
+import { hubprovFeature } from '../hubprov/feature.mjs';
 import { pcsetupFeature } from '../pcsetup/feature.mjs';
 import { newProjectFeature } from '../pcsetup/newprojectstart.mjs';
 import { skillhubFeature } from '../skillhub/feature.mjs';
@@ -94,6 +98,7 @@ import { learnFeature } from '../skillhub/learnfeature.mjs';
 import { fieldFeature } from '../field/feature.mjs';
 import { proposalsFeature } from '../skillhub/proposals.mjs';
 import { improveFeature } from '../assistant/improvefeature.mjs';
+import { WatchStore } from '../assistant/watches.mjs';
 import { workspaceFeature } from '../workspace/feature.mjs';
 import { leaveFeature } from '../workspace/leavefeature.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
@@ -110,6 +115,11 @@ import { findWorkUser, rootFacts, rootView, STAY_ROOT_KEY, stayRootChoice } from
 import { desktopFeature } from '../desktop/feature.mjs';
 import { localKey, removeDashboardFile, stateKey, writeDashboardFile } from './dashboardfile.mjs';
 import { createLoginLink, loginLinkStatus, qrRows, useLoginLink } from './loginlink.mjs';
+import { DeviceStore, deviceKeyOf, meStatus, platformOf } from './devices.mjs';
+import { devicesFeature } from './devicesfeature.mjs';
+import { installId } from './installid.mjs';
+import { recordHubActivity } from '../machines/tokenaudit.mjs';
+import { defaultHubLabel } from '../machines/hub.mjs';
 import { clientIp, forwardedVisitor, isHttps, originOk, requestHost, securityHeaders } from './security.mjs';
 import { notePassword, passwordProblem } from './strength.mjs';
 import { monacoManifest, resolveStatic, sendFile } from './static.mjs';
@@ -127,7 +137,14 @@ import { roomsFeature } from '../operator/rooms.mjs';
 import { providersFeature } from '../providers/feature.mjs';
 import { heldError, heldUntil } from '../operator/decide-store.mjs';
 import { asksAdapter } from '../operator/decide-asks.mjs';
+import { previewFeature } from '../preview/feature.mjs';
 import { shipFeature } from '../ship/feature.mjs';
+import { previewAddressFeature } from '../preview/addressfeature.mjs';
+import { previewProxyFeature } from '../preview/proxyfeature.mjs';
+import { previewScreenFeature } from '../preview/screenfeature.mjs';
+import { proxyStatus } from '../preview/adapter.mjs';
+import { checkFeature } from '../check/feature.mjs';
+import { previewsWanted } from '../addons/fixedlink.mjs';
 import { enabledToolIds } from '../codetools/index.mjs';
 import { assertHerToolBound, assertToolReady, toolFlags, toolFromRequest } from '../codetools/start.mjs';
 import { isToolSessionId, toolSessions } from '../codetools/stores.mjs';
@@ -217,6 +234,7 @@ export function createServer(opts = {}) {
   const backend = opts.backend || createBackend({ kind: first.backend || 'auto', socket: opts.tmuxSocket ?? first.tmuxSocket ?? '', configFile: opts.tmuxConfigFile || '' });
   const deck = new Deck({ backend, config: cfg, profiles: listProfiles, saveConfig, root: asRoot });
   const sessions = new SessionStore(path.join(stateDir(), 'web-sessions.json'));
+  const devices = new DeviceStore(path.join(stateDir(), 'devices.json')); // the phones signed in with a device key (devices.mjs)
   const limiter = new RateLimiter();
   const linkLimiter = new RateLimiter(); // sign-in links: their own count, which wrong passwords never fill
   const autoswitch = opts.autoswitch || autoswitchModule;
@@ -261,24 +279,47 @@ export function createServer(opts = {}) {
   // A request the server makes to itself for the owner (ctx.dispatch, Tia's tools) carries this mark; no request
   // from the network can, so it counts as the owner's own login and its own site.
   const INTERNAL = Symbol('hoprig.internal');
+  // The owner's own press: set only by the door, on the one request of an act whose card he confirmed (its address and body are the card's).
+  const OWNER = Symbol('hoprig.owner-press');
   const CARD = Symbol('hoprig.confirmed-card'); // the card of Tia's the owner confirmed, on a request its act makes
-  const authed = (req) => req[INTERNAL] === true || sessions.valid(parseCookies(req.headers.cookie)[COOKIE], passwordTag(), req.headers && req.headers.host);
+  // The phone a request's device key belongs to, or null. The key is a header only a program sets: not an ambient credential.
+  const deviceOf = (req) => {
+    const k = deviceKeyOf(req);
+    return k ? devices.find(k, passwordTag()) : null;
+  };
+  const authed = (req) => req[INTERNAL] === true || sessions.valid(parseCookies(req.headers.cookie)[COOKIE], passwordTag(), req.headers && req.headers.host) || deviceOf(req) !== null;
+  // The closed list of what a device key may not do (any method for the first group, POST only for the second). A request
+  // with a valid browser session is the person's own and is not held back.
+  const DEVICE_FORBIDDEN_ANY = /^\/api\/(pair|tokens|joins|links|gateways\/defined)(\/|$)/;
+  const DEVICE_FORBIDDEN_POST = /^\/api\/(login\/links|public-link|gatewayhost\/[^/]+\/public|devices\/[^/]+\/(revoke|rena[m]e)|settings\/password)(\/|$)/;
+  const deviceForbidden = (req) => {
+    if (req[INTERNAL] === true || deviceOf(req) === null) return false;
+    if (sessions.valid(parseCookies(req.headers.cookie)[COOKIE], passwordTag(), req.headers && req.headers.host)) return false;
+    let p;
+    try {
+      p = new URL(req.url, 'http://x').pathname;
+    } catch {
+      return false;
+    }
+    return DEVICE_FORBIDDEN_ANY.test(p) || (req.method === 'POST' && DEVICE_FORBIDDEN_POST.test(p) && p !== '/api/devices/self/signout');
+  };
   // What a feature gets (see the header). state() and readJson are declared further down; they are called later.
   const ctx = {
     deck, backend, config: cfg, saveConfig, authed,
+    devices, deviceOf, deviceTag: () => passwordTag(), // the phones signed in with a device key (devicesfeature.mjs)
     root: asRoot, // Hoprig runs as root here: no bypass permissions mode (bypassgate.mjs)
     // The loopback names the owner is signed in under here: a plain link to a gateway on this computer avoids them, as
     // a cookie goes to every port of its name (src/addons/gatewayhost.mjs, web/health.js plainHost).
     signedInHosts: () => sessions.hosts(passwordTag()).filter((x) => ['127.0.0.1', 'localhost', '[::1]'].includes(x)),
     state: () => state(),
-    originOk: (req) => req[INTERNAL] === true || originOk(req, proxyOpts()),
+    originOk: (req) => req[INTERNAL] === true || deviceOf(req) !== null || originOk(req, proxyOpts()),
     // Who sent a request: 'self' (ctx.dispatch, Tia's door), 'computer' (another dashboard's bearer token) or 'page'.
-    caller: (req) => (req[INTERNAL] === true ? 'self' : trusted(req) ? 'computer' : 'page'),
+    caller: (req) => (req[INTERNAL] === true ? (req[OWNER] === true ? 'page' : 'self') : trusted(req) ? 'computer' : 'page'),
     // Run `method path` with a JSON `body` through the very same handling a page request gets (features, routes,
     // validators, the relay to another computer at /m/<name>/…) on the owner's behalf. Resolves { status, json }.
     // ONLY Tia's door (src/assistant/door.mjs: an allowlist of routes) may call it — no other feature: it acts as the
     // owner on any route. A test (test/assistant/door.test.mjs) checks the source for other callers.
-    dispatch: (method, url, body) => dispatch(method, url, body),
+    dispatch: (method, url, body, as) => dispatch(method, url, body, as),
     // Where THIS server listens ({ address, port } once listening, else null): a feature that tells a program of its own
     // where the dashboard is (Tia's MCP server) takes it from here, never from a default port another dashboard may hold.
     listening: () => {
@@ -330,7 +371,10 @@ export function createServer(opts = {}) {
   // ---- the features: one line each ----
   const machines = machinesFeature(ctx, opts.machines);
   const gateway = gatewayFeature(ctx, { hub: machines.machines.hub, ...opts.gateway });
+  const hubprov = hubprovFeature(ctx, { machines: machines.machines, ...opts.hubprov });
   const chat = chatFeature(ctx, opts.chat);
+  // The owner's watches: ONE store, Tia's watch_work writes it and the operator's attention loop evaluates it and tells him.
+  const watches = (opts.operator && opts.operator.watches) || new WatchStore({ notify: (text) => ctx.notify({ force: true, status: 'waiting', session: 'tia', title: 'Hoprig', message: text }) });
   // "Use other providers": a Lead chat's one tool. Work's runs and these parts share the computer's slots.
   let work = null;
   const parts = partDoor({ chat, config: cfg, readJson: (req) => readJson(req), aloneRunning: () => (work && work.sched && work.sched.running ? work.sched.running() : 0), ...opts.parts });
@@ -341,18 +385,24 @@ export function createServer(opts = {}) {
   work = workFeature(ctx, { chat, learn, hub: machines.machines.hub, door, othersRunning: () => parts.running(), ...opts.work });
   // Each computer's room for new work (src/operator/rooms.mjs): read on his look; by itself only with his switch.
   const rooms = roomsFeature(ctx, { hub: machines.machines.hub, running: () => (work.sched && work.sched.running ? work.sched.running() : 0), machine: () => features.find((f) => f.name === 'operator')?.machine(), changed: () => features.find((f) => f.name === 'operator')?.forget(), undone: () => features.find((f) => f.name === 'operator')?.elsewhereUndone(), ...opts.rooms });
+  const previewProxy = previewProxyFeature(ctx, { wanted: previewsWanted, status: proxyStatus(() => features.find((f) => f.name === 'preview')?.previews), ...opts.previewProxy });
+  const previewScreen = previewScreenFeature(ctx, { emulator: () => features.find((f) => f.name === 'preview')?.emu?.emulator, ...opts.previewScreen });
+  const previewAddress = previewAddressFeature(ctx, opts.previewAddress, { proxy: previewProxy, runner: () => features.find((f) => f.name === 'preview')?.previews });
   const features = [
     work.boxTool, // a mission session's tool token (src/mission/boxtool.mjs): its one route, and refused everywhere else; first, before any feature that takes a bearer as its own
     work.tokens, // a Work token (another program, src/work/tokenfeature.mjs): answered here and nowhere else; first, before any other door
+    helloFeature(ctx), // GET /api/hello: "are you Hoprig?" for the phone app, before any sign-in; says only what the design allows (src/server/hello.mjs)
     bypassFeature(ctx, { chat, ...opts.bypass }), // Settings → Allow bypass permissions mode; first: its one-time step at the start comes before any session starts
     moveFeature(ctx, opts.move), // Settings → Runs as root: move Hoprig to an ordinary user, as a job, from this server's own page only
     handsOffFeature(ctx, opts.handsOff), // Hands-off: the project's and the session's switch, the project's note
     herRightsFeature(ctx, opts.herrights), // Settings → Tia: the owner's choice of Tia's administrator-rights level (off, ask, full), per computer
     herSigninFeature(ctx, opts.hersignin), // Settings → Tia: the owner's choice of which credentials file signs her sessions in to the git server
-    assistantFeature(ctx, { hub: machines.machines.hub, chat, ...opts.assistant }), // Tia; first, so her own token is checked before the machines gate
+    assistantFeature(ctx, { hub: machines.machines.hub, chat, watches, ...opts.assistant }), // Tia; first, so her own token is checked before the machines gate
     parts, // a Lead chat's part token (src/models/partdoor.mjs): answered here only, before the machines gate
     gateway, // /gateway/…: a gateway shared with a gateway key (before the machines gate, which takes any bearer as its own)
+    hubprov, // the hub's providers on the owner's other computers: /hubp (the relay) and /hub/p (a session's address), before the machines gate for the same reason
     machines, // other computers: relay, pairing, bearer tokens
+    devicesFeature(ctx), // Settings → Phones: the phones signed in with a device key, one sign-out each (the sign-in itself is public, in handle())
     healthFeature(ctx, { own: () => rooms.own(), ...opts.health }), // GET /api/health: this computer's checks, versions, service, load, memory and disks (a hub reads it with its token)
     editorFeature(ctx, opts.editor), // the code editor's files and git under /api/code/ (another computer's token too); removes VS Code Server's leftovers once
     automationFeature(ctx, { tick: opts.watch !== false, chat, work: () => work.sched, ...opts.automation }), // queue, schedules (also of chats and runs that end by themselves), restore, retry, updates, idle care
@@ -383,9 +433,14 @@ export function createServer(opts = {}) {
       stop: async (name) => { await sessionOr404(name); await backend.kill(name); },
       nudge: async (name, text) => { await sessionOr404(name); await deck.sendToTool(name, text, { enter: true }); }, // only while the coding tool is in front (typing.mjs)
       start: (o) => { const a = features.find((f) => f.name === 'automation')?.automation; if (!a) throw new HttpError(503, 'automations are not running'); return a.deck.start(o); }, // a rule reopens a session whose coding tool died: the very start a restart makes
-    }, asks: asksAdapter({ chat }), rooms: () => rooms.keeper.view(), work: () => work.looks, ...opts.operator }),
+    }, asks: asksAdapter({ chat }), rooms: () => rooms.keeper.view(), work: () => work.looks, watches, ...opts.operator }),
     rooms, // GET /api/operator/rooms: each computer's room for new work; the switch "Look at my other computers too"
+    previewFeature(ctx, { madeShell: (id, name) => chat.madeShell(id, name), ...opts.preview }), // the Preview button: start a project's website or app in a terminal, say when it answers, stop it (docs/PREVIEW.md)
+    checkFeature(ctx, { chat, previews: () => features.find((f) => f.name === 'preview')?.adapter, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
     shipFeature(ctx, { chat, assistant: () => features.find((f) => f.name === 'assistant'), ...opts.ship }), // Work → Go live: put finished task branches together, check them, go live on the owner's tap
+    previewProxy, // Preview: the private proxy that shows a project's dev server to the signed-in owner only (its own listener, never the dashboard's)
+    previewAddress, // Preview: the address of a preview follows how the owner opened Hoprig (this computer, his own domain, a random address): the rest goes through the private proxy
+    previewScreen, // Preview: a device's screen inside Hoprig, its socket /api/preview/<id>/screen (after the machines gate: the hub's relay of it carries a token)
   ];
   const trusted = (req) => features.some((f) => f.trusted && f.trusted(req));
 
@@ -431,6 +486,12 @@ export function createServer(opts = {}) {
   const pickProfile = (name, tool = 'claude') => {
     const p = name === AUTO.name ? (autoOn() && tool === 'claude' ? { name: AUTO.name, env: {} } : null) : v.profile(name);
     if (p) assertServes(p, tool);
+    // A hub's provider while the hub cannot be reached (src/hubprov): Auto mode starts on the next provider of this
+    // computer; without it the start says so, in words, instead of failing inside the coding tool.
+    if (p && p.hub && p.hubOffline && !p.signinHere) {
+      if (autoOn() && tool === 'claude') return { name: AUTO.name, env: {} };
+      throw new HttpError(409, `Your hub ${p.hubLabel || ''} is offline: ${listProfiles().some((x) => !x.hub) ? 'pick another provider.' : 'this computer has no provider of its own.'}`.replace('hub  ', 'hub '));
+    }
     return p;
   };
 
@@ -472,7 +533,8 @@ export function createServer(opts = {}) {
       const mine = list.filter((c) => c.profile && (c.profile.name === p.name || (c.autoOn && c.autoOn.name === p.name)));
       const fromRun = mine.find((c) => c.usage);
       const ru = routerUsage[p.name];
-      const l = limited[p.name];
+      // A hub row carries the hub's own mark (src/hubprov): the same reset time here.
+      const l = limited[p.name] || (p.hub && p.limited ? { until: p.limited.until, reason: p.limited.reason, exact: true } : null);
       return {
         ...publicProfile(p),
         // signedIn, plan, usageReported for providers that sign in (routerstate.mjs: providerFacts; read from files).
@@ -563,6 +625,10 @@ export function createServer(opts = {}) {
         publicUrl: s.publicUrl || '',
       },
       autoSwitch: autoswitch.getAutoSwitch(),
+      // Why the provider a new piece of work would get was chosen: one sentence for the Providers page (empty with no order).
+      autoWhy: typeof autoswitch.autoWhy === 'function' ? autoswitch.autoWhy() : null,
+      // What the last moves of the day cost, in plain words (src/router/moves.mjs): at most three, newest first.
+      autoMoves: recentMoveLines({ arrow: ' to ', max: 3 }),
       backend: { kind: backend.kind, capabilities: backend.capabilities || {} },
       network: (() => {
         const a = server.address();
@@ -1130,7 +1196,12 @@ export function createServer(opts = {}) {
       const pub = reachableUrl(cfg());
       const host = requestHost(req, proxyOpts());
       const own = host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null;
-      let base = pub || own;
+      if (b.for !== undefined && b.for !== 'phone') throw bad('for must be "phone"');
+      // A code for the Hoprig app on a phone: the address a phone can reach (src/server/phoneaddr.mjs), never this
+      // page's own address (127.0.0.1 is no use to a phone); nothing to offer is a 409 the sheet answers with the ways.
+      const phone = b.for === 'phone' && b.base === undefined ? phoneBase({ publicUrl: pub, listen: server.listening ? server.address() : null, interfaces: opts.interfaces }) : null;
+      if (b.for === 'phone' && b.base === undefined && !phone) throw Object.assign(new HttpError(409, 'Your phone cannot reach this computer yet. Choose how: this Wi-Fi, from anywhere, or your own domain.'), { details: { code: 'phone-address' } });
+      let base = phone ? phone.base : pub || own;
       // { base }: a link for another address this dashboard is reached at (the public link's, the hub's), and only
       // one it knows: this page's own, the configured public address, or an allowed origin (a running public link
       // adds its own there).
@@ -1151,7 +1222,8 @@ export function createServer(opts = {}) {
       if (!base) throw Object.assign(bad('this page\'s address is not known here: set it in Settings → Notifications → This page\'s address'), { details: { code: 'notify-address' } });
       const link = createLoginLink({ baseUrl: base, minutes: 15 });
       const hostname = new URL(link.url).hostname;
-      return { ...link, qr: qrRows(link.url), local: /^(127\.|localhost$|\[?::1\]?$)/.test(hostname) };
+      const local = /^(127\.|localhost$|\[?::1\]?$)/.test(hostname);
+      return { ...link, qr: qrRows(link.url), local, ...(b.for === 'phone' ? { base, reach: phone ? phone.reach : new URL(base).protocol === 'https:' ? 'anywhere' : 'wifi' } : {}) };
     }],
     ['GET', /^\/api\/login\/links\/([0-9a-f]{12})$/, async (req, m) => ({ status: loginLinkStatus(m[1]) })],
     ['POST', /^\/api\/logout$/, async (req, m, q, res) => {
@@ -1205,15 +1277,49 @@ export function createServer(opts = {}) {
     }
     const b = await readJson(req);
     linkLimiter.fail(ip, lim);
-    if (!useLoginLink(b.token)) return send(res, 401, { error: 'This sign-in code was used already or is too old. On the computer, press Show a sign-in code again.' });
+    if (!useLoginLink(b.token)) return send(res, 401, { error: 'This sign-in code was used already or is too old. On the computer, press Connect a phone again.' });
     linkLimiter.succeed(ip, lim);
     return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(sessions.create(passwordTag()), { secure: isHttps(req, proxyOpts()) }) });
+  }
+
+  /**
+   * A phone signs in: { link | password, name, platform } → { key, device, computer }. The password is checked and counted
+   * as the login's (one visitor's five tries and the overall cap), a one-time code as the sign-in link's (a count of its
+   * own, never the overall cap). It sets no cookie. The key is in this answer only: never stored, logged or listed.
+   */
+  async function deviceSignin(req, res) {
+    const b = await readJson(req);
+    const byLink = typeof b.link === 'string';
+    const byPassword = typeof b.password === 'string';
+    if (byLink === byPassword) return send(res, 400, { error: 'send a sign-in code or the password', code: 'bad-request' });
+    const { ip, lim } = visitorFor(req);
+    const guard = byLink ? linkLimiter : limiter;
+    const where = byLink ? { overall: false } : lim;
+    const wait = guard.retryAfter(ip, where);
+    if (wait > 0) {
+      return send(res, 429, { error: `Too many tries. Wait ${Math.ceil(wait / 60000)} min.`, code: 'rate' }, { 'Retry-After': String(Math.ceil(wait / 1000)) });
+    }
+    guard.fail(ip, where); // counted before the slow password check, as for the login
+    if (byLink) {
+      if (!useLoginLink(b.link)) return send(res, 401, { error: 'This sign-in code was used already or is too old.', code: 'bad-link' });
+    } else {
+      const hash = cfg().server.passwordHash;
+      if (b.password.length > 1024 || !(await verifyPassword(b.password, hash))) return send(res, 401, { error: 'Wrong password.', code: 'bad-password' });
+      notePassword(b.password, hash);
+    }
+    guard.succeed(ip, where);
+    const { key, device } = devices.create({ name: b.name, platform: platformOf(b.platform), tag: passwordTag() });
+    recordHubActivity(`${device.name} signed in`);
+    return send(res, 200, { key, device: { id: device.id, name: device.name }, computer: { id: installId(), name: defaultHubLabel(), version: VERSION } });
   }
 
   async function handle(req, res) {
     for (const [k, val] of Object.entries(securityHeaders(requestHost(req, proxyOpts())))) res.setHeader(k, val);
     // For process managers and hosting panels: no login, and it says nothing but that the server answers.
     if (/^\/healthz(\?|$)/.test(req.url) && (req.method === 'GET' || req.method === 'HEAD')) return res.writeHead(200, { 'Content-Type': 'text/plain' }).end(req.method === 'HEAD' ? undefined : 'ok');
+    // A phone's key never does what only the person's own browser may: it hands out no code, link, token or public address,
+    // and ends no other phone. Checked before any feature, as a Cookie header alone must not open them.
+    if (deviceForbidden(req)) return send(res, 403, { error: 'A phone cannot do this. Use the dashboard in a browser.', code: 'device-forbidden' });
     for (const f of features) if (f.handle && (await f.handle(req, res))) return;
     // A bearer token from another dashboard is not an ambient browser credential: no cookie, no Origin check.
     const viaToken = trusted(req) || req[INTERNAL] === true;
@@ -1225,11 +1331,19 @@ export function createServer(opts = {}) {
     }
     const p = url.pathname;
     const method = req.method;
-    if (method !== 'GET' && method !== 'HEAD' && !viaToken && !originOk(req, proxyOpts())) return send(res, 403, { error: 'cross-site request refused' });
+    // A phone's sign-in has no Origin (the app is no page) and needs none: the answer holds a key only the sender reads, and
+    // what it takes (the password or a one-time code) a page of another site does not have.
+    if (p === '/api/devices/signin' && method === 'POST') return deviceSignin(req, res);
+    // A device key is a header a page of another site cannot set, as a computer's token: no Origin check for it.
+    const viaDevice = method !== 'GET' && method !== 'HEAD' && deviceOf(req) !== null;
+    if (method !== 'GET' && method !== 'HEAD' && !viaToken && !viaDevice && !originOk(req, proxyOpts())) return send(res, 403, { error: 'cross-site request refused' });
 
     if (p === '/api/login' && method === 'POST') return login(req, res);
     if (p === '/api/login/link' && method === 'POST') return loginByLink(req, res);
-    if (p === '/api/me' && method === 'GET') return send(res, 200, { authed: authed(req) });
+    if (p === '/api/me' && method === 'GET') {
+      const ok = authed(req);
+      return send(res, meStatus(ok, req), { authed: ok });
+    }
     // What set-up and doctor ask the running dashboard: its version, where it really listens, and the sessions in its
     // built-in terminals (they end with it; tmux sessions do not). Only from this computer, with the key of the
     // dashboard file only this user can read; anything else is told nothing.
@@ -1273,7 +1387,7 @@ export function createServer(opts = {}) {
   }
 
   /** ctx.dispatch: one in-process request through handle(), answered into memory. */
-  function dispatch(method, url, body) {
+  function dispatch(method, url, body, as) {
     return new Promise((resolve) => {
       const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
       const req = Readable.from(data ? [data] : []);
@@ -1283,6 +1397,7 @@ export function createServer(opts = {}) {
         socket: { remoteAddress: '127.0.0.1' },
       });
       req[INTERNAL] = true;
+      if (as && as.owner === true) req[OWNER] = true;
       const card = confirmedCard();
       if (card) req[CARD] = card;
       const chunks = [];

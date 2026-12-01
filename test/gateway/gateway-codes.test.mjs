@@ -57,7 +57,7 @@ test('sharing a gateway: no provider here sends gateway-no-provider; a key while
   let r = await call('/api/gateways/trouteai/share', { on: true });
   assert.equal(r.status, 409);
   assert.equal(r.json.code, 'gateway-no-provider');
-  assert.match(r.json.error, /Providers → TRouteAI/);
+  assert.match(r.json.error, /Gateways on your computers/);
   r = await call('/api/gateways/trouteai/keys', { name: 'laptop' });
   assert.equal(r.status, 409);
   assert.equal(r.json.code, 'gateway-not-shared');
@@ -66,7 +66,8 @@ test('sharing a gateway: no provider here sends gateway-no-provider; a key while
 test('a gateway its service runs is not stopped by a signal: the answer carries gateway-service (read from the source)', () => {
   // Reaching it needs a service of the computer (systemd, launchd): not made in a test.
   const src = fs.readFileSync(new URL('../../src/addons/localgateway.mjs', import.meta.url), 'utf8');
-  assert.match(src, /stop it under Health → Gateways, which stops its service`, code: 'gateway-service' \}/);
+  assert.match(src, /stop it under Health → Gateways, which stops its service`, code: 'gateway-service' \}/, 'a gateway the owner defined: Health');
+  assert.match(src, /stop it on its own page \(Providers → \$\{title\} → Manage → Stop\), which stops its service`, code: 'gateway-service-own' \}/, 'the shipped one: its own page');
   const routes = fs.readFileSync(new URL('../../src/addons/gatewayroutes.mjs', import.meta.url), 'utf8');
   assert.match(routes, /stopped\.code \? \{ details: \{ code: stopped\.code \} \} : \{\}/, 'the remove route passes the code on');
 });

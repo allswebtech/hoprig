@@ -95,6 +95,7 @@ fi
 tail -n 40 "$OUT/install.log"
 export PATH
 say "node: $(node --version 2>&1), hoprig: $(hoprig --version 2>&1 | head -1)"
+[ "$(uname -s)" = Linux ] && { git --version >/dev/null 2>&1 || { say "git: not found after the install"; exit 1; }; }
 command -v hoprig >/dev/null 2>&1 || { say "hoprig command: not found after the install"; exit 1; }
 
 if [ "$MODE" = serve ]; then

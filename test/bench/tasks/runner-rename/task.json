@@ -1,0 +1,7 @@
+{
+  "id": "runner-rename",
+  "kind": "runner",
+  "brief": "Rename the function fetchUser to loadUser everywhere in src/ (its definition and every use), so that the check spec/users.spec.mjs passes. Change nothing else.",
+  "may": ["src/users.mjs", "src/report.mjs", "src/admin.mjs"],
+  "specs": ["spec/users.spec.mjs"]
+}
