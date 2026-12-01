@@ -3,6 +3,7 @@
 // router keeps of the answer. The read sends no request of its own (fetch is never called). A run leaves no trace, is
 // ended after its time, and at most three run at once. One read in flight, a 30 second share, the page's own press only.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -190,19 +191,30 @@ test('at most three runs at once', async () => {
   for (const n of ['s1', 's2', 's3', 's4', 's5']) P.deleteProfile(n);
 });
 
-test('a run that does not answer is ended with its whole process group and reported as no answer', async () => {
+test('a run that does not answer is ended with its whole process group and reported as no answer', async (tt) => {
   P.writeProfile('stuck', { label: 'Stuck', env: { CLAUDE_CODE_OAUTH_TOKEN: 'made-up-key-hang' } });
+  tt.after(() => P.deleteProfile('stuck')); // a later read of every account must not meet it
+  // On Windows the tree is ended by taskkill, which the runner traps: a stand-in of the test's own plays it. It ends
+  // the process it is given and, only when asked for the tree (/T), the one child of the run that the test made.
+  const asked = [];
+  const kidOf = () => Number(fs.readFileSync(path.join(marks, 'stuck.json.kid'), 'utf8'));
+  const spawnImpl = (cmd, args, opts) => {
+    if (cmd !== 'taskkill') return spawn(cmd, args, opts);
+    asked.push(args);
+    const pids = [Number(args[args.indexOf('/PID') + 1]), ...(args.includes('/T') ? [kidOf()] : [])];
+    return spawn(process.execPath, ['-e', `for (const p of ${JSON.stringify(pids)}) { try { process.kill(p); } catch {} }`], { stdio: 'ignore' });
+  };
   t += 100_000;
-  const r = await reader({ limitMs: 1500 }).read({ name: 'stuck' });
+  const r = await reader({ limitMs: 1500, spawnImpl }).read({ name: 'stuck' });
   assert.equal(r.results[0].ok, false);
   assert.match(r.results[0].error, /did not answer/);
   const m = marked('stuck');
-  const kid = Number(fs.readFileSync(path.join(marks, 'stuck.json.kid'), 'utf8'));
+  const kid = kidOf();
   await new Promise((x) => setTimeout(x, 2500));
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   assert.equal(alive(m.pid), false);
   assert.equal(alive(kid), false, 'the child of the run is ended too');
-  P.deleteProfile('stuck');
+  assert.equal(asked.length, process.platform === 'win32' ? 1 : 0, 'taskkill is asked only on Windows');
 });
 
 test('on Windows the run is ended as a tree and its slot is freed only after that', async () => {
@@ -214,7 +226,7 @@ test('on Windows the run is ended as a tree and its slot is freed only after tha
     calls.push([cmd, args]);
     const c = new EventEmitter();
     c.pid = 4242;
-    c.kill = () => true;
+    c.kill = () => (setImmediate(() => c.emit('exit', null)), true); // as on Windows: the shim ends at once
     if (cmd === 'taskkill') setTimeout(() => { freed = true; c.emit('exit', 0); }, 150);
     return c;
   };
@@ -348,9 +360,11 @@ test('what a read keeps is in files: a process made separately sees the figures,
   t += 100_000;
   await reader().read();
   const { execFileSync } = await import('node:child_process');
+  const { pathToFileURL } = await import('node:url');
   const here = path.resolve(import.meta.dirname, '..', '..', 'src');
-  const script = `const RS = await import(${JSON.stringify(path.join(here, 'routerstate.mjs'))});
-const AS = await import(${JSON.stringify(path.join(here, 'autoswitch.mjs'))});
+  const url = (name) => JSON.stringify(pathToFileURL(path.join(here, name)).href); // a path given to import is a file URL
+  const script = `const RS = await import(${url('routerstate.mjs')});
+const AS = await import(${url('autoswitch.mjs')});
 const u = RS.profileUsage(Date.now());
 console.log(JSON.stringify({ good: u.good && u.good.fiveHour && u.good.fiveHour.pct, limited: u.limited && u.limited.status, refused: Boolean(RS.refusedOf('revoked')), mark: Boolean(AS.limitedProfiles().limited) }));`;
   const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env: process.env, encoding: 'utf8' }));
@@ -384,12 +398,16 @@ test('one run is ended after 25 seconds: eight accounts, three at a time, stay u
 });
 
 test('the dashboard stopping during a read ends the run and its pass-through', async () => {
-  const { spawn } = await import('node:child_process');
   P.writeProfile('closing', { label: 'Closing', env: { CLAUDE_CODE_OAUTH_TOKEN: 'made-up-key-good' } });
   let kid = null;
   let served = null;
+  const asked = [];
   const spawnImpl = (cmd, args, opts) => {
-    kid = spawn('sleep', ['60'], { ...opts, stdio: 'ignore' }); // a run that never ends by itself
+    if (cmd === 'taskkill') { // on Windows: the runner traps the real one; the product's own kill below ends the run
+      asked.push(args);
+      return spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
+    }
+    kid = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { ...opts, stdio: 'ignore' }); // a run that never ends by itself
     return kid;
   };
   const probe = async () => { served = await serveProbe(); return served; };
@@ -404,6 +422,7 @@ test('the dashboard stopping during a read ends the run and its pass-through', a
   f.close();
   for (let i = 0; i < 50 && alive(kid.pid); i++) await new Promise((x) => setTimeout(x, 50));
   assert.equal(alive(kid.pid), false, 'the run was ended with the dashboard');
+  assert.deepEqual(asked, process.platform === 'win32' ? [['/PID', String(kid.pid), '/T', '/F']] : [], 'on Windows as a tree');
   await reading;
   const gone = await new Promise((res) => http.get(served.url, () => res(false)).on('error', () => res(true)));
   assert.equal(gone, true, 'the pass-through is closed');

@@ -5,14 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { MCP_TOOLS, MCP_TOOLS_JSON } from '../../src/assistant/tools.mjs';
 import { serveMcp } from '../../src/assistant/mcp.mjs';
 import { Skills } from '../../src/assistant/skills.mjs';
 
-const BUILTIN = fileURL('../../skills');
-function fileURL(p) {
-  return new URL(p, import.meta.url).pathname;
-}
+const BUILTIN = fileURLToPath(new URL('../../skills', import.meta.url));
 
 test('the procedures index of her first turn is short: a name and one clause each', () => {
   const index = new Skills({ dirs: [{ dir: BUILTIN, source: 'built-in' }] }).index();

@@ -89,8 +89,8 @@ function snapshot(root) {
 }
 
 test('a real dashboard start, three ticks and three Operator looks with every switch absent: no request to another computer, no new file of the rooms', { timeout: 60_000 }, async (t) => {
-  let other = 0;
-  const box3 = await miniDashboard({ createMachines, opts: { claudeVersion: async () => null }, answers: { '/api/health': figures }, onRequest: () => other++ }).listen();
+  const other = []; // each request box3 was asked, by method and address, so a failure names its asker
+  const box3 = await miniDashboard({ createMachines, opts: { claudeVersion: async () => null }, answers: { '/api/health': figures }, onRequest: (q) => other.push(`${q.method} ${q.url}`) }).listen();
   t.after(() => box3.close());
   const { token: t3 } = createToken('hub3');
   putMachine({ name: 'box3', label: 'Box 3', via: 'url', url: box3.base, token: t3, tokenId: null, added: 1 });
@@ -117,7 +117,9 @@ test('a real dashboard start, three ticks and three Operator looks with every sw
     offset += 15_000;
   }
   await new Promise((r) => setTimeout(r, 300));
-  assert.equal(other, 0, 'no request to another computer with every switch absent');
+  // The hub's provider list goes to each linked computer every 5 seconds by its own feature (test/hubprov), not by the
+  // rooms or the Operator: on a slow computer the test lasts long enough to see one.
+  assert.deepEqual(other.filter((r) => r !== 'POST /api/hubprov/push'), [], 'no request to another computer with every switch absent');
   const after = snapshot(box.root);
   const added = Object.keys(after).filter((k) => !(k in before));
   assert.deepEqual(added.filter((f) => !/^state\/operator\/(looks|dismissed)\.json$/.test(f)), [], `no new file: ${added}`);
