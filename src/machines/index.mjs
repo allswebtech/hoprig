@@ -53,6 +53,7 @@ import { joinLine, parseJoinLine } from './joinline.mjs';
 import { label as cleanLabel, machineName, tokenName } from './names.mjs';
 import { claimCode, codeStatus, createCode, machineInfo } from './pairing.mjs';
 import { OWNER_PAGE_HEADER, SELF_HEADER, errorBody, relayHttp, relayUpgrade, rejectUpgrade } from './relay.mjs';
+import { SCREEN_PATH } from '../preview/screenwire.mjs';
 import { getMachine } from './store.mjs';
 import { keyAdder } from './keyadd.mjs';
 import { Forwards, fromThisComputer } from './forward.mjs';
@@ -508,7 +509,8 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
           rejectUpgrade(socket, refused.status, refused.status === 401 ? 'Unauthorized' : 'Forbidden', JSON.stringify(refused.body));
           return true;
         }
-        if (p !== '/ws/term') {
+        // A terminal, or a device's screen of a preview (src/preview/screenfeature.mjs takes it from here).
+        if (p !== '/ws/term' && !SCREEN_PATH.test(p)) {
           rejectUpgrade(socket, 403, 'Forbidden');
           return true;
         }
@@ -518,7 +520,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       if (p === '/api/link') return links.upgrade(req, socket, head);
       const mm = /^\/m\/([^/]+)(\/.*)?$/.exec(p);
       if (!mm) return false;
-      if (mm[2] !== '/ws/term' || !machineName(mm[1])) {
+      if ((mm[2] !== '/ws/term' && !SCREEN_PATH.test(mm[2] || '')) || !machineName(mm[1])) {
         rejectUpgrade(socket, 404, 'Not Found');
         return true;
       }
@@ -537,7 +539,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       }
       try {
         const ep = await hub.endpoint(m);
-        await relayUpgrade(req, socket, head, ep, { machine: m.label || m.name, path: `/ws/term${url.search}`, token: m.token });
+        await relayUpgrade(req, socket, head, ep, { machine: m.label || m.name, path: `${mm[2]}${url.search}`, token: m.token });
       } catch (e) {
         const { status, body } = errorBody(m.label || m.name, e);
         rejectUpgrade(socket, status, 'Bad Gateway', JSON.stringify(body));

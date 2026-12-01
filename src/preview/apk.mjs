@@ -32,6 +32,24 @@ export const COMMAND = ['flutter', 'build', 'apk', '--debug'];
 export const NO_DAEMON = ['-Dorg.gradle.daemon=false', '-Dkotlin.compiler.execution.strategy=in-process'];
 export const buildEnv = (env = process.env) => ({ GRADLE_OPTS: [env.GRADLE_OPTS, ...NO_DAEMON].filter((w) => w && String(w).trim()).join(' ') });
 const TAIL = 40;
+
+/** The Java home PC setup finds (JAVA_HOME, PATH, Android Studio's own jbr, a JDK of the system), or null. */
+export async function foundJavaHome() {
+  if (process.platform === 'win32') return null;
+  try {
+    const [{ sysFacts }, { findJava }] = await Promise.all([import('../pcsetup/detect.mjs'), import('../pcsetup/java.mjs')]);
+    const j = await findJava(await sysFacts());
+    return j.state === 'ok' ? j.home || null : null;
+  } catch {
+    return null;
+  }
+}
+/** The JAVA_HOME an Android build gets beside `env` (this build and the emulator's app run): the Java `java()` finds,
+ *  so a dashboard started without JAVA_HOME (a service, a desktop start) still builds; one JAVA_HOME names is kept. */
+export async function javaEnv(env, java = foundJavaHome) {
+  const home = await java().catch(() => null);
+  return home && home !== env.JAVA_HOME ? { JAVA_HOME: home } : {};
+}
 const ID_RE = /^[0-9a-f]{12}$/;
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
@@ -57,8 +75,9 @@ export function progressLine(lines) {
   return '';
 }
 
-/** o: { backend, madeShell(chat, name), env(), every (ms), now(), find(dir) (the words, or null), buildMinutes } */
-export function makeApk({ backend, madeShell = () => {}, env = () => process.env, every = 1000, now = Date.now, find = null, buildMinutes = BUILD_MINUTES } = {}) {
+/** o: { backend, madeShell(chat, name), env(), java() (a Java home, or null), every (ms), now(), find(dir) (the words, or
+ *  null), buildMinutes } */
+export function makeApk({ backend, madeShell = () => {}, env = () => process.env, java = foundJavaHome, every = 1000, now = Date.now, find = null, buildMinutes = BUILD_MINUTES } = {}) {
   const jobs = new Map(); // id → { id, dir, shell, termId, mark, startedAt, state, line, why, tail, timer }
 
   // The words of the build: a Flutter app that builds for Android. null: not one.
@@ -177,7 +196,8 @@ export function makeApk({ backend, madeShell = () => {}, env = () => process.env
     if (was) await backend.kill(was.shell).catch(() => {});
     jobs.delete(id);
     remove(id); // a new build replaces the last one: the link gives the newest
-    const { mark, line, group } = launchLine(`apk-${id}`, argv, { ...buildEnv(env()), ...ownTemp(`apk-${id}`) }, env(), { group: true });
+    const e = env();
+    const { mark, line, group } = launchLine(`apk-${id}`, argv, { ...buildEnv(e), ...(await javaEnv(e, java)), ...ownTemp(`apk-${id}`) }, e, { group: true });
     const name = await freeName(backend, `apk-${id.slice(0, 6)}`);
     let made;
     try {

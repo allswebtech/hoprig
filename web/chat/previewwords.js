@@ -167,9 +167,12 @@ export const PANE_MIN_WIDTH = 900;
 /**
  * What the pane shows for the state `s` (GET /api/preview): 'frame' (the site), 'refused' (its own headers say no),
  * 'temporary' (a temporary address: its sign-in does not reach a frame), 'wait' (starting, or its address is being
- * made) or 'gone' (it stopped or failed: the sheet's words).
+ * made) or 'gone' (it stopped or failed: the sheet's words); 'screen' for a device preview while its device is there
+ * (the viewer, devicescreen.js, says the device's own state words).
  */
 export function paneShows(s) {
+  // A device of the project runs (the Android emulator: `screen` in the state) and no website of it shows: its screen.
+  if (s && s.screen && s.screen.state !== 'off' && !(s.state === 'running' && s.open)) return 'screen';
   if (!s || s.state === 'starting') return 'wait';
   if (s.state !== 'running') return 'gone';
   if (!s.open) return 'wait';
@@ -189,3 +192,74 @@ export function fitFrame(width, w, hgt) {
   const scale = W ? Math.min(1, W / width) : 1;
   return { box: [Math.round(width * scale), H], frame: [width, Math.round(H / scale)], scale };
 }
+
+// The Android emulator (design B, ADDENDUM 2, parts 2 to 4): its set-up on a press, the app on it through
+// `flutter run -d <emulator>`, its Reload (r) and Restart (R) said at the tool's own line.
+export const EMU_RELOAD = 'Reload';
+export const EMU_RESTART = 'Restart';
+export const EMU_STOP = 'Stop';
+export const EMU_AGAIN = 'Start again';
+export const EMU_WEB = 'Open the Web look';
+export const EMU_SETUP_YES = 'Accept the licences and set up';
+export const EMU_SETUP_GO = 'Set up';
+export const EMU_SETUP_STOP = 'Stop the set-up';
+export const EMU_SETUP_OPEN = 'Open on the emulator';
+export const EMU_REMOVE = 'Remove the emulator';
+export const EMU_PICTURE = 'The emulator\'s screen, a new picture every 2 seconds';
+const clock = (at) => {
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+};
+
+/** Open while the last run's emulator still saves the phone's state (emulator.mjs status 'stopping'): it starts after. */
+export const EMU_STILL_SAVING = 'The phone is still saving its state from the last run. It starts when that is done.';
+/** What the emulator block says for the app's view `a` (GET /api/preview/emulator .app): { head, tone, line, note }. */
+export function emuWords(a) {
+  if (!a || a.state === 'none' || !a.state) return null;
+  if (a.state === 'starting' && a.emulator && a.emulator.state === 'stopping') return { head: 'Starting the Android emulator…', tone: 'busy', line: EMU_STILL_SAVING, note: '' };
+  if (a.state === 'starting') return { head: 'Starting the Android emulator…', tone: 'busy', line: `${duration(a.seconds)} so far. A full start takes half a minute or more; later starts are quicker.`, note: '' };
+  if (a.state === 'building') return { head: 'Building the app for the emulator…', tone: 'busy', line: [`${duration(a.seconds)} so far`, a.line].filter(Boolean).join(' · '), note: `Hoprig runs ${a.command || 'flutter run'} in a terminal tab of this chat. The first build can take about 5 minutes.` };
+  if (a.state === 'running') return { head: 'Running on the Android emulator', tone: 'ok', line: reloadWords(a.reload), note: 'Reload puts your change in and keeps the screen you are on; Restart starts the app again from its first screen.' };
+  if (a.state === 'stopped') return { head: 'Stopped', tone: 'idle', line: a.why || '', note: '' };
+  return { head: 'It did not start', tone: 'bad', line: a.why || '', note: '' };
+}
+
+/** The line of the last Reload or Restart: busy, done at the tool's own line, or not in. '' when none was pressed. */
+export function reloadWords(r) {
+  if (!r) return '';
+  const re = r.how === 'restart';
+  if (r.state === 'busy') return re ? 'Restarting…' : 'Reloading…';
+  const verb = re ? 'Restarted' : 'Reloaded';
+  // The tool's own line says the word already ("Reloaded 1 of 754 libraries in 509ms"): it is not said twice.
+  if (r.state === 'done' && r.line && String(r.line).startsWith(verb)) return `${String(r.line).replace(/\.$/, '')}, at ${clock(r.at)}.`;
+  if (r.state === 'done') return `${verb} at ${clock(r.at)}: ${r.line}`;
+  return `The change is not in the app: ${r.line ? String(r.line).replace(/\.$/, '') : 'the tool did not answer within 20 s'}.`;
+}
+
+/** The set-up's line when only the phone is to be made from what is there. */
+export const EMU_PHONE_ONLY = 'Only the phone is made: no download.';
+/** What the set-up block says for its view `s` (GET /api/preview/emulator .setup): { head, tone, line }, or null. */
+export function emuSetupWords(s) {
+  if (!s || !s.state || s.state === 'none') return s && s.line ? { head: 'Removed', tone: 'idle', line: s.line } : null;
+  if (s.state === 'reading') return { head: 'Reading what the set-up needs…', tone: 'busy', line: '' };
+  if (s.state === 'asking') {
+    const press = s.licences && s.licences.length ? EMU_SETUP_YES : EMU_SETUP_GO;
+    // the phone alone: nothing is downloaded, so no size is said
+    if (!s.size) return { head: 'Set up the Android emulator', tone: 'idle', line: `${EMU_PHONE_ONLY} Nothing is made until you press ${press}.` };
+    return { head: 'Set up the Android emulator', tone: 'idle', line: `${s.size[0].toUpperCase()}${s.size.slice(1)}, into ${s.place}. Nothing is installed until you press ${press}.` };
+  }
+  if (s.state === 'running') return { head: 'Setting up the Android emulator…', tone: 'busy', line: [`${duration(s.seconds)} so far`, s.line].filter(Boolean).join(' · ') };
+  if (s.state === 'removing') return { head: 'Removing…', tone: 'busy', line: s.line || '' };
+  if (s.state === 'done') return { head: 'The Android emulator is set up', tone: 'ok', line: s.seconds ? `It took ${duration(s.seconds)}.` : '' };
+  return { head: 'The set-up did not finish', tone: 'bad', line: s.why || '' };
+}
+
+/** The message "Ask the chat to fix it" puts into the box for an app that did not start on the emulator (not sent). */
+export const emuFailedMessage = (a) => ['The app of this project did not start on the Android emulator with: flutter run.', a.why || '', ...(a.tail && a.tail.length ? ['Last lines of its output:', ...a.tail.slice(-20)] : []), 'Please find out why and fix it.'].filter(Boolean).join('\n');
+
+// The device's screen (devicescreen.js) from the sheet and the pane.
+export const OPEN_SCREEN = 'Open';
+/** While a device's Check runs (one picture of its screen and the blank test). */
+export const DEVICE_CHECKING = 'Checking the device… one picture of its screen';
+/** The device's name for the viewer's bar: "Android emulator · 1080 × 2400". */
+export const screenName = (s) => (s && s.screen && s.screen.width && s.screen.height ? `Android emulator · ${s.screen.width} × ${s.screen.height}` : 'Android emulator');

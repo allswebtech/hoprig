@@ -141,6 +141,7 @@ import { previewFeature } from '../preview/feature.mjs';
 import { shipFeature } from '../ship/feature.mjs';
 import { previewAddressFeature } from '../preview/addressfeature.mjs';
 import { previewProxyFeature } from '../preview/proxyfeature.mjs';
+import { previewScreenFeature } from '../preview/screenfeature.mjs';
 import { proxyStatus } from '../preview/adapter.mjs';
 import { checkFeature } from '../check/feature.mjs';
 import { previewsWanted } from '../addons/fixedlink.mjs';
@@ -385,6 +386,7 @@ export function createServer(opts = {}) {
   // Each computer's room for new work (src/operator/rooms.mjs): read on his look; by itself only with his switch.
   const rooms = roomsFeature(ctx, { hub: machines.machines.hub, running: () => (work.sched && work.sched.running ? work.sched.running() : 0), machine: () => features.find((f) => f.name === 'operator')?.machine(), changed: () => features.find((f) => f.name === 'operator')?.forget(), undone: () => features.find((f) => f.name === 'operator')?.elsewhereUndone(), ...opts.rooms });
   const previewProxy = previewProxyFeature(ctx, { wanted: previewsWanted, status: proxyStatus(() => features.find((f) => f.name === 'preview')?.previews), ...opts.previewProxy });
+  const previewScreen = previewScreenFeature(ctx, { emulator: () => features.find((f) => f.name === 'preview')?.emu?.emulator, ...opts.previewScreen });
   const previewAddress = previewAddressFeature(ctx, opts.previewAddress, { proxy: previewProxy, runner: () => features.find((f) => f.name === 'preview')?.previews });
   const features = [
     work.boxTool, // a mission session's tool token (src/mission/boxtool.mjs): its one route, and refused everywhere else; first, before any feature that takes a bearer as its own
@@ -434,10 +436,11 @@ export function createServer(opts = {}) {
     }, asks: asksAdapter({ chat }), rooms: () => rooms.keeper.view(), work: () => work.looks, watches, ...opts.operator }),
     rooms, // GET /api/operator/rooms: each computer's room for new work; the switch "Look at my other computers too"
     previewFeature(ctx, { madeShell: (id, name) => chat.madeShell(id, name), ...opts.preview }), // the Preview button: start a project's website or app in a terminal, say when it answers, stop it (docs/PREVIEW.md)
-    checkFeature(ctx, { chat, previews: () => features.find((f) => f.name === 'preview')?.adapter, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
+    checkFeature(ctx, { chat, previews: () => features.find((f) => f.name === 'preview')?.adapter, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
     shipFeature(ctx, { chat, assistant: () => features.find((f) => f.name === 'assistant'), ...opts.ship }), // Work → Go live: put finished task branches together, check them, go live on the owner's tap
     previewProxy, // Preview: the private proxy that shows a project's dev server to the signed-in owner only (its own listener, never the dashboard's)
     previewAddress, // Preview: the address of a preview follows how the owner opened Hoprig (this computer, his own domain, a random address): the rest goes through the private proxy
+    previewScreen, // Preview: a device's screen inside Hoprig, its socket /api/preview/<id>/screen (after the machines gate: the hub's relay of it carries a token)
   ];
   const trusted = (req) => features.some((f) => f.trusted && f.trusted(req));
 

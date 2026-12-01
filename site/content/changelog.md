@@ -7,6 +7,19 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.8 (2 December 2026)
+
+This version opens a Flutter app on the Android emulator, with the phone's screen shown and pressed inside Hoprig.
+
+### What changes when you update
+
+- **A Flutter app opens on the Android emulator from the Preview sheet.** Where the computer can run the emulator (hardware virtualisation your user may use, the Android SDK with its emulator and a phone), the Android emulator row has **Open**: Hoprig starts the emulator without a window of its own, builds and runs the app with `flutter run` in a terminal tab of the chat, and the sheet stays open and says each step: starting, building, running, or why it did not start, with the cause first. **Reload** and **Restart** are the tool's own hot reload and hot restart. Where the emulator is not set up, **Set up** shows what it downloads and every licence before anything is installed; a phone that is there already is used as it is.
+- **The phone's screen is shown and pressed inside Hoprig.** **Device** shows the screen as live video. A tap, Back, Home, Recents and typed text go to the phone one at a time, in the order you made them. On a computer with 4 processors a press showed on the screen after about a quarter of a second.
+- **The phone keeps what you do on it, and Stop frees the sheet at once.** Stop ends the app and gives the sheet back in well under a second; the emulator then ends the normal way and saves the phone's state behind it (10 to 20 s on that computer). The next start comes from the saved state (13 to 20 s there, against about half a minute for a full boot). An **Open** pressed while it still saves says so and starts when that is done.
+- **Check on the device says what is in front.** With the app in front it checks the app's screen. With the home screen, another app or a not-responding dialog in front it says so, and says that nothing of the app was tested.
+- **The app is built with the Java the computer has.** Hoprig looks for it (JAVA_HOME, your PATH, Android Studio's own, also in the workspace's place for Android Studio) and hands it to the build; with none, the row says so and has no **Open**. The APK for your own phone is built the same way. After Stop no build daemon stays behind.
+- **Not run yet.** The emulator was run for real on Linux with a Flutter app; on a Mac it is built but was not run. It is not offered on Windows. The iPhone simulator still says what it would take and has no button.
+
 ## 0.4.7 (1 December 2026)
 
 This version brings what was mended after 0.4.6.

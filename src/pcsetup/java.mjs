@@ -6,14 +6,17 @@
 // The order (the first one that RUNS counts; one that is found but does not run is named, and the search goes on):
 //   1. JAVA_HOME
 //   2. java on PATH
-//   3. Android Studio's jbr. Linux: ~/android-studio, /opt/android-studio, /usr/local/android-studio, the snap
+//   3. Android Studio's jbr. Linux: the workspace's own place development/android/android-studio (where PC setup
+//      puts or links it; layout.mjs DEV_PLACES), ~/android-studio, /opt/android-studio, /usr/local/android-studio, the snap
 //      (/snap/android-studio/current/jbr), JetBrains Toolbox (~/.local/share/JetBrains/Toolbox/apps/android-studio*, and the older
 //      apps/AndroidStudio/ch-<n>/<build>),
-//      and an android-studio folder beside the Android SDK (ANDROID_HOME, ANDROID_SDK_ROOT or ~/Android/Sdk).
+//      and an android-studio folder beside the Android SDK (ANDROID_HOME, ANDROID_SDK_ROOT or ~/Android/Sdk); an SDK at
+//      the workspace's place development/sdk/android-sdk names that workspace, whose Android Studio place is looked at.
 //      macOS: /Applications/Android Studio.app/Contents/jbr/Contents/Home and the same under ~/Applications.
 //   4. a system JDK: /usr/lib/jvm/* (Linux), /Library/Java/JavaVirtualMachines/*/Contents/Home (macOS).
 // Windows is not covered, and says so: every place here is a Linux or macOS one, joined with `/` on any system.
 import nodePath from 'node:path';
+import { DEV_PLACES } from '../workspace/layout.mjs';
 
 const path = nodePath.posix;
 
@@ -79,6 +82,11 @@ export function javaPlaces(sys) {
     for (const n of listOf(sys, jvms).sort().reverse()) out.push({ home: path.join(jvms, n, 'Contents', 'Home'), from: 'a JDK of the system' });
     return out;
   }
+  // The workspace's own place first: sys.ws, and the workspace an SDK at the workspace's SDK place belongs to.
+  const sdks = [env.ANDROID_HOME, env.ANDROID_SDK_ROOT, path.join(home, 'Android', 'Sdk')].filter(Boolean);
+  const sdkRel = `/${DEV_PLACES.androidSdk.rel}`;
+  const workspaces = [sys.ws, ...sdks.map((d) => path.normalize(d).replace(/\/+$/, '')).filter((d) => d.endsWith(sdkRel)).map((d) => d.slice(0, -sdkRel.length))];
+  for (const ws of workspaces.filter(Boolean)) studio(path.join(ws, ...DEV_PLACES.androidStudio.rel.split('/')));
   for (const d of [path.join(home, 'android-studio'), '/opt/android-studio', '/usr/local/android-studio', '/snap/android-studio/current']) studio(d);
   const toolbox = path.join(home, '.local', 'share', 'JetBrains', 'Toolbox', 'apps');
   for (const n of listOf(sys, toolbox).filter((x) => /^android-studio/i.test(x)).sort()) studio(path.join(toolbox, n));
@@ -89,7 +97,6 @@ export function javaPlaces(sys) {
       for (const b of listOf(sys, path.join(toolbox, n, ch)).filter((x) => /^\d/.test(x)).sort(byNumbers)) studio(path.join(toolbox, n, ch, b));
     }
   }
-  const sdks = [env.ANDROID_HOME, env.ANDROID_SDK_ROOT, path.join(home, 'Android', 'Sdk')].filter(Boolean);
   for (const sdk of [...new Set(sdks)]) studio(path.join(path.dirname(sdk), 'android-studio'));
   const jvm = '/usr/lib/jvm';
   for (const n of listOf(sys, jvm).filter((x) => !x.startsWith('.') && !/^default/.test(x)).sort().reverse()) out.push({ home: path.join(jvm, n), from: 'a JDK of the system' });
@@ -99,7 +106,9 @@ export function javaPlaces(sys) {
 }
 
 /**
- * Look for a Java. → { state: 'ok' | 'missing' | 'na', version, place, from, broken: [{ place, why }], text, javaHome }
+ * Look for a Java. → { state: 'ok' | 'missing' | 'na', version, place, home, from, broken: [{ place, why }], text, javaHome }
+ * `home` is the Java home folder as it is (null when it cannot be told: a java on PATH that is no link), for a build
+ * Hoprig starts itself (the app on the Android emulator) to get as JAVA_HOME.
  * `text` is the one line Setup and `pc status` show; `javaHome` the line to add where a tool wants JAVA_HOME (null when
  * the Java found is the one JAVA_HOME names, or nothing was found), and `javaHomeHint` the sentence before it;
  * `staleJavaHome` when JAVA_HOME is set but names no Java that works (a tool that reads it keeps failing).
@@ -141,7 +150,7 @@ export async function findJava(sys) {
     const javaHomeHint = javaHome ? hintFor(sys, Boolean(set)) : set && p.from === 'your PATH' ? removeHint(sys) : null;
     // JAVA_HOME is looked at first: set, and a Java found elsewhere, means the one it names does not work.
     const staleJavaHome = Boolean(set) && p.from !== 'JAVA_HOME';
-    return { state: 'ok', version, place: where, from: p.from, broken, javaHome, javaHomeHint, staleJavaHome, text: `Java ${version}, found ${p.from === 'your PATH' ? 'on your PATH' : p.from === 'JAVA_HOME' ? 'through JAVA_HOME' : `in ${p.from}`} (${where})` };
+    return { state: 'ok', version, place: where, home, from: p.from, broken, javaHome, javaHomeHint, staleJavaHome, text: `Java ${version}, found ${p.from === 'your PATH' ? 'on your PATH' : p.from === 'JAVA_HOME' ? 'through JAVA_HOME' : `in ${p.from}`} (${where})` };
   }
   // Found but not working: said as such, never as "no Java found" (that is for when nothing was there at all).
   const text = said.length ? `No working Java. ${said.join(' ')}` : 'No Java found. Android Studio brings its own; Hoprig does not install Java.';

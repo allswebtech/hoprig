@@ -5,14 +5,19 @@
 //                                            address to open and its kind, the kinds offered, the start words (command,
 //                                            guess, needCommand), one-line reason and the last lines of output, the
 //                                            last Check's one line; frame: whether the running site lets the pane beside
-//                                            the chat show it ('allowed', 'refused', or null when unknown; framing.mjs)
+//                                            the chat show it ('allowed', 'refused', or null when unknown; framing.mjs);
+//                                            screen: a device preview's screen ({ state, width, height, since, error }:
+//                                            its socket is src/preview/screenfeature.mjs), absent for a website
 //   POST /api/preview/start { chat, command? }   start it (command: the words he typed, kept for this folder)
 //   POST /api/preview/stop  { chat }             stop it
 //   POST /api/preview/check { chat }             the Check (src/check/look.mjs): pictures at three sizes, page errors,
 //                                            failed requests, sideways scroll; and the project's rows of `hoprig check`
 //                                            (src/check/index.mjs projectRows: its tools in the box after his yes, and
 //                                            for a public website the site rows over this preview); one at a time per
-//                                            computer, a second press waits; the result is kept (the last 10 per project)
+//                                            computer, a second press waits; the result is kept (the last 10 per project).
+//                                            No website runs and the project's Android emulator is ready: the device's
+//                                            Check instead (one picture of its screen and the blank test on it, said
+//                                            only when the project's app is in front: devicefront.mjs)
 //   GET  /api/preview/check?chat=<id>        the last Check of the chat's project, or null
 //   GET  /api/preview/check/<id>/<file>      one picture (WebP) of a kept Check
 //   GET  /api/preview/devices?chat=<id>      a mobile app's devices (src/preview/devices.mjs): the rows this computer
@@ -26,6 +31,19 @@
 //   POST /api/preview/apk/stop { chat }      end a build that runs and remove the built file
 //   GET  /api/preview/apk/<id>/<name>        the built file itself, as a download (answered by handle(), not a route):
 //                                            the owner's signed-in page or his signed-in phone (a phone's device key)
+//   GET  /api/preview/emulator?chat=<id>     the Android emulator of the chat's project: { app (src/preview/emuapp.mjs:
+//                                            the app on it and the emulator's state), setup (src/preview/emusetup.mjs) }
+//   POST /api/preview/emulator/open { chat }     start the emulator (one per computer) and run the app on it with
+//                                            `flutter run -d <emulator>`; only where the device list offers it, or
+//                                            where this project's own emulator runs or starts already (it joins)
+//   POST /api/preview/emulator/reload { chat, how }   how 'reload' (r) or 'restart' (R): the tool's own keys and line
+//   POST /api/preview/emulator/stop { chat }     the app and the emulator end
+//   POST /api/preview/emulator/setup { chat, seen? }  without seen: read what Set up would do and the licences that
+//                                            wait (nothing installed); with seen (the hash of the licences shown): his
+//                                            yes, the set-up runs as a job
+//   POST /api/preview/emulator/setup/stop { chat }    end a set-up that runs
+//   POST /api/preview/emulator/remove { chat }   take away only what Hoprig set up for the emulator
+//   GET  /api/preview/emulator/shot?chat=<id>    a picture of the emulator's screen (PNG, answered by handle())
 //
 // The owner's own page only, for every route: a bearer token of any kind and the assistant's door are refused. The
 // project is the chat's own folder, looked up by the chat's id; no path from the browser is used.
@@ -45,24 +63,29 @@ import { qrRows } from '../server/loginlink.mjs';
 import { disposition } from '../editor/manage.mjs';
 import { look as realLook } from './look.mjs';
 import { DEVICES, chooseDevices } from '../preview/devices.mjs';
+import { idOf } from '../preview/runner.mjs';
 import { probeDevices } from '../preview/deviceprobe.mjs';
 import { store as previewStore } from '../preview/store.mjs';
 import { frameHeaders, framing } from '../preview/framing.mjs';
-import { lastLine, verdict } from './verdict.mjs';
+import { DEVICE_BLANK, DEVICE_FRONT, DEVICE_FRONT_UNKNOWN, DEVICE_FRONT_UNTOLD, lastLine, verdict } from './verdict.mjs';
+import { appPackage, readFront, sdkHere, whatIsInFront } from '../preview/devicefront.mjs';
+import { isBlank } from './blank.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const KEEP = 10; // checks kept per project
-const FILE_RE = /^(phone|tablet|wide)-(light|dark)\.webp$/;
+const FILE_RE = /^(?:(phone|tablet|wide)-(light|dark)\.webp|android-screen\.png)$/;
+const DEVICE_PICTURE = 'android-screen.png'; // a device Check's one picture (the device's own PNG)
 const ID_RE = /^[0-9a-f]{22}$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 const PROBE_MS = 60_000; // the device probe is read again after a minute
 
 /**
- * What this version of Hoprig can open, for a project of `kind`: the Web look of a Flutter app (its web-server start)
- * and its APK for his own phone (not on Windows, where the build job cannot start yet).
+ * What this version of Hoprig can open, for a project of `kind`: the Web look of a Flutter app (its web-server start),
+ * its APK for his own phone and the Android emulator (`flutter run -d <emulator>`); not the last two on Windows, where
+ * the build job and the emulator's process group cannot start yet.
  */
-export const opensFor = (kind, os = process.platform) => (kind === 'flutter' ? (os === 'win32' ? ['web'] : ['web', 'phone']) : []);
+export const opensFor = (kind, os = process.platform) => (kind === 'flutter' ? (os === 'win32' ? ['web'] : ['web', 'phone', 'android']) : []);
 const APK_TYPE = 'application/vnd.android.package-archive';
 const APK_PATH = /^\/api\/preview\/apk\/([0-9a-f]{12})\/([A-Za-z0-9._-]{1,80}\.apk)$/;
 
@@ -178,7 +201,7 @@ export function checkFeature(ctx, o = {}) {
   const shown = (res, key) => {
     const v = verdict(res);
     return {
-      id: res.id, at: res.at, reached: res.reached, count: res.count, browser: res.browser, sizes: res.sizes, darkFound: res.darkFound, seconds: res.seconds,
+      id: res.id, at: res.at, reached: res.reached && !res.front, count: res.count, browser: res.browser, sizes: res.sizes, darkFound: res.darkFound, seconds: res.seconds,
       pictures: (res.pictures || []).map((p) => ({ ...p, url: `/api/preview/check/${res.id}/${p.file}` })), key,
       ...v, notes: [...v.notes, ...(Array.isArray(res.more) ? res.more : [])], last: lastLine(res, now()),
     };
@@ -284,12 +307,132 @@ export function checkFeature(ctx, o = {}) {
     return { ...v, link: reach, qr: reach ? qrRows(reach) : null };
   };
 
+  // The Android emulator (src/preview/emuapp.mjs, emusetup.mjs): given by the preview feature, like the APK jobs.
+  const emuNow = () => (typeof o.emu === 'function' ? o.emu() : o.emu) || null;
+  const emu = () => {
+    const e = emuNow();
+    if (!e) throw fail(501, 'The Android emulator is not available here');
+    return e;
+  };
+  // screen: the device's screen of this project ({ id, state, width, height, since, error }: the socket's id is `id`),
+  // or null; the sheet opens the viewer with it (web/chat/devicescreen.js).
+  const screenOf = (dir) => {
+    const id = idOf(dir);
+    const v = o.screen ? o.screen(id) : null;
+    return v ? { ...v, id } : null;
+  };
+  const emuView = (dir) => ({ app: emu().app.view(dir), setup: emu().setup.view(), screen: screenOf(dir) });
+  /** The emulator of this project when it is ready, for a device Check; else null. */
+  const readyDevice = (dir) => {
+    const e = emuNow();
+    if (!e || !e.emulator) return null;
+    const st = e.emulator.status(idOf(dir));
+    return st && st.state === 'ready' ? { e: e.emulator, st } : null;
+  };
+  // What is in front on the device (devicefront.mjs): o.front(serial) for a test; else adb of the SDK PC setup finds.
+  const frontOf = o.front || (async (serial) => readFront(serial, { sdk: await sdkHere() }));
+  /**
+   * A device's Check (row 23, its small part): one picture of the device's screen and the blank test on it, said only
+   * when the project's app is in front (E7); another app, the home screen or a system dialog in front is said instead.
+   */
+  const deviceLook = async (dir, out, dev) => {
+    const t0 = Date.now();
+    const [png, front] = await Promise.all([dev.e.shot(idOf(dir)), Promise.resolve().then(() => frontOf(dev.st.serial)).catch(() => null)]);
+    const inFront = whatIsInFront(front, appPackage(dir));
+    const blank = isBlank(png);
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, DEVICE_PICTURE), png, { mode: 0o600 });
+    return {
+      reached: true, device: 'android', deviceSize: [dev.st.width, dev.st.height], sizes: [], browser: true,
+      problems: blank && !DEVICE_FRONT[inFront.kind] ? [{ kind: 'blank', text: DEVICE_BLANK }] : [],
+      ...(DEVICE_FRONT[inFront.kind] ? { front: DEVICE_FRONT[inFront.kind](inFront.name) } : {}),
+      ...(!front ? { more: [DEVICE_FRONT_UNKNOWN] } : inFront.kind === 'unknown' ? { more: [DEVICE_FRONT_UNTOLD] } : {}),
+      pictures: [{ file: DEVICE_PICTURE, size: 'android', theme: 'screen' }],
+      seconds: Math.max(0, Math.round((Date.now() - t0) / 1000)),
+    };
+  };
+  const body = async (req, allowed) => {
+    const b = await ctx.readJson(req);
+    if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
+    for (const k of Object.keys(b)) if (!allowed.includes(k)) throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
+    return b;
+  };
+  /** The emulator's row of the device list, read fresh (a set-up just done or removed changes it). */
+  const emulatorRow = async (dir) => {
+    probed.delete(dir);
+    const d = await devicesOf(dir);
+    return { row: d.mobile ? d.rows.find((r) => r.id === 'android') || null : null, facts: (probed.get(dir) || {}).facts || null };
+  };
+
   const routes = [
+    ['GET', /^\/api\/preview\/emulator$/, async (req) => {
+      ownerOnly(req);
+      return emuView(chatOf(req));
+    }],
+    ['POST', /^\/api\/preview\/emulator\/open$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat']);
+      const dir = folderOf(b.chat);
+      const { row, facts } = await emulatorRow(dir);
+      // This project's own emulator runs or starts already: Open joins it (the row's memory test counts its own use).
+      const own = emu().emulator && emu().emulator.status ? emu().emulator.status(idOf(dir)) : null;
+      const joins = !!own && (own.state === 'starting' || own.state === 'ready');
+      if (!joins && (!row || row.state !== 'offered' || !row.press)) throw fail(409, 'The Android emulator cannot open this app on this computer.', 'not-offered');
+      previewStore.setPick(dir, 'android');
+      await emu().app.open(dir, { chat: b.chat, avd: facts && facts.have ? facts.have.avd : undefined });
+      return emuView(dir);
+    }],
+    ['POST', /^\/api\/preview\/emulator\/reload$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat', 'how']);
+      const dir = folderOf(b.chat);
+      const r = await emu().app.reload(dir, b.how);
+      return { ...emuView(dir), reloaded: r.reloaded };
+    }],
+    ['POST', /^\/api\/preview\/emulator\/stop$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat']);
+      const dir = folderOf(b.chat);
+      await emu().app.stop(dir);
+      return emuView(dir);
+    }],
+    ['POST', /^\/api\/preview\/emulator\/setup$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat', 'seen']);
+      const dir = folderOf(b.chat);
+      if (b.seen === undefined) {
+        const { row } = await emulatorRow(dir);
+        if (!row || row.state !== 'setup' || !row.press) throw fail(409, 'There is nothing to set up for the Android emulator here.', 'not-offered');
+        await emu().setup.prepare();
+      } else {
+        await emu().setup.run(b.seen);
+      }
+      probed.delete(dir);
+      return emuView(dir);
+    }],
+    ['POST', /^\/api\/preview\/emulator\/setup\/stop$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat']);
+      const dir = folderOf(b.chat);
+      await emu().setup.cancel();
+      return emuView(dir);
+    }],
+    ['POST', /^\/api\/preview\/emulator\/remove$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat']);
+      const dir = folderOf(b.chat);
+      await emu().setup.remove();
+      probed.delete(dir);
+      return emuView(dir);
+    }],
     ['GET', /^\/api\/preview$/, async (req) => {
       ownerOnly(req);
       const dir = chatOf(req);
       const st = state(req, dir);
-      return { ...st, frame: await frameOf(req, dir, st) };
+      // A device preview: its screen's state (src/preview/screenfeature.mjs); a website's answer has none.
+      // Its id is the project's (runner.mjs idOf), the one the emulator was started with: a web look need not run.
+      const screen = screenOf(dir);
+      return { ...st, frame: await frameOf(req, dir, st), ...(screen ? { screen } : {}) };
     }],
     ['GET', /^\/api\/preview\/devices$/, async (req) => {
       ownerOnly(req);
@@ -388,6 +531,15 @@ export function checkFeature(ctx, o = {}) {
         const host = req.headers && req.headers.host;
         const ad = addressesNow();
         const st = previews.state(dir);
+        // No website runs but the project's Android emulator is ready: the device's Check.
+        const dev = !port ? readyDevice(dir) : null;
+        if (dev) {
+          const res0 = await deviceLook(dir, out, dev);
+          const res = { ...res0, id, at: now(), count: res0.problems.length };
+          fs.writeFileSync(path.join(out, 'result.json'), `${JSON.stringify(res)}\n`, { mode: 0o600 });
+          prune(key);
+          return shown(res, key);
+        }
         const publicAddress = o.publicAddressOf ? o.publicAddressOf(dir) : ad && ad.publicOf ? ad.publicOf(st.id) : null;
         const via = port && ad && ad.checkAddress ? await ad.checkAddress({ dir, project: path.basename(dir), s: { ...st, port }, host }) : null;
         const r = !port ? { reached: false, problems: [], sizes: [], pictures: [] }
@@ -451,11 +603,33 @@ export function checkFeature(ctx, o = {}) {
     stream.pipe(res);
     return true;
   };
+  // The emulator's screen as one picture, for the sheet until the live screen shows it: the owner's page only.
+  const sendShot = async (req, res) => {
+    try {
+      ownerOnly(req);
+    } catch {
+      res.writeHead(403).end();
+      return true;
+    }
+    if (!ctx.authed || !ctx.authed(req)) return false; // the login gate answers
+    let png = null;
+    try {
+      const dir = chatOf(req);
+      png = await emu().emulator.shot(idOf(dir));
+    } catch (e) {
+      res.writeHead(e && e.status ? e.status : 500, { 'content-type': 'text/plain; charset=utf-8' }).end(String((e && e.message) || 'no picture'));
+      return true;
+    }
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+    res.end(png);
+    return true;
+  };
   // A picture: served as bytes by handle() (a route returns JSON).
   const handle = async (req, res) => {
     const am = APK_PATH.exec((req.url || '').split('?')[0]);
     if (am && (req.method === 'GET' || req.method === 'HEAD')) return sendApk(req, res, am);
-    const m = /^\/api\/preview\/check\/([0-9a-f]{22})\/([a-z]+-[a-z]+\.webp)$/.exec((req.url || '').split('?')[0]);
+    if ((req.url || '').split('?')[0] === '/api/preview/emulator/shot' && req.method === 'GET') return sendShot(req, res);
+    const m = /^\/api\/preview\/check\/([0-9a-f]{22})\/([a-z]+-[a-z]+\.(?:webp|png))$/.exec((req.url || '').split('?')[0]);
     if (!m || req.method !== 'GET') return false;
     try {
       ownerOnly(req);
@@ -469,7 +643,7 @@ export function checkFeature(ctx, o = {}) {
       res.writeHead(404).end();
       return true;
     }
-    res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' });
+    res.writeHead(200, { 'content-type': m[2].endsWith('.png') ? 'image/png' : 'image/webp', 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' });
     fs.createReadStream(file).pipe(res);
     return true;
   };

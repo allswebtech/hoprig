@@ -72,6 +72,7 @@ if (a[0] === 'run') {
 } else if (a.join(' ') === 'build apk --debug') {
   console.log("Running Gradle task 'assembleDebug'...");
   fs.writeFileSync('GRADLE_OPTS.seen', String(process.env.GRADLE_OPTS));
+  fs.writeFileSync('JAVA_HOME.seen', String(process.env.JAVA_HOME));
   // CHILD: like a Gradle daemon, it leaves a process running that it never waits for (same process group).
   if (fs.existsSync('CHILD')) {
     const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
@@ -191,7 +192,7 @@ test('every run has a temp folder of its own under Hoprig: Stop removes it; a de
   await again.restore();
   assert.equal(fs.existsSync(dead), false, 'the dead preview\'s folder is gone at start-up');
   assert.equal(fs.existsSync(tempDir(v2.id)), true, 'the running one keeps its folder');
-  const a = makeApk({ backend });
+  const a = makeApk({ backend, java: async () => null });
   a.begin();
   a.close();
   assert.equal(fs.existsSync(deadApk), false, 'a dead APK build\'s folder is gone at start-up');
@@ -322,7 +323,7 @@ test('Make an APK: a job with live progress, then its size, time and link; the f
   const dir = app();
   const id = idOf(dir);
   const told = [];
-  const a = makeApk({ backend, every: 100, madeShell: (chat, name) => told.push([chat, name]) });
+  const a = makeApk({ backend, java: async () => null, every: 100, madeShell: (chat, name) => told.push([chat, name]) });
   assert.deepEqual(a.view(dir), { state: 'none' });
   const v = await a.start(dir, { chat: 'c1' });
   assert.equal(v.state, 'building');
@@ -355,10 +356,43 @@ test('Make an APK: a job with live progress, then its size, time and link; the f
   assert.equal(a.file(id), null);
 });
 
+test('E5: the APK build gets the Java PC setup finds as JAVA_HOME, as the emulator app run does; one JAVA_HOME names is kept', { skip }, async () => {
+  const noJava = () => {
+    const e = { ...process.env };
+    delete e.JAVA_HOME;
+    return e;
+  };
+  for (const [env, found, want] of [
+    [noJava, '/made-up/android-studio/jbr', 'JAVA_HOME=/made-up/android-studio/jbr'],
+    [() => ({ ...noJava(), JAVA_HOME: '/made-up/jdk' }), '/made-up/jdk', null],
+    [noJava, null, null],
+  ]) {
+    const dir = app();
+    const made = [];
+    const seen = {
+      list: () => backend.list(),
+      kill: (n) => backend.kill(n),
+      capture: (t, l) => backend.capture(t, l),
+      create: (o) => {
+        made.push(o);
+        return backend.create(o);
+      },
+    };
+    const a = makeApk({ backend: seen, every: 100, env, java: async () => found });
+    await a.start(dir);
+    assert.deepEqual(made[0].argv.filter((w) => /^JAVA_HOME=/.test(w)), want ? [want] : [], String(found));
+    if (want) {
+      await until(() => a.view(dir).state === 'ready', 20000);
+      assert.equal(fs.readFileSync(path.join(dir, 'JAVA_HOME.seen'), 'utf8'), found, 'the build itself gets it');
+    }
+    await a.stop(dir);
+  }
+});
+
 test('a build that fails says its exit code and its last lines; a project that does not build for Android is refused', { skip }, async () => {
   const dir = app();
   fs.writeFileSync(path.join(dir, 'FAIL'), '');
-  const a = makeApk({ backend, every: 100 });
+  const a = makeApk({ backend, java: async () => null, every: 100 });
   await a.start(dir);
   const v = await until(() => (a.view(dir).state === 'failed' ? a.view(dir) : null), 20000);
   assert.equal(v.why, 'The APK did not build: exit code 3.');
@@ -373,7 +407,7 @@ test('a build that does not end in time is ended, and says so', { skip }, async 
   const dir = app();
   const sleeper = path.join(box.root, 'sleeper.js');
   fs.writeFileSync(sleeper, 'setTimeout(() => {}, 60000);\n');
-  const a = makeApk({ backend, every: 100, buildMinutes: 0.01, find: () => [process.execPath, sleeper] });
+  const a = makeApk({ backend, java: async () => null, every: 100, buildMinutes: 0.01, find: () => [process.execPath, sleeper] });
   await a.start(dir);
   const v = await until(() => (a.view(dir).state === 'failed' ? a.view(dir) : null), 15000);
   assert.equal(v.why, 'The APK build did not end within 0.01 minutes.');
@@ -392,7 +426,7 @@ const alive = (pid) => {
 test('nothing left running: a child the build leaves behind ends with the build, and with Stop', { skip }, async () => {
   const dir = app();
   fs.writeFileSync(path.join(dir, 'CHILD'), '');
-  const a = makeApk({ backend, every: 100 });
+  const a = makeApk({ backend, java: async () => null, every: 100 });
   await a.start(dir);
   await until(() => a.view(dir).state === 'ready', 20000);
   const pid = Number(fs.readFileSync(path.join(dir, 'CHILD.pid'), 'utf8'));
@@ -403,7 +437,7 @@ test('nothing left running: a child the build leaves behind ends with the build,
   fs.writeFileSync(path.join(dir2, 'FAIL'), ''); // ends with code 3 after 1.2 s: the child is there before
   const sleeper = path.join(box.root, 'leaver.js');
   fs.writeFileSync(sleeper, "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); c.unref(); require('node:fs').writeFileSync('LEFT.pid', String(c.pid)); setInterval(() => {}, 1000);\n");
-  const b = makeApk({ backend, every: 100, find: () => [process.execPath, sleeper] });
+  const b = makeApk({ backend, java: async () => null, every: 100, find: () => [process.execPath, sleeper] });
   await b.start(dir2);
   const left = Number(await until(() => (fs.existsSync(path.join(dir2, 'LEFT.pid')) ? fs.readFileSync(path.join(dir2, 'LEFT.pid'), 'utf8') : null), 10000));
   assert.ok(alive(left));

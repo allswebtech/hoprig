@@ -2,13 +2,13 @@
 // and per kind of computer of the design's table of facts. The function is pure: facts in, rows out.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ADD_WEB, NOTHING_ASK, chooseDevices, duration, liveLine, slowLine } from '../../src/preview/devices.mjs';
+import { ADD_WEB, KVM_GROUP, NOTHING_ASK, NO_JAVA_LINE, PHONE_ONLY_LINE, SETUP_LINE, SETUP_SDK_FIRST, chooseDevices, duration, liveLine, slowLine } from '../../src/preview/devices.mjs';
 
 const ALL = ['android', 'iphone', 'web', 'phone'];
 const flutter = (o = {}) => ({ kind: 'flutter', platforms: { android: true, ios: true, web: true }, noWeb: [], ...o });
 // A Linux desktop with virtualisation, memory and processors to spare, everything set up, nothing measured.
 const desk = (o = {}) => ({ os: 'linux', arch: 'x64', virt: true, memFreeGB: 20, cpus: 8, load: 1, diskFreeGB: 100, hub: false, ...o });
-const haveAll = (o = {}) => ({ flutter: true, node: true, sdk: true, emulator: true, image: true, gradle: true, xcode: false, iosRuntime: false, ...o });
+const haveAll = (o = {}) => ({ flutter: true, node: true, sdk: true, emulator: true, image: true, adb: true, sdkmanager: true, avd: 'hoprig-phone', gradle: true, xcode: false, iosRuntime: false, ...o });
 const facts = (o = {}) => ({ project: flutter(o.project), computer: desk(o.computer), have: haveAll(o.have), phones: o.phones || [], measured: o.measured || {}, pick: o.pick || null, opens: o.opens || ALL });
 const ids = (r) => r.rows.map((x) => x.id);
 const row = (r, id) => r.rows.find((x) => x.id === id);
@@ -116,10 +116,19 @@ test('a device this version cannot open yet is listed with its line, has no butt
   assert.ok(r.rows.filter((x) => x.recommended).length === 1);
 });
 
-test('what is missing is said with what its set-up would take, and has no button', () => {
+test('what is missing is said with what its set-up would take; the Android emulator has [Set up]', () => {
   const r = chooseDevices(facts({ have: { emulator: false, image: false } }));
-  assert.deepEqual(row(r, 'android'), { id: 'android', name: 'Android emulator', state: 'setup', line: 'Not on this computer yet: setting it up takes about 2 GB to download, 7 GB on disk, about 10 min.', press: null, recommended: false });
+  assert.deepEqual(row(r, 'android'), { id: 'android', name: 'Android emulator', state: 'setup', line: 'Not set up: about 2 GB to download, 7 GB on disk, about 10 min.', press: 'Set up', recommended: false });
+  assert.equal(row(r, 'android').line, SETUP_LINE);
   assert.equal(r.recommended, 'web');
+  // each part of the emulator counts: no phone made yet, no platform tools
+  assert.equal(row(chooseDevices(facts({ have: { avd: null } })), 'android').press, 'Set up');
+  assert.equal(row(chooseDevices(facts({ have: { adb: false } })), 'android').state, 'setup');
+  // no sdkmanager: the SDK's command-line tools come first, from PC setup; no button here
+  const noTools = row(chooseDevices(facts({ have: { emulator: false, sdkmanager: false } })), 'android');
+  assert.deepEqual([noTools.line, noTools.press], [SETUP_SDK_FIRST, null]);
+  // a version that cannot open it gives no [Set up] either
+  assert.equal(row(chooseDevices(facts({ have: { emulator: false }, opens: ['web', 'phone'] })), 'android').press, null);
   const disk = chooseDevices(facts({ have: { emulator: false, image: false }, computer: { diskFreeGB: 3.14 } }));
   assert.equal(away(disk, 'android'), 'Needs 8 GB of free disk to be set up, this computer has 3.1.');
   const mac = chooseDevices(facts({ computer: { os: 'darwin', arch: 'arm64' }, have: { xcode: true, iosRuntime: false } }));
@@ -193,6 +202,11 @@ test('a small computer: the emulator is not offered, with the number, and the we
   assert.equal(r.recommended, 'web');
 });
 
+test('/dev/kvm there but not for this user: the kvm group line, not "no virtualisation"', () => {
+  assert.equal(away(chooseDevices(facts({ computer: { virt: false, kvm: 'noaccess' } })), 'android'), KVM_GROUP);
+  assert.equal(away(chooseDevices(facts({ computer: { virt: false, kvm: 'none' } })), 'android'), 'This computer cannot run it (no hardware virtualisation).');
+});
+
 test('a computer that cannot tell whether it can run an emulator does not offer it', () => {
   assert.equal(away(chooseDevices(facts({ computer: { os: 'win32', virt: null } })), 'android'), 'Hoprig cannot tell yet whether this computer can run it.');
 });
@@ -206,4 +220,22 @@ test('exactly one row is Recommended, and it is first and has a button', () => {
     assert.equal(r.nothing, null);
     assert.equal(r.ask, null);
   }
+});
+
+test('only the phone missing: its own line with no download in it, and no 8 GB of free disk asked for it', () => {
+  const r = chooseDevices(facts({ have: { avd: null }, computer: { diskFreeGB: 2 } }));
+  assert.deepEqual(row(r, 'android'), { id: 'android', name: 'Android emulator', state: 'setup', line: PHONE_ONLY_LINE, press: 'Set up', recommended: false });
+  assert.doesNotMatch(PHONE_ONLY_LINE, /GB|download,|min/);
+  // a part missing too: the size words, and the disk test
+  assert.equal(away(chooseDevices(facts({ have: { avd: null, image: false }, computer: { diskFreeGB: 2 } })), 'android'), 'Needs 8 GB of free disk to be set up, this computer has 2.');
+});
+
+test('E5: no Java on the computer: the emulator row says so in one sentence and has no Open; unknown is not missing', () => {
+  const r = chooseDevices(facts({ have: { java: false } }));
+  assert.deepEqual(row(r, 'android'), { id: 'android', name: 'Android emulator', state: 'setup', line: NO_JAVA_LINE, press: null, recommended: false });
+  assert.notEqual(r.recommended, 'android');
+  assert.equal(NO_JAVA_LINE.split(/[.!?] /).length, 1, 'one sentence');
+  // not set up and no Java: still the Java line, since the set-up needs it too
+  assert.equal(row(chooseDevices(facts({ have: { java: false, avd: null } })), 'android').line, NO_JAVA_LINE);
+  for (const java of [true, null, undefined]) assert.equal(row(chooseDevices(facts({ have: { java } })), 'android').press, 'Open', String(java));
 });

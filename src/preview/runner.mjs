@@ -137,6 +137,12 @@ export async function endGroup(file, { ms = 3000, kill = process.kill.bind(proce
     return true; // the build never started its wrapper
   }
   fs.rmSync(file, { force: true });
+  return endPgid(pgid, { ms, kill, own, platform });
+}
+
+/** End the process group `pgid` (TERM, up to `ms`, then KILL): endGroup's second half, for a group id known already. */
+export async function endPgid(pgid, { ms = 3000, kill = process.kill.bind(process), own = groupOfMine, platform = process.platform } = {}) {
+  if (platform === 'win32') return true;
   if (!Number.isInteger(pgid) || pgid <= 1 || pgid === own() || pgid === process.pid) return true;
   if (!groupAlive(pgid, kill)) return true;
   try {

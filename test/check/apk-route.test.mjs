@@ -60,9 +60,9 @@ const get = async (f, url, { method = 'GET', headers = {} } = {}) => {
   return { took, res };
 };
 
-test('this version opens a Flutter app\'s Web look and its APK; not on Windows, where the build job cannot start', () => {
-  assert.deepEqual(opensFor('flutter', 'linux'), ['web', 'phone']);
-  assert.deepEqual(opensFor('flutter', 'darwin'), ['web', 'phone']);
+test('this version opens a Flutter app\'s Web look, its APK and the emulator; on Windows the Web look only', () => {
+  assert.deepEqual(opensFor('flutter', 'linux'), ['web', 'phone', 'android']);
+  assert.deepEqual(opensFor('flutter', 'darwin'), ['web', 'phone', 'android']);
   assert.deepEqual(opensFor('flutter', 'win32'), ['web']);
   assert.deepEqual(opensFor('expo', 'linux'), []);
 });

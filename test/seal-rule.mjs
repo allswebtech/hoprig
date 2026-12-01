@@ -93,6 +93,8 @@ export const REAL_PROGRAMS = [
   'test/machines/hostkeys.test.mjs', // ssh-keygen: its print of a key file the test wrote; reaches no other computer
   'test/pcsetup/flutterkit.test.mjs', // tar on Windows: the system's own by its full path unpacks the test's tiny archives
   'test/pcsetup/unpack.test.mjs', // tar on Windows: the system's own by its full path unpacks the test's tiny archives
+  'test/preview/screen-browser.test.mjs', // the browser: its own WebCodecs decoder draws the recorded H.264 stream on a page of the test's own on 127.0.0.1
+  'test/preview/screen-layout-browser.test.mjs', // the browser: it lays out the viewer's bar with the page's own CSS on a page of the test's own on 127.0.0.1
   'test/setup/doctor.test.mjs', // whoami on Windows: doctor as its own process reads this account's SID; it only reads
   'test/skill/claims.test.mjs', // whoami on Windows: doctor in a child reads this account's SID; it only reads
 ];

@@ -8,19 +8,22 @@
 //
 // facts: {
 //   project:  { kind: 'flutter' | 'expo' | 'android' | 'ios', platforms: { android, ios, web }, noWeb: [plugin names] },
-//   computer: { os: 'linux' | 'darwin' | 'win32', arch, virt: true | false | null (cannot tell), memFreeGB, cpus, load,
+//   computer: { os: 'linux' | 'darwin' | 'win32', arch, virt: true | false | null (cannot tell), kvm (Linux: 'ok' |
+//               'noaccess' | 'none'), memFreeGB, cpus, load,
 //               diskFreeGB, hub (other computers are linked to this one) },
-//   have:     { flutter, node, sdk, emulator, image, gradle (an Android build ran here once), xcode, iosRuntime },
+//   have:     { flutter, node, sdk, emulator, image, adb, sdkmanager, avd (the phone to start, or null), gradle (an Android
+//               build ran here once), xcode, iosRuntime, java (false: no Java here for the app's build; null: not told) },
 //   phones:   [ids of his phones seen connected now] (none yet: lane 22 reads them),
-//   measured: { <device id>: { readyS, firstPictureS, pressMs, bad (stopped or froze in the last 10 starts) } },
+//   measured: { <device id>: { readyS, firstPictureS, pressMs, bad (stopped or froze in the last 10 starts) } } (the
+//             emulator's from store.emulatorStart: readyS and firstPictureS from its warm start, bad from its starts),
 //   pick:     his last pick for this project on this computer, or null,
 //   opens:    the device ids this version of Hoprig can open (the rest are listed, never Recommended, no button)
 // }
 //
 // Read of the design where it meets the code (said in the hand-over): a device this version cannot open yet is
 // treated like one that fails the live test: still listed with its line, never Recommended, and it has no button.
-// A device that is not set up has no [Set up] press here (the kits are another lane): its row says what the set-up
-// would take, and has no button.
+// A device that is not set up says what the set-up would take; the Android emulator's row has [Set up] (its press,
+// src/preview/emusetup.mjs) when this version can open it and the SDK's command-line tools are here.
 
 export const DEVICES = ['android', 'iphone', 'web', 'phone'];
 export const NAMES = { android: 'Android emulator', iphone: 'iPhone simulator', web: 'Web look', phone: 'My own phone' };
@@ -29,6 +32,14 @@ export const NAMES = { android: 'Android emulator', iphone: 'iPhone simulator', 
 export const NEED = { android: { memGB: 4, cpus: 4, diskGB: 8 }, iphone: { memGB: 3 } };
 export const SPARE_GB = 2; // the dashboard and the session, on top of a device's own need (the live test)
 export const TARGET = { firstPictureS: 30, pressMs: 150, bad: 2 };
+
+/** The Android emulator's set-up words (design B, ADDENDUM 2, part 2; the sizes are the design's estimates). */
+export const SETUP_PRESS = 'Set up';
+export const SETUP_LINE = 'Not set up: about 2 GB to download, 7 GB on disk, about 10 min.';
+export const SETUP_SDK_FIRST = 'Not set up: first the Android SDK from PC setup (its Android kit), then about 2 GB to download, 7 GB on disk, about 10 min.';
+export const PHONE_ONLY_LINE = 'Not set up: only the phone is made, no download.';
+export const NO_JAVA_LINE = 'Needs Java to build the app, and none was found on this computer (Android Studio brings its own).';
+export const KVM_GROUP = 'Your user may not use hardware virtualisation (/dev/kvm): add it to the kvm group (one admin step), then open this again.';
 
 const gb = (n) => (Math.round(n * 10) / 10).toString();
 const MOBILE = new Set(['flutter', 'expo', 'android', 'ios']);
@@ -70,13 +81,20 @@ function judge(id, f) {
   const pl = p.platforms || {};
   if (id === 'android') {
     if (!pl.android) return { state: 'away', line: 'This app is not built for Android.' };
+    if (c.virt === false && c.kvm === 'noaccess') return { state: 'away', line: KVM_GROUP };
     if (c.virt === false) return { state: 'away', line: 'This computer cannot run it (no hardware virtualisation).' };
     if (c.virt !== true) return { state: 'away', line: 'Hoprig cannot tell yet whether this computer can run it.' };
     if (c.memFreeGB < NEED.android.memGB) return { state: 'away', line: `Needs ${NEED.android.memGB} GB free, this computer has ${gb(c.memFreeGB)}.` };
     if (c.cpus < NEED.android.cpus) return { state: 'away', line: `Needs ${NEED.android.cpus} processors, this computer has ${c.cpus}.` };
-    if (h.sdk && h.emulator && h.image) return { state: 'offered' };
-    if (c.diskFreeGB < NEED.android.diskGB) return { state: 'away', line: `Needs ${NEED.android.diskGB} GB of free disk to be set up, this computer has ${gb(c.diskFreeGB)}.` };
-    return { state: 'setup', line: 'Not on this computer yet: setting it up takes about 2 GB to download, 7 GB on disk, about 10 min.' };
+    // The app's build needs Java (and so does the set-up's sdkmanager): none here, no Open and no Set up.
+    if (h.java === false) return { state: 'setup', line: NO_JAVA_LINE };
+    if (h.sdk && h.emulator && h.image && h.adb && h.avd) return { state: 'offered' };
+    // Only the phone is missing: it is made from what is there (no download, no 8 GB of disk asked for it).
+    const phoneOnly = !!(h.sdk && h.emulator && h.image && h.adb);
+    if (!phoneOnly && c.diskFreeGB < NEED.android.diskGB) return { state: 'away', line: `Needs ${NEED.android.diskGB} GB of free disk to be set up, this computer has ${gb(c.diskFreeGB)}.` };
+    // Set up on his press (emusetup.mjs) needs sdkmanager: the SDK's command-line tools come from PC setup's Android kit.
+    if (!h.sdkmanager) return { state: 'setup', line: SETUP_SDK_FIRST };
+    return { state: 'setup', line: phoneOnly ? PHONE_ONLY_LINE : SETUP_LINE, press: SETUP_PRESS };
   }
   if (id === 'iphone') {
     if (c.os !== 'darwin') return { state: 'away', line: 'Needs a Mac (your Mac can, when it is on).' };
@@ -166,7 +184,8 @@ export function chooseDevices(f) {
       continue;
     }
     if (j.state === 'setup') {
-      rows.push({ id, name: NAMES[id], state: 'setup', line: j.line, press: null, recommended: false });
+      // [Set up] only where this version can open the device once it is set up (the Android emulator's own set-up)
+      rows.push({ id, name: NAMES[id], state: 'setup', line: j.line, press: j.press && opens.has(id) ? j.press : null, recommended: false });
       continue;
     }
     const why = notNow(id);
