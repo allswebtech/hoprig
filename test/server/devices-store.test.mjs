@@ -28,7 +28,7 @@ test('a key is hpd_ and 43 characters, shown once; the file keeps only its SHA-2
   assert.equal(raw.includes(key), false, 'the key itself is not stored');
   assert.equal(raw.includes(key.slice(4)), false);
   assert.ok(raw.includes(crypto.createHash('sha256').update(key).digest('hex')));
-  assert.equal(fs.statSync(file).mode & 0o077, 0, 'only this user can read the file');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o077, 0, 'only this user can read the file');
   assert.equal(JSON.stringify(s.list('t1')).includes('hash'), false, 'the list never shows the hash');
   assert.equal(JSON.stringify(s.list('t1')).includes(key), false);
 });

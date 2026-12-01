@@ -91,9 +91,11 @@ test('Flutter, Laravel and Django', () => {
   const l = detect(project({ artisan: '', 'composer.json': '{}', ...pkg({ vite: '6' }) }), 5000);
   assert.equal(l.kind, 'laravel', 'Laravel also has a package.json: artisan wins');
   assert.deepEqual(l.argv, ['php', 'artisan', 'serve', `--host=${LOCAL}`, '--port=5000']);
-  const dj = detect(project({ 'manage.py': '' }), 5000);
+  const dj = detect(project({ 'manage.py': '' }), 5000, { platform: 'linux' });
   assert.equal(dj.kind, 'django');
   assert.deepEqual(dj.argv, ['python3', 'manage.py', 'runserver', `${LOCAL}:5000`]);
+  const dw = detect(project({ 'manage.py': '' }), 5000, { platform: 'win32' });
+  assert.deepEqual(dw.argv, ['python', 'manage.py', 'runserver', `${LOCAL}:5000`], 'Windows has no python3 command: its python is python');
 });
 
 test('Django takes the project virtual environment python when there is one', () => {

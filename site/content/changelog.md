@@ -7,6 +7,15 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.9 (2 December 2026)
+
+This version mends how Hoprig on Windows reads a provider's limits, and its tests pass on Windows.
+
+### What changes when you update
+
+- **On Windows, a provider whose limits take too long to read is said not to have answered.** When such a read ran past its time, Hoprig reported that the coding tool had given no answer, and it counted the read as over before everything the read had started was ended. Now it says the provider did not answer in time, and the next read starts only when the earlier one is really gone.
+- **The tests pass on Windows.** The tests that failed there asked for things Windows does not have (a POSIX file mode, a `python3` command, a path without a drive letter); each now asks what is true on its system, and none was switched off.
+
 ## 0.4.8 (2 December 2026)
 
 This version opens a Flutter app on the Android emulator, with the phone's screen shown and pressed inside Hoprig.

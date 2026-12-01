@@ -67,6 +67,7 @@ function runClaude({ command, args, env, cwd, ms, spawnImpl = spawn, platform = 
       child.on('exit', () => live.delete(child));
     }
     let done = false;
+    let fired = false; // the time is over: the run's own exit no longer decides the answer
     const end = (r) => {
       if (done) return;
       done = true;
@@ -82,6 +83,7 @@ function runClaude({ command, args, env, cwd, ms, spawnImpl = spawn, platform = 
       }
     };
     const timer = setTimeout(() => {
+      fired = true;
       if (platform !== 'win32') {
         kill('SIGTERM');
         setTimeout(() => kill('SIGKILL'), 2000).unref();
@@ -100,7 +102,9 @@ function runClaude({ command, args, env, cwd, ms, spawnImpl = spawn, platform = 
       } else over();
     }, ms);
     child.on('error', (error) => end({ code: null, error }));
-    child.on('exit', (code) => end({ code }));
+    // On Windows the plain kill below ends cmd.exe at once: its exit must neither free the slot before the tree is
+    // ended nor turn a run that did not answer into one that gave no answer.
+    child.on('exit', (code) => { if (!fired) end({ code }); });
   });
 }
 

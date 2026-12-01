@@ -136,7 +136,7 @@ test('at its next push the hub gives the computer its relay and its own secret; 
   assert.ok(!state.includes(KEY), 'the hub key is not on the other computer');
   const hubFile = fs.readFileSync(path.join(box.config, 'hubprov.json'), 'utf8');
   assert.ok(!/"hpr_/.test(hubFile), 'the hub keeps only a hash of the secret');
-  assert.equal(fs.statSync(path.join(box.state, 'hubprov-hubs.json')).mode & 0o077, 0, 'mode 600');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(box.state, 'hubprov-hubs.json')).mode & 0o077, 0, 'mode 600');
 });
 
 test('a computer the owner marks as not his own is taken back: its rows go at the next push and its secret ends', async () => {

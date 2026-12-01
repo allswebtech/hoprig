@@ -75,7 +75,7 @@ test('his pick is kept per project, only for a row he can open; a measured start
   const r = await call(f, 'POST', '/api/preview/device', { chat: 'a', device: 'web' });
   assert.equal(r.pick, 'web');
   assert.equal(store.pick(fs.realpathSync(app)), 'web');
-  assert.equal(fs.statSync(previewsFile()).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(previewsFile()).mode & 0o777, 0o600);
   store.measure('web', 42);
   const again = await call(f, 'GET', '/api/preview/devices?chat=a');
   assert.equal(again.rows[0].line, 'Recommended · ready in about 42 s (measured here) · the web version, in a phone frame');
