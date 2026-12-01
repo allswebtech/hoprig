@@ -44,7 +44,7 @@ import { changeableByOthers, executable, fileSha256, insideWorkspace, localGatew
 // The version of the shipped gateway that Install puts into Hoprig's own folder (the one this Hoprig is tested with).
 // The one place that names it; Update installs the newest from npm instead. A copy of an older version is not changed
 // by itself: the page only says that a newer one is there.
-export const GATEWAY_PIN = '1.1.0';
+export const GATEWAY_PIN = '1.1.1';
 // The first version that writes its command token file and takes --data-dir (the floors of the copies older than the pin).
 export const GATEWAY_MANAGED_FROM = '1.0.11';
 // GATEWAY_NEEDS (owncopy.mjs): the first version that the public address, the list of providers and the sign-in link need.

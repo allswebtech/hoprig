@@ -409,7 +409,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 409 in all (46 commands, 336 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 281 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 413 in all (46 commands, 340 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 285 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -835,7 +835,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 409 in all (46
 - `POST /api/code/git/discard`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 - `POST /api/code/git/commit`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 
-**Not an act of a person: a view of the page, a file from your device, a program's own door** (30):
+**Not an act of a person: a view of the page, a file from your device, a program's own door** (34):
 
 - `hoprig hook`: Claude Code starts it for a hook event; no person runs it.
 - `hoprig router`: The local router is a program's own door, started by the dashboard.
@@ -866,6 +866,10 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 409 in all (46
 - `POST /api/preview/stop`: Stopping the project's site is your own press on the Preview sheet.
 - `POST /api/preview/address`: Getting the address of a preview (set up previews on your domain, a temporary address, installing cloudflared) is your own press on the Preview sheet.
 - `POST /api/preview/check`: The Check opens the running site in a browser and shows you pictures: it is for your eyes on the Preview sheet.
+- `POST /api/preview/device`: Which device a mobile app opens on is your own press on the Preview sheet; it only remembers your choice for the project.
+- `POST /api/preview/reload`: Reloading a Flutter app's web look (its hot restart) is your own press on the Preview sheet.
+- `POST /api/preview/apk`: Making an APK of the app for your own phone is your own press on the Preview sheet; it runs the Flutter build on this computer.
+- `POST /api/preview/apk/stop`: Stopping the APK build or removing the built APK is your own press on the Preview sheet.
 - `hoprig keep`: The service manager runs it while the dashboard is down; no person or Tia does.
 
 <!-- /tia-acts -->

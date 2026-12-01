@@ -212,7 +212,7 @@ export function chatFeature(ctx, o = {}) {
       markRead(name);
     }
   };
-  const carryOpts = { auto: AUTO.name, label: (n) => profileView(n).label, send: (x, text) => deliver(x, text, {}, true), resend: (x, q) => deliver(x, q.text, { images: q.images || [], attachments: q.attachments || [] }), readUsage };
+  const carryOpts = { auto: AUTO.name, label: (n) => profileView(n).label, send: (x, text, how = {}) => deliver(x, text, how, true), resend: (x, q) => deliver(x, q.text, { images: q.images || [], attachments: q.attachments || [] }), readUsage };
   /**
    * One look at the open chats (the watcher's tick): a chat whose provider is out, or whose move is owed, moves on now
    * (automove.mjs lookOn, also with no process and an agent's question open); an idle Auto chat, or one moved at a

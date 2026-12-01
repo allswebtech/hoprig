@@ -25,8 +25,9 @@
 // project's name is DATA: it goes into the fenced data, never into a summary or an error message.
 import { EFFORTS } from '../config.mjs';
 import { ROLE_NAMES } from '../mission/roles.mjs';
-import { KINDS, TIERS, effortFor, familyOf, kindUp, pickTiers, tierOf } from '../models/tiers.mjs';
+import { KINDS, TIERS, effortFor, familyOf, kindUp, pickTiers, servedTier, tierOf } from '../models/tiers.mjs';
 import { readProfile } from '../profiles.mjs';
+import { mapModel } from '../router.mjs';
 import { AFTER_RUN, ID_RE, PROJECT_RE, TITLE_MAX } from '../work/model.mjs';
 import { RUN_ID_RE } from '../work/runs.mjs';
 import { stripped } from './fence.mjs';
@@ -54,10 +55,28 @@ export const KIND_CHOICE = Object.freeze(Object.fromEntries(Object.keys(KIND_OF)
  * ids (`models`, `profile` for its own model map), so the card names a model the provider has, whether its list holds
  * bare aliases or full ids. A list that names no family gives no model (the tool's own default). → { model, effort, fell }.
  */
+/**
+ * The tiers a provider serves (tiers.mjs pickTiers) from its own list of model ids (`models`, as the start's plan and a
+ * Work mission read it: catalog.mjs knownModelsFor) and its profile (its own model map and variables): the one way every
+ * start of hers and every mission run reads which model of the table it gets. Each listed model counts at the tier the
+ * provider really serves for it (tiers.mjs servedTier, Auto's rule: its own map, its last check `check`, another
+ * company's model below every Claude tier): a model it serves lower, or not at all, is not a pick of its tier.
+ */
+export function servedTiers(models, profile = null, check = null) {
+  const ids = (models || []).filter((m) => typeof m === 'string');
+  const served = ids.filter((id) => {
+    const t = tierOf({ id });
+    if (!t) return true;
+    const s = servedTier(id, profile, { check });
+    return !!s && TIERS.indexOf(s.tier) >= TIERS.indexOf(t);
+  });
+  return pickTiers({ models: served.map((id) => ({ id, label: '' })) }, profile);
+}
+
 export function choiceForKind(kind, models, profile = null) {
   const k = kindRow(kind);
   if (!k) return {};
-  const tiers = pickTiers({ models: (models || []).filter((m) => typeof m === 'string').map((id) => ({ id, label: '' })) }, profile);
+  const tiers = servedTiers(models, profile);
   return { model: tiers[k.tier] || null, effort: effortFor(k, tiers) || k.effort, fell: tiers.fell.some((f) => f.tier === k.tier) };
 }
 const RANKED = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -68,12 +87,18 @@ const above = (a, b) => TIERS.indexOf(tierOf({ id: b.model })) - TIERS.indexOf(t
  * The start of a task whose last run the owner sent back: one kind of the table up from the kind that run's model was
  * (tiers.mjs kindUp on this provider's list), never below what the kind she names gives (`pick`). `last`: the run sent
  * back ({ model, effort }). → { model, effort, words } (words: the card's line), or null when the run's model names no
- * family (nothing to step from: her own kind decides, as for any start).
+ * family (nothing to step from: her own kind decides, as for any start). A run with no model recorded starts from the
+ * kind's own tier, and the card says so.
  */
 export function choiceAfterBack(pick, last, models, profile = null) {
+  if (last && last.model == null && pick.model) {
+    // Its effort, where one was recorded, is kept when higher: never a weaker start after a send-back.
+    const effort = RANKED.includes(last.effort) && RANKED.indexOf(last.effort) > RANKED.indexOf(pick.effort) ? last.effort : pick.effort;
+    return { model: pick.model, effort, words: `The last run's model is not known: this one runs on ${familyName(pick.model)} at ${effort}` };
+  }
   const lastTier = last && typeof last.model === 'string' ? tierOf({ id: last.model }) : null;
   if (!lastTier || !pick.model) return null;
-  const tiers = pickTiers({ models: (models || []).filter((m) => typeof m === 'string').map((id) => ({ id, label: '' })) }, profile);
+  const tiers = servedTiers(models, profile);
   const lastEffort = RANKED.includes(last.effort) ? last.effort : null;
   // The kind that run was: the table's kind on its tier, else (a lower tier, such as Haiku) the lowest kind above it.
   const same = KINDS.kinds.find((k) => k.tier === lastTier);
@@ -96,11 +121,34 @@ export function choiceAfterBack(pick, last, models, profile = null) {
  * The card's line when the provider has no model of the kind's tier nor any above it, so her start runs lower than the
  * table (never silently: the owner reads it before his tap). → the sentence, or null when the model is not lower.
  */
-export function lowerWords(kind, pick) {
-  const k = kindRow(kind);
+export const lowerWords = (kind, pick) => lowerKindWords(KIND_OF[kind], pick);
+/** The same for a kind of the table by its id (runner, coder, thinker): what a Work mission's task line says. */
+export function lowerKindWords(id, pick) {
+  const k = KINDS.kinds.find((x) => x.id === id);
   const t = pick && pick.model ? tierOf({ id: pick.model }) : null;
   if (!k || !t || TIERS.indexOf(t) >= TIERS.indexOf(k.tier)) return null;
   return `${KINDS.names[k.tier]} is not served here: this runs on ${familyName(pick.model)} at ${pick.effort}`;
+}
+/**
+ * The task line when provider (`models`: its ids, `profile`, `check`: its last check) serves no Claude tier at all (its
+ * map sends every Claude name to another company's model, or its check refused them): the run goes on, never silently.
+ * The model is named as the fall line names one (familyName: another company's model by the provider's own name for
+ * it); where the map does not tell which model it sends for the run's, the Claude name it is sent for. → null when the
+ * provider serves a Claude tier.
+ */
+export function noClaudeWords(pick, models, profile = null, check = null) {
+  if (!pick || typeof pick.model !== 'string' || !servedTiers(models, profile, check).missing) return null;
+  const t = tierOf({ id: pick.model });
+  // The names the run's model goes out as: a bare family name (opus) as the provider's own ids of its tier, where its
+  // list has any (the coding tool sends the full id); any other name as itself.
+  const ids = (models || []).filter((m) => typeof m === 'string' && m !== pick.model && t && tierOf({ id: m }) === t);
+  const asked = /^(haiku|sonnet|opus|fable)$/.test(pick.model) && ids.length ? ids : [pick.model, ...ids];
+  if (asked.some((m) => {
+    const s = servedTier(m, profile, { check });
+    return s && tierOf({ id: s.model });
+  })) return null;
+  const sent = asked.map((m) => mapModel(m, profile || {})).find((m) => typeof m === 'string' && m && !tierOf({ id: m }));
+  return `No Claude model is served here: this runs on ${sent ? `${familyName(sent)} at ${pick.effort}` : `the model this provider sends for ${familyName(pick.model)}`}`;
 }
 /** A model the owner named is the provider's when it is in the list, or a bare family name (opus) the list has an id of. */
 const listed = (m, models) => models.includes(m) || (/^(haiku|sonnet|opus|fable)$/.test(m) && models.some((id) => familyOf({ id }) === m));

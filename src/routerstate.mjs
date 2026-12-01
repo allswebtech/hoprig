@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './config.mjs';
-import { ownFolder } from './profiles.mjs';
+import { ownFolder, readOwnProfile } from './profiles.mjs';
 import { profilesDir, stateDir } from './paths.mjs';
 import { replaceFile } from './replacefile.mjs';
 
@@ -276,9 +276,35 @@ const PLANS_WITH_USAGE = new Set(['pro', 'max', 'ultra']);
 // sign-in or by the next good answer: the page says "Sign-in refused" and not "Limit reached" (the router's own mark of
 // such an answer is a ten-minute pause, which is not a limit).
 export const refusedAll = () => readJson('signin-refused.json', {});
+/** A short hash of a sign-in token (a "Bearer" header too), to tell tokens apart without keeping one: '' for none. */
+export function tokenTag(token) {
+  const t = String(token || '').trim().replace(/^Bearer\s+/i, '');
+  return t ? crypto.createHash('sha256').update(t).digest('hex').slice(0, 12) : '';
+}
+/** The tag of the token in subscription `name`'s own file now: '' when it has none (no file, a stored sign-in, a key). */
+export function fileTag(name) {
+  try {
+    const p = readOwnProfile(name);
+    return p && p.kind === 'subscription' ? tokenTag(p.env.CLAUDE_CODE_OAUTH_TOKEN) : '';
+  } catch {
+    return '';
+  }
+}
+// A refusal (or the router's 'auth' mark) is about the token it names (`tag`): one written to the file since is not refused.
+const tagGone = (name, r) => !!(r && r.tag && r.tag !== fileTag(name));
+/** A refusal of `rec` ({ at, tag? }, a refusal or an 'auth' mark) that a new token in the provider's file has ended. */
+export function authGone(name, rec) {
+  if (!rec) return true;
+  if (rec.tag) return tagGone(name, rec);
+  try {
+    return fs.statSync(path.join(profilesDir(), `${name}.env`)).mtimeMs > rec.at; // no tag (an older mark): the file is newer
+  } catch {
+    return false;
+  }
+}
 export const refusedOf = (name) => {
   const r = refusedAll()[name];
-  return r && Number.isFinite(r.at) ? r : null;
+  return r && Number.isFinite(r.at) && !tagGone(name, r) ? r : null;
 };
 const REFUSED_FOR_MS = 12 * 3600_000; // a refusal that nothing mended is tried again after this (it may have been a passing one)
 /**
@@ -288,16 +314,12 @@ const REFUSED_FOR_MS = 12 * 3600_000; // a refusal that nothing mended is tried 
 export function stillRefused(name, now = Date.now()) {
   const r = refusedOf(name);
   if (!r || now - r.at >= REFUSED_FOR_MS) return null;
-  try {
-    if (fs.statSync(path.join(profilesDir(), `${name}.env`)).mtimeMs > r.at) return null; // a new token was written
-  } catch {
-    /* no file of its own: a stored sign-in, mended by clearRefused */
-  }
-  return r;
+  return authGone(name, r) ? null : r; // a new token was written (no file of its own: a stored sign-in, mended by clearRefused)
 }
-export function noteRefused(name, text = '', now = Date.now()) {
+/** Claude refused `name`'s sign-in: kept with the tag of the token refused (`tag`; by default the one in its file now). */
+export function noteRefused(name, text = '', now = Date.now(), tag = fileTag(name)) {
   if (!name) return;
-  writeJson('signin-refused.json', { ...refusedAll(), [name]: { at: now, text: String(text || '').slice(0, 200) } });
+  writeJson('signin-refused.json', { ...refusedAll(), [name]: { at: now, text: String(text || '').slice(0, 200), ...(tag ? { tag } : {}) } });
 }
 export function clearRefused(name) {
   const all = refusedAll();

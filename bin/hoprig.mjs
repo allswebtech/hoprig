@@ -100,7 +100,8 @@ function autoCommand(args) {
     console.log(`At its limit: ${name}, until ${l.exact ? '' : 'about '}${clock(l.until)}${l.text ? `  (${l.text})` : ''}`);
   }
   for (const line of moveStatusLines()) console.log(line);
-  if (as.order.length === 1) console.log('With one provider in the order there is nowhere to move to. Add another: hoprig auto order <provider> <provider>');
+  // One provider: with Auto mode on there is nowhere to move to; off, nothing moves at all, whatever the order.
+  if (as.order.length === 1) console.log(as.enabled ? 'With one provider in the order there is nowhere to move to. Add another: hoprig auto order <provider> <provider>' : 'Auto mode is off: a session stays on the provider it was started on.');
   const subs = as.order.map((n) => readProfile(n)).filter((p) => p && p.kind !== 'api');
   if (subs.length > 1) {
     console.log('Note: this order has more than one subscription. Going from one of your subscriptions to another restarts');

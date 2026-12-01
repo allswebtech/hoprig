@@ -781,3 +781,33 @@ test('PROVIDERS: a chat in the App moves before the limit, waits for room on the
   assert.ok(own.includes('The restart that brings 0.4.5 still shows only that line, once: the version before did not write down what was running.'));
   assert.ok(read('src/chat/feature.mjs').includes("if (cut) sayRead(c, `The dashboard restarted at ${hh} during this turn.`);"), 'a record with only a cut gets the line of before');
 });
+
+test('PROVIDERS: a refusal counts only for the sign-in refused, an old sign-in starts again, the compact is Hoprig own', () => {
+  const own = flat(part('docs/PROVIDERS.md', 'A chat in the App at a usage limit'));
+  // The router marks nothing and asks no other provider for a refused old sign-in; a good answer ends the auth pause.
+  assert.ok(own.includes('A refusal counts only for the sign-in that was refused: a chat that still runs with the sign-in from before you signed the provider in again does not make it look signed out, and no other provider is asked in its place; one good answer from the provider ends the pause a refusal started.'));
+  const router = read('src/router.mjs');
+  assert.ok(router.includes('if (verdict.next && !(oldSignin && authAnswer)) {'), 'no other provider for an old sign-in');
+  assert.ok(router.includes("if (limitedProfiles()[profile.name]?.reason === 'auth') clearLimited(profile.name);"), 'a good answer ends the pause');
+  // The start again with the new sign-in (src/launch.mjs signinWords, src/chat/automove.mjs againLine).
+  assert.ok(own.includes('Such a chat, or a session in a terminal, starts again with the new sign-in by itself at its next safe moment, on the same provider ("Max was signed in again: this chat starts again with the new sign-in.").'));
+  assert.ok(read('src/launch.mjs').includes('`${name} was signed in again: this chat starts again with the new sign-in.`'));
+  assert.ok(read('src/chat/automove.mjs').includes('`${o.label(to)} was signed in again: this chat starts again with the new sign-in.`'));
+  // The compact before a move is Hoprig's own (web/chat/timeline.js) and said in the move's one line (withCompact).
+  assert.ok(own.includes("it is Hoprig's own, never shown as your message, and the move's one line says it"));
+  assert.ok(read('web/chat/timeline.js').includes("if (ev.by === 'hoprig') return null;"));
+  assert.ok(read('src/chat/automove.mjs').includes('export const withCompact = (line, compact) =>'));
+  // The swing hold is kept in the chat's record (src/chat/chat.mjs).
+  assert.ok(own.includes('also across a restart of the dashboard.'));
+  assert.ok(read('src/chat/chat.mjs').includes('...(this.swing ? { swing: this.swing } : {})'));
+});
+
+test('README, Auto mode: a chat moves before the limit at a reply end, goes back when the first has room, carries on after a restart', () => {
+  const own = flat(part('README.md', 'Auto mode (Claude Code)'));
+  assert.ok(own.includes('A chat also moves a little before the limit, at the end of a reply, so the limit does not fall in the middle of work, and (with **My order**) goes back to the first provider by itself once that one has room again.'));
+  assert.ok(own.includes('After a restart of the dashboard, a chat that was working carries on by itself (**Carry on after a restart**, on where Auto mode is on).'));
+  const move = read('src/chat/automove.mjs');
+  assert.ok(move.includes("if (!why) return o.replyEnd && c.session ? wallDue(c, as, o) : null;"), 'before the limit: only at a reply end');
+  assert.ok(read('src/autoswitch.mjs').includes("carryRestart: typeof a.carryRestart === 'boolean' ? a.carryRestart : a.enabled === true || !Object.keys(a).length,"), 'on where Auto mode is on');
+  assert.ok(read('src/chat/restart.mjs').includes('if (!was || !getAutoSwitch().carryRestart) return'), 'carried on by the switch');
+});

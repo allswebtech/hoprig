@@ -1,10 +1,57 @@
 // The Preview button's view of the runner (src/check/feature.mjs): state, start, stop and the port of ONE folder's preview,
 // by the folder (the page's chat knows its folder on the server, never a path of the browser's). It is the runner's own
-// work under four names; what he types goes through the same words check and the same store as POST /api/preview/command.
+// work under a few names; what he types goes through the same words check and the same store as POST /api/preview/command.
 import { cleanPreview } from './manifest.mjs';
 import { store } from './store.mjs';
 
+const aboutWeb = () => {
+  const m = store.measured().web;
+  return m && Number(m.readyS) > 0 ? Number(m.readyS) : null;
+};
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
+
+// How each kind of project says it is READY (the runner asks while a preview starts; detect.mjs says how it starts).
+//   'port'     any HTTP answer on its port is enough: the page a person opens then is the page he gets, or it waits for
+//              the build and then comes whole. vite, next, nuxt, astro: they build a page when it is asked, and the
+//              asking page waits for it. angular, gatsby, react-scripts: their dev server holds every request until the
+//              first bundle is built. laravel, django: the page is made on the server for each request. script and
+//              custom: a command Hoprig does not know; its port is the only sign there is.
+//   'flutter'  NOT the port: `flutter run -d web-server` answers at once and builds for another half minute or more,
+//              and a page opened meanwhile stays white for ever (its main_module.bootstrap.js then lists no module, and
+//              the loader never asks again). Ready is its line "… is being served at …" (printed when the build is
+//              done) AND a fetch of the built script that lists the app's modules (port.mjs flutterBuilt). Its bound is
+//              longer: a first build on a small computer takes minutes, and "Still building…" is said meanwhile.
+export const READY_BY_KIND = Object.freeze({ flutter: 'flutter' });
+export const FLUTTER_READY_SECONDS = 600;
+/** The ready rule of a kind: { how: 'port' | 'flutter', seconds (the bound, or null: the runner's own) }. */
+export const readyRule = (kind) => (READY_BY_KIND[kind] === 'flutter' ? { how: 'flutter', seconds: FLUTTER_READY_SECONDS } : { how: 'port', seconds: null });
+
+// What Reload means for each kind, and its true words (the sheet and the pane say `done` only when it is so).
+//   'restart'  flutter: a page reload would load the last BUILT app again, not the changed files (`flutter run` builds
+//              only on R): Reload is the hot restart, R typed into its terminal. "Restarting…" while it goes, "Restarted"
+//              only at the tool's own line ("Restarted application in …"); with no page of the app connected the press
+//              waits for one (runner.mjs PENDING_MS), and past its bound the sheet says the change is not in.
+//   'page'     every other kind: the page is loaded again in the browser (the pane's Reload), no request to Hoprig. vite,
+//              next, nuxt, astro, angular, gatsby, react-scripts: their dev server builds the changed files for the page
+//              that asks (and its own hot reload has usually put the change in already). laravel, django: the page is
+//              made on the server for each request. script and custom: Hoprig does not know the program; loading the
+//              page again is all it can do, and what the page then shows is what the program serves. "Reloaded".
+export const RELOAD_BY_KIND = Object.freeze({ flutter: 'restart' });
+/** What Reload means for a kind: { how: 'restart' | 'page', busy (the word while it goes, or null), done }. */
+export const reloadRule = (kind) => (RELOAD_BY_KIND[kind] === 'restart' ? { how: 'restart', busy: 'Restarting…', done: 'Restarted' } : { how: 'page', busy: null, done: 'Reloaded' });
+
+/**
+ * How a preview stands, for the private proxy (proxy.mjs status): 'starting' (its kind's readiness rule not met yet),
+ * 'ready', 'stopped' (stopped or failed); with its name, kind, the seconds so far and the measured start (the waiting
+ * page's words). null: the runner does not know it (the proxy then does as before). `runner` may be a function.
+ */
+export const proxyStatus = (runner) => (id) => {
+  const r = typeof runner === 'function' ? runner() : runner;
+  const v = r && r.get ? r.get(id) : null;
+  if (!v) return null;
+  const state = v.state === 'starting' ? 'starting' : v.state === 'running' ? 'ready' : 'stopped';
+  return { state, name: v.name, kind: v.kind, seconds: Math.max(0, Math.round((Date.now() - v.startedAt) / 1000)), about: v.kind === 'flutter' ? aboutWeb() : null };
+};
 
 /** runner: the preview runner (runner.mjs). */
 export function previewAdapter(runner) {
@@ -20,11 +67,19 @@ export function previewAdapter(runner) {
         id: v ? v.id : null,
         state: v ? v.state : 'none',
         port: v ? v.port : null,
+        appKind: v ? v.kind : null, // 'flutter': the sheet offers Reload (the hot restart) and Open at phone size
         command: v ? v.text : null,
         guess: text,
         needCommand: !v && !!pl.ask && pl.ask.kind === 'command',
         reason: v ? v.why : null,
         tail: v ? v.tail || [] : [],
+        again: v ? !!v.again : false, // a Flutter app that ended on a Reload and was started again by the runner
+        reload: v ? reloadRule(v.kind).how : null, // what Reload means for its kind (above)
+        restart: v ? v.restart || null : null, // the last Reload's way: { state: waiting|restarting|done|failed, at, why }
+        exit: v ? v.exit ?? null : null, // the program's own exit code when it ended by itself (a Flutter web build that failed)
+        // While it starts: the seconds so far, and for a Flutter app the last measured true start here (the sheet says
+        // "Building the app: about N s on this computer", then "Still building…").
+        ...(v && v.state === 'starting' ? { seconds: Math.max(0, Math.round((Date.now() - v.startedAt) / 1000)), about: v.kind === 'flutter' ? aboutWeb() : null } : {}),
         ...(ask && !v ? { ask } : {}),
       };
     },
@@ -42,6 +97,12 @@ export function previewAdapter(runner) {
     async stop(dir) {
       const v = runner.byDir(dir);
       if (v) await runner.stop(v.id);
+    },
+    /** A Flutter app's hot restart (runner.reload; reloadRule says what Reload means for the other kinds). */
+    async reload(dir) {
+      const v = runner.byDir(dir);
+      if (!v) throw fail(409, 'The preview is not running.', 'not-running');
+      return runner.reload(v.id);
     },
     portOf(dir) {
       const v = runner.byDir(dir);

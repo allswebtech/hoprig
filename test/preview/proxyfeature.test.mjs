@@ -37,6 +37,13 @@ async function withDashboard(fn, opts = {}) {
   }
 }
 const go = (origin, id, headers) => fetch(`${origin}/preview/go/${id}`, { redirect: 'manual', headers });
+// As a browser sends it (fetch() sets its own sec-fetch-mode): → { status, location }.
+const raw = (origin, p, headers) => new Promise((res, rej) => {
+  http.get(`${origin}${p}`, { headers }, (r) => {
+    r.resume();
+    res({ status: r.statusCode, location: r.headers.location });
+  }).on('error', rej);
+});
 
 test('the proxy listens only when a preview is opened, and then on this computer only', async () => {
   await withDashboard(async ({ feature }) => {
@@ -109,9 +116,21 @@ test('the signed-in owner gets a one-time ticket by a plain link and goes on to 
 test('without the dashboard sign-in there is no ticket; an unknown or stopped preview has none either', async () => {
   await withDashboard(async ({ origin, cookie, feature }) => {
     await feature.open({ id: 'p1', origin: PREVIEW, port: dev.address().port });
-    assert.equal((await go(origin, 'p1')).status, 401);
+    assert.equal((await go(origin, 'p1')).status, 401, 'a script\'s request keeps its 401');
     assert.equal((await go(origin, 'p1', { cookie: 'sid=wrong' })).status, 401);
-    assert.equal((await go(origin, 'nope', { cookie })).status, 404);
+    // A person who opens the link in a browser without a sign-in: the sign-in page, and back to the link after it.
+    for (const h of [{ 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }, { accept: 'text/html,application/xhtml+xml' }]) {
+      const page = await raw(origin, '/preview/go/p1', h);
+      assert.equal(page.status, 302, JSON.stringify(h));
+      assert.equal(page.location, '/login?back=%2Fpreview%2Fgo%2Fp1');
+    }
+    assert.equal((await raw(origin, '/preview/go/p1', { 'sec-fetch-mode': 'cors', accept: 'text/html' })).status, 401, 'a fetch of a page is no page load');
+    assert.equal((await raw(origin, '/preview/go/p1', {})).status, 401);
+    assert.equal((await raw(origin, '/preview/go/p1?back=https://evil.example', { 'sec-fetch-mode': 'navigate' })).location, '/login?back=%2Fpreview%2Fgo%2Fp1', 'the way back is made from the id, never from the query');
+    const none = await go(origin, 'nope', { cookie });
+    assert.equal(none.status, 404);
+    assert.match(none.headers.get('content-type'), /text\/html/, 'a person who presses an old link reads a page, never raw JSON');
+    assert.match(await none.text(), /This preview is not running\./);
     feature.proxy.stop('p1');
     assert.equal((await go(origin, 'p1', { cookie })).status, 404);
     assert.equal((await go(origin, '../x', { cookie })).status, 404, 'a name with a dot or a slash is no id');
@@ -181,5 +200,39 @@ test('the dashboard\'s listener never serves a preview host', async () => {
       }).on('error', reject);
     });
     assert.notEqual(text, 'shop', 'the dev server\'s page is never served by the dashboard\'s listener');
+  }, { previewProxy: { port: 0 } });
+});
+
+test('the local way: Open signs in on the OTHER loopback name and the preview\'s own proxy port, never the dev server\'s', async () => {
+  await withDashboard(async ({ origin, cookie, feature, port }) => {
+    await feature.open({ id: 'p1-l', of: 'p1', local: true, port: dev.address().port });
+    assert.equal(feature.proxy.listening, false, 'the local way needs no shared listener');
+    const q = feature.proxy.byId.get('p1-l').listen;
+    // the dashboard page is on 127.0.0.1 here: the preview opens on localhost, a site of its own
+    const r = await go(origin, 'p1-l', { cookie });
+    assert.equal(r.status, 302);
+    const to = new URL(r.headers.get('location'));
+    assert.equal(to.host, `localhost:${q}`);
+    assert.notEqual(Number(to.port), dev.address().port);
+    assert.equal(to.pathname, '/__hoprig/enter');
+    // the same press from a page on localhost opens 127.0.0.1
+    const r2 = await go(`http://localhost:${port}`, 'p1-l', { cookie });
+    assert.equal(new URL(r2.headers.get('location')).host, `127.0.0.1:${q}`);
+    // the ticket opens the app once, and its cookie is for that address only
+    const at = (path, headers) => new Promise((resolve, reject) => {
+      const q2 = http.request({ host: '127.0.0.1', port: q, path, headers: { host: to.host, ...headers }, agent: false }, (res) => {
+        let text = '';
+        res.on('data', (c) => { text += c; });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
+      });
+      q2.on('error', reject);
+      q2.end();
+    });
+    const enter = await at(`${to.pathname}${to.search}`);
+    assert.equal(enter.status, 302);
+    const pv = enter.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ');
+    assert.equal((await at('/', { cookie: pv })).text, 'shop');
+    assert.equal(enter.headers['set-cookie'].some((c) => /^sid=/.test(c)), false, 'never the dashboard\'s sign-in');
+    assert.deepEqual(feature.proxy.byId.get('p1-l').ancestors, [origin, `http://localhost:${port}`]);
   }, { previewProxy: { port: 0 } });
 });

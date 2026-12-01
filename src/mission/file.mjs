@@ -64,7 +64,9 @@ export function checkMission(m) {
   if (!AT_RE.test(m.createdAt) || !(m.endedAt === null || AT_RE.test(m.endedAt))) throw bad('has a bad time');
   if (!Array.isArray(m.tasks) || m.tasks.length > 60) throw bad('has a bad task list');
   for (const t of m.tasks) {
-    keys(t, TASK, 'a task', ['selfTests', 'waitUntil', 'recheck']);
+    keys(t, TASK, 'a task', ['selfTests', 'waitUntil', 'recheck', 'lastFix']);
+    // lastFix (optional): the model and effort its last fix ran on, so a later fix never runs below it (engine.mjs).
+    if (t.lastFix !== undefined && !(isObj(t.lastFix) && Object.keys(t.lastFix).length === 2 && text(t.lastFix.model, 40) && text(t.lastFix.effort, 20))) throw bad('has a bad last fix in a task');
     if (t.waitUntil !== undefined && !AT_RE.test(t.waitUntil)) throw bad('has a bad wait in a task');
     if (t.recheck !== undefined && t.recheck !== true) throw bad('has a bad recheck flag in a task');
     if (!ID_RE.test(t.id) || !text(t.title, 200) || !(ROLE_NAMES.includes(t.role) || (t.role === null && t.state !== 'running' && !t.runs.length)) || !TASK_STATES.includes(t.state) || !text(t.why, 400, true)) throw bad('has a bad task');

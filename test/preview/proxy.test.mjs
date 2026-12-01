@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
+import vm from 'node:vm';
 import { PreviewProxy } from '../../src/preview/proxy.mjs';
+import { debugLinkHere } from '../../src/preview/rewrite.mjs';
 
 const HOST = 'shop-box-preview.example.com';
 const ORIGIN = `https://${HOST}`;
@@ -22,6 +24,10 @@ const dev = http.createServer((req, res) => {
   }
   if (u.pathname === '/redir') return res.writeHead(302, { location: `http://localhost:${dev.address().port}/next?a=1` }).end();
   if (u.pathname === '/cookies') return res.writeHead(200, { 'set-cookie': ['a=1; Domain=localhost; Path=/', 'hoprig_pv=evil; Path=/'] }).end('ok');
+  // As a Flutter debug web server (DWDS) writes it: the debug client's address made from the Host it was asked under.
+  if (u.pathname === '/main_module.bootstrap.js' || u.pathname === '/plain.js') {
+    return res.writeHead(200, { 'content-type': 'application/javascript', etag: 'abc' }).end(`window.$dartAppId = "x";\nwindow.$dwdsDevHandlerPath = "ws://${req.headers.host}/$dwdsSseHandler";\nwindow.other = "ws://localhost:1/$dwdsSseHandler";\n`);
+  }
   if (u.pathname === '/frame') return res.writeHead(200, { 'x-frame-options': 'DENY' }).end('framed');
   if (u.pathname === '/sse') {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -39,7 +45,9 @@ const dev = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>shop</h1>');
 });
 const wss = new WebSocketServer({ server: dev });
+const debugClients = [];
 wss.on('connection', (ws, req) => {
+  if (req.url === '/$dwdsSseHandler') debugClients.push({ host: req.headers.host, origin: req.headers.origin });
   ws.send(JSON.stringify({ origin: req.headers.origin, host: req.headers.host, cookie: req.headers.cookie || null }));
   ws.on('message', (m) => ws.send(`echo:${m}`));
 });
@@ -201,6 +209,33 @@ test('a websocket with the cookie passes both ways and the program sees a local 
   assert.equal(first.host, `localhost:${devPort}`);
   assert.equal(first.cookie, 'theme=dark');
   assert.equal(msgs[1], 'echo:ping');
+});
+
+test('a Flutter debug script: its debug client connects through the page\'s own address, so every page is one app to the tool', async () => {
+  const r = await get('/main_module.bootstrap.js', { headers: { cookie: cookieOf } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.etag, undefined, 'the program\'s tag named another script');
+  assert.equal(Number(r.headers['content-length']), Buffer.byteLength(r.text));
+  assert.doesNotMatch(r.text, new RegExp(`localhost:${devPort}`), 'no dev server address a phone cannot reach');
+  assert.match(r.text, /window\.other = "ws:\/\/localhost:1\/\$dwdsSseHandler"/, 'nothing else is changed');
+  // Two pages, on the domain (https) and on the computer's own name: each one's client asks its own address.
+  const run = (location) => {
+    const window = {};
+    vm.runInNewContext(r.text, { window, location });
+    return window.$dwdsDevHandlerPath;
+  };
+  assert.equal(run({ protocol: 'https:', host: HOST }), `wss://${HOST}/$dwdsSseHandler`);
+  assert.equal(run({ protocol: 'http:', host: 'localhost:35349' }), 'ws://localhost:35349/$dwdsSseHandler');
+  assert.equal(debugLinkHere('window.$dwdsDevHandlerPath = "http://localhost:9/a/$dwdsSseHandler";', { port: 9 }), 'window.$dwdsDevHandlerPath = (location.protocol === "https:" ? "https:" : "http:") + "//" + location.host + "/a/$dwdsSseHandler";', 'the stream way (SSE) as well');
+  assert.equal((await get('/plain.js', { headers: { cookie: cookieOf } })).text.includes(`localhost:${devPort}`), true, 'only the bootstrap script is read');
+  // Two connected pages through the proxy: both reach the program under the one local name.
+  debugClients.length = 0;
+  for (let i = 0; i < 2; i += 1) {
+    const ws = new WebSocket(`ws://127.0.0.1:${proxyPort}/$dwdsSseHandler`, { headers: { host: HOST, cookie: cookieOf, origin: ORIGIN } });
+    await new Promise((resolve, reject) => { ws.once('message', resolve); ws.once('error', reject); });
+    ws.close();
+  }
+  assert.deepEqual(debugClients.map((c) => c.host), [`localhost:${devPort}`, `localhost:${devPort}`]);
 });
 
 test('a websocket without the cookie is refused with 401, and one from another site with 403', async () => {

@@ -123,6 +123,38 @@ export async function answers(port) {
   return (await Promise.all([one('127.0.0.1'), one('::1')])).some(Boolean);
 }
 
+// `flutter run -d web-server` prints this when its build is done and the app is served (and not before).
+export const FLUTTER_SERVED = /\bis being served at https?:\/\//;
+/** The Flutter tool's own "served" line is in `text` (its colours removed). */
+export const flutterServed = (text) => FLUTTER_SERVED.test(String(text).replace(ANSI, ''));
+
+const getText = (port, pathName, ms = 3000) =>
+  new Promise((resolve) => {
+    const q = http.get({ host: '127.0.0.1', port, path: pathName, timeout: ms, agent: false }, (r) => {
+      let body = '';
+      r.setEncoding('utf8');
+      r.on('data', (c) => {
+        if (body.length < 1024 * 1024) body += c;
+      });
+      r.on('end', () => resolve({ status: r.statusCode, type: String(r.headers['content-type'] || ''), body }));
+      r.on('error', () => resolve(null));
+    });
+    q.once('error', () => resolve(null));
+    q.once('timeout', () => (q.destroy(), resolve(null)));
+  });
+
+/**
+ * Whether a Flutter web server on `port` serves the BUILT app: a debug build's main_module.bootstrap.js lists the app's
+ * modules (while it still builds it answers 200 with `var scripts = []`, and a page loaded then never draws); a build
+ * without that file (release, profile) answers main.dart.js as JavaScript. A wait, an error or an HTML page: not built.
+ */
+export async function flutterBuilt(port, { get = getText } = {}) {
+  const boot = await get(port, '/main_module.bootstrap.js');
+  if (boot && boot.status === 200 && /javascript/i.test(boot.type)) return /var scripts = \[\s*\{/.test(boot.body);
+  const main = await get(port, '/main.dart.js');
+  return !!main && main.status === 200 && /javascript/i.test(main.type) && !/^\s*</.test(main.body) && main.body.length > 0;
+}
+
 /** Wait up to `seconds` for an answer, asking every `every` ms. true at the first answer, false at the end. */
 export async function waitAnswer(port, { seconds = 180, every = 1000, stop = () => false } = {}) {
   const until = Date.now() + seconds * 1000;

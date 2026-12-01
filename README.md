@@ -444,11 +444,11 @@ model…) through Claude's API, so Claude Code can use them. Hoprig ships one as
   remove the keys Hoprig made. A provider's check that finds a model name without a combo has a **Make the combo** press.
 - **The lifecycle on Health → Gateways.** Restart, Log, Update, Remove (its copy in Hoprig's folder only; your data and
   the provider stay: `hop addons remove trouteai`) and the gateway's own dashboard password. `hop doctor` says which copy runs.
-- **Needs TRouteAI 1.0.13.** Install puts that version into Hoprig's own folder. Adding an account from a list of
-  providers, Open TRouteAI signed in and the public address need it: with an older copy the page says so in one line,
-  with **Update** beside it, and the public address stays off (only from 1.0.13 does the gateway treat a request for a
-  public name as from outside). A copy that is older is never changed by itself. **Update** brings that tested
-  version, never the newest one; a copy at that version or newer is left as it is.
+- **Needs TRouteAI 1.0.13.** Install puts the version this Hoprig was tested with into Hoprig's own folder. Adding an
+  account from a list of providers, Open TRouteAI signed in and the public address need 1.0.13: with an older copy the
+  page says so in one line, with **Update** beside it, and the public address stays off (only from 1.0.13 does the
+  gateway treat a request for a public name as from outside). A copy that is older is never changed by itself.
+  **Update** brings the tested version, never the newest one; a copy at that version or newer is left as it is.
 - **Running means it works.** Hoprig asks TRouteAI for its health route, its model list and its first page. One that
   listens but fails is shown as **TRouteAI runs but does not work.**, with one line why and one button (**Update** or
   **Restart**), not as **Running**; the same for a copy that does not start because a part of its install is missing.
@@ -506,7 +506,10 @@ hop auto                    # start a session in Auto mode
 In the dashboard: **Providers**, then **When an account reaches its limit**, and choose **Carry on with the next
 provider** and put the providers in order. A chat or a session on the provider "Auto" then talks to a small
 router on your own computer: your subscription answers as long as it can, and the moment it reaches its limit
-the same request is answered by the next provider, with no error on screen and nothing to type. A provider whose
+the same request is answered by the next provider, with no error on screen and nothing to type. A chat also moves a
+little before the limit, at the end of a reply, so the limit does not fall in the middle of work, and (with **My
+order**) goes back to the first provider by itself once that one has room again. After a restart of the dashboard, a
+chat that was working carries on by itself (**Carry on after a restart**, on where Auto mode is on). A provider whose
 sign-in was refused is skipped like one at its limit, until its token is renewed. Under the switch, **Hoprig chooses**
 or **My order** says how the provider is picked, with one sentence on why the one in use was chosen (`hop auto status`
 says the same). With **My order**, the first provider of the order takes the work, and a conversation goes back to it

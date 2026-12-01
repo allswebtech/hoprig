@@ -19,6 +19,7 @@ import { absPath } from '../server/validate.mjs';
 import { cleanPreview, readPreview } from './manifest.mjs';
 import { ownerOfPort } from './port.mjs';
 import { previewAdapter } from './adapter.mjs';
+import { makeApk } from './apk.mjs';
 import { makeRunner } from './runner.mjs';
 import { store } from './store.mjs';
 
@@ -41,6 +42,8 @@ export function previewFeature(ctx, o = {}) {
       dashboardPort: () => (ctx.listening && ctx.listening() ? ctx.listening().port : null),
       ...o.runnerOptions,
     });
+  // Make an APK (apk.mjs): a build job in a terminal of its own, on the same backend; its routes are the sheet's (check).
+  const apk = o.apk || makeApk({ backend: ctx.backend, madeShell: o.madeShell || (() => {}) });
   const ownerOnly = (req) => {
     if (ctx.caller && ctx.caller(req) === 'self') throw fail(403, 'A preview is started from the owner\'s own page', 'owner-only');
   };
@@ -90,9 +93,16 @@ export function previewFeature(ctx, o = {}) {
   return {
     name: 'preview',
     routes,
-    start: () => void runner.restore().catch(() => {}), // a restart takes up the previews whose terminal is still alive
-    close: async () => runner.close(),
+    start: () => {
+      runner.restore().catch(() => {}); // a restart takes up the previews whose terminal is still alive
+      apk.begin(); // APKs past their time are removed
+    },
+    close: async () => {
+      runner.close();
+      apk.close();
+    },
     previews: runner, // for the proxy: get(id), list(), byDir(dir), onEnd(fn)
-    adapter: previewAdapter(runner), // for the Check's routes: state(dir), start(dir, { command }), stop(dir), portOf(dir)
+    adapter: previewAdapter(runner), // for the Check's routes: state(dir), start(dir, { command }), stop(dir), reload(dir), portOf(dir)
+    apk, // for the sheet's APK routes (src/check/feature.mjs): start(dir), view(dir), stop(dir), file(id)
   };
 }

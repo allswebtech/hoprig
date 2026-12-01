@@ -73,6 +73,12 @@ export function mounts() {
   return out;
 }
 
+// Single files of src/ that a page imports, each under exactly its own URL (never a folder): pure modules the server
+// and the page share, so their words have one source while the server's code loads without web/. The page reaches it
+// by a relative import (web/chat/previewwords.js names ../../src/preview/words.mjs, which a browser resolves to this URL).
+const SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const FILE_MOUNTS = { '/src/preview/words.mjs': path.join(SRC_DIR, 'preview', 'words.mjs') };
+
 export const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -97,6 +103,7 @@ export function resolveStatic(urlPath, table = mounts()) {
   }
   if (decoded.includes('\0') || decoded.includes('\\') || /%2f|%5c/i.test(urlPath)) return null;
   if (decoded.split('/').some((seg) => seg === '..' || seg === '.')) return null;
+  if (Object.hasOwn(FILE_MOUNTS, decoded)) return FILE_MOUNTS[decoded];
   for (const [prefix, dir, { skip = [] } = {}] of table) {
     if (!decoded.startsWith(prefix)) continue;
     const rel = decoded.slice(prefix.length);

@@ -1,22 +1,41 @@
 // HTTP hardening shared by every response: security headers, the Origin check that stops cross-site requests,
 // and how to tell HTTPS and the client address when a reverse proxy sits in front.
 import net from 'node:net';
+import { zoneOf } from '../addons/previewdomain.mjs';
 
 const HOST_RE = /^[A-Za-z0-9.:[\]-]{1,300}$/;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * What the page may show in a frame besides itself: the running preview in the pane beside the chat (web/chat/
+ * previewpane.js). On this computer the preview is the private proxy's port of it on the other loopback name; on his domain it is a name
+ * one level under the zone, through the private proxy. Nothing else: a temporary address is never framed (its sign-in
+ * cookie does not travel into a frame of another site), and any other host frames only this site.
+ */
+export function frameSources(host) {
+  const name = host && HOST_RE.test(host) ? host.toLowerCase().replace(/^(\[[^\]]*\]|[^:]*)(:\d+)?$/, '$1') : '';
+  if (LOOPBACK_HOSTS.has(name)) return ' http://localhost:* http://127.0.0.1:*';
+  if (!name.includes('.') || /^[\d.]+$/.test(name) || name.startsWith('[')) return '';
+  const zone = zoneOf(name);
+  return zone && zone !== name && zone !== 'trycloudflare.com' ? ` https://*.${zone}` : '';
+}
 
 /** Headers for every response. `host` is the validated Host header, used to allow the WebSocket of this page. */
 export function securityHeaders(host) {
   const ws = host && HOST_RE.test(host) ? ` ws://${host} wss://${host}` : '';
+  const frames = frameSources(host);
   return {
     // Scripts only from this server, never inline. Styles allow 'unsafe-inline' because xterm.js injects <style>
     // elements for its theme and cell sizes at run time; inline styles cannot run code. Fonts also from data: URLs,
     // because the code editor (monaco) carries its icon font inside its style sheet; a font cannot run code.
     // Framing: only by this same site (the desktop shows its pages as windows, web/desktop/); a page of any other
     // site still cannot frame the dashboard, so it cannot trick a click on it. Nothing a user controls is served as
-    // a document of this site, so no framed page can be someone else's.
+    // a document of this site, so no framed page can be someone else's. What this page itself may frame (frame-src):
+    // itself, and only where his preview can be (frameSources).
     'Content-Security-Policy':
       `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; ` +
       `connect-src 'self'${ws}; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; ` +
+      `${frames ? `frame-src 'self'${frames}; ` : ''}` +
       `frame-ancestors 'self'; manifest-src 'self'`,
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',

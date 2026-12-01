@@ -4,7 +4,8 @@
 //   GET  /api/preview?chat=<id>              the chat's project: state (none, starting, running, stopped, failed), the
 //                                            address to open and its kind, the kinds offered, the start words (command,
 //                                            guess, needCommand), one-line reason and the last lines of output, the
-//                                            last Check's one line
+//                                            last Check's one line; frame: whether the running site lets the pane beside
+//                                            the chat show it ('allowed', 'refused', or null when unknown; framing.mjs)
 //   POST /api/preview/start { chat, command? }   start it (command: the words he typed, kept for this folder)
 //   POST /api/preview/stop  { chat }             stop it
 //   POST /api/preview/check { chat }             the Check (src/check/look.mjs): pictures at three sizes, page errors,
@@ -14,6 +15,17 @@
 //                                            computer, a second press waits; the result is kept (the last 10 per project)
 //   GET  /api/preview/check?chat=<id>        the last Check of the chat's project, or null
 //   GET  /api/preview/check/<id>/<file>      one picture (WebP) of a kept Check
+//   GET  /api/preview/devices?chat=<id>      a mobile app's devices (src/preview/devices.mjs): the rows this computer
+//                                            offers, the Recommended one, why the rest cannot here; { mobile: false }
+//                                            for a website. The probe (deviceprobe.mjs) is read at most once a minute
+//   POST /api/preview/device { chat, device }    remember the device he opens the app on, for this project here
+//   POST /api/preview/reload { chat }        a Flutter web look's hot restart (R typed into its terminal; remembered until a page connects)
+//   GET  /api/preview/apk?chat=<id>          My own phone: the APK of the chat's project (src/preview/apk.mjs): none,
+//                                            building (seconds, progress line), ready (size, time, link, QR), failed
+//   POST /api/preview/apk { chat }           build the debug APK (on his press: the design's fixed command, shown)
+//   POST /api/preview/apk/stop { chat }      end a build that runs and remove the built file
+//   GET  /api/preview/apk/<id>/<name>        the built file itself, as a download (answered by handle(), not a route):
+//                                            the owner's signed-in page or his signed-in phone (a phone's device key)
 //
 // The owner's own page only, for every route: a bearer token of any kind and the assistant's door are refused. The
 // project is the chat's own folder, looked up by the chat's id; no path from the browser is used.
@@ -25,10 +37,17 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bearerOf } from '../machines/tokens.mjs';
+import { loadMachines } from '../machines/store.mjs';
+import { bearerOf, machineBearerOf } from '../machines/tokens.mjs';
 import { otherLoopback } from '../machines/forward.mjs';
 import { stateDir } from '../paths.mjs';
+import { qrRows } from '../server/loginlink.mjs';
+import { disposition } from '../editor/manage.mjs';
 import { look as realLook } from './look.mjs';
+import { DEVICES, chooseDevices } from '../preview/devices.mjs';
+import { probeDevices } from '../preview/deviceprobe.mjs';
+import { store as previewStore } from '../preview/store.mjs';
+import { frameHeaders, framing } from '../preview/framing.mjs';
 import { lastLine, verdict } from './verdict.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
@@ -37,6 +56,27 @@ const KEEP = 10; // checks kept per project
 const FILE_RE = /^(phone|tablet|wide)-(light|dark)\.webp$/;
 const ID_RE = /^[0-9a-f]{22}$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const PROBE_MS = 60_000; // the device probe is read again after a minute
+
+/**
+ * What this version of Hoprig can open, for a project of `kind`: the Web look of a Flutter app (its web-server start)
+ * and its APK for his own phone (not on Windows, where the build job cannot start yet).
+ */
+export const opensFor = (kind, os = process.platform) => (kind === 'flutter' ? (os === 'win32' ? ['web'] : ['web', 'phone']) : []);
+const APK_TYPE = 'application/vnd.android.package-archive';
+const APK_PATH = /^\/api\/preview\/apk\/([0-9a-f]{12})\/([A-Za-z0-9._-]{1,80}\.apk)$/;
+
+/** The real probe: Flutter and the SDK as PC setup finds them; a hub is a computer other computers are linked to. */
+const realProbe = (dir) => probeDevices(dir, {
+  sys: async () => (await import('../pcsetup/detect.mjs')).sysFacts(),
+  hub: () => {
+    try {
+      return loadMachines().length > 0;
+    } catch {
+      return false; // an unreadable machines file: not counted as a hub
+    }
+  },
+});
 const TOOLS_MS = 3 * 60_000; // a tool's run in the box for the Check, which a person waits on
 
 /**
@@ -79,8 +119,10 @@ export function kindsFor(pageHost, extra = []) {
 
 /**
  * o: { chat (the chat feature: recordOf), previews (the adapter, or a function that gives it), look, dir (where Checks are
- * kept), addressOf, publicAddressOf, now, box (a function that gives the box; default the product's), rows (o for
- * projectRows, such as tools and site, for a test) }
+ * kept), addressOf, publicAddressOf, now, apk (the APK jobs of src/preview/apk.mjs, or a function that gives them),
+ * phoneBase(req) (the dashboard address a phone reaches, or null), pageOrigin(req) (the origin of the owner's page),
+ * frameHeaders(port) (the dev server's first answer headers), box (a function that gives the box; default the
+ * product's), rows (o for projectRows, such as tools and site, for a test) }
  */
 export function checkFeature(ctx, o = {}) {
   // Without the runner (a build that has no Preview runner), the state says nothing runs and a start says so.
@@ -89,6 +131,7 @@ export function checkFeature(ctx, o = {}) {
     start: async () => { throw fail(501, 'Preview is not available here'); },
     stop: async () => {},
     portOf: () => null,
+    reload: async () => { throw fail(501, 'Preview is not available here'); },
   };
   const previewsNow = () => (typeof o.previews === 'function' ? o.previews() : o.previews) || none;
   const previews = {
@@ -96,6 +139,7 @@ export function checkFeature(ctx, o = {}) {
     start: (dir, x) => previewsNow().start(dir, x),
     stop: (dir) => previewsNow().stop(dir),
     portOf: (dir) => previewsNow().portOf(dir),
+    reload: (dir) => (previewsNow().reload ? previewsNow().reload(dir) : none.reload()),
     close: () => (previewsNow().close ? previewsNow().close() : undefined),
   };
   const look = o.look || realLook;
@@ -170,25 +214,131 @@ export function checkFeature(ctx, o = {}) {
     const port = previews.portOf ? previews.portOf(dir) : s.port;
     const ad = addressesNow();
     if (ad) {
-      // The address follows how he opened Hoprig (src/preview/address.mjs): this computer straight, else through the private proxy.
-      const who = { dir, project: path.basename(dir), s: { ...s, port }, host };
+      // The address follows how he opened Hoprig (src/preview/address.mjs), always through the private proxy. Its entry is
+      // made from the PRESS (the state's port, there while it starts): a page opened early gets the waiting page.
+      const who = { dir, project: path.basename(dir), s: { ...s, port: s.port ?? port }, host };
       ad.kick(who);
       const v = ad.view(who);
       const last = lastOf(dir);
-      return { project: path.basename(dir), ...s, ...v, kinds: [], checking: running, check: last ? { at: last.at, reached: last.reached, count: last.count, browser: last.browser, last: lastLine(last, now()) } : null };
+      return { project: path.basename(dir), ...s, ...v, kinds: [], checking: running, check: last ? { at: last.at, reached: last.reached, count: last.count, browser: last.browser, seconds: last.seconds ?? null, last: lastLine(last, now()) } : null };
     }
     const address = s.state === 'running' && port
       ? (o.addressOf ? o.addressOf(dir, s, host) : (LOOPBACK.has(hostName(host)) ? `http://${otherLoopback(host)}:${port}/` : null))
       : null;
     const last = lastOf(dir);
-    return { project: path.basename(dir), ...s, address, kind, kinds, checking: running, check: last ? { at: last.at, reached: last.reached, count: last.count, browser: last.browser, last: lastLine(last, now()) } : null };
+    return { project: path.basename(dir), ...s, address, kind, kinds, checking: running, check: last ? { at: last.at, reached: last.reached, count: last.count, browser: last.browser, seconds: last.seconds ?? null, last: lastLine(last, now()) } : null };
+  };
+  // Whether the pane beside the chat can show the running site: its first page's headers, asked once and kept 30 s per
+  // folder, port and page origin (the pane asks every few seconds while it is open).
+  const askHeaders = o.frameHeaders || frameHeaders;
+  const frames = new Map(); // key -> { at, wait (a promise of 'allowed' | 'refused' | null) }
+  const frameOf = async (req, dir, st) => {
+    const port = previews.portOf ? previews.portOf(dir) : st.port;
+    if (st.state !== 'running' || !st.open || !port) return null;
+    const origin = o.pageOrigin ? o.pageOrigin(req) : (req.headers && req.headers.host ? `http://${req.headers.host}` : null);
+    const direct = !String(st.open).startsWith('/'); // the local address: the dev server straight, no proxy
+    const key = `${dir}\n${port}\n${origin}\n${direct}`;
+    let hit = frames.get(key);
+    if (!hit || now() - hit.at > 30_000) {
+      hit = { at: now(), wait: Promise.resolve(askHeaders(port)).then((hd) => (hd ? framing(hd, { direct, origin }) : null), () => null) };
+      for (const [k, v] of frames) if (k.startsWith(`${dir}\n`) || now() - v.at > 30_000) frames.delete(k);
+      frames.set(key, hit);
+    }
+    return hit.wait;
   };
   const chatOf = (req, query, body) => folderOf(body ? body.chat : new URL(req.url, 'http://x').searchParams.get('chat'));
+
+  // The device probe, kept a minute per folder (the sheet opens again and again); his pick and the measured starts are
+  // read fresh each time.
+  const probe = o.probe || realProbe;
+  const probed = new Map(); // dir -> { at, facts }
+  const devicesOf = async (dir) => {
+    let hit = probed.get(dir);
+    if (!hit || now() - hit.at > PROBE_MS) {
+      hit = { at: now(), facts: await probe(dir) };
+      probed.delete(dir);
+      probed.set(dir, hit);
+      while (probed.size > 50) probed.delete(probed.keys().next().value);
+    }
+    const f = hit.facts;
+    if (!f || !f.project) return { mobile: false };
+    const pick = previewStore.pick(dir);
+    const measured = previewStore.measured();
+    // noWeb: the app's plugins with no web version (from the probe), for the running Web look's one line
+    return { ...chooseDevices({ ...f, pick, measured, opens: opensFor(f.project.kind) }), pick, noWeb: f.project.noWeb || [] };
+  };
+
+  // My own phone: the APK jobs, and the link and QR code a phone opens. The QR is drawn only for an address a phone can
+  // reach (not a loopback one); the link is the dashboard's own, so it asks for the same sign-in.
+  const apkNow = () => (typeof o.apk === 'function' ? o.apk() : o.apk) || null;
+  const apkJobs = () => {
+    const a = apkNow();
+    if (!a) throw fail(501, 'Make an APK is not available here');
+    return a;
+  };
+  const apkView = (req, dir) => {
+    const v = apkJobs().view(dir);
+    if (v.state !== 'ready') return v;
+    const base = o.phoneBase ? o.phoneBase(req) : null;
+    const reach = base && !LOOPBACK.has(hostName(new URL(base).host)) ? `${base.replace(/\/+$/, '')}${v.url}` : null;
+    return { ...v, link: reach, qr: reach ? qrRows(reach) : null };
+  };
 
   const routes = [
     ['GET', /^\/api\/preview$/, async (req) => {
       ownerOnly(req);
-      return state(req, chatOf(req));
+      const dir = chatOf(req);
+      const st = state(req, dir);
+      return { ...st, frame: await frameOf(req, dir, st) };
+    }],
+    ['GET', /^\/api\/preview\/devices$/, async (req) => {
+      ownerOnly(req);
+      return devicesOf(chatOf(req));
+    }],
+    ['POST', /^\/api\/preview\/device$/, async (req) => {
+      ownerOnly(req);
+      const b = await ctx.readJson(req);
+      if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
+      for (const k of Object.keys(b)) if (k !== 'chat' && k !== 'device') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
+      if (!DEVICES.includes(b.device)) throw fail(400, 'that is not a device');
+      const dir = folderOf(b.chat);
+      const d = await devicesOf(dir);
+      const row = d.mobile ? d.rows.find((r) => r.id === b.device) : null;
+      if (!row || !row.press) throw fail(409, 'That device cannot open this app on this computer.', 'not-offered');
+      previewStore.setPick(dir, b.device);
+      return devicesOf(dir);
+    }],
+    ['POST', /^\/api\/preview\/reload$/, async (req) => {
+      ownerOnly(req);
+      const b = await ctx.readJson(req);
+      if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
+      const dir = folderOf(b.chat);
+      const r = await previews.reload(dir);
+      // reloaded: 'restart' (the tool said it restarted), 'waiting' (no page of the app had connected: remembered, sent
+      // when one connects; state.restart says how it goes), 'failed' (no answer in time), 'again' (the tool ended on it:
+      // started again by itself). Never a success word that the runner did not give.
+      return { ...state(req, dir), reloaded: (r && r.reloaded) || 'failed' };
+    }],
+    ['GET', /^\/api\/preview\/apk$/, async (req) => {
+      ownerOnly(req);
+      return apkView(req, chatOf(req));
+    }],
+    ['POST', /^\/api\/preview\/apk$/, async (req) => {
+      ownerOnly(req);
+      const b = await ctx.readJson(req);
+      if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
+      for (const k of Object.keys(b)) if (k !== 'chat') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
+      const dir = folderOf(b.chat);
+      await apkJobs().start(dir, { chat: b.chat });
+      return apkView(req, dir);
+    }],
+    ['POST', /^\/api\/preview\/apk\/stop$/, async (req) => {
+      ownerOnly(req);
+      const b = await ctx.readJson(req);
+      if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
+      const dir = folderOf(b.chat);
+      await apkJobs().stop(dir);
+      return apkView(req, dir);
     }],
     ['POST', /^\/api\/preview\/start$/, async (req) => {
       ownerOnly(req);
@@ -202,7 +352,7 @@ export function checkFeature(ctx, o = {}) {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      if (!['setup-domain', 'random', 'install-tunnel'].includes(b.action)) throw fail(400, 'that is not something this takes');
+      if (!['setup-domain', 'random', 'install-tunnel', 'local'].includes(b.action)) throw fail(400, 'that is not something this takes');
       const dir = folderOf(b.chat);
       const ad = addressesNow();
       if (!ad) throw fail(501, 'Preview addresses are not available here');
@@ -230,7 +380,19 @@ export function checkFeature(ctx, o = {}) {
         const key = keyOf(dir);
         const id = `${key}${crypto.randomBytes(6).toString('hex')}`;
         const out = path.join(root(), key, id);
-        const r = port ? await look(`http://127.0.0.1:${port}/`, { dir: out, publicAddress: o.publicAddressOf ? o.publicAddressOf(dir) : addressesNow() && addressesNow().publicOf ? addressesNow().publicOf(previews.state(dir).id) : null }) : { reached: false, problems: [], sizes: [], pictures: [] };
+        // Through the private proxy's local address with a one-time ticket of its own (address.mjs checkAddress), like
+        // every page of a person: the dev server sees one Host and Origin for all of them (a Flutter debug web server
+        // runs the app's main only in pages of the origin its first page had). Its first knock (is anything there?)
+        // asks the dev server under that same Host. Without the address part (an older build): the loopback name the
+        // sheet would give.
+        const host = req.headers && req.headers.host;
+        const ad = addressesNow();
+        const st = previews.state(dir);
+        const publicAddress = o.publicAddressOf ? o.publicAddressOf(dir) : ad && ad.publicOf ? ad.publicOf(st.id) : null;
+        const via = port && ad && ad.checkAddress ? await ad.checkAddress({ dir, project: path.basename(dir), s: { ...st, port }, host }) : null;
+        const r = !port ? { reached: false, problems: [], sizes: [], pictures: [] }
+          : via ? await look(via.address, { dir: out, enter: via.enter, probe: `http://localhost:${port}/`, publicAddress })
+            : await look(`http://${LOOPBACK.has(hostName(host)) ? otherLoopback(host) : '127.0.0.1'}:${port}/`, { dir: out, publicAddress });
         if (!r.reached) return shown({ ...r, id, at: now(), count: (r.problems || []).length }, key); // not kept: nothing was looked at
         const extra = await projectRowsOf(dir, `http://127.0.0.1:${port}/`);
         const problems = [...(r.problems || []), ...extra.problems];
@@ -248,8 +410,51 @@ export function checkFeature(ctx, o = {}) {
       return last ? shown(last, keyOf(dir)) : null;
     }],
   ];
+  // The built APK: its own path, its own type and file name; never through the static files' list. The owner's page
+  // (cookie) or his phone (its device key); a computer's token and Tia's door are refused.
+  const sendApk = async (req, res, m) => {
+    if ((ctx.caller && ctx.caller(req) !== 'page') || machineBearerOf(req) !== null) {
+      res.writeHead(403).end();
+      return true;
+    }
+    if (!ctx.authed || !ctx.authed(req)) return false; // the login gate answers
+    const a = apkNow();
+    const f = a ? a.file(m[1]) : null;
+    if (!f || f.name !== m[2]) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('This APK is not here any more. Make it again on the Preview sheet.');
+      return true;
+    }
+    const stream = fs.createReadStream(f.path);
+    const opened = await new Promise((resolve) => {
+      stream.once('open', () => resolve(true));
+      stream.once('error', () => resolve(false));
+    });
+    if (!opened) {
+      res.writeHead(404).end();
+      return true;
+    }
+    res.writeHead(200, {
+      'content-type': APK_TYPE,
+      'content-length': String(f.size),
+      'content-disposition': disposition(f.name),
+      'content-security-policy': "sandbox; default-src 'none'",
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+    });
+    if (req.method === 'HEAD') {
+      stream.destroy();
+      res.end();
+      return true;
+    }
+    stream.on('error', () => res.destroy());
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
+    return true;
+  };
   // A picture: served as bytes by handle() (a route returns JSON).
   const handle = async (req, res) => {
+    const am = APK_PATH.exec((req.url || '').split('?')[0]);
+    if (am && (req.method === 'GET' || req.method === 'HEAD')) return sendApk(req, res, am);
     const m = /^\/api\/preview\/check\/([0-9a-f]{22})\/([a-z]+-[a-z]+\.webp)$/.exec((req.url || '').split('?')[0]);
     if (!m || req.method !== 'GET') return false;
     try {

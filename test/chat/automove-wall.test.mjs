@@ -141,16 +141,16 @@ test('E8: a big conversation is compacted on Max first, its end waited for, then
   const c = chat('sub', { usage: { contextUsed: 150_000, contextWindow: 200_000 } });
   const sent = [];
   const order = [];
-  const send = async (x, text) => {
+  const send = async (x, text, how) => {
     sent.push(text);
-    order.push(`send ${text} stops=${x.stops}`);
+    order.push(`send ${text} stops=${x.stops}${how && how.by ? ` by ${how.by}` : ''}`);
     if (text === '/compact') setTimeout(() => x.emit('turn', { ok: true, usage: { output: 5 } }), 20);
   };
   assert.equal(M.moveDue(c, opts(sent, { replyEnd: true })).compact, true);
   assert.equal(await M.carryOn(c, END, opts(sent, { replyEnd: true, send })), true);
-  assert.deepEqual(order, ['send /compact stops=0'], 'the compact ran on the old process, before the stop');
+  assert.deepEqual(order, ['send /compact stops=0 by hoprig'], 'the compact ran on the old process, before the stop, sent as Hoprig\'s');
   assert.equal(c.stops, 1);
-  assert.deepEqual(words(c), [`The next reply goes to Max 2: ${WALL}.`, 'Compacted on Max before the move, so Max 2 starts from the shorter conversation.']);
+  assert.deepEqual(words(c), [`The next reply goes to Max 2: ${WALL}; compacted on Max before the move, so Max 2 starts from the shorter conversation.`], 'one line for a move with a compact');
 });
 
 test('E8: the compact fails or takes too long: moved without it, said so', async (t) => {
@@ -160,13 +160,13 @@ test('E8: the compact fails or takes too long: moved without it, said so', async
   const send = turnSend([], 10, { ok: false, error: 'compact failed' });
   assert.equal(await M.carryOn(c, END, opts([], { replyEnd: true, send })), true);
   assert.equal(c.stops, 1);
-  assert.ok(words(c).includes('The compact on Max before the move did not work (compact failed): moved without it.'), words(c).join(' | '));
+  assert.ok(words(c).includes(`The next reply goes to Max 2: ${WALL}; the compact on Max before the move did not work (compact failed): moved without it.`), words(c).join(' | '));
   const slow = chat('sub', big);
   const t0 = Date.now();
   assert.equal(await M.carryOn(slow, END, opts([], { replyEnd: true, send: turnSend([], null), compactMs: 40 })), true);
   assert.ok(Date.now() - t0 < 2000, 'the bound holds');
   assert.equal(slow.stops, 1);
-  assert.ok(words(slow).some((w) => /^The compact on Max before the move did not work \(it did not end within 1 minute\): moved without it\.$/.test(w)), words(slow).join(' | '));
+  assert.ok(words(slow).some((w) => w === `The next reply goes to Max 2: ${WALL}; the compact on Max before the move did not work (it did not end within 1 minute): moved without it.`), words(slow).join(' | '));
 });
 
 test('E8: one compact per wall: a compact past its bound is stopped, said once, and the move happens (no loop)', async (t) => {
@@ -182,9 +182,9 @@ test('E8: one compact per wall: a compact past its bound is stopped, said once, 
     await new Promise((r) => setTimeout(r, 400));
     assert.deepEqual(sent.filter((x) => x === '/compact'), ['/compact'], `exactly one compact (${after})`);
     assert.equal(c.stops, 1, `the move happened (${after})`);
-    const said = words(c).filter((w) => /^The compact on Max before the move did not work/.test(w));
+    const said = words(c).filter((w) => w.startsWith(`The next reply goes to Max 2: ${WALL}; the compact on Max before the move did not work`));
     assert.equal(said.length, 1, words(c).join(' | '));
-    assert.ok(words(c).includes(`The next reply goes to Max 2: ${WALL}.`), words(c).join(' | '));
+    assert.equal(words(c).filter((w) => /compact/.test(w)).length, 1, 'one line for the move with its compact');
     assert.equal(c.turn, null, 'its own compact turn was stopped');
     assert.ok(!c.moving);
   }
@@ -212,7 +212,7 @@ test('E8: the provider is out already (a limit): moved without a compact, said s
   const sent = [];
   assert.equal(await M.carryOn(c, { ok: false }, opts(sent, { replyEnd: true })), true);
   assert.ok(!sent.includes('/compact'), 'no compact on a provider that is out');
-  assert.ok(words(c).includes('Moved without a compact first: Max reached its limit, so it could not compact.'), words(c).join(' | '));
+  assert.equal(c.pendingMove.compact, 'Moved without a compact first: Max reached its limit, so it could not compact.', 'said in the move\'s one line when Max 2 answers (noteAnswer)');
 });
 
 test('his message queued at the reply end: nothing moves, his turn starts and its end decides again', async (t) => {

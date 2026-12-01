@@ -3,7 +3,7 @@
 // else the id of the tool call that started the subagent the event belongs to (so the page nests it there).
 //
 // Kept in the chat's numbered list (and rebuilt from the transcript):
-//   user          { text, attachments: [{ type: "image" | "file", name, mime }], messageId, clientId? }   clientId: the phone app's own key for the message
+//   user          { text, attachments: [{ type: "image" | "file", name, mime }], messageId, clientId?, by? }   clientId: the phone app's own key for the message; by 'hoprig': Hoprig's own (its compact)
 //   text          { blockId, text }                       thinking { blockId, text, durationMs }
 //   tool          { id, name, title, toolKind, input }    toolKind: edit shell read search web agent workflow plan
 //                                                           question todo other
@@ -17,7 +17,7 @@
 //   allowed       { tool, what, folder? }                 allowed by Hoprig in bypass mode (the hook: src/chat/asks.mjs)
 //   turn-start    { auto, messageId? }                    auto: the coding tool went on by itself (a task ended)
 //   turn-end      { ok, subtype, error, turnCostUsd, usage, durationMs, stopped }
-//   session-changed { id, reason: clear | compact | fork, … }
+//   session-changed { id, reason: clear | compact | fork, by?, … }   by 'hoprig': the compact Hoprig sent before a move
 //   notice        { level, text, local? }                local: what the coding tool answered by itself (/cost)
 // Live only (sent to a page that streams, folded into the state, never numbered):
 //   text-delta, thinking-delta { blockId, text, tokens? } · tool-start { id, name, title } · tool-progress { id, elapsedS }

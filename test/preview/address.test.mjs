@@ -14,8 +14,8 @@ function kit({ named = true, on = false, bin = true, fixedHost = DOMAIN, tunnelF
   const proxy = {
     port: () => 8822,
     ready: async () => 8822,
-    async open(e) { log.opened.push(e); },
-    proxy: { stop: (id) => log.stopped.push(id), remove: (id) => log.removed.push(id), has: () => true },
+    async open(e) { log.opened.push(e); return e.local ? { ...e, listen: 8830 } : e; },
+    proxy: { stop: (id) => log.stopped.push(id), remove: (id) => log.removed.push(id), has: () => true, ticket: (id, { name } = {}) => `http://${name}:8830/__hoprig/enter?t=t-${id}` },
   };
   const fixed = {
     hostname: () => fixedHost,
@@ -67,15 +67,42 @@ test('the kind follows how Hoprig was opened', () => {
   assert.equal(a.kindOf('other.example.org'), 'random');
 });
 
-test('on this computer: the local address, straight, nothing through the proxy', () => {
+test('on this computer: through the proxy too, known from the START, on the other loopback name and its own port', async () => {
   const k = kit();
+  const starting = { id: 'abc123abc123', state: 'starting', port: 5100 };
+  await k.a.kick({ dir, project: 'shop', s: starting, host: 'localhost:7433' });
+  await k.a.idle();
+  assert.deepEqual(k.log.opened, [{ id: 'abc123abc123-l', of: 'abc123abc123', local: true, port: 5100 }], 'the entry is there while it starts (its waiting page)');
+  assert.equal(ask(k, 'localhost:7433', 'shop', starting).open, null, 'no Open before Ready');
+  await k.a.kick({ dir, project: 'shop', s: running, host: 'localhost:7433' });
+  await k.a.idle();
+  assert.equal(k.log.opened.length, 1, 'at Ready the same entry: a page opened while it started stays signed in');
   const v = ask(k, 'localhost:7433');
   assert.equal(v.kind, 'computer');
-  assert.equal(v.address, 'http://127.0.0.1:5100/');
-  assert.equal(v.open, v.address);
+  assert.equal(v.address, 'http://127.0.0.1:8830/');
+  assert.equal(v.open, '/preview/go/abc123abc123-l', 'Open is the one-time ticket link');
   assert.equal(v.need, null);
-  assert.equal(ask(k, '127.0.0.1:7433').address, 'http://localhost:5100/');
-  assert.equal(k.log.opened.length, 0);
+  assert.equal(ask(k, '127.0.0.1:7433').address, 'http://localhost:8830/');
+  assert.equal(JSON.stringify([ask(k, 'localhost:7433'), ask(k, '127.0.0.1:7433')]).includes('5100'), false, 'the dev server\'s own port is given to nobody');
+  await k.a.end('abc123abc123');
+  assert.deepEqual(k.log.stopped, ['abc123abc123-l'], 'Stop: its address says not running (the same port at the next start)');
+});
+
+test('on this computer before its entry is made: no address yet, never the dev server\'s port', () => {
+  const k = kit();
+  const v = ask(k, 'localhost:7433');
+  assert.equal(v.address, null);
+  assert.equal(v.making, true);
+});
+
+test('the Check gets the local proxy address and a ticket of its own, on every way in', async () => {
+  for (const [host, name] of [['localhost:7433', '127.0.0.1'], ['127.0.0.1:7433', 'localhost'], [DOMAIN, '127.0.0.1']]) {
+    const k = kit({ on: true });
+    const c = await k.a.checkAddress({ dir, project: 'shop', s: running, host });
+    assert.equal(c.address, `http://${name}:8830/`, host);
+    assert.equal(c.enter, `http://${name}:8830/__hoprig/enter?t=t-abc123abc123-l`);
+    assert.equal(k.log.opened.filter((e) => e.local).length, 1);
+  }
 });
 
 test('his domain, not set up: one plain line and one press, no address, localhost never shown', () => {
@@ -213,8 +240,24 @@ test('a preview that is not running has no address and asks nothing', () => {
   for (const host of ['localhost:7433', DOMAIN, 'x.trycloudflare.com']) {
     const v = ask(k, host, 'shop', { id: 'abc123abc123', state: 'starting', port: 5100 });
     assert.equal(v.address, null);
+    assert.equal(v.open, null);
     assert.equal(v.need, null);
   }
+});
+
+test('on his domain the proxy knows a preview from its START (its waiting page), the address is shown only at Ready', async () => {
+  const k = kit({ on: true });
+  const starting = { id: 'abc123abc123', state: 'starting', port: 5100 };
+  await k.a.kick({ dir, project: 'shop', s: starting, host: DOMAIN });
+  await k.a.idle();
+  assert.deepEqual(k.log.opened, [{ id: 'abc123abc123', origin: 'https://shop-desk-preview.example.com', port: 5100 }], 'the entry is there while it starts');
+  assert.equal(ask(k, DOMAIN, 'shop', starting).open, null, 'no Open before Ready');
+  await k.a.kick({ dir, project: 'shop', s: running, host: DOMAIN });
+  await k.a.idle();
+  assert.equal(k.log.opened.length, 1, 'at Ready the same entry: the sign-ins made while it started stay');
+  assert.equal(ask(k, DOMAIN).open, '/preview/go/abc123abc123');
+  await k.a.kick({ dir, project: 'shop', s: { ...starting, state: 'stopped' }, host: DOMAIN });
+  assert.equal(k.log.opened.length, 1, 'a stopped one gets nothing');
 });
 
 test('one preview opened from two places keeps two addresses, each for its own kind', async () => {

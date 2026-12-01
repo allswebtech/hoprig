@@ -76,6 +76,20 @@ export function rewriteLocation(value, entry) {
   return `${entry.origin}${rest.startsWith('/') || !rest ? rest || '/' : `/${rest}`}`;
 }
 
+// A Flutter debug web server (DWDS) writes into the app's bootstrap script the full address its debug client connects
+// to, made from the Host it was asked under: localhost:<dev port>, as requestHeaders sets it (one Host for every page,
+// so every page is one app to the tool). A page that cannot reach that address (a phone through the domain) never runs
+// the app's main and no restart reaches it. The address is made the page's own (location.host): its debug client then
+// connects through this proxy, as the page does. Proven on a real flutter run with a page that cannot reach it.
+const DWDS_LINK = /(window\.\$dwdsDevHandlerPath = )"(ws|http)s?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)(\/[^"]*)"/;
+export const DEBUG_LINK_MAX = 8 * 1024 * 1024;
+/** May the answer to `pathname` carry the debug client's address (the bootstrap script DWDS writes it into)? */
+export const mayCarryDebugLink = (pathname) => String(pathname).endsWith('.bootstrap.js');
+/** The script with the debug client's address made the page's own; anything else as it is. */
+export function debugLinkHere(js, entry) {
+  return String(js).replace(DWDS_LINK, (all, set, scheme, port, rest) => (Number(port) !== entry.port ? all : `${set}(location.protocol === "https:" ? "${scheme}s:" : "${scheme}:") + "//" + location.host + ${JSON.stringify(rest)}`));
+}
+
 const cookieName = (c) => c.slice(0, c.indexOf('=') < 0 ? c.length : c.indexOf('=')).trim();
 // A cookie of the app, without Domain: it then belongs to the preview host only.
 const withoutDomain = (c) => c.split(';').filter((p, i) => i === 0 || !/^\s*domain\s*=/i.test(p)).join(';');

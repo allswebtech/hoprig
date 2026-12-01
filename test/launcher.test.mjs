@@ -1024,3 +1024,23 @@ test('a terminal Auto session moved back to a plan at a reply end (R2): the true
   P.deleteProfile('keyk');
   P.deleteProfile('maxp');
 });
+
+test('a terminal session with an older sign-in than its file starts again at a refusal of it or at a quiet reply end', () => {
+  const seen = { stop: 0, limit: 0 };
+  const run = { sessionId: 's1' };
+  assert.equal(L.signinStep(run, seen, 'aaa', 'aaa'), false, 'the same sign-in: nothing');
+  assert.equal(L.signinStep({ ...run, stopAt: 5, status: 'working' }, seen, 'aaa', 'bbb'), false, 'never in a turn');
+  assert.equal(L.signinStep({ ...run, stopAt: 6, background: ['agent'] }, seen, 'aaa', 'bbb'), false, 'not with background work');
+  assert.equal(L.signinStep({ ...run, stopAt: 7, status: 'waiting' }, seen, 'aaa', 'bbb'), 'rest', 'a quiet reply end');
+  const refused = { ...run, status: 'attention', failure: { at: 9, error: 'authentication_failed', own: true } };
+  assert.equal(L.signinStep(refused, seen, 'aaa', 'bbb'), 'refused', 'a refusal of the old sign-in');
+  assert.equal(L.signinStep(refused, seen, 'aaa', 'bbb'), false, 'once');
+  assert.equal(L.signinStep({ ...run, failure: { at: 10, error: 'server_error', own: true } }, seen, 'aaa', 'bbb'), false, 'another error is not a refusal');
+  const cut = { ...run, stopAt: 8, status: 'attention', failure: { at: 12, error: 'rate_limit', own: true } };
+  assert.equal(L.signinTail(L.signinStep(cut, seen, 'aaa', 'bbb'), false).length, 1, 'a turn cut by a limit: the continue prompt');
+  assert.equal(L.signinWords('Max'), 'Max was signed in again: this chat starts again with the new sign-in.');
+  // At rest it starts again and says its one line: nothing is sent. Only a refusal that cut a turn gets the continue prompt.
+  assert.deepEqual(L.signinTail('rest', false), [], 'at rest: no continue message');
+  assert.deepEqual(L.signinTail('refused', true), [], 'a session with nothing on disk: nothing to continue');
+  assert.equal(L.signinTail('refused', false).length, 1, 'a cut turn: the continue prompt');
+});

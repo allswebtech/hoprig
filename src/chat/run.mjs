@@ -2,7 +2,7 @@
 // stopped after a quiet while, on Stop, on a restart or when the chat closes. The conversation stays in its
 // transcript, so the next start resumes it; nothing but the process is lost.
 import { providerEnv } from '../assistant/engine.mjs';
-import { wallsNow } from '../routerstate.mjs';
+import { tokenTag, wallsNow } from '../routerstate.mjs';
 import { startAsHers } from '../assistant/hersignin.mjs';
 import { loadConfig } from '../config.mjs';
 import { credsDir } from '../workspace/credlinks.mjs';
@@ -121,6 +121,7 @@ async function open(chat, gen, hold) {
   session.holds = chat.conversationId;
   chat.session = session;
   chat.autoAs = chat.profile === 'auto' ? ((/\/as\/([^/]{1,64})$/.exec(String((env && env.ANTHROPIC_BASE_URL) || '')) || [])[1] || null) : null; // the account this process runs as (automove.mjs backTo)
+  chat.startTag = tokenTag(env && env.CLAUDE_CODE_OAUTH_TOKEN); // a short hash of the sign-in it starts with, never the token (providerlimit.mjs oldSignin)
   chat.envStamp = envAt; // the provider's file is read here: a token written later is not in this process (providerlimit.mjs tokenRenewed)
   chat.liveMode = null;
   chat.modeLater = null; // this process starts in the mode set
@@ -205,6 +206,7 @@ export function stop(chat, { now = false } = {}) {
   clearTimeout(chat.stopTimer);
   const session = chat.session;
   chat.session = null;
+  chat.startTag = '';
   chat.autoAs = null; // heard() ignores the ended process, so its exit would never clear the chip
   delete chat.usage.contextRaw;
   // Not its agents and workflows: Claude Code keeps one stopped that way as cancelled for good, so the next provider could
