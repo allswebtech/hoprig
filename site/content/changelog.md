@@ -7,6 +7,15 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.7 (1 December 2026)
+
+This version brings what was mended after 0.4.6.
+
+### What changes when you update
+
+- **A new sign-in is taken up whatever Auto mode says, and before your next message.** In 0.4.6 a chat started again for a new sign-in only while Auto mode was on, and a message sent right after signing in, while background work ran, still went to the old process and was refused. Now a chat starts again with the new sign-in with Auto mode off too, on a provider you picked yourself or on Auto: a message you send after signing in ends the old process first and is answered with the new sign-in. A turn that the limit or a refused sign-in had cut is carried on by itself once you sign in again, also when Hoprig was restarted in between; after your own Stop nothing starts by itself. Background work that the new start ended is named in one line, and Claude is told to resume it, or to run a shell again if it is still needed.
+- **Hoprig installs TRouteAI 1.1.2.** Install and **Update** bring that version, the one this Hoprig was tested with. On Windows, setting it up no longer stops with "did not let Hoprig look at its keys", and a restart from its dashboard starts it again instead of ending it.
+
 ## 0.4.6 (1 December 2026)
 
 This version is about previewing a phone app, not only a website: a list of the devices it can open on, the app's web look and an APK for your own Android phone; about every preview opened through Hoprig and shown beside the chat; about a new sign-in that a running chat takes up by itself; and about Work missions that use the strongest model their provider serves.

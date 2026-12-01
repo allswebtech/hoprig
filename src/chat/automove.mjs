@@ -88,15 +88,18 @@ const countOf = (all) => {
 
 // The line to the owner (titles are for him; the model gets only type and id, below): "The limit stopped 2 agents: A, B."
 // A shell is ended by the move itself (it cannot be resumed, only run again): its own sentence.
-const killedLine = (lost, to, head = 'The limit stopped', shells = []) => {
+// A new start for a new sign-in moved nothing: its shells are ended by the new start (SHELLS), not by a move.
+const killedLine = (lost, to, head = 'The limit stopped', shells = [], shellHead = 'The move ended') => {
   const names = (l) => l.map((x) => x.title).filter(Boolean);
   const a = lost.length ? `${head} ${countOf(lost)}${names(lost).length ? `: ${names(lost).join(', ')}` : ''}. ${to} is told to resume ${lost.length === 1 ? 'it' : 'them'}.` : '';
-  const s = shells.length ? `The move ended ${countOf(shells)}${names(shells).length ? ` (${names(shells).join(', ')})` : ''}: ${to} is told to run ${shells.length === 1 ? 'it' : 'them'} again if needed.` : '';
+  const s = shells.length ? `${shellHead} ${countOf(shells)}${names(shells).length ? ` (${names(shells).join(', ')})` : ''}: ${to} is told to run ${shells.length === 1 ? 'it' : 'them'} again if needed.` : '';
   return [a, s].filter(Boolean).join(' ');
 };
 
 export const WHY = { signin: 'was signed in again', auth: 'refused its sign-in', limit: 'reached its limit', signout: 'is not signed in', order: 'is no longer in your order', wall: 'was near its limit', billed: `is ${RULE_WORDS.B}` };
 const HEAD = { signin: 'The new start ended', auth: 'The refused sign-in stopped', limit: 'The limit stopped', signout: 'The sign-out stopped', order: 'The move ended', wall: 'The move ended', billed: 'The move ended' };
+// A shell ended by a new start for a new sign-in: [to the person, to the model].
+const SHELLS = ['The new start ended', 'Ended by the new start'];
 // What a move line says after its colon: the provider left and its reason; for R2 (back to a plan, router/rules.mjs
 // replyEnd rule 'B') the true reason: the plan has room again and the one left is billed by use (it has no window).
 // A move with a compact before it says ONE line: the move's words, then the compact's (E8), in one sentence.
@@ -133,12 +136,17 @@ const marksKey = () => Object.entries(unavailableProfiles()).map(([n, v]) => `${
  */
 export function moveDue(c, o = {}) {
   try {
-    if (!c || c.closed || c.turn || c.starting || c.moving || !getAutoSwitch().enabled || ((c.engine && c.engine.id) || 'claude') !== 'claude') return null;
+    if (!c || c.closed || c.turn || c.starting || c.moving || ((c.engine && c.engine.id) || 'claude') !== 'claude') return null;
+    const enabled = getAutoSwitch().enabled;
     const auto = c.profile === (o.auto || 'auto');
     const as = auto ? c.autoAs || (c.owed && c.owed.as) || null : c.profile;
-    if (!as || !(c.session || c.owed)) return null;
+    if (!as) return null;
     // Its process holds the sign-in from before the provider was signed in again: it starts again there, with the new one.
-    if (oldSignin(c, as)) return { kind: 'on', from: as, to: as, why: 'signin' };
+    // That is no move: whatever Auto mode says. Not by itself after the person's Stop while work still runs (his next
+    // message starts it again), and with no process only when work is owed under that older sign-in (c.signinOwed: its
+    // last turn was cut by the limit or a refusal): then it carries on.
+    if (auto ? c.session && oldSignin(c, as) : c.session ? !(c.handStop && c.busy()) && oldSignin(c, as) : !c.handStop && oldSignin(c, as)) return { kind: 'on', from: as, to: as, why: 'signin' };
+    if (!enabled || !(c.session || c.owed)) return null;
     const limited = unavailableProfiles();
     const why = outWhy(as, auto, limited);
     if (!why) return o.replyEnd && c.session ? wallDue(c, as, o) : null;
@@ -281,9 +289,10 @@ export function noteExit(c, info = {}, o = {}) {
  */
 export function lookOn(c, o = {}) {
   try {
-    if (c.closed || c.turn || c.starting || c.limitWait || c.moving) return false;
+    if (c.closed || c.turn || c.starting || c.moving) return false;
     if (c.owed && (c.owed.tries || 0) >= TRIES && c.owed.marks === marksKey()) return false;
     const d = moveDue(c, o);
+    if (c.limitWait && !(d && d.why === 'signin')) return false; // a wait for a free provider holds, not a new sign-in
     if (!d && !c.owed) return false;
     if (d && d.kind === 'wait') {
       // Nobody to move to: said once per change of the marks (the card and the wait), not at every look.
@@ -297,6 +306,38 @@ export function lookOn(c, o = {}) {
     return false;
   }
 }
+
+/**
+ * Before a message is delivered to chat \`c\`: its process holds an older sign-in of the provider it runs as (moveDue
+ * why 'signin'; on the Auto provider the account it runs as, and where the new process runs stays the router's choice)
+ * and no turn runs, only background work or nothing (after the person's Stop with work running: nothing). The process
+ * ends first, so the message starts the new one; what it ended is said in one line, as at the look. → null, or { lost, shells }: the work ended, which the
+ * message names to the model (\`withEnded\`), so one start carries both.
+ */
+export function signinFirst(c, o = {}) {
+  try {
+    if (!c.session || c.turn || c.starting || c.moving || (c.handStop && c.busy())) return null;
+    const d = moveDue(c, o);
+    if (!d || d.why !== 'signin') return null;
+    const lost = merge(stoppedWork(c, Date.now(), true), kept(c, 'lost'));
+    const shells = merge(endedShells(c), kept(c, 'shells'));
+    if (c.pending && c.pending.size) cancelAsks(c);
+    c.limit = null; // a refusal of the old sign-in is over with it
+    c.signinOwed = null;
+    c.stop({ now: true });
+    const to = d.to;
+    c.push({ kind: 'notice', level: 'info', text: `${o.label(to)} was signed in again: this chat starts again with the new sign-in.` }); // carryOn's line
+    if (lost.length || shells.length) c.push({ kind: 'notice', level: 'info', text: killedLine(lost, o.label(to), HEAD.signin, shells, SHELLS[0]) });
+    c.resumeOwed = lost.length || shells.length ? { lost, shells } : null;
+    c.emit?.('record');
+    return { lost, shells };
+  } catch {
+    return null;
+  }
+}
+
+/** The person's message with what a new start ended named after it (signinFirst), by type and id only. */
+export const withEnded = (text, ended) => (ended && (ended.lost.length || ended.shells.length) ? `${text}\n\n${promptOf('', ended.lost, ended.shells, HEAD.signin, SHELLS[1]).trim()}` : text);
 
 /** The chat waits for a provider to be free again: no timer, no mark of it on the record. */
 export function clearWait(c) {
@@ -496,7 +537,7 @@ export async function carryOn(c, ev, o = {}) {
     const as = getAutoSwitch();
     if (ev && ev.ok) c.autoCarried = null;
     if (!o.timed) clearWait(c); // a turn ended: whatever was waited for is decided again now // a turn that went well starts the count again
-    if (!as.enabled || !c.profile || ((c.engine && c.engine.id) || 'claude') !== 'claude') return false;
+    if (!c.profile || ((c.engine && c.engine.id) || 'claude') !== 'claude') return false;
     // A turn that really answered shows the limit is over; a result turn that Claude Code ends "ok" with no request
     // (providerlimit.mjs) says nothing: the move that was owed stays owed.
     if (ev && ev.ok && ev.usage && ev.usage.output > 0) {
@@ -504,14 +545,27 @@ export async function carryOn(c, ev, o = {}) {
       c.owed = null;
       c.lastGoodAt = Date.now();
       if (!c.turn && !moveDue(c, o)) c.resumeOwed = null; // answered where it stays: what the prompt named is taken up
+      if (c.signinOwed) {
+        c.signinOwed = null;
+        c.emit?.('record');
+      }
     }
+    // A turn cut by the limit or a refusal on a provider picked by hand: work is owed under this sign-in, kept in the
+    // record, so a new sign-in carries it on by itself, also with no process or after a restart of the dashboard.
+    if (!o.looked && !o.timed && c.profile !== o.auto && c.session && c.startTag && endedOnUsageLimit(c)) {
+      c.signinOwed = { as: c.profile, tag: c.startTag };
+      c.emit?.('record');
+    }
+    // Auto mode off: only a new sign-in of the provider the chat runs as starts its process again (moveDue), nothing moves.
+    if (!as.enabled && moveDue(c, o)?.why !== 'signin') return false;
     if (c.turn) return false;
     if (o.looked && c.owed && (c.owed.tries || 0) >= TRIES && c.owed.marks === marksKey()) return false;
     const due = moveDue(c, o);
     const on = !!due && due.kind === 'on';
     // Work that runs on a provider that is out dies there (every request of it is refused or handed off): the move does
     // not wait for it, it ends it and names it (a shell too: it would hold the chat on the dead provider for ever).
-    const owes = !!(c.limitRestored || c.limitOwed || endedOnUsageLimit(c) || c.owed || (on && (c.busy() || c.resumeOwed)));
+    // After his Stop a new sign-in of a provider picked by hand only ends the process: nothing carries on by itself.
+    const owes = !(on && due.why === 'signin' && c.handStop && c.profile !== o.auto) && !!(c.limitRestored || c.limitOwed || endedOnUsageLimit(c) || c.owed || (on && (c.busy() || c.resumeOwed || (due.why === 'signin' && c.signinOwed && c.signinOwed.as === due.from))));
     if (!owes && !(due && (o.looked || due.why === 'wall' || due.why === 'billed'))) return false;
     if (c.busy() && !due && !(o.timed && c.session)) {
       // Background work still runs and the provider is not known to be out: the move waits until it has ended, looking again soon.
@@ -592,7 +646,10 @@ export async function carryOn(c, ev, o = {}) {
     const wall = on && (due.why === 'wall' || due.why === 'billed'); // a move at a reply end (R1 or R2): the old one still serves
     const again = on && due.why === 'signin'; // the same provider, signed in again: the process starts again, nothing moves
     const againLine = again ? `${o.label(to)} was signed in again: this chat starts again with the new sign-in.` : '';
-    if (again) c.limit = null; // a refusal of the old sign-in is over with it
+    if (again) {
+      c.limit = null; // a refusal of the old sign-in is over with it, and so is the work owed under it
+      c.signinOwed = null;
+    }
     // E8, once the move is decided and before the old process stops. Near the wall (it still serves): its own /compact
     // there first, then the move. Out already (a limit, a refused sign-in): no compact can run there; said with the move.
     let compactLine = '';
@@ -682,8 +739,8 @@ export async function carryOn(c, ev, o = {}) {
       c.emit?.('record'); // kept with the chat: a restart within the hold keeps it (chat.mjs)
     }
     c.backTried = null;
-    if (lost.length || shells.length) c.push({ kind: 'notice', level: 'info', text: killedLine(lost, o.label(took), on ? HEAD[due.why] : HEAD.limit, shells) });
-    const went = await sendOn(c, promptOf(as.prompt, lost, shells, again ? HEAD.signin : on && (due.why === 'order' || wall) ? HEAD.order : HEAD.limit), { as: from, lost, shells, queue: carry }, took, o);
+    if (lost.length || shells.length) c.push({ kind: 'notice', level: 'info', text: killedLine(lost, o.label(took), on ? HEAD[due.why] : HEAD.limit, shells, again ? SHELLS[0] : undefined) });
+    const went = await sendOn(c, promptOf(as.prompt, lost, shells, again ? HEAD.signin : on && (due.why === 'order' || wall) ? HEAD.order : HEAD.limit, again ? SHELLS[1] : undefined), { as: from, lost, shells, queue: carry }, took, o);
     if (went) for (const q of carry) await (o.resend ? o.resend(c, q) : o.send(c, q.text));
     return went;
   } catch {

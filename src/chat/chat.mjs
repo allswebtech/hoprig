@@ -56,6 +56,10 @@ export class Chat extends Timeline {
     // The swing guard (automove.mjs swingHeld): kept in the record, so a restart within its ten minutes keeps it.
     this.swing = o.swing && typeof o.swing === 'object' && typeof o.swing.to === 'string' && Number.isFinite(o.swing.at) ? { to: o.swing.to, at: o.swing.at } : null;
     this.limitWait = o.limitWait && typeof o.limitWait === 'object' && Number.isFinite(o.limitWait.until) ? { until: o.limitWait.until } : null; // waiting for a provider to be free (automove.mjs)
+    // Work owed under a sign-in: { as (the provider), tag (the short hash of its token, never the token) } of the turn the
+    // limit or a refusal cut (automove.mjs carryOn); a new sign-in of that provider carries it on by itself.
+    const so = o.signinOwed;
+    this.signinOwed = so && typeof so === 'object' && typeof so.as === 'string' && /^[0-9a-f]{12}$/.test(String(so.tag)) ? { as: so.as, tag: so.tag } : null;
     // A rewind to an earlier message: { from (the old conversation), at (the message it goes on after; null: from
     // the start), messageId (the owner's message it went back to) }, until the new conversation has its own file.
     this.fork = o.fork && typeof o.fork === 'object' && typeof o.fork.from === 'string' ? o.fork : null;
@@ -585,6 +589,7 @@ export class Chat extends Timeline {
     this.stop({ now: !!ended }); // work ended by the move: none of it asks the provider it leaves again
     this.profile = name;
     this.limit = null;
+    this.signinOwed = null; // owed under the provider it leaves
     this.limits = {}; // the limits of the provider it leaves were of another account
     this.autoSeen = false; // another provider may not have auto mode: its own process says so
     if (quiet) return ended; // Hoprig's own move at a limit says its own line (automove.mjs)
@@ -608,7 +613,7 @@ export class Chat extends Timeline {
       cwd: this.cwd, profile: this.profile, model: this.model, effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
       ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}),
       title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
-      ...(this.cut ? { cut: this.cut } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
+      ...(this.cut ? { cut: this.cut } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.signinOwed ? { signinOwed: this.signinOwed } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
       ...(this.hers ? { hers: true } : {}), ...(this.paidBudget ? { paidBudget: true } : {}), ...(this.handsOff ? { handsOff: this.handsOff } : {}), ...(this.handsOffStop ? { handsOffStop: this.handsOffStop } : {}),
       ...(this.handsOffRow ? { handsOffRow: this.handsOffRow } : {}), ...(this.handsOffTimes.length ? { handsOffTimes: this.handsOffTimes } : {}),
     };

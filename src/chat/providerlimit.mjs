@@ -55,6 +55,7 @@ export function limitMark(c, ev, o = {}) {
       noteRefused(c.profile, text);
       o.poke?.();
     } else if (endedOnUsageLimit(c)) {
+      if (oldSignin(c, c.profile)) return; // the limit of the account signed in before: the new one is not at it
       markLimited(c.profile, { until: parseResets(text) || (refused.length ? Math.max(...refused) : null), reason: 'chat', text });
       o.poke?.();
     } else if (ev && ev.ok && answered(c, ev) && (limitedProfiles()[c.profile] || refusedOf(c.profile))) {
@@ -67,14 +68,22 @@ export function limitMark(c, ev, o = {}) {
   }
 }
 
-/** Chat `c`'s process runs as subscription `as` with an older sign-in than the one in its file now (by short hash). */
+/**
+ * The one test for a new sign-in: chat `c`'s process runs as subscription `as` with an older sign-in than the one in its
+ * file now (by short hash). With no process: the one work is owed under (c.signinOwed, automove.mjs carryOn).
+ */
 export function oldSignin(c, as) {
-  if (!c || !c.session || !c.startTag || !as) return false;
+  if (!c || !as) return false;
+  const tag = c.session ? c.startTag : c.signinOwed && c.signinOwed.as === as ? c.signinOwed.tag : '';
+  if (!tag) return false;
   const now = fileTag(as);
-  return !!now && now !== c.startTag;
+  return !!now && now !== tag;
 }
 
-/** The provider's file (its token) was written after this chat's process started: the process still holds the old one. */
+/**
+ * The provider's file was written after this chat's process started. Only for a process that started with no
+ * subscription token (a key, a gateway: no tag to compare); a subscription's sign-in is oldSignin's.
+ */
 export function tokenRenewed(c) {
   try {
     if (!c.session || !c.envStamp || !c.profile || c.profile === 'auto') return false;

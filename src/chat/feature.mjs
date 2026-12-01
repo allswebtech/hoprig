@@ -66,7 +66,7 @@ import { folderMemory } from './folders.mjs';
 import { handoffRoutes, terminals } from './handoff.mjs';
 import { liveRoutes, stateOf } from './live.mjs';
 import { RESTART_GAP_MS, carryAll, noteWorking, restartWay } from './restart.mjs';
-import { carryOn, backTo, clearWait, lookOn, moveDue, noteAnswer, noteExit, resumeWait, wakeIfFree, workWords } from './automove.mjs';
+import { carryOn, backTo, clearWait, lookOn, moveDue, noteAnswer, noteExit, resumeWait, signinFirst, wakeIfFree, withEnded, workWords } from './automove.mjs';
 import { limitMark, tokenRenewed } from './providerlimit.mjs';
 import { readTitles } from '../titles.mjs';
 import { ALL, ALL_ROOT_LINE, BYPASS, allAllowed, bypassAllowed, gateModes, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
@@ -423,8 +423,12 @@ export function chatFeature(ctx, o = {}) {
   async function deliver(c, text, opts = {}, hers = false) {
     if (!hers) clearWait(c); // the person wrote: whatever the chat waited for is theirs to decide
     if (!hers) c.handStop = false; // …and a Stop of his is over
-    const send = () => c.send(text, opts);
-    if (!c.busy() && tokenRenewed(c)) c.stop(); // a token renewed since this process started: the next start takes it
+    if (!hers) c.signinOwed = null; // …and his message carries on what was owed
+    // Its process holds an older sign-in and no turn runs (background work may): it ends first, the message starts the new one.
+    const ended = signinFirst(c, carryOpts);
+    const words = withEnded(text, ended);
+    const send = () => c.send(words, opts);
+    if (!c.busy() && !c.startTag && tokenRenewed(c)) c.stop(); // a key or a gateway written since this process started: the next start takes it
     if (!hers && !c.busy() && moveDue(c, carryOpts)?.kind === 'on') c.stop(); // its process runs as a provider that is out: the message starts under the next
     if (!c.busy() && !c.queue.length) backTo(c, { label: (n) => profileView(n).label }); // a chat Hoprig moved at a limit: back on its first provider when free
     const r = c.busy() ? await send() : await sendOne(c, send);

@@ -89,7 +89,8 @@ test('routes: suggest inside the roots only; review → approve → list → rem
 test('the weekly check only tells: a notification, never an install', async () => {
   const notes = [];
   const sctx = { config: () => ({ server: { roots: [box.home] } }), readJson: async () => ({}), notify: async (ev) => notes.push(ev) };
-  const f = skillhubFeature(sctx, { now: () => Date.now() + 8 * 24 * 3600_000 });
+  // No hub here: the scout of the real hubs would reach the network (hubs.test.mjs covers it with a local mirror).
+  const f = skillhubFeature(sctx, { now: () => Date.now() + 8 * 24 * 3600_000, hubs: [] });
   const found = await f.weeklyCheck();
   assert.deepEqual(found, []); // the bundled skill is current
   assert.equal(notes.length, 0);
