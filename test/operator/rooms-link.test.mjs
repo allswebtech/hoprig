@@ -117,7 +117,9 @@ test('a real dashboard start, three ticks and three Operator looks with every sw
     offset += 15_000;
   }
   await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual(other, [], 'no request to another computer with every switch absent');
+  // The hub's provider list goes to each linked computer every 5 seconds by its own feature (test/hubprov), not by the
+  // rooms or the Operator: on a slow computer the test lasts long enough to see one.
+  assert.deepEqual(other.filter((r) => r !== 'POST /api/hubprov/push'), [], 'no request to another computer with every switch absent');
   const after = snapshot(box.root);
   const added = Object.keys(after).filter((k) => !(k in before));
   assert.deepEqual(added.filter((f) => !/^state\/operator\/(looks|dismissed)\.json$/.test(f)), [], `no new file: ${added}`);
