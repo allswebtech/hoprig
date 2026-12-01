@@ -4,7 +4,9 @@
 // start nothing either.
 //
 //   readProject(dir, io) -> null (not a mobile app) | { kind, platforms: { android, ios, web }, noWeb: [plugin names] }
-//   readComputer(io)     -> { computer: { os, arch, virt, memFreeGB, cpus, load, diskFreeGB, hub }, have: { … } }
+//   readComputer(io)     -> { computer: { os, arch, virt, kvm, memFreeGB, cpus, load, diskFreeGB, hub }, have: { … } }
+//                           kvm (Linux): 'ok' | 'noaccess' (there, not for this user: the kvm group) | 'none'; have also
+//                           says the emulator's parts (adb, sdkmanager, the phone `avd` to start: Hoprig's own first)
 //   probeDevices(dir, o) -> { project, computer, have, phones } for chooseDevices (devices.mjs), or { project: null }
 //
 // Not read here (said in the hand-over): phones connected now (`adb devices` would start adb's own server; the
@@ -12,7 +14,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { detectAndroidSdk, detectFlutter } from '../pcsetup/devplaces.mjs';
+import { detectAndroidSdk, detectFlutter, sdkManagerAt } from '../pcsetup/devplaces.mjs';
+import { OWN_AVD, avdHome } from './emulator.mjs';
 import { capture } from '../setup/system.mjs';
 
 const FILE_MAX = 512 * 1024;
@@ -201,6 +204,12 @@ export async function virtualisation(io) {
 
 const ABI = { x64: 'x86_64', arm64: 'arm64-v8a' };
 
+/** The emulator's phones made here (each has a <name>.ini in the phones' folder): Hoprig's own first, else the first. */
+export function phoneOf(io) {
+  const names = io.list(avdHome(io.env || {}, io.home)).filter((n) => /\.ini$/.test(n)).map((n) => n.slice(0, -4)).sort();
+  return names.includes(OWN_AVD) ? OWN_AVD : names[0] || null;
+}
+
 /** What the computer has, for the devices. `sys`: the facts devplaces.mjs reads (sysFacts), for Flutter and the SDK. */
 export async function readComputer(io, { sys, hub = false } = {}) {
   const flutter = sys ? await detectFlutter(sys) : { state: 'missing' };
@@ -217,11 +226,13 @@ export async function readComputer(io, { sys, hub = false } = {}) {
     if (xcode) iosRuntime = /^iOS \d/m.test((await io.run(['xcrun', 'simctl', 'list', 'runtimes'])).stdout || '');
   }
   const disk = io.diskFree(io.home);
+  const exe = io.platform === 'win32' ? '.exe' : '';
   return {
     computer: {
       os: io.platform,
       arch: io.arch,
       virt: await virtualisation(io),
+      ...(io.platform === 'linux' ? { kvm: !io.exists('/dev/kvm') ? 'none' : io.canRW('/dev/kvm') ? 'ok' : 'noaccess' } : {}),
       memFreeGB: await freeMemGB(io),
       cpus: io.cpus(),
       load: io.load(),
@@ -234,6 +245,9 @@ export async function readComputer(io, { sys, hub = false } = {}) {
       sdk: Boolean(sdk),
       emulator: Boolean(sdk) && (io.exists(path.join(sdk, 'emulator', 'emulator')) || io.exists(path.join(sdk, 'emulator', 'emulator.exe'))),
       image: images,
+      adb: Boolean(sdk) && io.exists(path.join(sdk, 'platform-tools', `adb${exe}`)),
+      sdkmanager: Boolean(sdk) && (io.exists(sdkManagerAt(sdk)) || io.exists(`${sdkManagerAt(sdk)}.bat`)),
+      avd: Boolean(sdk) ? phoneOf(io) : null,
       gradle: io.isDir(path.join(gradleHome, 'caches')),
       xcode,
       iosRuntime,
@@ -241,9 +255,21 @@ export async function readComputer(io, { sys, hub = false } = {}) {
   };
 }
 
+/** A Java the app's Android build can use, as PC setup looks for one (java.mjs): true, false, or null (cannot tell). */
+export async function javaHere(sys) {
+  try {
+    const { findJava } = await import('../pcsetup/java.mjs');
+    const j = await findJava(sys);
+    return j.state === 'ok' ? true : j.state === 'missing' ? false : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The facts of the folder `dir` for chooseDevices. o: { io, sys () (the devplaces facts, or a promise of them), hub
- * () (other computers are linked to this one) }. A website reads only its own few files.
+ * () (other computers are linked to this one), java (sys) (a Java is here: javaHere) }. A website reads only its own
+ * few files; Java is looked for only for an app built for Android.
  */
 export async function probeDevices(dir, o = {}) {
   const io = o.io || realIo();
@@ -251,5 +277,6 @@ export async function probeDevices(dir, o = {}) {
   if (!project) return { project: null };
   const sys = o.sys ? await o.sys() : null;
   const c = await readComputer(io, { sys, hub: o.hub ? Boolean(o.hub()) : false });
+  if (sys && project.platforms.android) c.have.java = await (o.java || javaHere)(sys);
   return { project, ...c, phones: [] };
 }

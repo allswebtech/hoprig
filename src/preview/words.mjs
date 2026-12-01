@@ -73,3 +73,50 @@ export function duration(s) {
   if (n < 60) return `${n} s`;
   return `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`;
 }
+
+// The device's screen inside Hoprig (design B, ADDENDUM 2, parts 3 and 6; the viewer web/chat/devicescreen.js and the
+// screen socket src/preview/screenfeature.mjs). One source for both.
+export const SCREEN_WORDS = Object.freeze({
+  another: 'Opened on another screen.',
+  takeOver: 'Take over',
+  noDecoder: 'This browser cannot play the screen: use Chrome, or Safari 17 or later.',
+  pictures: 'Showing a picture every second instead. Presses still work.',
+  waiting: 'Waiting for the first picture…',
+  again: 'Connecting again…',
+  reconnect: 'Reconnect',
+  cut: 'the connection was cut',
+  ended: 'the device stopped sending it',
+});
+
+/** "The screen stopped: <reason>." (design part 6, item 7). */
+export const screenStopped = (reason) => `The screen stopped: ${String(reason || SCREEN_WORDS.cut).replace(/[.\s]+$/, '')}.`;
+
+/**
+ * What the viewer says for the device's state (the seam's status: off, starting, ready, failed): { head, tone, line }.
+ * `seconds`: since it started starting (the status's `since`, counted by the page).
+ */
+export function screenStateWords(st, seconds = 0) {
+  const s = st && st.state;
+  if (s === 'starting') {
+    const n = Math.max(0, Math.round(Number(seconds) || 0));
+    return { head: 'Starting the device…', tone: 'busy', line: n > 0 ? `${duration(n)} so far. A first start can take a minute.` : 'A first start can take a minute.' };
+  }
+  if (s === 'failed') {
+    // the emulator's error is a whole sentence: it is the line as it stands
+    const why = String((st && st.error) || '').trim().slice(0, 300);
+    return { head: /^The emulator stopped/.test(why) ? 'The device stopped' : 'The device did not start', tone: 'bad', line: why || 'The emulator did not start.' };
+  }
+  if (s === 'ready') return { head: 'Ready', tone: 'ok', line: '' };
+  return { head: 'Not running', tone: 'idle', line: 'The device is not running.' };
+}
+
+/** The viewer's measured line: "Press to screen: about 120 ms here · 28 frames a second" ('' before anything is measured). */
+export function screenMeasureWords({ pressMs = null, fps = null } = {}) {
+  const parts = [];
+  if (Number(pressMs) > 0) parts.push(`Press to screen: about ${Math.round(pressMs)} ms here`);
+  if (Number(fps) > 0) {
+    const n = Math.max(1, Math.round(fps));
+    parts.push(`${n} ${n === 1 ? 'frame' : 'frames'} a second`);
+  }
+  return parts.join(' · ');
+}

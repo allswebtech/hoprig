@@ -4,10 +4,11 @@
 // a frame, and a temporary address, show the design's words and Open in a new tab instead of an empty box. A site that
 // stopped says so with the sheet's words. The pane stays open across a reload of the page while the preview runs (kept
 // per chat in this browser); Stop and its close end it. On a phone nothing of this is drawn: Open goes to the preview's
-// own tab, as the sheet does.
+// own tab, as the sheet does. A device preview (an emulator) shows the device's screen here instead (devicescreen.js).
 import { icon } from '../icons.js';
 import { api, fill, h, prefs, toast } from '../lib.js';
-import { FRAME_REFUSED, FRAME_TEMPORARY, OPEN_NEW_TAB, PANE_MIN_WIDTH, PANE_RELOAD, PANE_WIDTHS, failedMessage, fitFrame, paneShows, reloadToast, stateWords, webBuildWords, widthOffered } from './previewwords.js';
+import { FRAME_REFUSED, FRAME_TEMPORARY, OPEN_NEW_TAB, PANE_MIN_WIDTH, PANE_RELOAD, PANE_WIDTHS, failedMessage, fitFrame, paneShows, reloadToast, reloadWords, screenName, stateWords, webBuildWords, widthOffered } from './previewwords.js';
+import { createDeviceScreen } from './devicescreen.js';
 import { failText } from './words.js';
 
 /** The page is wide enough for the pane (on a phone the preview opens in its own tab). */
@@ -85,7 +86,32 @@ export function createPreviewPane(o) {
     keep();
     fit();
   }
+  // ---------- a device's screen ----------
+  let screen = null; // { id, v }: the viewer of the device while the pane shows it
+  function unscreen() {
+    const v = screen && screen.v;
+    screen = null;
+    v?.close();
+  }
+  function showScreen(s) {
+    const id = (s.screen && s.screen.id) || s.id;
+    if (screen && screen.id === id) return;
+    unscreen();
+    src = null;
+    frame = null;
+    box = null;
+    // The viewer's Reload is the app's hot reload on the emulator (`r` of flutter run: src/preview/emuapp.mjs).
+    const v = createDeviceScreen({ id, name: screenName(s), reload: reloadApp });
+    screen = { id, v };
+    fill(stage, v.el);
+  }
+  const reloadApp = () => run(async () => {
+    const r = await api('/api/preview/emulator/reload', { chat: o.id, how: 'reload' });
+    toast(reloadWords(r.app && r.app.reload) || 'Reloaded.', { kind: r.reloaded === 'done' ? 'info' : 'error' });
+  });
+
   function load(to) {
+    unscreen();
     src = to;
     // Its own origin (another loopback name or a preview host), sandboxed: it may run, keep its own cookies and open
     // tabs, never move the dashboard page away.
@@ -97,6 +123,7 @@ export function createPreviewPane(o) {
 
   // ---------- what it shows ----------
   const words = (...kids) => {
+    unscreen();
     src = null;
     frame = null;
     box = null;
@@ -119,6 +146,7 @@ export function createPreviewPane(o) {
     openTab.hidden = !on;
     reloadBtn.disabled = shows !== 'frame';
     for (const b of widthBtns) b.disabled = shows !== 'frame';
+    if (shows === 'screen') return showScreen(s);
     const tab = () => h('a.btn.primary', { href: s.open, target: '_blank', rel: 'noopener' }, icon('external', { size: 15 }), OPEN_NEW_TAB);
     if (shows === 'frame') {
       if (src !== s.open) load(s.open);
@@ -203,6 +231,7 @@ export function createPreviewPane(o) {
     timer = null;
     keep();
     el.classList.add('hidden');
+    unscreen();
     fill(stage);
     src = null;
     frame = null;
@@ -219,7 +248,7 @@ export function createPreviewPane(o) {
     sync(s) {
       if (open) return paint(s);
       if (!s || !prefs.get(key, null)) return;
-      if (s.state === 'running' && s.open) show(s);
+      if ((s.state === 'running' && s.open) || paneShows(s) === 'screen') show(s);
       else if (s.state !== 'starting') prefs.set(key, null); // it ended while the page was away: nothing to come back to
     },
     close,

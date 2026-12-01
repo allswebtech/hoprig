@@ -215,7 +215,7 @@ test('Java, in order: JAVA_HOME, PATH, Android Studio\'s jbr in each place, a sy
   assert.equal(javaVersion('openjdk version "25.0.4" 2026-07-15'), '25.0.4');
   assert.equal(javaVersion('java version "1.8.0_402"'), '1.8.0_402');
   const jh = await fake({ env: { JAVA_HOME: '/opt/jdk-21' }, files: ['/opt/jdk-21/bin/java'], bins: { java: '/usr/bin/java' }, out: { '/opt/jdk-21/bin/java -version': JAVA('21.0.5'), '/usr/bin/java -version': JAVA('25.0.1') } }).sys;
-  assert.deepEqual(await findJava(jh), { state: 'ok', version: '21.0.5', place: '/opt/jdk-21', from: 'JAVA_HOME', broken: [], javaHome: null, javaHomeHint: null, staleJavaHome: false, text: 'Java 21.0.5, found through JAVA_HOME (/opt/jdk-21)' });
+  assert.deepEqual(await findJava(jh), { state: 'ok', version: '21.0.5', place: '/opt/jdk-21', home: '/opt/jdk-21', from: 'JAVA_HOME', broken: [], javaHome: null, javaHomeHint: null, staleJavaHome: false, text: 'Java 21.0.5, found through JAVA_HOME (/opt/jdk-21)' });
   const onPath = await fake({ bins: { java: '/usr/bin/java' }, out: { '/usr/bin/java -version': JAVA('25.0.1') } }).sys;
   assert.equal((await findJava(onPath)).text, 'Java 25.0.1, found on your PATH (/usr/bin/java)');
   // Each Android Studio place on Linux, alone.
@@ -230,6 +230,7 @@ test('Java, in order: JAVA_HOME, PATH, Android Studio\'s jbr in each place, a sy
     const sys = await fake({ env: { ANDROID_HOME: '/data/tools/Sdk' }, files: [`${jbr}/bin/java`], dirs: { '/home/dev/.local/share/JetBrains/Toolbox/apps': ['android-studio'] }, out: { [`${jbr}/bin/java -version`]: JAVA('25.0.4') } }).sys;
     const j = await findJava(sys);
     assert.equal(j.text, `Java 25.0.4, found in Android Studio (${shown})`, jbr);
+    assert.equal(j.home, jbr, 'the home as it is, for a build Hoprig starts');
     assert.equal(j.javaHome, `export JAVA_HOME="${jbr.replace(/^\/home\/dev\//, '$HOME/')}"`, 'the line to add is shown, never written; the home as $HOME');
     assert.equal(j.javaHomeHint, 'Only if a build says JAVA_HOME is not set: add this line to ~/.bashrc (or ~/.zshrc if you use zsh), then open a new terminal:');
   }

@@ -234,9 +234,78 @@ of a first build. One row is marked **Recommended**: your last pick for the proj
 connected, else the device of a native app's kind, else on a Mac the iPhone simulator, elsewhere the Android emulator
 when the computer has the memory and is not busy, else the Web look (after your own phone's APK when plugins of the app
 have no web version), else your own phone's APK. Only a device Hoprig can open is ever Recommended. The rest fold into
-**Not on this computer**, each with why. In this version the Web look of a Flutter app opens from the sheet and My own
-phone makes its APK (not on Windows, and not on Linux on ARM), so the Recommended row is one of those two; the Android
-emulator and the iPhone simulator, and a device not set up yet, say what they would take and have no button yet.
+**Not on this computer**, each with why. In this version the Web look of a Flutter app opens from the sheet, My own
+phone makes its APK (not on Windows, and not on Linux on ARM) and the Android emulator opens the app (not on Windows);
+the iPhone simulator says what it would take and has no button yet.
+
+**The Android emulator.** It is offered where the computer has hardware virtualisation that your user may use
+(`/dev/kvm` on Linux; on Linux a `/dev/kvm` you may not use says to add your user to the kvm group), 4 GB of free
+memory and 4 processors. When parts are missing its row has **Set up** (about 2 GB to download, 7 GB on disk, about
+10 min): the sheet shows what goes where, the commands, and the licences of Google's SDK; nothing is installed until
+you accept them. It installs, into the Android SDK folder PC setup uses, only what is missing of `emulator`,
+`platform-tools` and one Google APIs system image for this processor, then makes one phone of Hoprig's own
+(`hoprig-phone`); a phone that is there already is used as it is. **Remove the emulator** takes away exactly what
+Hoprig put there. **Open** starts the emulator headless (one per computer; ready only when the phone has booted and its
+screen shows something), then runs `flutter run -d <emulator>` in a terminal tab of the chat: **Reload** (hot reload)
+and **Restart** (hot restart) are the tool's own keys, and the sheet says the tool's own line. The emulator stops with
+**Stop** (the sheet then shows the device list again), after 30 minutes unused, and with Hoprig. The phone keeps what
+you do on it, like a phone on your desk: Stop frees the sheet at once, and the emulator then ends the normal way and
+saves the phone's state behind it; an **Open** pressed while it still saves says so and starts when that is done. A
+start without a saved state is a full boot (about 32 s on a computer with 4 processors); later starts come from the
+saved state (about 15 s there), and its measured start shows on its row next time. A dialog of an app that is not
+responding, in front when you stop, gets its Wait pressed first (and each one that comes next, up to three): when
+the dialog then goes, the phone's state is saved
+without it; when it stays, or has no Wait button Hoprig can find, the emulator ends without saving, so the phone wakes
+next time in the state it had before this run (Hoprig's log says which way it went). When Hoprig
+itself stops, the emulator has only Hoprig's own short stopping time to save; if that is not enough, the next start is
+a full one. On a computer with 4 processors or fewer
+the emulator gets 2 of them, so a build beside it keeps the rest. The sheet stays open the whole way and says each
+step: starting the emulator, building the app (with the tool's own build progress, never the device's own log),
+running, or why it did not start (the lines of the tool's output that carry the cause first, at most 12, your home
+folder written as `~`). The app is built with the Java PC setup finds (JAVA_HOME, your PATH, Android Studio's own,
+also at the workspace's `development/android/android-studio`, a JDK of the system); with none on the computer, the
+emulator's row says so and has no **Open**.
+**Open** on the sheet shows the emulator's screen inside Hoprig (below).
+
+**Check on the emulator.** While the app runs on the emulator and no website of the project runs, **Check** takes one
+picture of the device's screen and tests that it is not blank: "No problems found on the Android emulator." or the
+problem, then always what it did not look at: crashes, Flutter errors, cut-off widgets, other screens and the dark
+theme are not looked at yet, and no button or form is pressed. The picture is kept with the other Checks. It first
+asks the device what is in front. When that is not the app (the home screen, another app, the lock screen, or a dialog
+that says an app is not responding or has stopped), it says so, with the name the device gave for another app or a
+dialog, as "Could not check: …",
+and that nothing of the app was tested. The app's name comes from the project's Android files (`applicationId`); when
+they name none, the Check says it could not tell whether the app in front is this project's.
+
+## The device's screen
+
+When a device preview runs (an Android emulator started for the app), **Open** on the sheet shows the device's screen
+inside Hoprig: beside the chat on a wide screen, the whole screen on a phone with **←** back to the chat. You press,
+long-press, swipe and type on it. Presses reach the device one at a time, in the order you made them; a tap goes
+through the emulator's own console, keys, text and swipes through `adb shell input`. Its bar has **Back**, **Home**, **Recents**, the keyboard (your phone's own keyboard
+types into it; the emulator takes plain letters, digits and signs for now), **Reload** (the app's hot reload: `r` of
+`flutter run`) and **Picture** (a PNG of the screen). **Stop** on the sheet ends the emulator, and the screen with it.
+
+- While the device starts: "Starting the device…" with the seconds so far; a device that did not start: "The device did
+  not start" with the emulator's own sentence ("The emulator did not start within 240 s: …"); one that ran and then
+  ended: "The device stopped" with "The emulator stopped: …"
+- The browser decodes the video itself (WebCodecs: Chrome, Edge, Safari 17 and later, Firefox 130 and later). A browser
+  without it says "This browser cannot play the screen: use Chrome, or Safari 17 or later." and shows a picture every
+  second instead; presses still work.
+- One screen at a time per device: another one that opens it says "Opened on another screen." with **Take over**.
+- When the page is hidden the stream pauses. A cut connection says "The screen stopped: the connection was cut." and
+  connects again by itself (after 0.3 s, then 1 s, then every 2 s), with **Reconnect**.
+- Under the screen: "Press to screen: about N ms here · N frames a second", measured in your browser from a press to
+  the first changed picture (the median of your last 20 presses). A small change such as one digit counts, and so
+  does a blinking text cursor; the video's own noise does not.
+- A stream that falls behind is not queued: the viewer and the server drop to a fresh stream of the screen of now.
+
+The screen comes over one WebSocket of the dashboard, `/api/preview/<id>/screen` (the preview's id): your sign-in and
+the dashboard's own Origin, as a terminal; for a project on another computer, `/m/<computer>/api/preview/<id>/screen`
+through the main computer's relay with that computer's token (the relay is there; the Preview sheet itself still opens
+only on the computer that runs the project). Presses, keys and text are checked on the server (inside
+the device's size, a key of a closed list, at most 200 characters at a time) before they reach the device. Nothing of
+the stream is kept. The framing is described at the top of `src/preview/screenwire.mjs`.
 
 ## For another program
 
@@ -247,7 +316,7 @@ The routes are the owner's own page only (a token of another computer and the as
 - `POST /api/preview/address` `{ chat, action }`: the one press of a missing address, `setup-domain`, `random` or
   `install-tunnel`.
 - `POST /api/preview/check` `{ chat }`, `GET /api/preview/check?chat=<id>`, and a picture at
-  `GET /api/preview/check/<id>/<size>-<theme>.webp`.
+  `GET /api/preview/check/<id>/<size>-<theme>.webp` (a device's Check: `android-screen.png`).
 - `GET /api/preview/devices?chat=<id>`: a mobile app's devices (the rows, the Recommended one, why the rest cannot
   here), or `{ mobile: false }` for a website; `POST /api/preview/device` `{ chat, device }` remembers the device he
   opens it on, for that project on this computer.
@@ -260,11 +329,18 @@ The routes are the owner's own page only (a token of another computer and the as
 - `GET /api/preview/apk?chat=<id>`, `POST /api/preview/apk` `{ chat }` and `POST /api/preview/apk/stop` `{ chat }`: My
   own phone. The press builds `flutter build apk --debug` in a terminal tab of the chat; the built file is copied into
   Hoprig's own state folder and kept 12 hours, or until Stop. The build runs without a Gradle or Kotlin daemon, and
-  what it leaves running ends with it. `GET /api/preview/apk/<id>/<name>.apk` gives it as a
+  what it leaves running ends with it. It gets the Java PC setup finds, as the emulator's app run does. `GET /api/preview/apk/<id>/<name>.apk` gives it as a
   download (`application/vnd.android.package-archive`) to the owner's signed-in page or his signed-in phone only.
+- `GET /api/preview/emulator?chat=<id>` and `POST /api/preview/emulator/open`, `/reload` `{ chat, how }` (`reload` or
+  `restart`), `/stop`, `/setup` `{ chat, seen? }`, `/setup/stop` and `/remove`, each with `{ chat }`: the Android
+  emulator. `/setup` without `seen` only reads what it would do and the licences; with `seen` (the hash of the licences
+  shown) it runs. `GET /api/preview/emulator/shot?chat=<id>` gives a picture of its screen (PNG).
 - `POST /api/preview/command` and `/free`: the owner's own page, or another computer that controls this one. They are
   described at the top of `src/preview/feature.mjs`.
 - `GET /preview/go/<id>`: the link behind Open for a preview shown through the private proxy.
+- `WS /api/preview/<id>/screen` (`?take=1` to take over, `&video=0` for pictures only): a device preview's screen;
+  `GET /api/preview` and `GET /api/preview/emulator` carry `screen` (`{ id, state, width, height, since, error }`, `id`
+  being the socket's) while the project's emulator runs.
 
 The project is the chat's own folder; no path comes from the browser. The start, stop and state come from the runner
 through its adapter (`src/preview/adapter.mjs`). When the project's own start words wait for your yes, the sheet shows
@@ -295,4 +371,5 @@ The dashboard page may frame only itself, the other loopback name (on this compu
 ## Not built yet
 
 Sharing a link, a terminal tab for the output, **Test**, links followed by the Check, Expo's
-web look, setting up a device, and the phone emulator.
+web look, the iPhone simulator, and the rest of a device's Check (walking its tabs, crashes and Flutter errors from its
+log, the dark theme).

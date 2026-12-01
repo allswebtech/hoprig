@@ -6,10 +6,16 @@
 // Phone first: one column, presses of 44 px. Everything it knows comes from /api/preview on this computer.
 // On a wide screen the running site opens beside the chat (previewpane.js) when it becomes ready, and the sheet's Show
 // beside the chat opens it there again; on a phone Open goes to the preview's own tab.
+// The Android emulator's row sets it up on a press (the licences shown first) or opens the app on it (`flutter run`),
+// with Reload, Restart, Stop and a picture of its screen (GET /api/preview/emulator).
+// A device preview (an emulator: `screen` in the state) opens the device's screen (devicescreen.js): beside the chat
+// on a wide screen, the whole screen on a phone.
 import { icon } from '../icons.js';
-import { api, copyText, fill, h, openSheet, qrSvg, toast } from '../lib.js';
+import { add, api, copyText, fill, h, openSheet, qrSvg, toast } from '../lib.js';
 import { paneFits } from './previewpane.js';
-import { ADD_WEB_PRESS, APK_AGAIN, APK_DOWNLOAD, APK_INSTALL, APK_INSTALL_NOTE, APK_NO_REACH, APK_REMOVE, APK_RETRY, APK_SIGNED_IN, APK_STOP, DEVICE_ITEM, DEVICE_TITLE, NOTHING_PRESS, OPEN_PHONE_SIZE, PHONE_SIZE, POLL_MS, READY_POLL_MS, RECOMMENDED, GET_APK_PRESS, SHOW_BESIDE, RELOAD_BUSY, RELOAD_PRESS, RELOAD_WAITING, RESTART_AGAIN_PRESS, reloadToast, restartFailedWords, restartNews, restarting, addressAction, apkFailedMessage, apkWords, asksDevice, awayWords, buttonTitle, checkingWords, failedMessage, joinWords, noWebWords, pictureWords, pressWords, splitWords, stateWords, webBuildWords } from './previewwords.js';
+import { EMU_AGAIN, EMU_PICTURE, EMU_RELOAD, EMU_REMOVE, EMU_RESTART, EMU_SETUP_GO, EMU_SETUP_OPEN, EMU_SETUP_STOP, EMU_SETUP_YES, EMU_STOP, EMU_WEB, emuFailedMessage, emuSetupWords, emuWords, paneShows, reloadWords } from './previewwords.js';
+import { createDeviceScreen } from './devicescreen.js';
+import { ADD_WEB_PRESS, DEVICE_CHECKING, APK_AGAIN, APK_DOWNLOAD, APK_INSTALL, APK_INSTALL_NOTE, APK_NO_REACH, APK_REMOVE, APK_RETRY, APK_SIGNED_IN, APK_STOP, DEVICE_ITEM, DEVICE_TITLE, NOTHING_PRESS, OPEN_PHONE_SIZE, PHONE_SIZE, POLL_MS, READY_POLL_MS, RECOMMENDED, GET_APK_PRESS, SHOW_BESIDE, OPEN_SCREEN, screenName, RELOAD_BUSY, RELOAD_PRESS, RELOAD_WAITING, RESTART_AGAIN_PRESS, reloadToast, restartFailedWords, restartNews, restarting, addressAction, apkFailedMessage, apkWords, asksDevice, awayWords, buttonTitle, checkingWords, failedMessage, joinWords, noWebWords, pictureWords, pressWords, splitWords, stateWords, webBuildWords } from './previewwords.js';
 import { failText } from './words.js';
 
 /**
@@ -75,6 +81,8 @@ export function createPreview(o) {
     let devices = null; // a mobile app's Device list (GET /api/preview/devices), or { mobile: false }
     let choosing = false; // the Device list is shown
     let apk = null; // My own phone's APK (GET /api/preview/apk), for a mobile app
+    let emu = null; // the Android emulator: { app, setup } (GET /api/preview/emulator), for a mobile app that offers it
+    let shotAt = 0; // the emulator picture's turn (a new address every 2 s: the browser fetches it again)
     const onPhone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     let timer = null;
     let close = () => {};
@@ -158,9 +166,39 @@ export function createPreview(o) {
     const stopApk = () => run(async () => {
       setApk(await api('/api/preview/apk/stop', { chat: o.id }));
     });
+    // The Android emulator: read for every mobile project (an emulator that runs shows with its Stop even when its row
+    // is not offered now, as when it uses the memory itself), or when something of it runs.
+    // The sheet stays open the whole way (starting, building, running or failed) and says each step; the device's
+    // screen opens on his press of Open, never by itself over the words of a build that still runs.
+    const readEmu = async () => {
+      if (mobile() || (emu && emu.app && emu.app.state !== 'none')) emu = await api(`/api/preview/emulator?${q}`).catch(() => emu);
+    };
+    const emuPost = (what, extra = {}) => run(async () => {
+      emu = await api(`/api/preview/emulator/${what}`, { chat: o.id, ...extra });
+      if (what === 'setup' || what === 'remove') await readDevices(); // the row changes with what is set up
+      if (what === 'stop' && !(now && now.state === 'running')) pane?.close(); // its screen beside the chat ends with it
+      // After Stop the device list shows again (its rows read anew), so the next Open is one press, not Start first.
+      if (what === 'stop' && mobile() && !(now && (now.state === 'running' || now.state === 'starting'))) {
+        await readDevices();
+        choosing = mobile();
+      }
+      if (emu.reloaded) toast(emuWords(emu.app).line, { kind: emu.reloaded === 'done' ? 'info' : 'error' });
+    });
+    const emuOpen = () => run(async () => {
+      choosing = false;
+      emu = await api('/api/preview/emulator/open', { chat: o.id });
+      await readEmu();
+    });
     // His press on a row: the device is remembered for this project, then the Web look starts as a preview does, or
-    // the APK is made for his phone.
-    const pickDevice = (r) => run(async () => {
+    // the APK is made for his phone; the emulator is opened, or its set-up shown.
+    const pickDevice = (r) => {
+      if (r.id === 'android') {
+        choosing = false;
+        return r.state === 'setup' ? emuPost('setup') : emuOpen();
+      }
+      return pickWeb(r);
+    };
+    const pickWeb = (r) => run(async () => {
       devices = await api('/api/preview/device', { chat: o.id, device: r.id });
       choosing = false;
       if (r.id === 'web' && now.state !== 'running' && now.state !== 'starting') {
@@ -224,6 +262,65 @@ export function createPreview(o) {
       kids.push(h('div.pv-actions', actions));
       return h('div.pv-apk', kids);
     };
+    // The emulator block: the app on it as it stands, with a picture of its screen while it runs.
+    // `more`: buttons of the sheet that go into the same row (Device), so that on a phone every button is in sight
+    // above the picture of the device's screen.
+    const emuBlock = (a, more = []) => {
+      const w = emuWords(a);
+      if (!w) return null;
+      const kids = [h('p.pv-state', { dataset: { tone: w.tone } }, h('span.pv-dot', { 'aria-hidden': 'true' }), w.head), w.line ? h('p.pv-line', { role: 'status' }, w.line) : null];
+      if (w.note) kids.push(h('p.pv-note', w.note));
+      if (a.state === 'failed' && a.tail && a.tail.length) kids.push(h('pre.pv-tail', a.tail.slice(-12).join('\n')));
+      const actions = [];
+      const sc = emu.screen && emu.screen.state === 'ready' ? emu.screen : null;
+      if (sc && (a.state === 'building' || a.state === 'running')) actions.push(h('button.btn.primary', { type: 'button', onclick: () => openScreen(sc) }, OPEN_SCREEN));
+      if (sc && a.state === 'running' && !(now && now.state === 'running')) {
+        // The device's Check: one picture and the blank test (the card says what it does not look at).
+        actions.push(h('button.btn.secondary', { type: 'button', disabled: checking, onclick: runCheck }, 'Check'));
+        if (checking) kids.push(h('p.pv-line.pv-checking', { role: 'status' }, DEVICE_CHECKING));
+        if (result) kids.push(h('div.pv-card', card(result)));
+      }
+      if (a.state === 'running') {
+        actions.push(h('button.btn.secondary', { type: 'button', onclick: () => emuPost('reload', { how: 'reload' }) }, EMU_RELOAD));
+        actions.push(h('button.btn.secondary', { type: 'button', onclick: () => emuPost('reload', { how: 'restart' }) }, EMU_RESTART));
+      }
+      if (a.state === 'failed' || a.state === 'stopped') {
+        if (a.state === 'failed' && a.tail && a.tail.length) actions.push(h('button.btn.primary', { type: 'button', onclick: () => ask(emuFailedMessage(a)) }, 'Ask the chat to fix it'));
+        actions.push(h('button.btn.secondary', { type: 'button', onclick: emuOpen }, EMU_AGAIN));
+        if (mobile() && devices.rows.some((r) => r.id === 'web' && r.press)) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => pickWeb({ id: 'web' }) }, EMU_WEB));
+        actions.push(...more);
+        // the app failed or ended, the emulator still runs: its Stop gives the memory back
+        if (a.emulator && (a.emulator.state === 'starting' || a.emulator.state === 'ready')) actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => emuPost('stop') }, EMU_STOP));
+      } else actions.push(...more, h('button.btn.ghost.danger-text', { type: 'button', onclick: () => emuPost('stop') }, EMU_STOP));
+      kids.push(h('div.pv-actions', actions));
+      // The picture of its screen comes after the buttons: on a phone they stay in sight.
+      if (a.state === 'running') kids.push(h('div.pv-pics', h('img.pv-emushot', { src: `/api/preview/emulator/shot?${q}&n=${shotAt}`, alt: EMU_PICTURE, title: EMU_PICTURE })));
+      return h('div.pv-emu', kids);
+    };
+    // The set-up block: what it installs and where, the commands and the licences before his yes; its progress; Remove.
+    const setupBlock = (st) => {
+      const w = emuSetupWords(st);
+      if (!w) return null;
+      const kids = [h('p.pv-state', { dataset: { tone: w.tone } }, h('span.pv-dot', { 'aria-hidden': 'true' }), w.head), w.line ? h('p.pv-line', { role: 'status' }, w.line) : null];
+      const actions = [];
+      if (st.state === 'asking') {
+        if (st.commands && st.commands.length) kids.push(h('p.pv-note', 'Hoprig runs:'), h('pre.pv-tail', st.commands.join('\n')));
+        for (const l of st.licences || []) kids.push(h('details.pv-away', h('summary', `Licence: ${l.name}`), h('pre.pv-tail', l.text)));
+        actions.push(h('button.btn.primary', { type: 'button', onclick: () => emuPost('setup', { seen: st.seen }) }, st.licences && st.licences.length ? EMU_SETUP_YES : EMU_SETUP_GO));
+      } else if (st.state === 'running') {
+        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => emuPost('setup/stop') }, EMU_SETUP_STOP));
+      } else if (st.state === 'done') {
+        actions.push(h('button.btn.primary', { type: 'button', onclick: emuOpen }, EMU_SETUP_OPEN));
+      } else if (st.state === 'failed') {
+        if (st.tail && st.tail.length) kids.push(h('pre.pv-tail', st.tail.slice(-12).join('\n')));
+        actions.push(h('button.btn.secondary', { type: 'button', onclick: () => emuPost('setup') }, 'Try again'));
+      }
+      const own = st.own && (st.own.parts.length || st.own.avd);
+      if (own && st.state !== 'running' && st.state !== 'removing') actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => emuPost('remove') }, EMU_REMOVE));
+      if (actions.length) kids.push(h('div.pv-actions', actions));
+      return h('div.pv-emu', kids);
+    };
+    const emuBusy = () => !!emu && ((emu.app && ['starting', 'building'].includes(emu.app.state)) || (emu.app && emu.app.reload && emu.app.reload.state === 'busy') || (emu.setup && ['reading', 'running', 'removing'].includes(emu.setup.state)));
     const flutter = () => !!now && now.appKind === 'flutter';
     // Open at phone size: a window of a phone's size on a wide screen; on a phone the page itself is one.
     const openPhoneSize = (e) => {
@@ -240,6 +337,17 @@ export function createPreview(o) {
       toast(reloadToast(now), { kind: now.reloaded === 'failed' ? 'error' : 'info' });
       paint();
     });
+    // The device's screen: in the pane on a wide screen, else the whole screen (a phone), over the page until its back.
+    // The device's screen (sc: { id, state, width, height }: GET /api/preview/emulator .screen): in the pane on a wide
+    // screen, else the whole screen (a phone), over the page until its back. Its Reload is the app's hot reload.
+    const openScreen = (sc) => {
+      const dev = { ...now, id: sc.id, screen: sc };
+      if (pane && paneFits() && paneShows(dev) === 'screen' && pane.show(dev)) return close(null);
+      close(null);
+      const v = createDeviceScreen({ id: sc.id, name: screenName(dev), full: true, reload: reloadQuiet });
+      add(document.body, v.el);
+    };
+    const reloadQuiet = () => api('/api/preview/emulator/reload', { chat: o.id, how: 'reload' }).then((r) => toast(reloadWords(r.app && r.app.reload) || emuWords(r.app).line, { kind: r.reloaded === 'done' ? 'info' : 'error' }), (e) => toast(failText(e), { from: e, kind: 'error' }));
     const startAgain = () => run(async () => {
       await api('/api/preview/stop', { chat: o.id });
       now = await api('/api/preview/start', { chat: o.id });
@@ -285,6 +393,12 @@ export function createPreview(o) {
       const w = stateWords(s);
       if (!s) return fill(body, h('p.pv-line', 'Looking…'));
       if (choosing && mobile()) return fill(body, chooser(devices));
+      // The emulator in use (or being set up) is the sheet: the Web look's own block stays below only while it runs.
+      const emuShown = !!emu && ((emu.app && emu.app.state !== 'none') || (emu.setup && emu.setup.state !== 'none' && emu.setup.state !== 'done') || (emu.setup && emu.setup.state === 'done' && emu.app && emu.app.state === 'none'));
+      if (emuShown && s.state !== 'running' && s.state !== 'starting') {
+        const device = h('button.btn.secondary', { type: 'button', onclick: () => { choosing = true; paint(); } }, DEVICE_ITEM);
+        return fill(body, emu.app && emu.app.state !== 'none' ? emuBlock(emu.app, [device]) : [setupBlock(emu.setup), h('div.pv-actions', device)]);
+      }
       if (asking) return fill(body, asker(s));
       if (s.ask && s.ask.kind === 'confirm' && (s.state === 'none' || s.state === 'stopped')) return fill(body, confirmer(s.ask));
       const webFail = webBuildWords(s); // a Flutter web build that failed: its first error, and the APK still works
@@ -326,6 +440,7 @@ export function createPreview(o) {
       if (checking) kids.push(h('p.pv-line.pv-checking', { role: 'status' }, checkingWords(s.checking > 1, s.check && s.check.seconds)));
       if (result) kids.push(h('div.pv-card', card(result)));
       if (apk) kids.push(apkBlock(apk));
+      if (emuShown) kids.push(emu.app && emu.app.state !== 'none' ? emuBlock(emu.app) : setupBlock(emu.setup));
       fill(body, kids);
     };
 
@@ -333,8 +448,9 @@ export function createPreview(o) {
     // again); a project that cannot be started yet asks how; a first press starts it at once.
     run(async () => {
       await Promise.all([read(), readDevices()]);
-      await readApk();
-      if (now.state === 'none' || now.state === 'stopped') {
+      await Promise.all([readApk(), readEmu()]);
+      const emuOn = !!emu && ((emu.app && emu.app.state !== 'none') || (emu.setup && !['none', 'done'].includes(emu.setup.state)));
+      if (!emuOn && (now.state === 'none' || now.state === 'stopped')) {
         // the APK made last time, or a web build that failed, shows first; Start opens the Device list
         const kept = (!!apk && apk.state !== 'none') || !!webBuildWords(now);
         if (kept) choosing = false;
@@ -350,6 +466,11 @@ export function createPreview(o) {
       // Ready: a slow look, so that a stop made elsewhere (another tab, the program ended, archived) shows within 5 s
       else if (now && now.state === 'running' && ticks % Math.round(READY_POLL_MS / POLL_MS) === 0) read().then(paint, () => {});
       else if (apk && apk.state === 'building' && ticks % 4 === 0) run(readApk); // a build takes minutes: about once a second
+      if (emuBusy() && ticks % 3 === 0) run(readEmu); // the emulator starts, the app builds, the set-up runs
+      else if (emu && emu.app && emu.app.state === 'running' && ticks % 7 === 0) {
+        shotAt += 1; // a new picture of its screen, about every 2 s
+        run(readEmu);
+      }
     }, POLL_MS);
     openSheet({ title: 'Preview', subtitle: now ? now.project : null }, (c) => {
       close = c;

@@ -33,8 +33,8 @@ const call = async (f, method, url, body) => {
 let clock = 1_000_000;
 const mk = (probe, caller) => checkFeature(ctxOf(caller), { chat, now: () => clock, probe, dir: () => path.join(box.state, 'checks') });
 
-test('this version opens a Flutter app\'s Web look and its APK', () => {
-  assert.deepEqual(opensFor('flutter', 'linux'), ['web', 'phone']);
+test('this version opens a Flutter app\'s Web look, its APK and the Android emulator', () => {
+  assert.deepEqual(opensFor('flutter', 'linux'), ['web', 'phone', 'android']);
   assert.deepEqual(opensFor('expo'), []);
   assert.deepEqual(opensFor('android'), []);
 });

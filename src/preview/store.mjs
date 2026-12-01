@@ -3,6 +3,7 @@
 //     records:  { <id>: { id, dir, shell, mark, port, kind, text, source, state, why, startedAt, chat } },  what runs
 //     devices:  { picks: { <real folder>: { pick, at } },        the device he last opened a mobile app on, per project
 //                 measured: { <device>: { readyS, at } } } }      the last measured start of a device on this computer
+//                 (the emulator's: { readyS, coldS, warmS, firstPictureS, bad, starts: [true | false, …], at }: emulatorStart)
 // The file is mode 600. A record is rewritten at each change of state, so a restart of the dashboard can pick up a
 // preview whose shell is still alive (tmux keeps shells).
 import fs from 'node:fs';
@@ -80,6 +81,23 @@ export const store = {
   measure(device, readyS, at = Date.now()) {
     const all = readAll();
     own(all.devices.measured, device, { readyS, at, ...(device === 'web' ? { drawn: true } : {}) });
+    writeAll(all);
+  },
+  /**
+   * One start of the Android emulator here (emulator.mjs): ok with its seconds to ready, cold or from its snapshot (warm),
+   * or a start that failed or froze. The device list reads readyS (the warm start once there is one), firstPictureS (the
+   * warm start: the design's target is for a warm start) and bad (failed starts among the last 10).
+   */
+  emulatorStart({ ok, readyS = null, warm = false }, at = Date.now()) {
+    const all = readAll();
+    const was = isObj(all.devices.measured.android) ? all.devices.measured.android : {};
+    const starts = [...(Array.isArray(was.starts) ? was.starts : []), ok === true].slice(-10);
+    const coldS = ok && !warm ? readyS : was.coldS ?? null;
+    const warmS = ok && warm ? readyS : was.warmS ?? null;
+    const m = { starts, bad: starts.filter((x) => !x).length, coldS, warmS, at };
+    if (warmS ?? coldS) m.readyS = warmS ?? coldS;
+    if (warmS) m.firstPictureS = warmS;
+    own(all.devices.measured, 'android', m);
     writeAll(all);
   },
   drop(id) {

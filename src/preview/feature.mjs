@@ -20,6 +20,9 @@ import { cleanPreview, readPreview } from './manifest.mjs';
 import { ownerOfPort } from './port.mjs';
 import { previewAdapter } from './adapter.mjs';
 import { makeApk } from './apk.mjs';
+import { emulator as theEmulator } from './emulator.mjs';
+import { makeEmuApp } from './emuapp.mjs';
+import { makeEmuSetup } from './emusetup.mjs';
 import { makeRunner } from './runner.mjs';
 import { store } from './store.mjs';
 
@@ -44,6 +47,14 @@ export function previewFeature(ctx, o = {}) {
     });
   // Make an APK (apk.mjs): a build job in a terminal of its own, on the same backend; its routes are the sheet's (check).
   const apk = o.apk || makeApk({ backend: ctx.backend, madeShell: o.madeShell || (() => {}) });
+  // The Android emulator (one per computer, the module's own: the screen viewer reaches the same one), the app on it
+  // and its set-up; their routes are the sheet's (check).
+  const emulator = o.emulator || theEmulator();
+  const emu = o.emu || {
+    emulator,
+    app: makeEmuApp({ backend: ctx.backend, emulator, madeShell: o.madeShell || (() => {}) }),
+    setup: makeEmuSetup({ stopEmulator: () => emulator.stopAny('Stopped to remove its set-up.') }),
+  };
   const ownerOnly = (req) => {
     if (ctx.caller && ctx.caller(req) === 'self') throw fail(403, 'A preview is started from the owner\'s own page', 'owner-only');
   };
@@ -96,13 +107,18 @@ export function previewFeature(ctx, o = {}) {
     start: () => {
       runner.restore().catch(() => {}); // a restart takes up the previews whose terminal is still alive
       apk.begin(); // APKs past their time are removed
+      if (emu.emulator.begin) emu.emulator.begin(); // an emulator a crashed dashboard left behind is ended
     },
     close: async () => {
       runner.close();
       apk.close();
+      emu.app.close();
+      if (emu.setup && emu.setup.close) await emu.setup.close(); // a set-up that runs ends, what it put there is recorded
+      await emu.emulator.close(); // the emulator goes with Hoprig
     },
     previews: runner, // for the proxy: get(id), list(), byDir(dir), onEnd(fn)
     adapter: previewAdapter(runner), // for the Check's routes: state(dir), start(dir, { command }), stop(dir), reload(dir), portOf(dir)
     apk, // for the sheet's APK routes (src/check/feature.mjs): start(dir), view(dir), stop(dir), file(id)
+    emu, // for the sheet's emulator routes: { emulator, app (open, view, reload, stop), setup (view, prepare, run, cancel, remove) }
   };
 }

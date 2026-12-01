@@ -55,7 +55,8 @@ test('every route is the owner\'s page only: the assistant\'s door and a compute
     const f = mk({}, who);
     for (const [method, re] of f.routes) {
       const url = method === 'GET' ? '/api/preview?chat=c1' : '/api/preview/start';
-      const sample = re.test('/api/preview') ? '/api/preview?chat=c1' : re.test('/api/preview/check') ? '/api/preview/check?chat=c1' : `/api/preview/${re.source.split('\\/').pop().replace(/\$.*/, '')}`;
+      const literal = re.source.replace(/\\\//g, '/').replace(/^\^|\$$/g, ''); // a route with no variable part: its own path
+      const sample = /^[\w/-]+$/.test(literal) ? `${literal}${method === 'GET' ? '?chat=c1' : ''}` : `/api/preview/${re.source.split('\\/').pop().replace(/\$.*/, '')}`;
       await assert.rejects(() => route(f, method, sample)[2](req(sample, { chat: 'c1' }), []), (e) => e.status === 403, `${method} ${url} from ${who}`);
     }
   }

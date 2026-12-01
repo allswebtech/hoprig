@@ -142,7 +142,7 @@ test('the computer: virtualisation only when /dev/kvm is there and this user may
 test('what is installed: Flutter, the Android SDK with its emulator and a system image for this processor, a first Gradle build', async () => {
   const home = tmp();
   let c = await readComputer(io(home), { sys: sysOf(home) });
-  assert.deepEqual(c.have, { flutter: false, node: true, sdk: false, emulator: false, image: false, gradle: false, xcode: false, iosRuntime: false });
+  assert.deepEqual(c.have, { flutter: false, node: true, sdk: false, emulator: false, image: false, adb: false, sdkmanager: false, avd: null, gradle: false, xcode: false, iosRuntime: false });
   put(home, 'flutter/bin/flutter', '');
   put(home, 'Android/Sdk/platform-tools/adb', '');
   c = await readComputer(io(home), { sys: sysOf(home) });
@@ -159,7 +159,18 @@ test('what is installed: Flutter, the Android SDK with its emulator and a system
   c = await readComputer(io(home, { kvm: 'rw', cpus: 4, load: 4.56 }), { sys: sysOf(home), hub: true });
   assert.equal(c.have.image, true);
   assert.equal(c.have.gradle, true);
-  assert.deepEqual(c.computer, { os: 'linux', arch: 'x64', virt: true, memFreeGB: 11, cpus: 4, load: 4.56, diskFreeGB: 27, hub: true });
+  assert.equal(c.have.adb, true);
+  assert.equal(c.have.sdkmanager, false);
+  assert.equal(c.have.avd, null);
+  assert.deepEqual(c.computer, { os: 'linux', arch: 'x64', virt: true, kvm: 'ok', memFreeGB: 11, cpus: 4, load: 4.56, diskFreeGB: 27, hub: true });
+  // the phones made here: one of his own is used as it is; Hoprig's own comes first when both are there
+  put(home, '.android/avd/Medium_Phone.ini', 'path=x\n');
+  put(home, 'Android/Sdk/cmdline-tools/latest/bin/sdkmanager', '');
+  c = await readComputer(io(home), { sys: sysOf(home) });
+  assert.deepEqual([c.have.avd, c.have.sdkmanager, c.computer.kvm], ['Medium_Phone', true, 'none']);
+  put(home, '.android/avd/hoprig-phone.ini', 'path=y\n');
+  assert.equal((await readComputer(io(home, { kvm: 'r' }), { sys: sysOf(home) })).have.avd, 'hoprig-phone');
+  assert.equal((await readComputer(io(home, { kvm: 'r' }), { sys: sysOf(home) })).computer.kvm, 'noaccess');
 });
 
 test('on a Mac, Xcode and its iOS runtimes are asked of Xcode\'s own tools, as arrays', async () => {
@@ -197,4 +208,18 @@ test('the whole probe of a server like the design\'s table: no virtualisation, t
   let asked = false;
   assert.deepEqual(await probeDevices(site, { io: io(home), sys: () => { asked = true; return sysOf(home); } }), { project: null });
   assert.equal(asked, false);
+});
+
+test('E5: the probe says whether a Java is here for an Android app, through PC setup\'s own look; a website is not asked', async () => {
+  const { home, dir } = flutterApp();
+  const asked = [];
+  const java = async (sys) => { asked.push(sys.home); return false; };
+  const f = await probeDevices(dir, { io: io(home), sys: () => sysOf(home), java });
+  assert.equal(f.have.java, false);
+  assert.deepEqual(asked, [home], 'asked with the facts of PC setup');
+  assert.equal((await probeDevices(dir, { io: io(home), sys: () => sysOf(home), java: async () => true })).have.java, true);
+  const site = tmp();
+  put(site, 'index.html', '<p>hi</p>');
+  await probeDevices(site, { io: io(home), sys: () => sysOf(home), java });
+  assert.equal(asked.length, 1, 'a website: no Java looked for');
 });
