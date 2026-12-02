@@ -187,4 +187,4 @@ function ownTree(root, { proc = '/proc', readdir = fs.readdirSync, mark = proces
   return out;
 }
 
-module.exports = { STAND_INS, realAsked, realByFullPath, ownTree, SEAL_VARS, TRAPPED, extraTraps, TRAP_EXIT, UNKNOWN_FILE, inTmp, sealedPath, sealed };
+module.exports = { STAND_INS, realAsked, realByFullPath, ownTree, procTable, SEAL_VARS, TRAPPED, extraTraps, TRAP_EXIT, UNKNOWN_FILE, inTmp, sealedPath, sealed };

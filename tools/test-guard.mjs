@@ -7,9 +7,14 @@
 // HOPRIG_TEST_SLOW_READER=<ms> makes this reporter hold the runner that long at each event: the runner then reads its
 // files' pipes slowly, as on a busy computer (test/runner.test.mjs uses it to show that no result is lost then).
 
+import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const slow = Number(process.env.HOPRIG_TEST_SLOW_READER) || 0;
+// Each file that Node's runner finished (its line for the whole file: the file's process ended and its output pipe
+// closed; its own summary may come before that), one line each, as it comes: tools/test.mjs ends no such file at the
+// limit of a file.
+const doneList = process.env.HOPRIG_TEST_DONE || '';
 
 /**
  * A failing result of a file (a test, a suite or the runner's line for the whole file): `red` counts each, and the
@@ -52,6 +57,13 @@ export default async function* count(source) {
       if (d.nesting === 0 && (d.name === d.file || resolve(String(d.name)) === resolve(d.file))) {
         of(d.file).asFile = event.type === 'test:pass' ? 'pass' : 'fail';
         of(d.file).asFileMs = typeof d.details?.duration_ms === 'number' ? d.details.duration_ms : null; // how long its process ran
+        if (doneList) {
+          try {
+            appendFileSync(doneList, `${d.file}\n`);
+          } catch {
+            /* the runner then judges the file by its processes alone */
+          }
+        }
       } else if (d.details?.type === 'suite') of(d.file).suites++;
       else {
         of(d.file).results++;

@@ -29,56 +29,74 @@ jobs:
           mkdir -p "$REP"
           export NODE_OPTIONS="--report-on-signal --report-signal=SIGUSR2 --report-directory=$REP"
           tree() { local p=$1; echo "$p"; for c in $(pgrep -P "$p"); do tree "$c"; done; }
-          hangs=0; fails=0; passes=0
-          # Each line: <times> <side by side> <limit in seconds> <runner arguments ...>
-          while read -r times side limit args; do
+          hangs=0; fails=0; passes=0; selfended=0
+          # Each line: <times> <side by side> <seconds to the look> <seconds to the kill> <VAR=value,... or -> <runner arguments ...>
+          while read -r times side look limit vars args; do
             [ -z "${times:-}" ] && continue
             case "$times" in \#*) continue;; esac
-            echo "::group::$args: $times times, $side side by side, limit $limit s"
+            echo "::group::$args ($vars): $times times, $side side by side, look at $look s, kill at $limit s"
             for i in $(seq 1 "$times"); do
               pids=()
               for s in $(seq 1 "$side"); do
-                node tools/test.mjs $args > "$RUNNER_TEMP/out-$i-$s.txt" 2>&1 &
+                ( [ "$vars" != - ] && for kv in ${vars//,/ }; do export "$kv"; done; exec node tools/test.mjs $args ) > "$RUNNER_TEMP/out-$i-$s.txt" 2>&1 &
                 pids+=($!)
               done
-              t0=$SECONDS
+              t0=$SECONDS; looked=0
               while [ $((SECONDS - t0)) -lt "$limit" ]; do
                 alive=0; for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && alive=1; done
                 [ "$alive" = 0 ] && break
+                if [ "$looked" = 0 ] && [ $((SECONDS - t0)) -ge "$look" ]; then
+                  looked=1
+                  for s in $(seq 1 "$side"); do
+                    p=${pids[$((s - 1))]}
+                    kill -0 "$p" 2>/dev/null || continue
+                    hangs=$((hangs + 1))
+                    echo "HANG: $args, repetition $i, copy $s, still running after $look s"
+                    all=$(tree "$p")
+                    ps -o pid,ppid,pgid,stat,etime,command -p "$(echo $all | tr ' ' ',')" | cut -c1-300
+                    for q in $all; do
+                      echo "--- open files of $q"; lsof -n -P -p "$q" 2>/dev/null | grep -v -E ' (REG|DIR|CHR) .*(\.dylib|/node$|/dev/null)' | tail -30
+                      if [ -z "$(pgrep -P "$q")" ]; then
+                        echo "--- native stacks of $q (a leaf)"; sample "$q" 2 -mayDie 2>/dev/null | sed -n '/^Call graph:/,/^Total number in stack/p' | head -400 | cut -c1-220
+                      fi
+                    done
+                    for q in $all; do kill -USR2 "$q" 2>/dev/null; done
+                    sleep 3
+                    for f in "$REP"/*.json; do
+                      [ -f "$f" ] || continue
+                      echo "--- node report $f"
+                      node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((r.header.commandLine||[]).join(" ").slice(0,200));console.log("js stack:",JSON.stringify(r.javascriptStack&&r.javascriptStack.stack||[]).slice(0,3000));for(const h of r.libuv||[])if(h.is_active||h.is_referenced)console.log("handle",h.type,JSON.stringify(h).slice(0,240))' "$f"
+                      rm -f "$f"
+                    done
+                    echo "--- its output so far, last 30 lines"; tail -30 "$RUNNER_TEMP/out-$i-$s.txt" | cut -c1-300
+                  done
+                fi
                 sleep 1
               done
               for s in $(seq 1 "$side"); do
                 p=${pids[$((s - 1))]}
                 if kill -0 "$p" 2>/dev/null; then
-                  hangs=$((hangs + 1))
-                  echo "HANG: $args, repetition $i, copy $s, still running after $limit s"
-                  all=$(tree "$p")
-                  ps -o pid,ppid,pgid,stat,etime,command -p "$(echo $all | tr ' ' ',')" | cut -c1-400
-                  for q in $all; do
-                    echo "--- open files of $q"; lsof -n -P -p "$q" 2>/dev/null | grep -v -E ' (REG|DIR|CHR) .*(\.dylib|\.so|/node$|/dev/null)' | tail -40
-                    echo "--- native stack of $q"; sample "$q" 1 -mayDie 2>/dev/null | grep -E '^ +[0-9]+ ' | head -60
-                  done
-                  for q in $all; do kill -USR2 "$q" 2>/dev/null; done
-                  sleep 3
-                  for f in "$REP"/*.json; do
-                    [ -f "$f" ] || continue
-                    echo "--- node report $f"
-                    node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((r.header.commandLine||[]).join(" ").slice(0,300));console.log("js stack:",JSON.stringify(r.javascriptStack&&r.javascriptStack.stack||[]).slice(0,3000));for(const h of r.libuv||[])if(h.is_active||h.is_referenced)console.log("handle",h.type,JSON.stringify(h).slice(0,300))' "$f"
-                    rm -f "$f"
-                  done
-                  echo "--- its output, last 60 lines"; tail -60 "$RUNNER_TEMP/out-$i-$s.txt" | cut -c1-300
-                  for q in $all; do kill -9 "$q" 2>/dev/null; done
+                  echo "STILL RUNNING AT $limit s: $args, repetition $i, copy $s: ended by this loop"
+                  for q in $(tree "$p"); do kill -9 "$q" 2>/dev/null; done
+                  tail -20 "$RUNNER_TEMP/out-$i-$s.txt" | cut -c1-300
+                  fails=$((fails + 1))
                 else
-                  if wait "$p"; then passes=$((passes + 1)); else
+                  if wait "$p"; then code=0; else code=$?; fi
+                  if grep -q -E 'FILE PAST ITS LIMIT|FILES PAST THEIR LIMIT' "$RUNNER_TEMP/out-$i-$s.txt"; then
+                    selfended=$((selfended + 1))
+                    echo "THE RUNNER ENDED IT ITSELF: $args, repetition $i, copy $s, exit code $code, after $((SECONDS - t0)) s:"
+                    grep -E -A4 'FILE PAST ITS LIMIT|FILES PAST THEIR LIMIT|RESULTS LOST|every result' "$RUNNER_TEMP/out-$i-$s.txt" | cut -c1-300
+                  fi
+                  if [ "$code" = 0 ]; then passes=$((passes + 1)); else
                     fails=$((fails + 1))
-                    echo "FAILED: $args, repetition $i, copy $s"; grep -E '^(✖|not ok|  [A-Za-z]*Error|LOST|RESULTS|⚠)' "$RUNNER_TEMP/out-$i-$s.txt" | head -40 | cut -c1-300
+                    echo "FAILED: $args, repetition $i, copy $s, exit code $code"; grep -E '^(✖|not ok|  [A-Za-z]*Error|LOST|RESULTS|⚠)' "$RUNNER_TEMP/out-$i-$s.txt" | head -40 | cut -c1-300
                   fi
                 fi
               done
               echo "repetition $i of $args: $((SECONDS - t0)) s"
             done
             echo "::endgroup::"
-            echo "SO FAR: passes $passes, failures $fails, hangs $hangs"
+            echo "SO FAR: passes $passes, failures $fails, hangs seen $hangs, ended by the runner itself $selfended"
           done < .github/macos-quick.txt
-          echo "TOTAL: passes $passes, failures $fails, hangs $hangs"
+          echo "TOTAL: passes $passes, failures $fails, hangs seen $hangs, ended by the runner itself $selfended"
           [ "$fails" = 0 ] && [ "$hangs" = 0 ]

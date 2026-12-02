@@ -22,6 +22,7 @@ import { createRequire } from 'node:module';
 import { extraTraps, makeTraps, reached, UNKNOWN_FILE } from './test-traps.mjs';
 import { MIN_NODE_TEXT, belowFloor } from '../src/nodefloor.mjs';
 import { longTemp, partOfPlan, psCachePlan, psWarmCall, testArgs, unlisted } from './test-plan.mjs';
+import { endAll, fileTree, processTable } from './test-overtime.mjs';
 
 // Below the lowest Node.js Hoprig supports the suite proves nothing that counts (and its proof that every result
 // arrived needs each file's own summary, which Node sends from 22.10): one plain line, and no test is started.
@@ -81,6 +82,14 @@ const limit = flags.some((f) => f.startsWith('--test-timeout')) ? [] : [`--test-
 // lost its last results where the runner read them slowly (a busy computer, any pipe on macOS): tools/test-flush.mjs
 // makes those writes block, so they are all in the pipe before the process ends, and tools/test-guard.mjs counts them.
 if (!flags.includes('--test-force-exit')) limit.push('--test-force-exit');
+// Neither ends a FILE: Node waits for a file's process to exit and for its output pipe to close, without a limit. A
+// file whose process never ends (its one thread stuck, so no test's timer fires) or whose child keeps that pipe open
+// once the file's process ended held a whole macOS job until GitHub cancelled it at 60 minutes, with no name and no
+// result (tools/test-overtime.mjs). So a file not reported FILE_LIMIT_MS after it started is ended with every process
+// it started, named, and the run fails for it; the files after it go on. Twice the limit of a test: a test that hangs
+// is still named by Node first, and a file of many slow tests has room. HOPRIG_TEST_FILE_LIMIT_MS sets it
+// (test/runner.test.mjs).
+const FILE_LIMIT_MS = Number(process.env.HOPRIG_TEST_FILE_LIMIT_MS) || 2 * LIMIT_MS;
 
 // Every test runs in a home of its own: HOME, the settings, state and Claude folders and the workspace point into a
 // fresh temporary folder, and git has a test identity. A test that forgets to set up its own folders then still never
@@ -126,6 +135,7 @@ const LET_IN = [
   /^(DEBUG_P2|HARNESS_DEBUG)$/, // test/server/phase2.test.mjs and test/maydelete.test.mjs: say more
   /^CHROME$/, // tools/chrome.mjs: which browser the page tests drive
   /^HOPRIG_TEST_FISH$/, // test/server/launchline.test.mjs: a fish shell to check as well
+  /^HOPRIG_TEST_NONBLOCK$/, // DIAGNOSTIC, removed before the hand-in
   /^GUARD_FIXTURE_HOME$/, // test/homeguard.test.mjs: where its fixture writes, so the sub-runner passes it on to prove the home guard fires
 ];
 const env = {};
@@ -142,7 +152,14 @@ if (tmuxDir) {
   mkdirSync(tmuxDir, { recursive: true });
   env.TMUX_TMPDIR = tmuxDir;
 }
+// Where each test file's process writes its record and where the count reporter lists the files that reported
+// (tools/test-flush.mjs, tools/test-guard.mjs): the limit of a whole file reads both (watchFiles below).
+const watchDir = join(sandbox, 'files');
+mkdirSync(watchDir);
+const doneList = join(sandbox, 'done.txt');
 Object.assign(env, {
+  HOPRIG_TEST_WATCH: watchDir,
+  HOPRIG_TEST_DONE: doneList,
   HOME: home,
   USERPROFILE: home,
   HOPRIG_CONFIG_DIR: join(sandbox, 'config'),
@@ -248,6 +265,68 @@ if (live) {
   live.reader = openSync(live.path, 'r');
   live.timer = setInterval(copyReport, 250);
 }
+const watcher = setInterval(watchFiles, 5_000);
+
+// The files the runner ended at the limit of a file: { file, name, s, pids }.
+const overtime = [];
+/**
+ * Ends a test file that is still not reported FILE_LIMIT_MS after its process started, with every process it started
+ * (tools/test-overtime.mjs), and says so by name at once. One file per look: a file reported after it (Node prints the
+ * files in order) is judged again at the next look, once the one before it no longer holds the report. A record of a
+ * file that reported, or of which no process is left, goes.
+ */
+function watchFiles() {
+  let names;
+  try {
+    names = readdirSync(watchDir).filter((n) => n.endsWith('.json'));
+  } catch {
+    return;
+  }
+  const now = Date.now();
+  const due = [];
+  for (const n of names) {
+    try {
+      const r = JSON.parse(readFileSync(join(watchDir, n), 'utf8'));
+      if (now - r.at >= FILE_LIMIT_MS) due.push({ ...r, path: join(watchDir, n) });
+    } catch {
+      /* written at this moment: the next look reads it */
+    }
+  }
+  if (!due.length) return;
+  const reported = new Set((existsSync(doneList) ? readFileSync(doneList, 'utf8') : '').split('\n').filter(Boolean).map((f) => resolve(root, f)));
+  const table = processTable();
+  let ended = false;
+  for (const r of due.sort((a, b) => a.at - b.at)) {
+    const file = resolve(root, String(r.file));
+    if (reported.has(file)) {
+      rmSync(r.path, { force: true });
+      continue;
+    }
+    const pids = table ? fileTree(table, r, child.pid, [process.pid, child.pid]) : alive(r.pid) ? [r.pid] : [];
+    if (!pids.length) {
+      rmSync(r.path, { force: true });
+      continue;
+    }
+    if (ended) continue;
+    ended = true;
+    endAll(pids, { root: r.pid });
+    rmSync(r.path, { force: true });
+    const name = file.startsWith(root + sep) ? relative(root, file) : file;
+    const s = Math.round((now - r.at) / 1000);
+    overtime.push({ file, name, s, pids });
+    console.error(`\n✖ FILE PAST ITS LIMIT: ${name}: not reported ${s} s after its process started (the limit of a file is ${Math.round(FILE_LIMIT_MS / 1000)} s); ended with the ${pids.length} process(es) it started (${pids.slice(0, 12).join(', ')}${pids.length > 12 ? ', ...' : ''}). The files after it go on.`);
+  }
+}
+
+/** Whether a process of that pid is there (Windows, which has no table here). */
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Copies what the runner has written since the last call to this process's own output. */
 function copyReport() {
@@ -259,6 +338,7 @@ function copyReport() {
 }
 
 child.on('exit', (code, signal) => {
+  clearInterval(watcher);
   if (live) {
     clearInterval(live.timer);
     copyReport();
@@ -309,6 +389,7 @@ child.on('exit', (code, signal) => {
   } else {
     if (said) for (const b of said.blocks) console.error(`\n${b}`);
     for (const x of second.rescued) console.error(`\n${x.line}`);
+    if (overtime.length) console.error(`\n✖ FILES PAST THEIR LIMIT: ${overtime.length} test file(s) were not reported ${Math.round(FILE_LIMIT_MS / 1000)} s after they started and were ended with every process they started; the run fails for them:\n${overtime.map((o) => `  ${o.name}: ended after ${o.s} s with ${o.pids.length} process(es)`).join('\n')}`);
     if (lost.length) {
       console.error(`\n✖ RESULTS LOST: ${lost.length} test file(s) did not report all they ran, so the totals above miss tests (failing ones may be among them):\n${lost.map((l) => `  ${l}`).join('\n')}`);
       if (second.text) console.error(second.text);
@@ -328,7 +409,7 @@ child.on('exit', (code, signal) => {
   // No process.exit: it would cut off what is still being written to a pipe, the very thing above prevents.
   // With --again, a run whose only failing results were in files that then passed whole by themselves passes: Node's
   // exit code 1 was theirs alone. Anything else keeps the exit code as without it.
-  process.exitCode = signal || asked.length || lost.length || touched.length || strayRoot.length || npmLogs.length ? 1 : said?.green && code === 1 ? 0 : (code ?? 1);
+  process.exitCode = signal || overtime.length || asked.length || lost.length || touched.length || strayRoot.length || npmLogs.length ? 1 : said?.green && code === 1 ? 0 : (code ?? 1);
 });
 
 /**
@@ -429,7 +510,24 @@ function lostAgain(list) {
  */
 function runAlone(file, { args = [], own = {} } = {}) {
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [...imports, '--test-reporter=tap', '--test-reporter-destination=stdout', ...args, file], { cwd: root, env: { ...env, ...own }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000, maxBuffer: 64 << 20, windowsHide: true });
+  // Its output and error output go into files, not pipes: a wait for a pipe ends only when every process that holds it
+  // has ended, so a child of the file that kept it open held the run past the stop of 300 s (spawnSync waits for its
+  // pipes). After the stop, every process that carries this run's own mark (the seal hands it to each child) is ended.
+  const n = (runAlone.n = (runAlone.n || 0) + 1);
+  const outFile = join(sandbox, `alone-${n}.out`);
+  const errFile = join(sandbox, `alone-${n}.err`);
+  const [fo, fe] = [openSync(outFile, 'w'), openSync(errFile, 'w')];
+  const mark = `alone.${process.pid}.${n}.${Date.now()}`;
+  let r;
+  try {
+    r = spawnSync(process.execPath, [...imports, '--test-reporter=tap', '--test-reporter-destination=stdout', ...args, file], { cwd: root, env: { ...env, HOPRIG_TEST_MARK: mark, ...own }, stdio: ['ignore', fo, fe], timeout: 300_000, killSignal: 'SIGKILL', windowsHide: true });
+  } finally {
+    closeSync(fo);
+    closeSync(fe);
+  }
+  const table = processTable();
+  if (table) endAll(fileTree(table, { pid: 0, mark }, process.pid, [process.pid]));
+  r = { ...r, stdout: readFileSync(outFile, 'utf8'), stderr: readFileSync(errFile, 'utf8') };
   const ms = Date.now() - t0;
   const code = Number.isInteger(r.status) ? `exit code ${r.status} (0x${(r.status >>> 0).toString(16).toUpperCase()})` : 'no exit code';
   const how = r.error && r.error.code === 'ETIMEDOUT' ? ', stopped by this runner after 300 s' : r.error ? `, ${r.error.message}` : '';
@@ -572,6 +670,11 @@ function incomplete() {
     const name = file.startsWith(root + sep) ? relative(root, file) : file;
     if (!c || !c.summary) {
       const line = `${name}: its own summary never came (${c ? `${c.results} result(s) came${c.asFile ? `, and the runner's line for the whole file says ${c.asFile}` : ''}` : 'nothing came'})`;
+      // A file ended at the limit of a file is not run a second time: it would hang there as well, and it is no flake.
+      if (overtime.some((o) => o.file === file)) {
+        out.push(`${line}: it was ended at the limit of a file, said above`);
+        continue;
+      }
       summaryNeverCame.push(file);
       lostLine.set(file, line);
       if (c) firstRun.set(file, c);
