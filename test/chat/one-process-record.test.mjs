@@ -316,6 +316,10 @@ async function run(t, kind) {
     assert.equal(asChat.status, 200, asChat.text);
     const v = (await req(`/api/chats/${asChat.json.id}`)).json;
     assert.deepEqual([v.conversationId, v.terminal && v.terminal.name], [id, r.json.name], 'the chat of that conversation, which runs in that terminal');
+    // The launcher writes its record first and starts the stand-in after it (src/launch.mjs runOnce: the settings file
+    // and a `--version` call come between), so a look right after the record may come before that process exists (on
+    // macOS under load it did: term 0). Wait for the process itself, then count everything once.
+    await until('the stand-in on it', async () => (await count(id)).term >= 1);
     assert.deepEqual(await count(id), { term: 1, chat: 0, runs: 1 });
     await close(asChat.json.id);
     await kill(r.json.name);

@@ -1,7 +1,0 @@
-test/server/readlimits.test.mjs
-test/check/devices-route.test.mjs
-test/preview/detect.test.mjs
-test/assistant/first-turn.test.mjs
-test/hubprov/ssh.test.mjs
-test/server/devices-store.test.mjs
-test/operator/rooms-link.test.mjs
