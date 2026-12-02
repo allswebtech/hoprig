@@ -57,12 +57,13 @@ export function instepBlock(list, { reload = async () => {} } = {}) {
       r.action === 'show'
         ? h('a.btn.small', { href: link(`#/workspace/project/${encodeURIComponent(r.project)}`), 'aria-label': named(r) }, r.button)
         : btn('small', { label: r.button, 'aria-label': named(r), onclick: async (e) => {
-          e.currentTarget.disabled = true;
+          const b = e.currentTarget; // kept: after an await the event no longer has it
+          b.disabled = true;
           try {
             await press(r, reload);
           } catch (err) {
             toast(err.message);
-            e.currentTarget.disabled = false;
+            b.disabled = false;
           }
         } })))));
 }

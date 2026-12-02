@@ -229,7 +229,8 @@ export async function makeComboSheet({ computer = null, name, done = () => {} })
     field('Name', nameField), ...models, out,
     h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(false) }, 'Cancel'),
       btn('primary', { label: 'Make the combo', onclick: async (ev) => {
-        ev.currentTarget.disabled = true;
+        const b = ev.currentTarget; // kept: after an await the event no longer has it
+        b.disabled = true;
         try {
           await api(T('/combos/make'), { confirm: computer, name: nameField.value, models: [...picked] });
           toast('Combo made');
@@ -237,7 +238,7 @@ export async function makeComboSheet({ computer = null, name, done = () => {} })
           close(true);
         } catch (e) {
           fill(out, errorBox(e));
-          ev.currentTarget.disabled = false;
+          b.disabled = false;
         }
       } })),
   ]);

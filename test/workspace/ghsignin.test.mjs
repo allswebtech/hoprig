@@ -83,3 +83,56 @@ test('a failure says gh\'s last plain line (never a token); running out and stop
   assert.equal(s.state().state, 'cancelled');
   assert.equal(s.state().code, null);
 });
+
+// A fresh computer: the page stayed at "Asking GitHub for a code…" while gh got no code (no answer from github.com)
+// until the 15 minutes ran out, and then said the code ran out though there never was one.
+test('no code from gh in its time: gh is stopped and the sign-in says why, at once and not after 15 minutes', async () => {
+  const g = fakeGh();
+  let killed = false;
+  const spawnImpl = (cmd, args, o) => {
+    const c = g.spawnImpl(cmd, args, o);
+    c.kill = () => {
+      killed = true;
+      c.emit('close', null);
+    };
+    return c;
+  };
+  const s = githubSignin({ spawnImpl, run: g.run, codeWaitMs: 20 });
+  const r = await s.start();
+  assert.equal(r.state, 'failed');
+  assert.match(r.error, /no code from GitHub within/);
+  assert.match(r.error, /connection to github\.com/);
+  assert.ok(killed, 'gh does not go on waiting in the background');
+  await new Promise((res) => setTimeout(res, 10));
+  assert.equal(s.state().state, 'failed', 'the close after the stop is not read as a stop by the owner');
+});
+
+test('gh not installed: the sign-in fails at once with what to do, also when no close follows the start error', async () => {
+  const s = githubSignin({
+    run: async () => ({ ok: true, stdout: '', stderr: '' }),
+    spawnImpl: () => {
+      const c = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => {} });
+      setTimeout(() => c.emit('error', Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' })), 1);
+      return c;
+    },
+  });
+  const r = await s.start();
+  assert.equal(r.state, 'failed');
+  assert.equal(r.error, 'GitHub\'s command (gh) is not installed: Set up this computer installs it (GitHub)');
+});
+
+// Seen for real: nobody typed the code, and gh ended by itself after GitHub's 15 minutes with
+// "failed to authenticate via web browser: context deadline exceeded": the page showed those words and no way on.
+test('gh ending because the code ran out reads as ran out, not as gh words', async () => {
+  for (const said of ['failed to authenticate via web browser: context deadline exceeded', 'failed to authenticate via web browser: expired_token']) {
+    const g = fakeGh();
+    const s = githubSignin({ spawnImpl: g.spawnImpl, run: g.run });
+    const p = s.start();
+    g.child().stderr.write(GH_SAYS);
+    await p;
+    g.child().stderr.write(`${said}\n`);
+    g.child().emit('close', 1);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(s.state().state, 'expired', said);
+  }
+});

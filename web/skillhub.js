@@ -11,7 +11,7 @@ import { api, btn, confirmSheet, fill, h, link, openSheet, prefs, promptSheet, t
 import { registerPage } from './registry.js';
 import { paintLearned, waitingCount } from './skilllearned.js';
 import { paintProposals } from './skillproposals.js';
-import { emptyState, errorBox, fold, panel, skeletonRows as skeleton, tabBar, toggle } from './shell.js';
+import { emptyState, errorBox, fold, okBox, panel, skeletonRows as skeleton, tabBar, toggle } from './shell.js';
 import { store } from './store.js';
 
 const SEV = { block: ['var(--danger-soft)', 'var(--danger)'], high: ['var(--danger-soft)', 'var(--danger)'], medium: ['var(--warn-soft)', 'var(--warn)'], low: ['var(--surface-3)', 'var(--text-2)'] };
@@ -425,28 +425,72 @@ function viewSkills({ frame, sub }) {
     advanced.removeEventListener('toggle', once);
     paintTools();
   });
+  // A tool's install runs as a job on the server (npm takes a minute or more): its row says that it runs, npm's last
+  // line, and afterwards the result in words that stay (why, when it did not work), with Try again.
+  let toolResult = null; // { id, ok, error, lines } of the last install, shown on its row after the list is read again
+  async function followTool(t, line) {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (;;) {
+      await sleep(1000);
+      if (!alive) return;
+      let j;
+      try {
+        j = await api('/api/skillhub/tools/job');
+      } catch {
+        continue; // the next look tries again
+      }
+      if (j.id !== t.id) return;
+      if (j.running) {
+        fill(line, h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', `${t.installed ? 'Updating' : 'Installing'} ${t.bin}… npm downloads it, often a minute or two.`)),
+          j.lines.length ? h('span.row-sub.sk-wrap.sk-mono', j.lines[j.lines.length - 1]) : null);
+        continue;
+      }
+      toolResult = { id: t.id, ok: j.ok, error: j.error, lines: j.lines };
+      return paintTools();
+    }
+  }
   async function paintTools() {
     try {
       const { tools } = await api('/api/skillhub/tools');
       if (!alive) return;
-      fill(toolsBox, tools.length ? h('div.rows', tools.map((t) =>
-        h('div.row.static.col.mrow.sk-row',
+      const run = async (t, b, line) => {
+        if (!(await confirmSheet({ title: `${t.installed ? 'Update' : 'Install'} ${t.bin}?`, text: `This runs: ${t.commandText}`, ok: 'Run it' }))) return;
+        b.disabled = true;
+        toolResult = null;
+        try {
+          await api(`/api/skillhub/tools/${t.id}/update`, {});
+        } catch (er) {
+          b.disabled = false;
+          return fill(line, errorBox(er));
+        }
+        fill(line, h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', `${t.installed ? 'Updating' : 'Installing'} ${t.bin}…`)));
+        followTool(t, line);
+      };
+      fill(toolsBox, tools.length ? h('div.rows', tools.map((t) => {
+        const line = h('div.sk-toolstate', { role: 'status' });
+        const r = toolResult && toolResult.id === t.id ? toolResult : null;
+        if (r && r.ok && t.installed) fill(line, okBox(`${t.bin}${t.version ? ` ${t.version}` : ''} is installed.`));
+        else if (r && r.ok) fill(line, errorBox(`npm ended without an error, but the ${t.bin} command is not found on this computer.`));
+        else if (r) {
+          fill(line, errorBox(`${t.bin} was not installed: ${r.error || 'npm stopped'}.`),
+            r.lines.length ? h('details.adv', h('summary', 'What npm said'), h('pre.output', r.lines.join('\n'))) : null);
+        }
+        const act = !t.installed || t.updateAvailable
+          ? btn('small secondary', { icon: 'download', label: r && !r.ok ? 'Try again' : t.installed ? 'Update' : 'Install', onclick: (e) => run(t, e.currentTarget, line) }) : null;
+        return h('div.row.static.col.mrow.sk-row',
           h('div.mrow-top', h('span.row-icon', icon('terminal')),
             h('span.row-main', h('span.row-title', t.bin, t.updateAvailable ? tag('medium', 'update available') : null),
               h('span.row-sub.sk-wrap', `${t.installed ? `Installed${t.version ? ` (${t.version})` : ''}` : 'Not installed'} · needed by ${t.for}${t.latest ? ` · newest ${t.latest}` : ''}`)),
-            !t.installed || t.updateAvailable ? h('span.sk-act', btn('small secondary', { icon: 'download', label: t.installed ? 'Update' : 'Install', onclick: async (e) => {
-              if (!(await confirmSheet({ title: `${t.installed ? 'Update' : 'Install'} ${t.bin}?`, text: `This runs: ${t.commandText}`, ok: 'Run it' }))) return;
-              const b = e.currentTarget;
-              b.disabled = true;
-              b.textContent = 'Running…';
-              try {
-                const r = await api(`/api/skillhub/tools/${t.id}/update`, {});
-                toast(r.ok ? `${t.bin}: done` : `${t.bin}: that did not work`, { kind: r.ok ? 'info' : 'error' });
-              } catch (er) {
-                toast(er.message, { kind: 'error' });
-              }
-              paintTools();
-            } })) : null)))) : h('p.hint', 'None of the skills here needs a tool.'));
+            act ? h('span.sk-act', act) : null),
+          line);
+      })) : h('p.hint', 'None of the skills here needs a tool.'));
+      // An install that runs already (started before this page was opened): its row follows it.
+      const j = await api('/api/skillhub/tools/job').catch(() => null);
+      const t = j && j.running && tools.find((x) => x.id === j.id);
+      if (t && alive) {
+        const row = [...toolsBox.querySelectorAll('.sk-toolstate')][tools.indexOf(t)];
+        if (row) followTool(t, row);
+      }
     } catch (e) {
       fill(toolsBox, errorBox(e));
     }

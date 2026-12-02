@@ -11,7 +11,6 @@ import { setupJobCard, startSetup } from './setupjob.js';
 import { claudeLoginButton } from './claudelogin.js';
 
 const MARK = { ok: '✓', fail: '✗', warn: '!', info: '·' };
-const STATE = { ok: '✓', missing: '✗', old: '!' };
 export const GROUP_TITLES = { system: 'This computer', 'kit:basics': 'Basics', 'kit:node': 'Node.js', 'kit:python': 'Python', 'kit:github': 'GitHub', 'kit:extras': 'Terminal extras', 'kit:docker': 'Docker', 'kit:php': 'PHP + database', 'kit:fvm': 'Flutter versions (fvm)', 'kit:flutter': 'Flutter', 'kit:android': 'Android', java: 'Java', claude: 'Claude Code', codetools: 'Coding tools', projects: 'Projects' };
 async function post(path, body) {
   try {
@@ -47,7 +46,117 @@ export function kitFacts(k) {
   return out;
 }
 
-/** "Set up this computer": kits with checkboxes, the exact commands, ONE confirmation, then the job on this page. */
+// The commit name and the GitHub sign-in are items of the GitHub kit that are asked, not installed (Git and GitHub
+// on the same page does them): never a reason to offer the kit for an install, never shown in the dialog.
+const ASKED_ITEMS = new Set(['identity', 'signin']);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const andList = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs.join(''));
+
+/**
+ * "Set up this computer" from /api/pcsetup/kits: { head, title, install, already }. `install`: the kits with something
+ * to install (only those have a tick box), each { kit, installs (the missing parts by name), ticked, can }; ticked by
+ * default when the kit is needed, never when it is optional; `can` false for a kit with something missing that cannot
+ * be installed here (it says why, with no tick box). `already`: the kits where nothing is missing, as plain rows with
+ * what was found. `only`: opened from an optional kit's row: only that kit ticked. A kit whose items are all there is
+ * never ticked, so after an install the list read again shows nothing ticked that is installed.
+ */
+export function setupGroups(d, only = null) {
+  const install = [];
+  const already = [];
+  for (const k of d.kits) {
+    const items = (k.items || []).filter((i) => !ASKED_ITEMS.has(i.id));
+    // An older Hoprig on another computer sends no `installs`: its missing items by name, then.
+    const installs = Array.isArray(k.installs) ? k.installs : items.filter((i) => i.state === 'missing').map((i) => i.name);
+    const todo = (k.commands || []).length > 0;
+    if (todo) install.push({ kit: k, installs, can: true, ticked: only ? k.id === only : !!k.defaultOn });
+    else if (items.some((i) => i.state === 'missing')) install.push({ kit: k, installs, can: false, ticked: false });
+    else already.push({ kit: k, found: items.map((i) => `${i.state === 'old' ? '!' : '✓'} ${i.name}${i.version ? ` ${i.version}` : ''}${i.state === 'old' ? ' (older than needed)' : ''}`) });
+  }
+  const needed = install.filter((x) => x.can && x.kit.defaultOn);
+  return { head: needed.length ? null : 'Everything needed is installed.', title: needed.length ? 'To install' : 'Optional, if you want them', install, already };
+}
+
+/** The button: what it does, with the count of ticked kits. */
+export const installLabel = (n) => (n ? `Install ${plural(n, 'kit')}` : 'Install');
+
+const wrap = { whiteSpace: 'normal', overflowWrap: 'anywhere' };
+
+/** One kit to install: its tick box (when it can be installed here), what exactly it installs, and its facts. */
+function installRow(x, chosen, changed) {
+  const k = x.kit;
+  const box = x.can ? h('input', { type: 'checkbox', checked: chosen.has(k.id), 'aria-label': `Install ${k.title}`, style: { width: '20px', height: '20px', marginTop: '2px', flex: 'none', accentColor: 'var(--accent)' }, onchange: (e) => {
+    if (e.target.checked) chosen.add(k.id);
+    else chosen.delete(k.id);
+    changed();
+  } }) : null;
+  return h(`${x.can ? 'label' : 'div'}.row.static.sj-kit`, { style: { cursor: x.can ? 'pointer' : 'default', alignItems: 'flex-start' } },
+    box,
+    h('span.row-main',
+      h('span.row-title', k.title, k.defaultOn ? null : h('span.badge.soft', 'optional')),
+      x.installs.length ? h('span.row-sub.sj-installs', { style: wrap }, `${x.can ? 'Installs' : 'Missing'}: ${andList(x.installs)}`) : h('span.row-sub', { style: wrap }, k.summary),
+      x.can && k.admin ? h('span.row-sub.hint', { style: wrap }, 'Needs administrator rights (sudo).') : null,
+      ...(x.can ? [] : (k.cannot || []).map((c) => h('span.row-sub.sj-cannot', { style: wrap }, c))),
+      // A toolchain kit: what it downloads, how big, what it changes, what was found, what stays yours.
+      ...kitFacts(k).map((f) => h(`span.row-sub.sj-fact.${f.kind}`, { style: wrap }, f.text,
+        f.code ? h('code.mono', { style: { display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px', marginTop: '4px', background: 'var(--surface-2)', padding: '6px 8px', borderRadius: '6px' } }, f.code) : null)),
+      // Why a project here would use this optional kit; it stays unticked until you tick it.
+      (k.suggested || []).length ? h('span.row-sub.sj-suggested', { style: wrap }, `Suggested: ${k.suggested.join('; ')}`) : null,
+      ...(k.notes || []).map((n) => h(`span.row-sub.sj-note.${n.verdict}`, { style: wrap }, n.text))));
+}
+
+/** A kit where nothing is missing: its name and what was found, with no tick box (nothing there is installed again). */
+const alreadyRow = (x) => h('div.row.static.sj-have',
+  h('span.cp-mark.ok', { 'aria-hidden': 'true' }, MARK.ok),
+  h('span.row-main', h('span.row-title', x.kit.title), h('span.row-sub', { style: wrap }, x.found.join('  '))));
+
+/**
+ * The dialog's body for /api/pcsetup/kits `d`: the two groups, Java's line, the commands of the ticked kits (folded)
+ * and the buttons. `close(kits | null)`. Exported for the page test.
+ */
+export function setupBody(d, close, only = null) {
+  const g = setupGroups(d, only);
+  const chosen = new Set(g.install.filter((x) => x.ticked).map((x) => x.kit.id));
+  const go = h('button.btn.primary', { type: 'button', onclick: () => chosen.size && close([...chosen]) });
+  const cmds = h('div');
+  const pre = (lines) => h('pre', { style: { fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: 'var(--surface-2)', padding: '8px 10px', borderRadius: '8px' } }, lines.join('\n'));
+  const paint = () => {
+    go.textContent = installLabel(chosen.size);
+    go.disabled = !chosen.size;
+    const picked = d.kits.filter((k) => chosen.has(k.id));
+    const list = picked.flatMap((k) => k.commands);
+    fill(cmds,
+      // The exact commands stay one press away: shown to whoever wants them, not in the way of the choice.
+      list.length ? h('details.adv.sj-commands', h('summary', `The exact commands (${list.length})`), pre(list)) : null,
+      // What a chosen kit cannot install here, and a service it leaves for you to start: said before the one yes.
+      ...picked.flatMap((k) => (k.cannot || []).map((c) => h('p.hint', `${k.title}: ${c}`))),
+      ...picked.filter((k) => k.commands.length && (k.start || []).length).flatMap((k) => [h('p.hint', `${k.title}: ${k.after}`), pre(k.start)]),
+      ...picked.filter((k) => k.commands.length && (k.folder || []).length).map((k) => h('p.hint', `${k.title}: ${k.folder.join(' ')}`)),
+      ...picked.filter((k) => k.commands.length && k.after && !(k.start || []).length && k.id === 'php').map((k) => h('p.hint', `${k.title}: ${k.after}`)));
+  };
+  paint();
+  return [
+    g.head ? h('p.sheet-text.sj-head', h('strong', g.head)) : null,
+    g.install.length ? h('h3.section-title', g.title) : null,
+    g.install.length ? h('div.rows.sj-kits', g.install.map((x) => installRow(x, chosen, paint))) : null,
+    g.already.length ? h('h3.section-title', 'Already on this computer') : null,
+    g.already.length ? h('div.rows.sj-already', g.already.map(alreadyRow)) : null,
+    // Java has no kit: Hoprig only looks for it and says what it found.
+    d.java ? h('div.rows.sj-java', h('div.row.static',
+      h('span.row-main', h('span.row-title', 'Java', h('span.badge.soft', 'not installed by Hoprig')),
+        h('span.row-sub', { style: { whiteSpace: 'normal' } }, d.java.text),
+        // Beside a Java that works only: when none works, its text already says what did not.
+        ...(d.java.state === 'ok' ? d.java.broken || [] : []).map((b) => h('span.row-sub', { style: { whiteSpace: 'normal' } }, `Found but not working: ${b.place} (${b.why})`)),
+        d.java.javaHome ? h('span.row-sub', { style: { whiteSpace: 'normal' } }, d.java.javaHomeHint, h('code.mono', { style: { display: 'block', wordBreak: 'break-all' } }, d.java.javaHome)) : d.java.javaHomeHint ? h('span.row-sub', { style: { whiteSpace: 'normal' } }, d.java.javaHomeHint) : null))) : null,
+    d.leftOut ? h('p.hint', d.leftOut) : null,
+    (d.notCovered || []).length ? h('p.hint', notCoveredWords(d.notCovered)) : null,
+    cmds,
+    h('div.sheet-actions',
+      h('button.btn.secondary', { type: 'button', onclick: () => close(null) }, 'Cancel'),
+      go),
+  ];
+}
+
+/** "Set up this computer": what is missing with tick boxes, what is there without, ONE confirmation, then the job. */
 async function setupSheet(started, only = null) {
   let d;
   try {
@@ -56,56 +165,7 @@ async function setupSheet(started, only = null) {
     toast(e, { kind: 'error' });
     return;
   }
-  // From an optional kit's row: only that kit ticked, so its commands are what the one yes runs.
-  const chosen = new Set(only ? d.kits.filter((k) => k.id === only).map((k) => k.id) : d.kits.filter((k) => k.defaultOn && k.items.some((i) => i.state === 'missing')).map((k) => k.id));
-  const kits = await openSheet({ title: 'Set up this computer', subtitle: 'Choose what to install. What is already there is left alone.', wide: true }, (close) => {
-    const cmds = h('div');
-    const pre = (lines) => h('pre', { style: { fontSize: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: 'var(--surface-2)', padding: '8px 10px', borderRadius: '8px' } }, lines.join('\n'));
-    const paint = () => {
-      const picked = d.kits.filter((k) => chosen.has(k.id));
-      const list = picked.flatMap((k) => k.commands);
-      const admin = picked.some((k) => k.admin);
-      fill(cmds,
-        h('h3.section-title', 'Will run'),
-        list.length ? pre(list) : h('p.hint', 'Nothing to install for these; sign-in steps still run.'),
-        // The commands are the server's own (with sudo, or as root where there is none): the page adds no wording of its own.
-        admin ? h('p.hint', 'Some steps need administrator rights: if they need your password, it is asked for next.') : null,
-        // What a chosen kit cannot install here, and a service it leaves for you to start: said before the one yes.
-        ...picked.flatMap((k) => (k.cannot || []).map((c) => h('p.hint', `${k.title}: ${c}`))),
-        ...picked.filter((k) => k.commands.length && (k.start || []).length).flatMap((k) => [h('p.hint', `${k.title}: ${k.after}`), pre(k.start)]),
-        ...picked.filter((k) => k.commands.length && (k.folder || []).length).map((k) => h('p.hint', `${k.title}: ${k.folder.join(' ')}`)),
-        ...picked.filter((k) => k.commands.length && k.after && !(k.start || []).length && k.id === 'php').map((k) => h('p.hint', `${k.title}: ${k.after}`)));
-    };
-    paint();
-    return [
-      h('div.rows.sj-kits', d.kits.map((k) =>
-        h('label.row.static', { style: { cursor: 'pointer', alignItems: 'flex-start' } },
-          h('input', { type: 'checkbox', checked: chosen.has(k.id), style: { width: '20px', height: '20px', marginTop: '2px', accentColor: 'var(--accent)' }, onchange: (e) => { if (e.target.checked) chosen.add(k.id); else chosen.delete(k.id); paint(); } }),
-          h('span.row-main',
-            h('span.row-title', k.title, k.defaultOn ? null : h('span.badge.soft', 'optional')),
-            h('span.row-sub', { style: { whiteSpace: 'normal' } }, k.summary),
-            h('span.row-sub', { style: { whiteSpace: 'normal' } }, k.items.map((i) => `${STATE[i.state] || '·'} ${i.name}${i.version ? ` ${i.version}` : ''}`).join('   ')),
-            // A toolchain kit: what it downloads, how big, what it changes, what was found, what stays yours.
-            ...kitFacts(k).map((f) => h(`span.row-sub.sj-fact.${f.kind}`, { style: { whiteSpace: 'normal', overflowWrap: 'anywhere' } }, f.text,
-              f.code ? h('code.mono', { style: { display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px', marginTop: '4px', background: 'var(--surface-2)', padding: '6px 8px', borderRadius: '6px' } }, f.code) : null)),
-            // Why a project here would use this optional kit; it stays unticked until you tick it.
-            (k.suggested || []).length ? h('span.row-sub.sj-suggested', { style: { whiteSpace: 'normal' } }, `Suggested: ${k.suggested.join('; ')}`) : null,
-            ...(k.notes || []).map((n) => h(`span.row-sub.sj-note.${n.verdict}`, { style: { whiteSpace: 'normal' } }, n.text)))))),
-      // Java has no kit: Hoprig only looks for it and says what it found.
-      d.java ? h('div.rows.sj-java', h('div.row.static',
-        h('span.row-main', h('span.row-title', 'Java', h('span.badge.soft', 'not installed by Hoprig')),
-          h('span.row-sub', { style: { whiteSpace: 'normal' } }, d.java.text),
-          // Beside a Java that works only: when none works, its text already says what did not.
-          ...(d.java.state === 'ok' ? d.java.broken || [] : []).map((b) => h('span.row-sub', { style: { whiteSpace: 'normal' } }, `Found but not working: ${b.place} (${b.why})`)),
-          d.java.javaHome ? h('span.row-sub', { style: { whiteSpace: 'normal' } }, d.java.javaHomeHint, h('code.mono', { style: { display: 'block', wordBreak: 'break-all' } }, d.java.javaHome)) : d.java.javaHomeHint ? h('span.row-sub', { style: { whiteSpace: 'normal' } }, d.java.javaHomeHint) : null))) : null,
-      d.leftOut ? h('p.hint', d.leftOut) : null,
-      (d.notCovered || []).length ? h('p.hint', notCoveredWords(d.notCovered)) : null,
-      cmds,
-      h('div.sheet-actions',
-        h('button.btn.secondary', { type: 'button', onclick: () => close(null) }, 'Cancel'),
-        h('button.btn.primary', { type: 'button', onclick: () => close([...chosen]) }, 'Install')),
-    ];
-  });
+  const kits = await openSheet({ title: 'Set up this computer', subtitle: 'Hoprig installs only what is missing.', wide: true }, (close) => setupBody(d, close, only));
   if (!kits || !kits.length) return;
   await startSetup('/api/pcsetup/setup', { kits }, { started });
 }
@@ -132,6 +192,9 @@ async function recipeApply(started) {
   const t = text.trim();
   await startSetup('/api/pcsetup/recipe', /^https:\/\//.test(t) ? { url: t } : { text: t }, { started });
 }
+
+/** A row asked in a sheet (the commit name, the GitHub sign-in) has its button; the sign-in only once gh is there. */
+export const askable = (c, checks) => !(c.id === 'signin' && (checks || []).some((x) => x.id === 'github.gh' && x.status !== 'ok'));
 
 export const isFine = (c) => c.status === 'ok' || (c.status === 'info' && !c.fixKit && !c.setupKit && !c.action && !c.note);
 /** An optional extra (Docker, the working rules) offered with its button, or a note (a project's PHP version, the Java
@@ -174,7 +237,12 @@ export function setupSection() {
   const fineBox = h('div');
   const checked = h('span.hint', { role: 'status' });
   const root = h('section.pcsetup.cp-part', { id: 'setup' });
-  const job = setupJobCard({ onEnd: () => load() });
+  let lastChecks = [];
+  // After an install both are read again: the checks, and Git and GitHub (gh was perhaps just installed).
+  const job = setupJobCard({ onEnd: () => {
+    load();
+    git.refresh();
+  } });
   let computerName = setupCache.has(key) ? setupCache.get(key).computer || null : null; // its name: a Fix's confirmation sends it
   const git = gitPanel();
   git.id = 'git'; // #/computer/setup?show=git (projects.js signInLink) lands here
@@ -196,7 +264,8 @@ export function setupSection() {
       c.fix && !c.fixKit && !c.setupKit && c.action !== 'claude-login' ? h('span.row-sub.mono', c.fix) : null), // the sign-in has its own button: no command to type
     // An optional kit (PHP + database, fvm, Docker): the Set up sheet with that kit ticked shows its commands first.
     c.setupKit ? btn('small secondary', { icon: 'download', label: 'Install…', title: `Shows what ${GROUP_TITLES[c.group] || c.setupKit} installs, then asks once`, onclick: () => setupSheet(started, c.setupKit) }) : null,
-    c.group === 'kit:github' && ASKED[c.id] ? askedButton(c) : c.fixKit ? btn('small secondary', { icon: 'download', label: c.status === 'info' ? 'Install' : 'Fix', title: c.fix || `Install ${c.label}`, onclick: async (e) => {
+    // The sign-in needs gh: while gh is missing its own row's Fix comes first, and this row has no button to fail.
+    c.group === 'kit:github' && ASKED[c.id] ? (askable(c, lastChecks) ? askedButton(c) : null) : c.fixKit ? btn('small secondary', { icon: 'download', label: c.status === 'info' ? 'Install' : 'Fix', title: c.fix || `Install ${c.label}`, onclick: async (e) => {
       const b = e.currentTarget;
       const where = computerName || 'this computer';
       if (!(await confirmSheet({ title: `Fix "${c.label}" on ${where}?`, text: c.fix ? `It runs on ${where}: ${c.fix}` : `It runs the setup of that part on ${where}.`, ok: `Run it on ${where}` }))) return;
@@ -221,6 +290,7 @@ export function setupSection() {
     } }) : null);
 
   function paint(d) {
+    lastChecks = d.checks;
     const s = setupSummary(d.checks);
     fill(head,
       h(`span.cp-result-icon.${s.fix.length ? 'warn' : 'ok'}`, icon(s.fix.length ? 'alert' : 'check')),

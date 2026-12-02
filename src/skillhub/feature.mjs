@@ -15,7 +15,10 @@
 //   POST /api/skillhub/update-review { name, project? }     the review of an update, with the diff
 //   POST /api/skillhub/remove   { name, project? }          POST /api/skillhub/undo { name, project? }
 //   GET  /api/skillhub/tools                    tools catalog skills need: installed / latest / command
-//   POST /api/skillhub/tools/<id>/update        run that command (the page asked the owner first)
+//   POST /api/skillhub/tools/<id>/update        start that command as a job (the page asked the owner first):
+//                                               answers at once { started, command }; one at a time
+//   GET  /api/skillhub/tools/job                that job: { id, bin, running, lines, ok, error } (error: why, in
+//                                               one sentence from npm's words), or { id: null } before any
 //   POST /api/skillhub/settings { weekly }      the weekly update check (it only tells; it never installs)
 //   GET  /api/skillhub/worth                    "Worth adding": hub skills the weekly look found for your projects
 //                                               (review: { hub, path, commit, project? }; find also lists hub skills)
@@ -28,7 +31,7 @@ import * as fitting from './fit.mjs';
 import * as hub from './hub.mjs';
 import { hubDir } from './store.mjs';
 import * as hubs from './hubs.mjs';
-import { catalogTools, checkTool, updateTool } from './tools.mjs';
+import { catalogTools, checkTool, failCause, updateTool } from './tools.mjs';
 
 const WEEK = 7 * 24 * 3600_000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -88,6 +91,7 @@ export function skillhubFeature(sctx, opts = {}) {
     if (/^Bearer\s+tia_/i.test(String(req.headers.authorization || ''))) throw fail(403, 'skills are managed by the owner only');
   };
   let timer = null;
+  let toolJob = null; // the one tool install at a time (Skills → Tools): its lines and how it ended
 
   let checking = false; // one check at a time: the hourly look starts no second one while a slow network holds the first
 
@@ -204,10 +208,29 @@ export function skillhubFeature(sctx, opts = {}) {
       await sctx.readJson(req);
       const t = catalogTools().find((x) => x.id === m[1]);
       if (!t) throw fail(404, 'no such tool');
-      const checked = await checkTool(t, opts.toolRun ? { run: opts.toolRun } : {});
-      const lines = [];
-      const r = await updateTool(checked, { onLine: (l) => lines.push(l), ...(opts.toolStream ? { run: opts.toolStream } : {}) });
-      return { ok: r.ok, command: checked.commandText, output: lines.slice(-60).join('\n') };
+      if (toolJob && toolJob.running) throw fail(409, `${toolJob.bin} is being installed; wait until it ends`);
+      const j = { id: t.id, bin: t.bin, running: true, lines: [], ok: null, error: null };
+      toolJob = j;
+      let checked;
+      try {
+        checked = await checkTool(t, opts.toolRun ? { run: opts.toolRun } : {});
+      } catch (e) {
+        Object.assign(j, { running: false, ok: false, error: e.message });
+        throw e;
+      }
+      // npm takes a minute or more: the page follows the job (GET …/tools/job) instead of waiting on this answer.
+      const onLine = (l) => {
+        j.lines.push(String(l));
+        if (j.lines.length > 60) j.lines.splice(0, j.lines.length - 60);
+      };
+      updateTool(checked, { onLine, ...(opts.toolStream ? { run: opts.toolStream } : {}) }).then(
+        (r) => Object.assign(j, { running: false, ok: r.ok, error: r.ok ? null : failCause(j.lines, r.code) }),
+        (e) => Object.assign(j, { running: false, ok: false, error: e.message }));
+      return { started: true, command: checked.commandText };
+    }],
+    ['GET', /^\/api\/skillhub\/tools\/job$/, async (req) => {
+      ownerOnly(req);
+      return toolJob ? { ...toolJob, lines: toolJob.lines.slice(-20) } : { id: null, running: false, lines: [], ok: null, error: null };
     }],
     ['POST', /^\/api\/skillhub\/settings$/, async (req) => {
       ownerOnly(req);

@@ -7,6 +7,16 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.10 (2 December 2026)
+
+This version mends the first steps on a new computer: setting it up, signing in to GitHub, and installing a tool.
+
+### What changes when you update
+
+- **Set up this computer shows what it will do.** Under **To install** are only the kits with something missing, each saying exactly what it installs and whether it needs administrator rights; the needed ones are ticked, the optional ones are not. Under **Already on this computer** is what was found, with no tick box: nothing there is installed again. The button says how many kits it installs and cannot be pressed with none ticked. After an install the list is read again, and nothing that is installed stays ticked.
+- **Installing a tool from the Skills page works.** **Run it** did nothing: the page never sent the request. It now runs as a job you can watch, and the row says the version when it is installed. Where npm's own folder belongs to the system, the tool goes into your own folder instead of asking for administrator rights.
+- **The GitHub sign-in of computer setup no longer waits for ever.** The one-time code shows within seconds, or the page says why it could not get one. A code that nobody typed in its 15 minutes is said to have run out, with **Try again**. Sign in is offered only when the GitHub command is installed.
+
 ## 0.4.9 (2 December 2026)
 
 This version mends how Hoprig on Windows reads a provider's limits, and its tests pass on Windows.

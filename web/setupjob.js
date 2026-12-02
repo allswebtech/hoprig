@@ -156,10 +156,30 @@ export function stepFailWords(s) {
   return `${s.label[0].toUpperCase()}${s.label.slice(1)} did not work: ${why}. ${s.todo ? s.todo : 'Nothing was put in its place; run it again later.'}`;
 }
 
+/**
+ * The job card's words (`j`: GET /api/pcsetup/job, `line`: its newest output line): { running, line, failed }. While it
+ * runs: which kit and step run, and that line; after a failure: each kit that failed with its step and why (the other
+ * kits went on: only the rest of a failed kit is skipped), or the server's own words.
+ */
+export function jobWords(j, line = '') {
+  const steps = (j.steps || []).filter(Boolean);
+  const run = steps.find((s) => s.state === 'running');
+  const n = steps.length;
+  const running = run ? `Installing${run.kit ? ` ${run.kit}` : ''}: ${run.label} (step ${steps.indexOf(run) + 1} of ${n})` : 'Running.';
+  if (j.running) return { running, line: line || null, failed: null };
+  if (!j.result || j.result.ok) return { running, line: null, failed: null };
+  const bad = steps.filter((s) => s.state === 'fail');
+  const said = bad.map((s) => `${s.kit ? `${s.kit}: ` : ''}${s.label} did not work${s.why ? ` (${String(s.why).replace(/[.\s]+$/, '')})` : ''}`);
+  const skipped = steps.filter((s) => s.state === 'skipped').length;
+  const others = steps.filter((s) => s.state === 'ok').length ? ' What else was chosen went on.' : '';
+  if (!said.length) return { running, line: null, failed: (j.result && j.result.error) || 'Something did not work: see the steps and the output below.' };
+  return { running, line: null, failed: `${said.join('; ')}.${skipped ? ` The rest of ${bad.length === 1 ? 'that kit was' : 'those kits were'} skipped.` : ''}${others}` };
+}
+
 /** One step row: its mark, what it does, the command; a download's progress while it runs, why it failed after. */
 const stepRow = (s, progress = null) => h('div.row.static.sj-step',
   h(`span.sj-mark.${MARK_CLASS[s.state] || 'info'}`, { 'aria-label': MARK_LABEL[s.state] || s.state }, MARK[s.state] || '·'),
-  h('span.row-main', h('span.row-title', s.label), h('span.row-sub.mono.sj-cmd', s.command),
+  h('span.row-main', h('span.row-title', s.label, s.kit ? h('span.badge.soft', s.kit) : null), h('span.row-sub.mono.sj-cmd', s.command),
     s.inside && s.state === 'running' && progress ? h('span.row-sub.sj-progress', { role: 'status' }, `Downloaded ${progress}`) : null,
     stepFailWords(s) ? h('span.row-sub.sj-why', { style: { whiteSpace: 'normal', color: 'var(--danger)' } }, stepFailWords(s)) : null));
 
@@ -183,6 +203,7 @@ export function setupJobCard({ onEnd = () => {} } = {}) {
   let inFlight = false; // one request at a time: start() during a poll asks again after it, never a second loop
   let again = false;
   const progress = new Map(); // a step's label → its download's newest progress ("150 MB of about 1.5 GB")
+  let lastLine = ''; // the newest output line, shown under the running kit
 
   const hide = () => {
     el.hidden = true;
@@ -195,9 +216,16 @@ export function setupJobCard({ onEnd = () => {} } = {}) {
     fill(title, tool ? `Installing ${tool.name}` : TITLE[j.kind] || 'Setup');
     // The running step Hoprig runs itself shows how far its download is, from the newest output line that says so.
     fill(steps, (j.steps || []).filter(Boolean).map((s) => stepRow(s, s.inside && s.state === 'running' ? progress.get(s.label) || null : null)));
-    if (j.running) fill(state, h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', 'Running. You can leave this page: it goes on, and shows here again.')));
+    const w = jobWords(j, lastLine);
+    if (j.running) {
+      fill(state, h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', w.running)),
+        w.line ? h('span.row-sub.mono.sj-last', { style: { display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, w.line) : null,
+        h('span.hint', 'You can leave this page: it goes on, and shows here again.'));
+    } else if (w.failed) fill(state, errorBox(w.failed));
     else if (j.result && j.result.ok && j.result.data && j.result.data.missing && j.result.data.missing.length) {
-      fill(state, h('div.banner.warn', icon('alert', { size: 18 }), h('span', `Finished. Still to do: ${j.result.data.missing.join(', ')}. Check again shows what each needs.`)));
+      fill(state, h('div.banner.warn', icon('alert', { size: 18 }), h('span', `Finished, but still missing: ${j.result.data.missing.join(', ')}. Check again shows what each needs.`)));
+    } else if (j.result && j.result.ok && j.result.data && (j.result.data.next || []).length) {
+      fill(state, okBox(`Done: everything chosen is installed. Next, under Git and GitHub on this page: ${j.result.data.next.join(', ')}.`));
     } else if (j.result && j.result.ok && tool) {
       fill(state, okBox(`${tool.name}${tool.version ? ` ${tool.version}` : ''} is installed and turned on. `, h('a', { href: link('#/settings/new-sessions?show=coding-tools') }, 'Settings → New sessions → Coding tools'), ' says how to start a session.'));
     } else if (j.result && j.result.ok) fill(state, okBox('Done. Everything chosen is installed.'));
@@ -241,6 +269,7 @@ export function setupJobCard({ onEnd = () => {} } = {}) {
       // Another job than the one shown: from its first line.
       id = j.startedAt;
       from = 0;
+      lastLine = '';
       progress.clear();
       fill(out);
       if (j.lines.length && j.next !== j.lines.length) {
@@ -253,6 +282,8 @@ export function setupJobCard({ onEnd = () => {} } = {}) {
       if (p) progress.set(st.label, p);
     }
     if (j.lines.length) {
+      const l = j.lines.map((x) => String(x).trim()).filter(Boolean).pop();
+      if (l) lastLine = l;
       const end = out.scrollHeight - out.scrollTop - out.clientHeight < 30;
       add(out, `${j.lines.join('\n')}\n`);
       if (end) out.scrollTop = out.scrollHeight;

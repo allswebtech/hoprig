@@ -15,7 +15,8 @@ import { capture } from '../setup/system.mjs';
 export const DEVICE_URL = 'https://github.com/login/device';
 export const SIGNIN_ARGV = ['gh', 'auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web'];
 const WAIT_MS = 15 * 60_000; // how long GitHub's device codes last
-const CODE_WAIT_MS = 20_000;
+const CODE_WAIT_MS = 30_000; // gh asks GitHub for the code: no code by then means no answer from github.com
+export const NO_GH = 'GitHub\'s command (gh) is not installed: Set up this computer installs it (GitHub)';
 const TOKEN_RE = /\b(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/g;
 
 /** The one-time code in gh's output, or null. */
@@ -81,15 +82,32 @@ export function githubSignin({ env = process.env, platform = process.platform, s
       s.expired = true;
       s.child.kill();
     }, waitMs);
-    const noCode = setTimeout(ready, codeWaitMs);
+    // No code in its time: gh is stopped and the page says why (it used to show "Asking GitHub for a code…" until the
+    // 15 minutes ran out, then said a code ran out that never came).
+    const noCode = setTimeout(() => {
+      if (s.state !== 'starting') return;
+      Object.assign(s, { state: 'failed', noCode: true, error: `no code from GitHub within ${Math.max(1, Math.round(codeWaitMs / 1000))} seconds: check this computer's connection to github.com, then try again` });
+      s.child.kill();
+      ready();
+    }, codeWaitMs);
+    // gh not there: said at once, also where no close follows the start error.
     s.child.on('error', (e) => {
-      s.lines.push(e.code === 'ENOENT' ? 'gh is not installed' : e.message);
+      clearTimeout(timer);
+      clearTimeout(noCode);
+      if (s.state === 'starting' || s.state === 'code') Object.assign(s, { state: 'failed', code: null, error: e.code === 'ENOENT' ? NO_GH : e.message });
+      ready();
     });
     s.child.on('close', async (code) => {
       clearTimeout(timer);
       clearTimeout(noCode);
+      if (s.state === 'failed') {
+        s.code = null;
+        return ready();
+      }
       if (s.cancelled) s.state = 'cancelled';
-      else if (s.expired) Object.assign(s, { state: 'expired', error: 'the code ran out before it was confirmed on GitHub' });
+      // gh ends by itself when GitHub's code runs out (seen: "failed to authenticate via web browser: context
+      // deadline exceeded"; GitHub's own word is expired_token): that is the code running out, said as such.
+      else if (s.expired || (code !== 0 && /context deadline exceeded|expired_token|code (has )?expired/i.test(s.lines.join('\n')))) Object.assign(s, { state: 'expired', error: 'the code ran out before it was confirmed on GitHub' });
       else if (code !== 0) Object.assign(s, { state: 'failed', error: lastWords(s.lines) || `gh stopped (exit ${code})` });
       else {
         // Signed in: plain git uses that sign-in too, then the account name (the only thing kept or shown).

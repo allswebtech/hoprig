@@ -105,6 +105,64 @@ test('a file whose summary never came is run once more by itself: LOST FILE says
   for (const b of r.out.split('\nLOST FILE: ').slice(1)) assert.ok(b.split('\n').length <= 60, `one block, at most 60 lines:\n${b}`);
 });
 
+// The limit of a whole file (tools/test-overtime.mjs): Node waits for a file's process and its output pipe without a
+// limit, so a file that never ends, or a child that keeps the pipe open after its file ended, once held a macOS job
+// until it was cancelled. Here the limit is 5 s (HOPRIG_TEST_FILE_LIMIT_MS); the runner looks every 5 s.
+test('a file that never ends and a file whose child keeps its output pipe open are ended at the limit of a file with what they started, named; the run goes on and fails', { timeout: 300_000 }, async () => {
+  // Windows has no table of the processes here: taskkill ends the tree under a file's process that still runs, but a
+  // child whose file already ended is out of its reach, so the second fixture is left out there.
+  const orphan = process.platform !== 'win32';
+  const names = ['never-ends', ...(orphan ? ['leaves-pipe'] : [])];
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-overtime-'));
+  const pids = [];
+  try {
+    const t0 = Date.now();
+    const r = await runner([...names.map((n) => fixture(`${n}.mjs`)), fixture('holds.mjs')], { TMPDIR: tmp, TEMP: tmp, TMP: tmp, HOPRIG_TEST_FILE_LIMIT_MS: '5000' });
+    const took = Date.now() - t0;
+    for (const n of names) pids.push(...fs.readFileSync(path.join(tmp, `${n}.pids`), 'utf8').split('\n').filter(Boolean).map(Number));
+    assert.equal(r.code, 1, r.out);
+    assert.ok(took < 150_000, `the run ended by itself, after ${took} ms`);
+    for (const n of names) {
+      assert.match(r.out, new RegExp(`✖ FILE PAST ITS LIMIT: ${esc(fixture(`${n}.mjs`))}: not reported \\d+ s after its process started \\(the limit of a file is 5 s\\); ended with the \\d+ process\\(es\\) it started`));
+      assert.match(r.out, new RegExp(`\\n  ${esc(fixture(`${n}.mjs`))}: ended after \\d+ s with \\d+ process\\(es\\)`));
+      assert.equal(fs.readFileSync(path.join(tmp, `${n}.runs`), 'utf8'), 'run\n', `${n} ran once: a file ended at its limit is not run again`);
+    }
+    assert.match(r.out, new RegExp(`✖ FILES PAST THEIR LIMIT: ${names.length} test file\\(s\\)`));
+    assert.doesNotMatch(r.out, /LOST FILE: /, 'not run a second time');
+    assert.match(r.out, /✔ done, with a timer left running/, 'the file after them ran and was reported');
+    for (const p of pids) assert.throws(() => process.kill(p, 0), `the child ${p} that held the pipe was ended too`);
+  } finally {
+    for (const p of pids) {
+      try {
+        process.kill(p, 'SIGKILL');
+      } catch {
+        /* gone, as it should be */
+      }
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// Node 26 may hang in its own exit (nodejs/node#67596), after every result of the file came: the runner ends such a
+// process within seconds, and a file whose results were whole and none failing fails no run; one with a failing test
+// still does. Windows is left out: the runner cannot tell there whether a pid is still the file's own.
+test('a file whose process hangs in its own exit after its tests is ended within seconds; whole and passing, the run stays green, said loudly', { timeout: 300_000, skip: process.platform === 'win32' && 'no table of the processes on Windows' }, async () => {
+  const t0 = Date.now();
+  const r = await runner([fixture('exit-hangs.mjs'), fixture('holds.mjs')]);
+  const took = Date.now() - t0;
+  assert.equal(r.code, 0, r.out);
+  assert.ok(took < 90_000, `ended after ${took} ms, long before the limit of a file`);
+  assert.match(r.out, new RegExp(`⚠ A TEST FILE HUNG IN NODE'S OWN EXIT: ${esc(fixture('exit-hangs.mjs'))}: its process began to exit with code 0 after its tests and still ran \\d+ s later \\(nodejs/node#67596\\); it was ended\\.`));
+  assert.match(r.out, new RegExp(`⚠ ENDED IN NODE'S OWN EXIT, ITS RESULTS WHOLE: ${esc(fixture('exit-hangs.mjs'))}: every result of it came \\(tests 1, fail 0\\)`));
+  assert.match(r.out, /ℹ every result arrived: 2 file\(s\)/);
+  assert.doesNotMatch(r.out, /FILE PAST ITS LIMIT|LOST FILE/);
+
+  const red = await runner([fixture('exit-hangs-red.mjs')]);
+  assert.equal(red.code, 1, red.out);
+  assert.match(red.out, new RegExp(`✖ ENDED IN NODE'S OWN EXIT: ${esc(fixture('exit-hangs-red.mjs'))}: its process began to exit with code 1 and hung there`));
+  assert.match(red.out, /made-up failure before a hung exit/);
+});
+
 test('the second run of a lost file is checked by the traps as the first run is: a reach of it is named', { timeout: 120_000 }, async () => {
   const r = await runner([fixture('lost-reaches.mjs')]);
   assert.equal(r.code, 1, r.out);

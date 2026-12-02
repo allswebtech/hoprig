@@ -26,9 +26,17 @@ alone, never reinstalled or downgraded.
 The same is on the dashboard: **Computers**, open the computer, **Setup** (one of its four parts: **Overview**,
 **Setup**, **Health** and **Advanced**). Setup also has a link to the workspace folders, which live in
 **Settings → Workspace**. It shows the status with a **Fix**
-button where a fix exists, and **Set up this computer** lets you tick kits. The installs run as a job on the
-Setup part itself: each step with ✓ or ✗, the output as it comes, the result and **Check again**. The job goes on
-when you leave the page and shows again when you come back. This works for another computer through the main computer too.
+button where a fix exists, and **Set up this computer** installs only what is missing: its first group, **To
+install**, has the kits that miss something, each with a tick box (ticked when the kit is needed, not ticked when it is
+optional) and the missing parts by name; its second group, **Already on this computer**, has the kits where nothing is
+missing, with what was found and no tick box, so nothing there is installed again. The commit name and e-mail and the
+GitHub sign-in are not installs: the **Git and GitHub** rows on the same page do them. The button says how many kits it
+installs and does nothing while none is ticked; when nothing needed is missing the dialog says **Everything needed is
+installed** and only the optional kits can be ticked. The exact commands are one press away under **The exact
+commands**. The installs run as a job on the Setup part itself: each step with its kit, ✓ or ✗, npm's or the package
+manager's last line while it runs, the output as it comes, the result and **Check again**; a failure names the kit and
+skips only the rest of that kit. Afterwards the list is read again. The job goes on when you leave the page and shows
+again when you come back. This works for another computer through the main computer too.
 
 **The administrator password in the page.** When a step needs sudo and sudo wants a password (`sudo -n true` is
 refused; root and passwordless sudo need nothing), the page asks for your computer's password once, for that job:
