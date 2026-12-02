@@ -108,7 +108,10 @@ test('the sheet draws these lines in each kit row, before the commands and the o
   const src = read('web/pcsetup.js');
   const row = src.indexOf('...kitFacts(k).map(');
   assert.ok(row > 0, 'the kit row draws kitFacts');
-  assert.ok(row > src.indexOf("openSheet({ title: 'Set up this computer'") && row < src.indexOf("}, 'Install')),"), 'inside the sheet, above the Install button');
+  assert.ok(row > src.indexOf('function installRow(') && row < src.indexOf('export function setupBody('), 'in the row of a kit to install');
+  const body = src.slice(src.indexOf('export function setupBody('), src.indexOf('async function setupSheet('));
+  assert.ok(body.indexOf('installRow(x, chosen, paint)') < body.indexOf("h('div.sheet-actions'"), 'above the Install button');
+  assert.match(src, /openSheet\(\{ title: 'Set up this computer'[^\n]*setupBody\(d, close, only\)/, 'the sheet draws that body');
 });
 
 test('Setup names each kit\'s rows by the kit\'s title, and the Flutter kit\'s row is an optional extra with its Install…', async () => {
@@ -127,7 +130,7 @@ test('Setup names each kit\'s rows by the kit\'s title, and the Flutter kit\'s r
 
 test('the sheet\'s command and shell lines wrap at a space first, never inside a word such as "android-tools"', () => {
   const src = read('web/pcsetup.js');
-  const sheet = src.slice(src.indexOf('async function setupSheet('), src.indexOf("}, 'Install')),"));
+  const sheet = src.slice(src.indexOf('function installRow('), src.indexOf('async function setupSheet('));
   assert.ok(!/wordBreak: 'break-all'/.test(sheet.slice(0, sheet.indexOf('d.java ?'))), 'no break-all in the kit rows and Will run');
   assert.match(sheet, /const pre = \(lines\) => h\('pre', \{ style: \{[^}]*overflowWrap: 'anywhere'/);
   assert.match(sheet, /f\.code \? h\('code\.mono', \{ style: \{[^}]*overflowWrap: 'anywhere'/);

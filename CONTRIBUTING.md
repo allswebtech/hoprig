@@ -34,6 +34,12 @@ node bin/hoprig.mjs demo   # the dashboard with sample data, no coding tool need
   run's page. Such a line is a defect to look at, a test that depends on timing or on another test, not a pass to
   ignore. At most three files run again, never one the seal marked, and a release runs the tests the same way. The same on your
   computer: `node tools/test.mjs --again test/x.test.mjs`, or `HOPRIG_TEST_AGAIN=1 npm test`.
+- **No file holds a run for ever.** Node limits each test, not the file around it: it waits for the file's process
+  and for its output pipe without a limit. So the runner ends a file still not reported at twice the limit of a test
+  (6 minutes on Linux, 20 elsewhere) with every process it started, and the run fails with a line that starts
+  "✖ FILE PAST ITS LIMIT:". A file whose process hangs in Node's own exit after its tests (Node 26 may, nodejs/node#67596)
+  is ended within seconds; when every result of it came and none failed, the run does not fail for it, said in a line
+  that starts "⚠ ENDED IN NODE'S OWN EXIT, ITS RESULTS WHOLE:".
 - Agree to the [contributor licence agreement](CLA.md): keep the line "I have read the CLA and agree to it" with
   your name in the pull request (the template has it). Without it a pull request is not merged.
 - Say what you ran, on which system, and what you could not run.

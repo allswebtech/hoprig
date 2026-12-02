@@ -103,30 +103,44 @@ export function identitySheet(g) {
 }
 
 /**
+ * How a sign-in that did not finish ends in the sheet (`s`: the route's state): { text, again, install }. `again`: a
+ * Try again button (a new code); `install`: gh is missing, so the way on is Set up this computer, not a new try.
+ */
+export function signinEnd(s) {
+  if (s.state === 'cancelled') return { text: 'Stopped.', again: true, install: false };
+  if (s.state === 'expired') return { text: 'Nobody typed the code on GitHub in its 15 minutes, so it ran out. Try again for a new code.', again: true, install: false };
+  if (/\(gh\) is not installed|gh is not installed/.test(s.error || '')) return { text: 'GitHub\'s command (gh) is not installed on this computer. Set up this computer installs it (GitHub); then sign in.', again: false, install: true };
+  return { text: `The sign-in did not finish: ${String(s.error || 'gh stopped').replace(/[.\s]+$/, '')}.`, again: true, install: false };
+}
+
+/**
  * The GitHub sign-in: a one-time code from gh (POST /api/workspace/git/signin), confirmed by the owner on
  * github.com/login/device in this browser; gh finishes by itself. Resolves true when signed in.
  */
 export function signinSheet() {
   let alive = true;
   return openSheet({ title: 'Sign in to GitHub', subtitle: 'On GitHub\'s own page: no password is typed into this dashboard.' }, (close) => {
-    const body = h('div', h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', 'Asking GitHub for a code…')));
+    const body = h('div');
     const wait = (text) => h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', text));
     const showCode = (s) => {
       // A link the owner clicks (not window.open), so no browser takes it for a pop-up.
       const open = h('a.btn.primary', { href: s.url, target: '_blank', rel: 'noopener' }, icon('external', { size: 18 }), h('span', 'Open GitHub'));
       fill(body,
-        h('p.sheet-text', 'Copy this code, open GitHub and type it there. Then come back: this page notices by itself.'),
+        h('p.sheet-text', 'Copy this code, open GitHub and type it there. Then come back: this page notices by itself. The code works for 15 minutes.'),
         h('div.sj-code', h('code', { 'aria-label': 'One-time code' }, s.code),
           btn('icon ghost', { icon: 'copy', title: 'Copy the code', onclick: async () => toast((await copyText(s.code)) ? 'Copied' : 'Select the code and copy it', { kind: 'info' }) })),
         h('div.savebar.start', open, h('span.hint', s.url)),
         h('div.sj-state', wait('Waiting until you confirm it on GitHub…')));
     };
-    (async () => {
+    const run = async () => {
+      fill(body, wait('Asking GitHub for a code…'));
+      fill(foot, btn('ghost', { label: 'Stop', onclick: () => close(false) }));
       let s;
       try {
         s = await api('/api/workspace/git/signin', {});
       } catch (e) {
-        return fill(body, errorBox(e));
+        fill(body, errorBox(e));
+        return fill(foot, btn('secondary', { label: 'Close', onclick: () => close(false) }), btn('primary', { icon: 'refresh', label: 'Try again', onclick: () => run() }));
       }
       if (s.state === 'code') {
         showCode(s);
@@ -136,13 +150,17 @@ export function signinSheet() {
       for (;;) {
         if (!alive) return;
         if (s.state === 'done') {
-          fill(body, okBox(`Signed in to GitHub as ${s.account}.`, s.error ? ` ${s.error}` : ' git uses this sign-in too.'),
-            h('div.sheet-actions', btn('primary', { label: 'Done', onclick: () => close(true) })));
+          fill(body, okBox(`Signed in to GitHub as ${s.account}.`, s.error ? ` ${s.error}` : ' git uses this sign-in too.'));
+          fill(foot, btn('primary', { label: 'Done', onclick: () => close(true) }));
           return;
         }
         if (s.state !== 'code' && s.state !== 'starting') {
-          const why = s.state === 'expired' ? 'The code ran out before it was confirmed. Start again for a new one.' : s.state === 'cancelled' ? 'Stopped.' : `The sign-in did not finish: ${s.error || 'gh stopped'}.`;
-          fill(body, errorBox(why), h('div.sheet-actions', btn('secondary', { label: 'Close', onclick: () => close(false) })));
+          // Said why, and the way on in the same sheet: a new code, or Set up this computer when gh is missing.
+          const end = signinEnd(s);
+          fill(body, errorBox(end.text));
+          fill(foot, btn('secondary', { label: 'Close', onclick: () => close(false) }),
+            end.again ? btn('primary', { icon: 'refresh', label: 'Try again', onclick: () => run() }) : null,
+            end.install ? h('a.btn.primary', { href: link('#/computer/setup'), onclick: () => close(false) }, 'Set up this computer') : null);
           return;
         }
         await sleep(2000);
@@ -152,8 +170,10 @@ export function signinSheet() {
           /* try again */
         }
       }
-    })();
-    return [body, h('div.sheet-actions', btn('ghost', { label: 'Stop', onclick: () => close(false) }))];
+    };
+    const foot = h('div.sheet-actions');
+    run();
+    return [body, foot];
   }).then(async (v) => {
     alive = false;
     if (v !== true) await api('/api/workspace/git/signin/cancel', {}).catch(() => {});

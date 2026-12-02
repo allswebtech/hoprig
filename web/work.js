@@ -218,14 +218,15 @@ function viewWork({ frame, sub, query }) {
       owner = h('div.banner.info.wk-owner', icon('user', { size: 18 }),
         h('span', h('strong', 'This list is a planning tool\'s file.'), ' Your id in this file, so the tasks you add are written in its words:'),
         h('div.wk-owner-form', input, btn('small primary', { label: 'Save', onclick: async (e) => {
-          e.currentTarget.disabled = true;
+          const b = e.currentTarget; // kept: after an await the event no longer has it
+          b.disabled = true;
           try {
             await api('/api/work/settings', { ownerId: input.value.trim() });
             toast('Saved: your id in this file');
             load();
           } catch (x) {
             toast(x, { kind: 'error', ms: 6000 });
-            e.currentTarget.disabled = false;
+            b.disabled = false;
           }
         } })));
     }

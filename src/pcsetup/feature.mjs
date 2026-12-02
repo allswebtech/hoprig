@@ -213,7 +213,8 @@ export function pcsetupFeature(sctx, opts = {}) {
         ui, yes: true, kits, recipe, sys, extras, runner: adminRunner(password, opts.stream || stream), stopOn: ['SIGINT', 'SIGTERM'],
         onStep: (i, s, state, r) => {
           // A step Hoprig runs itself (a checked download) has words, not a command; a failure says why and what to do.
-          j.steps[i] = { label: s.why || (s.items && s.items.length ? `install ${s.items.join(', ')}` : 'install'), command: stepLine(s, showCommand), state, ...(s.argv ? {} : { inside: true }), ...(r && !r.ok ? { why: r.why, todo: r.todo || null } : {}) };
+          const kit = s.kit ? (KITS.find((x) => x.id === s.kit) || {}).title || null : null; // the page says which kit runs
+          j.steps[i] = { label: s.why || (s.items && s.items.length ? `install ${s.items.join(', ')}` : 'install'), command: stepLine(s, showCommand), state, ...(kit ? { kit } : {}), ...(s.argv ? {} : { inside: true }), ...(r && !r.ok ? { why: r.why, todo: r.todo || null } : {}) };
         },
       });
       // What is still missing afterwards, by name: a sign-in, or what needs a new login before it is found.
@@ -222,7 +223,9 @@ export function pcsetupFeature(sctx, opts = {}) {
         const it = ((KITS.find((x) => x.id === k) || {}).items || []).find((x) => x.id === i);
         return it ? it.name : String(id);
       };
-      j.data = { kits, missing: (r.missing || []).map(nameOf), changed: Boolean(r.changed) };
+      // The name and e-mail and the sign-in are not installs: said as the next step (Git and GitHub), not as missing.
+      const askedId = (id) => /\.(identity|signin)$/.test(String(id));
+      j.data = { kits, missing: (r.missing || []).filter((id) => !askedId(id)).map(nameOf), next: (r.missing || []).filter(askedId).map(nameOf), changed: Boolean(r.changed) };
       j.error = failures[0] || null;
       return r.ok;
     }, { secret: password });
@@ -269,6 +272,14 @@ export function pcsetupFeature(sctx, opts = {}) {
             // MariaDB's sentence only when this plan installs MariaDB (not when it is held back or already here).
             id: k.id, title: k.title, summary: k.summary, defaultOn: k.defaultOn, after: k.start && !mariadb ? null : afterText(k, sys),
             items: found[k.id].filter((i) => i.state !== 'na').map(({ id, name, state, version, detail }) => ({ id, name, state, version, detail: t(detail || '') })),
+            // What a tick installs, by name: the missing parts it can install here (not the name and e-mail or the
+            // sign-in, which are asked, not installed); a kit that only adds steps of its own names those.
+            installs: (() => {
+              const asked = new Set(k.items.filter((i) => i.kind).map((i) => i.id));
+              const not = new Set(plan.cannot.map((c) => c.item));
+              const names = found[k.id].filter((i) => i.state === 'missing' && !i.hold && !asked.has(i.id) && !not.has(i.id)).map((i) => i.name);
+              return names.length || !plan.steps.length ? names : [...new Set(plan.steps.map((s) => s.why).filter(Boolean))];
+            })(),
             commands: plan.steps.map((s) => stepLine(s, showCommand)), admin: plan.admin,
             // What a toolchain kit downloads, how big, what it changes, what was found and the owner's own steps (kitinfo.mjs).
             ...(() => {
