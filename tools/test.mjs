@@ -135,7 +135,6 @@ const LET_IN = [
   /^(DEBUG_P2|HARNESS_DEBUG)$/, // test/server/phase2.test.mjs and test/maydelete.test.mjs: say more
   /^CHROME$/, // tools/chrome.mjs: which browser the page tests drive
   /^HOPRIG_TEST_FISH$/, // test/server/launchline.test.mjs: a fish shell to check as well
-  /^HOPRIG_TEST_NONBLOCK$/, // DIAGNOSTIC, removed before the hand-in
   /^GUARD_FIXTURE_HOME$/, // test/homeguard.test.mjs: where its fixture writes, so the sub-runner passes it on to prove the home guard fires
 ];
 const env = {};
@@ -269,11 +268,19 @@ const watcher = setInterval(watchFiles, 5_000);
 
 // The files the runner ended at the limit of a file: { file, name, s, pids }.
 const overtime = [];
+// The files whose process hung in Node's own exit and was ended (EXIT_STUCK_MS below): file -> { name, code, s }.
+const exitHung = new Map();
+// A test file's process that began to exit (its record says so, tools/test-flush.mjs) and still runs this long after
+// is stuck in Node's own exit: Node 26 joins V8's worker threads there while one of them may wait for a garbage
+// collection that only the main thread, now waiting for it, can run (nodejs/node#67596; seen on GitHub's macOS runner
+// as a whole job that stood still until it was cancelled). Its process is ended; its tests were over by then.
+const EXIT_STUCK_MS = 10_000;
 /**
- * Ends a test file that is still not reported FILE_LIMIT_MS after its process started, with every process it started
- * (tools/test-overtime.mjs), and says so by name at once. One file per look: a file reported after it (Node prints the
- * files in order) is judged again at the next look, once the one before it no longer holds the report. A record of a
- * file that reported, or of which no process is left, goes.
+ * Two looks at the records of the test files' processes, every 5 s. A process stuck in Node's own exit (EXIT_STUCK_MS)
+ * is ended at once, and said. A file still not reported FILE_LIMIT_MS after its process started is ended with every
+ * process it started (tools/test-overtime.mjs), and said by name; one such file per look: a file reported after it
+ * (Node reports the files in order) is judged again at the next look, once the one before it no longer holds the
+ * report. A record of a file that reported, or of which no process is left, goes.
  */
 function watchFiles() {
   let names;
@@ -282,27 +289,43 @@ function watchFiles() {
   } catch {
     return;
   }
+  if (!names.length) return;
   const now = Date.now();
+  const reported = new Set((existsSync(doneList) ? readFileSync(doneList, 'utf8') : '').split('\n').filter(Boolean).map((f) => resolve(root, f)));
   const due = [];
+  const exiting = [];
   for (const n of names) {
     try {
-      const r = JSON.parse(readFileSync(join(watchDir, n), 'utf8'));
-      if (now - r.at >= FILE_LIMIT_MS) due.push({ ...r, path: join(watchDir, n) });
+      const r = { ...JSON.parse(readFileSync(join(watchDir, n), 'utf8')), path: join(watchDir, n) };
+      if (reported.has(resolve(root, String(r.file)))) {
+        rmSync(r.path, { force: true });
+        continue;
+      }
+      if (r.exit && now - r.exit.at >= EXIT_STUCK_MS && process.platform !== 'win32' && alive(r.pid)) exiting.push(r);
+      if (now - r.at >= FILE_LIMIT_MS) due.push(r);
     } catch {
-      /* written at this moment: the next look reads it */
+      /* gone, or written at this moment: the next look reads it */
     }
   }
-  if (!due.length) return;
-  const reported = new Set((existsSync(doneList) ? readFileSync(doneList, 'utf8') : '').split('\n').filter(Boolean).map((f) => resolve(root, f)));
+  if (!due.length && !exiting.length) return;
+  // Windows has no table here to tell whether a pid is still the file's: a process whose record says it began to exit
+  // may be another that got its pid since, so there only a file whose process never began to exit is ended.
   const table = processTable();
-  let ended = false;
-  for (const r of due.sort((a, b) => a.at - b.at)) {
+  const nameOf = (file) => (file.startsWith(root + sep) ? relative(root, file) : file);
+  for (const r of exiting) {
     const file = resolve(root, String(r.file));
-    if (reported.has(file)) {
-      rmSync(r.path, { force: true });
-      continue;
-    }
-    const pids = table ? fileTree(table, r, child.pid, [process.pid, child.pid]) : alive(r.pid) ? [r.pid] : [];
+    // Still the child of `node --test` that wrote the record (a pid handed out again is never ended).
+    if (!table || table.parent.get(r.pid) !== child.pid) continue;
+    endAll([r.pid], { root: r.pid });
+    r.ended = true; // its record stays: a child it left with the pipe open is still ended at the limit of a file
+    const s = Math.round((now - r.exit.at) / 1000);
+    exitHung.set(file, { name: nameOf(file), code: r.exit.code, s });
+    console.error(`\n⚠ A TEST FILE HUNG IN NODE'S OWN EXIT: ${nameOf(file)}: its process began to exit with code ${r.exit.code} after its tests and still ran ${s} s later (nodejs/node#67596); it was ended.`);
+  }
+  let ended = false;
+  for (const r of due.filter((x) => !x.ended).sort((a, b) => a.at - b.at)) {
+    const file = resolve(root, String(r.file));
+    const pids = table ? fileTree(table, r, child.pid, [process.pid, child.pid]) : !r.exit && alive(r.pid) ? [r.pid] : [];
     if (!pids.length) {
       rmSync(r.path, { force: true });
       continue;
@@ -311,11 +334,34 @@ function watchFiles() {
     ended = true;
     endAll(pids, { root: r.pid });
     rmSync(r.path, { force: true });
-    const name = file.startsWith(root + sep) ? relative(root, file) : file;
+    const name = nameOf(file);
     const s = Math.round((now - r.at) / 1000);
     overtime.push({ file, name, s, pids });
     console.error(`\n✖ FILE PAST ITS LIMIT: ${name}: not reported ${s} s after its process started (the limit of a file is ${Math.round(FILE_LIMIT_MS / 1000)} s); ended with the ${pids.length} process(es) it started (${pids.slice(0, 12).join(', ')}${pids.length > 12 ? ', ...' : ''}). The files after it go on.`);
   }
+}
+
+/** The count of tools/test-guard.mjs by absolute file ({} when it is not there), read once the run is over. */
+function counts() {
+  if (counts.seen) return counts.seen;
+  try {
+    counts.seen = Object.fromEntries(Object.entries(JSON.parse(readFileSync(countFile, 'utf8'))).map(([f, c]) => [resolve(root, f), c]));
+  } catch {
+    counts.seen = {};
+  }
+  return counts.seen;
+}
+
+/**
+ * Whether a file hung only in Node's own exit: the runner ended its process there (exitHung), it had begun to exit with
+ * code 0, its own summary came with every result it counts, and not one of them failed or was cancelled. Node then
+ * counts the end of its process as the file's one failure; nothing else of it failed.
+ */
+function endedInExit(file) {
+  const h = exitHung.get(file);
+  const c = counts()[file];
+  const sum = c?.summary;
+  return !!(h && h.code === 0 && sum && c.failed === 0 && c.results === sum.tests && !sum.failed && !sum.cancelled);
 }
 
 /** Whether a process of that pid is there (Windows, which has no table here). */
@@ -387,6 +433,12 @@ child.on('exit', (code, signal) => {
     console.error('(Reporters of your own: the count of every file\'s results is left out.)');
     if (againOn) console.error('ℹ --again ran no file again: it needs the count of every file\'s results, which reporters of your own leave out.');
   } else {
+    for (const [f, h] of exitHung) {
+      const c = counts()[f];
+      const sum = c?.summary;
+      if (endedInExit(f)) console.error(`\n⚠ ENDED IN NODE'S OWN EXIT, ITS RESULTS WHOLE: ${h.name}: every result of it came (tests ${sum.tests}, fail 0) and its process began to exit with code 0; it then hung in Node's own exit (nodejs/node#67596) and was ended after ${h.s} s. Node counts that end as a failure of the file; the run does not fail for it.`);
+      else console.error(`\n✖ ENDED IN NODE'S OWN EXIT: ${h.name}: its process began to exit with code ${h.code} and hung there (nodejs/node#67596); ended after ${h.s} s. Its results ${sum ? `came (tests ${sum.tests}, fail ${sum.failed ?? '?'})` : 'did not all come'}: it fails the run as its results say.`);
+    }
     if (said) for (const b of said.blocks) console.error(`\n${b}`);
     for (const x of second.rescued) console.error(`\n${x.line}`);
     if (overtime.length) console.error(`\n✖ FILES PAST THEIR LIMIT: ${overtime.length} test file(s) were not reported ${Math.round(FILE_LIMIT_MS / 1000)} s after they started and were ended with every process they started; the run fails for them:\n${overtime.map((o) => `  ${o.name}: ended after ${o.s} s with ${o.pids.length} process(es)`).join('\n')}`);
@@ -409,7 +461,11 @@ child.on('exit', (code, signal) => {
   // No process.exit: it would cut off what is still being written to a pipe, the very thing above prevents.
   // With --again, a run whose only failing results were in files that then passed whole by themselves passes: Node's
   // exit code 1 was theirs alone. Anything else keeps the exit code as without it.
-  process.exitCode = signal || overtime.length || asked.length || lost.length || touched.length || strayRoot.length || npmLogs.length ? 1 : said?.green && code === 1 ? 0 : (code ?? 1);
+  // A file that hung only in Node's own exit, its results whole and none failing (endedInExit), fails no run either:
+  // Node's exit code 1 was then its signal alone.
+  const red = files.filter((f) => counts()[f]?.red > 0);
+  const explained = red.length > 0 && red.every((f) => endedInExit(f) || said?.rescued.has(f));
+  process.exitCode = signal || overtime.length || asked.length || lost.length || touched.length || strayRoot.length || npmLogs.length ? 1 : explained && code === 1 ? 0 : (code ?? 1);
 });
 
 /**
@@ -561,7 +617,7 @@ function failedAgain() {
   } catch {
     return out; // no count: the run fails for that already (incomplete)
   }
-  out.red = files.filter((f) => seen[f]?.red > 0);
+  out.red = files.filter((f) => seen[f]?.red > 0 && !endedInExit(f)); // such a file passed: it is not run again
   if (!out.red.length) return out;
   if (out.red.length > 3) {
     out.note = `✖ NOT RUN AGAIN: ${out.red.length} files have failing tests, more than 3: that many at once is not a flake, so none was run a second time, and the run fails for them as without --again.`;
@@ -643,6 +699,7 @@ function againSaid(again, marked) {
       '',
     ].join('\n') : '',
     green: n > 0 && again.red.every((f) => rescued.some((r) => r.file === f)),
+    rescued: new Set(rescued.map((r) => r.file)),
   };
 }
 

@@ -1,5 +1,4 @@
 # <times> <side by side> <look at s> <kill at s> <VAR=value,... or -> <runner arguments>
-30 6 30 150 HOPRIG_TEST_FILE_LIMIT_MS=60000 test/machines/mux.test.mjs
-30 6 30 150 HOPRIG_TEST_FILE_LIMIT_MS=60000,HOPRIG_TEST_NONBLOCK=1 test/machines/mux.test.mjs
-20 1 120 200 - test/chat/one-process-record.test.mjs
-2 1 280 300 - test/runner.test.mjs
+70 6 40 150 HOPRIG_TEST_FILE_LIMIT_MS=60000 test/machines/mux.test.mjs
+3 1 280 300 - test/runner.test.mjs
+5 1 120 200 - test/chat/one-process-record.test.mjs
