@@ -110,6 +110,26 @@ VERBS.NotebookEdit = VERBS.Edit;
 VERBS.Task = VERBS.Agent;
 const STATES = { done: 0, running: 1, asking: 2, refused: 3, stopped: 4 };
 
+const DONT_ASK_HINT = 'Don\'t ask mode refuses what your settings do not already allow. Choose Manual to be asked instead.';
+const ENDED_HINT = 'Claude Code stopped waiting for your OK: the dashboard restarted, or this chat\'s process ended. Write to Claude to try it again if it is still needed.';
+/**
+ * A failed call's result that says it never ran (CHATS-29, CHATS-30): Claude Code refused it before it ran (Don't ask
+ * mode, a deny rule of the settings), or its OK was never answered (the dashboard restarted while the card waited).
+ * → { why (after "Not run" on its line), hint (a sentence under it, or null) }, or null for a call that ran. Claude
+ * Code's instruction to the model after its own sentence ("IMPORTANT: You *may* …") is never shown.
+ */
+export function notRun(text) {
+  const t = String(text || '').trim();
+  if (/^Tool permission request failed\b/.test(t)) {
+    return /stream closed|AbortError/.test(t) ? { why: 'ended before you answered', hint: ENDED_HINT } : { why: 'the OK failed', hint: t.slice(0, 400) };
+  }
+  if (!/^Permission to use [\s\S]{1,300}? has been denied\b/.test(t)) return null;
+  if (/because Claude Code is running in don't ask mode/.test(t)) return { why: 'refused by Don\'t ask mode', hint: DONT_ASK_HINT };
+  const own = t.split(/\s+IMPORTANT:/)[0].trim().slice(0, 400);
+  const plain = /^Permission to use [^.]{1,300} has been denied\.?$/.test(own); // says nothing the line does not
+  return { why: /denied by your rule|covers it/.test(own) ? 'refused by your settings' : 'refused', hint: plain ? null : own };
+}
+
 /**
  * One line for a tool call: { verb, detail, mono } — "Ran" + its command, "Edited" + the file and +/- lines, …
  * `state`: done (default), running, asking (waits for the owner's OK), refused (he said no), stopped (Stop came
@@ -210,8 +230,17 @@ export function alwaysWords(ev, who = 'Claude') {
 }
 
 /** What the coding tool (`who`: "Claude", "OpenCode") asks to do, as the head of the OK card. */
-export function askTitle(tool, input = {}, who = 'Claude') {
+// The kinds of work a lead hands to another provider, in the words of src/models/kinds.json (its labels, lower case).
+const PART_KINDS = { runner: 'running and recording', coder: 'writing and reviewing code', thinker: 'hard thinking' };
+/** `label(name)`: a provider's label for its name (the card passes the page's list), else the name itself. */
+export function askTitle(tool, input = {}, who = 'Claude', label = (n) => n) {
   switch (tool) {
+    case 'mcp__hoprig-parts__hand_part': {
+      // A part handed to another provider (CHATREST-8): to whom, and what kind of work, never the tool's name.
+      const to = typeof input.provider === 'string' && input.provider ? label(input.provider) || input.provider : 'another provider';
+      const kind = Object.hasOwn(PART_KINDS, input.kind) ? PART_KINDS[input.kind] : '';
+      return `${who} wants to hand a part to ${to}${kind ? `: ${kind}` : ''}`;
+    }
     case 'Bash': return `${who} wants to run a command`;
     case 'Write': return `${who} wants to write ${fileName(input.file_path)}`;
     case 'Edit':
@@ -456,6 +485,10 @@ const MODEL_NAMES = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fa
 export const modelName = (m) => {
   if (MODEL_NAMES[m]) return MODEL_NAMES[m];
   if (!m) return 'Auto';
+  // Claude Code's own names in a subscription's menu (src/models/claude-subscription.json), in plain words (LBL-23).
+  if (m === 'opusplan') return 'Opus to plan, Sonnet to do the work';
+  const wide = /^(opus|sonnet|haiku|fable)\[1m\]$/.exec(String(m));
+  if (wide) return `${MODEL_NAMES[wide[1]]}, 1M window`;
   const id = String(m).replace(/^claude-/, '');
   const x = /^(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$/.exec(id);
   return x ? `${MODEL_NAMES[x[1]]} ${x[2]}${x[3] ? `.${x[3]}` : ''}` : id;
@@ -525,12 +558,29 @@ export function ringOf(v) {
  * overrides. → { text, said (for a screen reader) }
  */
 export function modelWords(v) {
-  const model = v && v.model ? modelName(v.model) : 'Auto';
+  const pm = planModel(v);
+  const model = pm ? modelName(pm) : v && v.model ? modelName(v.model) : 'Auto';
   const over = v && v.ultracode && toolWord(v) !== 'Claude';
   // No effort chosen: the model alone ("Auto", "Sonnet"), short enough for a phone's row; its title and name say "effort: auto".
   const effort = over ? 'Highest' : v && v.effort ? effortName(v.effort) : '';
-  return { text: effort ? `${model} · ${effort}` : model, said: `Model: ${model}, effort: ${over ? 'highest (ultracode)' : v && v.effort ? effortName(v.effort) : 'auto'}` };
+  const named = pm ? `${modelName(v.model)} (${planLine(v).replace(/^In/, 'in')})` : model;
+  return { text: effort ? `${model} · ${effort}` : model, said: `Model: ${named}, effort: ${over ? 'highest (ultracode)' : v && v.effort ? effortName(v.effort) : 'auto'}` };
 }
+
+/**
+ * The model that answers in Plan mode where Claude Code itself takes another one (CHATS-24): with the setting "haiku"
+ * it answers with Sonnet in Plan mode, with "opusplan" with Opus (Claude Code 2.1.333; seen at a stand-in provider).
+ * `mode`: the mode to ask about (default: the one the chat runs in). → the model's alias, or null
+ */
+export function planModel(v, mode = v ? modeOf(v) : null) {
+  if (!v || toolWord(v) !== 'Claude' || mode !== 'plan') return null;
+  return v.model === 'haiku' ? 'sonnet' : v.model === 'opusplan' || v.model === 'opusplan[1m]' ? 'opus' : null;
+}
+/** The words for it: "In Plan mode Claude Code answers with Sonnet", or '' where the model chosen answers. */
+export const planLine = (v, mode) => {
+  const m = planModel(v, mode);
+  return m ? `In Plan mode Claude Code answers with ${modelName(m)}` : '';
+};
 
 /** Context used, in percent: 0 to 100, never more (null when not known). Past the window it is full, and says so. */
 export function contextPercent(u) {
@@ -565,6 +615,8 @@ export function chatState(v) {
   if (!v) return { key: 'ready', text: 'Ready' };
   if (v.terminal) return { key: 'terminal', text: 'Terminal' };
   const working = v.status === 'working';
+  // A provider that refused the sign-in reached no limit: it says so (LBL-21); the card over the box says what to do.
+  if (!working && v.limit && v.limit.error === 'auth') return { key: 'limit', text: 'Sign-in refused' };
   if (!working && (v.limit || v.lastEnd === 'limit')) return { key: 'limit', text: 'Limit reached' };
   if (v.status === 'attention') return { key: 'attention', text: ASK_STATE[v.asking] || 'Needs your OK' };
   if (working) return turnRuns(v) ? { key: 'working', text: 'Working' } : { key: 'background', text: 'Working in the background' };

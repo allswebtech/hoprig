@@ -49,3 +49,11 @@ test('a fetch that brings nothing new, or a day going by, is the same item; a ne
   assert.equal(rev({}), rev({}, NOW + 21 * 3600_000));
   assert.notEqual(rev({}), rev({ behind: 3 }));
 });
+
+test('TIA-13: a repository with no git server at all is no item; with changes, one plain line says it is only here', () => {
+  assert.deepEqual(detectRepo({ repos: [repo({ name: 'shop', branch: 'main', upstream: null, fetchedAt: null, remote: false })] }, { now: NOW }), []);
+  const [it] = detectRepo({ repos: [repo({ name: 'shop', branch: 'main', upstream: null, fetchedAt: null, remote: false, dirty: 2 })] }, { now: NOW });
+  assert.deepEqual(it.facts, ['branch main', '2 changed files not committed', 'this repository is only on this computer: it has no git server']);
+  assert.equal(it.why, 'Commit the changes from the project.');
+  assert.ok(!it.acts.includes('push'));
+});

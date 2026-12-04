@@ -23,6 +23,22 @@ import { WRITING_MS, look, unchanged, writtenNow } from './growth.mjs';
 import { KEEP_DAYS, WRITTEN_WHY as WRITING_WHY, conversationFiles, trash } from './trash.mjs';
 
 export const DELETE_MAX = 50;
+
+// The words of the Hands-off route (server/handsoff.mjs) for a folder the dashboard may not open: the page calls those
+// folders by this name (Settings → Security and sign-in), never "roots".
+export const OUTSIDE_FOLDERS = 'This folder is outside the folders Hoprig may open (Settings → Security and sign-in). Pick a project inside them, or add its folder there.';
+
+/** Why a folder a request names cannot be used (insideRoots said no): no full path, no folder there, or outside. */
+export function folderRefusal(p) {
+  if (typeof p !== 'string' || !path.isAbsolute(p)) return 'Write the folder\'s full path.';
+  let there = false;
+  try {
+    there = fs.statSync(p).isDirectory();
+  } catch {
+    there = false;
+  }
+  return there ? OUTSIDE_FOLDERS : `There is no folder at ${path.normalize(p)}.`;
+}
 const TITLE_WAIT_MS = 3000; // how long a delete waits for a title answer the session owes (its line is its own)
 export { WRITING_MS };
 
@@ -169,7 +185,7 @@ export function deleteRoutes(ctx, o) {
   function check(item) {
     if (item.chat !== undefined) return;
     const dir = insideRoots(v.absPath(item.dir), o.roots());
-    if (!dir) throw bad('choose a folder inside the allowed roots');
+    if (!dir) throw bad(folderRefusal(item.dir));
     if (!isSessionId(item.id)) throw bad('that is no conversation id');
     conversationFiles(dir, item.id); // a conversation outside Claude Code's projects folder, or not plain files
   }
@@ -197,7 +213,7 @@ export function deleteRoutes(ctx, o) {
       });
     }
     const dir = insideRoots(v.absPath(item.dir), o.roots());
-    if (!dir) throw bad('choose a folder inside the allowed roots');
+    if (!dir) throw bad(folderRefusal(item.dir));
     if (!isSessionId(item.id)) throw bad('that is no conversation id');
     return o.serial(item.id, async () => {
       const open = o.openChatOf(item.id);

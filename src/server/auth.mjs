@@ -46,6 +46,7 @@ export async function verifyPassword(password, stored) {
 export const generatePassword = () => crypto.randomBytes(24).toString('base64url');
 
 export const SESSION_DAYS = 30;
+const TOUCH_EVERY_MS = 5 * 60_000;
 export const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 /**
@@ -83,13 +84,41 @@ export class SessionStore {
    * Make a new session; returns the token for the cookie. `tag` ties it to the current password (a hash of the
    * password hash), so setting a new password logs every browser out at once, even while the server runs.
    */
-  create(tag = '') {
+  create(tag = '', { name = null } = {}) {
     const token = crypto.randomBytes(32).toString('base64url');
     const t = this.now();
     for (const [h, s] of this.map) if (s.expires <= t) this.map.delete(h);
-    this.map.set(sha256(token), { created: t, expires: t + this.ttl, tag });
+    // `name`: a browser signed in by a one-time code (a phone that scanned it): listed by Settings → Phones, with an id
+    // to sign it out by and its last use. A login by the password is the person's own browser and is not listed.
+    const named = typeof name === 'string' && name ? { id: crypto.randomBytes(6).toString('hex'), name: name.slice(0, 60), lastUsed: t } : {};
+    this.map.set(sha256(token), { created: t, expires: t + this.ttl, tag, ...named });
     this.#save();
     return token;
+  }
+
+  /** The browsers signed in by a code under `tag`, newest first: { id, name, created, lastUsed }. */
+  named(tag = '') {
+    const t = this.now();
+    return [...this.map.values()].filter((s) => s.id && s.expires > t && (s.tag || '') === tag).sort((a, b) => b.created - a.created)
+      .map((s) => ({ id: s.id, name: s.name, created: s.created, lastUsed: s.lastUsed || s.created }));
+  }
+
+  /** The id of the named session `token` is, or null. */
+  idOf(token) {
+    const s = typeof token === 'string' ? this.map.get(sha256(token)) : null;
+    return (s && s.id) || null;
+  }
+
+  /** Sign out the named session `id`: → its entry as named() shows it, or null. */
+  destroyId(id) {
+    for (const [h, s] of this.map) {
+      if (s.id && s.id === id) {
+        this.map.delete(h);
+        this.#save();
+        return { id: s.id, name: s.name, created: s.created, lastUsed: s.lastUsed || s.created };
+      }
+    }
+    return null;
   }
 
   valid(token, tag = '', host = null) {
@@ -102,9 +131,23 @@ export class SessionStore {
     }
     // The host name its cookie came to (a cookie is the browser's for that name, on every port): written once per name.
     const h = hostName(host);
+    let write = false;
     if (h && !(s.hosts || []).includes(h) && (s.hosts || []).length < 8) {
       s.hosts = [...(s.hosts || []), h];
-      this.#save();
+      write = true;
+    }
+    // A named session's last use, kept in memory at once and written every few minutes (a page polls).
+    if (s.id) {
+      const t = this.now();
+      if (t - (s.lastUsed || 0) >= TOUCH_EVERY_MS) write = true;
+      s.lastUsed = t;
+    }
+    if (write) {
+      try {
+        this.#save();
+      } catch {
+        /* only a convenience: never fail a request over it */
+      }
     }
     return true;
   }

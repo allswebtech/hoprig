@@ -266,6 +266,15 @@ export function detectProject(dir) {
   return { root, deps, stacks, artifacts, files, repos: [...repos].sort() };
 }
 
+/** Each stack in the words a person uses, for the why of a skill picked by it. */
+const STACK_WORDS = {
+  code: 'this is a code project', web: 'this is a web app', 'web-ui': 'it has web pages', server: 'it runs a server',
+  mobile: 'this is a mobile app', flutter: 'this is a Flutter app', 'react-native': 'this is a React Native app',
+  electron: 'this is a desktop app made with Electron', docker: 'it uses Docker', ci: 'it has automatic checks',
+  postgres: 'it uses a Postgres database', mcp: 'it has tools for AI agents', 'multi-repo': 'it holds several repositories',
+  node: 'it uses Node.js', python: 'it uses Python', go: 'it uses Go', rust: 'it uses Rust', dart: 'it uses Dart',
+};
+
 /**
  * Does `signal` ("npm:next", "stack:web", "artifact:apk", "file:docker", "always") hold for a detected project? Returns the
  * evidence text, or null.
@@ -279,7 +288,8 @@ export function signalEvidence(project, signal) {
     const d = project.deps[kind][value];
     return d ? `${d.where} has ${value}${d.version ? ` ${d.version}` : ''}` : null;
   }
-  if (kind === 'stack') return project.stacks[value] || null;
+  // A skill picked by a stack says the stack in plain words first: "a security audit because of Flutter?" is not read.
+  if (kind === 'stack') return project.stacks[value] ? `${STACK_WORDS[value] || value} (${project.stacks[value]})` : null;
   if (kind === 'artifact') return project.artifacts[value] ? `${project.artifacts[value][0]} found${project.artifacts[value].length > 1 ? ` (+${project.artifacts[value].length - 1} more)` : ''}` : null;
   if (kind === 'file') return project.files[value] ? `${project.files[value][0]} found` : null;
   return null;

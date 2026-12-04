@@ -120,13 +120,16 @@ test('New sessions: a choice is kept when it is made, with a Saved line; no Save
   assert.equal(mark.textContent, 'Saved: new sessions start this way');
 });
 
-test('New sessions: the split-work switch says its cost in one line; titles, uploads and folders are gone from the page', async () => {
+test('SETTINGS-14: New sessions names the Lead model as the README and the chat do, its switch in sight, its cost in one line', async () => {
   const el = render('new-sessions');
   await tick();
   const words = text(el);
-  assert.match(words, /Split work across models/);
+  assert.match(words, /Lead model/);
+  assert.doesNotMatch(words, /Split work across models/);
   assert.match(words, /Hands smaller parts to other models; on a small task it costs 3 to 6 times more, so leave it off unless the work is big\./);
-  assert.doesNotMatch(words, /Lead model/);
+  const lead = all(el).find((x) => x instanceof FakeElement && x.attrs['data-key'] === 'lead');
+  assert.ok(lead, 'the Lead model switch');
+  for (let p = lead.parentNode; p; p = p.parentNode) assert.notEqual(p.tag, 'details', 'the switch is on its own row, not inside a fold');
   for (const gone of [/Session names/, /short title/, /Files you attach/, /Largest file/, /Folder name/, /Folders \(one full path/, /Advanced/]) assert.doesNotMatch(words, gone);
   assert.match(words, /Security and sign-in → Folders Hoprig may open/, 'one line says where the folders went');
   assert.match(words, /Bypass permissions|Allow bypass permissions/, 'Bypass keeps its own card and acknowledgement');
@@ -164,12 +167,15 @@ test('Security: the folders Hoprig may open, with the reach choice, and Log out,
   assert.match(words, /Sessions, Tia and automations always stay inside these folders; the choice below is only for Files and the editor\./);
   assert.match(words, /Only these folders/);
   assert.match(words, /Every folder my user can open/);
-  assert.match(words, /Log out on this device/);
+  assert.match(words, /Sign out on this device/, 'LBL-48: the words of the sign-in page');
+  assert.doesNotMatch(words, /Log out/);
+  const src = fs.readFileSync(new URL('../../web/settings.js', import.meta.url), 'utf8');
+  assert.match(src, /confirmSheet\(\{ title: 'Sign out on this device\?', ok: 'Sign out' \}\)/, 'LBL-48: the question and its button');
   assert.ok(all(el).some((x) => x instanceof FakeElement && x.attrs.id === 'folders') || all(el).some((x) => x.attrs && x.attrs.id === 'folders'), 'the part ?show=folders opens');
   const area = all(el).find((x) => x instanceof FakeElement && x.tag === 'textarea' && String(x.value || x.attrs.value).includes('/work/one'));
   assert.ok(area, 'the allowed folders, as server.roots holds them');
   // On another computer's settings, no Log out (it is this device's).
-  assert.doesNotMatch(text(render('security', { here: false })), /Log out on this device/);
+  assert.doesNotMatch(text(render('security', { here: false })), /Sign out on this device/);
 });
 
 test('Notifications: one list of what to be told, one Save, no push format, the page keeps an old format', async () => {
@@ -202,6 +208,30 @@ test('Notifications: one list of what to be told, one Save, no push format, the 
   assert.deepEqual(updates.body, { notify: false }, 'the same key Settings → Updates keeps');
 });
 
+test('TIA-22: a number the field does not take stops the Save with its sentence, never Saved', async () => {
+  const el = render('notifications');
+  await tick();
+  const num = all(el).find((x) => x instanceof FakeElement && x.tag === 'input' && x.className.includes('wk-tell-num'));
+  const save = all(el).find((x) => x instanceof FakeElement && x.tag === 'button' && text(x) === 'Save');
+  const bar = save.parentNode;
+  const said = () => all(bar).filter((x) => x instanceof FakeElement && /form-error|saved-mark/.test(x.className)).map((x) => x.textContent || '').join(' ');
+  for (const bad of ['0', '', '2.5']) {
+    calls.length = 0;
+    num.listeners.input({ target: { value: bad } });
+    await save.listeners.click({});
+    await tick();
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 0, `nothing sent for "${bad}"`);
+    assert.match(said(), /Waits for your answer after: from 1 to 1440 minutes\./);
+    assert.doesNotMatch(said(), /Saved/);
+  }
+  num.listeners.input({ target: { value: '30' } });
+  await save.listeners.click({});
+  await tick();
+  const posted = calls.find((c) => c.path === '/api/settings' && c.method === 'POST');
+  assert.equal(posted.body.server.notify.work.waitsMinutes, 30);
+  assert.match(said(), /Saved/);
+});
+
 test('old settings still read: no title, upload or push-format choice is shown, yet the computer still honours them', async () => {
   const { cleanNotify } = await import('../../src/server/notify.mjs');
   assert.equal(cleanNotify({ url: 'https://ntfy.example.invalid/t', format: 'json' }).format, 'json');
@@ -215,4 +245,25 @@ test('old settings still read: no title, upload or push-format choice is shown, 
   assert.match(src('src/server/server.mjs'), /b\.sessionTitles/, 'the old key is still accepted');
   const pages = ['sessiondefaults.js', 'settings.js'].map((f) => src(`web/${f}`)).join('\n');
   assert.doesNotMatch(pages, /sessionTitles|uploadsDir|uploadMaxMB/, 'the pages no longer draw them');
+});
+
+test('SETTINGS-6: New sessions, Hands-off and Tia each have an icon of their own in the Settings list', () => {
+  const iconOf = (f, id) => new RegExp(`id: '${id}', title: [^,]+, icon: '([a-zA-Z]+)'`).exec(fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8'))[1];
+  const icons = [iconOf('sessiondefaults.js', 'new-sessions'), iconOf('handsoffsettings.js', 'handsoff'), iconOf('tia.js', 'tia')];
+  assert.equal(new Set(icons).size, 3, icons.join(' '));
+});
+
+test('LBL-50: Quick messages and Voice typing are on New sessions, not on Appearance; an old link to them follows', () => {
+  const look = text(render('appearance'));
+  for (const gone of ['Quick messages', 'Voice typing']) assert.doesNotMatch(look, new RegExp(gone), `${gone} is no look`);
+  const el = render('new-sessions');
+  const words = text(el);
+  assert.match(words, /Quick messages/);
+  assert.ok(pressed(el, 'Save quick messages'), 'the one Save of the page says what it saves');
+  assert.match(words, /Voice typing/);
+  for (const id of ['quick', 'voice-typing']) assert.ok(all(el).some((x) => x instanceof FakeElement && x.attrs.id === id), `the part ?show=${id} opens`);
+  const pages = ['new-sessions', 'notifications', 'appearance', 'security'].map((id) => ({ id }));
+  assert.equal(chooseSettingsPage(pages, 'appearance', 'voice-typing').chosen.id, 'new-sessions', 'the microphone\'s link');
+  assert.equal(chooseSettingsPage(pages, 'appearance', 'quick').chosen.id, 'new-sessions');
+  assert.equal(chooseSettingsPage(pages, 'appearance', 'code-editor').chosen.id, 'appearance');
 });

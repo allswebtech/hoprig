@@ -7,12 +7,42 @@
 // when it changes), so a dashboard that ended without its own stop (a crash, a kill) knows it too.
 import { getAutoSwitch, nextProfile, unavailableProfiles } from '../autoswitch.mjs';
 import { WHY, outWhy, promptOf } from './automove.mjs';
+import { noteChat } from '../movelog.mjs';
 import { autoMove } from '../router/back.mjs';
 import { routerSessions } from '../routerstate.mjs';
 
 export const RESTART_GAP_MS = 2000; // between two chats carried on after one restart: never all in the same second
 const AGAIN_MS = 60_000; // a second restart within this time of a carry sends nothing again
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * The events of a conversation read back after a restart that cut its last turn: what Claude Code wrote down for that
+ * cut reads as the person's Stop (a stopped result, then "Stopped."). Its calls are marked `restart` (the page says
+ * "ended by the dashboard's restart") and the "Stopped." of that turn goes: nobody pressed Stop (HANDSOFF-18). An
+ * earlier turn is left as it is. → the new list, or null when the last turn has nothing of it.
+ */
+export function restartCut(events) {
+  let from = 0;
+  for (let i = events.length - 1; i >= 0; i--) if (events[i].kind === 'user' && !events[i].agent) { from = i + 1; break; }
+  let changed = false;
+  const out = events.slice(0, from);
+  for (const e of events.slice(from)) {
+    if (e.kind === 'tool-result' && e.stopped && !e.restart) {
+      out.push({ ...e, restart: true });
+      changed = true;
+    } else if (e.kind === 'notice' && !e.agent && e.text === 'Stopped.') changed = true;
+    else out.push(e);
+  }
+  return changed ? out : null;
+}
+
+/** Chat `c`, its conversation read back after a restart that cut its turn: the cut said as the restart's (restartCut). */
+export function markRestartCut(c) {
+  const events = restartCut(c.events || []);
+  if (!events) return;
+  c.reset(events, c.base);
+  c.emit?.('change');
+}
 
 /** What chat `c` does now, for its record: null at rest (or stopped by the person), else { turn, asked, work }. */
 export function workingNow(c) {
@@ -62,11 +92,13 @@ export function restartPrompt(was) {
  */
 export async function carryAfterRestart(c, was, o, hh = null) {
   if (c.loading) await c.loading.catch(() => {}); // the conversation's read first: it starts the page over
+  if (was && was.turn) markRestartCut(c); // a call the restart cut is not said as stopped by the person
   if (c.closed || c.busy() || c.moving || c.handStop) {
     c.restartOwed = false; // the person wrote meanwhile (his message carries it on) or pressed Stop
     return false;
   }
   c.moving = true;
+  const before = c.profile; // the record of moves says from which provider it went on (src/movelog.mjs)
   try {
     // Said, and kept as carried, only now at the send: a chat whose turn never came still shows nothing and keeps its work.
     c.restartOwed = false;
@@ -100,6 +132,7 @@ export async function carryAfterRestart(c, was, o, hh = null) {
     c.push({ kind: 'notice', level: 'info', text: `The dashboard restarted at ${at}. Carrying on${under}.` });
     c.emit?.('record');
     await o.send(c, restartPrompt(was));
+    noteChat({ chat: c.id, from: before, to: c.profile, cause: 'restart', carried: true, sentence: 'restart' });
     return true;
   } catch (e) {
     c.push({ kind: 'notice', level: 'warning', text: `Could not carry on after the restart: ${String((e && e.message) || 'the coding tool did not start').replace(/\s+/g, ' ').slice(0, 160)}.` });

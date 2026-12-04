@@ -48,10 +48,10 @@ export function cleanNotify(v) {
     try {
       u = new URL(String(v.url));
     } catch {
-      throw new Error('the notification URL is not a valid URL');
+      throw new Error('the push address is not an address (it starts with https://)');
     }
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('the notification URL must start with https:// or http://');
-    if (String(v.url).length > 500) throw new Error('the notification URL is too long');
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('the push address must start with https:// or http://');
+    if (String(v.url).length > 500) throw new Error('the push address is too long');
     out.url = u.toString();
   }
   if (v.format !== undefined && v.format !== '' && v.format !== 'auto') {
@@ -171,7 +171,9 @@ export async function sendNotification(cfg, ev, { fetchImpl = fetch, timeoutMs =
     }
     return { sent: true, status: r.status };
   } catch (e) {
-    const why = e.name === 'TimeoutError' ? 'timed out' : e.message;
+    // The page says this after "Not delivered:"; the words of the code (fetch failed) stay out of it.
+    const why = e.name === 'TimeoutError' ? 'timed out' : e.message !== 'fetch failed' ? e.message
+      : /CERT|SSL|TLS/i.test(String(e.cause && e.cause.code)) ? 'the address answered, but its certificate is not valid' : 'nothing answered at that address';
     log(`notify: ${ev.status} for ${ev.session}: ${why}`);
     return { sent: false, error: why };
   }

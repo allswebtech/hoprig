@@ -8,6 +8,7 @@
 // and board.gateways[]: { name, users } (the gateway a session's provider goes through, for "Restart the gateway"),
 // and board.providers[]: { name, checkable, check: { at, gaps: [{ name, mend }] } } (the provider check's last result).
 
+import { SHIPPED } from '../../addons/gateways.mjs';
 import { REASONS } from '../../providers/table.mjs';
 import { act, makeItem } from '../item.mjs';
 import { cut, ms, openHref, openLabel, providerName, span, subjectOf } from './util.mjs';
@@ -36,6 +37,8 @@ export function refusedName(text) {
 // What the owner reads first: why it stopped and what the step does.
 const WHY = {
   auth: 'Sign in again on the Providers page, then continue the session.',
+  // The gateway's own account for the provider: mended in the gateway (its page names the way), never by Hoprig's sign-in.
+  account: "Connect that account again in the gateway's own dashboard, then continue.",
   // At most 80 characters: an item that is too big has its reason cut to that first (item.mjs fit).
   model: 'Add a combo of this name at the gateway, or choose a model the endpoint lists.',
   input: 'Continue without that input, or with another model.',
@@ -44,6 +47,16 @@ const WHY = {
   server: 'Continue the session when the provider answers again.',
   'provider-error': 'Read its words in the session.',
 };
+
+// The page of a gateway that has one in the dashboard (the one Hoprig sets up): { href, label }, else null.
+const gatewayPage = (g) => {
+  const d = g && SHIPPED.find((x) => x.id === g.name);
+  return d ? { href: `#/providers/${d.id}`, label: `Open ${d.title}` } : null;
+};
+// A refused sign-in in front of such a gateway whose words do not say whose: Claude Code's chat and terminal write only
+// "Not logged in · Please run /login" (2.1.333), for the gateway's own account refused by the provider as for Hoprig's
+// key refused by the gateway. Only the gateway's "Invalid API key" names Hoprig's key (a sign-in of Hoprig's own).
+const unsure = (x, page) => !!page && x.reason === 'auth' && !/invalid api key/i.test(String(x.text || ''));
 
 // The reason of a model-name item from the check's gap: its whole line when it fits (an item's reason is cut at 160
 // characters), else the combo and where the MODELS line is, with the switch it needs while that is off.
@@ -72,12 +85,13 @@ export function detectProviderStop(board, { now = Date.now() } = {}) {
     // Who stopped and why, and the tool's own words for the first stop. Shorter versions are tried in turn (the words,
     // the labels, how many are named) until the item fits its size (item.mjs ITEM_BYTES) with its reason whole: the
     // fitting there would cut the reason first, and the reason is the step the owner needs.
+    const page = gatewayPage(gateway);
     const factsOf = (says, label, shown, provider) => {
       const facts = [];
       stops.slice(0, shown).forEach((x, i) => {
         const who = x.who ? (x.who.label ? `agent "${cut(x.who.label, label)}"` : `agent ${x.who.id}`) : x.either ? 'the session, or an agent in it,' : 'the session';
         const at = ms(x.at);
-        facts.push(`${who} stopped: ${REASONS[x.reason]?.words || 'a provider error'}${at != null ? `, ${span(now - at)} ago` : ''}`);
+        facts.push(`${who} stopped: ${unsure(x, page) ? `${page.label.slice(5)} refused the request` : REASONS[x.reason]?.words || 'a provider error'}${at != null ? `, ${span(now - at)} ago` : ''}`);
         if (i === 0 && x.text && says) facts.push(`it says: ${cut(x.text, says)}`);
       });
       if (stops.length > shown) facts.push(`${stops.length - shown} more agent${stops.length > shown + 1 ? 's' : ''} stopped too`);
@@ -101,11 +115,16 @@ export function detectProviderStop(board, { now = Date.now() } = {}) {
     // One step, an act the product has; the session can always be opened from its own page.
     const step = REASONS[first.reason]?.step;
     let acts = [openSession];
-    if (step === 'signin') acts = [act('open', { href: '#/providers', label: 'Open Providers to sign in' })];
+    if (unsure(first, page)) acts = [act('open', page), openSession];
+    else if (step === 'signin') acts = [act('open', { href: '#/providers', label: 'Open Providers to sign in' })];
+    // The gateway Hoprig sets up has a page of its own, where its accounts are; any other gateway has its own dashboard.
+    else if (step === 'account' && gatewayPage(gateway)) acts = [act('open', gatewayPage(gateway)), openSession];
     else if (step === 'name' && s.outside) acts = prov ? [act('open', { href: `#/providers/${encodeURIComponent(provName)}`, label: 'Check this provider' })] : [openSession];
     else if (step === 'name') acts = [openSession, prov?.checkable ? act('open', { href: `#/providers/${encodeURIComponent(provName)}`, label: 'Check this provider' }) : act('open', { href: '#/providers', label: 'See this provider' })];
     else if (step === 'gateway' && gateway) acts = ['restart-gateway', openSession];
-    const why = first.reason === 'no-answer' && !gateway ? 'The endpoint did not answer; continue the session when it answers again.'
+    const why = unsure(first, page) ? `${page.label.slice(5)} refused it: its account for the provider or Hoprig's key for it. Test the accounts on its page.`
+      : first.reason === 'account' && gatewayPage(gateway) ? `Connect that account again on the ${gatewayPage(gateway).label.slice(5)} page, then continue the session.`
+      : first.reason === 'no-answer' && !gateway ? 'The endpoint did not answer; continue the session when it answers again.'
       : first.reason === 'model' && gap ? mendWhy(gap)
         : first.reason === 'model' && s.outside ? 'Which provider ran it is not known here: check the providers it may use.'
           : first.reason === 'model' && prov?.checkable ? 'Check this provider: it finds each name the endpoint refuses and the line that mends it.' : WHY[first.reason] || WHY['provider-error'];

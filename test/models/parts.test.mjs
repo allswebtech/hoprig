@@ -124,6 +124,7 @@ test('the card is readable in the rail and below it: rows wrap, carry their full
   assert.match(fs.readFileSync(path.join(WEB, 'chat', 'page.js'), 'utf8'), /parts: \(\) => partsSheet\(A\)/);
   // The chat says Lead is on or off, with its line, and turns it from the chip.
   const composer = fs.readFileSync(path.join(WEB, 'chat', 'composer.js'), 'utf8');
-  assert.match(composer, /api\(`\$\{o\.A\}\/settings`, \{ lead: !v\.lead \}\)/);
+  assert.match(composer, /async function toggleLead\(on = !v\.lead\)/); // the chip turns it over; the menu's switch says the state it wants
+  assert.match(composer, /api\(`\$\{o\.A\}\/settings`, \{ lead: on \}\)/);
   assert.match(composer, /fill\(leadWord, v\.lead \? 'on' : 'off'\)/);
 });

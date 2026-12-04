@@ -45,6 +45,17 @@ if (mode === 'nolink') {
       w('\x1b[2G\x1b[38;5;210mInvalid code. Please make sure the full code was copied\x1b[39m\r\n');
       return;
     }
+    // What Claude Code 2.1.333 prints (seen on Linux with a made-up code): a code it finds not whole, after which it
+    // waits for the code again; and a sign-in service it cannot reach, after which it offers only a new sign-in.
+    if (code.startsWith('partial')) {
+      w("\x1b[2G\x1b[38;5;210m✘ That doesn't look like the full code. Copy all of it, including the # in the middle.\x1b[39m\r\n");
+      return;
+    }
+    if (code.startsWith('offline')) {
+      w('\x1b[2G✽ Finishing sign-i … \x1b[38;5;210m✘ OAuth error: Couldn\'t get an answer from the sign-in service (ECONNREFUSED). Check that the proxy set in https_proxy allows connections to platform.claude.com, then try again.\x1b[39m\r\n');
+      w('\x1b[2GPress Enter to retry\r\n');
+      return;
+    }
     if (code.startsWith('expired')) {
       w('\x1b[2GOAuth error: Request failed with status code 400\r\n');
       return;

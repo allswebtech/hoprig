@@ -15,9 +15,8 @@ import { api, applyPageTheme, btn, confirmSheet, fill, h, link, machine, prefs, 
 import { registerPage, registerSettingsPage, registeredSettingsPages } from './registry.js';
 import { field, fold, info, openLabel, panel, saveBar, savedMark, toggle } from './shell.js';
 import { pageNotify, store } from './store.js';
-import { deskStyle, desktopSettings, reachRow } from './desktop/index.js';
+import { WIDE, deskStyle, desktopSettings, reachRow } from './desktop/index.js';
 import { editorPanel } from './editor/index.js';
-import { voicePanel } from './voice.js';
 import { workTellParts } from './worktell.js';
 import { partOf, showPart } from './showpart.js';
 
@@ -62,7 +61,7 @@ function notifyPage({ settings: s }) {
     newVersionRow.classList.remove('hidden');
   }, () => {}); // an older computer: no such line
   return [
-    panel({ icon: 'bell', title: 'On this device', desc: 'While this page is open. Kept on this device only.' },
+    panel({ icon: 'bell', title: 'On this device', desc: 'While this page is open. Saved on this device only.' },
       toggle('Sound', pageNotify.sound, (v) => prefs.set('notify.sound', v), 'A short tone when a session starts waiting for you.'),
       toggle('Vibrate', pageNotify.vibrate, (v) => prefs.set('notify.vibrate', v), 'Phones only.'),
       browserLine, browserBtn),
@@ -95,6 +94,7 @@ function notifyPage({ settings: s }) {
           },
         }),
         saveBar('Save', async () => {
+          tell.check(); // a number under More that its field does not take: its sentence, nothing saved
           await api('/api/settings', {
             server: { notify: st.url ? { url: st.url, events: st.events, ...(st.format !== 'auto' ? { format: st.format } : {}), ...(Object.keys(st.work).length ? { work: st.work } : {}) } : null, publicUrl: st.publicUrl },
           });
@@ -128,7 +128,15 @@ function lookPanel() {
     return el;
   };
   const size = h('span.fontsize');
-  const paintSize = () => (size.textContent = `${termFont()} px`);
+  const smaller = btn('icon secondary', { icon: 'minus', title: 'Smaller', onclick: () => step(-1) });
+  const larger = btn('icon secondary', { icon: 'plus', title: 'Larger', onclick: () => step(1) });
+  // At an end its button is greyed: nothing is smaller than 9 px or larger than 22 px.
+  const paintSize = () => {
+    const n = termFont();
+    size.textContent = `${n} px`;
+    smaller.disabled = n <= 9;
+    larger.disabled = n >= 22;
+  };
   paintSize();
   const step = (d) => {
     prefs.set('term.font', Math.min(22, Math.max(9, termFont() + d)));
@@ -141,26 +149,7 @@ function lookPanel() {
   return panel({ icon: 'sun', title: 'Colours and text size', desc: 'Saved on this device only.' },
     group('Page colours', seg('page.theme', 'system', [['system', 'System', 'refresh'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']], applyPageTheme), 'System follows your phone or computer setting.'),
     group('Terminal colours', seg('term.theme', 'dark', [['dark', 'Dark', 'moon'], ['light', 'Light', 'sun'], ['system', 'System', 'refresh']]), 'Coding tools are drawn for a dark terminal, so dark reads best.'),
-    group('Terminal text size', h('div.stepper-inline', btn('icon secondary', { icon: 'minus', title: 'Smaller', onclick: () => step(-1) }), size, btn('icon secondary', { icon: 'plus', title: 'Larger', onclick: () => step(1) })), 'Smaller text fits more on a phone screen.'));
-}
-
-function quickPanel(actions) {
-  const rows = actions.map((a) => ({ ...a }));
-  const list = h('div.qlist');
-  const paint = () =>
-    fill(list, rows.length ? rows.map((r, i) =>
-      h('div.qrow',
-        h('input.field.qlabel', { value: r.label, placeholder: 'Button text', maxlength: 24, 'aria-label': 'Button text', oninput: (e) => (r.label = e.target.value) }),
-        h('input.field.qtext', { value: r.text, placeholder: 'Message it sends', maxlength: 500, 'aria-label': 'Message it sends', oninput: (e) => (r.text = e.target.value) }),
-        btn('icon ghost', { icon: 'up', title: 'Move up', disabled: i === 0, onclick: () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; paint(); } }),
-        btn('icon ghost', { icon: 'trash', title: 'Remove', onclick: () => { rows.splice(i, 1); paint(); } })))
-      : h('p.muted', 'No quick messages.'));
-  paint();
-  return panel({ id: 'quick', icon: 'send', title: 'Quick messages', desc: 'Buttons above the message box that send a message with one tap, like "continue" or "/compact".' },
-    list,
-    h('div.savebar',
-      btn('secondary', { icon: 'plus', label: 'Add', onclick: () => { rows.push({ label: '', text: '' }); paint(); } }),
-      saveBar('Save', () => api('/api/settings', { server: { quickActions: rows.filter((r) => r.label.trim() || r.text.trim()) } }).then(() => store.refresh()))));
+    group('Terminal text size', h('div.stepper-inline', smaller, size, larger), 'Smaller text fits more on a phone screen.'));
 }
 
 function terminalsPanel(b) {
@@ -254,14 +243,14 @@ function foldersPanel(settings) {
     reachRow(settings));
 }
 
-/** Leaving this device (the one place of Log out). */
+/** Leaving this device (the one place of Sign out). */
 function thisDevicePanel() {
   return panel({ id: 'this-device', icon: 'logout', title: 'This device' },
     h('div.savebar', btn('secondary', {
       icon: 'logout',
-      label: 'Log out on this device',
+      label: 'Sign out on this device',
       onclick: async () => {
-        if (await confirmSheet({ title: 'Log out on this device?', ok: 'Log out' })) {
+        if (await confirmSheet({ title: 'Sign out on this device?', ok: 'Sign out' })) {
           await api('/api/logout', {}).catch(() => {});
           location.href = url('/login');
         }
@@ -269,9 +258,28 @@ function thisDevicePanel() {
     })));
 }
 
+/**
+ * "Who can get in" besides the password: phones, other computers' dashboards and Work tokens, each with its count and
+ * a link to the list where one is signed out or revoked. Links only: the lists themselves stay where they are.
+ */
+function whoCanGetInPanel() {
+  const row = (title, href, read, words) => {
+    const sub = h('span.row-sub', '');
+    read().then((n) => (sub.textContent = words(n)), () => (sub.textContent = 'Not read now: open the list'));
+    return h('a.row', { href }, h('span.row-main', h('span.row-title', title), sub), h('span.row-end', icon('chevronRight', { size: 18 })));
+  };
+  const count = (path, key) => () => api(path).then((d) => (Array.isArray(d[key]) ? d[key].length : 0));
+  return panel({ id: 'who-can-get-in', icon: 'user', title: 'Who can get in', desc: 'Besides the password. Each opens the list where one is signed out or revoked.' },
+    h('div.rows',
+      row('Phones', '#/settings/phones', count('/api/devices', 'devices'), (n) => (n ? `${n} signed in` : 'None signed in')),
+      row('Other computers', '#/computers/add?show=who-may-control', count('/api/tokens', 'tokens'), (n) => (n ? `${n} may see and drive the sessions here` : 'None')),
+      row('Work tokens', '#/work/tasks?show=work-access', count('/api/work/access', 'tokens'), (n) => (n ? `${n} program${n === 1 ? '' : 's'} may add tasks` : 'None'))));
+}
+
 function securityPage(ctx) {
   return [
     ctx.here ? passwordPanel() : h('p.banner.muted', icon('lock', { size: 18 }), h('span', `The password of ${openLabel()} is changed on that computer.`)),
+    ctx.here ? whoCanGetInPanel() : null,
     foldersPanel(ctx.settings),
     ctx.here ? thisDevicePanel() : null,
     fold('settings-security', 'Advanced', networkPanel(ctx.settings)),
@@ -284,9 +292,13 @@ export const securitySummary = ({ settings: s, here }) => (here ? 'Password · f
 registerSettingsPage({ id: 'notifications', title: 'Notifications', icon: 'bell', order: 20, desc: 'Get told when a session needs you, so you do not have to keep looking.', summary: notifySummary, render: notifyPage });
 registerSettingsPage({
   id: 'appearance', title: 'Appearance', icon: 'sun', order: 30, desc: 'How Hoprig looks and types on this device.', summary: lookSummary,
-  render: ({ settings: s }) => [lookPanel(), editorPanel(), desktopSettings(), voicePanel(), quickPanel(s.server.quickActions), fold('settings-appearance', 'Advanced', terminalsPanel(s.backend))],
+  // The Desktop card is for a screen of at least 1024 x 600: on a smaller one it is folded away (Desktop settings
+  // and ?show=desktop still open it).
+  render: ({ settings: s }) => [lookPanel(), editorPanel(),
+    matchMedia(WIDE).matches ? desktopSettings() : fold('settings-desktop', 'Desktop, for a screen at least 1024 × 600', desktopSettings()),
+    fold('settings-appearance', 'Advanced', terminalsPanel(s.backend))],
 });
-registerSettingsPage({ id: 'security', title: 'Security and sign-in', icon: 'lock', order: 40, desc: 'The password, the folders Hoprig may open, and where this page can be reached from.', summary: securitySummary, render: securityPage });
+registerSettingsPage({ id: 'security', title: 'Security and sign-in', icon: 'lock', order: 40, desc: 'The password, who can get in, the folders Hoprig may open, and where this page can be reached from.', summary: securitySummary, render: securityPage });
 
 // ======================= the Settings page =======================
 
@@ -304,7 +316,7 @@ export const MOVED_OUT = Object.freeze({ work: '#/work/tasks' });
 const MOVED_OUT_PART = Object.freeze({ work: 'work-place' });
 export const movedOutHref = (sub, query) => `${MOVED_OUT[sub]}?show=${partOf(query) || MOVED_OUT_PART[sub]}`;
 /** Parts that moved to another page: `<page>?show=<part>` opens the page and part named here. */
-export const MOVED_PARTS = Object.freeze({ 'new-sessions': { folders: 'security' }, about: { 'this-device': 'security' } });
+export const MOVED_PARTS = Object.freeze({ 'new-sessions': { folders: 'security' }, about: { 'this-device': 'security' }, appearance: { 'voice-typing': 'new-sessions', quick: 'new-sessions' } });
 
 /**
  * The page an address names: its own id or one of its other names, else the first page. `missing`: the address
@@ -318,6 +330,13 @@ export function chooseSettingsPage(pages, sub, part = null) {
   const page = pages.find((p) => p.id === id) || null;
   return { chosen: page || pages[0], missing: !!sub && !page };
 }
+
+/**
+ * A page that is there but not shown for this computer (Runs as root on a dashboard not run as root): it is said as
+ * that, never as a page that does not exist. `shown`: the pages listed here; `all`: every page registered.
+ */
+export const notHereOf = (shown, all, sub) => (sub && !shown.some((p) => p.id === sub) && all.find((p) => p.id === sub)) || null;
+export const notHereText = (p) => (p.id === 'root' ? 'Hoprig does not run as root on this computer: nothing to set here.' : `${p.title} is not offered for this computer.`);
 
 /** The part to open for an address: the one it names, else the card a moved page became. */
 export const partFor = (sub, part, pages) => part || (!pages.some((p) => p.id === sub) && Object.hasOwn(MOVED_PART, sub) ? MOVED_PART[sub] : null);
@@ -361,13 +380,24 @@ function viewSettings({ frame, sub, query }) {
   const onSaved = () => summarize();
   window.addEventListener('saved', onSaved);
 
+  let retry = null;
   async function load() {
+    clearTimeout(retry);
     let settings;
     let state;
     try {
       [settings, state] = await Promise.all([api('/api/settings'), api('/api/state')]);
     } catch (e) {
-      fill(pane, h('div.empty', icon('alert', { size: 32 }), h('p', e.message), btn('secondary', { label: 'Try again', icon: 'refresh', onclick: load })));
+      if (!alive) return;
+      // Said where a phone looks (the list at #/settings, the page at #/settings/<page>), and asked again by itself
+      // every few seconds, so the settings come back once the computer answers.
+      const box = h('div.empty', icon('alert', { size: 32 }), h('p', e.message), btn('secondary', { label: 'Try again', icon: 'refresh', onclick: load }));
+      if (sub) fill(pane, box);
+      else {
+        fill(list, box);
+        fill(pane);
+      }
+      retry = setTimeout(load, 3000);
       return;
     }
     if (!alive) return;
@@ -399,6 +429,11 @@ function viewSettings({ frame, sub, query }) {
         h('span.row-main', h('span.row-title', p.title, p.tag ? h('span.badge.soft.tag', p.tag) : null), line),
         h('span.row-end', icon('chevronRight', { size: 18 })));
     })), settingsFoot(ctx));
+    const notHere = missing ? notHereOf(pages, registeredSettingsPages(), sub) : null;
+    if (notHere) {
+      return fill(pane, h('div.empty', icon('info', { size: 32 }), h('p', notHereText(notHere)),
+        h('a.btn.secondary', { href: link('#/settings') }, 'See all settings')));
+    }
     if (missing) {
       return fill(pane, h('div.empty', icon('alert', { size: 32 }), h('p', 'This settings page does not exist.'),
         h('a.btn.secondary', { href: link('#/settings') }, 'See all settings')));
@@ -419,6 +454,7 @@ function viewSettings({ frame, sub, query }) {
   load();
   return () => {
     alive = false;
+    clearTimeout(retry);
     window.removeEventListener('saved', onSaved);
   };
 }

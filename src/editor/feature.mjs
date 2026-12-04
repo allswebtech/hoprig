@@ -13,12 +13,13 @@
 //   POST /api/code/delete { root, path, confirm }     confirm must be true
 //   GET  /api/code/search?root&q&regex&case&word&include&exclude   { engine, matches, truncated, timedOut }
 //   GET  /api/code/files?root                       every file, for quick open: { files, truncated }
-//   GET  /api/code/git/status?root                    { repo, branch, upstream, ahead, behind, staged, changes, untracked, conflicts }
+//   GET  /api/code/git/status?root                    { repo, branch, upstream, ahead, behind, staged, changes, untracked, conflicts, merging, remotes }
 //   GET  /api/code/git/diff?root&path&staged          the two sides of a file for the diff editor
 //   POST /api/code/git/stage | unstage { root, paths }
 //   POST /api/code/git/discard { root, paths, confirm }   tracked files back to their staged state, new files deleted
 //   POST /api/code/git/commit { root, message, amend? }
-//   GET  /api/code/git/log?root&n&path                the newest commits
+//   POST /api/code/git/merge-abort { root, confirm }  stop the merge that is going on (git merge --abort)
+//   GET  /api/code/git/log?root&n&path                the newest commits, each with its whole message
 //   GET  /api/code/git/branches?root                  the branches (read only)
 //
 // Who may: the owner's login, or another computer's token through the relay (the same owner looking at this
@@ -28,7 +29,7 @@ import { stateDir } from '../paths.mjs';
 import { reachRoots } from '../server/folders.mjs';
 import { cleanupVscode } from './cleanup.mjs';
 import { MAX_BYTES, create, readFile, remove, rename, tree, versions, writeFile } from './files.mjs';
-import { commit, diffSides, discard, gitBranches, gitLog, gitStatus, stage, unstage } from './git.mjs';
+import { commit, diffSides, discard, gitBranches, gitLog, gitStatus, mergeAbort, stage, unstage } from './git.mjs';
 import { fail } from './paths.mjs';
 import { listFiles, search } from './search.mjs';
 
@@ -98,6 +99,7 @@ export function editorFeature(sctx, opts = {}) {
     ['POST', /^\/api\/code\/git\/unstage$/, post((b) => unstage(b.root, b.paths, roots()))],
     ['POST', /^\/api\/code\/git\/discard$/, post((b) => discard(b.root, b.paths, b.confirm, roots()))],
     ['POST', /^\/api\/code\/git\/commit$/, post((b) => commit(b.root, b.message, b.amend, roots()))],
+    ['POST', /^\/api\/code\/git\/merge-abort$/, post((b) => mergeAbort(b.root, b.confirm, roots()))],
     ['GET', /^\/api\/code\/git\/log$/, get((q) => gitLog(q.get('root'), q.get('n'), q.get('path'), roots()))],
     ['GET', /^\/api\/code\/git\/branches$/, get((q) => gitBranches(q.get('root'), roots()))],
   ];

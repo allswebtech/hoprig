@@ -107,6 +107,7 @@ async function scanCmd(o, ui, write) {
       const u = unsafeWords(x);
       if (u) ui.line('warn', u);
     }
+    if (p.git === false) ui.out('  not a git repository: apply copies all of its files into the project as they are');
     if (p.ai.length) ui.out(`  AI tools' files: ${p.ai.join(', ')}`);
     if (p.neighbours.length) ui.out(`  beside it: ${p.neighbours.join(', ')}`);
     if (p.privates) ui.out(`  ${plural(p.privates, 'private folder')} (not looked into; it travels whole)`);

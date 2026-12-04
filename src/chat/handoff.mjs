@@ -18,6 +18,7 @@ import { matchRuns, queue } from '../server/deck.mjs';
 import { parentLookup, procParent } from '../server/platform.mjs';
 import * as v from '../server/validate.mjs';
 import { handedChats } from './handed.mjs';
+import { chatSwitch } from './handsoff.mjs';
 import { isMarkedHers } from '../hermark.mjs';
 import { runsDir } from '../paths.mjs';
 import { noteTaken } from '../automation/taken.mjs';
@@ -105,6 +106,16 @@ export function handoffRoutes(ctx, o) {
   // opening in. A second request for the same conversation (a double tap, two tabs) waits for that one and opens in
   // the same terminal, never a second process and never a 404 in the window before the new terminal's record is seen.
   const openingTerminal = new Map();
+  // The terminals Continue in Terminal opened, by name → { id (the chat), termId }: a terminal whose coding tool ended
+  // there (its start failed, its trust question was told No) offers the way back to that chat. The terminal's own id
+  // decides, so a later session that takes the same name is not taken for it. Kept in memory: the last 100.
+  const openedFrom = new Map();
+  async function noteOpened(name, id) {
+    const term = (await ctx.backend.list().catch(() => [])).find((x) => x.session === name);
+    openedFrom.delete(name);
+    openedFrom.set(name, { id, termId: term ? term.id : null });
+    if (openedFrom.size > 100) openedFrom.delete(openedFrom.keys().next().value);
+  }
   /** Continue here: the terminal that runs chat `c`'s conversation stops (ended, or left a plain shell); the chat goes on. */
   async function take(c) {
     const tool = c.engine.id;
@@ -165,6 +176,16 @@ export function handoffRoutes(ctx, o) {
     return { ok: true };
   }
   return [
+    // The chat terminal session `session` was opened from, while that chat is open and the terminal is the same one:
+    // → { id } (null: none). Read only.
+    ['GET', /^\/api\/chats\/handed$/, async (req, m, q) => {
+      const name = q.get('session');
+      if (!v.sessionName(name)) throw bad('bad session name');
+      const rec = openedFrom.get(name);
+      if (!rec || !rec.termId || !chats.has(rec.id)) return { id: null };
+      const term = (await ctx.backend.list()).find((x) => x.session === name);
+      return { id: term && term.id === rec.termId ? rec.id : null };
+    }],
     ['POST', /^\/api\/chats\/from-session$/, async (req) => {
       o.load();
       const b = await ctx.readJson(req);
@@ -268,8 +289,10 @@ export function handoffRoutes(ctx, o) {
         if (!profile) throw bad('the provider of this chat is gone; choose another one first');
         // The terminal's flags first: a choice it refuses leaves the chat as it is.
         // OpenCode's terminal has fewer modes: it asks (for edits too) unless the chat allowed everything.
+        // No saved mode is Manual on the page and in the chat's process: the terminal is told so ("manual" is Claude
+        // Code's word for its "default"), else it takes its own terminal default (auto mode on newer versions).
         const flags = tool === 'claude' ? [
-          ...(c.permissionMode ? ['--permission-mode', c.permissionMode === ALL ? BYPASS : c.permissionMode] : []),
+          '--permission-mode', c.permissionMode === ALL ? BYPASS : c.permissionMode || 'manual',
           ...(c.effort ? ['--effort', c.effort] : []),
           ...(c.model ? ['--model', c.model] : []),
         ] : toolFlags(tool, { permissionMode: c.permissionMode === 'bypassPermissions' ? 'bypassPermissions' : 'ask', effort: c.effort, model: c.model });
@@ -278,18 +301,23 @@ export function handoffRoutes(ctx, o) {
         // Only the chat's process ends; its record (title, settings) stays among the open chats. The terminal then runs
         // the conversation and the chat reads along; when the terminal does not (an untrusted folder, a start that
         // failed, a terminal that ends), the same chat is the conversation's place again, so it is never open nowhere.
+        // Read before the chat stops: a switch on for the chat (its own or its project's, also one stopped in the chat)
+        // is what a reset hand keeps from answering in the terminal before the owner turns it on there.
+        const handsOn = chatSwitch({ handsOff: c.handsOff, cwd: c.cwd }, cfg()).on;
         await c.stopAndWait();
         let name;
         try {
           // The conversation starts again in a terminal, outside the dashboard's own move: its Hands-off state is not
-          // carried, so the new run starts with its answers stopped (a reset hand); the owner turns it on there.
+          // carried, so where a switch was on for the chat the new run starts with its answers stopped (a reset hand);
+          // the owner turns it on there. With no switch on there is nothing to stop, and nothing to say about it.
           // A chat of Tia's goes on in the terminal as hers (the mark, her sign-in), whoever pressed.
-          name = await ctx.deck.start({ ...(tool === 'claude' ? {} : { tool }), dir: c.cwd, profile, mode: 'resume', sessionId: conversation, flags, resetHandsOff: true, hers: wasHers, all: !wasHers && tool === 'claude' && c.permissionMode === ALL && allAllowed(cfg(), asRoot) });
+          name = await ctx.deck.start({ ...(tool === 'claude' ? {} : { tool }), dir: c.cwd, profile, mode: 'resume', sessionId: conversation, flags, ...(handsOn ? { resetHandsOff: true } : {}), hers: wasHers, all: !wasHers && tool === 'claude' && c.permissionMode === ALL && allAllowed(cfg(), asRoot) });
         } catch (e) {
           c.emit('kept'); // its page looks again: the chat is as it was
           throw e;
         }
         handedTo(c.id, name); // its page can open that terminal
+        await noteOpened(name, c.id).catch(() => {});
         return { name };
       }, { tool, self: c.id });
       if (r.terminal) { const t = there(r.terminal); settle.res(t.name); return t; }

@@ -32,6 +32,15 @@ function itemRow(it) {
     it.command ? commandLine(it.command) : null);
 }
 
+/**
+ * The push panel's sentence from the report shown (null before a look): it names "the command shown above" only when
+ * the report has a default branch to push (src/workspace/leaveitems.mjs), the line with that command.
+ */
+export function pushWords(report) {
+  const shown = Boolean(report) && (report.items || []).some((i) => i.kind === 'branch' && i.command && /the default branch/.test(i.what || ''));
+  return `Sends the committed work of every branch that is not the default branch to its git server, in every repository of your map. It never pushes a default branch (such as main): that stays your own step${shown ? ', with the command shown above' : ''}.`;
+}
+
 // ---------- the page ----------
 
 function viewLeave({ frame }) {
@@ -103,6 +112,7 @@ function viewLeave({ frame }) {
       if (v.error) return fill(lookBox, errorBox(`The look did not finish: ${v.error}`, look));
       report = v.report;
       paintReport();
+      paintPush(pushed);
     } catch (e) {
       looking = false;
       if (alive) fill(lookBox, errorBox(e.message, look));
@@ -122,7 +132,9 @@ function viewLeave({ frame }) {
     }
   }
 
+  let pushed = null; // the last press's answer, kept when the panel is drawn again after a look
   function paintPush(result = null) {
+    pushed = result;
     let pressing = false;
     const press = btn('primary', { icon: 'upload', label: 'Push my other branches', onclick: async () => {
       if (pressing) return;
@@ -142,7 +154,7 @@ function viewLeave({ frame }) {
         h('strong', x.label),
         h('p', x.pushed.length ? `Pushed: ${x.pushed.join(', ')}` : 'Nothing pushed.'),
         x.todo.map((t) => [h('p.hint', t.why), t.command ? commandLine(t.command) : null]))));
-    fill(pushBox, panel({ icon: 'upload', title: 'Push my other branches', desc: 'Sends the committed work of every branch that is not the default branch to its git server, in every repository of your map. It never pushes a default branch (such as main): that stays your own step, with the command shown above.' },
+    fill(pushBox, panel({ icon: 'upload', title: 'Push my other branches', desc: pushWords(report) },
       h('div.savebar.start', press), res));
   }
 

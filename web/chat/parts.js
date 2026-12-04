@@ -1,6 +1,7 @@
 // "Who did what" on a chat's page (Lead model): per part its kind, model and tokens, and one totals line per tier,
 // from GET /api/chats/<id>/parts (Claude Code's own records). Shown only for a chat with Lead on, once a part ran.
-import { api, fill, h, openSheet } from '../lib.js';
+import { icon } from '../icons.js';
+import { api, fill, h, openSheet, prefs } from '../lib.js';
 
 const TIER_WORD = { fast: 'Fast', strong: 'Strong', strongest: 'Strongest', other: 'Other' };
 const num = (n) => Number(n || 0).toLocaleString();
@@ -38,8 +39,12 @@ function byKind(parts) {
 /** The card's rows from the route's answer: pure, for the tests. → [[label, text]] */
 export function partRows(r) {
   const rows = [];
-  if (r.lead) rows.push(['Lead', `${useWords(r.lead)} · ${r.lead.model || '?'}`]);
-  for (const p of byKind(r.parts)) rows.push([p.kind || 'Other part', `${useWords(p)}${p.runs > 1 ? ` · ${p.runs} runs` : ''} · ${p.model || '?'}`]);
+  // ` · on <provider>` after the model where the server names it (helpers on another provider than the lead's).
+  const on = (x) => (x && typeof x.on === 'string' && x.on ? ` · on ${x.on}` : '');
+  if (r.lead) rows.push(['Lead', `${useWords(r.lead)} · ${r.lead.model || '?'}${on(r.lead)}`]);
+  // The same kind and model on two providers are two rows: the runs are summed per provider.
+  const wheres = [...new Set(r.parts.map((p) => p.on || ''))];
+  for (const w of wheres) for (const p of byKind(r.parts.filter((x) => (x.on || '') === w))) rows.push([p.kind || 'Other part', `${useWords(p)}${p.runs > 1 ? ` · ${p.runs} runs` : ''} · ${p.model || '?'}${on(p)}`]);
   for (const p of r.others || []) rows.push([`On ${p.provider}${p.kind ? ` (${KIND_WORD[p.kind] || p.kind})` : ''}`, `${p.use ? useWords(p) : `${num(p.tokens)} tokens`} · ${p.model || 'not started yet'}`]);
   for (const t of r.tiers) rows.push([`${TIER_WORD[t.tier] || t.tier}, in all`, `${t.parts} part${t.parts === 1 ? '' : 's'} · ${useWords(t)} · ${t.models.join(', ') || '?'}`]);
   return rows;
@@ -67,10 +72,15 @@ export async function partsSheet(A) {
   ]);
 }
 
+const PARTS_OPEN = 'chat.parts.open'; // true once the person opened the card
+
 /** o: { A (the chat's address) } → { el, load(state) } */
 export function partsCard(o) {
   const body = h('dl.chat-rail-rows.chat-parts-rows');
-  const el = h('section.chat-rcard.hidden', h('h2.chat-rcard-head', h('span', 'Who did what')), body);
+  // The panel's last part, folded until the person opens it; open or closed is kept in this browser.
+  const el = h('details.chat-rcard.chat-rcard-fold.chat-parts.hidden', h('summary.chat-rcard-head', h('span', 'Who did what'), icon('chevronRight', { size: 14 })), body);
+  el.open = prefs.get(PARTS_OPEN, false) === true;
+  el.addEventListener('toggle', () => prefs.set(PARTS_OPEN, !!el.open));
   let asking = false;
   return {
     el,

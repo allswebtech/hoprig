@@ -725,7 +725,8 @@ export async function syncRepo(dir, rel, run = capture, { push = true, dryRun = 
     // there, that is said first, and the folder is moved away before either.
     const hit = await inTheWay(dir, theirs, run);
     const both = `${s.branch} and its upstream have both moved (${s.ahead} ahead, ${s.behind} behind)`;
-    todo.push({ why: `${both}${inTheWayWords(hit, "the server's commits")}`, command: `${showCommand(['git', '-C', dir, 'pull', '--rebase'])}   (or: ${showCommand(['git', '-C', dir, 'merge', s.upstream])})` });
+    // One advice for this state wherever it is said (the drop sheet, Sync with another computer): a merge.
+    todo.push({ why: `${both}${inTheWayWords(hit, "the server's commits")}`, command: showCommand(['git', '-C', dir, 'pull', '--no-rebase']) });
   }
   else if (s.behind) {
     // Uncommitted work does not stop a fast-forward: git refuses, changing nothing, only when the incoming commits

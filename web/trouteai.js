@@ -7,7 +7,7 @@
 // sheet, while it is open.
 import { icon } from './icons.js';
 import { ago, api, btn, confirmSheet, fill, h, openSheet, toast, until } from './lib.js';
-import { errorBox, field, fold, skeletonRows } from './shell.js';
+import { errorBox, field, fold, groupHead, skeletonRows } from './shell.js';
 import { gatewayPageLink } from './gateways.js';
 import { plainHost } from './health.js';
 import { trouteaiPage } from './trouteaipage.js';
@@ -53,7 +53,7 @@ export async function openGatewayPage(state, hint = () => {}) {
   }
   const tab = window.open('about:blank', '_blank');
   if (tab) tab.opener = null;
-  const go = (u) => (tab ? tab.location.replace(u) : toast('Your browser blocked the new tab. Allow pop-ups for this page and press again.', { ms: 9000 }));
+  const go = (u) => (tab ? tab.location.replace(u) : toast('Your browser blocked the new tab. Allow pop-ups for this page and press again.', { kind: 'error', ms: 9000 }));
   const plain = onThatComputer ? `http://${host}:${state.port}/` : `${state.publicUrl}/`;
   try {
     const r = await api(T('/open'), { confirm: state.computer, where: onThatComputer ? 'local' : 'public', host: onThatComputer ? host : location.hostname });
@@ -93,15 +93,24 @@ export async function addSheet(state, done) {
         ? btn('primary', { icon: 'download', label: 'Update', onclick: () => { sheetClose(); state.update(); } })
         : btn('primary', { label: 'Open TRouteAI\'s page', onclick: () => openGatewayPage(state) })));
   }
+  // The common choices first (the server marks them `first`), the rest one press away; a search looks through all.
   const choose = () => {
     const q = h('input.field', { type: 'search', placeholder: 'Search providers', autocomplete: 'off', 'aria-label': 'Search providers' });
     const list = h('div.rows.tr-providers');
+    let all = !catalog.providers.some((p) => p.first);
+    const row = (p) => h('button.row.tr-provider', { type: 'button', onclick: () => go(p) },
+      h('span.row-main', h('span.row-title', p.name), h('span.row-sub', { 'api-key': 'Sign in with a key', 'device-code': 'Sign in with a code', 'link-and-paste': 'Sign in with a link', 'own-page': 'Added in TRouteAI\'s page' }[p.flow])),
+      icon('chevronRight', { size: 18 }));
     const paint = () => {
       const w = q.value.trim().toLowerCase();
       const hits = catalog.providers.filter((p) => !w || `${p.name} ${p.category || ''}`.toLowerCase().includes(w));
-      fill(list, hits.length ? hits.map((p) => h('button.row.tr-provider', { type: 'button', onclick: () => go(p) },
-        h('span.row-main', h('span.row-title', p.name), h('span.row-sub', { 'api-key': 'Sign in with a key', 'device-code': 'Sign in with a code', 'link-and-paste': 'Sign in with a link', 'own-page': 'Added in TRouteAI\'s page' }[p.flow])),
-        icon('chevronRight', { size: 18 }))) : h('p.hint', 'No provider by that name.'));
+      const shown = w ? hits : all ? catalog.providers : catalog.providers.filter((p) => p.first);
+      const more = !w && !all ? h('button.row.tr-more', { type: 'button', onclick: () => { all = true; paint(); } },
+        h('span.row-main', h('span.row-title', `All ${catalog.providers.length} providers`), h('span.row-sub', 'By name. Among them are services for pictures, music, speech and search, which a coding tool does not use.')),
+        icon('chevronDown', { size: 18 })) : null;
+      // A Claude subscription is not in this list (src/addons/gatewaymanage.mjs NOT_HERE): a search for it says where it goes.
+      fill(list, shown.length ? [!w && !all ? groupHead('Common choices') : null, ...shown.map(row), more]
+        : h('p.hint', /claude/.test(w) ? 'A Claude subscription is used by Claude Code itself, not through TRouteAI: add it under Providers, Add provider, Claude subscription.' : 'No provider by that name.'));
     };
     q.addEventListener('input', paint);
     paint();
@@ -225,10 +234,11 @@ export async function makeComboSheet({ computer = null, name, done = () => {} })
       h('input', { type: 'checkbox', checked: picked.has(m.qualified), onchange: (e) => (e.target.checked ? picked.add(m.qualified) : picked.delete(m.qualified)) }), h('span', m.name || m.id)))))
     : [h('p.hint', 'No account of TRouteAI that is turned on offers a model yet. Add or turn on an account first.')];
   await openSheet({ title: name ? `Make a combo for ${name}` : 'Make a combo', subtitle: 'A name that sends requests to the models you tick', tall: true }, (close) => [
-    h('p.sheet-text', o.suggested.length ? 'These carry that name, so they are ticked. Add more to use them as a fallback.' : 'No account offers a model by that name. Tick the models it should send to.'),
+    o.providers.length ? h('p.sheet-text', o.suggested.length ? 'These carry that name, so they are ticked. Add more to use them as a fallback.' : 'No account offers a model by that name. Tick the models it should send to.') : null,
     field('Name', nameField), ...models, out,
-    h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(false) }, 'Cancel'),
-      btn('primary', { label: 'Make the combo', onclick: async (ev) => {
+    // With no model to tick there is nothing to make: the sentence above says why, and the sheet only closes.
+    h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(false) }, o.providers.length ? 'Cancel' : 'Close'),
+      o.providers.length ? btn('primary', { label: 'Make the combo', onclick: async (ev) => {
         const b = ev.currentTarget; // kept: after an await the event no longer has it
         b.disabled = true;
         try {
@@ -240,7 +250,7 @@ export async function makeComboSheet({ computer = null, name, done = () => {} })
           fill(out, errorBox(e));
           b.disabled = false;
         }
-      } })),
+      } }) : null),
   ]);
 }
 

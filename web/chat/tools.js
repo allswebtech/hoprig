@@ -8,7 +8,7 @@ import { mdView } from '../mdtext.js';
 import { taskLine, taskStop, workflowView } from './agents.js';
 import { addedView, diffView, hunkCounts, hunksOf } from './diff.js';
 import { pathButton, repathButton } from './pathmenu.js';
-import { exitCode, inFolder, lineCount, toolLine } from './words.js';
+import { exitCode, inFolder, lineCount, notRun, toolLine } from './words.js';
 
 const SHOW_LINES = 12;
 // The small picture at the start of a call's line: what kind of call it is (the state is the colour and the words).
@@ -167,15 +167,31 @@ export function toolCard(ev, o = {}) {
     // The owner stopped it, or said no: his act, said in grey, with no words that were written for Claude. A call that
     // never ran is never said in the past: Stop while its OK card was open, or an edit (one step: stopped, nothing
     // was written). One that was running when he stopped it ran until then ("Ran … · stopped by you").
+    // A call the dashboard's restart cut (src/chat/restart.mjs restartCut) is said as that, never as his Stop; a question
+    // it cut was never answered, and he answers it in a message.
     if (r.stopped || r.denied) {
-      const never = now === 'asking' || now === 'refused' || last.toolKind === 'edit';
+      const cutQuestion = r.restart && last.toolKind === 'question';
+      const never = now === 'asking' || now === 'refused' || last.toolKind === 'edit' || cutQuestion;
       now = r.denied ? 'refused' : never ? 'stopped' : 'done';
       head(last);
       el.classList.add('chat-is-stopped');
-      fill(said, r.denied ? 'you said no' : 'stopped by you');
+      fill(said, r.denied ? 'you said no' : r.restart ? 'ended by the dashboard\'s restart' : 'stopped by you');
       if (r.denied && r.text) el.open = true; // his reason shows under the head (the head itself stays short)
       if (now !== 'done' && last.toolKind === 'edit') fill(input); // nothing was written: no diff (the head names the file)
-      return fill(out, r.denied && r.text ? h('p.chat-hint', `Your reason: “${r.text}”`) : null);
+      if (cutQuestion) el.open = true;
+      return fill(out, r.denied && r.text ? h('p.chat-hint', `Your reason: “${r.text}”`) : cutQuestion ? h('p.chat-hint', 'Answer it in a message.') : null);
+    }
+    // Refused before it ran (Don't ask mode, a deny rule) or its OK never answered (the dashboard restarted): Not run,
+    // and why; never "Ran … failed", never the words Claude Code wrote for the model (words.js notRun).
+    const no = r.ok ? null : notRun(r.text);
+    if (no) {
+      now = 'refused';
+      head(last);
+      el.classList.add('chat-is-stopped');
+      fill(said, no.why);
+      if (last.toolKind === 'edit') fill(input); // nothing was written: no diff
+      if (no.hint) el.open = true;
+      return fill(out, no.hint ? h('p.chat-hint', no.hint) : null);
     }
     // A change of a file that failed (a rule refused it, the text to replace was not there) wrote nothing: never
     // "Wrote … failed +1"; its head says so ("Could not write"), without counts or a diff.

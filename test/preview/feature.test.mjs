@@ -60,7 +60,12 @@ test('the routes /command and /free are the owner\'s; the adapter asks, takes hi
     // It cannot tell: it asks.
     assert.equal(ad.state(bare).needCommand, true);
     await assert.rejects(ad.start(bare), (e) => e.status === 409 && e.details.code === 'command');
-    assert.equal((await post('/api/preview/command', { dir: '/etc', run: words })).status, 400, 'a folder outside the roots');
+    const outside = await post('/api/preview/command', { dir: '/etc', run: words });
+    assert.equal(outside.status, 400, 'a folder outside the roots');
+    // Item 8 of lane yfix: the page's words for the folders Hoprig may open, never "the allowed roots".
+    assert.equal(outside.json.error, 'This folder is outside the folders Hoprig may open (Settings → Security and sign-in). Pick a project inside them, or add its folder there.');
+    const missing = await post('/api/preview/command', { dir: '/nowhere/at/all', run: words });
+    assert.equal(missing.json.error, 'There is no folder at /nowhere/at/all.');
     await assert.rejects(ad.start(shop, { command: 'node server.js' }), (e) => e.status === 400, 'a string is refused');
 
     // His own command for it, then start.

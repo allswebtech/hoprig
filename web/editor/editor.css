@@ -109,10 +109,12 @@ p.ed-group-title { margin: 10px 12px 4px; }
 .ed-change-tools { position: absolute; right: 24px; top: 0; bottom: 0; display: none; align-items: center; padding-left: 6px; background: var(--surface-2); }
 .ed-change:hover .ed-change-tools, .ed-change:focus-within .ed-change-tools { display: flex; }
 .ed-change-tools .btn.icon.small { width: 26px; min-height: 26px; }
-/* A finger: one actions button per change at the kit's tap size, instead of three small ones side by side. */
+/* A finger: one actions button per change at the kit's tap size, instead of three small ones side by side. A tap gives
+   the row :hover and :focus-within, so the tools are hidden with the same selectors as above (else Stage lands over
+   the actions button before the click, and the tap stages the file). */
 @media (pointer: coarse) {
   .ed-change { min-height: calc(var(--tap) + 4px); padding-right: 2px; }
-  .ed-change-tools { display: none; }
+  .ed-change-tools, .ed-change:hover .ed-change-tools, .ed-change:focus-within .ed-change-tools { display: none; }
   .ed-change .btn.ed-change-more { display: inline-flex; width: var(--tap); min-height: var(--tap); }
 }
 .ed-scm .fold { margin: 8px 10px; }

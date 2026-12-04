@@ -29,6 +29,7 @@ import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import path from 'node:path';
 import { gatewayOfPrerun } from './addons/gateways.mjs';
+import { exitWatched } from './exitwatch.mjs';
 import { billedOutOfOrder, clearLimited, getAutoSwitch, leftOutOfOrder, limitedProfiles, markLimited, unavailableProfiles, usableOrder } from './autoswitch.mjs';
 import { binFile, stateDir } from './paths.mjs';
 import { listProfiles } from './profiles.mjs';
@@ -42,6 +43,8 @@ import { createMoveBook, tightest } from './router/moves.mjs';
 import { billedLogin, clearRefused, fileTag, handoffMessage, noteRefused, tokenTag, noteSpeed, noteWall, profileUsage, wallsNow, routerAddress, routerSessions, routerSpeed, saveProfileUsage, saveRouterSessions, saveRouterSpeed, speedVerdict, usageFromHeaders } from './routerstate.mjs';
 import { isSubscriptionToken } from './secretenv.mjs';
 import { renewRouterKey } from './hubprov/rows.mjs';
+import { gatewayLast } from './defaultprovider.mjs';
+import { helperModel, helperTargets, helpersRefused, mayCarry, noteMove, notePart, parseVia, routeReader } from './router/via.mjs';
 
 export const AUTO = 'auto';
 const BODY_MAX = 128 * 1024 * 1024; // requests carry whole conversations, images included
@@ -132,10 +135,10 @@ export function nothingUsableLine(left) {
 /**
  * The account Claude Code should run as in an Auto session: the first subscription of the order that is not at
  * its limit (and not in `unusable`, e.g. a stored login that has expired), else the first subscription, else the
- * first account. Returns the profile or null.
+ * first account, a provider its gateway cannot answer now last of all (gatewayLast). Returns the profile or null.
  */
 export function autoIdentity(order, profiles, limited = {}, unusable = []) {
-  const inOrder = order.map((n) => profiles.find((p) => p.name === n)).filter((p) => p && !unusable.includes(p.name));
+  const inOrder = gatewayLast(order).map((n) => profiles.find((p) => p.name === n)).filter((p) => p && !unusable.includes(p.name));
   const subs = inOrder.filter(isSubscription);
   return subs.find((p) => !(p.name in limited)) || subs[0] || inOrder[0] || null;
 }
@@ -148,7 +151,7 @@ export function autoIdentity(order, profiles, limited = {}, unusable = []) {
 export function autoIdentityChosen(order, profiles, limited = {}, unusable = [], { mode = autoMode(), now = Date.now(), model = '' } = {}) {
   const plain = autoIdentity(order, profiles, limited, unusable);
   if (mode !== 'choose') return plain;
-  const list = order.map((n) => profiles.find((p) => p.name === n)).filter((p) => p && !unusable.includes(p.name));
+  const list = gatewayLast(order).map((n) => profiles.find((p) => p.name === n)).filter((p) => p && !unusable.includes(p.name));
   if (!list.length) return plain;
   const r = choose(routerFacts(list, { now, limited, model, isAnthropic: isAnthropicAccount, mapModel }), { tier: tierOfModel(model), paidOn: getAutoSwitch().payPerUse, byClaudeCode: true });
   if (r.fallback) return list.find((p) => p.name === r.fallback.id) || plain; // every provider under the reserve: the first of the order
@@ -335,6 +338,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
   const convs = createConversations(); // the conversations this router serves: provider, model, last start, mark life (sticky.mjs)
   const mends = createMendMemory(clock);
   const book = createMoveBook({ log, now: clock }); // what each move cost, and the share of a window one reply takes (moves.mjs)
+  const routes = routeReader(); // the route files of chats whose helpers run on another provider (router/via.mjs)
   // A short per-minute 429 (no reset, retry-after 15 s or less) pauses that provider here for 30 s (design A, A1b): not
   // marked at its limit, so nothing restarts and the page shows nothing; other providers take its requests meanwhile.
   const bursts = new Map();
@@ -405,15 +409,36 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
   function noteSession(req, profile) {
     const id = req.headers['x-claude-code-session-id'];
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return;
-    const changed = sessions[id]?.profile !== profile.name;
+    const old = sessions[id];
+    const changed = old?.profile !== profile.name;
     if (changed) sessionsDirty = true;
-    sessions[id] = { profile: profile.name, at: Date.now() };
+    // Who answered its helpers (a route's, router/via.mjs) stays with the session.
+    sessions[id] = { profile: profile.name, at: Date.now(), ...(old?.parts ? { parts: old.parts } : {}), ...(old?.helpers ? { helpers: old.helpers } : {}) };
     // A change is written at once: the chat reads who answered when its turn ends, before the next flush.
     if (changed) {
       sessionsDirty = false;
       try { saveRouterSessions(sessions); } catch { sessionsDirty = true; }
     }
   }
+  /**
+   * Who answered helper `agent` of session `sid` (newest PARTS_MAX), and for a route's helper (`move` given) whether its
+   * provider took it: { from, to, why, until } while it did not, gone when it did. Written at once, as a move of the
+   * main thread is: the chat reads it at its turn's end.
+   */
+  function noteHelper(sid, agent, provider, move, owner) {
+    if (!/^[0-9a-f-]{36}$/.test(sid) || !/^[A-Za-z0-9_-]{1,64}$/.test(agent)) return;
+    const s = sessions[sid] || { profile: owner, at: Date.now() };
+    const parts = notePart(s.parts, agent, provider);
+    const helpers = move ? noteMove(s.helpers, move) : s.helpers;
+    if (sessions[sid] && !parts && helpers === s.helpers) return;
+    const next = { ...s, ...(parts ? { parts } : {}) };
+    if (helpers) next.helpers = helpers;
+    else delete next.helpers;
+    sessions[sid] = next;
+    sessionsDirty = false;
+    try { saveRouterSessions(sessions); } catch { sessionsDirty = true; }
+  }
+
   const flush = setInterval(() => {
     book.sweep();
     if (speedDirty) {
@@ -487,6 +512,12 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     }
     // "/as/<profile>/..." names the account this session's Claude Code runs as (the launcher puts it in the URL).
     let rest = req.url.slice(prefix.length);
+    // "/via/<route id>/as/<profile>/..." names the route file of a chat whose helpers run on another provider
+    // (router/via.mjs): an unknown route answers 404 and nothing is sent on. Without it, nothing below changes.
+    const via = probeOnly ? null : parseVia(rest);
+    const route = via && via.good ? routes.read(via.id) : null;
+    if (via && (!route || !/^\/as\/[a-z0-9_-]{1,32}\//.test(via.rest))) return notFound(res, 'not found');
+    if (via) rest = via.rest;
     // "/probe/<profile>/..." is the Providers page's read of one provider's limits (providers/readlimits.mjs): Claude
     // Code's own request, passed on to that one provider and to no other, and leaving nothing but its figures behind.
     // Only the router that the read itself serves (probeOnly, serveProbe below) knows it; the long-lived router never.
@@ -496,7 +527,15 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     if (as) rest = as[2];
     const body = await readBody(req, BODY_MAX);
     const profiles = listProfiles();
-    const order = usableOrder(); // pay-per-use keys only when the owner allows them
+    // A route's process runs as a provider removed meanwhile: its request carries that provider's own sign-in, so it
+    // is never given to Auto's pick in its place. Nothing is sent on.
+    if (via && !(as && profiles.some((p) => p.name === as[1]))) {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'The provider this chat runs as is not on this computer any more.' } }));
+    }
+    // Pay-per-use keys only when the owner allows them; a provider its gateway cannot answer now (no account in it, its
+    // copy removed: src/defaultprovider.mjs gatewayLast) last, so it is tried only when no other one can serve.
+    const order = gatewayLast(usableOrder());
     const identity = (as && profiles.find((p) => p.name === as[1])) || (probeAs ? null : autoIdentity(order, profiles, unavailableProfiles()));
     if (probeAs && !(identity && isSubscription(identity) && !identity.hub && !identity.virtual)) return notFound(res, 'no such provider'); // a read is of a subscription only
     if (!identity) {
@@ -510,11 +549,38 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     // Only model requests are spread over the accounts; everything else belongs to the account Claude Code runs as.
     const routed = req.method === 'POST' && /^\/v1\/messages(\/count_tokens)?(\?|$)/.test(rest);
     const timed = routed && /^\/v1\/messages(\?|$)/.test(rest); // a model's answer; counting tokens says nothing of its speed
+    // A route's helper: a model request of a helper (its agent id) for one of the route's names. It goes to the helpers'
+    // provider, then to the route's fall list (each with its own model name and key); never to the lead's provider,
+    // and never to a subscription, the chat's own sign-in neither: a subscription's limit is spent only by the owner's choice.
+    const agentId = typeof req.headers['x-claude-code-agent-id'] === 'string' ? req.headers['x-claude-code-agent-id'] : '';
+    let routeJson = null;
+    if (route && routed && agentId) {
+      try { routeJson = JSON.parse(body.toString('utf8')); } catch { /* not JSON: not a helper's model request */ }
+    }
+    const helperName = routeJson ? helperModel(route, { agent: agentId, model: routeJson.model }) : '';
+    const helpersOwn = helperName ? profiles.find((p) => p.name === route.helpers.provider) : null;
+    if (helperName && !mayCarry(helpersOwn)) {
+      // The trust rule: Hoprig never attaches a subscription's key, so a sign-in cannot run a chat's helpers.
+      const message = helpersOwn ? helpersRefused(providerName(helpersOwn.name, helpersOwn.label)) : `hoprig router: the provider this chat's helpers run on (${route.helpers.provider}) is not on this computer any more. Start the chat again.`;
+      res.writeHead(503, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message } }));
+    }
+    const helperTo = helperName ? helperTargets(route, helperName, profiles, (p) => mayCarry(p) && !billedOutOfOrder([p.name]).length) : [];
+    const pinned = Boolean(route && route.pinned) && !helperName; // the lead of a chat on a named provider: never moved here
+    const noMap = Boolean(probeAs) || Boolean(route && (helperName || route.pinned)); // the route's names are the provider's own
+    const sentAs = (p) => (noMap ? { ...p, models: '' } : p);
+    // The note of a helper that did not run on the helpers' provider: why that one was out, and until when.
+    const helperMove = (to) => {
+      const from = helpersOwn.name;
+      if (to === from) return { from, to };
+      const mark = unavailableProfiles()[from];
+      return { from, to, why: mark ? mark.reason : paused().has(from) ? 'busy' : 'refused', until: mark ? mark.until : null };
+    };
     // A running session whose identity is billed by use while "Also use pay-per-use providers" is off (started before
     // the switch went off, or before its sign-in became a Console account's): its model requests are not passed on,
     // as Auto mode passes nothing through such a provider. Its identity cannot be moved from here (the launcher moves a
     // session only at a limit), so the answer says so and nothing is spent.
-    if (routed && as && !probeAs && billedOutOfOrder([identity.name]).length) {
+    if (routed && as && !probeAs && !pinned && !helperName && billedOutOfOrder([identity.name]).length) {
       res.writeHead(503, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: `hoprig: this session runs as ${providerName(identity.name, identity.label)}, which is billed by use, and "Also use pay-per-use providers" is off, so Auto mode does not use it: turn that switch on on the Providers page, or start the session again under Auto mode.` } }));
     }
@@ -576,11 +642,19 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         return new Set(names.filter((n) => n !== (known && known.provider) && (n in walls || wallOf(left(n), FIXED_RESERVE)))); // the one in use: replyEnd's
       },
     } : null;
+    let helperTarget = null;
     routing: for (;;) {
       let profile;
-      if (!routed || probeAs) {
-        if (!first) break; // a read is never moved to another provider
+      if (!routed || probeAs || pinned) {
+        if (!first) break; // a read is never moved to another provider, nor a pinned lead
         profile = identity;
+      } else if (helperName) {
+        // The first of the helpers' provider and the fall list that is not out; none left: the helpers' provider is
+        // asked anyway when it was not, so Claude Code gets its own answer.
+        const out = new Set([...Object.keys(unavailableProfiles()), ...paused(), ...refusedBy]);
+        helperTarget = helperTo.find((t) => !out.has(t.profile.name)) || (!refusedBy.has(helpersOwn.name) ? helperTo[0] : null);
+        if (!helperTarget) break;
+        profile = helperTarget.profile;
       } else {
         const pause = paused();
         const choice = pickFor(order, profiles, identity, unavailableProfiles(), pause.size ? new Set([...refusedBy, ...pause]) : refusedBy, sticky);
@@ -623,14 +697,14 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       const mkey = isAnthropicAccount(profile) ? sid : '';
       const anthropicSide = isAnthropicAccount(profile);
       const extras = (json) => ({ profileIsAnthropic: anthropicSide, elsewhere: anthropicSide && json ? mends.elsewhere(sid, Array.isArray(json.messages) ? json.messages.length : 0) : new Set() });
-      let inputs = { headers: req.headers, body };
+      let inputs = { headers: req.headers, body: helperTarget && helperTarget.model !== helperName ? Buffer.from(JSON.stringify({ ...routeJson, model: helperTarget.model })) : body };
       let applied = [];
       // A mend this account needed before is applied at once, so what it is sent (and what its cache holds) stays the same.
       for (const step of mendable ? mends.get(profile.name, mkey) : []) {
         const out = stepOn(inputs, step, '', extras);
         if (out) { inputs = out; applied.push(step); }
       }
-      let request = upstreamRequest(probeAs ? { ...profile, models: '' } : profile, { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body });
+      let request = upstreamRequest(sentAs(profile), { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body });
       if (!request) continue;
       await prerun(profile);
       let foreign = await foreignGateway(profile);
@@ -657,7 +731,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         await collect(answer.res, ERROR_BODY_MAX);
         renewRouterKey(profile.name);
         const fresh = listProfiles().find((p) => p.name === profile.name);
-        const again = fresh && upstreamRequest(fresh, { isIdentity: false, rest, headers: inputs.headers, body: inputs.body });
+        const again = fresh && upstreamRequest(sentAs(fresh), { isIdentity: false, rest, headers: inputs.headers, body: inputs.body });
         if (again) {
           profile = fresh;
           request = again;
@@ -688,7 +762,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         }
         applied.push(mend.step);
         inputs = mend.inputs;
-        request = upstreamRequest(profile, { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body });
+        request = upstreamRequest(sentAs(profile), { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body });
         answer = await send(request, req.method, abort.signal);
         if (abort.signal.aborted) return;
         if (answer.error) {
@@ -735,7 +809,8 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
           try { mends.noteElsewhere(sid, JSON.parse(body.toString('utf8')).messages.length); } catch { /* not a conversation */ }
         }
       }
-      if (routed && !probeAs) noteSession(req, profile);
+      if (routed && !probeAs && !helperName) noteSession(req, profile);
+      if (route && routed && agentId) noteHelper(sid, agentId, profile.name, helperName ? helperMove(profile.name) : null, identity.name);
       // What a move costs and how much of a window one reply takes (moves.mjs): main thread, answered, numbers only.
       const measured = live && timed && isMain && !agent && answer.status >= 200 && answer.status < 300 ? measureAnswer(sid, known, profile, profiles, answer, turn.turnStart, ruleOfMove, usageAtStart) : null;
       if (live && timed && mayWrite) convs.note(recordKey, recordOf({ provider: profile.name, model: turn.model, startedAt, lifeMs: turn.lifeMs }));
@@ -756,6 +831,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       return;
     }
     if (routed && !probeAs) log(`${new Date().toISOString()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ') || '-'} (${handoff ? `continue as ${handoff}` : 'no account could answer'})`);
+    if (helperName) noteHelper(sid, agentId, helpersOwn.name, helperMove(null), identity.name);
     if (routed && !probeAs && handoff && sid) {
       // An App chat has no launcher to restart it as the next subscription: it reads this (handoffSince) at its turn end.
       const now = Date.now();
@@ -840,6 +916,25 @@ export async function serveProbe({ version = '' } = {}) {
   return { url: `http://127.0.0.1:${server.address().port}/${secret}`, close };
 }
 
+/**
+ * The router's two ways to end: asked to make room for a newer Hoprig (/__router/close closes its server), and its
+ * stop at SIGTERM or SIGINT. Both exit through the watcher (exitwatch.mjs): on a Node whose exit can hang, a router
+ * stuck there is ended seconds later, so the next one can take the port. The stop cuts answers still under way after
+ * STOP_GRACE_MS. → the stop. `watch`: for tests.
+ */
+export function routerExits(server, { watch = {}, graceMs = STOP_GRACE_MS } = {}) {
+  server.on('close', () => exitWatched(0, watch));
+  return () => {
+    // An answer that still streams would hold the stop for as long as it lasts: idle connections go at once, the
+    // open ones after a short grace (Claude Code retries a cut request), so a stop is done within seconds.
+    server.close(() => exitWatched(0, watch));
+    server.closeIdleConnections?.();
+    setTimeout(() => server.closeAllConnections?.(), graceMs).unref();
+  };
+}
+/** How long a stop lets the answers under way go on before it cuts them. */
+export const STOP_GRACE_MS = 2000;
+
 /** `hoprig router`: run the router in the foreground (the launcher starts it in the background by itself). */
 export async function routerMain(version) {
   const address = routerAddress();
@@ -864,8 +959,7 @@ export async function routerMain(version) {
     }
   }
   console.log(`hoprig router: listening on 127.0.0.1:${address.port}`);
-  server.on('close', () => process.exit(0)); // asked to make room for a newer Hoprig (/__router/close)
-  const stop = () => server.close(() => process.exit(0));
+  const stop = routerExits(server);
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
   return null; // keep running

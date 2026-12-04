@@ -60,7 +60,7 @@ test('artefacts (APK, IPA, ASAR), Electron, Docker, CI, MCP and Postgres are see
   const sug = suggestFor(d);
   const rea = sug.find((s) => s.entry.id === 'reverse-engineer-anything');
   assert.ok(rea.why.includes('release/app-release.apk found'));
-  assert.ok(rea.why.includes('package.json has electron 33.0.0'));
+  assert.ok(rea.why.includes('this is a desktop app made with Electron (package.json has electron 33.0.0)'));
   for (const id of ['docker-build-strategies', 'mcp-builder', 'postgres-best-practices']) assert.ok(ids(p).includes(id), id);
 });
 
@@ -103,4 +103,15 @@ test('a project with a brief (docs/brief.md) is offered the new-project skill to
   assert.deepEqual(ids(p), ['hoprig', 'adopt-projects', 'new-project', 'plan-work']); // plan-work and adopt-projects are offered to every project
   assert.equal(detectProject(p).files.brief[0], 'docs/brief.md');
   assert.ok(!ids(project('nobrief', { 'docs/README.md': 'x' })).includes('new-project'));
+});
+
+// SKILLS-9: security-audit said "Why: pubspec.yaml has flutter sdk: flutter" (read as "a security audit because of
+// Flutter?"). A skill picked by a stack says the stack in plain words first, the file after it.
+test('SKILLS-9: a skill picked by a stack says the stack in plain words, the file after it', () => {
+  const phone = detectProject(project('skills9-phone', { 'pubspec.yaml': 'name: app\ndependencies:\n  flutter:\n    sdk: flutter\n' }));
+  assert.deepEqual(suggestFor(phone).find((s) => s.entry.id === 'security-audit').why, ['this is a mobile app (pubspec.yaml has flutter sdk: flutter)']);
+  const web = detectProject(project('skills9-web', { 'package.json': JSON.stringify({ dependencies: { next: '16.0.1', react: '19.0.0' } }) }));
+  assert.deepEqual(suggestFor(web).find((s) => s.entry.id === 'security-audit').why, ['this is a web app (package.json has next 16.0.1)'], 'one file is named once');
+  const react = suggestFor(web).find((s) => s.entry.id === 'react-best-practices').why;
+  assert.ok(react.length && react.every((w) => /^package\.json has /.test(w)), 'a dependency signal keeps its file words');
 });

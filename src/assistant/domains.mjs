@@ -746,12 +746,35 @@ function scheduleOf(a) {
   return { ...(a.label ? { label: a.label } : {}), enabled: true, when, action };
 }
 
-/** The sentence the Automations page shows for a schedule. */
-export function scheduleSentence(s) {
+/**
+ * The names a card says a schedule by, as the pages do (TIA-10): a project's folder by "the project <name>", a provider
+ * by its label. A folder that is no project keeps its path; a list that cannot be read keeps the names as they are.
+ */
+async function scheduleNames(ops, a) {
+  const read = async (name) => {
+    try {
+      return typeof ops[name] === 'function' ? await ops[name]({ computer: comp(a) }) : null;
+    } catch {
+      return null;
+    }
+  };
+  const [p, acc] = await Promise.all([read('projects'), read('accounts')]);
+  const places = p ? [...(p.workspaces || []), ...(p.repos || [])].filter((x) => x && typeof x.dir === 'string') : [];
+  return {
+    folder: (dir) => {
+      const w = places.find((x) => x.dir === dir);
+      return w ? `the project ${w.name || String(w.id).split('/').pop()}` : dir;
+    },
+    provider: (n) => (n === 'auto' ? 'Auto mode' : (((acc && acc.profiles) || []).find((x) => x.name === n) || {}).label || n),
+  };
+}
+
+/** The sentence the Automations page shows for a schedule; with `names` (scheduleNames), the one a card shows. */
+export function scheduleSentence(s, names = null) {
   const w = s.when || {};
   const when = w.kind === 'weekly' ? `every ${w.days.map((d) => DAYS[d]).join(', ')} at ${w.time}` : w.kind === 'once' ? `once on ${w.date} at ${w.time}` : `every day at ${w.time}`;
   const x = s.action || {};
-  const what = x.type === 'send' ? `type into ${x.session}: "${short(x.text, 120)}"` : `start a ${x.in === 'chat' ? 'chat' : 'session'} in ${x.dir} on ${x.profile}${x.prompt ? ` with: "${short(x.prompt, 120)}"` : ''}`;
+  const what = x.type === 'send' ? `type into ${x.session}: "${short(x.text, 120)}"` : `start a ${x.in === 'chat' ? 'chat' : 'session'} in ${names ? names.folder(x.dir) : x.dir} on ${names ? names.provider(x.profile) : x.profile}${x.prompt ? ` with: "${short(x.prompt, 120)}"` : ''}`;
   return `${s.label ? `${s.label}: ` : ''}${when}, ${what}`;
 }
 
@@ -818,7 +841,7 @@ export const manage_automation = actionTool({
       allow: scheduleFields.filter((k) => k !== 'time'),
       check: scheduleCheck,
       policy: (a, f, tia) => scheduleProvider(a, tia) || typedLevel(a.text, f, tia, 'L2'),
-      before: async (ops, a) => ({ sentence: scheduleSentence(scheduleOf(a)) }),
+      before: async (ops, a) => ({ sentence: scheduleSentence(scheduleOf(a), await scheduleNames(ops, a)) }),
       cardLines: (a, b) => [`New schedule on ${comp(a)}: ${b.sentence}`],
       async run(ops, a) {
         const r = await ops.schedules({ computer: comp(a), body: { op: 'add', schedule: scheduleOf(a) } });
@@ -837,7 +860,8 @@ export const manage_automation = actionTool({
         const s = await ops.automation({ computer: comp(a) });
         const cur = (s.schedules || []).find((x) => x.id === a.schedule);
         if (!cur) throw toolError(`there is no schedule ${a.schedule}`, 'call manage_automation list');
-        return { now: scheduleSentence(cur), next: scheduleSentence(scheduleOf(a)) };
+        const names = await scheduleNames(ops, a);
+        return { now: scheduleSentence(cur, names), next: scheduleSentence(scheduleOf(a), names) };
       },
       cardLines: (a, b) => [`Change a schedule on ${comp(a)}`, `Now: ${b.now}`, `New: ${b.next}`],
       async run(ops, a) {
@@ -852,7 +876,7 @@ export const manage_automation = actionTool({
         const s = await ops.automation({ computer: comp(a) });
         const cur = (s.schedules || []).find((x) => x.id === a.schedule);
         if (!cur) throw toolError(`there is no schedule ${a.schedule}`, 'call manage_automation list');
-        return { sentence: scheduleSentence(cur) };
+        return { sentence: scheduleSentence(cur, await scheduleNames(ops, a)) };
       },
       cardLines: (a, b) => [`Delete the schedule on ${comp(a)}: ${b.sentence}`],
       async run(ops, a) {

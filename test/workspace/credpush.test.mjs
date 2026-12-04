@@ -322,7 +322,7 @@ test('an address on another server: a rule that sends it to a third place is ref
   const url = 'https://git.example.com/alex/credentials.git';
   assert.deepEqual(await githubOf(url, noAlias, { reached: [url] }), { full: null });
   for (const a of ['https://other.example/alex/credentials.git', 'https://git.example.com/mallory/credentials.git', 'git@other.example:alex/credentials.git', '/srv/mirror/alex/other.git']) {
-    assert.match((await githubOf(url, noAlias, { reached: [a] })).why || '', /git really reaches another address with it/, a);
+    assert.match((await githubOf(url, noAlias, { reached: [a] })).why || '', /your git settings send it somewhere else/, a);
   }
   assert.match((await githubOf(url, noAlias, { reached: ['e:x/alex/credentials.git'] })).why || '', /could not be told/);
   // The same server and path over ssh instead of https (the usual rule of that kind) is the same repository.

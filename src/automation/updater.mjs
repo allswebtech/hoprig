@@ -20,6 +20,27 @@ export const INFO_TTL_MS = 10 * 60_000;
 export const MISS_TTL_MS = 60_000;
 const LINES_MAX = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
+const ERROR_MAX = 300;
+
+/**
+ * A git step that failed, in a sentence a person understands, with what to do and git's own words (its last "fatal:"
+ * or "error:" line, else its first line): `said`, the lines git wrote. The cases git's words tell apart: commits of the
+ * checkout's own (no fast-forward), no branch that follows the server, a changed file in the way, no server reached.
+ */
+export function gitFailure(said) {
+  // The keeper's own line (the old version put back) follows git's: it is not git's words.
+  const own = said.map((l) => l.trim()).filter((l) => l && !/^(hint:|From |The update did not work)/.test(l));
+  const last = [...own].reverse().find((l) => /^(fatal|error):/.test(l)) || own[0] || '';
+  const all = said.join('\n');
+  const file = /would be overwritten[^\n]*\n\s+(\S[^\n]*)/.exec(all)?.[1]?.trim();
+  const cause = /not possible to fast-forward|diverg/i.test(all) ? 'This checkout holds commits of its own that are not on the branch it follows, so it cannot take the new ones by itself: update it with git yourself'
+    : /not currently on a branch|no tracking information/i.test(all) ? 'This checkout is not on a branch that follows the server: update it with git yourself'
+      : /would be overwritten|untracked working tree files/i.test(all) ? `A changed file is in the way${file ? ` (${file.slice(0, 80)})` : ''}: commit it or put it aside, then update it with git yourself`
+        : /could not resolve host|unable to access|could not read from remote|connection (refused|timed out)|network is unreachable/i.test(all) ? 'Hoprig could not reach the git server: check the network and try again'
+          : 'git stopped the update';
+  const words = last ? `${cause} (git said: ${last.replace(/\.$/, '')})` : cause;
+  return words.length > ERROR_MAX ? `${words.slice(0, ERROR_MAX - 2)}…)` : words;
+}
 
 /**
  * ctx: { items (./updateitems.mjs), cards() → the session cards, config(), saveConfig(patch), record(entry),
@@ -110,6 +131,7 @@ export function createUpdater({ items, cards, config, saveConfig, record = () =>
         const item = byId(id);
         j.id = id;
         line(`--- ${item.title} ---`);
+        const from = j.lines.length;
         let r;
         try {
           r = await item.update({ onLine: line });
@@ -117,7 +139,12 @@ export function createUpdater({ items, cards, config, saveConfig, record = () =>
           r = { ok: false, version: null, output: e.message };
           line(e.message);
         }
-        const res = { ok: !!r.ok, version: r.version || null, at: now(), installed: !!r.installed, restart: !!r.restart, error: r.ok ? null : tildeText(String(r.output || '').split('\n').filter(Boolean).pop() || 'see the output') };
+        // A git step that failed says only its exit code: its cause is in the lines git wrote after its command.
+        const mine = j.lines.slice(from);
+        const at = mine.map((l) => l.startsWith('$ ')).lastIndexOf(true);
+        const gitStep = !r.ok && at >= 0 && /^\$ git /.test(mine[at]);
+        const error = r.ok ? null : gitStep ? gitFailure(mine.slice(at + 1)) : String(r.output || '').split('\n').filter(Boolean).pop() || 'see the output';
+        const res = { ok: !!r.ok, version: r.version || null, at: now(), installed: !!r.installed, restart: !!r.restart, error: error && tildeText(error) };
         j.results[id] = res;
         last.set(id, res);
         facts.delete(id); // look again: the version changed

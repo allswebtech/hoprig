@@ -62,6 +62,9 @@ export async function syncTargets({ dir = workspaceDir(), projects = projectsIn(
 /** A target that leads out of its folder (inside.mjs): said, never acted on. */
 export const notFollowed = (t, b = t.blocked) => ({ label: t.label, ...notFollowedRepo(t.label, b) });
 
+/** The brain folder is here but is no git repository yet: it has no history to sync; put in git, it can be kept on a server. */
+const NO_HISTORY = { did: [], todo: [{ why: 'The AI brain has no history yet. Put it in git, then it can be kept on a git server.', command: '', kind: 'no-history' }] };
+
 const notHere = (t) => ({ label: t.label, did: [], todo: [{ why: 'not on this computer', command: 'hoprig workspace restore <brain address>', kind: 'missing' }] });
 
 /** The targets of one run: all; the upkeep's (never a project: only the brain, groups and others); one project's. */
@@ -109,7 +112,8 @@ export async function syncAll({ dir = workspaceDir(), projects = projectsIn(), m
     // here is settled by the map's rule in the same round (mapkeep.mjs), never a thing for the owner to decide.
     if (mapRule && r.todo.some((t) => todoKind(t.why) === 'diverged') && (await (await import('./mapkeep.mjs')).ruleSettles({ dir, run }))) r.todo = r.todo.filter((t) => todoKind(t.why) !== 'diverged');
     add('ai_brain', r);
-  } else if (brain) add('ai_brain', notHere(brain)); // (one project only: no brain)
+  } else if (brain && fs.existsSync(brain.dir)) add('ai_brain', NO_HISTORY); // here, not in git yet: never "restore"
+  else if (brain) add('ai_brain', notHere(brain)); // (one project only: no brain)
   const covered = new Set(brain ? [brain.dir] : []);
   // Asked again right before acting (the map's look may be a moment old); the git calls check once more as they run.
   const stop = async (t) => t.blocked || leaves(t.root, t.dir, at);

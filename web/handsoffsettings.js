@@ -19,12 +19,13 @@ function projectRow(p, reload, draft) {
   note.dataset.dir = p.dir;
   note.dataset.saved = p.note || '';
   return h('div.ho-project',
-    h('p.ho-project-path.hint', p.dir),
     toggle(folderName(p.dir), p.on, async (on) => {
       await api('/api/handsoff/project', { dir: p.dir, on });
       if (on === true) openConsentSheet(); // the first time any switch is turned on, this browser sees the sheet once
       reload(); // the row is drawn again, with the line about sessions it cannot cover (uncovered) while they run
     }, p.stale ? 'It was turned off by the update; turn it on again.' : p.on ? 'On for every session in this folder that has no switch of its own.' : 'Off.'),
+    // The name titles the row; the folder is a small line under it, which wraps on a phone.
+    h('p.ho-project-path.hint', p.dir),
     // Sessions in this folder that started before Hands-off could hold their commands: the switch answers their
     // questions but holds none of their acts. Named on every read of the project, so the line stays while they run.
     uncoveredLine(p.uncovered),
@@ -35,12 +36,28 @@ function projectRow(p, reload, draft) {
 function render() {
   const list = h('div.ho-projects', h('p.muted', 'Loading…'));
   const dir = h('input.field', { type: 'text', placeholder: '~/projects/shop', 'aria-label': 'Folder of a project' });
+  // The workspace's projects that have no row yet, by name: one tap adds one, off (HANDSOFF-7). The typed folder below
+  // stays for a project outside the workspace.
+  const picks = h('div.ho-picks');
   const reload = async () => {
     // A note typed in a row and not saved yet stays as typed (the list is drawn anew after each change).
     const drafts = new Map((list.querySelectorAll ? [...list.querySelectorAll('textarea[data-dir]')] : []).filter((t) => t.value !== t.dataset.saved).map((t) => [t.dataset.dir, t.value]));
     try {
-      const r = await api('/api/handsoff');
+      const [r, ws] = await Promise.all([api('/api/handsoff'), api('/api/pcsetup/projects').catch(() => null)]);
       fill(list, r.projects.length ? r.projects.map((p) => projectRow(p, reload, drafts.get(p.dir))) : h('p.muted', 'No project has Hands-off yet.'));
+      const has = new Set(r.projects.map((p) => p.dir));
+      const free = (ws && Array.isArray(ws.repos) ? ws.repos : []).filter((x) => x && typeof x.dir === 'string' && !has.has(x.dir));
+      fill(picks, free.length ? [h('p.hint', 'Your projects: tap one to add it (off until you turn it on).'), h('div.ho-pick-list', free.map((x) => h('button.btn.secondary.small.ho-pick', {
+        type: 'button',
+        onclick: async () => {
+          try {
+            await api('/api/handsoff/project', { dir: x.dir, on: false });
+            reload();
+          } catch (e) {
+            toast(e, { kind: 'error' });
+          }
+        },
+      }, x.id || folderName(x.dir))))] : []);
     } catch (e) {
       fill(list, h('p.form-error', e.message));
     }
@@ -52,9 +69,11 @@ function render() {
       h('button.btn.secondary.small', { type: 'button', onclick: () => openConsentSheet({ always: true }) }, 'Read the first-time summary again')),
     panel({ icon: 'folder', title: 'Projects', desc: 'Turn it on per project. A session can also be turned on or stopped on its own page.' },
       list,
+      picks,
       field('Add a project folder', dir, 'Its full path, or one that starts with ~ for your home folder.'),
       saveBar('Add (off until you turn it on)', async () => {
-        if (!dir.value.trim()) return toast('Write the folder first', { kind: 'error' });
+        // Thrown, so the save bar shows only this line and no "Saved" (shell.js saveBar).
+        if (!dir.value.trim()) throw new Error('Write the folder first');
         await api('/api/handsoff/project', { dir: dir.value.trim(), on: false });
         dir.value = '';
         reload();
@@ -63,7 +82,7 @@ function render() {
 }
 
 registerSettingsPage({
-  id: 'handsoff', title: 'Hands-off', icon: 'sparkle', order: 25,
+  id: 'handsoff', title: 'Hands-off', icon: 'check', order: 25,
   // Shown unless the owner hid the feature (handsOff.offered:false): the server sends offered as the shipped default.
   when: (ctx) => !!(ctx && ctx.settings && ctx.settings.handsOff && ctx.settings.handsOff.offered),
   desc: 'Let Hoprig answer the questions a coding tool marks as recommended, or with your note, so the work goes on without you.',

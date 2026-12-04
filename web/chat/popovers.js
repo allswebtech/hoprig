@@ -49,10 +49,26 @@ export function ownSlash(text, own) {
 export const byName = (list) => [...list].sort((a, b) => a.name.localeCompare(b.name));
 
 /** The coding tool's commands as menu entries, without those the page does itself. */
-export const toolCommands = (list) => (list || []).filter((c) => c && c.name && !HIDDEN.has(c.name)).map((c) => ({ name: c.name, description: c.description || '', hint: c.argumentHint || '', skill: c.builtin === false }));
+// Claude Code lists its internal commands (a name starting with __) and removed ones ("(removed) …") too: a person
+// cannot use them here.
+const unusable = (c) => c.name.startsWith('__') || /^\(removed\)/i.test(String(c.description || '').trim());
+export const toolCommands = (list) => (list || []).filter((c) => c && c.name && !HIDDEN.has(c.name) && !unusable(c)).map((c) => ({ name: c.name, description: c.description || '', hint: c.argumentHint || '', skill: c.builtin === false }));
 
-/** How a file is written into the message for the coding tool to read: @path, in quotes when it has a space. */
-export const mention = (p) => `@${/\s/.test(p) ? `"${p}"` : p} `;
+/** The commands a person uses most, first in the menu while nothing is typed after the "/". */
+const COMMON = ['clear', 'compact', 'model', 'effort', 'context', 'usage', 'resume', 'rewind', 'init'];
+/** The menu's list: typed, the best match first (filterCommands); else the common ones, then the rest by name. */
+export function menuList(own, tool, q) {
+  const all = byName([...own, ...tool]);
+  if (String(q || '')) return filterCommands(all, q);
+  const rank = (c) => (COMMON.includes(c.name) ? COMMON.indexOf(c.name) : COMMON.length);
+  return [...all].sort((a, b) => rank(a) - rank(b));
+}
+
+/** How a file or a folder ("src/parts/") is written into the message for the coding tool to read: @path, in quotes when it has a space. */
+export const mention = (path) => {
+  const p = String(path).replace(/\/+$/, '');
+  return `@${/\s/.test(p) ? `"${p}"` : p} `;
+};
 
 /**
  * o: { textarea, A, own() (the page's own commands: [{ name, description, run() }]), send(text), closed() (the menu closed) }
@@ -108,7 +124,7 @@ export function createMenus(o) {
 
   function commandItems(q) {
     const own = o.own().map((c) => ({ ...c, own: true }));
-    const all = filterCommands(byName([...own, ...(commands || [])]), q).slice(0, SHOWN_MAX);
+    const all = menuList(own, commands || [], q).slice(0, SHOWN_MAX);
     return all.map((c) => ({
       ...c,
       view: [h('span.chat-pop-name', `/${c.name}`, c.hint || c.args ? h('span.chat-pop-hint', ` ${c.hint || c.args}`) : null),
@@ -147,8 +163,10 @@ export function createMenus(o) {
       }
       if (mine !== filesSeq || !at || at.type !== '@') return; // typed on meanwhile
       items = files.map((p) => {
-        const cut = p.lastIndexOf('/');
-        return { path: p, view: [h('span.chat-pop-name', p.slice(cut + 1)), h('span.chat-pop-desc', cut > 0 ? p.slice(0, cut) : '')] };
+        // A folder ("src/parts/") shows its name with the slash ("parts/"), its parent beside it, as a file does.
+        const bare = p.endsWith('/') ? p.slice(0, -1) : p;
+        const cut = bare.lastIndexOf('/');
+        return { path: p, view: [h('span.chat-pop-name', p.slice(cut + 1)), h('span.chat-pop-desc', cut > 0 ? bare.slice(0, cut) : '')] };
       });
       active = 0;
       paint();

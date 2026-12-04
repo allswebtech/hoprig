@@ -107,3 +107,255 @@ test('the cards are numbered in the order they show: with no put-together, Go li
     slot.remove();
   }
 });
+
+test('GOLIVE-3 GOLIVE-8: every open put-together has a card with its own check commands, its own confirm, its check and Drop', async () => {
+  const one = view().togethers[0];
+  const blocks = (cmd, confirmed) => ({ check: { shown: { commands: [`${cmd}  (up to 2 min)`], hash: `h-${cmd}` }, problem: null, confirmed }, live: { ...view().live } });
+  const beta = { ...one, id: 'b'.repeat(20), name: 'beta', branch: 'work/beta-all', check: { state: 'none', passed: 0, failed: 0, notCounted: null, last: null }, blocks: blocks('sh scripts/beta.sh', false), tap: null };
+  const alpha = { ...one, blocks: blocks('sh scripts/alpha.sh', true), tap: null };
+  served = view({ step: null, togethers: [beta, alpha] });
+  const { slot, ui } = await open();
+  try {
+    const all = texts(slot).join(' ');
+    assert.match(all, /2\. Put together: beta/, 'the newest one is shown in full');
+    const fold = slot.querySelectorAll('.fold').find((f) => texts(f).join('').includes('alpha'));
+    assert.ok(fold, 'the older one has a card of its own, folded');
+    const summary = texts(fold.querySelector('summary')).join('');
+    assert.match(summary, /alpha: Ready: the check passed · not live/, 'folded to one line: name, check result, live or not');
+    const inside = texts(fold).join(' ');
+    assert.match(inside, /sh scripts\/alpha\.sh/, 'its own check commands');
+    assert.doesNotMatch(inside, /sh scripts\/beta\.sh/);
+    assert.match(inside, /Run the check again/);
+    assert.match(inside, /Drop this put-together/, 'a finished one can be dropped too');
+    const main = slot.querySelectorAll('.sp-block').filter((b) => !fold.querySelectorAll('.sp-block').includes(b));
+    assert.match(main.map((b) => texts(b).join('')).join(' '), /sh scripts\/beta\.sh.*Not confirmed|Not confirmed.*sh scripts\/beta\.sh/, 'the card shown has the commands of the one shown');
+  } finally {
+    ui.stop();
+    slot.remove();
+  }
+});
+
+test('GOLIVE-12: the Go live card speaks of the put-together shown: one at a conflict says to resolve it first', async () => {
+  const one = view().togethers[0];
+  const clash = { ...one, id: 'c'.repeat(20), name: 'clash', finished: false, done: ['work/cart'], branches: ['work/cart', 'work/conflict'], check: { state: 'none', passed: 0, failed: 0, notCounted: null, last: null }, conflict: { branch: 'work/conflict', files: ['cart.txt'], meets: [{ branch: 'work/cart' }], more: 0, session: null }, tap: null };
+  const fail3 = { ...one, check: { state: 'failed', passed: 0, failed: 3, notCounted: null, last: null } };
+  served = view({ step: null, togethers: [clash, fail3] });
+  const { slot, ui } = await open();
+  try {
+    const card = slot.querySelectorAll('.sp-card').find((c) => /Go live$/.test(texts(c.querySelector('.sp-title')).join('')));
+    const words = texts(card).join(' ');
+    assert.match(words, /clash stops at a conflict in cart\.txt: resolve it first\./);
+    assert.doesNotMatch(words, /It can go live once its check passed/);
+  } finally {
+    ui.stop();
+    slot.remove();
+  }
+});
+
+test('GOLIVE-4: a yes for other go-live words says before the press whose yes it replaces', async () => {
+  const one = view().togethers[0];
+  const live = { ...view().live, confirmed: false, replaces: ['lots1'] };
+  served = view({ step: null, togethers: [{ ...one, blocks: { check: view().check, live } }] });
+  const { slot, ui } = await open();
+  try {
+    assert.match(texts(slot).join(' '), /This replaces your yes for the go-live commands of lots1/);
+  } finally {
+    ui.stop();
+    slot.remove();
+  }
+});
+
+/** A put-together not checked yet whose check is `sh scripts/slow.sh`, and a fetch whose POST /check answers when `answer` says. */
+function checkCase() {
+  const one = view().togethers[0];
+  const check = { shown: { commands: ['sh scripts/slow.sh  (up to 2 min)'], runs: ['sh scripts/slow.sh'], minutes: 2, hash: 'hs' }, problem: null, confirmed: true };
+  const t = { ...one, check: { state: 'none', passed: 0, failed: 0, notCounted: null, last: null }, blocks: { check, live: view().live }, tap: null };
+  served = view({ step: null, togethers: [t] });
+  let answer;
+  const answered = new Promise((res) => (answer = res));
+  const was = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => (o.method === 'POST' && u.endsWith('/check') ? answered : was(u, o));
+  return { t, answer, restore: () => (globalThis.fetch = was) };
+}
+const pressRun = (slot) => slot.querySelectorAll('button').find((b) => /Run the check/.test(texts(b).join(''))).listeners.click();
+
+test('GOLIVE-6: right after the press the card says what is being checked and how long it may take', async () => {
+  const c = checkCase();
+  const { slot, ui } = await open();
+  try {
+    const pressed = pressRun(slot);
+    await settle();
+    assert.match(texts(slot).join(' '), /Checking… sh scripts\/slow\.sh \(can take up to 2 min\)/);
+    assert.doesNotMatch(texts(slot).join(' '), /Not checked yet/);
+    served = view({ step: null, togethers: [{ ...c.t, check: { state: 'ready', passed: 1, failed: 0, notCounted: null, last: null } }] });
+    c.answer({ status: 200, ok: true, json: async () => ({ check: { state: 'ready' } }) });
+    await pressed;
+    await settle();
+    assert.match(texts(slot).join(' '), /Ready: the check passed/);
+  } finally {
+    c.restore();
+    ui.stop();
+    slot.remove();
+  }
+});
+
+test('GOLIVE-1 GOLIVE-9: a check that did not start says why on its card; the limiter is on this page, so no link to it', async () => {
+  for (const [code, error, said] of [
+    ['overloaded', 'not started: the computer is busy (load 58.7 on 16 CPUs, the check starts below 24). Start it again later', /Not started: the computer is busy \(load 58\.7 on 16 CPUs, the check starts below 24\)\. Start it again later/],
+    ['limiter-changed', 'the words before each check command in Work → Go live changed after you confirmed them: confirm them again there first', /Not started: the limiter changed after you confirmed it\. Confirm it at the foot of this page first\./],
+  ]) {
+    const c = checkCase();
+    const { slot, ui } = await open();
+    try {
+      c.answer({ status: 409, ok: false, json: async () => ({ code, error }) });
+      await pressRun(slot);
+      await settle();
+      assert.match(texts(slot).join(' '), said, code);
+      assert.doesNotMatch(texts(document.body).join(' '), /Open Go live/, 'no link to the page it is on');
+    } finally {
+      c.restore();
+      ui.stop();
+      slot.remove();
+    }
+  }
+});
+
+test('LOOK-GOLIVE-5-WORDS: a check that waits for another says so once, on its card, in one sentence', async () => {
+  const c = checkCase();
+  const { slot, ui } = await open();
+  try {
+    c.answer({ status: 409, ok: false, json: async () => ({ code: 'busy', error: 'one check runs at a time on this computer: slow3 (store) is being checked now. Start it again when it has ended' }) });
+    await pressRun(slot);
+    await settle();
+    assert.match(texts(slot).join(' '), /Not started: one check runs at a time on this computer: slow3 \(store\) is being checked now\. Start it again when it has ended\./);
+    const all = texts(document.body).join(' ');
+    assert.equal(all.split('check runs at a time').length - 1, 1, 'said once: on the card, not again as a toast');
+  } finally {
+    c.restore();
+    ui.stop();
+    slot.remove();
+  }
+});
+
+test('LOOK-GOLIVE-SHARED: two put-togethers of the same files say on the card that one check counts for both', async () => {
+  const one = view().togethers[0];
+  const same = 'c'.repeat(40);
+  served = view({ step: null, togethers: [{ ...one, id: '9'.repeat(20), name: 'slow2', tree: same }, { ...one, id: '8'.repeat(20), name: 'slow1', tree: same }, { ...one, id: '7'.repeat(20), name: 'wed1', tree: 'd'.repeat(40) }] });
+  let { slot, ui } = await open();
+  try {
+    const all = texts(slot).join(' ');
+    assert.match(all, /slow2 has the same files as slow1: one check counts for both/);
+    assert.match(all, /slow1 has the same files as slow2: one check counts for both/);
+    assert.doesNotMatch(all, /wed1 has the same files/);
+    ui.stop();
+    slot.remove();
+    served = view({ step: null, togethers: [{ ...one, id: '9'.repeat(20), name: 'slow3', tree: same }, { ...one, id: '8'.repeat(20), name: 'slow2', tree: same }, { ...one, id: '7'.repeat(20), name: 'slow1', tree: same }] });
+    ({ slot, ui } = await open());
+    assert.match(texts(slot).join(' '), /slow3 has the same files as slow2 and slow1: one check counts for all of them/);
+  } finally {
+    ui.stop();
+    slot.remove();
+    served = view();
+  }
+});
+
+test('GOLIVE-10: after the yes the page says at once "Going live with" this one; Take it back sends the id of its card', async () => {
+  const one = view().togethers[0];
+  const lastWed = { id: '2'.repeat(16), name: 'wed1', outcome: 'live', liveSince: new Date().toISOString(), together: 'w'.repeat(20), back: ['git checkout --detach 0fa5539850c0'], parts: [] };
+  served = view({ step: null, last: lastWed, togethers: [{ ...one, name: 'bad1', blocks: { check: view().check, live: view().live }, tap: null }] });
+  const posts = [];
+  let answer;
+  const answered = new Promise((res) => (answer = res));
+  const was = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    if (o.method === 'POST') posts.push([u, JSON.parse(o.body)]);
+    return o.method === 'POST' && u.endsWith('/live') ? answered : was(u, o);
+  };
+  // The page tests' stand-in has no dialog: a sheet opens and closes here as a browser's dialog does.
+  const { FakeElement } = await import('../chat/fakedom.mjs');
+  const P = FakeElement.prototype;
+  const had = { showModal: P.showModal, close: P.close };
+  P.showModal = function () { this.open = true; };
+  P.close = function () { this.open = false; if (this.listeners.close) this.listeners.close(); };
+  const lib = await import('../../web/lib.js');
+  const { slot, ui } = await open();
+  try {
+    // The sheet's own buttons: Go live, then (for the earlier card) Take it back.
+    const sheetYes = async (label) => {
+      for (let i = 0; i < 20; i++) {
+        const b = document.body.querySelectorAll('button').find((x) => texts(x).join('').trim() === label && x !== null && x.closest && x.closest('dialog'));
+        if (b) return b.listeners.click();
+        await settle();
+      }
+      throw new Error(`no ${label} on a sheet`);
+    };
+    const back = slot.querySelectorAll('button').find((b) => /Take it back/.test(texts(b).join('')));
+    const backPressed = back.listeners.click();
+    await sheetYes('Take it back');
+    await backPressed;
+    await settle();
+    assert.deepEqual(posts.find(([u]) => u.endsWith('/back'))[1], { id: '2'.repeat(16) }, 'the id of the go-live on its card');
+    const go = slot.querySelectorAll('button').find((b) => /Go live with bad1/.test(texts(b).join('')));
+    const tapped = go.listeners.click();
+    await sheetYes('Go live');
+    await settle();
+    const now = texts(slot).join(' ');
+    assert.match(now, /Going live with bad1/, 'at once, before the answer');
+    assert.doesNotMatch(now, /Live since .*: wed1/, 'never the outcome of the one before');
+    answer({ status: 200, ok: true, json: async () => ({ id: '3'.repeat(16) }) });
+    await tapped;
+    void lib;
+  } finally {
+    globalThis.fetch = was;
+    Object.assign(P, had);
+    ui.stop();
+    slot.remove();
+  }
+});
+
+test('GOLIVE-6: while its check runs, the put-together is not offered to go live', async () => {
+  const one = view().togethers[0];
+  served = view({ step: null, last: null, togethers: [{ ...one, check: { state: 'running', passed: 1, failed: 0, notCounted: null, last: null }, blocks: { check: view().check, live: view().live }, tap: null }] });
+  const { slot, ui } = await open();
+  try {
+    const all = texts(slot).join(' ');
+    assert.doesNotMatch(all, /Go live with alpha/);
+    assert.match(all, /alpha is being checked: it can go live when its check has passed\./);
+  } finally {
+    ui.stop();
+    slot.remove();
+  }
+});
+
+test('GOLIVE-7: a check this dashboard runs has Stop the check on its card, which sends its id; one run elsewhere says how to stop it', async () => {
+  const one = view().togethers[0];
+  const running = (here) => ({ ...one, check: { state: 'running', here, passed: 0, failed: 0, notCounted: null, last: null }, blocks: { check: view().check, live: view().live }, tap: null });
+  const posts = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    if (o.method === 'POST') posts.push([u, JSON.parse(o.body)]);
+    return was(u, o);
+  };
+  served = view({ step: null, togethers: [running(true)] });
+  let { slot, ui } = await open();
+  try {
+    const stop = slot.querySelectorAll('button').find((b) => texts(b).join('') === 'Stop the check');
+    assert.ok(stop, 'a Stop on the running check');
+    await stop.listeners.click();
+    await settle();
+    assert.deepEqual(posts, [[`/api/ship/p/shop/stopcheck`, { id: one.id }]], 'it asks nothing and sends the id of its card');
+  } finally {
+    ui.stop();
+    slot.remove();
+  }
+  served = view({ step: null, togethers: [running(false)] });
+  ({ slot, ui } = await open());
+  try {
+    assert.equal(slot.querySelectorAll('button').some((b) => texts(b).join('') === 'Stop the check'), false);
+    assert.match(texts(slot).join(' '), /Another Hoprig on this computer runs this check \(such as hoprig ship check in a terminal\): Ctrl\+C there stops it\./);
+  } finally {
+    globalThis.fetch = was;
+    ui.stop();
+    slot.remove();
+  }
+});

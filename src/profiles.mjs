@@ -273,7 +273,8 @@ export const ownFolder = (p) => !!(p && p.env && p.env.CLAUDE_CONFIG_DIR);
 export function publicProfile(p) {
   const tools = offeredOnly(servesTools(p));
   // ownFolder: a fact, never the folder.
-  return { name: p.name, label: p.label, kind: p.kind, paid: p.paid === true, tools, ...(tools.length ? {} : { unusable: true }), ...(ownFolder(p) ? { ownFolder: true } : {}), ...(p.hub ? { hub: true, ...(p.hubOffline ? { hubOffline: true } : {}), ...(p.signinHere ? { signinHere: true } : {}) } : {}) };
+  // billing: the BILLING word where one was written (plan | metered), so a page names a key marked as a plan (LOOK-LBL-44).
+  return { name: p.name, label: p.label, kind: p.kind, paid: p.paid === true, ...(p.billing ? { billing: p.billing } : {}), tools, ...(tools.length ? {} : { unusable: true }), ...(ownFolder(p) ? { ownFolder: true } : {}), ...(p.hub ? { hub: true, ...(p.hubOffline ? { hubOffline: true } : {}), ...(p.signinHere ? { signinHere: true } : {}) } : {}) };
 }
 
 /** Create or replace a profile. The folder is 700 and the file 600. */

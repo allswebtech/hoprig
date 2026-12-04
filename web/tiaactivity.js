@@ -61,6 +61,13 @@ function tiaSettingsWords(a, p) {
     else if (k === 'maxMinutes' && Number.isFinite(v)) parts.push(`${v} minutes per job`);
     else if (k === 'answersHers') parts.push(v ? 'she answers the OKs of her Work runs: on' : 'she answers the OKs of her Work runs: off');
     else if (k === 'dailyCapUsd') parts.push(Number.isFinite(v) ? `daily limit for paid use: $${v}` : 'no daily limit for paid use');
+    // The labels of the switches where he sets them (Operator: Tia decides; Settings → Tia: Lead model and its ticks,
+    // the computers she may start work on), so no change is a line without words (TIAACTS-12).
+    else if (k === 'decides') parts.push(`Tia decides: ${v ? 'on' : 'off'}`);
+    else if (k === 'lead') parts.push(`Lead model: ${v ? 'on' : 'off'}`);
+    else if (k === 'others') parts.push(`Use other providers: ${Array.isArray(v) && v.length ? list(v, p.provider) : 'none'}`);
+    else if (k === 'computers') parts.push(`computers she may start work on: ${Array.isArray(v) && v.length ? list(v, (n) => (n === 'this' ? 'this computer' : p.computer(n))) : 'none chosen'}`);
+    else if (!parts.includes('another of her settings')) parts.push('another of her settings');
   }
   return { what: `change ${TIA}'s settings`, detail: parts.join(' · ') };
 }
@@ -295,7 +302,13 @@ export function activityWords(e, p) {
 
 // What came of an entry. A proposal says "Asked for your OK", which stays true once he answered (his answer is a step
 // of the same row, activityRows).
-export const OUTCOME = { done: 'Done', staged: 'Asked for your OK', confirmed: 'You confirmed', declined: 'You declined', refused: 'Refused', failed: 'Failed', stale: 'Not run (things changed)', expired: 'Expired', replaced: 'Her figures were not the tool\'s: its lines were shown' };
+/**
+ * Her acts by herself for the Operator (a move, a decision, a look) are written in the Operator's timeline, not in this
+ * list (TIAACTS-9): Activity says so in one line, with the way there, so it never reads as if she did nothing.
+ */
+export const DONE_ALONE_LINE = `What ${TIA} does by herself for the Operator (moves, decisions and looks) is under Operator → Done by ${TIA}.`;
+
+export const OUTCOME = { done: 'Done', staged: 'Asked for your OK', confirmed: 'You confirmed', declined: 'You declined', refused: 'Refused', failed: 'Failed', stale: 'Not run (things changed)', expired: 'Expired', unanswered: 'Not answered: the dashboard restarted', replaced: 'Her figures were not the tool\'s: its lines were shown' };
 
 /**
  * The Activity list as rows: the entries of one card (her proposal, his confirm or decline, then done or failed) are

@@ -44,7 +44,9 @@ test('not running, and no browser: never "no problems" over what was not looked 
 
 test('dark theme, the address and the time limit are said in one line each', () => {
   const base = { reached: true, problems: [], sizes: ['phone'], browser: true, pictures: [{}] };
-  assert.ok(verdict({ ...base, darkFound: false }).notes.includes('No dark theme found.'));
+  // PREVIEW-1: a plain fact, not a fault
+  assert.ok(verdict({ ...base, darkFound: false }).notes.includes('The site has no dark theme, so the pictures are light only.'));
+  assert.ok(verdict({ ...base, darkFound: false }).notes.every((n) => !/^No dark theme/.test(n)));
   assert.ok(verdict({ ...base, darkFound: true, privateAddress: 'ok' }).notes.includes('Your address answers and is private.'));
   assert.match(verdict({ ...base, partial: true }).notes.join(' '), /Stopped at the time limit: looked at phone only/);
 });

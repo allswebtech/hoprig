@@ -53,11 +53,16 @@ function chatPlaces(chat, cfg) {
   return { home, workspace, projects: projectFolders({ workspace, home, chosen: cfg.projectsDir }), hoprig: [configDir(), stateDir(), path.dirname(path.dirname(hookFile()))], own: chat.cwd, cwd: chat.cwd, relative: true };
 }
 
-/** Is Hands-off on for `chat` now? → switchState's { on, stale, note, loop } */
+/**
+ * Is Hands-off on for `chat` now? → switchState's { on, stale, note, loop }, and `holding`: the wall still holds its
+ * acts (the switch is on; a stop ends only the answers, hook.mjs preToolHold), as a terminal's card says it (deck.mjs).
+ */
 export function chatSwitch(chat, cfg = chat.o && chat.o.handsOffConfig ? chat.o.handsOffConfig() : {}, version = VERSION) {
   // Not offered on this computer: Hands-off is as if it did not exist (no answer, nothing shown), whatever is stored.
-  if (!handsOffOffered(cfg)) return { on: false, stale: false, note: '', loop: false, stopped: null, since: 0 };
-  return switchState({ session: chat.handsOff, project: projectEntry(cfg, chat.cwd), version, stopped: chat.handsOffStop });
+  if (!handsOffOffered(cfg)) return { on: false, stale: false, note: '', loop: false, stopped: null, since: 0, holding: false };
+  const project = projectEntry(cfg, chat.cwd);
+  const holding = switchState({ session: chat.handsOff, project, version }).on;
+  return { ...switchState({ session: chat.handsOff, project, version, stopped: chat.handsOffStop }), holding };
 }
 
 /**
@@ -87,12 +92,14 @@ export function handsOffAsk(chat, ev, answer, o = {}) {
     chat.push({ kind: 'handsoff', waits: d.wait, request: ev.request });
     return false;
   }
-  const a = card.kind === 'plan' ? { allow: true, mode: keptMode(chat.permissionMode), by: 'handsoff' } : { allow: true, answers: d.answer.answers, by: 'handsoff' };
+  // The mode before the answer: answering a plan sets the chat's mode to the one it goes on in (asks.mjs answerAsk).
+  const had = chat.permissionMode;
+  const a = card.kind === 'plan' ? { allow: true, mode: keptMode(had), by: 'handsoff' } : { allow: true, answers: d.answer.answers, by: 'handsoff' };
   answer(chat, ev.request, a);
   chat.handsOffRow = (chat.handsOffRow || 0) + 1;
   chat.handsOffTimes = [...(Array.isArray(chat.handsOffTimes) ? chat.handsOffTimes : []), o.now ?? Date.now()].slice(-HOUR_MAX);
   chat.emit('record'); // the count and the times are kept with the chat (feature.mjs saves the open chats)
-  const text = answerText(card, d);
+  const text = answerText(card, d, had);
   chat.push({ kind: 'handsoff', request: ev.request, text, because: d.because, question: card.kind === 'question' ? card.questions.map((x) => x.question).join(' · ').slice(0, 300) : '' });
   const did = card.kind === 'plan' ? `${text} (for you)` : `answered "${card.questions.map((x) => x.question).join(' · ').slice(0, 200)}" with "${text}" for you, ${BECAUSE[d.because]}`;
   createActivityLog(o.log || path.join(stateDir(), 'automation.log')).add({ automation: 'handsoff', session: `chat:${chat.id}`, did });

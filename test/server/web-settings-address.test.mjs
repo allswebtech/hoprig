@@ -23,3 +23,16 @@ test('settings address: its own name, another name of it, none, and one that is 
   const src = fs.readFileSync(new URL('../../web/settings.js', import.meta.url), 'utf8');
   assert.match(src, /if \(missing\) \{\n\s+return fill\(pane, h\('div\.empty', icon\('alert', \{ size: 32 \}\), h\('p', 'This settings page does not exist\.'\),\n\s+h\('a\.btn\.secondary', \{ href: link\('#\/settings'\) \}, 'See all settings'\)\)\);/);
 });
+
+test('DARKTABLET-2: a page that is there but not for this computer says so, and "does not exist" stays for no page', async () => {
+  const { notHereOf, notHereText } = await import('../../web/settings.js');
+  const all = [...pages, { id: 'root', title: 'Runs as root' }, { id: 'handsoff', title: 'Hands-off' }];
+  assert.equal(notHereOf(pages, all, 'root').id, 'root');
+  assert.equal(notHereOf(pages, all, 'nonsense'), null, 'no page at all');
+  assert.equal(notHereOf(pages, all, 'about'), null, 'a page that is shown');
+  assert.equal(notHereOf(pages, all, ''), null, 'the list itself');
+  assert.equal(notHereText({ id: 'root', title: 'Runs as root' }), 'Hoprig does not run as root on this computer: nothing to set here.');
+  assert.equal(notHereText({ id: 'handsoff', title: 'Hands-off' }), 'Hands-off is not offered for this computer.');
+  const src = fs.readFileSync(new URL('../../web/settings.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(notHere\) \{\n\s+return fill\(pane, h\('div\.empty', icon\('info', \{ size: 32 \}\), h\('p', notHereText\(notHere\)\),\n\s+h\('a\.btn\.secondary', \{ href: link\('#\/settings'\) \}, 'See all settings'\)\)\);/);
+});

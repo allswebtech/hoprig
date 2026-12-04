@@ -25,9 +25,24 @@ test('not confirmed: refused, nothing runs', async () => {
   assert.equal(fs.existsSync(counter), false);
 });
 
-test('overloaded: it waits and says why', async () => {
+test('GOLIVE-1: overloaded: not started, with the bound, and nothing waits', async () => {
   allow(shop, 'check', readCheck(shop).check);
-  await assert.rejects(runCheck(shop, shop, { busy: () => ({ over: true, why: 'the computer is busy (load 9.0 on 2 CPUs)' }) }), (e) => e.details.code === 'overloaded' && /busy/.test(e.message));
+  const { overloaded } = await import('../../src/ship/check.mjs');
+  const busy = () => overloaded({ load: 58.7, cpus: 16, mem: { total: 100, available: 50 } });
+  assert.equal(busy().why, 'the computer is busy (load 58.7 on 16 CPUs, the check starts below 24)');
+  assert.equal(overloaded({ load: 1, cpus: 4, mem: { total: 100, available: 5 } }).why, 'the computer has little free memory (5 % free, the check starts at 10 %)');
+  await assert.rejects(runCheck(shop, shop, { busy }), (e) => e.details.code === 'overloaded' && e.message === 'not started: the computer is busy (load 58.7 on 16 CPUs, the check starts below 24). Start it again later');
+  assert.equal(fs.existsSync(counter), false);
+});
+
+test('GOLIVE-5: one check at a time on this computer: a second is refused with the name of the one that runs', async () => {
+  const { takeLock } = await import('../../src/ship/lock.mjs');
+  const release = takeLock(path.join(process.env.HOPRIG_STATE_DIR, 'ship'), 'slow1 (shop)', { name: 'check.lock' });
+  try {
+    await assert.rejects(runCheck(shop, shop, { busy: idle, label: 'slow2 (shop)' }), (e) => e.details.code === 'busy' && e.message === 'one check runs at a time on this computer: slow1 (shop) is being checked now. Start it again when it has ended');
+  } finally {
+    release();
+  }
   assert.equal(fs.existsSync(counter), false);
 });
 

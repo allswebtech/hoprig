@@ -2,11 +2,11 @@
 // preview tab), a double press keeps it open; each row's menu (its "…" button, a right click, or the context-menu key)
 // renames, deletes and makes new files and folders. git's state colours the names: changed, new, staged, in conflict.
 // The keys are a tree's: one Tab stop for the whole tree, the arrows, Home and End move inside it.
-import { btn, chooseSheet, confirmSheet, copyText, fill, h, openApp, promptSheet, toast } from '../lib.js';
+import { api, btn, chooseSheet, confirmSheet, copyText, fill, h, openApp, promptSheet, toast } from '../lib.js';
 import { filesHash } from '../desktop/apps.js';
 import { icon } from '../icons.js';
 import { holdWhilePressed } from './press.js';
-import { markClass } from './scm.js';
+import { inside, markClass } from './scm.js';
 import { dragPath } from './tabops.js';
 
 const NAME_RE = /^[^/\\\0]+$/;
@@ -18,6 +18,11 @@ const checkName = (v) => {
   return '';
 };
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
+/** A name that is in the folder already (its entries as read), said in the sheet so the name typed stays; '' when free. */
+export const clash = (entries, v) => {
+  const n = v.trim();
+  return (entries || []).some((e) => e.name === n) ? `${n} is already there: choose another name.` : '';
+};
 const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 /** May `from` go into folder `dir`: not where it is, not into itself or a folder inside it. */
 /** What F2 selects of a name, as VS Code's Explorer: a file's name up to its last dot (typing keeps the extension). */
@@ -236,7 +241,7 @@ export function createExplorer(wb) {
   };
 
   async function make(kind, dir = targetDir()) {
-    const name = await promptSheet({ title: kind === 'dir' ? 'New folder' : 'New file', text: dir ? `In ${dir}` : `In ${wb.label}`, ok: 'Create', placeholder: kind === 'dir' ? 'folder-name' : 'file-name.txt', check: checkName });
+    const name = await promptSheet({ title: kind === 'dir' ? 'New folder' : 'New file', text: dir ? `In ${dir}` : `In ${wb.label}`, ok: 'Create', placeholder: kind === 'dir' ? 'folder-name' : 'file-name.txt', check: (v) => checkName(v) || clash(kids.get(dir), v) });
     if (name === null) return;
     const p = join(dir, name.trim());
     try {
@@ -259,7 +264,7 @@ export function createExplorer(wb) {
   async function renameIt(p) {
     const old = p.split('/').pop();
     const dir = p.slice(0, Math.max(0, p.length - old.length - 1));
-    const name = await promptSheet({ title: `Rename ${old}`, value: old, select: renameSelection(old, kidsKind(p) === 'dir'), ok: 'Rename', check: (v) => checkName(v) || (v.trim() === old ? 'Type a new name.' : '') });
+    const name = await promptSheet({ title: `Rename ${old}`, value: old, select: renameSelection(old, kidsKind(p) === 'dir'), ok: 'Rename', check: (v) => checkName(v) || (v.trim() === old ? 'Type a new name.' : '') || clash(kids.get(dir), v) });
     if (name === null) return;
     const to = join(dir, name.trim());
     try {
@@ -279,16 +284,26 @@ export function createExplorer(wb) {
     wb.onChanged();
   }
 
+  // Delete is the same as in Files: into its trash (Files' routes), with Undo, and put back from Files' Trash later.
+  // Only what the trash cannot take (too big to copy there from another disk) is deleted for good, asked first.
   async function removeIt(p, isDir) {
     const name = p.split('/').pop();
     const ok = await confirmSheet({
-      title: `Delete ${name}?`,
-      text: isDir ? `The folder ${p} and everything in it is deleted from the disk. Unsaved changes in its open files are lost too.` : `${p} is deleted from the disk. If it has unsaved changes in a tab, they are lost too.`,
-      ok: 'Delete', danger: true,
+      title: `Move ${name} to the trash?`,
+      text: `${isDir ? `The folder ${p} and everything in it go` : `${p} goes`} to the trash, as in Files: Undo, or Files' Trash, puts it back. Unsaved changes in ${isDir ? 'its open files' : 'its tab'} are lost.`,
+      ok: 'Move to the trash', danger: true,
     });
     if (!ok) return;
+    const full = inside(wb.root, p);
+    let id = null;
     try {
-      await wb.post('delete', { path: p, confirm: true });
+      const r = await api('/api/files/trash', { paths: [full] });
+      const x = r.failed[0];
+      if (x && x.code === 'other-disk') {
+        if (!(await confirmSheet({ title: `Delete ${name} for good?`, text: 'It is on another disk than the trash and too big to copy there, so it cannot go to the trash. Deleting for good cannot be undone.', ok: 'Delete for good', danger: true }))) return;
+        await wb.post('delete', { path: p, confirm: true });
+      } else if (x) return toast(x.error, { kind: 'error' });
+      else id = r.done[0].id;
     } catch (e) {
       return toast(e, { kind: 'error' });
     }
@@ -302,7 +317,16 @@ export function createExplorer(wb) {
     cur = next ? next.p : null;
     await refreshDir(p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
     moveTo(cur);
-    toast(`Deleted ${name}`);
+    const undo = async () => {
+      try {
+        await api('/api/files/trash/restore', { id });
+      } catch (e) {
+        toast(e, { kind: 'error' });
+      }
+      await refreshDir(parentOf(p));
+      wb.onChanged();
+    };
+    toast(id ? `Moved ${name} to the trash.` : `Deleted ${name} for good`, id ? { ms: 8000, action: { label: 'Undo', run: undo } } : {});
     wb.onChanged();
   }
 
@@ -344,6 +368,7 @@ export function createExplorer(wb) {
       subtitle: p,
       items: [
         isDir ? null : { value: 'open', label: 'Open', icon: 'text' },
+        !isDir && wb.openToSide ? { value: 'side', label: 'Open to the Side', sub: 'Ctrl+\\: in a second Editor window, the two side by side', icon: 'external' } : null,
         isDir ? { value: 'file', label: 'New file here', icon: 'plus' } : null,
         isDir ? { value: 'dir', label: 'New folder here', icon: 'folder' } : null,
         { value: 'rename', label: 'Rename...', sub: 'F2', icon: 'pencil' },
@@ -352,10 +377,11 @@ export function createExplorer(wb) {
         { value: 'fullpath', label: 'Copy Path', sub: 'Ctrl+K P for the open file', icon: 'copy' },
         { value: 'copy', label: 'Copy Relative Path', sub: 'Relative to the opened folder', icon: 'copy' },
         { value: 'files', label: 'Show in Files', sub: 'The desktop\'s file manager', icon: 'folder' },
-        { value: 'delete', label: 'Delete', sub: isDir ? 'The folder and everything in it' : 'From the disk', icon: 'trash', danger: true },
+        { value: 'delete', label: 'Move to the trash', sub: 'Delete: Undo, or Files\' Trash, puts it back', icon: 'trash', danger: true },
       ].filter(Boolean),
     });
     if (what === 'open') wb.tabs.open(p, { preview: false });
+    else if (what === 'side') wb.openToSide(p);
     else if (what === 'file' || what === 'dir') make(what, p);
     else if (what === 'rename') renameIt(p);
     else if (what === 'delete') removeIt(p, isDir);

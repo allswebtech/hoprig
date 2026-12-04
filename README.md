@@ -9,17 +9,16 @@
 </p>
 
 <p align="center">
-  Free · open source · runs on your own computers · <a href="https://hoprig.com">hoprig.com</a>
+Hoprig sets up a computer for Claude Code and OpenCode, puts every session on one dashboard, also on a phone, and moves it to another provider at a usage limit.
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/badge/license-Apache--2.0-4f46e5"></a>
-  <a href="https://github.com/allswebtech/hoprig/actions/workflows/test.yml"><img alt="tests" src="https://github.com/allswebtech/hoprig/actions/workflows/test.yml/badge.svg"></a>
-  <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-10b981">
+  Free · open source · runs on your own computers · <a href="https://hoprig.com">hoprig.com</a> · <a href="https://hoprig.com/docs/">Docs</a> · <a href="https://hoprig.com/changelog/">Changelog</a>
 </p>
 
 - **It sets the computer up.** One line installs what coding with AI needs, asks nothing, and opens your browser on Hoprig, signed in.
-- **Every chat is on one page.** Your sessions, your rules, skills and memory are on one page, also on your phone, and a session goes on with another account when one reaches its usage limit.
+- **Every chat is on one page.** Your sessions are on one page, also on your phone, and a session goes on with another provider or account when one reaches its usage limit.
+- **One AI brain for every computer.** Your rules, skills and an AI memory per project are kept in git, and one command brings them back on the next computer.
 - **It is yours.** Free, open source, and it runs on your own computers; the AI it uses is your own Claude plan or key.
 
 **Windows**: press the Windows key, type PowerShell, press Enter, paste this line and press Enter.
@@ -50,6 +49,12 @@ wget -qO- https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh |
 2. Your browser opens on Hoprig, already signed in. At first only this computer can open it.
 3. Press **Sign in to Claude** (or **No Claude plan? Pay as you use**), then **New project** or **My own folder**.
 4. Tell Claude what to make. You see each change and press **Allow** or **Do not allow**, at your desk or, once you turn it on in Settings, on your phone.
+
+<p align="center">
+  <a href="LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/badge/license-Apache--2.0-4f46e5"></a>
+  <a href="https://github.com/allswebtech/hoprig/actions/workflows/test.yml"><img alt="tests" src="https://github.com/allswebtech/hoprig/actions/workflows/test.yml/badge.svg"></a>
+  <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-10b981">
+</p>
 
 ## What it does
 
@@ -199,7 +204,9 @@ Check a computer at any time on its **Health** tab (**Computers** → the comput
 one press can fix has a **Fix** button (or, in a terminal, `hoprig doctor`). Where the dashboard runs as a background
 service, **Restart the dashboard** there restarts it; its sheet first says what happens to that computer's sessions
 (kept by tmux (a program that keeps terminals running when the dashboard stops), they go on; in the built-in
-terminals they end, and come back only if "Reopen sessions after a restart" is on). Only your own page restarts it, never Tia or a token. The command is `hoprig`, or `hop` for short.
+terminals they end, and come back only if "Reopen sessions after a restart" is on). Only your own page restarts it, never Tia or a token. On
+Node.js 24 to 26, whose own exit can hang (nodejs/node#67596), a dashboard or router still there 5 seconds after it
+began to exit is ended, so a stop or a restart is done within seconds. The command is `hoprig`, or `hop` for short.
 
 ## Code in a chat
 
@@ -227,34 +234,48 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   link opens in a new tab and *italic* is shown; every code block has a **Copy** button and each turn has one **Copy** under its last reply; a file name in a tool card or in the text is a button that opens the file in Hoprig's editor at that line
   (a right-click, the menu key or a long press offers **Attach as context**, **Open in** and **Copy** the path;
   only a path inside the session's folder is a button).
-- **Background tasks** sit above the message box, as Claude Code lists them under its prompt: one line, the task in words
-  when one runs ("npm run dev · 2 min") or the count and kinds ("4 in the background: 2 agents, 1 shell, 1 workflow").
-  A press on it opens the Background tasks sheet with each task and its **Stop**; **Output** there shows a shell's
-  last 2000 lines or an agent's report, read again every 3 seconds while it is open and the task runs.
-- **What you control**: the permission mode, the model, the effort and ultracode are chips over the message box
-  and change without a restart. A message typed while it works waits at the end of the conversation as a faded dashed bubble saying
-  "Not read yet" with **Edit** and **Remove** (Up in the empty box edits the last one); Claude reads it after its current step.
+- **Background tasks** (a Command, an Agent, a Workflow or a Watcher) are in the session panel on a wide screen: one
+  row per task that runs, with how long it runs and a square **Stop**, and one row for the ended ones ("4 finished",
+  "1 failed" in red). Without the panel (a narrower screen, a phone) one line above the message box says it: the task
+  in words when one runs ("npm run dev · 2 min") or the count and kinds ("4 in the background: 2 agents, 1 command,
+  1 workflow"). A press opens the tasks view (in the panel's place, else a sheet): "Running 2", a running workflow as
+  a card (what it does, "2 agents running · 2 done", each phase with a dot per agent and its agents with their time;
+  the phase that runs is open), any other running task as a fold with **Output** and **Show in the chat**, and the
+  ended ones in one fold, the failed first with their error. **Output** shows a command's last 2000 lines or an
+  agent's report, read again every 3 seconds while it is open and the task runs.
+- **What you control**: the permission mode and the model with its effort are chips under the message box and
+  change without a restart. The model menu's **Effort** step holds the effort and the switches **Ultracode** and
+  **Lead model**; one that is on also shows as a chip there, and a press on it turns it off. A message typed while it works waits at the end of the conversation as a faded dashed bubble with
+  "Queued · read after this step", **Edit** (back into the box) and **×** (take it back); Up in the empty box edits
+  the last one. Claude reads it after its current step.
   The box has one button place: **Stop** while the box is empty and a turn runs, **Send** as soon as you type (Esc always
   stops). **Stop** ends the turn; background tasks go on until you stop them. `/` lists the commands and skills by name, as Claude
   Code's menu (`/compact` takes focus text, `/help` lists them, `/config` opens Settings, `/clear` opens a new
   session in the folder and keeps this one), `@` the folder's files; a picture can be pasted or dropped in.
   `!` before a line runs it as a shell command in the session's folder, as you would type it in the built-in
-  terminal: your shell, the dashboard's environment without its secrets, at most 5 minutes (its output shows as it
-  comes; **Stop** or Esc ends it; a program it starts in the background keeps running as long as the dashboard
-  does, unless its output goes elsewhere: `npm run dev > dev.log 2>&1 &`); nothing goes to the
+  terminal: your shell, the dashboard's environment without its secrets, at most 5 minutes; **Stop** or Esc ends it,
+  and a program it starts in the background keeps running as long as the dashboard does, unless its output goes
+  elsewhere: `npm run dev > dev.log 2>&1 &`. Its output shows as it comes while it runs; when it ends the newest run
+  stays open with its output, and older ones fold into one line, the command and how it ended ("$ ls · done"),
+  which opens with a press. Nothing goes to the
   coding tool until you send your next message, which carries the command and the end of its output as your own
   text. Through the public link it is behind the same sign-in as the rest of the dashboard (which can open a
   terminal anyway). While a turn runs, a line at the end of the conversation says what Claude does now (Thinking,
   Running a command, Writing) with the seconds; the branch and the context are in the session rail, and the plan's limits where
-  the provider reports them. On a wide screen the session rail beside the chat shows the
-  environment, the folder's changes and the context (**Hide session rail** in the title bar). In the **Changes** card,
+  the provider reports them. On a wide screen the session panel beside the chat shows the
+  environment (the computer, the folder, which opens in the editor, the branch, the provider, **Instructions** where the
+  folder has the file its coding tool reads (CLAUDE.md, AGENTS.md for OpenCode), a **Hands-off** switch), the context (opened: what fills it, a coloured part per
+  category, and **Compact now**), the background tasks and the folder's changes (**Hide session rail** in the title
+  bar). In the **Changes** section,
   **Create PR** asks the coding tool to commit, push the branch and open a pull request with `gh` (shown when the folder
   has a remote, `gh` is signed in and there is something to send); once there is one, a line `#12 title` with "Checks
   passing", "Checks failing" or "Checks running" (read after each turn and when the rail opens) has a menu: **Open**,
   **Auto-fix** (when checks fail) and **Merge when ready**, which asks you first because others will see it.
   A session's state reads as **Finished** (its turn is over), **Ready** (nothing written to it yet), **Ended**
-  (closed), **Working**, **Working in the background**, **Needs your OK** or **Limit reached**, the same on Home
-  (whose group is **Finished**), in the list and in notifications.
+  (closed), **Working**, **Working in the background**, **Needs your OK** or **Limit reached**, the same on Home,
+  in the list and in notifications. In a chat's own title line a provider that refused the sign-in reads **Sign-in
+  refused**, with a card that offers to move the chat, and to sign in again where Hoprig knows how. Home groups
+  them as **Needs you**, **Working**, **Stopped with an error**, **Finished**, **Ready** and **Terminals**.
 - **As in the Claude Code desktop app**: the modes are Manual, Accept edits, Plan, Auto and Bypass permissions
   (Bypass only once **Allow bypass permissions mode** is on in **Settings → New sessions**, which asks
   first; the desktop app has the same switch under **Settings > Code**; off, a terminal session started in bypass
@@ -271,18 +292,22 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   as Claude Code's `/branch`; `/fork [prompt]` makes the copy and keeps you here; `/model sonnet`, `/effort high`,
   `/branch name` and `/clear name` work as typed); a click on the title renames it in place (Enter saves, Esc cancels). The title bar has
   **Terminal**, **Changes** and **Files**: **Terminal** (`` Ctrl+` ``) opens a shell under the chat in the session's folder, with
-  **+** for another tab, and hiding it keeps the shell (the bin on a tab ends that tab's shell, and archiving the chat ends the shells made for it, whoever archives it). **Archive** asks nothing: a toast says Archived and has **Undo**; it asks
+  **+** for another tab, and hiding it keeps the shell (the bin on a tab ends that tab's shell, and archiving the chat ends the shells made for it, whoever archives it). **Archive** asks nothing: a toast says Archived and has **Undo**; a session with no message of its own has nothing to keep, so its toast says "Closed …" and has no **Undo**; it asks
   ("Archive anyway") only for a session that is working, or for one on a branch of its own with changes not committed.
   New session's **More options** has **On a branch of its own (worktree)** for Claude Code: Hoprig makes a new branch and a
   separate copy of the project's files under `.claude/worktrees` (which the project's git leaves out of its changes), and the chat works there (a folder that is not a git
   repository starts as usual and says so; a chat on a branch says its branch in its first line, and its folder is listed under its project). Ctrl+Alt+N (Ctrl+Shift+N on a Mac) opens a new session. A **Home** icon is at the
   top of every chat, and the panel button at the left of the title bar hides and shows the session list (`Ctrl+\`, `Cmd+\` on
   a Mac; remembered in this browser). From
-  900 px wide the session list sits at the left (below that, the same button opens it over the chat; a tap outside or Esc closes it): **+ New**, the sessions of every computer grouped by folder (or
-  by state or computer: **Group and sort** on its heading, where **Archived** lists this computer's archived App
-  sessions to continue one), what needs you marked; a right-click on a row has **Open in new window** and, for an App
-  session, **Archive** and **Delete** (the desktop app's Split view has no counterpart here); a phone keeps Back to Home.
-  Each row has the name on its own line, and its state and time under it.
+  900 px wide the session list sits at the left (below that, the same button opens it over the chat; a tap outside or Esc closes it): **+ New**, the sessions of every computer,
+  **Pinned** on top, then by date: Today, Yesterday, Last 7 days and Older (or by folder, state or computer, or none:
+  **Group and sort** on its heading, where **Archived** lists this computer's archived App sessions to continue one,
+  and **Reset to defaults** puts the grouping, the order and the folded groups back), what needs you marked. A press on
+  a group's heading folds it (Older starts folded; a folded group counts what needs you, and the session open now
+  always stays in view). A right-click on a row has **Pin**, **Open in new window** and, for an App session,
+  **Archive** and **Delete** (the desktop app's Split view has no counterpart here); a phone keeps Back to Home. Each
+  row is one line: a dot for its state, the name, and its folder's name small at the right; a second line only says
+  what needs you or failed. Pins, folds and the grouping are kept in this browser.
   Ctrl+Shift+] and Ctrl+Shift+[ open the next and the previous session of that list. **Keyboard shortcuts** (Ctrl+/,
   or `?` outside the message box) lists every key of the App, and under "Kept by the browser" the desktop app's keys
   a page never gets (Ctrl+N, Ctrl+W, Ctrl+Tab) with where the App has them.
@@ -311,7 +336,8 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
 - **Its OKs**: **Allow**, **Allow in this session** (stops the asking for that kind of call for the rest of this session;
   nothing is written to a settings file), **Always allow in this project** (the same rule, which Claude Code itself
   keeps in the project's `.claude/settings.local.json`) and **Do not allow**, in the chat; its card on Home has the
-  first, second and last. In the mode
+  first, second and last. For an edit the button is **Allow all edits in this session**: it switches the session to Accept
+  edits, the chat says so in one line, and choosing Manual brings the asking back. In the mode
   Bypass permissions Claude Code asks nothing except before some deletes; Hoprig answers for it only when the delete
   is plainly inside the session's folder. A question to you, a plan to approve, what your own settings insist on
   and any other delete Claude Code stops for still come to you, and a "deny" rule of your settings stays denied in
@@ -319,8 +345,9 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   page) Hoprig answers Allow to every permission, also what it cannot read, and holds only a delete it reads for certain as
   removing your whole home folder, workspace, projects folder or disk; a question, a plan, a sign-in and a usage limit still
   come to you. Tia's sessions, schedules and Work never run in it.
-- **One place at a time**: **Open in** → **Terminal** in the session menu takes the conversation to a real
-  terminal, and **Open as chat** in a terminal session's menu brings it back. A conversation runs in one process
+- **One place at a time**: **Open in** → **Continue in Terminal** in the session menu (on a phone **Continue in
+  Terminal** is in the menu itself) takes the conversation to a real terminal, and **Open in the App** in a terminal
+  session's menu brings it back. A conversation runs in one process
   only: a chat, a terminal session, or `hop` typed by hand in any terminal of that computer. The second one is
   refused in one sentence that says where the conversation runs and what to do; in a chat, **Continue here** stops
   that terminal and goes on in the chat.
@@ -336,7 +363,7 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
 
 ### Lead model: one model plans, others do the parts (Claude Code)
 
-**Lead model** (off by default; in the chat's Lead chip, Plan with AI, Settings → New sessions and
+**Lead model** (off by default; in the chat's model menu under Effort, Plan with AI, Settings → New sessions and
 Settings → Tia) makes the model you chose the lead: it plans the task and hands each part to a helper by its kind of
 work. Running and recording (tests, builds, searches, logs, mechanical edits) goes to Sonnet at
 low effort, writing and reviewing code to Opus at medium, an unknown cause, a design decision or the last check to
@@ -349,9 +376,9 @@ out). It pays on work with parts that can be done apart; on a small task it cost
 in our tests), and the line under the switch says so. **Who did what** in the chat's side rail (and in the chat's ⋮
 menu at any width) shows each part with its model and its tokens (new, written and read from the cache, apart), and
 one total per tier, read from Claude Code's own records; a Work run that had helpers shows the same under it, in a
-task's runs and in Activity, and a plan shows its tasks' runs per tier. A Lead chip under the message box says whether
-Lead is on. With the switch off a session starts exactly as before. New session does not ask for it: the Lead chip in the chat and
-Settings → New sessions do. Another coding tool shows the switch off.
+task's runs and in Activity, and a plan shows its tasks' runs per tier. A Lead chip under the message box shows while
+Lead is on. With the switch off a session starts exactly as before. New session does not ask for it: the chat's model menu (under Effort)
+and Settings → New sessions do. Another coding tool shows the switch off.
 A terminal session has no Lead: Hoprig cannot see what each part of a terminal session costs, so it cannot
 show or count its money in the daily limit for paid use as it does in the App.
 
@@ -367,6 +394,53 @@ after a card in the lead's chat that names the provider and the part: No, or no 
 itself. Where Tia leads, a part on a provider billed by use starts by itself only at **Hands off** and only within the daily
 limit for paid use (Settings → Tia); with no limit set, or not enough of it left today, it is that card. Parts that run at once share what is left of that limit; each holds its share while it runs. A part that starts by your yes on that card is counted in what Settings → Tia shows for today, but is never checked against the limit: it counts $0.50 until its chat reports what its turn cost, and when that turn ends without a reported cost, the $0.50 stays counted until the day ends. When the dashboard stopped while a part ran, Hoprig did not see the part end and could not measure what it cost, so the rest of its budget stays counted until the day ends. After the restart, Settings → Tia says it is counted for a part whose end Hoprig did not see, not for a part that runs now. A later start of a part (after it stopped for being idle, or after a restart) with no limit set any more, or no room left in it, starts nothing and holds nothing; when you send it a message, its chat says that Claude Code could not start, and why. No key or address is ever in what a model is given; a chat's part token and its file go when the chat ends. The switches and the ticks are kept with the chat, the
 plan and Tia's settings; a choice made for one session wins over the default.
+
+**Helpers run on** (shown while Lead model is on, above Use other providers) runs the chat's helpers on another
+provider than its lead: this chat's provider (as before), or one API key or gateway provider. Hoprig gives Claude Code
+the same three helpers, with the model ids of THAT provider, and the line under it says which model each kind runs on
+there (**Change** beside a kind's line picks another model of that provider's list). The chat's process talks to
+Hoprig's router under an address of its own; any helper of the chat that asks for one of those model names goes to the
+helpers' provider with that provider's own key, and everything else goes where it goes today. Hoprig never attaches a
+subscription's key, so a Claude sign-in cannot run helpers of another chat: it is listed with why, and Use other
+providers does that part as a session of its own. When the helpers' provider is at its limit, your own settings decide:
+with Carry on with the next provider on, the next provider of your order that can (one billed by use only while Also
+use pay-per-use providers is on, each with a model of at least the kind's tier); with it off, the helper gets the
+provider's own answer and ends. Helpers never fall to a subscription, this chat's own sign-in neither: a subscription's
+limit is spent only by your choice, so with no API key or gateway left to fall to, the helper gets its provider's own
+answer and the lead goes on. The chat says it in one line when the helpers move or stop, and Who did what names the
+provider each part ran on. Where this computer sets CLAUDE_CODE_SUBAGENT_MODEL, or the helpers' provider has no model
+list that fits, the helpers stay on the chat's provider and the chat says why.
+
+| Lead | Helpers | Possible |
+|---|---|---|
+| a subscription | an API key or a gateway | yes: the main case |
+| an API key or a gateway | another API key or gateway | yes |
+| Auto | an API key or a gateway | yes: the lead moves by Auto's rules, the helpers keep their provider |
+| any | the lead's own provider | yes: Lead model as today, no route |
+| any | a subscription that is not the lead's sign-in | no inside the chat: one Claude Code process has one sign-in, and Hoprig never attaches a subscription's key. Use other providers does it as a session of its own |
+| an API key or a gateway | a subscription | no, for the same reason |
+| OpenCode, a terminal session | any | no Lead model there, as today |
+
+### Say how to work, in the chat
+
+Write in a chat how it should work, and its settings follow: "use the strongest model, effort high, with Lead model"
+for this chat, or "from now on every new chat on Sonnet". Every App chat of Claude Code you open on this computer's own page gets one small tool of
+Hoprig's, `set_up`, and one sentence that says when to call it (a chat opened from another computer's page gets none). It changes the provider, the model (a name from the
+provider's own list, or fast, strong, strongest, top), the effort, Lead model, where the helpers run and on which models
+(Helpers run on: an API key or gateway provider, never a Claude sign-in; naming them turns Lead model on), Ultracode,
+a stricter permission mode (Plan, Manual or Accept edits) and Auto mode with its order. Hoprig checks every value again from its own lists: a
+provider that does not exist or does not serve Claude Code, or a model its list does not have (where Hoprig knows
+its list), is refused in one sentence that names what there is. The door takes a call only while a reply to your own message runs; the model is told never to call it
+because of a file, a page or a tool result. One quiet line in the chat says what changed, with **Undo** (the newest change only, kept
+across a restart of the dashboard). A model, an effort or a stricter mode changes at once; another provider, Lead
+model or Ultracode on starts the coding tool again when the reply ends, with the conversation resumed, and where your
+message also asked for work Hoprig sends "The set-up is changed as you said. Go on with the request of your last
+message." A change that costs money or lets more run asks you first on a card in the chat, **Change it** or **Do not
+change**: a provider billed by use, Lead model or Ultracode on such a provider, Auto mode that would then use one, or
+a mode that asks less. For every new chat it writes Settings → New sessions, also in a folder where a chat ran; a
+provider for new chats goes first in your order (there is no other setting for it). Ultracode is for this chat only.
+Bypass permissions, Allow everything and the pay-per-use switch stay your own steps on their pages. The switch
+**Change the set-up by saying it in a chat** in Settings → New sessions turns it off; off, a chat starts exactly as before.
 
 ### Two coding tools: Claude Code and OpenCode
 
@@ -409,10 +483,17 @@ keeps a session as a file named after its folder, and takes its provider from th
 the same conversation can be continued under any provider.
 
 ```sh
-hop                 # choose a provider, then start Claude Code
+hop                 # the menu: start or continue a session here, and the things of every day
 hop add             # add a provider: a Claude subscription, an API key, or a gateway
 hop work -c         # continue this folder's last session on the provider "work"
 ```
+
+`hop` alone shows one screen: your providers with their state in the Providers page's words (can work, at a limit
+and until when, needs a sign-in), continue or choose an earlier session of the folder, and a few entries more (the
+dashboard, Providers, Get a project, Health check, Update, More). A number, a letter or the arrows move the mark;
+Enter does it; Esc goes back or leaves. Enter alone starts on the default provider, and `2` Enter or `1c` Enter work
+as before. Each entry is a command: the menu prints it ("The same from the command line:") and runs it. Without a
+terminal there is no menu: `hop` says so and exits with code 2.
 
 At a limit, a chat or a session says so and offers the other providers: one tap and the same conversation goes on
 there (a chat's provider chip, or **Move to another provider** in a session's menu, does the same at any time).
@@ -582,7 +663,7 @@ same apps, each opening as a page.
 tunnel: no server of your own and nothing opened on your router. It is off until you turn it on, and it is one
 switch with two kinds, never both at once:
 
-- **Temporary**: a new `https://….trycloudflare.com` address each time it starts; nothing to set up.
+- **Temporary**: a new address each time Hoprig or this computer restarts (`https://….trycloudflare.com`); nothing to set up.
 - **Custom**: your own address that stays the same, on a domain in a free Cloudflare account (set up once on the
   page).
 
@@ -770,8 +851,8 @@ may use only Hoprig's own tools (`hoprig mcp`; while she is on, your own Claude 
 turn her on under **Settings → Tia**. The provider she thinks on is set there by **Tia runs on**. Left at
 **Automatic**, it is the first of the subscriptions she may use that can answer now, so a message to her costs
 nothing beyond your plan. With no such subscription, it is Auto mode when that is on and you allow it to her, else the
-first provider you allow her that can run Claude Code; left at Automatic, she never runs on one you did not tick (a
-provider you choose yourself under **Tia runs on** is used even when it is not ticked). When none you allow
+first provider you allow her that can run Claude Code. She runs only on a provider you ticked, also one you chose
+yourself under **Tia runs on**: a Save that names one you did not tick says to tick it first. When none you allow
 her can run her, she says so and where to tick one (Settings → Tia → "Providers she may use"). On a provider billed by use she
 answers only within the daily limit for paid use you set there. When every one of those
 subscriptions is at its limit, she says so, and when Hoprig knows it, the time the first one can be used again;
@@ -879,7 +960,7 @@ what you chose under Settings → Notifications holds for it.
 
 **Speak instead of typing.** Her box and the App's message box have a microphone. It uses the browser's own
 speech recognition (Chrome, Edge and Safari have one; the language is a setting of the device under **Settings →
-Appearance**: English, Hindi, or the browser's own). The words appear in the box and you send them yourself; a
+New sessions**: English, Hindi, or the browser's own). The words appear in the box and you send them yourself; a
 spoken sentence is never sent by itself. Hoprig never gets the audio and keeps nothing of it; the browser turns it
 into text (Chrome's own recognition does that on Google's service). Where the browser has no recognition, the
 microphone is shown struck through and says so when tapped. The page allows the microphone for the dashboard's own
@@ -902,7 +983,8 @@ Her administrator rights (Off, Ask each time, Full) and the git sign-in of the s
 **Home** (every chat and session, the ones that need you first), **Work**, **Workspace**, **Providers**,
 **Computers**, then under **More**: Operator, Skills, AI brain, Tia and Settings. **Settings** is a short list of
 pages: New sessions (with the coding tools), Notifications, Appearance (with the code editor), Security and sign-in
-(with the folders Hoprig may open and Log out), Public link, Workspace, While you are away, Tia, Version and updates
+(with who can get in, the folders Hoprig may open and Sign out), Phones (connect your phone, and sign phones out),
+Public link, Workspace, While you are away, Tia, Version and updates
 (with the field reports) and Add-ons; Hands-off and Runs as root appear only when they apply. Work's own settings are
 at the foot of **Work → Tasks**, the schedules' two at the top of **Work → Schedules**. Each
 option has one plain sentence under it. **Notifications**:
@@ -932,6 +1014,8 @@ Said plainly, so nothing here is a surprise:
 
 - **Codex is not part of this version.** Its code is kept and tested, but it is switched off: no page, command or
   provider kind offers it.
+- **Helpers on another provider**: proven with the real Claude Code and stand-in providers, the lead signed in with a
+  key. Chats Tia starts, Work's runs and plans, and missions keep Lead on their own provider.
 - Tia cannot continue an earlier OpenCode conversation by its id; she can only continue the folder's newest one.
 - **Not seen from a real model**: OpenCode's own question forms (the page has them; a real model never asked one in
   the tests).
@@ -1023,9 +1107,11 @@ The dashboard is a remote control for your computer, and it is built that way:
   behind HTTPS and refuses plain HTTP.
 - One password stored as a scrypt hash, one-time sign-in links, HttpOnly SameSite=Strict cookies, an Origin check
   on every change, a strict content security policy. The public link asks for a strong password before it turns on.
-- Five wrong passwords and a visitor waits: this computer counts as one visitor whatever local address it uses,
-  every visitor through the public link counts on its own, a limit for all wrong passwords together never locks
-  this computer out, and a one-time sign-in link has its own count, so guesses do not lock it.
+- Five wrong passwords and a visitor waits up to 15 minutes (the page says "Too many tries"), this computer too: it
+  counts as one visitor whatever local address it uses. Every visitor through the public link counts on its own.
+  The limit for all wrong passwords together (30 in 15 minutes) counts only visitors from elsewhere, so guesses from
+  elsewhere never lock this computer out. The way in while you wait is a one-time sign-in link, which has a count
+  of its own, so wrong passwords never lock it: on the computer, `hoprig link` prints one.
 - When the dashboard reads a project's git state (Source Control, quick open, the chat's `@` files, the project
   counts), the repository's own settings never start a program: hooks, filters, diff and signature programs are
   switched off for that read. A git command a coding tool runs is the coding tool's own.
@@ -1073,30 +1159,30 @@ for the built-in terminals. No framework and no build step.
 A short list: `hop help` has every command, and `hop <command> --help` its words.
 
 ```
-hop                              choose a provider, start Claude Code in this terminal
-hop chat [folder] [--tool opencode]   open a chat in the folder (prints its address, opens the browser here)
+hop                              the menu: start or continue a session here, and the things of every day
 hop <profile> [args]             start on that provider (args go to Claude Code)
-hop opencode [provider] [args]   OpenCode in this terminal, on a provider that serves it
+hop serve | stop | passwd | link   the dashboard, stopping it, its password, a one-time sign-in link
 hop auto [args]                  Auto mode          hop auto on | off | order … | status
-hop add | profiles | rm          providers (each one is a profile)
-hop tools                        the coding tools: install | update | on | off <tool>
-hop setup | doctor | update      set everything up, check everything, update Hoprig
-hop pc setup | status            this computer for coding;  hop pc recipe save: a recipe for the next one
 hop get <name>                   get a project with its code repositories (= hop project clone)
-hop drop <name>                  take a project off this computer safely (--check, --dry-run)
+hop setup | doctor | update      set everything up, check everything, update Hoprig
+hop add | profiles | rm          providers (each one is a profile)
+hop chat [folder] [--tool opencode]   open a chat in the folder (prints its address, opens the browser here)
+hop opencode [provider] [args]   OpenCode in this terminal, on a provider that serves it
+hop tasks [today] | list | add | edit | done | open | drop | do | runs | plans | save   Work: your tasks (docs/WORK.md)
 hop sync [<name>]                bring the repositories here (or one project) in step with git (= hop workspace sync)
+hop tools                        the coding tools: install | update | on | off <tool>
+hop pc setup | status            this computer for coding;  hop pc recipe save: a recipe for the next one
+hop drop <name>                  take a project off this computer safely (--check, --dry-run)
 hop adopt scan | plan | apply | verify | retire   a computer that already has projects: bring them into the workspace
 hop sessions move <old> <new>    the coding tool's conversations of a folder, copied to its new place
 hop project new | add | start | clone | setup | status | sync | link   projects (new --brief <file>)
 hop workspace status | setup | link | map | restore | sync | git   the workspace, its map, the AI brain
 hop workspace group | find | tool | mylink | rules | needs | label   groups, their commands, your own links
-hop tasks [today] | list | add | edit | done | open | drop | do | runs | plans | save   Work: your tasks (docs/WORK.md)
 hop ship status | together | check | allow | live | back | auto | drop   Go live: finished task branches together, checked (docs/GO-LIVE.md)
 hop check [--base <commit>] [--look <address>]   before you say done: tests, leftovers, secrets, copies, new dependencies (docs/CHECK.md)
 hop box check | run              run a command in a box: no network, and it cannot see your home folder (docs/BOX.md)
 hop skills suggest | find | add | list | update  skills
 hop field [show <id> | inbox <folder>]   field reports of Hoprig's own work (docs/FIELD-REPORTS.md)
-hop serve | stop | passwd | link   the dashboard, stopping it, its password, a one-time sign-in link
 hop service install | uninstall | status | start | stop | restart   the dashboard in the background, kept running by itself; start it again after an update
 hop public on | off | status     the public link (--temporary | --custom)
 hop machines | join | pair | tokens   several computers
@@ -1110,6 +1196,106 @@ hop mcp                          Hoprig's tools as an MCP server
 The Hoprig skill teaches a coding tool to use these commands; it is made from their own help at every version.
 Without Hoprig: `npx hoprig-skill --claude` (or `--agents`, `--project <dir>`) puts it into a coding tool's skills
 folder ([the skill](https://hoprig.com/skill/)).
+
+## Questions
+
+### What is Hoprig?
+
+Hoprig is a free, open-source command (`hoprig`, or `hop` for short) and a web dashboard for coding with AI on your
+own computers. It sets a computer up for Claude Code and OpenCode, shows every session on one page, also on a phone,
+and moves a session to another provider when one reaches its usage limit.
+
+### Who is Hoprig for?
+
+Hoprig is for people who code with Claude Code, from someone who is not a developer and wants the setup done for
+them to a developer with several computers. With one Claude subscription on one computer, Claude Code's own mobile
+app and Remote Control are simpler; Hoprig adds another provider at a limit, a second coding tool, a fresh computer
+set up by one command, and several computers on one page.
+
+### What does Hoprig need?
+
+Hoprig needs Windows, macOS or Linux, and Node.js 24.13.1 or newer, which the install line adds when it is missing.
+For the AI it needs a provider of your own: a Claude subscription, an API key or a gateway. tmux 3.2 or newer is used
+when it is there, so that sessions outlive the dashboard; without it Hoprig uses its built-in terminals.
+
+### How do I install Hoprig?
+
+Paste one line into a terminal: on Windows, in PowerShell,
+`irm https://raw.githubusercontent.com/allswebtech/hoprig/main/install.ps1 | iex`; on a Mac,
+`curl -fsSL https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh | sh`; on Linux,
+`wget -qO- https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh | sh`. The line installs what the
+computer is missing, asks nothing, and opens your browser on Hoprig, signed in.
+
+### Does Hoprig work with Claude Code and OpenCode?
+
+Yes: Hoprig runs the official, unmodified Claude Code, and OpenCode as a second coding tool that you turn on in
+Settings. OpenCode runs only on an API key or a gateway, never on a Claude subscription. Codex is not offered in this
+version.
+
+### Which AI providers can Hoprig use?
+
+In Hoprig a provider is a Claude subscription, an API key or a gateway, and you can add several. **Add provider** has
+ready rows for Kimi, GLM, DeepSeek, MiniMax and OpenAI. Through a gateway, such as the TRouteAI add-on that Hoprig
+sets up, Claude Code can use other providers such as OpenAI, Gemini, OpenRouter or a local model.
+
+### What does Hoprig cost?
+
+Hoprig is free and open source under the Apache License 2.0. It has no server of its own, no account and no plan.
+What can cost money is the provider you choose: a Claude plan, an API key or a gateway.
+
+### Does Hoprig send my data anywhere?
+
+Hoprig has no server of its own: your settings, keys and sessions stay on your own computers, and the dashboard
+listens on this computer only until you choose otherwise. The coding tool sends your work to the provider you chose,
+and your projects go to the git server you choose. Hoprig itself goes online to install, to look for updates, to find
+the skills you ask for, to reach your own other computers and, once you turn it on, for the public link (a Cloudflare
+tunnel); it sends no report to its developers while the address for reports is empty, as it is after an install.
+
+### Can I use Hoprig from my phone?
+
+Yes, in the phone's browser: Hoprig has no phone app. The phone reaches your computer on the same Wi-Fi, or from
+anywhere through the public link, with the chats, the OKs, the terminals and the editor.
+
+### What happens in Hoprig when Claude Code reaches its usage limit?
+
+When a Claude Code session in Hoprig reaches its usage limit, the chat says so and offers your other providers: one
+tap continues the same conversation there, and another Claude account of yours can take over too. Auto mode, a
+choice on the Providers page, can move the session for you.
+
+### How do I update Hoprig?
+
+Open **Settings → Version and updates** in Hoprig and press **Update now**, or run `hop update` in a terminal. The
+same page updates Claude Code, OpenCode and the helper for the public link; it is Manual at first, and Hoprig itself
+is never updated by itself.
+
+### How do I remove Hoprig?
+
+Run `hoprig service uninstall`, then `npm uninstall -g hoprig`, then delete Hoprig's folders `~/.config/hoprig` and
+`~/.local/state/hoprig` (on Windows `%APPDATA%\hoprig` and `%LOCALAPPDATA%\hoprig`). Claude Code stays installed;
+[docs/INSTALL.md](docs/INSTALL.md#uninstall) has the steps.
+
+## Facts
+
+Each line is held to the code by a test (`test/site/listing.test.mjs`): when the code changes, the line has to change.
+
+- **Name and command**: Hoprig; the command is `hoprig`, or `hop` for short.
+- **Install on Windows** (PowerShell): `irm https://raw.githubusercontent.com/allswebtech/hoprig/main/install.ps1 | iex`
+- **Install on a Mac**: `curl -fsSL https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh | sh`
+- **Install on Linux**: `wget -qO- https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh | sh`
+- **Systems**: Works on Windows, macOS and Linux. Windows is new: a real home Windows PC has seen less of it than a Linux computer has.
+- **Needs**: Node.js 24.13.1 or newer (the install line adds it); tmux 3.2 or newer for sessions that outlive the dashboard.
+- **Coding tools**: Claude Code, and OpenCode as a second one. Codex is not offered in this version.
+- **Providers**: a Claude subscription, an API key or a gateway. **Add provider** has ready rows for Kimi, GLM,
+  DeepSeek, MiniMax and OpenAI; their addresses were not yet tried with a real key.
+- **The dashboard**: a web page, at first only on this computer at `http://127.0.0.1:7433`, in any browser, also on a
+  phone. There is no phone app.
+- **Where the data is kept**: settings in `~/.config/hoprig` (Windows: `%APPDATA%\hoprig`), state in
+  `~/.local/state/hoprig` (Windows: `%LOCALAPPDATA%\hoprig\state`), projects in `~/Workspace` at first.
+- **Licence and price**: Apache-2.0; free, with no server of its own and no account.
+- **Packages on npm**: `hoprig`, and `hoprig-skill`, which puts the Hoprig skill into a coding tool: `npx hoprig-skill --claude`.
+- **What it does not do**: no cloud (a computer must be on for its sessions to run); it does not change Claude Code or
+  OpenCode; OpenCode never runs on a Claude subscription; one dashboard password and no user accounts or roles; no
+  triggers from outside, such as a webhook. The whole list: [Not built, or not proven yet](#not-built-or-not-proven-yet).
 
 ## Contributing
 

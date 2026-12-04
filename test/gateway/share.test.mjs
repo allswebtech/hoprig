@@ -188,8 +188,75 @@ test('each key is rate limited', async () => {
   for (const id of [two.json.keyId, three.json.keyId]) assert.equal((await call(`/api/gateways/keys/${id}/remove`, {})).status, 200);
 });
 
+test('PROVIDERS-30: a key that starts right but is cut short is told so, not that it must start with hop_gw_', async () => {
+  const r = await call('/api/gateways/add', { url: `${base}/gateway/trouteai`, key: 'hop_gw_abcdefghi' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.error, 'That is not a whole gateway key: copy the whole key the other computer shows.');
+});
+
+test('PROVIDERS-31: an address that answers, but not as a shared gateway, is said so in plain words', async () => {
+  const http = await import('node:http');
+  // Another server: an API that answers 404 with its own word, and one that answers 200 with something else.
+  const other = http.createServer((req, res) => {
+    req.resume();
+    const ok = req.url.startsWith('/ok/');
+    res.writeHead(ok ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(ok ? { hello: true } : { type: 'error', error: { type: 'not_found_error', message: 'Standin' } }));
+  });
+  await new Promise((done) => other.listen(0, '127.0.0.1', done));
+  const at = `127.0.0.1:${other.address().port}`;
+  try {
+    for (const url of [`http://${at}/gateway/trouteai`, `http://${at}/ok/gateway/trouteai`]) {
+      const r = await call('/api/gateways/add', { url, key: `hop_gw_${'d'.repeat(43)}` });
+      assert.equal(r.status, 400, url);
+      assert.equal(r.json.error, `${at} answers, but not as a shared gateway of Hoprig. Copy the address from Share with your other computers on the computer that runs the gateway.`, url);
+    }
+  } finally {
+    other.closeAllConnections();
+    other.close();
+  }
+});
+
+test('PROVIDERS-31: a refusal of an earlier Hoprig (0.4.10, no mark) is still said in its own words', async () => {
+  const http = await import('node:http');
+  // Exactly what the share() of 0.4.10 answers (src/gateway/forward.mjs apiError there): the shape and the sentence,
+  // no mark. One body per refusal a check of an address can meet; the second case is a hub with its own label.
+  const old = (type, message) => `{"type":"error","error":{"type":"${type}","message":"${message}"}}`;
+  const CASES = {
+    removed: [401, old('authentication_error', 'This gateway key is not valid on this computer: it was removed or belongs to another gateway.')],
+    hub: [401, old('authentication_error', 'This gateway key is not valid on laptop: it was removed or belongs to another gateway.')],
+    off: [403, old('permission_error', 'Sharing of TRouteAI is turned off on this computer.')],
+    tries: [429, old('rate_limit_error', 'Too many wrong gateway keys. Wait a few minutes.')],
+    busy: [429, old('rate_limit_error', 'Too many requests through TRouteAI on this computer right now.')],
+    empty: [503, old('api_error', 'TRouteAI on this computer has no provider to share any more. Turn sharing on again there.')],
+    none: [404, old('not_found_error', 'There is no gateway \\"trouteai\\" on this computer.')],
+    // Another API: the same shape and a type share() uses too, in its own words: not a gateway of Hoprig.
+    other: [401, old('authentication_error', 'invalid x-api-key')],
+  };
+  const other = http.createServer((req, res) => {
+    req.resume();
+    const [status, body] = CASES[req.url.split('/')[1]] || [404, '{}'];
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(body);
+  });
+  await new Promise((done) => other.listen(0, '127.0.0.1', done));
+  const at = `127.0.0.1:${other.address().port}`;
+  try {
+    for (const [name, [, body]] of Object.entries(CASES)) {
+      const r = await call('/api/gateways/add', { url: `http://${at}/${name}/gateway/trouteai`, key: `hop_gw_${'f'.repeat(43)}` });
+      assert.equal(r.status, 400, name);
+      assert.equal(r.json.error, name === 'other'
+        ? `${at} answers, but not as a shared gateway of Hoprig. Copy the address from Share with your other computers on the computer that runs the gateway.`
+        : JSON.parse(body).error.message, name);
+    }
+  } finally {
+    other.closeAllConnections();
+    other.close();
+  }
+});
+
 test('a provider added by address and key: no PRERUN, its state, then removing it gives the key up', async () => {
-  let r = await call('/api/gateways/add', { url: `${base}/gateway/trouteai`, key: 'hop_gw_wrong' });
+  let r = await call('/api/gateways/add', { url: `${base}/gateway/trouteai`, key: 'wrong-key' });
   assert.equal(r.status, 400);
   assert.match(r.json.error, /hop_gw_/);
   r = await call('/api/gateways/add', { url: 'http://127.0.0.1:1/somewhere', key });

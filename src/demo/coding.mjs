@@ -30,6 +30,8 @@ export function seedCart(dir) {
   fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'src', 'cart.js'), CART);
   fs.writeFileSync(path.join(dir, 'src', 'cart.test.js'), CART_TEST);
+  // The project's own instructions for Claude Code (the chat's panel opens them from its Instructions row).
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), '# shop-frontend\n\nRun the tests with npm test before you say a change works. Money is rounded once, at the end.\n');
 }
 
 /**

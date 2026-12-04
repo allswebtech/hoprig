@@ -29,12 +29,20 @@ export async function startSession(f, { st, pc, way, toolName, busy, failed, lea
   // `toolDefaults`) does not choose by itself: it gets its recommended one, or the first that serves the tool.
   const firstServing = pc ? (pc.profiles.find((p) => !p.virtual && servesTool(p, tool)) || {}).name : null;
   if (!(tool === 'claude' ? pc && pc.recommended : firstServing)) return toast('No provider yet: add one under Providers first.', { kind: 'error', ms: 6000 });
+  // Ticked before a project was chosen, the tapped project itself may be among the ticks: it is left out, and one line
+  // says so, so no tick is dropped silently (CHATREST-9).
+  const ticked = alsoOf(st);
+  const withs = ticked.filter((n) => n !== f.name);
+  if (!own && withs.length !== ticked.length) toast(`${f.name} is the project itself, so it is not opened beside it.`, { ms: 6000 });
   let mode = st.earlier === true ? 'resume' : 'new';
   let sessionId = null;
   if (mode === 'resume') {
     const q = new URLSearchParams({ path: f.path, ...(tool !== 'claude' ? { tool } : {}) });
     const { sessions: convs } = await api(at(st.m, `/api/folders/sessions?${q}`)).catch(() => ({ sessions: [] }));
-    if (!convs.length) mode = 'new'; // nothing to continue in this folder: a new conversation
+    if (!convs.length) {
+      mode = 'new'; // nothing to continue in this folder: a new conversation, and one line that says so
+      toast(`No earlier conversation in ${f.name}: a new one is started.`, { ms: 6000 });
+    }
     else {
       picking();
       const newest = [...convs].sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -48,7 +56,7 @@ export async function startSession(f, { st, pc, way, toolName, busy, failed, lea
   if (way === 'chat') {
     busy(`Opening the App in ${f.name}…`);
     try {
-      await startChat(f.path, { tool, sessionId, with: own ? [] : alsoOf(st), ...(!own && !sessionId && st.worktree === true ? { worktree: true } : {}) }, st.m);
+      await startChat(f.path, { tool, sessionId, with: own ? [] : withs, ...(!own && !sessionId && st.worktree === true ? { worktree: true } : {}) }, st.m);
     } catch (e) {
       failed(e);
     }
@@ -60,7 +68,7 @@ export async function startSession(f, { st, pc, way, toolName, busy, failed, lea
     // default: the mode that asks, which the server would otherwise refuse).
     const body = own
       ? { tool, dir: f.path, profile: pc && !pc.toolDefaults ? firstServing : undefined, mode: sessionId ? 'resume' : 'new', sessionId, permissionMode: terminalMode(''), effort: null }
-      : { dir: f.path, profile: pc && !pc.recommendedIn ? pc.recommended : undefined, mode, sessionId, permissionMode: st.rootDefaultBypass ? 'manual' : null, effort: null, model: null, ...(alsoOf(st).length ? { with: alsoOf(st) } : {}) };
+      : { dir: f.path, profile: pc && !pc.recommendedIn ? pc.recommended : undefined, mode, sessionId, permissionMode: st.rootDefaultBypass ? 'manual' : null, effort: null, model: null, ...(withs.length ? { with: withs } : {}) };
     const { name, chat, existing } = await api(at(st.m, '/api/sessions'), body);
     store.refresh();
     // The conversation runs in the App already (one conversation, one process): it goes on there.

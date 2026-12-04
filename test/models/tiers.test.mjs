@@ -18,7 +18,17 @@ test('the table of kinds is data: three kinds on the tiers above the fast one, t
 test('a subscription: sonnet runs, opus codes, fable thinks', async () => {
   const t = pickTiers(await modelsFor({ name: 'team', kind: 'subscription', env: {} }));
   assert.deepEqual([t.fast, t.strong, t.strongest, t.top, t.fell], ['haiku', 'sonnet', 'opus', 'fable', []]);
-  assert.equal(costLine(t), 'Strong, running and recording: sonnet\nStrongest, writing and reviewing code: opus\nTop, hard thinking: fable');
+  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Fable, high effort');
+});
+
+test('CHATREST-6: the line names the kind first, then the model and its effort, never a tier word', () => {
+  const t = pickTiers({ models: [{ id: 'haiku', label: '' }, { id: 'sonnet', label: '' }, { id: 'opus', label: '' }, { id: 'fable', label: '' }] });
+  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Fable, high effort');
+  const relay = costLine(pickTiers({ models: [{ id: 'relay-sonnet-2' }, { id: 'relay-opus-3' }] }));
+  assert.equal(relay, 'Running and recording: relay-sonnet-2, low effort\nWriting and reviewing code: relay-opus-3, medium effort\nHard thinking: relay-opus-3, high effort (Fable is not served here)', 'a gateway id is shown as it is');
+  const noOpus = costLine(pickTiers({ models: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-fable-5' }] }));
+  assert.match(noOpus, /^Writing and reviewing code: claude-fable-5, medium effort \(it has no Opus model\)$/m, 'a fall names the family, not the tier');
+  for (const line of [costLine(t), relay, noOpus]) assert.doesNotMatch(line, /\b(Fast|Strong|Strongest|Top),|\b(fast|strong|strongest|top) model/, line);
 });
 
 test('a gateway: the tiers from its own ids and labels, else from the profile\'s model variables', () => {
@@ -35,7 +45,7 @@ test('a tier the provider lacks falls to the next it has, and the line says so b
   assert.deepEqual([t.fast, t.strong, t.strongest, t.top], ['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5']);
   assert.deepEqual(t.fell, [{ tier: 'fast', to: 'strong' }, { tier: 'strongest', to: 'strong' }, { tier: 'top', to: 'strong' }]);
   assert.equal(costLine(t), 'This provider has one model: every part runs on claude-sonnet-5-5, so Lead saves nothing here.', 'one model: one sentence, not the same id three times');
-  assert.equal(costLine(pickTiers({ models: [{ id: 'relay-sonnet-2' }, { id: 'relay-opus-3' }] })), 'Strong, running and recording: relay-sonnet-2\nStrongest, writing and reviewing code: relay-opus-3\nFable is not served here: hard thinking runs on relay-opus-3 at high', 'one short line per kind');
+  assert.equal(costLine(pickTiers({ models: [{ id: 'relay-sonnet-2' }, { id: 'relay-opus-3' }] })), 'Running and recording: relay-sonnet-2, low effort\nWriting and reviewing code: relay-opus-3, medium effort\nHard thinking: relay-opus-3, high effort (Fable is not served here)', 'one short line per kind');
   const none = pickTiers({ models: [{ id: 'relay-1', label: 'relay-1' }] });
   assert.equal(none.missing, true);
   assert.match(costLine(none), /names no Haiku, Sonnet or Opus model, so Lead model will not split the work on this provider/);

@@ -8,7 +8,8 @@
 //                                                project, entries: [{ name, kind, link?, size, mtime }], truncated,
 //                                                reach: { kind: home | everything, tops } }
 //   GET  /api/files/raw?path=&download=1        the file's bytes: a download, or a picture shown (no download=1)
-//   GET  /api/files/find?path=&q=&hidden=1      names holding q under path: { matches: [{ path, kind }], truncated, timedOut }
+//   GET  /api/files/find?path=&q=&hidden=1      names holding q under path: { matches: [{ path, kind, size, mtime }],
+//                                                truncated, timedOut }
 //   POST /api/files/upload?dir=&name=&replace=1  raw bytes; never over a file unless replace=1
 //   POST /api/files/new { dir, name, kind: file | dir }
 //   POST /api/files/rename { path, name }        in the same folder, never over something there
@@ -23,6 +24,7 @@
 //   POST /api/files/unpack { path }              into a new folder next to it: { path }
 //
 // Tia's token is refused, as for the editor: she opens Files for the owner, she does not read or change files with it.
+import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_UPLOAD_MAX_MB } from '../server/uploads.mjs';
 import { reachRoots } from '../server/folders.mjs';
@@ -61,7 +63,15 @@ export function filesRoutes(ctx) {
       return { ...listFolder(q.get('path') || r[0], r, { hidden: flag(q, 'hidden') }), reach: { kind: s.reach === 'everything' ? 'everything' : 'home', tops: r } };
     })],
     ['GET', /^\/api\/files\/raw$/, get((q, res) => sendFile(q.get('path'), roots(), res, { download: flag(q, 'download') }))],
-    ['GET', /^\/api\/files\/find$/, get((q) => findByName(q.get('path'), q.get('q'), roots(), { hidden: flag(q, 'hidden') }))],
+    ['GET', /^\/api\/files\/find$/, get(async (q) => {
+      const r = await findByName(q.get('path'), q.get('q'), roots(), { hidden: flag(q, 'hidden') });
+      // Each with its size and date, as a folder's rows have them (one gone since is shown without).
+      const matches = await Promise.all(r.matches.map(async (m) => {
+        const st = await fs.promises.lstat(m.path).catch(() => null);
+        return { ...m, size: st && st.isFile() ? st.size : null, mtime: st ? Math.round(st.mtimeMs) : null };
+      }));
+      return { ...r, matches };
+    })],
     ['POST', /^\/api\/files\/upload$/, async (req, m, q, res) => {
       notTia(req);
       const maxBytes = Math.max(1, Number(server().uploadMaxMB) || DEFAULT_UPLOAD_MAX_MB) * 1024 * 1024;

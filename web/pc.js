@@ -5,7 +5,7 @@
 // computer are kept while the page is open, so switching between the parts draws at once, without a jump.
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
-import { MACHINE_STATE, add, api, at, btn, bytes, confirmSheet, fill, h, link, machine, openSheet, prefs, promptSheet, span, stateOf, toast, wayLink } from './lib.js';
+import { MACHINE_STATE, add, api, at, btn, bytes, clockAt, confirmSheet, fill, h, link, machine, openSheet, prefs, promptSheet, span, stateOf, toast, wayLink } from './lib.js';
 import { registerPage } from './registry.js';
 import { errorBox, groupHead, okBox, tabBar } from './shell.js';
 import { store } from './store.js';
@@ -54,10 +54,13 @@ export function upFor(s) {
   return d ? `${span(d * 86400_000)} ${hr} h` : hr ? `${hr} h ${min} min` : `${min} min`;
 }
 
+// The readings the figures themselves are made of (src/server/platform: ps, ss, df, lsof, netstat with their exact
+// options): caught while they read, so they look busy. Left out: they are this page, not a program of his.
+const OWN_READING = /^(\S*\/)?(ps -(eo|axo) pid=|ss -Htlnp$|df -P -(B1|k) |lsof -nP -iTCP|netstat -an -p tcp$|vm_stat$)/;
 /** The busiest and the largest programs as one list (each once), sorted by 'cpu' or 'mem'. */
 export function processList(d, sort = 'cpu') {
   const byPid = new Map();
-  for (const p of [...(d.topCpu || []), ...(d.topMem || [])]) byPid.set(p.pid, p);
+  for (const p of [...(d.topCpu || []), ...(d.topMem || [])]) if (!OWN_READING.test(String(p.args || ''))) byPid.set(p.pid, p);
   const val = (p) => (sort === 'mem' ? p.rss : Number.isFinite(p.cpu) ? p.cpu : -1);
   return [...byPid.values()].sort((a, b) => val(b) - val(a));
 }
@@ -86,13 +89,22 @@ export function reachOf(settings, link = null) {
   return { level: 'local', text: broken || 'Turn on the public link to open it from anywhere.', ...(href ? { href } : {}) };
 }
 
+/**
+ * Another computer opened through this dashboard (`main`: this dashboard's computer): it is reached wherever this one
+ * is, so its own public link is not needed for it.
+ */
+export function reachThrough(main) {
+  return { level: 'through', main, text: 'Wherever you can open this page, you can open this computer too.' };
+}
+
 /** The open computer as the list of computers knows it (state, system, versions). */
 async function computerInfo() {
   const d = await api('~/api/machines');
   if (!machine.current) return { self: true, name: null, label: d.self.label, state: 'online', platform: d.self.platform, version: d.self.version, claude: d.self.claude };
   const m = d.machines.find((x) => x.name === machine.current);
   if (!m) throw new Error('This computer is no longer in the list.');
-  return m;
+  // `main`: the computer this page is opened through (its reach tile names it).
+  return { ...m, main: d.self.label || d.self.hostname || 'the main computer' };
 }
 
 /** Follow a job's output ("…?from=N" answers { running, lines, next, result }) into `out` until it ends. */
@@ -162,7 +174,9 @@ function overview(ctx) {
     const c = cache.get(keyOf()) || {};
     if (c.failed && !c.pc) {
       // Made again only when the name arrives or changes.
-      if (!offCard || offCard.dataset.label !== ctx.label()) offCard = offline(ctx, c.failed);
+      // Made again too when a restart's few minutes are over: the usual steps then.
+      const restarting = !!restartingSince(machine.current);
+      if (!offCard || offCard.dataset.label !== ctx.label() || (offCard.dataset.kind === 'restarting') !== restarting) offCard = offline(ctx, c.failed);
       if (!root.contains(offCard)) fill(root, offCard);
       return;
     }
@@ -234,7 +248,9 @@ function claudeRow(ctx, c) {
 
 function reachRow(reach) {
   if (!reach) return h('div.row.static', h('span.row-icon', icon('lock')), h('span.row-main', h('span.row-title', 'Checking…'), h('span.row-sub', ' ')));
-  const title = { anywhere: 'Yes, from anywhere', network: 'From the network', local: 'No: only on the computer itself', unknown: 'Could not tell' }[reach.level];
+  const title = { anywhere: 'Yes, from anywhere', network: 'From the network', local: 'No: only on the computer itself', unknown: 'Could not tell', through: `Yes, through ${reach.main}` }[reach.level];
+  // Through the main computer: nothing to turn on, so no way to its switch.
+  if (reach.level === 'through') return h('div.row.static', h('span.row-icon', icon('check')), h('span.row-main.cp-wrap', h('span.row-title', title), h('span.row-sub', reach.text)));
   return h('a.row', { href: link(reach.href || '#/settings/public-link') },
     h('span.row-icon', icon(reach.level === 'anywhere' ? 'check' : 'lock')),
     h('span.row-main.cp-wrap', h('span.row-title', title), h('span.row-sub', reach.text)),
@@ -256,10 +272,68 @@ export function notAllowedCard(label, error) {
     h('div.savebar.start', wayLink({ code: 'computer-not-allowed' })));
 }
 
+/**
+ * Another computer that answers with another host key than the one kept for it (state hostkey): what the Computers
+ * list says for it, the hub's sentence, and the press that shows both prints here, with the choice to keep the new one.
+ * The offline steps would be untrue: it answers, only its key is new.
+ */
+export function hostKeyCard(ctx, name, error) {
+  const msg = h('div', { role: 'status' });
+  return h('section.card.panel.cp-offline', { dataset: { label: ctx.label() } },
+    h('div.panel-head', h('span.panel-icon.cp-warn', icon('alert')),
+      h('div', h('h2.panel-title', `${ctx.label()}: ${MACHINE_STATE.hostkey}`), h('p.panel-desc', error || `${ctx.label()} shows another host key than the one kept for it, so nothing is sent to it.`))),
+    h('div.savebar.start', btn('primary', { icon: 'lock', label: 'Compare the host keys', onclick: () => compareHostKey(ctx, name, msg) })),
+    msg);
+}
+
+// A restart pressed here (Advanced → Power): for a few minutes the computer is said to restart, not to be unreachable.
+// Kept for this browser tab (the list and the computer's page read it); gone once it answers or after RESTART_MS.
+const RESTART_KEY = 'restarting-computers';
+const RESTART_MS = 10 * 60_000;
+const restarts = () => {
+  try {
+    return JSON.parse(globalThis.sessionStorage?.getItem(RESTART_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+};
+const keepRestarts = (all) => {
+  try {
+    globalThis.sessionStorage?.setItem(RESTART_KEY, JSON.stringify(all));
+  } catch {
+    /* no storage: the usual words */
+  }
+};
+/** A restart of computer `name` accepted at `when`. */
+export function markRestart(name, when = Date.now()) {
+  keepRestarts({ ...restarts(), [name]: when });
+}
+/** It answers again: the mark goes. */
+export function restartDone(name) {
+  const all = restarts();
+  if (!(name in all)) return;
+  delete all[name];
+  keepRestarts(all);
+}
+/** When a restart of `name` pressed here began, while it is still recent; else null. */
+export function restartingSince(name) {
+  const when = Number(restarts()[name]);
+  return Number.isFinite(when) && Date.now() - when < RESTART_MS ? when : null;
+}
+/** The Overview of a computer restarted from here: no checks to do, it comes back by itself. */
+export function restartingCard(label, since) {
+  return h('section.card.panel.cp-offline', { dataset: { label, kind: 'restarting' } },
+    h('div.panel-head', h('span.panel-icon', icon('refresh')),
+      h('div', h('h2.panel-title', `${label} is restarting`), h('p.panel-desc', `Restarting since ${clockAt(since)}: it shows again here once it is up.`))));
+}
+
 /** Another computer that does not answer: what is known, and what to do. */
 function offline(ctx, err) {
   const m = store.all.find((x) => x.machine === machine.current) || {};
   if (m.status === 'unauthorised') return notAllowedCard(ctx.label(), m.error);
+  if (m.status === 'hostkey') return hostKeyCard(ctx, machine.current, m.error);
+  const since = restartingSince(machine.current);
+  if (since) return restartingCard(ctx.label(), since);
   const msg = h('div', { role: 'status' });
   const again = btn('primary', { icon: 'refresh', label: 'Try again', onclick: async () => {
     again.disabled = true;
@@ -393,6 +467,10 @@ function advanced(ctx) {
   // ---- its host key (a computer added with a key file): the kept print and the one it shows now ----
   const hostMsg = h('div', { role: 'status' });
   const hostKey = act('lock', 'Its host key', 'Compare the host key it shows now with the one kept for it', () => compareHostKey(ctx, name, hostMsg));
+  // How it was added (via, key) and whether Hoprig runs as root there: read once, so Its host key and the move are
+  // offered only where they can work.
+  let info = null;
+  let root = null;
 
   // ---- power: a confirmation that names the computer, then the answer on the page ----
   const powerBtn = (action, label) => btn('danger', { icon: 'power', label, onclick: async () => {
@@ -404,6 +482,7 @@ function advanced(ctx) {
     }
     try {
       await api('/api/pc/power', { action, confirm: action });
+      if (action === 'reboot' && machine.current) markRestart(machine.current);
       fill(powerMsg, okBox(`${who} accepted: it ${action === 'reboot' ? 'restarts' : 'shuts down'} now.`));
     } catch (e) {
       fill(powerMsg, errorBox(`${who} refused: ${e.message}.`));
@@ -415,12 +494,18 @@ function advanced(ctx) {
   // move being followed is not thrown away by the next poll.
   const acts = h('div');
   let actsKey = null;
+  const hostKeyRow = h('div');
   const paintActs = () => {
-    const k = `${notAllowed(ctx.entry())}\n${ctx.label()}`;
+    fill(hostKeyRow, name && hostKeyShown(info, ctx.entry()) ? hostKey : null);
+    const k = `${notAllowed(ctx.entry())}\n${ctx.label()}\n${info && info.via}\n${root}`;
     if (k === actsKey) return;
     actsKey = k;
-    fill(acts, advancedActs(ctx, name, { powerBtn, powerMsg }));
+    fill(acts, advancedActs(ctx, name, { powerBtn, powerMsg, info, root }));
   };
+  if (name) {
+    computerInfo().then((m) => (info = m), () => {}).then(paintActs);
+    api('/api/settings').then((st) => (root = Boolean(st && st.root)), () => {}).then(paintActs);
+  }
 
   ctx.onData(paint);
   ctx.onData(paintActs);
@@ -430,7 +515,7 @@ function advanced(ctx) {
   return h('div.cp-part',
     section('Programs running', undefined, h('div.cp-bar', h('p.hint', 'The busiest and the largest. Only programs of your own user can be stopped.'), sortBar), procs),
     section('Listening ports', undefined, ports),
-    section('This computer', undefined, h('div.rows.cp-acts', rename, name ? test : null, name ? hostKey : null, name ? remove : null), manageMsg, hostMsg),
+    section('This computer', undefined, h('div.rows.cp-acts', rename, name ? test : null, hostKeyRow, name ? remove : null), manageMsg, hostMsg),
     acts);
 }
 
@@ -438,15 +523,22 @@ function advanced(ctx) {
  * The sections of Advanced that act on the computer itself: its move to an ordinary user (another computer only) and
  * its power. None while it no longer lets this dashboard in: nothing could reach it.
  */
-export function advancedActs(ctx, name, { powerBtn, powerMsg }) {
+export function advancedActs(ctx, name, { powerBtn, powerMsg, info = null, root = null }) {
   if (notAllowed(ctx.entry())) return [];
   const who = ctx.label();
   return [
-    // Another computer: its move to an ordinary user over this hub's SSH login (web/moveuser.js; one added otherwise is told so).
-    name ? section('Move Hoprig to an ordinary user', undefined, h('p.hint', `Where Hoprig works as root on ${who} (added by SSH): it moves to an ordinary user that exists there, and this main computer then signs in as that user.`), hubMoveBox(name, who)) : null,
+    // Another computer added by SSH where Hoprig runs as root: its move to an ordinary user over this hub's SSH login
+    // (web/moveuser.js). A computer added another way runs the move on its own page (docs/COMPUTERS.md).
+    name && info && info.via === 'ssh' && root === true ? section('Move Hoprig to an ordinary user', undefined, h('p.hint', `Where Hoprig works as root on ${who} (added by SSH): it moves to an ordinary user that exists there, and this main computer then signs in as that user.`), hubMoveBox(name, who)) : null,
     section('Power', undefined, h('p.hint', 'Restart or shut down the computer. Every session on it stops; you are asked first.'), h('div.savebar.start', powerBtn('reboot', 'Restart'), powerBtn('poweroff', 'Shut down')), powerMsg),
   ];
 }
+
+/**
+ * Whether Its host key is offered for computer `info` (an entry of ~/api/machines) in state `entry`: one added with
+ * a key file, or one whose host key changed. A computer reached without SSH has none on this computer.
+ */
+export const hostKeyShown = (info, entry) => Boolean(info) && info.via === 'ssh' && (info.key === true || (entry || {}).status === 'hostkey');
 
 /**
  * Its host key: both prints, and "Use the new host key" behind a confirmation that names the computer and both prints.
@@ -466,7 +558,7 @@ export async function compareHostKey(ctx, name, msg) {
       h('p', h('strong', `${ctx.label()} shows another host key than the one kept for it.`)),
       h('p.hint', 'Kept:'), h('code.cp-printcode', k.kept || 'none'),
       h('p.hint', 'Now:'), h('code.cp-printcode', k.now),
-      h('p.hint', 'A server that was set up again (a new system on it) gets a new host key. Compare the new print with the one its provider shows. If they differ, someone may stand between this computer and that one: keep the old key and nothing is sent to it.')),
+      h('p.hint', 'A server that was set up again (a new system on it) gets a new host key. Compare the new print with the one the company you rent it from shows. If they differ, someone may stand between this computer and that one: keep the old key and nothing is sent to it.')),
     h('div.savebar.start', btn('primary', { icon: 'check', label: `Use the new host key for ${ctx.label()}`, onclick: async () => {
       if (!(await confirmSheet({ title: `Use the new host key for ${ctx.label()}?`, text: `The kept print ${k.kept || '(none)'} is replaced by ${k.now}. From then on only the new one is accepted.`, ok: `Use it for ${ctx.label()}` }))) return;
       try {
@@ -545,9 +637,9 @@ function viewPc({ frame, connectionBanner, sub, query }) {
   }
   // The slower, rarer facts once per visit.
   async function facts() {
-    computerInfo().then((info) => set({ info })).catch(() => {});
+    computerInfo().then((info) => set({ info, ...(machine.current ? { reach: reachThrough(info.main) } : {}) })).catch(() => {});
     api(at(machine.current, '/api/claude')).then((claude) => set({ claude })).catch(() => set({ claude: { installed: null } }));
-    Promise.all([api('/api/settings'), api('/api/public-link').catch(() => null)])
+    if (!machine.current) Promise.all([api('/api/settings'), api('/api/public-link').catch(() => null)])
       .then(([s, l]) => set({ reach: reachOf(s, l) }))
       .catch(() => set({ reach: { level: 'unknown', text: 'Its settings could not be read.' } }));
   }

@@ -92,11 +92,16 @@ test('the gateway row of the list names the provider that uses it and never seem
   const via = (label) => ({ label, viaGateway: { id: 'trouteai', title: 'TRouteAI' } });
   assert.equal(A.gatewayWords(host({ installed: true, running: true }), [via('API via TRouteAI')]), 'Running · used by API via TRouteAI');
   assert.equal(A.gatewayWords(host({ installed: true, running: true }), [via('A'), via('B'), via('C')]), 'Running · used by A and 2 more');
-  assert.equal(A.gatewayWords(host({ installed: true, running: false }), [via('API via TRouteAI')]), 'Stopped · API via TRouteAI cannot answer until it runs');
+  // PROVIDERS-21: stopped, it is started again by the first session on its provider (that provider's start line).
+  assert.equal(A.gatewayWords(host({ installed: true, running: false }), [via('API via TRouteAI')]), 'Stopped · the next session starts it');
   assert.equal(A.gatewayWords(host({ installed: true, running: true, problem: 'x' }), [via('A')]), 'Needs attention · A cannot answer until it runs');
   // Another gateway carries the sessions: the line says which.
   assert.equal(A.gatewayWords(host({ installed: true, running: false }), [{ label: 'Mine', viaGateway: { id: 'other', title: 'Other gateway' } }]), 'Stopped · your sessions use Other gateway');
-  assert.equal(A.gatewayWords(host({ installed: false }), [via('A')]), 'Not installed');
+  // PROVIDERS-1: the row says what it is and that it is not set up; a provider through it says it cannot answer.
+  assert.equal(A.gatewayWords(host({ installed: false }), []), 'Not set up · a free gateway for OpenAI, Gemini, OpenRouter or a local model');
+  // Short enough for one line of a phone's row (393 px shows about 40 signs).
+  assert.equal(A.gatewayWords(host({ installed: false }), [via('A')]), 'Not set up · A needs it');
+  assert.equal(A.gatewayWords(host({ installed: true, running: true }), [{ ...via('A'), gatewayNeeds: 'account' }]), 'Running · no account yet');
   assert.equal(A.gatewayWords(host({ installed: true, running: true }), []), 'Running');
 });
 
@@ -111,7 +116,7 @@ test('the gateway page names the provider that goes through another gateway', ()
 test('a stopped gateway says what Start does and shows the end of its log', () => {
   const page = read('trouteaipage.js');
   assert.match(page, /parts\.push\(whyStopped\(ctx\), addSharedRow\(load\), manageFold\(ctx, gw\)\)/);
-  assert.match(page, /Start runs it on port \$\{ctx\.g\.port\}, listening on \$\{ctx\.computer\} only\./);
+  assert.match(page, /Start runs it on port \$\{ctx\.g\.port\}\./);
   assert.match(page, /api\(T\('\/log'\)\)/);
 });
 
@@ -130,5 +135,5 @@ test('the gateway page says where its other settings are, and Add a shared gatew
 });
 
 test('a stopped gateway that a provider goes through says those sessions cannot answer', () => {
-  assert.match(read('trouteaipage.js'), /g\.running \? null : ', so they cannot answer until it runs\.'/);
+  assert.match(read('trouteaipage.js'), /g\.running \? null : g\.problem \? ', so they cannot answer until it runs\.' : '\. The first session on that provider starts it again\.'/);
 });

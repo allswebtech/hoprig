@@ -33,6 +33,7 @@ import fs from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { loadConfig, saveConfig } from '../config.mjs';
+import { ID_HINT, ID_RE, TITLE_HINT, TITLE_RE } from './gatewayrules.mjs';
 import { knock } from '../knock.mjs';
 import { listProfiles } from '../profiles.mjs';
 import { DEFAULT_ROUTER_PORT } from '../routerstate.mjs';
@@ -42,9 +43,9 @@ import { GATEWAY_NEEDS } from './owncopy.mjs';
 import { changeableByOthers, executable, fileSha256, insideWorkspace, localGateway, notExecutable, typedProgram } from './localgateway.mjs';
 
 // The version of the shipped gateway that Install puts into Hoprig's own folder (the one this Hoprig is tested with).
-// The one place that names it; Update installs the newest from npm instead. A copy of an older version is not changed
+// The one place that names it; Update puts this version there too, never the newest. A copy of an older version is not changed
 // by itself: the page only says that a newer one is there.
-export const GATEWAY_PIN = '1.1.2';
+export const GATEWAY_PIN = '1.1.5';
 // The first version that writes its command token file and takes --data-dir (the floors of the copies older than the pin).
 export const GATEWAY_MANAGED_FROM = '1.0.11';
 // GATEWAY_NEEDS (owncopy.mjs): the first version that the public address, the list of providers and the sign-in link need.
@@ -94,6 +95,9 @@ export const SHIPPED = [
     // The answer headers in which it tells its own prompt cache (newer name first): the router's record of moves keeps
     // the word as the gateway's own report (router/moves.mjs).
     cacheHeaders: ['x-trouteai-prompt-cache', 'x-trouteai-cache-hit'],
+    // The start of its own answer headers (its cache report, its next step, which account answered): the sharing path
+    // passes them back to a session on another computer (gateway/forward.mjs).
+    headerPrefix: 'x-trouteai-',
   },
 ];
 
@@ -104,9 +108,6 @@ export const CACHE_HEADERS = SHIPPED.flatMap((g) => g.cacheHeaders || []);
 // after /gateway/ and /api/gateways/, and the ways of the accounts route's `via`.
 export const NOT_IDS = ['public-link', 'm', 'all', 'use', 'add', 'keys', 'defined', 'api', 'openai'];
 
-const ID_RE = /^[a-z][a-z0-9-]{0,30}$/;
-// A title is only ever shown as text: letters of any script (with their marks), digits, spaces and a few signs.
-const TITLE_RE = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._()+-]{0,39}$/u;
 const ARG_RE = /^[A-Za-z0-9._=:,@/+-]{1,200}$/;
 const PLAIN_BIN_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 const NPM_PART_RE = /^[a-z0-9][a-z0-9._-]*$/;
@@ -173,11 +174,11 @@ export function checkDefinition(raw, { others = [], forAdd = false, cfg = safeCo
   const extra = Object.keys(raw).find((k) => !KEYS.includes(k));
   if (extra) return no(`"${extra.slice(0, 40)}" is not part of a gateway`);
   const { id, title } = raw;
-  if (typeof id !== 'string' || !ID_RE.test(id)) return no('the id is lower-case letters, digits and -, starting with a letter (at most 31)', 'id', 'lower-case letters, digits and -, starting with a letter (at most 31)');
+  if (typeof id !== 'string' || !ID_RE.test(id)) return no(`the id is ${ID_HINT}`, 'id', ID_HINT);
   if (SHIPPED.some((g) => g.id === id)) return no(`"${id}" is a gateway Hoprig ships`, 'id', `"${id}" is a gateway Hoprig ships: choose another`);
   if (NOT_IDS.includes(id)) return no(`"${id}" is taken: choose another id`, 'id', `"${id}" is taken: choose another`);
   if (others.some((g) => g.id === id)) return no(`there is a gateway "${id}" already`, 'id');
-  if (typeof title !== 'string' || !TITLE_RE.test(title)) return no('the title is up to 40 letters, digits, spaces and . _ ( ) + -', 'title', 'up to 40 letters, digits, spaces and . _ ( ) + -');
+  if (typeof title !== 'string' || !TITLE_RE.test(title)) return no(`the title is ${TITLE_HINT}`, 'title', TITLE_HINT);
   // The pages tell gateways apart by their titles ("Which gateway?", "via …", "Start …").
   const twin = [...SHIPPED, ...others].find((g) => g.title.toLowerCase() === title.toLowerCase());
   if (twin) return no(`the name ${twin.title} is another gateway's: choose another`, 'title');

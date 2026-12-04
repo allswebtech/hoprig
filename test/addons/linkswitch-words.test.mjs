@@ -11,3 +11,7 @@ test('words: the Temporary link names its carrier plainly, never a quick tunnel'
   assert.match(gives, /trycloudflare\.com/);
   assert.match(gives, /changes whenever Hoprig or the computer restarts/);
 });
+
+test('SETTINGS-17: the Temporary card says when its address changes in one sentence, the same as the page', () => {
+  assert.equal(KIND_WORDS.temporary.text, 'A new address each time Hoprig or this computer restarts. Nothing to set up.');
+});

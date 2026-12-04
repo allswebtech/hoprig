@@ -160,7 +160,7 @@ test('the scout runs only with the weekly switch on, once a week, and only offer
   assert.equal(next.project, shop, 'its Review adds it to the project it fits');
   assert.equal(next.commit, hub2.head());
   assert.equal(w.lines.length, 1);
-  assert.match(w.lines[0], /^Gone Hub: git ls-remote/);
+  assert.match(w.lines[0], /^Gone Hub: That repository was not found, or it is private: file:/);
   assert.equal(t.notes.length, 1);
   assert.match(t.notes[0].title, /^Skills worth adding: 2$/);
   assert.match(t.notes[0].message, /Nothing was added/);

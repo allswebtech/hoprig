@@ -4,7 +4,7 @@
 // which sends what was said 1.5 s after he stops unless he touches the box (`auto`): it is a message to her, and every
 // act of hers still waits for his tap on a card. Where the browser has no recognition the button says so
 // in plain words. Hoprig never gets the audio and keeps nothing of it (the browser turns speech into text; Chrome's
-// own recognition does that on its maker's service). The language is a setting of this device (Settings → Appearance).
+// own recognition does that on its maker's service). The language is a setting of this device (Settings → New sessions).
 // Her answer to a spoken message is read aloud by the browser's own speech (`speech`, below): text only, no new service.
 import { icon } from './icons.js';
 import { add, fill, h, link, prefs } from './lib.js';
@@ -33,13 +33,13 @@ export const VOICE_WORDS = {
   'no-speech': 'Nothing was heard. Tap the microphone and speak.',
   'audio-capture': 'No microphone was found on this device.',
   network: 'The browser\'s speech service could not be reached. Try again, or type.',
-  'language-not-supported': 'The browser cannot hear this language. Choose another one in Settings → Appearance.',
+  'language-not-supported': 'The browser cannot hear this language. Choose another one in Settings → New sessions.',
   other: 'Voice typing stopped. Tap the microphone to try again.',
 };
-// The lines that name a settings page: a link under them opens it (Appearance at the voice typing panel itself).
+// The lines that name a settings page: a link under them opens it (New sessions at the voice typing panel itself).
 export const VOICE_PLACE = Object.freeze({
   insecure: ['#/settings/security', 'Open Security'],
-  'language-not-supported': ['#/settings/appearance?show=voice-typing', 'Open Appearance'],
+  'language-not-supported': ['#/settings/new-sessions?show=voice-typing', 'Open New sessions'],
 });
 // Where the audio goes, said plainly under the setting: not to Hoprig, but Chrome and Edge recognise on a server.
 export const VOICE_PRIVACY = 'Your words appear in the box and you send them. Hoprig never gets the audio. The browser turns it into text, and Chrome and Edge do that on their maker\'s service, so what you say goes there.';
@@ -48,7 +48,7 @@ export const AUTO_SEND_MS = 1500; // a spoken message is sent this long after th
 const TITLE = { idle: 'Speak instead of typing', listening: 'Stop listening', speaking: 'Stop speaking', unsupported: 'Voice typing is not available in this browser', insecure: 'Voice typing needs the https address' };
 
 // ---------- her answer aloud: the browser's own speech, text only ----------
-// Two settings of this device (Settings → Appearance): read answers aloud (on) and allow online voices (off). Without
+// Two settings of this device (Settings → New sessions): read answers aloud (on) and allow online voices (off). Without
 // the second, only a voice the browser marks as local is used, so her words do not leave this device to be spoken; with
 // no such voice in the device's language she is simply not heard.
 export const READ_ALOUD = 'voice.read';
@@ -314,7 +314,7 @@ export function micButton(input, { noted = () => {}, auto = null, speaks = false
   return self;
 }
 
-/** Settings → Appearance: the language voice typing listens for, on this device. */
+/** Settings → New sessions: the language voice typing listens for, on this device. */
 export function voicePanel() {
   const mark = savedMark();
   const el = h('div.segmented', { role: 'radiogroup', 'aria-label': 'Voice typing language' });

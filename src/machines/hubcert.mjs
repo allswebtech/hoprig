@@ -170,8 +170,9 @@ const offline = (host, e) => new TrustError('offline', `${host} cannot be reache
 /**
  * The trust for joining the hub at `ep` (an https endpoint), before any secret is sent. Resolves
  * { pin, ca } (both null for a publicly trusted hub joined without a fingerprint); throws a TrustError otherwise.
+ * `joinHint`: where the whole line is shown; `lineEnd`: how that line ends (the command's flag, or the page line's part).
  */
-export async function establishTrust(ep, rawPin, { host = ep.hostname, joinHint = 'the main computer', timeoutMs = 8000 } = {}) {
+export async function establishTrust(ep, rawPin, { host = ep.hostname, joinHint = 'the main computer', lineEnd = '--fingerprint sha256:…', timeoutMs = 8000 } = {}) {
   const pin = rawPin == null || rawPin === '' ? null : parsePin(rawPin);
   if (rawPin != null && rawPin !== '' && !pin) throw new TrustError('bad-fingerprint', `that fingerprint is not in the right form: ${FORMAT}. Copy the whole line from ${joinHint}.`, 400);
   try {
@@ -181,7 +182,7 @@ export async function establishTrust(ep, rawPin, { host = ep.hostname, joinHint 
     if (e.code === 'PIN_MISMATCH') throw new TrustError('fingerprint', `${host} has a publicly trusted certificate, but nothing in its chain matches the fingerprint ${pin}. Nothing was sent. Check that you copied the whole line from ${joinHint}.`, 400);
     if (!isUntrusted(e)) throw isTlsProblem(e) ? new TrustError('tls', explainTls(e, { host }), 502) : offline(host, e);
     if (!pin) {
-      throw new TrustError('untrusted', `${host}'s HTTPS certificate was made by the main computer itself, not by a public authority, so this computer cannot check it on its own. Hoprig does not turn the check off: copy the whole join line, which ends with --fingerprint sha256:…, from ${joinHint}.`, 400);
+      throw new TrustError('untrusted', `${host}'s HTTPS certificate was made by the main computer itself, not by a public authority, so this computer cannot check it on its own. Hoprig does not turn the check off: copy the whole join line, which ends with ${lineEnd}, from ${joinHint}.`, 400);
     }
   }
   // Its own authority: find the certificate whose key has this fingerprint.

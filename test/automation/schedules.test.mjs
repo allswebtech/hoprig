@@ -184,3 +184,28 @@ test('a schedule can start a chat (with that folder\'s last settings) and messag
   assert.equal(cleanSchedule({ when: { kind: 'daily', time: '07:00' }, action: { type: 'send', session: `chat:${ID}`, text: 'hi' } }).action.session, `chat:${ID}`);
   assert.throws(() => cleanSchedule({ when: { kind: 'daily', time: '07:00' }, action: { type: 'send', session: 'chat:nope', text: 'hi' } }), /choose the session/);
 });
+
+test('WORKREST-8: a skipped slot is kept as missed, never as ran; the next slot that runs clears it', () => {
+  const s = make({ kind: 'daily', time: '09:00' });
+  const ranOn1 = { abcd1: { last: at(2026, 6, 1, 9), ran: at(2026, 6, 1, 9) } };
+  const r = sch.decide({ schedules: [s], lateHours: 2, data: ranOn1, now: at(2026, 6, 2, 11, 1) });
+  assert.deepEqual(r.actions.map((a) => a.type), ['skip']);
+  assert.deepEqual(sch.slotsOf(r.data.abcd1), { lastAt: at(2026, 6, 1, 9), missedAt: at(2026, 6, 2, 9) });
+  const next = sch.decide({ schedules: [s], lateHours: 2, data: r.data, now: at(2026, 6, 3, 9, 0, 20) });
+  assert.deepEqual(next.actions.map((a) => a.type), ['run']);
+  assert.deepEqual(sch.slotsOf(next.data.abcd1), { lastAt: at(2026, 6, 3, 9), missedAt: null });
+  // A record of an earlier version (only `last`) still reads as the slot that ran.
+  assert.deepEqual(sch.slotsOf({ last: at(2026, 6, 1, 9) }), { lastAt: at(2026, 6, 1, 9), missedAt: null });
+  assert.deepEqual(sch.slotsOf(undefined), { lastAt: null, missedAt: null });
+});
+
+test('WORKREST-3: a schedule without a name hands its sentence to the run, so every line names it the same', async () => {
+  const s = make({ kind: 'daily', time: '09:00' }, { action: { type: 'alone', project: 'shop', prompt: 'Look', provider: 'plana', minutes: 30 } });
+  const rec = recorder();
+  const got = [];
+  const alone = async (x) => (got.push(x.label), { waiting: true, why: 'another run of shop works now' });
+  await sch.apply([{ type: 'run', schedule: s, slot: 0, late: 0 }], { deck: fakeDeck(), record: rec.record, notify: rec.notify, enqueue: () => {}, label: () => 'Plan A', alone });
+  assert.deepEqual(got, ['run by itself in shop for at most 30 minutes on Plan A']);
+  assert.equal(rec.entries[0].did, '"run by itself in shop for at most 30 minutes on Plan A" waits to run');
+  assert.doesNotMatch(JSON.stringify(rec.entries), /abcd1/, 'never the id');
+});

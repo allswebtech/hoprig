@@ -188,7 +188,6 @@ body.chat-mode .toasts { top: calc(var(--chat-toast-top, calc(58px + env(safe-ar
 .chat-bg-line:hover { color: var(--text); }
 .chat-bg-line svg { flex: none; margin-left: auto; color: var(--muted); }
 .chat-bg-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-strip-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
 /* The living line (statusline.js): the last thing of the conversation while a turn runs. */
 .chat-tail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -277,16 +276,17 @@ textarea.chat-input:disabled { opacity: 0.6; }
 .chat-setpill[data-tone='warn'] .chat-pill-mode { color: var(--warn); font-weight: 650; }
 .chat-setpill[data-tone='plan'] .chat-pill-mode { color: var(--info); font-weight: 650; }
 /* The sheet This session: rows of 56 px with the value at the right. */
-.chat-set-list { gap: 2px; }
+.chat-set-list { gap: 6px; }
 .chat-set-row { min-height: 56px; align-items: center; }
 .chat-set-row .choice-main { justify-content: center; }
 .chat-set-value { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--fs-sm); }
 .chat-set-value.chat-tone-danger { color: var(--danger); font-weight: 650; }
 .chat-set-row > svg { flex: none; color: var(--muted); }
-.chat-switch { position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px; background: var(--border-strong); transition: background var(--tick); }
-.chat-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); transition: transform var(--tick); }
-.chat-set-row[aria-checked='true'] .chat-switch { background: var(--accent); }
-.chat-set-row[aria-checked='true'] .chat-switch::after { transform: translateX(16px); }
+/* The dashboard's switch (style.css input.switch) drawn on a span: off, a muted knob; on, the accent. */
+.chat-switch { position: relative; flex: none; box-sizing: border-box; width: 38px; height: 22px; border-radius: 99px; border: 1px solid var(--border-strong); background: var(--surface-3); transition: background var(--tick), border-color var(--tick); }
+.chat-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); box-shadow: var(--shadow-knob); transition: transform var(--tick), background var(--tick); }
+.chat-set-row[aria-checked='true'] .chat-switch { background: var(--accent); border-color: var(--accent); }
+.chat-set-row[aria-checked='true'] .chat-switch::after { transform: translateX(16px); background: var(--on-solid); }
 
 @media (prefers-reduced-motion: reduce) {
   .chat-live-mark { animation: none; }
@@ -311,7 +311,8 @@ textarea.chat-input:disabled { opacity: 0.6; }
   .chat-bar .btn.chat-sidebtn, .chat-bar .btn.chat-morebtn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; border-radius: 50%; }
   .chat-title-text { font-size: 17px; font-weight: 600; }
   .chat-dock { padding: 6px 8px calc(4px + env(safe-area-inset-bottom)); }
-  .chat-dock > .chat-col { gap: 4px; }
+  .chat-dock > .chat-col { gap: 8px; }
+  .chat-bar { gap: 8px; }
   /* The foot is ONE rounded box: the chips give way to the pill, every control is a finger's size, the field is 16 px
      (a phone zooms the page in on a smaller one) and holds one line; nothing is wider than the column. */
   .chat-dock { padding: 6px 8px calc(4px + env(safe-area-inset-bottom)); }
@@ -320,11 +321,11 @@ textarea.chat-input:disabled { opacity: 0.6; }
   .chat-chips { display: none; }
   .chat-setpill { display: inline-flex; }
   .chat-row-gap { display: block; flex: 1 1 0; min-width: 0; }
-  .chat-box-row { gap: 6px; padding: 0 6px 4px; }
+  .chat-box-row { gap: 8px; padding: 0 6px 4px; }
   /* As in Claude's phone apps: the controls are quiet filled circles, so one sees what can be pressed. */
   .chat-composer .chat-box-row .btn.icon.ghost, .chat-setpill { background: var(--surface-2); }
   .chat-setpill { padding: 0 8px 0 14px; }
-  textarea.chat-input { min-height: 36px; }
+  .chat-composer textarea.chat-input { min-height: 44px; }
   /* The placeholder stays on one line (the box is narrow beside the plus, the microphone and the button). */
   textarea.chat-input::placeholder { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chat-unqueue { width: 44px; min-height: 44px; }
@@ -366,3 +367,6 @@ textarea.chat-input:disabled { opacity: 0.6; }
 .chat-term-note { margin: 0; padding: 6px 10px; font-size: var(--fs-sm); color: var(--muted); }
 .chat-term-box { flex: 1; min-height: 0; display: flex; }
 .chat-term-frame { flex: 1; width: 100%; height: 100%; border: 0; background: var(--bg); }
+/* Use other providers under the Lead model row of This session: the switch, the mode line and the ticks. */
+.chat-set-others, .chat-set-helpers { display: flex; flex-direction: column; gap: 6px; padding: 4px 16px 12px; }
+.chat-set-others .switchrow { border-bottom: 0; }

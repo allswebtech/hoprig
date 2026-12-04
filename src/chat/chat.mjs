@@ -24,6 +24,7 @@ import { OWED_MS, TaskTable, countWords } from './tasks.mjs';
 import { Timeline } from './timeline.mjs';
 
 import { ticksOf } from '../models/others.mjs';
+import { helpersOf } from '../models/helpers.mjs';
 export { EVENTS_MAX, WINDOW_MAX } from './timeline.mjs';
 export const IDLE_MS = 20 * 60_000; // a process with nothing to do is stopped after this (the next message resumes)
 const STOP_GRACE_MS = 8000; // after Stop, how long the coding tool gets to end the turn itself
@@ -73,6 +74,9 @@ export class Chat extends Timeline {
     this.lead = o.lead === true;
     // "Use other providers": the providers ticked for this chat (src/models/others.mjs); none in an old record.
     this.others = ticksOf(o.others);
+    // "Helpers run on" (src/models/helpers.mjs): null is the chat's own provider, as Lead is without it.
+    this.helpers = helpersOf(o.helpers);
+    this.helpersChosen = o.helpersChosen === true; // chosen for this chat (not Settings' value): the folder keeps it (folders.mjs)
     this.permissionMode = o.permissionMode || null;
     this.title = o.title || '';
     this.named = o.named === true; // the owner named it in the dashboard: that name wins over the transcript's
@@ -425,7 +429,7 @@ export class Chat extends Timeline {
     if (dryRun) return { ...r, conversation: conv };
     if (point && (ok || !files)) await this.#forkAt(messageId, point);
     const fileWords = files && ok ? `Files rewound to before your message${n ? ` (${n === 1 ? '1 file' : `${n} files`})` : ''}.` : '';
-    const convWords = point ? 'The conversation went back to before your message; the earlier one is still in History.' : files && ok ? 'The conversation itself goes on as it was.' : '';
+    const convWords = point ? 'The conversation went back to before your message; the earlier one is still under Earlier conversations.' : files && ok ? 'The conversation itself goes on as it was.' : '';
     if (fileWords || point) this.push({ kind: 'notice', level: 'info', text: [fileWords, convWords].filter(Boolean).join(' ') });
     return { ...r, conversation: conv };
   }
@@ -611,7 +615,7 @@ export class Chat extends Timeline {
     return {
       id: this.id, ...(this.conversationId !== this.id ? { conversationId: this.conversationId } : {}), engine: this.engine.id,
       cwd: this.cwd, profile: this.profile, model: this.model, effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
-      ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}),
+      ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}), ...(this.helpers ? { helpers: this.helpers } : {}), ...(this.helpersChosen ? { helpersChosen: true } : {}),
       title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
       ...(this.cut ? { cut: this.cut } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.signinOwed ? { signinOwed: this.signinOwed } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
       ...(this.hers ? { hers: true } : {}), ...(this.paidBudget ? { paidBudget: true } : {}), ...(this.handsOff ? { handsOff: this.handsOff } : {}), ...(this.handsOffStop ? { handsOffStop: this.handsOffStop } : {}),

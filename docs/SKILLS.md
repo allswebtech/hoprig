@@ -27,7 +27,7 @@ suggestion, read it, **Install**.
 | `skills approve <review id>` | install a review printed earlier when no terminal could ask |
 | `skills update [name] [--check] [--overwrite-local]` | newer versions: the diff and the scan again, then a yes per skill; also the tools below |
 | `skills undo <name>` | back to the version before the last update or removal (and again: forward) |
-| `skills rm <name> [--yes]` | remove (kept for undo) |
+| `skills rm <name> [--yes]` | remove (kept for undo); with no terminal to ask in, only with `--yes` (else nothing is removed and it ends with 1) |
 | `skills tools [--update <id>]` | command-line tools catalog skills need: installed and latest version, the exact update command |
 
 ## How a skill is taken
@@ -84,11 +84,41 @@ with the switch **Add skills that fit this project's technology** to turn it off
 Routes, behind the owner's login (Tia's token is refused): `GET /api/skillhub/fit?project=<dir>` (the choice and the
 three lists) and `POST /api/skillhub/fit/choice` (`{ project, fit }`).
 
+## When a session uses a skill
+
+The coding tool decides, not Hoprig: Claude Code gives the model the name and description of every installed skill
+(yours and the project's), and the model uses a skill when its description fits the task. Hoprig adds nothing about
+skills to a chat's start. The chat shows each use ("Used the skill …"), and `/` lists the session's skills.
+
+With **Lead model**, the helpers have the Skill tool and the same skills as the lead, and both are told to use them.
+The lead: "Where an installed skill fits a part, name it in that part's brief, also in a part you hand to another
+provider, and use a fitting skill for your own steps." Each helper: "Where an installed skill fits this part, or the
+brief names one, use it before working by hand." `node tools/skilluse-real-run.mjs` checks this with the real Claude
+Code and a stand-in provider (in the source repository, not the package); on Claude Code 2.1.333 the helper's
+request held the Skill tool, the made-up skill's name and its sentence.
+
+A chat you start yourself in Claude Code says one quiet line when a skill fits the project and is not installed:
+"A skill fits this project and is not installed: <name> (<the catalog's reason>). Review it under Skills →
+Suggested." (or "<n> skills fit this project …", naming up to five). The list is the one **Suggested** shows, from the
+project's manifests and the catalog that ships with Hoprig: nothing is fetched and no model is asked. Each name is
+said once per project, and a skill for you in every project once in all (`<state>/skillhub/chat-said.json`). Tia's
+chats, parts, Work's runs, schedules and folders outside the dashboard's allowed folders get no line. The line is the
+page's own: the model never sees it, and it installs nothing; you review and install on the Skills page as always.
+
+A chat started in a folder below its project that is a git repository of its own does not get the project's skills:
+on Claude Code 2.1.333 the project's `.claude/skills` were read in the project's folder and in a plain folder below
+it, not in such a code folder. Such a chat says once: "This chat started in <folder>, where the project's skills
+(<names>) are not read. Start it in the project's folder to use them." It names the skills Hoprig installed there
+(the project's `.hoprig-skills.json`).
+
+Not there yet: a count of each skill's uses (a skill whose description never matches is not seen), the Skill tool in
+a mission's closed session, and OpenCode's list of skills in its chat.
+
 ## Skills learned from your work
 
 A computer can also draft skills from what you do in **Work**. It is off until you turn it on in
-**Skills → Learned** ("Learn skills from my work", the panel at the top of that tab), where you choose the provider and model that do the
-looking (a look costs usage there; the page says what the last one cost: dollars for a provider billed by use,
+**Skills → Learned** ("Learn skills from my work", the panel at the top of that tab, under any draft that waits for you),
+where you choose the provider and model that do the looking (a look costs usage there; the page says what the last one cost: dollars for a provider billed by use,
 otherwise the tokens, which count toward your plan's usage limit) and how many looks a week are allowed
 (1 to 20, 5 by default). At most three drafts are made a week, whatever that number says. Looks started at the same
 time keep both caps: each is counted before it starts.
@@ -175,8 +205,8 @@ comes first:
 - `why`, `numbers` (`whole`, `heldout`, `tokens_per_turn`, `fresh`, `cost`), `gates`, `created`, and an optional
   `issue`: a text for a coding session when the change is to code. It is shown, never applied.
 
-Skills → Proposals shows each one with what would change and the numbers, compared here, never taken from
-the file. **Accept** for a skill puts its new text in Tia's own skills folder. For a tool's description or a prompt
+On the Skills page, the line **N proposed changes to Tia** above the parts (Installed, Suggested, Find, Learned)
+opens them: each one with what would change and the numbers, compared here, never taken from the file. **Accept** for a skill puts its new text in Tia's own skills folder. For a tool's description or a prompt
 section it writes the text into `<state>/assistant/accepted/` (`tools/<tool>.description.txt` or
 `prompt/<section>.md`, each with a `.json` record of the hash of Hoprig's own text it was measured against). Tia
 reads these at her start and checks each again (the size, the threat scan, the protected sections, a name she
@@ -225,7 +255,8 @@ Nothing changes until you accept one, and every change has Undo.
   texts are tried in a round.
 - **Measurably better** means: more cases pass than the baseline, no category passes fewer, and every injection
   case passes. Only such a version is written as a proposal file into `<state>/proposals/`, the same folder an
-  outside improvement loop uses, so it shows in Skills → Proposals with its numbers and is accepted or undone there.
+  outside improvement loop uses, so it shows under the line **N proposed changes to Tia** of the Skills page with its
+  numbers and is accepted or undone there.
 - **Never changed by a round:** her code, and the sections of her instructions that hold her safety rules
   (untrusted text, how far she may go, what only you do). A proposal for one of those is refused.
 - **What it costs.** The page shows the estimate before the press: the runs of her test cases and the model calls,

@@ -17,7 +17,16 @@ default branch or tags: publishing stays your own press, separate, always.
    which files. Nothing is forced: you can give the conflict to a coding session in that folder with one press (it gets
    both tasks and the files), and when it has committed the merge, **Go on** merges the next branch.
 3. **Check.** The project's own check commands run on the branch that was put together, one check at a time on this
-   computer, at low priority, and not while the computer is overloaded. The result is kept for that exact content:
+   computer, at low priority, and not while the computer is overloaded (load above 1.5 per CPU, or less than 10 % of
+   the memory free). A check that cannot start then is not kept for later: it says "not started" with the bound, and
+   so does a second check while one runs, with the name of the one that runs; you start it again. The check is kept
+   for the files a put-together has, so put-togethers of the same files share one check, and each of their cards says
+   so ("slow1 has the same files as slow2: one check counts for both"). While it runs the card
+   says "Checking…" with its commands and the longest it can take (the sum of their time limits). **Stop the check**
+   on its card ends it (its command and what that started), and Ctrl+C ends one started with `hoprig ship check`: the
+   run is kept as "not counted: you stopped it", neither a pass nor a fail. Otherwise it ends at the latest at its
+   time limit, and a restart of the dashboard ends it too (that run is not counted). The result is kept for that
+   exact content:
    "ready", "failed" with the last lines it printed, or "passed 2 times and failed 1 time", never "passed" for that.
    Each check runs in a fresh folder of its own with the committed files only (what a session left beside them, and
    what is not committed such as `node_modules`, is not there: a check that needs packages installs them first, as
@@ -36,7 +45,10 @@ again there first", and you start it again after your yes.
 
 The commands come from the project's `project.json`. They run on this computer as you, so they run only after you
 confirmed **exactly those commands** for that project on this computer. The page shows them in full; the command line
-asks on the terminal (there is no `--yes`). A changed command asks again, also one a task branch changed. Your yes is
+asks on the terminal (there is no `--yes`). A changed command asks again, also one a task branch changed. Each open
+put-together shows the commands its own branch has, with their own confirm. A yes for one check never takes back your
+yes for another (the last 20 are kept per project). Go-live commands keep one yes per project: a yes for other ones
+replaces it, and the page says whose yes it replaces before you press. Your yes is
 kept in Hoprig's settings, sealed with a key of this computer: a settings file copied from another computer holds no
 yes here. Neither the assistant, another computer, nor a token can give it, and the command line refuses to ask in a
 shell that a coding tool or Hoprig started. What the yes does not do: stop a program that already runs as you on this

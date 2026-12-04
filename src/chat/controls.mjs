@@ -9,7 +9,7 @@ import { syncAllMark } from './asks.mjs';
  * Change `chat`'s settings: in the running process where its engine can, else at its next start. → { restart }
  * An effort change always carries the ultracode value (without it Claude Code turns ultracode off).
  */
-export async function applySettings(chat, { model, effort, ultracode, mode, lead, others }) {
+export async function applySettings(chat, { model, effort, ultracode, mode, lead, others, helpers }) {
   const caps = chat.engine.capabilities;
   const live = () => !!(chat.session && chat.session.alive);
   const tryLive = async (can, fn) => {
@@ -39,8 +39,13 @@ export async function applySettings(chat, { model, effort, ultracode, mode, lead
     // A process started without the Workflow tool (chip off) cannot get it back live: it starts again with it.
     if (ultraChanged && chat.ultracode && live() && chat.session.noWorkflow) restart = true;
   }
-  if (mode !== undefined && mode !== chat.permissionMode) {
+  // The mode that runs counts too: "Allow all edits in this session" switches the process to Accept edits while the
+  // saved mode stays (CHATS-6), and Claude may enter plan mode by itself. A mode that waits for the next start does not.
+  const runsOther = mode !== undefined && live() && !!chat.liveMode && !chat.modeLater && sdkMode(mode) !== sdkMode(chat.liveMode);
+  if (mode !== undefined && (mode !== chat.permissionMode || runsOther)) {
     chat.permissionMode = mode;
+    // His own choice of a mode ends the mode a grant gave: a new process does not get Accept edits again from it.
+    if (chat.grants) chat.grants.delete('mode:acceptEdits');
     syncAllMark(chat);
     if (!(await tryLive(caps.liveMode, (s) => s.setMode(mode)))) {
       restart = true;
@@ -62,6 +67,12 @@ export async function applySettings(chat, { model, effort, ultracode, mode, lead
   // The ticks are named to the lead at its start: a change is told with the next start.
   if (Array.isArray(others) && JSON.stringify(others) !== JSON.stringify(chat.others)) {
     chat.others = others;
+    if (chat.session && chat.lead) restart = true;
+  }
+  // "Helpers run on" is given at the start, as Lead's helpers are: a change takes effect at the next start.
+  if (helpers !== undefined) chat.helpersChosen = true; // said for this chat (the sheet, or by saying it): its folder keeps it
+  if (helpers !== undefined && JSON.stringify(helpers) !== JSON.stringify(chat.helpers)) {
+    chat.helpers = helpers;
     if (chat.session && chat.lead) restart = true;
   }
   if (restart && chat.session) {

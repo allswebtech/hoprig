@@ -439,7 +439,7 @@ test('a look\'s finding is a card part for him: the session\'s words as such, it
   assert.match(texts(madeCard).join(' '), /It is a task in Work now:\s+Mend: total\(\) adds the price, not price times qty\s*\./);
   assert.doesNotMatch(texts(madeCard).join(' '), /mend-total-sums/, 'never named by its cut id');
   assert.ok(all(madeCard, (n) => n.tag === 'a' && n.attrs.href === '#/work/tasks').length === 1, 'a link to the tasks');
-  assert.match(texts(page.itemCard(unknownItem, catalog, () => {}, { finding: { state: 'failed', finding: null, fault: 'its last line is not the finding asked for', cost: null } })).join(' '), /It found nothing that counts: its last line is not the finding asked for/);
+  assert.match(texts(page.itemCard(unknownItem, catalog, () => {}, { finding: { state: 'failed', finding: null, fault: 'its last line is not the finding asked for', cost: null } })).join(' '), /Tia's look found nothing she can vouch for\. Open the runs to see what the run did\. For a programmer: its last line is not the finding asked for\./);
   assert.equal(all(page.itemCard(unknownItem, catalog, () => {}), (n) => n.className.includes('op-look')).length, 0, 'no look: no part');
   assert.match(texts(page.itemCard(unknownItem, catalog, () => {}, { finding: { state: 'waits', on: 'Auto mode' } })).join(' '), /Tia's look waits while your session on Auto mode works\./);
   // Tokens reported with no dollars: the tokens are said, and that the whole budget was held back.
@@ -570,4 +570,54 @@ test('the layout: the rules sit under both columns, and nothing is in a column o
   assert.match(css, /\.op-list \{[^}]*grid-template-columns: repeat\(auto-fill/);
   assert.match(css, /grid-template-areas: "main" "side" "tia"/, 'a phone: what needs him first, the rules last');
   assert.ok(Object.values(page.PART_HINTS).every((t) => /^[A-Z][^"\\]*\.$/.test(t)), 'one plain sentence each');
+});
+
+test('TIA-14: a card whose only other step is Not now shows it beside the main step, with no More steps', () => {
+  const only = { ...stuckItem, id: 'stuck-eeeeeeeeeeee', acts: [{ id: 'open', href: '#/s/alpha' }] };
+  const card = page.itemCard(only, catalog, () => {});
+  assert.equal(all(card, (n) => n.tag === 'details').length, 0, 'no fold that holds no step');
+  const named = all(card, (n) => n.tag === 'button' || n.tag === 'a').map((n) => n.attrs['aria-label']);
+  assert.deepEqual(named, ['Open: session alpha', 'Not now: session alpha']);
+  assert.equal(all(page.itemCard(repoItem, catalog, () => {}), (n) => n.tag === 'details').length, 1, 'two other steps still fold');
+});
+
+test('TIA-16: one act is "1 act"', async () => {
+  const tia = await import('../../web/operator-tia.js');
+  const r = { budget: { perHour: 1, perDay: 1, waitMinutes: 60 }, left: { hour: 1, day: 1 } };
+  assert.match(tia.limitWords(r), /^At most 1 act an hour and 1 a day, 60 min between two tries/);
+});
+
+test('TIA-25: while Tia is off in Settings, no Tia OFF, and the switch says to turn her on there first', async () => {
+  const tia = await import('../../web/operator-tia.js');
+  const asked = [];
+  const panel = tia.tiaPanel(tiaView({ acts: true, tia: false, said: 'Tia is turned off in Settings → Tia, so she does nothing by herself.' }), () => {}, { confirm: async (v) => { asked.push(v.tia); return false; } });
+  assert.ok(!texts(panel).includes('Tia OFF'), 'no Tia OFF beside the sentence that she is off');
+  const off = tia.tiaPanel(tiaView({ tia: false }), () => {}, { confirm: async (v) => { asked.push(v.tia); return false; } });
+  await flip(switchOf(off, 'master'), true);
+  assert.deepEqual(asked, [false], 'the question is asked knowing she is off');
+  const w = tia.offWords;
+  assert.match(w, /^Tia is turned off in Settings → Tia\. Turn her on there first: until then she does nothing by herself, whatever this switch says\.$/);
+});
+
+test('TIA-17: the question before "Forget these" counts one record as one', async () => {
+  const p = await import('../../web/operator-corrections.js');
+  assert.equal(p.forgetWords(1), 'The 1 record goes, and so does the evidence file written from it by "Use these as evidence". This cannot be undone.');
+  assert.equal(p.forgetWords(3), 'All 3 records go, and so does the evidence file written from them by "Use these as evidence". This cannot be undone.');
+});
+
+test('TIAACTS-10: Done by Tia names an item of this computer by its title, never by its inner word', async () => {
+  const tia = await import('../../web/operator-tia.js');
+  const line = { at: '2026-12-02T18:58:16.070Z', by: 'decide', item: 'machine-70412618492a', kind: 'machine', subject: 'load', act: 'ask_owner', ok: false, refused: true, result: 'It is yours: Tia could not decide (the call failed)' };
+  const words = texts(tia.byTiaList([line, { ...line, subject: 'memory' }, { ...line, kind: 'limit', subject: 'session shop' }], { undoable: [] }, () => {})).join('|');
+  assert.ok(words.includes('This computer is busy: It is yours: Tia could not decide (the call failed)'), words);
+  assert.ok(words.includes('This computer is low on memory: It is yours'), words);
+  assert.ok(words.includes('session shop: It is yours'), 'other items as before');
+  assert.doesNotMatch(words, /(^|\|)load:/);
+});
+
+test('TIAACTS-21: a look that never started says so, not that it found nothing', () => {
+  const unknownItem = { id: 'unknown-aaaaaaaaaaab', rev: 'bbbbbbbbbbbb', kind: 'unknown', class: 'stopped', subject: 'Work run "Cart"', since: null, facts: [], acts: [{ id: 'open', href: '#/work/activity', label: 'Open the runs' }], recommended: 'open', why: 'x' };
+  const words = texts(page.itemCard(unknownItem, catalog, () => {}, { finding: { state: 'failed', finding: null, fault: 'it did not start: the dashboard is stopping', cost: null } })).join(' ');
+  assert.match(words, /Tia's look did not start: the dashboard is stopping\./);
+  assert.doesNotMatch(words, /found nothing/);
 });

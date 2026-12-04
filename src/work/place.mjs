@@ -127,7 +127,7 @@ export function resolvePlace(cfg = {}, places = {}) {
     base = brainDir(ws);
     rel = BRAIN_FOLDER;
     label = `ai_brain/${BRAIN_FOLDER}`;
-    if (!real(base)) throw bad('there is no AI brain in the workspace yet, so Work cannot keep its list there. Set one up on the AI brain page, or choose "A project" under Work → Tasks → Work settings (at the foot).', 409, 'no-workspace');
+    if (!real(base)) throw bad('There is no AI brain in the workspace yet, so Work has no place for its list. Set one up on the AI brain page, or choose "A project" in Work settings.', 409, 'no-workspace');
   }
   const realBase = real(base);
   if (!realBase) throw bad(`${label}: its folder is not there`, 409);

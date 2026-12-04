@@ -43,3 +43,11 @@ test('a Work run of a task another program added names its Work token among the 
   assert.ok(theirs.facts.includes('added by another program (the Work token "Shop script")'), theirs.facts.join('|'));
   assert.ok(!mine.facts.some((f) => /Work token/.test(f)));
 });
+
+test('CHATS-20: an ended chat opens its own chat page, never a terminal page of its name', () => {
+  const b = { sessions: [session({ name: 'chat:62a73e62-af18-49dd-9dae-0185aaaaaaaa', chatId: '62a73e62-af18-49dd-9dae-0185aaaaaaaa', display: 'Fix it', state: 'ended', statusAt: ago(15) })] };
+  const [it] = detectEnded(b, { now: NOW });
+  const open = it.acts.find((a) => a.id === 'open');
+  assert.equal(open.href, '#/chat/62a73e62-af18-49dd-9dae-0185aaaaaaaa');
+  assert.equal(open.label, 'Open the chat');
+});

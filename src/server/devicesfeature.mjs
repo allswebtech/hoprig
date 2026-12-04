@@ -1,7 +1,8 @@
 // The phones (the Hoprig app) signed in to this dashboard, behind the login: the list, a sign-out of one phone, a new
 // name, and a phone's own sign-out. The sign-in itself is public and is answered in server.mjs beside the login.
 //
-//   GET  /api/devices                   the phones: { devices: [{ id, name, platform, created, lastUsed, current }] }
+//   GET  /api/devices                   the phones: { devices: [{ id, name, platform, created, lastUsed, current }] }; a
+//                                       browser signed in by a code is one (platform "browser"), its Sign out ends its cookie
 //   POST /api/devices/<id>/revoke       sign one phone out: { revoked: <the phone> }
 //   POST /api/devices/<id>/rename       { name } → { device }
 //   POST /api/devices/self/signout      from the app: its own key ends; a browser has none (409 not-a-device)
@@ -12,8 +13,11 @@ import { recordHubActivity } from '../machines/tokenaudit.mjs';
 
 export function devicesFeature(ctx) {
   const { HttpError } = ctx;
+  // A browser signed in by a one-time code (the QR's address) is a phone too: listed beside the app's, platform "browser".
+  const linked = () => (ctx.sessions ? ctx.sessions.named(ctx.deviceTag()).map((s) => ({ ...s, platform: 'browser' })) : []);
+  const all = () => [...ctx.devices.list(ctx.deviceTag()), ...linked()].sort((a, b) => b.created - a.created);
   const idOf = (id) => {
-    const found = ctx.devices.list(ctx.deviceTag()).find((d) => d.id === id);
+    const found = all().find((d) => d.id === id);
     if (!found) throw new HttpError(404, 'no such phone');
     return found;
   };
@@ -22,7 +26,8 @@ export function devicesFeature(ctx) {
     routes: [
       ['GET', /^\/api\/devices$/, async (req) => {
         const me = ctx.deviceOf(req);
-        return { devices: ctx.devices.list(ctx.deviceTag()).map((d) => ({ ...d, current: !!me && me.id === d.id })) };
+        const mine = me ? me.id : ctx.linkedOf ? ctx.linkedOf(req) : null;
+        return { devices: all().map((d) => ({ ...d, current: !!mine && mine === d.id })) };
       }],
       ['POST', /^\/api\/devices\/self\/signout$/, async (req) => {
         const me = ctx.deviceOf(req);
@@ -33,7 +38,8 @@ export function devicesFeature(ctx) {
       }],
       ['POST', /^\/api\/devices\/([0-9a-f]{12})\/revoke$/, async (req, m) => {
         const d = idOf(m[1]);
-        ctx.devices.revoke(d.id);
+        if (d.platform === 'browser') ctx.sessions.destroyId(d.id); // that browser's cookie ends
+        else ctx.devices.revoke(d.id);
         recordHubActivity(`${d.name} was signed out`);
         return { revoked: d };
       }],
@@ -41,6 +47,7 @@ export function devicesFeature(ctx) {
         const b = await ctx.readJson(req);
         const d = idOf(m[1]);
         if (typeof b.name !== 'string' || !b.name.trim()) throw new HttpError(400, 'give the phone a name');
+        if (d.platform === 'browser') throw new HttpError(409, 'a browser keeps the name of its kind');
         return { device: ctx.devices.rename(d.id, b.name) };
       }],
     ],

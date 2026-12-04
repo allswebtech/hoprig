@@ -317,3 +317,23 @@ test('who did what on a Work run: its helpers\' records read through workUnits, 
     fs.rmSync(path.join(place.folder, 'runs', `${r.id}.json`));
   }
 });
+
+test('WORKREST-4: a schedule\'s run stopped at a step that needed an OK is counted stopped, never done, and names the fix', () => {
+  const u = { id: 'run:r1', type: 'run', title: 'Schedule abc', project: 'shop', kind: 'schedule:abc', state: 'stopped', startedAt: '2026-11-19T05:00:00.000Z', endedAt: '2026-11-19T05:01:00.000Z', reason: 'A step needed your OK (Bash); allow such steps on its schedule', tokens: 10, item: 'abc', schedule: 'abc', asks: 'Bash', by: 'schedule' };
+  const p = progress({ units: [u], finished: [], items: [], now: Date.parse('2026-11-19T06:00:00Z'), tz: 'UTC' });
+  assert.equal(p.counts.done, 0);
+  assert.equal(p.counts.stopped, 1);
+  assert.equal(p.line, '1 stopped');
+  assert.equal(lineOf({ running: 0, waiting: 0, done: 2, failed: 2, stopped: 1 }), '2 done · 1 failed · 1 stopped');
+});
+
+test('WORKREST-4: the unit of such a run says the step and where it is allowed, from the run file', async () => {
+  const { writeRun, newRunId, writerId, runsDir } = await import('../../src/work/runs.mjs');
+  const id = newRunId(new Date(NOW - H)).replace(/-[0-9a-f]{8}$/, '-0000a5a5');
+  writeRun(place, { v: 1, id, item: 'asks0001', title: 'Schedule asks0001', writer: writerId(), by: 'schedule', startedAt: new Date(NOW - H).toISOString(), endedAt: new Date(NOW - H + M).toISOString(), project: 'shop', folder: '.', tool: 'claude', provider: 'sub', model: null, effort: null, session: null, conversation: null, message: null, brief: 'x', state: 'stopped', reason: 'A step needed an OK and was refused (Bash): nobody was there to allow it. To allow such a step, change "What it may do without asking" on the schedule (Work → Schedules)', answer: '', commits: [], changed: [], more: 0, was: 'open', statusError: null, branch: 'work/asks0001', schedule: 'asks0001' });
+  const w = await workUnits({ place, cfg: {} });
+  const u = w.units.find((x) => x.run === id);
+  assert.equal(u.asks, 'Bash');
+  assert.equal(u.reason, 'A step needed your OK (Bash); allow such steps on its schedule');
+  fs.rmSync(path.join(runsDir(place), `${id}.json`), { force: true });
+});

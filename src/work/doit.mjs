@@ -546,7 +546,9 @@ export function workRuns(o) {
     const out = {};
     for (const r of listRuns(p)) {
       if (out[r.item] || r.by === 'look') continue;
-      out[r.item] = { id: r.id, state: r.state, session: r.session, startedAt: r.startedAt, endedAt: r.endedAt, reason: r.reason, here: r.writer === me(), answer: r.answer.length > 300 ? `${r.answer.slice(0, 299)}…` : r.answer, statusError: r.statusError };
+      // project and folder with the session: its chat works in Hoprig's own copy on a branch, and the Workspace page
+      // lists that session under its project by them (not under other folders).
+      out[r.item] = { id: r.id, state: r.state, session: r.session, project: r.project, folder: r.folder, startedAt: r.startedAt, endedAt: r.endedAt, reason: r.reason, here: r.writer === me(), answer: r.answer.length > 300 ? `${r.answer.slice(0, 299)}…` : r.answer, statusError: r.statusError };
     }
     return out;
   }

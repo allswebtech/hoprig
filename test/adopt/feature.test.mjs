@@ -156,3 +156,71 @@ test('every folder from the browser is checked on the server', async () => {
   assert.equal((await call('/api/adopt/apply', { name: '../x' })).status, 400);
   assert.equal((await call('/api/adopt/scan', { places: [m.place], extra: 1 })).status, 400);
 });
+
+test('PROJECTS-16: the list from the page says which found folder has no git', async () => {
+  const { writeTree } = await import('../workspace/helpers.mjs');
+  writeTree(path.join(m.place, 'site'), { 'package.json': '{}\n' });
+  const s = await call('/api/adopt/scan', { places: [m.place] });
+  assert.equal(s.status, 200, JSON.stringify(s.json));
+  assert.equal(s.json.projects.find((x) => x.name === 'site').git, false);
+  assert.deepEqual(s.json.projects.find((x) => x.name === 'site').neighbours, []);
+  assert.equal(s.json.projects.find((x) => x.name === 'blog').git, true);
+});
+
+test('PROJECTSREST-8: a half-made copy of a stopped Arrange is said on the plan, and the page removes it and arranges again', async () => {
+  const { repo } = await import('./fixture.mjs');
+  const { RUN_TOKEN } = await import('../../src/adopt/apply.mjs');
+  const { writeTree } = await import('../workspace/helpers.mjs');
+  const src = repo(path.join(m.place, 'halfway'), null, { 'README.md': '# halfway\n' });
+  await call('/api/adopt/scan', { places: [m.place] });
+  assert.equal((await call('/api/adopt/plan', { dir: src })).status, 200);
+  // What a run killed while copying leaves: its marker with the folder and its token, and that folder half made.
+  const root = path.join(projects, 'halfway');
+  writeTree(root, { 'code/halfway/README.md': '# ha', [RUN_TOKEN]: 'tok-8\n' });
+  fs.writeFileSync(path.join(process.env.HOPRIG_STATE_DIR, 'adopt', 'halfway.applying'), `${root}\n\n\ntok-8\n`);
+  const p = await call('/api/adopt/plan?name=halfway');
+  assert.equal(p.json.exists, true);
+  assert.ok(p.json.stopped && /^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/.test(p.json.stopped.when), JSON.stringify(p.json.stopped));
+  const who = { name: 'Alex', email: 'alex@example.invalid' };
+  const a = await call('/api/adopt/apply', { name: 'halfway', identity: who });
+  assert.equal(a.status, 409);
+  assert.equal(a.json.code, 'ESTOPPED');
+  assert.ok(!/hoprig adopt|--clean-stopped/.test(a.json.error), a.json.error);
+  assert.match(a.json.error, /half-made copy/);
+  assert.equal((await call('/api/adopt/apply', { name: 'halfway', identity: who, cleanStopped: 'yes' })).status, 400);
+  const c = await call('/api/adopt/apply', { name: 'halfway', identity: who, cleanStopped: true });
+  assert.equal(c.status, 200, JSON.stringify(c.json));
+  assert.ok(c.json.ok);
+  assert.ok(c.json.lines.some((l) => l.what === 'cleaned'));
+  assert.equal(fs.readFileSync(path.join(root, 'code', 'halfway', 'README.md'), 'utf8'), '# halfway\n');
+  // A folder there that is not a stopped run's is never called that.
+  assert.equal((await call('/api/adopt/plan?name=halfway')).json.stopped, null);
+});
+
+test('PROJECTSREST-6: the plan says whether its project was arranged, so a page that lost the dashboard knows where to go back', async () => {
+  assert.equal((await call('/api/adopt/plan?name=halfway')).json.arranged, true);
+  assert.equal((await call('/api/adopt/plan?name=blog')).json.arranged, false);
+  assert.equal((await call('/api/adopt/plan?name=blog')).json.arranging, false);
+});
+
+test('LBL-58: with no git identity, the page is given the name and e-mail Setup keeps; with git\'s own, none', async () => {
+  saveConfig({ gitIdentity: { name: 'Kept Person', email: 'kept@example.invalid' } });
+  const cfg = process.env.GIT_CONFIG_GLOBAL;
+  const empty = path.join(box.root, 'empty-gitconfig-58');
+  fs.writeFileSync(empty, '');
+  process.env.GIT_CONFIG_GLOBAL = empty;
+  try {
+    assert.deepEqual((await call('/api/adopt')).json.who, { name: 'Kept Person', email: 'kept@example.invalid' });
+  } finally {
+    process.env.GIT_CONFIG_GLOBAL = cfg;
+  }
+  const own = path.join(box.root, 'own-gitconfig-58');
+  fs.writeFileSync(own, '[user]\n\tname = Git Own\n\temail = own@example.invalid\n');
+  process.env.GIT_CONFIG_GLOBAL = own;
+  try {
+    assert.equal((await call('/api/adopt')).json.who, null, 'git has its own: the fields stay empty and git\'s are used');
+  } finally {
+    process.env.GIT_CONFIG_GLOBAL = cfg;
+    saveConfig({ gitIdentity: null });
+  }
+});

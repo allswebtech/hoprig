@@ -188,7 +188,7 @@ test('a refusal whose words do not name the model is not a gap, and the same ans
     let raw = '';
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
-      const m = JSON.parse(raw).model;
+      const m = JSON.parse(raw || "{}").model;
       if (served.has(m)) return res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
       res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too short for this route' } }));
     });
@@ -204,7 +204,7 @@ test('a refusal whose words do not name the model is not a gap, and the same ans
     let raw = '';
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
-      const m = JSON.parse(raw).model;
+      const m = JSON.parse(raw || "{}").model;
       if (m !== 'claude-opus-4-7') return res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
       res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'not_found_error', message: `model: ${m}` } }));
     });
@@ -353,4 +353,49 @@ test('the combo mend is a press (Make the combo) only for the TRouteAI Hoprig ma
   assert.equal(other.rows.find((x) => x.sends === 'claude-opus-5').mend.make, undefined);
   const plain = await runCheck(profile(r.url), played);
   assert.equal(plain.rows.find((x) => x.sends === 'claude-opus-5').mend.make, undefined);
+});
+
+test('GWFIT-3: a name the gateway answers with no word about the model is read against its own model list', async (t) => {
+  // TRouteAI 1.1.4 in a real run: a bare claude-opus-4-1 went to an outside provider and came back "Upstream request
+  // failed: Model is unavailable." (400). The gateway's own list (GET /v1/models, the same key) does not hold it.
+  const world = async (listed) => {
+    const asked = [];
+    const srv = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        asked.push(`${req.method} ${req.url}`);
+        if (req.method === 'GET' && req.url === '/v1/models') {
+          if (listed === null) return res.writeHead(404, { 'content-type': 'text/plain' }).end('Not Found');
+          return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: listed.map((id) => ({ id, object: 'model' })) }));
+        }
+        const m = JSON.parse(raw || '{}').model;
+        if (m === 'claude-opus-4-1' || m === 'claude-sonnet-4-0') return res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Upstream request failed: Model is unavailable.' } }));
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+      });
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    t.after(() => srv.close());
+    return { asked, res: await runCheck(profile(`http://127.0.0.1:${srv.address().port}`), played) };
+  };
+  // Listed: claude-sonnet-4-0 (so its refusal says nothing about the name), not claude-opus-4-1.
+  const one = await world(['lane-combo', 'claude-sonnet-4-0']);
+  const opus = one.res.rows.find((x) => x.sends === 'claude-opus-4-1');
+  assert.equal(opus.verdict, 'refused');
+  assert.equal(opus.said, 'Upstream request failed: Model is unavailable. The endpoint does not list claude-opus-4-1 among its models.');
+  assert.ok(opus.mend && /Add a combo named "claude-opus-4-1"/.test(opus.mend.combo), JSON.stringify(opus.mend));
+  assert.equal(one.res.rows.find((x) => x.sends === 'claude-sonnet-4-0').verdict, 'untold');
+  // The list is read once, and only because an answer left a name untold.
+  assert.equal(one.asked.filter((a) => a === 'GET /v1/models').length, 1);
+  // A gateway that lists no model at all: said plainly, for each name it refused.
+  const none = await world([]);
+  const row = none.res.rows.find((x) => x.sends === 'claude-opus-4-1');
+  assert.equal(row.verdict, 'refused');
+  assert.equal(row.said, 'Upstream request failed: Model is unavailable. The endpoint lists no model at all.');
+  // No list to read (an endpoint without one): the row stays untold, nothing guessed.
+  const unknown = await world(null);
+  assert.equal(unknown.res.rows.find((x) => x.sends === 'claude-opus-4-1').verdict, 'untold');
+  // Every name served or refused clearly: the list is never asked.
+  const clear = await world(['claude-opus-4-1']);
+  assert.ok(clear.asked.filter((a) => a === 'GET /v1/models').length <= 1);
 });

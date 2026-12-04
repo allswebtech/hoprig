@@ -46,6 +46,8 @@ import { rememberAllowed } from './turns.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
 
 const GRANTS_MAX = 500; // what "allow in this chat" covered, kept per chat (the oldest go first)
+// The line in the chat when a grant switches the running Claude Code to Accept edits (Manual chosen after it asks again).
+export const EDITS_LINE = 'The permission mode is Accept edits now: Claude changes files without asking for the rest of this session. Choose Manual to be asked again.';
 // How long an ask the hook may answer waits before its card shows: the hook answered in about 0.1 s on 2.1.326 and
 // Claude Code gives it at most 5 s (launch.mjs). One it answers later still closes its card when the request is taken back.
 export const HOOK_WAIT_MS = 2000;
@@ -291,6 +293,10 @@ export function answerAsk(chat, request, a) {
       chat.emit('record');
     }
     chat.session.answer(request, { allow: true, input, permissions });
+    // "All edits" in a grant is Claude Code's Accept edits mode for the session: the chat says the mode changed (CHATS-5).
+    if (ask.type !== 'plan' && chat.liveMode !== 'acceptEdits' && (permissions || []).some((u) => u.type === 'setMode' && u.mode === 'acceptEdits')) {
+      chat.push({ kind: 'notice', level: 'info', text: EDITS_LINE });
+    }
     outcome = a.by === 'handsoff' ? 'handsoff' : project ? 'allowed-project' : grant ? 'allowed-always' : 'allowed';
     const remember = grant ? grant.atoms : project ? ask.grant.projectAtoms || [] : [];
     if (remember.length) {
@@ -300,7 +306,11 @@ export function answerAsk(chat, request, a) {
     }
   } else {
     const why = a.message ? `: ${a.message.replace(/[\s.!?]+$/, '')}.` : '.';
-    chat.session.answer(request, { allow: false, message: `The user said no to this ${ask.tool} call in the dashboard${why} Do not do it another way; wait for the user to say how to go on.` });
+    // "No, keep planning" on a plan: the coding tool plans again with the note, as Claude Code's own answer does (CHATREST-4).
+    const message = ask.type === 'plan'
+      ? `The user wants to keep planning${why} Change the plan and present it again.`
+      : `The user said no to this ${ask.tool} call in the dashboard${why} Do not do it another way; wait for the user to say how to go on.`;
+    chat.session.answer(request, { allow: false, message });
   }
   chat.pending.delete(request);
   chat.push({ kind: 'ask-closed', request, outcome });

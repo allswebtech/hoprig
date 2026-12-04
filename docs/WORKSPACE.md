@@ -31,7 +31,7 @@ hoprig workspace status [--all] [--json]   # every folder: there or not, what it
 hoprig workspace setup [--dry-run] [--yes] # create only what is missing
 hoprig workspace link [--dry-run] [--yes]  # let every coding tool that is on read its rules, skills and memory from the brain
 hoprig workspace map [--dry-run]           # write the map of every git repository (ai_brain/workspace.json)
-hoprig workspace map --upgrade [--yes]     # the map to version 2, needed for groups (asks once)
+hoprig workspace map --upgrade [--yes]     # a map of version 1 to version 2, which groups need (asks once)
 hoprig workspace map --undo                # the old map back after an upgrade here, while the map has not changed
 hoprig workspace map --fix-case [--undo]   # a folder that differs from the map only in letter case gets the map's name
 hoprig workspace group add <dir> [--repo <address>] [--holds name:group,name]   # a folder of projects of your own
@@ -92,6 +92,15 @@ there. So:
   page. Nothing is ever merged, rebased, stashed or pushed by itself. The rest is yours: `hoprig sync [<name>]`,
   `hoprig workspace sync`, or Sync on the Workspace page. One switch per place (`pushBranches`, below) lets committed work on a branch that is
   not the default branch go up by itself; a default branch is never pushed by itself (a push there can be a release).
+  Each row of Not in step has one button: **Get it** where only the git server has new commits, **Sort it out in the
+  App** where both sides moved or the new commits touch files changed here (a session that shows what differs and asks
+  before a merge or a rebase), and **Upload** for commits only on this computer, which asks first (when a site or a
+  server follows that branch, the upload is a release). Where a project's repository and its git server have both
+  moved, Sync's result names one merge: `git pull --no-rebase`. The drop sheet says the branch changed here and on the
+  git server at the same time and that your coding tool can bring the two together, then drop again; its **Sort it out
+  in the App** opens that session, and **Show the git command** holds the same merge (`git switch` to the branch, then
+  `git pull --no-rebase` from its branch there). `hoprig drop` in a terminal says to bring them together with a merge,
+  then drop again, with that command.
 - **`hoprig get <name>`: every step can be run again.** A get that was cut off (the network, a closed lid) leaves
   what is complete and fetches the rest on the next run. A folder that holds a clone cut off half way (a repository
   with that address whose first commit was never checked out in full: no index yet) is moved aside under a dated name (`.shop-api.broken-<time>`,
@@ -172,6 +181,14 @@ install`, `npm run build` for build output, ...), and Arrange says the same unde
 that name that git tracks, or does not ignore, is copied; so is one that holds a repository of its own. The proof
 counts a folder left out as left out, never as missing. `--copy-installed` (on the page: **Copy them all the same**)
 makes a plan that copies them with the rest.
+
+**A folder without git.** A folder found only by a project's sign (a `package.json` and no repository) is planned whole:
+all of its files go to `code/<name>` as they are, and nothing of it stays behind. The list says "Not a git repository"
+under it, and the plan says it stays without git until you make it one.
+
+**A name that is taken.** When `projects/<name>` is there already, the plan says so under the name field, offers the
+first free name (`shop-2`, then `shop-3`, ...) as **Use shop-2**, and **Arrange** stays off until the name is free:
+Arrange never writes into a folder that exists.
 Comparing by content reads every file outside installed packages: about one second for 20,000 files of 10 KB
 (measured on Linux, warm disk cache), where a listing by size and time took a fifth of that.
 
@@ -205,14 +222,23 @@ not ignored, in the repository and in each of its worktrees), never a value, and
 visibility as the plan found it. When nothing was searched (no repository copied, or a listing failed) the line says
 so: it never reads as a clean push. Look before any first push.
 
+**A look without a name.** `--dry-run` (on the page: **See what it would do**) needs no name and e-mail: it shows every
+step it would take, and where git has none on this computer, one line says that Arrange needs them for its first
+commit. Arrange itself without them is refused and changes nothing. On the page, what you typed is filled in again
+while the page is open. Arrange's result says the proof in one line ("Every copy was checked against its original: N
+checks passed.", N counted in that run), with each step folded under it, then **Remove the old folders**.
+
 A line marked as a **warning** did not stop the run but is something to look at: files changed within the hour (if
 someone is still writing, the proof sees it and the run is undone), hard-linked files copied as separate files, a
 repository that is not private on its server.
 
 **A stopped run.** Apply marks its run (a file in Hoprig's state folder naming the new folder, its process and a
 token, and the same token in the new folder) until its record is written at the very end. A run that was killed or
-lost its power leaves both behind: the next `apply` says the folder is the half-made copy of a run that stopped, and
-`hoprig adopt apply <name> --clean-stopped` removes only that folder and arranges again. A folder there without the
+lost its power leaves both behind. On the Workspace page the plan then says the folder is the half-made copy of an
+Arrange that stopped, with one button, **Remove the half-made copy and arrange again**, which removes only that folder
+and arranges again. In a terminal the next `apply` says the same, and `hoprig adopt apply <name> --clean-stopped` does
+it. When the dashboard stops answering during Arrange, the page says your old folders are untouched, waits, and comes
+back by itself when it answers again: to the plan, or to the list when the run ended meanwhile. A folder there without the
 matching token is never called that and never removed, with or without the flag: apply names the marker and says how
 to go on. A run that is still going is named as such.
 
@@ -231,7 +257,7 @@ at that moment in the old folder, it is still a folder of drop's list that git i
 tracks and no repository of its own in it. Before the name is typed, retire (and the page's sheet) names each such
 folder with its size and file count, says that it was not copied and goes with the old folder, and gives the command
 that makes it again in the new place. A recorded folder that no longer passes, or one that only the plan or only the
-record names, stops retire and is named. Another project's clone in the same place that borrows objects from an original (`--shared`) stops it too; for such a clone anywhere else retire can only warn, since it never looks at the whole disk.
+record names, stops retire and is named. Another project's clone in the same place that borrows objects from an original (`--shared`) stops it too; for such a clone anywhere else retire can only warn, since it never looks at the whole disk. On the page that warning is folded under "A rare case: a clone made with --shared".
 
 **Remove the old folders** (on a project's card after Arrange, and on Arrange's result) is the same retire from the
 page. Its sheet shows retire's own lines (what goes, what stays and why), says "There is no undo: nothing can bring
@@ -239,7 +265,10 @@ these folders back from Hoprig. The copy in your workspace stays as it is." befo
 you type the project's name into an empty field (the server compares it). The sheet is bound to what retire found when
 it opened (the original's fingerprint as retire reads it, what goes and what stays) for ten minutes and is used once:
 when anything of that changed, nothing is asked or removed ("This changed since you looked: look again."). Then
-retire checks everything again, as above. Only your own page can do it: never Tia, a token of another computer or a
+retire checks everything again, as above. When an original changed after its copy was made, the sheet names the first
+file that is not the same (or says a commit, a branch or a stash entry changed), removes nothing, and offers **Keep
+the old folder** or **Arrange it again**: a new plan, and a new copy under another name that holds the change (the
+first copy stays as it is). Only your own page can do it: never Tia, a token of another computer or a
 paired script. The routes: `POST /api/adopt/retire/check { name }` and `POST /api/adopt/retire { ticket, typed }`.
 
 ### Example
@@ -364,8 +393,10 @@ so when it cannot be asked. A drop goes in this order:
    - commits only on the default branch: "This pushes `main` of projects/shop/code/shop-api: 2 commits", with three
      answers: push them, push them as a `wip/` branch instead, or stop (Enter stops). A push to a default branch can be
      a release, so nothing pushes one without this yes;
-   - files git ignores that cannot be made again, listed one by one with their size (an ignored `.env`, key files,
-     `test-data/`, dumps, any ignored file not on the list below): you type the project's name to delete them with it.
+   - files on no git server that cannot be made again (drop's heading: "Files on no git server that cannot be made
+     again"), listed one by one with their size (an ignored `.env`, key files, `test-data/`, dumps, any ignored file
+     not on the list below; a secret-shaped file git does not ignore is listed too, marked "not in git"): you type the
+     project's name to delete them with it.
      No flag skips this question. Without a terminal there is no question: the drop is refused, with the list.
 4. It commits the memory folder, saves the work on its `wip/` branch, and pushes: a branch only ahead of its branch on
    the server, a branch never on the server (under its own name, with its upstream set), and what you said yes to.
@@ -402,7 +433,9 @@ under the project's name, since it clones the project there right after. `worksp
 - a credential link that is provably one: a symbolic link that `project.json` names under `credentials` and that
   points to the very file it names in the workspace's `credentials/` (the check `get` makes). `get` makes it again, so
   `--check` only says how many go, never a target;
-- a plain file named exactly `.DS_Store` or `Thumbs.db`.
+- a plain file named exactly `.DS_Store` or `Thumbs.db`;
+- a `.env` at the top of a repository that is byte for byte the `.env.example` committed beside it, with no other
+  `.env` file there: what `get` copies again after a clone.
 
 Everything else git ignores is on the typed list with its size, and so is every other link: a real file or a folder
 where a credential link should be, a link that points elsewhere, and a link `project.json` does not name (only the
@@ -634,7 +667,7 @@ the AI brain because the brain is the one repository every computer has.
 
 The default tree has one projects folder. A **group** is a folder of the workspace you add for more projects beside
 it, for example one for client work. It is written to the map, so every computer of yours gets the same folders.
-A group needs a map of version 2 (below); a new workspace has none until you add one.
+A group needs a map of version 2 (below). A first map is written as version 2, so a new workspace can have groups at once.
 
 ```sh
 hoprig workspace group add client-work                                   # a plain group
@@ -647,7 +680,10 @@ On the Workspace page, under **Groups**: **Add a group** shows exactly what goes
 group that is a repository needs) before you press **Add it to the map**; **Take out of the map** takes a group out
 of the map with the same check as `group remove`, and never deletes its folder. **Text for coding sessions** shows the
 "Your workspace" text and writes it on your press (adding a group never writes it). Only your own page may change the
-groups or write the text; Tia can prepare a group and open the sheet for you.
+groups or write the text; Tia can prepare a group and open the sheet for you. On a map of version 1, **Add a group**
+says "Your workspace map is in the old form, which has no groups. Upgrade it first: nothing on disk changes, and you
+can undo it on this computer." with **See what the upgrade changes** (the upgrade's own sheet, below); after the
+upgrade the group's sheet comes back with what you typed.
 
 - **A plain group** (`client-work/`): every folder in it is a project of the usual shape (a parent repository with
   `project.json` and `code/<repo>`), exactly as in the projects folder.
@@ -728,7 +764,7 @@ own, a name is in its place once, no other repository is where a group, its held
 and only a group that is a repository keeps memory or holds folders. The upkeep never stops on the map: what keeps
 it from being written is skipped with its reason, which `workspace status` shows.
 
-**Version 1 and 2.** A map of version 1 is read as it is and stays version 1: the upkeep never upgrades it.
+**Version 1 and 2.** A first map is written as version 2. A map of version 1 is read as it is and stays version 1: the upkeep never upgrades it.
 `hoprig workspace map --upgrade` does, once, when you run it. A computer whose Hoprig knows only version 1 refuses a
 map of version 2 and changes nothing in it, but its map then stands still until Hoprig is updated there, so update
 Hoprig on every computer first. The upgrade says how many computers reported a Hoprig that reads version 2 and which
@@ -871,7 +907,9 @@ terminal offers it as one question.
 the missing folders of the tree. Every project is listed as "in the map, not on this computer", with `hoprig get
 <name>`. With `--with-projects` it also clones each project's parent and its code repositories (and any code
 repository its `project.json` names that the map does not have yet) and finishes each project it cloned like
-`project clone`: memory folders linked, git hooks, `.env.example` copied, the dependency installs offered. A project
+`project clone`: memory folders linked, git hooks, `.env.example` copied to `.env` where git ignores `.env` there
+(elsewhere it says why not), and each dependency install asked at a terminal; with nobody at one it asks nothing and
+says the dependencies are not installed yet, with the command that installs them. A project
 that was here already is not changed: what it misses is said, with `hoprig project setup <name>`. `--dry-run`
 writes nothing in the workspace; to read the map of a brain that is not here yet it clones the brain into a
 temporary folder of the system and removes it.
@@ -1109,8 +1147,13 @@ repository as a job. No GitHub password or token goes through the dashboard:
    commands are said. A brain with another name: `hoprig workspace restore <its address>`. In the dashboard the same
    path is one press on Settings → Workspace while there is no map.
 
+**Without GitHub.** **Put it in git** (on Setup's git rows and on Settings → Workspace) gives the AI brain its history
+on this computer, with no git server needed. **Give its address** then keeps it on any git server by its address
+(GitLab, your own SSH server, a folder), as a job.
+
 Other git servers (GitLab, your own SSH server) work for map, restore and sync through plain git with your own
-sign-in (SSH key or credential helper). Only this sign-in help and creating a repository are GitHub's.
+sign-in (SSH key or credential helper). Only this sign-in help and creating a repository are GitHub's: the brain's
+history and its address on another git server need neither.
 
 ## Changing where things are
 

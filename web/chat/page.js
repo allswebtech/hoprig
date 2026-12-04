@@ -104,7 +104,7 @@ function viewChat({ sub }) {
       try {
         await api(`${A}/handsoff`, { on });
         if (on === true) openConsentSheet(); // the first time any switch is turned on, this browser sees the sheet once
-        toast(on ? 'Hands-off is on for this session' : 'Hands-off stopped for this session');
+        // No toast: the bar drawn anew says on or stopped, and a toast would cover the chat (HANDSOFF-16).
       } catch (e) {
         toast(e, { kind: 'error' });
       }
@@ -113,7 +113,7 @@ function viewChat({ sub }) {
     // session, or a branch of its own with changes not committed.
     async close() {
       await archiveSession({
-        chatId: id, cwd: v && v.cwd, working: !!(v && (v.working || v.pending.length)),
+        chatId: id, title: v && v.title, cwd: v && v.cwd, working: !!(v && (v.working || v.pending.length)),
         refresh: () => store.refresh(),
         gone: () => {
           forgetHere();
@@ -187,7 +187,7 @@ function viewChat({ sub }) {
         store.refresh();
         if (stay) return toast(`Forked: the copy is in the session list${prompt ? ' and works on your prompt' : ''}; you go on here`);
         location.hash = link(`#/chat/${r.id}`);
-        toast('Branched: this is a copy of the conversation; the original stays in its own session');
+        toast('Forked: this is a copy of the conversation; the original stays in its own session');
       } catch (e) {
         toast(failText(e), { from: e, kind: 'error' });
       }
@@ -246,7 +246,8 @@ function viewChat({ sub }) {
   const canRewind = () => !!(v && (caps().rewind || caps().fork) && !v.terminal);
   const canFork = () => !!caps().fork;
   const timeline = createTimeline({
-    scroll, A, cwd: () => (v ? v.cwd : ''), stopTask: act.stopTask, goBack: () => (v && v.backWait ? act.moveTo(v.backWait.name, v.backWait.label) : toast('Nothing waits any more')), after: () => store.refresh(), who: () => toolWord(v), provider: () => (v ? { profile: v.profile || null, tool: v.engine && v.engine.id, remote: !!machine.current } : null), canStopTask: () => !v || caps().stopTask !== false,
+    scroll, A, cwd: () => (v ? v.cwd : ''), stopTask: act.stopTask, moveProvider: () => header.providerMenu(), // the timeout box's move (LBL-20)
+    goBack: () => (v && v.backWait ? act.moveTo(v.backWait.name, v.backWait.label) : toast('Nothing waits any more')), after: () => store.refresh(), who: () => toolWord(v), provider: () => (v ? { profile: v.profile || null, tool: v.engine && v.engine.id, remote: !!machine.current } : null), canStopTask: () => !v || caps().stopTask !== false,
     modes: () => planModes(v), // a plan's answers: auto mode only once the session showed it has it
     // The jump-down button says the step while a turn runs (Thinking, Writing, Running) and where an OK waits.
     down: () => {
@@ -260,7 +261,8 @@ function viewChat({ sub }) {
   });
   add(scroll, timeline.el);
   const todos = h('div.chat-todos');
-  const strip = agentsStrip({ stop: (taskId) => act.stopTask(taskId), canStop: () => !v || caps().stopTask !== false, jump: (toolId) => timeline.jump(toolId), output: (taskId) => api(`${A}/tasks/${taskId}/output`) });
+  const strip = agentsStrip({ stop: (taskId) => act.stopTask(taskId), canStop: () => !v || caps().stopTask !== false, jump: (toolId) => timeline.jump(toolId), output: (taskId) => api(`${A}/tasks/${taskId}/output`),
+    panel: { shows: () => rail.shows(), open: () => rail.openTasks() } }); // the tasks view in the panel's place where it shows
   // The page's own "/" commands (popovers.js lists them with the coding tool's, by name, as Claude Code's / menu): its
   // words where Claude Code has the command, and what each does here where that differs (/clear opens a new session,
   // /config Hoprig's Settings). One with a hint goes into the box first, for its argument (/compact's focus).
@@ -298,6 +300,7 @@ function viewChat({ sub }) {
     A, view: () => timeline.view(), computer: () => (store.data && store.data.machineLabel) || 'This computer',
     stop: (taskId) => act.stopTask(taskId), canStop: () => !v || caps().stopTask !== false, jump: (toolId) => timeline.jump(toolId),
     changes: () => act.diff(), send: (text) => api(`${A}/send`, { text }), providers: () => header.providerMenu(), tasks: () => strip.open(),
+    output: strip.output, handsOff: () => act.handsOff(), compact: () => act.compact(),
     onToggle: (off) => {
       wrap.classList.toggle('chat-rail-off', off);
       if (v) header.paint(v); // its Hide / Show button says the other now

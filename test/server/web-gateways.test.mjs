@@ -283,3 +283,55 @@ test('a gateway in config.json that was not loaded: its warning line has Remove,
   await settle();
   assert.equal(button(other, 'Remove'), undefined, 'another computer\'s page offers no Remove');
 });
+
+test('SETTINGS-15: Install asks in plain words for this computer; what it builds and the command are behind More', async () => {
+  const builds = 'Two of its parts (part-a, part-b) build a helper program each on this computer while it installs.';
+  const cmd = 'npm install --prefix /made/up/tools/trouteai --save-exact trouteai@1.0.0';
+  answers['/api/addons'] = { computer: 'box-made-up', addons: [{ id: 'trouteai', title: 'TRouteAI', summary: 'A gateway', gateway: true, installed: false, running: false, builds, installCommand: cmd }] };
+  answers['/api/addons/trouteai/install'] = { ok: true };
+  answers['/api/addons/trouteai/job'] = { lines: [], next: 0, running: false, result: { ok: true } };
+  const outside = (n) => all(n).filter((x) => !all(n).some((d) => d instanceof FakeElement && d.tag === 'details' && d !== x && all(d).includes(x)));
+  for (const [here, title] of [[true, 'Install TRouteAI on this computer?'], [false, 'Install TRouteAI on box-made-up?']]) {
+    const root = new FakeElement('div');
+    root.append(...addonsPage.render({ isAlive: () => true, here }).filter(Boolean));
+    await settle();
+    button(root, 'Install').fire('click');
+    await settle();
+    const d = sheet();
+    assert.equal(d.open, true);
+    const seen = outside(d).map((x) => x.text || '').join(' ').replace(/\s+/g, ' ');
+    assert.match(seen, new RegExp(title.replace(/[?]/g, '\\?')));
+    assert.match(seen, /It goes into Hoprig's own folder\. Its lines show here as they come\./);
+    for (const word of [/npm/, /part-a/, /--prefix/, ...(here ? [/box-made-up/] : [])]) assert.doesNotMatch(seen, word);
+    const more = find(d, (x) => x.tag === 'details');
+    assert.ok(more, 'a More fold');
+    assert.match(text(more), /More/);
+    assert.ok(text(more).includes(builds) && text(more).includes(cmd), 'what it builds and the command, one press away');
+    const yes = button(d, here ? 'Install' : 'Install on box-made-up');
+    assert.ok(yes, 'the button names the computer only when it is another one');
+    yes.fire('click');
+    await settle();
+    const sent = calls.filter(([u]) => u === '/api/addons/trouteai/install').at(-1);
+    assert.deepEqual(sent[1], { confirm: 'box-made-up' }, 'the server still gets the computer\'s own name');
+  }
+});
+
+test('SETTINGS-16: Check marks every wrong field at once, each under its field, before anything is sent', async () => {
+  answers['/api/gateways/defined/add'] = () => assert.fail('a form with wrong fields is not sent');
+  defineGatewaySheet(() => {});
+  const d = sheet();
+  const errOf = (k) => find(d, (x) => x.attrs.id === `gw-err-${k}`);
+  const marked = () => ['title', 'id', 'bin', 'port'].filter((k) => !hidden(errOf(k)) && text(errOf(k)));
+  button(d, 'Check').fire('click');
+  await settle();
+  assert.deepEqual(marked(), ['title', 'id', 'bin', 'port'], 'all four empty fields at once');
+  assert.match(text(errOf('port')), /^Port: a number from 1024 to 65535$/);
+  assert.match(text(errOf('id')), /^Short name: lower-case letters, digits and -, starting with a letter \(at most 31\)$/);
+  assert.equal(inputOf(d, 'Name').attrs['aria-invalid'], 'true');
+  assert.equal(document.activeElement, inputOf(d, 'Name'), 'the focus on the first wrong field');
+  type(d, { Program: '/no/such/program', Port: '80' });
+  button(d, 'Check').fire('click');
+  await settle();
+  assert.deepEqual(marked(), ['title', 'id', 'port'], 'Name, Short name and Port at once; the program is the computer\'s to check');
+  d.close();
+});

@@ -146,3 +146,32 @@ test('a long MODELS mend that has no room in the reason still says that it needs
   assert.equal(why(false), 'Add a combo named "claude-opus-5" at the gateway, or use the MODELS line on its page with its map turned on for sessions.');
   assert.equal(why(true), 'Add a combo named "claude-opus-5" at the gateway, or use the MODELS line on its page.');
 });
+
+test("GWFIT-1: the gateway's own account refused names the gateway's page, never Hoprig's sign-in", () => {
+  const words = "Failed to authenticate. API Error: 401 The Anthropic API key account connected in this gateway was refused by the provider (401: invalid x-api-key). Connect that account again in the gateway's dashboard; the key you use for the gateway is fine.";
+  const item = (text, gateways) => detectProviderStop({ sessions: [session({ name: 'shop', provider: 'api', state: 'attention', stop: stopOf({ at: NOW - 60_000, error: 'authentication_failed', text }) })], gateways }, { now: NOW })[0];
+  const via = item(words, [{ name: 'trouteai', users: ['api'] }]);
+  assert.equal(via.why, 'Connect that account again on the TRouteAI page, then continue the session.');
+  assert.deepEqual(via.acts, [{ id: 'open', label: 'Open TRouteAI', href: '#/providers/trouteai' }, { id: 'open', label: 'Open the session', href: '#/s/shop' }]);
+  assert.ok(via.facts.includes("the session stopped: the gateway's account for the provider was refused, 1 min ago"), via.facts.join('|'));
+  // A gateway Hoprig does not know: its own dashboard, and the session.
+  const other = item(words, []);
+  assert.equal(other.why, "Connect that account again in the gateway's own dashboard, then continue.");
+  assert.deepEqual(other.acts.map((a) => a.label), ['Open the session']);
+  // The gateway refused the key Hoprig holds for it: that is Hoprig's sign-in, as before.
+  const own = item('Failed to authenticate. API Error: 401 Invalid API key. Check the key or create a new one in Dashboard > API Keys.', [{ name: 'trouteai', users: ['api'] }]);
+  assert.equal(own.why, 'Sign in again on the Providers page, then continue the session.');
+});
+
+test("GWFIT-1: a 401 from a gateway Hoprig runs, in words that do not say whose (Claude Code's own line), opens the gateway's page", () => {
+  // What the real Claude Code (2.1.333) wrote for a chat and a terminal session Hoprig started on a TRouteAI provider,
+  // when the provider refused the gateway's account: the gateway's words are not in it.
+  const stop = stopOf({ at: NOW - 60_000, error: 'authentication_failed', text: 'Not logged in · Please run /login' });
+  const [it] = detectProviderStop({ sessions: [session({ name: 'shop', provider: 'api', state: 'attention', stop })], gateways: [{ name: 'trouteai', users: ['api'] }] }, { now: NOW });
+  assert.equal(it.why, "TRouteAI refused it: its account for the provider or Hoprig's key for it. Test the accounts on its page.");
+  assert.ok(it.facts.includes('the session stopped: TRouteAI refused the request, 1 min ago'), it.facts.join('|'));
+  assert.deepEqual(it.acts.map((a) => a.label), ['Open TRouteAI', 'Open the session']);
+  // With no gateway in front, the same line is Hoprig's own sign-in, as before.
+  const [own] = detectProviderStop({ sessions: [session({ name: 'shop', provider: 'plan-a', state: 'attention', stop })] }, { now: NOW });
+  assert.equal(own.why, 'Sign in again on the Providers page, then continue the session.');
+});

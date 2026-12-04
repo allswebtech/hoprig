@@ -32,7 +32,9 @@ export function detectRepo(board, { now = Date.now() } = {}) {
     const behind = n(r.behind);
     const ahead = n(r.ahead);
     const dirty = n(r.dirty);
-    const noUpstream = !!r.branch && !r.upstream;
+    // No git server at all: the branch can only ever be here, so that alone is no item; changes are said in one line.
+    const alone = r.remote === false;
+    const noUpstream = !!r.branch && !r.upstream && !alone;
     if (!behind && !ahead && !dirty && !noUpstream) continue;
     const facts = [`branch ${r.branch || '(detached)'}${r.upstream ? ` → ${r.upstream}` : ''}`];
     // One line for the counts, in plain words: a weak model reads one line as easily as three, and so does a person.
@@ -42,7 +44,7 @@ export function detectRepo(board, { now = Date.now() } = {}) {
     if (dirty) counts.push(`${dirty} changed file${dirty > 1 ? 's' : ''} not committed`);
     if (counts.length) facts.push(counts.join(', '));
     if (noUpstream) facts.push('the branch is not on the git server: it exists only here');
-    facts.push(r.fetchedAt ? `as of the last fetch at ${clock(r.fetchedAt, now)}` : 'never fetched here');
+    facts.push(alone ? 'this repository is only on this computer: it has no git server' : r.fetchedAt ? `as of the last fetch at ${clock(r.fetchedAt, now)}` : 'never fetched here');
     const onlyHere = ahead > 0 || dirty > 0 || noUpstream;
     const href = `#/workspace/project/${encodeURIComponent(r.project || r.name)}`;
     const acts = [];
@@ -57,7 +59,7 @@ export function detectRepo(board, { now = Date.now() } = {}) {
       recommended = 'push';
       why = 'These commits exist only on this computer until you send them to the git server.';
     } else {
-      why = onlyHere ? 'Work here exists nowhere else; commit or push it from the project.' : 'Look at it in the project.';
+      why = alone ? 'Commit the changes from the project.' : onlyHere ? 'Work here exists nowhere else; commit or push it from the project.' : 'Look at it in the project.';
     }
     acts.push(act('open', { href, label: 'Open the project' }));
     out.push(makeItem({
@@ -68,7 +70,7 @@ export function detectRepo(board, { now = Date.now() } = {}) {
       subject: `repository ${r.name}`,
       since: ms(r.fetchedAt),
       // The counts and branches decide the rev: a fetch that brings nothing new (a new fetch time) is the same item.
-      state: [behind, ahead, dirty, noUpstream, r.branch || null, r.upstream || null, !!r.fetchedAt],
+      state: [behind, ahead, dirty, noUpstream, r.branch || null, r.upstream || null, !!r.fetchedAt, alone],
       facts,
       acts,
       recommended,

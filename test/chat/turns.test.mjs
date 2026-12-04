@@ -111,7 +111,7 @@ test('rewind of the conversation: it goes on from before the message as a copy (
   assert.equal(r.conversation.text, 'two');
   assert.notEqual(c.conversationId, old, 'a new conversation');
   assert.deepEqual(of(c, 'user').map((e) => e.text), ['one'], 'the chat shows the conversation up to before "two"');
-  assert.match(of(c, 'notice').at(-1).text, /conversation went back to before your message; the earlier one is still in History/);
+  assert.match(of(c, 'notice').at(-1).text, /conversation went back to before your message; the earlier one is still under Earlier conversations/);
   assert.equal(c.record().fork.from, old, 'kept with the chat until the copy has a file of its own');
   // Read again (a refresh, a restart) before the next message: still the old one up to there.
   const again = new Chat({ ...c.record(), command: c.o.command, resolveEnv: c.o.resolveEnv });

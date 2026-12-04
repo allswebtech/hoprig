@@ -22,6 +22,10 @@ test('a turn that is over is Finished (green), a session nobody has written to y
   assert.equal(stateOf({ kind: 'chat', status: 'working' }).text, 'Working');
   assert.equal(stateOf({ kind: 'shell', status: 'waiting' }).text, 'Terminal');
   assert.equal(stateOf({ kind: 'chat', status: 'waiting', limit: { text: 'x' }, lastMessage: 'a' }).text, 'Limit reached', 'a limit is still a limit');
+  // xchat LBL-21: a provider that refused the sign-in is no limit; Home and the list say what the chat says.
+  assert.deepEqual(stateOf({ kind: 'chat', status: 'waiting', limit: { error: 'auth', text: 'x' }, lastMessage: 'a' }), { key: 'limit', text: 'Sign-in refused', rank: 1 }, 'still under Needs you');
+  assert.equal(stateOf({ kind: 'claude', status: 'waiting', limit: { error: 'auth' } }).text, 'Sign-in refused');
+  assert.equal(stateOf({ kind: 'claude', status: 'waiting', limit: { error: 'rate' } }).text, 'Limit reached');
 });
 
 test('a chat whose last turn ended in an error does not read Finished in the list', () => {

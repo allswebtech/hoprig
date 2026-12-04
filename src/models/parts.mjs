@@ -119,7 +119,9 @@ function readUse(file) {
  * model, tokens, use }], tiers: [{ tier, models, tokens, use, parts }] } (use: { in, out, cached }, tokens: in + out). Helpers of other names (Claude Code's own, a
  * workflow's) are listed with tier null.
  */
-export function partsOf(cwd, conversation, { dir = projectDir(cwd) } = {}) {
+// `notes`: who answered each helper, by the id of its record file (agent-<id>.jsonl, the id the router saw in the
+// helper's x-claude-code-agent-id): a part with a note carries `provider` (a name), one without carries none.
+export function partsOf(cwd, conversation, { dir = projectDir(cwd), notes = null } = {}) {
   if (typeof conversation !== 'string' || !/^[A-Za-z0-9-]{1,100}$/.test(conversation)) return { lead: null, parts: [], tiers: [] };
   const lead = readTranscriptUse(path.join(dir, `${conversation}.jsonl`));
   const sub = path.join(dir, conversation, 'subagents');
@@ -148,7 +150,9 @@ export function partsOf(cwd, conversation, { dir = projectDir(cwd) } = {}) {
     } catch {
       /* gone */
     }
-    parts.push({ agent: u.agent, kind: LABEL_OF[u.agent] || null, tier: TIER_OF[u.agent] || null, model: u.model, tokens: u.tokens, use: u.use, cacheWrite: u.cacheWrite, byModel: u.byModel, first: u.first, last: u.last, at });
+    const id = /^agent-(.+)\.jsonl$/.exec(path.basename(f))[1];
+    const provider = notes && typeof notes[id] === 'string' ? notes[id] : null;
+    parts.push({ agent: u.agent, ...(provider ? { provider } : {}), kind: LABEL_OF[u.agent] || null, tier: TIER_OF[u.agent] || null, model: u.model, tokens: u.tokens, use: u.use, cacheWrite: u.cacheWrite, byModel: u.byModel, first: u.first, last: u.last, at });
   }
   parts.sort((a, b) => a.at - b.at);
   const tiers = [];

@@ -32,7 +32,7 @@ test('a notice\'s message is sent again once, also when two pages press at the s
   const { writeProfile } = await import('../../src/profiles.mjs');
   const { hashPassword } = await import('../../src/server/auth.mjs');
   saveConfig({ usage: false, server: { backend: 'pty', roots: [box.home], passwordHash: await hashPassword('pw-for-tests') }, assistant: { enabled: true, level: 'work', accounts: ['api'], runsOn: 'api', dailyCapUsd: null } });
-  writeProfile('api', { label: 'API', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
+  writeProfile('api', { label: 'API', billing: 'metered', env: { ANTHROPIC_API_KEY: 'sk-made-up', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
   const { createServer } = await import('../../src/server/server.mjs');
   const app = createServer({ watch: false, dashboardFile: false, assistant: { engine: { command: { command: process.execPath, args: [engine] }, resolveEnv: async () => ({ ...process.env }) } } });
   const { port } = await app.listen(0, '127.0.0.1');

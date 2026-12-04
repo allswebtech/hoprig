@@ -239,6 +239,21 @@ test('a plan\'s answer names the mode in the page\'s words, once, on the chat an
   for (const t of [line.text, did]) assert.doesNotMatch(t, /acceptEdits|bypassPermissions|dontAsk/);
 });
 
+test('HANDSOFF-17: a chat started in Plan, its plan approved through the real answer, never says "the mode it had"', OFFERED, async () => {
+  const { answerAsk } = await import('../../src/chat/asks.mjs');
+  const pushed = [];
+  const sent = [];
+  const log = path.join(box.root, 'plan17.log');
+  const chat = { id: 'c17', cwd: '/w/shop', engine: { id: 'claude', label: 'Claude Code' }, permissionMode: 'plan', handsOff: { on: true, version: V, at: 1 }, handsOffStop: null, handsOffRow: 0, handsOffTimes: [],
+    pending: new Map([['p17', { type: 'plan', tool: 'ExitPlanMode', full: {} }]]), session: { answer: (r, x) => sent.push(x) }, grants: new Set(), push: (e) => pushed.push(e), emit: () => {}, changed: () => {} };
+  assert.equal(HO.handsOffAsk(chat, { type: 'plan', request: 'p17', tool: 'ExitPlanMode', plan: 'Plan: rename a helper.' }, answerAsk, { cfg: OFFER, log }), true);
+  assert.equal(chat.permissionMode, 'manual', 'the answer set the mode it goes on in');
+  const line = pushed.find((e) => e.kind === 'handsoff');
+  assert.equal(line.text, 'approved the plan; it goes on in Manual (it asks before each change)');
+  const did = JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').at(-1)).did;
+  assert.equal(did, 'approved the plan; it goes on in Manual (it asks before each change) (for you)');
+});
+
 test('a held act in a chat carries the same held as a terminal, so the page draws the same card', OFFERED, () => {
   const c = newChat({}, { handsOffConfig: () => OFFER });
   const ev = { type: 'permission', tool: 'Bash', full: { command: 'npm test && sudo apt-get install -y shop-tools' }, subject: 'sudo apt-get install -y shop-tools', request: 'r' };
@@ -271,4 +286,13 @@ test('a chat of hers at Full: the card names the act the hook held, not administ
   // Below Full the administrator act comes first, as the hook holds it.
   const asked = newChat(() => ({ server: { herRights: { level: 'ask', version: V } } }), { byTia: true });
   assert.equal(HO.chatCard(asked, { type: 'permission', tool: 'Bash', full: { command: 'sudo rm -rf ../other/dist' }, subject: 'x', request: 'r' }).held.title, 'Administrator rights');
+});
+
+test('HANDSOFF-19: a chat\'s switch says holding exactly when the wall still holds (a stop ends answers, not the wall)', OFFERED, () => {
+  const cfg = { handsOff: { offered: true, projects: { '/w/shop': { on: true, version: V, at: 1 } } } };
+  const chat = (o) => ({ id: 'h1', cwd: '/w/shop', handsOff: null, handsOffStop: null, ...o });
+  assert.equal(HO.chatSwitch(chat({ handsOffStop: 'loop' }), cfg, V).holding, true, 'a loop stop: the wall still holds');
+  assert.equal(HO.chatSwitch(chat({ handsOffStop: 'loop' }), cfg, V).on, false);
+  assert.equal(HO.chatSwitch(chat({ handsOff: { on: false, version: V, at: 2 } }), cfg, V).holding, false, 'the chat\'s own Off: nothing holds');
+  assert.equal(HO.chatSwitch(chat({}), { handsOff: { offered: false, projects: cfg.handsOff.projects } }, V).holding, false, 'not offered');
 });

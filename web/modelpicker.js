@@ -18,8 +18,12 @@ export const middleModel = (list) => {
 
 /** What an entry says of itself, in a few words: "1M window · pictures". */
 const extras = (m) => [m.window1m ? '1M window' : null, m.images ? 'pictures' : null, m.efforts && m.efforts.length ? `efforts ${m.efforts.join(', ')}` : null].filter(Boolean).join(' · ');
-/** One option's text: its label, its exact id where the label is another, and what it says of itself. */
-export const optionText = (m) => [m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id, extras(m)].filter(Boolean).join(' · ');
+/**
+ * One option's text: its label, its exact id where the label is another, and what it says of itself. A subscription's
+ * entries are Claude Code's own names (opus[1m], opusplan), which mean nothing to a person: their plain label only.
+ */
+export const optionText = (m, view = null) => (view && view.source === 'subscription' && m.label ? m.label
+  : [m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id, extras(m)].filter(Boolean).join(' · '));
 
 /**
  * The options of a view for a select: [[value, text]], the empty choice first, the saved value marked at the end when
@@ -27,7 +31,7 @@ export const optionText = (m) => [m.label && m.label !== m.id ? `${m.label} (${m
  */
 export function pickerOptions(view, value, emptyLabel) {
   const models = (view && view.models) || [];
-  const out = [['', emptyLabel], ...models.map((m) => [m.id, optionText(m)])];
+  const out = [['', emptyLabel], ...models.map((m) => [m.id, optionText(m, view)])];
   if (value && !models.some((m) => m.id === value)) out.push([value, marked(view, value) ? `${value} (${NOT_LISTED})` : listed(view) ? value : `${value} (typed)`]);
   return out;
 }
@@ -90,7 +94,7 @@ export function modelPicker(o) {
     return h('div.model-typed-row', input, use, said);
   };
   if (!o.provider) {
-    draw({ models: [], source: 'unknown', why: 'Choose a provider first.', typed: false });
+    draw({ models: [], source: 'unknown', why: o.noProvider || 'Choose a provider first.', typed: false });
     return wrap;
   }
   note.textContent = 'Asking the provider for its models…';

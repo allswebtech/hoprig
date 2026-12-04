@@ -2,7 +2,7 @@
 // workspace and where each one goes, so a fresh computer can get all of it (restore.mjs). It lives in the AI brain
 // because the brain is the one repository every computer has. It holds addresses, never content:
 //
-//   { "version": 1,
+//   { "version": 1 | 2,
 //     "config"?:  { "projectsDir": "<folder in the workspace>" }      only when it is not "projects"
 //     "brain":    { "url": "<address of the brain>" | null },
 //     "projects": [ { "name": "<project>", "url": "<its parent repository>" | null,
@@ -13,8 +13,9 @@
 //
 // Version 2 adds "groups" (an owner's own folders of projects, groups.mjs), "in" on a project (the group or held
 // folder it is in; without it the projects folder) and names a project outside the projects folder <place>/<name>
-// everywhere (skip, labels, commands). mapcheck.mjs has the strict check of both versions. A map of version 1 stays
-// version 1 until the owner runs `hoprig workspace map --upgrade` (mapupgrade.mjs): the upkeep never upgrades one.
+// everywhere (skip, labels, commands). mapcheck.mjs has the strict check of both versions. A first map is written as
+// version 2 (mapscan.mjs emptyMap); a map of version 1 stays version 1 until the owner runs
+// `hoprig workspace map --upgrade` (mapupgrade.mjs): the upkeep never upgrades one.
 //
 // "sync": false marks a tool (an SDK or tool checkout, by default everything under development/): restore gets it
 // on its branch, sync never touches it. The config is what a fresh computer needs to become the same place; it is
@@ -268,6 +269,9 @@ export async function refreshMapAfter(what, { dir = workspaceDir(), projects = p
     const unlisted = r.manifests.filter((m) => m.added.length).map((m) => `${m.project}/project.json does not list ${m.added.join(', ')}`);
     const also = unlisted.length ? ` (${unlisted.join('; ')}: hoprig workspace map adds them)` : '';
     if (r.diff.same && !r.otherChanges) return also ? `the workspace map is up to date${also}` : null;
+    // A brain that is no git repository has no history to commit the map into: the map is written, and nothing
+    // about a commit is said (the command would only answer "not a git repository").
+    if (!dryRun && !isGitRepo(path.join(dir, 'ai_brain'))) return also ? `the workspace map was updated (${what})${also}` : null;
     return dryRun ? `(dry run) the workspace map would be updated (${what})${also}` : `the workspace map was updated (${what}): commit it with  ${r.commit}${also}`;
   } catch (e) {
     return `the workspace map was not updated: ${e.message}`;

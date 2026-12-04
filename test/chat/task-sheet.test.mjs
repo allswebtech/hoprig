@@ -40,3 +40,17 @@ test('the sheet of a task that was stopped there says so at once and loses its S
   assert.equal(stops().length, 0, 'no Stop for a task that ended');
   s.stopClock?.();
 });
+
+test('CHATREST-2: a running shell that has printed nothing says Nothing written yet., not an empty box', async () => {
+  const quiet = { ...shell, taskId: 'b9', title: 'quiet server' };
+  const s = Ag.agentsStrip({ stop: async () => {}, jump() {}, output: async () => ({ text: '', cut: false, running: true }) });
+  s.paint([quiet]);
+  byClass(s.el, 'chat-bg-line')[0].listeners.click();
+  await settle();
+  document.body.querySelectorAll('button[aria-label="Output of quiet server"]').at(-1).listeners.click();
+  await settle();
+  await settle();
+  const pres = document.body.querySelectorAll('pre.chat-task-out');
+  assert.equal(texts(pres.at(-1)).join(''), 'Nothing written yet.');
+  s.stopClock?.();
+});

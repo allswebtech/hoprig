@@ -276,3 +276,27 @@ test('a work file changed during the press itself: changed, no wip/ branch on th
   assert.equal(w.sh(api(), 'symbolic-ref', '--short', 'HEAD'), 'main', 'still on its own branch');
   assert.equal(w.sh(api(), 'for-each-ref', '--format=%(refname)', 'refs/heads/wip'), '', 'no wip/ branch here either');
 });
+
+test('PROJECTSREST-9 a refusal says it in plain words, with the folder to sort it out in and the git command apart', async () => {
+  await reset(D);
+  fs.writeFileSync(path.join(api(), 'README.md'), 'aside\n');
+  w.sh(api(), 'stash', '-q');
+  const out = path.join(w.root, 'p9-wt');
+  w.sh(api(), 'worktree', 'add', '-q', '-b', 'p9', out);
+  fs.writeFileSync(path.join(out, 'wip.txt'), 'wip\n');
+  try {
+    const c = await page.check('shop', { ticket: true });
+    assert.equal(c.ticket, undefined, 'refused: no ticket');
+    assert.equal(c.folder, D.shop, 'the folder a session sorts it out in');
+    const stash = c.refusals.find((r) => /stash list/.test(r.command));
+    assert.match(stash.says, /^You set aside some work in shop-api \(a git stash\) and it is on no git server/);
+    assert.doesNotMatch(stash.says, /git stash (pop|drop|list)/, 'no command in the plain words');
+    const wt = c.refusals.find((r) => /p9-wt/.test(r.what));
+    assert.match(wt.says, /^Work in another folder of shop-api, \S*p9-wt \(a git worktree\), is not saved anywhere else/);
+    assert.match(wt.command, /p9-wt/);
+  } finally {
+    w.sh(api(), 'stash', 'drop', '-q');
+    w.sh(api(), 'worktree', 'remove', '--force', out);
+    w.sh(api(), 'branch', '-q', '-D', 'p9');
+  }
+});

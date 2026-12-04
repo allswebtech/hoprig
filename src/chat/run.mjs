@@ -11,6 +11,7 @@ import { createChatRun, heldBefore, removeChatLeftovers, removeRun, updateRun } 
 import { hear, lostWork, processGone } from './hear.mjs';
 import { leadPlan, withOthers } from '../models/lead.mjs';
 import { modelsFor } from '../models/catalog.mjs';
+import { SUBAGENT_MODEL_LINE, dropRoute, fallNames, routeFor, viaAddress } from '../models/helpers.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -21,6 +22,11 @@ const live = new Set();
 const drop = (file) => {
   live.delete(file);
   removeRun(file);
+};
+// A process's route file (helpers on another provider, models/helpers.mjs routeFor) goes when the process ends.
+const dropRouteOf = (session) => {
+  if (session && session.route) dropRoute(session.route);
+  if (session) session.route = null;
 };
 
 /** Start the coding tool (once). Resolves false when a stop() came while it was getting ready. */
@@ -91,34 +97,64 @@ async function open(chat, gen, hold) {
   // shared and kept ten minutes, so nothing more is asked when it is known. With "Use other providers" ticked, also the
   // one tool that hands a part to one of them (partdoor.mjs).
   let lead = null;
+  let route = null;
   if (chat.lead && chat.engine.id === 'claude') {
     await modelsFor(chat.profile).catch(() => null);
+    // "Helpers run on" another provider: its list too (the same shared ask, kept ten minutes).
+    const helpers = chat.helpers && chat.helpers.provider !== chat.profile ? chat.helpers : null;
+    if (helpers) await modelsFor(helpers.provider).catch(() => null);
+    // …and of every provider the route's fall may name, so one nobody asked yet is not left out of it.
+    if (helpers) await Promise.all(fallNames(helpers.provider).map((n) => modelsFor(n).catch(() => null)));
     if (gen !== chat.gen || chat.closed) return null;
-    const plan = leadPlan(chat.profile);
+    // CLAUDE_CODE_SUBAGENT_MODEL puts every helper on one model, whatever --agents says: no route then.
+    const oneModel = helpers && env && typeof env.CLAUDE_CODE_SUBAGENT_MODEL === 'string' && env.CLAUDE_CODE_SUBAGENT_MODEL !== '';
+    const plan = leadPlan(chat.profile, oneModel ? {} : { helpers });
     // Said once per start where it cannot lead: the switch still reads on, and every part runs on the lead's own model.
     if (!plan.can) chat.push({ kind: 'notice', level: 'warning', text: `Lead model started without helpers: ${plan.why}` });
+    else if (oneModel) chat.push({ kind: 'notice', level: 'warning', text: SUBAGENT_MODEL_LINE });
+    else if (plan.helpersWhy) chat.push({ kind: 'notice', level: 'warning', text: plan.helpersWhy });
+    if (plan.can && plan.helpers) {
+      // The process talks to the router under the address of this chat's route; the router sends a helper's request to
+      // the helpers' provider and everything else where it goes today (an Auto chat keeps its own /as/<identity>).
+      const url = await (chat.o.routerUrl || (async () => (await import('../router.mjs')).ensureRouter()))();
+      if (gen !== chat.gen || chat.closed) return null;
+      const autoBase = chat.profile === 'auto' ? String((env && env.ANTHROPIC_BASE_URL) || '') : '';
+      const identity = chat.profile === 'auto' ? ((/\/as\/([^/]{1,64})$/.exec(autoBase) || [])[1] || null) : chat.profile;
+      if (identity) {
+        route = routeFor(chat, plan, { identity });
+        env = { ...env, ANTHROPIC_BASE_URL: viaAddress(url, route.id, identity, autoBase) };
+      }
+    }
     lead = withOthers(plan, chat.others, chat.o.partsConfig ? chat.o.partsConfig(chat) : null);
   }
   // A part's budget (feature.mjs partBudget) is asked here, after the last wait and before anything of the coding tool
   // starts: a later start with no room left throws, so its process is never spawned (the send says it could not start).
   const budgetOf = chat.o.engineOpts ? chat.o.engineOpts.maxBudgetUsd : undefined;
-  const budget = typeof budgetOf === 'function' ? budgetOf() : undefined;
   let session = null;
-  syncAllMark(chat, hold.file); // "Allow everything": the floor's pre-check reads it (asks.mjs syncAllMark)
-  session = chat.engine.open({
-    extras,
-    cwd: chat.cwd, env, profile: chat.profile, sessionId: chat.conversationId, resume, fork, model: chat.model, effort: chat.effort, ultracode: chat.ultracode,
-    mode: chat.permissionMode, grants: [...chat.grants], runFile: hold.file, emit: (ev) => heard(chat, session, ev),
-    hers: !!(chat.byTia || chat.hers || chat.restoredMark), // the wall's hook with no Hands-off gate (launch.mjs chatHooks)
-    ...(lead ? { lead } : {}),
-    allowBypass: chat.o.allowBypass ? chat.o.allowBypass() : true, // the owner's switch (bypassgate.mjs)
-    command: chat.o.command, spawnImpl: chat.o.spawnImpl, termMs: chat.o.termMs, killMs: chat.o.killMs, drainMs: chat.o.drainMs,
-    ...(chat.o.engineOpts || {}), // stand-ins of a tool's server (tests)
-    ...(budget !== undefined ? { maxBudgetUsd: budget } : {}), // asked once, above
-  });
+  try {
+    const budget = typeof budgetOf === 'function' ? budgetOf() : undefined;
+    syncAllMark(chat, hold.file); // "Allow everything": the floor's pre-check reads it (asks.mjs syncAllMark)
+    session = chat.engine.open({
+      extras,
+      cwd: chat.cwd, env, profile: chat.profile, sessionId: chat.conversationId, resume, fork, model: chat.model, effort: chat.effort, ultracode: chat.ultracode,
+      mode: chat.permissionMode, grants: [...chat.grants], runFile: hold.file, emit: (ev) => heard(chat, session, ev),
+      hers: !!(chat.byTia || chat.hers || chat.restoredMark), // the wall's hook with no Hands-off gate (launch.mjs chatHooks)
+      ...(lead ? { lead } : {}),
+      more: chat.o.startMore ? chat.o.startMore(chat) : null, // what other parts add to the start (lead.mjs startArgs)
+      allowBypass: chat.o.allowBypass ? chat.o.allowBypass() : true, // the owner's switch (bypassgate.mjs)
+      command: chat.o.command, spawnImpl: chat.o.spawnImpl, termMs: chat.o.termMs, killMs: chat.o.killMs, drainMs: chat.o.drainMs,
+      ...(chat.o.engineOpts || {}), // stand-ins of a tool's server (tests)
+      ...(budget !== undefined ? { maxBudgetUsd: budget } : {}), // asked once, above
+    });
+  } catch (e) {
+    if (route) dropRoute(route.file); // no process came: its route goes with the start
+    throw e;
+  }
   // The record goes with the process from here on (release), and follows it into another conversation (heard).
   session.hold = hold.file;
   session.holds = chat.conversationId;
+  session.route = route ? route.file : null;
+  chat.route = route ? { id: route.id, helpers: route.route.helpers.provider } : null; // the router's notes are read by it (parts)
   chat.session = session;
   chat.autoAs = chat.profile === 'auto' ? ((/\/as\/([^/]{1,64})$/.exec(String((env && env.ANTHROPIC_BASE_URL) || '')) || [])[1] || null) : null; // the account this process runs as (automove.mjs backTo)
   chat.startTag = tokenTag(env && env.CLAUDE_CODE_OAUTH_TOKEN); // a short hash of the sign-in it starts with, never the token (providerlimit.mjs oldSignin)
@@ -158,6 +194,7 @@ async function chatExtras(chat) {
 
 /** The process of `session` has ended: its record goes (it held the conversation; now nothing does). */
 function release(session) {
+  dropRouteOf(session);
   if (!session || !session.hold) return;
   drop(session.hold);
   session.hold = null;

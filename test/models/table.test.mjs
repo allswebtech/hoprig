@@ -29,7 +29,7 @@ test('where the list has no Fable, top is the strongest model and the line says 
   const t = pickTiers(list('haiku', 'sonnet', 'opus'));
   assert.equal(t.top, 'opus');
   assert.deepEqual(t.fell, [{ tier: 'top', to: 'strongest' }]);
-  assert.equal(costLine(t), 'Strong, running and recording: sonnet\nStrongest, writing and reviewing code: opus\nFable is not served here: hard thinking runs on opus at high');
+  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Opus, high effort (Fable is not served here)');
 });
 
 test('where the profile maps Fable to another model, top is that model even when Fable is listed', () => {

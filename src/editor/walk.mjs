@@ -29,9 +29,10 @@ export function globRe(g) {
 /**
  * Walk `root` in a worker. o: { mode: 'search' | 'files', skip (names never entered), fold, re: { source, flags },
  * inc, exc, perFile, fileBytes, ms }. `onItems(items)` gets each file's hits ([path, line, col, text]) or a batch of
- * file paths; returning false ends the walk. Resolves { timedOut, stopped }.
+ * file paths; returning false ends the walk. `onLarge([path, size])` gets each file left out for its size (search).
+ * Resolves { timedOut, stopped }.
  */
-export function walk(root, o, onItems) {
+export function walk(root, o, onItems, onLarge = () => {}) {
   return new Promise((resolve) => {
     const w = new Worker(new URL(import.meta.url), { workerData: { root, ...o } });
     let done = false;
@@ -45,6 +46,7 @@ export function walk(root, o, onItems) {
     const timer = setTimeout(() => end({ timedOut: true }), o.ms);
     w.on('message', (m) => {
       if (done) return;
+      if (m.large) onLarge(m.large);
       if (m.items && onItems(m.items) === false) end({ stopped: true });
       if (m.end) end({ timedOut: Boolean(m.timedOut), ...m.result });
     });
@@ -134,7 +136,11 @@ function run({ root, mode, skip, fold, re, inc, exc, perFile, fileBytes, lines }
       let buf;
       try {
         const full = path.join(root, p);
-        if (fs.statSync(full).size > fileBytes) continue;
+        const size = fs.statSync(full).size;
+        if (size > fileBytes) {
+          parentPort.postMessage({ large: [p, size] });
+          continue;
+        }
         buf = fs.readFileSync(full);
       } catch {
         continue;

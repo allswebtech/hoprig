@@ -177,6 +177,12 @@ body.desk-mode { overflow: hidden; }
 /* An arrow in a key's name: in the body font and larger, so ← and → are told apart at a glance. */
 .desk-key-arrow { font-family: var(--font); font-size: 1.3em; line-height: 1; vertical-align: -0.05em; }
 .desk-menu-more { margin-left: auto; display: inline-flex; color: var(--muted); }
+/* A submenu's choice now, muted at its entry's right, before the arrow (the session list's Group by … Date). */
+.desk-menu-note { margin-left: auto; padding-left: 16px; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+/* One of a set (menu.js checked): the check at the item's right in the accent colour, as the chat's model menu has it. */
+.desk-menu-item[role='menuitemradio'] > :first-child { order: 2; margin-left: auto; color: var(--accent); }
+.desk-menu-item[role='menuitemradio'] { gap: 16px; }
+.desk-menu-note + .desk-menu-more { margin-left: 4px; }
 @media (pointer: coarse) { .desk-menu-item { min-height: 44px; } } /* a finger: the menu's entries, also the chat's session menu */
 .desk-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 
@@ -219,7 +225,7 @@ body.bare .pagehead-primary { display: inline-flex; }
 .dapp-filter { flex: 1 1 200px; min-width: 140px; max-width: 360px; height: 34px; }
 .dapp-unit { flex-basis: 180px; }
 .dapp select.dapp-select { width: auto; max-width: 100%; height: 34px; padding-top: 0; padding-bottom: 0; }
-.dapp select.dapp-file { flex: 1 1 260px; max-width: 520px; }
+.dapp select.dapp-file { flex: 1 1 260px; min-width: 0; max-width: min(520px, 100%); } /* a long file name never pushes it past a phone's edge */
 .dapp-status { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .dapp-note { color: var(--muted); margin: 8px 2px; }
 .dapp-error { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--r); background: var(--danger-soft); color: var(--danger); }
@@ -342,6 +348,12 @@ button.dfiles-crumb:hover { background: var(--surface-3); color: var(--text); }
 .dfiles-reach { flex: 1 1 0; min-width: 0; display: flex; gap: 6px; color: var(--muted); font-size: var(--fs-xs); }
 .dfiles-reach-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dfiles-reach a { flex: none; }
+/* A phone: the line of what Files reaches wraps, so its folder is read whole (MACHINESREST-6). */
+@media (max-width: 599px) {
+  .dfiles-foot { flex-wrap: wrap; white-space: normal; }
+  .dfiles-reach { flex: 1 1 100%; flex-wrap: wrap; }
+  .dfiles-reach-text { overflow: visible; overflow-wrap: anywhere; }
+}
 .dapp-files.dfiles-drop { outline: 2px dashed var(--accent); outline-offset: -6px; background: var(--accent-soft); }
 .dfiles-viewer { display: grid; place-items: center; min-height: 200px; max-height: 70vh; overflow: auto; border-radius: var(--r); background: var(--surface-2); }
 .dfiles-viewer img { max-width: 100%; max-height: 68vh; object-fit: contain; }

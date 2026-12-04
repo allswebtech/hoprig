@@ -14,7 +14,7 @@ const K = await import('../../src/setup/checks.mjs');
 const O = await import('../../src/setup/overview.mjs');
 const H = await import('../../src/machines/health.mjs');
 const { which } = await import('../../src/setup/system.mjs');
-const { CLAUDE_ROOT_REFUSAL } = await import('../../src/setup/rootfacts.mjs');
+const { ROOT_LIMITS } = await import('../../src/setup/rootfacts.mjs');
 
 const bin = fakeBin(path.join(s.tmp, 'bin'), { claude: fakeClaude({ loggedIn: true }), tmux: 'echo "tmux 3.4"' });
 const env = { ...process.env, PATH: pathWith(s.tmp, bin) };
@@ -33,7 +33,7 @@ test('as root: one line in This computer, with the coding tool\'s refusal and th
   const [r] = lines;
   assert.equal(r.group, 'This computer');
   assert.equal(r.status, 'warn');
-  assert.ok(r.detail.includes(CLAUDE_ROOT_REFUSAL));
+  assert.ok(r.detail.includes(ROOT_LIMITS));
   assert.match(r.fix, /^hoprig move-to-user\b/);
   // Health shows the doctor's checks: the same line goes there whole.
   const [h] = H.healthChecks(lines);

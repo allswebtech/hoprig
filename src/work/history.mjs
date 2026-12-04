@@ -185,8 +185,13 @@ export function mergeHistory(src, { tz = '', clean = (s) => s, label = (n) => n 
     const bad = /^(failed|missed)/.test(outcome);
     const session = String(e.session || '');
     const project = session && !session.startsWith('chat:') && src.projects && src.projects.includes(session) ? session : null;
+    // A go-live the owner pressed (src/ship/live.mjs) is his, with the put-together's name as he typed it.
+    if (e.automation === 'go-live-press') {
+      add({ id: `auto:${e.time}:${e.automation}:${did.slice(0, 40)}`, at: e.time, kind: bad ? 'error' : 'run', project, who: 'owner', text: did, detail: 'Go live' });
+      continue;
+    }
     add({ id: `auto:${e.time}:${e.automation}:${did.slice(0, 40)}`, at: e.time, kind: bad ? 'error' : 'automation', project, who: e.automation === 'schedules' ? 'schedule' : null,
-      text: `${cap(did)}${bad ? `: ${outcome.replace(/^(failed|missed):?\s*/, '') || outcome}` : ''}`, detail: `Automation · ${e.automation}${!bad && outcome !== 'ok' ? ` · ${outcome}` : ''}` });
+      text: `${e.automation === 'go-live' ? did : cap(did)}${bad ? `: ${outcome.replace(/^(failed|missed):?\s*/, '') || outcome}` : ''}`, detail: `Automation · ${e.automation}${!bad && outcome !== 'ok' ? ` · ${outcome}` : ''}` });
   }
 
   for (const l of src.operator || []) {

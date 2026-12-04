@@ -74,3 +74,12 @@ test('"hoprig help all" still lists every command with its options, as the top h
   for (const c of dispatchedCommands().filter((w) => !NOT_NAMED.includes(w))) assert.match(all, new RegExp(`hoprig ${c}[ \\n]`), c);
   assert.match(more, /hoprig help all/, 'the top help says where the long list is');
 });
+
+test('the top help starts with the menu, and its daily commands stand in the menu\'s order', () => {
+  assert.match(explained[0], /^ {2}hoprig {2,}the menu: /, 'the first explained row is the bare hoprig');
+  const daily = ['hoprig <provider>', 'hoprig link', 'hoprig auto status', 'hoprig get', 'hoprig doctor', 'hoprig update'];
+  const at = daily.map((c) => explained.findIndex((l) => l.startsWith(`  ${c} `)));
+  assert.ok(at.every((i) => i > 0), `each is explained: ${at}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'in the menu\'s order');
+  assert.match(hop('help', 'all').stdout.split('\n')[2], /^ {2}hoprig {22}the menu: start or continue a session here, and the things of every day$/);
+});

@@ -16,7 +16,7 @@ const box = sandbox('machines-legs');
 const { createMachines } = await import('../../src/machines/index.mjs');
 const join = await import('../../src/machines/join.mjs');
 const { pinOf } = await import('../../src/machines/hubcert.mjs');
-const { loadMachines, putMachine } = await import('../../src/machines/store.mjs');
+const { loadMachines, putMachine, saveMachines } = await import('../../src/machines/store.mjs');
 const { createToken } = await import('../../src/machines/tokens.mjs');
 const legs = await import('../../src/machines/legs.mjs');
 const { RateLimiter, hashPassword } = await import('../../src/server/auth.mjs');
@@ -101,6 +101,11 @@ function add(name, how) {
 
 /** Joins the computer to the hub by the direct link at `url`; the name it has on the hub. */
 async function linkAt(url, opts = {}) {
+  // One dashboard plays the computer of every leg here; in real life each is another computer. Its install id is taken
+  // off the entries made before, or the hub refuses this link as the same dashboard listed twice (LBL-17).
+  const list = loadMachines();
+  for (const m of list) if (m.info) delete m.info.id;
+  saveMachines(list);
   const before = new Set(loadMachines().filter((m) => m.via === 'link').map((m) => m.name));
   const c = (await browser('/api/links/code', { body: {} })).json;
   await join.joinByAddress(url, c.code, { keeper, ...opts });

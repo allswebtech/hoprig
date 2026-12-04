@@ -93,7 +93,7 @@ test('Send refuses for every other change; it sends only to the session still as
     [here({ ...asks, lastMessage: 'Which file should I start with?' }), /it has changed since you read it/],
     [here({ ...asks, status: 'ended' }), /the session has ended/],
     // Starting again (a move, a restart): it has not ended, it only no longer waits.
-    [here({ ...asks, status: 'starting' }), /it is no longer waiting for an answer/],
+    [here({ ...asks, status: 'starting', statusAt: Date.now() }), /it is no longer waiting for an answer/],
     [here(), /the session has ended/],
     [[{ machine: null, status: 'offline', sessions: [] }], /its computer does not answer/],
   ];
@@ -109,7 +109,8 @@ test('Send refuses for every other change; it sends only to the session still as
 });
 
 test('a starting session is refused as no longer waiting, not as ended', () => {
-  assert.equal(changedSince(asks, { ...asks, status: 'starting' }), 'it is no longer waiting for an answer');
+  // A start made just now (a start that has lasted minutes needs the owner: web/lib.js longStart, TIAACTS-8).
+  assert.equal(changedSince(asks, { ...asks, status: 'starting', statusAt: Date.now() }), 'it is no longer waiting for an answer');
   assert.equal(changedSince(asks, { ...asks, status: 'ended' }), 'the session has ended');
   assert.equal(changedSince(asks, null), 'the session has ended');
 });

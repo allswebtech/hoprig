@@ -37,6 +37,10 @@ const run = async (args) => {
 test('no map, or a map of version 1: a group is refused and nothing is written', async () => {
   assert.match((await run(['add', 'client-work'])).text, /no workspace map yet/);
   await M.updateMap({ dir: C.ws, projects: C.projects, manifests: false });
+  assert.equal(M.readMap(C.ws).map.version, 2, 'a first map is written in the current form');
+  // A map that really is of version 1 (written by an older Hoprig): refused, with the upgrade named.
+  const first = M.readMap(C.ws).map;
+  fs.writeFileSync(file, JSON.stringify({ ...first, version: 1, groups: undefined }, null, 2) + '\n');
   assert.equal(M.readMap(C.ws).map.version, 1);
   const before = fs.readFileSync(file, 'utf8');
   const r = await run(['add', 'client-work']);

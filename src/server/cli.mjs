@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig, saveConfig } from '../config.mjs';
-import { stateDir } from '../paths.mjs';
+import { exitWatched } from '../exitwatch.mjs';
+import { configDir, stateDir } from '../paths.mjs';
 import { generatePassword, hashPassword } from './auth.mjs';
 import { DEFAULT_HOST, DEFAULT_PORT, createServer, hasPassword } from './server.mjs';
 import { isLoopback } from './security.mjs';
@@ -81,9 +82,20 @@ function askHidden(prompt) {
   });
 }
 
-async function setPassword(password) {
+async function setPassword(password, { file = null } = {}) {
   const hash = await hashPassword(password);
   saveConfig({ server: { passwordHash: hash } });
+  // The set-up's password file (setup.mjs defaultPasswordFile), which the login page points to, would hold a password
+  // that no longer works: it goes, unless the new one was just written into it (CHK-M1).
+  const first = path.join(configDir(), 'dashboard-password.txt');
+  if (!file || path.resolve(file) !== first) {
+    try {
+      fs.unlinkSync(first);
+      console.log(`Removed ${first}: its password no longer works.`);
+    } catch {
+      /* none there */
+    }
+  }
   notePassword(password, hash); // whether it is strong enough for the public link (only the result is kept)
   // A new password logs every browser out.
   try {
@@ -108,7 +120,7 @@ async function passwd(args) {
     const pw = generatePassword();
     fs.writeFileSync(target, pw + '\n', { mode: 0o600 });
     fs.chmodSync(target, 0o600); // writeFileSync keeps the mode of a file that already existed
-    await setPassword(pw);
+    await setPassword(pw, { file: target });
     console.log(`New dashboard password written to ${target}`);
     return 0;
   }
@@ -233,20 +245,28 @@ async function serve(args) {
   }
   if (app.backend.kind === 'none') console.log(app.backend.message);
   else console.log(`Sessions run on the ${app.backend.kind} backend.${app.backend.capabilities.persistent ? '' : ' They end when this server stops.'}`);
-  // Stop the server, then the backend: the pty backend ends its sessions cleanly (Claude gets SIGHUP and saves);
-  // tmux sessions keep running. The timer is the backstop if something hangs. It must outlast a clean stop of the
-  // built-in terminals (their programs get STOP_WAIT_MS, then the shell as long, then what ignored SIGHUP gets
-  // SIGTERM): cut short before that last step, a nohup job would outlive the dashboard.
-  const stop = () => {
-    app.close()
-      .then(() => app.backend.close())
-      .finally(() => process.exit(0));
-    setTimeout(() => process.exit(0), 10_000).unref();
-  };
+  const stop = dashboardStop(app);
   // SIGTERM never arrives on Windows; there Ctrl+Break (SIGBREAK) and closing the console window (SIGHUP) do.
   const signals = process.platform === 'win32' ? ['SIGINT', 'SIGBREAK', 'SIGHUP'] : ['SIGINT', 'SIGTERM', 'SIGHUP'];
   for (const sig of signals) process.once(sig, stop);
   return null; // keep running
+}
+
+/**
+ * The dashboard's stop: the server, then the backend: the pty backend ends its sessions cleanly (Claude gets SIGHUP
+ * and saves); tmux sessions keep running. The timer is the backstop if something hangs. It must outlast a clean stop
+ * of the built-in terminals (their programs get STOP_WAIT_MS, then the shell as long, then what ignored SIGHUP gets
+ * SIGTERM): cut short before that last step, a nohup job would outlive the dashboard. Its exit is watched
+ * (exitwatch.mjs): on a Node whose exit can hang, a dashboard stuck there is ended seconds later, so it can start
+ * again. `watch`: exitWatched's options, for tests.
+ */
+export function dashboardStop(app, { watch = {}, backstopMs = 10_000 } = {}) {
+  return () => {
+    app.close()
+      .then(() => app.backend.close())
+      .finally(() => exitWatched(0, watch));
+    setTimeout(() => exitWatched(0, watch), backstopMs).unref();
+  };
 }
 
 /**

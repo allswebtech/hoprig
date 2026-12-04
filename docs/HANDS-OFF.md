@@ -50,8 +50,9 @@ you had answered each question yourself.
   (Settings → Hands-off) as a written answer where the tool takes one; without a note that question still waits for
   you. The note is the field "How you want such questions answered".
 - **A plan**: A plan in the App is approved, and the session keeps the mode it had (never the one that lets it do
-  more). A plan in a terminal waits for you. Claude Code shows its plan dialog even after a hook (a check the coding
-  tool runs before each step) approved it.
+  more). A session that started in Plan goes on in Manual, which asks before each change. A plan in a terminal waits
+  for you. Claude Code shows its plan dialog even after a hook (a check the coding tool runs before each step)
+  approved it.
 - **A tool permission**: nothing changes. The session's permission mode decides, as without Hands-off.
 - **A notice of the tool**: nothing. Trusting a folder, a sign-in and a usage-limit menu are always yours.
 

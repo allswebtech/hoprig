@@ -20,7 +20,7 @@ import { tilde } from '../paths.mjs';
 import { listProjects, projectsIn } from '../workspace/layout.mjs';
 import { allow, isAllowed, limiterOf, setLimiter, switchesOf } from './allow.mjs';
 import { afterCheck, setAuto } from './auto.mjs';
-import { readChecks, runCheck, treeIdOf, verdict } from './check.mjs';
+import { readChecks, runCheck, stopCheck, treeIdOf, verdict } from './check.mjs';
 import { gitFolder } from './lock.mjs';
 import { finishCut, goLive, planLive, readJournal, readLast, repoOf, takeBack } from './live.mjs';
 import { backShown, blocksDir, readCheck, readLive, showWords } from './project.mjs';
@@ -76,7 +76,14 @@ const times = (n) => `${n} time${n === 1 ? '' : 's'}`;
 /** The verdict of a tree in words, with its counts. */
 export const checkWords = (v) => (v.state === 'mixed' ? `passed ${times(v.passed)} and failed ${times(v.failed)}: not counted as passed` : `${CHECK[v.state]} (${v.passed} passed, ${v.failed} failed)`);
 
-export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => process.stderr.write(`${s}\n`), ask = terminalAsk(), projectsDir = null, env = process.env, busy = null } = {}) {
+/** Ctrl+C on the terminal calls `fn` (each press) until the returned function lets it go. */
+function onCtrlC(fn) {
+  const h = () => fn();
+  process.on('SIGINT', h);
+  return () => process.off('SIGINT', h);
+}
+
+export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => process.stderr.write(`${s}\n`), ask = terminalAsk(), projectsDir = null, env = process.env, busy = null, interrupt = onCtrlC } = {}) {
   const json = args.includes('--json');
   const opt = (name) => {
     const i = args.indexOf(name);
@@ -109,21 +116,35 @@ export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), 
       const cut = await finishCut(real, { env }).catch(() => null);
       const tg = togethersOf(top).filter((t) => !t.closed);
       const c = await candidates(top);
+      const last = readLast(real);
+      const commandsOf = (b) => {
+        const ch = readCheck(b).check;
+        const lv = readLive(b).live;
+        return {
+          check: ch ? { commands: ch.map((x) => showWords(x.run)), confirmed: isAllowed(real, 'check', ch) } : null,
+          live: lv ? { update: lv.update.map((x) => showWords(x.run)), back: lv.back.map((x) => showWords(x.run)), confirmed: isAllowed(real, 'live', lv), restarts: restartsDashboard(real, lv) } : null,
+        };
+      };
+      // GOLIVE-3/-8: each open put-together with its own check, live or not, and its own commands (its branch may have
+      // changed them), as the page's cards have them; newest first.
       const list = [];
       for (const t of tg) {
         let check = 'none';
-        if (t.finished && t.dir && fs.existsSync(t.dir)) check = verdict(readChecks((await treeIdOf(t.dir)).tree)).state;
-        list.push({ name: t.name, branch: t.branch, branches: t.branches, done: t.done.length, finished: t.finished, conflict: t.conflict ? { branch: t.conflict.branch, files: t.conflict.files } : null, check });
+        let counts = null;
+        if (t.finished && t.dir && fs.existsSync(t.dir)) {
+          const v = verdict(readChecks((await treeIdOf(t.dir)).tree));
+          check = v.state;
+          counts = v;
+        }
+        list.push({ name: t.name, branch: t.branch, branches: t.branches, done: t.done.length, finished: t.finished, conflict: t.conflict ? { branch: t.conflict.branch, files: t.conflict.files } : null, check, checkWords: counts && counts.state !== 'none' && counts.state !== 'running' ? checkWords(counts) : CHECK[check], live: !!(last && last.outcome === 'live' && last.together === t.id), commands: commandsOf(where(t)) });
       }
-      const b = where(tg.find((t) => t.finished));
-      const ch = readCheck(b).check;
-      const lv = readLive(b).live;
+      // The project's own commands (those of its folder when no put-together is open).
+      const own = commandsOf(where(null));
       const j = readJournal(await gitFolder(top));
-      const last = readLast(real);
       const s = {
         project: name, base: c.base, branches: c.branches.map((x) => ({ name: x.name, title: x.title, commits: x.commits })), togethers: list,
-        check: ch ? { commands: ch.map((x) => showWords(x.run)), confirmed: isAllowed(real, 'check', ch) } : null,
-        live: lv ? { update: lv.update.map((x) => showWords(x.run)), back: lv.back.map((x) => showWords(x.run)), confirmed: isAllowed(real, 'live', lv), restarts: restartsDashboard(real, lv) } : null,
+        check: own.check,
+        live: own.live,
         auto: switchesOf(real), step: j && !j.unreadable ? { part: j.part, name: j.name } : j ? { unreadable: true } : null,
         last: last ? { name: last.name, outcome: last.outcome, why: last.why || null, at: last.endedAt || last.at, liveSince: last.liveSince || null } : null,
         finished: cut && cut.outcome ? cut.outcome : null,
@@ -132,9 +153,17 @@ export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), 
       out(`${name}: default branch ${c.base}`);
       if (s.finished) out(`A go-live that was cut off is finished now: ${OUTCOME[s.finished] || s.finished}.`);
       out(c.branches.length ? `Finished task branches: ${c.branches.map((x) => `${x.name}${x.title ? ` ("${x.title}")` : ''}`).join(', ')}` : 'No task branches that are not in the default branch.');
-      for (const t of list) out(`Put together "${t.name}" (${t.branch}): ${t.finished ? `all ${t.branches.length} merged, check ${CHECK[t.check]}` : t.conflict ? `stopped at a conflict of ${t.conflict.branch} in ${t.conflict.files.join(', ')}` : `${t.done} of ${t.branches.length} merged`}`);
-      out(s.check ? `Check: ${s.check.commands.join('; ')} (${s.check.confirmed ? 'confirmed' : 'not confirmed yet'})` : 'Check: none in project.json');
-      out(s.live ? `Go live: ${s.live.update.join('; ')} (${s.live.confirmed ? 'confirmed' : 'not confirmed yet'})` : 'Go live: none in project.json');
+      const checkLine = (c) => (c ? `Check: ${c.commands.join('; ')} (${c.confirmed ? 'confirmed' : 'not confirmed yet'})` : 'Check: none in project.json');
+      const liveLine = (l) => (l ? `Go live: ${l.update.join('; ')} (${l.confirmed ? 'confirmed' : 'not confirmed yet'})` : 'Go live: none in project.json');
+      for (const t of list) {
+        out(`Put together "${t.name}" (${t.branch}): ${t.finished ? `all ${t.branches.length} merged, check ${t.checkWords}` : t.conflict ? `stopped at a conflict of ${t.conflict.branch} in ${t.conflict.files.join(', ')}` : `${t.done} of ${t.branches.length} merged`}, ${t.live ? 'live' : 'not live'}`);
+        out(`  ${checkLine(t.commands.check)}`);
+        out(`  ${liveLine(t.commands.live)}`);
+      }
+      if (!list.length) {
+        out(checkLine(s.check));
+        out(liveLine(s.live));
+      }
       out(`By itself: ${s.auto.auto ? `on, ${s.auto.from} to ${s.auto.to}` : 'off'}`);
       if (s.step) out(s.step.unreadable ? 'A go-live journal cannot be read: look at it before anything goes live again.' : `A go-live of "${s.step.name}" is under way (${s.step.part}).`);
       if (s.last) out(`Last go-live "${s.last.name}": ${OUTCOME[s.last.outcome] || s.last.outcome}${s.last.why ? `: ${s.last.why}` : ''}`);
@@ -156,10 +185,17 @@ export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), 
       if (!t.finished) throw fail(409, 'put all the tasks together first');
       // `busy`: how the check learns whether this computer is too loaded now (check.mjs overloaded); a caller may hand
       // its own in, as the page's route does.
-      const rec = await runCheck(real, t.dir, { env, together: t.id, ...(busy ? { busy } : {}) });
+      // GOLIVE-7: Ctrl+C stops the check (its command runs in a process group of its own and does not get it).
+      const letGo = interrupt(() => stopCheck(t.id));
+      let rec;
+      try {
+        rec = await runCheck(real, t.dir, { env, together: t.id, name: t.name, label: `${t.name} (${name})`, ...(busy ? { busy } : {}) });
+      } finally {
+        letGo();
+      }
       const v = verdict(rec);
       const lastRun = rec.runs.at(-1);
-      for (const c of lastRun.commands) out(`${c.ok ? 'passed' : 'FAILED'}  ${c.shown}  (${c.ended})`);
+      for (const c of lastRun.commands) out(`${c.ok ? 'passed' : c.ended === 'stopped by you' ? 'stopped' : 'FAILED'}  ${c.shown}  (${c.ended})`);
       if (lastRun.notCounted) out(`This run is not counted: ${lastRun.notCounted}.`);
       else if (!lastRun.ok) out(lastRun.commands.at(-1).last);
       out(`The check of this tree: ${checkWords(v)}.`);

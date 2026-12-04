@@ -32,9 +32,9 @@ body.term-mode { overflow: hidden; }
 .quick::-webkit-scrollbar { display: none; }
 .keybar { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 6px; padding: 8px 10px; background: var(--surface); }
 .keybar.has-file { grid-template-columns: repeat(14, minmax(0, 1fr)); }
-/* A phone: two rows of seven (File fills the last place on a touch screen); a label of two words takes two lines
-   instead of being cut. */
-@media (max-width: 700px) {
+/* A phone or a tablet: two rows of seven (File fills the last place on a touch screen); a label of two words takes
+   two lines instead of being cut. One row only from 1024 px: below it Paste is cut (measured in Chrome at 768-960). */
+@media (max-width: 1023px) {
   .keybar, .keybar.has-file { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; padding: 6px 8px; }
   .keybar .key { white-space: normal; line-height: 1.05; font-size: 12px; text-align: center; padding: 0 2px; }
   .keybar .key svg { display: none; }

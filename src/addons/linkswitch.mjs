@@ -51,7 +51,7 @@ const writeRecord = (patch) => writeAtomic(recordFile(), JSON.stringify({ ...rea
 export const KIND_WORDS = {
   temporary: {
     title: 'Temporary',
-    text: 'A new address each time it starts. Nothing to set up.',
+    text: 'A new address each time Hoprig or this computer restarts. Nothing to set up.',
     needs: 'Nothing. Hoprig installs Cloudflare\'s free helper (cloudflared) the first time you turn it on.',
     gives: 'An https address ending in trycloudflare.com, given for free by Cloudflare, the company that carries the link. It changes whenever Hoprig or the computer restarts (also the restart that finishes an update of Hoprig); the new one is shown here and sent to your notifications.',
   },

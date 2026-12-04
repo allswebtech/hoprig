@@ -181,3 +181,11 @@ test('a computer listed under another name than its label: joined by the label i
   const { machineInfo } = await import('../../src/machines/pairing.mjs');
   assert.equal(machineInfo().workspace, 'desk');
 });
+
+test('DARKTABLET-4 a computer with no file keeps its label from the Computers list', async () => {
+  D.use();
+  const r = await whoHas({ ...D.ctx, machines: [{ name: 'lab', label: 'Lab PC' }, 'box2'] });
+  assert.deepEqual(r.unknown, ['lab']);
+  assert.deepEqual(r.labels, { lab: 'Lab PC' }, 'the label the rest of the dashboard shows');
+  assert.ok(r.notes.some((n) => /Lab PC has written no file in the brain: what it has is not known/.test(n)), r.notes.join(' | '));
+});

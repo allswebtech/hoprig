@@ -8,6 +8,7 @@ import { workspaceFolders } from './brain.js';
 import { syncRows } from './projects.js';
 import { registerSettingsPage } from './registry.js';
 import { errorBox, fold, groupHead, okBox, panel, toggle } from './shell.js';
+import { saveSheet } from './gitsetup.js';
 import { computerPanel, githubPath } from './wscomputer.js';
 import { mapExtras } from './workspacemap.js';
 import { findPlaces } from './workspacefind.js';
@@ -33,11 +34,12 @@ export function homeCommand(cmd, home = (typeof window !== 'undefined' && window
 }
 
 /** Follow the workspace's background job into `out` until it ends; resolves its answer. */
-async function followJob(out, isAlive = () => true) {
+async function followJob(out, isAlive = () => true, seen = () => {}) {
   let from = 0;
   for (;;) {
     const r = await api(`/api/workspace/job?from=${from}`);
     if (r.lines.length) {
+      seen(r.lines);
       add(out, `${r.lines.join('\n')}\n`);
       out.scrollTop = out.scrollHeight;
     }
@@ -59,14 +61,36 @@ export function workspaceLine(map, job) {
   const entries = (map && map.entries) || [];
   const missing = entries.filter((e) => e.kind === 'project' && (e.state === 'notHere' || e.state === 'missing'));
   const sync = job && job.kind === 'sync' && job.result && job.result.data && Array.isArray(job.result.data.repos) ? job.result.data : null;
-  const todo = sync ? sync.repos.filter((r) => r.todo.some((t) => t.kind !== 'missing')).length : 0;
-  const away = missing.length ? ` · ${plural(missing.length, 'more project')} in your map, not on this computer` : '';
-  if (todo) return { text: `${plural(todo, 'repository', 'repositories')} ${todo === 1 ? 'has' : 'have'} changes to look at${away}`, warn: true, missing, todo };
+  const { open, local } = sync ? sortRepos(sync.repos) : { open: [], local: [] };
+  const todo = open.filter((r) => r.todo.some((t) => t.kind !== 'missing')).length;
+  const only = local.length ? ` · ${local.length} only on this computer` : '';
+  const gettable = missing.filter((e) => e.url).length;
+  const elsewhere = missing.length - gettable;
+  const away = `${gettable ? ` · ${plural(gettable, 'more project')} in your map, not on this computer` : ''}${elsewhere ? ` · ${plural(elsewhere, 'project')} of your map ${elsewhere === 1 ? 'is' : 'are'} only on another computer` : ''}`;
+  if (todo) return { text: `${plural(todo, 'repository', 'repositories')} ${todo === 1 ? 'has' : 'have'} changes to look at${only}${away}`, warn: true, missing, todo };
+  // No workspace at all (no map, no brain in git): nothing about a map yet; the page's fork says what to do.
+  if ((!map || !map.exists) && !entries.some((e) => e.kind === 'brain')) return { text: '', warn: false, missing, todo, noMap: true, hidden: true };
   if (!map || !map.exists) return { text: 'No workspace map yet: Settings → Workspace makes one', warn: false, missing, todo, noMap: true };
   if (map.saved && map.saved.unsaved) return { text: `${UNSAVED}${away}`, warn: false, missing, todo, unsaved: true };
-  if (sync && !sync.todo) return { text: `In step with git${away}`, warn: false, missing, todo };
+  if (sync && !open.length) return { text: `In step with git${only}${away}`, warn: false, missing, todo };
   return { text: `Not synced from here yet${away}`, warn: false, missing, todo };
 }
+
+/**
+ * A sync's repositories in the two kinds a person reads: `open`, the ones with something to do or look at, and
+ * `local`, the ones whose only point is that they have no git server (only on this computer): nothing on the page can
+ * give them one, so they are said in one quiet line and never counted as a warning.
+ */
+export function sortRepos(repos) {
+  const isLocal = (r) => r.todo.length > 0 && r.todo.every((t) => t.kind === 'not-online');
+  return { open: repos.filter((r) => r.todo.length && !isLocal(r)), local: repos.filter(isLocal) };
+}
+
+/** git's "pulled 2" and "pushed 1" as the kinds the result rows say in words ("Uploaded 1 saved change."). */
+const didKind = (d) => {
+  const m = typeof d === 'string' ? /^(pulled|pushed) (\d+)$/.exec(d) : null;
+  return m ? { kind: m[1], count: Number(m[2]) } : d;
+};
 
 const UNSAVED = 'The map changed and is not saved in the AI brain\'s history yet';
 
@@ -79,11 +103,14 @@ export function syncSheet(map, after = () => {}) {
   openSheet({ title: 'Sync the workspace', subtitle: 'Every repository of your map', wide: true }, (close) => {
     const memory = h('input', { type: 'checkbox' });
     const push = h('input', { type: 'checkbox' });
-    const out = h('pre.output.hidden');
+    const out = h('pre.output');
+    // git's own lines, with their commands: kept for the rare look, under a fold that starts closed, after the rows.
+    const log = fold('workspace-sync-log', 'Details', out);
+    log.classList.add('hidden');
     const result = h('div', { 'aria-live': 'polite' });
     const go = btn('primary', { icon: 'refresh', label: 'Sync', onclick: async () => {
       go.disabled = true;
-      out.classList.remove('hidden');
+      log.classList.remove('hidden');
       fill(out);
       fill(result, busyLine('Syncing…'));
       try {
@@ -97,11 +124,16 @@ export function syncSheet(map, after = () => {}) {
       const r = j.result || {};
       if (!r.data) return fill(result, errorBox(r.error || 'The sync stopped without an answer.'));
       const dirs = dirsOf(map);
-      const items = r.data.repos.map((x) => ({ label: x.label, did: x.did, todo: x.todo, dir: dirs.get(x.label) || null }));
+      const { local } = sortRepos(r.data.repos);
+      const items = r.data.repos.filter((x) => !local.includes(x)).map((x) => ({ label: x.label, did: x.did.map(didKind), todo: x.todo, dir: dirs.get(x.label) || null }));
       const open = items.filter((x) => x.todo.length).length;
+      const rest = local.length ? '.' : '; the rest is in step.';
       fill(result,
-        open ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', `${plural(open, 'repository', 'repositories')} need${open === 1 ? 's' : ''} you; the rest is in step.`)) : okBox('Everything is in step.'),
+        open ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', `${plural(open, 'repository', 'repositories')} need${open === 1 ? 's' : ''} you${rest}`)) : okBox(local.length ? 'Everything with a git server is in step.' : 'Everything is in step.'),
         syncRows(items),
+        items.some((x) => x.todo.some((t) => t.kind === 'no-history')) ? historyButton() : null,
+        // No git server: nothing here can give them one, so one quiet line names them instead of a row each.
+        local.length ? h('p.hint', `${plural(local.length, 'repository is', 'repositories are')} only on this computer, with no git server yet: ${local.map((x) => x.label).join(', ')}.`) : null,
         // Tools (SDK checkouts) are never synced: one quiet line, not a row each.
         r.data.tools && r.data.tools.length ? h('p.hint', `${plural(r.data.tools.length, 'tool')} left alone: tools are never synced.`) : null);
       go.disabled = false;
@@ -111,12 +143,33 @@ export function syncSheet(map, after = () => {}) {
       h('label.toggle-line', memory, h('span', 'Also save the AI memory (commits only the memory folders)')),
       h('label.toggle-line', push, h('span', 'Also upload my saved changes')),
       h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Close'), go),
-      out, result,
+      result, log,
     ];
   }).then(() => {
     alive = false;
     after();
   });
+}
+
+/**
+ * "Put it in git" where the AI brain is here with no history yet: its first commit, no git server needed (POST
+ * /api/workspace/git/brain { history: true }); then it can be kept on a git server (Settings → Workspace).
+ */
+function historyButton(done = () => {}) {
+  const res = h('div', { 'aria-live': 'polite' });
+  const b = btn('secondary', { icon: 'git', label: 'Put it in git', onclick: async () => {
+    b.disabled = true;
+    try {
+      await api('/api/workspace/git/brain', { history: true });
+      fill(res, okBox('The AI brain is in git now: it has its first save point.'));
+      b.remove();
+      done();
+    } catch (e) {
+      b.disabled = false;
+      fill(res, errorBox(e));
+    }
+  } });
+  return h('div', h('div.savebar.start', b), res);
 }
 
 /**
@@ -137,6 +190,11 @@ export function workspaceStrip(onMap = () => {}) {
       return;
     }
     const s = workspaceLine(map, job);
+    if (s.hidden) {
+      el.classList.add('hidden');
+      onMap(map);
+      return;
+    }
     el.classList.remove('hidden');
     el.classList.toggle('warn', s.warn);
     fill(el,
@@ -150,19 +208,23 @@ export function workspaceStrip(onMap = () => {}) {
 }
 
 /**
- * The strip's buttons, each named for what it does. A project of the map that is not here: "Get invoices" (what its
- * card's Get it does), or "Get 3 projects", which leads to their cards. Sync stays beside it: it brings what is here
- * up to date and gets nothing that is not, so it never stands alone under "not on this computer".
+ * The strip's buttons, each named for what it does. Only a project of the map with an address can be got: one is "Get
+ * invoices" (what its card's Get it does); more are "Get 3 projects", which opens the restore's plan with every
+ * project (as "Also get every project of the map" does), so the person sees what comes before anything is cloned.
+ * Without the brain's address in the map the plan cannot be asked for: "Show them" leads to their cards. Sync stays
+ * beside it: it brings what is here up to date and gets nothing that is not.
  */
 export function stripActions(map, s, load = () => {}) {
   if (!map || !map.exists) return null;
-  const missing = s.missing || [];
-  const one = missing.length === 1 && missing[0].url ? missing[0] : null;
-  const get = one
-    ? h('a.btn.small.secondary', { href: link(`#/get-project/${encodeURIComponent(one.url)}`) }, icon('download', { size: 16 }), h('span', `Get ${one.label}`))
-    : missing.length
-      ? btn('small secondary', { icon: 'download', label: `Get ${plural(missing.length, 'project')}`, onclick: () => document.querySelector('.ws-missing')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) })
-      : null;
+  const can = (s.missing || []).filter((e) => e.url);
+  const brainUrl = map.map && map.map.brain && map.map.brain.url;
+  const get = can.length === 1
+    ? h('a.btn.small.secondary', { href: link(`#/get-project/${encodeURIComponent(can[0].url)}`) }, icon('download', { size: 16 }), h('span', `Get ${can[0].label}`))
+    : can.length && brainUrl
+      ? btn('small secondary', { icon: 'download', label: `Get ${plural(can.length, 'project')}`, onclick: async () => restoreSheet(await api('/api/workspace/git').catch(() => null), load, { url: brainUrl, withProjects: true }) })
+      : can.length
+        ? btn('small secondary', { icon: 'download', label: 'Show them', onclick: () => document.querySelector('.ws-missing')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) })
+        : null;
   const sync = btn('small secondary', { icon: 'refresh', label: 'Sync', title: 'Bring the repositories on this computer up to date', onclick: () => syncSheet(map, load) });
   return h('span.ws-strip-actions', get, sync);
 }
@@ -206,19 +268,96 @@ export function nameLine(close = () => {}) {
   return box;
 }
 
-/** "Bring my workspace from git": the brain's address → the plan → the job → what came and what did not. */
-export function restoreSheet(git, after = () => {}) {
+const NOTHING_THERE = 'Nothing was found at that address. Check it, and sign in to GitHub first when the brain is private.';
+
+/**
+ * The brain's clone refused, in words a person reads: { text, details }. Nothing at the address (git's "does not appear
+ * to be a git repository", "Repository not found", which GitHub also says for a private one without a sign-in) is
+ * said plainly, git's own words kept for Details; any other reason is said as the server said it.
+ */
+export function cloneWords(message) {
+  const m = /^the brain could not be cloned: ([\s\S]*)$/i.exec(String(message || ''));
+  if (m && /does not appear to be a git repository|repository not found|not found|could not read from remote/i.test(m[1])) return { text: NOTHING_THERE, details: m[1] };
+  return { text: String(message || ''), details: '' };
+}
+const detailsOf = (text) => (text ? h('details.adv', h('summary', 'Details'), h('pre.output', text)) : null);
+
+/**
+ * A restore's result as a person reads it: `came` ("the AI brain and 3 projects are here"), each project counted once
+ * however many code repositories it has; `away`, the projects with no git server yet (only on the other computer:
+ * nothing failed, nothing here can get them), with their code repositories left out; `bad`, what failed or was left
+ * alone for another reason.
+ */
+export function awayLine(away) {
+  if (!away.length) return '';
+  const one = away.length === 1;
+  return `${plural(away.length, 'project')} ${one ? 'is' : 'are'} only on your other computer (not on a git server yet): ${away.join(', ')}. To get ${one ? 'it' : 'them'} here, put ${one ? 'it' : 'each'} on a git server on that computer first (your coding tool can do it: ask in a session there).`;
+}
+
+/** The rows a restore's plan shows: one per project (its code repositories with it), none for a project with no git server. */
+export function planRows(plan) {
+  const { awayProjects } = splitAway(plan);
+  const shownProjects = new Set(plan.filter((e) => e.kind === 'project' && e.action !== 'notHere' && !awayProjects.has(e.label)).map((e) => e.label));
+  return plan.filter((e) => e.action !== 'notHere' && e.action !== 'no-address' && !(e.kind === 'repo' && awayProjects.has(e.project))
+    && !(e.kind === 'repo' && shownProjects.has(e.project) && ['clone', 'here'].includes(e.action)));
+}
+
+const splitAway = (plan) => {
+  const awayProjects = new Set(plan.filter((e) => e.kind === 'project' && e.action === 'no-address').map((e) => e.label));
+  const ofAway = (e) => e.kind === 'repo' && awayProjects.has(e.project);
+  return { awayProjects, ofAway, away: plan.filter((e) => e.action === 'no-address' && !ofAway(e)).map((e) => e.label) };
+};
+
+/**
+ * The projects whose dependencies restore left for later (finish.mjs says so per project in the log, a page asks no
+ * question), said once: "Dependencies are not installed yet in app1 and both: open a project and press Install what it
+ * needs." Empty when there is none.
+ */
+export function depsLine(lines) {
+  const names = [...new Set(lines.map((l) => /^\s*· (.+?): its dependencies are not installed yet/.exec(l)).filter(Boolean).map((m) => m[1]))];
+  if (!names.length) return '';
+  const list = `${names.slice(0, -1).join(', ')}${names.length > 1 ? ' and ' : ''}${names.at(-1)}`;
+  return `Dependencies are not installed yet in ${list}: open ${names.length === 1 ? 'the project' : 'a project'} and press Install what it needs.`;
+}
+
+export function restoreResult(plan) {
+  const noServer = (e) => e.action === 'no-address';
+  const { ofAway, away } = splitAway(plan);
+  const bad = plan.filter((e) => !noServer(e) && !ofAway(e) && /^(failed|skipped|left alone)/.test(String(e.result || '')));
+  const cloned = (kind) => plan.filter((e) => e.kind === kind && e.result === 'cloned').length;
+  const projects = cloned('project');
+  const others = cloned('group') + cloned('other') + plan.filter((e) => e.kind === 'repo' && e.result === 'cloned' && !plan.some((p) => p.kind === 'project' && p.label === e.project && p.result === 'cloned')).length;
+  const parts = [
+    cloned('brain') ? 'the AI brain' : '',
+    cloned('credentials') ? 'your credentials' : '',
+    projects ? plural(projects, 'project') : '',
+    others ? plural(others, projects ? 'other repository' : 'repository', projects ? 'other repositories' : 'repositories') : '',
+  ].filter(Boolean);
+  const one = parts.length === 1 && /^(the AI brain|1 )/.test(parts[0]);
+  const came = parts.length ? `${parts.slice(0, -1).join(', ')}${parts.length > 1 ? ' and ' : ''}${parts.at(-1)} ${one ? 'is' : 'are'} here` : '';
+  return { came, away, bad };
+}
+
+/**
+ * "Bring my workspace from git": the brain's address → the plan → the job → what came and what did not. `start`
+ * { url, withProjects }: open on the plan of that brain (the strip's "Get 3 projects": every project of the map).
+ */
+export function restoreSheet(git, after = () => {}, start = null) {
   let alive = true;
   openSheet({ title: 'Bring my workspace from git', subtitle: 'Your AI brain with its map, your credentials and groups; projects when you get one', wide: true }, (close) => {
-    let withProjects = false;
+    let withProjects = !!(start && start.withProjects);
+    let running = false; // one restore per sheet: a second press of Get starts nothing
     const panelBox = h('div');
     const signed = git && git.gh && git.gh.signedIn;
     function stepAddress(value = '', error = '') {
       const input = h('input.field.mono', { value, placeholder: signed ? `${git.gh.account}/ai_brain` : 'https://github.com/you/ai_brain', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
-      const err = h('p.form-error', { role: 'alert' }, error);
+      const first = cloneWords(error);
+      const err = h('p.form-error', { role: 'alert' }, first.text);
+      const more = h('div', detailsOf(first.details));
       const look = btn('primary', { icon: 'chevronRight', label: 'Look at the plan', onclick: async () => {
         const url = input.value.trim();
-        if (!url) return void (err.textContent = 'Type the address of your AI brain.');
+        fill(more);
+        if (!url) return void fill(err, 'Type the address of your AI brain.');
         look.disabled = true;
         fill(err, busyLine('Reading its map…'));
         try {
@@ -226,13 +365,15 @@ export function restoreSheet(git, after = () => {}) {
           if (alive) stepPlan(url, plan);
         } catch (e) {
           look.disabled = false;
-          err.textContent = e.message;
+          const w = cloneWords(e.message);
+          fill(err, w.text);
+          fill(more, detailsOf(w.details));
         }
       } });
       fill(panelBox,
         h('label.fieldrow', h('span.field-label', 'The address of your AI brain'), input,
           h('span.hint', signed ? `Signed in to GitHub as ${git.gh.account}: its name is enough (owner/name).` : 'Its git address on GitHub or another git server. Sign in to GitHub first (Computers → this computer → Setup) when it is private.')),
-        err, h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Cancel'), look));
+        err, more, h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Cancel'), look));
       input.focus();
     }
     function stepPlan(url, r) {
@@ -253,37 +394,57 @@ export function restoreSheet(git, after = () => {}) {
         h('p.sheet-text', get ? `${plural(get, 'repository', 'repositories')} will be cloned. What is here already is left as it is; nothing is overwritten.` : 'Everything is here already.'),
         away.length ? h('p.hint', `${plural(away.length, 'project')} of your map stay${away.length === 1 ? 's' : ''} there until you get ${away.length === 1 ? 'it' : 'one'}: ${away.join(', ')}.`) : null,
         h('label.toggle-line', all, h('span', 'Also get every project of the map on this computer')),
-        h('div.rows', r.plan.filter((e) => e.action !== 'notHere').map((e) => h('div.row.static',
+        h('div.rows', planRows(r.plan).map((e) => h('div.row.static',
           h(`span.row-icon.pj-mark${e.action === 'clone' || e.action === 'here' ? '.ok' : '.warn'}`, icon(e.action === 'clone' ? 'download' : e.action === 'here' ? 'check' : 'alert')),
           h('span.row-main', h('span.row-title', e.label), h('span.row-sub', `${tildePath(e.dest)} · ${(ACTION[e.action] || ((x) => x.action))(e)}`))))),
+        splitAway(r.plan).away.length ? h('p.hint', awayLine(splitAway(r.plan).away)) : null,
         r.notes && r.notes.length ? h('ul.hint', r.notes.map((n) => h('li', n))) : null,
         h('div.sheet-actions', btn('secondary', { icon: 'back', label: 'Back', onclick: () => stepAddress(url) }),
-          get ? btn('primary', { icon: 'download', label: `Get ${get === 1 ? 'it' : `these ${get}`}`, onclick: () => run(url) }) : null));
+          get ? btn('primary', { icon: 'download', label: `Get ${get === 1 ? 'it' : `these ${get}`}`, onclick: (e) => {
+            e.currentTarget.disabled = true;
+            run(url);
+          } }) : null));
     }
     async function run(url) {
+      if (running) return;
+      running = true;
       const out = h('pre.output');
       const result = h('div', { 'aria-live': 'polite' }, busyLine('Cloning…'));
       fill(panelBox, out, result);
       try {
         await api('/api/workspace/restore', { url, ...(withProjects ? { withProjects } : {}) });
       } catch (e) {
+        running = false;
         return fill(result, errorBox(e), h('div.sheet-actions', btn('secondary', { icon: 'back', label: 'Back', onclick: () => stepAddress(url) })));
       }
-      const j = await followJob(out, () => alive);
+      const said = [];
+      const j = await followJob(out, () => alive, (lines) => said.push(...lines));
       if (!alive) return;
       const r = j.result || {};
-      if (!r.data) return fill(result, errorBox(r.error || 'It stopped without an answer.'));
-      const bad = r.data.plan.filter((e) => /^(failed|skipped|left alone)/.test(String(e.result || '')));
-      const got = r.data.plan.filter((e) => e.result === 'cloned').length;
+      // The run's own lines stay, folded under Details once it has ended: the result says what they mean.
+      fill(panelBox, h('details.adv', h('summary', 'Details'), out), result);
+      if (!r.data) {
+        const w = cloneWords(r.error || 'It stopped without an answer.');
+        return fill(result, errorBox(w.text, null, w.details), h('div.sheet-actions', btn('secondary', { icon: 'back', label: 'Back', onclick: () => { running = false; stepAddress(url); } })));
+      }
+      const { came, away, bad } = restoreResult(r.data.plan);
       fill(result,
-        bad.length ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', `${plural(got, 'repository', 'repositories')} cloned; ${bad.length === 1 ? 'one' : bad.length} could not be:`)) : okBox(`Done: ${plural(got, 'repository', 'repositories')} cloned.`),
+        bad.length
+          ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', `${came ? `${came[0].toUpperCase()}${came.slice(1)}; ` : ''}${bad.length} could not be got:`))
+          : okBox(came ? `Done: ${came}.` : 'Done: everything was here already.'),
         bad.length ? h('div.rows', bad.map((e) => h('div.row.static', h('span.row-icon.pj-mark.warn', icon('alert')), h('span.row-main', h('span.row-title', e.label), h('span.row-sub.pj-wrap', e.result))))) : null,
+        away.length ? h('p.hint', awayLine(away)) : null,
+        depsLine(said) ? h('p.hint', depsLine(said)) : null,
         r.data.notHere && r.data.notHere.length ? h('p.hint', `In your map, not on this computer: ${r.data.notHere.join(', ')}. Get one on `, h('a', { href: link('#/workspace'), onclick: () => close() }, 'the Workspace page'), ' when you need it.') : null,
         r.data.projectsDir ? h('p.hint', `Projects are in ${tildePath(r.data.projectsDir)}.`) : null,
         nameLine(close),
         h('div.sheet-actions', btn('primary', { label: 'To the workspace', onclick: () => close() })));
     }
-    stepAddress();
+    if (start && start.url) {
+      fill(panelBox, busyLine('Reading its map…'));
+      api('/api/workspace/restore', { url: start.url, dryRun: true, ...(withProjects ? { withProjects } : {}) })
+        .then((plan) => alive && stepPlan(start.url, plan), (e) => alive && stepAddress(start.url, e.message));
+    } else stepAddress();
     return [panelBox];
   }).then(() => {
     alive = false;
@@ -301,8 +462,7 @@ export function freshFork(after) {
     githubPath(after),
     h('div.choice-list',
       card('git', 'Bring my workspace from git', 'Your AI brain with its map, your credentials and groups. Projects stay in the map until you get one. For a new computer of yours.', async () => restoreSheet(await git, after)),
-      card('plus', 'Start a new project', 'An empty project folder, ready for coding.', () => (location.hash = link('#/new-project')))),
-    h('p.hint', 'Already have one project on GitHub? ', h('a', { href: link('#/get-project') }, 'Get an existing project'), '.'));
+      card('plus', 'Start a new project', 'An empty project folder, ready for coding.', () => (location.hash = link('#/new-project')))));
 }
 
 // ======================= Settings → Workspace =======================
@@ -408,7 +568,7 @@ function updateMapSheet(refresh) {
         const r = await api('/api/workspace/map', {});
         const res = h('div', { 'aria-live': 'polite' });
         fill(box,
-          okBox('The map is written. Save it in the AI brain\'s history, so your other computers get it:'),
+          okBox('The map is written. Save it in the AI brain\'s history and upload it, so your other computers get it:'),
           saveMapButtons(() => { close(); refresh(); }, res),
           res,
           r.commit ? fold('workspace-unsaved', 'Advanced', h('p.hint', 'The same, to run yourself:'), commandLine(homeCommand(r.commit))) : null,
@@ -548,6 +708,66 @@ export const commitMapWhy = (c) => (c.on
   ? `On: the AI brain has a ${c.github ? 'GitHub' : 'git server'} address. It commits the map and this computer's own file when they changed.`
   : 'Off: the AI brain has no git server address yet. Turn it on to commit the map and this computer\'s own file when they changed.');
 
+/**
+ * The AI brain with no git server yet: put it in git (its first commit, no server needed) and keep it on any git
+ * server by its address (GitLab, your own SSH server, a folder): POST /api/workspace/git/brain { history: true } and
+ * { url }, the second a job. Nothing is shown once the brain has a git server, or while there is no brain.
+ */
+export function brainServerPanel(refresh = () => {}) {
+  const box = h('div');
+  api('/api/workspace/git').then((g) => {
+    const b = (g && g.brain) || {};
+    if (!b.exists || b.remote) return;
+    const named = !!(g.identity && g.identity.set);
+    const res = h('div', { 'aria-live': 'polite' });
+    const history = h('div');
+    if (!b.git) {
+      const put = btn('secondary', { icon: 'git', label: 'Put it in git', disabled: !named, onclick: async () => {
+        put.disabled = true;
+        try {
+          await api('/api/workspace/git/brain', { history: true });
+          fill(history, okBox('The AI brain is in git now: it has its first save point.'));
+        } catch (e) {
+          put.disabled = false;
+          fill(res, errorBox(e));
+        }
+      } });
+      fill(history, h('p.hint', named ? 'The AI brain has no history yet. Put it in git, then it can be kept on a git server.' : ['The AI brain has no history yet. Set your name and e-mail first (', h('a', { href: link('#/computer/setup') }, 'Computers → this computer → Setup'), '): each save carries them.']), h('div.savebar.start', put));
+    }
+    const input = h('input.field.mono', { placeholder: 'git@git.example.com:you/ai_brain.git', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    const out = h('pre.output');
+    const log = fold('workspace-brain-server', 'Details', out);
+    log.classList.add('hidden');
+    const keep = btn('primary', { icon: 'git', label: 'Upload it', disabled: !named, onclick: async () => {
+      const url = input.value.trim();
+      if (!url) return void fill(res, h('p.form-error', { role: 'alert' }, 'Type the address of an empty repository on your git server.'));
+      keep.disabled = true;
+      log.classList.remove('hidden');
+      fill(out);
+      fill(res, busyLine('Uploading the AI brain…'));
+      try {
+        await api('/api/workspace/git/brain', { url });
+        const j = await followJob(out);
+        if (!j.result || !j.result.ok) throw new Error((j.result && j.result.error) || 'It did not work: the details say why.');
+        const done = 'Done: the AI brain is on your git server. On your next computer: Bring my workspace from git, with this address.';
+        fill(res, okBox(done));
+        // The page is drawn again, and this panel has nothing to show once the brain has a git server: said in a toast too.
+        toast(done, { ms: 9000 });
+        refresh();
+      } catch (e) {
+        keep.disabled = false;
+        fill(res, errorBox(e));
+      }
+    } });
+    fill(box, panel({ icon: 'git', title: 'The AI brain\'s git server', desc: 'Where the AI brain and its map are kept, so your other computers get them.' },
+      history,
+      h('label.fieldrow', h('span.field-label', 'Its address'), input,
+        h('span.hint', 'The address your git server shows for cloning, of an empty repository there. This computer must be allowed to upload to it (its SSH key, or git\'s own sign-in).')),
+      h('div.savebar.start', keep), res, log));
+  }, () => null);
+  return box;
+}
+
 /** Where the workspace and the projects folder are; changing it moves nothing. */
 function placesPanel(st, refresh) {
   const res = h('div', { 'aria-live': 'polite' });
@@ -580,6 +800,36 @@ function placesPanel(st, refresh) {
 export async function saveMapNow({ always = false } = {}) {
   await api('/api/workspace/map/commit', {});
   if (always) await api('/api/automation/settings', { workspace: { map: true, commitMap: true } });
+  // Then up to the brain's git server, the way Work's "Keep a copy and upload" does (POST /api/workspace/git/brain
+  // { save: true, seen }), but only when the map's save is all there is: other changed files of the brain, newer ones
+  // on the server or a branch not linked yet wait for the person's own look in the save sheet.
+  let c;
+  try {
+    c = await api('/api/workspace/git/brain');
+  } catch {
+    return { uploaded: false, server: false };
+  }
+  if (!c || !c.repo) return { uploaded: false, server: false };
+  if (c.count || c.behind || !c.upstream || (c.secret || []).length || !c.ahead) return { uploaded: false, server: true };
+  try {
+    await api('/api/workspace/git/brain', { save: true, seen: c.seen });
+    for (let i = 0; i < 400; i++) {
+      const j = await api('/api/workspace/job?from=0');
+      if (!j.running) return j.result && j.result.ok ? { uploaded: true, server: true } : { uploaded: false, server: true, error: (j.result && j.result.error) || 'it stopped without an answer' };
+      await sleep(700);
+    }
+  } catch (e) {
+    return { uploaded: false, server: true, error: e.message };
+  }
+  return { uploaded: false, server: true, error: 'it is still uploading' };
+}
+
+/** What the map's save did, in one sentence (saveMapNow's answer). */
+export function savedWords(r) {
+  if (r && r.uploaded) return 'Saved and uploaded: your other computers get it.';
+  if (r && r.error) return `Saved on this computer, not uploaded: ${String(r.error).replace(/\.$/, '')}.`;
+  if (r && r.server) return 'Saved on this computer. Your other computers get it once the AI brain is uploaded.';
+  return 'Saved on this computer. Give the AI brain a git server (below) so your other computers get it.';
 }
 
 /** "Save it now" and "Always do this": the buttons under the warning and after writing the map. */
@@ -588,8 +838,9 @@ function saveMapButtons(refresh, res) {
     const b = e.currentTarget;
     b.disabled = true;
     try {
-      await saveMapNow({ always });
-      toast(always ? 'Saved. From now on a change of the map is saved by itself.' : 'Saved in the AI brain\'s history.');
+      const r = await saveMapNow({ always });
+      // Not uploaded while the brain has a git server: the toast keeps the way to upload (the save sheet).
+      toast(`${savedWords(r)}${always ? ' From now on a change of the map is saved by itself.' : ''}`, { ms: 9000, ...(r.server && !r.uploaded ? { action: { label: 'Upload', run: () => saveSheet() } } : {}) });
       refresh();
     } catch (er) {
       fill(res, errorBox(er.message));
@@ -616,7 +867,7 @@ function unsavedBox(m, refresh) {
  * The map: how many repositories are where, a change to save, Sync. Every repository with its Forget is a long list
  * kept for the rare look, under Advanced; so is "Update the map" while the map is kept up to date by itself (`kept`).
  */
-function mapPanel(m, refresh, kept = false) {
+export function mapPanel(m, refresh, kept = false) {
   const groups = mapGroups(m);
   const counts = m.counts || {};
   const rare = kept && m.exists; // the upkeep adds what is new: writing it by hand is the rare case
@@ -631,7 +882,9 @@ function mapPanel(m, refresh, kept = false) {
     !m.exists && !m.errors ? githubPath(refresh, { onOffer: () => firstUpdate && firstUpdate.classList.replace('primary', 'secondary') }) : null,
     unsavedBox(m, refresh),
     h('div.savebar.start', rare ? null : update(),
-      m.exists ? btn(rare ? 'primary' : 'secondary', { icon: 'refresh', label: 'Sync', onclick: () => syncSheet(m, refresh) }) : null),
+      m.exists ? btn(rare ? 'primary' : 'secondary', { icon: 'refresh', label: 'Sync', onclick: () => syncSheet(m, refresh) })
+        // No map here: a workspace kept on a git server comes from there, before a new one is started beside it.
+        : m.errors ? null : btn('secondary', { icon: 'git', label: 'Bring my workspace from git', onclick: async () => restoreSheet(await api('/api/workspace/git').catch(() => null), refresh) })),
     m.exists && !m.errors ? findPlaces(m, refresh) : null,
     groups.length || rare ? fold('settings-map-list', 'Advanced',
       groups.length ? h('p.hint', 'Every repository of the map. Forget takes one out of it; no file is deleted.') : null,
@@ -658,7 +911,7 @@ function settingsRender() {
       const mapSlot = h('div');
       const paintMap = (map) => fill(mapSlot, mapPanel(m, draw, mapKept(auto, map)));
       paintMap();
-      fill(box, placesPanel(st, draw), workspaceFolders(), mapSlot, peerPanel(), autoPanel(paintMap));
+      fill(box, placesPanel(st, draw), workspaceFolders(), brainServerPanel(draw), mapSlot, peerPanel(), autoPanel(paintMap));
     } catch (e) {
       fill(box, errorBox(`The workspace could not be read: ${e.message}`, draw));
     }
@@ -672,7 +925,9 @@ export async function settingsSummary() {
   const [st, m, job] = await Promise.all([api('/api/workspace'), api('/api/workspace/map').catch(() => null), api('/api/workspace/job').catch(() => null)]);
   const s = workspaceLine(m, job);
   const tail = s.todo ? `${s.todo} to look at` : s.missing.length ? `${s.missing.length} not here` : s.noMap ? 'no map yet' : /In step/.test(s.text) ? 'in step' : 'mapped';
-  return `${st.short} · ${plural(st.projects.length, 'project')} · ${tail}`;
+  // Under the home folder it is ~/…; elsewhere only its own name, so the line stays short on a phone.
+  const where = /^~([\\/]|$)/.test(st.short) ? st.short : String(st.short).split(/[\\/]/).filter(Boolean).pop() || st.short;
+  return `${where} · ${plural(st.projects.length, 'project')} · ${tail}`;
 }
 
 registerSettingsPage({ id: 'workspace', title: 'Workspace', icon: 'folder', order: 15, desc: 'Where your workspace is, its map of every repository, and keeping it in step through git.', summary: settingsSummary, render: settingsRender });

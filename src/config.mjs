@@ -48,6 +48,15 @@ export function cleanSessionDefaults(input) {
       if (!v.length) continue;
       out[k] = [...new Set(v)];
       continue;
+    } else if (k === 'helpers') {
+      // "Helpers run on" for new chats (src/models/helpers.mjs checks the provider and its models at a start): the shape here.
+      const kinds = ['runner', 'coder', 'thinker'];
+      const ok = v && typeof v === 'object' && !Array.isArray(v) && typeof v.provider === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(v.provider) && Object.keys(v).every((x) => x === 'provider' || x === 'models')
+        && (v.models === undefined || v.models === null || (typeof v.models === 'object' && !Array.isArray(v.models) && Object.entries(v.models).every(([x, m]) => kinds.includes(x) && (m === null || (typeof m === 'string' && MODEL_RE.test(m))))));
+      if (!ok) throw new Error('Helpers must be { provider, models } with a provider name and a model name per kind (runner, coder, thinker)');
+      const models = Object.fromEntries(Object.entries(v.models || {}).filter(([, m]) => m));
+      out[k] = { provider: v.provider, ...(Object.keys(models).length ? { models } : {}) };
+      continue;
     } else if (k === 'lead') {
       // "Lead model" for new chats and plans (src/models/lead.mjs): only on is kept; off is the default.
       if (typeof v !== 'boolean') throw new Error('lead must be true or false');

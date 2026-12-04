@@ -324,3 +324,15 @@ test('a file whose relative path holds the home folder is counted, never listed,
     fs.rmSync(path.join(shop, 'made.txt'), { force: true });
   }
 });
+
+test('PROJECTS-45: a Do it run gives its project and folder with its session, so a page lists the session under it', async () => {
+  const id = await task();
+  const { run } = await start(id);
+  const l = runs.latest()[id];
+  assert.equal(l.session, run.session);
+  assert.equal(l.project, 'shop');
+  assert.equal(l.folder, '.');
+  chat.end(run.session, 'ok', 'Done.');
+  await ended(run.id);
+  assert.equal(runs.latest()[id].project, 'shop', 'also after it ended');
+});

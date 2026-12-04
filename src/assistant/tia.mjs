@@ -70,7 +70,7 @@ export const HELP = {
   runsOn: `The provider ${ASSISTANT_NAME} herself thinks on (her own chat).`,
   maxSteps: `How many times ${ASSISTANT_NAME} may answer a session in one job before she asks you.`,
   maxMinutes: `How long one job may run before ${ASSISTANT_NAME} stops and tells you.`,
-  dailyCapUsd: `What ${ASSISTANT_NAME} may use a day on providers billed by use (an API key) without asking you. Her own thinking counts what it really cost, and a turn stops at what is left. Starting, moving or writing to a session or chat on such a provider counts $0.50 each until its real cost is known: for a chat she started on this computer, what it reported it cost takes that place; a terminal session's cost is not measured. What you confirm on a card counts too. The Operator counts here too: a move of a session or a mission's task onto such a provider by the limit rule or "Tia decides", and a nudge or an answer typed into a session on one, count $0.50 each; a call of "Tia decides" or a look there holds $0.50 and then counts what it reported (a look that reported nothing counts its whole budget). Your own tap on "Continue on the next provider" is not counted. Empty: no limit, so each of those asks you first or is left to you, and neither she nor the Operator thinks on such a provider at all. Once it is reached, she asks again until midnight.`,
+  dailyCapUsd: `What ${ASSISTANT_NAME} may use a day on providers billed by use (an API key the Providers page does not mark as a plan) without asking you. Her own thinking counts what it really cost, and a turn stops at what is left. Starting, moving or writing to a session or chat on such a provider counts $0.50 each until its real cost is known: for a chat she started on this computer, what it reported it cost takes that place; a terminal session's cost is not measured. What you confirm on a card counts too. The Operator counts here too: a move of a session or a mission's task onto such a provider by the limit rule or "Tia decides", and a nudge or an answer typed into a session on one, count $0.50 each; a call of "Tia decides" or a look there holds $0.50 and then counts what it reported (a look that reported nothing counts its whole budget). Your own tap on "Continue on the next provider" is not counted. Empty: no limit, so each of those asks you first or is left to you, and neither she nor the Operator thinks on such a provider at all. Once it is reached, she asks again until midnight.`,
   model: `The model ${ASSISTANT_NAME} herself thinks with. Empty: the provider's own default. A small model ("haiku") is cheaper and enough for most jobs.`,
   usage: `What ${ASSISTANT_NAME}'s own thinking used (not the sessions she runs). Cost is as Claude Code reports it; on a subscription it is an estimate, not a bill.`,
   client: `Lets your own Claude Code (or another MCP client) use ${ASSISTANT_NAME}'s tools, with the same checks and cards. The token is shown once.`,
@@ -146,6 +146,7 @@ export function cleanTiaPatch(p, knownAccounts = [], runsOnAccounts = knownAccou
 }
 
 const isSub = (p) => p.kind === 'subscription' || p.kind === 'login';
+const autoIsOn = (accounts) => !!(accounts && accounts.autoSwitch && accounts.autoSwitch.enabled);
 
 /**
  * A provider at its limit, as Auto mode passes one over: marked limited (until a time still ahead, or with none known),
@@ -188,7 +189,9 @@ export function resolveTia(raw, accounts) {
   const subs = real.filter((p) => isSub(p) && p.paid !== true && p.signedIn !== false && servesTool(p, 'claude') && allowed.includes(p.name));
   const now = Date.now();
   const firstFree = subs.find((p) => !atLimit(p, now));
-  const chosen = r.runsOn && (r.runsOn === 'auto' ? autoOn : thinks.includes(r.runsOn)) ? r.runsOn : null;
+  // His own choice counts only while it is ticked under "Providers she may use" (she never uses one that is not): one
+  // left behind when he unticked it falls back to Automatic among the ticked ones.
+  const chosen = r.runsOn && allowed.includes(r.runsOn) && (r.runsOn === 'auto' ? autoOn : thinks.includes(r.runsOn)) ? r.runsOn : null;
   // With no subscription: Auto mode or another provider, but only one she may use (his ticks); none of them: none
   // (readiness says so), never a provider he left out.
   const runsOn = chosen || (firstFree ? firstFree.name : subs.length ? null
@@ -229,8 +232,24 @@ export function savedTiaChoice(raw, accounts) {
   const thinks = new Set(real.filter((p) => servesTool(p, 'claude')).map((p) => p.name));
   return {
     accounts: Array.isArray(r.accounts) ? r.accounts.filter((n) => n === 'auto' || known.has(n)) : null,
-    runsOnSet: r.runsOn === 'auto' || thinks.has(r.runsOn) ? r.runsOn : null,
+    // Auto mode chosen while it is off is kept as saved (she does not use it then: resolveTia); any other choice only
+    // while it is ticked (TIA-5).
+    runsOnSet: (r.runsOn === 'auto' && !autoIsOn(accounts)) || ((r.runsOn === 'auto' || thinks.has(r.runsOn)) && resolveTia(r, accounts).allowed.includes(r.runsOn)) ? r.runsOn : null,
   };
+}
+
+/**
+ * Why a Save of Settings → Tia is refused when "Tia runs on" names a provider that is not ticked under "Providers she
+ * may use" as the Save leaves them (`next`: her saved settings with the patch on top), or null when it is fine.
+ * Automatic (null) is always fine: it picks among the ticked ones.
+ */
+export function ticksHoldRunsOn(next, accounts) {
+  const r = next && typeof next === 'object' ? next : {};
+  if (!r.runsOn || (r.runsOn === 'auto' && !autoIsOn(accounts))) return null;
+  if (resolveTia(r, accounts).allowed.includes(r.runsOn)) return null;
+  const p = r.runsOn === 'auto' ? null : ((accounts && accounts.profiles) || []).find((x) => x.name === r.runsOn);
+  const name = r.runsOn === 'auto' ? 'Auto mode' : (p && p.label) || r.runsOn;
+  return `${name} is not ticked under "Providers she may use": tick it there, or choose another provider for "Tia runs on".`;
 }
 
 /** How much of an account's quota is left, 0–100, or null when unknown (API accounts have no plan windows). */

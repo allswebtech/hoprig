@@ -21,6 +21,7 @@ import { folderChoices, projectsByName } from './folders.mjs';
 import { cutter, endedWorkflows, finishedWorkflows, transcriptTokens, workflowsOf } from './pulsefiles.mjs';
 import { RUN_FILE_RE, readRun, runsDir, tokensOf, writerId } from './runs.mjs';
 import { partsOf } from '../models/parts.mjs';
+import { projectDir } from '../sessions.mjs';
 import { listMissions } from '../mission/file.mjs';
 import { loadRoles } from '../mission/roles.mjs';
 import { keepNew, missionRecords, runRecords } from './use.mjs';
@@ -93,6 +94,13 @@ export function shortWords(s, max = REASON_MAX) {
   return `${(i > max * 0.6 ? cut.slice(0, i) : cut).replace(/[\s,.;:]+$/, '')}…`;
 }
 
+/** A schedule's run that stopped at a step that needed an OK (alone.mjs): the tools it names ("Bash"), else null. */
+const asksOf = (r) => {
+  if (r.state !== 'stopped' || !r.schedule || r.by !== 'schedule') return null;
+  const m = /^A step needed an OK and was refused \(([^()]{1,80})\)/.exec(String(r.reason || ''));
+  return m ? m[1] : null;
+};
+
 /** A run's reason: the product's own lead-in taken off BEFORE the cut, so REASON_MAX holds the tool's own words. */
 const reasonOf = (r) => {
   const w = shortWords(String(r).replace(/^The run ended in an error: /, '').replace(/^The run did not start: /, ''));
@@ -133,6 +141,45 @@ function defaultAlive(pid) {
 }
 
 const SESSION_STATE = { starting: 'running', working: 'running', attention: 'waiting' };
+
+const TAIL = 256 * 1024; // the end of a conversation's file that is read for its last message
+/**
+ * Whether the conversation's own file ends with the model's end of its turn: its last message (a helper's and the
+ * tool's own notes passed over) is the model's, and it stopped by itself. An App chat's run record keeps the status
+ * it was made with (src/runs.mjs createChatRun), so this is how Progress tells an open chat that waits for his next
+ * message from one that works. Anything not read for certain: false (it runs, as before).
+ */
+async function turnEnded(cwd, conv, cut) {
+  await cut.op();
+  let fd;
+  try {
+    const file = path.join(projectDir(cwd), `${conv}.jsonl`);
+    const st = fs.lstatSync(file);
+    if (!st.isFile()) return false;
+    const len = Math.min(st.size, TAIL);
+    const buf = Buffer.alloc(len);
+    fd = fs.openSync(file, 'r');
+    fs.readSync(fd, buf, 0, len, st.size - len);
+    const lines = buf.toString('utf8').split('\n');
+    if (len < st.size) lines.shift(); // a piece of a line
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!/"type":"(user|assistant)"/.test(lines[i])) continue;
+      let j;
+      try {
+        j = JSON.parse(lines[i]);
+      } catch {
+        continue;
+      }
+      if (!isObj(j) || j.isSidechain || j.isMeta || !isObj(j.message) || (j.type !== 'user' && j.type !== 'assistant')) continue;
+      return j.type === 'assistant' && (j.message.stop_reason === 'end_turn' || j.message.stop_reason === 'stop_sequence');
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
 
 /** Work's runs, newest first (the newest LIST_MAX), each read with a cut between: as listRuns, a piece at a time. */
 async function runsOf(place, cut) {
@@ -193,8 +240,9 @@ export async function workUnits({ place = null, cfg = {}, alive, since = -Infini
       if (r.state === 'done' && Number.isFinite(startedMs) && Number.isFinite(endedMs)) finished.push({ kind, ms: endedMs - startedMs, endedAt: r.endedAt });
       units.push({
         id: `run:${r.id}`, type: 'run', title: r.title, project: r.project, kind, state: r.state, startedAt: r.startedAt, endedAt: r.endedAt,
-        reason: r.state === 'done' || !r.reason ? null : reasonOf(r.reason), tokens: tokensOf(r.used), steps: null, lastAt: r.endedAt || r.startedAt,
+        reason: r.state === 'done' || !r.reason ? null : asksOf(r) ? `A step needed your OK (${asksOf(r)}); allow such steps on its schedule` : reasonOf(r.reason), tokens: tokensOf(r.used), steps: null, lastAt: r.endedAt || r.startedAt,
         waitsSince: null, item: r.item, run: r.id, schedule: r.schedule || null, scheduleLabel: r.schedule ? labels.get(r.schedule) || null : null, by: r.by,
+        asks: asksOf(r), // a schedule's run stopped at a step that needed an OK: the tools (WORKREST-4), else null
         mine: me !== null && r.writer === me, // only the dashboard that ran it tells of it (tell.mjs)
       });
       Object.defineProperties(units[units.length - 1], { chat: { value: r.session }, conversation: { value: r.conversation } }); // not shown, not in JSON
@@ -249,6 +297,8 @@ export async function workUnits({ place = null, cfg = {}, alive, since = -Infini
       }
       units.push(workflowUnit(w, conv, project));
     }
+    // An open App chat whose turn ended waits for his next message: no work that runs (its workflows are listed above).
+    if (state === 'running' && r.kind === 'chat' && conv && (await turnEnded(r.cwd, conv, cut))) continue;
     if (ofRun) {
       // Not a second running piece of work; but its question is his to answer, so it waits for him (on its run).
       if (state === 'waiting') units.push(await sessionUnit(r, { key, conv, project, state, item: ofRun.item, run: ofRun.run, cut }));
@@ -383,7 +433,8 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
   waiting.sort((a, b) => String(a.waitsSince || a.endedAt).localeCompare(String(b.waitsSince || b.endedAt)));
   done.sort(byEnd);
   failed.sort(byEnd);
-  const counts = { running: running.length, waiting: waiting.length, done: done.length, failed: failed.length };
+  // `stopped`: of the failed ones, those that were stopped (the time limit, a step that needed an OK), said apart in the line.
+  const counts = { running: running.length, waiting: waiting.length, done: done.length, failed: failed.length, stopped: failed.filter((u) => u.state === 'stopped').length };
   return { at: new Date(now).toISOString(), atText: clockText(now, tz), since: new Date(since).toISOString(), running, waiting, done, failed, counts, line: lineOf(counts) };
 }
 
@@ -393,7 +444,9 @@ export function lineOf(c) {
   if (c.running) parts.push(`${c.running} running`);
   if (c.waiting) parts.push(`${c.waiting} wait${c.waiting === 1 ? 's' : ''} for you`);
   if (c.done) parts.push(`${c.done} done`);
-  if (c.failed) parts.push(`${c.failed} failed`);
+  const stopped = c.stopped || 0;
+  if (c.failed - stopped > 0) parts.push(`${c.failed - stopped} failed`);
+  if (stopped) parts.push(`${stopped} stopped`);
   return parts.length ? parts.join(' · ') : 'Nothing runs, nothing waits for you';
 }
 

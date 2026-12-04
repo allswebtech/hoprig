@@ -3,8 +3,9 @@
 //   hoprig field way-round --failed "<text>" --worked "<text>"
 // They are the owner's own text on his computer: they become a draft of the learned-skills path (Skills → Learned),
 // checked like every learned skill (no path, key, e-mail, user@host, look-alike letters, nor this computer's name),
-// scanned, and installed only by his press, with Undo. The draft changes one skill of the AI brain, `ways-round` (made
-// on the first Install). No model call is made, so such a draft has no test requests. They never go into a report.
+// scanned, and installed only by his press, with Undo. The draft changes one skill of the AI brain, `hoprig-fixes`
+// (made on the first Install; a brain that holds the older `ways-round` keeps adding to that one). No model call is
+// made, so such a draft has no test requests. They never go into a report.
 import fs from 'node:fs';
 import path from 'node:path';
 import { brainDir } from '../workspace/layout.mjs';
@@ -14,16 +15,19 @@ import { checkText } from '../skillhub/learnlook.mjs';
 import { learnDir } from '../skillhub/learnset.mjs';
 import { sha256 } from '../skillhub/store.mjs';
 
-export const SKILL = 'ways-round';
+export const SKILL = 'hoprig-fixes';
+/** The name before 0.4.11: a brain that holds it keeps adding to it, so nothing is moved or lost. */
+export const OLD_SKILL = 'ways-round';
+const NAMES = [SKILL, OLD_SKILL];
 export const WAITING_MAX = 3;
 export const LINE_MAX = 300;
 export const TRIGGERS = Object.freeze(['session', 'field']); // a session's lines; the Home line's own words
 const fail = (status, message, code) => Object.assign(new Error(message), { status, details: { code } });
 
-const DESCRIPTION = 'What failed with Hoprig on this computer and what worked instead. Use when a Hoprig command fails or needs a way round.';
-const HEAD = '# Ways round\n\nWhen something of Hoprig needed a way round on this computer, what failed and what worked:';
+const DESCRIPTION = 'What failed with Hoprig on this computer and what worked instead. Use when a Hoprig command fails.';
+const HEAD = '# Hoprig fixes\n\nWhen a Hoprig command failed on this computer, what failed and what worked instead:';
 
-const isWayRound = (d) => d && d.source && TRIGGERS.includes(d.source.trigger) && d.name === SKILL;
+const isWayRound = (d) => d && d.source && TRIGGERS.includes(d.source.trigger) && NAMES.includes(d.name);
 
 /** The way-round drafts that wait for the owner. */
 export const waitingWayRounds = () => listDrafts().filter((d) => isWayRound(d) && ['trying', 'ready', 'installing'].includes(d.state));
@@ -67,9 +71,12 @@ export function checkLines(failed, worked) {
 
 const entry = ({ failed, worked }, now) => `\n\n## ${new Date(now).toISOString().slice(0, 10)}\n\n- Failed: ${failed}\n- Worked: ${worked}`;
 
+/** The skill's name in this brain: the old one where the brain holds it already, else the new one. */
+const nameIn = (brain) => (fs.existsSync(path.join(brain, 'skills', OLD_SKILL, 'SKILL.md')) ? OLD_SKILL : SKILL);
+
 /** The skill's text in the brain now (null when it is not there). */
 function current(brain) {
-  const file = path.join(brain, 'skills', SKILL, 'SKILL.md');
+  const file = path.join(brain, 'skills', nameIn(brain), 'SKILL.md');
   try {
     const st = fs.lstatSync(file);
     return st.isFile() ? fs.readFileSync(file, 'utf8') : null;
@@ -81,12 +88,13 @@ function current(brain) {
 function draftOf(lines, { trigger, brain, now }) {
   const before = current(brain);
   const why = trigger === 'session' ? 'A session wrote what failed and what worked.' : 'The same trouble came up twice on this computer.';
-  const source = { trigger, title: trigger === 'session' ? 'a session\'s way round' : 'a trouble that came up twice', words: null, lines };
+  const source = { trigger, title: trigger === 'session' ? 'what a coding session wrote down' : 'a trouble that came up twice', words: null, lines };
+  const name = nameIn(brain);
   if (before === null) {
-    return makeDraft({ kind: 'new', name: SKILL, description: DESCRIPTION, body: `${HEAD}${entry(lines, now)}`, why, tests: [] }, { source, brain, now, state: 'ready' });
+    return makeDraft({ kind: 'new', name, description: DESCRIPTION, body: `${HEAD}${entry(lines, now)}`, why, tests: [] }, { source, brain, now, state: 'ready' });
   }
   const body = parseFrontMatter(before).body.replace(/^\n+/, '').replace(/\s+$/, '');
-  return makeDraft({ kind: 'patch', target: SKILL, body: `${body}${entry(lines, now)}`, why, tests: [] }, { source, brain, now, state: 'ready' });
+  return makeDraft({ kind: 'patch', target: name, body: `${body}${entry(lines, now)}`, why, tests: [] }, { source, brain, now, state: 'ready' });
 }
 
 /**

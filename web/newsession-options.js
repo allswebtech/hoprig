@@ -8,7 +8,7 @@ import { TOOL_NAMES, h } from './lib.js';
 /** The words of what differs from the plain start (the App, Claude Code), or '' when nothing does. `tools`: [{ id, name }]. */
 export function summaryOf(st, tools = []) {
   const parts = [];
-  if (st.openAs === 'terminal') parts.push('Terminal');
+  if (st.openAs === 'terminal') parts.push('Opens in a terminal');
   if (st.tool && st.tool !== 'claude') parts.push((tools.find((t) => t.id === st.tool) || {}).name || TOOL_NAMES[st.tool] || st.tool);
   return parts.join(' · ');
 }
@@ -41,7 +41,7 @@ export function optionsFor({ st, tools, toolName, onchange, also = null }) {
           onchange('tool');
         } }, t.name)))));
   }
-  out.push(toggle('earlier', 'An earlier conversation', null, st.earlier === true, (on) => (st.earlier = on)));
+  out.push(toggle('earlier', 'An earlier conversation', 'Pick one of the conversations of the project you tap, to go on with it.', st.earlier === true, (on) => (st.earlier = on)));
   if (st.openAs === 'app' && (st.tool || 'claude') === 'claude') {
     out.push(toggle('worktree', 'On a branch of its own', 'Changes stay apart until you merge them. Git projects only.', st.worktree === true, (on) => (st.worktree = on)));
   }
@@ -52,7 +52,8 @@ export function optionsFor({ st, tools, toolName, onchange, also = null }) {
 /** The button that opens them, with the words of a choice that is not the plain one at its left. */
 export function moreButton({ open, summary, onclick }) {
   return h('button.ns-more', { type: 'button', 'aria-expanded': String(open), 'data-key': 'more', onclick },
-    summary ? h('span.ns-more-sum', summary) : null,
+    // Quiet words at the left, not the accent colour: they say what a tap on a project does, they are no link.
+    summary ? h('span.hint', { style: { marginRight: 'auto' } }, summary) : null,
     h('span.ns-more-text', 'More options'),
     icon('chevronDown', { size: 16 }));
 }

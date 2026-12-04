@@ -7,15 +7,18 @@ that holds the project, says how it stands, opens it, and checks how it came out
 ## What you do
 
 1. Press **Preview** in a chat. Hoprig starts the project's site on a free port on this computer's own 127.0.0.1.
-   The sheet says **Starting…** and then **Ready**.
+   The sheet says **Starting…** with the seconds so far, and then **Ready**.
 2. **Open** opens the site in a new tab. **Check** looks at it (below). **Stop** ends it and frees the port.
    On a wide screen (900 px and up) the site opens **beside the chat** as soon as it is ready, in the place of the
    diff pane (below).
 3. If Hoprig does not know how to start the project, it asks once: **How do I start it?**. Type the command; Hoprig
    remembers it for that folder, in its own state folder, never in your repository. Where the command takes the port
-   as an option, write `{port}`; the port is also given in the environment as `PORT`, with `HOST=127.0.0.1`.
-4. If it fails, the sheet says why in one line, with the last lines of its output, and **Ask the chat to fix it** puts
-   the command, the reason and those lines into the message box. It does not send them.
+   as an option, write `{port}`; the port is also given in the environment as `PORT`, with `HOST=127.0.0.1`. Start
+   waits until something is typed. When that command stops with an error, **Change the command** on the sheet opens
+   the same field with your words, and the new ones are remembered instead.
+4. If it fails, or stops by itself with an error, the sheet says why in one line, with the last lines of its output,
+   **Ask the chat to fix it** and **Start again**. Ask the chat to fix it puts the command, the reason and those lines
+   into the message box. It does not send them. Opening the sheet again does not run the command again.
 
 ## How Hoprig knows how to start a project
 
@@ -47,21 +50,26 @@ without Hoprig's secrets in its environment.
 
 ## The port
 
-Hoprig asks the system for a free port and passes it, so two previews never fight over port 3000. A port you type, or a
-fixed port in the project's own words, is checked first: if something holds it, Hoprig says what ("Port 3000 is used by
-node (pid 4123)") and starts nothing. Stop it is offered only for a program of your own user. The dashboard's port, the
+Hoprig asks the system for a free port and passes it, so two previews never fight over port 3000. The card that asks
+for your yes to a project's own words says which port it will use. A port you type, or a fixed port given as `"port"`
+in the project's own words, is checked first (a number written only inside `"run"` is not: the card then suggests
+adding `"port"`): if something holds it, Hoprig starts nothing and the sheet
+says whose program it is and what to do, in a line that stays ("Port 3000 is used by another program of yours (node).
+Stop it here, or change "port" in project.json."; its process id under Details). **Stop it** is offered only for a
+program of your own user; it ends that program and starts the preview. The dashboard's port, the
 gateway's and Hoprig's own can never be a preview.
 
 ## Starting, waiting, stopping
 
-- The program runs in a terminal of its own named `preview-...`, in the project folder. Open that terminal to see the
-  output or to type.
+- The program runs in a terminal of its own named `preview-...`, in the project folder; while it runs, that terminal
+  is in the session list, where you can open it to see the output or to type. When the program stops by itself its
+  last lines are kept and the terminal is closed: the sheet shows those lines.
 - It is ready when `http://127.0.0.1:P/` or `[::1]:P` gives any HTTP answer, asked every second for up to 3 minutes.
   A Flutter app is ready later: when Flutter says its build is served and the built app script answers (its web
   server answers at once, while it still builds, and a page opened then stays white). Until then the sheet says
   "Building the app: about N s on this computer" (the last measured start), then "Still building…" with the seconds;
   it waits up to 10 minutes.
-- When it stops by itself you get "It stopped: exit code N." and the last 40 lines of its output.
+- When it stops by itself you get "It stopped: exit code N." and the last 12 lines of its output (Hoprig keeps 40), without the terminal's prompt and with your home folder written as `~`.
 - Stop ends the terminal and what runs in it, and the port is free within 5 seconds. Archiving the chat that asked ends
   it too.
 - After Hoprig restarts, a preview whose terminal is still alive (tmux keeps it) shows as running again. With the
@@ -74,7 +82,7 @@ The address follows how you opened Hoprig, and the sheet shows that one address:
 
 - **On this computer itself:** the other loopback name than the one your dashboard page is on, so your dashboard's
   sign-in never travels with it, at a port the private proxy holds for this preview (the same port after Stop and
-  Start, while Hoprig runs). It goes through the private proxy like every other address: the dev server's own port is
+  Start, and after Hoprig restarts when that port is still free: it is kept in Hoprig's state folder). It goes through the private proxy like every other address: the dev server's own port is
   not given out.
 - **Through your own domain:** a name on that domain, shown through the private proxy. If previews on your domain were
   never set up, the sheet says so in one line and has one press, **Set up previews on** your domain. It adds the one
@@ -104,8 +112,9 @@ door in front of it:
   A preview that was stopped shows "This preview is not running." On this computer each preview has a port of its own
   (a browser sends a name's cookies to every port of it, so the cookie's name carries the port), and only the loopback
   names are answered there.
-- While a preview starts, a page opened at any of its addresses shows "Starting…" with the seconds so far and becomes
-  the site by itself at Ready; nothing reaches the dev server before.
+- The sheet offers **Open** only at Ready. A page that is opened at one of the preview's addresses while it starts (an
+  address you kept) shows "Starting…" with the seconds so far and becomes the site by itself at Ready; nothing reaches
+  the dev server before.
 
 ### Who may open a preview
 
@@ -213,9 +222,11 @@ that stays blank, page errors, failed requests, sideways scroll) and that the pi
 the tested rows failed; it never says the site looks right.
 
 What it does not do: it presses nothing and fills in nothing, because that could change data; pages behind the site's
-own sign-in are seen as a visitor sees them; links are not followed yet. Under the rows above, the Check also shows the
+own sign-in are seen as a visitor sees them; links are not followed yet. The Check also runs the
 project's own lines of `hoprig check` (its tools after your yes; and for a project you said is a public website, **site**
-and **page weight**, read from the running preview).
+and **page weight**, read from the running preview): a fault they find is a problem of the card; the rest (a tool the
+project does not have, the lines that passed) is folded under **Checks of the project itself** after the pictures. A
+site without a dark theme gets the plain note "The site has no dark theme, so the pictures are light only."
 With no browser on the computer, the page-answers row still runs and the card says **Pictures and page errors need
 Chrome or Chromium on this computer.** Nothing that needs the browser is counted as passed.
 

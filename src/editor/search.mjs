@@ -7,6 +7,7 @@
 // check of the pattern and the count of a long line's matches run in walk.mjs's worker under a time limit.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { which } from '../setup/system.mjs';
 import { readCommand } from '../gitread.mjs';
 import { excludes, repoOf } from './git.mjs';
@@ -19,6 +20,7 @@ import { patternSource } from './words.mjs'; // Match Whole Word: the page's def
 // for it. Past either the lines have no count (the page's Replace All counts what it writes anyway).
 export const LIMITS = { matches: 2000, perFile: 50, ms: 10_000, text: 200, fileBytes: 1024 * 1024, query: 500, countMs: 2000, countBytes: 8 * 1024 * 1024 };
 const SKIP = [...HIDDEN, ...PRIVATE_DIRS];
+const LARGE_SHOWN = 20;
 
 /**
  * "src/**, *.md" → ['src/**', '*.md']: the page's include / exclude boxes. A pattern stays inside the opened folder:
@@ -113,14 +115,20 @@ export async function search(rootArg, { q, regex = false, caseSensitive = false,
     matches.push(m);
     return matches.length < LIMITS.matches;
   };
+  // ripgrep and the walk leave out a file over LIMITS.fileBytes: such a file is named (the first LARGE_SHOWN, and how
+  // many), so "No results" is never said of a file that was not searched. git grep searches every size.
+  const large = [];
+  const noteLarge = (p, size) => {
+    if (showable(root, p, cache)) large.push({ path: p, size });
+  };
   let pick = engine || (which('rg', env) ? 'rg' : (await repoOf(root, roots)).top ? 'git' : 'walk');
   let res = { timedOut: false };
-  if (pick === 'rg') res = await viaRg(root, { q, regex, caseSensitive, word, inc, exc }, env, add);
+  if (pick === 'rg') [res] = await Promise.all([viaRg(root, { q, regex, caseSensitive, word, inc, exc }, env, add), rgLarge(root, { inc, exc }, env, noteLarge)]);
   else if (pick === 'git') res = await viaGit(root, { q, regex, caseSensitive, word, inc, exc }, env, add);
   if (res.refused) pick = 'walk'; // the folder's git settings could not be read: no git here, the walk needs none
   if (pick === 'walk') {
     res = await walk(root, { mode: 'search', skip: SKIP, fold: FOLD, re, inc, exc, perFile: LIMITS.perFile, fileBytes: LIMITS.fileBytes, ms: LIMITS.ms },
-      (hits) => hits.every(([p, line, col, text]) => add(p, line, col, text) !== false));
+      (hits) => hits.every(([p, line, col, text]) => add(p, line, col, text) !== false), ([p, size]) => noteLarge(p, size));
   }
   if (res.badPattern) throw fail(400, `that is not a valid regular expression: ${res.badPattern}`);
   if (res.invalid) throw fail(400, `that is not a valid regular expression (${res.invalid.replace(/^.*: /, '').toLowerCase()})`);
@@ -129,7 +137,11 @@ export async function search(rootArg, { q, regex = false, caseSensitive = false,
     const counts = await countIn(re, toCount.map(([, t]) => t), Math.min(LIMITS.countMs, LIMITS.ms - (Date.now() - started)));
     if (counts) toCount.forEach(([m], i) => { m.count = counts[i]; });
   }
-  return { engine: pick, matches, truncated: matches.length >= LIMITS.matches, timedOut: Boolean(res.timedOut), versions: await versionsOf(root, matches, roots) };
+  large.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return {
+    engine: pick, matches, truncated: matches.length >= LIMITS.matches, timedOut: Boolean(res.timedOut), versions: await versionsOf(root, matches, roots),
+    large: large.slice(0, LARGE_SHOWN), largeCount: large.length, largeOver: LIMITS.fileBytes,
+  };
 }
 
 /**
@@ -195,7 +207,7 @@ export async function listFiles(rootArg, roots, { env = process.env } = {}) {
 
 async function viaRg(root, o, env, add) {
   const argv = [
-    'rg', '--json', '--hidden', '--max-count', String(LIMITS.perFile), '--max-filesize', '1M', '--max-columns', '1000',
+    'rg', '--json', '--hidden', '--max-count', String(LIMITS.perFile), '--max-filesize', String(LIMITS.fileBytes), '--max-columns', '1000',
     o.caseSensitive ? '--case-sensitive' : '--ignore-case', ...(o.regex ? [] : ['--fixed-strings']), ...(o.word ? ['--word-regexp'] : []),
     '--path-separator', '/', // the page's paths, also on Windows
     ...o.inc.flatMap((g) => ['--glob', g]), ...o.exc.flatMap((g) => ['--glob', `!${g}`]),
@@ -225,6 +237,32 @@ async function viaRg(root, o, env, add) {
   // rg: 0 found, 1 none found, 2 an error (a bad pattern among them).
   if (r.code === 2 && !r.stopped && /regex|parse/i.test(r.err)) return { badPattern: r.err.split('\n').slice(-3).join(' ') };
   return r;
+}
+
+/**
+ * The files the search's ripgrep leaves out for their size: ripgrep's own list of the files it would look at (the same
+ * patterns, .gitignore and skipped folders), each over LIMITS.fileBytes handed to `note`. Read a few at a time.
+ */
+async function rgLarge(root, o, env, note) {
+  const files = [];
+  await runLines([
+    'rg', '--files', '--hidden', '--path-separator', '/',
+    ...o.inc.flatMap((g) => ['--glob', g]), ...o.exc.flatMap((g) => ['--glob', `!${g}`]),
+    ...SKIP.flatMap((d) => [FOLD ? '--iglob' : '--glob', `!${d}`]), '--', '.',
+  ], { cwd: root, env, onLine: (l) => (l && files.push(l.replace(/^\.\//, '')), files.length < FILES_MAX) });
+  let next = 0;
+  const reader = async () => {
+    while (next < files.length) {
+      const p = files[next++];
+      try {
+        const st = await fs.promises.stat(path.join(root, ...p.split('/')));
+        if (st.isFile() && st.size > LIMITS.fileBytes) note(p, st.size);
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, reader));
 }
 
 async function viaGit(root, o, env, add) {

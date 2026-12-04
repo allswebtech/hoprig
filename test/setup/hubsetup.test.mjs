@@ -88,6 +88,18 @@ test('--dry-run: lists every step (install Caddy, our site, the import), writes 
   assert.deepEqual(cfgFiles(), before);
 });
 
+test('MACHINESREST-3: a hub at home with Caddy\'s own certificate is not sent to a cloud firewall; it says port 443 of its address', { skip: process.platform === 'win32' && 'the HTTPS step of a Linux hub (Caddy, apt, /bin/cp in its stand-ins)' }, async () => {
+  const quiet = { ufw: 'exit 0', systemctl: 'echo inactive' };
+  const home = ui({ dryRun: true });
+  await HS.stepHttps(home.ui, sys('dry-internal', quiet), { ip: '192.168.1.5', tlsInternal: true }, {}, { detect: web('none'), caddyDir: path.join(s.tmp, 'etc-caddy-dry-internal') });
+  assert.doesNotMatch(home.rec.text, /cloud provider|ports 80 and 443/);
+  assert.match(home.rec.text, /The other computers must reach port 443 of 192\.168\.1\.5\./);
+  // a Let's Encrypt certificate needs port 80 from the internet: the line stays
+  const cloud = ui({ dryRun: true });
+  await HS.stepHttps(cloud.ui, sys('dry-public', quiet), {}, {}, { detect: web('none'), caddyDir: path.join(s.tmp, 'etc-caddy-dry-public') });
+  assert.match(cloud.rec.text, /Open ports 80 and 443 in your cloud provider's firewall too, if it has one\./);
+});
+
 test('Caddy already installed: our site written, imported once, validated, reloaded; a second run changes nothing', { skip: process.platform === 'win32' && 'the HTTPS step of a Linux hub (Caddy, apt, /bin/cp in its stand-ins)' }, async () => {
   const caddyDir = path.join(s.tmp, 'etc-caddy');
   fs.mkdirSync(caddyDir, { recursive: true });

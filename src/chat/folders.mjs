@@ -7,7 +7,7 @@ import path from 'node:path';
 import { replaceFile } from '../replacefile.mjs';
 
 const FOLDERS_MAX = 200;
-const KEYS = ['engine', 'profile', 'permissionMode', 'model', 'effort', 'ultracode', 'lead'];
+const KEYS = ['engine', 'profile', 'permissionMode', 'model', 'effort', 'ultracode', 'lead', 'helpers'];
 
 export function folderMemory(file) {
   let map = null;
@@ -41,12 +41,25 @@ export function folderMemory(file) {
       const x = load().get(dir);
       return x ? Object.fromEntries(KEYS.filter((k) => k in x).map((k) => [k, x[k]])) : null;
     },
+    /** `keys` go from every folder's entry: a new chat there takes Settings' value for them. */
+    forget(keys) {
+      const drop = (Array.isArray(keys) ? keys : []).filter((k) => KEYS.includes(k));
+      let changed = false;
+      for (const [dir, x] of load()) {
+        if (!drop.some((k) => k in x)) continue;
+        map.set(dir, Object.fromEntries(Object.entries(x).filter(([k]) => !drop.includes(k))));
+        changed = true;
+      }
+      if (changed) save();
+    },
     /** A chat's settings (its record) are now the last ones of its folder. */
     remember(rec) {
       if (!rec || !path.isAbsolute(String(rec.cwd || '')) || typeof rec.profile !== 'string') return;
-      const next = { ...Object.fromEntries(KEYS.map((k) => [k, rec[k] ?? null])), ultracode: rec.ultracode === true, lead: rec.lead === true, at: Date.now() };
+      const next = { ...Object.fromEntries(KEYS.map((k) => [k, rec[k] ?? null])), ultracode: rec.ultracode === true, lead: rec.lead === true, helpers: rec.helpers || null, at: Date.now() };
+      // Helpers only as chosen in a chat here; without a choice the key is absent and Settings, New sessions decides.
+      if (rec.helpersChosen !== true) delete next.helpers;
       const old = load().get(rec.cwd);
-      if (old && KEYS.every((k) => old[k] === next[k])) return;
+      if (old && KEYS.every((k) => (k === 'helpers' ? JSON.stringify(old[k] ?? null) === JSON.stringify(next[k]) : old[k] === next[k]))) return;
       map.set(rec.cwd, next);
       save();
     },

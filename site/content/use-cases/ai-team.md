@@ -20,7 +20,7 @@ With one AI session at a time, you hand out each task yourself, wait, read the r
 ## What exists today
 
 1. On **Work → Team**, open **Tia's switches and limits**: turn on **Tia works by herself**, turn on your project under **Projects**, set a **Spend cap per day ($)** above 0, and tick a provider (the subscription or API key the coding tool runs on) under **Providers**. All of them are off or empty at first, and nothing of hers starts until each is set.
-2. Press **Give Tia a goal**, on Work → Team or Work → Plans, and write the goal in your own words. Plan with AI turns it into tasks; nothing starts before you press **Accept** on that plan.
+2. Press **Give Tia a goal** on Work → Team and write the goal in your own words. Plan with AI turns it into tasks; nothing starts before you press **Accept** on that plan.
 3. Each task is done by one session with a role, on a branch of its own (in git, the program that keeps every version of your code, a branch is a separate line of changes, so your main code stays as it was), within the time limit you set. A session has only file tools: it cannot run a command, use git or reach the network, and the dashboard itself makes the one commit (the saved change) of what it wrote.
 4. Code checks the result (for code, your project's tests, run in a closed box), and then a reviewer session that did not write it reads the change and says pass or fix. After two rounds of fixes it is yours to look at.
 5. A task that passed waits for your **Accept** in Work. Only for documents and tests, and only when you turn them on under **Accept by itself**, is it accepted for you.

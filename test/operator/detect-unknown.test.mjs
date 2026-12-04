@@ -11,7 +11,6 @@ test('a run that failed for a reason no check knows is an item of the kind unkno
   assert.equal(rest.length, 0);
   assert.equal(it.kind, 'unknown');
   assert.equal(it.class, 'stopped');
-  assert.equal(it.subject, 'Work run 20260310-133000-a1b2c3d4');
   assert.ok(it.facts.some((f) => /TypeError/.test(f)), it.facts.join('|'));
   assert.deepEqual(it.target, { case: 'reason', run: '20260310-133000-a1b2c3d4', item: 'fix-cart', project: 'shop' });
   // it is on the attention list too
@@ -65,4 +64,14 @@ test('what failed more than a day ago, or no source: nothing', () => {
   assert.deepEqual(detectUnknown({ work: { runs: [run({ endedAt: ago(25 * 60) })] } }, { now: NOW }), []);
   assert.deepEqual(detectUnknown(calm, { now: NOW }), []);
   assert.deepEqual(detectUnknown({ work: null }, { now: NOW }), []);
+});
+
+test('TIAACTS-21: a failed run is named by its task\'s own title, its id stays the same as by the run id', async () => {
+  const { itemId } = await import('../../src/operator/item.mjs');
+  const [it] = detectUnknown(failedOddReason, { now: NOW });
+  const r = failedOddReason.work.runs[0];
+  assert.equal(it.subject, `Work run "${r.title}"`);
+  assert.doesNotMatch(it.subject, /20260310-133000/);
+  assert.equal(it.id, itemId('unknown', 'Work run 20260310-133000-a1b2c3d4'), 'a finding kept under the old id still belongs to it');
+  assert.ok(!it.facts.some((f) => f.includes(`"${r.title}"`)), 'the title is not said twice');
 });

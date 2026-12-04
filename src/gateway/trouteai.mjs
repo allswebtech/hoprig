@@ -64,6 +64,31 @@ export function ownProgramCommand(addon, tail, folder) {
  * name. `deps`: stand-ins for tests { base, fetchImpl, run, firstCheck, waitMs, pollMs, now }.
  * → { ok: true, kept, name, lines } or { ok: false, error } (one sentence with the next step).
  */
+// npm's lines that say nothing to a person: its stack, the error object it prints, empty lines, the command itself.
+const NOISE = [/^npm error\s+at /, /^npm error\s{2,}[\w$]+: /, /^npm error\s*[{}]\s*$/, /^npm error\s*$/, /^\$ /, /^\s*$/];
+const NET = /\b(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ENETUNREACH|EHOSTUNREACH)\b/;
+/** The lines of npm's output worth reading after a failed install: no stack, no error object, at most `max`. */
+export const npmTail = (lines, max = 8) => lines.map((l) => String(l).replace(/\s+$/, '')).filter((l) => !NOISE.some((re) => re.test(l))).slice(-max);
+/**
+ * A failed install in one sentence, its cause first (as the emulator's failed run says it, preview/emuapp.mjs), and the
+ * short tail of npm's lines: { error, tail }. Cannot reach npm: the network; another cause: npm's own line; none: the
+ * next step only.
+ */
+export function installFailure(addon, r = {}) {
+  const title = addon.title;
+  if (r && r.busy) return { error: `Another install or update of ${title} is running right now. Wait a minute, then press Set up again.` };
+  const lines = String((r && r.output) || '').split('\n');
+  const tail = npmTail(lines);
+  const more = tail.length ? { tail } : {};
+  if (lines.some((l) => NET.test(l))) {
+    const why = (lines.map((l) => /reason: (.+)$/.exec(l)).find(Boolean) || [])[1] || (lines.find((l) => NET.test(l)).match(NET) || [])[1];
+    return { error: `This computer could not reach npm to download ${title} (${why.trim()}). Check its internet connection or proxy, then press Set up again.`, ...more };
+  }
+  const cause = tail.find((l) => /^npm error /.test(l) && !/^npm error (code|syscall|errno) /.test(l)) || tail.find((l) => /^npm error /.test(l));
+  const hint = addon.installHint ? addon.installHint() : `npm install -g ${addon.id}`;
+  return { error: `${title} could not be installed${cause ? `: ${cause.replace(/\.$/, '')}` : ''}. Next step: press Set up again; if it repeats, run this in a terminal: ${hint}`, ...more };
+}
+
 export async function setupShippedGateway({ addon, onLine = () => {}, computer, deps = {} } = {}) {
   const fetchImpl = deps.fetchImpl || fetch;
   const run = deps.run || ((argv) => capture(argv, { timeout: 45_000 }));
@@ -80,7 +105,7 @@ export async function setupShippedGateway({ addon, onLine = () => {}, computer, 
   if (!was.installed || was.problem) {
     say(`Installing ${title}…${addon.builds ? ` ${addon.builds}` : ''}`);
     const r = await addon.install({ onLine });
-    if (!r || !r.ok) return no(`${title} could not be installed. Next step: ${addon.installHint ? addon.installHint() : `npm install -g ${addon.id}`} in a terminal, then press Set up again.`);
+    if (!r || !r.ok) return { ok: false, ...installFailure(addon, r) };
   }
   // 2. started
   say(`Starting ${title}…`);

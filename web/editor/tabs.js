@@ -3,7 +3,7 @@
 // editor over git's two sides of a file. Saving is in saving.js. A tab without unsaved changes follows its file: when
 // a session, git or a discard changes it on disk, it is read again (check()); when the file is gone, the tab closes,
 // or is marked deleted when it holds unsaved changes (a save then makes the file again).
-import { btn, confirmSheet, fill, h, toast } from '../lib.js';
+import { at, btn, bytes, confirmSheet, fill, h, toast, url } from '../lib.js';
 import { icon } from '../icons.js';
 import { editorPrefs, languageName, languageOf, loadMonaco } from './monaco.js';
 import { createDiffs } from './diffs.js';
@@ -11,6 +11,7 @@ import { createSaving } from './saving.js';
 import { withMenu } from '../desktop/menu.js';
 import { editorKeys, monacoKey, paletteLabel } from './commands.js';
 import { closesBy, dragPath, focusLost, moveBefore, regroup, stepFrom, tabTakes, toClose, wrapOf, wraps } from './tabops.js';
+import { inside } from './scm.js';
 
 // The languages Monaco formats itself (no program of the project is started to format).
 const FORMATS = new Set(['json', 'css', 'scss', 'less', 'html', 'javascript', 'typescript']);
@@ -18,6 +19,21 @@ const FORMATS = new Set(['json', 'css', 'scss', 'less', 'html', 'javascript', 't
 const base = (p) => p.split('/').pop();
 const keyOf = (t) => (t.kind === 'file' ? `file:${t.path}` : t.kind === 'diff' ? `diff:${t.staged ? 's' : 'w'}:${t.path}` : `compare:${t.path}`);
 const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+
+/** The address of a file's bytes as a download: Files' own route (an attachment, never shown as a page). */
+export const downloadUrl = (root, rel) => `/api/files/raw?${new URLSearchParams({ path: inside(root, rel), download: '1' })}`;
+
+/**
+ * What a tab says when it cannot show its file as text, and what can be done there: kind 'large' (over the size
+ * limit), 'binary', or 'missing' (deleted, moved, or an old address). { text, sub, actions: ['download' | 'make' | 'close'] }.
+ */
+export function tabNote(kind, { path, size, label }) {
+  const name = base(path);
+  const sub = Number.isFinite(size) ? `${name} · ${bytes(size)}` : name;
+  if (kind === 'large') return { text: 'This file is too large to open here (more than 5 MB).', sub, actions: ['download'] };
+  if (kind === 'binary') return { text: 'This is a binary file, so it is not shown as text.', sub, actions: ['download'] };
+  return { text: `${name} is not in ${label}: it was deleted or moved, or the address is old.`, sub: null, actions: ['make', 'close'] };
+}
 
 /**
  * wb: { get, post, plain, hasStaged(path), onActive(tab), onSaved(), onCursor(pos), onDirty() }. Returns the area and
@@ -368,13 +384,35 @@ export function createTabs(wb) {
     }
   }
 
+  /** The note of a tab that cannot show its file, with its buttons: Download, or Make this file and Close. */
+  function noteOf(t, kind, size) {
+    const n = tabNote(kind, { path: t.path, size, label: wb.label });
+    const make = async () => {
+      try {
+        await wb.post('create', { path: t.path, kind: 'file' });
+      } catch (e) {
+        return toast(e, { kind: 'error' });
+      }
+      await close(t, { ask: false });
+      await open(t.path, { preview: false });
+      if (wb.onChanged) wb.onChanged();
+    };
+    const tools = {
+      download: () => h('a.btn.secondary.small', { href: url(at(wb.machine, downloadUrl(wb.root, t.path))), download: base(t.path) }, icon('download', { size: 16 }), h('span', 'Download')),
+      make: () => btn('primary small', { icon: 'plus', label: 'Make this file', onclick: make }),
+      close: () => btn('secondary small', { label: 'Close', onclick: () => close(t, { ask: false }) }),
+    };
+    return [h('p', n.text), n.sub ? h('p.muted', n.sub) : null, h('div.ed-note-tools', n.actions.map((a) => tools[a]()))];
+  }
+
   // Read the file into the tab: a model in Monaco, or the plain box's text.
   async function load(t) {
     let r;
     try {
       r = await wb.get('file', { path: t.path });
     } catch (e) {
-      t.note = [h('p', e.status === 413 ? 'This file is too large to open here (more than 5 MB).' : e.message)];
+      const kind = e.status === 413 ? 'large' : e.status === 404 ? 'missing' : null;
+      t.note = kind ? noteOf(t, kind, e.data && e.data.size) : [h('p', e.message)];
       return;
     }
     t.version = r.version;
@@ -382,7 +420,7 @@ export function createTabs(wb) {
     t.note = null;
     if (r.binary) {
       t.binary = true;
-      t.note = [h('p', 'This is a binary file, so it is not shown as text.'), h('p.muted', `${base(t.path)} · ${Math.max(1, Math.round(r.size / 1024))} KB`)];
+      t.note = noteOf(t, 'binary', r.size);
       return;
     }
     if (!wb.plain) {

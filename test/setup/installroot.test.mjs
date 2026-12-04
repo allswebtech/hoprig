@@ -516,6 +516,20 @@ test('--user-only (the move): the user is made with its keys, rights and lingeri
   assert.match(r.out, /✓ The user hoprig is ready for Hoprig \(home \S+, user id 1500\)\./);
 });
 
+// "Install it there for me" on a root login: the main computer names itself to the set-up, and the set-up that says
+// the closing words is the work user's, so the name is handed on to it by name (runuser may not keep the variable).
+test('MACHINESREST-9: as root, HOPRIG_FROM_MAIN is handed on to the work user\'s set-up; without it nothing is added', { skip }, async () => {
+  const pc = rootServer('from-main');
+  const r = await runRoot(pc, { args: ['--yes'], extra: { HOPRIG_FROM_MAIN: 'office-pc' } });
+  assert.equal(r.code, 0, r.out);
+  const ru = pc.record().split('\n').find((l) => l.startsWith('runuser '));
+  assert.match(ru, / HOPRIG_FROM_MAIN=office-pc /, ru);
+  const plain = rootServer('from-no-main');
+  const p = await runRoot(plain, { args: ['--yes'] });
+  assert.equal(p.code, 0, p.out);
+  assert.doesNotMatch(plain.record(), /HOPRIG_FROM_MAIN/);
+});
+
 test('--no-work-user (the hub without his confirmation): as root nothing is made, and the two commands are said', { skip }, async () => {
   const pc = rootServer('no-work');
   const r = await runRoot(pc, { args: ['--yes', '--no-work-user'] });

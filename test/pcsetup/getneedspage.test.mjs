@@ -17,6 +17,7 @@ const offer = {
 };
 const posts = [];
 let looks = 0;
+let jobGone = false; // the dashboard restarted: it knows no job, so there is no result
 let answer = offer;
 let jobData = { project: 'shop', allowed: 'shop reads kits/parts', got: [{ name: 'kits/parts', ok: true, result: 'cloned' }, { name: 'tools', ok: true, result: 'cloned' }], more: [] };
 globalThis.fetch = async (u, o = {}) => {
@@ -28,6 +29,7 @@ globalThis.fetch = async (u, o = {}) => {
     if (b.dryRun) return (looks++, reply(200, answer));
     return reply(200, { started: true });
   }
+  if (p.startsWith('/api/pcsetup/job') && jobGone) return reply(200, { running: false, lines: [], next: 0 });
   if (p.startsWith('/api/pcsetup/job')) return reply(200, { kind: 'get-needs', running: false, lines: ['✓ allowed on this computer: shop reads kits/parts'], next: 1, result: { ok: true, data: jobData } });
   return reply(404, { error: 'no such route' });
 };
@@ -112,7 +114,22 @@ test('a project that names no need shows nothing; an older computer without the 
 
 test('the Get page hands the project it got (with its place) to the offer', () => {
   const src = fs.readFileSync(path.join(WEB, 'projects.js'), 'utf8');
-  assert.match(src, /import \{ needsAfterGet \} from '\.\/getneeds\.js';/);
+  assert.match(src, /import \{ needsAfterGet, restartedWords \} from '\.\/getneeds\.js';/);
   assert.match(src, /extra: \(r\) => \(r\.data && r\.data\.name \? needsAfterGet\(r\.data\.place \? `\$\{r\.data\.place\}\/\$\{r\.data\.name\}` : r\.data\.name/);
   assert.match(src, /extra \? extra\(r\) : null,/);
+});
+
+test('LBL-16: Get them too cut by a restart of the dashboard says so, and what to press again', async () => {
+  answer = offer;
+  jobGone = true;
+  const box = needsAfterGet('shop');
+  await settle();
+  const yes = buttons(box).find((b) => label(b) === 'Get them too');
+  await yes.listeners.click({ currentTarget: yes });
+  await settle();
+  jobGone = false;
+  const words = texts(box).join(' ');
+  assert.match(words, /The dashboard restarted while this was running, so it stopped\. Press Get them too again\./);
+  assert.doesNotMatch(words, /stopped without a result/);
+  assert.equal(yes.disabled, false, 'the press can be made again');
 });

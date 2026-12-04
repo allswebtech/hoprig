@@ -32,6 +32,9 @@ import { KINDS, allowedActs, itemId, publicItem } from './item.mjs';
 import { defaultActs, defaultSources } from './sources.mjs';
 import { ANSWERS, HOLD_MINUTES, NUDGE, decorate } from './decide-table.mjs';
 import { asksAdapter } from './decide-asks.mjs';
+import { providerName } from './detect/util.mjs';
+import { CONTINUE_PROMPT } from '../hookrecord.mjs';
+import { paidTo } from './money.mjs';
 import { decider } from './decider.mjs';
 import { applyDecidePatch, cleanNote, heldBy, heldUntil, liftHold, mayEndFor, setHold } from './decide-store.mjs';
 import { elsewhereOf, endElsewhere, readElsewhere, setElsewhere } from './where-hold.mjs';
@@ -44,6 +47,9 @@ import { createActivityLog } from '../automation/store.mjs';
 const TAP_KEEP_MS = 60_000;
 const TIMELINE_SHOWN = 30;
 const TIMELINE_MAX_BYTES = 256 * 1024;
+// After a move of Tia's: how long the session may take to wait for input on the new provider before the continue sentence is
+// given up (as Auto mode's own follow-up, watcher.mjs PENDING_MAX_MS).
+const CARRY_MAX_MS = 3 * 60_000;
 const ROUND_MS = 20_000; // a round of the rules at most this often (the slow checks behind them run once a minute)
 
 // A line of Tia's says no path and no address: an act's error can name them, and the timeline is kept and shown. Every
@@ -209,6 +215,41 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
     return list();
   };
 
+  // A session Tia moved, owed the continue sentence once its coding tool waits for input on the new provider: session → {
+  // to, label, since, item, kind, subject, by }. Typed as Auto mode's move types it (watcher.mjs followUp), through the same
+  // door as the nudge (only while the coding tool is in front); not typed within CARRY_MAX_MS, or refused: one line says it
+  // waits for him. His own tap moves as the provider menu does, with nothing typed.
+  const owedContinue = new Map();
+  async function carryOn() {
+    const board = await cache.get();
+    for (const [name, o] of [...owedContinue]) {
+      const s = (board.sessions || []).find((x) => x.name === name);
+      const on = providerName(o.to, o.label);
+      const say = (ok, result, refused = false) => line.add({ at: new Date(now()).toISOString(), item: o.item, kind: o.kind, subject: o.subject, act: 'continue', ok, result, by: o.by, ...(refused ? { refused: true } : {}) });
+      const late = now() - o.since > CARRY_MAX_MS || now() < o.since;
+      // A provider billed by use: the sentence would start a turn paid per token, which the move's hold does not cover.
+      if (paidTo(o.to, (await accountsNow()) || {})) {
+        owedContinue.delete(name);
+        say(false, `moved to ${on}, which is billed by use, so Tia types nothing there: it waits for you to type continue`, true);
+      } else if (s && s.provider === o.to && s.state === 'waiting' && !late && session.nudge) {
+        owedContinue.delete(name);
+        const prompt = ((await accountsNow())?.autoSwitch?.prompt || '').trim() || CONTINUE_PROMPT;
+        try {
+          await session.nudge(name, prompt);
+          say(true, short(`typed "${prompt}" on ${on}, so the work goes on`));
+        } catch {
+          say(false, `moved to ${on}, but nothing could be typed there: it waits for you to type continue`);
+        }
+        cache.forget();
+      } else if (late || !session.nudge) {
+        // While the terminal starts again it is a plain shell for a moment (not on the board), or still shows the old
+        // run: only the time gives up, as Auto mode's own follow-up does.
+        owedContinue.delete(name);
+        say(false, `moved to ${on}, but nothing could be typed there: it waits for you to type continue`);
+      }
+    }
+  }
+
   // A tap in flight or just done, by item, act and the rev it was made on: the same tap again gets the same answer.
   const taps = new Map();
   // An entry later than now (the clock was set back) is old too: else it would answer for up to that long.
@@ -232,8 +273,11 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
       }
       case 'switch':
         if (!session.move) throw fail(409, 'moving a session is not possible here');
-        await session.move(t.session, t.to);
-        return { moved: t.to };
+        // `by` goes with the move ('tia' for a rule's or a decision's): Home says who moved it (server/deck.mjs movedBy).
+        await session.move(t.session, t.to, by);
+        // The line names the provider as the page does (its label); the record keeps the file name (TIAACTS-4).
+        // A move of Tia's (a rule's, a decision's) goes on with Auto mode's continue sentence (TIAACTS-2): carryOn below.
+        return { moved: t.to, label: (((await accountsNow())?.profiles || []).find((p) => p.name === t.to) || {}).label || null, ...(by === 'tia' ? { carry: true } : {}) };
       case 'stop':
         if (!session.stop) throw fail(409, 'stopping a session is not possible here');
         await session.stop(t.session);
@@ -322,6 +366,7 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
         cache.forget();
       }
       line.add({ at: new Date(now()).toISOString(), item: it.id, kind: it.kind, subject: it.subject, act: b.act, ok: true, result: short(describe(result)), ...extra(true) });
+      if (result?.carry) owedContinue.set(it.target.session, { to: it.target.to, label: result.label, since: now(), item: it.id, kind: it.kind, subject: it.subject, by: extra(true).by });
       return { ok: true, act: b.act, result, said: `${it.subject}: ${short(describe(result))}` };
     })();
     taps.set(key, entry);
@@ -381,7 +426,7 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
   });
   const rx = reflexes({ ctx, perform, fresh, peek: list, line, dir, now, accounts: accountsNow, projectOf, move: async (name, to) => {
     if (!session.move) throw fail(409, 'moving a session is not possible here');
-    await session.move(name, to);
+    await session.move(name, to); // only Undo moves here (reflex.mjs), on the owner's press: a move by hand, not Tia's
     cache.forget();
   } });
   rx.start();
@@ -399,6 +444,7 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
       lastRound = now();
       await rx.round().catch(() => {});
     }
+    if (owedContinue.size) await carryOn().catch(() => {});
     // "Tia decides": only while it is on, on every tick (a new rev must hold a few seconds, decider.mjs), and a call
     // only for an item whose rev is new. Off: not even the list is built for it. The look is started, not awaited: the
     // watcher waits for this listener before its next tick, and a model call takes seconds, so the limits,
@@ -578,6 +624,7 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
       ownerOnly(req, 'Use these as evidence');
       await ctx.readJson(req);
       const r = writeEvidence(now());
+      if (!r.lines) return { ...r, file: path.relative(stateDir(), r.file), said: 'Nothing to write: none of your corrections is about a skill, and the improvement loop improves skills only.' };
       return { ...r, file: path.relative(stateDir(), r.file), said: `${r.lines} correction${r.lines === 1 ? '' : 's'} of skills ${r.lines === 1 ? 'is' : 'are'} written as evidence for the improvement loop, into ${tilde(r.file)}. ${r.leftOut ? `${r.leftOut} about rules, decisions or roles ${r.leftOut === 1 ? 'is' : 'are'} left out: the loop improves skills only.` : ''} The improvement loop is not started: you start it yourself.`.replace(/ {2,}/g, ' ') };
     }],
     ['POST', /^\/api\/operator\/undo$/, async (req) => {
@@ -601,7 +648,7 @@ function describe(r) {
   if (!r || typeof r !== 'object') return 'done';
   if (r.href) return `opened ${r.href}`;
   if (r.hidden) return 'Not now: hidden until it changes';
-  if (r.moved) return `moved to ${r.moved}`;
+  if (r.moved) return `moved to ${providerName(r.moved, r.label)}`;
   if (r.stopped) return 'stopped';
   if (r.ended) return 'ended';
   if (r.did) return [].concat(r.did).join('; ') || 'done';

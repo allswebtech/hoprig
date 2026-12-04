@@ -111,15 +111,12 @@ test('the diff: the longest common lines, hunks with old and new numbers, contex
   assert.match(texts(byClass(long, 'chat-showall')[0]).join(''), /Show all 300 lines/);
 });
 
-test('agents: the strip counts what runs, a task line names its model and effort, a workflow its phases', () => {
+test('agents: a task line names its model and effort, a workflow its phases', () => {
   const tasks = [
     { taskId: 'a', type: 'agent', status: 'running', title: 'Find tests', now: 'Reading src', model: 'sonnet', effort: 'low', usage: { tools: 3, tokens: 12_300, ms: 41_000 } },
     { taskId: 'b', type: 'shell', status: 'running', background: true, title: 'npm test' },
     { taskId: 'c', type: 'agent', status: 'completed', title: 'done one', summary: 'its whole report …' },
   ];
-  assert.equal(Ag.taskCounts(tasks), '2 background tasks · 1 agent · 1 shell');
-  assert.equal(Ag.taskCounts([tasks[2]]), '');
-  assert.equal(Ag.taskCounts([tasks[1]]), '1 background task · 1 shell');
   assert.equal(Ag.taskLine(tasks[0]), 'running · Reading src · Sonnet · effort low · 3 tools · 12k tokens · 41 s');
   assert.equal(Ag.taskLine(tasks[2]), 'done', 'an ended task does not repeat its report');
   const wf = Ag.workflowView({ phases: [{ index: 0, title: 'Ask' }], agents: [{ phase: 0, label: 'one', state: 'done', model: 'claude-sonnet-5-5', tokens: 6500 }, { phase: 3, label: 'stray', state: 'running' }] });
@@ -132,7 +129,8 @@ test('the limit card: its actions are a list, so another part adds one line; non
   const v = { limit: { text: 'You\'ve hit your usage limit' }, profile: { label: 'Max' }, limits: { five_hour: { status: 'rejected', resetsAt: Date.now() + 2 * 3600_000 } } };
   let moved = 0;
   const card = L.limitCard(v, { moveProvider: () => moved++ });
-  assert.match(texts(card).join(''), /Max cannot answer now: You've hit your usage limit It is free again in (1 h 59|2 h 0) min\./);
+  assert.match(texts(byClass(card, 'chat-limit-say')[0]).join(''), /^Max has reached its usage limit, so it cannot answer now\. It is free again in (1 h 59|2 h 0) min\.$/);
+  assert.match(texts(byClass(card, 'adv')[0]).join(''), /You've hit your usage limit/, 'the tool\'s own words under Details');
   assert.deepEqual(byClass(card, 'btn').map((b) => texts(b).join('')), ['Move to another provider']);
   byClass(card, 'btn')[0].listeners.click();
   assert.equal(moved, 1);
@@ -150,7 +148,7 @@ test('the limit card: its actions are a list, so another part adds one line; non
 test('the limit card says when every provider of the order is at its limit, in one plain line', () => {
   const every = 'Every provider in the order is at its limit. Max is free again at 14:00.';
   const v = { limit: { text: 'You\'ve hit your usage limit', every }, profile: { label: 'Max' } };
-  assert.match(texts(L.limitCard(v, { moveProvider() {} })).join(''), /Max cannot answer now: You've hit your usage limit Every provider in the order is at its limit\. Max is free again at 14:00\./);
+  assert.match(texts(L.limitCard(v, { moveProvider() {} })).join(''), /Max has reached its usage limit, so it cannot answer now\. Every provider in the order is at its limit\. Max is free again at 14:00\./);
   assert.doesNotMatch(texts(L.limitCard({ ...v, limit: { text: 'You\'ve hit your usage limit' } }, { moveProvider() {} })).join(''), /Every provider/);
 });
 

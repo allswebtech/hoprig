@@ -95,3 +95,13 @@ test('the page: the row has no Works with line for a Claude-only provider; Refre
   assert.match(src, /label: 'Sign in with another account'/);
   assert.match(fs.readFileSync('web/claudeaccount.js', 'utf8'), /The key itself is not cancelled at Claude\./);
 });
+
+test('PROVIDERS-21 and 26: a provider whose gateway cannot answer is in Cannot be used and is not counted as can work', () => {
+  const via = (o) => ({ kind: 'api', viaGateway: { id: 'trouteai', title: 'TRouteAI' }, ...o });
+  assert.deepEqual(profileState(via({ gatewayNeeds: 'account' })), { key: 'unusable', text: 'Needs an account in TRouteAI' });
+  assert.deepEqual(profileState(via({ gatewayNeeds: 'install' })), { key: 'unusable', text: 'TRouteAI is not installed' });
+  assert.equal(W.groupOf(via({ gatewayNeeds: 'account' })), 'cannot');
+  const groups = W.groupRows([via({ gatewayNeeds: 'account' }), via({ name: 'b' })]);
+  assert.equal(W.summaryLine(groups), '1 can work');
+  assert.deepEqual(profileState(via({})), { key: 'free', text: 'Available' });
+});

@@ -86,7 +86,8 @@ test('no subscription and no provider she may use: none, and readiness says wher
 
 test('his own choice wins: a provider, or Auto mode chosen on purpose, is kept as it is', () => {
   const now = Date.now();
-  assert.equal(resolveTia({ runsOn: 'api' }, acc([api, sub('one')])).runsOn, 'api');
+  // A provider he chose counts while it is ticked under "Providers she may use" (TIA-5).
+  assert.equal(resolveTia({ accounts: ['api', 'one', 'auto'], runsOn: 'api' }, acc([api, sub('one')])).runsOn, 'api');
   assert.equal(resolveTia({ runsOn: 'auto' }, acc([api, sub('one')])).runsOn, 'auto');
   const limited = acc([sub('one', { limited: { until: now + HOUR } }), sub('two')]);
   assert.equal(resolveTia({ runsOn: 'one' }, limited).runsOn, 'one', 'his choice is not moved by Automatic');

@@ -22,6 +22,8 @@
 /* TRouteAI's own page (#/providers/trouteai): a single column, phone first; wide screens keep the same order. */
 .tr-page { display: grid; gap: 14px; max-width: 720px; }
 .tr-status { display: grid; gap: 4px; }
+.tr-setup { display: grid; gap: 8px; }
+.tr-or { margin: 12px 0 0; }
 .tr-state { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tr-state-text { font-weight: 600; margin: 0; }
 .tr-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted, #888); flex: none; }

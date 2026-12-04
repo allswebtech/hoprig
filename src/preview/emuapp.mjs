@@ -13,10 +13,9 @@
 //   await a.stop(dir)                 -> the app's tab ends and the emulator is asked to end, side by side (the emulator
 //                                        saves the phone's state and ends behind it: emulator.mjs)
 import fs from 'node:fs';
-import os from 'node:os';
 import { showWords } from '../ship/project.mjs';
 import { buildEnv, foundJavaHome, javaEnv, progressLine } from './apk.mjs';
-import { dropTemp, endGroup, endOf, freeName, idOf, launchLine, ownTemp } from './runner.mjs';
+import { dropTemp, endGroup, endOf, freeName, homeAsTilde, homes, idOf, launchLine, ownTemp, PROMPT } from './runner.mjs';
 import { OWN_AVD } from './emulator.mjs';
 import { which } from '../setup/system.mjs';
 
@@ -37,7 +36,6 @@ const plain = (l) => String(l).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim();
 const SHOWN = 12;
 const CAUSE = /What went wrong|\berror|exception|JAVA_HOME|FAILURE/i;
 const CAUSE_MORE = 3;
-const PROMPT = /^[\w.-]+@[\w.-]+:.*[$#%>]$/;
 const NOTICE_FROM = /uses Google Analytics to report usage/;
 const NOTICE_TO = /policies\.google\.com\/privacy|Privacy Policy/;
 const NOTICE_MAX = 25;
@@ -47,25 +45,8 @@ const DEVICE_LOG = /^[VDIWEFA]\/[^(\n]{1,100}\(\s*\d+\):/;
 /** The building line: the tool's own build progress (apk.mjs progressLine), never a line of the device's log. */
 export const buildLine = (lines) => progressLine(lines.filter((l) => !DEVICE_LOG.test(plain(l))));
 
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** The home folders a line may name: this process's (HOME) and the user's own as the system names it (a dashboard
- *  started with a HOME of its own still runs tools from there). */
-const homes = () => {
-  let own = null;
-  try {
-    own = os.userInfo().homedir;
-  } catch { /* no entry for this user */ }
-  return [...new Set([os.homedir(), own].filter(Boolean))];
-};
-/** `l` with each home folder of `home` (one path or a list) written as ~ (only where it is the whole folder name). */
-export function homeAsTilde(l, home = homes()) {
-  // The longest first, so that a home inside another is cut whole; / alone is never cut.
-  for (const one of [home].flat().filter((x) => x && x !== '/').map((x) => x.replace(/\/+$/, '')).sort((a, b) => b.length - a.length)) {
-    // The folder ends there: a /, a space, a quote or a sign after it, or the end of the line (/home/ab is not /home/abc).
-    l = l.replace(new RegExp(`${escapeRe(one)}(?=$|[/\\s'"\`:;,)}>\\]])`, 'g'), '~');
-  }
-  return l;
-}
+// The home folder as ~ is the runner's (one rule for a preview's tail and the emulator's lines).
+export { homeAsTilde };
 
 /** The lines of a failed run's output to show, at most `max`: the cause first, then the last lines; the home folder as ~. */
 export function failLines(raw, max = SHOWN, home = homes()) {

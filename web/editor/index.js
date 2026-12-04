@@ -82,7 +82,7 @@ function viewLanding({ frame }) {
     ...(WINDOW && recent.length ? { primary: { label: 'Open Files', icon: 'folder', onclick: () => openApp('files', '#/desktop/files') } } : {}),
     body: [
       recent.length
-        ? panel({ icon: 'clock', title: 'Opened lately', desc: 'In this browser.' }, h('div.rows', recent.map((r) => listRow({ href: codeHash(r.dir), icon: 'code', title: folderName(r.dir), sub: tildePath(r.dir) }))))
+        ? panel({ icon: 'clock', title: 'Opened lately', desc: 'On this device.' }, h('div.rows', recent.map((r) => listRow({ href: codeHash(r.dir), icon: 'code', title: folderName(r.dir), sub: tildePath(r.dir) }))))
         : WINDOW ? emptyState('code', 'No folder is open yet.', fromFiles())
           : emptyState('code', 'No folder is open yet.', h('a.btn.primary', { href: link('#/workspace') }, 'Go to Workspace')),
     ],
@@ -138,7 +138,7 @@ registerSessionAction({
 
 // ---------- Settings → Appearance → Code editor (per browser) ----------
 
-/** The card "Code editor" of Settings → Appearance: text size, tab width and long lines, kept in this browser. */
+/** The card "Code editor" of Settings → Appearance: text size, tab width and long lines, kept on this device. */
 export function editorPanel() {
   const p = editorPrefs();
   const marks = { font: savedMark(), tab: savedMark() };
@@ -158,7 +158,7 @@ export function editorPanel() {
     marks.tab.show();
   } }, h('span', String(n)))));
   paintTabs();
-  return panel({ id: 'code-editor', icon: 'code', title: 'Code editor', desc: ['Saved in this browser only. The colours follow the page\'s light or dark theme (', h('a', { href: link('#/settings/appearance?show=page-theme') }, 'Settings → Appearance'), ').'] },
+  return panel({ id: 'code-editor', icon: 'code', title: 'Code editor', desc: ['Saved on this device only. The colours follow the page\'s light or dark theme (Page colours, at the top of this page).'] },
     h('div.fieldrow', h('span.field-label', 'Text size', marks.font),
       h('div.stepper-inline', btn('icon secondary', { icon: 'minus', title: 'Smaller', onclick: () => step(-1) }), size, btn('icon secondary', { icon: 'plus', title: 'Larger', onclick: () => step(1) }))),
     h('div.fieldrow', h('span.field-label', 'Tab width', marks.tab), tabs, h('span.hint', 'Spaces for one Tab or an indent. A project\'s own .editorconfig is not read.')),

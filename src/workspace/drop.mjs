@@ -271,7 +271,9 @@ async function dropLocked(t, res, { ctx, mode, ask, run, ui, onStep, share, chec
   if (b) return { ...res, refusals: [{ repo: t.ref, what: `${leavesWords(b)}: drop does not follow it`, command: b.what === LEAVES ? myLinkCommand(b.path) : '' }] };
   if (!t.member) {
     const url = isGitRepo(t.folder) ? remoteOf(t.folder) : null;
-    if (!url || !t.entry.url || !sameUrl(url, t.entry.url)) return { ...res, refusals: [{ repo: t.ref, what: `its folder is ${url ? `a clone of another repository than the map's (${t.entry.url || 'none'})` : 'no clone of the map\'s repository'}, so hoprig get would not bring it back: nothing is dropped`, command: '' }] };
+    // A folder with no git server (a project made by New project and never uploaded) is only here: said so, with what to do.
+    if (!url) return { ...res, refusals: [{ repo: t.ref, what: 'it has no git server yet, so it is only on this computer and could not be got back: put it on a git server first, then drop it', command: '' }] };
+    if (!t.entry.url || !sameUrl(url, t.entry.url)) return { ...res, refusals: [{ repo: t.ref, what: `its folder is a clone of another repository than the map's (${t.entry.url || 'none'}), so hoprig get would not bring it back: nothing is dropped`, command: '' }] };
   }
   // Another project on this computer names it as a need (its project.json, direct needs only: workspace/needs.mjs).
   // Said in every mode; a drop asks this first, before any fetch or other question; without a terminal it is refused.
@@ -462,6 +464,8 @@ async function dropLocked(t, res, { ctx, mode, ask, run, ui, onStep, share, chec
   }
   delete res.pending;
   if (!notDeleted.length) res.did.push(`removed ${again.tops.map((x) => repoLabel(x, ctx)).join(', ')}`);
+  // Not in step lists what is on this computer only: the project's rows go with it.
+  (await import('./instep.mjs')).forgetProject(t.ref);
   if (share) res.shared = await share();
   if (notDeleted.length) return { ...res, ok: false, result: 'left over', refusals: notDeleted };
   return { ...res, ok: true, result: 'dropped', refusals: [] };

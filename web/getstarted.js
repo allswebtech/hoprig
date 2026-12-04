@@ -219,12 +219,14 @@ export async function runAction(a, after) {
 export function getStartedCard(onb, opts = {}) {
   const p = planGetStarted(onb, { dismissed: opts.dismissed });
   if (p.mode === 'hidden') return null;
+  // Later: one number, the steps still open, on the button and over the list.
+  const laterOpen = p.later.filter((s) => !s.done).length;
   const close = h('button.btn.icon.ghost.small', { type: 'button', title: 'Close Get started', 'aria-label': 'Close Get started', onclick: opts.onDismiss }, icon('x', { size: 16 }));
   if (p.mode === 'collapsed' && !opts.expanded) {
     return h('section.getstarted.collapsed', { 'aria-label': 'Get started' },
       h('span.gs-tick', icon('check', { size: 16 })),
       h('span.gs-line', h('strong', 'Set up'), ` · all ${p.total} done`),
-      p.later.length ? h('button.btn.small.ghost', { type: 'button', onclick: opts.onToggle }, `Later (${p.later.filter((s) => !s.done).length})`) : null,
+      p.later.length ? h('button.btn.small.ghost', { type: 'button', onclick: opts.onToggle }, laterOpen ? `Later (${laterOpen})` : 'Later') : null,
       close);
   }
   const step = (s) => {
@@ -258,7 +260,7 @@ export function getStartedCard(onb, opts = {}) {
     h('ol.gs-steps', p.steps.map(step)),
     p.later.length
       ? h('details.gs-later', { open: p.mode === 'collapsed' },
-        h('summary', `Later · ${p.later.length} optional`),
+        h('summary', laterOpen ? `Later · ${laterOpen} to do` : 'Later · all done'),
         h('ol.gs-steps', p.later.map(step)))
       : null,
     p.mode === 'open' && p.done > 0 ? h('button.gs-more', { type: 'button', onclick: opts.onToggle }, 'Show less') : null);
@@ -291,6 +293,7 @@ export function getStartedArea({ firstRun = () => false, onChange = () => {} } =
           try {
             await api('~/api/settings', { server: { getStartedDismissed: true } });
             await store.refresh();
+            toast('Closed. At the foot of the Settings list, Show Get started again brings it back.', { ms: 8000, action: { label: 'Open Settings', run: () => (location.hash = link('#/settings')) } });
           } catch (e) {
             toast(e, { kind: 'error' });
           }

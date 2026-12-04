@@ -240,6 +240,7 @@ export async function restoreWorkspace(spec, { ui, dryRun = false, dir = workspa
       throw fail(502, `the brain could not be cloned: ${gitReason(lines) || 'git failed'}`);
     }
     if (dryRun) mapDir = tmp;
+    else ui.line('ok', 'ai_brain: cloned'); // its ✓ like every other clone's
   }
   try {
     const m = readMap(mapDir);

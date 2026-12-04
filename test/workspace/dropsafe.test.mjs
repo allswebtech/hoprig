@@ -111,7 +111,7 @@ test('a private folder the project tracks: clean, it is not listed; changed, it 
   const chk = await dropOn(A, ['shop', '--check']);
   assert.equal(chk.code, 1, chk.text);
   assert.match(chk.text, /Private folders Hoprig does not look into: whatever in them is not committed and pushed is lost with the project:\n\s+projects\/shop\/code\/shop-api\/no-ai\/ {2}private folder, not in git/);
-  assert.doesNotMatch(chk.text, /Files git ignores/, 'it is not called ignored');
+  assert.doesNotMatch(chk.text, /Files on no git server/, 'a private folder is not called a file');
   const ok = await dropOn(A, ['shop'], { answers: owner('shop', '2') });
   assert.equal(ok.code, 0, ok.text);
 });

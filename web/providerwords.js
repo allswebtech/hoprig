@@ -35,7 +35,8 @@ export const newestFigure = (accounts) => accounts.reduce((m, a) => (a.usage && 
 /** "Limits read 12 min ago" (this computer, after a Refresh or from the newest figure), or the plain fallback. */
 export function readLine(here, readAt, accounts) {
   const at = readAt || newestFigure(accounts);
-  if (!at) return here ? 'Refresh asks each subscription one small question and uses a very small part of its limit' : '';
+  // Only where Refresh asks something: a computer with keys alone has no limit it reads.
+  if (!at) return here && (accounts || []).some(askedByRefresh) ? 'Refresh asks each subscription one small question and uses a very small part of its limit' : '';
   return `${here ? 'Limits read' : 'Limits as of'} ${ago(at)}`;
 }
 

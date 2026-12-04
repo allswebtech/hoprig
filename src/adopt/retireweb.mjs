@@ -9,11 +9,13 @@
 //                            retireProject then reads everything again, removes nothing when it is not what the sheet
 //                            showed, when the original changed or when the copy lacks anything
 import crypto from 'node:crypto';
-import { LEFT_HEAD, leftWords, refusalWords, retireLines, retirePlan, retireProject } from './retire.mjs';
+import { LEFT_HEAD, SHARED_WORDS, changedWords, leftWords, refusalWords, retireLines, retirePlan, retireProject } from './retire.mjs';
 
 export const TICKET_MS = 10 * 60_000;
 export const NO_UNDO = 'There is no undo: nothing can bring these folders back from Hoprig. The copy in your workspace stays as it is.';
 export const STALE = 'This changed since you looked: look again.';
+/** The page's refusal for an original that changed since its copy: which file, and the two ways on (no terminal). */
+export const changedRefusal = (r) => `${r.plan.from} changed since it was copied: ${changedWords(r)}. So its copy may not hold everything, and nothing is removed. Arrange it again to make a new copy that holds the change (under another name: the first copy stays as it is), or keep the old folder as it is.`;
 const TICKET_RE = /^[0-9a-f]{64}$/;
 
 /** What the sheet showed, as one id: the original's fingerprint as retire reads it, and what goes and what stays. */
@@ -36,8 +38,10 @@ export function pageRetire({ projects, tilde: tildeOf = (s) => s, now = () => Da
   async function check(name) {
     const r = await retirePlan(name, { projects: projects() });
     const no = refusalWords(name, r);
+    // The one refusal the page can lead on from: the original changed (Arrange again, or keep it).
+    const changed = !!no && no === refusalWords(name, { changed: r.changed, changedFile: r.changedFile, plan: r.plan });
     const out = {
-      name, refusal: no ? tilde(no) : null, undo: NO_UNDO,
+      name, refusal: no ? tilde(changed ? changedRefusal(r) : no) : null, changed, undo: NO_UNDO, shared: SHARED_WORDS,
       lines: no ? [] : retireLines(r).map(tilde),
       go: r.go.map((g) => ({ path: tilde(g), keeps: (r.keep[g] || []).length })),
       stay: r.stay.map((s) => ({ path: tilde(s.path), why: s.why })),

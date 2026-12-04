@@ -145,7 +145,7 @@ test('the limit rule: continues the session on the item\'s next provider, writes
   // The old provider is still at its limit: Undo is refused in plain words.
   r.accounts.profiles[0].limited = { until: NOW + 3 * 3600_000 };
   // In words that need no time zone, and that read the same when the page puts a capital first.
-  await assert.rejects(r.call('POST', '/api/operator/undo', { id: l.undo }), (e) => e.status === 409 && e.message === 'the old provider plan-a is still at its limit for about 3 h more: Undo can move the session back after that');
+  await assert.rejects(r.call('POST', '/api/operator/undo', { id: l.undo }), (e) => e.status === 409 && e.message === 'plan-a is still at its limit for about 3 h: Undo can move the session back after that.');
   r.accounts.profiles[0].limited = null;
   const u = await r.call('POST', '/api/operator/undo', { id: l.undo });
   assert.equal(u.said, 'session alpha: moved back to plan-a');
@@ -165,7 +165,7 @@ test('Undo of a session that ended is refused in plain words; a restart and an e
   assert.equal(end.undo, undefined);
   assert.equal(end.noUndo, 'An ended process cannot be undone.');
   r.world.sessions = [{ name: 'alpha', state: 'ended', provider: 'plan-b', asks: [], agents: [] }];
-  await assert.rejects(r.call('POST', '/api/operator/undo', { id: move.undo }), (e) => e.status === 409 && /session alpha ended/.test(e.message));
+  await assert.rejects(r.call('POST', '/api/operator/undo', { id: move.undo }), (e) => e.status === 409 && /Session alpha ended/.test(e.message));
   await assert.rejects(r.call('POST', '/api/operator/undo', { id: 'zz' }), (e) => e.status === 400);
 });
 

@@ -23,14 +23,18 @@
 //                    GET  /api/machines/<name>/health        its health (health.mjs) through this hub's link, or since when it is not reached
 //                    POST /api/machines/<name>/forward { gateway, confirm }, …/forward/stop, GET …/forward
 //                                                            "Open its page": a forward on this computer's other loopback address to that gateway (forward.mjs)
-//                    POST /api/machines/ssh                  add by SSH: { target, name?, label? }
+//                    POST /api/machines/ssh                  add by SSH: { target, name?, label?, print? } (print, or hostKey:
+//                                                            { now }: a print the owner compared, the owner's page only); an
+//                                                            unknown or changed host key answers 422 with print and
+//                                                            hostKey: { target, now, kept }
 //                    POST /api/machines/url                  add by address + code: { url, code, name?, label? }
 //                    POST /api/machines/ssh/key              add by SSH with a key file, step 1: { host, user, port, key, name?, label? }
 //                                                            → { pending, name, target, print } (nothing logs in yet)
 //                    POST /api/machines/ssh/key/confirm      step 2: { pending, print, confirm: <name> } → as /api/machines/ssh
 //                    POST /api/machines/ssh/key/install      install there with that key: { pending, confirm: <name> }
 //                                                            (the three: the owner's own page only, never Tia's door)
-//                    GET  /api/machines/<name>/hostkey       a computer added with a key file: { kept, now, same } prints
+//                    GET  /api/machines/<name>/hostkey       a computer reached by SSH: { kept, now, same } prints (known: true
+//                                                            for one added by a name ssh knows: ssh's own known-hosts)
 //                    POST /api/machines/<name>/hostkey { print, confirm: <name> }   keep the key it shows now (the owner's page only)
 //                    POST /api/machines/install              install hoprig there over SSH: { target, confirm: <target> }
 //                                                            (a root login: 409 root-login, unless stayRoot: { sentence })
@@ -56,6 +60,7 @@ import { OWNER_PAGE_HEADER, SELF_HEADER, errorBody, relayHttp, relayUpgrade, rej
 import { SCREEN_PATH } from '../preview/screenwire.mjs';
 import { getMachine } from './store.mjs';
 import { keyAdder } from './keyadd.mjs';
+import { installId } from '../server/installid.mjs';
 import { Forwards, fromThisComputer } from './forward.mjs';
 import { sshExtraOf } from './keys.mjs';
 import { createHubMove } from './movehub.mjs';
@@ -153,16 +158,17 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
   // This hub's own certificate, for the join line: Caddy's authority as the link routes hand it out.
   // `certOf` (the demo, tests): a stand-in for what this hub's certificate is, without looking at a real one.
   const certOf = certStandIn || ((base) => hubCertificate(base, { root: () => links.authorityPem() }));
-  const hub = typeof hubOpt.probe === 'function' ? hubOpt : createHub({ ...hubOpt, onRemove: (m) => m.via === 'link' && links.drop(m.linkId), linkEncrypted: (id) => links.encrypted(id) });
+  const hub = typeof hubOpt.probe === 'function' ? hubOpt : createHub({ ownCert: async () => (reachable().url ? certOf(reachable().url) : null), ...hubOpt, onRemove: (m) => m.via === 'link' && links.drop(m.linkId), linkEncrypted: (id) => links.encrypted(id) });
   const joinSsh = joinOpt.ssh || hubOpt.ssh || {};
   const joins = new JoinKeeper({ ssh: joinSsh, ...joinOpt });
-  const info = async () => ({ ...machineInfo(), claude: await claudeVersion() });
+  // id: this install's id (src/server/installid.mjs), so a hub tells one dashboard reached two ways (hub.mjs idOf).
+  const info = async () => ({ ...machineInfo(), id: installId(), claude: await claudeVersion() });
   // "Open its page" of a gateway on another computer: a forward on this computer's 127.0.0.1 (forward.mjs).
   const sshOf = hubOpt.ssh || {};
   const forwards = hubOpt.forwards || new Forwards({ ssh: Object.fromEntries(Object.entries({ sshBin: sshOf.sshBin, spawnImpl: sshOf.spawnImpl, env: sshOf.env }).filter(([, v]) => v !== undefined)), extraOf: sshExtraOf });
   // The move to an ordinary user on a computer this hub reaches by SSH (movehub.mjs).
   const hubMove = hubOpt.move || createHubMove({ ssh: { env: sshOf.env, spawnImpl: sshOf.spawnImpl, sshBin: sshOf.sshBin }, extraOf: sshExtraOf, onSwitched: (name) => hub.tunnels?.close?.(name) });
-  const keys = keyAdder({ addBySsh: (o) => hub.addBySsh(o), ssh: { env: (hubOpt.ssh || {}).env, spawnImpl: (hubOpt.ssh || {}).spawnImpl, keyscanBin: (hubOpt.ssh || {}).keyscanBin } });
+  const keys = keyAdder({ addBySsh: (o) => hub.addBySsh(o), ssh: { env: (hubOpt.ssh || {}).env, spawnImpl: (hubOpt.ssh || {}).spawnImpl, sshBin: (hubOpt.ssh || {}).sshBin, keyscanBin: (hubOpt.ssh || {}).keyscanBin } });
   /** A change to a computer carries the name its confirmation showed: { confirm: <that computer> }, else a 400. */
   const confirmed = (b, name) => {
     if (typeof name !== 'string' || !name || b.confirm !== name) throw new HubError(400, `confirm it for that computer: send confirm with its name (${typeof name === 'string' ? name.slice(0, 64) : ''})`, { code: 'confirm' });
@@ -248,8 +254,15 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
     }],
     ['POST', /^\/api\/machines\/ssh$/, async (req) => {
       const b = await readJson(req);
-      // A key and its options come only through the key routes below.
-      return hub.addBySsh({ target: b.target, name: b.name, label: b.label });
+      // A key and its options come only through the key routes below. A host key the owner compared and chose on the
+      // page (hostKey: { now }, or print: <it>, as the page sends it) is kept in ssh's own known-hosts: his own page
+      // only, never Tia's door.
+      const chosen = b.print !== undefined ? { now: b.print } : b.hostKey;
+      if (chosen !== undefined) {
+        ownPage(req);
+        if (!chosen || typeof chosen.now !== 'string') throw new HubError(400, 'send the print the page showed', { code: 'print' });
+      }
+      return hub.addBySsh({ target: b.target, name: b.name, label: b.label, ...(chosen !== undefined ? { hostKey: { now: chosen.now } } : {}) });
     }],
     ['POST', /^\/api\/machines\/ssh\/key$/, async (req) => {
       ownPage(req);
@@ -320,7 +333,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
         Object.assign(b, { url: p.url, code: p.code, fingerprint: p.fingerprint });
       }
       const h = b.url !== undefined
-        ? await joinByAddress(b.url, b.code, { keeper: joins, insecure: b.insecure === true, fingerprint: typeof b.fingerprint === 'string' && b.fingerprint.trim() ? b.fingerprint.trim() : null })
+        ? await joinByAddress(b.url, b.code, { keeper: joins, insecure: b.insecure === true, onPage: true, fingerprint: typeof b.fingerprint === 'string' && b.fingerprint.trim() ? b.fingerprint.trim() : null })
         : await joinHub(b.target, { keeper: joins, ssh: joinSsh });
       return { joined: publicJoined(h, joins.status(h.id)), replaced: h.replaced === true };
     }],
@@ -340,7 +353,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       // the address does not answer yet (a new one can take a moment), never that a fingerprint is needed.
       if ((via === 'temporary' || via === 'custom') && cert && cert.kind !== 'own') note = cert.kind === 'unknown' ? 'This address did not answer here yet; a new one can take a minute. If linking fails, show a new line in a minute.' : null;
       const pin = cert && cert.kind === 'own' ? cert.pin : null;
-      return { ...c, url: cert ? base : null, via: cert ? via : null, certificate: cert ? cert.kind : null, fingerprint: pin, command: line, line: cert ? joinLine(base, c.code, pin) : null, note };
+      return { ...c, url: cert ? base : null, via: cert ? via : null, certificate: cert ? cert.kind : null, fingerprint: pin, command: line, line: cert ? joinLine(base, c.code, pin) : null, note, why: cert && cert.kind === 'unknown' ? cert.why : null };
     }],
     ['GET', /^\/api\/links\/code$/, async (req, m, q) => {
       const st = linkCodeStatus(String(q.get('id') || ''));
@@ -487,7 +500,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
         if (status === 500) console.error(`${req.method} ${p}: ${e.message}`);
         if (!res.headersSent) {
           const extra = {};
-          for (const k of ['code', 'installCommand', 'canInstall', 'pending']) if (e[k] !== undefined) extra[k] = e[k];
+          for (const k of ['code', 'installCommand', 'canInstall', 'pending', 'hostKey', 'print']) if (e[k] !== undefined) extra[k] = e[k];
           send(res, status, { error: e.message || 'server error', ...extra });
         } else res.end();
         return true;

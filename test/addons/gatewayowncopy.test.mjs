@@ -107,7 +107,7 @@ test.after(async () => {
 
 test('the shipped gateway names the version Install puts into Hoprig\'s own folder, and no defined one can', () => {
   assert.equal(SHIPPED[0].own.pin, GATEWAY_PIN);
-  assert.equal(GATEWAY_PIN, '1.1.2');
+  assert.equal(GATEWAY_PIN, '1.1.5');
 });
 
 test('an own copy older than the pin is not changed by itself: status says a newer one is there, and nothing is run', { skip }, async () => {

@@ -36,7 +36,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../config.mjs';
 import { loginSeen } from '../routerstate.mjs';
-import { stateDir } from '../paths.mjs';
 import { uniqueName } from '../server/validate.mjs';
 
 const CACHE_MS = 60_000;
@@ -56,15 +55,6 @@ async function installClaude({ onLine }) {
   const r = await cc.claudeInstall({ onLine });
   if (r.ok) (await import('../menu.mjs')).ensureFirstProfile();
   return r;
-}
-
-/** Live browser sessions of the dashboard (a count; the file holds only hashes and expiry times). */
-export function browserSessions(file = path.join(stateDir(), 'web-sessions.json'), now = Date.now()) {
-  try {
-    return Object.values(JSON.parse(fs.readFileSync(file, 'utf8'))).filter((s) => s && s.expires > now).length;
-  } catch {
-    return 0;
-  }
 }
 
 const real = {
@@ -88,7 +78,6 @@ const real = {
   skills: async () => (await import('../skillhub/hub.mjs')).installed({}).skills.map((s) => s.name),
   profiles: async () => (await import('../profiles.mjs')).listProfiles(),
   machines: async () => (await import('../machines/store.mjs')).loadMachines(),
-  sessions: async () => browserSessions(),
 };
 
 /** The steps, from facts. Pure, so each step's done/not-done can be tested. */
@@ -126,9 +115,10 @@ export function onboardingSteps(f) {
     },
     // The phone before the skills: it is the step a newcomer came for, and Skills is the one he understands least.
     {
-      id: 'phone', title: 'Your phone signed in', optional: true, done: f.sessions >= 2,
-      detail: f.sessions >= 2 ? `${f.sessions} browsers signed in` : 'scan a code with the phone: no password to type',
-      action: f.sessions >= 2 ? null : page('settings/signin-device'),
+      // Done when Settings → Phones lists a phone, in its words; a browser sign-in is not a phone.
+      id: 'phone', title: 'Your phone signed in', optional: true, done: f.phones > 0,
+      detail: f.phones > 0 ? `${f.phones} phone${f.phones === 1 ? '' : 's'} signed in` : 'scan a code with the phone: no password to type',
+      action: f.phones > 0 ? null : page('settings/signin-device'),
     },
     {
       id: 'skills', title: 'Skills', optional: true, done: f.skills.length > 0,
@@ -150,7 +140,9 @@ export function onboardingSteps(f) {
 
 /** The server feature. `opts.facts` replaces the fact sources (tests), `opts.loginSeen` the last sign-in check; `opts.now` the clock. */
 export function onboardingFeature(sctx, opts = {}) {
-  const src = { ...real, ...(opts.facts || {}) };
+  // The phones: the list of Settings → Phones (the device keys of the current password, devicesfeature.mjs).
+  const phones = async () => (sctx.devices ? sctx.devices.list(sctx.deviceTag ? sctx.deviceTag() : '').length : 0);
+  const src = { ...real, phones, ...(opts.facts || {}) };
   const now = opts.now || Date.now;
   let slow = null; // { at, claude, tools }
   const job = { running: false, lines: [], result: null };
@@ -168,10 +160,10 @@ export function onboardingFeature(sctx, opts = {}) {
     const seen = (opts.loginSeen || loginSeen)();
     if (seen && seen.at > slow.at && typeof seen.loggedIn === 'boolean') slow = { ...slow, claude: { ...slow.claude, loggedIn: seen.loggedIn } };
     const safe = (fn, d) => fn().catch(() => d);
-    const [rules, projects, skills, profiles, machines, sessions] = await Promise.all([
-      safe(src.rules, {}), safe(src.projects, []), safe(src.skills, []), safe(src.profiles, []), safe(src.machines, []), safe(src.sessions, 0),
+    const [rules, projects, skills, profiles, machines, phones] = await Promise.all([
+      safe(src.rules, {}), safe(src.projects, []), safe(src.skills, []), safe(src.profiles, []), safe(src.machines, []), safe(src.phones, 0),
     ]);
-    return { claude: slow.claude, tools: slow.tools, rules, projects, skills, profiles, machines, sessions, checkedAt: slow.at };
+    return { claude: slow.claude, tools: slow.tools, rules, projects, skills, profiles, machines, phones, checkedAt: slow.at };
   }
 
   const routes = [

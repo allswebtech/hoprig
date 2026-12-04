@@ -359,3 +359,17 @@ test('the project switch holds acts for a live held session with no mark, and na
   R.removeRun(held.file);
   R.removeRun(bare.file);
 });
+
+test('HANDSOFF-6: a folder outside the folders Hoprig may open says where to change them; a missing one says it is not there', OFFERED, async () => {
+  saveConfig({ handsOff: { offered: true } });
+  try {
+    const out = await call('POST', '/api/handsoff/project', { dir: '/', on: false });
+    assert.deepEqual([out.status, out.json.error], [400, 'This folder is outside the folders Hoprig may open (Settings → Security and sign-in). Pick a project inside them, or add its folder there.']);
+    const gone = path.join(box.home, 'no-such-project');
+    const miss = await call('POST', '/api/handsoff/project', { dir: gone, on: false });
+    assert.deepEqual([miss.status, miss.json.error], [400, `There is no folder at ${gone}.`]);
+    assert.doesNotMatch(JSON.stringify([out.json, miss.json]), /allowed roots/);
+  } finally {
+    saveConfig({ handsOff: {} });
+  }
+});

@@ -89,8 +89,8 @@ test('computer A: the map lists the brain, a project with its code repositories,
 test('addresses: a token never gets into the map; a map from a repository is checked strictly', () => {
   assert.equal(M.mapUrl(`https://alex:${TOKEN}@git.example.test/team/x.git`), 'https://git.example.test/team/x.git');
   assert.throws(() => M.mapUrl(`https://git.example.test/${TOKEN}/x.git`), /secret/);
-  assert.throws(() => M.mapUrl('file:///etc/passwd'), /not a git address/);
-  assert.throws(() => M.mapUrl('/srv/git/x.git'), /not a git address/);
+  assert.throws(() => M.mapUrl('file:///etc/passwd'), /cannot be used: the address must start with https:\/\/ or be an SSH address/);
+  assert.throws(() => M.mapUrl('/srv/git/x.git'), /cannot be used: the address must start with https:\/\/ or be an SSH address/);
   const ok = { version: 1, brain: { url: null }, projects: [{ name: 'shop', url: null, repos: [{ dir: 'code/web', url: null }] }], others: [{ dir: 'git/tool', url: null }] };
   assert.equal(M.validateMap(ok).ok, true);
   for (const bad of [
@@ -216,7 +216,7 @@ test('sync: behind → fast-forward, unsaved work stays; ahead → listed, pushe
   assert.equal(byLabel(r, 'shop/code/shop-web').todo[0].kind, 'uncommitted');
   assert.equal(byLabel(r, 'shop/code/shop-api').todo[0].kind, 'to-push');
   assert.equal(byLabel(r, 'shop').todo[0].kind, 'diverged');
-  assert.match(byLabel(r, 'shop').todo[0].command, /pull --rebase/);
+  assert.match(byLabel(r, 'shop').todo[0].command, /pull --no-rebase$/, 'PROJECTSREST-16: one advice, a merge');
   assert.equal(head(path.join(B.projects, 'shop')), parentB, 'diverged: not touched');
   // learnings.md is new in A's commit and untracked here: a stash would not take it (git stash leaves untracked files),
   // so the words are 'move it away first', not stash && pull && stash pop.
@@ -360,4 +360,13 @@ test('the workspace config in the map: the projects folder relative to the works
   const link = path.join(H.claude, 'projects', path.join(H.ws, 'code', 'plain').replace(/[^A-Za-z0-9]/g, '-'), 'memory');
   assert.equal(fs.realpathSync(link), fs.realpathSync(path.join(H.ws, 'code', 'plain', 'mem')), 'the map\'s memory link, not a guess');
   assert.equal(JSON.parse(fs.readFileSync(path.join(H.env.HOPRIG_CONFIG_DIR, 'config.json'), 'utf8')).projectsDir, path.join(H.ws, 'code'));
+});
+
+test('PROJECTSREST-11: the brain gets its own ✓ line in the log, as every other clone does', async () => {
+  const G = w.computer('gil');
+  G.use();
+  const q = await quietUi();
+  const r = await restoreWorkspace(urls.brain, { ui: q.ui, dir: G.ws, projects: G.projects });
+  assert.equal(r.plan[0].result, 'cloned');
+  assert.match(q.text(), /✓ ai_brain: cloned/);
 });

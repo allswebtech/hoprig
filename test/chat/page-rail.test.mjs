@@ -39,7 +39,7 @@ test('the session rail: where the session runs, its cost only in Verbose on a bi
   assert.match(css, /@media \(min-width: 1100px\)/);
   assert.equal(R.RAIL_MIN_PX, 1100, 'the script and the sheet agree on the width');
   for (const k of ['Context', 'Plan limits', 'Cost so far']) assert.ok(css.includes(`[data-k='${k}']`), k);
-  assert.doesNotMatch(css, /chat-bg|chat-strip/, 'the Background tasks part above the box shows beside the rail too');
+  // The line above the box gives way to the panel in tasks.css, proven in taskview.test.mjs.
   delete globalThis.localStorage;
 });
 
@@ -141,7 +141,7 @@ test('the rail\'s Context card, once opened, asks again after a turn: its percen
     card.open = true;
     card.listeners.toggle();
     await tick();
-    assert.match(texts(card).join(' '), /11%.*21k of 200k tokens/);
+    assert.match(texts(card).join(' '), /11%.*21k \/ 200k/);
     // A turn: the server's state has the new size without /context's percent (hear.mjs), and the card asks again.
     usage = { contextUsed: 2100, contextWindow: 200000, contextPercent: 1.05, contextCategories: [{ name: 'Messages', tokens: 900 }] };
     rail.paint({ ...v, usage: { contextUsed: 2100, contextWindow: 200000 } });
@@ -150,7 +150,7 @@ test('the rail\'s Context card, once opened, asks again after a turn: its percen
     await tick();
     assert.equal(asked.filter((u) => u.endsWith('/usage')).length, before + 1, 'asked again while open');
     const said = texts(card).join(' ');
-    assert.match(said, /Context 1%.*2\.1k of 200k tokens/);
+    assert.match(said, /Context 1%.*2\.1k \/ 200k/);
     assert.doesNotMatch(said, /6\.0k|11%/, 'nothing of the older answer');
     // Folded, a turn asks nothing more of the coding tool.
     card.open = false;
@@ -311,7 +311,7 @@ test('a state update keeps the rail\'s controls (the Provider link, the cost row
     const task = { taskId: 't1', type: 'shell', status: 'running', title: 'sleep 60', toolId: 'u1' };
     const v = { cwd: '/w/a', branch: 'main', profile: { name: 'auto', label: 'Auto' }, status: 'waiting', engine: { id: 'claude', capabilities: {} }, usage: {}, tasks: [task] };
     rail.paint(v);
-    const link = () => byClass(rail.el, 'chat-rail-link').find((b) => texts(b).join('') === 'Auto');
+    const link = () => byClass(rail.el, 'chat-rail-link').find((b) => texts(b).join('') === 'ProviderAuto');
     const l1 = link();
     assert.ok(l1);
     rail.paint({ ...v, status: 'working', usage: { contextUsed: 10 }, tasks: [{ ...task }] }); // a turn: news, nothing in these rows changed
@@ -335,29 +335,156 @@ test('a state update keeps the rail\'s controls (the Provider link, the cost row
     kept('the cost rises');
     rail.paint({ ...v, profile: { name: 'gw', label: 'Gateway' }, tasks: [] });
     assert.equal(link(), undefined, 'another provider: "Auto" is gone');
-    assert.ok(byClass(rail.el, 'chat-rail-link').some((b) => texts(b).join('') === 'Gateway'), '… and its name is said');
-    assert.equal(byClass(rail.el, 'chat-rail-task').length + byClass(rail.el, 'chat-taskstop').length, 0, 'the rail has no background tasks: they are above the box');
+    assert.ok(byClass(rail.el, 'chat-rail-link').some((b) => texts(b).join('') === 'ProviderGateway'), '… and its name is said');
+    assert.equal(byClass(rail.el, 'chat-taskstop').length, 0, 'no task runs: no Stop');
   } finally {
     globalThis.matchMedia = mm;
     globalThis.fetch = realFetch;
   }
 });
 
-test('the rail holds no Background tasks card and no long provider text: both moved (the tasks above the box, the words into a tooltip)', async () => {
+test('the panel has a Background tasks section (a row per task that runs) and no long provider text (it is a tooltip)', async () => {
   const mm = globalThis.matchMedia;
   globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => ({ git: false }) });
   try {
     const R = await import('../../web/chat/rail.js');
-    const rail = R.createRail({ A: '/api/chats/x', view: () => 'normal', computer: () => 'This one', providers() {} });
+    const rail = R.createRail({ A: '/api/chats/x', view: () => 'normal', computer: () => 'This one', providers() {}, stop() {}, canStop: () => true });
     const tasks = Array.from({ length: 6 }, (_, i) => ({ taskId: `t${i}`, type: 'shell', status: 'running', title: `sleep ${i}`, toolId: `u${i}` }));
     rail.paint({ cwd: '/w/a', status: 'waiting', profile: { name: 'auto', label: 'Auto' }, engine: { id: 'claude', capabilities: {} }, usage: {}, tasks });
-    const said = texts(rail.el).join('|');
-    assert.doesNotMatch(said, /Background tasks|sleep 0|Stop/);
+    const sec = byClass(rail.el, 'chat-rtasks')[0];
+    assert.ok(!sec.hidden);
+    assert.equal(byClass(sec, 'chat-rt-row').filter((r) => !r.hidden).length, 6, 'the ended ones\' row is hidden: none ended');
+    assert.equal(byClass(sec, 'chat-taskstop').length, 6, 'each with its Stop');
     assert.equal(byClass(rail.el, 'chat-rail-said').length, 0, 'the provider words are not a block under the row');
-    const link = byClass(rail.el, 'chat-rail-link').find((b) => texts(b).join('') === 'Auto');
+    const link = byClass(rail.el, 'chat-rail-link').find((b) => texts(b).join('') === 'ProviderAuto');
     assert.match(link.attrs.title, /The AI account this chat runs on/, 'they are the button\'s tooltip');
+    // The order of the panel: Environment, Context, Background tasks, Changes, Connectors, Who did what (CHATDESK2-1).
+    const heads = byClass(rail.el, 'chat-rcard-head').map((x) => texts(x).join('').trim());
+    assert.deepEqual(heads.map((x) => x.split(/\d/)[0]), ['Environment', 'Context', 'Background tasks', 'Changes', 'Connectors', 'Who did what']);
+  } finally {
+    globalThis.matchMedia = mm;
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('the tasks view takes the panel\'s place: opened from the section, back with its button or Escape (not the turn\'s Stop)', async () => {
+  const mm = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => ({ git: false }) });
+  try {
+    const R = await import('../../web/chat/rail.js');
+    const rail = R.createRail({ A: '/api/chats/x', view: () => 'normal', computer: () => 'This one', providers() {}, stop() {}, canStop: () => true });
+    const task = { taskId: 't1', type: 'shell', status: 'running', title: 'npm run dev', startedAt: 1 };
+    rail.paint({ cwd: '/w/a', status: 'waiting', engine: { id: 'claude', capabilities: {} }, usage: {}, tasks: [task] });
+    document.body.append(rail.el); // in the page, so the focus can be on its controls
+    const pane = byClass(rail.el, 'chat-tasksview')[0];
+    const panel = byClass(rail.el, 'chat-rail-panel')[0];
+    assert.ok(pane.hidden && !panel.hidden);
+    byClass(rail.el, 'chat-rt-head')[0].listeners.click();
+    assert.ok(!pane.hidden && panel.hidden, 'the view in the panel\'s place');
+    assert.ok(rail.el.className.includes('chat-rail-tv'), 'wider while it is open');
+    assert.equal(document.activeElement, byClass(pane, 'chat-tv-back')[0], 'the focus on its Back');
+    assert.match(texts(pane).join('|'), /Background tasks\|Running 1\|.*npm run dev/);
+    let stopped = 0;
+    pane.listeners.keydown({ key: 'Escape', stopPropagation: () => stopped++ });
+    assert.ok(pane.hidden && !panel.hidden, 'Escape: back to the panel');
+    assert.equal(stopped, 1, 'the Escape goes no further (it would stop the turn)');
+    rail.openTasks();
+    byClass(pane, 'chat-tv-back')[0].listeners.click();
+    assert.ok(pane.hidden && !panel.hidden, 'its Back button');
+    assert.equal(rail.shows(), true);
+  } finally {
+    globalThis.matchMedia = mm;
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('the tasks view opened where the session has no task: closed, the focus goes to the panel, never the page body', async () => {
+  const mm = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => ({ git: false }) });
+  try {
+    const R = await import('../../web/chat/rail.js');
+    const rail = R.createRail({ A: '/api/chats/x', view: () => 'normal', computer: () => 'This one', providers() {}, stop() {}, canStop: () => true });
+    rail.paint({ cwd: '/w/a', short: '~/w/a', status: 'waiting', engine: { id: 'claude', capabilities: {} }, usage: {}, tasks: [] });
+    document.body.append(rail.el);
+    rail.openTasks(); // from the more menu
+    rail.closeTasks();
+    const panel = byClass(rail.el, 'chat-rail-panel')[0];
+    const a = document.activeElement;
+    assert.ok(a !== document.body && panel.contains(a), 'the focus on a control of the panel');
+    assert.ok(!a.closest('.chat-rtasks'), 'not the hidden section\'s heading');
+    rail.el.remove();
+  } finally {
+    globalThis.matchMedia = mm;
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('Compact now keeps the focus when the state paints the open Context again', async () => {
+  const mm = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => ({ git: false }) });
+  try {
+    const R = await import('../../web/chat/rail.js');
+    let compacted = 0;
+    const rail = R.createRail({ A: '/api/chats/x', view: () => 'normal', computer: () => 'This one', providers() {}, stop() {}, compact: () => compacted++ });
+    const state = { cwd: '/w/a', status: 'running', running: true, engine: { id: 'claude', capabilities: {} }, usage: { contextPercent: 40 } };
+    document.body.append(rail.el);
+    rail.paint(state);
+    const card = byClass(rail.el, 'chat-ctx')[0];
+    card.open = true;
+    rail.paint(state);
+    byClass(card, 'chat-ctx-compact')[0].focus();
+    rail.paint({ ...state, usage: { contextPercent: 41 } });
+    const now = byClass(card, 'chat-ctx-compact')[0];
+    assert.ok(document.activeElement === now, 'the focus on the Compact now of the card, not the page body');
+    now.listeners.click();
+    assert.equal(compacted, 1);
+  } finally {
+    globalThis.matchMedia = mm;
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('the Environment rows: the folder by its name and where it is, Instructions where the server found the file, Hands-off as a switch', async () => {
+  const mm = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => ({ git: false }) });
+  try {
+    const R = await import('../../web/chat/rail.js');
+    assert.deepEqual(R.folderWords('~/Workspace/projects/shop-frontend'), { name: 'shop-frontend', where: '~/Workspace/projects' });
+    assert.equal(R.cutMiddle('~/Workspace/third-party/projects/sixty-and-more/apps'), '~/Workspace/…xty-and-more/apps');
+    assert.equal(R.cutMiddle('~/Workspace/third-party/projects/sixty-and-more/apps').length, 30);
+    const v = { cwd: '/w/a', short: '~/w/a', engine: { id: 'claude' }, instructions: 'CLAUDE.md', handsOff: { on: false } };
+    assert.deepEqual(R.environmentRows(v).slice(-2), [['Instructions', 'CLAUDE.md'], ['Hands-off', 'off']]);
+    assert.deepEqual(R.environmentRows({ ...v, instructions: null, handsOff: undefined }).map((x) => x[0]), ['Computer', 'Folder'], 'no file, no Hands-off in the state: no rows');
+    let turned = 0;
+    const rail = R.createRail({ A: '/api/chats/x', view: () => 'normal', computer: () => 'This one', handsOff: () => turned++ });
+    rail.paint({ ...v, status: 'waiting', engine: { id: 'claude', capabilities: {} }, usage: {} });
+    const row = (k) => byClass(rail.el, 'chat-env-row').find((r) => r.dataset.k === k);
+    assert.equal(byClass(row('Folder'), 'chat-env-name').map((x) => texts(x).join('')).join(''), 'a');
+    // A row whose name is only its icon says what it is to a screen reader.
+    assert.equal(texts(row('Computer')).join(''), 'Computer: This one');
+    assert.equal(byClass(row('Computer'), 'chat-sr').map((x) => texts(x).join('')).join(''), 'Computer: ', 'a word only a screen reader says');
+    rail.paint({ ...v, status: 'waiting', engine: { id: 'opencode', label: 'OpenCode', capabilities: {} }, usage: {} });
+    assert.equal(texts(row('Coding tool')).join(''), 'Coding tool: OpenCode');
+    assert.match(texts(row('Instructions')).join('|'), /Instructions\|CLAUDE\.md/);
+    const sw = byClass(row('Hands-off'), 'switch')[0];
+    assert.equal(sw.attrs.role, 'switch');
+    assert.equal(sw.checked, false);
+    sw.checked = true;
+    sw.listeners.change();
+    assert.equal(turned, 1, 'the session menu\'s act, with its consent step');
+    assert.equal(sw.checked, false, 'the switch shows what the chat reports, not the press');
+    rail.paint({ ...v, handsOff: { on: true }, status: 'waiting', engine: { id: 'claude', capabilities: {} }, usage: {} });
+    assert.equal(sw.checked, true);
   } finally {
     globalThis.matchMedia = mm;
     globalThis.fetch = realFetch;
@@ -471,5 +598,34 @@ test('the PR line: #n title and its checks, named for a screen reader; asked aft
     assert.equal(prs(), 2, 'a turn ended: asked');
   } finally {
     t.done();
+  }
+});
+
+test('CHATDESK2-1: Who did what is the last part of the panel, folded when it opens, the fold kept in this browser', async () => {
+  const kept = new Map();
+  const ls = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, x) => kept.set(k, String(x)) };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => ({ lead: null, parts: [{ kind: 'Writing and reviewing code', tier: 'strong', model: 'm', tokens: 10 }], tiers: [] }) });
+  try {
+    const { partsCard } = await import('../../web/chat/parts.js');
+    const card = partsCard({ A: '/api/chats/x' });
+    assert.equal(card.el.tag, 'details', 'a fold');
+    assert.ok(!card.el.open, 'folded when the panel opens');
+    assert.match(texts(card.el.children[0]).join(''), /Who did what/);
+    card.el.open = true;
+    card.el.listeners.toggle();
+    assert.ok(partsCard({ A: '/api/chats/x' }).el.open, 'opened once: open on the next page');
+    card.el.open = false;
+    card.el.listeners.toggle();
+    assert.ok(!partsCard({ A: '/api/chats/x' }).el.open, 'closed again: closed on the next page');
+    const fs = await import('node:fs');
+    const src = fs.readFileSync(new URL('../../web/chat/rail.js', import.meta.url), 'utf8');
+    assert.match(src, /h\('div\.chat-rail-panel', [^)]*, parts\.el\)/, 'the last part of the panel, below Connectors');
+    const css = fs.readFileSync(new URL('../../web/chat/rail.css', import.meta.url), 'utf8');
+    assert.match(css, /:is\([^)]*\.chat-parts[^)]*\) > summary > span:first-of-type \{ flex: none; \}/, 'its arrow beside its name, as Connectors');
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.localStorage = ls;
   }
 });

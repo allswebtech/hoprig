@@ -83,7 +83,9 @@ test('the Install confirmation says in one line that two parts build a helper: t
   assert.match(lines[1], /^That is a copy in Hoprig's own folder/);
   assert.equal(lines[2], line);
   const page = fs.readFileSync(new URL('../../web/addons.js', import.meta.url), 'utf8');
-  // A gateway's Install asks naming the computer, with the same line and the command (the server checks that name).
-  assert.match(page, /if \(a\.gateway && !\(await confirmSheet\(\{ title: `Install \$\{a\.title\} on \$\{computer\}\?`, text: `\$\{a\.builds \? `\$\{a\.builds\} ` : ''\}\$\{a\.installCommand \? `This runs on \$\{computer\}: \$\{a\.installCommand\}`/);
+  // A gateway's Install asks in plain words, the same line and the command under More (SETTINGS-15: the page test in
+  // test/server/web-gateways.test.mjs); the server still checks the computer's name.
+  assert.match(page, /const more = \[a\.builds, a\.installCommand \? `This runs: \$\{a\.installCommand\}` : null\]/);
+  assert.match(page, /if \(a\.gateway && !\(await installQuestion\(a, here \? \{ title: `Install \$\{a\.title\} on this computer\?`/);
   assert.match(page, /if \(!a\.gateway && a\.builds && !\(await confirmSheet\(\{ title: `Install \$\{a\.title\}\?`, text: `\$\{a\.builds\} This runs: \$\{a\.installCommand\}`/);
 });

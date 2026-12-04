@@ -107,14 +107,15 @@ export async function shareOwnFile(dir) {
 }
 
 const isPrivate = (i) => i.kind.startsWith('private folder');
-const itemLine = (i) => `${i.repo}/${i.path}  ${dim(`${i.kind}${isPrivate(i) ? '' : `, ${sizeWords(i.size)}`}${i.files ? `, ${plural(i.files, 'file')}` : ''}`)}`;
+// A file git does not ignore is said to be not in git (an ignored one is not in git either, and its kind says enough).
+const itemLine = (i) => `${i.repo}/${i.path}  ${dim(`${i.kind}${i.untracked && !isPrivate(i) ? ', not in git' : ''}${isPrivate(i) ? '' : `, ${sizeWords(i.size)}`}${i.files ? `, ${plural(i.files, 'file')}` : ''}`)}`;
 
 /** The list the owner confirms by typing the name: the ignored files, then the private folders, each under true words. */
 function printConfirm(ui, items, pad) {
   const files = items.filter((i) => !isPrivate(i));
   const privates = items.filter(isPrivate);
   if (files.length) {
-    ui.out(`${pad}${bold('Files git ignores that cannot be made again')}: they are on no git server and are deleted with the project:`);
+    ui.out(`${pad}${bold('Files on no git server that cannot be made again')}: they are deleted with the project:`);
     for (const i of files) ui.out(`${pad}  ${itemLine(i)}`);
   }
   if (privates.length) {

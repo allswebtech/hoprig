@@ -142,6 +142,7 @@ const CARD_LET = [
   'POST /api/ship/p/<id>/goon',
   'POST /api/ship/p/<id>/handoff',
   'POST /api/ship/p/<id>/live',
+  'POST /api/ship/p/<id>/stopcheck',
   'POST /api/ship/p/<id>/together',
   'POST /api/skillhub/tools/<id>/update',
   'POST /api/skills/learned/look',

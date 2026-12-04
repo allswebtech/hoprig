@@ -93,13 +93,24 @@ export function findingPart(it, f, done) {
   if (!f) return null;
   if (f.state === 'running') return h('p.op-look', { role: 'status' }, 'Tia is looking into it now (a session that only reads).');
   if (f.state === 'waits') return h('p.op-look', { role: 'status' }, `Tia's look waits while your session on ${f.on} works.`);
+  // The switch is on, yet no look can start (TIAACTS-19): why, with the place that mends it.
+  if (f.state === 'cannot' && f.code === 'models-unknown') {
+    return h('div.op-look', h('p.op-look-head', `Tia's look waits: ${f.label}'s models are not known yet`),
+      h('p.hint', 'Open its models once on Providers, and the look starts.'),
+      h('p', h('a.btn.small.secondary', { href: '#/providers' }, 'Open Providers')));
+  }
+  if (f.state === 'cannot') return h('div.op-look', h('p.op-look-head', 'Tia\'s look cannot start now'), h('p.hint', `${f.why.charAt(0).toUpperCase()}${f.why.slice(1)}.`));
   const tokens = f.tokens ? `${f.tokens.toLocaleString('en')} tokens` : null;
   // No reported dollars: the tokens it reported are still said, and that the day's count held back its whole budget.
   const cost = f.cost != null ? `It cost ${usd(f.cost)}${tokens ? ` and ${tokens}` : ''}, as the coding tool reported.`
     : `Its coding tool reported no cost${tokens ? ` (it reported ${tokens})` : ''}, so the day's count holds back this look's whole budget.`;
   const g = f.finding;
   const head = h('p.op-look-head', 'What Tia\'s look found');
-  if (!g) return h('div.op-look', head, h('p.hint', `It found nothing that counts: ${f.fault || 'it gave no finding'}.`), h('p.hint', cost));
+  // Nothing in the asked form: said for a person, the format fault only for a programmer (TIAACTS-21).
+  // A look that never started found nothing, and says so as such.
+  const notStarted = /^it did not start: (.+)$/.exec(String(f.fault || ''));
+  if (!g && notStarted) return h('div.op-look', head, h('p.hint', `Tia's look did not start: ${notStarted[1].replace(/\.$/, '')}.`));
+  if (!g) return h('div.op-look', head, h('p.hint', `Tia's look found nothing she can vouch for. Open the runs to see what the run did. For a programmer: ${f.fault || 'it gave no finding'}.`), h('p.hint', cost));
   const where = g.where.map((w) => (w.line ? `${w.file}:${w.line}` : w.file)).join(', ');
   const canMake = !f.task && f.counted && g.cause !== 'not found' && !machine.current;
   const made = (title) => h('p.hint', 'It is a task in Work now: ', h('a', { href: '#/work/tasks' }, title || 'open your tasks'), '.');

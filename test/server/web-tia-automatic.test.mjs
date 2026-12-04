@@ -40,3 +40,28 @@ test('"Automatic" says what it picked now, by the provider\'s label', () => {
   assert.equal(tia.automaticWords({ runsOn: null, subsLimited: { names: ['max'], until: null } }, label), 'Automatic (now: none, every subscription is at its limit)');
   assert.equal(tia.automaticWords({ runsOn: null, subsLimited: null }, label), 'Automatic (now: none)');
 });
+
+test('TIA-1: the main switch of Settings → Tia says the state it is in, never "on" while it is off', async () => {
+  const fs = await import('node:fs');
+  assert.equal(typeof tia.onOffLabel, 'function');
+  assert.equal(tia.onOffLabel(false), 'Tia is off');
+  assert.equal(tia.onOffLabel(true), 'Tia is on');
+  const src = fs.readFileSync(new URL('../../web/tia.js', import.meta.url), 'utf8');
+  assert.match(src, /const onOff = toggle\(onOffLabel\(s\.enabled\),/, 'the switch is drawn with the label of its state');
+  assert.doesNotMatch(src, /toggle\(`\$\{NAME\} is on`/, 'no fixed "Tia is on" label');
+});
+
+test('TIA-26: with every provider unticked the page says she can use none, and draws it again after the Save', async () => {
+  const fs = await import('node:fs');
+  assert.equal(typeof tia.allowedNowWords, 'function');
+  assert.equal(tia.allowedNowWords({ accountsDefault: false, allowed: [] }), ' Now: none: Tia can use no provider.');
+  assert.match(tia.allowedNowWords({ accountsDefault: true, allowed: ['plana'] }), /^ Now: the default/);
+  assert.equal(tia.allowedNowWords({ accountsDefault: false, allowed: ['plana'] }), '');
+  // What Automatic picks with nothing ticked (the server's `automatic`): none.
+  assert.equal(tia.automaticWords({ runsOn: null, subsLimited: null }), 'Automatic (now: none)');
+  const src = fs.readFileSync(new URL('../../web/tia.js', import.meta.url), 'utf8');
+  assert.match(src, /const nowLine = h\('span\.hint', v\.help\.accounts \+ allowedNowWords\(s\)\)/);
+  const saveAll = src.slice(src.indexOf('const saveAll = async () => {'), src.indexOf('};', src.indexOf('const saveAll = async () => {')));
+  assert.match(saveAll, /nowLine\.textContent = v\.help\.accounts \+ allowedNowWords\(r\.settings\)/, 'after a Save the Now line is drawn from what the server kept');
+  assert.match(saveAll, /autoOption\.textContent = automaticWords\(r\.automatic \|\| r\.settings, nameOf\)/, 'and Automatic too');
+});

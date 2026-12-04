@@ -157,7 +157,7 @@ test('--with-needs --yes: --yes answers the set-up questions of what was named, 
     assert.equal(r.code, 0, r.text);
     assert.ok(here('kits/parts'));
     assert.deepEqual(installs.filter((x) => x.cwd.includes(`${path.sep}parts`)), [], 'no install of the need ran');
-    assert.match(r.text, /parts: run npm install\? \(installs its dependencies\) skipped: no terminal to answer in/);
+    assert.match(r.text, /parts: its dependencies are not installed yet \(npm install\)/);
     assert.doesNotMatch(r.text, /parts: run npm install\?[^\n]*yes \(--yes\)/);
   } finally {
     process.env.PATH = PATH;

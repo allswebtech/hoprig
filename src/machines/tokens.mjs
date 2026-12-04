@@ -56,6 +56,29 @@ export function verifyToken(token, list = storedTokens()) {
 }
 
 /**
+ * The name of the token for the main computer whose host name is `hostname`: its short host name, the name the main
+ * computer itself uses when it adds this one (hub.mjs defaultHubName), so every way of linking gives the same name.
+ * `fallback` (its label or address) for a main computer that does not say its host name.
+ */
+export function mainTokenName(hostname, fallback = '') {
+  const clean = (s) => tokenName(String(s || '').replace(/[^A-Za-z0-9 ._@()-]/g, '-').slice(0, 60));
+  return clean(String(hostname || '').split('.')[0]) || clean(fallback) || 'main computer';
+}
+
+/**
+ * Give token `id` the name `name` (cleaned like a new token's). A link to the main computer makes its token before the
+ * main computer has answered with its name; once it has, the token carries that name, as by every other way of linking.
+ * → true when renamed.
+ */
+export function renameToken(id, name) {
+  const clean = tokenName(name);
+  const list = storedTokens();
+  if (!clean || !list.some((t) => t.id === id)) return false;
+  saveConfig({ server: { tokens: list.map((t) => (t.id === id ? { ...t, name: clean } : t)) } });
+  return true;
+}
+
+/**
  * Mark the token `id` as a hub's of the owner's, or take the mark away (`hub`: true or false). A token made before the
  * mark existed (an older `hoprig pair --json`, or a hub that runs an older Hoprig) is plain: the owner marks it here,
  * on this computer's own page. → the public entry, or null when there is no such token.

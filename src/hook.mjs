@@ -44,7 +44,7 @@ import { cardOf, heldLine, heldRecord } from './askcard.mjs';
 import { adminRefusal } from './assistant/adminrefused.mjs';
 import { herRightsLevel } from './assistant/herrights.mjs';
 import { createActivityLog } from './automation/store.mjs';
-import { BECAUSE, HOUR_MAX, LOOP_MAX, answerText, decide, handsOffOffered, hoprigVersion, hourFull, movingAway, projectEntry, sessionEntry, settingsHoldWall, switchState } from './handsoff.mjs';
+import { BECAUSE, HOUR_MAX, LOOP_MAX, answerText, decide, handsOffOffered, hoprigVersion, hourFull, chatEntry, movingAway, projectEntry, sessionEntry, settingsHoldWall, switchState } from './handsoff.mjs';
 import { configDir, defaultWorkspaceDir, hookFile, hoprigOwnDirs, stateDir } from './paths.mjs';
 import { applyRecord, askedWhat, readHoprigSettings, recordPatch } from './hookrecord.mjs';
 import { readRun } from './runfile.mjs';
@@ -117,7 +117,7 @@ export function handsOffFor(ev, run, { cfg = {}, version = hoprigVersion(), now 
  * never carries the loop or the hour's stop (those count answers Hoprig gave, and a hold is the owner answering).
  * The same wall reads the PermissionRequest side (hookAnswer), so what the hold held is never allowed by the hook.
  */
-export function preToolHold(ev, run, { cfg = {}, version = hoprigVersion(), runId = null, project = null, places = null, cfgReadFailed = false, handed = false, byTia = false } = {}) {
+export function preToolHold(ev, run, { cfg = {}, version = hoprigVersion(), runId = null, project = null, places = null, cfgReadFailed = false, handed = false, byTia = false, chat = null } = {}) {
   if (!ev || ev.hook_event_name !== 'PreToolUse') return null;
   const ask = () => {
     const held = wallHeld({ tool: ev.tool_name, input: ev.tool_input, cwd: typeof ev.cwd === 'string' ? ev.cwd : null, places });
@@ -140,8 +140,9 @@ export function preToolHold(ev, run, { cfg = {}, version = hoprigVersion(), runI
     // so a null record only means that stop is unknown, which is no reason to let a held act through).
     // A stop Hoprig made itself (a loop, an hour, or the reset of a resumed run) ends the ANSWERS (handsOffFor), never
     // the hold: the owner left with Hands-off on, so what is his keeps waiting for him until HE turns the switch off.
-    // The hold reads only his switch — the session's own entry, else the project's — and ignores the stop.
-    const st = switchState({ session: sessionEntry(cfg, runId), project: projectEntry(cfg, project), version });
+    // The hold reads only his switch — the session's own entry, else the project's — and ignores the stop. A chat's
+    // own switch (`chat`, chatEntry) is its session's entry: its Off is a real off, its On holds with the project off.
+    const st = switchState({ session: sessionEntry(cfg, runId) || chat, project: projectEntry(cfg, project), version });
     if (!st.on) return null;
     return ask();
   };
@@ -346,6 +347,18 @@ function sessionCanHold(file) {
   }
 }
 
+// A chat's own Hands-off switch for this event (handsoff.mjs chatEntry), or null. Only for a chat's run: the record
+// says only that much, and a record that lies about it can reach no switch but its own conversation's chat. The switch
+// itself and the conversation come from the dashboard's list and from Claude Code, never from the record.
+function chatSwitchOf(run, ev) {
+  if (!run || run.kind !== 'chat' || !ev || typeof ev.session_id !== 'string') return null;
+  try {
+    return chatEntry(JSON.parse(fs.readFileSync(path.join(stateDir(), 'chats.json'), 'utf8')), ev.session_id);
+  } catch {
+    return null;
+  }
+}
+
 // Did the dashboard start this session as Tia's? Read from the mark it wrote beside the handed hook settings at the
 // start — a sibling of them in the state folder, which the wall protects — never from the run record, which a command
 // of the session can write ($HOPRIG_RUN_FILE). Marking a session hers only ADDS the owner's card (sessionAdminHold),
@@ -460,7 +473,8 @@ export function answerEvent(file, ev) {
       // its settings file has gone (it is not lost with a file the session might take away).
       const { cfg, readFailed } = readHoprigSettings();
       const facts = sessionFacts(ev);
-      const hold = preToolHold(ev, readRun(file), { cfg, cfgReadFailed: readFailed, handed: sessionCanHold(file), byTia: sessionByTia(file), places: () => facts.places(), ...handsOffKeys(file) });
+      const run = readRun(file);
+      const hold = preToolHold(ev, run, { cfg, cfgReadFailed: readFailed, handed: sessionCanHold(file), byTia: sessionByTia(file), places: () => facts.places(), chat: chatSwitchOf(run, ev), ...handsOffKeys(file) });
       // In "Allow everything" (his own choice for this session) nothing of the wall is held but the removal of the whole
       // home, workspace, projects folder or disk; what it would have held runs, with one quiet line (allPre).
       const all = allPre(ev, facts, hold);

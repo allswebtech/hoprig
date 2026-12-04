@@ -9,7 +9,7 @@ test('settings validation', () => {
     url: 'https://ntfy.sh/topic', events: ['limit'], headers: { Authorization: 'Bearer x' }, format: 'ntfy',
   });
   assert.throws(() => cleanNotify({ url: 'file:///etc/passwd' }), /https/);
-  assert.throws(() => cleanNotify({ url: 'nope' }), /valid URL/);
+  assert.throws(() => cleanNotify({ url: 'nope' }), /not an address/);
   assert.throws(() => cleanNotify({ events: ['party'] }), /events/);
   assert.throws(() => cleanNotify({ headers: { Host: 'x' } }), /cannot be used/);
   assert.throws(() => cleanNotify({ headers: { 'X-A': 'a\r\nInjected: 1' } }), /not usable/);
@@ -84,4 +84,17 @@ test('an ntfy title in another script goes as RFC 2047 encoded words; plain ASCI
   assert.equal(buildRequest({ url: 'https://ntfy.sh/abc' }, { title: 'Ünïcode ✓', status: 'waiting' }).headers.Title, encodedWords('Ünïcode ✓'));
   assert.equal(buildRequest({ url: 'https://ntfy.sh/abc' }, { title: 'proj is waiting', status: 'waiting' }).headers.Title, 'proj is waiting');
   assert.equal(buildRequest({ url: 'https://x' }, { title: 'Ünïcode ✓', status: 'waiting' }).headers.Title, '?n?code ?', 'a JSON receiver reads the body');
+});
+
+test('TIA-23: the page calls it the push address, and an address that does not answer is said in plain words', async () => {
+  assert.throws(() => cleanNotify({ url: 'nope' }), /^Error: the push address is not an address \(it starts with https:\/\/\)$/);
+  assert.throws(() => cleanNotify({ url: 'ftp://x.example/t' }), /^Error: the push address must start with https:\/\/ or http:\/\/$/);
+  assert.throws(() => cleanNotify({ url: `https://x.example/${'a'.repeat(600)}` }), /^Error: the push address is too long$/);
+  const down = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
+  const r = await sendNotification({ url: 'https://x.example/t' }, { status: 'waiting', force: true, session: 's' }, { fetchImpl: down, log: () => {} });
+  assert.deepEqual(r, { sent: false, error: 'nothing answered at that address' });
+  assert.doesNotMatch(r.error, /fetch/);
+  const badCert = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' } }); };
+  const c = await sendNotification({ url: 'https://x.example/t' }, { status: 'waiting', force: true, session: 's' }, { fetchImpl: badCert, log: () => {} });
+  assert.equal(c.error, 'the address answered, but its certificate is not valid', 'something did answer: not said as nothing');
 });

@@ -69,12 +69,17 @@ test('a start is headless with the switches for speed, and ready only at boot co
   assert.ok(await wait(() => !!call()));
   assert.deepEqual(call().args, ['-avd', 'hoprig-phone', '-port', '5554', ...SWITCHES]);
   for (const w of ['-no-window', '-no-audio', '-no-boot-anim', '-accel', 'on']) assert.ok(call().args.includes(w), w);
-  await new Promise((r) => setTimeout(r, 200));
+  // The looks follow one another: a second call of a kind starts only after the first one was judged, so the test
+  // waits for that instead of for a time (a loaded computer starts each made-up adb slower than any fixed wait).
+  const asked = (args) => a.calls().filter((c) => c.prog === 'adb' && c.args.join(' ') === `-s emulator-5554 ${args}`).length;
+  const getprop = () => asked('shell getprop sys.boot_completed');
+  const screencap = () => asked('exec-out screencap -p');
+  assert.ok(await wait(() => getprop() >= 2), 'a look that found it not booted');
   assert.equal(e.status('p1').state, 'starting', 'not booted: still starting');
+  assert.equal(screencap(), 0, 'not booted: no picture is taken');
   a.set('booted');
-  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(await wait(() => screencap() >= 2), 'a look that took a blank picture');
   assert.equal(e.status('p1').state, 'starting', 'booted but the screen is blank: still starting');
-  assert.ok(a.calls().some((c) => c.prog === 'adb' && c.args.join(' ') === '-s emulator-5554 exec-out screencap -p'));
   a.set('screen.png', DRAWN);
   assert.ok(await wait(() => e.status('p1').state === 'ready'));
   const r = e.status('p1');

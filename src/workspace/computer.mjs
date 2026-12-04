@@ -58,6 +58,8 @@ export function cleanLabel(v) {
   return MACHINE_RE.test(s) ? s : null;
 }
 export const LABEL_RULE = 'a label is 1 to 32 lower-case letters, digits, "-" and "_", starting with a letter or a digit';
+/** The refusal of a name as typed: it is quoted as it was typed, with the rule and an example made from it. */
+export const labelRefused = (typed) => `The name "${String(typed).slice(0, 40)}" cannot be used: use up to 32 lower-case letters, digits, - and _, such as ${suggestLabel(String(typed).replace(/\./g, '-'))}.`;
 
 /**
  * This computer's label and id from Hoprig's own settings: { label: string|null, id: string|null, wrote: [hash], notMine }
@@ -368,7 +370,7 @@ async function serverFile(dir, label, run, { fetch = true } = {}) {
  */
 export async function setLabel(typed, { dir = workspaceDir(), projects = projectsIn(), again = false, dryRun = false, run = capture, newId = false } = {}) {
   const label = cleanLabel(typed);
-  if (!label) throw fail(400, `"${String(typed).slice(0, 40)}": ${LABEL_RULE}`);
+  if (!label) throw fail(400, labelRefused(typed));
   const me = thisComputer();
   const theirs = computersHere(dir);
   if (theirs.folderWhy) throw fail(409, theirs.folderWhy);

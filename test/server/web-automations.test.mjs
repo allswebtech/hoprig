@@ -82,6 +82,10 @@ test('Activity: one sentence per entry, and what went wrong said plainly', () =>
   assert.match(activityLine({ automation: 'schedules', did: 'skipped "x"', outcome: 'missed: 3 hours late, more than allowed' }).problem, /^Missed: 3 hours late/);
   // a run that ended with a refused step is a problem to see, not a green check (src/work/alone.mjs settle)
   assert.match(activityLine({ automation: 'schedules', did: 'ran "Run the tests" by itself on work/refuse1', outcome: 'ok: a step needed an OK and was refused (Bash)' }).problem, /refused \(Bash\): nobody was there/);
+  // WORKREST-4: a schedule's run stopped at a refused step is a problem with its fix, never a plain note
+  const st = activityLine({ automation: 'schedules', did: 'ran "Readme look" by itself on work/x1', outcome: 'stopped: A step needed an OK and was refused (Bash): nobody was there to allow it. To allow such a step, change "What it may do without asking" on the schedule (Work → Schedules)' });
+  assert.equal(st.problem, 'Stopped: A step needed an OK and was refused (Bash): nobody was there to allow it. To allow such a step, change "What it may do without asking" on the schedule (Work → Schedules).');
+  assert.equal(st.sub, 'Schedule');
   // a branch that moved while a run worked may be the owner's own commit: said so, with the commit
   assert.equal(activityLine({ automation: 'schedules', did: 'ran "Nightly" by itself on work/nightly', outcome: 'ok: another branch moved (main moved from 1111111 to 2222222 ("Update the price list"))' }).problem, 'Another branch moved (main moved from 1111111 to 2222222 ("Update the price list")) while it ran, by the run or by you: if it was not you, look at it.');
   // A chat is never named by its id: by its title where the page knows it, else "a chat".
@@ -434,4 +438,25 @@ test('her chips and cards name every tool she has in words, and a decided card k
   // What came of a card reads as a statement; her question follows it as hers.
   assert.match(src, /done: `You confirmed, and it is done\.\$\{asked\}`/);
   assert.doesNotMatch(src, /it is done: \$\{q\}/);
+});
+
+test('TIAACTS-12: every key of her settings has words in Activity, by the labels of the pages, never an empty line', () => {
+  const w = (input) => activityWords({ actor: 'owner', tool: 'tia_settings', input }, PLACE).detail;
+  assert.equal(w({ decides: true }), 'Tia decides: on');
+  assert.equal(w({ decides: false }), 'Tia decides: off');
+  assert.equal(w({ lead: true }), 'Lead model: on');
+  assert.equal(w({ others: ['sub', 'gw'] }), 'Use other providers: Main, Gateway');
+  assert.equal(w({ others: [] }), 'Use other providers: none');
+  assert.equal(w({ computers: ['this', 'laptop'] }), 'computers she may start work on: this computer, Laptop');
+  assert.equal(w({ computers: null }), 'computers she may start work on: none chosen');
+  assert.equal(w({ someNewKey: 3 }), 'another of her settings');
+  for (const input of [{ decides: true }, { lead: false }, { others: [] }, { computers: null }, { someNewKey: 1 }]) assert.doesNotMatch(w(input), KEY_NAME);
+});
+
+test('TIAACTS-9: Activity says where her acts by herself are, with the way there', async () => {
+  const { DONE_ALONE_LINE } = await import('../../web/tiaactivity.js');
+  assert.equal(DONE_ALONE_LINE, 'What Tia does by herself for the Operator (moves, decisions and looks) is under Operator → Done by Tia.');
+  const page = (await import('node:fs')).readFileSync(new URL('../../web/tia.js', import.meta.url), 'utf8');
+  assert.ok(page.includes("h('a', { href: '#/operator' }, 'Open Done by Tia')"), 'the way there');
+  assert.ok(page.includes('doneAlone()'), 'on the list and on the empty Activity alike');
 });

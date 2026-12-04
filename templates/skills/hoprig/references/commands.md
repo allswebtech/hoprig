@@ -1,4 +1,4 @@
-# Hoprig 0.4.10: every command
+# Hoprig 0.4.11: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -10,40 +10,39 @@ tools/build-skill.mjs at every build of the skill, so it matches this version.
 ```text
 Hoprig — Claude Code and OpenCode under several providers, and a dashboard for every computer
 
-Start work
-  hoprig                      choose a provider (a "profile"), then start Claude Code here
-  hoprig <profile>            start under that profile: hoprig api -c continues the last session;
+Every day
+  hoprig                      the menu: start or continue a session here, and the things of every day
+  hoprig <provider>           start under that provider: hoprig api -c continues the last session;
                               hoprig api -- "fix the tests" starts and sends that as the first message
-  hoprig chat [folder]        code in a chat in your browser instead (Hoprig opens it for you)
-  hoprig opencode [provider]  start OpenCode instead of Claude Code
-  hoprig auto                 start in Auto mode: at a provider's limit, work goes on under the next
-                              one by itself (hoprig auto on | off | status | order a b c)
-
-The dashboard
-  hoprig serve                start the web dashboard (hoprig service install keeps it running)
-  hoprig stop                 stop the dashboard (it stays stopped until hoprig service start)
-  hoprig link                 a one-time link and QR code that signs your phone in
-  hoprig public on | off      open the dashboard from anywhere, no server of your own needed
-  hoprig demo                 try the dashboard with sample data first
-
-Set up, check, update
-  hoprig setup                install what is missing and set everything up, step by step
-  hoprig doctor               check that everything works
+  hoprig link                 open the dashboard: a one-time link and QR code that signs your phone in
+                              (hoprig link --open: in this computer's own browser)
+  hoprig auto status          your providers: which can work, which is at a limit and until when
+  hoprig get <name>           get a project, with its code and its AI memory, onto this computer
+  hoprig doctor               Health: check that everything works
   hoprig update               update Hoprig (the dashboard: Settings, Version and updates)
 
-Providers and accounts
+Providers
   hoprig add [name]           add a provider: another Claude account, an API key, or a gateway
   hoprig profiles             list your providers (hoprig rm <name> deletes one)
+  hoprig auto                 start in Auto mode: at a provider's limit, work goes on under the next
+                              one by itself (hoprig auto on | off | order a b c)
 
-Projects and other computers
-  hoprig get <name>           get a project, with its code and its AI memory, onto this computer
+More ways to work
+  hoprig chat [folder]        code in a chat in your browser instead (Hoprig opens it for you)
+  hoprig opencode [provider]  start OpenCode instead of Claude Code
+  hoprig tasks                Work: your tasks and what needs you today
   hoprig sync                 bring your projects on this computer up to date with git
-  hoprig tasks                your tasks and what needs you today
-  hoprig machines             the other computers your dashboard shows
+
+The dashboard and this computer
+  hoprig serve                start the web dashboard (hoprig service install keeps it running)
+  hoprig stop                 stop the dashboard (it stays stopped until hoprig service start)
+  hoprig public on | off      Public link: open the dashboard from anywhere, no server of your own needed
+  hoprig setup                install what is missing and set everything up, step by step
+  hoprig machines             Computers: the other computers your dashboard shows
 
 More: workspace, project, pc, drop, adopt, sessions, ship, check, box, field, skills, addons,
   gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
-  passwd, service, move-to-user, tools, claude, version, help.
+  passwd, service, move-to-user, tools, claude, demo, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
 
 Your providers are files in ~/.config/hoprig/profiles

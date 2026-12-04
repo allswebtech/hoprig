@@ -1,15 +1,21 @@
-// The session details beside the chat on a wide screen, as the Claude Code desktop app's session rail: cards that
-// say where the session runs (Where it works: computer, folder, provider, branch), what it changed (Changes: +N −M,
-// opens the editor's Changes), how full its context is (Context: the percent; opened, what fills it). The
-// background tasks are not here: they are a part above the box (agents.js). "Hide session rail" / "Show session rail" in the
-// title bar and the more menu, remembered in this browser. A card with nothing true to say is left out (a coding
-// tool that does not say its context, a folder that is no git repository, an older computer that has no route for
-// it). Narrower screens and phones have no rail: the status line and the agents strip say these things there.
+// The session details beside the chat on a wide screen, as the Claude Code desktop app's panel: one quiet column of
+// sections divided by a hairline. Environment (icon rows: the computer, the folder (opens it in the editor), the
+// branch (copies its name), the provider (its menu), the coding tool when not Claude Code, plan usage, the cost, the
+// folder's instruction file, Hands-off), Context (the percent; opened, what fills it: contextview.js), Background tasks
+// (taskview.js: one row per task that runs, one for the ended ones; a press opens the tasks view in the panel's place),
+// Changes (+N −M, opens the editor's Changes; the pull request), Connectors (the MCP servers the coding tool named at
+// its start, with their state), Who did what last and folded (parts.js). "Hide session rail" / "Show
+// session rail" in the title bar and the more menu, remembered in this browser. A section with nothing true to say is
+// left out (a coding tool that does not say its context, a folder that is no git repository, a session that never
+// ran a task, an older computer that has no route for it). Narrower screens and phones have no panel: the status
+// line and the line above the box say these things there.
 import { icon } from '../icons.js';
-import { api, chooseSheet, confirmSheet, copyText, errorWords, fill, h, toast } from '../lib.js';
+import { api, chooseSheet, confirmSheet, copyText, errorWords, fill, h, link, openApp, toast } from '../lib.js';
 import { place } from './agents.js';
-import { CONTEXT_FULL, CONTEXT_SAID, billed, caps, contextPercent, hasPlan, inFolder, kilo, limitsLine, money, toolWord } from './words.js';
+import { contextBody } from './contextview.js';
+import { CONTEXT_SAID, billed, canCompact, caps, contextPercent, hasPlan, inFolder, limitsLine, money, toolWord } from './words.js';
 import { partsCard } from './parts.js';
+import { tasksSection, tasksView } from './taskview.js';
 
 
 const RAIL_KEY = 'chat.rail'; // "off" when the owner hid it
@@ -29,7 +35,11 @@ export const railFits = () => typeof matchMedia !== 'undefined' && matchMedia(`(
 /** "provider" in plain words, said once beside the Provider row (the same words as Get started's). */
 export const PROVIDER_SAID = 'The AI account this chat runs on (a Claude subscription, an API key, a gateway).';
 
-/** The Environment card's rows: [label, text]. o: { computer (its name), view (the transcript view) } */
+/**
+ * The Environment section's rows: [key, text]. The Instructions row only where the server found the folder's
+ * instruction file for the coding tool (its name), Hands-off only where the chat's state carries it.
+ * o: { computer (its name), view (the transcript view) }
+ */
 export function environmentRows(v, { computer = 'This computer', view = 'normal' } = {}) {
   const lim = hasPlan(v) ? limitsLine(v.limits) : '';
   return [
@@ -41,8 +51,34 @@ export function environmentRows(v, { computer = 'This computer', view = 'normal'
     lim ? ['Plan usage', lim] : null,
     // Dollars only in the Verbose view and only for a provider billed by use (a subscription's mislead).
     view === 'verbose' && billed(v) && Number.isFinite(v.costTotal) && v.costTotal > 0 ? ['Cost so far', money(v.costTotal)] : null,
+    v.cwd && typeof v.instructions === 'string' && v.instructions ? ['Instructions', v.instructions] : null,
+    v.handsOff ? ['Hands-off', v.handsOff.on ? 'on' : 'off'] : null,
   ].filter(Boolean);
 }
+
+/** A connector's state in plain words (Claude Code's own word where it has no other). */
+export const CONNECTOR_STATE = { connected: 'Connected', failed: 'Failed', 'needs-auth': 'Needs sign-in', pending: 'Starting', disabled: 'Off' };
+/** "2 connected", or how many there are when none is. */
+export function connectorWords(list) {
+  const n = list.filter((c) => c.status === 'connected').length;
+  return n ? `${n} connected` : `${list.length} not connected`;
+}
+
+/** A long path with its middle cut ("~/Work…third-party"), so its start and its end both show. */
+export function cutMiddle(s, max = 30) {
+  const t = String(s || '');
+  if (t.length <= max) return t;
+  const head = Math.ceil((max - 1) * 0.4);
+  return `${t.slice(0, head)}…${t.slice(t.length - (max - 1 - head))}`;
+}
+/** The folder row's words: its name, and the folder it is in (muted, the middle cut when long). */
+export function folderWords(short) {
+  const t = String(short || '').replace(/\/+$/, '');
+  const at = t.lastIndexOf('/');
+  return at <= 0 ? { name: t, where: '' } : { name: t.slice(at + 1), where: cutMiddle(t.slice(0, at)) };
+}
+/** The folder (and a file in it) in the code editor: the editor's own link, as the header's Files. */
+export const openInEditor = (dir, file = '') => openApp('editor', link(`#/code?dir=${encodeURIComponent(dir)}${file ? `&file=${encodeURIComponent(file)}` : ''}`, null));
 
 /** Copy branch name, as the desktop app's branch name does on a click (the rail, the status line, the session menu). */
 export async function copyBranch(name) {
@@ -70,23 +106,66 @@ export function folderNews(r) {
 }
 
 /**
- * o: { A (the chat's API path), view() (the transcript view), computer() (the computer's name), changes() (open the editor's Changes), providers() (the provider menu), onToggle(hidden),
- * clock() (tests) }
- * → { el, paint(v), hidden(), toggle(), changed(), turnEnded(), stop() }
+ * o: { A (the chat's API path), view() (the transcript view), computer() (the computer's name), changes() (open the
+ * editor's Changes), providers() (the provider menu), stop(taskId), canStop(), jump(toolId), output(taskId) (a task's
+ * output), handsOff() (turn Hands-off on or off, as the session menu does), compact(), onToggle(hidden), clock() (tests) }
+ * → { el, paint(v), hidden(), shows(), toggle(), openTasks(), closeTasks(), changed(), turnEnded(), stop() }
  */
 export function createRail(o) {
   const parts = partsCard(o); // Lead model: who did what
   let v = null;
   let hidden = railHidden();
-  const env = h('dl.chat-rail-rows');
-  const envCard = h('section.chat-rcard', h('h2.chat-rcard-head', h('span', 'Where it works')), env);
+  const env = h('div.chat-env');
+  const envCard = h('section.chat-rcard', h('h2.chat-rcard-head', h('span', 'Environment')), env);
   const changesBody = h('div.chat-rcard-body');
   const changesCount = h('span.chat-rcard-end');
   const changesCard = h('section.chat-rcard.hidden', h('h2.chat-rcard-head', h('span', 'Changes'), changesCount), changesBody);
   const ctxPct = h('span.chat-rcard-end');
+  const ctxMeter = h('span.chat-ctx-meter', { 'aria-hidden': 'true' }, h('span'));
   const ctxBody = h('div.chat-rcard-body');
-  const ctxCard = h('details.chat-rcard.chat-rcard-fold.hidden', h('summary.chat-rcard-head', { title: CONTEXT_SAID, 'aria-label': CONTEXT_SAID }, icon('chevronRight', { size: 14 }), h('span', 'Context'), ctxPct), ctxBody);
-  const el = h('aside.chat-rail', { 'aria-label': 'Session details' }, envCard, parts.el, changesCard, ctxCard);
+  const ctxCard = h('details.chat-rcard.chat-rcard-fold.chat-ctx.hidden', h('summary.chat-rcard-head', { title: CONTEXT_SAID, 'aria-label': CONTEXT_SAID }, h('span', 'Context'), icon('chevronRight', { size: 14 }), ctxPct, ctxMeter), ctxBody);
+
+  // ---------- Background tasks: a section of the panel, and the tasks view in the panel's place ----------
+  const canStop = () => (o.stop && (!o.canStop || o.canStop()) ? o.stop : null);
+  const skew = () => (v && Number.isFinite(v.skew) ? v.skew : 0);
+  const tasks = tasksSection({ open: () => rail.openTasks(), stop: canStop, skew });
+  const view = tasksView({ stop: canStop, skew, show: o.output || null, jump: o.jump || null });
+  const back = h('button.btn.small.ghost.chat-tv-back', { type: 'button', 'aria-label': 'Back to the session details', title: 'Back (Esc)', onclick: () => rail.closeTasks() }, icon('back', { size: 16 }));
+  const tasksPane = h('div.chat-tasksview', { role: 'region', 'aria-label': 'Background tasks', onkeydown: (e) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation(); // Esc here goes back to the panel; it does not stop the turn
+    rail.closeTasks();
+  } }, h('div.chat-tv-head', back, h('h2', 'Background tasks')), view.el);
+  tasksPane.hidden = true;
+  // ---------- Connectors: the MCP servers the coding tool named at its start, by name and state ----------
+  const connEnd = h('span.chat-rcard-end');
+  const connList = h('ul.chat-conn-list');
+  const connCard = h('details.chat-rcard.chat-rcard-fold.chat-conn', h('summary.chat-rcard-head', h('span', 'Connectors'), icon('chevronRight', { size: 14 }), connEnd), connList);
+  connCard.hidden = true;
+  function paintConnectors() {
+    // Not known, none, or the coding tool not running (the states are those of its last start): no row.
+    const list = v && v.running && Array.isArray(v.connectors) ? v.connectors : [];
+    connCard.hidden = !list.length;
+    if (!list.length) return;
+    const w = connectorWords(list);
+    fill(connEnd, w);
+    fill(connList, list.map((c) => h(`li.is-${c.status === 'connected' ? 'ok' : c.status === 'failed' ? 'failed' : 'other'}`, h('span.chat-env-text', c.name), h('span.chat-env-end', CONNECTOR_STATE[c.status] || c.status))));
+  }
+  const panel = h('div.chat-rail-panel', envCard, ctxCard, tasks.el, changesCard, connCard, parts.el);
+  const el = h('aside.chat-rail', { 'aria-label': 'Session details' }, panel, tasksPane);
+  let viewOpen = false;
+  let tick = null;
+  // The running times count up once a second, only while the panel shows and a task runs.
+  function ticking() {
+    const runs = !!(v && Array.isArray(v.tasks) && v.tasks.some((t) => t.status === 'running')) && !hidden && railFits() && !stopped;
+    if (runs && !tick) {
+      tick = setInterval(() => (viewOpen ? view.tick() : tasks.tick()), 1000);
+      tick.unref?.();
+    } else if (!runs && tick) {
+      clearInterval(tick);
+      tick = null;
+    }
+  }
 
   // ---------- Changes: asked of the server when the session opens and after each turn or tool ----------
   let lastC = null; // the last Changes answer
@@ -234,32 +313,29 @@ export function createRail(o) {
   function paintContext() {
     const u = (v && v.usage) || {};
     const p = contextPercent(u);
-    // A coding tool that does not say how full its context is gets no card (never an empty box).
+    // A coding tool that does not say how full its context is gets no section (never an empty one).
     ctxCard.classList.toggle('hidden', p === null);
     if (p === null) return;
     fill(ctxPct, p >= 100 ? 'Full' : `${p}%`);
-    const cats = Array.isArray(u.contextCategories) ? u.contextCategories : [];
-    const total = Number.isFinite(u.contextWindow) && u.contextWindow > 0 ? u.contextWindow : null;
-    fill(ctxBody,
-      h('div.chat-rail-bar', { role: 'img', 'aria-label': `${p}% of the context used` }, h('span', { style: { width: `${Math.min(100, p)}%` } })),
-      Number.isFinite(u.contextUsed) ? h('p.chat-hint', `${kilo(u.contextUsed)} of ${kilo(u.contextWindow || 0)} tokens`) : null,
-      p >= 100 ? h('p.chat-hint', `${CONTEXT_FULL}.`) : null,
-      cats.length ? h('dl.chat-rail-rows', cats.map((c) => [h('dt', c.name), h('dd', `${kilo(c.tokens)}${total ? ` · ${Math.round((c.tokens / total) * 1000) / 10}%` : ''}`)])) : caps(v).usage ? h('p.chat-hint', v.running ? 'Open again for what fills it.' : `What fills it is known while ${toolWord(v)} runs.`) : null);
+    ctxMeter.firstChild.style.width = `${Math.min(100, p)}%`;
+    if (!ctxCard.open) return; // what fills it is drawn when it is opened
+    const hint = caps(v).usage ? (v.running ? 'Open again for what fills it.' : `What fills it is known while ${toolWord(v)} runs.`) : '';
+    fill(ctxBody, contextBody(u, { hint, compact: o.compact && canCompact(v) ? () => o.compact() : null }));
   }
 
-  // Each Environment row is kept by its name: what changes is written into it, a new one is put in its place, and one
-  // that stays is never taken out of the page (every state update paints the rail, and a control taken out loses the
-  // keyboard's focus: the Provider link). The background tasks are the part above the box (agents.js).
-  const envRows = new Map(); // label → { nodes: [dt, dd], text, set(text) }
+  // Each Environment row is kept by its key: what changes is written into it, a new one is put in its place, and one
+  // that stays is never taken out of the page (every state update paints the panel, and a control taken out loses the
+  // keyboard's focus: the Provider link).
+  const envRows = new Map(); // key → { node, text, set(text) }
+  const ROW_ICON = { Computer: 'monitor', Folder: 'folder', 'Coding tool': 'code', Provider: 'user', Branch: 'git', 'Plan usage': 'clock', 'Cost so far': 'zap', Instructions: 'book', 'Hands-off': 'sparkle' };
+  const rowOf = (k, ...kids) => h('div.chat-env-row', { dataset: { k } }, icon(ROW_ICON[k] || 'info', { size: 16 }), ...kids);
   function envRow(k) {
-    const dt = h('dt', k);
     if (k === 'Provider') {
       // "provider" said in plain words where a newcomer meets it in the chat: in the row's tooltip (not as a block of text).
-      dt.setAttribute('title', PROVIDER_SAID);
-      const label = h('span');
-      const btn = h('button.btn.small.ghost.chat-rail-link', { type: 'button', title: `${PROVIDER_SAID} Continue on another provider`, onclick: () => o.providers() }, label, icon('chevronDown', { size: 12 }));
-      const dd = h('dd', btn);
-      return { nodes: [dt, dd], set: (x) => {
+      // The row keeps its name ("Provider", the one word for it everywhere), with the provider at its right.
+      const label = h('span.chat-env-end');
+      const btn = h('button.btn.small.ghost.chat-rail-link.chat-env-wide', { type: 'button', title: `${PROVIDER_SAID} Continue on another provider`, onclick: () => o.providers() }, h('span', 'Provider'), label, icon('chevronDown', { size: 12 }));
+      return { node: rowOf(k, btn), set: (x) => {
         fill(label, x);
         btn.setAttribute('aria-label', `Provider ${x}: ${PROVIDER_SAID} Continue on another provider`);
       } };
@@ -268,32 +344,90 @@ export function createRail(o) {
       let now = '';
       const label = h('span.chat-chip-label');
       const btn = h('button.btn.small.ghost.chat-rail-link.chat-branch', { type: 'button', title: 'Copy branch name', onclick: () => copyBranch(now) }, label, icon('copy', { size: 12 }));
-      return { nodes: [dt, h('dd', btn)], set: (x) => {
+      return { node: rowOf(k, btn), set: (x) => {
         now = x;
         fill(label, x);
         btn.setAttribute('aria-label', `Copy branch name ${x}`);
       } };
     }
-    const dd = h('dd');
-    return { nodes: [dt, dd], set: (x) => {
-      fill(dd, x);
-      dd.setAttribute('title', x);
+    if (k === 'Folder') {
+      const name = h('span.chat-env-name');
+      const where = h('span.chat-env-where');
+      const btn = h('button.btn.small.ghost.chat-rail-link.chat-env-folder', { type: 'button', onclick: () => v && openInEditor(v.cwd) }, name, where);
+      return { node: rowOf(k, btn), set: (x) => {
+        const w = folderWords(x);
+        fill(name, w.name);
+        fill(where, w.where ? `\u00a0· ${w.where}` : '');
+        btn.setAttribute('title', `${x}: open in the editor`);
+        btn.setAttribute('aria-label', `Folder ${x}: open in the editor`);
+      } };
+    }
+    if (k === 'Instructions') {
+      let file = '';
+      const end = h('span.chat-env-end');
+      const btn = h('button.btn.small.ghost.chat-rail-link.chat-env-wide', { type: 'button', onclick: () => v && file && openInEditor(v.cwd, file) }, h('span', 'Instructions'), end);
+      return { node: rowOf(k, btn), set: (x) => {
+        file = x;
+        fill(end, x);
+        btn.setAttribute('title', `Open ${x}, what ${toolWord(v)} reads first in this folder`);
+        btn.setAttribute('aria-label', `Instructions: open ${x} in the editor`);
+      } };
+    }
+    if (k === 'Hands-off') {
+      // The same act as the session menu's Turn on Hands-off / Stop Hands-off (page.js act.handsOff, with its consent
+      // sheet); the switch shows the state the chat reports, not the press.
+      const sw = h('input.switch', { type: 'checkbox', role: 'switch', 'aria-label': 'Hands-off for this session', onchange: () => {
+        sw.checked = !sw.checked;
+        o.handsOff?.();
+      } });
+      return { node: rowOf(k, h('span.chat-env-text', { title: 'Hoprig answers what the tool marks as recommended, or with your note' }, 'Hands-off'), sw), set: (x) => {
+        sw.checked = x === 'on';
+      } };
+    }
+    const text = h('span.chat-env-text');
+    const end = k === 'Plan usage' || k === 'Cost so far' ? h('span.chat-env-end') : null;
+    // A row whose name is only its icon (Computer, Coding tool): the name in a word only a screen reader says.
+    return { node: rowOf(k, end ? null : h('span.chat-sr', `${k}: `), text, end), set: (x) => {
+      fill(text, end ? k : x);
+      if (end) fill(end, x);
+      text.setAttribute('title', end ? `${k}: ${x}` : x);
     } };
   }
   function paintEnv() {
     const rows = environmentRows(v, { computer: o.computer(), view: o.view() });
     for (const k of [...envRows.keys()]) if (!rows.some(([name]) => name === k)) envRows.delete(k);
-    place(env, rows.flatMap(([k, x]) => {
+    place(env, rows.map(([k, x]) => {
       let row = envRows.get(k);
       if (!row) envRows.set(k, (row = envRow(k)));
       if (row.text !== x) row.set((row.text = x));
-      return row.nodes;
+      return row.node;
     }));
   }
 
   const rail = {
     el,
     hidden: () => hidden,
+    /** The panel is on the screen: wide enough, not hidden, not given to the diff or preview pane. */
+    shows: () => !hidden && railFits() && !(el.closest && el.closest('.chat-diff-open')),
+    /** The tasks view in the panel's place (wider while it is open); the focus goes to its Back. */
+    openTasks() {
+      viewOpen = true;
+      panel.hidden = true;
+      tasksPane.hidden = false;
+      el.classList.add('chat-rail-tv');
+      view.paint((v && v.tasks) || []);
+      back.focus();
+    },
+    closeTasks() {
+      if (!viewOpen) return;
+      viewOpen = false;
+      tasksPane.hidden = true;
+      panel.hidden = false;
+      el.classList.remove('chat-rail-tv');
+      tasks.paint((v && v.tasks) || []);
+      // Opened where the session has no task (the more menu): the section is hidden, so the panel's first control.
+      (tasks.el.hidden ? panel : tasks.el).querySelector?.(tasks.el.hidden ? 'button' : '.chat-rt-head')?.focus();
+    },
     toggle() {
       hidden = !hidden;
       try {
@@ -302,14 +436,19 @@ export function createRail(o) {
         /* a private window: for this page only */
       }
       o.onToggle?.(hidden);
+      ticking();
       if (!hidden && v) rail.paint(v, true);
     },
     paint(state, force = false) {
       const first = !v;
       v = state;
+      ticking();
       if (hidden || !railFits()) return; // nothing drawn that nobody sees; drawn again when it shows
       paintEnv();
       paintContext();
+      paintConnectors();
+      if (viewOpen) view.paint(v.tasks || []);
+      else tasks.paint(v.tasks || []);
       if (first || force) {
         wantPr = true;
         loadChanges();
@@ -319,6 +458,7 @@ export function createRail(o) {
     /** The page went: nothing more is asked or drawn. */
     stop() {
       stopped = true;
+      ticking();
       wide?.removeEventListener?.('change', onWide);
       document.removeEventListener('visibilitychange', onBack);
       window.removeEventListener('focus', onBack);

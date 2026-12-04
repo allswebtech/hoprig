@@ -4,6 +4,12 @@ import { money } from './chat/words.js';
 export const WHAT = 'Hoprig tries rewordings of Tia\'s skills, tool descriptions and instructions, measures each with her tests, and shows you only the ones that do measurably better. Nothing changes until you accept one, and every change has Undo.';
 export const PAID_LINE = 'This counts against your daily limit for paid use.';
 export const SUB_LINE = 'On a subscription the round uses that subscription\'s limits, not money by use.';
+/** A key the Providers page marks as a plan (`billing`: plan) is a coding plan there, so here too (LBL-45). */
+const onPlan = (p) => !!p && !p.paid && p.billing === 'plan';
+/** How a provider is billed, beside its name in the picker. */
+export const billWord = (p) => (p.paid ? 'billed by use' : onPlan(p) ? 'coding plan' : 'subscription');
+/** The line under the picker for a provider not billed by use. */
+export const freeLine = (p) => (onPlan(p) ? 'On a coding plan the round uses that plan\'s limits, not money by use.' : SUB_LINE);
 export const CODE_LINE = 'Her code is never changed by a round: only these texts, and only when you accept one.';
 
 export const targetWords = (kind, name) => (kind === 'tool' ? `the description of her tool ${name}` : kind === 'skill' ? `her skill ${name}` : `the part "${name}" of her instructions`);
@@ -19,7 +25,7 @@ export function resultWords(r) {
   if (!r) return null;
   if (r.failed) return `The round could not finish: ${r.failed}`;
   const n = (r.proposals || []).length;
-  const better = n ? `${n} better ${n === 1 ? 'version is' : 'versions are'} waiting in Skills → Proposals` : null;
+  const better = n ? `${n} better ${n === 1 ? 'version is' : 'versions are'} waiting under the line "proposed changes to Tia" of the Skills page` : null;
   if (r.stopped) return `Stopped: ${r.stopped}.${better ? ` ${better}.` : ''}`;
   if (r.nothing) return `Every one of her tests passes now: there was nothing to improve.`;
   return better || 'No version did better this time';
@@ -33,6 +39,6 @@ export function estimateWords(e, paid) {
 /** The weekly switch's words: the provider, the estimate and the limit, by name. */
 export function weeklyWords(p, e, cap) {
   if (!p) return 'Choose a provider above first. Off until you switch it on.';
-  const cost = p.paid ? `, about ${money(Math.min(e.usd ?? cap, cap))} at most each time (the cap above), within your daily limit for paid use` : ', within that subscription\'s limits';
+  const cost = p.paid ? `, about ${money(Math.min(e.usd ?? cap, cap))} at most each time (the cap above), within your daily limit for paid use` : onPlan(p) ? ', within that plan\'s limits' : ', within that subscription\'s limits';
   return `Once a week Hoprig starts a round by itself on ${p.label}${cost}. It only proposes: nothing changes until you accept. Off until you switch it on.`;
 }

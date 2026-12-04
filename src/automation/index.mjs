@@ -367,7 +367,7 @@ export function createAutomation(ctx) {
         schedules: s.schedules.list.map((x) => ({
           ...x,
           nextAt: x.enabled ? schedules.nextSlot(x.when, Math.max(t, (last[x.id] && last[x.id].last) || 0)) : null,
-          lastAt: (last[x.id] && last[x.id].last) || null,
+          ...schedules.slotsOf(last[x.id]), // lastAt: the last slot that ran; missedAt: one skipped after it
         })),
         queues: Object.fromEntries(Object.entries(store.read('queue', {})).map(([n, q]) => [n, { paused: !!q.paused, count: (q.items || []).length, ...(q.held && q.held.why ? { waits: q.held.why } : {}) }])),
       };

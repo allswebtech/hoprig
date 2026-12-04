@@ -285,3 +285,65 @@ test('"Link to my main": the one pasted line (address#join=CODE) links this comp
   await join.leaveHub(h.url, { keeper });
   assert.equal(join.loadJoined().length, 0);
 });
+
+test('COMPUTERS-37: the token "Link to my main" makes carries the main computer\'s name, not its address, and the main mark', async () => {
+  const { defaultHubName } = await import('../../src/machines/hub.mjs');
+  const c = await code();
+  const h = await join.joinByAddress(hub.base, c.code, { keeper });
+  try {
+    const t = storedTokens().find((x) => x.id === h.tokenId);
+    assert.equal(t.name, defaultHubName());
+    assert.notEqual(t.name, '127.0.0.1');
+    assert.equal(t.hub, true);
+  } finally {
+    await join.leaveHub(h.url, { keeper });
+  }
+});
+
+test('COMPUTERS-14: plain http asked on the page names the box above, not a terminal flag; the address is not the first word', async () => {
+  await assert.rejects(link.claimLink('http://192.0.2.1:7433', 'K7QM-4XP2', { onPage: true }), (e) => {
+    assert.equal(e.code, 'insecure');
+    assert.match(e.message, /^The address http:\/\/192\.0\.2\.1:7433 is not encrypted/);
+    assert.match(e.message, /tick "Connect without encryption" above/);
+    assert.doesNotMatch(e.message, /--insecure/);
+    return true;
+  });
+  await assert.rejects(join.joinByAddress('http://192.0.2.1:7433', 'K7QM-4XP2', { keeper, onPage: true }), (e) => /tick "Connect without encryption" above/.test(e.message));
+  // Asked from elsewhere (a terminal): the flag, and the box for the page.
+  await assert.rejects(link.claimLink('http://192.0.2.1:7433', 'K7QM-4XP2'), (e) => /^The address http:\/\//.test(e.message) && /add --insecure \(on the page: tick "Connect without encryption"\)/.test(e.message) && !/above/.test(e.message));
+});
+
+test('LBL-19: plain http pasted on the page (POST /api/joins) names the box above, not the terminal flag', async () => {
+  const here = asBrowser(me.base);
+  for (const body of [{ line: 'http://192.0.2.1:7433#join=K7QM-4XP2' }, { url: 'http://192.0.2.1:7433', code: 'K7QM-4XP2' }]) {
+    const r = await here('/api/joins', { body });
+    assert.equal(r.status, 400, JSON.stringify(r.json));
+    assert.match(r.json.error, /tick "Connect without encryption" above/);
+    assert.doesNotMatch(r.json.error, /--insecure/);
+  }
+});
+
+test('LBL-17: the same dashboard already listed another way is refused by the link, its token handed back; the claim says its id', async () => {
+  const { installId } = await import('../../src/server/installid.mjs');
+  const { putMachine, removeMachine } = await import('../../src/machines/store.mjs');
+  putMachine({ name: 'pc-b', label: 'pc-b', via: 'url', url: 'http://192.0.2.9:7433', token: `hop_${'T'.repeat(43)}`, added: Date.now(), info: { hostname: 'pc-b', id: installId() } });
+  try {
+    const tokens = storedTokens().length;
+    await assert.rejects(join.joinByAddress(hub.base, (await code()).code, { keeper }), (e) => {
+      assert.equal(e.code, 'already-added');
+      assert.match(e.message, /already under Computers \(by its address http:\/\/192\.0\.2\.9:7433\)/);
+      return true;
+    });
+    assert.equal(storedTokens().length, tokens, 'the token made for it is gone again');
+    assert.equal(loadMachines().some((m) => m.via === 'link'), false, 'no second row');
+    assert.equal(join.loadJoined().length, 0);
+  } finally {
+    removeMachine('pc-b');
+  }
+  const h = await join.joinByAddress(hub.base, (await code()).code, { keeper });
+  try {
+    assert.equal(linked().info.id, installId(), 'the claim carried the install id');
+  } finally {
+    await join.leaveHub(h.url, { keeper });
+  }
+});

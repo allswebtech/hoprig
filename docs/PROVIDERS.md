@@ -7,11 +7,11 @@ the Operator page with the one step that recovers (see `docs/OPERATOR.md`). The 
 ## Where the providers are in the dashboard
 
 **Providers** (in the menu) answers who can work now: a line that counts the accounts that can work, are at a limit or
-need a sign-in, **Refresh** to read the limits again (it asks each subscription one small question through Claude Code itself, a very small part of its limit; Hoprig sends no request of its own with a subscription sign-in), then the rows in those groups (each with its state, its two limits and,
+need a sign-in, **Refresh** (where there is a subscription) to read the limits again (it asks each subscription one small question through Claude Code itself, a very small part of its limit; Hoprig sends no request of its own with a subscription sign-in), then the rows in those groups (each with its state, its two limits and,
 where it applies, one button: **Sign in** or **Sign in with another account**), **Add provider** at the top, a row for
 **TRouteAI** and, under the rows, **When an account reaches its limit**: the two choices, **Stop and ask me** and
-**Carry on with the next provider**, how it works, the order of the providers and, under **Advanced**, the rest.
-A press on a row opens it. **TRouteAI** opens its own page
+**Carry on with the next provider** and, once that is chosen, how it works, **Hoprig chooses** or **My order** (each says in one line what it does), the order of the providers and, under **Advanced**, the rest.
+A second provider of the same kind gets its number in the name it shows (Claude API 2), as its short name does (claude-api2), so two rows never read alike. A press on a row opens it; its page has **Remove** under **Advanced**. The toast after **Remove** has **Undo** for a few seconds: it puts the provider back as it was, with its key, its name and its place in Auto mode's order. A provider of another computer's shared gateway has no Undo: its key there is given up at once. **TRouteAI** opens its own page
 (`#/providers/trouteai`): is it running, open it, its accounts and combos, its public address, and everything to manage it.
 Adding an account from a list, Open TRouteAI signed in and the public address need TRouteAI 1.0.13 or newer: with an older copy the page says so, with **Update** beside it.
 
@@ -39,8 +39,9 @@ with an error or the model writing "timed out" makes no item.
 | Name | What the tool wrote (samples) | The step |
 |---|---|---|
 | a usage limit | `rate_limit`, 429 `rate_limit_error`: "Request rejected (429) · This request would exceed your account's rate limit."; `billing_error` | Continue on the next provider, or wait for the reset |
-| the sign-in is gone | `authentication_failed`, 401 `authentication_error`: "Invalid API key · Fix external API key"; a 403 | Sign in on the Providers page |
-| the endpoint refuses this model name | `model_not_found`, 404 `not_found_error`: "There's an issue with the selected model (relay-small)…"; `unknown`, 400: "Ambiguous model 'relay-large': it matches more than one model of this gateway"; 404 from TRouteAI: "Model not found: no combo or account serves 'relay-small'…" | Open the session; the mend is a combo of that name at the gateway, or a model the endpoint lists |
+| the sign-in is gone | `authentication_failed`, 401 `authentication_error`: "Invalid API key · Fix external API key"; a 403 | Sign in on the Providers page. In front of TRouteAI, a chat or terminal session writes only "Not logged in · Please run /login", which does not say whose key was refused: the item then says TRouteAI refused it and opens its page, where **Test** on each account tells which |
+| the gateway's account for the provider was refused | `authentication_failed`, 401 from a gateway whose own account for the provider was refused: "The Anthropic API key account connected in this gateway was refused by the provider (401: …). Connect that account again in the gateway's dashboard; the key you use for the gateway is fine." (TRouteAI 1.1.5), or "All 1 connection(s) authentication expired — please reconnect in the dashboard" (1.1.4) | Connect that account again in the gateway: **Open TRouteAI** for the one Hoprig sets up, else its own dashboard; Hoprig's key for the gateway is fine |
+| the endpoint refuses this model name | `model_not_found`, 404 `not_found_error`: "There's an issue with the selected model (relay-small)…"; `unknown`, 400: "Ambiguous model 'relay-large': it matches more than one model of this gateway"; 404 from TRouteAI: "Model not found: no combo or account serves 'relay-small'…", or for a name with no provider in it "Unable to determine provider for model 'relay-small'…" (also as a 400); an upstream's "Invalid model" | Open the session; the mend is a combo of that name at the gateway, or a model the endpoint lists |
 | the model does not take this kind of input | `unknown`, 400: "Image input is not supported for model relay-large"; 400 from TRouteAI: "No model in combo relay-large accepts images, and this request has images (…)" | Open the session |
 | the provider refused the request | `invalid_request` with stop reason `refusal`: "… can't help with this. Start a new session to continue." or "…'s safeguards flagged this message" | Open the session; nothing is sent again or elsewhere |
 | the endpoint did not answer | `server_error` with no status: "Request timed out…" or "Connection refused … (ECONNREFUSED)" | Restart the gateway, when the provider runs through a gateway on this computer; else open the session and continue it when the endpoint answers again |
@@ -78,7 +79,7 @@ read from). One more request carries a tiny picture for the model a picture woul
 request asks for one word (max_tokens 1).
 
 The answer lists each name as served, not served (with the endpoint's words, cleaned of keys, tokens and e-mail
-addresses) or not told (a limit, an error or no answer says nothing about the name). Each name not served gets the line
+addresses) or not told (a limit, an error or no answer says nothing about the name). A name refused with words that say nothing about the model is looked up in the endpoint's own model list (`GET /v1/models` with the same key, read once and only then): a name the list does not hold is not served, with its mend, and a list with no model at all is said as that. TRouteAI sends a bare name it has no account for, such as `claude-opus-4-1`, on to an outside provider, which answers "Model is unavailable.": the list tells that the gateway does not serve it. Each name not served gets the line
 that mends it, ready to copy: a combo of that name at the gateway, or a `MODELS` entry of this provider that names a
 model the same round found served. For a provider that runs through TRouteAI the line has a **Make the combo** press: it opens
 the options of the gateway's own combo builder, those that carry the model's name ticked, and makes the combo there
@@ -115,6 +116,28 @@ button: **Update** when its copy is older than the version Hoprig was tested wit
 else **Restart**. Update installs the tested version, never the newest, and leaves a copy at that version or newer as it
 is. Nothing restarts or updates by itself.
 
+On a computer where it is not set up, its page says what it is and has one button, **Set up TRouteAI**, with no second
+question. While it runs, the page shows the step it is at (Installing, Starting, Waiting until it is ready, Making the
+key), and what it runs is folded under **What it runs**. It goes on when the page is left, and a page opened later (a
+reload, another browser) shows it where it is, or how it ended. A failed install says its cause first, once ("This
+computer could not reach npm to download TRouteAI (…). Check its internet connection or proxy, then press Set up
+again."), with npm's last lines, without its stack, under **Details**. On its page, **Start** goes at once, and
+**Restart** too while no session or chat is working through TRouteAI; both say what they do in a toast ("Restarting
+TRouteAI…", then what it did). A restart cuts the current step of every session working through it, so while one is,
+Restart asks first and says how many ("2 sessions are working through it: their current step is lost."). **Stop**,
+**Update** and **Remove** ask first. A set-up that failed after its install worked (the start, the ready wait, the
+key) is shown the same way on its page in every state, until your sessions use it or a new set-up runs.
+
+A provider that goes through it but cannot get an answer is not counted as one that can work: Providers lists it under
+**Cannot be used**, as "Needs an account in TRouteAI" while TRouteAI holds no account that is turned on, or "TRouteAI is
+not installed" after Remove, and a new session does not start on it while another provider works, nor does Auto mode
+use it while another provider of its order works. A stopped TRouteAI
+that holds accounts is not such a case: the first session on its provider starts it.
+
+**Add account** on its page lists the common choices for a coding session first (OpenAI, Gemini, OpenRouter, DeepSeek,
+Kimi, Kimi Code CLI, GLM, MiniMax, Qwen Cloud, xAI, GitHub Copilot and Ollama, those of them its version lists), then
+**All N providers** by name; a search looks through all of them. It offers no Claude sign-in: a subscription is used only by Claude Code itself.
+
 On Providers its panel lists the accounts it holds (state, last test, limit windows), and you can test, turn off and on,
 remove and add accounts, make and remove combos and remove the keys Hoprig made. Health → Gateways has Restart, Log,
 Update, Remove (only its copy in Hoprig's folder; the data and the provider stay) and its own dashboard password. Until
@@ -130,7 +153,8 @@ version keeps sending the names Claude Code chooses until you turn it on. Only y
 or your own command: not Tia, not a rule, not another computer.
 
 With it off, the page shows what a session would be renamed to, rule by rule, and says that only Auto mode uses the
-map. With it on, new sessions and chats on the provider, and the agents inside them, get the renames through Claude
+map. Three or more names sent to the same model are one line ("Every model name (15)" and the model), with every name
+in its fold. With it on, new sessions and chats on the provider, and the agents inside them, get the renames through Claude
 Code's own `modelOverrides`, in the settings file Hoprig already writes for a session (with its hook and a project's
 extra folders), or as the settings argument of a chat that has no such file. Sessions already open keep what they have.
 The small model is not renamed that way by the tool; its name goes into `ANTHROPIC_DEFAULT_HAIKU_MODEL` of that session
@@ -152,7 +176,8 @@ out of the order) is left at once, also outside a turn and while background work
 the move ends it and the continue prompt names the agents, workflows and shells it ended; a message you queued goes
 along. The line names why the provider was left: "reached its limit", "refused its sign-in", "is not signed in" or "is
 no longer in your order". A chat at rest gets no message: its process ends and one line says "The next reply goes to
-Kimi: Max reached its limit.". A move that could not continue says so in one line ("Could not continue under Kimi: …
+Kimi: Max reached its limit.". When the reply that met the limit already went to Kimi and its line said so, the process
+ends without a second line: one move, one line. A move that could not continue says so in one line ("Could not continue under Kimi: …
 Hoprig tries again.") and is tried again by itself, three times at most while no provider's state changes. A provider whose
 sign-in was refused is skipped like one at its limit, until its token is renewed, and never takes one billed by use while
 **Also use pay-per-use providers** is off. A refusal counts only for the sign-in that was refused: a chat that still runs
@@ -220,8 +245,11 @@ message says to turn that switch on, or to start the session again under Auto mo
 Auto mode gives each provider only the work it can serve: it reads which model the provider really sends, by its model
 map and its last **Check this provider**, and a model of another company counts as below every Claude model for now.
 With **Hoprig chooses**, such a provider takes work only when no Claude provider can, the sentence on the Providers page
-says so, and a running conversation is never moved down to it. With **My order** the order decides, and the sentence
-says so when its first provider serves no model of the level of writing code. A move before a limit never goes to a
+says so, and a running conversation is never moved down to it. With **My order** the order decides, and when its first
+provider has no model as strong as writing code asks for, the sentence says that work runs on a weaker model there and
+that moving another provider to the top changes it. Where no provider of the order has such a model, **Hoprig chooses**
+picks as it does for any start (most limit left first where the limits are known, else the order), and the sentence
+names the provider that takes the work. A move before a limit never goes to a
 provider below the work. A short "too many requests" (no reset, or a wait of 15 seconds or less) pauses a provider for
 30 seconds without marking it at its limit; at a limit whose exact reset is within 3 minutes, a request waits for it
 rather than starting cold on a provider billed by use.
@@ -243,8 +271,9 @@ steps are listed in `src/router/mends.json`.
 
 ## Ready providers: Kimi, GLM, DeepSeek, MiniMax and OpenAI
 
-**Add provider** shows one chip each under **Other AI companies**: Kimi, GLM, DeepSeek, MiniMax and OpenAI (OpenAI only
-on a computer that has a gateway, because Claude Code speaks Claude's API and OpenAI's needs the gateway to translate).
+**Add provider** shows one chip each under **Other AI companies**: Kimi, GLM, DeepSeek, MiniMax and OpenAI. The OpenAI
+chip is there before any gateway is installed: Claude Code speaks Claude's API, OpenAI's needs a gateway to translate,
+and **Add** sets TRouteAI up first when it is not there yet. (It is left out only where Hoprig knows no gateway at all.)
 Three presses: **Add provider**, the chip, **Add** (paste the key in the same small sheet). The same four are rows 7 to
 10 of `hoprig add`; row 11, OpenAI, tells you to add it from the page. The rows are data in `src/providers/presets.json`:
 the address, how the key is sent, the model names by preference and how the key is billed. Hoprig never fixes a model
@@ -276,7 +305,8 @@ The toast says "OpenAI works through TRouteAI. Auto mode uses it once you allow 
 over when Claude is at its limit." when that switch is on) with **Undo**, which takes the account, its key, the combo row
 and the provider away again ("OpenAI is taken away again."). A refused key: "OpenAI refused the key. Check it at
 platform.openai.com and paste it again." The models come from TRouteAI's own list by the preference list of the row; no
-real OpenAI key has answered Hoprig yet. Without such a TRouteAI the chip opens the gateway steps of Add provider.
+real OpenAI key has answered Hoprig yet. Where Hoprig does not set TRouteAI up itself, the chip opens the gateway steps
+of Add provider instead.
 
 ## How soon a provider answers
 
@@ -291,6 +321,24 @@ of charge, signed in (a sign-in only once checked), not at its limit and not slo
 It may be one that is not in Auto mode's order, a team plan kept out of it too. Never one billed by use, also while
 **Also use pay-per-use providers** is on (that switch is for limits). New session says so in one line. With no such
 provider it stays on Auto mode. Auto mode's order and what it does at a limit do not change.
+
+## Helpers on another provider
+
+With Lead model on, **Helpers run on** can name one API key or gateway provider for a chat's helpers (README, Lead
+model). At each start of the chat's process Hoprig writes a route file, `routes/<id>.json` in its state folder (mode
+600, a new random id at every start, removed when the process ends, and at the dashboard's start for an earlier run).
+It holds names only, never a key or an address: the chat, its lead's provider (pinned for a named provider, `auto` for
+Auto), the helpers' provider with the model names its helpers send, and the providers a helper may go on under at a
+limit with their model for each name (empty while Carry on with the next provider is off). Helpers never fall to a
+subscription, this chat's own sign-in neither: a subscription's limit is spent only by your choice, so with no API key or
+gateway left to fall to, the helper gets its provider's own answer and the lead goes on. The process's
+`ANTHROPIC_BASE_URL` is the router's address with `/via/<id>` in front of `/as/<provider>`.
+
+The rule per request: a model request that carries a helper's id (`x-claude-code-agent-id`) and asks for one of the
+route's model names goes to the helpers' provider, with that provider's own key; everything else goes where it goes
+without the route (to the chat's own provider for a named one, by Auto's rules for Auto). The trust rule: only an API
+key or a gateway can take helpers. A subscription, or a key that is a subscription token, gets nothing from Hoprig:
+"Helpers cannot run on <provider> inside this chat: a Claude sign-in is used only by Claude Code signed in as it."
 
 ## What is left
 

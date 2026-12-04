@@ -11,6 +11,7 @@ import { CardStore } from '../../src/assistant/cards.mjs';
 import { createAssistantCore } from '../../src/assistant/core.mjs';
 import { JobStore } from '../../src/assistant/jobs.mjs';
 import { Skills } from '../../src/assistant/skills.mjs';
+import { OUTSIDE_FOLDERS } from '../../src/chat/deletes.mjs';
 import { WORK_OPS, workState } from './fake-work.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -212,7 +213,7 @@ export class FakeOps {
   async startSession(a) {
     this.#write('startSession', a);
     this.#toolReady(a);
-    if (!this.s.roots.some((r) => a.folder === r || a.folder.startsWith(r + '/'))) throw Object.assign(new Error('choose a folder inside the allowed roots'), { status: 400 });
+    if (!this.s.roots.some((r) => a.folder === r || a.folder.startsWith(r + '/'))) throw Object.assign(new Error(OUTSIDE_FOLDERS), { status: 400 });
     if (!this.s.profiles.some((p) => p.name === a.profile) && !(a.profile === 'auto' && this.s.autoSwitch.enabled)) throw Object.assign(new Error('unknown profile'), { status: 400 });
     // One conversation, one process (src/chat/handoff.mjs claim): a conversation that runs already gives that place.
     const runs = a.sessionId && this.s.sessions.find((x) => x.sessionId === a.sessionId && (x.computer || 'this') === a.computer);
@@ -227,7 +228,7 @@ export class FakeOps {
   async startChat(a) {
     this.#write('startChat', a);
     this.#toolReady(a);
-    if (!this.s.roots.some((r) => a.folder === r || a.folder.startsWith(r + '/'))) throw Object.assign(new Error('choose a folder inside the allowed roots'), { status: 400 });
+    if (!this.s.roots.some((r) => a.folder === r || a.folder.startsWith(r + '/'))) throw Object.assign(new Error(OUTSIDE_FOLDERS), { status: 400 });
     if (!this.s.profiles.some((p) => p.name === a.profile) && !(a.profile === 'auto' && this.s.autoSwitch.enabled)) throw Object.assign(new Error('there is no such provider'), { status: 400 });
     // As the dashboard does: a conversation an open chat runs gives that chat, as it is (feature.mjs openChat).
     const open = a.sessionId && this.s.sessions.find((x) => x.kind === 'chat' && x.sessionId === a.sessionId && (x.computer || 'this') === a.computer);

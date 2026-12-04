@@ -255,7 +255,8 @@ export async function cloneRepo(repo, dir, { onLine = () => {}, quiet = false, r
 }
 
 /**
- * After a clone: copy .env.example to .env when there is none. Says what it did. Only a regular .env.example inside
+ * After a clone: copy .env.example to .env when there is none and git ignores .env there (envCommitted). Says what it
+ * did, or why not. Only a regular .env.example inside
  * the project (`root`: the entry's folder), never one that is a link, and the .env never written through a link
  * (inside.mjs copyIn).
  */
@@ -278,11 +279,31 @@ export async function prepareEnv(dest, onLine = () => {}, root = dest, at = {}) 
     onLine(`No .env made in ${path.basename(dest)}: its .env.example is a link, and Hoprig copies only a regular file.`);
     return false;
   }
+  const why = await envCommitted(dest);
+  if (why) {
+    onLine(why);
+    return false;
+  }
   if (kindAt(ex) === 'file' && copyIn({ ...at, root }, ex, env)) {
     onLine(`Copied .env.example to .env in ${path.basename(dest)}: fill in its values.`);
     return true;
   }
   return false;
+}
+
+/**
+ * Why no .env is made in the folder `dir`: git does not ignore .env there, so it would show as a change the person never
+ * made and one commit would save the secrets file (or git could not say). '' where git ignores it, or where `dir` is in
+ * no git repository at all. Read only (gitread.mjs).
+ */
+export async function envCommitted(dir, run = capture) {
+  const name = path.basename(dir);
+  const ig = await gitRead(dir, ['check-ignore', '--quiet', '--', '.env'], { run });
+  if (ig.code === 0) return '';
+  if (ig.code === 1) return `No .env made in ${name}: git does not ignore .env there, so a commit would save it. Add .env to its .gitignore, then copy .env.example to .env.`;
+  const inRepo = await gitRead(dir, ['rev-parse', '--is-inside-work-tree'], { run });
+  if (!inRepo.ok || inRepo.stdout.trim() !== 'true') return '';
+  return `No .env made in ${name}: git could not say whether it ignores .env there, and a commit could save it.`;
 }
 
 /** The repository addresses of the projects (origin, cleaned), for a recipe. */

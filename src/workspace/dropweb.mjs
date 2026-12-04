@@ -76,7 +76,9 @@ export function pageDrop({ ctx, tilde: tildeOf = (s) => s, now = () => Date.now(
     const out = {
       name: r.ref || r.spec, result: r.result, ok: r.ok,
       lines: linesOf(r, mode, tilde),
-      refusals: (r.refusals || []).filter((x) => x.what !== NO_TERMINAL).map((x) => ({ repo: x.repo, what: tilde(x.what), command: tilde(x.command || '') })),
+      refusals: (r.refusals || []).filter((x) => x.what !== NO_TERMINAL).map((x) => ({ repo: x.repo, what: tilde(x.what), command: tilde(x.command || ''), ...(x.says ? { says: tilde(x.says) } : {}) })),
+      // The project's folder: where the sheet's "Sort it out in the App" opens a session.
+      ...(r.folder ? { folder: r.folder } : {}),
       questions: mode === 'check' ? questionsOf(r) : [],
       confirm: (r.confirm || []).map((i) => ({ repo: i.repo, path: i.path, kind: i.kind, size: i.size, ...(i.files ? { files: i.files } : {}) })),
       did: (r.did || []).map(tilde), notes: (r.notes || []).map(tilde),

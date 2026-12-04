@@ -76,3 +76,27 @@ test('the Providers page holds no gateway cards: TRouteAI is one row and a page 
   assert.match(read('gateways.js'), /export function gatewaysPanel/, 'the fold of the gateways on your computers, with Use here');
   assert.match(read('index.html'), /page-gatewaymanage\.css/);
 });
+
+test('PROVIDERS-25: with no model to send to, the combo sheet says why and has no Make press; an empty name is asked for plainly', async () => {
+  const src = fs.readFileSync(new URL('../../web/trouteai.js', import.meta.url), 'utf8');
+  const sheet = src.slice(src.indexOf('export async function makeComboSheet'), src.indexOf('// ---------- the panel'));
+  assert.match(sheet, /o\.providers\.length \? btn\('primary', \{ label: 'Make the combo'/, 'Make the combo only when there is a model to tick');
+  assert.match(sheet, /o\.providers\.length \? 'Cancel' : 'Close'/);
+  const page = fs.readFileSync(new URL('../../src/addons/gatewaymanage.mjs', import.meta.url), 'utf8');
+  const make = page.slice(page.indexOf('/combos/make$`)'));
+  assert.ok(make.indexOf("'Type a name for the combo.'") > -1 && make.indexOf("'Type a name for the combo.'") < make.indexOf('A combo\\\'s name has letters'), 'an empty name is asked for before the rule of its letters');
+});
+
+test('PROVIDERS-24: Add account shows the common choices first and the rest one press away; a search looks through all', () => {
+  const src = fs.readFileSync(new URL('../../web/trouteai.js', import.meta.url), 'utf8');
+  const choose = src.slice(src.indexOf('const choose = () =>'), src.indexOf('const back = btn('));
+  assert.match(choose, /const shown = w \? hits : all \? catalog\.providers : catalog\.providers\.filter\(\(p\) => p\.first\)/);
+  assert.match(choose, /`All \$\{catalog\.providers\.length\} providers`/);
+  assert.match(choose, /groupHead\('Common choices'\)/);
+  assert.match(choose, /\/claude\/\.test\(w\) \? 'A Claude subscription is used by Claude Code itself, not through TRouteAI: add it under Providers, Add provider, Claude subscription\.' : 'No provider by that name\.'/, 'a search for Claude says where it is added');
+});
+
+test('PROVIDERS-25: a blocked new tab is said as an error, never with the tick of a success', () => {
+  const src = fs.readFileSync(new URL('../../web/trouteai.js', import.meta.url), 'utf8');
+  assert.match(src, /toast\('Your browser blocked the new tab\. Allow pop-ups for this page and press again\.', \{ kind: 'error', ms: 9000 \}\)/);
+});

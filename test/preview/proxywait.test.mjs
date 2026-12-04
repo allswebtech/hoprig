@@ -138,7 +138,7 @@ test('a temporary address asks the state of its own preview', async () => {
 
 test('the waiting page of a website that starts, and the runner\'s state as the proxy reads it', () => {
   const html = waitingPage({ name: 'shop', kind: 'next', seconds: 65, about: null });
-  assert.match(html, /<p class="h">Starting…<\/p><p class="l">First start can take a minute\.<\/p><p class="s">1 min 5 s so far<\/p>/);
+  assert.match(html, /<p class="h">Starting…<\/p><p class="l">1 min 5 s so far\. First start can take a minute\.<\/p><p class="s"><\/p>/, 'the seconds once');
   const late = waitingPage({ name: 'app', kind: 'flutter', seconds: 120, about: 30 });
   assert.match(late, /<p class="h">Still building…<\/p><p class="l">Building the app: 2 min so far\.<\/p><p class="s"><\/p>/, 'the seconds once');
   const views = { a: { state: 'starting', name: 'app', kind: 'flutter', startedAt: Date.now() - 4000 }, b: { state: 'running', name: 'app', kind: 'flutter' }, c: { state: 'failed' } };

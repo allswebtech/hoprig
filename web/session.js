@@ -22,7 +22,7 @@ import {
 import { pageNotify, store } from './store.js';
 import { canDeleteConversation, deleteConversation } from './chat/deletes.js';
 import { registeredSessionActions } from './registry.js';
-import { answeredLines, exactCard, handsOffBar, heldActCard, openConsentSheet, uncoveredLine, waitWords } from './handsoff.js';
+import { answerOnScreen, answeredLines, trustButtons, exactCard, handsOffBar, heldActCard, openConsentSheet, uncoveredLine, waitWords } from './handsoff.js';
 import { isStarting, markStarting, startingPill } from './newsession.js';
 // A terminal whose start was stopped before the coding tool ran (the card's startStopped).
 export const START_STOPPED = 'The start was stopped before the coding tool ran. The conversation is free again: continue it in the App or start it again.';
@@ -78,13 +78,18 @@ export function openSession(app, name) {
   let session = null;
   let profiles = [];
   let disposed = false;
+  // The chat this terminal was opened from by Continue in Terminal (src/chat/handoff.mjs: GET /api/chats/handed),
+  // asked once per terminal while it is a plain shell: { created, id } (id null: none, or not asked yet).
+  let handed = { created: -1, id: null };
 
   // ---------- layout ----------
   const otherBadge = h('span.count.hidden');
   // On another computer, say which one, next to the name (one line, cut before the name is).
   const where = h('span.sesswhere');
+  // The conversation's name where it has one (the card's display, as Home shows it), else the terminal's.
+  const nameEl = h('span.titlebtn-name', name, where);
   const titleBtn = h('button.titlebtn', { type: 'button', 'aria-label': 'Switch to another session', onclick: () => switcher() },
-    h('span.titlebtn-name', name, where), icon('chevronDown', { size: 16 }), otherBadge);
+    nameEl, icon('chevronDown', { size: 16 }), otherBadge);
   const profileBtn = h('button.profilebtn.hidden', { type: 'button', title: 'Move to another provider', onclick: () => moveAccount() },
     icon('user', { size: 16 }), h('span.profilebtn-label', '…'), icon('chevronDown', { size: 14 }));
   const statusSlot = h('div.sess-state');
@@ -726,6 +731,7 @@ export function openSession(app, name) {
       term.options.scrollback = 5000;
     }
     const s = d.sessions.find((x) => x.name === name);
+    if (s) fill(nameEl, s.display || name, where);
     // The quick messages that fit the session's coding tool: a "/" command is Claude Code's.
     renderQuick((d.quickActions || []).filter((a) => !s || isClaudeCard(s) || !isCodingCard(s) || !String(a.text || '').trim().startsWith('/')));
     // What Home calls "Needs you" (home.js GROUPS): needs your OK, or at a limit. Waiting for a message is not it.
@@ -759,12 +765,14 @@ export function openSession(app, name) {
     fill(statusSlot, starting ? startingPill(s) : statusPill(s, { time: false }), liveBasic(s), extrasLine(s, 'span.card-extras.sess-extras'));
     fill(toolSlot, toolChip(s));
     const before = needSlot.offsetHeight;
-    fill(needSlot, limitBox(s, profiles, moved) || (stateOf(s).key === 'attention' ? needsOk(s) : stateOf(s).key === 'failed' ? didNotStart(s) : null), answeredLines(s.handsOffDone, { askAt: stateOf(s).key === 'attention' ? s.askAt : 0, onToggle: () => refit() }), handsBar(s), s.handsOff && s.handsOff.uncovered ? uncoveredLine([name], { linked: false }) : null, allowedNote(s), bgCommandNote(s) ? h('p.sess-ok-text.sess-bg-note', bgCommandNote(s)) : null, startStoppedNote(s));
+    const chat = chatLeft(s);
+    fill(needSlot, limitBox(s, profiles, moved) || (stateOf(s).key === 'attention' ? needsOk(s) : stateOf(s).key === 'failed' ? didNotStart(s) : chat ? chatLine(chat) : null), answeredLines(s.handsOffDone, { askAt: stateOf(s).key === 'attention' ? s.askAt : 0, onToggle: () => refit() }), handsBar(s), s.handsOff && s.handsOff.uncovered ? uncoveredLine([name], { linked: false }) : null, allowedNote(s), bgCommandNote(s) ? h('p.sess-ok-text.sess-bg-note', bgCommandNote(s)) : null, startStoppedNote(s));
     if (needSlot.offsetHeight !== before) refit();
   });
 
   // ---------- jump to another session ----------
   async function switcher() {
+    await Promise.resolve(store.refresh()).catch(() => {}); // the list as it is now: an ended one gone, a new one in
     const d = store.data;
     if (!d) return;
     const pick = await chooseSheet({
@@ -811,7 +819,9 @@ export function openSession(app, name) {
   // ---------- a question waiting for your OK: its answers above the terminal (lib.js permissionActions) ----------
   function needsOk(s) {
     // A question or a plan: the exact card from the tool's own data (src/askcard.mjs) instead of the one-line note.
-    const exact = s.askCard && s.askCard.kind !== 'permission' ? exactCard(s.askCard) : null;
+    // Claude Code's trust question: its Yes and No as buttons, which choose on the screen and take the answer.
+    const trust = s.askCard && s.askCard.kind === 'notice' && s.askCard.notice && s.askCard.notice.type === 'trust' && Array.isArray(s.askCard.notice.answers) ? s.askCard.notice.answers : null;
+    const exact = s.askCard && s.askCard.kind !== 'permission' ? exactCard(s.askCard, { answer: trust ? (a) => answerTrust(a, trust) : null }) : null;
     // An act the wall held (a push, a release, administrator rights…): what, why it is his, what each answer does.
     const held = !exact && s.ask && s.ask.type === 'permission' ? heldActCard(s.held) : null;
     // A loop's or an hour's stop is said once, by the bar below with its button (handsBar).
@@ -824,16 +834,68 @@ export function openSession(app, name) {
       more,
       exact || held || (s.note ? h('p.sess-ok-text', s.note) : null),
       wait ? h('p.sess-ok-text.ho-wait', wait) : null,
-      permissionActions({ ...s, machine: machine.current }, () => store.refresh(), { here: true }));
+      trust && trust.length === 2 ? trustButtons(trust, (a) => answerTrust(a, trust)) : permissionActions({ ...s, machine: machine.current }, () => store.refresh(), { here: true }));
+  }
+
+  // One press on the trust card's answer: the screen's arrow is moved to it and Enter takes it (handsoff.js).
+  async function answerTrust(answer, answers) {
+    const read = async () => String((await api(`${base}/history?lines=40`)).text || '').split('\n');
+    const press = (key) => api(`${base}/key`, { key, owner: true }); // the owner's own key, as the key bar sends it
+    try {
+      if (!(await answerOnScreen(answer, answers, { read, press }))) toast('The question on the screen changed. Answer it in the terminal below.', { kind: 'error' });
+    } catch (e) {
+      toast(e, { kind: 'error' });
+    }
+    store.refresh();
+  }
+
+  // The chat this terminal's conversation came from, while the coding tool no longer runs here (its start failed, or
+  // it was told No): the chat with the conversation this page saw run here. null when there is none.
+  function chatLeft(s) {
+    if (!s || s.kind !== 'shell') return null;
+    const created = s.created || 0;
+    if (handed.created !== created) {
+      handed = { created, id: null };
+      api(`/api/chats/handed?session=${encodeURIComponent(name)}`).then((r) => {
+        if (handed.created !== created || !r || !r.id) return;
+        handed.id = r.id;
+        infoKey = ''; // drawn again with its ways on
+        store.refresh();
+      }, () => {});
+    }
+    return handed.id ? { chatId: handed.id } : null;
+  }
+  const backToChat = (chat) => h('a.btn.small.secondary', { href: link(`#/chat/${chat.chatId}`) }, icon('text', { size: 16 }), h('span', 'Back to the chat'));
+  // A plain shell where the conversation ran: Claude Code ended here, the conversation is in its chat.
+  const chatLine = (chat) => h('div.sess-ok', { role: 'status' },
+    h('p.sess-ok-text', 'Claude Code is not running in this terminal any more. The conversation goes on in its chat.'),
+    h('div.ok-actions', backToChat(chat)));
+
+  // Start again: the chat's conversation opens in a new terminal, as Continue in Terminal does; this one, a plain shell
+  // now, ends once that has started (a start refused leaves everything as it was).
+  async function startAgain(chat) {
+    try {
+      const { name: next } = await api(`/api/chats/${chat.chatId}/terminal`, {});
+      await api(`${base}/kill`, {}).catch(() => {});
+      store.refresh();
+      handOver(`#/s/${encodeURIComponent(next)}`, machine.current);
+    } catch (e) {
+      toast(e, { kind: 'error' });
+      store.refresh();
+    }
   }
 
   // The coding tool ended at its start (src/startfail.mjs): what it printed last, and where the rest is.
   function didNotStart(s) {
+    const chat = chatLeft(s); // opened from a chat: the ways on
     return h('div.sess-ok.sess-failed', { role: 'alert' },
       h('div.sess-ok-head', icon('alert', { size: 18 }), h('strong', stateOf(s).text)),
       s.note ? h('p.sess-ok-text', s.note) : null,
       rootRefusedNext(s.note) ? h('p.sess-ok-text', h('a', { href: '#/settings/root' }, rootRefusedNext(s.note))) : null,
-      h('p.sess-ok-text.hint', 'The terminal below shows all it printed. Start the session again once the cause is fixed.'));
+      // Continued from a chat: the two ways on, as buttons. Else the session is started again where it was started.
+      chat ? h('p.sess-ok-text.hint', 'The terminal below shows all it printed. Start again once the cause is fixed, or go on in the chat.')
+        : h('p.sess-ok-text.hint', 'The terminal below shows all it printed. Start the session again once the cause is fixed.'),
+      chat ? h('div.ok-actions', h('button.btn.small.primary', { type: 'button', onclick: () => startAgain(chat) }, icon('refresh', { size: 16 }), h('span', 'Start again')), backToChat(chat)) : null);
   }
 
   // ---------- Hands-off for this session (web/handsoff.js): its state and the one press that stops it ----------
@@ -991,7 +1053,7 @@ export function openSession(app, name) {
       try {
         await api(at(machine.current, '/api/handsoff/session'), { name, on: turningOn });
         if (turningOn) openConsentSheet(); // shown once per browser, the first time a switch is turned on
-        toast(turningOn ? 'Hands-off is on for this session' : 'Hands-off stopped for this session');
+        // No toast: the bar drawn anew says on or stopped, and a toast would cover the terminal (HANDSOFF-16).
         store.refresh();
       } catch (e) {
         toast(e, { kind: 'error' });

@@ -21,7 +21,11 @@ export function parseRun(args) {
   let i = 0;
   for (; i < args.length && args[i] !== '--'; i++) {
     const m = /^--(write|read)(?:=(.*))?$/.exec(args[i]);
-    if (!m) return { why: `unknown option: ${args[i]}` };
+    if (!m) {
+      // A word that is no option, with no "--" anywhere: the "--" before the command was forgotten. Said with the line.
+      const forgot = !args[i].startsWith('-') && !args.includes('--');
+      return { why: `unknown option: ${args[i]}${forgot ? ` (the command comes after "--": hoprig box run ${[...args.slice(0, i), '--', ...args.slice(i)].join(' ')})` : ''}` };
+    }
     let dir;
     if (m[2] !== undefined) dir = m[2];
     else {
@@ -79,6 +83,7 @@ export async function main(args = [], { out = process.stdout, err = process.stde
     }
     return r.code;
   }
-  (sub === '--help' || sub === undefined ? out : err).write(USAGE);
-  return sub === '--help' || sub === undefined ? 0 : 2;
+  // Only --help asked for the usage; no sub-command or a wrong one did nothing, so it is said on stderr and ends with 2.
+  (sub === '--help' ? out : err).write(USAGE);
+  return sub === '--help' ? 0 : 2;
 }

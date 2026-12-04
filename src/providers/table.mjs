@@ -26,18 +26,21 @@ const EMAIL = /(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/g;
 const CLEAN_MAX = 4000;
 export const cleanLine = (s) => redact(String(s ?? '').slice(0, CLEAN_MAX)).replace(EMAIL, '***');
 const clean = cleanLine;
+const GATEWAY_ACCOUNT = /connected in this gateway was refused|connection\(s\) (?:authentication expired|banned by upstream)|reconnect in the dashboard|^(?:Failed to authenticate\. )?(?:API Error: 40[13] )?\[40[13]\]: .{0,200}\(40[13]\)\]/i;
 const clip = (s) => (s.length > CUT ? `${s.slice(0, CUT - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : s);
 
 // The step that recovers each name. It is an abstract hint; the attention item maps it to an act the product
 // already has, and adds no act of its own.
 //   switch   continue on the next provider (a usage limit only)
 //   signin   open the provider's page and sign in again
+//   account  open the gateway's page and connect its own account for the provider again (Hoprig's key is fine)
 //   name     open the provider's page and make the model name known (a MODELS entry, or a combo at the gateway)
 //   gateway  restart the gateway
 //   session  open the session (nothing the product may do by a rule mends it)
 export const REASONS = Object.freeze({
   limit: { step: 'switch', retriable: false, words: 'a usage limit' },
   auth: { step: 'signin', retriable: false, words: 'the sign-in is gone' },
+  account: { step: 'account', retriable: false, words: "the gateway's account for the provider was refused" },
   model: { step: 'name', retriable: false, words: 'the endpoint refuses this model name' },
   input: { step: 'session', retriable: false, words: 'the model does not take this kind of input' },
   refusal: { step: 'session', retriable: false, words: 'the provider refused the request' },
@@ -73,8 +76,14 @@ export function classify(record = {}) {
   if (stop === 'refusal') return name('refusal');
   // A usage limit, or out of credit.
   if (error === 'rate_limit' || error === 'billing_error' || type === 'rate_limit_error' || status === 429) return name('limit');
-  // A sign-in that is gone.
-  if (error === 'authentication_failed' || error === 'oauth_org_not_allowed' || type === 'authentication_error' || status === 401 || status === 403) return name('auth');
+  // A sign-in that is gone: Hoprig's own, or the account a gateway holds for the provider. A gateway passes the
+  // provider's refusal of its own account on as a 401 too; its words say so (the gateway Hoprig sets up, 1.1.5: "…account connected in
+  // this gateway was refused…"; 1.1.4: "All N connection(s) authentication expired — please reconnect in the
+  // dashboard", or the provider's own "[401]: …" with the account's tag "[<account>/<model> (401)]"). Then Hoprig's
+  // key for the gateway is fine, and signing in again on the Providers page would mend nothing.
+  if (error === 'authentication_failed' || error === 'oauth_org_not_allowed' || type === 'authentication_error' || status === 401 || status === 403) {
+    return name(GATEWAY_ACCOUNT.test(text) ? 'account' : 'auth');
+  }
   if (error === 'model_not_found') return name('model');
   // The endpoint turned the request down (a 400 or 404, or a StopFailure that says `invalid_request` or only
   // `unknown`): here the words tell which. An ambiguous model name at a gateway comes as `unknown` with a 400.
@@ -82,7 +91,7 @@ export function classify(record = {}) {
     || ((error === 'invalid_request' || error === 'unknown') && !status);
   if (turnedDown) {
     if (/safeguards flagged|can't help with this|\/legal\/aup\b/i.test(text)) return name('refusal');
-    if (/ambiguous model|issue with the selected model|\bmodel:?\b[^.]{0,80}\b(not found|does not exist|doesn't exist)\b/i.test(text)) return name('model');
+    if (/ambiguous model|issue with the selected model|unable to determine provider for model|\binvalid model\b|\bmodel:?\b[^.]{0,80}\b(not found|does not exist|doesn't exist)\b/i.test(text)) return name('model');
     // A gateway's combo none of whose steps can see: "No model in combo <name> accepts images, and this request has images (…)".
     if (/image input is not supported|input is not supported|does not support image|\baccepts images\b[^.]{0,40}\bhas images\b/i.test(text)) return name('input');
   }

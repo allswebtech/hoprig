@@ -190,7 +190,9 @@ export async function stepHttps(ui, sys, opts, state, { detect = detectWebServer
     const how = mode === 'internal' ? ' (Caddy\'s own certificate: browsers warn once, it is not publicly trusted)' : mode === 'ip' ? ' (a Let\'s Encrypt certificate for the IP address, renewed every few days by Caddy)' : '';
     ui.line('info', `HTTPS for ${origin} with Caddy${how}. To do:`);
     for (const t of todo) ui.note(`  ${t}`);
-    if (!fw) ui.note('Open ports 80 and 443 in your cloud provider\'s firewall too, if it has one.');
+    // Caddy's own certificate asks no one on the internet: only port 443 must be reached, by the other computers.
+    if (mode === 'internal') ui.note(`The other computers must reach port 443 of ${where.address}.`);
+    else if (!fw) ui.note('Open ports 80 and 443 in your cloud provider\'s firewall too, if it has one.');
     if (!(await ui.confirm('Go ahead?', true))) {
       if (!ui.dryRun) ui.note('Nothing was changed.');
       applySettings();

@@ -28,6 +28,14 @@ export function questions(md) {
   }).filter((x) => x.q && x.a);
 }
 
+/** The questions page (the README's "Questions", its headings one level up): every "## Question" + its paragraphs. */
+export function questionsPage(md) {
+  return md.split(/^##\s+/m).slice(1).map((chunk) => {
+    const [q, ...rest] = chunk.split('\n');
+    return { q: plainText(q), a: plainText(rest.join(' ').replace(/\s+/g, ' ').trim()) };
+  }).filter((x) => x.q && x.a);
+}
+
 /**
  * The numbered steps under "## What Hoprig does…" → [{ name, steps: [plain text] }]. A list that starts again at 1
  * after a line of its own (such as "On the new computer:") is a phase of its own, named by that line.
@@ -49,6 +57,9 @@ export function steps(md) {
   return sections.map((x) => ({ name: x.name, steps: x.steps.map((t) => plainText(t)) }));
 }
 
+// The package page on npm: `hoprig` is published there with every release (RELEASING.md).
+export const NPM = 'https://www.npmjs.com/package/hoprig';
+
 const crumbs = (page, title) => {
   const parts = page.url.split('/').filter(Boolean);
   const names = { 'use-cases': 'Use cases', docs: 'Docs', compare: 'Compare' };
@@ -69,11 +80,15 @@ export function jsonLd(page, { version }) {
       url,
       description: page.description,
       applicationCategory: 'DeveloperApplication',
-      operatingSystem: 'Linux, macOS',
+      // The README's "Where it runs" names all three; Windows is new there.
+      operatingSystem: 'Windows, macOS, Linux',
       softwareVersion: version,
+      license: 'https://www.apache.org/licenses/LICENSE-2.0',
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       installUrl: `${SITE}/docs/install/`,
       codeRepository: REPO,
+      downloadUrl: NPM,
+      sameAs: [REPO, NPM],
       image: `${SITE}/social-preview.png`,
     });
     graph.push({ '@type': 'WebSite', name: 'Hoprig', url });
@@ -92,7 +107,7 @@ export function jsonLd(page, { version }) {
   } else {
     graph.push({ '@type': 'WebPage', name: page.title, description: page.description, url });
   }
-  const faq = page.url === '/' || page.kind === 'compare' ? questions(page.markdown) : [];
+  const faq = page.url === '/' || page.kind === 'compare' ? questions(page.markdown) : page.url === '/docs/questions/' ? questionsPage(page.markdown) : [];
   if (faq.length) graph.push({ '@type': 'FAQPage', mainEntity: faq.map((x) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } })) });
   if (page.url !== '/') graph.push(crumbs(page, page.title));
   // "</" inside a string would end the script element early.
@@ -191,13 +206,18 @@ export function llmsFull(pages) {
   return pages.map((p) => `<!-- ${SITE}${p.url} -->\n\n${p.twin.trim()}\n`).join('\n---\n\n');
 }
 
-export function sitemap(pages) {
-  const urls = pages.map((p) => `  <url><loc>${SITE}${p.url}</loc></url>`).join('\n');
+/** The sitemap: every page, with the day its source last changed (`lastmod(page)`: YYYY-MM-DD, or nothing to leave it out). */
+export function sitemap(pages, lastmod = () => '') {
+  const urls = pages.map((p) => {
+    const day = lastmod(p);
+    return `  <url><loc>${SITE}${p.url}</loc>${day ? `<lastmod>${day}</lastmod>` : ''}</url>`;
+  }).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
 
-// Search engines and AI assistants are welcome: the site is documentation, and being found is its job.
-const AI_AGENTS = ['GPTBot', 'ChatGPT-User', 'OAI-SearchBot', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
+// Search engines and AI assistants are welcome: the site is documentation, and being found is its job. Each is named
+// as well as `*`, so that a reader of the file sees it was meant.
+const AI_AGENTS = ['Googlebot', 'Bingbot', 'GPTBot', 'ChatGPT-User', 'OAI-SearchBot', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
 export function robots() {
   return ['User-agent: *', 'Allow: /', '', ...AI_AGENTS.flatMap((a) => [`User-agent: ${a}`, 'Allow: /', '']), `Sitemap: ${SITE}/sitemap.xml`, ''].join('\n');
 }

@@ -39,6 +39,7 @@ test('Open in names its targets as the desktop app does; the more menu has Backg
   assert.ok(!labels(v).includes('Background tasks'), 'no background work: no entry that opens an empty pane');
   const busy = { ...v, tasks: [{ taskId: 't', type: 'shell', status: 'running', title: 'npm test' }] };
   assert.ok(labels(busy).includes('Background tasks'));
+  assert.match(moreItems(busy).find((i) => i.value === 'tasks').sub, /^Agents, commands and workflows/, 'the page\'s word for the kind: Command');
   assert.ok(labels({ ...v, tasks: [{ taskId: 't', type: 'agent', status: 'completed' }] }).includes('Background tasks'), 'an ended task can still be read');
   assert.ok(!labels({ ...v, tasks: undefined }).includes('Background tasks'), 'an older computer that sends no tasks');
   assert.deepEqual(labels(busy, { rail: { hidden: () => true }, wide: true }).slice(-2), ['Keyboard shortcuts', 'Show session rail']);
@@ -351,8 +352,8 @@ test('on a phone the list button says Sessions, and the title and the dots open 
   const labels = (t) => groups.find((g) => g.title === t).items.map((x) => x.label);
   assert.ok(labels('Now').some((l) => /^Stop/.test(l)) && labels('Now').includes('Background tasks') && labels('Now').includes('Compact'));
   assert.deepEqual(labels('Open'), ['Continue in Terminal', 'Files', 'Changes']);
-  for (const l of ['Rename', 'Provider', 'Fork', 'Earlier conversations', 'Archive', 'Delete']) assert.ok(labels('This session').includes(l), l);
-  for (const l of ['Transcript view', 'Copy branch name', 'Turn on Hands-off', 'Select to delete', 'Trash']) assert.ok(labels('More').includes(l), l);
+  for (const l of ['Rename', 'Provider', 'Clear', 'Archive', 'Delete']) assert.ok(labels('This session').includes(l), l);
+  for (const l of ['Fork', 'Earlier conversations', 'Transcript view', 'Copy branch name', 'Turn on Hands-off', 'Select to delete', 'Trash']) assert.ok(labels('More').includes(l), l);
   // Nothing of the two old menus is lost (the rail, the list and the shortcuts are not on a phone).
   const merged = new Set(groups.flatMap((g) => g.items.map((x) => x.value)));
   for (const x of [...sessionItems(v, { view: 'normal', phone: true }), ...moreItems(v, { touch: true })]) assert.ok(merged.has(x.value), `${x.value} is in the sheet`);
@@ -386,4 +387,33 @@ test('key hints only where there is a keyboard: a touch screen has no (Ctrl+`) o
   assert.ok(!K.shortcuts(false, null, false).some(([k]) => /^Esc|Shift\+Tab/.test(k)), 'touch: no Esc and no Shift+Tab rows');
   assert.equal(K.hasKeys(), true);
   withMedia(phoneMedia, () => assert.equal(K.hasKeys(), false));
+});
+
+test('CHATS-12: the phone menu folds the rare entries under More, says what Clear does, is headed by the project, a chevron only where more opens', async () => {
+  const { phoneGroups, phoneHead, phoneSays, opensMore } = await import('../../web/chat/header.js');
+  const v = { ...V, cwd: '/home/someone/work/projects/shop', short: '~/work/projects/shop', engine: { id: 'claude', capabilities: { fork: true, rewind: true } }, handsOff: { on: false } };
+  const groups = phoneGroups(v, { view: 'normal' });
+  const more = groups.find((g) => g.title === 'More');
+  assert.equal(more.fold, true, 'More is folded');
+  assert.ok(groups.filter((g) => g !== more).every((g) => !g.fold), 'the others are open');
+  for (const x of ['fork', 'history', 'view', 'branch', 'handsoff', 'handsoffsettings']) assert.ok(more.items.some((it) => it.value === x), `${x} under More`);
+  const shown = groups.filter((g) => !g.fold).flatMap((g) => g.items.map((it) => it.value));
+  assert.ok(shown.length <= 12, `at most 12 rows in sight, not ${shown.length}`);
+  for (const x of ['compact', 'clear', 'rename', 'provider', 'archive', 'delete']) assert.ok(shown.includes(x), `${x} in sight`);
+  const clear = groups.flatMap((g) => g.items).find((it) => it.value === 'clear');
+  assert.ok(phoneSays(clear), 'Clear shows its line');
+  assert.match(clear.sub, /new session/i);
+  assert.deepEqual(phoneHead(v), { title: 'Fix the cart', subtitle: 'shop' }, 'the project name, not the machine path');
+  for (const x of ['archive', 'fork', 'branch', 'clear', 'compact', 'stop', 'files']) assert.equal(opensMore(x), false, `${x} acts at once: no chevron`);
+  for (const x of ['rewind', 'provider', 'view', 'history', 'trash', 'pick']) assert.equal(opensMore(x), true, `${x} opens more: a chevron`);
+});
+
+test('CHATS-25: a chat on a branch of its own names its project in the line under the title, not the folder of its copy', async () => {
+  const { createHeader } = await import('../../web/chat/header.js');
+  const hd = createHeader({ A: '/api/chats/x', way: null, act: {}, view: null });
+  hd.paint({ ...V, cwd: '/w/shop/.claude/worktrees/chat-739482', short: '~/w/shop/.claude/worktrees/chat-739482', status: 'waiting', lastMessage: 'x' });
+  assert.equal(texts(byClass(hd.el, 'chat-title-sub')[0]).join(''), 'shop (own branch) · Max');
+  assert.equal(texts(byClass(hd.el, 'chat-folder')[0]).join(''), 'shop (own branch)');
+  hd.paint({ ...V, status: 'waiting', lastMessage: 'x' });
+  assert.equal(texts(byClass(hd.el, 'chat-title-sub')[0]).join(''), 'shop · Max', 'a plain chat as before');
 });

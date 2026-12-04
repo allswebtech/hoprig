@@ -402,3 +402,39 @@ test('a session whose only PreToolUse hook is the Lead model\'s (Agent|Task), no
   assert.equal(activity().length, before, 'nothing in Activity');
   R.removeRun(file);
 });
+
+// HANDSOFF-15: a chat of the App keeps its own switch with the chat (chats.json in the state folder, written by the
+// dashboard's route), not in the config. The hook finds it by the conversation Claude Code names in the event, never by
+// the record: the chat's own Off is a real off for the wall, its own On holds with the project's switch off.
+test('HANDSOFF-15: the wall reads a chat\'s own switch: its Off lets the mode decide, its On holds', OFFERED, () => {
+  const CONV = '5a5a5a5a-1111-4222-8333-444444444444';
+  const { file } = R.createChatRun({ chat: CONV, conversation: CONV, cwd: SHOP, profile: 'api' });
+  giveHold(file);
+  const chats = (own) => fs.writeFileSync(path.join(stateDir(), 'chats.json'), JSON.stringify([{ id: CONV, engine: 'claude', cwd: SHOP, handsOff: own }]));
+  const pre = (session = CONV) => hook(file, { hook_event_name: 'PreToolUse', session_id: session, tool_name: 'Bash', tool_input: { command: 'sudo true' }, cwd: SHOP, permission_mode: 'bypassPermissions' }).stdout;
+  writeCfg(on({ at: 1 }));
+  chats({ on: false, version: V, at: Date.now() });
+  assert.equal(pre(), '', 'the chat\'s own Off: nothing held, as its bar says');
+  assert.match(pre('99999999-1111-4222-8333-444444444444'), /"permissionDecision":"ask"/, 'another conversation follows the project\'s switch');
+  writeCfg({ handsOff: { offered: true, projects: { [SHOP]: { on: false, version: V, at: 1 } } } });
+  chats({ on: true, version: V, at: Date.now() });
+  assert.match(pre(), /"permissionDecision":"ask"/, 'the chat\'s own On holds with the project\'s switch off');
+  // The record's own chat id is never read: a record that names another chat changes nothing.
+  fs.writeFileSync(file, JSON.stringify({ ...readRun(file), chat: 'someone-else', conversation: 'x' }));
+  assert.match(pre(), /"permissionDecision":"ask"/, 'still held');
+  R.removeRun(file);
+  fs.rmSync(path.join(stateDir(), 'chats.json'), { force: true });
+});
+
+test('HANDSOFF-15: the cheap gate is there while a chat\'s own switch is on, and goes with it', OFFERED, async () => {
+  const { syncHandsOffMark } = await import('../src/server/handsoff.mjs');
+  const mark = path.join(stateDir(), 'handsoff-active');
+  const cfg = { handsOff: { offered: true, projects: { [SHOP]: { on: false, version: V, at: 1 } } } };
+  fs.writeFileSync(path.join(stateDir(), 'chats.json'), JSON.stringify([{ id: 'c1', engine: 'claude', cwd: SHOP, handsOff: { on: true, version: V, at: 2 } }]));
+  syncHandsOffMark(cfg, V);
+  assert.equal(fs.existsSync(mark), true, 'a chat\'s own On starts the hook');
+  fs.writeFileSync(path.join(stateDir(), 'chats.json'), JSON.stringify([{ id: 'c1', engine: 'claude', cwd: SHOP, handsOff: { on: true, version: 'old', at: 2 } }]));
+  syncHandsOffMark(cfg, V);
+  assert.equal(fs.existsSync(mark), false, 'a switch of another version is off');
+  fs.rmSync(path.join(stateDir(), 'chats.json'), { force: true });
+});

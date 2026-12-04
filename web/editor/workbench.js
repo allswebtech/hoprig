@@ -2,14 +2,17 @@
 // an activity bar (Explorer, Search, Source Control), the side panel, the tabs with the editor, and a status bar
 // (branch, line and column, tab size, line ends, language). On a phone one pane at a time, switched from a bar at the
 // bottom. The address follows what is open, so a reload or a shared link lands in the same place.
-import { BARE, api, btn, chooseSheet, copyText, fill, h, link, machine, openSheet, prefs, promptSheet, tildePath, toast } from '../lib.js';
+import { BARE, api, btn, chooseSheet, copyText, fill, h, link, machine, openSheet, prefs, promptSheet, tellDesktop, tildePath, toast } from '../lib.js';
 import { icon } from '../icons.js';
 import { pageNotify, store } from '../store.js';
 import { named, wayBack } from '../trail.js';
 import { createExplorer } from './explorer.js';
 import { PREFS_EVENT, editorPrefs, followTheme, setEditorPref } from './monaco.js';
 import { changeCount, createScm, inside, marksOf } from './scm.js';
-import { BROWSER_LINE, COMMANDS, createKeyReader, strokeOf } from './commands.js';
+import { BROWSER_LINE, commandsHere, createKeyReader, strokeOf } from './commands.js';
+
+// The palette, the keys and the shortcuts sheet of this page (Open to the Side only in a window of the desktop).
+const COMMANDS = commandsHere(BARE);
 import { createTerminal } from './terminal.js';
 import { createQuickOpen, createSearch } from './search.js';
 import { folderName, forget, refused, remember } from './places.js';
@@ -34,6 +37,12 @@ export const indentText = ({ insertSpaces = true, tabSize = 2 } = {}) => (insert
  * The number on a view's icon, or 0: Source Control counts its changes, the Explorer the files with unsaved changes
  * ("the Explorer view shows a badge indicating the number of unsaved files", VS Code's Basic Editing page).
  */
+/** The page's title (a browser tab's and a desktop window's name): the folder, then the open file's name. */
+export function titleOf(label, t) {
+  const p = t && (t.path || (t.file && t.file.path));
+  return p ? `${label} · ${p.split('/').pop()}` : label;
+}
+
 export const badgeOf = (id, { changes = 0, dirty = 0 } = {}) => (id === 'changes' ? changes : id === 'explorer' ? dirty : 0);
 
 /**
@@ -65,7 +74,7 @@ export function viewCode({ query }, onCurrent) {
   document.body.classList.add('code-mode');
   const label = folderName(root);
   named(label);
-  pageNotify.setTitleBase(label); // the tab's (and a desktop window's) name: the folder
+  pageNotify.setTitleBase(label); // the tab's (and a desktop window's) name: the folder, then its open file (onActive)
   // In a window of the desktop with nowhere to go back to, no way back: the window has its own close.
   const way = wayBack() || (BARE ? null : { hash: link('#/workspace'), label: 'Workspace' });
   const here = machine.current;
@@ -79,7 +88,7 @@ export function viewCode({ query }, onCurrent) {
   const cursor = { line: 1, col: 1, selected: 0, cursors: 1 };
 
   const wb = {
-    root, label,
+    root, label, machine: here,
     get: (p, params) => api(`/api/code/${p}?${new URLSearchParams({ root, ...params })}`),
     post: (p, body) => api(`/api/code/${p}`, { root, ...body }),
     get plain() {
@@ -90,6 +99,7 @@ export function viewCode({ query }, onCurrent) {
     onRootError: (e) => rootError(e),
     onActive: (t, user) => {
       if (!alive) return;
+      pageNotify.setTitleBase(titleOf(label, t));
       explorer.paint();
       paintStatus();
       address();
@@ -251,7 +261,7 @@ export function viewCode({ query }, onCurrent) {
 
   async function pickTabSize() {
     const now = editorPrefs().tabSize;
-    const v = await chooseSheet({ title: 'Tab Size', subtitle: 'Spaces for the Tab key and for an indent, in this browser', items: [2, 4, 8].map((n) => ({ value: n, label: `Spaces: ${n}`, current: n === now })) });
+    const v = await chooseSheet({ title: 'Tab Size', subtitle: 'Spaces for the Tab key and for an indent, kept on this device', items: [2, 4, 8].map((n) => ({ value: n, label: `Spaces: ${n}`, current: n === now })) });
     if (v) setEditorPref('tab', v);
   }
 
@@ -390,6 +400,11 @@ export function viewCode({ query }, onCurrent) {
       showView('changes');
       setPane('side');
     },
+    amend: () => {
+      showView('changes');
+      setPane('side');
+      scm.amend();
+    },
     sidebar: () => {
       if (phoneQuery.matches) return setPane(pane === 'side' ? 'editor' : 'side');
       toggleSide();
@@ -408,6 +423,7 @@ export function viewCode({ query }, onCurrent) {
     copyPath: () => copyPath(true),
     copyRelativePath: () => copyPath(false),
     reveal: () => active() && wb.revealPath(active().path),
+    openToSide: () => wb.openToSide && wb.openToSide(active() ? active().path : ''),
     wordWrap: () => tabs.toggleWrap(),
     settings: () => (location.hash = link('#/settings/appearance?show=code-editor', null)),
     shortcuts,
@@ -416,8 +432,15 @@ export function viewCode({ query }, onCurrent) {
     if (CMDS[id]) CMDS[id]();
   }
   wb.run = run;
+  // Source Control's way to publish: the Terminal open (on a phone, in the editor's pane where it is shown).
+  wb.showTerminal = () => {
+    if (phoneQuery.matches) setPane('editor');
+    terminal.show();
+  };
   wb.keyboardHome = keyboardHome;
   wb.copyPath = copyPath;
+  // Open to the Side: the desktop opens a second Editor window on this folder at `p` and puts the two side by side.
+  wb.openToSide = BARE ? (p) => tellDesktop({ type: 'hoprig:side', hash: codeHash(root, { file: p }, here) }) : null;
   wb.revealPath = (p) => {
     showView('explorer');
     setPane('side');

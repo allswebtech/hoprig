@@ -96,3 +96,11 @@ test('every row that is not an act says why in one sentence, and every other row
     assert.ok(screens.has(r.screen) && r.press && r.press.length <= 60, r.source);
   }
 });
+
+test('LBL-59: the press for a delete in the code editor is the menu word, Move to the trash', () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/assistant/acts.json'), 'utf8'));
+  const list = Array.isArray(rows) ? rows : rows.acts || rows.rows || Object.values(rows).find(Array.isArray);
+  const row = list.find((r) => r.id === 'code.delete');
+  assert.equal(row.press, 'Move to the trash');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'web/editor/explorer.js'), 'utf8').includes("label: 'Move to the trash'"), 'the menu says it so');
+});

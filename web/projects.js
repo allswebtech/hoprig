@@ -29,7 +29,7 @@ import { canDeleteConversation, deleteConversation } from './chat/deletes.js';
 import { editorButton } from './editor/index.js';
 import { openNewSession } from './newsession-popup.js';
 import { needsBlock } from './projectneeds.js';
-import { needsAfterGet } from './getneeds.js';
+import { needsAfterGet, restartedWords } from './getneeds.js';
 import { aiReady, briefFields, markCards, newBody, optionsPart, previewQuery, startLater, startPart, startSession, willLines } from './newproject.js';
 import { projectOutSwitch } from './operator-tia.js';
 import { projectNoteBox } from './operator-decide.js';
@@ -207,11 +207,40 @@ export function projectWords(p) {
   return parts.join(' · ');
 }
 
+/** A repository of project `p` has a copy on a git server: only then is there something to sync with. */
+export const online = (p) => p.repos.some((r) => r.ok && r.upstream);
+/** Advanced, in place of Take it off this computer and the memory Sync, while nothing of the project is on a git server. */
+export const ONLY_HERE = 'Put it on a git server first: it is only on this computer.';
+export const NO_SYNC = 'Not linked to a copy on a git server yet, so there is nothing to sync. Your coding tool can put it there for you: ask in a session.';
+
+/**
+ * What the project's Sync uploads, said before the press (it pushes a branch that is only ahead of its git server, a
+ * default branch too): "Sync also uploads 2 saved changes to main." Empty when it uploads nothing.
+ */
+export function uploadLine(p) {
+  const up = p.repos.filter((r) => r.ok && r.upstream && r.ahead > 0 && !r.behind && !r.worktree);
+  if (!up.length) return '';
+  const one = (r) => `${plural(r.ahead, 'saved change')} to ${r.branch}${up.length > 1 ? ` of ${r.label}` : ''}`;
+  return `Sync also uploads ${up.slice(0, -1).map(one).join(', ')}${up.length > 1 ? ' and ' : ''}${one(up.at(-1))}.`;
+}
+
 const needsLook = (p) => p.repos.some((r) => !r.ok || r.changes || r.behind || (r.upstream && r.ahead));
 
 /** Sessions of the open computer running in a project's folder (or a folder inside it). */
 const inside = (dir, cwd) => !!cwd && (cwd === dir || cwd.startsWith(`${dir}/`) || cwd.startsWith(`${dir}\\`));
-const sessionsIn = (dir) => ((store.data && store.data.sessions) || []).filter((s) => inside(dir, s.cwd));
+/**
+ * Work's Do it runs (GET /api/work `runs`): chat id → the project the run works on. Such a chat works in Hoprig's own
+ * copy of the project (a branch of its own, in Hoprig's state folder), so its folder does not say where it belongs.
+ */
+export const doItOf = (work) => new Map(Object.values((work && work.runs) || {}).filter((r) => r && typeof r.session === 'string' && typeof r.project === 'string').map((r) => [r.session, r.project]));
+const chatOf = (s) => s.chatId || (/^chat:/.test(String(s.name || '')) ? String(s.name).slice(5) : null);
+/** The sessions of project `p`: in its folder, or a Do it run of it (`runs`: doItOf; Do it knows the projects folder only). */
+export const sessionsOf = (p, sessions, runs = new Map()) => sessions.filter((s) => {
+  const run = runs.get(chatOf(s));
+  return run !== undefined ? !p.place && String(p.dir).split(/[\\/]/).pop() === run : inside(p.dir, s.cwd);
+});
+/** Sessions outside every project (Tia's working folders, `own`, are no folder of the owner's). */
+export const otherSessions = (list, sessions, runs = new Map()) => sessions.filter((s) => !s.own && !list.some((p) => sessionsOf(p, [s], runs).length));
 
 // ---------- starting Claude: a chat, as the New session page opens one ----------
 
@@ -258,10 +287,19 @@ const newSessionButton = (dir, name, { cls = 'small secondary', label = 'New ses
 
 // ---------- background jobs (clone, new, sync): their output, followed until they end ----------
 
-/** Start a job with POST `path`, print its lines into `log` (a <pre>), resolve its result { ok, error, data }. */
+/** A job whose dashboard restarted while it ran: the dashboard keeps no job over a restart, so it has no result. */
+export const RESTARTED = 'The dashboard restarted while this was running, so it stopped before the end: go Back and start it again.';
+/** The same on a button of the project page: one sentence for every page (getneeds.js). */
+export { restartedWords };
+
+/**
+ * Start a job with POST `path`, print its lines into `log` (a <pre>), resolve its result { ok, error, data, lines }.
+ * `restarted`: the dashboard restarted meanwhile (it knows no job then, so there is no result).
+ */
 async function runJob(path, body, log, alive) {
   const r = await api(path, body);
   if (log) fill(log);
+  const lines = [];
   let from = 0;
   for (;;) {
     await new Promise((res) => setTimeout(res, 700));
@@ -272,12 +310,25 @@ async function runJob(path, body, log, alive) {
       add(log, `${j.lines.join('\n')}\n`);
       log.scrollTop = log.scrollHeight;
     }
+    lines.push(...j.lines);
     from = j.next;
-    if (!j.running) return { ...(j.result || { ok: false, error: 'it stopped without a result' }), started: r };
+    if (!j.running) return { ...(j.result || { ok: false, restarted: true, error: RESTARTED }), lines, started: r };
   }
 }
 
 const logBox = () => h('pre.output.pj-log', { 'aria-live': 'polite' });
+
+/** While "Install what it needs" runs: what it does now, in one line. */
+export const installDoing = (label) => `Running ${label}: it downloads the packages this project needs into its folder. This can take a while.`;
+/** Why an install did not work, in one sentence from its output (`lines`); what it printed is folded under it. */
+export function installWhy(lines, label) {
+  const text = (lines || []).join('\n');
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|getaddrinfo/.test(text)) {
+    const host = /request to https?:\/\/([^/\s:]+)/.exec(text) || /https?:\/\/([^/\s:]+)/.exec(text);
+    return `The packages could not be downloaded: this computer cannot reach ${host ? host[1] : 'the server they come from'}. Check the internet connection, then press Install what it needs again.`;
+  }
+  return `${label} did not work. What it printed is under Details.`;
+}
 
 // ======================= the list: each project with its sessions under it =======================
 
@@ -376,6 +427,13 @@ function otherFolders(sessions, profiles) {
     h('div.rows', [...sessions].sort(needsYouFirst).map((s) => sessionRow(s, profiles, () => store.refresh()))));
 }
 
+/** The page's own main button (the floating one on a phone, the head's on a desktop) shown or hidden. */
+function showPrimary(on) {
+  if (!document.querySelectorAll) return;
+  for (const b of document.querySelectorAll('.btn.fab, .pagehead-primary')) b.classList.toggle('hidden', !on);
+  document.body.classList.toggle('has-fab', on && Boolean(document.querySelector('.btn.fab')));
+}
+
 function viewList(frame, query = new URLSearchParams()) {
   pastOf.clear();
   // The workspace's state through git (workspace.js): drawn again when its answer arrives.
@@ -403,9 +461,10 @@ function viewList(frame, query = new URLSearchParams()) {
     const away = map ? map.entries.filter((e) => e.kind === 'project' && (e.state === 'notHere' || e.state === 'missing')) : [];
     const sessions = (store.data && store.data.sessions) || [];
     const profiles = (store.data && store.data.profiles) || [];
-    const of = new Map(list.map((p) => [p, sessions.filter((s) => inside(p.dir, s.cwd))]));
-    // Sessions in the product's own folders (Tia's working folders, `own`) are no folder of the owner's.
-    const others = sessions.filter((s) => !s.own && !list.some((p) => inside(p.dir, s.cwd)));
+    // A Do it session is under the project its run names (it works in Hoprig's own copy of it).
+    const doIt = doItOf(data.work);
+    const of = new Map(list.map((p) => [p, sessionsOf(p, sessions, doIt)]));
+    const others = otherSessions(list, sessions, doIt);
     const ordered = [...list].sort((a, b) => projectRank(of.get(a)) - projectRank(of.get(b)) || lastUse(of.get(b)) - lastUse(of.get(a)) || a.name.localeCompare(b.name));
     // Which other computer has an entry of the map: the one reader (whohas), else an older computer's own list.
     const whoEntry = (label) => (data.who ? data.who.entries.find((x) => x.name === label) : null);
@@ -416,6 +475,9 @@ function viewList(frame, query = new URLSearchParams()) {
     };
     const onOthers = (label) => (data.who ? (whoEntry(label) || { on: [] }).on.filter((l) => l !== data.who.label).map(said) : ((data.computers && data.computers.computers) || []).filter((c) => !c.mine && c.here.includes(label)).map((c) => c.label));
     const cards = (ps, aw) => [...ps.map((p) => projectCard(p, of.get(p), profiles, data.home)), ...aw.map((e) => missingCard(e, onOthers(e.label), { lastHere: lastHereWords(whoEntry(e.label)), unknown: data.who ? data.who.unknown : [] }))];
+    // The fresh computer's fork has its own Start a new project: the page's New project is not shown beside it.
+    const fresh = !list.length && !away.length && Boolean(map) && !map.exists;
+    showPrimary(!fresh);
     fill(body, list.length || away.length
       ? (placesOf(data).length > 1 ? byPlace(placesOf(data), ordered, away, cards) : h('div.ws-list', cards(ordered, away)))
       // A fresh computer (no projects, no map): bring the workspace from git, or start a new project.
@@ -457,6 +519,7 @@ function viewList(frame, query = new URLSearchParams()) {
       // Which other computer has a project of the map (each computer's own file); an older computer has no answer.
       data.computers = await api('/api/workspace/computers').catch(() => null);
       data.who = await api('/api/workspace/whohas').catch(() => null);
+      data.work = await api('/api/work').catch(() => null); // Do it runs: their sessions go under their project
       data.instep = await instepList();
     } catch (e) {
       if (alive) fill(body, errorBox(`Could not read the projects: ${e.message}`, () => { fill(body, skeleton(4)); load(); }));
@@ -511,7 +574,10 @@ function groupsLine(d, map, reload) {
       btn('small ghost', { icon: 'text', label: 'Text for coding sessions', title: 'The short text about this workspace that your coding tools read: shown first, written on your yes', onclick: () => rulesSheet() })));
 }
 
-/** "Your workspace" for coding sessions: the text first; written into Hoprig's own file only on his press. */
+/** What "Text for coding sessions" is for, in one sentence (the text itself is folded under it). */
+export const RULES_WHAT = 'Your Claude Code sessions get a short description of this workspace, so they know where its folders are and how to ask Hoprig about them. Write it puts it into a file of Hoprig\'s own; no file of yours changes.';
+
+/** "Your workspace" for coding sessions: what it is for, the text folded; written into Hoprig's own file only on his press. */
 async function rulesSheet() {
   let r;
   try {
@@ -520,8 +586,9 @@ async function rulesSheet() {
     return void toast(e, { kind: 'error', ms: 7000 });
   }
   const state = { current: 'It is written and up to date.', older: 'The file is older than this text.', 'not-written': 'It is not written yet.', 'not-ours': 'A file of that name is there that Hoprig did not make: it is left alone.', link: r.why || 'It is not written there.' }[r.state] || '';
-  const ok = await openSheet({ title: 'Text for coding sessions', subtitle: `${r.file}. ${state}`, wide: true }, (close) => [
-    h('pre.output', r.text),
+  const ok = await openSheet({ title: 'Text for coding sessions', subtitle: state, wide: true }, (close) => [
+    h('p.sheet-text', RULES_WHAT),
+    h('details.adv', h('summary', 'Show the text'), h('p.hint', `It goes into ${r.file}.`), h('pre.output', r.text)),
     (r.left || []).length ? h('ul.hint', r.left.map((x) => h('li', `${x.name}: ${x.why}`))) : null,
     h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(false) }, 'Close'),
       ['older', 'not-written'].includes(r.state) ? h('button.btn.primary', { type: 'button', autofocus: true, onclick: () => close(true) }, 'Write it') : null),
@@ -628,7 +695,7 @@ function viewProject(frame, id) {
     primary: { label: 'New session', icon: 'plus', onclick: () => p && newIn(p.dir, p.name) },
     body: [
       groupHead('Sessions'), sessionsBox, pastBox,
-      groupHead('Repositories'), h('p.hint.pj-lead', 'Where the code is kept with its history (git). Sync brings each one up to date with its online copy and never decides anything for you.'),
+      groupHead('Repositories'), h('p.hint.pj-lead', 'Where the code is kept with its history (git). Sync downloads new changes and uploads saved ones; it never merges, rebases or overwrites.'),
       reposBox, resultBox,
       needsBox,
       groupHead('Skills'), skillsBox,
@@ -642,7 +709,7 @@ function viewProject(frame, id) {
   let seen = null;
   function paintSessions() {
     if (!p) return;
-    const list = sessionsIn(p.dir);
+    const list = sessionsOf(p, (store.data && store.data.sessions) || [], doItOf(data && data.work));
     const now = JSON.stringify(list.map((s) => [s.name, s.cwd, s.status, s.limit, s.lastMessage, s.note, s.profile && s.profile.name]));
     if (now === seen) return;
     seen = now;
@@ -684,7 +751,7 @@ function viewProject(frame, id) {
         h('div.mrow-actions',
           editorButton(r.dir || p.dir, { name: r.label }),
           r.changes > 0 ? editorButton(r.dir || p.dir, { name: r.label, changes: r.changes }) : null,
-          r.ok && r.installs && r.installs.length ? btn('small secondary', { icon: 'download', label: `Install what it needs (${r.installs[0]})`, onclick: (e) => job(e.currentTarget, '/api/pcsetup/install', { dir: installDir(r) }, 'Installing…') }) : null))),
+          r.ok && r.installs && r.installs.length ? btn('small secondary', { icon: 'download', label: `Install what it needs (${r.installs[0]})`, onclick: (e) => job(e.currentTarget, '/api/pcsetup/install', { dir: installDir(r) }, 'Installing…', { doingLine: installDoing(r.installs[0]), why: (lines) => installWhy(lines, r.installs[0]) }) }) : null))),
         // A folder that leads out of the project through a link: never synced, installed or opened from here.
         ...(p.notFollowed || []).map((x) => h('div.row.static.col.mrow.pj-notfollowed',
           h('div.mrow-top',
@@ -694,23 +761,30 @@ function viewProject(frame, id) {
               h('span.row-sub.pj-wrap', 'It leads out of the project through a link, so Hoprig does not sync it, install in it or link memory into it.'),
               x.link ? h('span.row-sub.pj-wrap', 'If you made that link yourself (a folder of yours kept elsewhere), say so and Hoprig follows it.') : null)),
           x.link ? h('div.mrow-actions', btn('small secondary', { icon: 'check', label: 'This link is mine', onclick: () => myLinkSheet(x.link, data && data.home).then((ok) => ok && load(true)) })) : null))),
+      // Sync only where a repository has a copy on a git server: else there is nothing to sync with.
+      online(p) ? null : h('p.hint.pj-nosync', NO_SYNC),
+      uploadLine(p) ? h('p.hint.pj-upload', uploadLine(p)) : null,
       h('div.pj-actions',
-        btn('secondary', { icon: 'refresh', label: 'Sync', title: 'Download new changes and upload saved ones; never merges, rebases or overwrites', onclick: (e) => sync(e.currentTarget, false) }),
+        online(p) ? btn('secondary', { icon: 'refresh', label: 'Sync', title: 'Download new changes and upload saved ones; never merges, rebases or overwrites', onclick: (e) => sync(e.currentTarget, false) }) : null,
         p.workspace ? btn('ghost', { icon: 'plus', label: 'Add a repository', onclick: addRepo }) : null));
   }
 
-  /** Run a job from a button: the button says what is happening, the result shows under the repositories. */
-  async function job(button, path, body, doing) {
+  /**
+   * Run a job from a button: the button says what is happening (`doingLine`: one line under it of what it does now),
+   * the result shows under the repositories: when it did not work, the reason (`why(lines)`) with the output folded under it.
+   */
+  async function job(button, path, body, doing, { doingLine = '', why = null } = {}) {
     if (working) return;
     working = true;
     const label = button.textContent;
     button.disabled = true;
     fill(button, h('span.pj-spin', { 'aria-hidden': 'true' }), h('span', doing));
-    fill(resultBox);
+    fill(resultBox, doingLine ? h('p.hint.pj-doing', doingLine) : null);
     try {
       const r = await runJob(path, body, log, () => alive);
       if (!r) return null;
-      if (!r.ok && !r.data) fill(resultBox, errorBox(r.error || 'That did not work: the details are under Advanced.'));
+      if (r.restarted) fill(resultBox, errorBox(restartedWords(label)));
+      else if (!r.ok && !r.data) fill(resultBox, errorBox((why && why(r.lines)) || r.error || 'That did not work. What it printed is under Details.', null, (r.lines || []).join('\n')));
       else if (!r.data) fill(resultBox, okBox('Done.'));
       return r;
     } catch (e) {
@@ -779,8 +853,9 @@ function viewProject(frame, id) {
               toast(e, { kind: 'error' });
             }
           } }),
-          btn('small secondary', { icon: 'trash', label: 'Take it off this computer', title: 'Drop: only when all of it is on its git server; Get brings it back', onclick: () => dropSheet(p.place ? `${p.place}/${p.dir.split(/[\\/]/).pop()}` : p.dir.split(/[\\/]/).pop(), () => (location.hash = link('#/workspace'))) }),
-          p.workspace && Object.keys(p.memories).length ? btn('small secondary', { icon: 'refresh', label: 'Sync and save the AI memory', title: 'Also commits the AI memory folder before syncing', onclick: (e) => sync(e.currentTarget, true) }) : null),
+          online(p) ? btn('small secondary', { icon: 'trash', label: 'Take it off this computer', title: 'Drop: only when all of it is on its git server; Get brings it back', onclick: () => dropSheet(p.place ? `${p.place}/${p.dir.split(/[\\/]/).pop()}` : p.dir.split(/[\\/]/).pop(), () => (location.hash = link('#/workspace'))) }) : null,
+          online(p) && p.workspace && Object.keys(p.memories).length ? btn('small secondary', { icon: 'refresh', label: 'Sync and save the AI memory', title: 'Also commits the AI memory folder before syncing', onclick: (e) => sync(e.currentTarget, true) }) : null),
+        online(p) ? null : h('p.hint.pj-onlyhere', ONLY_HERE),
         projectOutBox,
         noteBox,
         h('p.field-label', 'Details of the last action'),
@@ -794,6 +869,7 @@ function viewProject(frame, id) {
       data = await api('/api/pcsetup/projects');
       // Which other computer has a project of the map (each computer's own file); an older computer has no answer.
       data.computers = await api('/api/workspace/computers').catch(() => null);
+      data.work = await api('/api/work').catch(() => null); // Do it runs: their sessions are listed here too
     } catch (e) {
       if (alive) fill(reposBox, errorBox(`Could not read the project: ${e.message}`), btn('secondary', { icon: 'refresh', label: 'Try again', onclick: () => load() }));
       return;
@@ -840,6 +916,18 @@ const STEPS = ['Name', 'Check', 'Done'];
 const stepper = (i, names = STEPS) => stepHeader(names, i);
 
 /**
+ * What is wrong with a name and an e-mail for git, per field ('' when right): the server's rule (src/pcsetup/project.mjs
+ * pageIdentity), said before anything is sent.
+ */
+export function identityProblems(name, email) {
+  const one = (v) => (typeof v === 'string' && v.trim() && v.trim().length <= 200 && !/[\r\n\0]/.test(v) ? v.trim() : '');
+  return {
+    name: one(name) ? '' : 'Type your name for commits (one line).',
+    email: /^[^\s@<>]+@[^\s@<>]+$/.test(one(email)) ? '' : 'Type an e-mail address such as you@example.com.',
+  };
+}
+
+/**
  * How a step page's job ended: done | needs-you (not done: the owner runs the job's `fix`, e.g. the mv for a project
  * here under another name) | failed.
  */
@@ -878,10 +966,14 @@ async function finish(box, { path, body, doing, done, alive, back, plainError = 
         // Get: what the project needs that is not here, offered as the terminal offers it (getneeds.js).
         extra ? extra(r) : null,
         // One main button: what follows the project's start (after) has its own, then this one is a plain choice.
-        h('div.pj-next', newSessionButton(where, id || String(where).split(/[\\/]/).pop(), { cls: after ? 'secondary' : 'primary', label: 'Start a session' }), h('a.btn.secondary', { href: link(`#/workspace/project/${enc(id)}`) }, icon('folder', { size: 18 }), h('span', 'Open the project')))]
+        h('div.pj-next', newSessionButton(where, id || String(where).split(/[\\/]/).pop(), { cls: after ? 'secondary' : 'primary', label: after ? 'Start a session without the brief' : 'Start a session' }), h('a.btn.secondary', { href: link(`#/workspace/project/${enc(id)}`) }, icon('folder', { size: 18 }), h('span', 'Open the project')))]
       : [errorBox(plainError(r.error || 'That did not work.')), h('div.pj-next', btn('secondary', { icon: 'back', label: 'Back', onclick: back }))],
     fold('project-steps', 'Details', log));
 }
+
+/** New project named after a folder picked elsewhere: the folder stays; the page that copies its files in is named. */
+export const FROM_FOLDER = 'Named after the folder you picked. A new project starts empty in your projects folder, and that folder stays where it is. To bring its files in, use ';
+export const FROM_FOLDER_END = ' instead: it copies them into a project and leaves the folder as it is.';
 
 function viewNewProject({ frame, sub }) {
   store.viewing = null;
@@ -894,11 +986,29 @@ function viewNewProject({ frame, sub }) {
   } catch {}
   if (!NAME_RE.test(named)) named = '';
   frame({ title: 'New project', page: 'new-project', back: link('#/workspace'), backLabel: 'Workspace', intro: 'A new project folder, ready for coding, and if you give a brief an AI session that sets it up from it. You see everything it creates before anything is made.',
-    body: [named ? h('p.banner.info.pj-from', icon('folder', { size: 18 }), h('span', `Named after the folder you picked. The project is made new in your projects folder; that folder stays where it is: move its files into the project, or ask in a session there.`)) : null, box] });
+    body: [named ? h('p.banner.info.pj-from', icon('folder', { size: 18 }), h('span', FROM_FOLDER, h('a', { href: link('#/adopt') }, 'Projects found on this computer'), FROM_FOLDER_END)) : null, box] });
   let alive = true;
   // brief, kind: as typed (newproject.js); start: "Start with AI"; choices and v: the session's choices and his picks.
   const st = { name: named, github: false, preview: null, brief: '', kind: '', scope: 'product', skill: true, fit: true, start: true, choices: null, v: {} };
   let briefRefused = null; // the server's refusal of the brief, said under it when the first step is drawn again
+  // Each step is an entry of the browser's history ("?step=check"), with what was typed in its state: Back goes one
+  // step back, Forward and a reload come to the same step with it. Only the plain choices are kept (no e-mail).
+  const hist = globalThis.history && globalThis.history.pushState ? globalThis.history : null;
+  const base = String(location.hash || '#/new-project').split('?')[0];
+  const KEPT = ['name', 'brief', 'kind', 'scope', 'skill', 'fit', 'start', 'github'];
+  const snap = () => Object.fromEntries(KEPT.map((k) => [k, st[k]]));
+  const saved = hist && hist.state && hist.state.np;
+  if (saved && typeof saved === 'object') for (const k of KEPT) if (typeof saved[k] === typeof st[k]) st[k] = saved[k];
+  if (!NAME_RE.test(st.name)) st.name = '';
+  const toCheck = () => {
+    if (hist) {
+      hist.replaceState({ np: snap() }, '');
+      hist.pushState({ np: snap(), check: true }, '', `${base}?step=check`);
+    }
+    stepCheck();
+  };
+  // The page's own Back: the browser's, when step Check is an entry of its own.
+  const backToName = () => (hist && hist.state && hist.state.check ? hist.back() : stepName());
 
   function stepName(error = '') {
     const brief = briefFields(st);
@@ -930,7 +1040,7 @@ function viewNewProject({ frame, sub }) {
         if (pv.exists) throw new Error(`There is already a folder called ${v} in the projects folder: pick another name.`);
         if (st.name !== v) Object.assign(st, { choices: null, v: {} }); // the provider is the new folder's own
         Object.assign(st, { name: v, preview: pv });
-        if (alive) stepCheck();
+        if (alive) toCheck();
       } catch (er) {
         err.textContent = er.message;
         next.disabled = false;
@@ -966,15 +1076,31 @@ function viewNewProject({ frame, sub }) {
         if (alive) stepCheck();
       }), ' first (it opens here, and you come back to this step); you can do it later.');
     const hasBrief = Boolean(st.brief.trim());
-    // git knows no name and e-mail on this computer: the first save needs them. Asked here, used for this project's
-    // first save only (the server checks them).
+    // git knows no name and e-mail on this computer: the first save needs them. Asked here; the server checks them
+    // and keeps them in Hoprig's settings for the next new projects (project.mjs keepIdentity), git is not changed.
     const idName = pv.askIdentity ? h('input.field', { value: st.gitName || '', autocomplete: 'name', maxlength: 200, oninput: (e) => (st.gitName = e.target.value) }) : null;
     const idEmail = pv.askIdentity ? h('input.field', { type: 'email', value: st.gitEmail || '', autocomplete: 'email', maxlength: 200, oninput: (e) => (st.gitEmail = e.target.value) }) : null;
+    // Each field says what is wrong under itself, before anything is sent (the server checks the same: pageIdentity).
+    const idNameErr = h('p.form-error', { role: 'alert' });
+    const idEmailErr = h('p.form-error', { role: 'alert' });
     const identity = pv.askIdentity ? h('div.pj-identity',
       h('p.field-label', 'Your name and e-mail for git'),
-      h('p.hint', 'git saves every change with a name and an e-mail, and this computer has none yet. They are used for this project\'s first save.'),
-      h('label.fieldrow', h('span.field-label', 'Name'), idName),
-      h('label.fieldrow', h('span.field-label', 'E-mail'), idEmail)) : null;
+      h('p.hint', 'git saves every change with a name and an e-mail, and this computer has none yet. Hoprig keeps them for your next new projects; git itself is not changed.'),
+      h('label.fieldrow', h('span.field-label', 'Name'), idName), idNameErr,
+      h('label.fieldrow', h('span.field-label', 'E-mail'), idEmail), idEmailErr) : null;
+    /** True when the name and e-mail can be sent; else each wrong field is marked with its sentence under it. */
+    const identityOk = () => {
+      if (!pv.askIdentity) return true;
+      const { name, email } = identityProblems(st.gitName, st.gitEmail);
+      for (const [f, e, why] of [[idName, idNameErr, name], [idEmail, idEmailErr, email]]) {
+        e.textContent = why;
+        if (why) f.setAttribute('aria-invalid', 'true');
+        else f.removeAttribute('aria-invalid');
+      }
+      if (name) idName.focus();
+      else if (email) idEmail.focus();
+      return !name && !email;
+    };
     const who = () => (pv.askIdentity ? { gitName: (st.gitName || '').trim(), gitEmail: (st.gitEmail || '').trim() } : {});
     const starts = () => hasBrief && st.start && aiReady(st);
     // "Start with AI": once the project is made, the session opens and the page goes to it; when it cannot start, the
@@ -990,7 +1116,7 @@ function viewNewProject({ frame, sub }) {
     };
     const later = async () => startLater(st, machine.current);
     // The button says what it will do; a choice of "Start with AI" changes it in place (the focus stays on the choice).
-    const createButton = () => btn('primary', { icon: starts() ? 'play' : 'check', label: starts() ? 'Create and start with AI' : 'Create project', onclick: () => finish(box, {
+    const createButton = () => btn('primary', { icon: starts() ? 'play' : 'check', label: starts() ? 'Create and start with AI' : 'Create project', onclick: () => identityOk() && made() && finish(box, {
       path: '/api/pcsetup/project/new', body: newBody(st, who()), doing: `Creating ${st.name}…`, alive: () => alive,
       done: (dir) => `${st.name} is ready in ${tildePath(dir, pv.home)}.${st.github ? ' It is on GitHub too.' : ''}`,
       back: stepCheck,
@@ -998,11 +1124,18 @@ function viewNewProject({ frame, sub }) {
       refused: (e) => {
         if (!/^brief-/.test(e.code || '') && !/brief/.test(e.message)) return false;
         briefRefused = { message: e.message, clean: e.data && e.data.clean };
+        if (hist) hist.replaceState({ np: snap() }, '', base);
         stepName();
         return true;
       },
       then: starts() ? then : hasBrief ? later : null,
     }) });
+    // Pressed: a reload of this entry no longer checks it again (the folder is made, or being made): it opens step
+    // Name; the browser's Back still leads to step Name with what was typed. The address stays, so Back changes it.
+    function made() {
+      if (hist && hist.state && hist.state.check) hist.replaceState({ ...hist.state, made: true }, '');
+      return true;
+    }
     let create = createButton();
     const changed = () => {
       const b = createButton();
@@ -1028,11 +1161,27 @@ function viewNewProject({ frame, sub }) {
       identity,
       h('p.field-label', 'Where it is kept'), where,
       hasBrief ? [h('p.field-label', 'After it is made'), startPart(st, changed)] : null,
-      h('div.pj-next', btn('secondary', { icon: 'back', label: 'Back', onclick: () => stepName() }), create));
+      h('div.pj-next', btn('secondary', { icon: 'back', label: 'Back', onclick: backToName }), create));
     heading.focus();
   }
 
-  stepName();
+  // A reload (or Forward) of step Check: the step again, checked again, with what was typed.
+  if (/[?&]step=check\b/.test(String(location.hash || '')) && saved && !hist.state.made && st.name) {
+    fill(box, stepper(1), busy('Checking…'));
+    api(`/api/pcsetup/project/preview?name=${enc(st.name)}${previewQuery(st)}`).then((pv) => {
+      if (!alive) return;
+      if (pv.exists) throw new Error(`There is already a folder called ${st.name} in the projects folder: pick another name.`);
+      st.preview = pv;
+      stepCheck();
+    }).catch((e) => {
+      if (!alive) return;
+      if (hist) hist.replaceState({ np: snap() }, '', base);
+      stepName(e.message);
+    });
+  } else {
+    if (hist && /[?&]step=/.test(String(location.hash || ''))) hist.replaceState(saved ? { np: snap() } : null, '', base);
+    stepName();
+  }
   return () => {
     alive = false;
   };
@@ -1040,6 +1189,9 @@ function viewNewProject({ frame, sub }) {
 
 /** The repository name in a project spec (as the server's parseProjectSpec): the last part, without ".git". */
 const specName = (s) => s.trim().replace(/\.git$/, '').split(/[/:]/).filter(Boolean).pop() || '';
+/** A folder of this computer ("/…", "~/…", "./…", "C:\\…"): Get downloads from a git server only (parseRepo refuses it). */
+const folderPath = (s) => /^(\/|~|\.{1,2}([\\/]|$)|[A-Za-z]:[\\/])/.test(s) || s.includes('\\');
+export const FOLDER_REFUSED = 'A folder on this computer cannot be got: use its address on GitHub or another git server. For a folder that is here already, use Projects found on this computer on the Workspace page.';
 /** The folder it most likely gets (getproject.mjs): without a trailing "-workspace"; the job says the real one. */
 const folderName = (s) => specName(s).replace(/(.)-workspace$/, '$1');
 
@@ -1053,8 +1205,31 @@ function viewGetProject({ frame, sub }) {
   try {
     spec = decodeURIComponent(sub || '').trim().slice(0, 300);
   } catch {}
-  let folder = null; // { projectsDir, home }
-  api('/api/pcsetup/projects').then((d) => (folder = d), () => {});
+  // An address in the page's address: step Check (a map's "Get it", a reload, Forward). Without one, step Name with
+  // what was typed there (its history entry keeps it): Back from step Check comes to it.
+  const fromAddress = Boolean(spec);
+  const hist = globalThis.history && globalThis.history.pushState ? globalThis.history : null;
+  if (!spec && hist && hist.state && typeof hist.state.get === 'string') spec = hist.state.get.trim().slice(0, 300);
+  const toCheck = (v) => {
+    spec = v;
+    if (hist) {
+      hist.replaceState({ get: v }, '');
+      hist.pushState({ get: v, check: true }, '', link(`#/get-project/${enc(v)}`));
+    }
+    stepCheck();
+  };
+  const backToName = () => {
+    if (hist && hist.state && hist.state.check) return void hist.back();
+    if (hist) hist.replaceState({ get: spec }, '', link('#/get-project'));
+    stepName();
+  };
+  let folder = null; // GET /api/pcsetup/projects: { projectsDir, home, and what is here }
+  let asked = false;
+  const known = api('/api/pcsetup/projects').then((d) => (folder = d), () => null).finally(() => (asked = true));
+  /** Why `v` cannot be got, said at step Name; '' when it can be tried. */
+  const refusal = (v) => (!v ? 'Type its name, owner/name or its address.'
+    : folderPath(v) ? FOLDER_REFUSED
+    : /^-|\s|^file:/i.test(v) || !NAME_RE.test(specName(v)) ? 'That is not a name or a git address this can use.' : '');
 
   function stepName(error = '') {
     const input = h('input.field', { value: spec, placeholder: 'owner/project', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', autofocus: true });
@@ -1063,10 +1238,9 @@ function viewGetProject({ frame, sub }) {
     fill(box, stepper(0), h('form.pj-form', { onsubmit: (e) => {
       e.preventDefault();
       const v = input.value.trim();
-      if (!v) return void (err.textContent = 'Type its name, owner/name or its address.');
-      if (/^-|\s|^file:/i.test(v) || !NAME_RE.test(specName(v))) return void (err.textContent = 'That is not a name or a git address this can use.');
-      spec = v;
-      stepCheck();
+      const no = refusal(v);
+      if (no) return void (err.textContent = no);
+      toCheck(v);
     } },
     h('label.fieldrow', h('span.field-label', 'Its name on GitHub, owner/name, or its address'), input, h('span.hint', 'For example myname/shop, or https://github.com/myname/shop.')),
     err,
@@ -1076,15 +1250,32 @@ function viewGetProject({ frame, sub }) {
     api('/api/pcsetup/github').then((gh) => {
       if (!alive) return;
       fill(mine, gh.signedIn && gh.repos.length
-        ? [h('p.field-label', `Or pick one of yours (${gh.account})`), h('div.rows.pj-pick', gh.repos.slice(0, 50).map((r) => h('button.row', { type: 'button', onclick: () => { input.value = r.name; spec = r.name; stepCheck(); } },
+        ? [h('p.field-label', `Or pick one of yours (${gh.account})`), h('div.rows.pj-pick', gh.repos.slice(0, 50).map((r) => h('button.row', { type: 'button', onclick: () => { input.value = r.name; toCheck(r.name); } },
           h('span.row-icon', icon('download')), h('span.row-main', h('span.row-title', r.name)), r.private ? h('span.badge.soft', 'private') : null, h('span.row-end', icon('chevronRight', { size: 18 })))))]
         : h('p.hint', gh.signedIn ? 'No repositories found on your GitHub account.' : 'Signed in to GitHub, this page lists your own repositories, and private ones can be downloaded too (Computers → this computer → Setup).'));
     }, () => fill(mine));
   }
 
   function stepCheck() {
+    // What is here already is known first: a project here is opened, never downloaded again.
+    if (!asked) return void known.then(() => alive && stepCheck());
     const name = folderName(spec);
     const dest = folder ? tildePath(`${folder.projectsDir}/${name}`, folder.home) : `the projects folder, as ${name}`;
+    // An answer without the lists (an older computer) says nothing of what is here: the step is as before.
+    const here = folder && Array.isArray(folder.workspaces) && Array.isArray(folder.repos) ? projectsOf(folder).find((p) => !p.place && String(p.dir).split(/[\\/]/).pop() === name) : null;
+    if (here) {
+      // A parent here with a code repository not downloaded yet: Get brings what is missing, and changes nothing else.
+      const missing = here.repos.filter((r) => !r.ok && r.error === 'not cloned').length;
+      return void fill(box, stepper(1),
+        h('section.card.panel',
+          h('h2.panel-title', 'It is here already'),
+          h('p.sheet-text', `A project called ${name} is on this computer already, in ${tildePath(here.dir, folder.home)}.`),
+          h('p.hint', missing ? `${plural(missing, 'of its code repositories is', 'of its code repositories are')} not downloaded yet: Get what is missing brings ${missing === 1 ? 'it' : 'them'} and changes nothing else.` : 'Nothing needs downloading: open it to start a session there.')),
+        h('div.pj-next',
+          btn('secondary', { icon: 'back', label: 'Back', onclick: backToName }),
+          missing ? btn('secondary', { icon: 'download', label: 'Get what is missing', onclick: () => get() }) : null,
+          h('a.btn.primary', { href: link(`#/workspace/project/${enc(here.id)}`) }, icon('folder', { size: 18 }), h('span', 'Open the project'))));
+    }
     fill(box, stepper(1),
       h('section.card.panel',
         h('h2.panel-title', 'What happens'),
@@ -1093,8 +1284,13 @@ function viewGetProject({ frame, sub }) {
           h('li', 'When it is a project with code repositories in its code folder, those come down too, and its AI memory is linked.'),
           h('li', 'Nothing is installed or run: the project\'s page offers to install what it needs.'))),
       h('div.pj-next',
-        btn('secondary', { icon: 'back', label: 'Back', onclick: () => stepName() }),
-        btn('primary', { icon: 'download', label: 'Get it', onclick: () => finish(box, {
+        btn('secondary', { icon: 'back', label: 'Back', onclick: backToName }),
+        btn('primary', { icon: 'download', label: 'Get it', onclick: () => get() })));
+  }
+
+  function get() {
+    const name = folderName(spec);
+    finish(box, {
           path: '/api/pcsetup/project/clone', body: { spec }, doing: `Downloading ${name}…`, alive: () => alive,
           done: (dir) => `${String(dir).split(/[\\/]/).pop() || name} is on this computer now, in ${folder ? tildePath(dir, folder.home) : dir}.`,
           back: stepCheck,
@@ -1102,10 +1298,12 @@ function viewGetProject({ frame, sub }) {
           plainError: (e) => (/clone failed|no repository|needs the GitHub sign-in/.test(e)
             ? `${name} could not be downloaded. Check its name; a private project needs the GitHub sign-in first (Computers → this computer → Setup). The details below say what git answered.`
             : e),
-        }) })));
+        });
   }
 
-  stepName();
+  // An address from the map ("Get it") goes straight to step Check; one that cannot be used is said at step Name.
+  if (fromAddress && !refusal(spec)) stepCheck();
+  else stepName(fromAddress ? refusal(spec) : '');
   return () => {
     alive = false;
   };

@@ -46,7 +46,9 @@ offers anyway).
 
 - To stop: **Leave** on the PC (same place: **Show this computer on another dashboard**; or
   `hoprig join --leave https://hub.example.com`), or on the main computer open the computer, **Advanced → Remove from
-  this list**. Either one ends it on both sides.
+  this list**. Remove ends it on both sides. Leave does too when the main computer can be told; when it cannot (it is
+  off, or its certificate changed), the PC still leaves and says so: the main computer keeps listing the PC until you
+  remove it there (open it, **Advanced → Remove from this list**).
 - Control goes one way: the main computer can drive the PC; the PC gets no access to the main computer.
 - Use an `https://` address. A plain `http://` address to another computer is refused unless you say
   `--insecure` (in the page: "Connect without encryption"): the link's token, and everything you type into that
@@ -111,8 +113,8 @@ a message, because the port would otherwise be open to the whole network.
 A computer's page has a **Health** part: its checks (the same as `hoprig doctor` there) with a **Fix** on each line
 Hoprig can fix, Hoprig's and the coding tools' versions, whether its dashboard runs as a service, where it listens,
 its load, memory and disks. It is read when you open it or press **Refresh**, through this dashboard's own link to that
-computer, never on a timer. A computer that does not answer says "was not reached since …" (or "never"), and nothing
-of it is shown as fine. Every **Fix** asks first, naming the computer and the commands it runs, and the computer
+computer, never on a timer. A computer that does not answer says "does not answer now; its health was last read here on …"
+(or "was never read here"), and nothing of it is shown as fine. Every **Fix** asks first, naming the computer and the commands it runs, and the computer
 checks that name itself; a fix that needs administrator rights says so. Where `sudo` there would ask for a password,
 the page gives you the command to type there instead. Tia proposes a fix as a card you confirm; she never runs one
 herself.
@@ -158,11 +160,14 @@ elsewhere), Hoprig keeps it in memory only, for ten minutes at most, and that li
 its log (`state/addons/<id>.log` on that computer) is as it prints it, readable by that user only, and the Start
 confirmation says so. A gateway run as a service prints into nothing: its errors go to that computer's user journal.
 
-**Adding the same server twice** is refused: by its address, and by its host key under another address.
+**Adding the same server twice** is refused, and the message names the computer already there: with a key file, by its
+address or by its host key under another address; by an SSH name, when ssh reaches a computer already added with a key
+file; by SSH, by address and code, by the pasted line, or when the other computer joins by SSH, when the dashboard
+there is one already under Computers.
 
 ## From anywhere: the public link
 
-- **From anywhere:** Settings → Public link → On. *Temporary* gives a new https address at each start with nothing
+- **From anywhere:** Settings → Public link → On. *Temporary* gives a new address each time Hoprig or this computer restarts, with nothing
   to set up; *Custom* keeps your own address and needs a domain on a free Cloudflare account.
 - **Another computer:** on it, **Computers → Link to my main Hoprig**, and paste the line the main one shows
   (**Settings → Public link → Link another computer**). No server, nothing opened on any router.
@@ -257,7 +262,9 @@ slot is recorded as missed with the reason and you are told: it does not run on 
 | You see | What to do |
 | --- | --- |
 | "SSH could not log in … without a password" | Run `ssh-copy-id user@host` once on the computer that connects. |
-| "host key is not known yet" | Connect once by hand (`ssh user@host`), check the key, answer yes. |
+| "This is the host key of *name*" (adding by SSH) | This computer does not know that server's host key yet. Compare the print with the one the server shows (the panel of the company you rent it from, or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there) and press **It matches: add …** only when they are the same: ssh on this computer then keeps that key in its `~/.ssh/known_hosts`, as after a yes in a terminal. If they differ, press **It does not match**: nothing is kept. |
+| "*name* shows another host key (…) than the one ssh on this computer keeps for it (…)" (adding by SSH) | The page names both prints. Compare the new one with the one the server shows (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there). Only when they match: remove the old one (`ssh-keygen -R …`), connect once by hand (`ssh <name>`), answer yes, and press **Add** again. If nobody set that computer up again, accept nothing: someone may stand between the two. |
+| "Its host key changed" | That computer shows another host key than the one kept for it, or ssh on this computer no longer knows its key, so nothing is sent to it. Its page, **Advanced → Its host key**, shows the kept print and the new one: compare them with the one the computer shows (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there), and press **Use the new host key** only when they match. For a computer added with a key file the new key goes into the file Hoprig keeps for it; for one added by an SSH name it goes into ssh's own `~/.ssh/known_hosts`, and the file as it was is kept beside it as `known_hosts.old`. If nobody set that computer up again, accept nothing: someone may stand between the two. |
 | "has no Hoprig" | Install Hoprig there (the page shows the line), or press **Install it there for me**. |
 | "that code is wrong or has expired" | Show a new code on the main computer; each one works once, for 10 minutes. |
 | "is not encrypted (http://)" | Put the main computer behind HTTPS ([HUB.md](HUB.md)), or confirm with `--insecure` on a network you trust. |
@@ -265,7 +272,7 @@ slot is recorded as missed with the reason and you are told: it does not run on 
 | "does not match the fingerprint" | Nothing was sent. Check the line was copied whole; if the main computer was set up again, show the line there again. |
 | "no longer signed by the authority this computer pinned" | The main computer's certificate authority is new (Caddy reinstalled, a new server). Show the line on the main computer again and run it on this computer. |
 | "Not allowed any more" | Its right was revoked on that computer. The New session sheet says: "It no longer lets this dashboard in. Add it again here: Computers → Add a computer"; the computer's own page says: "*name* no longer lets this dashboard in. Add it again here: Computers → Add a computer." Until you do, its **Setup** and **Health** tabs cannot read it; under **Advanced**, **Rename** and **Remove from this list** still work. |
-| "Offline" | That computer is off, asleep or without network, or its dashboard is not running. A computer that connects by itself comes back on its own. |
+| "Cannot be reached · open it to see what to check" (its page: "*name* cannot be reached. It does not answer.") | That computer is off, asleep or without network, or its dashboard is not running: its page lists what to check, and **Try again**. A computer that connects by itself comes back on its own. |
 | "Needs a Hoprig update" | Run `hoprig update` on that computer. |
 
 ## A computer where Hoprig works as root

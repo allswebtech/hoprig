@@ -20,3 +20,12 @@ test('the key bar cuts no word, the list button says its state, one line is not 
   const tools = fs.readFileSync(new URL('../../web/chat/tools.js', import.meta.url), 'utf8');
   assert.match(tools, /n === 1 \? 'line' : 'lines'/);
 });
+
+test('CHATS-10: one word each around rewind and fork: Earlier conversations, Forked', () => {
+  const chat = fs.readFileSync(new URL('../../src/chat/chat.mjs', import.meta.url), 'utf8');
+  const page = fs.readFileSync(new URL('../../web/chat/page.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(chat, /still in History/);
+  assert.match(chat, /the earlier one is still under Earlier conversations/);
+  assert.doesNotMatch(page, /'Branched:/);
+  assert.match(page, /toast\('Forked: this is a copy of the conversation; the original stays in its own session'\)/);
+});

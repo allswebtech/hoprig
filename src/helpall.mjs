@@ -4,7 +4,7 @@ import { profilesDir } from './paths.mjs';
 
 export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several providers, and a dashboard for every computer
 
-  hoprig                      choose a profile, then start Claude Code in this terminal
+  hoprig                      the menu: start or continue a session here, and the things of every day
   hoprig chat [folder]        code in a chat in the dashboard instead: prints its address and opens it
                                  in your browser (set up as your last chat in that folder;
                                  --tool opencode: a chat with OpenCode, where the dashboard offers it)

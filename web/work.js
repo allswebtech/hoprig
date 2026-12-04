@@ -13,7 +13,7 @@
 // in its git repository and shows what it will commit first. Where the data lives is "Work settings" at the foot of Tasks (also in this
 // file). Rows and sheets are workitems.js.
 import { icon } from './icons.js';
-import { api, btn, fill, h, machine, needsYou, needsYouFirst, openSheet, prefs, statusPill, toast } from './lib.js';
+import { add as addTo, api, btn, chooseSheet, fill, h, machine, needsYou, needsYouFirst, openSheet, prefs, statusPill, toast } from './lib.js';
 import { registerPage } from './registry.js';
 import { accessPanel } from './workaccess.js';
 import { emptyState, errorBox, field, fold, groupHead, panel, radioCards, saveBar, skeletonRows, tabBar } from './shell.js';
@@ -29,9 +29,32 @@ import { paintSchedules } from './workschedules.js';
 import { goalSheet, paintBrief, paintTeam, viewMission } from './mission.js';
 import { needsNoneWords, paintProgress } from './workpulse.js';
 import { paintShip } from './ship.js';
+import { nextRunText, scheduleSentence, wasMissed } from './automation.js';
+import { accountLabel } from './providerword.js';
 
 const TABS = [['today', 'Today', 'sun'], ['tasks', 'Tasks', 'tasks'], ['plans', 'Plans', 'stack'], ['schedules', 'Schedules', 'refresh'], ['activity', 'Activity', 'clock'], ['golive', 'Go live', 'zap'], ['team', 'Team', 'user']];
 const CLOSED = ['done', 'dropped'];
+// Seven parts are wider than a phone, and a part cut at the strip's edge was out of sight (WORKREST-1). On a phone
+// (page-work.css) the strip holds the first four and More, which opens these three; More bears the name of the open
+// one among them. On a wide screen all seven are in the strip and More is not drawn.
+const FAR = ['activity', 'golive', 'team'];
+
+/** Work's tab strip: every part as a tab, and More for a phone. */
+export function workTabs(tab) {
+  const tabs = tabBar('Parts of Work', TABS.map(([id, label, ic]) => ({ id, label, icon: ic, href: id === 'today' ? '#/work' : `#/work/${id}` })), tab);
+  tabs.classList.add('wk-tabs');
+  [...(tabs.children || [])].forEach((a, i) => TABS[i] && FAR.includes(TABS[i][0]) && a.classList.add('wk-tab-far'));
+  const far = TABS.filter(([id]) => FAR.includes(id));
+  const open = far.find(([id]) => id === tab);
+  addTo(tabs, h('button.tabs-item.wk-more', {
+    type: 'button',
+    'aria-haspopup': 'dialog',
+    'aria-current': open ? 'page' : null,
+    onclick: () => chooseSheet({ title: 'More parts of Work', items: far.map(([id, label, ic]) => ({ value: id, label, icon: ic, current: id === tab })) })
+      .then((id) => { if (id && id !== tab) location.hash = `#/work/${id}`; }),
+  }, h('span', open ? open[1] : 'More'), icon('chevronDown', { size: 16 })));
+  return tabs;
+}
 let cache = null; // the last answer of GET /api/work: a page opened again shows it at once
 
 function viewWork({ frame, sub, query }) {
@@ -46,9 +69,7 @@ function viewWork({ frame, sub, query }) {
   const top = h('div.wk-top');
   const content = h('div.wk-content');
   const foot = h('div.wk-foot');
-  const tabs = tabBar('Parts of Work', TABS.map(([id, label, ic]) => ({ id, label, icon: ic, href: id === 'today' ? '#/work' : `#/work/${id}` })), tab);
-  // Five parts are wider than a phone: page-work.css drops their icons there, and the open one is scrolled into view.
-  tabs.classList.add('wk-tabs');
+  const tabs = workTabs(tab);
   setTimeout(() => tabs.querySelector?.('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }), 0);
   // Tasks' filter, per device.
   const filter = { project: prefs.get('work.project', ''), by: prefs.get('work.by', '') };
@@ -60,7 +81,7 @@ function viewWork({ frame, sub, query }) {
   // The page's main action. None on a proposal's screen (its own Accept is the one thing to press there), and none
   // while the list could not be read: then Try again is the one thing to press, and an Add task would go nowhere.
   let unread = false;
-  const primary = () => (unread || /^proposal\//.test(sub) || tab === 'golive' ? null : tab === 'team' ? { label: 'Give Tia a goal', icon: 'sparkle', onclick: () => goalSheet((data && data.projects) || []).then((r) => r && teamPart && teamPart.refresh()) } : tab === 'schedules' ? { label: 'Add schedule', icon: 'plus', onclick: () => schedulesPart && schedulesPart.add() } : tab === 'plans' ? { label: 'Plan with AI', icon: 'sparkle', onclick: () => planWithAiSheet(live) } : { label: 'Add task', icon: 'plus', onclick: add });
+  const primary = () => (unread || /^proposal\//.test(sub) || tab === 'golive' ? null : tab === 'team' ? { label: 'Give Tia a goal', icon: 'sparkle', onclick: () => goalSheet((data && data.projects) || [], { turnOn: (step) => teamPart && teamPart.turnOn && teamPart.turnOn(step) }).then((r) => r && teamPart && teamPart.refresh()) } : tab === 'schedules' ? { label: 'Add schedule', icon: 'plus', onclick: () => schedulesPart && schedulesPart.add() } : tab === 'plans' ? { label: 'Plan with AI', icon: 'sparkle', onclick: () => planWithAiSheet(live) } : { label: 'Add task', icon: 'plus', onclick: add });
   const drawFrame = () => frame({
     title: 'Work',
     page: 'work',
@@ -81,6 +102,8 @@ function viewWork({ frame, sub, query }) {
   // once: a page opened again has its last answer (cache) and is drawn before the first look.
   let needsSlot = null;
   let pulseWaits = 0; // what Progress lists as waiting for him: Needs you's empty line points to it
+  let missedNow = []; // the schedules missed in the last 24 hours (GET /api/automation): one row each under Needs you
+  let pulseAsks = []; // the schedules' runs that stopped at a step that needed an OK (Progress): one row each under Needs you
   // The sessions that need an OK or reached a limit, on every computer: what Home shows first. Redrawn on each poll.
   const sessionsSlot = h('div.wk-sessions');
   let lastSessions = '';
@@ -101,25 +124,31 @@ function viewWork({ frame, sub, query }) {
     if (!needsSlot) return;
     const items = data.todayView.needsYou;
     const sessions = sessionsSlot.childElementCount;
-    const head = groupHead('Needs you', items.length + sessions);
-    if (!items.length && !sessions) {
+    const asks = [...asksRows(pulseAsks), ...missedNow];
+    const head = groupHead('Needs you', items.length + sessions + asks.length);
+    if (!items.length && !sessions && !asks.length) {
       const [title, sub] = needsNoneWords(pulseWaits);
       fill(needsSlot, head, h('div.rows', h('div.row.static.wk-calm', h('span.row-icon', icon('check')),
         h('span.row-main', h('span.row-title', title), h('span.row-sub', sub)))));
       return;
     }
-    fill(needsSlot, head, h('div.rows', sessionsSlot.childElementCount ? [...sessionsSlot.children].map((n) => n.cloneNode(true)) : null,
-      items.map((it) => itemRow(it, ctx(), load, { why: cap(it.why) }))));
+    const { shown, more } = needsCut(items, sessions + asks.length);
+    fill(needsSlot, head, h('div.rows', sessionsSlot.childElementCount ? [...sessionsSlot.children].map((n) => n.cloneNode(true)) : null, asks,
+      shown.map((it) => itemRow(it, ctx(), load, { why: cap(it.why) })), more));
   }
 
   const afterProgress = (p) => {
     pulseWaits = p ? p.counts.waiting : 0;
+    pulseAsks = p ? p.failed.filter((u) => u.asks) : [];
     if (alive && tab === 'today') paintNeeds();
   };
 
   function paintToday() {
     const t = data.todayView;
-    const year = Number(t.today.slice(0, 4));
+    api('/api/automation').then((st) => {
+      missedNow = missedRows(st);
+      if (alive && tab === 'today') paintNeeds();
+    }, () => {});
     needsSlot = h('section.wk-section');
     const inWeek = t.week.reduce((n, d) => n + d.items.length, 0);
     const chip = (it) => h(`button.wk-day-item.wk-st-${it.status}`, { type: 'button', title: it.title, onclick: () => itemSheet(it, ctx()).then((ok) => ok && load()) },
@@ -129,10 +158,11 @@ function viewWork({ frame, sub, query }) {
         h('div.wk-day-name', ...weekLabel(d.date, i).map((x, k) => h(k ? 'span' : 'strong', x))),
         d.items.length ? h('div.wk-day-items', d.items.map(chip)) : h('span.wk-none', 'Nothing due'))))
       : h('div.rows', h('div.row.static.wk-calm', h('span.row-icon', icon('clock')), h('span.row-main', h('span.row-title', 'Nothing due in the next seven days'), h('span.row-sub', 'Give a task a date and it shows here on its day.')))));
-    const doneWord = (date) => {
-      const n = daysFrom(t.today, date);
-      return n === 0 ? 'Done today' : n === -1 ? 'Done yesterday' : `Done on ${dayWord(date, n, year)}`;
-    };
+    // The open tasks without a date are on no day of the week: one line says how many, as a way to Tasks.
+    const noDate = noDateLine(data.items);
+    const undated = noDate ? h('div.rows.wk-nodate', h('a.row', { href: '#/work/tasks' }, h('span.row-icon', icon('tasks')),
+      h('span.row-main', h('span.row-title', noDate), h('span.row-sub', noDate.startsWith('1 ') ? 'It is under No date in Tasks.' : 'They are under No date in Tasks.')), h('span.row-end', icon('chevronRight', { size: 18 })))) : null;
+    const doneWord = (date) => doneWhen(t.today, date);
     const done = h('section.wk-section', groupHead('Done lately', t.doneLately.length),
       t.doneLately.length
         ? h('div.rows', t.doneLately.map((it) => itemRow(it, ctx(), load, { why: doneWord(it.doneAt) })))
@@ -148,7 +178,7 @@ function viewWork({ frame, sub, query }) {
     const review = t.toReview && t.toReview.length ? h('section.wk-section', groupHead('To review', t.toReview.length), h('div.rows', t.toReview.map((it) => itemRow(it, ctx(), load, { why: 'A session has done it' })))) : null;
     // Progress first: what runs, how far, when it will be done, what waits for you (workpulse.js).
     const pulse = h('div.wk-pulse-slot');
-    fill(content, pulse, needsSlot, briefSlot, plansToLook(), review, week, done);
+    fill(content, pulse, needsSlot, briefSlot, plansToLook(), review, week, undated, done);
     paintProgress(pulse).then(afterProgress);
     paintBrief(briefSlot);
     paintNeeds();
@@ -173,7 +203,8 @@ function viewWork({ frame, sub, query }) {
     const shown = items.filter((i) => (!filter.project || (filter.project === '-' ? !i.project : i.project === filter.project)) && (!filter.by || i.by === filter.by));
     const groups = taskGroups(shown);
     const parts = groups.filter((g) => !g.closed && g.items.length).map((g) => h('section.wk-section', groupHead(g.title, g.items.length), h('div.rows', g.items.map((it) => itemRow(it, ctx(), load)))));
-    const closed = groups.filter((g) => g.closed && g.items.length).map((g) => fold(`work-${g.id}`, `${g.title} (${g.items.length})`, h('div.rows', g.items.map((it) => itemRow(it, ctx(), load)))));
+    // A done task says when it was done, never when it was due (WORKREST-9), as Today's Done lately does.
+    const closed = groups.filter((g) => g.closed && g.items.length).map((g) => fold(`work-${g.id}`, `${g.title} (${g.items.length})`, h('div.rows', g.items.map((it) => itemRow(it, ctx(), load, g.id === 'done' ? { why: doneWhen(data.today, it.doneAt) } : {})))));
     const empty = !items.length
       ? h('div.card.wk-start', emptyState('tasks', 'No tasks of your own yet. Add one: a title is enough, a date and a project help.', btn('primary', { icon: 'plus', label: 'Add a task', onclick: add })))
       : !shown.length ? emptyState('search', 'Nothing matches this filter.', btn('secondary', { label: 'Show everything', onclick: () => {
@@ -189,7 +220,7 @@ function viewWork({ frame, sub, query }) {
   // The bar over both parts: why the Work folder cannot be used, a file a change would alter (with "Tidy the file
   // once"), or the offer to keep a copy of the list in its repository (saveBand).
   async function paintTop() {
-    if (!data || data.problem) return fill(top, data && data.problem ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', data.problem, ' ', h('a', { href: '#/work/tasks?show=work-place' }, 'Work settings'))) : null);
+    if (!data || data.problem) return fill(top, data && data.problem ? problemBand(data.problem) : null);
     const tidy = data.untidy ? h('div.banner.warn.wk-untidy', icon('alert', { size: 18 }),
       h('div.wk-untidy-text',
         h('strong', 'This file has things a change would alter, so Work changes nothing in it yet.'),
@@ -252,6 +283,9 @@ function viewWork({ frame, sub, query }) {
       return fill(top, lead);
     }
     if (!alive) return;
+    // A Work folder in no git repository: the list stays on this computer, said once with the way to a repository.
+    const alone = aloneBand(plan, data.place);
+    if (alone) return fill(top, lead, h('div.banner.info.wk-alone', icon('alert', { size: 18 }), h('span', alone.text), h('a.btn.small.secondary', { href: alone.href }, alone.label)));
     if (plan.problem || plan.nothing) return fill(top, lead);
     const words = saveBand(plan, data.place);
     if (!words) return fill(top, lead);
@@ -270,7 +304,11 @@ function viewWork({ frame, sub, query }) {
   function paintFoot() {
     const where = !data || !data.place ? null : h('p.hint.wk-hint', icon('folder', { size: 14 }), ` Kept in ${data.place.label}/${data.place.fileName}`);
     if (tab === 'tasks' && !machine.current && data && data.settings && !settingsFoot) {
-      settingsFoot = workSettingsPart(data);
+      settingsFoot = workSettingsPart(data, { onSaved: () => {
+        toast('Saved: Work uses this folder');
+        settingsFoot = null; // drawn again from the new place's answer
+        load();
+      } });
       const part = partOf(query);
       if (part) setTimeout(() => alive && showPart(part, { alive: () => alive }), 0);
     }
@@ -294,7 +332,7 @@ function viewWork({ frame, sub, query }) {
     if (tab === 'team') {
       const m = /^mission\/([^/]+)$/.exec(sub);
       if (teamPart) teamPart.refresh();
-      else teamPart = m ? viewMission(content, decodeURIComponent(m[1])) : paintTeam(content, { onGoal: () => goalSheet((data && data.projects) || []).then((r) => r && teamPart && teamPart.refresh()) });
+      else teamPart = m ? viewMission(content, decodeURIComponent(m[1])) : paintTeam(content, { onGoal: () => goalSheet((data && data.projects) || [], { turnOn: (step) => teamPart && teamPart.turnOn && teamPart.turnOn(step) }).then((r) => r && teamPart && teamPart.refresh()) });
       paintTop();
       paintFoot();
       return;
@@ -323,7 +361,8 @@ function viewWork({ frame, sub, query }) {
       return;
     }
     if (data.problem) {
-      fill(content, data.place ? null : h('div.card.wk-start', emptyState('folder', 'Work keeps its list in a folder of your workspace. Choose where in Work settings, at the foot of Tasks.', btn('primary', { label: 'Open Work settings', onclick: () => (location.hash = '#/work/tasks?show=work-place') }))),
+      // The band over the page says why, once, with its one button (problemBand).
+      fill(content,
         // The history (what the automations did, Hands-off's answers among them, the sessions, the commits) needs no
         // list of tasks: it is shown all the same.
         tab === 'activity' ? h('section.wk-section', historySlot) : null);
@@ -389,6 +428,15 @@ function viewWork({ frame, sub, query }) {
 
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
+/**
+ * Why the Work folder cannot be used, once, with the one button that helps: the AI brain page when there is no brain
+ * (src/work/place.mjs says so), else Work settings, where the place is chosen.
+ */
+function problemBand(problem) {
+  const way = /no AI brain/.test(problem) ? { href: '#/brain', label: 'Set up the AI brain' } : { href: '#/work/tasks?show=work-place', label: 'Open Work settings' };
+  return h('div.banner.warn.wk-problem', icon('alert', { size: 18 }), h('span', cap(problem)), h('a.btn.small.secondary', { href: way.href }, way.label));
+}
+
 /** Whether the page looks again by itself: while a session of this computer works on one of its tasks, or plans. */
 export const watching = (d) => !!(d && ((d.runs && Object.values(d.runs).some((r) => r.state === 'running' && r.here)) || (d.proposals && d.proposals.some((p) => p.state === 'working'))));
 
@@ -408,11 +456,96 @@ export function saveBand(plan, place) {
   return { quiet: false, text: 'Your list is saved on this computer.', label: `Keep a copy in ${where}` };
 }
 
+/**
+ * The band for a Work folder in no git repository (the save plan's problem with no repository and no code: not a
+ * save that waits), or null. The list is kept in its file on this computer only; the way to a repository is the
+ * brain's (Setup, Git and GitHub) or, for a project's folder, Work settings. No git words (web-workband-words.test).
+ */
+export function aloneBand(plan, place) {
+  if (!plan || !plan.problem || plan.repo || plan.code) return null;
+  if (place && place.kind === 'project') {
+    const p = place.project || place.label;
+    return { text: `Your tasks are kept on this computer only: ${p} is no repository, so your other computers cannot see them. Work settings can keep them in the AI brain instead.`, href: '#/work/tasks?show=work-place', label: 'Work settings' };
+  }
+  return { text: 'Your tasks are kept on this computer only: your AI brain is no repository yet, so your other computers cannot see them. Setup makes it one.', href: '#/computer/setup', label: 'Open Setup' };
+}
+
+/** Today's line for the open tasks without a date ("2 tasks without a date"), or null when there are none. */
+/**
+ * Today's Needs you rows for the schedules' runs that stopped at a step that needed an OK (src/work/pulse.mjs `asks`):
+ * what stopped, and where such a step is allowed, as a way to Schedules (WORKREST-4).
+ */
+export function asksRows(units = []) {
+  return units.map((u) => h('a.row.wk-asks', { href: '#/work/schedules' },
+    h('span.row-icon', icon('alert')),
+    h('span.row-main', h('span.row-title', `Stopped: "${u.scheduleLabel || u.title}" needed your OK (${u.asks})`),
+      h('span.row-sub', 'Nobody was there to allow the step. To let it run, change "What it may do without asking" on the schedule.')),
+    h('span.row-end', icon('chevronRight', { size: 18 }))));
+}
+
+// Today's Needs you shows at most this many rows (WORKREST-12): the sessions and stopped runs first, then the tasks in
+// their order (overdue, waiting for you, then the date); the rest are one line that opens Tasks, which lists them all.
+export const NEEDS_MAX = 5;
+const needKind = (it) => (typeof it.days === 'number' && it.days < 0 ? 'overdue' : it.status === 'waiting' ? 'waiting for you' : 'due this week');
+
+/** The tasks Needs you shows below `above` other rows, and the line for the rest ({ shown, more: row or null }). */
+export function needsCut(items, above = 0) {
+  const room = Math.max(0, NEEDS_MAX - above);
+  if (items.length <= room) return { shown: items, more: null };
+  const rest = items.slice(room);
+  const kinds = ['overdue', 'waiting for you', 'due this week'].filter((k) => rest.some((it) => needKind(it) === k));
+  const what = kinds.length === 1 ? ` ${kinds[0]}` : `: ${kinds.slice(0, -1).join(', ')} or ${kinds.at(-1)}`;
+  return {
+    shown: items.slice(0, room),
+    more: h('a.row.wk-needs-more', { href: '#/work/tasks' }, h('span.row-icon', icon('tasks')),
+      h('span.row-main', h('span.row-title', `and ${rest.length} more${what}`), h('span.row-sub', 'All of them are in Tasks.')),
+      h('span.row-end', icon('chevronRight', { size: 18 }))),
+  };
+}
+
+/** Today's Needs you rows for the schedules whose slot was missed in the last 24 hours, as a way to Schedules (WORKREST-8). */
+export function missedRows(st, now = Date.now()) {
+  if (!st || !Array.isArray(st.schedules)) return [];
+  const hours = (st.settings && st.settings.schedules && st.settings.schedules.lateHours) ?? 2;
+  return st.schedules.filter((s) => s.enabled !== false && wasMissed(s) && now - s.missedAt < 24 * 3600_000).map((s) => h('a.row.wk-asks', { href: '#/work/schedules' },
+    h('span.row-icon', icon('alert')),
+    h('span.row-main', h('span.row-title', `Missed: "${s.label || scheduleSentence(s, accountLabel).replace(/\.$/, '')}" did not run ${nextRunText(s.missedAt, now, st.timeZone)}`),
+      h('span.row-sub', `It was due while the computer was off for more than ${hours} hour${hours === 1 ? '' : 's'}; it runs again at its next time.`)),
+    h('span.row-end', icon('chevronRight', { size: 18 }))));
+}
+
+export function noDateLine(items) {
+  const n = (items || []).filter((i) => !CLOSED.includes(i.status) && !i.date).length;
+  return n ? `${plural(n, 'task')} without a date` : null;
+}
+
+/**
+ * Before a new place for the list is saved: the tasks there now stay where they are (nothing is moved), the new place
+ * has its own list, and the old one comes back by choosing it again. `w`: the page's answer; `s`: the choice. → words,
+ * or null when the place does not change or there is nothing in it.
+ */
+export function placeChangeWords(w, s) {
+  const was = w.settings || {};
+  const same = s.place === was.place && (s.place !== 'project' || (s.project === was.project && s.path === was.path));
+  const n = (w.items || []).length;
+  if (same || !n || !w.place) return null;
+  const to = s.place === 'project' ? (s.project ? (s.path ? `${s.project}/${s.path}` : s.project) : 'the project you choose') : 'ai_brain/work';
+  const back = was.place === 'project' ? `A project (${was.project})` : 'The AI brain';
+  return `Your ${n === 1 ? '1 task stays' : `${n} tasks stay`} in ${w.place.label}. Nothing is moved: ${to} keeps a list of its own. To see ${n === 1 ? 'it' : 'them'} again, choose ${back} here.`;
+}
+
 export function unsavedText(plan) {
   const parts = [plan.changes.length ? plural(plan.changes.length, 'change') : null, plan.runs ? plural(plan.runs, 'run') : null, plan.plans ? plural(plan.plans, 'plan file') : null].filter(Boolean);
   return parts.length ? parts.join(' and ') : plural(plan.files.length, 'change');
 }
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** When a task was done, in words: "Done today", "Done yesterday", "Done on Sat 28 Nov"; "Done" when its day is not known. */
+export function doneWhen(today, date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(date) || typeof today !== 'string') return 'Done';
+  const day = date.slice(0, 10);
+  const n = daysFrom(today, day);
+  return n === 0 ? 'Done today' : n === -1 ? 'Done yesterday' : `Done on ${dayWord(day, n, Number(today.slice(0, 4)))}`;
+}
 const daysFrom = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 /** The groups of the Tasks part, in order: by status first (waiting, review, doing), then open ones by date. */
@@ -572,29 +705,47 @@ registerPage({ id: 'work', title: 'Work', icon: 'tasks', group: 'main', order: 5
  * kept stays open inside it; the time zone, your id in a planning file and "Another program" (tokens, webhooks,
  * limits) sit in its More. The commit subject has no field: Work's own default is used, an old value keeps working.
  */
-export function workSettingsPart(w) {
+export function workSettingsPart(w, { onSaved = () => {} } = {}) {
   const s = { ...w.settings };
   const projectPart = h('div.wk-where');
+  const note = h('p.hint.wk-place-note', { role: 'status' });
+  const paintNote = () => {
+    const words = placeChangeWords(w, s);
+    note.textContent = words || '';
+    note.hidden = !words;
+  };
   const paintProject = () => fill(projectPart, s.place !== 'project' ? null : [
-    field('Project', h('select.field', { onchange: (e) => (s.project = e.target.value) },
+    field('Project', h('select.field', { onchange: (e) => {
+      s.project = e.target.value;
+      paintNote();
+    } },
       h('option', { value: '' }, 'Choose a project'), w.projects.map((p) => h('option', { value: p, selected: p === s.project }, p))), 'One of the projects of your workspace.'),
-    field('Folder in the project', h('input.field.mono', { value: s.path, placeholder: 'docs/plans', autocapitalize: 'off', spellcheck: 'false', oninput: (e) => (s.path = e.target.value) }),
+    field('Folder in the project', h('input.field.mono', { value: s.path, placeholder: 'docs/plans', autocapitalize: 'off', spellcheck: 'false', oninput: (e) => {
+      s.path = e.target.value;
+      paintNote();
+    } }),
       'A folder inside the project. A planning list already there (deadlines.json) is used as it is.'),
   ]);
   paintProject();
-  const where = panel({ id: 'work-place', icon: 'folder', title: 'Where your tasks are kept', desc: 'Your tasks are one file in a git repository of your workspace, so every computer that has it sees the same list.' },
+  const where = panel({ id: 'work-place', icon: 'folder', title: 'Where your tasks are kept', desc: 'Your tasks are one file, in your AI brain or in a project. When that folder is a git repository, every computer that has it sees the same list.' },
     radioCards('work-place', [
       { value: 'brain', title: 'The AI brain', sub: 'ai_brain/work: on every computer that has your brain' },
       { value: 'project', title: 'A project', sub: 'A folder of one project, for a list that belongs to it' },
     ], s.place, (v) => {
       s.place = v;
       paintProject();
+      paintNote();
     }),
     projectPart,
-    saveBar('Save', () => api('/api/work/settings', { place: s.place, project: s.project, path: s.path }), 'Saved: Work uses this folder'));
+    note,
+    saveBar('Save', async () => {
+      await api('/api/work/settings', { place: s.place, project: s.project, path: s.path });
+      onSaved(); // the page is drawn again from the new place
+    }, 'Saved: Work uses this folder'));
+  paintNote();
   const more = panel({ title: 'Dates and planning files' },
     field('Time zone', h('input.field', { value: s.timeZone, placeholder: 'This computer\'s own', autocapitalize: 'off', spellcheck: 'false', oninput: (e) => (s.timeZone = e.target.value.trim()) }), 'What "today" means for due dates. Empty: this computer\'s clock. Or a name such as Europe/Berlin.'),
     field('Your id in a planning file', h('input.field.mono', { id: 'owner-id', value: s.ownerId, autocapitalize: 'off', spellcheck: 'false', oninput: (e) => (s.ownerId = e.target.value.trim()) }), 'A planning tool\'s list names who does an item; this is the word it uses for you. Items with it are yours, and only the ones you added can be removed.'),
     saveBar('Save', () => api('/api/work/settings', { timeZone: s.timeZone, ownerId: s.ownerId })));
-  return fold('work-settings', 'Work settings', where, fold('work-settings-more', 'More', more, accessPanel()));
+  return fold('work-settings', 'Work settings', where, fold('work-settings-more', 'More', more, accessPanel({ noList: !!w.problem })));
 }

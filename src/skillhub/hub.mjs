@@ -16,7 +16,7 @@ import { guessLicense, oneLine, parseFrontMatter } from './frontmatter.mjs';
 import { addHubNotice, hubOfReview } from './hubs.mjs';
 import { scanSkill } from './scan.mjs';
 import { SourceError, checkoutFolder, chooseFolder, fetchCommit, latestCommit, parseSpec, showFile, treeOf } from './source.mjs';
-import { StoreError, hashFolder, hubDir, listInstalled, localEdits, placeSkill, readManifest, removeSkill, safeName, scopeOf, sha256, skillPath, undoSkill } from './store.mjs';
+import { StoreError, hashFolder, hubDir, listInstalled, localEdits, placeSkill, readManifest, removeSkill, removedOf, safeName, scopeOf, sha256, skillPath, undoSkill } from './store.mjs';
 
 const REVIEW_ID = /^[a-f0-9]{24}$/;
 const QUARANTINE_MAX_AGE = 24 * 3600_000;
@@ -189,7 +189,7 @@ export function approve(id, { overwriteLocal = false } = {}) {
     throw new HubError('the files changed after the review; nothing was installed', 409);
   }
   if (review.kind === 'update' && review.localEdits && review.localEdits.length && !overwriteLocal) {
-    throw new HubError(`"${review.name}" was edited here (${review.localEdits.join(', ')}); not replaced. Approve with "overwrite local edits" to replace it (the edited version is kept for undo).`, 409);
+    throw new HubError(`"${review.name}" was edited here (${review.localEdits.join(', ')}); not replaced. To replace it, tick "Replace my edits here" on the page, or add --overwrite-local to the command (the edited version is kept for undo).`, 409);
   }
   const scope = { kind: review.scope.kind, root: review.scope.project, dir: review.scope.dir };
   const record = { source: review.source, license: review.license };
@@ -283,7 +283,8 @@ export function undo(name, scopeOpts = {}, { allowed = null } = {}) {
 
 export function installed(scopeOpts = {}, { allowed = null } = {}) {
   const scope = scopeOf(scopeOpts, allowed);
-  return { kind: scope.kind, root: scope.root, dir: scope.dir, skills: listInstalled(scope) };
+  // removed: the ones taken out whose kept copy can still be put back (the page's Undo lived only in its memory).
+  return { kind: scope.kind, root: scope.root, dir: scope.dir, skills: listInstalled(scope), removed: removedOf(scope) };
 }
 
 /** The catalog's suggestions for a project, with reasons, marked when already installed (here or for the user). */

@@ -30,7 +30,7 @@ t.repo(shop, { 'project.json': JSON.stringify({ check: [['node', '-e', mark('che
 t.branch(shop, 'work/menu', { 'menu.txt': 'menu\n' }, 'A menu');
 
 // A path each route answers to.
-const SAMPLES = ['/api/ship', '/api/ship/limiter', '/api/ship/p/shop', ...['together', 'goon', 'handoff', 'allow', 'check', 'live', 'back', 'auto', 'drop'].map((a) => `/api/ship/p/shop/${a}`)];
+const SAMPLES = ['/api/ship', '/api/ship/limiter', '/api/ship/p/shop', ...['together', 'goon', 'handoff', 'allow', 'check', 'stopcheck', 'live', 'back', 'auto', 'drop'].map((a) => `/api/ship/p/shop/${a}`)];
 
 for (const who of ['self', 'computer']) {
   test(`every route refuses a request from ${who === 'self' ? 'the assistant\'s door' : 'a computer link'}`, async () => {

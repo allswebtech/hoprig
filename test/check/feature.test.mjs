@@ -314,10 +314,13 @@ test('the Check also says the project rows of hoprig check: site faults over the
     assert.ok(r.lines.includes('site: /: no description'), r.lines.join('\n'));
     assert.ok(r.lines.includes('site: robots.txt not found'));
     assert.equal(r.count, r.lines.length);
-    assert.ok(r.notes.includes('lint and types: not checked: found npm run lint (package.json script "lint"); it runs in the box after your yes: hoprig check --confirm'), r.notes.join('\n'));
+    // PREVIEW-1: the project's own rows are apart from the site's notes (the card folds them after the pictures)
+    assert.ok(r.more.includes('lint and types: not checked: found npm run lint (package.json script "lint"); it runs in the box after your yes: hoprig check --confirm'), r.more.join('\n'));
+    assert.ok(r.notes.every((n) => !/not checked/.test(n)), r.notes.join('\n'));
     assert.match(r.fix, /site: \/: no canonical address/);
     const kept = await call(f, 'GET', '/api/preview/check?chat=c1');
     assert.deepEqual(kept.notes, r.notes, 'the kept Check says the same');
+    assert.deepEqual(kept.more, r.more);
   } finally {
     server.close();
   }

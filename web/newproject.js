@@ -7,6 +7,7 @@
 // "Add the New Project skill" is ticked at first (every new project gets it); a project made from a brief keeps it.
 // "Add skills that fit its technology" is ticked at first too: the choice is kept per project (src/skillhub/fit.mjs).
 import { api, btn, fill, h, link } from './lib.js';
+import { icon } from './icons.js';
 import { radioCards } from './shell.js';
 
 const enc = encodeURIComponent;
@@ -184,36 +185,56 @@ export async function startSession(st, m) {
   return r;
 }
 
+// Providers in a tab of its own, so the done step stays here for the start once a provider is added.
+const ADD_ONE = 'Add one, then come back to this tab to start it.';
+const addProvider = (m) => h('a.btn.primary', { href: link('#/providers', m), target: '_blank', rel: 'noopener', title: 'Opens Providers in a new tab' }, icon('plus', { size: 18 }), h('span', 'Add a provider'));
+
 /**
  * The done step when the session could not start: the reason (the server's sentence, which the page's request made
- * start with a capital, goes on the sentence here), a link to Providers when one is missing, and the button to try
- * again: the step's one main button.
+ * start with a capital, goes on the sentence here) and the step's one main button: Add a provider when none is there,
+ * else Start with AI to try again.
  */
-export const startFailed = (err, retry) => h('div.np-failed',
-  h('p.form-error', { role: 'alert' }, 'The project is ready, but the session did not start: ', err.code === 'no-provider'
-    ? ['there is no provider for this coding tool yet. Add one under ', providersLink(), ', then try again.']
-    : `${String(err.message || err).replace(/^./, (ch) => ch.toLowerCase())}.`.replace(/\.\.$/, '.')),
-  btn('primary', { icon: 'play', label: 'Start with AI', onclick: retry }));
+export const startFailed = (err, retry, m = null) => (err.code === 'no-provider'
+  ? h('div.np-failed', h('p.form-error', { role: 'alert' }, `The project is ready, but the session did not start: there is no provider for this coding tool yet. ${ADD_ONE}`), addProvider(m))
+  : h('div.np-failed',
+    h('p.form-error', { role: 'alert' }, 'The project is ready, but the session did not start: ', `${String(err.message || err).replace(/^./, (ch) => ch.toLowerCase())}.`.replace(/\.\.$/, '.')),
+    btn('primary', { icon: 'play', label: 'Start with AI', onclick: retry })));
 
 /**
  * What the done step shows under a project made with a brief whose session did not start: the reason when a start
- * failed (err), else that it has not started (he switched "Start with AI" off, or no provider was ready), with the
- * button that starts it now. → the element; the button goes to the session, or shows why it could not.
+ * failed (err), else that it has not started (he switched "Start with AI" off, or no provider was ready). One main
+ * button: Start with AI, or Add a provider when this coding tool has none; back on this tab the choices are read again,
+ * and once a provider is there the button is Start with AI. → the element.
  */
 export function startLater(st, m, err = null) {
   const holder = h('div.np-later');
+  let failed = err;
+  const missing = () => (failed ? failed.code === 'no-provider' : Boolean(st.choices && !st.choices.providers.length));
   const go = async () => {
     try {
       await startSession(st, m);
     } catch (x) {
-      show(x);
+      failed = x;
+      show();
     }
   };
-  const show = (e) => fill(holder, e ? startFailed(e, go) : [
-    h('p.hint', 'The project keeps your brief and the new-project skill. Its AI session has not started yet: start it now, or later with ', h('code', `hoprig project start ${st.name}`), '.'),
-    btn('primary', { icon: 'play', label: 'Start with AI', onclick: go }),
-  ]);
-  show(err);
+  const show = () => fill(holder, failed ? startFailed(failed, go, m) : missing()
+    ? [h('p.hint', `The project keeps your brief and the new-project skill. Its AI session needs a provider, and this coding tool has none yet. ${ADD_ONE}`), addProvider(m)]
+    : [h('p.hint', 'The project keeps your brief and the new-project skill. Its AI session has not started yet.'), btn('primary', { icon: 'play', label: 'Start with AI', onclick: go })]);
+  const onFocus = async () => {
+    if (!holder.isConnected) return void window.removeEventListener('focus', onFocus);
+    if (!missing()) return;
+    try {
+      st.choices = await api(`/api/pcsetup/project/start?${new URLSearchParams({ name: st.name, ...(st.v && st.v.tool ? { tool: st.v.tool } : {}) })}`);
+    } catch {
+      return; // the next return to this tab asks again
+    }
+    if (!st.choices.providers.length) return;
+    failed = null;
+    show();
+  };
+  window.addEventListener('focus', onFocus);
+  show();
   return holder;
 }
 

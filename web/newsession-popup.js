@@ -7,7 +7,7 @@
 // other projects to read. Opened from a project, the project is set and "Start" starts it. `#/new` shows it over Home.
 import { chatTools, knownChatTools, startChat } from './chat/start.js';
 import { icon } from './icons.js';
-import { TOOL_NAMES, api, at, cardTool, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, openSheet, prefs, tildePath, toast, wayLink } from './lib.js';
+import { TOOL_NAMES, ago, api, at, cardTool, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, openSheet, prefs, profileText, stateOf, tildePath, toast, wayLink } from './lib.js';
 import { chooseTool, computerChips, lackLine, openAsDefault, providerState, toolState, wayState } from './newsession-choice.js';
 import { roomHint, roomsById, useHint } from './newsession-room.js';
 import { alsoChoices, alsoOpen } from './newsession-also.js';
@@ -31,9 +31,26 @@ async function lastToolIn(m, dir, ids) {
 
 /**
  * Open the popup. o: { m (the computer; left out: the one used last), project ({ path, name, short }: set already,
- * "Start" starts it), address (opened by #/new: closing it goes Home) }.
+ * "Start" starts it), address (opened by #/new: closing it goes Home), folder (the folder list first: My own folder) }.
  */
-export function openNewSession({ m, project = null, address = false } = {}) {
+
+// Why New session does not start on the provider a person would expect there (the server's passedOver, LBL-54): one
+// line, only when there is one. The labels are the Providers page's.
+const PASSED_WHY = {
+  limit: (x) => `${x} is at its usage limit`,
+  signin: (x) => `${x} needs signing in again`,
+  hub: (x) => `the hub of ${x} cannot be reached`,
+  account: (x) => `${x} needs an account in its gateway`,
+  install: (x) => `the gateway of ${x} is not installed`,
+};
+export function passedOverLine(pc) {
+  const o = pc && Array.isArray(pc.passedOver) ? pc.passedOver.find((x) => x && PASSED_WHY[x.why]) : null;
+  if (!o || !pc.recommended) return null;
+  const label = (n) => ((pc.profiles || []).find((p) => p.name === n) || {}).label || n;
+  return `Starts on ${label(pc.recommended)}: ${PASSED_WHY[o.why](label(o.name))}.`;
+}
+
+export function openNewSession({ m, project = null, address = false, folder = false } = {}) {
   const st = {
     m: m === undefined ? machine.current : m,
     openAs: openAsDefault(prefs.get('new.openAs', 'app')), // remembered: App or Terminal
@@ -52,12 +69,14 @@ export function openNewSession({ m, project = null, address = false } = {}) {
     preset: project,
     query: '',
     also: [], // "Read other projects too": map names of extra folders for this session (newsession-also.js)
+    folderFirst: !!folder && !project, // opened by My own folder: the folder list first
   };
   let alive = true;
   let picking = false; // a conversation is being picked in the sheet that took the popup's place
   let close = () => {};
   let projectsDir = null;
   let projectsShort = null;
+  let browseRoot = null; // the first root, where Another folder starts: the place words count from it
   let optsOpen = false; // More options is open (never remembered)
   const claudeOf = new Map(); // Claude Code on each computer ('~' for this one), from GET /api/machines
   const can = (x) => runsSessions(x, claudeOf.get(x.machine || '~'));
@@ -65,8 +84,17 @@ export function openNewSession({ m, project = null, address = false } = {}) {
   const run = () => (st.openAs === 'app' ? 'chat' : 'claude');
   const toolName = (id = st.tool) => TOOL_NAMES[id] || id;
 
-  const intro = h('p.hint.ns-intro', 'Tap a project to start');
-  const showIntro = (on) => intro.classList.toggle('hidden', !on);
+  const hint = h('p.hint.ns-intro', 'Tap a project to start');
+  const passedSlot = h('p.hint.ns-passed.hidden');
+  // The hint and, under it, the provider passed over: one part at the top; a chosen project hides the hint only.
+  const intro = h('div.stack.ns-lead', hint, passedSlot);
+  // The provider passed over (passedOverLine): Claude Code's default only, the one a start without a choice gets.
+  const paintPassed = () => {
+    const line = st.tool === 'claude' || !st.tool ? passedOverLine(where()) : null;
+    passedSlot.textContent = line || '';
+    passedSlot.classList.toggle('hidden', !line);
+  };
+  const showIntro = (on) => hint.classList.toggle('hidden', !on);
   const moreSlot = h('div.ns-more-slot', { tabindex: '-1' });
   const opts = h('div.newopts', { tabindex: '-1' });
   const pcSlot = h('div.ns-computers', { tabindex: '-1' });
@@ -112,7 +140,7 @@ export function openNewSession({ m, project = null, address = false } = {}) {
       chosen,
       computers: list.map((c) => ({ id: c.id, name: c.name, disabled: !c.ok })),
       choose: (to) => choose(to),
-    }), hint ? h('p.ns-room', { role: 'status' }, h('span', hint.text), ' ', h('button.btn.small.secondary', { type: 'button', onclick: () => useHint(pcSlot, hint.to, choose) }, hint.label)) : null);
+    }), offLines(), hint ? h('p.ns-room', { role: 'status' }, h('span', hint.text), ' ', h('button.btn.small.secondary', { type: 'button', onclick: () => useHint(pcSlot, hint.to, choose) }, hint.label)) : null);
     choose = (to) => {
       const x = store.all.find((y) => id(y) === to);
       if (!x || x.machine === st.m) return;
@@ -123,6 +151,11 @@ export function openNewSession({ m, project = null, address = false } = {}) {
       loadTools();
       projects();
     };
+  }
+  // A greyed chip says why, in one line under the chips: "pc-b cannot be reached now." (store.js runsSessions).
+  function offLines() {
+    const off = store.all.filter((x) => x.machine !== st.m && !can(x).ok);
+    return off.map((x) => h('p.hint.ns-off', x.status && x.status !== 'online' ? `${x.machineLabel} cannot be reached now.` : `${x.machineLabel}: ${can(x).why}.`));
   }
   // No computer given: the one used last, else this one, else the first that can run a session.
   let chose = m !== undefined || !!st.preset;
@@ -164,6 +197,7 @@ export function openNewSession({ m, project = null, address = false } = {}) {
   }
   function paintTools() {
     readTool();
+    paintPassed(); // the provider a start gets, and why another was passed over
     paintOptions();
   }
   let toolsLoad = null;
@@ -298,7 +332,10 @@ export function openNewSession({ m, project = null, address = false } = {}) {
     alive = false;
     picking = true;
     const way = (s) => (s.kind === 'chat' ? 'App' : isCodingCard(s) ? `Terminal · ${TOOL_NAMES[cardTool(s)] || 'coding tool'}` : 'Plain terminal');
-    const i = await chooseSheet({ title: 'Running here', subtitle: f.name, items: list.map((s, n) => ({ value: String(n), label: s.display || s.name, sub: way(s), icon: s.kind === 'chat' ? 'text' : 'terminal' })) });
+    // Each row says what tells it apart: its state and since when, the way it opens, and its provider where they differ.
+    const providers = new Set(list.map((s) => profileText(s)).filter(Boolean));
+    const sub = (s) => [stateOf(s).text, ago(s.statusAt || s.activity), way(s), providers.size > 1 ? profileText(s) : ''].filter(Boolean).join(' · ');
+    const i = await chooseSheet({ title: `Sessions in ${f.name}`, items: list.map((s, n) => ({ value: String(n), label: s.display || s.name, sub: sub(s), icon: s.kind === 'chat' ? 'text' : 'terminal' })) });
     if (i === null) {
       if (atNewAddress()) location.replace('#/');
       return;
@@ -421,6 +458,12 @@ export function openNewSession({ m, project = null, address = false } = {}) {
       : null;
     loadAlso();
     const root1 = recent.roots[0];
+    browseRoot = root1 ? root1.path : null;
+    // My own folder (the first-run card): the folder list at once, not the projects.
+    if (st.folderFirst && root1) {
+      st.folderFirst = false;
+      return browse(root1.path);
+    }
     paint(projSlot, search, lists,
       root1 ? h('div.rows.ns-elsewhere', h('button.row', { type: 'button', onclick: () => browse(root1.path) },
         h('span.row-icon', icon('folderUp')), h('span.row-main', h('span.row-title', 'Another folder…')), h('span.row-end', icon('chevronRight', { size: 18 })))) : null);
@@ -436,16 +479,29 @@ export function openNewSession({ m, project = null, address = false } = {}) {
     }
     if (!alive) return;
     showIntro(false);
+    if (optsOpen) {
+      optsOpen = false; // the folder list gets the screen; More options opens again with one tap
+      paintOptions();
+    }
     const folder = (x) => h('button.row', { type: 'button', onclick: () => browse(x.path) }, h('span.row-icon', icon('folder')), h('span.row-main', h('span.row-title', x.name)), h('span.row-end', icon('chevronRight', { size: 18 })));
     paint(projSlot,
       h('div.crumbbar',
         d.parent ? h('button.btn.icon.secondary', { type: 'button', title: 'Up one folder', 'aria-label': 'Up one folder', onclick: () => browse(d.parent) }, icon('folderUp', { size: 18 }))
           : h('button.btn.icon.secondary', { type: 'button', title: 'Back to the projects', 'aria-label': 'Back to the projects', onclick: projects }, icon('back', { size: 18 })),
-        h('span.crumb', d.short)),
+        h('span.hint.ns-place', { title: d.short, style: { flex: '1', minWidth: '0', overflowWrap: 'anywhere' } }, placeWords(d))),
       outsideProjects(d.path, projectsDir) ? projectAdvice(d) : null,
       d.dirs.length ? h('div.rows', d.dirs.map(folder)) : h('p.muted', 'No folders inside.'),
       h('label.toggle-line', h('input', { type: 'checkbox', checked: st.hidden, onchange: (e) => { st.hidden = e.target.checked; browse(d.path); } }), h('span', 'Show hidden folders')));
     paint(actions, h('div.sheet-actions', h('button.btn.primary', { type: 'button', 'data-starthere': '1', 'data-startctl': '', onclick: (e) => start({ path: d.path, short: d.short, name: d.short.split('/').pop() || d.short }, e.currentTarget) }, icon('play', { size: 18 }), h('span.ns-ctl-text', 'Start here'))));
+  }
+
+  // Where the list is, from the workspace ("workspace / projects / app"), in the words of the rest of New session; a
+  // folder outside it by its own path, its parts the same way.
+  function placeWords(d) {
+    const root = browseRoot && String(browseRoot).replace(/[\\/]+$/, '');
+    const parts = (x) => String(x).split(/[\\/]/).filter(Boolean);
+    if (root && (d.path === root || d.path.startsWith(`${root}/`) || d.path.startsWith(`${root}\\`))) return [parts(root).at(-1) || root, ...parts(d.path.slice(root.length))].join(' / ');
+    return parts(d.short).join(' / ') || d.short;
   }
 
   // A folder outside the projects folder: a quiet line that a project is the better place, and the way to make one.

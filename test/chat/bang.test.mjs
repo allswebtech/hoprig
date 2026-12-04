@@ -116,7 +116,7 @@ test('the page: "!" starts a shell line, and its runs go in front of the next me
   assert.equal(P.bangOf('!'), null, 'nothing to run');
   assert.equal(P.bangOf('say !hi'), null);
   const t = P.shellText([{ command: 'npm test', code: 1, output: 'FAIL a.test\n', cut: false, timedOut: false }, { command: 'sleep 999', code: null, output: '', timedOut: true }]);
-  assert.equal(t, "I ran this command in the session's folder:\n$ npm test\n```\nFAIL a.test\n```\nExit code 1.\n\nI ran this command in the session's folder:\n$ sleep 999\n```\n(no output)\n```\nIt was stopped after 5 minutes.");
+  assert.equal(t, "I ran this command in the session's folder:\n$ npm test\n    FAIL a.test\nExit code 1.\n\nI ran this command in the session's folder:\n$ sleep 999\n    (no output)\nIt was stopped after 5 minutes.");
   assert.match(P.shellText([{ command: 'tail -f x', code: null, output: '', stopped: true }]), /I stopped it\.$/);
   const long = P.shellText([{ command: 'x', code: 0, output: 'y'.repeat(20000) }]);
   assert.match(long, /\[… the start of the output is left out\]/);
@@ -194,4 +194,31 @@ test('the / menu as Claude Code\'s: by name, no Hoprig tag, /compact takes its f
     assert.ok(lines.length && lines.every((l) => /description: [`']Hoprig: /.test(l) && (l.match(/description: [`']Hoprig: /g) || []).length === (l.match(/description:/g) || []).length), name);
   }
   assert.match(page, /\{ name: 'help', description: 'Show help and available commands', run: \(\) => helpSheet\(own\(\), composer\.commands\(\)\) \}/);
+});
+
+test('CHATS-28: the / menu leaves out internal and removed commands, and lists the common ones first', async () => {
+  const M = await import('../../web/chat/popovers.js');
+  const tool = M.toolCommands([{ name: '__remote-workflow', description: 'Run the workflow script (server-launched sessions only)', builtin: true }, { name: 'agents', description: '(removed) Ask Claude to create subagents', builtin: true }, { name: 'batch', description: 'Plan a large change', builtin: true }, { name: 'context', description: 'Show current context usage', builtin: true }, { name: 'usage', description: 'Show session cost', builtin: true }, { name: 'autocompact', description: 'x', builtin: true }]);
+  assert.deepEqual(tool.map((c) => c.name).sort(), ['autocompact', 'batch', 'context', 'usage']);
+  const own = [{ name: 'model' }, { name: 'clear' }, { name: 'compact' }, { name: 'config' }, { name: 'help' }];
+  const first = M.menuList(own, tool, '').map((c) => c.name);
+  assert.deepEqual(first.slice(0, 5), ['clear', 'compact', 'model', 'context', 'usage'], 'the common ones first');
+  assert.deepEqual(first.slice(5), ['autocompact', 'batch', 'config', 'help'], 'then the rest by name');
+  assert.deepEqual(M.menuList(own, tool, 'co').map((c) => c.name), ['compact', 'config', 'context', 'autocompact'], 'typed: the best match first, as before');
+});
+
+test('CHATS-27: a "!" run goes with the message without raw back-ticks, and its output shows in the strip once done', async () => {
+  const t = P.shellText([{ command: 'ls', code: 0, output: 'README.md\nasked-12.txt\n' }]);
+  assert.doesNotMatch(t, /```/, 'no fence a plain bubble shows as text');
+  assert.equal(t, "I ran this command in the session's folder:\n$ ls\n    README.md\n    asked-12.txt\nExit code 0.");
+  const before = globalThis.fetch;
+  globalThis.fetch = async (u, init = {}) => ({ ok: true, status: 200, json: async () => (init.method === 'POST' ? { code: 0, output: 'README.md\n' } : { running: false }) });
+  try {
+    const page = P.createShellRuns({ A: '/api/chats/y' });
+    await page.run('ls');
+    const d = page.el.querySelector('.chat-shell-run');
+    assert.ok(d && (d.open === true || 'open' in d.attrs), 'its output is in sight');
+  } finally {
+    globalThis.fetch = before;
+  }
 });

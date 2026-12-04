@@ -64,6 +64,18 @@ export function handoffSince(id, since, now = Date.now()) {
   return h && Number.isFinite(h.at) && h.at >= since && typeof h.to === 'string' ? h : null;
 }
 
+/**
+ * The router's notes of session `id`'s helpers (src/router/via.mjs): { parts: { <agent id>: <provider> }, helpers:
+ * { from, to (null: none could take them), why, until } | null }. The agent id is the one of its record file
+ * (subagents/agent-<id>.jsonl).
+ */
+export function helperNotes(id, now = Date.now()) {
+  const s = routerSessions(now)[id];
+  const parts = s && s.parts && typeof s.parts === 'object' ? Object.fromEntries(Object.entries(s.parts).filter(([, p]) => typeof p === 'string')) : {};
+  const h = s && s.helpers && typeof s.helpers === 'object' && typeof s.helpers.from === 'string' ? s.helpers : null;
+  return { parts, helpers: h ? { from: h.from, to: typeof h.to === 'string' ? h.to : null, why: String(h.why || ''), until: Number.isFinite(h.until) ? h.until : null } : null };
+}
+
 export function saveRouterSessions(map) {
   writeJson('router-sessions.json', map);
 }

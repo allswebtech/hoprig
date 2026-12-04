@@ -1,16 +1,16 @@
-// Login page: one password field. On success the server sets the session cookie and we go to the dashboard.
+// Sign-in page: one password field. On success the server sets the session cookie and we go to the dashboard.
 // URLs are relative, so the page also works under a base path.
 import { APP_NAME } from './brand.js';
 
-document.title = `${APP_NAME} – log in`;
+document.title = `${APP_NAME} – sign in`;
 document.getElementById('name').textContent = APP_NAME;
 {
   const mark = document.createElement('img');
   Object.assign(mark, { src: 'icon.svg', alt: '', className: 'brandmark', width: 52, height: 52 });
   document.getElementById('mark').replaceWith(mark);
 }
-/** Said under a wrong password: a device that is signed in already lets this one in by a code. */
-export const NO_PASSWORD_WAY = 'Signed in on another device, such as your computer? There, open Settings → Phones and press Connect a phone: then no password is needed here. Or, on the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link and a QR code.';
+/** Said under a wrong password and under too many tries: the ways in without the password (each has a count of its own). */
+export const NO_PASSWORD_WAY = 'Forgot it? On the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link. Or, on a device that is signed in, open Settings → Phones and press Connect a phone.';
 /**
  * Where to go once signed in: the `back` of this page's address when it is a path of this dashboard (a preview's Open
  * link opened without a sign-in sends the person here with it), else the dashboard. Never another site: a full
@@ -26,7 +26,30 @@ export function backTarget(search, origin) {
     return './';
   }
 }
-const onward = () => backTarget(location.search, location.origin);
+/**
+ * Where to go once signed in, with the page that was asked for: a dashboard page opened signed out comes here with its
+ * #part (the server's redirect keeps it, and api() adds it), so after the sign-in that page opens, not Home.
+ */
+export function onwardTarget(search, hash, origin) {
+  const back = backTarget(search, origin);
+  if (back !== './') return back;
+  return /^#\/[^\s<>"']{0,2000}$/.test(hash || '') ? `./${hash}` : './';
+}
+/**
+ * What the page says when the password was not taken. Too many tries says at what time the password may be tried
+ * again (from the server's Retry-After) and, as a wrong password does, the ways in without it.
+ */
+export function refusalText(status, body, retryAfter = null, now = new Date()) {
+  if (status === 401) return `${body.error || 'Wrong password.'} ${NO_PASSWORD_WAY}`;
+  if (status === 429) {
+    const s = Number(retryAfter);
+    if (!(s > 0)) return `${body.error || 'Too many tries.'} ${NO_PASSWORD_WAY}`;
+    const at = new Date(Math.ceil((now.getTime() + s * 1000) / 60000) * 60000);
+    return `Too many wrong passwords. Try again at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ${NO_PASSWORD_WAY}`;
+  }
+  return body.error || `Signing in failed (${status}).`;
+}
+const onward = () => onwardTarget(location.search, location.hash, location.origin);
 const form = document.getElementById('form');
 const input = document.getElementById('password');
 const error = document.getElementById('error');
@@ -83,8 +106,8 @@ form.addEventListener('submit', async (e) => {
       return;
     }
     const body = await r.json().catch(() => ({}));
-    // A wrong password: say where the way in without one is (the password itself stays his; it is never shown).
-    error.textContent = (body.error || `Login failed (${r.status})`) + (r.status === 401 ? ` ${NO_PASSWORD_WAY}` : '');
+    // A wrong password or too many: say where the way in without one is (the password itself is never shown).
+    error.textContent = refusalText(r.status, body, r.headers.get('Retry-After'));
     input.select();
   } catch {
     error.textContent = 'Cannot reach the computer. Check the connection.';

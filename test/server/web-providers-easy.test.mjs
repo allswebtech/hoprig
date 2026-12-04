@@ -25,10 +25,11 @@ const A = await import('../../web/accounts.js');
 const page = () => { const s = read('accounts.js'); return s.slice(s.indexOf('function viewAccounts'), s.indexOf("/** One account's own page")); };
 const list = () => { const p = page(); return p.slice(p.indexOf('fill(body,'), p.indexOf('// The old "?show=')); };
 
-test('the gateway row says one word: not installed, stopped, running or needs attention', () => {
+test('the gateway row says one word: not set up (with what it is), stopped, running or needs attention', () => {
   const host = (g) => ({ gateways: g ? [{ id: 'trouteai', defined: false, ...g }] : [] });
-  assert.equal(A.gatewayWords(host(null)), 'Not installed');
-  assert.equal(A.gatewayWords(host({ installed: false })), 'Not installed');
+  // PROVIDERS-1: not set up, the row also says what it is, so a person knows why to open it.
+  assert.equal(A.gatewayWords(host(null)), 'Not set up · a free gateway for OpenAI, Gemini, OpenRouter or a local model');
+  assert.equal(A.gatewayWords(host({ installed: false })), 'Not set up · a free gateway for OpenAI, Gemini, OpenRouter or a local model');
   assert.equal(A.gatewayWords(host({ installed: true, running: false })), 'Stopped');
   assert.equal(A.gatewayWords(host({ installed: true, running: true })), 'Running');
   assert.equal(A.gatewayWords(host({ installed: true, running: true, problem: 'x' })), 'Needs attention');
@@ -58,7 +59,7 @@ test('the limit rule is on the page: its choices, how it works, the order and Ad
   assert.match(s, /panel\(\{ id: 'at-limit', icon: 'zap', title: 'When an account reaches its limit' \}, limitBody\(/);
   assert.doesNotMatch(page(), /openLimit/, 'no sheet behind a row any more');
   const body = s.slice(s.indexOf('function limitBody'), s.indexOf('/** Advanced: sessions'));
-  for (const w of ["title: 'Stop and ask me'", "title: 'Carry on with the next provider'", "'Order of providers'", "'Also use pay-per-use providers'", "fold('auto-how', 'How it works'", "fold('limit-advanced', 'Advanced', fixedPanel(auto))"]) assert.ok(body.includes(w), w);
+  for (const w of ["title: 'Stop and ask me'", "title: 'Carry on with the next provider'", "'Order of providers'", "'Also use pay-per-use providers'", "fold('auto-how', 'How it works'", "fold('limit-advanced', 'Advanced', fixedPanel(auto, save))"]) assert.ok(body.includes(w), w);
   assert.doesNotMatch(body, /open: true/, 'no fold is open at first');
 });
 

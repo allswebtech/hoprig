@@ -283,6 +283,7 @@ try {
   fs.rmSync(home, { recursive: true, force: true });
 }
 // Numbers that are ports become text first, so the names stay valid JSON.
-const text = plain(JSON.stringify(out, (k, v) => (v === PORT || v === DASH ? String(v) : v), 2)).replace(/"(created|at|updatedAt)": \d{10,}/g, '"$1": "<TIME>"');
+const text = plain(JSON.stringify(out, (k, v) => (v === PORT || v === DASH ? String(v) : v), 2)).replace(/"(created|at|updatedAt)": \d{10,}/g, '"$1": "<TIME>"')
+  .replace(/"boot": "[0-9a-f]{12}"/g, '"boot": "<BOOT>"'); // new at each start of the dashboard
 process.stdout.write(`${text}\n`);
 process.exit(0);

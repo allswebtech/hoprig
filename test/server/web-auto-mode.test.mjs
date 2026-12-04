@@ -35,7 +35,7 @@ test('the block is two choices side by side and one sentence, in this order, wit
   const radios = find(b, (n) => n.tag === 'input');
   assert.equal(radios.length, 2);
   assert.deepEqual(find(b, (n) => /radiocard-title/.test(n.className)).map((n) => texts(n).join('')), ['Hoprig chooses', 'My order']);
-  assert.equal(find(b, (n) => /radiocard-sub/.test(n.className)).length, 0, 'no second line under a choice');
+  assert.equal(find(b, (n) => /radiocard-sub/.test(n.className)).length, 2, 'one line under each choice (PROVIDERS-15)');
   assert.equal(find(b, (n) => /\bon\b/.test(n.className) && /radiocard/.test(n.className)).length, 1);
   const why = find(b, (n) => /mode-why/.test(n.className));
   assert.equal(why.length, 1, 'one sentence');
@@ -58,7 +58,7 @@ test('limitBody puts the block only while the switch is on, before the order, an
   assert.match(body, /Hoprig chooses at the start of work, when a conversation has paused, and before a limit at the end of a reply, so that the cache is kept\./);
   assert.match(body, /auto\.mode === 'order' \? h\('li', 'Providers lower in the order are used only while the ones above are at their limit\.'\) : null/, 'a line about the order only where the order decides');
   assert.match(body, /fold\('auto-how', 'How it works'/, 'the fold is still one fold');
-  assert.match(body, /fold\('limit-advanced', 'Advanced', fixedPanel\(auto\)\)/);
+  assert.match(body, /fold\('limit-advanced', 'Advanced', fixedPanel\(auto, save\)\)/);
   assert.match(body, /toggle\('Also use pay-per-use providers'/, 'no control removed');
 });
 

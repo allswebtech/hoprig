@@ -85,7 +85,7 @@ test('add an API account through a gateway: models, test, save, then manage it',
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.accounts.map((a) => a.name), ['work']);
   assert.deepEqual(r.json.gateways.map((g) => [g.id, g.title, g.defaults.baseUrl, g.defaults.name, g.page]), [['trouteai', 'TRouteAI', GW, 'api', GW]]);
-  assert.match(r.json.defaults.subscription.name, /^sub\d+$/);
+  assert.equal(r.json.defaults.subscription.name, 'sub', 'PROVIDERS-6: the first sign-in is called sub, not sub2');
 
   for (const [bad, why] of [
     [{ baseUrl: 'https://u:p@x.com', key: KEY }, /key field/],
@@ -179,16 +179,16 @@ test('Claude subscription: link, a bad code, then a good code saves the token (n
   assert.equal(r.json.state, 'link');
   assert.match(r.json.url, /^https:\/\/claude\.com\/cai\/oauth\/authorize\?code=true&client_id=/);
   const name = r.json.name;
-  assert.match(name, /^sub\d+$/);
+  assert.match(name, /^sub\d*$/);
   assert.equal((await call('/api/accounts/subscription/start', {})).status, 409, 'one at a time');
   const env = JSON.parse(fs.readFileSync(ENV_FILE, 'utf8'));
   assert.deepEqual(env.keys, [], 'no ANTHROPIC_* or OAuth token reached claude');
   assert.ok(env.browser, 'BROWSER is set so no browser opens on the PC');
   assert.ok(env.configDir.startsWith(os.tmpdir()), 'its own Claude folder');
   assert.equal((await call('/api/accounts/subscription/code', { code: 'x' })).status, 400, 'too short');
-  r = await call('/api/accounts/subscription/code', { code: 'codewithouthash123' });
+  r = await call('/api/accounts/subscription/code', { code: 'expired#codeXYZ123' });
   assert.equal(r.status, 400);
-  assert.match(r.json.error, /not accepted/);
+  assert.match(r.json.error, /did not accept the code/);
   assert.equal(fs.existsSync(env.configDir), false, 'the temporary Claude folder is removed');
   assert.equal((await call('/api/accounts/subscription')).json.state, 'error');
 
@@ -202,6 +202,70 @@ test('Claude subscription: link, a bad code, then a good code saves the token (n
   assert.equal(p.env.CLAUDE_CODE_OAUTH_TOKEN, 'sk-ant-oat01-FAKEtokenFAKEtokenFAKEtoken_0123456789abcdefABCDEF-xyzAA');
   assert.equal(app.server && (await call('/api/accounts/subscription')).json.state, 'none', 'the flow is gone');
   assert.equal((await call('/api/accounts/subscription/code', { code: 'abcDEF123456#again' })).status, 409);
+});
+
+test('PROVIDERS-7: a code that is not whole is said at once, and the same sign-in still waits for the code', STANDIN, async () => {
+  let r = await call('/api/accounts/subscription/start', {});
+  assert.equal(r.json.state, 'link');
+  for (const code of ['short', 'codewithouthash123']) {
+    const t0 = Date.now();
+    r = await call('/api/accounts/subscription/code', { code });
+    assert.equal(r.status, 400, code);
+    assert.match(r.json.error, /^That is not the whole code\./, code);
+    assert.ok(Date.now() - t0 < 2000, 'within seconds');
+    assert.equal((await call('/api/accounts/subscription')).json.state, 'link', 'the sign-in still waits');
+  }
+  // Claude Code itself finds a code not whole (2.1.333: "That doesn't look like the full code"): it waits for the
+  // code again, and so does the sign-in.
+  r = await call('/api/accounts/subscription/code', { code: 'partial#codeXYZ123' });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /^That is not the whole code\./);
+  assert.equal((await call('/api/accounts/subscription')).json.state, 'link');
+  r = await call('/api/accounts/subscription/code', { code: 'abcDEF123456#stateXYZ' });
+  assert.equal(r.json.state, 'done', 'the right code after them still signs in');
+});
+
+test('PROVIDERS-8: a code Claude cannot check is said within seconds in plain words, and the sign-in has ended', STANDIN, async () => {
+  let r = await call('/api/accounts/subscription/start', {});
+  assert.equal(r.json.state, 'link');
+  const t0 = Date.now();
+  r = await call('/api/accounts/subscription/code', { code: 'offline#codeXYZ123' });
+  assert.ok(Date.now() - t0 < 5000, `said within seconds, not after a minute (${Date.now() - t0} ms)`);
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /^This computer could not reach the sign-in service of Claude\./);
+  assert.match(r.json.said, /^OAuth error: Couldn't get an answer/, 'Claude Code\'s own line, whole, for the Details fold');
+  assert.doesNotMatch(r.json.said, /Press Enter|✽|Finishing/);
+  const st = (await call('/api/accounts/subscription')).json;
+  assert.deepEqual([st.state, st.error], ['error', r.json.error], 'the sign-in is no longer open');
+  r = await call('/api/accounts/subscription/start', {});
+  assert.equal(r.json.state, 'link', 'a new link at once');
+  assert.equal((await call('/api/accounts/subscription/cancel', {})).status, 200);
+});
+
+test('PROVIDERS-5 and 32: an open sign-in is named as such; the page tells its own sign-in and a restart apart', STANDIN, async () => {
+  const before = (await call('/api/accounts/subscription')).json;
+  assert.equal(before.state, 'none');
+  assert.match(before.boot, /^[0-9a-f]{12}$/);
+  let r = await call('/api/accounts/subscription/start', {});
+  assert.equal(r.json.state, 'link');
+  const { id, boot } = r.json;
+  assert.match(id, /^[0-9a-f]{12}$/);
+  assert.equal(boot, before.boot);
+  r = await call('/api/accounts/subscription/start', {});
+  assert.deepEqual([r.status, r.json.code], [409, 'signin-open']);
+  assert.match(r.json.error, /still in progress/);
+  // A sheet closed late, or a code for an earlier sign-in, never touches the one open now.
+  r = await call('/api/accounts/subscription/cancel', { id: 'aaaaaaaaaaaa' });
+  assert.equal(r.json.cancelled, false);
+  r = await call('/api/accounts/subscription/code', { id: 'aaaaaaaaaaaa', code: 'abcDEF123456#stateXYZ' });
+  assert.deepEqual([r.status, r.json.code], [409, 'signin-ended']);
+  assert.equal((await call('/api/accounts/subscription')).json.id, id, 'still the same sign-in');
+  assert.equal((await call('/api/accounts/subscription/cancel', { id })).status, 200);
+  assert.equal((await call('/api/accounts/subscription')).json.state, 'none');
+  r = await call('/api/accounts/subscription/code', { id, code: 'abcDEF123456#stateXYZ' });
+  // CHK-S3: the same run, and that sign-in was cancelled: said as cancelled, not as restarted or a time-out.
+  assert.deepEqual([r.status, r.json.code, r.json.boot], [409, 'signin-cancelled', boot], 'the same run: cancelled, not restarted');
+  assert.match(r.json.error, /^This sign-in was cancelled/);
 });
 
 test('Claude subscription: cancel, no link (timeout), and Claude Code ending early', STANDIN, async () => {
@@ -257,7 +321,7 @@ test('sign in again for an existing provider: replaced only on success; everythi
 
   // failed (the code is not accepted): untouched as well
   await call('/api/accounts/subscription/start', { mode: 'signin', name: 'team' });
-  r = await call('/api/accounts/subscription/code', { code: 'codewithouthash123' });
+  r = await call('/api/accounts/subscription/code', { code: 'expired#codeXYZ123' });
   assert.equal(r.status, 400);
   assert.equal(fileOf('team'), before);
 
@@ -318,7 +382,8 @@ test('the whole flow times out', STANDIN, async () => {
       if (st.state !== 'link') break;
     }
     assert.equal(st.state, 'error');
-    assert.match(st.error, /longer than 10 minutes/);
+    assert.match(st.error, /open for 10 minutes and has ended/);
+    assert.ok(st.boot && st.boot !== (await call('/api/accounts/subscription')).json.boot, 'PROVIDERS-32: another run of the dashboard says another boot');
   } finally {
     await app2.close();
   }

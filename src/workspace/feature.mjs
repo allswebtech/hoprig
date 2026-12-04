@@ -28,7 +28,8 @@
 //   POST /api/workspace/settings { dir?, projects? }    where the workspace and the projects folder are (nothing moves)
 //   POST /api/workspace/forget { name }                 out of the map (no file is touched)
 //   GET  /api/workspace/git             git name and e-mail set?, gh installed?, the GitHub account, the brain's remote
-//   POST /api/workspace/git/identity { name, email }   the name and e-mail on commits (git config --global)
+//   POST /api/workspace/git/identity { name, email }   the name and e-mail on commits (git config --global); a brain
+//                                       not in git yet gets its first commit then ({ brain: { done, why? } })
 //   POST /api/workspace/git/signin      the GitHub sign-in without a terminal (gh's device flow, ghsignin.mjs):
 //                                       { state, code, url }: the page shows the one-time code, the owner confirms it
 //                                       on GitHub's own page, gh finishes by itself (then gh auth setup-git)
@@ -64,6 +65,10 @@
 //                                       error? } (error: GitHub could not be asked, so no new workspace is offered)
 //   POST /api/workspace/git/brain { owner?, name? }   the AI brain into a new PRIVATE GitHub repository, pushed with
 //                                       its map (a background job, GET /api/workspace/job)
+//   POST /api/workspace/git/brain { history: true }   the brain's first commit here, no git server needed: { done }
+//   POST /api/workspace/git/brain { url }   the brain onto any git server by its address (an empty repository there),
+//                                       put in git first, pushed with its map (a background job); a wrong address
+//                                       leaves no remote behind
 //   GET  /api/workspace/git/brain       its files not saved to its git server yet: { count, files, more, repo, ahead,
 //                                       behind, upstream } (brainsave.mjs)
 //   POST /api/workspace/mylink { path, dryRun? }   "This link is mine" on a project's page: the same step as
@@ -92,7 +97,7 @@ import { findTool } from '../codetools/index.mjs';
 import { applyLink, planLink, planWords } from './link.mjs';
 import { capture, stream } from '../setup/system.mjs';
 import { githubSignin } from './ghsignin.mjs';
-import { brainCandidates, gitState, startNew } from './gitstep.mjs';
+import { brainCandidates, gitState, startNew, startOnServer } from './gitstep.mjs';
 import { brainChanges, saveBrain } from './brainsave.mjs';
 import { moveOut } from './brainmove.mjs';
 import { addMyLink } from './inside.mjs';
@@ -102,7 +107,7 @@ import { syncWith } from './peer.mjs';
 import { commitMap } from './upkeep.mjs';
 import { setPlaces } from './places.mjs';
 import { restoreWorkspace } from './restore.mjs';
-import { workspaceSetup } from './setup.mjs';
+import { brainHistory, workspaceSetup } from './setup.mjs';
 import { syncAll } from './sync.mjs';
 import { withRepoLock } from '../work/lock.mjs';
 import { tokenIdOf } from '../machines/index.mjs';
@@ -110,6 +115,13 @@ import { pageDrop } from './dropweb.mjs';
 import { ownerPageOnly } from './whomay.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
+/** A 400 about one field of a form (`field`): the page shows it under that field. */
+const failOn = (field, message) => Object.assign(fail(400, message), { details: { field } });
+/** A git address of any git server: https://, ssh://, git:// or file:// with a host or path, user@host:path, or /a/folder. */
+// Never a part that starts with "-" (git or ssh would read it as an option).
+const GIT_ADDRESS = /^(?:(?:https?|ssh|git|file):\/\/(?!-)[^\s'"\\]+|[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:(?!-)[^\s'"\\]+|\/[^\s'"\\]+)$/;
+/** What the brain's first commit came to, in the page's words (never the terminal commands set-up prints). */
+const brainSaid = (r) => (r.done ? { done: true } : { done: false, why: r.needsIdentity ? 'set your name and e-mail first: then the AI brain goes into git by itself' : tildeText(r.why || 'git did not make it') });
 /** `fn` holding the AI brain's lock (src/work/lock.mjs), waiting a moment for the upkeep or a save; else 409. */
 const brainLocked = (dir, fn) => withRepoLock(path.join(dir, 'ai_brain'), fn, { wait: 2_000 });
 /** A dry run writes nothing, not even the lock's file. */
@@ -519,14 +531,20 @@ export function workspaceFeature(sctx, opts = {}) {
       keys(b, ['name', 'email']);
       const name = typeof b.name === 'string' ? b.name.trim() : '';
       const email = typeof b.email === 'string' ? b.email.trim() : '';
-      if (!NAME_OK.test(name)) throw fail(400, 'a name is 1 to 100 characters, without quotes or < >');
-      if (!EMAIL_OK.test(email)) throw fail(400, 'that does not look like an e-mail address');
+      // Each sentence names the field it is about (details.field): the sheet shows it under that field.
+      if (!name) throw failOn('name', 'type your name');
+      if (!NAME_OK.test(name)) throw failOn('name', 'a name is at most 100 characters, without quotes or < >');
+      if (!email) throw failOn('email', 'type an e-mail address such as you@example.com');
+      if (!EMAIL_OK.test(email)) throw failOn('email', 'that is not an e-mail address: type one such as you@example.com');
       const run = opts.run || capture;
       for (const [k, val] of [['user.name', name], ['user.email', email]]) {
         const r = await run(['git', 'config', '--global', k, val]);
         if (!r.ok) throw fail(500, `git could not save it: ${(r.stderr || r.error || '').trim().split('\n').pop()}`);
       }
-      return { name, email };
+      // A brain set-up made before git knew a name gets its first commit now (setup.mjs brainHistory): nothing to press.
+      const dir = places().dir;
+      const brain = await brainLocked(dir, () => brainHistory(dir, { run })).catch((e) => ({ done: false, why: e.message }));
+      return brain ? { name, email, brain: brainSaid(brain) } : { name, email };
     }],
     ['POST', /^\/api\/workspace\/git\/signin$/, async (req) => {
       ownerOnly(req);
@@ -638,6 +656,35 @@ export function workspaceFeature(sctx, opts = {}) {
         const dir = places().dir;
         const seen = b.seen;
         return startJob('brain-save', (onLine) => (opts.saveBrain || saveBrain)({ dir, run: opts.run || capture, onLine, seen }));
+      }
+      if (b && b.history !== undefined) {
+        // { history: true }: the brain row's Put it in git: its first commit here, no git server needed.
+        keys(b, ['history']);
+        if (b.history !== true) throw fail(400, 'history is true or left out');
+        await mine(req, 'putting the AI brain in git');
+        const dir = places().dir;
+        if (!fs.existsSync(brainDir(dir))) throw fail(409, 'there is no AI brain yet: Create what is missing makes it');
+        const r = await brainLocked(dir, () => brainHistory(dir, { run: opts.run || capture }));
+        if (!r) return { done: true, already: true };
+        if (!r.done) throw fail(409, brainSaid(r).why);
+        return { done: true };
+      }
+      if (b && b.url !== undefined) {
+        // { url }: the address of any git server (GitLab, your own SSH server, a folder): the brain goes there, as a
+        // job. Put in git first when it is not yet. Never an address with a password in it.
+        keys(b, ['url']);
+        const url = typeof b.url === 'string' ? b.url.trim() : '';
+        if (!url || url.length > 300 || !GIT_ADDRESS.test(url)) throw failOn('url', 'that is not a git address: give one such as https://git.example.com/you/ai_brain.git or git@git.example.com:you/ai_brain.git');
+        if (/^[a-z+]+:\/\/[^/@]*:[^/@]*@/i.test(url)) throw failOn('url', 'an address with a password in it is never kept: give it without, and let git ask your git server for the sign-in');
+        await mine(req, 'putting the AI brain on a git server (it uploads it)');
+        const dir = places().dir;
+        const st = await (opts.gitState || gitState)({ dir });
+        if (!st.brain.exists) throw fail(409, 'there is no AI brain yet: Create what is missing makes it');
+        if (st.brain.remote) throw fail(409, 'the AI brain is on a git server already');
+        return startJob('brain', async (onLine) => {
+          const { ui } = jobUi(onLine);
+          return { ok: (await (opts.startOnServer || startOnServer)(ui, { dir, url, run: opts.run || capture })) === true };
+        });
       }
       await mine(req, 'starting the AI brain on GitHub (it pushes it)');
       keys(b, ['owner', 'name']);

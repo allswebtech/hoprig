@@ -32,8 +32,17 @@ export function timeText(iso) {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** A run's state as a small badge. */
-export const runBadge = (state) => h(`span.badge.wk-run-badge.wk-run-${state}`, icon(RUN_ICONS[state] || 'info', { size: 12 }), RUN_WORDS[state] || state);
+/** A run's state as a small badge (`words`: a badge of its own words, such as a stop that needed his OK). */
+export const runBadge = (state, words = null) => h(`span.badge.wk-run-badge.wk-run-${state}`, icon(RUN_ICONS[state] || 'info', { size: 12 }), words || RUN_WORDS[state] || state);
+
+// A schedule's run stopped at a step that needed an OK (src/work/alone.mjs refusedSentence): its badge says so, and
+// the line under it names the step and where to allow it, without the badge's words again (WORKREST-4).
+const REFUSED = /A step needed an OK and was refused \(([^()]{1,80})\): nobody was there to allow it/;
+export const STOPPED_ASKED = 'Stopped: a step needed your OK';
+export const askedStop = (r) => !!(r && r.state === 'stopped' && REFUSED.test(String(r.reason || '')));
+const reasonText = (r) => (askedStop(r)
+  ? String(r.reason).replace(REFUSED, (_, tools) => `${tools} ${tools.includes(',') ? 'were' : 'was'} refused: nobody was there to allow it`)
+  : r.reason);
 
 // ---------- the Do it sheet ----------
 
@@ -317,7 +326,7 @@ export function runCard(r, { title = false, onTask = null, onRelease = null, onL
   const files = r.changed.length + (r.more || 0);
   return h(`article.wk-run.wk-run-is-${r.state}`,
     h('div.wk-run-head',
-      runBadge(r.state),
+      runBadge(r.state, askedStop(r) ? STOPPED_ASKED : null),
       title ? h('strong.wk-run-title', r.title) : null,
       r.from ? h('span.wk-tag.wk-from', { title: 'Added by another program with a Work token: its words are that program\'s' }, icon('key', { size: 13 }), `From ${r.from}`) : null,
       h('span.wk-run-when', timeText(r.startedAt), r.endedAt ? ` – ${timeText(r.endedAt).split(', ')[1] || ''}` : ''),
@@ -328,8 +337,11 @@ export function runCard(r, { title = false, onTask = null, onRelease = null, onL
       r.branch ? h('span.wk-tag', { title: 'Not pushed, not merged' }, icon('git', { size: 13 }), `on the branch ${r.branch}`) : null),
     r.parts ? whoDidWhat(r.parts, { key: r.id }) : null,
     r.use ? useLine(r.use) : null, // what it used and what the cheaper way saved (workuse.js), from its records only
-    r.reason ? h('p.wk-run-reason', r.reason) : null,
+    r.reason ? h('p.wk-run-reason', reasonText(r)) : null,
     r.statusError ? h('p.wk-run-reason.wk-run-warn', icon('alert', { size: 14 }), h('span', r.statusError)) : null,
+    // A run that did not end well: the coding tool's own last words are labelled as its own, so "The work is done." is
+    // never read as the outcome under the Stopped badge (LOOK-WORKREST-4-SHEET).
+    r.answer && r.state !== 'done' && r.state !== 'running' ? h('span.wk-run-label', icon('comment', { size: 13 }), 'The coding tool\'s last message') : null,
     r.answer ? answerBox(r.answer) : r.state === 'running' ? h('p.hint', 'The answer comes when the session\'s turn ends.') : null,
     r.commits.length ? h('div.wk-run-list', h('span.wk-run-label', icon('git', { size: 13 }), `${r.commits.length === 1 ? '1 commit' : `${r.commits.length} commits`}`),
       h('ul', r.commits.map((c) => h('li', h('code', `${repoOf(c)}${c.short}`), ' ', c.subject)))) : null,

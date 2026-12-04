@@ -2,12 +2,13 @@
 // The first phone screen holds five things and nothing dangerous: the status line, Open TRouteAI, the Accounts (its head,
 // Read limits now, up to three compact rows), Add account and the top of the first fold. The rest is one press away in
 // folds that start closed: Combos, Public address, Share with your other computers, Manage (where Stop and Remove are).
-// One load when the page opens or after a press; nothing polls. Every press goes to this computer's own routes
-// (/api/gatewayhost/trouteai/…) and asks first. The router (web/accounts.js) hands #/providers/trouteai to trouteaiPage.
+// One load when the page opens or after a press; nothing polls except a set-up while it runs. Every press goes to this computer's own routes
+// (/api/gatewayhost/trouteai/…); Start goes at once, Restart too while no session works through it, every other change asks first. The router (web/accounts.js) hands #/providers/trouteai to trouteaiPage.
 import { icon } from './icons.js';
-import { api, btn, confirmSheet, copyText, fill, h, link, machine, toast } from './lib.js';
+import { add, ago, api, btn, confirmSheet, copyText, fill, h, link, machine, toast } from './lib.js';
 import { errorBox, fold, okBox, skeletonRows, toggle } from './shell.js';
-import { addSharedRow, setupBlock, sharing } from './gateways.js';
+import { addSharedRow, sharing } from './gateways.js';
+import { busy } from './joinlink.js';
 import { accountRow, addSheet, combosPart, keysSheet, openGatewayPage, publicOffWords } from './trouteai.js';
 import { bootSheet, lingerLine, passwordSheet, removeIt, restartIt, showFirst, showLog, startIt, stopIt, updateIt } from './gatewayacts.js';
 
@@ -125,7 +126,7 @@ function statusLine(ctx, gw, others = []) {
     h('div.tr-state', h(`span.tr-dot.${g.running && !broken ? 'on' : 'off'}`, { 'aria-hidden': 'true' }), h('span.tr-state-text', first),
       g.running ? null : btn('primary', { icon: 'play', label: 'Start', onclick: () => startIt(ctx) })),
     used
-      ? h('p.hint', 'Your sessions use it as ', h('a', { href: link(`#/providers/${encodeURIComponent(used.name)}`) }, used.label || used.name), g.running ? null : ', so they cannot answer until it runs.')
+      ? h('p.hint', 'Your sessions use it as ', h('a', { href: link(`#/providers/${encodeURIComponent(used.name)}`) }, used.label || used.name), g.running ? null : g.problem ? ', so they cannot answer until it runs.' : '. The first session on that provider starts it again.')
       : h('p.hint', 'Your sessions do not use it yet.', others.length ? ` ${otherWords(others)}` : ''));
 }
 
@@ -138,7 +139,8 @@ export const otherWords = (others) => {
 
 /** Why it is not running, as far as the computer knows: what Start does, and the end of its log. Filled when the log is read. */
 function whyStopped(ctx, { start = true } = {}) {
-  const lead = start ? h('p.hint', `Start runs it on port ${ctx.g.port}, listening on ${ctx.computer} only.`) : null;
+  // Where it listens is the server's own sentence (gateway/trouteai.mjs listensSentence): a host name is not a network.
+  const lead = start ? h('p.hint', `Start runs it on port ${ctx.g.port}.${ctx.g.listens ? ` ${ctx.g.listens}` : ''}`) : null;
   const box = h('div.tr-why', { role: 'status' }, lead);
   api(T('/log')).then((r) => {
     const tail = (r.lines || []).slice(-4);
@@ -182,6 +184,82 @@ function accountsPart(ctx, accounts, first) {
     list);
 }
 
+/** What TRouteAI is and what the one press does, above Set up on a computer where it is not set up. */
+export const SETUP_LEAD = 'TRouteAI is a free gateway on this computer: with it, Claude Code uses OpenAI, Gemini, OpenRouter or a local model. Set up installs it, starts it and adds it as a provider, in about a minute.';
+
+// The steps a set-up says as it goes (src/gateway/trouteai.mjs setupShippedGateway), each up to its "…".
+const STEP = /^(?:Installing|Starting|Waiting until|Making the key)[^…]*…/;
+/** The newest step of a set-up's lines in plain words ("Installing TRouteAI…"), or null. */
+export function stepOf(lines) {
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const m = STEP.exec(String(lines[i]));
+    if (m) return m[0];
+  }
+  return null;
+}
+
+/**
+ * Set up in one press (POST …/setup, src/addons/gatewayhost.mjs), with no second question: the step it is at in plain
+ * words, what it runs in a closed fold, and a failure in its one sentence with npm's short tail under Details. `job`: a
+ * set-up this page found running or failed when it opened (a reload, a second browser), shown as it is. It follows a
+ * running job once a second until it ends (the one wait of this page); `done()` draws the page again after it worked,
+ * `alive()` ends the following when the page is left.
+ */
+function setupPart({ computer, job = null, lead = null, label = 'Set up TRouteAI', done, alive }) {
+  const box = h('div.tr-setup');
+  const pre = h('pre.output');
+  const step = h('div', { role: 'status', 'aria-live': 'polite' });
+  const lines = [];
+  const idle = (failed = null) => fill(box,
+    failed ? [errorBox(failed.error, null, (failed.tail || []).join('\n')), failed.endedAt ? h('p.hint', `Tried ${ago(failed.endedAt)}.`) : null] : lead ? h('p.hint', lead) : null,
+    btn('primary block', { icon: 'play', label: failed ? 'Set up again' : label, onclick: (e) => { e.currentTarget.disabled = true; start(); } }));
+  async function follow(from) {
+    fill(step, busy(stepOf(lines) || 'Setting up TRouteAI…'));
+    fill(box, step, h('p.hint', 'It takes about a minute. It goes on if you leave this page, and this page shows where it is when you come back.'),
+      h('details.adv', h('summary', 'What it runs'), pre));
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1000));
+      if (!alive()) return undefined;
+      let j;
+      try {
+        j = await api(T(`/setup/job?from=${from}`));
+      } catch (e) {
+        return fill(box, errorBox(e, () => follow(from)));
+      }
+      if (j.lines.length) {
+        lines.push(...j.lines);
+        add(pre, `${j.lines.join('\n')}\n`);
+        fill(step, busy(stepOf(lines) || 'Setting up TRouteAI…'));
+      }
+      from = j.next;
+      if (!j.running) {
+        if (!j.result || j.result.ok) {
+          if (j.result) toast('TRouteAI is set up');
+          return done();
+        }
+        return idle({ ...j.result, endedAt: j.endedAt });
+      }
+    }
+  }
+  async function start() {
+    try {
+      await api(T('/setup'), { confirm: computer });
+    } catch (e) {
+      idle();
+      return add(box, errorBox(e));
+    }
+    lines.length = 0;
+    fill(pre);
+    return follow(0);
+  }
+  if (job && job.running) {
+    lines.push(...job.lines);
+    fill(pre, job.lines.length ? `${job.lines.join('\n')}\n` : '');
+    follow(job.next);
+  } else idle(job && job.result && !job.result.ok ? { ...job.result, endedAt: job.endedAt } : null);
+  return box;
+}
+
 /** #/providers/trouteai. `frame` is the page frame the router passes. */
 export function trouteaiPage({ frame }) {
   const body = h('div.tr-page', skeletonRows(3));
@@ -193,10 +271,13 @@ export function trouteaiPage({ frame }) {
     let host;
     let gws;
     let accts;
+    let job;
     try {
       host = await api('~/api/gatewayhost');
       gws = await api('~/api/gateways/all').catch(() => null);
       accts = await api('~/api/accounts').catch(() => null);
+      // A set-up that runs or failed (started on another page, or before a reload): shown as it is, never hidden.
+      job = await api(T('/setup/job?from=0')).catch(() => null);
     } catch (e) {
       return alive && fill(body, errorBox(e, load));
     }
@@ -205,14 +286,21 @@ export function trouteaiPage({ frame }) {
     if (!g) return fill(body, errorBox('This version of Hoprig has no TRouteAI to manage.'));
     const gw = gws && gws.computers && gws.computers[0] ? gws.computers[0].gateways.find((x) => x.id === ID) : null;
     const out = h('div', { role: 'status' });
-    const ctx = { g, host, computer: host.computer, port: g.port, out, reload: load, signedIn: host.signedIn || [] };
-    const mine = { id: ID, title: g.title };
+    // `via`: the providers that go through it, for the question before a Restart (gatewayacts.js restartQuestion).
+    const ctx = { g, host, computer: host.computer, port: g.port, out, reload: load, signedIn: host.signedIn || [], via: accts ? (accts.accounts || []).filter((a) => a.viaGateway && a.viaGateway.id === ID).map((a) => a.name) : null };
+    if (job && job.running) return fill(body, h('div.tr-status', h('p.tr-state-text', 'TRouteAI is being set up on this computer.')), setupPart({ computer: host.computer, job, done: load, alive: () => alive }));
+    const failedJob = job && job.result && !job.result.ok ? job : null;
     if (!g.installed) {
-      return fill(body, h('div.tr-status', h('p.tr-state-text', 'TRouteAI is not set up on this computer.')), setupBlock(mine, { done: load }), addSharedRow(load));
+      return fill(body, h('div.tr-status', h('p.tr-state-text', 'TRouteAI is not set up on this computer.')),
+        setupPart({ computer: host.computer, job: failedJob, lead: SETUP_LEAD, done: load, alive: () => alive }),
+        // Another computer's gateway is the other way to the same providers: said as that, not as a second set-up.
+        h('p.hint.tr-or', 'Or use a gateway that another computer of yours shares:'), addSharedRow(load));
     }
     const others = ((accts && accts.accounts) || []).filter((a) => (a.viaGateway && a.viaGateway.id !== ID) || a.remote);
     const parts = [statusLine(ctx, gw, others)];
-    if (!(gw && gw.usedAs) && g.running && !brokenFacts(g)) parts.push(setupBlock(mine, { done: load, label: 'Use it for my sessions' }));
+    // A set-up that failed after its install worked (the start, the ready wait, the token, the key) is shown in every state
+    // here, with Set up again, until sessions use it or a new set-up runs.
+    if (!(gw && gw.usedAs) && (failedJob || (g.running && !brokenFacts(g)))) parts.push(setupPart({ computer: host.computer, job: failedJob, label: 'Use it for my sessions', done: load, alive: () => alive }));
     const broken = brokenFacts(g);
     const problem = broken ? g.problem : g.problem || g.restart; // a Restart line would repeat the press of the line why
     if (broken) {

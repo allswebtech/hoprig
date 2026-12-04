@@ -224,7 +224,9 @@ async function hiddenEdits(wt, run) {
 export async function checkRepo(wt, { label, repos, memories = [], server = null, credentials = null, project = null, memo = new Map(), seenBefore = [], run = capture }) {
   const out = { dir: wt, label, linked: isLinkedWorktree(wt), refusals: [], pushes: [], def: null, work: [], memoryChanged: false, memoryFiles: [], ignored: [], rebuilt: [], credLinks: [], notes: [], current: '' };
   const g = (...a) => showCommand(['git', '-C', wt, ...a]);
-  const refuse = (what, command = '') => out.refusals.push({ what, command });
+  // `says`: the same in plain words for the page, without git's words or a command (the command stays apart).
+  const refuse = (what, command = '', says = '') => out.refusals.push({ what, command, ...(says ? { says } : {}) });
+  const repoName = String(label || wt).split('/').pop();
   const gitDir = (await read(wt, ['rev-parse', '--absolute-git-dir'], run))?.trim();
   if (!gitDir) {
     refuse('its git folder could not be read, so it cannot be told what is only here', g('status'));
@@ -328,8 +330,8 @@ export async function checkRepo(wt, { label, repos, memories = [], server = null
     if (!fs.existsSync(to) || repos.some((r) => r === to || realOf(r) === realOf(to))) continue;
     const ws = await read(to, ['status', '--porcelain', '-z', '--untracked-files=all'], run);
     const busy = ws === null || parseStatus(ws).length > 0;
-    if (busy) refuse(`a linked worktree of it at ${to}, outside the project, has work in it: commit and push it there, or remove what is not needed, then remove the worktree`, showCommand(['git', '-C', to, 'status']));
-    else refuse(`a linked worktree of it is at ${to}, outside the project: removing the project would leave it broken, so remove it first`, g('worktree', 'remove', to));
+    if (busy) refuse(`a linked worktree of it at ${to}, outside the project, has work in it: commit and push it there, or remove what is not needed, then remove the worktree`, showCommand(['git', '-C', to, 'status']), `Work in another folder of ${repoName}, ${to} (a git worktree), is not saved anywhere else: commit and push it there, or remove what is not needed, then take that folder away from ${repoName}.`);
+    else refuse(`a linked worktree of it is at ${to}, outside the project: removing the project would leave it broken, so remove it first`, g('worktree', 'remove', to), `Another folder of ${repoName}, ${to} (a git worktree), would be left broken by the drop: take it away from ${repoName} first.`);
   }
 
   // A stash: work set aside, in no branch.
@@ -340,7 +342,7 @@ export async function checkRepo(wt, { label, repos, memories = [], server = null
     } catch {
       /* one at least */
     }
-    refuse(`a stash with ${plural(n, 'entry', 'entries')} (work set aside, in no branch): see it with git stash list; take it back and commit it (git stash pop), or remove it when it is not needed (git stash drop)`, g('stash', 'list'));
+    refuse(`a stash with ${plural(n, 'entry', 'entries')} (work set aside, in no branch): see it with git stash list; take it back and commit it (git stash pop), or remove it when it is not needed (git stash drop)`, g('stash', 'list'), `You set aside some work in ${repoName} (a git stash${n > 1 ? `, ${n} times` : ''}) and it is on no git server: take it back and commit it, or remove it when it is not needed.`);
   }
 
   // Tags: a tag is never pushed by drop (it can be a release); one the server does not have is named.
@@ -409,7 +411,7 @@ export async function checkRepo(wt, { label, repos, memories = [], server = null
       if (!have.has(there)) {
         out.notes.push(`${b.name}: its branch on the git server has commits this computer has not fetched yet (drop fetches first)`);
       } else if (!(await gitRead(wt, ['merge-base', '--is-ancestor', there, `refs/heads/${b.name}`], { run })).ok) {
-        refuse(`${b.name} and its branch on the git server have both moved (${commits(n)} only here): bring them together with a merge (a conflict in it is yours to settle by hand), then drop again`, `${g('switch', b.name)} && ${g('pull', '--no-rebase', 'origin', to)}`);
+        refuse(`${b.name} and its branch on the git server have both moved (${commits(n)} only here): bring them together with a merge (a conflict in it is yours to settle by hand), then drop again`, `${g('switch', b.name)} && ${g('pull', '--no-rebase', 'origin', to)}`, `${b.name} of ${repoName} changed here and on the git server at the same time (${commits(n)} only here). This needs a decision: your coding tool can bring the two together, then drop again.`);
         continue;
       }
     }

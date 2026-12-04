@@ -278,3 +278,48 @@ test('a dashboard started with GIT_DIR set still searches and lists the opened f
   const r = await search(repo, { q: 'needle' }, roots, { env, engine: 'git' });
   assert.ok(r.matches.some((m) => m.path === 'src/app.js'));
 });
+
+test('DESKTOP-12: a file over the size limit is named as not searched, never answered with a plain No results', async () => {
+  const big = 'haystack line of a big log\n'.repeat(Math.ceil((LIMITS.fileBytes + 4096) / 27));
+  for (const [, dir] of engines) {
+    fs.mkdirSync(path.join(dir, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'logs', 'big.log'), big);
+    fs.writeFileSync(path.join(dir, 'logs', 'small.log'), 'one haystack line\n');
+    fs.mkdirSync(path.join(dir, 'no-ai'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'no-ai', 'big.md'), big); // a private folder: never searched, never named
+  }
+  try {
+    for (const [engine, dir] of engines) {
+      const r = await search(dir, { q: 'haystack' }, roots, { engine });
+      assert.equal(r.largeOver, LIMITS.fileBytes, engine);
+      if (engine === 'git') {
+        // git grep has no size limit: the big file is searched, so nothing is said to be left out.
+        assert.ok(r.matches.some((m) => m.path === 'logs/big.log'), engine);
+        assert.deepEqual([r.large, r.largeCount], [[], 0], engine);
+        continue;
+      }
+      assert.deepEqual(r.matches.map((m) => m.path), ['logs/small.log'], engine);
+      assert.deepEqual(r.large, [{ path: 'logs/big.log', size: Buffer.byteLength(big) }], engine);
+      assert.equal(r.largeCount, 1, engine);
+      const only = await search(dir, { q: 'haystack', include: 'logs/big.log' }, roots, { engine });
+      assert.deepEqual([only.matches.length, only.largeCount], [0, 1], `${engine}: the include pattern still names it`);
+      const left = await search(dir, { q: 'haystack', exclude: 'logs/**' }, roots, { engine });
+      assert.equal(left.largeCount, 0, `${engine}: a file left out by the exclude pattern is not named`);
+    }
+  } finally {
+    for (const [, dir] of engines) for (const d of ['logs', 'no-ai/big.md']) fs.rmSync(path.join(dir, d), { recursive: true, force: true });
+  }
+});
+
+test('DESKTOP-12: the page says which files were not searched for their size', async () => {
+  const { largeNote, searchSummary } = await import('../../web/editor/search.js');
+  const MB = 1024 * 1024;
+  const one = { matches: [], large: [{ path: 'logs/big.log', size: 17 * MB }], largeCount: 1, largeOver: MB };
+  assert.equal(largeNote(one), 'logs/big.log (17 MB) was not searched: files over 1 MB are left out.');
+  assert.equal(searchSummary(one, 0), 'No results. logs/big.log (17 MB) was not searched: files over 1 MB are left out.');
+  const many = { ...one, large: [1, 2, 3, 4].map((i) => ({ path: `f${i}.log`, size: 2 * MB })), largeCount: 6 };
+  assert.equal(largeNote(many), '6 files over 1 MB were not searched: f1.log (2.0 MB), f2.log (2.0 MB), f3.log (2.0 MB) and 3 more.');
+  assert.equal(searchSummary({ ...one, matches: [{ path: 'a' }, { path: 'b' }] }, 1), '2 results in 1 file. logs/big.log (17 MB) was not searched: files over 1 MB are left out.');
+  assert.equal(searchSummary({ matches: [], largeCount: 0 }, 0), 'No results.');
+  assert.equal(searchSummary({ matches: [{ path: 'a' }], largeCount: 0 }, 1), '1 result in 1 file');
+});

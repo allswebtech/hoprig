@@ -33,8 +33,9 @@ function within(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
-// A cause in plain words, short, without a path or an address that could say more than it should.
-const cause = (e) => String(e?.message || e || 'unknown error').split('\n')[0].replace(/(?:[a-z]+:\/\/|\/)[^\s'"]+/gi, '…').slice(0, 120);
+// A cause in plain words, its first line whole (a cut sentence says less than it should), without a path or an address
+// that could say more than it should; a line longer than any sentence of the product is cut with a mark.
+const cause = (e) => { const t = String(e?.message || e || 'unknown error').split('\n')[0].replace(/(?:[a-z]+:\/\/|\/)[^\s'"]+/gi, '…'); return t.length > 400 ? `${t.slice(0, 399)}…` : t; };
 
 /**
  * Builds the board. `sources` maps a source's name to a function that returns its value (or a promise of it).
@@ -72,12 +73,13 @@ const n = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 export function summary(name, v) {
   switch (name) {
     case 'sessions': return `${n(len(v), 'session')}, ${count(v, (s) => s.state === 'working')} working, ${count(v, (s) => s.asks?.length)} asking`;
-    case 'work': return `${n(v?.open ?? 0, 'open task')}, ${n(v?.plans ?? 0, 'plan')}, ${n(count(v?.runs, (r) => r.state === 'running'), 'run')} going`;
+    // No AI brain yet is how a new computer starts, not a fault: said as a state, with where Work keeps its list then.
+    case 'work': return v?.noBrain ? 'no AI brain yet: Work keeps its list in one, or in a project you choose under Work' : `${n(v?.open ?? 0, 'open task')}, ${n(v?.plans ?? 0, 'plan')}, ${n(count(v?.runs, (r) => r.state === 'running'), 'run')} going`;
     case 'providers': return n(len(v), 'provider');
     case 'gateways': return `${n(len(v), 'gateway')}, ${count(v, (g) => g.running)} running`;
     case 'live': return `login page ${v?.local?.status ?? 'not checked yet'}; public link ${v?.link?.on ? (v.link.status ?? 'not checked yet') : 'off'}`;
     case 'computers': return count(v, (c) => typeof c.online === 'boolean') ? `${n(len(v), 'computer')}, ${count(v, (c) => c.online)} online` : `${n(len(v), 'computer')}, online not known`;
-    case 'repos': return `${n(len(v), 'repository', 'repositories')}, ${count(v, (r) => r.behind || r.ahead || r.dirty || (r.branch && !r.upstream))} not in step`;
+    case 'repos': return `${n(len(v), 'repository', 'repositories')}, ${count(v, (r) => r.behind || r.ahead || r.dirty || (r.branch && !r.upstream && r.remote !== false))} not in step`;
     case 'changes': return `${n(len(v), 'recent commit')} by automations`;
     case 'schedules': return `${n(len(v), 'schedule')}, ${count(v, (s) => s.on)} on`;
     case 'machine': return v ? `load ${Number(v.load1 ?? 0).toFixed(1)} on ${v.cpus ?? '?'} CPUs` : '';

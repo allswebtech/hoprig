@@ -124,8 +124,11 @@ function onPurpose(f) {
  * or his choice): information, saying what does not work as root. Otherwise a suggestion with the one step: move
  * Hoprig to an ordinary user.
  */
-/** What does not work as root, as seen with the real Claude Code: the one line doctor, Health and the page say. */
-export const ROOT_LIMITS = `Claude Code refuses bypass permissions mode for root ("${CLAUDE_ROOT_REFUSAL}"); the modes that ask still start`;
+/**
+ * What does not work as root, as seen with the real Claude Code: the one line doctor, Health and the page say, in a
+ * person's words. The coding tool's own error (CLAUDE_ROOT_REFUSAL) is said only where a person meets it (bypassgate.mjs).
+ */
+export const ROOT_LIMITS = 'Claude Code\'s mode that asks nothing (bypass permissions) does not work as root; the modes that ask still start';
 
 export function rootCheck(f) {
   if (!f || !f.root) return null;

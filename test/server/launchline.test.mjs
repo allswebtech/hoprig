@@ -165,6 +165,12 @@ async function shellFolder(r, term, { plain = false } = {}) {
   });
 }
 
+/**
+ * Whether the typed line runs `cd`: as a command, at the start of the line or after ; & | ( (TEST-4). Not a word of a
+ * path the line names: the launch file and the mark lie under the temp folder, whose path may hold a folder named cd.
+ */
+const typesCd = (line) => /(^|[;&|(]\s*)cd(\s|;|$)/.test(line);
+
 /** Start through the deck, wait for the stand-in's record, and check what every start must hold. */
 async function startAndRecord(r, { dir, prompt = null, tool = 'claude' }) {
   const before = recorded().length;
@@ -177,7 +183,7 @@ async function startAndRecord(r, { dir, prompt = null, tool = 'claude' }) {
   assert.match(line, /--launch \S+\.json/, line);
   for (const piece of ['PWNED', 'touch', '\u0015', '\t', '\n', 'hello', 'package', 'quoted', 'xxxxxxxx', 'नमस्ते']) assert.equal(line.includes(piece), false, `the typed line holds "${JSON.stringify(piece)}": ${JSON.stringify(line)}`);
   assert.equal(line.includes(path.basename(dir)), false, 'the folder is not typed');
-  assert.equal(/\bcd\b/.test(line), false, 'no cd is typed');
+  assert.equal(typesCd(line), false, `no cd is typed: ${JSON.stringify(line)}`);
   // (d) the file is gone after the start.
   assert.deepEqual(launchFiles(), [], 'the launch file is gone once it was taken');
   return { name, term, rec, line };
@@ -304,6 +310,11 @@ for (const kind of kinds) {
     });
   }
 }
+
+test('TEST-4: the no-cd check finds a typed cd, not a folder named cd in a path', () => {
+  for (const l of ['cd /w && node x', "printf 'x'; cd /w; node x", 'a | cd', '(cd /w)', 'node x; cd']) assert.equal(typesCd(l), true, l);
+  for (const l of ["printf 'x'; /tmp/a-cd-b/node /tmp/cd/r.mjs --launch /tmp/x-cd/s/launch/f.json; command rm -f /tmp/cd/m", 'node /w/cd-x/cd.mjs --launch /cd/a.json', 'abcd /x']) assert.equal(typesCd(l), false, l);
+});
 
 test('a launcher path with a quote is refused with the plain sentence before anything is made', async () => {
   const made = [];

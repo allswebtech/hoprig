@@ -21,8 +21,9 @@
 //                                                            starts it, waits until it is ready, makes the key "Hoprig
 //                                                            sessions (<computer>)", writes the provider and runs the first
 //                                                            check → { started: true }
-//   GET  /api/gatewayhost/<id>/setup/job?from=N          the job's lines: { running, lines, next, result } (result:
-//                                                            { ok, error } with one plain sentence and the next step)
+//   GET  /api/gatewayhost/<id>/setup/job?from=N          the job's lines: { running, lines, next, result, endedAt } (result:
+//                                                            { ok, error, tail? }: one plain sentence, its cause first, and
+//                                                            npm's short tail after a failed install)
 //   GET  /api/gatewayhost/<id>/password                  { file, exists }: where its own first password is kept (the file
 //                                                            is never read here)
 //   POST /api/gatewayhost/<id>/password { confirm, password }   its own reset-password command with the same data folder;
@@ -325,16 +326,17 @@ export function gatewayHostFeature(ctx, opts = {}) {
           if (job.lines.length > 500) job.lines.splice(0, job.lines.length - 500);
         };
         onePress(a.id, () => setup({ addon: a, onLine, computer: name() }), busy(a))
+          // A failure's sentence is the result's alone (the page shows it once, above npm's short tail), never a line too.
           .then((r) => {
-            job.result = r && r.ok ? { ok: true, error: null, kept: r.kept === true, name: r.name || null } : { ok: false, error: (r && r.error) || `${a.title} could not be set up` };
-            onLine(r && r.ok ? `${a.title} is set up.` : job.result.error);
+            job.result = r && r.ok ? { ok: true, error: null, kept: r.kept === true, name: r.name || null } : { ok: false, error: (r && r.error) || `${a.title} could not be set up`, ...(r && Array.isArray(r.tail) ? { tail: r.tail.slice(0, 8).map(String) } : {}) };
+            if (r && r.ok) onLine(`${a.title} is set up.`);
           })
           .catch((e) => {
             job.result = { ok: false, error: `${a.title} could not be set up: ${scrub(e.message)}` };
-            onLine(job.result.error);
           })
           .finally(() => {
             job.running = false;
+            job.endedAt = Date.now();
           });
         return { started: true };
       }],
@@ -343,7 +345,7 @@ export function gatewayHostFeature(ctx, opts = {}) {
         const a = shippedOnly(addonOf(m[1]));
         const job = jobs.get(a.id) || { running: false, lines: [], result: null };
         const from = Math.max(0, Math.min(job.lines.length, Number(q && q.get('from')) || 0));
-        return { running: job.running, lines: job.lines.slice(from), next: job.lines.length, result: job.result };
+        return { running: job.running, lines: job.lines.slice(from), next: job.lines.length, result: job.result, ...(job.endedAt ? { endedAt: job.endedAt } : {}) };
       }],
       // Its own first password: where the file is (never read here), and a new one through its own command.
       ['GET', /^\/api\/gatewayhost\/([a-z][a-z0-9-]{0,30})\/password$/, async (req, m) => {

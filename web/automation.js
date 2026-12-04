@@ -15,6 +15,8 @@ import { emptyState, errorBox, fold, groupHead, panel, savedMark, toggle } from 
 import { store } from './store.js';
 import { accountLabel, providerLine } from './providerword.js';
 import './addons.js';
+import { askedStop } from './workdo.js';
+import { runSheet } from './workhistory.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -81,6 +83,8 @@ export function activityLine(e, sessionLabel = (n) => (n.startsWith('chat:') ? '
   const problem = /^failed/.test(o) ? `It did not work${o.slice(6) ? `: ${o.replace(/^failed:?\s*/, '')}` : ''}.`
     : /^gave up/.test(o) ? 'It gave up; open the session to see why.'
       : /^missed/.test(o) ? `Missed: ${o.replace(/^missed:?\s*/, '')}.`
+        // A schedule's run that was stopped (a refused step, the time limit): what stopped it, with its fix (WORKREST-4).
+        : /^stopped:/.test(o) ? `Stopped: ${o.replace(/^stopped:\s*/, '').replace(/\.?$/, '.')}`
         // A run that ended but had a step refused (src/work/alone.mjs): it needs the owner, never a plain success.
         : /^ok: a step needed an OK and was refused/.test(o) ? `${cap(o.replace(/^ok:\s*/, ''))}: nobody was there to allow it.`
           : /^ok: another branch moved/.test(o) ? `${cap(o.replace(/^ok:\s*/, ''))} while it ran, by the run or by you: if it was not you, look at it.`
@@ -149,7 +153,7 @@ export function schedulesPart(st, { reload, addSchedule, rows = null, computers 
     toggle('Run schedules', st.settings.schedules.enabled, async (v) => {
       await saveSettings({ schedules: { enabled: v } });
       reload();
-    }, 'Off: nothing starts at a set time, not a schedule and not the run time of a task.'),
+    }, 'Off: nothing starts at a set time; on: a schedule and the run time of a task start by themselves at their time.'),
     atOnceRow(st, () => reload()));
   if (!st.schedules.length && !(rows && rows.length)) {
     const example = {
@@ -162,7 +166,7 @@ export function schedulesPart(st, { reload, addSchedule, rows = null, computers 
       h('p.au-example', '“Weekdays at 08:30, let the AI work by itself in my project and check for outdated dependencies.”'),
       btn('secondary', { icon: 'pencil', label: 'Start from this example', onclick: () => addSchedule(example) }))];
   }
-  const list = st.schedules.map((s) => scheduleRow(s, reload, st.timeZone, computers));
+  const list = st.schedules.map((s) => scheduleRow(s, reload, st.timeZone, computers, !!st.settings.paused, st.settings.schedules.lateHours));
   return [
     settings,
     groupHead('Schedules and repeating tasks', st.schedules.length + (rows ? rows.length : 0)),
@@ -197,18 +201,51 @@ export function nextRunText(ms, now = Date.now(), timeZone = undefined) {
   return `${day} ${two(a.hour % 24)}:${two(a.minute)}`; // % 24: an engine that writes midnight as 24
 }
 
-function scheduleRow(s, reload, timeZone, computers = []) {
+/** A slot that was skipped, too late to run: "Missed today 15:30: the computer was off for more than 2 hours". */
+export function missedText(ms, lateHours, now = Date.now(), timeZone = undefined) {
+  return `Missed ${nextRunText(ms, now, timeZone)}: the computer was off for more than ${lateHours} hour${lateHours === 1 ? '' : 's'}`;
+}
+/** The schedule's last slot was skipped (nothing ran after it). */
+export const wasMissed = (s) => !!(s && s.missedAt && (!s.lastAt || s.missedAt > s.lastAt));
+
+/** The run line of a schedule or a task's run time on this computer while all automations are paused. */
+export const PAUSED_RUN = 'Paused: will not run until you resume';
+
+/** How a once schedule's run ended, in the run sheet's words (web/workdo.js): "Ran once and stopped: a step needed your OK". */
+export function onceWords(r) {
+  if (r.state === 'done') return 'Done: it ran once';
+  if (r.state === 'running') return 'Running now';
+  if (r.state === 'stopped') return askedStop(r) ? 'Ran once and stopped: a step needed your OK' : 'Ran once and stopped';
+  if (r.state === 'limit') return 'Ran once and stopped at a usage limit';
+  return 'Ran once and failed';
+}
+
+function scheduleRow(s, reload, timeZone, computers = [], paused = false, lateHours = 2) {
   const mark = savedMark();
   const line = providerLine((label) => scheduleSentence(s, label));
   // The computer it runs on, by its name, and the time on that computer's own clock where it is another.
   const other = s.computer ? computers.find((c) => c.id === s.computer) : null;
-  const on = s.computer && !(other && other.here) ? ` · on ${other ? other.label : 'a computer not linked now'}${other && other.timeZone && other.timeZone !== timeZone && s.nextAt ? ` (${nextRunText(s.nextAt, Date.now(), other.timeZone)} there)` : ''}` : ' · on this computer';
-  const next = (!s.enabled ? 'Off' : s.nextAt ? `Next run ${nextRunText(s.nextAt, Date.now(), timeZone)}` : 'Done: it ran once') + (s.action.type === 'alone' ? on : '');
+  const on = s.computer && !(other && other.here) ? ` · on ${other ? other.label : 'a computer not linked now'}${!paused && other && other.timeZone && other.timeZone !== timeZone && s.nextAt ? ` (${nextRunText(s.nextAt, Date.now(), other.timeZone)} there)` : ''}` : ' · on this computer';
+  // While all automations are paused nothing runs by itself (src/automation/index.mjs tick): no next run is promised.
+  // A once schedule that ran by itself: its row says how that run ended, as the run sheet does, never Done for a run
+  // that stopped or failed (LOOK-WORKREST-4-ROW). Until its run is read (or when it cannot be) it says only "Ran once".
+  const ranAlone = s.enabled && !s.nextAt && s.action.type === 'alone' && !!s.lastAt;
+  const state = h('span', !s.enabled ? 'Off' : paused && s.nextAt ? PAUSED_RUN : s.nextAt ? `Next run ${nextRunText(s.nextAt, Date.now(), timeZone)}` : ranAlone ? 'Ran once' : 'Done: it ran once');
+  const next = [state, s.action.type === 'alone' ? on : ''];
+  const openRun = h('span.au-open-run');
+  if (ranAlone) {
+    api(`/api/work/runs?item=${encodeURIComponent(s.id)}`).then(({ runs }) => {
+      const r = runs && runs[0];
+      if (!r) return;
+      fill(state, onceWords(r));
+      fill(openRun, btn('small ghost', { icon: 'play', label: 'Open the run', onclick: () => runSheet(r.id, r.title) }));
+    }, () => {});
+  }
   const away = s.computer && other && !other.here && other.reachable === false ? `${other.label} is not connected now: at its time this does not run anywhere.` : null;
   const turn = async (e) => {
     const on = e.target.checked;
     try {
-      const { id, nextAt, lastAt, since, ...rest } = s; // (computer stays in rest)
+      const { id, nextAt, lastAt, missedAt, since, ...rest } = s; // (computer stays in rest)
       await api('/api/automation/schedules', { op: 'change', id, schedule: { ...rest, enabled: on } });
       mark.show(on ? 'On' : 'Off');
       setTimeout(reload, 900);
@@ -233,8 +270,10 @@ function scheduleRow(s, reload, timeZone, computers = []) {
       h('span.row-title', s.label || line, mark),
       s.label ? h('span.au-sentence-line', line) : null,
       h('span.row-sub', next, s.lastAt ? ` · last ran ${ago(s.lastAt)}` : ''),
+      wasMissed(s) ? h('span.wk-waits', icon('alert', { size: 14 }), h('span', missedText(s.missedAt, lateHours, Date.now(), timeZone))) : null,
       away ? h('span.wk-waits', icon('alert', { size: 14 }), h('span', away)) : null,
       h('div.au-sched-actions',
+        openRun,
         btn('small ghost', { icon: 'pencil', label: 'Change', onclick: async () => (await scheduleForm(s)) && reload() }),
         btn('small ghost', { icon: 'trash', label: 'Remove', onclick: remove }))),
     h('input.switch', { type: 'checkbox', role: 'switch', checked: s.enabled, 'aria-label': `${s.label || 'This schedule'}: on or off`, onchange: turn }));
@@ -421,9 +460,12 @@ export async function scheduleForm(old, preset = null) {
     paintWhen();
     paintWhat();
     paintSentence();
+    let busy = false; // a double press (a double tap on a phone) makes one schedule (WORKREST-2)
+    const go = h('button.btn.primary', { type: 'submit' }, old ? 'Save' : 'Add schedule');
     const form = h('form.au-form', {
       onsubmit: async (e) => {
         e.preventDefault();
+        if (busy) return;
         err.textContent = '';
         const schedule = { ...s, label: s.label.trim() };
         if (!schedule.label) delete schedule.label;
@@ -436,12 +478,16 @@ export async function scheduleForm(old, preset = null) {
           err.textContent = 'Pick at least one day.';
           return;
         }
+        busy = true;
+        go.disabled = true;
         try {
           await api('/api/automation/schedules', old ? { op: 'change', id: old.id, schedule } : { op: 'add', schedule });
           toast(old ? 'Schedule saved' : 'Schedule added');
           close(true);
         } catch (x) {
           err.textContent = `${cap(x.message)}. Change it above and save again.`;
+          busy = false;
+          go.disabled = false;
         }
       },
     },
@@ -452,7 +498,7 @@ export async function scheduleForm(old, preset = null) {
     err,
     h('div.sheet-actions',
       h('button.btn.secondary', { type: 'button', onclick: () => close(false) }, 'Cancel'),
-      h('button.btn.primary', { type: 'submit' }, old ? 'Save' : 'Add schedule')));
+      go));
     // Every change of a field shows in the sentence at once.
     form.addEventListener('input', paintSentence);
     form.addEventListener('change', paintSentence);

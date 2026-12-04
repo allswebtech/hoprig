@@ -204,7 +204,7 @@ export async function githubOf(url, run = capture, { reached = null } = {}) {
     } else if (g.full) {
       full = g.full; // the owner's own short form of a GitHub address: judged as the GitHub repository git reaches
     } else if (!samePlace(written, g)) {
-      return { why: "git really reaches another address with it, through a url.<base>.insteadOf rule in git's settings" };
+      return { why: 'your git settings send it somewhere else (a url.<base>.insteadOf rule), so Hoprig cannot be sure the repository is private' };
     }
   }
   return { full };
@@ -296,7 +296,7 @@ export async function planCredentialsRepo({ dir = workspaceDir(), repo = null, g
     url = `https://github.com/${full}.git`;
     // Before anything is created: the address must reach that repository (no rule sends it elsewhere).
     const g = await githubOf(url, run);
-    if (g.why) throw fail(409, `${url} is refused: ${g.why}. Hoprig pushes credentials only to a private repository: nothing was done`);
+    if (g.why) throw fail(409, `This address is refused: ${g.why}. Hoprig pushes credentials only to a private repository. Nothing was done.`);
     const there = await run(['gh', 'repo', 'view', full, '--json', 'name'], { timeout: 20_000 });
     create = !there.ok;
   } else {
@@ -307,7 +307,7 @@ export async function planCredentialsRepo({ dir = workspaceDir(), repo = null, g
     }
     if (!url) throw fail(400, 'give the address of the repository: --repo <address>');
     const g = await githubOf(url, run);
-    if (g.why) throw fail(409, `${url} is refused: ${g.why}. Hoprig pushes credentials only to a private repository: nothing was done`);
+    if (g.why) throw fail(409, `This address is refused: ${g.why}. Hoprig pushes credentials only to a private repository. Nothing was done.`);
     full = g.full;
   }
   if (m.map.credentials && m.map.credentials.url && !sameUrl(m.map.credentials.url, url)) throw fail(409, `the map names another credentials repository already (${m.map.credentials.url}): nothing was done`);
@@ -320,7 +320,7 @@ export async function planCredentialsRepo({ dir = workspaceDir(), repo = null, g
   // Visibility: never anything but private.
   if (full && !create) {
     const v = await askVisibility(full, run);
-    if (!v.private) throw fail(409, `${url} is refused: ${v.why}. Hoprig pushes credentials only to a private repository: nothing was done`);
+    if (!v.private) throw fail(409, `This address is refused: ${v.why}. Hoprig pushes credentials only to a private repository. Nothing was done.`);
   }
   const repoHere = isGitRepo(c);
   const have = repoHere ? remoteOf(c) : null;

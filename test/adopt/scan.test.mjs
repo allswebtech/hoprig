@@ -168,3 +168,26 @@ test('a linked worktree is counted under its repository, and a project that is i
     u.cleanup();
   }
 });
+
+test('PROJECTSREST-5: a linked worktree in a folder beside its repository is listed under it, never as a second project', async () => {
+  const u = tempHome('adopt-scan-sib');
+  try {
+    const code = path.join(u.root, 'code');
+    const a = repo(path.join(code, 'proj-a'), null, { 'README.md': '# a\n' });
+    git(a, 'worktree', 'add', '-q', '-b', 'topic', path.join(code, 'proj-a-topic'));
+    repo(path.join(code, 'proj-b'), null, { 'README.md': '# b\n' });
+    const r = await scanPlaces([code]);
+    assert.deepEqual(r.projects.map((p) => p.name), ['proj-a', 'proj-b']);
+    const ra = r.projects[0].repos[0];
+    assert.equal(ra.worktrees, 1);
+    assert.deepEqual(ra.worktreeDirs, [path.join(code, 'proj-a-topic')]);
+    // The same when the worktree's folder comes first and its repository is in another place of the same look.
+    const other = path.join(u.root, 'other');
+    const c = repo(path.join(other, 'zed'), null, { 'README.md': '# z\n' });
+    git(c, 'worktree', 'add', '-q', '-b', 'side', path.join(code, 'aaa-zed-side'));
+    const r2 = await scanPlaces([code, other]);
+    assert.deepEqual(r2.projects.map((p) => p.name), ['proj-a', 'proj-b', 'zed']);
+  } finally {
+    u.cleanup();
+  }
+});

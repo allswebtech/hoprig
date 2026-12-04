@@ -29,6 +29,28 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 /** The words of the rule that names a project (NAME_RE, as project new says it), as an error with the code ENAME. */
 export const NAME_WORDS = 'a project name is letters, digits, ".", "_" and "-"';
 export const nameError = () => Object.assign(new Error(NAME_WORDS), { code: 'ENAME' });
+/** The name rule as a sentence about the name typed (the page's error under the name field). */
+export const nameSentence = (n) => `The name "${String(n).slice(0, 100)}" cannot be used: ${NAME_WORDS}, and it starts with a letter or a digit.`;
+
+/**
+ * A name for a new project that is free in `projects`: `name`, else name-2, name-3, ... (no folder there, and no other
+ * folder's arranged project of that name, whose plan verify and retire read). → the name, or null after 99 tries.
+ */
+export function freeName(name, projects, from) {
+  for (let i = 1; i < 100; i++) {
+    const n = i === 1 ? name : `${name.slice(0, 96)}-${i}`;
+    if (!NAME_RE.test(n) || fs.existsSync(path.join(projects, n))) continue;
+    let was = null;
+    try {
+      was = JSON.parse(fs.readFileSync(planFile(n), 'utf8'));
+    } catch {
+      /* no plan of that name */
+    }
+    if (was && was.from !== from && fs.existsSync(path.join(plansDir(), `${n}.done.json`))) continue;
+    return n;
+  }
+  return null;
+}
 
 /** The name of the plan made for the folder `dir` (the newest one), else the name made from the folder's name. */
 export function planNameOf(dir) {
@@ -118,7 +140,7 @@ export function addsFor(src, layout) {
 /** Which of the two a plan found, and what Hoprig adds, in words (the command's plan and the page's). */
 export function foundWords(plan) {
   const adds = addsOf(plan);
-  if (!plan.layout) return 'It is not laid out as a Hoprig project yet: the new folder is made from Hoprig\'s template, and the project\'s own files go to the places below.';
+  if (!plan.layout) return `It is not laid out as a Hoprig project yet: the new folder is made from Hoprig's template, and the project's own files go to the places below.${plan.repos.length ? '' : ` It is not a git repository: all of its files go to code/${plan.name} as they are, and it stays without git until you make it one.`}`;
   const layout = adds.filter((f) => f !== MOVED_FILE);
   return `It is already laid out as a Hoprig project: every file of its own keeps its place, and nothing of it is replaced. ${layout.length ? `Hoprig adds only what the layout lacks: ${layout.join(', ')}.` : 'The layout lacks nothing, so Hoprig adds none of its files.'}${adds.includes(MOVED_FILE) ? ` Its own AGENTS.md stays as it is: the table of what was where goes to ${MOVED_FILE}.` : ''}`;
 }
@@ -227,27 +249,31 @@ export async function installedIn(dirs) {
   return out;
 }
 
+/** The coding tool each folder or rules file belongs to, by the name a person knows it by. */
+export const TOOL_NAMES = { '.kiro': 'Kiro', '.cursor': 'Cursor', '.codex': 'Codex', '.windsurf': 'Windsurf', '.opencode': 'OpenCode', '.claude': 'Claude Code', '.cursorrules': 'Cursor', 'AGENTS.md': 'several tools read it', 'CLAUDE.md': 'Claude Code', 'GEMINI.md': 'Gemini' };
+
 /** The other tools' skills, rules files and hooks in `dir` (a project folder or a repository's top). */
 export function toolFiles(dir, base = '') {
   const out = { skills: [], rules: [], hooks: [] };
   const rel = (...p) => [base, ...p].filter(Boolean).join('/');
   for (const tool of ['.kiro', '.cursor', '.codex', '.windsurf', '.opencode', '.claude']) {
     const t = path.join(dir, tool);
-    for (const s of list(path.join(t, 'skills'))) if (s.isDirectory() && fs.existsSync(path.join(t, 'skills', s.name, 'SKILL.md'))) out.skills.push({ tool, name: s.name, file: rel(tool, 'skills', s.name, 'SKILL.md') });
-    for (const sub of ['steering', 'rules']) for (const f of list(path.join(t, sub))) if (f.isFile()) out.rules.push({ tool, file: rel(tool, sub, f.name) });
-    for (const f of list(path.join(t, 'hooks'))) if (f.isFile()) out.hooks.push({ tool, file: rel(tool, 'hooks', f.name) });
+    const by = TOOL_NAMES[tool];
+    for (const s of list(path.join(t, 'skills'))) if (s.isDirectory() && fs.existsSync(path.join(t, 'skills', s.name, 'SKILL.md'))) out.skills.push({ tool: by, name: s.name, file: rel(tool, 'skills', s.name, 'SKILL.md') });
+    for (const sub of ['steering', 'rules']) for (const f of list(path.join(t, sub))) if (f.isFile()) out.rules.push({ tool: by, file: rel(tool, sub, f.name) });
+    for (const f of list(path.join(t, 'hooks'))) if (f.isFile()) out.hooks.push({ tool: by, file: rel(tool, 'hooks', f.name) });
     if (tool === '.claude') {
       for (const n of ['settings.json', 'settings.local.json']) {
         try {
           const j = JSON.parse(fs.readFileSync(path.join(t, n), 'utf8'));
-          if (j && j.hooks && typeof j.hooks === 'object') for (const ev of Object.keys(j.hooks)) out.hooks.push({ tool, file: rel(tool, n), event: ev.slice(0, 40) });
+          if (j && j.hooks && typeof j.hooks === 'object') for (const ev of Object.keys(j.hooks)) out.hooks.push({ tool: by, file: rel(tool, n), event: ev.slice(0, 40) });
         } catch {
           /* none, or not JSON */
         }
       }
     }
   }
-  for (const n of ['.cursorrules', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) if (fs.existsSync(path.join(dir, n))) out.rules.push({ tool: n, file: rel(n) });
+  for (const n of ['.cursorrules', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) if (fs.existsSync(path.join(dir, n))) out.rules.push({ tool: TOOL_NAMES[n], file: rel(n) });
   return out;
 }
 
@@ -478,6 +504,9 @@ export async function makePlan(dir, { projects, home, claude, now = new Date(), 
   // each goes to its kind's place, keeping the folders it was in below that place.
   if (layout) neighbours.push(...layoutNeighbours(src, besideRepos(src, repoDirs), copyInstalled));
   else {
+    // A folder with no repository (only a project's sign, such as package.json) is the project itself: all of it goes
+    // to code/<name>, as a repository would, so nothing of it stays behind.
+    const whole = !repoDirs.length;
     for (const b of besideRepos(src, repoDirs)) {
       if (b.name === '.git') continue;
       if (b.isDir && isPrivate(b.name)) {
@@ -487,6 +516,10 @@ export async function makePlan(dir, { projects, home, claude, now = new Date(), 
       }
       if (b.isDir && SKIP_DIRS.has(b.name) && !copyInstalled) {
         neighbours.push({ from: b.rel, ...SKIPPED, ...sized(path.join(src, b.rel)) });
+        continue;
+      }
+      if (whole) {
+        neighbours.push({ from: b.rel, kind: 'own', to: `code/${name}/${b.rel}` });
         continue;
       }
       const at = placeOf(b.name, b.isDir);
@@ -677,7 +710,9 @@ export function readPlan(name, { projects }) {
     }
     if (n.private ? n.to !== n.from || !isPrivate(n.from) : n.to !== null && !relTo(n.to)) throw bad(`a neighbour's place must be a folder inside the project (not ${String(n.to).slice(0, 60)})`);
     // A project in the layout keeps its own files in code/ (its code/.gitignore) at their own place; nothing else goes there.
-    if (n.to && (n.to === 'code' || (n.to.startsWith('code/') && !(p.layout && n.to === n.from)))) throw bad(`a neighbour cannot go to ${n.to}`);
+    // A folder with no repository goes whole to code/<name>, each entry to the same place inside it.
+    const whole = !p.layout && !p.repos.length && n.to === `code/${p.name}/${n.from}`;
+    if (n.to && !whole && (n.to === 'code' || (n.to.startsWith('code/') && !(p.layout && n.to === n.from)))) throw bad(`a neighbour cannot go to ${n.to}`);
     if (n.to) {
       const hit = [...template].find(([rel]) => fold(rel) === fold(n.to));
       if (hit) throw bad(takenWords(n.to, n.from, hit[1]));

@@ -58,9 +58,10 @@ const navigation = (req) => {
 };
 
 export class PreviewProxy {
-  /** status(previewId) → { state: 'starting' | 'ready' | 'stopped', name, kind, seconds, about } or null (ready). */
-  constructor({ gate = new Gate(), limiter = new RateLimiter({ perIp: 5, global: 30 }), status = () => null } = {}) {
-    Object.assign(this, { gate, limiter, status });
+  /** status(previewId) → { state: 'starting' | 'ready' | 'stopped', name, kind, seconds, about } or null (ready).
+   *  keep: { get(id), set(id, port) } where each local preview's port is kept (store.mjs), so a restart takes it again. */
+  constructor({ gate = new Gate(), limiter = new RateLimiter({ perIp: 5, global: 30 }), status = () => null, keep = null } = {}) {
+    Object.assign(this, { gate, limiter, status, keep });
     this.byHost = new Map(); // host name -> entry (+ running)
     this.byId = new Map();
     this.sockets = new Set();
@@ -83,22 +84,35 @@ export class PreviewProxy {
     return server;
   }
 
-  /** The port of the local preview `id`'s own listener on 127.0.0.1 (made the first time, then kept). */
+  /** The port of the local preview `id`'s own listener on 127.0.0.1 (made the first time, then kept). Its last port
+   *  (keep.get) is asked for first, so a tab opened before a restart still reaches it; a held one: a new port. */
   local(id) {
     if (typeof id !== 'string' || !id) return Promise.reject(new Error('a preview needs an id'));
     const had = this.locals.get(id);
     if (had) return had.wait;
     const box = { id, server: this.#serve(id), port: null };
-    box.wait = new Promise((resolve, reject) => {
-      box.server.once('error', (e) => {
-        this.locals.delete(id);
-        reject(e);
+    const kept = this.keep ? this.keep.get(id) : null;
+    const usable = Number.isInteger(kept) && kept !== this.port && !this.byListen.has(kept);
+    const at = (port) => new Promise((resolve, reject) => {
+      const onError = (e) => reject(e);
+      box.server.once('error', onError);
+      box.server.listen(port, '127.0.0.1', () => {
+        box.server.off('error', onError);
+        resolve(box.server.address().port);
       });
-      box.server.listen(0, '127.0.0.1', () => {
-        box.port = box.server.address().port;
-        this.byListen.set(box.port, id);
-        resolve(box.port);
-      });
+    });
+    box.wait = (usable ? at(kept).catch((e) => (e && e.code === 'EADDRINUSE' ? at(0) : Promise.reject(e))) : at(0)).then((port) => {
+      box.port = port;
+      this.byListen.set(port, id);
+      if (this.keep && port !== kept) {
+        try {
+          this.keep.set(id, port);
+        } catch { /* not kept: a new port after the next restart */ }
+      }
+      return port;
+    }, (e) => {
+      this.locals.delete(id);
+      throw e;
     });
     this.locals.set(id, box);
     return box.wait;

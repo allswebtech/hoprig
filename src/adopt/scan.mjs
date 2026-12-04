@@ -193,7 +193,8 @@ export async function repoFacts(dir, { run, now = Date.now() } = {}) {
   facts.otherBranches = Math.max(0, branches - (s.branch && s.branch !== '(detached)' ? 1 : 0));
   const common = commonDir(dir);
   facts.stashes = common ? countLines(path.join(common, 'logs', 'refs', 'stash')) : 0;
-  facts.worktrees = common ? worktreesOf(common).length : 0;
+  facts.worktreeDirs = common ? worktreesOf(common) : []; // where its linked worktrees are
+  facts.worktrees = facts.worktreeDirs.length;
   facts.linked = !!common && path.resolve(common) !== path.resolve(dir, '.git');
   const w = walk(dir, { since: now - RECENT_MS });
   Object.assign(facts, { bytes: w.bytes, files: w.files, recent: w.recent, privates: w.privates });
@@ -329,12 +330,18 @@ export async function scanPlaces(places, { run, now = Date.now(), only = null } 
         name: e.name,
         dir: pdir,
         layout: hasLayout(pdir),
+        // No repository at all: the folder is the project by its sign alone (its plan takes all of it, plan.mjs).
+        git: found.length > 0,
         repos,
         ai: names.filter((n) => AI_NAMES.includes(n)).sort(),
-        neighbours: beside.filter((b) => b.name !== '.git' && !isPrivate(b.name) && !(b.rel === b.name && AI_NAMES.includes(b.name))).map((b) => b.rel).sort(),
+        neighbours: !found.length ? [] : beside.filter((b) => b.name !== '.git' && !isPrivate(b.name) && !(b.rel === b.name && AI_NAMES.includes(b.name))).map((b) => b.rel).sort(),
         privates: names.filter(isPrivate).length,
       });
     }
   }
+  // A folder that is only a linked worktree of a repository found in this look (beside it, or in another place): that
+  // repository's second checkout, counted and copied with it (plan.mjs), never listed as a project of its own.
+  const withMain = new Set(out.projects.flatMap((p) => p.repos.filter((r) => r.ok && !r.linked).flatMap((r) => r.worktreeDirs.map((w) => path.resolve(w)))));
+  out.projects = out.projects.filter((p) => !(p.repos.length && !p.neighbours.length && p.repos.every((r) => r.linked && withMain.has(path.resolve(r.dir)))));
   return out;
 }

@@ -349,7 +349,26 @@ export function autoWhy({ now = Date.now(), fmtTime = localTime, fmtDay = localD
   const out = { mode: as.mode, chosen: null, sentence: '', left_out: [] };
   if (!providers.length) return out;
   const r = choose({ now, providers, fmtTime, fmtDay }, { tier: whyKind().tier, paidOn: as.payPerUse === true });
-  if (as.mode !== 'order') {
+  const limited = unavailableProfiles(now);
+  const names = usableOrder().filter((n) => providers.some((p) => p.id === n));
+  // Hoprig chooses, and its rule names nobody only because the first provider that is free serves a weaker model than
+  // the work asks for: the router and a start then go by the order alone (router.mjs autoIdentityChosen, router/sticky.mjs
+  // decide), so the sentence is the one of the order. It never says nobody can take work that is taken.
+  const free = names.find((n) => !(n in limited));
+  const byOrder = !r.chosen && !r.fallback && free !== undefined && (r.filtered.find((f) => f.id === free) || {}).code === 'tier';
+  if (as.mode !== 'order' && byOrder) {
+    // A start asks with no model (router.mjs autoIdentityChosen): the same rule without the tier names the provider it
+    // takes, by room where the limits are known. The sentence names that one, and says its weaker model.
+    const r2 = choose({ now, providers, fmtTime, fmtDay }, { paidOn: as.payPerUse === true });
+    const p2 = r2.chosen ? providers.find((p) => p.id === r2.chosen.id) : null;
+    if (p2 && (r2.how === 'score' || p2.id !== free)) {
+      out.left_out = r2.filtered.map((f) => ({ name: f.name, reason: f.reason }));
+      out.chosen = p2.name;
+      out.sentence = `${r2.sentence}${belowWork(p2) ? ` ${weakerLine(KINDS.names[whyKind().tier])}` : ''}`;
+      return out;
+    }
+  }
+  if (as.mode !== 'order' && !byOrder) {
     out.left_out = r.filtered.map((f) => ({ name: f.name, reason: f.reason }));
     out.chosen = r.chosen ? r.chosen.name : r.fallback ? r.fallback.name : null;
     out.sentence = r.sentence;
@@ -357,8 +376,6 @@ export function autoWhy({ now = Date.now(), fmtTime = localTime, fmtDay = localD
   }
   // My order: the rule of autoIdentity and of the router's pick, nothing else: the first provider of the order that is
   // not at its limit (or refused its sign-in). Room, speed and refusals are not read.
-  const limited = unavailableProfiles(now);
-  const names = usableOrder().filter((n) => providers.some((p) => p.id === n));
   const said = (n) => {
     const p = providers.find((x) => x.id === n);
     const f = r.filtered.find((x) => x.id === n);
@@ -382,8 +399,9 @@ export function autoWhy({ now = Date.now(), fmtTime = localTime, fmtDay = localD
   const skipped = before.filter((x) => x.refused).map((x) => x.name);
   const skip = skipped.length ? ` ${skipped.join(' and ')} ${skipped.length > 1 ? 'were' : 'was'} skipped: the sign-in was refused.` : '';
   out.sentence = limits.length ? `${pick.name}: next in your order; ${text} ${limits.length > 1 ? 'are' : 'is'} at ${limits.length > 1 ? 'their limits' : 'its limit'} until ${untils}.${skip}` : skipped.length ? `${pick.name}: next in your order.${skip}` : `${pick.name}: first in your order.`;
-  // A provider under the work's tier first in his order: his word, said (never a weaker model silently).
-  if (belowWork(pick)) out.sentence += ` ${orderWordLine(pick.name, KINDS.names[whyKind().tier])}`;
+  // A provider under the work's tier takes the work: said, with what to do where the order is his own (never a weaker
+  // model silently).
+  if (belowWork(pick)) out.sentence += ` ${as.mode === 'order' ? orderWordLine(KINDS.names[whyKind().tier]) : weakerLine(KINDS.names[whyKind().tier])}`;
   return out;
 }
 
@@ -468,5 +486,7 @@ function whyModels(p) {
 }
 const belowWork = (p) => !Object.keys(p.models || {}).some((t) => TIERS.indexOf(t) >= TIERS.indexOf(whyKind().tier));
 
-/** My order with a provider under the work's tier first: the line that says his order is his word. */
-export const orderWordLine = (name, tierName) => `Your order puts ${name} first, though it serves no model of ${tierName} level: your order is your word.`;
+/** The provider that takes the work serves a weaker model than the work asks for: what that means, in plain words. */
+const weakerLine = (tierName) => `It has no model as strong as ${tierName}, so work runs on a weaker model there.`;
+/** My order with such a provider first: the same line, and what to do about it (the order is his own). */
+export const orderWordLine = (tierName) => `${weakerLine(tierName)} To change that, move another provider to the top.`;

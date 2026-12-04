@@ -78,6 +78,7 @@ export const CHANGES = [
   ['POST', /^\/api\/code\/delete$/, () => 'deleted a file or folder in the code editor'],
   ['POST', /^\/api\/code\/git\/discard$/, () => 'discarded changes in the code editor'],
   ['POST', /^\/api\/code\/git\/commit$/, () => 'made a git commit in the code editor'],
+  ['POST', /^\/api\/code\/git\/merge-abort$/, () => 'stopped a merge in the code editor'],
   // Files on the desktop: what was done, never which file or what was in it.
   ['POST', /^\/api\/files\/upload$/, () => 'uploaded a file in Files'],
   ['POST', /^\/api\/files\/new$/, () => 'made a file or folder in Files'],

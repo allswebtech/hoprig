@@ -33,7 +33,9 @@ const cost = (c) => (!c || !(c.usd || c.tokens) ? ''
  * Skills page calls stop() before it paints another part into the same box, or leaves.
  */
 export function paintLearned(box, kit) {
-  const list = h('div'); // the drafts: drawn again at every look; the panel above it is drawn once
+  // The drafts, drawn again at every look: the ones that wait above the learn panel (drawn once), the rest below it.
+  const top = h('div');
+  const list = h('div');
   let data = null;
   let notice = null; // { text, undoId } after an install or an undo
   let timer = null;
@@ -114,7 +116,7 @@ export function paintLearned(box, kit) {
     const src = d.source || {};
     const from = src.trigger === 'sent-back'
       ? ['You sent back ', h('strong', quote(src.title, 80)), ' with: ', h('q.lr-words', String(src.words || '').slice(0, 300))]
-      : src.trigger === 'session' ? ['A coding session wrote down what failed and what worked when it used Hoprig.']
+      : src.trigger === 'session' ? ['A coding session wrote this down after a Hoprig command failed.']
         : src.trigger === 'field' ? ['The same trouble came up twice on this computer: these are Hoprig\'s own words for it.']
           : ['You asked to learn from ', h('strong', quote(src.title, 80)), ', a task you accepted.'];
     // A risky draft's button stays in the Tab walk (aria-disabled, not disabled), so a screen reader reaches it and
@@ -128,7 +130,8 @@ export function paintLearned(box, kit) {
         h('div.lr-title', h('h3', { id: `lr-${d.id}` }, d.name),
           h('span.badge.soft', d.kind === 'new' ? 'New skill' : 'A change to your skill'), h('span.hint', shortDay(d.createdAt)))),
       h('p.lr-from', ...from),
-      d.why ? h('p.lr-why', h('span.lr-label', 'Why: '), d.why) : null,
+      // A session's lines and a trouble that came twice: the line above says where they came from, a why would repeat it.
+      d.why && !['session', 'field'].includes(src.trigger) ? h('p.lr-why', h('span.lr-label', 'Why: '), d.why) : null,
       scanBlock(d),
       // A new skill: its text as the coding tools will read it (the front matter is ours: its name, description and
       // where it came from). A change: the lines that change.
@@ -170,13 +173,15 @@ export function paintLearned(box, kit) {
     const banner = notice ? h('div.banner.ok-box.sk-notice', { role: 'status', tabindex: '-1' }, icon('check', { size: 18 }), h('span', notice.text), undoBtn) : null;
     const last = data.recent && data.recent[0];
     const focused = document.activeElement && box.contains(document.activeElement) && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-key') : null;
-    fill(list,
+    // A draft that waits comes first, before the panel that explains how drafts are made.
+    fill(top,
       banner,
-      data.on ? null : h('div.banner.lr-off', icon('info', { size: 18 }), h('span', 'Learning from Work is off, so no drafts come from your work (a session\'s way round still comes). Turn it on above.')),
-      h('p.hint', 'A draft comes from your own work in Work (a result you sent back with your words, or a task you accepted and marked “Learn from this”) or from a coding session that wrote down a way round after a Hoprig command failed. Nothing is installed until you press Install.'),
+      waiting.length ? [h('p.field-label', `Waiting for you (${waiting.length})`), h('div.lr-list', waiting.map((d, i) => card(d, i)))] : null);
+    fill(list,
+      data.on ? h('p.hint', 'A coding session can also suggest a lesson after a Hoprig command failed.')
+        : h('div.banner.lr-off', icon('info', { size: 18 }), h('span', 'Learning from Work is off, so no drafts come from your work. A coding session can still suggest a lesson after a Hoprig command failed. Turn it on above.')),
       data.looking ? h('p.lr-looking', { role: 'status' }, icon('refresh', { size: 16 }), 'Looking at a run of your work…') : null,
-      waiting.length ? [h('p.field-label', `Waiting for you (${waiting.length})`), h('div.lr-list', waiting.map((d, i) => card(d, i)))]
-        : emptyState('sparkle', data.on ? 'No drafts waiting. When a run of your work shows something worth keeping, its draft comes here.' : 'No drafts waiting.'),
+      waiting.length ? null : emptyState('sparkle', data.on ? 'No drafts waiting. When a run of your work shows something worth keeping, its draft comes here.' : 'No drafts waiting.'),
       last && !data.looking ? h('p.hint', `Last look (${shortDay(last.at)}): ${resultWords(last.result, data.looking)}.`) : null,
       installed.length ? [h('p.field-label', `Installed from your work (${installed.length})`), h('div.rows', installed.map(installedRow))] : null);
     if (banner) banner.focus();
@@ -188,7 +193,7 @@ export function paintLearned(box, kit) {
   }
 
   fill(list, skeleton(2));
-  fill(box, learnPanel(() => load()), list);
+  fill(box, top, learnPanel(() => load()), list);
   load();
   return {
     refresh: load,
@@ -247,7 +252,7 @@ function learnPanel(onSaved) {
       field('Model for the look', model, 'The test requests always use the cheapest model.'),
       field('Looks per week, at most', perWeek, `At most ${v.draftsPerWeek} drafts are made a week, whatever this says.`),
       h('p.hint', `${last} This week: ${v.looksThisWeek} of ${s.perWeek} looks, ${v.draftsThisWeek} of ${v.draftsPerWeek} drafts.`),
-      h('p.hint', mark, ' A draft waits below until you press Install or Discard.'));
+      h('p.hint', mark));
   };
   api('/api/skills/learn').then(paintIt, (e) => fill(slot, errorBox(e)));
   return panel({ icon: 'sparkle', title: 'Skills from your own work', desc: 'Drafts of skills from what you corrected or kept in Work. You read each one; nothing is installed by itself.' }, slot);

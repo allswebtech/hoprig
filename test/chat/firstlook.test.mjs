@@ -1,4 +1,5 @@
-// A first chat keeps the composer's row short: Ultracode and Lead behind +, and the side panel's words in plain words.
+// The composer's row stays short: Ultracode and Lead show only while on (off, they are in the model menu's Effort step),
+// and the side panel's words in plain words.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -95,25 +96,26 @@ const chips = (first, v) => {
   return [hidden(c, 'chat-ultra'), hidden(c, 'chat-lead')];
 };
 
-test('a first chat: Ultracode and Lead are not in the chip row while both are off; later chats show them', () => {
-  assert.deepEqual(chips(false, claude), [false, false], 'a computer with three chats or more: both in the row');
-  assert.deepEqual(chips(true, claude), [true, true], 'a first look: both behind +');
-  assert.deepEqual(chips(true, { ...claude, lead: true }), [false, false], 'one that is on stays in view');
+test('Ultracode and Lead are in the chip row only while on, on a first look and later alike (off, they are in the model menu)', () => {
+  assert.deepEqual(chips(false, claude), [true, true], 'both off: not in the row');
+  assert.deepEqual(chips(true, claude), [true, true], 'a first look too');
+  assert.deepEqual(chips(false, { ...claude, lead: true }), [true, false], 'Lead on: its chip, so its state is in view');
+  assert.deepEqual(chips(true, { ...claude, ultracode: true }), [false, true], 'Ultracode on: its chip');
+  assert.deepEqual(chips(false, { ...claude, engine: { ...claude.engine, capabilities: {} }, ultracode: true }), [true, true], 'a tool without ultracode: never');
 });
 
-test('the + menu holds Ultracode and Lead on a first look, and the page counts the chats of this computer', () => {
+test('the + menu holds files and slash commands only: no Turn on lines, the model menu has the switches; the page counts the chats of this computer', () => {
   const s = web('composer.js');
-  assert.match(s, /tucked\(\) && !phone\(\) && caps\(v\).ultracode \? \[\{ value: 'ultra', label: 'Turn on Ultracode', sub: `Off now\. /);
-  assert.match(s, /tucked\(\) && !phone\(\) && canLead\(\) \? \[\{ value: 'lead', label: 'Turn on Lead model', sub: 'Off now: /);
-  assert.match(s, /else if \(pick === 'ultra'\) toggleUltra\(\);\n\s*else if \(pick === 'lead'\) toggleLead\(\);/);
+  assert.doesNotMatch(s, /Turn on Ultracode|Turn on Lead model|tucked/);
+  assert.match(s, /modelMenu\(v, \{ ultra: \(on\) => toggleUltra\(on\), lead: canLead\(\) \? \(on\) => toggleLead\(on\) : null \}\)/);
   assert.match(web('page.js'), /filter\(\(s\) => s\.kind === 'chat'\)\.length < 3;\n.*createComposer\(\{[^}]*firstLook \}\)/);
 });
 
-test('the side panel says where it works and that nothing changed since the last save point; Provider and Branch stay', () => {
+test('the side panel names its first section Environment (the owner\'s reference) and says nothing changed since the last save point; Provider and Branch stay', () => {
   const s = web('rail.js');
-  assert.match(s, /h\('span', 'Where it works'\)/);
+  assert.match(s, /h\('span', 'Environment'\)/);
   assert.match(s, /'No changes yet since the last save point\.'/);
-  assert.doesNotMatch(s, /h\('span', 'Environment'\)|Nothing changed since the last commit/);
+  assert.doesNotMatch(s, /Nothing changed since the last commit/);
   assert.match(s, /\['Provider', v\.profile\.label\]/);
   assert.match(s, /\['Branch', v\.branch\]/);
 });

@@ -511,6 +511,31 @@ test('ask_owner and every answer that is not taken: no act, one line that it is 
   }
 });
 
+test('HLOG-4 a call that failed: the row keeps its short reason, never a key or a body', async () => {
+  const KEY = `sk-ant-${'x'.repeat(24)}`;
+  const cases = [
+    ['the model turn ended (null) without an answer: ', /\(the call took longer than 60 s\)/],
+    [`API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"${KEY}"}}`, /\(the provider answered 429: it is at its limit\)/],
+    [`API Error: 529 {"error":{"type":"overloaded_error","message":"${KEY}"}}`, /\(the provider answered 529: it is overloaded\)/],
+    [`Invalid API key ${KEY} · Please run /login`, /\(the provider refused the sign-in\)/],
+    ['spawn claude ENOENT', /\(Claude Code could not start\)/],
+    [`something else ${KEY}`, /\(the call failed\)/],
+  ];
+  for (const [error, want] of cases) {
+    const r = rig({ m: model(new Error(error)), world: { sessions: [limited()] } });
+    await r.ticker.fn();
+    r.clock.t += SETTLE_MS;
+    await r.ticker.fn();
+    const row = lines().find((l) => l.by === 'decide' && /could not decide/.test(l.result || ''));
+    assert.ok(row, error);
+    assert.match(row.result, want, row.result);
+    assert.doesNotMatch(row.result, /sk-ant|\{|login/, row.result);
+    const kept = JSON.parse(fs.readFileSync(path.join(opDir, 'decisions.json'), 'utf8')).calls.at(-1);
+    assert.doesNotMatch(JSON.stringify(kept), /sk-ant|error_|message/, 'nothing of the body in the record');
+    assert.equal(kept.fault, want.source.replace(/^\\\(|\\\)$/g, '').replace(/\\/g, ''), 'the record keeps the same short reason');
+  }
+});
+
 test('budgets: past the calls of an hour no call is made and the item is his, with the budget named', async () => {
   const r = rig({ decide: { on: true, perHour: 1 }, m: model('stop-session\nThe note says so.'), world: { sessions: [quietB({ name: 'one' }), quietB({ name: 'two', folder: path.join(projects, 'alpha') })] } });
   await r.ticker.fn();
@@ -728,6 +753,32 @@ test('a nudge once per stretch without progress: the fixed sentence once, also w
   assert.equal(r.m.calls.length, 2, 'decided again as a new event');
   assert.doesNotMatch(r.m.calls[1].prompt.split('Steps offered:')[1].split('\n')[0], /nudge/, 'no nudge offered twice in one stretch');
   assert.equal(r.calls.filter((c) => c[0] === 'nudge').length, 1);
+});
+
+test('HLOG-2 a stuck chat or a session Hoprig did not start: no nudge is offered, since nothing can be typed there', async () => {
+  const { SESSION_NAME_RE } = await import('../../src/server/validate.mjs');
+  for (const s of [quietB({ name: 'chat:62a73e62', chatId: '62a73e62' }), quietB({ name: '26be5214', outside: true })]) {
+    const r = rig({ m: model('nudge-once\nIt waits for nothing.'), world: { sessions: [s] } });
+    await r.ticker.fn();
+    r.clock.t += SETTLE_MS;
+    await r.ticker.fn();
+    const it = (await r.call('GET', '/api/operator/attention')).items.find((i) => i.kind === 'stuck');
+    assert.ok(it, s.name);
+    assert.ok(!it.acts.some((a) => a.id === 'nudge'), `no nudge on ${s.name}: ${JSON.stringify(it.acts)}`);
+    assert.deepEqual(r.calls, [], s.name);
+    assert.equal(r.m.calls.length, 0, 'no step left: no call');
+    assert.ok(!lines().some((l) => /bad session name|no such session/.test(l.result || '')), s.name);
+    const why = lines().filter((l) => l.by === 'decide' && /cannot nudge/.test(l.result));
+    assert.equal(why.length, 1, `one row says why: ${JSON.stringify(lines())}`);
+    for (let i = 0; i < 3; i++) {
+      r.clock.t += 60_000;
+      await r.ticker.fn();
+    }
+    assert.equal(lines().filter((l) => /cannot nudge/.test(l.result || '')).length, 1, 'said once');
+  }
+  // A session of this computer's own is nudged as before, and its name passes the server's own check.
+  const ok = quietB();
+  assert.ok(SESSION_NAME_RE.test(ok.name));
 });
 
 test('two decisions on one subject that did not make it go away: Tia tried twice, it is his', async () => {
@@ -1031,6 +1082,31 @@ test('a mission\'s choice on: one call, a step of its own, a line by "decide" wi
   const v = r.f.decide.view();
   assert.equal(v.today.missions, 1, 'counted as a mission\'s decision, inside the day\'s decisions');
   assert.equal(v.today.calls, 1);
+});
+
+test('HLOG-1 a mission\'s choice with every provider at its limit: one row until a provider is free, then one call', async () => {
+  const r = rig({ decide: { on: true, missions: true }, m: model('wait\nIt can start again soon.') });
+  const lim = (until) => [{ name: 'plan-a', kind: 'subscription', limited: { until } }, { name: 'plan-b', kind: 'subscription', limited: { until: until + 3600_000 } }, { name: 'paid-x', kind: 'api' }];
+  const waits = (over = {}) => choice({ kind: 'mission-waits', to: null, at: ago(1), ...over });
+  // The engine asks again on each of its looks, and the limit's end it knows moves a little each time.
+  for (let i = 0; i < 10; i++) {
+    r.accounts.profiles = lim(r.clock.t + 30 * 60_000);
+    assert.equal((await r.f.decide.mission(waits())).ask, true);
+    r.clock.t += 5 * 60_000;
+  }
+  const rows = () => lines().filter((l) => l.by === 'decide');
+  assert.equal(rows().length, 1, JSON.stringify(rows().map((l) => l.result)));
+  assert.equal(r.m.calls.length, 0);
+  // The row says until when, in the words of the rest of the page (a clock time), with nothing nested.
+  assert.match(rows()[0].result, /until \d\d:\d\d UTC/);
+  assert.doesNotMatch(rows()[0].result, /\d{4}-\d\d-\d\dT|\(.*\(/);
+  // Another task is another thing: its own row.
+  await r.f.decide.mission(waits({ task: 'shop-2' }));
+  assert.equal(rows().length, 2);
+  // A provider is free again: decided once.
+  r.accounts.profiles = [{ name: 'plan-a', kind: 'subscription' }, { name: 'paid-x', kind: 'api' }];
+  await r.f.decide.mission(waits());
+  assert.equal(r.m.calls.length, 1);
 });
 
 test('a mission\'s choice: his limit rule acts first with no model; a task sent back twice is his with no call', async () => {

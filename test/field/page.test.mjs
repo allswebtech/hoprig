@@ -82,3 +82,37 @@ test('Field reports fold: after a choice the focus stays on the chosen radio, an
   assert.ok(box.contains(now), 'the radio of the new paint');
   box.remove();
 });
+
+test('SETTINGS-7: Save the address and Save the folder show Saved beside their field on the form now on the page', async () => {
+  answer = view({ settings: { ...view().settings, sendTo: '' }, choice: 'never' });
+  const [box] = fieldReports();
+  document.body.append(box);
+  await settle();
+  const press = (label) => all(box, (n) => n.tag === 'button' && texts(n).join('') === label)[0].listeners.click({ currentTarget: {} });
+  const markBeside = (keep) => {
+    const input = all(box, (n) => n.tag === 'input' && n.dataset && n.dataset.keep === keep)[0];
+    return input.parentNode.children.find((c) => c.className && c.className.split(' ').includes('saved-mark'));
+  };
+  answer = () => view({ settings: { ...view().settings, sendTo: 'https://reports.example.com/in' } });
+  press('Save the address');
+  await settle();
+  assert.equal(markBeside('addr').textContent, 'Saved', 'Saved beside the address of the new paint');
+  answer = () => view({ settings: { ...view().settings, copyDir: '/made/up/folder' } });
+  press('Save the folder');
+  await settle();
+  assert.equal(markBeside('copy').textContent, 'Saved', 'Saved beside the folder of the new paint');
+  box.remove();
+});
+
+test('TIA-27: while the question is open no choice is ticked, so "You have not chosen yet" is true', async () => {
+  answer = view({ settings: { ...view().settings, choice: null, choiceAt: null, choiceFor: null }, choice: 'never', question: true });
+  const [box] = fieldReports();
+  document.body.append(box);
+  await settle();
+  assert.match(texts(box).join(''), /You have not chosen yet, so nothing is sent\./);
+  const radios = all(box, (n) => n.tag === 'input' && n.attrs.type === 'radio');
+  assert.equal(radios.length, 3);
+  assert.ok(radios.every((r) => !('checked' in r.attrs) && !r.checked), 'no choice ticked before one is picked');
+  assert.equal(byClass(box, 'on').filter((n) => n.className.includes('radiocard')).length, 0, 'no card drawn as chosen');
+  box.remove();
+});

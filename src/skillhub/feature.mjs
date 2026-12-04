@@ -14,7 +14,8 @@
 //   POST /api/skillhub/check    { project? }                newer versions (network)
 //   POST /api/skillhub/update-review { name, project? }     the review of an update, with the diff
 //   POST /api/skillhub/remove   { name, project? }          POST /api/skillhub/undo { name, project? }
-//   GET  /api/skillhub/tools                    tools catalog skills need: installed / latest / command
+//   GET  /api/skillhub/tools?project=&fresh=1   tools catalog skills need: installed / latest / command, needed (a
+//                                               skill installed here uses it); from the last look, stale after an hour
 //   POST /api/skillhub/tools/<id>/update        start that command as a job (the page asked the owner first):
 //                                               answers at once { started, command }; one at a time
 //   GET  /api/skillhub/tools/job                that job: { id, bin, running, lines, ok, error } (error: why, in
@@ -27,6 +28,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { recentFolders, resolveRoots, within } from '../server/folders.mjs';
+import { detectProject } from './detect.mjs';
 import * as fitting from './fit.mjs';
 import * as hub from './hub.mjs';
 import { hubDir } from './store.mjs';
@@ -34,6 +36,7 @@ import * as hubs from './hubs.mjs';
 import { catalogTools, checkTool, failCause, updateTool } from './tools.mjs';
 
 const WEEK = 7 * 24 * 3600_000;
+const TOOL_LOOK_MS = 3600_000; // a look of the tools older than this is said to be stale
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const settingsFile = () => path.join(hubDir(), 'settings.json');
 
@@ -65,7 +68,8 @@ function forYou() {
   const suggestions = hub.loadCatalog().entries.filter((e) => e.scope === 'user').map((e) => ({
     id: e.id, name: e.skill, for: e.for, license: e.license,
     source: e.bundled ? 'bundled with Hoprig' : `${e.repo}/${e.path}@${e.commit.slice(0, 7)}`,
-    scope: 'user', why: ['useful in every project'], installed: have.has(e.skill), tool: e.tool ? e.tool.id : null,
+    // The same words as a project's suggestions of these skills (detect.mjs): one wording wherever they are offered.
+    scope: 'user', why: [e.bundled ? 'it comes with Hoprig and helps in every project' : 'useful in every project'], installed: have.has(e.skill), tool: e.tool ? e.tool.id : null,
     command: `hoprig skills add ${e.id} --user`,
   }));
   return { project: null, stacks: {}, artifacts: {}, repos: [], suggestions, ideas: [] };
@@ -92,6 +96,8 @@ export function skillhubFeature(sctx, opts = {}) {
   };
   let timer = null;
   let toolJob = null; // the one tool install at a time (Skills → Tools): its lines and how it ended
+  let toolLook = null; // { at, tools }: the last look of the tools (their --version, npm view, npm prefix -g)
+  const checkAll = () => Promise.all(catalogTools().map((t) => checkTool(t, opts.toolRun ? { run: opts.toolRun } : {})));
 
   let checking = false; // one check at a time: the hourly look starts no second one while a slow network holds the first
 
@@ -130,6 +136,37 @@ export function skillhubFeature(sctx, opts = {}) {
     return found;
   }
 
+  // The first-code fit (fit.mjs): projects whose choice is on get their fit once they first have code. `looking` holds
+  // the projects whose look runs now, so the page can say so; one look at a time.
+  let fitTimer = null;
+  const looking = new Set();
+  let fitRun = null;
+  const firstCodeFit = () => {
+    if (fitRun) return fitRun;
+    const fit = opts.fit || fitting.fitProject;
+    fitRun = fitting.firstCodeFits({ allowed, fit: async (o) => {
+      looking.add(o.dir);
+      try {
+        return await fit(o);
+      } finally {
+        looking.delete(o.dir);
+      }
+    } }).finally(() => {
+      fitRun = null;
+    });
+    return fitRun;
+  };
+  /** The lists, with `looking` (its look runs now) and `hasCode` (a look would find something to go by). */
+  const fitState = (lists) => {
+    let code = false;
+    try {
+      code = fitting.hasCode(detectProject(lists.project));
+    } catch {
+      /* not readable now */
+    }
+    return { ...lists, looking: looking.has(lists.project), hasCode: code };
+  };
+
   const routes = [
     ['GET', /^\/api\/skillhub$/, async (req, m, q) => {
       ownerOnly(req);
@@ -138,6 +175,7 @@ export function skillhubFeature(sctx, opts = {}) {
       return {
         user: hub.installed({}),
         home: os.homedir(), // shown as ~/… on the page
+        roots: roots(), // the folders a project may be in: the page's "Another folder…" refuses others before it asks
         project: project ? hub.installed({ project }, { allowed }) : null,
         projects: recentFolders([], roots(), 20).map((f) => ({ path: f.path, short: f.short, name: f.name })),
         settings: s,
@@ -199,9 +237,18 @@ export function skillhubFeature(sctx, opts = {}) {
       hub.undo(nameOf(b.name), scopeOpts(b), { allowed });
       return { ok: true };
     }],
-    ['GET', /^\/api\/skillhub\/tools$/, async (req) => {
+    ['GET', /^\/api\/skillhub\/tools$/, async (req, m, q) => {
       ownerOnly(req);
-      return { tools: await Promise.all(catalogTools().map((t) => checkTool(t, opts.toolRun ? { run: opts.toolRun } : {}))) };
+      const project = projectOf(q.get('project'));
+      // The last npm look answers at once (it took seconds each time the fold opened); one older than an hour says
+      // so (stale), and the page asks again with fresh=1 to fill in the newest version.
+      const now = (opts.now || Date.now)();
+      if (q.get('fresh') === '1' || !toolLook) toolLook = { at: now, tools: await checkAll() };
+      const have = new Set([...hub.installed({}).skills, ...(project ? hub.installed({ project }, { allowed }).skills : [])].map((s) => s.name));
+      return {
+        tools: toolLook.tools.map((t) => ({ ...t, needed: (catalogTools().find((c) => c.id === t.id)?.skills || []).some((n) => have.has(n)) })),
+        at: toolLook.at, stale: now - toolLook.at > TOOL_LOOK_MS,
+      };
     }],
     ['POST', /^\/api\/skillhub\/tools\/([a-z0-9-]+)\/update$/, async (req, m) => {
       ownerOnly(req);
@@ -219,13 +266,19 @@ export function skillhubFeature(sctx, opts = {}) {
         throw e;
       }
       // npm takes a minute or more: the page follows the job (GET …/tools/job) instead of waiting on this answer.
+      // npm's lines name its log under the home folder: the page shows the home as ~.
+      const home = os.homedir();
       const onLine = (l) => {
-        j.lines.push(String(l));
+        j.lines.push(String(l).split(home + path.sep).join('~/'));
         if (j.lines.length > 60) j.lines.splice(0, j.lines.length - 60);
       };
+      const ended = (patch) => {
+        Object.assign(j, { running: false, ...patch });
+        toolLook = null; // installed or not, the next list looks again
+      };
       updateTool(checked, { onLine, ...(opts.toolStream ? { run: opts.toolStream } : {}) }).then(
-        (r) => Object.assign(j, { running: false, ok: r.ok, error: r.ok ? null : failCause(j.lines, r.code) }),
-        (e) => Object.assign(j, { running: false, ok: false, error: e.message }));
+        (r) => ended({ ok: r.ok, error: r.ok ? null : failCause(j.lines, r.code, t.bin) }),
+        (e) => ended({ ok: false, error: `${t.bin} was not installed: ${e.message}` }));
       return { started: true, command: checked.commandText };
     }],
     ['GET', /^\/api\/skillhub\/tools\/job$/, async (req) => {
@@ -247,7 +300,7 @@ export function skillhubFeature(sctx, opts = {}) {
       ownerOnly(req);
       const project = projectOf(q.get('project'));
       if (!project) throw fail(400, 'name a project');
-      return fitting.fitLists(project, { allowed });
+      return fitState(fitting.fitLists(project, { allowed }));
     }],
     ['POST', /^\/api\/skillhub\/fit\/choice$/, async (req) => {
       ownerOnly(req);
@@ -257,17 +310,30 @@ export function skillhubFeature(sctx, opts = {}) {
       if (typeof b.fit !== 'boolean') throw fail(400, 'fit is true or false');
       const at = hub.installed({ project }, { allowed }).root; // inside the dashboard's folders, or refused
       fitting.setFitChoice(at, b.fit);
-      return fitting.fitLists(at, { allowed });
+      // Turned on for a project that has code: its first-code look runs now, not at the next hourly look (the page said
+      // "Hoprig looks once the project has code" over a project with code, and nothing looked for up to an hour).
+      if (b.fit) firstCodeFit().catch(() => {});
+      return fitState(fitting.fitLists(at, { allowed }));
     }],
   ];
 
-  // The first-code fit (fit.mjs): projects whose choice is on get their fit once they first have code.
-  let fitTimer = null;
-  const firstCodeFit = () => fitting.firstCodeFits({ allowed, ...(opts.fit ? { fit: opts.fit } : {}) });
+
+  // A project outside the dashboard's folders is refused (store.mjs scopeOf); the refusal names the folders it may use,
+  // the home as ~ (it said only "outside", and the page's Try again could only fail again).
+  const OUTSIDE = 'that folder is outside the folders this dashboard may use';
+  const shown = (p) => (p === os.homedir() || p.startsWith(os.homedir() + path.sep) ? `~${p.slice(os.homedir().length)}` : p);
+  const named = routes.map(([m, re, fn]) => [m, re, async (...a) => {
+    try {
+      return await fn(...a);
+    } catch (e) {
+      if (e && e.status === 403 && e.message === OUTSIDE) throw fail(403, `${OUTSIDE}: ${roots().map(shown).join(', ')}`);
+      throw e;
+    }
+  }]);
 
   return {
     name: 'skillhub',
-    routes,
+    routes: named,
     weeklyCheck,
     firstCodeFit,
     start() {

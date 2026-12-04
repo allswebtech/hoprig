@@ -138,18 +138,20 @@ const gitIdentityNow = () => Promise.all(['user.name', 'user.email'].map((k) => 
 /**
  * The name and e-mail a project's own commits are made with: git's (any config it reads), else --git-name and
  * --git-email, else Hoprig's settings (config.json gitIdentity), else asked in a terminal. Given to git with -c for
- * that command only (identityArgs): nothing global is ever set. → { who } (null: git's own), or { error }.
+ * that command only (identityArgs): nothing of git's is ever set. → { who (null: git's own), keep (git knows none:
+ * keepIdentity keeps them) }, or { error }.
  */
 export async function commitIdentity(o, ui, cfg = {}) {
   const who = await gitIdentityNow();
-  if (who[0] && who[1] && o['git-name'] === undefined && o['git-email'] === undefined) return { who: null };
+  const gitKnows = Boolean(who[0] && who[1]);
+  if (gitKnows && o['git-name'] === undefined && o['git-email'] === undefined) return { who: null };
   const saved = cfg.gitIdentity || {};
   let name = plainOne(o['git-name']) || who[0] || plainOne(saved.name);
   let email = plainEmail(o['git-email']) || who[1] || plainEmail(saved.email);
   if (o['git-name'] !== undefined && !plainOne(o['git-name'])) return { error: '--git-name needs a name on one line' };
   if (o['git-email'] !== undefined && !plainEmail(o['git-email'])) return { error: '--git-email needs an e-mail address such as you@example.com' };
   if ((!name || !email) && ui.interactive && !ui.yes) {
-    ui.out('  git needs a name and an e-mail for the first commit of this project. They are used for this project only.');
+    ui.out('  git needs a name and an e-mail for the first commit of this project. Hoprig keeps them for your next new projects; git itself is not changed.');
     if (!name) name = plainOne(await ui.ask('  Your name for commits: '));
     if (!email) email = plainEmail(await ui.ask('  Your e-mail for commits: '));
   }
@@ -158,7 +160,23 @@ export async function commitIdentity(o, ui, cfg = {}) {
       + `    ${NEW_USAGE.split(' [')[0].replace('usage: ', '')} --git-name "Your Name" --git-email you@example.com\n`
       + 'or set them once for every project:\n    git config --global user.name "Your Name"\n    git config --global user.email "you@example.com"' };
   }
-  return { who: { name, email } };
+  return { who: { name, email }, keep: !gitKnows };
+}
+
+/**
+ * Where git knows no name and e-mail, the ones given for this project (flags, the page's fields, a terminal's answer)
+ * are kept in Hoprig's settings (gitIdentity), so the next new project does not ask again. git itself is not changed.
+ */
+function keepIdentity(ui, id, cfg) {
+  if (!id.keep) return;
+  const saved = cfg.gitIdentity || {};
+  if (saved.name === id.who.name && saved.email === id.who.email) return;
+  try {
+    saveConfig({ gitIdentity: { name: id.who.name, email: id.who.email } });
+    ui.note('Hoprig keeps this name and e-mail for the first commit of your next new project, so it does not ask again.');
+  } catch {
+    /* settings that cannot be written: the next project asks again */
+  }
 }
 
 /**
@@ -241,6 +259,7 @@ export async function projectNew(args, { ui, run = stream, brief = undefined, st
   const init = await initRepo(root, `Start ${name}`, undefined, { root }, id.who);
   if (!init.ok) return fail(ui, `git could not make the first commit: ${init.error}. ${half}`);
   if (id.who) identityNote(ui, root, id.who);
+  if (id.who) keepIdentity(ui, id, cfg);
   ui.line('ok', `created ${root} (${t.from} template), first commit made`);
   await useHooks(root);
   report(ui, linkMemories(root, (await readManifest(root)).manifest.memories, { ref }));
@@ -316,6 +335,7 @@ export async function projectAdd(args, { ui, run = stream }) {
   const init = await initRepo(dir, `Start ${repoName}`, undefined, { root }, id.who);
   if (!init.ok) return fail(ui, `git could not make the first commit: ${init.error}`);
   if (id.who) identityNote(ui, dir, id.who);
+  if (id.who) keepIdentity(ui, id, cfgAdd);
   ui.line('ok', `created ${dir}`);
   const url = await publish(ui, dir, repoName, o, run);
   const { manifest } = await readManifest(root);

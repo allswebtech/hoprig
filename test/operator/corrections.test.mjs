@@ -186,14 +186,23 @@ test('only his page reads, forgets or writes them: another computer and Tia are 
   }
   const f = feature('page', ON);
   assert.equal((await route(f, 'GET', '/api/operator/corrections')({ url: '/api/operator/corrections' })).total, 1);
+  // TIA-17: none of his corrections is about a skill: nothing is written, and the words say so. (The file an earlier
+  // test wrote goes first: here no skill record was ever kept.)
+  fs.rmSync(path.join(stateDir(), 'operator', 'evidence.jsonl'), { force: true });
+  const none = await route(f, 'POST', '/api/operator/corrections/evidence')({ url: '/x' });
+  assert.equal(none.said, 'Nothing to write: none of your corrections is about a skill, and the improvement loop improves skills only.');
+  assert.equal(none.lines, 0);
+  assert.equal(fs.existsSync(path.join(stateDir(), 'operator', 'evidence.jsonl')), false, 'no empty file');
+  assert.equal(c.correctionCounts(Date.now()).skills, 0, 'the page can keep the button off');
+  c.noteCorrection(ON, { kind: 'undo', about: { skill: 'cart' } }, Date.now());
   const ev = await route(f, 'POST', '/api/operator/corrections/evidence')({ url: '/x' });
   assert.equal(ev.file, path.join('operator', 'evidence.jsonl'), 'it says where, inside the state folder');
-  assert.match(ev.said, /written as evidence for the improvement loop, into /);
+  assert.match(ev.said, /^1 correction of skills is written as evidence for the improvement loop, into /);
   assert.ok(ev.said.includes(path.join(stateDir(), 'operator', 'evidence.jsonl')) || ev.said.includes('~/'), ev.said);
-  assert.match(ev.said, /left out: the loop improves skills only\. The improvement loop is not started: you start it yourself\./);
+  assert.match(ev.said, /1 about rules, decisions or roles is left out: the loop improves skills only\. The improvement loop is not started: you start it yourself\./);
   assert.doesNotMatch(ev.said, /Hoprig's state folder/, 'a place he can find, not a word for it');
-  assert.equal(c.correctionCounts(Date.now()).evidence, null, 'no line of skills was written: nothing to name');
-  assert.match((await route(f, 'POST', '/api/operator/corrections/forget')({ url: '/x' })).said, /1 correction is forgotten/);
+  assert.equal(c.correctionCounts(Date.now()).skills, 1);
+  assert.match((await route(f, 'POST', '/api/operator/corrections/forget')({ url: '/x' })).said, /2 corrections are forgotten/);
   assert.equal(c.listCorrections().length, 0);
   f.close();
 });

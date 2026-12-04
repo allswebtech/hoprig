@@ -95,6 +95,9 @@ export function prepared(item, board = {}, { now = Date.now(), nudged = () => fa
     }
     case 'stuck': {
       if (typeof tg.session !== 'string') return [];
+      // A nudge and a stop go to a session by its name on this computer: a chat (its card is "chat:<id>") and a session
+      // Hoprig did not start have none the server takes, so neither step is offered there (decider.mjs says why).
+      if (session && (session.chatId || session.outside)) return [];
       const out = [];
       if (!nudged(tg.session, item.since)) out.push({ id: 'nudge' });
       if (has(item, 'stop')) out.push({ id: 'stop' });

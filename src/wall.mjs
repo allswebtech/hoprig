@@ -2706,7 +2706,7 @@ const heldReason = (id, part = '', whole = '') => ({ kind: COARSE[id] || id, why
 export const WALL_TITLE = Object.freeze({
   admin: 'Administrator rights',
   release: 'Publishing or a release',
-  pr: 'A pull request',
+  pr: 'A pull or merge request',
   'api-write': 'A direct call to GitHub or GitLab',
   push: 'A push to the main branch or a tag',
   'push-prune': 'A push that deletes branches',
@@ -2723,19 +2723,19 @@ export const WALL_TITLE = Object.freeze({
 
 // What the card and the terminal say: why this is his, in plain words.
 export const WALL_REASON = Object.freeze({
-  admin: 'This asks for administrator rights, which stay yours even with Hands-off on.',
-  release: 'This would publish or release, or change what is already published, which stays yours even with Hands-off on.',
-  pr: 'This would open or merge a pull request, which stays yours even with Hands-off on.',
+  admin: 'This asks for administrator rights, which stay yours.',
+  release: 'This would publish or release, or change what is already published, which stays yours.',
+  pr: 'This would open or merge a pull request, which stays yours.',
   'api-write': 'This calls GitHub or GitLab directly in a way that can change something there, and Hoprig cannot tell what it would change, so it is left to you.',
-  push: 'This would move a default branch or a tag, which stays yours even with Hands-off on.',
-  'push-prune': 'This would delete remote branches, by name or with a pruning push, which stays yours even with Hands-off on.',
+  push: 'This would move a default branch or a tag, which stays yours.',
+  'push-prune': 'This would delete remote branches, by name or with a pruning push, which stays yours.',
   'push-elsewhere': 'Hoprig cannot tell where this push would go: the line changes folder or points git at another repository before it, or a variable names where it goes. So it is left to you.',
   'push-nodefault': 'Hoprig cannot tell which branch is the default of this repository, so it holds every push here. Run `git remote set-head origin -a` once so it can tell; then a push to a branch that is not the default goes through.',
-  merge: 'This would merge or rebase into the default branch, which stays yours even with Hands-off on.',
+  merge: 'This would merge or rebase into the default branch, which stays yours.',
   'merge-elsewhere': 'The line changes folder, or points git at another repository, before this merge, so Hoprig cannot tell which project it would land on, and it is left to you.',
-  'delete outside': 'This would delete outside the session\'s own folder, which stays yours even with Hands-off on.',
-  deploy: 'This runs a deploy, release or publish script, which stays yours even with Hands-off on.',
-  project: 'This creates or changes the project\'s own project.json, which you approve, so it stays yours even with Hands-off on.',
-  settings: 'This reads or changes the rules Hoprig runs the session under, which stays yours even with Hands-off on.',
+  'delete outside': 'This would delete outside the session\'s own folder, which stays yours.',
+  deploy: 'This runs a deploy, release or publish script, which stays yours.',
+  project: 'This creates or changes the project\'s own project.json, which you approve, so it stays yours.',
+  settings: 'This reads or changes the rules Hoprig runs the session under, which stays yours.',
   unreadable: 'Hoprig could not read this command with certainty, so it is left to you.',
 });

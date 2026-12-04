@@ -38,6 +38,14 @@ export function useLoginLink(token, { now = Date.now() } = {}) {
 }
 
 /**
+ * End the open link made with id `id` (a page that showed it made a new one in its place). The store is shared with
+ * `hoprig link`, so only that one id ends; an id that is not open is no fault.
+ */
+export function cancelLoginLink(id) {
+  if (typeof id === 'string' && /^[0-9a-f]{12}$/.test(id)) links.cancel(id);
+}
+
+/**
  * The QR code of `text` as rows of '1' (dark) and '0', for the page to draw. Null when the QR package is missing
  * (the page then shows the link only).
  */

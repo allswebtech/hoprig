@@ -41,7 +41,7 @@ test('the held card says what, as a part of a longer command, why it is his and 
     'A push to the main branch or a tag',
     'The session wants to run this, as part of a longer command:',
     'git push origin main',
-    'This would move a default branch or a tag, which stays yours even with Hands-off on.',
+    'This would move a default branch or a tag, which stays yours.',
     'Allow runs it this once.',
     'Do not allow: it does not run, and the session stops and waits for your message.',
     'Held by Hoprig before it ran',
@@ -132,10 +132,10 @@ test('a line with more than one held act lists every one on the card; one Allow 
     'This command does 2 things that are yours:',
     'A push to the main branch or a tag',
     'git push origin main',
-    'This would move a default branch or a tag, which stays yours even with Hands-off on.',
+    'This would move a default branch or a tag, which stays yours.',
     'Publishing or a release',
     'npm publish --access public',
-    'This would publish or release, or change what is already published, which stays yours even with Hands-off on.',
+    'This would publish or release, or change what is already published, which stays yours.',
     'Allow runs the whole command once, including everything listed here.',
     'Do not allow: it does not run, and the session stops and waits for your message.',
     'Held by Hoprig before it ran',
@@ -242,4 +242,23 @@ test('every place a switch is turned on shows the sheet once, and Settings can r
   assert.match(chat, /import \{[^}]*openConsentSheet[^}]*\} from '\.\.\/handsoff\.js'/, 'the chat imports the sheet');
   assert.equal((chat.match(/if \(on === true\) openConsentSheet\(\)/g) || []).length, 2, 'the chat menu and the chat bar each open it only on turn-on');
   assert.match(fs.readFileSync(path.join(WEB, 'style.css'), 'utf8'), /\.ho-consent-acts/, 'the acts list is styled');
+});
+
+test('HANDSOFF-8: the first-time sheet names six plain groups; every wall kind is under one, the full list a tap away', async () => {
+  const { OWNER_GROUPS } = await import('../../web/handsoff.js');
+  assert.equal(OWNER_GROUPS.length, 6);
+  const kinds = OWNER_GROUPS.flatMap((g) => g.kinds);
+  assert.deepEqual([...kinds].sort(), [...Object.values(WALL_TITLE)].sort(), 'every card title under exactly one group');
+  for (const g of OWNER_GROUPS) assert.ok(g.title && g.plain, `${g.title} has a plain line`);
+  const body = consentSheetBody(() => {});
+  const lists = body.flatMap((n) => tagged(n, 'ul')).filter((u) => /ho-consent-acts/.test(u.className));
+  assert.equal(lists[0].children.length, 6, 'the sheet shows the six groups');
+  const fold = body.flatMap((n) => tagged(n, 'details'))[0];
+  assert.ok(fold, 'the full list is in a fold');
+  for (const a of OWNER_ACTS) assert.ok(texts(fold).includes(a.title), `the fold names ${a.title}`);
+});
+
+test('HANDSOFF-9: the card, the sheet and the docs say "a pull or merge request"', () => {
+  assert.equal(WALL_TITLE.pr, 'A pull or merge request');
+  assert.ok(OWNER_ACTS.some((a) => a.title === 'A pull or merge request'));
 });

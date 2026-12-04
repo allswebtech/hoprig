@@ -168,7 +168,7 @@ async function endToEnd(t, kind) {
     ws.on('open', resolve);
     ws.on('error', reject);
   });
-  await until('launcher output on the socket', () => screen.includes('FAKE-LAUNCH profile=work args=[]'));
+  await until('launcher output on the socket', () => screen.includes('FAKE-LAUNCH profile=work args=["--permission-mode","manual"]'));
   assert.match(screen, /\x1b\[38;2;255;100;0m/, 'truecolor reaches the browser unchanged');
   assert.ok(screen.includes('╭─╮') && screen.includes('🙂') && screen.includes('漢字'), 'UTF-8 intact');
 

@@ -43,6 +43,8 @@ test('each change a token may make has its plain words; anything else is not log
   assert.equal(said('POST', '/api/code/delete'), 'The main computer office-pc deleted a file or folder in the code editor');
   assert.equal(said('POST', '/api/code/git/discard'), 'The main computer office-pc discarded changes in the code editor');
   assert.equal(said('POST', '/api/code/git/commit'), 'The main computer office-pc made a git commit in the code editor');
+  // merge-abort audit line: the editor's Stop the merge is said as the other git changes are.
+  assert.equal(said('POST', '/api/code/git/merge-abort'), 'The main computer office-pc stopped a merge in the code editor');
   for (const p of ['/api/code/create', '/api/code/rename']) assert.match(said('POST', p), /in the code editor$/);
   // Reads, other routes and odd paths: nothing.
   for (const [m, p] of [['GET', '/api/addons'], ['GET', '/api/addons/public-link/job'], ['GET', '/api/public-link'], ['GET', '/api/public-link/job'], ['POST', '/api/public-link/temporary/x'], ['GET', '/api/pcsetup/recipe'], ['POST', '/api/workspace/git/signin/cancel'],

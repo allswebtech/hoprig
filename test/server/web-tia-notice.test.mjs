@@ -47,7 +47,7 @@ test('a coded notice draws its two buttons; a plain one stays a line', () => {
   assert.equal(typeof tia.noticeView, 'function');
   const v = tia.noticeView({ kind: 'notice', code: 'paid-no-cap', text: 'Tia runs on a provider billed by use.', use: { name: 'max', label: 'Claude Max' } }, { resend: () => {} });
   const btns = all(v).filter((e) => e.tag === 'button' || e.tag === 'a');
-  assert.deepEqual(btns.map(text), ['Use Claude Max (included in your plan)', 'Set a daily limit for paid use']);
+  assert.deepEqual(btns.map(text), ['Use Claude Max from now on (included in your plan)', 'Set a daily limit for paid use']);
   assert.equal(btns[1].attrs.href, '#/settings/tia?show=tia-daily-cap');
   // No subscription to offer: only the limit.
   const only = tia.noticeView({ kind: 'notice', code: 'paid-no-cap', text: 'x' }, { resend: () => {} });

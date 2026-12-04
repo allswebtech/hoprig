@@ -47,6 +47,16 @@ export function figures(hl) {
   return out;
 }
 
+/**
+ * What a check's fix is to the person who types it: a command for a terminal, or a sentence to read ("Restart the
+ * computer when it suits you."). The coding tool's sign-in on another computer is its one command there.
+ */
+export function typedFix(c) {
+  if (c.action === 'claude-login') return { command: 'claude auth login' };
+  const f = String(c.fix || '').trim();
+  return /^[A-Z][^]*\.$/.test(f) ? { sentence: f } : { command: f };
+}
+
 /** What a Fix's confirmation says: whether it needs administrator rights there, and the commands it runs. */
 export function fixText(c, computer) {
   const runs = c.commands && c.commands.length ? c.commands.join(' · ') : c.fix || 'the setup of that part';
@@ -62,8 +72,11 @@ export function firstBox(lines) {
   return h('div.cp-first', h('p.hint', 'What it printed as it started, shown this once: copy a first password now. Hoprig keeps none of it.'), h('pre.output', lines.join('\n')));
 }
 
-/** The words for a computer that did not answer: since when, or never. */
-export const notReached = (label, seenAt) => (seenAt ? `${label} was not reached since ${new Date(seenAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} (${ago(seenAt)}).` : `${label} was never reached from here.`);
+/**
+ * The words for a computer that does not answer: its time is when its health was last read here (hub.mjs health), not
+ * when it last answered (its sessions may have answered since), so the sentence says which time it is.
+ */
+export const notReached = (label, seenAt) => `${label} does not answer now. ${seenAt ? `Its health was last read here on ${new Date(seenAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} (${ago(seenAt)}).` : 'Its health was never read here.'}`;
 
 /**
  * The red box and the line under the reason when another computer's health could not be read ({ state, seenAt } of
@@ -75,7 +88,8 @@ export function unreachedWords(r, label) {
     return { head: `${label}: ${MACHINE_STATE.unauthorised}.`, hint: 'Nothing here is shown as fine while it does not let this dashboard in. Do what the line above says, then press Refresh.', way: wayLink({ code: 'computer-not-allowed' }) };
   }
   return {
-    head: notReached(label, r.seenAt),
+    // A computer that answered (a new host key, a Hoprig too old) is named by its state, as the Computers list names it.
+    head: r.state && r.state !== 'offline' && MACHINE_STATE[r.state] ? `${label}: ${MACHINE_STATE[r.state]}.` : notReached(label, r.seenAt),
     hint: r.state === 'hostkey'
       ? 'Nothing is sent to it until you choose: Advanced → Its host key shows both prints and lets you keep the new one.'
       : !r.state || r.state === 'offline'
@@ -103,6 +117,8 @@ export function healthSection(ctx) {
   const gwBox = h('div');
   // The answer to the last press stays while the list under it is drawn again.
   const msg = h('div', { role: 'status' });
+  // Restart the dashboard's answer, under its button: the gateways part (where msg is) is not always drawn.
+  const restartMsg = h('div', { role: 'status' });
   const refresh = btn('secondary small', { icon: 'refresh', label: 'Refresh', onclick: () => load() });
   // Shown once that computer said it runs as a background service: only then can it restart itself.
   const restart = btn('secondary small hidden', { icon: 'power', label: 'Restart the dashboard', onclick: () => restartDashboard() });
@@ -132,11 +148,30 @@ export function healthSection(ctx) {
     if (!(await confirmSheet({ title: `Restart the dashboard of ${where}?`, text: restartWords(st, where), ok: 'Restart the dashboard' }))) return;
     try {
       const r = await api('/api/health/restart', { confirm: computerName });
-      if (r && r.restarting) fill(msg, okBox(`The dashboard of ${where} is restarting. Reload this page in a few seconds.`));
-      else fill(msg, errorBox((r && r.why) || 'The dashboard could not restart itself.'));
+      if (!(r && r.restarting)) return fill(restartMsg, errorBox((r && r.why) || 'The dashboard could not restart itself.'));
+      fill(restartMsg, okBox(`The dashboard of ${where} is restarting. This page reads it again once it answers.`));
+      if (await answersAgain()) {
+        await load();
+        fill(restartMsg, okBox(`${where} is back.`));
+      }
     } catch (e) {
-      fill(msg, errorBox(e.status === 404 ? `The ${APP_NAME} on ${where} is too old to restart from here. Update it there.` : e));
+      fill(restartMsg, errorBox(e.status === 404 ? `The ${APP_NAME} on ${where} is too old to restart from here. Update it there.` : e));
     }
+  }
+
+  // After a restart: asked quietly every few seconds, for up to 5 minutes, until that computer answers again. Its
+  // dashboard stops a moment after its answer, so the first question waits for that.
+  async function answersAgain() {
+    for (let i = 0; i < 100; i++) {
+      await new Promise((res) => setTimeout(res, 3000));
+      try {
+        const r = name ? await api(`~/api/machines/${name}/health`) : { reached: !!(await api('~/api/health')) };
+        if (r && r.reached) return true;
+      } catch {
+        /* not up yet */
+      }
+    }
+    return false;
   }
 
   // What a check that is not fine offers: a press where the page does it, else its line (and for a line that needs
@@ -147,7 +182,9 @@ export function healthSection(ctx) {
     const signIn = c.action === 'claude-login' ? claudeLoginButton(() => load()) : null;
     if (signIn) return signIn;
     if (!c.fix) return null;
-    if (!c.admin) return h('div.cp-fixline', h('span.hint', `Type this in a terminal on ${ctx.label()}:`), cmdLine(c.fix));
+    const t = typedFix(c);
+    if (t.sentence) return h('div.cp-fixline', h('span.hint', t.sentence));
+    if (!c.admin) return h('div.cp-fixline', h('span.hint', `Type this in a terminal on ${ctx.label()}:`), cmdLine(t.command));
     return h('div.cp-fixline',
       h('span.hint', `${ADMIN_WHY} ${line ? 'Open a terminal with this line, then press Enter there:' : `Open a terminal on ${ctx.label()} and type this line:`}`),
       cmdLine(c.fix),
@@ -227,8 +264,10 @@ export function healthSection(ctx) {
     } catch (e) {
       return fill(gwBox, groupHead('Gateways'), errorBox(e.status === 404 ? `The ${APP_NAME} on ${ctx.label()} is too old to show its gateways here. Update it there.` : e.message));
     }
-    const press = async (title, text, path, body, done) => {
-      if (!(await confirmSheet({ title, text, ok: title.replace(/\?$/, '') }))) return;
+    // `ask: false`: it goes at once (Start, as on the gateway's own page: web/gatewayacts.js startIt); the computer's
+    // name is still sent as confirm.
+    const press = async (title, text, path, body, done, { ask = true } = {}) => {
+      if (ask && !(await confirmSheet({ title, text, ok: title.replace(/\?$/, '') }))) return;
       fill(msg, busy('Working on it…'));
       try {
         const r = await api(path, { ...body, confirm: d.computer });
@@ -260,6 +299,8 @@ export function healthSection(ctx) {
     const state = [g.running ? 'Running' : g.installed ? 'Not running' : 'Not installed', g.port ? `port ${g.port}` : null, svc.made ? `runs as a service${svc.active === false ? ' (stopped)' : ''}` : null].filter(Boolean).join(' · ');
     const acts = h(g.manage ? 'div.cp-gwacts.many' : 'div.cp-gwacts');
     // Which copy runs, and what is wrong with it, in plain words (the add-on's own status: copy, note, problem).
+    // Start goes at once, so what happens to what it prints is said on the card before it is pressed.
+    const logLine = g.installed && !g.running ? (g.marksFirst ? 'What it prints first is shown here once, and its first password is kept out of its log.' : `What it prints goes to its log on ${d.computer} as it prints it, in a file only your user there can read.`) : null;
     const copyLine = g.copy === 'own' ? `Its copy is in ${APP_NAME}'s own folder.` : g.copy === 'global' ? `It runs from the copy installed with npm on ${d.computer}. It stays in use until you press Install or Update here, which put a copy in ${APP_NAME}'s own folder and use that one instead; the copy installed with npm is left as it was.` : null;
     // Install and Update are the add-on's own jobs (/api/addons/<id>/<action>): the lines show as they come.
     const addonJob = async (action, title, text, ok) => {
@@ -290,21 +331,21 @@ export function healthSection(ctx) {
     if (g.installed) {
       add(acts, g.running
         ? btn('small secondary', { icon: 'stop', label: 'Stop', onclick: () => press(`Stop ${g.title} on ${d.computer}?`, svc.made ? 'It is stopped now; its service starts it again after a restart.' : 'Sessions that use it stop working until it runs again.', `/api/gatewayhost/${g.id}/stop`, {}, (r) => okBox(said(r, `${g.title} stopped.`))) })
-        : btn('small primary', { icon: 'play', label: 'Start', onclick: () => press(`Start ${g.title} on ${d.computer}?`, `On port ${g.port}. Hoprig asks it to listen on ${d.computer} only (127.0.0.1); a gateway of your own that does not read HOST or --host decides that itself.${g.marksFirst ? ' What it prints first is shown here once, and its first password is kept out of its log.' : ` What it prints goes to its log on ${d.computer} as it prints it, in a file only your user there can read.`}`, `/api/gatewayhost/${g.id}/start`, {}, (r) => okBox(said(r, `${g.title} runs.`))) }));
+        : btn('small primary', { icon: 'play', label: 'Start', onclick: () => press(`Start ${g.title} on ${d.computer}`, null, `/api/gatewayhost/${g.id}/start`, {}, (r) => okBox(said(r, `${g.title} runs.`)), { ask: false }) }));
       if (svc.kind === 'systemd' || svc.kind === 'launchd') add(acts, btn('small secondary', { icon: 'restore', label: svc.made ? 'Remove the service' : 'Run as a service', onclick: () => service(g, d, msg) }));
       if (g.running) add(acts, btn('small ghost', { icon: 'external', label: 'Open its page', onclick: () => openPage(g, msg) }));
       if (g.firstWaiting) add(acts, btn('small secondary', { icon: 'key', label: 'Show what it printed first', onclick: () => press(`Show what ${g.title} printed first on ${d.computer}?`, 'It is shown this once, then Hoprig forgets it.', `/api/gatewayhost/${g.id}/first`, {}, () => null) }));
       if (g.manage && g.copy === 'global') add(acts, btn('small secondary', { icon: 'download', label: 'Install here', onclick: () => addonJob('install', `Install ${g.title} in ${APP_NAME}'s own folder on ${d.computer}?`, `${g.title} is installed with npm in ${APP_NAME}'s own folder there. The copy that is installed on ${d.computer} now keeps running until you restart ${g.title}. Its lines show here as they come.`, `Install on ${d.computer}`) }));
       if (g.manage) manageActs(g, d, msg, acts, press, addonJob);
     }
-    return h('div.row.static.cp-gwrow', h('span.row-icon', icon('swap')), h('span.row-main', h('span.row-title', g.title), h('span.row-sub', state), g.installed && copyLine ? h('span.row-sub', copyLine) : null, g.note ? h('span.row-sub', g.note) : null, g.restart ? h('span.row-sub', g.restart) : null, g.problem ? h('span.row-sub', g.problem) : null, svc.sentence && g.installed ? h('span.row-sub', svc.sentence) : null, g.listens && g.installed ? h('span.row-sub', g.listens) : null), acts);
+    return h('div.row.static.cp-gwrow', h('span.row-icon', icon('swap')), h('span.row-main', h('span.row-title', g.title), h('span.row-sub', state), g.installed && copyLine ? h('span.row-sub', copyLine) : null, g.note ? h('span.row-sub', g.note) : null, g.restart ? h('span.row-sub', g.restart) : null, g.problem ? h('span.row-sub', g.problem) : null, svc.sentence && g.installed ? h('span.row-sub', svc.sentence) : null, g.listens && g.installed ? h('span.row-sub', g.listens) : null, logLine ? h('span.row-sub', logLine) : null), acts);
   }
 
   /** Restart, Log, Update, Remove and the first password of the gateway Hoprig manages itself (gatewayhost.mjs). */
   function manageActs(g, d, msg, acts, press, addonJob) {
     add(acts, btn('small secondary', { icon: 'refresh', label: 'Restart', onclick: () => press(`Restart ${g.title} on ${d.computer}?`, 'It is stopped and started again, for a setting you changed in its own page. Sessions that use it wait a moment.', `/api/gatewayhost/${g.id}/restart`, {}, (r) => okBox(said(r, `${g.title} restarted.`))) }));
     add(acts, btn('small secondary', { icon: 'text', label: 'Log', onclick: () => showLog(g, msg) }));
-    add(acts, btn('small secondary', { icon: 'download', label: 'Update', onclick: () => addonJob('update', `Update ${g.title} on ${d.computer}?`, `${g.copy === 'global' ? `${g.title} runs from a copy installed with npm there. The newest version is put into ${APP_NAME}'s own folder and started in its place if it runs; the npm copy is left as it was.` : `${g.title} is updated to the newest version with npm there, and started again if it runs.`} Its lines show here as they come.`, `Update on ${d.computer}`) }));
+    add(acts, btn('small secondary', { icon: 'download', label: 'Update', onclick: () => addonJob('update', `Update ${g.title} on ${d.computer}?`, `${g.copy === 'global' ? `${g.title} runs from a copy installed with npm there. The version this ${APP_NAME} was tested with is put into ${APP_NAME}'s own folder and started in its place if it runs; the npm copy is left as it was.` : `${g.title} is updated to the version this ${APP_NAME} was tested with, and started again if it runs.`} A copy at that version or newer is left as it is. Its lines show here as they come.`, `Update on ${d.computer}`) }));
     add(acts, btn('small secondary', { icon: 'key', label: 'Password', onclick: () => passwordSheet(g, d, msg) }));
     // Remove is the add-on's own job (/api/addons/<id>/remove), like Install and Update: its lines, with what was kept, show as they come.
     add(acts, btn('small ghost', { icon: 'trash', label: 'Remove', onclick: () => addonJob('remove', `Remove ${g.title} from ${d.computer}?`, `It is stopped and its copy in ${APP_NAME}'s own folder is taken away. Its data (your providers and keys) and the provider ${g.title} made are kept, so a later Set up finds them.`, `Remove from ${d.computer}`) }));
@@ -401,5 +442,5 @@ export function healthSection(ctx) {
   }
 
   load();
-  return h('div.cp-health', h('div.savebar.start', refresh, restart), top, gwBox);
+  return h('div.cp-health', h('div.savebar.start', refresh, restart), restartMsg, top, gwBox);
 }

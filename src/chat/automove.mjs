@@ -21,6 +21,7 @@ import { compactFirst } from '../router/rules.mjs';
 import { RULE_WORDS } from '../router/moves.mjs';
 import { cancelAsks } from './asks.mjs';
 import { AUTH_TEXT, LIMIT_TEXT } from './hear.mjs';
+import { noteChat } from '../movelog.mjs';
 
 const RECHECK_MS = 30_000; // background work still runs at the limit: look again this often
 const TRIES = 3; // a move that could not continue is tried again by the look this often per change of the marks
@@ -245,6 +246,11 @@ function owe(c, work, to, why, o) {
   return false;
 }
 
+// The cause of a move in the record of moves' closed words (movelog.mjs CAUSES), from moveDue's why.
+const CAUSE_OF = { limit: 'limit', auth: 'signin', signout: 'signin', signin: 'signin', order: 'auto', wall: 'auto', billed: 'auto' };
+/** One record of a move of chat `c` or of its cut turn carried on (from = to); the sentence by its name, never its text. */
+const noteMoved = (c, from, to, cause, carried) => noteChat({ chat: c.id, from, to, cause, carried, sentence: carried ? 'continue' : null });
+
 // Send the continue prompt; a failure makes the move owed. → true when it went.
 async function sendOn(c, text, work, to, o) {
   let r;
@@ -462,6 +468,8 @@ export function noteAnswer(c, ev, o = {}) {
       line = `Answered by ${o.label(who)}${paid}${m ? `: ${o.label(m)} ${refusedReason(limited, m)}` : ''}.`;
     }
     else return false; // the first answer seen: nothing changed
+    // The provider this line moved the chat to: the look that ends the old process next says nothing again (one line per move).
+    c.saidMove = /^Moved to /.test(line) ? who : null;
     c.push({ kind: 'notice', level: 'info', text: withCompact(line, pend && pend.compact) });
     c.emit?.('record');
     return true;
@@ -599,13 +607,17 @@ export async function carryOn(c, ev, o = {}) {
       c.push({ kind: 'notice', level: 'info', text: `${o.label(c.autoAs)} is free again: carried on.` });
       c.lastAnswer = c.autoAs; // its own line is this one: the answer is not said again
       c.emit?.('record');
-      return await sendOn(c, promptOf(as.prompt, lost, shells), { as: c.autoAs, lost, shells }, c.autoAs, o);
+      const went = await sendOn(c, promptOf(as.prompt, lost, shells), { as: c.autoAs, lost, shells }, c.autoAs, o);
+      if (went) noteMoved(c, c.autoAs, c.autoAs, 'limit', true);
+      return went;
     }
     if (c.owed && !due) {
       // Owed work, and the provider it ran on is usable again (or the start picks one): it only goes on.
       hold();
       const owed = { ...c.owed, lost: merge(c.owed.lost, kept(c, 'lost')), shells: merge(c.owed.shells, kept(c, 'shells')) };
-      const went = await sendOn(c, promptOf(as.prompt, owed.lost, owed.shells), owed, c.profile === o.auto ? nextProfile(o.auto) || owed.as : c.profile, o);
+      const target = c.profile === o.auto ? nextProfile(o.auto) || owed.as : c.profile;
+      const went = await sendOn(c, promptOf(as.prompt, owed.lost, owed.shells), owed, target, o);
+      if (went) noteMoved(c, owed.as || target, target, 'limit', true);
       if (went) for (const q of owed.queue || []) await (o.resend ? o.resend(c, q) : o.send(c, q.text));
       return went;
     }
@@ -617,6 +629,7 @@ export async function carryOn(c, ev, o = {}) {
       c.push({ kind: 'notice', level: 'info', text: `${o.label(c.profile)} is free again. Carrying on.` });
       c.emit?.('record');
       await o.send(c, as.prompt);
+      noteMoved(c, c.profile, c.profile, 'limit', true);
       return true;
     }
     const to = due ? due.to || null : nextProfile(c.profile);
@@ -643,6 +656,7 @@ export async function carryOn(c, ev, o = {}) {
     // Auto leaves the account its process ran as (moveDue), else the one the router marked last among the order's.
     const from = on ? due.from : auto ? usableOrder().filter((n) => limited[n]).sort((a, b) => limited[b].at - limited[a].at)[0] : c.profile;
     const reason = on ? due.reason || WHY[due.why] : refusedReason(limited, from, c.limit && c.limit.error === 'auth');
+    const cause = on ? CAUSE_OF[due.why] || 'limit' : (from && limited[from] && limited[from].reason === 'auth') || (c.limit && c.limit.error === 'auth') ? 'signin' : 'limit';
     const wall = on && (due.why === 'wall' || due.why === 'billed'); // a move at a reply end (R1 or R2): the old one still serves
     const again = on && due.why === 'signin'; // the same provider, signed in again: the process starts again, nothing moves
     const againLine = again ? `${o.label(to)} was signed in again: this chat starts again with the new sign-in.` : '';
@@ -668,6 +682,9 @@ export async function carryOn(c, ev, o = {}) {
     if (on && auto) c.autoTo = to; // …and goes where this line says, while that one is usable (run.mjs, launch.mjs)
     if (!owes) {
       // At rest, nothing owed (a look saw the provider out): the idle process ends, no prompt; the next message goes on there.
+      // The reply already went to `to` and its line said so (noteAnswer): the process ends, and nothing is said twice.
+      const told = auto && !again && !compactLine && c.saidMove === to && c.lastAnswer === to;
+      c.saidMove = null;
       if (auto || again) {
         c.stop({ now: true });
         if (auto) c.lastAnswer = to;
@@ -677,8 +694,9 @@ export async function carryOn(c, ev, o = {}) {
         c.carried = { from: was };
         c.emit?.('state');
       }
-      c.push({ kind: 'notice', level: 'info', text: withCompact(againLine || `The next reply goes to ${o.label(to)}: ${leftWords(o, from, reason, due && due.why)}.`, compactLine) });
+      if (!told) c.push({ kind: 'notice', level: 'info', text: withCompact(againLine || `The next reply goes to ${o.label(to)}: ${leftWords(o, from, reason, due && due.why)}.`, compactLine) });
       c.emit?.('record');
+      if (!again) noteMoved(c, from || null, to, cause, false); // a new sign-in at rest only ends the process: no move
       return true;
     }
     // An Auto chat whose provider refused without a new mark (a limit the router does not mark) would be moved on and
@@ -741,6 +759,7 @@ export async function carryOn(c, ev, o = {}) {
     c.backTried = null;
     if (lost.length || shells.length) c.push({ kind: 'notice', level: 'info', text: killedLine(lost, o.label(took), on ? HEAD[due.why] : HEAD.limit, shells, again ? SHELLS[0] : undefined) });
     const went = await sendOn(c, promptOf(as.prompt, lost, shells, again ? HEAD.signin : on && (due.why === 'order' || wall) ? HEAD.order : HEAD.limit, again ? SHELLS[1] : undefined), { as: from, lost, shells, queue: carry }, took, o);
+    noteMoved(c, again ? to : from || null, took, cause, went);
     if (went) for (const q of carry) await (o.resend ? o.resend(c, q) : o.send(c, q.text));
     return went;
   } catch {
@@ -803,6 +822,7 @@ export function backTo(c, o = {}) {
             return false;
           }
         }
+        noteMoved(c, c.autoAs, first, 'auto', !!(ends && ends.lost.length));
         c.autoAs = null;
         c.backWait = null;
         c.backTried = { to: first, at: Date.now() }; // its first turn there tells whether this was a swing (carryOn)
@@ -833,7 +853,9 @@ export function backTo(c, o = {}) {
       }
     }
     c.backWait = null;
+    const left = c.profile;
     c.setProfile(from, o.label(from), { quiet: true, end: !!ends });
+    noteMoved(c, left, from, 'auto', !!(ends && ends.lost.length));
     c.carried = null;
     c.backTried = { to: from, at: Date.now() };
     c.push({ kind: 'notice', level: 'info', text: `Back on ${o.label(from)}: it is free again.` });

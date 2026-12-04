@@ -64,7 +64,7 @@ test('a computer set up before: the dry run names only database/mysql and change
   fs.writeFileSync(path.join(pg, 'dump.sql'), 'mine\n');
   const before = snapshot();
   const dry = await workspaceSetup({ dryRun: true });
-  assert.deepEqual(dry.did, [{ path: path.join('~', 'Workspace', 'database', 'mysql'), what: 'database/mysql' }]);
+  assert.deepEqual(dry.did, [{ path: path.join('~', 'Workspace', 'database', 'mysql'), what: 'Local MySQL or MariaDB data and dumps.' }]);
   assert.ok(dry.left.some((l) => l.path === path.join('~', 'Workspace', 'database', 'postgresql') && l.why === 'already there'));
   assert.deepEqual(snapshot(), before, 'a dry run changes nothing');
   const r = await workspaceSetup();

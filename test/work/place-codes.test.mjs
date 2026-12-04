@@ -22,5 +22,5 @@ test('a Work place in a project that is not there: work-place-gone', () => {
 });
 
 test('Work in the AI brain while there is none: no-workspace', () => {
-  assert.throws(() => resolvePlace({}, { workspace: ws, projects }), (e) => e.status === 409 && codeOf(e) === 'no-workspace' && /Set one up on the AI brain page, or choose "A project" under Work → Tasks → Work settings \(at the foot\)\.$/.test(e.message) && !/Workspace → Set up|keep Work in a project/.test(e.message));
+  assert.throws(() => resolvePlace({}, { workspace: ws, projects }), (e) => e.status === 409 && codeOf(e) === 'no-workspace' && /^There is no AI brain in the workspace yet, so Work has no place for its list\. Set one up on the AI brain page, or choose "A project" in Work settings\.$/.test(e.message) && !/Workspace → Set up|keep Work in a project/.test(e.message));
 });

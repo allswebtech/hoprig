@@ -182,10 +182,12 @@ test('the Operator use case: the switches in the panel\'s order, what each needs
   assert.ok(order.every((at, i) => at > -1 && (i === 0 || at > order[i - 1])), `the panel's order: ${order}`);
   const said = ['**Tia acts by herself** is the main switch', '- **Tia decides**:', '- **Tia looks into what nobody can explain**:', '- **Tia keeps your corrections**:', '- Last come her seven rules'].map((w) => page.indexOf(w));
   assert.ok(said.every((at, i) => at > -1 && (i === 0 || at > said[i - 1])), `the page's order: ${said}`);
-  // Tia OFF is drawn only while she may act; turning the main switch on asks first.
+  // Tia OFF is drawn only while she may act and is on in Settings → Tia; turning the main switch on asks first, with
+  // what the panel knows (while she is off in Settings the question says to turn her on there).
   assert.match(read('web/operator-tia.js'), /const off = v\.acts \? h\('button\.btn\.danger\.op-off'/);
-  assert.match(read('web/operator-tia.js'), /if \(on && !\(await confirm\(\)\)\)/);
-  assert.match(page, /Turning it on asks you to confirm first\. .*While it is on, the button \*\*Tia OFF\*\* stands at the top of this part and stops her at once\./);
+  assert.match(read('web/operator-tia.js'), /h\('div\.op-tia-head', h\('h2\.op-h', 'What Tia does by herself'\), v\.tia === false \? null : off\)/);
+  assert.match(read('web/operator-tia.js'), /if \(on && !\(await confirm\(v\)\)\)/);
+  assert.match(page, /Turning it on asks you to confirm first\. .*While it is on and Tia is on in Settings → Tia, the button \*\*Tia OFF\*\* stands at the top of this part and stops her at once\./);
   // Five rules, and the guide that lists them.
   const { RULES } = await import('../src/operator/rules.mjs');
   assert.equal(RULES.length, 7);
@@ -489,7 +491,7 @@ test('money, the stop and Auto mode: a rule and Tia decides spend on a paid prov
   assert.match(op, /Money has one exception: at her level \*\*Hands off\*\* the limit rule may move a session onto a provider billed by use, but only within the daily limit for paid use \(Settings → Tia\), and each move counts \$0\.50 against it, as her own move does\. With no limit set, or the limit used up, the move is yours: the item says so in one line, with the button \*\*Set a daily limit for paid use\*\*\. Your own tap on \*\*Continue on the next provider\*\* is not counted\./);
   assert.match(op, /Its provider is chosen as a decision's is \(above, \*\*Which model\*\*: one billed by use only at "Hands off", only when every provider you allowed Tia is one, and only within the daily limit for paid use\)\. Such a look holds \$0\.50 of the limit before it starts, its budget is at most what is left of the limit, and what it reported it cost is counted there; its own limits below hold it too\./);
   assert.doesNotMatch(op, /end the session, only where your note for the project asks for it/);
-  assert.match(op, /\| stuck \| nudge it once with one fixed sentence Hoprig holds; end the session, offered only where you ticked \*\*Tia may end a stuck session in this project\*\* \(see \*\*Your note\*\* below\) \|/);
+  assert.match(op, /\| stuck \| nudge it once with one fixed sentence Hoprig holds; end the session, offered only where you ticked \*\*Tia may end a stuck session in this project\*\* \(see \*\*Your note\*\* below\)\. Neither is offered for a chat or a session Hoprig did not start/);
   assert.doesNotMatch(op, /no check of Hoprig reads your words/);
   assert.match(op, /Below it is the tick \*\*Tia may end a stuck session in this project\*\* \(off at first, and off after an update for every project, also one with a note\): only with it on is "end the session" offered for that project's stuck sessions, and then she is told to pick it only when your note says to stop such a session\. Off, she never ends one there, whatever the note says\./);
   assert.match(op, /one billed by use only at "Hands off" and within the daily limit for paid use, which holds \$0\.50 before the call and then counts what the call reported it cost\. Auto mode counts as billed by use here when its order holds a provider billed by use, and the reason on the item names it; with an order of subscriptions only, it counts as free of charge\./);
@@ -505,4 +507,11 @@ test('the sleep page says trying again after a server error is on at first, boun
   const page = flat(read(SLEEP));
   assert.match(page, /\*\*Try again after a server error\*\* \(on at first\):.*three times, then stop and say so in Needs you\./);
   assert.doesNotMatch(page, /server error\*\* \(off at first\)/);
+});
+
+test('LBL-50: the Tia use case names Settings → New sessions for the voice typing language, where the panel is', () => {
+  const tell = flat(read('site/content/use-cases/tell-the-assistant.md'));
+  assert.ok(tell.includes('The language is under **Settings → New sessions**. The App\'s message box has the same microphone.'), tell.slice(0, 200));
+  assert.ok(!tell.includes('The language is under **Settings → Appearance**'), 'the old place');
+  assert.match(read('web/sessiondefaults.js'), /voicePanel\(\)/, 'the panel is on New sessions');
 });

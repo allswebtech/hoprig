@@ -15,7 +15,7 @@ import { engineOwns } from '../mission/seam.mjs';
 import { record } from './record.mjs';
 import { recentMoves } from '../movelog.mjs';
 import { ranBefore } from '../runs.mjs';
-import { clock, span } from './detect/util.mjs';
+import { clock, providerName, span } from './detect/util.mjs';
 import { TYPING, hold, paidTyping } from './money.mjs';
 
 const HOUR = 3600_000;
@@ -361,12 +361,15 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
       const { session, from, to } = a.move;
       const l = await fresh();
       const s = (l.board.sessions || []).find((x) => x.name === session);
-      if (!s || s.state === 'ended') throw fail(409, `session ${session} ended: there is nothing to move back`);
-      if (s.provider !== to) throw fail(409, `session ${session} is no longer on ${to}: it was moved since, so Undo would not put it back`);
-      const p = ((await accounts())?.profiles || []).find((x) => x.name === from);
+      // The providers by the names the page shows (their labels), in whole sentences: the page shows this as it is (TIAACTS-5).
+      const profiles = (await accounts())?.profiles || [];
+      const named = (n) => providerName(n, profiles.find((x) => x.name === n)?.label);
+      if (!s || s.state === 'ended') throw fail(409, `Session ${session} ended: there is nothing to move back.`);
+      if (s.provider !== to) throw fail(409, `Session ${session} is no longer on ${named(to)}: it was moved since, so Undo would not put it back.`);
+      const p = profiles.find((x) => x.name === from);
       if (!p) throw fail(409, `${from} is no longer a provider on this computer`);
       // In words that need no time zone: how long it still is, not a clock time in UTC.
-      if (p.limited && !(Number.isFinite(p.limited.until) && p.limited.until <= now())) throw fail(409, `the old provider ${from} is still at its limit${Number.isFinite(p.limited.until) ? ` for about ${span(p.limited.until - now())} more` : ''}: Undo can move the session back after that`);
+      if (p.limited && !(Number.isFinite(p.limited.until) && p.limited.until <= now())) throw fail(409, Number.isFinite(p.limited.until) ? `${named(from)} is still at its limit for about ${span(p.limited.until - now())}: Undo can move the session back after that.` : `${named(from)} is still at its limit: Undo can move the session back once it is free again.`);
       try {
         await move(session, from);
       } catch (e) {
@@ -375,8 +378,8 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
       }
       a.undone = now();
       data.moves.push({ session, from: to, to: from, at: now() });
-      line.add({ at: iso(now()), item: a.item, kind: 'limit', subject: a.subject, act: 'undo', ok: true, result: `Undo: moved back to ${from}` });
-      return { ok: true, said: `${a.subject}: moved back to ${from}`, rule: a.rule };
+      line.add({ at: iso(now()), item: a.item, kind: 'limit', subject: a.subject, act: 'undo', ok: true, result: `Undo: moved back to ${named(from)}` });
+      return { ok: true, said: `${a.subject}: moved back to ${named(from)}`, rule: a.rule };
     } finally {
       if (data) rec.write(data);
       rec.unlock();

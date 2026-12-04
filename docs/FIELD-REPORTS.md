@@ -74,7 +74,7 @@ The bundled `hoprig` skill asks a coding session that got past a failed Hoprig c
 plain lines: `hoprig field way-round --failed "<what failed>" --worked "<what worked>"`. A command that works right after
 the same kind of work failed (within the hour) also prints one line at its end that names this command; it says nothing
 when nothing failed before. They become a draft of the skill
-`ways-round` in Skills → Learned. They are checked by patterns: an absolute path (`/x/y`, `\x\y`, `C:\`, `D:/`, `~/`,
+`hoprig-fixes` in Skills → Learned (a brain that holds the older `ways-round` keeps adding to that one). They are checked by patterns: an absolute path (`/x/y`, `\x\y`, `C:\`, `D:/`, `~/`,
 `file:///x`, also with look-alike slashes such as `∕` and with letters of any script such as `/données/x`; two
 backslash escapes such as `\r\n` are text, not a path), a key,
 an e-mail address, `user@host` (also with a full-width `＠`), this computer's name and look-alike letters are refused.

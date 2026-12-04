@@ -17,6 +17,9 @@ test('typed start words are split at spaces, a quoted part stays one word, and t
 
 test('the status words of each state are plain', () => {
   assert.deepEqual(stateWords({ state: 'starting' }), { head: 'Starting…', tone: 'busy', line: 'First start can take a minute.' });
+  // PREVIEW-10: a website that starts says the seconds so far (the state's own count)
+  assert.deepEqual(stateWords({ state: 'starting', seconds: 18 }), { head: 'Starting…', tone: 'busy', line: '18 s so far. First start can take a minute.' });
+  assert.equal(stateWords({ state: 'starting', seconds: 0 }).line, 'First start can take a minute.');
   assert.equal(stateWords({ state: 'running', address: 'http://x/' }).head, 'Ready');
   assert.equal(stateWords({ state: 'running', address: 'http://x/' }).line, '');
   assert.match(stateWords({ state: 'running', address: null }).line, /not on the computer that runs the site.*You can still Check it\.$/);

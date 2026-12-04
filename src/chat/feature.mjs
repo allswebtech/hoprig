@@ -40,6 +40,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { handsOffOffered, hoprigVersion } from '../handsoff.mjs';
 import { chatSwitch } from './handsoff.mjs';
+import { syncHandsOffMark } from '../server/handsoff.mjs';
 import { getAutoSwitch } from '../autoswitch.mjs';
 import { autoMove } from '../router/back.mjs';
 import { rememberFolderProvider } from '../defaultprovider.mjs';
@@ -47,7 +48,7 @@ import { stateDir, tilde } from '../paths.mjs';
 import { archivedSessions } from './archived.mjs';
 import { chatShells } from './chatshells.mjs';
 import { cleanOthers, ticksOf } from '../models/others.mjs';
-import { deleteRoutes } from './deletes.mjs';
+import { deleteRoutes, folderRefusal } from './deletes.mjs';
 import { listProfiles, publicProfile, readProfile } from '../profiles.mjs';
 import { removeSettingsLeftovers } from '../runs.mjs';
 import { isSessionId } from '../sessions.mjs';
@@ -63,9 +64,11 @@ import { askRisky } from '../assistant/askrisk.mjs';
 import { readTurns } from './turns.mjs';
 import { gitBranch, readAttachments } from './files.mjs';
 import { folderMemory } from './folders.mjs';
+import { HELPERS_NEED_LEAD, cleanHelpers, noteHelpers, sweepRoutes } from '../models/helpers.mjs';
 import { handoffRoutes, terminals } from './handoff.mjs';
 import { liveRoutes, stateOf } from './live.mjs';
-import { RESTART_GAP_MS, carryAll, noteWorking, restartWay } from './restart.mjs';
+import { RESTART_GAP_MS, carryAll, markRestartCut, noteWorking, restartWay } from './restart.mjs';
+import { noteChat } from '../movelog.mjs';
 import { carryOn, backTo, clearWait, lookOn, moveDue, noteAnswer, noteExit, resumeWait, signinFirst, wakeIfFree, withEnded, workWords } from './automove.mjs';
 import { limitMark, tokenRenewed } from './providerlimit.mjs';
 import { readTitles } from '../titles.mjs';
@@ -75,6 +78,7 @@ import { assertHerToolBound } from '../codetools/start.mjs';
 import { chatTool, chatToolList, choicesOf, conversationIdOk, modeFor, modelOk, modelRefusal, providerOk, serves, toolOffWords } from './tools.mjs';
 import { replaceFile } from '../replacefile.mjs';
 import { keepChat } from '../work/use.mjs';
+import { instructionFile } from './instructions.mjs'; // the Instructions row of the page's panel
 
 const OPEN_MAX = 50;
 const WAIT_MAX_S = 25; // below the relay's 30 s idle limit, so a chat of another computer can wait too
@@ -120,6 +124,7 @@ export function chatFeature(ctx, o = {}) {
   };
   const chats = new Map();
   let partsConfig = null; // "Use other providers": the lead's one tool at its start (src/models/partdoor.mjs)
+  let startMore = null; // what other parts add to a chat's start (src/models/lead.mjs startArgs)
   let handedOf = null; // and the parts a lead handed to other providers (for who did what)
   const shut = new Map(); // the chats closed since the start (the last 100): id → { cwd, conversationId, title, tool, terminal? }
   const shells = chatShells({ file: () => path.join(path.dirname(file()), 'chat-shells.json') });
@@ -239,7 +244,7 @@ export function chatFeature(ctx, o = {}) {
     const engineOpts = paid ? { ...(o.engineOpts || {}), maxBudgetUsd: partBudget(rec.maxBudgetUsd, () => c) } : o.engineOpts;
     // Its process ended (hear.mjs exited, run.mjs stop): its budget hold is settled, so what it cost counts, no more.
     const ended = paid ? { processEnded: ({ cut = false } = {}) => settleChat(c, { cut }) } : {};
-    const c = new Chat({ ...rec, ...ended, handsOffConfig: () => cfg(), allowBypass: () => bypassAllowed(cfg(), asRoot), allEverything: () => allAllowed(cfg(), asRoot), titles: () => cfg().sessionTitles !== false, turnsDir: path.join(path.dirname(file()), 'chat-turns'), command: o.command, resolveEnv: o.resolveEnv, spawnImpl: o.spawnImpl, engineOpts, idleMs: o.idleMs, stopGraceMs: o.stopGraceMs, owedMs: o.owedMs , partsConfig: (x) => (partsConfig ? partsConfig(x) : null) });
+    const c = new Chat({ ...rec, ...ended, handsOffConfig: () => cfg(), allowBypass: () => bypassAllowed(cfg(), asRoot), allEverything: () => allAllowed(cfg(), asRoot), titles: () => cfg().sessionTitles !== false, turnsDir: path.join(path.dirname(file()), 'chat-turns'), command: o.command, resolveEnv: o.resolveEnv, spawnImpl: o.spawnImpl, engineOpts, idleMs: o.idleMs, stopGraceMs: o.stopGraceMs, owedMs: o.owedMs , partsConfig: (x) => (partsConfig ? partsConfig(x) : null), startMore: (x) => (startMore ? startMore(x) : null) });
     // Tia's, or one that came back as hers, never holds Allow everything (its saved mode, a dashboard that started again).
     if (c.permissionMode === ALL && (c.byTia || c.hers || c.restoredMark)) c.permissionMode = BYPASS;
     c.setMaxListeners(200); // one per page that waits for news
@@ -255,6 +260,7 @@ export function chatFeature(ctx, o = {}) {
     c.on('turn', (ev) => {
       limitMark(c, ev, { auto: AUTO.name, poke: () => ctx.poke?.() });
       noteAnswer(c, ev, carryOpts); // who really answered, said once per change (a provider billed by use too)
+      noteHelpers(c); // helpers on another provider that left it: one line per change (models/helpers.mjs)
       carryOn(c, ev, { ...carryOpts, replyEnd: true }); // the owner's "Keep working at a limit"; at this reply's end also R1, the move before the wall (automove.mjs moveDue)
       if (!c.busy() && !c.queue.length) backTo(c, carryOpts); // idle at a turn's end (also one a background task started): back on the first provider when free
     });
@@ -331,8 +337,12 @@ export function chatFeature(ctx, o = {}) {
     if (carry.length) setTimeout(() => carryAll(carry, carryOpts, o.restartGapMs ?? RESTART_GAP_MS, () => closing), 0).unref?.();
   }
   // A line said at the start: after the conversation's read (a long one is read later, and its read starts the page over).
+  // The restart's line, once the conversation is read: what the restart cut is said as its, not as a Stop (restart.mjs restartCut).
   function sayRead(c, text) {
-    const say = () => c.push({ kind: 'notice', level: 'info', text });
+    const say = () => {
+      markRestartCut(c);
+      c.push({ kind: 'notice', level: 'info', text });
+    };
     if (c.loading) c.loading.then(say, say);
     else say();
   }
@@ -484,7 +494,7 @@ export function chatFeature(ctx, o = {}) {
   }
   /** What the page shows beside the chat's state. */
   // backWait is null, not absent, when nothing waits: the page merges each state into the one before.
-  const about = (c) => ({ cwd: c.cwd, short: tilde(c.cwd), conversationId: c.conversationId, branch: gitBranch(c.cwd), profile: profileView(c.profile), ...(c.profile === AUTO.name && c.autoAs ? { autoAs: profileView(c.autoAs).label } : {}), backWait: c.backWait && c.busy() ? { name: c.profile === AUTO.name ? AUTO.name : c.backWait, label: profileView(c.backWait).label, work: workWords(c) } : null, choices: choices(c), toolOff: toolOff(c) });
+  const about = (c) => ({ cwd: c.cwd, short: tilde(c.cwd), conversationId: c.conversationId, branch: gitBranch(c.cwd), profile: profileView(c.profile), ...(c.profile === AUTO.name && c.autoAs ? { autoAs: profileView(c.autoAs).label } : {}), backWait: c.backWait && c.busy() ? { name: c.profile === AUTO.name ? AUTO.name : c.backWait, label: profileView(c.backWait).label, work: workWords(c) } : null, choices: choices(c), toolOff: toolOff(c), instructions: instructionFile(c.cwd, c.engine.id) });
   /** The terminal that runs the chat's conversation, as the page names it ({ name }), or null. */
   const terminalView = async (c) => (c.session && c.busy() ? null : await terminalOf(c.conversationId, c.engine.id).then((t) => (t ? { name: t.name } : null)));
   async function view(c, { from, epoch }) {
@@ -576,14 +586,40 @@ export function chatFeature(ctx, o = {}) {
   function leadOf({ tool, last, profile, chose, owners }, b, d) {
     const kept = (k, chosen, fallback) => (chosen !== undefined ? chosen : k in last ? last[k] : fallback);
     const lead = tool === 'claude' && (owners ? kept('lead', b.lead ?? undefined, d.lead === true) : b.lead) === true;
-    if (!lead) return { lead, others: [] };
+    // "Helpers run on" (src/models/helpers.mjs) is Lead's: chosen without it, refused; the folder's last or Settings' value
+    // that cannot stand (a provider removed, a sign-in) is left out, and the chat's helpers stay on its own provider.
+    if (!lead) {
+      if (b.helpers !== undefined && b.helpers !== null) throw bad(HELPERS_NEED_LEAD);
+      return { lead, others: [] };
+    }
     const given = b.others !== undefined && b.others !== null;
+    let others;
     try {
       const ticks = given ? (!chose && Array.isArray(b.others) ? b.others.filter((n) => n !== profile) : b.others) : owners ? ticksOf(d.others).filter((n) => n !== profile && serves(n, 'claude')) : [];
-      return { lead, others: cleanOthers(ticks, profile) };
+      others = cleanOthers(ticks, profile);
     } catch (e) {
       throw bad(e.message);
     }
+    let helpers = null;
+    // Chosen: given with this start, or the folder's earlier choice (its memory holds helpers only when chosen there).
+    // Settings' value is not a choice of the folder's, so it is not kept for the folder (folders.mjs remember).
+    let helpersChosen = false;
+    if (b.helpers !== undefined) {
+      try {
+        helpers = cleanHelpers(b.helpers, profile);
+      } catch (e) {
+        throw bad(e.message);
+      }
+      helpersChosen = true;
+    } else if (owners) {
+      helpersChosen = 'helpers' in last;
+      try {
+        helpers = cleanHelpers(helpersChosen ? last.helpers : d.helpers, profile);
+      } catch {
+        helpers = null;
+      }
+    }
+    return { lead, others, ...(helpers ? { helpers } : {}), ...(helpersChosen ? { helpersChosen } : {}) };
   }
 
   // run: what only a caller inside the dashboard gives, never the route's body. maxBudgetUsd: the coding tool's own
@@ -593,7 +629,7 @@ export function chatFeature(ctx, o = {}) {
     if (held) throw heldError(held);
     load();
     const dir = insideRoots(v.absPath(b.dir), roots());
-    if (!dir) throw bad('choose a folder inside the allowed roots');
+    if (!dir) throw bad(folderRefusal(b.dir));
     const owners = b.defaults !== true;
     const { tool, last, profile, chose } = await startBase(dir, b, owners);
     // A chat she started on Codex or OpenCode gets no hook (its OKs are answered by the chat, not held by her level),
@@ -636,7 +672,7 @@ export function chatFeature(ctx, o = {}) {
     if (permissionMode === ALL && b.permissionMode !== ALL && !(run.page === true && !hers && b.byTia !== true && allAllowed(cfg(), asRoot))) permissionMode = bypassAllowed(cfg(), asRoot) ? BYPASS : null;
     // Never from the folder's last chat: the chip costs thousands of tokens in every request, so a new chat has it on only when chosen.
     const ultracode = b.ultracode === true;
-    const { lead, others } = leadOf({ tool, last, profile, chose, owners }, b, d);
+    const { lead, others, helpers, helpersChosen } = leadOf({ tool, last, profile, chose, owners }, b, d);
     let id = crypto.randomUUID();
     let conversationId = null;
     if (b.sessionId !== undefined && b.sessionId !== null) {
@@ -675,11 +711,12 @@ export function chatFeature(ctx, o = {}) {
       model: model && modelOk(tool, model, ch) ? model : null, effort: ch.efforts.includes(effort) ? effort : null,
       // A chat on an existing conversation is never hers, whoever asks: its history holds the owner's own instructions
       // (or her own earlier ones, which the safe side treats the same), so its OKs stay his.
-      permissionMode: ch.modes.includes(permissionMode) ? modeFor(tool, permissionMode) : null, ultracode, ...(lead ? { lead } : {}), ...(others.length ? { others } : {}), byTia: b.byTia === true && !conversationId,
+      permissionMode: ch.modes.includes(permissionMode) ? modeFor(tool, permissionMode) : null, ultracode, ...(lead ? { lead } : {}), ...(others.length ? { others } : {}), ...(helpers ? { helpers } : {}), ...(helpersChosen ? { helpersChosen: true } : {}), byTia: b.byTia === true && !conversationId,
       // `hers`: opened through her door (the route above) or for a start of hers (Work's Do it, Plan with AI from her
       // door): marked and signed in as hers, whoever answers its OKs.
       ...(hers ? { hers: true } : {}),
       ...(title ? { title, named: true } : {}), ...(withs.length ? { withs } : {}),
+      ...(run.page === true && !hers && b.byTia !== true ? { owner: true } : {}), // started on his own page: the quiet skill line (skillhub/chatline.mjs)
     });
     if (wt && wt.why) c.push({ kind: 'notice', level: 'warning', text: wt.why });
     else if (wt) c.push({ kind: 'notice', level: 'info', text: `This chat works on its own copy of the project, on the branch ${wt.branch}. Its changes stay there until you merge them.${wt.note ? ` ${wt.note}` : ''}` });
@@ -733,7 +770,7 @@ export function chatFeature(ctx, o = {}) {
     ['GET', /^\/api\/chats\/lead$/, async (req, m, q) => {
       load();
       const dir = insideRoots(v.absPath(q.get('dir')), roots());
-      if (!dir) throw bad('choose a folder inside the allowed roots');
+      if (!dir) throw bad(folderRefusal(q.get('dir')));
       const b = { tool: 'claude', profile: q.get('profile') || undefined };
       const base = await startBase(dir, b, true);
       return { profile: base.profile, ...leadOf({ ...base, owners: true }, b, cfg().sessionDefaults || {}) };
@@ -832,6 +869,9 @@ export function chatFeature(ctx, o = {}) {
       c.handsOffStop = null;
       c.handsOffRow = 0;
       save();
+      // The hook's cheap gate reads a marker (server/handsoff.mjs): put it in step now, so a chat turned on while no
+      // other switch is on is held at once, and Off lets it go.
+      syncHandsOffMark(cfg());
       c.emit('state');
       return { on: b.on };
     }],
@@ -851,7 +891,9 @@ export function chatFeature(ctx, o = {}) {
       if (typeof b.profile !== 'string' || !profileOk(b.profile, c.engine.id)) throw bad('there is no such provider');
       // His tap on Auto while Auto runs as a later provider than the first free one: "Go back now" (automove.mjs backTo).
       const first = b.profile === AUTO.name && c.profile === AUTO.name && c.autoAs ? autoMove(c.autoAs, 'return') : null;
+      const old = c.profile;
       const ended = c.setProfile(b.profile, profileView(b.profile).label, { end: b.end === true, quiet: !!first }); // the owner's name for it in the timeline, not its id
+      if (old !== b.profile) noteChat({ chat: c.id, from: old, to: b.profile, cause: 'hand' }); // the record of moves (src/movelog.mjs); the same provider tapped is no move
       if (first) {
         c.push({ kind: 'notice', level: 'info', text: `Back on ${profileView(first).label}.${ended ? ` You ended ${ended.words}.` : ''}` });
         c.lastAnswer = first; // its own line is this one: the next answer is not said again (automove.mjs noteAnswer)
@@ -891,7 +933,7 @@ export function chatFeature(ctx, o = {}) {
       const title = c.title ? `Fork of ${c.title}`.slice(0, 80) : '';
       const n = make({
         id: crypto.randomUUID(), engine: c.engine.id, cwd: c.cwd, profile: c.profile, model: c.model, effort: c.effort,
-        permissionMode: c.permissionMode, ultracode: c.ultracode, ...(c.lead ? { lead: true } : {}), ...(c.others.length ? { others: [...c.others] } : {}), fork,
+        permissionMode: c.permissionMode, ultracode: c.ultracode, ...(c.lead ? { lead: true } : {}), ...(c.others.length ? { others: [...c.others] } : {}), ...(c.helpers ? { helpers: c.helpers } : {}), fork,
         // A fork through her door is hers for her safety (the mark, her git sign-in), as a chat she opens (POST /api/chats);
         // never byTia: the copy holds the owner's conversation, so its OKs stay his.
         ...(fromTia(req) ? { hers: true } : {}),
@@ -960,6 +1002,9 @@ export function chatFeature(ctx, o = {}) {
      */
     start() {
       removeSettingsLeftovers();
+      // The route files of an earlier run belong to processes that ended with it (models/helpers.mjs): only after listen,
+      // so a second dashboard on this state folder that cannot listen removes no live route.
+      sweepRoutes();
       // The parts' budget holds of an earlier run of the dashboard are NOT settled here: a chat's process is its child
       // on pipes, not ended by the system when the dashboard ends otherwise than by its own stop (a crash, a kill), and
       // it may still run a turn then. Such a hold counts for the day (the safe side) until that chat starts again
@@ -999,6 +1044,14 @@ export function chatFeature(ctx, o = {}) {
     setPartsConfig(fn, handed = null) {
       partsConfig = fn;
       handedOf = handed;
+    },
+    /** What other parts add to every chat's start: fn(chat) → { words, mcp, allowed } or null (lead.mjs startArgs). */
+    setStartMore(fn) {
+      startMore = fn;
+    },
+    /** `keys` go from every folder's memory (folders.mjs forget): a new chat there takes Settings' value. */
+    forgetFolderKeys(keys) {
+      memory.forget(keys);
     },
     /** The dashboard's own record of open chat `id` (with Tia's mark), or null: what the part door checks against. */
     recordOf(id) {

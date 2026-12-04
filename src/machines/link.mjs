@@ -25,9 +25,10 @@ import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import WebSocket, { WebSocketServer } from 'ws';
 import { RateLimiter } from '../server/auth.mjs';
-import { defaultHubLabel, workspaceOf } from './hub.mjs';
-import { dashboardUrl, label as cleanLabel, slug, tokenName, uniqueSlug } from './names.mjs';
-import { caddyRoot, establishTrust, explainTls, parsePin, toX509, trustOptions } from './hubcert.mjs';
+import { defaultHubLabel, idOf, sameDashboard, twinWords, workspaceOf } from './hub.mjs';
+import { installId } from '../server/installid.mjs';
+import { dashboardUrl, label as cleanLabel, slug, uniqueSlug } from './names.mjs';
+import { caddyRoot, establishTrust, explainTls, isUntrusted, parsePin, toX509, trustOptions } from './hubcert.mjs';
 import { OneTimeStore } from './onetime.mjs';
 import { CODE_TTL_MS, dashboardAddress, answers, machineInfo, makeCode, normalizeCode } from './pairing.mjs';
 import { callJson, rejectUpgrade } from './relay.mjs';
@@ -35,7 +36,7 @@ import { Mux, dashboardConnector } from './mux.mjs';
 import { duplexPair } from '../hubprov/duplex.mjs';
 import { LEG_HEADER, noteLinkSocket, upgradeEncrypted } from './legs.mjs';
 import { loadMachines, putMachine, removeMachine, saveMachines } from './store.mjs';
-import { createToken, revokeToken } from './tokens.mjs';
+import { createToken, mainTokenName, renameToken, revokeToken } from './tokens.mjs';
 
 export const LINK_HEADER = 'x-hoprig-link';
 const SECRET_RE = /^ccl_[A-Za-z0-9_-]{43}$/;
@@ -127,6 +128,10 @@ export class LinkHub {
     const machines = loadMachines();
     // The same computer joining again: proven by the link secret it holds, never by a name it claims.
     const old = body.replaces !== undefined ? machineForSecret(body.replaces, machines) : null;
+    // The same dashboard already under Computers another way (by SSH, by its address, joined by SSH): refused before
+    // anything is kept; the computer hands its new token back itself (LBL-17).
+    const twin = sameDashboard(idOf(info).id, old ? [old.name] : []);
+    if (twin) throw new LinkHttpError(409, twinWords(twin), 'already-added');
     const port = old ? old.port : await freeLinkPort(machines);
     const secret = 'ccl_' + crypto.randomBytes(32).toString('base64url');
     const linkId = crypto.randomBytes(6).toString('hex');
@@ -142,7 +147,9 @@ export class LinkHub {
       token: body.token,
       tokenId: ID_RE.test(String(body.tokenId)) ? body.tokenId : null,
       added: old ? old.added : this.now(),
-      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info) },
+      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info) },
+      // The fingerprint it pinned (public): when it stops coming, the hub can tell whether its own certificate changed.
+      ...(parsePin(body.pin) ? { pin: parsePin(body.pin) } : {}),
     };
     if (old) this.drop(old.linkId); // its socket, on the old secret, ends now
     putMachine(m); // same name: the old entry, its secret hash and its token are gone
@@ -298,6 +305,9 @@ export class LinkClient extends EventEmitter {
     this.failures = 0;
     this.upSince = null;
     this.lastError = '';
+    // 'certificate': the hub no longer shows a certificate of the authority pinned at the join. It is tried again (the
+    // old authority may come back), but it does not come back by itself: the page says Stopped and how to link again.
+    this.stopped = null;
     this.ws = null;
     this.mux = null;
     this.timer = null;
@@ -333,6 +343,7 @@ export class LinkClient extends EventEmitter {
       this.upSince = upAt;
       this.state = 'up';
       this.lastError = '';
+      this.stopped = null;
       mux = new Mux({ role: 'machine', send: (b) => ws.readyState === ws.OPEN && ws.send(b, { binary: true }), connectLocal: () => noteLinkSocket(dashboardConnector(this.local)(), /^https:/i.test(this.entry.url)), onError: () => ws.close(1002, 'protocol error') });
       this.mux = mux;
       let alive = true;
@@ -346,7 +357,10 @@ export class LinkClient extends EventEmitter {
       this.emit('up');
     });
     ws.on('message', (d, isBinary) => mux && isBinary && mux.receive(d));
-    ws.on('error', (e) => (why ||= explainTls(e, { host: new URL(this.entry.url).hostname, pin: this.entry.pin || null })));
+    ws.on('error', (e) => {
+      if (this.entry.pin && (e.code === 'PIN_MISMATCH' || isUntrusted(e))) this.stopped = 'certificate';
+      why ||= explainTls(e, { host: new URL(this.entry.url).hostname, pin: this.entry.pin || null });
+    });
     ws.on('close', (code, reason) => {
       clearInterval(beat);
       if (mux) mux.close();
@@ -393,7 +407,7 @@ export class LinkClient extends EventEmitter {
   }
 
   status() {
-    return { state: this.state, upSince: this.upSince, error: this.lastError || null, failures: this.failures };
+    return { state: this.state, upSince: this.upSince, error: this.lastError || null, failures: this.failures, stopped: this.stopped };
   }
 
   close() {
@@ -435,7 +449,10 @@ export class LinkError extends Error {
 /** The TLS options for every connection of a joined link (none for http:// or a hub joined without a fingerprint). */
 export const linkTrust = (entry) => (/^https:/.test(entry.url) ? trustOptions({ pin: entry.pin || null, ca: entry.ca || null }, new URL(entry.url).hostname.replace(/^\[|\]$/g, '')) : {});
 
-const JOIN_HINT = 'the main computer (run "hoprig machines invite" there, or on its page: Computers → Add a computer → Show a code)';
+// Where the whole line is shown on the main computer: its page way, and in a terminal the command as well.
+const PAGE_WAY = 'Computers → Add a computer → It is at home or behind a router → Show the line to paste';
+const JOIN_HINT = `the main computer (run "hoprig machines invite" there, or on its page: ${PAGE_WAY})`;
+const PAGE_HINT = `the main computer (on its page: ${PAGE_WAY})`;
 
 /** Where to reach the hub at `base` for a JSON call. */
 const endpointOf = (base) => {
@@ -448,18 +465,19 @@ const endpointOf = (base) => {
  * unless `insecure`: the token, and everything typed into the sessions, would cross the network unencrypted.
  * Over https the certificate is always verified: by a public authority, or, for a hub with its own authority, against
  * `fingerprint` (from the hub's join line; hubcert.mjs). The code is sent only after that.
+ * `onPage`: asked from the page, whose box "Connect without encryption" is the way to say yes; else the --insecure flag is named too.
  * Returns the entry for joined.json (the caller saves it and starts the link).
  */
-export async function claimLink(rawUrl, rawCode, { insecure = false, fingerprint = null, replaces = null, now = Date.now } = {}) {
+export async function claimLink(rawUrl, rawCode, { insecure = false, fingerprint = null, replaces = null, onPage = false, now = Date.now } = {}) {
   const base = dashboardUrl(String(rawUrl || ''));
   if (!base) throw new LinkError('bad-url', 'type the other dashboard\'s address, like https://main.example.com', 400);
   if (base.startsWith('http://') && !isLocalUrl(base) && !insecure) {
-    throw new LinkError('insecure', `${base} is not encrypted (http://): the token and everything typed into the sessions would cross the network readable by anyone on the way. Put that dashboard behind HTTPS, or confirm with --insecure (in the page: "Connect without encryption") on a network you trust.`, 400);
+    throw new LinkError('insecure', `The address ${base} is not encrypted (http://): the token and everything typed into the sessions would cross the network readable by anyone on the way. Put that dashboard behind HTTPS, or, on a network you trust, ${onPage ? 'tick "Connect without encryption" above' : 'add --insecure (on the page: tick "Connect without encryption")'}.`, 400);
   }
   const code = normalizeCode(rawCode);
   if (!code) throw new LinkError('bad-code', 'the code has 8 letters and digits, like K7QM-4XP2', 400);
   const hasPin = fingerprint !== null && fingerprint !== undefined && fingerprint !== '';
-  if (hasPin && !parsePin(fingerprint)) throw new LinkError('bad-fingerprint', `that fingerprint is not in the right form: sha256: followed by 43 letters, digits, - or _. Copy the whole line from ${JOIN_HINT}.`, 400);
+  if (hasPin && !parsePin(fingerprint)) throw new LinkError('bad-fingerprint', `that fingerprint is not in the right form: sha256: followed by 43 letters, digits, - or _. Copy the whole line from ${onPage ? PAGE_HINT : JOIN_HINT}.`, 400);
   if (hasPin && !base.startsWith('https://')) throw new LinkError('bad-fingerprint', 'a fingerprint is for an https:// address; this one is not encrypted', 400);
   const addr = dashboardAddress();
   const said = await answers(addr);
@@ -470,16 +488,17 @@ export async function claimLink(rawUrl, rawCode, { insecure = false, fingerprint
   let trust = { pin: null, ca: null };
   if (base.startsWith('https://')) {
     try {
-      trust = await establishTrust(endpointOf(base), hasPin ? fingerprint : null, { host: host.replace(/^\[|\]$/g, ''), joinHint: JOIN_HINT });
+      trust = await establishTrust(endpointOf(base), hasPin ? fingerprint : null, { host: host.replace(/^\[|\]$/g, ''), joinHint: onPage ? PAGE_HINT : JOIN_HINT, lineEnd: onPage ? '&fingerprint=sha256:…' : '--fingerprint sha256:…' });
     } catch (e) {
       throw new LinkError(e.code || 'tls', e.message, e.status || 502);
     }
   }
-  const { id: tokenId, token } = createToken(tokenName(host.replace(/[^A-Za-z0-9 ._@()-]/g, '-').slice(0, 60)) || 'hub');
+  // The main computer's token, marked as such. Its address names it until the main computer has said its own name.
+  const { id: tokenId, token } = createToken(mainTokenName(null, host), { hub: true });
   const me = machineInfo();
   let r;
   try {
-    r = await callJson(endpointOf(base), { machine: host, method: 'POST', path: '/api/link/claim', body: { code, token, tokenId, info: { hostname: me.hostname, platform: me.platform, version: me.version, label: defaultHubLabel(), ...(me.workspace ? { workspace: me.workspace } : {}) }, ...(SECRET_RE.test(String(replaces)) ? { replaces } : {}) }, timeoutMs: 15_000, raw: true, tls: linkTrust({ url: base, ...trust }) });
+    r = await callJson(endpointOf(base), { machine: host, method: 'POST', path: '/api/link/claim', body: { code, token, tokenId, info: { hostname: me.hostname, platform: me.platform, version: me.version, label: defaultHubLabel(), id: installId(), ...(me.workspace ? { workspace: me.workspace } : {}) }, ...(SECRET_RE.test(String(replaces)) ? { replaces } : {}), ...(trust.pin ? { pin: trust.pin } : {}) }, timeoutMs: 15_000, raw: true, tls: linkTrust({ url: base, ...trust }) });
   } catch (e) {
     revokeToken(tokenId, { log: false }); // never in use
     throw new LinkError(e.code || 'offline', e.message, 502);
@@ -488,8 +507,10 @@ export async function claimLink(rawUrl, rawCode, { insecure = false, fingerprint
     revokeToken(tokenId, { log: false });
     if (r.status === 403) throw new LinkError('bad-code', 'that code is wrong or has expired. Show a new one on the other dashboard.', 400);
     if (r.status === 429) throw new LinkError('rate-limited', 'too many tries; wait a few minutes', 429);
+    if (r.status === 409 && r.json && r.json.code === 'already-added') throw new LinkError('already-added', String(r.json.error), 409);
     throw new LinkError('too-old', `${host} does not answer like a Hoprig dashboard that accepts direct links (HTTP ${r.status}). Update Hoprig there, and check the address.`, 502);
   }
+  renameToken(tokenId, mainTokenName(r.json.hub && r.json.hub.hostname, host));
   return {
     id: r.json.linkId, via: 'link', url: base, secret: r.json.secret, tokenId,
     name: r.json.name, hubLabel: (r.json.hub && r.json.hub.label) || host, hubHostname: (r.json.hub && r.json.hub.hostname) || null, joined: now(),

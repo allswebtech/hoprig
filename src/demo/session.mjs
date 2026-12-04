@@ -205,6 +205,13 @@ const STORIES = {
 };
 // Any other folder: a fresh session that waits for its first message.
 const story = STORIES[folder] || (async () => set({ status: 'waiting' }));
+// The sessions left waiting on an earlier day (days before today, at 11:00 by this computer's clock), so the App's session
+// list shows its date groups: Today, Yesterday, Last 7 days and Older. A message typed into one makes it today's again.
+const EARLIER = { 'data-pipeline': 1, blog: 1, 'api-server': 3, scripts: 12 };
+const earlier = (days) => {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - days, 11).getTime();
+};
 
 // ---------- a message typed into it gets a short, scripted answer ----------
 let busyMessage = false;
@@ -265,6 +272,7 @@ if (resumed) {
   answer(firstMessage);
 } else {
   story().then(() => {
+    if (EARLIER[folder] !== undefined && !busyMessage) set({ statusAt: earlier(EARLIER[folder]) });
     if (!busyMessage) promptBox();
   });
 }

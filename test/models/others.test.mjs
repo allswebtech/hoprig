@@ -67,3 +67,11 @@ test('where Tia leads: only a ticked provider she is allowed, and one billed by 
   assert.deepEqual(partGate(s, 'alpha', { tia: { allowed: ['alpha'], level: 'handsoff', dailyCapUsd: 2 } }), { ok: true, hold: 2 });
   assert.deepEqual(partGate(lead(['alpha']), 'alpha'), { ok: true }, 'the owner\'s own chat: a gateway is not billed by use');
 });
+
+test('LBL-10: a key the Providers page marks as a plan is not billed by use for Tia either', () => {
+  writeProfile('flat', { label: 'Flat key', billing: 'plan', env: { ANTHROPIC_API_KEY: 'flat-plan-test-key' } });
+  const s = lead(['flat', 'paid'], { byTia: true });
+  assert.deepEqual(partGate(s, 'flat', { tia: { allowed: ['flat'], level: 'work' } }), { ok: true }, 'a plan: no card, no hold');
+  assert.deepEqual(partGate(s, 'flat', { tia: { allowed: ['flat'], level: 'handsoff', dailyCapUsd: 2 } }), { ok: true });
+  assert.match(partGate(s, 'paid', { tia: { allowed: ['paid'], level: 'work' } }).card, /billed by use/, 'a key billed by use stays paid');
+});

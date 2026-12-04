@@ -10,6 +10,8 @@ const A = '/api/operator';
 export const CORRECTIONS_WORDS = 'When you decline her card, press Undo on her act, send a mission\'s task back with words, change her plan before you accept it, pick another step than the one she recommended, or lift her hold, she keeps one small record of it (with your own words, at most 500 characters), for 90 days, on this computer only. Nothing changes by itself from them: they are shown where you decide. At most 200 in 24 hours, no cost. Off until you turn it on.';
 
 /** "you took this back 3 times this week", or null when none. */
+/** The question before "Forget these": one record is one. */
+export const forgetWords = (n) => `${n === 1 ? 'The 1 record goes' : `All ${n} records go`}, and so does the evidence file written from ${n === 1 ? 'it' : 'them'} by "Use these as evidence". This cannot be undone.`;
 export const tookBack = (n) => (n ? `You took this back ${n} time${n === 1 ? '' : 's'} this week.` : null);
 /** "sent back 4 of 9", or null when none. */
 export const sentBackWords = (n, of) => (n ? `You sent back ${n} of ${of} this week.` : null);
@@ -46,7 +48,7 @@ export function correctionsPart(v, after) {
   input.dataset.focus = 'corrections';
   input.setAttribute('aria-label', 'Tia keeps your corrections');
   const forget = h('button.btn.small.secondary', { type: 'button', dataset: { focus: 'corrections-forget' }, disabled: !c.total, onclick: async () => {
-    if (!(await confirmSheet({ title: 'Forget your corrections?', text: `All ${c.total} records go, and so does the evidence file written from them by "Use these as evidence". This cannot be undone.`, ok: 'Forget these', danger: true }))) return;
+    if (!(await confirmSheet({ title: 'Forget your corrections?', text: forgetWords(c.total), ok: 'Forget these', danger: true }))) return;
     try {
       toast((await api(`${A}/corrections/forget`, {})).said, { kind: 'ok' });
     } catch (e) {
@@ -54,7 +56,8 @@ export function correctionsPart(v, after) {
     }
     after('corrections-forget');
   } }, 'Forget these');
-  const evidence = h('button.btn.small.secondary', { type: 'button', dataset: { focus: 'corrections-evidence' }, disabled: !c.total, onclick: async () => {
+  // None of his corrections is about a skill: nothing to write, so the button is off (an older computer sends no count).
+  const evidence = h('button.btn.small.secondary', { type: 'button', dataset: { focus: 'corrections-evidence' }, disabled: !(c.skills ?? c.total), onclick: async () => {
     try {
       toast((await api(`${A}/corrections/evidence`, {})).said, { kind: 'ok', ms: 9000 });
     } catch (e) {

@@ -88,6 +88,8 @@ export function claudeCommand(args, env, { bin = loadConfig().claudeBin || 'clau
 
 /** How long her process is kept after the last turn. */
 export const IDLE_MS = 10 * 60_000;
+/** The statuses of a provider that refuses the sign-in itself: trying again cannot help. */
+export const REFUSED = Object.freeze([401, 403]);
 export const SERVER_NAME = 'hoprig';
 export const TOOL_PREFIX = `mcp__${SERVER_NAME}__`;
 
@@ -155,10 +157,18 @@ export function parseEvents(line) {
   if (m.type === 'system' && m.subtype === 'init') {
     return [{ kind: 'init', sessionId: m.session_id || null, tools: Array.isArray(m.tools) ? m.tools : [], mcpServers: Array.isArray(m.mcp_servers) ? m.mcp_servers : [], model: m.model || null }];
   }
+  // Claude Code tries a request again (up to max_retries) when its provider refuses it or cannot be reached: one event
+  // per try, so the page can say it while it waits (TIA-3), and a refused sign-in ends the turn (TIA-20).
+  if (m.type === 'system' && m.subtype === 'api_retry') {
+    return [{ kind: 'retry', attempt: Number.isFinite(m.attempt) ? m.attempt : null, max: Number.isFinite(m.max_retries) ? m.max_retries : null, status: Number.isFinite(m.error_status) ? m.error_status : null, error: typeof m.error === 'string' ? m.error : null }];
+  }
   if (m.type === 'assistant' && m.message && Array.isArray(m.message.content)) {
     const out = [];
+    // A message of the coding tool itself (its model "<synthetic>": an API error it writes as text) is marked, so it is
+    // not shown as her answer as well as in the error line.
+    const synthetic = m.message.model === '<synthetic>';
     for (const c of m.message.content) {
-      if (c.type === 'text' && c.text) out.push({ kind: 'text', text: c.text });
+      if (c.type === 'text' && c.text) out.push({ kind: 'text', text: c.text, ...(synthetic ? { synthetic: true } : {}) });
       else if (c.type === 'tool_use') out.push({ kind: 'tool_call', id: c.id, name: toolName(c.name), rawName: c.name, input: c.input || {} });
     }
     return out;
@@ -189,6 +199,7 @@ export class Engine extends EventEmitter {
     this.queue = Promise.resolve();
     this.busy = 0; // turns running or waiting
     this.idleTimer = null;
+    this.current = null; // the finish of the turn that runs now (cancel)
     this.dir = o.dir || path.join(stateDir(), 'assistant', 'conversations', o.conversation);
   }
 
@@ -223,9 +234,9 @@ export class Engine extends EventEmitter {
     });
     child.on('exit', (code) => {
       if (this.child === child) this.child = null;
-      this.emit('exit', { code, stderr: err });
+      this.emit('exit', { code, stderr: err, child });
     });
-    child.on('error', (e) => this.emit('exit', { code: 127, stderr: e.message }));
+    child.on('error', (e) => this.emit('exit', { code: 127, stderr: e.message, child }));
     child.stdin.on('error', () => {}); // a process that died early must not crash the dashboard on write
     this.child = child;
   }
@@ -246,7 +257,11 @@ export class Engine extends EventEmitter {
     if (this.idleTimer.unref) this.idleTimer.unref();
   }
 
-  /** Send one user turn; resolves when its "done" event arrives (or the process exits, or it fails to start). */
+  /**
+   * Send one user turn; resolves when its "done" event arrives (or the process exits, or it fails to start). A sign-in the
+   * provider refuses (401 or 403) twice ends the turn at once ("refused"): Claude Code would try it again for minutes,
+   * and a new try cannot help. cancel() ends the turn that runs ("stopped").
+   */
   send(text, { timeoutMs = 10 * 60_000 } = {}) {
     clearTimeout(this.idleTimer);
     this.idleTimer = null;
@@ -262,7 +277,9 @@ export class Engine extends EventEmitter {
       return new Promise((resolve) => {
         const events = [];
         let timer;
+        let refusals = 0;
         const finish = (done) => {
+          if (this.current === finish) this.current = null;
           clearTimeout(timer);
           this.off('event', onEvent);
           this.off('exit', onExit);
@@ -272,10 +289,18 @@ export class Engine extends EventEmitter {
           events.push(ev);
           if (ev.kind === 'init' && ev.sessionId) this.sessionId = ev.sessionId;
           if (ev.kind === 'done') finish(ev);
+          if (ev.kind === 'retry' && REFUSED.includes(ev.status) && ++refusals >= 2) {
+            finish({ kind: 'done', ok: false, subtype: 'refused', status: ev.status, text: `the provider refused the request: ${ev.status}${ev.error ? ` ${ev.error}` : ''}`, sessionId: this.sessionId, costUsd: null });
+            this.stop();
+          }
         };
-        const onExit = (x) => finish({ kind: 'done', ok: false, subtype: 'exit', text: `Tia's process stopped (${x.code}): ${String(x.stderr).trim().split('\n').slice(-3).join(' ')}`, sessionId: this.sessionId, costUsd: null });
+        // Only the end of this turn's own process ends it: one a refusal, a Stop or a timeout ended may exit while the
+        // next turn already runs.
+        const own = this.child;
+        const onExit = (x) => (x.child && x.child !== own ? null : finish({ kind: 'done', ok: false, subtype: 'exit', text: `Tia's process stopped (${x.code}): ${String(x.stderr).trim().split('\n').slice(-3).join(' ')}`, sessionId: this.sessionId, costUsd: null }));
         this.on('event', onEvent);
         this.on('exit', onExit);
+        this.current = finish;
         timer = setTimeout(() => {
           this.stop();
           finish({ kind: 'done', ok: false, subtype: 'timeout', text: 'the turn took too long', sessionId: this.sessionId, costUsd: null });
@@ -288,6 +313,15 @@ export class Engine extends EventEmitter {
       this.#rest();
     });
     return this.queue;
+  }
+
+  /** End the turn that runs now (his Stop): its process ends, the next message resumes the conversation. → whether one ran. */
+  cancel() {
+    const finish = this.current;
+    if (!finish) return false;
+    finish({ kind: 'done', ok: false, subtype: 'stopped', text: 'stopped by the owner', sessionId: this.sessionId, costUsd: null });
+    this.stop();
+    return true;
   }
 
   stop() {

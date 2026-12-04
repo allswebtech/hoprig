@@ -9,7 +9,7 @@
 // session, project }.
 
 import { act, makeItem } from '../item.mjs';
-import { ms, providerName, sessionHref, span } from './util.mjs';
+import { ms, openHref, openLabel, providerName, span } from './util.mjs';
 
 export const ENDED_WINDOW_MS = 24 * 3600_000;
 const RUN_WORDS = { done: 'finished', failed: 'failed', limit: 'stopped at a usage limit', stopped: 'was stopped' };
@@ -27,7 +27,7 @@ export function detectEnded(board, { now = Date.now(), windowMs = ENDED_WINDOW_M
       since: at,
       state: ['session', at, s.provider || null, s.lastWords || null],
       facts: [`its coding tool ${s.reopen ? 'stopped without ending' : 'ended'} ${span(now - at)} ago`, s.provider ? `provider ${providerName(s.provider, s.providerLabel)}` : null, s.lastWords ? `last words: ${s.lastWords}` : null],
-      acts: [...(s.reopen ? ['reopen'] : []), act('open', { href: sessionHref(s.name), label: 'Open the session' })],
+      acts: [...(s.reopen ? ['reopen'] : []), act('open', { href: openHref(s), label: openLabel(s) })],
       recommended: s.reopen ? 'reopen' : undefined,
       why: s.reopen ? 'The same conversation can go on where it stopped; nothing is sent to it.' : 'Read how it ended before you close it or continue it.',
       target: { session: s.name, ...(s.reopen ? { reopen: true, cwd: s.reopen.cwd, sessionId: s.reopen.sessionId, profile: s.reopen.profile, carryArgs: s.reopen.carryArgs || [], tool: s.reopen.tool || 'claude' } : {}) },

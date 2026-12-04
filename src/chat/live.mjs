@@ -7,7 +7,7 @@
 //                                                 when the chat left the open list for good; at a restart, or a
 //                                                 hand-off that failed, the stream just ends and the page looks again
 //   POST /api/chats/<id>/mode                     { mode }   the permission mode, in the running process
-//   POST /api/chats/<id>/settings                 { model?, effort?, ultracode?, lead? }   (null: Auto) → { restart }
+//   POST /api/chats/<id>/settings                 { model?, effort?, ultracode?, lead?, others?, helpers? }   (null: Auto) → { restart }
 //   GET  /api/chats/<id>/parts                    who did what (Lead model): { lead, parts: [{ agent, kind, tier, model, tokens }], tiers }
 //   POST /api/chats/<id>/title                    { title }  the owner names the chat
 //   POST /api/chats/<id>/unqueue                  { id }     take a queued message back
@@ -41,6 +41,7 @@ import { taskOutput } from './tasks.mjs';
 import { LEAD_ONLY_CLAUDE, leadPlan } from '../models/lead.mjs';
 import { partsOf } from '../models/parts.mjs';
 import { cleanOthers } from '../models/others.mjs';
+import { HELPERS_NEED_LEAD, cleanHelpers, helperNotesOf, providerLabel } from '../models/helpers.mjs';
 import { IMAGE_MAX, IMAGE_TYPES, searchFiles, uploadsReal } from './files.mjs';
 import { listRuns, runsConversation } from '../runs.mjs';
 
@@ -53,21 +54,23 @@ const PING_MS = 20_000;
 /** The chat's state for the page: everything but the numbered events. */
 /** The one line under "Lead model" for chat `c`: which models it uses on this provider, or why it cannot lead. */
 function leadLineOf(c) {
-  const p = leadPlan(c.profile, { tool: c.engine.id });
-  return p.can ? p.line : p.why;
+  const p = leadPlan(c.profile, { tool: c.engine.id, helpers: c.helpers });
+  return p.can ? [p.line, p.helpersWhy].filter(Boolean).join('\n') : p.why;
 }
 
 export function stateOf(c) {
   return {
     // working: a turn or background work runs; turn: a turn runs (only that one Stop ends, and only then is a
     // message queued). now: this computer's clock, so a page elsewhere counts a tool's seconds right.
-    status: c.status(), running: !!c.session, working: c.busy(), turn: !!c.turn, activity: c.activity, pending: [...c.pending.keys()], now: Date.now(),
+    // turnAt: when the running turn began here, so a reloaded page counts on from it (statusline.js, LBL-22).
+    status: c.status(), running: !!c.session, working: c.busy(), turn: !!c.turn, turnAt: c.turn && Number.isFinite(c.turn.at) ? c.turn.at : null, activity: c.activity, pending: [...c.pending.keys()], now: Date.now(),
     asking: c.pending.size ? [...c.pending.values()][0].type : null, // permission | question | plan: the status line's words
     todos: c.todos, tasks: c.tasks.forPage(), queue: c.queue.list(),
     live: [...c.live.values()], usage: c.usage, limits: c.limits, limit: c.limit, lastError: c.lastError, lastEnd: c.lastEnd, hasMessage: c.events.some((e) => e.kind === 'user'), title: c.currentTitle(),
     engine: { id: c.engine.id, label: c.engine.label, capabilities: c.engine.capabilities, version: c.info.version || null },
+    ...(Array.isArray(c.info.mcp) ? { connectors: c.info.mcp } : {}), // the MCP servers the coding tool named at its start (the panel's Connectors)
     // lead: the switch; leadLine: which models it uses on this provider (or why it cannot), said before the next start.
-    lead: c.lead, leadLine: c.lead ? leadLineOf(c) : null, others: c.others,
+    lead: c.lead, leadLine: c.lead ? leadLineOf(c) : null, others: c.others, helpers: c.helpers,
     model: c.model, effort: c.effort, ultracode: c.ultracode, permissionMode: c.permissionMode, liveModel: c.liveModel, liveMode: c.liveMode, modeLater: c.modeLater || null,
     autoMode: c.autoSeen === true, // auto mode shown to be there (a plan's first answer, words.js planModes)
     costTotal: c.costTotal,
@@ -77,7 +80,8 @@ export function stateOf(c) {
       const cfg = c.o && c.o.handsOffConfig ? c.o.handsOffConfig() : {};
       if (!handsOffOffered(cfg)) return {};
       const st = chatSwitch(c, cfg);
-      return { handsOff: { on: st.on, stale: st.stale, loop: st.loop, ...(st.stopped ? { stopped: st.stopped } : {}), own: !!c.handsOff } };
+      // holding: the wall still holds its acts (a stop ends only the answers), so the bar can say what still waits.
+      return { handsOff: { on: st.on, stale: st.stale, loop: st.loop, ...(st.stopped ? { stopped: st.stopped } : {}), ...(st.holding ? { holding: true } : {}), own: !!c.handsOff } };
     })(),
   };
 }
@@ -291,23 +295,32 @@ export function liveRoutes(ctx, { chatOr404, toolStillOn = () => {}, save, remem
       if (b.lead !== undefined && typeof b.lead !== 'boolean') throw bad('lead is true or false');
       if (b.lead === true && c.engine.id !== 'claude') throw bad(LEAD_ONLY_CLAUDE);
       let others;
+      let helpers;
       try {
         if (b.others !== undefined) others = cleanOthers(b.others, c.profile);
+        if (b.helpers !== undefined) helpers = cleanHelpers(b.helpers, c.profile);
       } catch (e) {
         throw bad(e.message);
       }
+      // Helpers are Lead's: a provider for them while Lead is (or turns) off is refused, never kept unseen.
+      if (helpers && !(b.lead === true || (b.lead === undefined && c.lead))) throw bad(HELPERS_NEED_LEAD);
       const ch = choices(c);
-      const r = await c.setSettings({ model: pickModel(b.model, c.engine.id, ch), effort: pick(b.effort, ch.efforts, 'effort'), ultracode: b.ultracode, lead: b.lead, others });
+      const r = await c.setSettings({ model: pickModel(b.model, c.engine.id, ch), effort: pick(b.effort, ch.efforts, 'effort'), ultracode: b.ultracode, lead: b.lead, others, helpers });
       save();
       remember(c, req);
       // lead only where it was asked for or is on: with the switch off the answer is the one of before.
-      return { model: c.model, effort: c.effort, ultracode: c.ultracode, ...(b.lead !== undefined || c.lead ? { lead: c.lead } : {}), ...(b.others !== undefined || c.others.length ? { others: c.others } : {}), restart: r.restart };
+      return { model: c.model, effort: c.effort, ultracode: c.ultracode, ...(b.lead !== undefined || c.lead ? { lead: c.lead } : {}), ...(b.others !== undefined || c.others.length ? { others: c.others } : {}), ...(b.helpers !== undefined || c.helpers ? { helpers: c.helpers } : {}), restart: r.restart };
     }],
     // Who did what (Lead model): per helper its kind, model and tokens, from Claude Code's own records.
     ['GET', new RegExp(`^/api/chats/${ID}/parts$`), async (req, m) => {
       const c = chatOr404(m[1]);
       if (c.engine.id !== 'claude') return { lead: null, parts: [], tiers: [], others: [] };
-      const out = partsOf(c.cwd, c.conversationId);
+      // Who answered each helper (the router's note, models/helpers.mjs): the provider's label after its model. The lead's
+      // row names its own provider the same way, only for a chat whose helpers run on another provider.
+      const notes = helperNotesOf(c.conversationId);
+      const raw = partsOf(c.cwd, c.conversationId, { notes: notes.parts });
+      const out = { ...raw, parts: raw.parts.map(({ provider, ...p }) => (provider ? { ...p, on: providerLabel(provider) } : p)) };
+      if (out.lead && c.helpers) out.lead = { ...out.lead, on: providerLabel(notes.lead || c.profile) };
       // Parts handed to another provider ("Use other providers"): each its own session, its model and tokens read from
       // Claude Code's records of that session, never from what a model says.
       const others = handed(c).map((p) => {

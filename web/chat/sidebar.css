@@ -43,7 +43,7 @@
     padding: calc(8px + env(safe-area-inset-top)) 8px 8px; background: var(--side-bg); border-right: 1px solid var(--border); box-shadow: 0 0 32px rgba(0, 0, 0, .35);
   }
   .chat-side-scrim { position: fixed; inset: 0; z-index: 59; background: rgba(0, 0, 0, .4); }
-  .chat-wrap.chat-side-over .chat-side-over-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 6px; }
+  .chat-wrap.chat-side-over .chat-side-over-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 8px; }
   .chat-side-home { gap: 8px; min-height: 44px; padding: 0 10px 0 6px; font-weight: 600; color: var(--text); }
   .chat-side .btn.chat-side-close { width: 44px; min-width: 44px; min-height: 44px; border-radius: 50%; color: var(--text-2); }
 }
@@ -51,27 +51,35 @@
 
 .chat-side-top { display: flex; padding: 0 0 8px; }
 .chat-side-new { flex: 1; justify-content: flex-start; gap: 8px; min-height: 36px; font-weight: 600; }
-.chat-side-head { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 2px 0 8px; color: var(--muted); font-size: var(--fs-xs); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
+.chat-side-head { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 2px 0 8px; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
 .chat-side-head > span { flex: 1; }
 /* The Group and sort icon shows on hover over the heading, or with the keyboard on it, as the desktop app's. */
 .chat-side-sort { width: 28px; height: 28px; min-height: 28px; opacity: 0; transition: opacity var(--tick); }
 .chat-side-head:hover .chat-side-sort, .chat-side-sort:focus-visible, .chat-side-sort[aria-expanded='true'] { opacity: 1; }
 .chat-side-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; padding: 2px 0 12px; }
 .chat-side-group { min-width: 0; }
+/* None's one list under Pinned: a hairline between them, as it has no heading of its own. */
+.chat-side-group + .chat-side-group.bare { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
 .chat-side-group ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
-.chat-side-ghead { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; padding: 0 8px; min-height: 26px; min-width: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
+/* A group's heading, as the desktop app's: small, muted, in sentence case; the whole heading is the button that folds
+   its group, with a small arrow after its name. */
+.chat-side-ghead { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; padding: 0 8px 0 0; min-height: 26px; min-width: 0; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+.chat-side-gbtn { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; min-height: 26px; padding: 0 6px 0 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.chat-side-gbtn:hover { color: var(--text-2); background: var(--surface-3); }
+.chat-side-gbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .chat-side-ghead svg { flex: none; color: var(--muted); }
 /* The folder is the group's name: a long computer name gives way first (at most 45% of the heading), never the folder. */
 .chat-side-glabel { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-side-gsub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 400; }
-.chat-side-gneeds { flex: none; margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-size: 11px; line-height: 18px; text-align: center; font-weight: 700; }
+.chat-side-gneeds { flex: none; margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-size: var(--fs-xs); line-height: 18px; text-align: center; font-weight: 700; }
 .chat-side-item { position: relative; }
 .chat-side-row {
   display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 34px; padding: 0 8px; border-radius: 8px;
   color: var(--text); text-decoration: none; font-size: var(--fs-sm);
 }
 .chat-side-row:hover { background: var(--surface-3); }
-.chat-side-row.current { background: var(--surface); border: 1px solid var(--border); }
+/* The open session: a soft pill. */
+.chat-side-row.current { background: var(--surface-3); }
 .chat-side-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .chat-side-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .45; }
 .chat-side-row.st-working .chat-side-dot, .chat-side-row.st-starting .chat-side-dot { background: var(--accent); opacity: 1; animation: chat-side-pulse 1.6s ease-in-out infinite; }
@@ -83,18 +91,24 @@
    needs the owner or failed has a second line, in words, in colour. */
 .chat-side-text { flex: 1; min-width: 0; display: grid; gap: 0; padding: 3px 0; }
 .chat-side-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; font-weight: 400; }
-.chat-side-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--warn); font-size: 11px; line-height: 1.3; font-weight: 600; }
+.chat-side-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--warn); font-size: var(--fs-xs); line-height: 1.3; font-weight: 600; }
 .chat-side-meta.bad { color: var(--danger); }
 .chat-side-kind { flex: none; display: inline-flex; color: var(--muted); }
+/* Its folder's name at the right, small and muted: the name is cut first, the folder's only past 45% of the row. */
+.chat-side-folder { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
+.chat-side-item:hover .chat-side-folder { visibility: hidden; }
 .chat-side-empty { margin: 8px; color: var(--muted); font-size: var(--fs-sm); }
 /* A row's ⋯ (its menu), as the desktop app's: over the row's end on hover or the keyboard's focus, always on touch. */
 .chat-side-more { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; min-height: 28px; opacity: 0; background: var(--surface-2); }
 .chat-side-item:hover .chat-side-more, .chat-side-row:focus-visible + .chat-side-more, .chat-side-more:focus-visible, .chat-side-more[aria-expanded='true'] { opacity: 1; }
 .chat-side-item:hover .chat-side-kind { visibility: hidden; }
+.chat-side-item:has(.chat-side-more:is([aria-expanded='true'], :focus-visible)) :is(.chat-side-kind, .chat-side-folder) { visibility: hidden; }
 @media (pointer: coarse) {
   .chat-side .btn.chat-side-sort { opacity: 1; width: 44px; height: 44px; min-height: 44px; }
   .chat-side .btn.chat-side-new { min-height: 44px; }
   .chat-side-row { min-height: 44px; padding-right: 48px; }
+  .chat-side-gbtn { min-height: 44px; }
+  .chat-side-ghead { margin: 2px 0 0; }
   .chat-side-name { font-size: var(--fs); }
   .chat-side .btn.chat-side-more { opacity: 1; width: 44px; height: 44px; min-height: 44px; background: none; }
 }

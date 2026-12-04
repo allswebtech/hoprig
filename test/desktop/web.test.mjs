@@ -50,7 +50,8 @@ test('where it sits: one page beside the dashboard, opened from a page head and 
   assert.match(idx, /WIDE = '\(min-width: 1024px\) and \(min-height: 600px\)'/);
   assert.match(idx, /prefs\.get\('desktop\.style', 'taskbar'\)/, 'Taskbar is the default style');
   for (const f of ['desktop/index.js', 'desktop/bar.js', 'settings.js']) assert.doesNotMatch(src(f), /desktop\.start|Start view|startView/, `${f}: no Start view`);
-  assert.match(src('settings.js'), /lookPanel\(\), editorPanel\(\), desktopSettings\(\)/);
+  // The Desktop card follows the look and the editor in Appearance; on a screen below WIDE it is folded (SETTINGS-12).
+  assert.match(src('settings.js'), /lookPanel\(\), editorPanel\(\),\n\s+matchMedia\(WIDE\)\.matches \? desktopSettings\(\) : fold\('settings-desktop', [^\n]*desktopSettings\(\)\),/);
   assert.match(src('pc.js'), /link\('#\/desktop'\).*'Open desktop'/);
 });
 

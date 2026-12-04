@@ -589,3 +589,24 @@ test('the computer\'s one measure of slots: a session that runs by itself elsewh
     await r2.close();
   }
 });
+
+test('WORKREST-4: a schedule\'s run whose step was refused is stopped, says how to allow it, and is told as needing you', async () => {
+  const before = notes.length;
+  const fin = await (await runner.startAlone({ schedule: { id: 'refuse0001', label: 'Nightly look' }, project: 'blog', prompt: 'DO:refuse', provider: 'sub', by: 'schedule' })).done;
+  assert.equal(fin.state, 'stopped', 'never a green Done');
+  assert.match(fin.reason, /^A step needed an OK and was refused \(Bash\): nobody was there to allow it\. To allow such a step, change "What it may do without asking" on the schedule \(Work → Schedules\)$/);
+  const e = logged.filter((x) => x.did.includes('Nightly look')).pop();
+  assert.match(e.outcome, /^stopped: A step needed an OK and was refused \(Bash\)/);
+  assert.equal(notes[before].title, '"Nightly look" needs you');
+  await runner.releaseRun(fin.id);
+});
+
+test('WORKREST-5: a schedule\'s run that has to wait writes no line of its own: the schedule says it once, with why', async () => {
+  const first = await runner.startAlone({ schedule: { id: 'wait0001', label: 'First' }, project: 'shop', prompt: 'DO:sleep', provider: 'sub', by: 'schedule', minutes: 1 });
+  const before = logged.length;
+  const r = await runner.startAlone({ schedule: { id: 'wait0002', label: 'Second' }, project: 'shop', prompt: 'DO:nothing', provider: 'sub', by: 'schedule' });
+  assert.equal(r.waiting, true);
+  assert.deepEqual(logged.slice(before).filter((e) => /waits to run/.test(e.did)), []);
+  await runner.stop(first.run.id, 'the test is over');
+  await first.done;
+});

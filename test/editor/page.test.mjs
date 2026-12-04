@@ -196,3 +196,169 @@ test('a theme change before the code editor has loaded throws nothing (it only t
   }
   assert.deepEqual(seen, [true]);
 });
+
+test('DESKTOP-13: on a touch screen a tap on a change row never shows its hidden Stage button over the Actions button', () => {
+  // A tap gives the row :hover and :focus-within. The rules that show the row's tools then must lose to the phone's
+  // rule, or the Stage button lands over Actions before the click and the tap stages the file.
+  const css = fs.readFileSync(path.join(WEB, 'editor', 'editor.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const at = css.indexOf('@media (pointer: coarse)', css.indexOf('.ed-change-tools'));
+  assert.ok(at > 0, 'the phone rule for the change rows');
+  const coarse = /@media \(pointer: coarse\) \{([\s\S]*?)\n\}\n/.exec(css.slice(at))[1];
+  const shown = [...css.slice(0, at).matchAll(/([^{}\n]+)\{[^}]*display: flex[^}]*\}/g)].map((m) => m[1])
+    .flatMap((s) => s.split(',').map((x) => x.trim())).filter((s) => s.endsWith('.ed-change-tools'));
+  assert.ok(shown.length >= 2, `the rules that show the tools: ${shown}`);
+  const hidden = [...coarse.matchAll(/([^{}\n]+)\{[^}]*display: none[^}]*\}/g)].map((m) => m[1])
+    .flatMap((s) => s.split(',').map((x) => x.trim()));
+  for (const sel of shown) assert.ok(hidden.includes(sel), `the phone rule hides "${sel}" with the same weight, after it`);
+});
+
+test('DESKTOP-10 and DESKTOP-11: a tab that cannot show its file says why and offers what can be done', async () => {
+  const { downloadUrl, tabNote } = await import('../../web/editor/tabs.js');
+  const large = tabNote('large', { path: 'logs/big.log', size: 17 * 1024 * 1024 });
+  assert.equal(large.text, 'This file is too large to open here (more than 5 MB).');
+  assert.equal(large.sub, 'big.log · 17 MB');
+  assert.deepEqual(large.actions, ['download']);
+  const binary = tabNote('binary', { path: 'blob.bin', size: 1024 });
+  assert.equal(binary.text, 'This is a binary file, so it is not shown as text.');
+  assert.deepEqual(binary.actions, ['download']);
+  const missing = tabNote('missing', { path: 'docs/nothere.txt', label: 'shop' });
+  assert.equal(missing.text, 'nothere.txt is not in shop: it was deleted or moved, or the address is old.');
+  assert.deepEqual(missing.actions, ['make', 'close']);
+  // The download is Files' own route (sent as an attachment, never shown as a page), with the file's full path.
+  assert.equal(downloadUrl('/home/a/shop', 'logs/big.log'), '/api/files/raw?path=%2Fhome%2Fa%2Fshop%2Flogs%2Fbig.log&download=1');
+  assert.equal(downloadUrl('C:\\p', 'a/b.bin'), '/api/files/raw?path=C%3A%5Cp%5Ca%5Cb.bin&download=1');
+});
+
+test('DESKTOP-22 and DESKTOP-6: a name that is there already is said in the sheet, which keeps what was typed', async () => {
+  const { clash } = await import('../../web/editor/explorer.js');
+  const entries = [{ name: 'README.md', kind: 'file' }, { name: 'src', kind: 'dir' }];
+  assert.equal(clash(entries, 'README.md'), 'README.md is already there: choose another name.');
+  assert.equal(clash(entries, ' src '), 'src is already there: choose another name.');
+  assert.equal(clash(entries, 'new.txt'), '');
+  assert.equal(clash(undefined, 'README.md'), '', 'a folder not read yet: the server still refuses it');
+  const src = fs.readFileSync(path.join(WEB, 'editor', 'explorer.js'), 'utf8');
+  assert.equal((src.match(/check: \(v\) => checkName\(v\) \|\|[^\n]*clash\(kids\.get\(dir\), v/g) || []).length, 2, 'New file or folder, and Rename');
+});
+
+test('DESKTOP-21: the editor deletes into the same trash as Files, with Undo; for good only where the trash cannot take it', () => {
+  const src = fs.readFileSync(path.join(WEB, 'editor', 'explorer.js'), 'utf8');
+  assert.match(src, /api\('\/api\/files\/trash', \{ paths: \[full\] \}\)/);
+  assert.match(src, /api\('\/api\/files\/trash\/restore', \{ id \}\)/);
+  assert.match(src, /action: \{ label: 'Undo'/);
+  assert.match(src, /x\.code === 'other-disk'/, 'too big for the trash from another disk: for good, asked first');
+  assert.match(src, /ok: 'Delete for good'/);
+  assert.doesNotMatch(src, /is deleted from the disk|'From the disk'/, 'the old words');
+});
+
+test('DESKTOP-18: the editor says where its choices are kept in the words of the other settings, and links to no page it is on', () => {
+  const index = fs.readFileSync(path.join(WEB, 'editor', 'index.js'), 'utf8');
+  const sentence = 'Saved on this device only.';
+  for (const f of ['settings.js', 'voice.js']) assert.ok(fs.readFileSync(path.join(WEB, f), 'utf8').includes(sentence), f);
+  assert.ok(index.includes(`desc: ['${sentence}`), 'the Code editor card');
+  assert.doesNotMatch(index, /in this browser|In this browser/i);
+  assert.doesNotMatch(fs.readFileSync(path.join(WEB, 'editor', 'workbench.js'), 'utf8'), /in this browser/);
+  const card = index.slice(index.indexOf('export function editorPanel'));
+  assert.doesNotMatch(card, /#\/settings\/appearance/, 'the card is on Settings → Appearance itself');
+});
+
+test('DESKREST-5: a merge that is going on is said above its conflicts, with what to do next', async () => {
+  const { mergeLine } = await import('../../web/editor/scm.js');
+  const st = (conflicts, branch = 'other') => ({ repo: true, branch: 'main', merging: { branch, message: '' }, conflicts: conflicts.map((p) => ({ path: p })), staged: [], changes: [], untracked: [] });
+  assert.equal(mergeLine({ repo: true, merging: null, conflicts: [] }), '');
+  assert.equal(mergeLine(st(['README.md'])), 'Merging other into main. In each file under Merge conflicts, keep what should stay between the <<<<<<< and >>>>>>> lines and delete the marker lines; then Mark as resolved and Commit.');
+  assert.equal(mergeLine(st([])), 'Merging other into main: every conflict is resolved. Commit to finish the merge.');
+  assert.match(mergeLine(st(['a'], null)), /^Merging into main\. /, 'a merge whose branch git does not name');
+  const scm = fs.readFileSync(path.join(WEB, 'editor', 'scm.js'), 'utf8');
+  assert.match(scm, /'Stop the merge'/);
+  assert.match(scm, /git\/merge-abort/);
+});
+
+test('DESKREST-3: Amend the last commit by the Commit button and in the palette', async () => {
+  const { COMMANDS } = await import('../../web/editor/commands.js');
+  const c = COMMANDS.find((x) => x.id === 'amend');
+  assert.ok(c && /^Git: Commit \(Amend\)$/.test(c.label) && c.keys.length, 'the palette finds it by "commit" and by "amend"');
+  const scm = fs.readFileSync(path.join(WEB, 'editor', 'scm.js'), 'utf8');
+  assert.match(scm, /'Amend the last commit'/);
+  assert.match(scm, /wb\.post\('git\/commit', \{ message: text, amend \}\)/);
+  const wbs = fs.readFileSync(path.join(WEB, 'editor', 'workbench.js'), 'utf8');
+  assert.match(wbs, /amend: \(\) => \{/);
+});
+
+test('DESKREST-4: a branch that is not published says how to publish it, in the Terminal, naming the remote', async () => {
+  const { publishWords } = await import('../../web/editor/scm.js');
+  const st = (remotes, o = {}) => ({ repo: true, branch: 'main', upstream: null, remotes, ...o });
+  assert.equal(publishWords(st(['origin'], { upstream: 'origin/main' })), null, 'published: nothing to say');
+  assert.deepEqual(publishWords(st(['origin'])), { title: 'Publish main', text: 'main is not on origin yet. To publish it, run git push -u origin main in the Terminal.' });
+  assert.equal(publishWords(st([])).text, 'This repository has no remote yet. In the Terminal, add one (git remote add origin followed by its address), then run git push -u origin main.');
+  assert.equal(publishWords(st(['origin', 'fork'])).text, 'main is not on origin or fork yet. To publish it, run git push -u origin main in the Terminal (or fork for the other remote).');
+  assert.equal(publishWords(st(['origin'], { branch: null, detached: true })), null, 'a detached head has no branch to publish');
+  const scm = fs.readFileSync(path.join(WEB, 'editor', 'scm.js'), 'utf8');
+  assert.match(scm, /ok: 'Open the Terminal'/);
+  assert.match(scm, /wb\.showTerminal\(\)/);
+  assert.match(fs.readFileSync(path.join(WEB, 'editor', 'workbench.js'), 'utf8'), /wb\.showTerminal = \(\) => \{/);
+});
+
+test('DESKREST-2: the discard sheet says what happens to the file, and names files only when there are several', async () => {
+  const { discardWords } = await import('../../web/editor/scm.js');
+  const t = (p) => ({ path: p, x: '.', y: 'M' });
+  const n = (p) => ({ path: p, x: '?', y: '?' });
+  assert.deepEqual(discardWords([t('src/a.js')]), { title: 'Discard the changes to a.js?', text: 'a.js goes back to its staged or committed version; your changes to it are lost.' });
+  assert.deepEqual(discardWords([n('new.txt')]), { title: 'Discard the changes to new.txt?', text: 'new.txt is a new file, not in git: it is deleted.' });
+  assert.deepEqual(discardWords([t('a.js'), t('b.js')]), { title: 'Discard 2 changes?', text: 'a.js, b.js. The files go back to their staged or committed version; your changes to them are lost.' });
+  assert.equal(discardWords([t('a.js'), n('new.txt')]).text, 'a.js, new.txt. 1 new file is deleted; the others go back to their staged or committed version, and your changes to them are lost.');
+  assert.equal(discardWords([n('x'), n('y')]).text, 'x, y. These new files are deleted.');
+  assert.match(discardWords(Array.from({ length: 8 }, (_, i) => t(`f${i}`))).text, /^f0, f1, f2, f3, f4, f5 and 2 more\. /);
+});
+
+test('DESKREST-6: the page title names the open file after the folder, so two Editor windows read apart', async () => {
+  const { titleOf } = await import('../../web/editor/workbench.js');
+  assert.equal(titleOf('shop', null), 'shop');
+  assert.equal(titleOf('shop', { path: 'src/a.js' }), 'shop · a.js');
+  assert.equal(titleOf('shop', { path: 'long.txt', kind: 'diff' }), 'shop · long.txt');
+  const src = fs.readFileSync(path.join(WEB, 'editor', 'workbench.js'), 'utf8');
+  assert.match(src, /pageNotify\.setTitleBase\(titleOf\(label, t\)\)/, 'said again when another tab comes forward');
+});
+
+// "Two files side by side": the Editor has one tab group, so Open to the Side is a second Editor window beside this one,
+// the two as halves of the desktop. Only in a window of the desktop (a wide screen): a phone or a page outside the
+// desktop has no second window, so there the command and the menu row are not offered.
+test('DESKREST-7: Open to the Side opens a second Editor window and snaps the two to halves, on the desktop only', async () => {
+  const { COMMANDS, commandsHere, createKeyReader, strokeOf } = await import('../../web/editor/commands.js');
+  const c = COMMANDS.find((x) => x.id === 'openToSide');
+  assert.ok(c, 'the palette entry');
+  assert.match(c.label, /Split Editor/);
+  assert.match(c.label, /Open to the Side/);
+  assert.deepEqual(c.keys, ['Ctrl+\\'], "VS Code's key");
+  assert.equal(strokeOf({ code: 'Backslash', key: '\\', ctrlKey: true }), 'Ctrl+\\');
+  assert.ok(!commandsHere(false).some((x) => x.id === 'openToSide'), 'not offered outside a desktop window');
+  assert.ok(commandsHere(true).some((x) => x.id === 'openToSide'));
+  assert.equal(commandsHere(false).length, COMMANDS.length - 1);
+  assert.deepEqual(createKeyReader(commandsHere(true)).read('Ctrl+\\'), { id: 'openToSide' });
+  assert.equal(createKeyReader(commandsHere(false)).read('Ctrl+\\'), null);
+  const wbs = fs.readFileSync(path.join(WEB, 'editor', 'workbench.js'), 'utf8');
+  assert.match(wbs, /commandsHere\(BARE\)/, 'the palette, the keys and the shortcuts sheet of this page');
+  assert.match(wbs, /openToSide: \(\) => /);
+  assert.match(wbs, /tellDesktop\(\{ type: 'hoprig:side', hash: codeHash\(root, \{ file: p \}, here\) \}\)/);
+  const ex = fs.readFileSync(path.join(WEB, 'editor', 'explorer.js'), 'utf8');
+  assert.match(ex, /!isDir && wb\.openToSide \? \{ value: 'side', label: 'Open to the Side'/, "a file's menu, on the desktop only");
+  assert.match(ex, /what === 'side'\) wb\.openToSide\(p\)/);
+  const wm = fs.readFileSync(path.join(WEB, 'desktop', 'wm.js'), 'utf8');
+  assert.match(wm, /e\.data\.type === 'hoprig:side' && \/\^#\\\/\[\^\\s<>"'\]\{0,2000\}\$\/\.test\(e\.data\.hash \|\| ''\)\) beside\(v\.id, e\.data\.hash\)/);
+  assert.match(fs.readFileSync(path.join(WEB, 'desktop', 'index.js'), 'utf8'), /beside: \(fromId, hash\) => openBeside\(desk\.wm, area, fromId, hash\)/);
+  // The desktop's side: the asking window to the left half, a second window of its app to the right one.
+  globalThis.document.querySelector ??= () => null;
+  const { openBeside } = await import('../../web/desktop/beside.js');
+  const calls = [];
+  const wmOf = (open = true) => ({
+    list: () => [{ id: 'w1', app: 'editor' }],
+    canOpen: () => open,
+    setSnap: (id, snap) => calls.push(['snap', id, snap]),
+    open: (app, hash, o) => (calls.push(['open', app, hash, o.snap]), 'w2'),
+  });
+  assert.equal(openBeside(wmOf(), { clientWidth: 1280 }, 'w1', '#/code?dir=%2Fp&file=b.js'), 'w2');
+  assert.deepEqual(calls, [['snap', 'w1', 'l'], ['open', 'editor', '#/code?dir=%2Fp&file=b.js', 'r']]);
+  calls.length = 0;
+  assert.equal(openBeside(wmOf(false), { clientWidth: 1280 }, 'w1', '#/code?dir=%2Fp'), null, 'past the window limit');
+  assert.equal(openBeside(wmOf(), { clientWidth: 1280 }, 'nope', '#/code?dir=%2Fp'), null, 'a window that is gone');
+  assert.deepEqual(calls, [], 'nothing snapped where nothing opens');
+});

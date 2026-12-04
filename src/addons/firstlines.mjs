@@ -10,6 +10,7 @@
 // only. It ends with the program's own exit code.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { exitWatched } from '../exitwatch.mjs';
 
 export const FIRST_LINES = 20;
 
@@ -71,9 +72,10 @@ function main([log, marker, bin, ...args]) {
   for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig));
   child.on('error', (e) => {
     fs.writeSync(out, `${bin} could not be started: ${e.code || e.message}\n`);
-    process.exit(127);
+    exitWatched(127);
   });
-  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 128 : 1)));
+  // It runs as long as the gateway: its exit is watched (exitwatch.mjs), so one stuck there never outlives it.
+  child.on('exit', (code, signal) => exitWatched(code ?? (signal ? 128 : 1)));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) main(process.argv.slice(2));

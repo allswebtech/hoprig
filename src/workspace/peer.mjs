@@ -92,7 +92,8 @@ export async function pullFrom(dir, url, peer, run = capture, { dryRun = false, 
     // As in syncRepo: a merge or a rebase replaces what git ignores here without a word (inTheWay).
     const hit = await inTheWay(dir, ref, run);
     const both = `${s.branch} here and on ${peer} have both moved (${ahead} here, ${behind} there)`;
-    todo.push({ why: `${both}${inTheWayWords(hit, 'those commits')}`, command: `${showCommand(['git', '-C', dir, 'merge', ref])}   (or: ${showCommand(['git', '-C', dir, 'rebase', ref])})` });
+    // One advice for this state wherever it is said (Sync, the drop sheet): a merge.
+    todo.push({ why: `${both}${inTheWayWords(hit, 'those commits')}`, command: showCommand(['git', '-C', dir, 'merge', ref]) });
   }
   else if (behind && dryRun) did.push(`would get ${behind} from ${peer}${s.changes ? `, unless they touch your ${s.changes} uncommitted change${s.changes > 1 ? 's' : ''}` : ''}`);
   else if (behind) {

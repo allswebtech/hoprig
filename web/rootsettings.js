@@ -15,7 +15,7 @@ const WHY = 'Claude Code refuses bypass permissions mode for root, so every sess
 
 /** The page's parts for the view `r` (settings.root); `redraw(view)` draws them again after a change. */
 function parts(r, redraw) {
-  const limits = h('p.hint.root-limits', `What does not work as root: ${r.limits}.`);
+  const limits = h('p.hint.root-limits', `${r.limits}.`);
   if (r.container.length) {
     return [panel({ icon: 'info', title: 'Root on purpose', desc: `Inside a container (${r.container.join(', ')}), so Hoprig stays on root and nothing asks you about it.` }, limits)];
   }
@@ -49,7 +49,7 @@ function render(ctx) {
 registerSettingsPage({
   id: 'root', title: 'Runs as root', icon: 'alert', order: 12,
   when: (ctx) => !!(ctx && ctx.settings && ctx.settings.root),
-  desc: 'Hoprig works as root on this computer. Here is what that means and what to do.',
+  desc: 'What that means and what to do.',
   summary: ({ settings: s }) => (s.root && s.root.onPurpose ? (s.root.container.length ? 'On purpose: inside a container' : 'Kept on root by your choice') : 'Move it to an ordinary user'),
   render,
 });

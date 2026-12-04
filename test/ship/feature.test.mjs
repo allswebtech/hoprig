@@ -100,12 +100,21 @@ test('routes: owner only, a yes for what was shown, put together, check, live, t
     v = await get('/api/ship/p/shop');
     noPath(v.body, 'after');
     assert.equal(v.body.last.outcome, 'live', v.body.last.why);
+    // GOLIVE-2: his press is his in Work → Activity, with no tree id.
+    const said = fs.readFileSync(path.join(process.env.HOPRIG_STATE_DIR, 'automation.log'), 'utf8').split('\n').filter(Boolean).map((x) => JSON.parse(x)).filter((e) => /live since/.test(e.did));
+    assert.equal(said.length, 1);
+    assert.equal(said[0].automation, 'go-live-press');
+    assert.match(said[0].did, /^friday: live since \d\d:\d\d$/);
     // The take-back sheet shows what takeBack will run: this step's own back, with {before} filled in.
     assert.equal(v.body.last.back.length, 1);
     assert.match(v.body.last.back[0], /^node deploy\.mjs [0-9a-f]{40} {2}\(up to 2 min\)$/);
     assert.equal(v.body.step, null);
 
-    const b = await post('/api/ship/p/shop/back', {});
+    // GOLIVE-10: a Take it back from a card of an earlier go-live is refused; the id of the last one is taken back.
+    const stale = await post('/api/ship/p/shop/back', { id: '0'.repeat(16) });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error, 'this was not the last go-live: look again');
+    const b = await post('/api/ship/p/shop/back', { id: v.body.last.id });
     assert.equal(b.status, 200, JSON.stringify(b.body));
     assert.equal(b.body.outcome, 'taken-back');
     // A view that read the journal before the step ended and its last record after: the step is not also "under way".

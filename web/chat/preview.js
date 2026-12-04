@@ -16,6 +16,7 @@ import { paneFits } from './previewpane.js';
 import { EMU_AGAIN, EMU_PICTURE, EMU_RELOAD, EMU_REMOVE, EMU_RESTART, EMU_SETUP_GO, EMU_SETUP_OPEN, EMU_SETUP_STOP, EMU_SETUP_YES, EMU_STOP, EMU_WEB, emuFailedMessage, emuSetupWords, emuWords, paneShows, reloadWords } from './previewwords.js';
 import { createDeviceScreen } from './devicescreen.js';
 import { ADD_WEB_PRESS, DEVICE_CHECKING, APK_AGAIN, APK_DOWNLOAD, APK_INSTALL, APK_INSTALL_NOTE, APK_NO_REACH, APK_REMOVE, APK_RETRY, APK_SIGNED_IN, APK_STOP, DEVICE_ITEM, DEVICE_TITLE, NOTHING_PRESS, OPEN_PHONE_SIZE, PHONE_SIZE, POLL_MS, READY_POLL_MS, RECOMMENDED, GET_APK_PRESS, SHOW_BESIDE, OPEN_SCREEN, screenName, RELOAD_BUSY, RELOAD_PRESS, RELOAD_WAITING, RESTART_AGAIN_PRESS, reloadToast, restartFailedWords, restartNews, restarting, addressAction, apkFailedMessage, apkWords, asksDevice, awayWords, buttonTitle, checkingWords, failedMessage, joinWords, noWebWords, pictureWords, pressWords, splitWords, stateWords, webBuildWords } from './previewwords.js';
+import { portTakenWords, portUseWords, stoppedBadly } from '../../src/preview/words.mjs';
 import { failText } from './words.js';
 
 /**
@@ -78,6 +79,7 @@ export function createPreview(o) {
     let result = null; // the Check shown, or null
     let checking = false;
     let asking = false; // the start-words form is shown
+    let held = null; // the port a start needs is held: the 409 "port-taken" answer { port, owner }, said in the sheet
     let devices = null; // a mobile app's Device list (GET /api/preview/devices), or { mobile: false }
     let choosing = false; // the Device list is shown
     let apk = null; // My own phone's APK (GET /api/preview/apk), for a mobile app
@@ -97,6 +99,7 @@ export function createPreview(o) {
         await fn();
       } catch (e) {
         if (e && e.code === 'command') asking = true;
+        else if (e && e.code === 'port-taken') held = e.data; // one line that stays in the sheet, never a toast
         else toast(failText(e), { from: e, kind: 'error' });
       }
       paint();
@@ -104,7 +107,13 @@ export function createPreview(o) {
     const start = (command) => run(async () => {
       asking = false;
       now = await api('/api/preview/start', { chat: o.id, ...(command ? { command } : {}) });
+      held = null;
       paintButton();
+    });
+    // Stop it: the program of his own that holds the port ends (POST /api/preview/free), then the preview starts.
+    const freeAndStart = () => run(async () => {
+      await api('/api/preview/free', { port: held.port });
+      await start();
     });
     let working = false; // the one press of a missing address is under way
     const setAddress = (s) => {
@@ -362,27 +371,34 @@ export function createPreview(o) {
       ...r.notes.map((t) => h('p.pv-note', t)),
       h('p.pv-note', r.tested),
       r.pictures.length ? h('div.pv-pics', r.pictures.map(picture)) : null,
+      // The project's own checks (lint, dead code…): after the site's verdict and pictures, under one closed line.
+      r.more && r.more.length ? h('details.pv-away.pv-more', h('summary', `Checks of the project itself (${r.more.length})`), ...r.more.map((t) => h('p.pv-note', t))) : null,
       h('div.pv-actions',
         r.count ? h('button.btn.primary', { type: 'button', onclick: () => ask(r.fix) }, 'Ask the chat to fix it') : null,
         h('button.btn.secondary', { type: 'button', onclick: runCheck }, 'Check again')),
     ];
+    // How do I start it? (also Change the command: his remembered words, {port} where he wrote it). Start waits for words.
     const asker = (s) => {
-      const input = h('input.field.pv-cmd', { type: 'text', value: joinWords(s.command || s.guess || []), 'aria-label': 'Command that starts it', placeholder: 'npm run dev', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
+      const said = Array.isArray(s.asked) ? joinWords(s.asked) : '';
       const go = () => {
         const words = splitWords(input.value);
         if (words.length) start(words);
       };
+      const press = h('button.btn.primary', { type: 'button', onclick: go }, 'Start');
+      const input = h('input.field.pv-cmd', { type: 'text', value: said, 'aria-label': 'Command that starts it', placeholder: 'npm run dev', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, oninput: () => { press.disabled = !splitWords(input.value).length; } });
+      press.disabled = !splitWords(said).length;
       return [
         h('p.pv-line', 'Type the command that starts your site. Hoprig remembers it for this project.'),
         input,
         h('p.pv-note', 'It gets a free port in PORT. If the command takes the port as an option, write {port}.'),
-        h('div.pv-actions', h('button.btn.primary', { type: 'button', onclick: go }, 'Start')),
+        h('div.pv-actions', press),
       ];
     };
     // The project's own start words wait for his yes: shown as they are, allowed for exactly those words, then started.
     const confirmer = (a) => [
       h('p.pv-line', 'This project says how to start it. Hoprig will run this on your computer:'),
       h('code.pv-url', a.text),
+      h('p.pv-note', portUseWords(a)), // the port it will use, before his yes
       h('div.pv-actions', h('button.btn.primary', { type: 'button', onclick: () => run(async () => {
         await api('/api/preview/command', { dir: a.dir, seen: a.seen });
         await start();
@@ -412,7 +428,8 @@ export function createPreview(o) {
       const notIn = s.state === 'running' && flutter() && s.restart && s.restart.state === 'failed';
       if (notIn) kids.push(h('p.pv-line.pv-restart', { dataset: { tone: 'bad' } }, `${restartFailedWords(s)} ${RESTART_AGAIN_PRESS} builds it again.`));
       if (s.state === 'running' && flutter() && mobile() && devices.noWeb && devices.noWeb.length) kids.push(h('p.pv-note', noWebWords(devices.noWeb, apkHere())));
-      if ((s.state === 'failed' || webFail) && s.tail.length) kids.push(h('pre.pv-tail', s.tail.slice(-12).join('\n')));
+      const crashed = stoppedBadly(s); // a website that ended by itself with an error: shown as a start that failed
+      if ((s.state === 'failed' || webFail || crashed) && s.tail.length) kids.push(h('pre.pv-tail', s.tail.slice(-12).join('\n')));
       const actions = [];
       if (s.state === 'running') {
         if (s.open) actions.push(h('a.btn.primary', { href: s.open, target: '_blank', rel: 'noopener', ...(flutter() ? { onclick: openPhoneSize } : {}) }, icon('external', { size: 15 }), flutter() && !onPhone ? OPEN_PHONE_SIZE : 'Open'));
@@ -425,15 +442,25 @@ export function createPreview(o) {
         actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/stop', { chat: o.id }); result = null; paintButton(); pane?.close(); }) }, 'Stop'));
       } else if (s.state === 'starting') {
         actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/stop', { chat: o.id }); paintButton(); pane?.close(); }) }, 'Stop'));
-      } else if (s.state === 'failed') {
+      } else if (s.state === 'failed' || crashed) {
         actions.push(h('button.btn.primary', { type: 'button', onclick: () => ask(failedMessage(s)) }, 'Ask the chat to fix it'));
         actions.push(h('button.btn.secondary', { type: 'button', onclick: () => start() }, 'Start again'));
+        // A command he typed: the form again, with his words, to put the right ones (they are kept for this project).
+        if (Array.isArray(s.asked) && s.asked.length) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => { asking = true; paint(); } }, 'Change the command'));
       } else if (webFail) {
         if (apkHere() && !(apk && apk.state === 'building')) actions.push(h('button.btn.primary', { type: 'button', onclick: makeApk }, GET_APK_PRESS));
         actions.push(h('button.btn.secondary', { type: 'button', onclick: () => ask(failedMessage(s)) }, 'Ask the chat to fix it'));
         actions.push(h('button.btn.secondary', { type: 'button', onclick: () => start() }, 'Start again'));
       } else {
-        actions.push(h('button.btn.primary', { type: 'button', onclick: () => (mobile() ? chooseOrStart() : start()) }, 'Start'));
+        // With Stop it offered for a held port, that is the one filled press; Start stays beside it.
+        const startClass = held && portTakenWords(held).stop ? 'secondary' : 'primary';
+        actions.push(h(`button.btn.${startClass}`, { type: 'button', onclick: () => (mobile() ? chooseOrStart() : start()) }, 'Start'));
+      }
+      if (held && s.state !== 'running' && s.state !== 'starting') {
+        // The held port: what to do in one line that stays, Stop it for a program of his own, the process id folded.
+        const pw = portTakenWords(held, Array.isArray(s.asked) && s.asked.length > 0);
+        kids.push(h('p.pv-line', { dataset: { tone: 'bad' }, role: 'status' }, pw.line), pw.more ? h('details.pv-away', h('summary', 'Details'), h('p.pv-note', pw.more)) : null);
+        if (pw.stop) actions.unshift(h('button.btn.primary', { type: 'button', onclick: freeAndStart }, 'Stop it'));
       }
       kids.push(h('div.pv-actions', actions));
       if (s.state === 'running' && s.check && !checking && !result) kids.push(h('button.pv-last', { type: 'button', onclick: showLast }, s.check.last));
@@ -452,7 +479,8 @@ export function createPreview(o) {
       const emuOn = !!emu && ((emu.app && emu.app.state !== 'none') || (emu.setup && !['none', 'done'].includes(emu.setup.state)));
       if (!emuOn && (now.state === 'none' || now.state === 'stopped')) {
         // the APK made last time, or a web build that failed, shows first; Start opens the Device list
-        const kept = (!!apk && apk.state !== 'none') || !!webBuildWords(now);
+        // (and a website that crashed: its reason and last lines show, its command is not run again by opening the sheet)
+        const kept = (!!apk && apk.state !== 'none') || !!webBuildWords(now) || stoppedBadly(now);
         if (kept) choosing = false;
         else if (asksDevice(devices)) choosing = true;
         else if (now.needCommand) asking = true;

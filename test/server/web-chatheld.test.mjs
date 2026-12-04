@@ -54,7 +54,7 @@ test('a held permission shows the wall card in the chat: what it wanted, why it 
     'A push to the main branch or a tag',
     'The session wants to run this, as part of a longer command:',
     'git push origin main',
-    'This would move a default branch or a tag, which stays yours even with Hands-off on.',
+    'This would move a default branch or a tag, which stays yours.',
     'Allow runs it this once.',
     'Do not allow: it does not run, and the session stops and waits for your message.',
     'Held by Hoprig before it ran',
@@ -87,4 +87,14 @@ test('a long act-list scrolls inside its box in the chat too, the same height ru
   assert.match(css, /\.chat-ask \.ho-held-acts \{ max-height: 32dvh; overflow: auto;/);
   assert.match(css, /@media \(max-width: 480px\) \{ \.chat-ask \.ho-held-acts \{ max-height: 22dvh; \}/);
   assert.match(css, /\.chat-ask \.ho-held-acts \.ho-held-what \{ max-height: none; \}/, 'the inner command does not double-scroll');
+});
+
+test('HANDSOFF-13: a held act shows only the wall card, not the grey hook line that repeats it', () => {
+  const ev = { ...heldEv(), why: 'A hook asks for your OK: Hoprig holds this for you: git push origin main. Yes runs it once; No does not run it.' };
+  const words = texts(askCard(ev, opts())).join(' ');
+  assert.doesNotMatch(words, /A hook asks|Hoprig holds this for you|Yes runs it once/);
+  assert.match(words, /Allow runs it this once\./);
+  // Another card keeps its why line.
+  const plain = { type: 'permission', request: 'req-2', tool: 'Bash', input: { command: 'ls' }, why: 'Your permission settings say to ask for this.' };
+  assert.match(texts(askCard(plain, opts())).join(' '), /Your permission settings say to ask for this\./);
 });

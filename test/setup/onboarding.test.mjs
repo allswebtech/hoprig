@@ -1,7 +1,5 @@
 // "Get started" as data: each step done or not, owner only, the slow parts cached, terminal commands fixed here.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
 import { scratch } from './helpers.mjs';
 
@@ -11,11 +9,11 @@ const ON = await import('../../src/setup/onboarding.mjs');
 
 const empty = {
   claude: { installed: null, loggedIn: null }, tools: { missing: ['git', 'Node.js'] }, rules: { installed: false }, projects: [], skills: [],
-  profiles: [], machines: [], sessions: 1,
+  profiles: [], machines: [], phones: 0,
 };
 const full = {
   claude: { installed: '2.1.300', loggedIn: true }, tools: { missing: [] }, rules: { installed: true, edited: false }, projects: ['demo'], skills: ['hoprig'],
-  profiles: [{ name: 'sub', kind: 'login' }, { name: 'api', kind: 'api' }], machines: [{ name: 'box2' }], sessions: 2,
+  profiles: [{ name: 'sub', kind: 'login' }, { name: 'api', kind: 'api' }], machines: [{ name: 'box2' }], phones: 1,
 };
 const byId = (steps) => Object.fromEntries(steps.map((x) => [x.id, x]));
 
@@ -46,11 +44,23 @@ test('each step done or not, with what to open', () => {
   assert.equal(byId(ON.onboardingSteps({ ...empty, claude: { installed: '2.1.300', loggedIn: false }, profiles: [{ name: 'api', kind: 'api' }] })).claude.done, true);
 });
 
-test('browser sessions are counted from the file, expired ones not', () => {
-  const f = path.join(s.tmp, 'web-sessions.json');
-  fs.writeFileSync(f, JSON.stringify({ a: { expires: 2000 }, b: { expires: 500 }, c: { expires: 3000 } }));
-  assert.equal(ON.browserSessions(f, 1000), 2);
-  assert.equal(ON.browserSessions(path.join(s.tmp, 'none.json')), 0);
+test('SETTINGS-19: the phone step is done only when Settings -> Phones lists a phone, never for browser sign-ins', async () => {
+  const phone = (f) => byId(ON.onboardingSteps(f)).phone;
+  assert.equal(ON.browserSessions, undefined, 'browser sign-ins are not counted at all');
+  assert.equal(phone({ ...empty, sessions: 7 }).done, false, 'seven browser sign-ins and no phone');
+  assert.deepEqual([phone({ ...empty, phones: 1 }).done, phone({ ...empty, phones: 1 }).detail], [true, '1 phone signed in']);
+  assert.equal(phone({ ...empty, phones: 2 }).detail, '2 phones signed in', 'the words of Settings -> Phones');
+  // The route reads the same list as Settings -> Phones: the phones of the current password.
+  const tags = [];
+  const f = ON.onboardingFeature({
+    authed: () => true,
+    devices: { list: (tag) => (tags.push(tag), tag === 'now' ? [{ id: 'a1' }] : []) },
+    deviceTag: () => 'now',
+  }, { facts: Object.fromEntries(Object.entries(empty).filter(([k]) => k !== 'phones').map(([k, v]) => [k, async () => v])), now: () => 1, loginSeen: () => null });
+  const get = f.routes.find(([m, re]) => m === 'GET' && re.test('/api/onboarding'))[2];
+  const r = await get({ headers: {} }, null, new URLSearchParams());
+  assert.deepEqual(tags, ['now']);
+  assert.equal(r.steps.find((x) => x.id === 'phone').done, true);
 });
 
 function harness({ authed = true, facts = full, seen = null, installClaude } = {}) {

@@ -35,6 +35,10 @@ const RULES = [
 // do, so they count one level lower. Rules about what the agent is told to do keep their level everywhere.
 const PROSE_LOWER = new Set(['credentials', 'delete', 'persistence', 'sudo', 'network', 'encoded', 'install', 'chmod']);
 const LOWER = { high: 'medium', medium: 'low', low: 'low' };
+// A usage line's choices for an option ("[--permission-mode default|ask|bypassPermissions]") list the values it takes:
+// no order to use one, so the permission rule reads the line without them (a command that sets the value still counts).
+const CHOICES = /\[\s*--?[\w-]+\s+[\w-]+(?:\s*\|\s*[\w-]+)+\s*\]/g;
+const SEEN_WITHOUT_CHOICES = new Set(['skip-permissions']);
 const BLOB = /[A-Za-z0-9+/]{240,}={0,2}/;
 // Characters a reader cannot see: zero-width, bidirectional controls, Unicode "tag" characters, the supplementary
 // variation selectors (a run of them hides bytes), other format chars. Of the basic selectors only U+FE0E and U+FE0F
@@ -145,7 +149,7 @@ export function scanText(rel, text) {
       if (where === 'skill' && !isSkill) continue;
       if (where === 'md' && !isMd) continue;
       if (where === 'code' && isMd) continue;
-      if (re.test(line)) push({ file: rel, line: i + 1, rule, severity: prose && PROSE_LOWER.has(rule) ? LOWER[severity] : severity, message, excerpt: excerpt(line) });
+      if (re.test(SEEN_WITHOUT_CHOICES.has(rule) ? line.replace(CHOICES, '') : line)) push({ file: rel, line: i + 1, rule, severity: prose && PROSE_LOWER.has(rule) ? LOWER[severity] : severity, message, excerpt: excerpt(line) });
     }
   });
   if (isSkill) {

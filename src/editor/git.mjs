@@ -146,7 +146,41 @@ export async function gitStatus(rootArg, roots) {
   if (r.refused) throw fail(502, r.err, { code: 'git-settings' });
   if (r.tooLarge) throw fail(502, 'git lists too many changed or new files here (more than 16 MB of names): is a large folder missing from .gitignore?', { code: 'too-many' });
   if (!r.ok) throw fail(502, `git status failed: ${lastWords(r)}`);
-  return { repo: true, top: rp.top, prefix: rp.prefix.replace(/\/$/, ''), repos, ...parseStatusV2(r.out, rp.prefix) };
+  const rm = await git(['remote'], { cwd: rp.root });
+  const remotes = rm.ok ? rm.out.toString('utf8').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 20) : [];
+  return { repo: true, top: rp.top, prefix: rp.prefix.replace(/\/$/, ''), repos, ...parseStatusV2(r.out, rp.prefix), merging: await mergeOf(rp.root), remotes };
+}
+
+/** The repository's own folder (.git, or a worktree's), or null. */
+async function gitDirOf(root) {
+  const r = await git(['rev-parse', '--absolute-git-dir'], { cwd: root });
+  return r.ok ? r.out.toString('utf8').trim() || null : null;
+}
+
+/**
+ * A merge that is going on (git merge stopped at a conflict, MERGE_HEAD is there): { branch, message }, branch the one
+ * that comes in as git's own message names it ("Merge branch 'other'"), null when it names none; null with no merge.
+ */
+export async function mergeOf(root) {
+  const dir = await gitDirOf(root);
+  if (!dir || !fs.existsSync(path.join(dir, 'MERGE_HEAD'))) return null;
+  let message = '';
+  try {
+    message = fs.readFileSync(path.join(dir, 'MERGE_MSG'), 'utf8').split('\n').filter((l) => !l.startsWith('#')).join('\n').trim().slice(0, 2000);
+  } catch {
+    /* git keeps no message for this merge */
+  }
+  const m = /^Merge (?:remote-tracking )?branch '([^']{1,200})'/.exec(message);
+  return { branch: m ? m[1] : null, message };
+}
+
+/** Stop the merge that is going on (git merge --abort): every file goes back to how it was before the merge. */
+export async function mergeAbort(rootArg, confirm, roots) {
+  if (confirm !== true) throw fail(400, 'confirm the stop: what was chosen in the marked blocks is lost');
+  const rp = await needRepo(rootArg, roots);
+  if (!(await mergeOf(rp.root))) throw fail(409, 'no merge is going on here', { code: 'no-merge' });
+  await must(await change(['merge', '--abort'], { cwd: rp.root }), 'git merge --abort');
+  return { stopped: true };
 }
 
 /**
@@ -258,6 +292,9 @@ export async function discard(rootArg, paths, confirm, roots) {
   return { restored: tracked, deleted };
 }
 
+// git's words when it knows no name or e-mail to commit with (user.useConfigOnly, or nothing to guess from).
+const NO_IDENTITY = /auto-detection is disabled|Please tell me who you are|unable to auto-detect email address|empty ident name/i;
+
 /** Commit what is staged. The repository's hooks run; their output comes back when they refuse. */
 export async function commit(rootArg, message, amend, roots) {
   if (typeof message !== 'string' || !message.trim()) throw fail(400, 'write a commit message');
@@ -279,25 +316,29 @@ export async function commit(rootArg, message, amend, roots) {
       : `${n} staged file${n === 1 ? ' is' : 's are'} not shown here (outside this folder, or in a folder the editor hides). Open the repository's top folder to see ${n === 1 ? 'it' : 'them'}, or unstage ${n === 1 ? 'it' : 'them'} first.`,
     { code: 'staged-elsewhere', count: n });
   }
-  if (!amend && !all.size) throw fail(409, 'nothing is staged to commit', { code: 'nothing-staged' });
-  const r = await change(['commit', '-q', ...(amend ? ['--amend'] : []), '-m', message], { cwd: rp.root, timeout: 120_000 });
+  // A merge commits with nothing staged too (every block kept as it was): git makes the merge commit.
+  if (!amend && !all.size && !(await mergeOf(rp.root))) throw fail(409, 'nothing is staged to commit', { code: 'nothing-staged' });
+  // user.useConfigOnly: where git knows no name or e-mail it refuses, instead of making one up from the account and the
+  // computer's name (every commit would carry it). The page then asks for them (Setup's form) and commits again.
+  const r = await change(['-c', 'user.useConfigOnly=true', 'commit', '-q', ...(amend ? ['--amend'] : []), '-m', message], { cwd: rp.root, timeout: 120_000 });
+  if (!r.ok && NO_IDENTITY.test(r.err)) throw fail(409, 'git does not know your name and e-mail yet, so nothing was committed: set them, then commit again', { code: 'no-identity' });
   if (!r.ok) throw fail(409, `the commit was not made: ${lastWords(r)}`, { code: 'commit-failed' });
-  const h = await git(['log', '-1', '--format=%h%x00%s'], { cwd: rp.root });
-  const [hash, subject] = h.out.toString('utf8').trim().split('\0');
-  return { commit: hash, subject };
+  const h = await git(['log', '-1', '--format=%h%x00%s%x00%an <%ae>'], { cwd: rp.root });
+  const [hash, subject, author] = h.out.toString('utf8').trim().split('\0');
+  return { commit: hash, subject, author };
 }
 
-/** The newest commits (of one file with `rel`): [{ hash, short, author, at, subject }]. */
+/** The newest commits (of one file with `rel`): [{ hash, short, author, at, subject, message }] (message: the whole). */
 export async function gitLog(rootArg, n, rel, roots) {
   const rp = await needRepo(rootArg, roots);
   const count = n === null || n === undefined || n === '' ? 50 : Number(n);
   if (!Number.isInteger(count) || count < 1 || count > 200) throw fail(400, 'n is 1 to 200');
   const p = rel ? segments(rel).join('/') : '';
   if (!(await hasHead(rp.root))) return { commits: [] };
-  const r = await must(await git(['--literal-pathspecs', 'log', '-z', '--format=%H%x00%h%x00%an%x00%at%x00%s', '-n', String(count), ...(p ? ['--', p] : [])], { cwd: rp.root }), 'git log');
+  const r = await must(await git(['--literal-pathspecs', 'log', '-z', '--format=%H%x00%h%x00%an%x00%at%x00%s%x00%B', '-n', String(count), ...(p ? ['--', p] : [])], { cwd: rp.root }), 'git log');
   const t = r.out.toString('utf8').split('\0');
   const commits = [];
-  for (let i = 0; i + 4 < t.length; i += 5) commits.push({ hash: t[i].replace(/^\n/, ''), short: t[i + 1], author: t[i + 2], at: Number(t[i + 3]) * 1000, subject: t[i + 4] });
+  for (let i = 0; i + 5 < t.length; i += 6) commits.push({ hash: t[i].replace(/^\n/, ''), short: t[i + 1], author: t[i + 2], at: Number(t[i + 3]) * 1000, subject: t[i + 4], message: t[i + 5].trim() });
   return { commits };
 }
 

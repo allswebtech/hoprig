@@ -18,7 +18,7 @@ const { SHIPPED, GATEWAY_PIN } = await import('../../src/addons/gateways.mjs');
 
 /**
  * The decided differences, applied to the 0.2.6 answer: what this version answers instead. Only GET /api/accounts
- * changed, and only by adding: each provider also has `viaGateway: { id, title }` beside its `viaTrouteai`, and the
+ * changed, and only by adding, apart from the default names it offers (said below where they changed): each provider also has `viaGateway: { id, title }` beside its `viaTrouteai`, and the
  * gateway's state and defaults are also one entry of `gateways`, with the sentences the page shows for it. Every
  * field 0.2.6 sent is still there with its value, so a page of 0.2.6 left open across the update keeps working.
  * Also added: `ownEndpoint`, an address in Claude Code's own settings file, and `ownBackup`, the copy a press on it
@@ -66,8 +66,14 @@ function CHANGED(old) {
   // The owner's page reads what `hoprig gateways` says of each gateway (what it runs, why it waits) from GET
   // /api/gateways, so a missing program is explained on the page: two fields added there only, every field kept.
   for (const g of old.routes.gateways.json.gateways) Object.assign(g, { needsConfirm: null, runs: ['trouteai', '--port', '<PORT>', '--host', '127.0.0.1', '--data-dir', '<HOME>/.trouteai'] });
+  // A second provider of the gateway is named with its number, as its short name is ("API via TRouteAI 2" beside api2),
+  // so two rows of Providers never read alike (PROVIDERS-14, 2 Dec 2026); the first keeps the plain name.
+  const numbered = (name, label) => (/^api(\d+)$/.test(name) ? `${label} ${name.slice(3)}` : label);
+  old.disk.profiles['api2.env'] = old.disk.profiles['api2.env'].replace('LABEL="API via TRouteAI"\n', 'LABEL="API via TRouteAI 2"\n');
   for (const k of ['accounts', 'after']) {
     const j = old.routes[k].json;
+    for (const a of j.accounts) a.label = numbered(a.name, a.label);
+    j.defaults.trouteai.label = numbered(j.defaults.trouteai.name, j.defaults.trouteai.label);
     // Also added: `billing` on every provider ('' for a file written before the BILLING line) and `presets`, the ready
     // providers of Add provider (src/providers/presets.json). Two fields added, every field 0.2.6 sent kept.
     for (const a of j.accounts) Object.assign(a, { viaGateway: a.viaTrouteai ? { id: 'trouteai', title: 'TRouteAI' } : null, billing: '' });
@@ -87,6 +93,12 @@ function CHANGED(old) {
     j.payPerUse = false;
     // Also added: when the limits were last read on the Providers page's Refresh (null: not yet). One field added.
     j.limitsReadAt = null;
+    // Also added: `boot` on the state of the sign-in, this run of the dashboard, so a page tells a restart from a sign-in
+    // ended elsewhere (PROVIDERS-32, 2 Dec 2026; written as <BOOT>, it is new at each start). One field added.
+    j.signin.boot = '<BOOT>';
+    // Changed, not added: the first Claude subscription is offered the short name sub where no provider has it
+    // (PROVIDERS-6, 2 Dec 2026); 0.2.6 offered sub2. A page of 0.2.6 sends the name it shows, so it keeps working.
+    j.defaults.subscription.name = 'sub';
   }
   return old;
 }

@@ -87,7 +87,7 @@ test('in the real box: run gives the command\'s own exit code and output; a read
 test('in the real box: no --write or --read that holds the current folder exits 3, and nothing runs', { skip, timeout: 60_000 }, () => {
   const r = hoprig(['box', 'run', '--read', lib, '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(path.join(lib, 'ran'))}, 'x')`]);
   assert.equal(r.code, 3);
-  assert.equal(r.err, 'hoprig box run: nothing ran: cwd must be inside a write or read folder\n');
+  assert.equal(r.err, 'hoprig box run: nothing ran: the current folder must be inside a folder named with --write or --read\n', 'HANDSOFF-2: no "cwd"');
   assert.equal(fs.existsSync(path.join(lib, 'ran')), false);
 });
 
@@ -105,6 +105,22 @@ test('box run: --write or --read with no folder (a "--" or another option next) 
   assert.match(parseRun(['--write', '--read', 'x', '--', 'true']).why, /^--write needs a folder$/);
   assert.match(parseRun(['--read', '--', 'ls']).why, /^--read needs a folder$/);
   assert.deepEqual(parseRun(['--write', '.', '--', 'npm', 'test']), { write: ['.'], read: [], argv: ['npm', 'test'] }, 'a real folder still works');
+});
+
+test('HANDSOFF-3: a command word before "--" (the "--" forgotten) says where the command goes', () => {
+  assert.equal(parseRun(['--write', '.', 'ls']).why, 'unknown option: ls (the command comes after "--": hoprig box run --write . -- ls)');
+  assert.equal(parseRun(['--bogus', '--', 'x']).why, 'unknown option: --bogus', 'an option-looking word stays as it was');
+});
+
+test('HANDSOFF-4: a bare "hoprig box" prints the usage on stderr and ends with 2; only --help ends with 0', async () => {
+  const out = sink();
+  const err = sink();
+  assert.equal(await main([], { out, err }), 2);
+  assert.equal(out.text, '');
+  assert.match(err.text, /^usage:\n {2}hoprig box check/);
+  const help = sink();
+  assert.equal(await main(['--help'], { out: help, err: sink() }), 0);
+  assert.match(help.text, /^usage:/);
 });
 
 test('box check with an unknown word names the word and exits 3 (the brief sets only 0 and 3 for check)', async () => {

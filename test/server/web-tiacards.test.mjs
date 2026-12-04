@@ -654,7 +654,8 @@ test('when a restart of the dashboard closed the conversation, the page says so 
   assert.ok(at > 0);
   const block = src.slice(at, src.indexOf('\n      }', at));
   assert.match(block, /fill\(cardsBox, null\)/, 'no confirm card of the closed conversation stays');
-  assert.match(block, /The dashboard restarted, so this conversation is closed/);
+  assert.match(block, /goneLine\(\)/, 'the sentence of a closed conversation (TIA-8: said on the next open too)');
+  assert.match(src, /The dashboard restarted, so your last conversation with \$\{NAME\} is closed\./);
 });
 
 test('a card writes a length of time by the page\'s one unit rule: days as days, as Home and the sheet do', async () => {

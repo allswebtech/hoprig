@@ -72,7 +72,7 @@ export function failWords(name, status, error) {
   const why = status === 0 ? 'there is no connection to the dashboard'
     : status === 413 ? String(error || 'the file is too large')
       : status === 404 ? 'the session has ended'
-        : status === 401 ? 'you are logged out'
+        : status === 401 ? 'you are signed out'
           : String(error || `the dashboard answered ${status}`);
   return `${name} was not sent: ${why}.`;
 }

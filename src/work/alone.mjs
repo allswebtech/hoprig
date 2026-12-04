@@ -87,6 +87,8 @@ const fitTo = (s, room, min = 20) => {
   const r = Math.max(min, room);
   return t.length <= r ? t : r <= 1 ? '…' : `${t.slice(0, r - 1)}…`;
 };
+// What a person changes to let such a run do a step that needs an OK (web/automation.js, the schedule's sheet).
+export const ALLOW_SENTENCE = '. To allow such a step, change "What it may do without asking" on the schedule (Work → Schedules)';
 const refusedSentence = (tools) => `A step needed an OK and was refused (${tools.join(', ')}): nobody was there to allow it`;
 // The sentence before it already says the coding tool may still be running: this one says what was done and what to do.
 const offSentence = (name) => `. The schedule "${name}" was switched off: switch it on again in Work → Schedules once that program has ended`;
@@ -794,7 +796,9 @@ export function aloneRunner(o) {
         // put back by a drain: it keeps the time it began to wait (the automations' tick drains every round)
         list.push({ key: j.id, job: { ...job, item: j.ref ? (typeof j.ref === 'string' ? j.ref : j.ref.id) : undefined, ...(fromRunAt ? { fromRunAt } : {}) }, at: since || now().toISOString(), why });
         writeWaiting(list);
-        if (!fromWaiting) record({ did: `"${j.title}" waits to run`, outcome: `waits: ${why}` });
+        // A schedule here (schedules.mjs apply) and a task's run time (itemruns.mjs) say the wait in their own line,
+        // with why: one wait is one line (WORKREST-5). A run another computer asked for has only this one here.
+        if (!fromWaiting && !(j.by === 'schedule' && !job.remote)) record({ did: `"${j.title}" waits to run`, outcome: `waits: ${why}` });
       }
       return { waiting: true, why };
     }
@@ -1017,7 +1021,11 @@ export function aloneRunner(o) {
           if (late && !notEnded) notEnded = 'its end did not finish in time';
         }
         // A refused step is said after what could not be ended; a switched-off schedule's sentence comes last of all.
-        const refusedWords = end.refused.length ? refusedSentence(end.refused) : '';
+        // A schedule's own run whose step was refused did not do what it was set to do: it is stopped (never a green
+        // Done), and its reason says where such a step is allowed (WORKREST-4). A task's run goes to review as before.
+        const ownRun = !!(j.schedule && !j.raw && j.by === 'schedule');
+        if (ownRun && end.state === 'done' && end.refused.length) Object.assign(end, { state: 'stopped', refusedStop: true });
+        const refusedWords = end.refused.length ? `${refusedSentence(end.refused)}${end.refusedStop ? ALLOW_SENTENCE : ''}` : '';
         if (notEnded) {
           const name = await offWords(j.schedule, j.project, notEnded);
           const head = `${end.reason ? `${end.reason}. ` : ''}${MAY_STILL_RUN} (it could not be ended: `;
@@ -1127,7 +1135,7 @@ export function aloneRunner(o) {
     const look = j.by === 'look';
     if (!look) record({ did: `ran "${fin.title}" by itself on ${fin.branch}`, outcome: outcome.slice(0, 300) });
     if (!look && (news || j.tell === 'always')) {
-      const head = fin.state === 'done' ? (refused ? `"${fin.title}" needs you` : `"${fin.title}" is done`) : fin.state === 'stopped' ? `"${fin.title}" stopped at its time limit` : `"${fin.title}" did not finish`;
+      const head = fin.state === 'done' || end.refusedStop ? (refused ? `"${fin.title}" needs you` : `"${fin.title}" is done`) : fin.state === 'stopped' ? `"${fin.title}" stopped at its time limit` : `"${fin.title}" did not finish`;
       try {
         // A move first (his own commit is named there for him to recognise); the rest of the reason after it.
         const base = fin.reason || fin.answer.split('\n')[0] || `on the branch ${fin.branch}`;

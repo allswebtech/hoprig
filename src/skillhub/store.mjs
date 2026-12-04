@@ -256,6 +256,29 @@ export function previousOf(scope, name) {
 }
 
 /**
+ * The skills of a scope that were removed and can still come back (their kept copy is there, and no skill of that name
+ * is in place now): [{ name, removedAt }], newest first.
+ */
+export function removedOf(scope) {
+  const root = path.dirname(previousDir(scope, 'x'));
+  let names;
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const name of names) {
+    if (!safeName(name)) continue;
+    const target = path.join(scope.dir, name);
+    if (fs.existsSync(target) || isLink(target)) continue; // an update's kept version: the skill is in place
+    const prev = previousOf(scope, name);
+    if (prev && fs.existsSync(path.join(root, name, 'skill'))) out.push({ name, removedAt: prev.keptAt || null });
+  }
+  return out.sort((a, b) => String(b.removedAt).localeCompare(String(a.removedAt)));
+}
+
+/**
  * Copy the files of a reviewed skill folder into a new folder, regular files only. A symlink is copied as the file
  * it points to, and only when that file is inside the skill; anything else refuses the whole copy.
  */

@@ -792,7 +792,7 @@ test('her card does not install a way round that Install would make again on the
   await rejects(call('POST', `/api/skills/learned/${b.id}/install`, {}, her), 409, 'remade');
   assert.equal(commits(), n0, 'a text her card did not show was installed');
   // The draft made again waits under its own id: his press installs it, as before.
-  const again = learned.listDrafts().find((x) => x.state === 'ready' && x.name === 'ways-round');
+  const again = learned.listDrafts().find((x) => x.state === 'ready' && x.name === 'hoprig-fixes');
   assert.ok(again && again.id !== b.id);
   await call('POST', `/api/skills/learned/${again.id}/install`);
   assert.equal(commits(), n0 + 1);

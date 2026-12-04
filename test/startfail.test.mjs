@@ -72,11 +72,14 @@ test('the reason: what the tool printed last, from the screen, cleaned and bound
     'root@box2:~/projects/shop# ',
   ].join('\n');
   assert.equal(F.reasonFrom(screen), REFUSAL);
-  // Several lines are joined; a secret is masked; a long text keeps its end, at most 300 characters.
-  assert.equal(F.reasonFrom(`hoprig: profile api · Key\nError: bad key sk-ant-abcdefghijklmnop\nTry again\n${F.endedLine('claude', 2)}\n$ `), 'Error: bad key *** · Try again');
-  const long = F.reasonFrom(`${'x'.repeat(400)} the end\n${F.endedLine('opencode', 1)}`);
+  // The lines of one paragraph are joined with a space, paragraphs with " · "; a secret is masked; a long text keeps
+  // its start, at most 300 characters.
+  const key = 'sk-ant-' + 'abcdefghijklmnop'; // made here, so the file holds no key shape
+  assert.equal(F.reasonFrom(`hoprig: profile api · Key\nError: bad key ${key}\n\nTry again\n${F.endedLine('claude', 2)}\n$ `), 'Error: bad key *** · Try again');
+  assert.equal(F.reasonFrom(`hoprig: profile api · Key\nError: the key was\nrefused\n${F.endedLine('claude', 2)}\n$ `), 'Error: the key was refused');
+  const long = F.reasonFrom(`the start ${'x'.repeat(400)}\n${F.endedLine('opencode', 1)}`);
   assert.equal(long.length, F.REASON_MAX);
-  assert.ok(long.startsWith('…') && long.endsWith('the end'));
+  assert.ok(long.startsWith('the start') && long.endsWith('…'), 'a long text keeps its start: the first error line');
   assert.equal(F.reasonFrom('nothing of ours here\n$ '), '', 'no line of the launcher: no reason read');
 });
 
@@ -114,4 +117,34 @@ test('a terminal that is gone takes its note with it', async () => {
   const deck = new Deck({ backend: { list: async () => [], capture: async () => '' }, config: () => ({}), profiles: () => [], now: () => Date.now() });
   await deck.list();
   assert.deepEqual(notes(), []);
+});
+
+test('LBL-46: a refusal wrapped over lines reads as its sentences, from its first error line, cut at the end', () => {
+  // Claude Code 2.1.333's own words when it cannot reach its service, as a 46-column terminal wraps them.
+  const screen = [
+    '$ hoprig sub',
+    'hoprig: profile sub · Claude account (stored login)',
+    ' Unable to connect to Anthropic services',
+    '',
+    ' Failed to connect to api.anthropic.com:',
+    ' ECONNREFUSED',
+    '',
+    ' A proxy is configured via HTTPS_PROXY. Check',
+    ' that it allows connections to the host above.',
+    ' See',
+    ' https://code.claude.com/docs/en/network-config',
+    '',
+    ' Check your internet connection and network',
+    ' settings.',
+    '',
+    ' Claude Code might not be available in your',
+    ' country. Check supported countries at',
+    ' https://anthropic.com/supported-countries',
+    F.endedLine('claude', 1),
+    '$ ',
+  ].join('\n');
+  const r = F.reasonFrom(screen);
+  assert.ok(r.startsWith('Unable to connect to Anthropic services · Failed to connect to api.anthropic.com: ECONNREFUSED · A proxy is configured via HTTPS_PROXY. Check that it allows connections to the host above. See https://code.claude.com/docs/en/network-config · Check your internet connection and network settings.'), r);
+  assert.ok(r.length <= F.REASON_MAX && r.endsWith('…'), r);
+  assert.doesNotMatch(r, / · (?:settings|country|that|https)/, 'no wrapped line is glued on as a part of its own');
 });

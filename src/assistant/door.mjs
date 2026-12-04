@@ -37,15 +37,15 @@ const r = (source, path, tool, body = null, card = null, cardTools = ['manage_co
 const SETTINGS_KEYS = {
   server: ['quickActions', 'roots', 'publicUrl', 'uploadMaxMB', 'uploadsDir'],
   autoSwitch: ['enabled', 'order', 'returnToPreferred', 'prompt', 'cooldownMinutes'],
-  // permissionMode, lead and others only unchanged (see settingsBody): change_setting sends the whole set it read.
-  sessionDefaults: ['model', 'effort', 'permissionMode', 'lead', 'others'],
+  // permissionMode, lead, others and helpers only unchanged (see settingsBody): change_setting sends the whole set it read.
+  sessionDefaults: ['model', 'effort', 'permissionMode', 'lead', 'others', 'helpers'],
 };
 const AUTOMATION_SECTIONS = { paused: true, queue: ['enabled'], schedules: ['enabled'], restore: ['enabled'], retry: ['enabled'], idle: ['shells', 'gateway'], updates: ['claude'], workspace: ['map', 'commitMap', 'sync', 'push', 'everyHours'] };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
 // Session defaults of the owner's that she may only carry along unchanged (change_setting sends the whole set it read).
-const OWNERS_DEFAULTS = ['permissionMode', 'lead', 'others'];
+const OWNERS_DEFAULTS = ['permissionMode', 'lead', 'others', 'helpers'];
 const carries = (b) => isObj(b) && isObj(b.sessionDefaults) && OWNERS_DEFAULTS.some((k) => k in b.sessionDefaults);
 
 /**
@@ -67,7 +67,7 @@ function settingsBody(b, ctx, computer) {
   const cur = there.sessionDefaults || {};
   if ('permissionMode' in b.sessionDefaults && b.sessionDefaults.permissionMode !== cur.permissionMode) return 'the permission mode of new sessions is the owner\'s setting';
   // "Lead model" and its ticks for new sessions are the owner's: carried along as they are, never changed.
-  for (const k of ['lead', 'others']) {
+  for (const k of ['lead', 'others', 'helpers']) {
     if (!(k in b.sessionDefaults)) continue;
     if (JSON.stringify(b.sessionDefaults[k] ?? null) !== JSON.stringify(cur[k] ?? null)) return `"sessionDefaults.${k}" is the owner's setting`;
   }

@@ -105,3 +105,24 @@ test('the model map says whether sessions get it, shows what they would send, an
     health.map = keep;
   }
 });
+
+test('PROVIDERS-12: many names sent to one model are one line, with every name folded under it; a few stay rows', async () => {
+  const keep = health.map;
+  try {
+    const names = Array.from({ length: 14 }, (_, i) => `claude-made-up-${i}`);
+    health.map = { ...keep, rules: [...names.map((from) => ({ from, to: 'relay-large', by: 'profile' })), { from: 'the small model', to: 'relay-large', by: 'small' }] };
+    let list = all(await panels()).find((n) => n.tag === 'ul' && /\bph-map\b/.test(n.className));
+    assert.equal(list.children.length, 1, 'one line for the fifteen');
+    const sum = all(list.children[0]).find((n) => n.tag === 'summary');
+    assert.equal(text(sum), 'Every model name (15)relay-largefrom this provider');
+    const shown = all(list.children[0]).filter((n) => n.tag === 'li' && n !== list.children[0]).map(text);
+    assert.deepEqual(shown, [...names, 'the small model'], 'nothing is left out: every name is in the fold');
+    const src = (await import('node:fs')).readFileSync(new URL('../../web/providerhealth.js', import.meta.url), 'utf8');
+    assert.match(src, /h\('code', r\.to\), icon\('chevronDown', \{ size: 16 \}\), from\(r\)\)/, 'the fold\'s arrow stays beside the model on a phone');
+    health.map = { ...keep, rules: [{ from: 'a', to: 'x', by: 'profile' }, { from: 'b', to: 'x', by: 'profile' }, { from: 'c', to: 'x', by: 'profile' }, { from: 'd', to: 'y', by: 'profile' }] };
+    list = all(await panels()).find((n) => n.tag === 'ul' && /\bph-map\b/.test(n.className));
+    assert.deepEqual(list.children.map((li) => text(all(li).find((n) => n.tag === 'summary') || li)), ['3 model namesxfrom this provider', 'dyfrom this provider']);
+  } finally {
+    health.map = keep;
+  }
+});

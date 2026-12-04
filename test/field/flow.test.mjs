@@ -411,25 +411,25 @@ test('a way round is a draft in Skills → Learned, installed only by the owner\
   const d = makeWayRound('hoprig get stopped at the clone: the sign-in to GitHub had run out', 'signing in again with gh auth login, then hoprig get once more', { brain: t.brain });
   assert.equal(d.state, 'ready');
   assert.equal(d.kind, 'new');
-  assert.equal(d.name, 'ways-round');
+  assert.equal(d.name, 'hoprig-fixes');
   assert.deepEqual(d.tests, [], 'no model was asked: no test requests');
   assert.equal(d.risky, false, JSON.stringify(d.riskyWhy));
-  assert.ok(!fs.existsSync(path.join(t.brain, 'skills', 'ways-round')), 'nothing is in the brain before Install');
+  assert.ok(!fs.existsSync(path.join(t.brain, 'skills', 'hoprig-fixes')), 'nothing is in the brain before Install');
   assert.equal(listReports().reports.length, reportsBefore, 'a way round makes no report');
   const r = await install(d.id, { brain: t.brain });
-  const md = fs.readFileSync(path.join(t.brain, 'skills', 'ways-round', 'SKILL.md'), 'utf8');
+  const md = fs.readFileSync(path.join(t.brain, 'skills', 'hoprig-fixes', 'SKILL.md'), 'utf8');
   assert.match(md, /- Failed: hoprig get stopped at the clone/);
   assert.match(md, /- Worked: signing in again/);
-  assert.match(t.git(t.brain, 'log', '-1', '--format=%s'), /Learned skill: ways-round/);
+  assert.match(t.git(t.brain, 'log', '-1', '--format=%s'), /Learned skill: hoprig-fixes/);
   // A second way round changes the same skill.
   const d2 = makeWayRound('the dashboard did not start: its port was taken', 'hoprig serve --port 7533', { brain: t.brain });
   assert.equal(d2.kind, 'patch');
   await install(d2.id, { brain: t.brain });
-  const md2 = fs.readFileSync(path.join(t.brain, 'skills', 'ways-round', 'SKILL.md'), 'utf8');
+  const md2 = fs.readFileSync(path.join(t.brain, 'skills', 'hoprig-fixes', 'SKILL.md'), 'utf8');
   assert.match(md2, /port was taken/);
   assert.match(md2, /stopped at the clone/, 'the first lines stay');
   await undo(d2.id, { brain: t.brain });
-  assert.doesNotMatch(fs.readFileSync(path.join(t.brain, 'skills', 'ways-round', 'SKILL.md'), 'utf8'), /port was taken/);
+  assert.doesNotMatch(fs.readFileSync(path.join(t.brain, 'skills', 'hoprig-fixes', 'SKILL.md'), 'utf8'), /port was taken/);
   assert.ok(r.commit);
 });
 
@@ -443,7 +443,7 @@ test('a way round made on an older text of the skill is made again on the text t
   const id = freshWayRound(b.id, { brain: t.brain });
   assert.notEqual(id, b.id);
   await install(id, { brain: t.brain });
-  const md = fs.readFileSync(path.join(t.brain, 'skills', 'ways-round', 'SKILL.md'), 'utf8');
+  const md = fs.readFileSync(path.join(t.brain, 'skills', 'hoprig-fixes', 'SKILL.md'), 'utf8');
   assert.match(md, /kit for php/);
   assert.match(md, /branch was not pushed/);
 });
@@ -638,4 +638,41 @@ test('the "went wrong twice" lines: Tia\'s door reads them, and hides or drafts 
   await call('POST', '/api/field/twice/drop:not-found/dismiss', { who: 'page', headers: {} });
   assert.deepEqual(twiceLines(), []);
   for (const x of listDrafts()) await discard(x.id);
+});
+
+// SKILLS-18: "what failed is empty" for "x": it is not empty, the rule wants 3 characters.
+test('SKILLS-18: a short line is called too short with the number, an empty one empty', () => {
+  assert.throws(() => checkLines('x', 'ran it again'), (e) => e.status === 422 && e.message === 'what failed is too short (at least 3 characters)');
+  assert.throws(() => checkLines('hop get failed', 'y'), (e) => e.message === 'what worked is too short (at least 3 characters)');
+  assert.throws(() => checkLines('   ', 'ran it again'), (e) => e.message === 'what failed is empty');
+});
+
+// SKILLS-23: "ways-round" and "a session's way round" are words a new person does not use. A new brain gets the skill
+// "hoprig-fixes"; a brain that holds "ways-round" already keeps adding to it (nothing is moved or lost).
+test('SKILLS-23: the skill is called hoprig-fixes; a brain with ways-round keeps it; the title is plain', async () => {
+  clearAll();
+  gitBrain();
+  for (const d of listDrafts()) fs.rmSync(path.join(process.env.HOPRIG_STATE_DIR, 'skillhub', 'learned', 'drafts', d.id), { recursive: true, force: true });
+  const d = makeWayRound('hop get stopped: the port was taken', 'stopping the old dashboard, then hop get again', { brain: t.brain });
+  assert.equal(d.name, 'hoprig-fixes');
+  assert.equal(d.source.title, 'what a coding session wrote down');
+  assert.doesNotMatch(d.skillMd, /ways? round/i);
+  await install(d.id, { brain: t.brain });
+  assert.ok(fs.existsSync(path.join(t.brain, 'skills', 'hoprig-fixes', 'SKILL.md')));
+  // A brain that already holds the old name: the next lines go there.
+  gitBrain();
+  for (const x of listDrafts()) fs.rmSync(path.join(process.env.HOPRIG_STATE_DIR, 'skillhub', 'learned', 'drafts', x.id), { recursive: true, force: true });
+  const old = path.join(t.brain, 'skills', 'ways-round');
+  fs.mkdirSync(old, { recursive: true });
+  fs.writeFileSync(path.join(old, 'SKILL.md'), '---\nname: ways-round\ndescription: "What failed with Hoprig on this computer and what worked instead."\n---\n\n# Ways round\n\n## 2026-11-30\n\n- Failed: an old line\n- Worked: an old fix\n');
+  t.git(t.brain, 'add', '-A');
+  t.git(t.brain, 'commit', '-q', '-m', 'old');
+  const d2 = makeWayRound('hop drop refused: a branch was not pushed', 'pushing the branch, then dropping again', { brain: t.brain });
+  assert.equal(d2.kind, 'patch');
+  assert.equal(d2.name, 'ways-round');
+  await install(d2.id, { brain: t.brain });
+  const md = fs.readFileSync(path.join(old, 'SKILL.md'), 'utf8');
+  assert.match(md, /an old line/);
+  assert.match(md, /branch was not pushed/);
+  assert.ok(!fs.existsSync(path.join(t.brain, 'skills', 'hoprig-fixes')));
 });

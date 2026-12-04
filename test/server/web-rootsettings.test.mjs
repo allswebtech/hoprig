@@ -132,6 +132,15 @@ const draw = (root) => {
   return el;
 };
 
+test('ROOTUPD-5, ROOTUPD-6: the fact is said once, and what does not work as root in plain words, with no raw flag', () => {
+  assert.equal(page.desc, 'What that means and what to do.');
+  const el = draw(view());
+  assert.equal(text(el).split('runs as root on this computer').length, 2, 'the banner says it, once');
+  const kept = text(draw(view({ stay: true, onPurpose: true })));
+  assert.ok(kept.includes('Claude Code\'s mode that asks nothing (bypass permissions) does not work as root; the modes that ask still start.'), kept);
+  assert.doesNotMatch(kept, /dangerously|root\/sudo privileges|What does not work as root/);
+});
+
 test('the page is there only where Hoprig runs as root', () => {
   assert.ok(page, 'registered');
   assert.equal(page.when({ settings: { root: null } }), false);
@@ -162,7 +171,7 @@ test('as root not on purpose: why, the move\'s command, and the sentence; the se
   await settle();
   assert.deepEqual(calls.at(-1), ['/api/settings', { stayRoot: { sentence: 'keep Hoprig on root' } }]);
   assert.match(text(el), /Kept on root by your choice/);
-  assert.ok(text(el).includes(`What does not work as root: ${ROOT_LIMITS}.`));
+  assert.ok(text(el).includes(`${ROOT_LIMITS}.`));
   assert.equal(inputOf(el, 'Type "keep Hoprig on root"'), undefined, 'no sentence asked any more');
   assert.doesNotMatch(text(el), /Hoprig runs as root on this computer\./, 'no warning banner');
   // Taken back: the move and the sentence are offered again.
@@ -175,7 +184,7 @@ test('as root not on purpose: why, the move\'s command, and the sentence; the se
 test('inside a container: on purpose with its fact named, the one line, no sentence and no banner', () => {
   const el = draw(view({ container: ['/run/.containerenv'], onPurpose: true }));
   assert.match(text(el), /Inside a container \(\/run\/\.containerenv\)/);
-  assert.ok(text(el).includes(`What does not work as root: ${ROOT_LIMITS}.`));
+  assert.ok(text(el).includes(`${ROOT_LIMITS}.`));
   assert.equal(inputOf(el, 'Type "keep Hoprig on root"'), undefined);
   assert.doesNotMatch(text(el), /move-to-user|Hoprig runs as root on this computer\./);
 });

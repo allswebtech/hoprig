@@ -3,21 +3,25 @@
 // directions; whoever calls this adds the credential of the next hop itself.
 import http from 'node:http';
 import https from 'node:https';
+import { SHIPPED } from '../addons/gateways.mjs';
 
 // Request headers a gateway reads for Claude's API. Cookie, Origin, X-Forwarded-*, Authorization and x-api-key stay
 // here: the key of the next hop is added by the caller.
 const PASS_REQ = ['content-type', 'content-length', 'accept', 'accept-encoding', 'anthropic-version', 'anthropic-beta', 'user-agent', 'x-app', 'x-claude-code-session-id'];
-// Response headers worth passing back: the body's shape, and the limits Auto mode reads (src/router.mjs judge()).
-const PASS_RES = ['content-type', 'content-length', 'content-encoding', 'cache-control', 'retry-after', 'retry-after-ms', 'request-id', 'x-request-id'];
-const PASS_RES_PREFIX = 'anthropic-ratelimit-';
+// Response headers worth passing back: the body's shape, the limits Auto mode reads (src/router.mjs judge()), and what
+// Claude Code reads to stop or wait (x-should-retry, retry-after), so that a session on another computer stops and waits
+// as one beside the gateway does. The own headers of a gateway Hoprig sets up pass too (gateways.mjs headerPrefix: its
+// cache report, its next step); its cookies and its server's own headers do not.
+const PASS_RES = ['content-type', 'content-length', 'content-encoding', 'cache-control', 'retry-after', 'retry-after-ms', 'request-id', 'x-request-id', 'x-should-retry'];
+const PASS_RES_PREFIX = ['anthropic-ratelimit-', ...SHIPPED.map((d) => d.headerPrefix).filter(Boolean)];
 
 export const BODY_MAX = 64 * 1024 * 1024; // a request with images is large; anything beyond this is not Claude Code
 
 /** An error in the shape Claude Code shows to the person: { type: 'error', error: { type, message } }. */
-export function apiError(res, status, type, message, headers = {}) {
+export function apiError(res, status, type, message, headers = {}, more = {}) {
   if (res.headersSent) return void res.destroy();
   res.writeHead(status, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify({ type: 'error', error: { type, message } }));
+  res.end(JSON.stringify({ type: 'error', error: { type, message }, ...more }));
 }
 
 const pickReq = (headers) => {
@@ -33,7 +37,7 @@ const pickReq = (headers) => {
 };
 const pickRes = (headers) => {
   const out = {};
-  for (const [k, v] of Object.entries(headers)) if (PASS_RES.includes(k) || k.startsWith(PASS_RES_PREFIX)) out[k] = v;
+  for (const [k, v] of Object.entries(headers)) if (PASS_RES.includes(k) || PASS_RES_PREFIX.some((x) => k.startsWith(x))) out[k] = v;
   return out;
 };
 

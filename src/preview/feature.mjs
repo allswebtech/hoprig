@@ -14,6 +14,7 @@
 // with the assistant's lane, with the limits of the design). Nothing is exposed to the internet here: a preview listens on
 // 127.0.0.1 only; its address and who may open it are the proxy's and the link's.
 import { allow, blockHash } from '../ship/allow.mjs';
+import { folderRefusal } from '../chat/deletes.mjs';
 import { insideRoots, resolveRoots } from '../server/folders.mjs';
 import { absPath } from '../server/validate.mjs';
 import { cleanPreview, readPreview } from './manifest.mjs';
@@ -59,8 +60,9 @@ export function previewFeature(ctx, o = {}) {
     if (ctx.caller && ctx.caller(req) === 'self') throw fail(403, 'A preview is started from the owner\'s own page', 'owner-only');
   };
   const folder = (v) => {
-    const dir = insideRoots(absPath(v), resolveRoots(cfg().server && cfg().server.roots));
-    if (!dir) throw fail(400, 'choose a folder inside the allowed roots');
+    const asked = absPath(v);
+    const dir = insideRoots(asked, resolveRoots(cfg().server && cfg().server.roots));
+    if (!dir) throw fail(400, folderRefusal(asked)); // the page's words for the folders Hoprig may open (src/chat/deletes.mjs)
     return dir;
   };
   const planOf = (dir) => runner.plan(dir);

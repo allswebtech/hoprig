@@ -33,7 +33,7 @@ test('Delete is in the session menu (Claude Code\'s sessions), a row\'s menu, th
   assert.equal(items.at(-1).value, 'delete', 'last, after Rename');
   assert.ok(!sessionItems({ ...v, engine: { id: 'opencode', capabilities: {} } }).some((x) => x.value === 'delete'), 'another coding tool\'s session is archived, not deleted');
   const side = fs.readFileSync(new URL('../../web/chat/sidebar.js', import.meta.url), 'utf8');
-  assert.match(side, /\{ label: 'Archived', icon: 'archive', run: \(\) => archivedSheet\(\) \},\n\s*\{ label: 'Select to delete'.*\n\s*\{ label: 'Trash'/);
+  assert.match(side, /\['archived', 'Archived', 'archive', \(\) => archivedSheet\(\)\],\n\s*\['delete', 'Select to delete'.*\n\s*\['trash', 'Trash'/);
   assert.match(side, /items\.push\(\{ label: 'Delete', icon: 'trash', danger: true/);
   const { deletable } = await import('../../web/chat/sidebar.js');
   assert.equal(deletable({ kind: 'chat', machine: null, tool: 'claude' }), true);
@@ -251,8 +251,8 @@ test('a row has a ⋯ button that opens its menu (no right-click needed); Select
   assert.match(more[0].getAttribute('aria-label'), /^More for Fix the cart$/);
   press(more[1]);
   const menu = byClass(document.body, 'desk-menu').find((m) => m.parentNode);
-  assert.deepEqual(byClass(menu, 'desk-menu-item').map((b) => texts(b).join('')), ['Open in new window', 'Archive', 'Delete (working: stop it first)']);
-  const off = byClass(menu, 'desk-menu-item')[2];
+  assert.deepEqual(byClass(menu, 'desk-menu-item').map((b) => texts(b).join('')), ['Pin', 'Open in new window', 'Archive', 'Delete (working: stop it first)']);
+  const off = byClass(menu, 'desk-menu-item')[3];
   assert.ok(off.disabled === true || off.getAttribute('disabled') !== null, 'a working one cannot be deleted');
   press(more[1]); // the second press closes it
   // ---- Select to delete, with the open session picked ----
@@ -332,7 +332,7 @@ test('Put back draws the deleted page again in one place, wherever it was presse
   const page = fs.readFileSync(new URL('../../web/chat/page.js', import.meta.url), 'utf8');
   const side = fs.readFileSync(new URL('../../web/chat/sidebar.js', import.meta.url), 'utf8');
   assert.match(page, /onclick: \(\) => trashSheet\(\{ after: \(\) => store\.refresh\(\) \}\)/, 'the deleted page\'s Open the trash needs no redraw of its own');
-  assert.match(side, /run: \(\) => trashSheet\(\{ after: \(\) => o\.store\.refresh\?\.\(\) \}\)/, 'the list\'s Trash is the same sheet');
+  assert.match(side, /\(\) => trashSheet\(\{ after: \(\) => o\.store\.refresh\?\.\(\) \}\)/, 'the list\'s Trash is the same sheet');
 });
 
 test('after Undo the terminal page\'s and the Projects page\'s Earlier conversations are drawn again, with the conversation back', () => {

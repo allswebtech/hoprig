@@ -15,11 +15,11 @@ import { REPO, SITE, collect, describe } from './sources.mjs';
 
 export const NAV = [['/use-cases/', 'Use cases'], ['/docs/', 'Docs'], ['/compare/', 'Compare'], ['/tools/', 'Tools'], ['/changelog/', 'Changelog']];
 export const DOC_GROUPS = [
-  ['Start', ['install', 'chat', 'usage-limits']],
+  ['Start', ['install', 'questions', 'chat', 'usage-limits']],
   ['Your setup', ['workspace', 'computer-setup', 'skills']],
   ['Several computers', ['computers', 'public-link', 'hub']],
   ['More', ['work', 'automations', 'tia', 'commands']],
-  ['Trust', ['security', 'is-this-allowed', 'where-it-runs', 'not-proven-yet']],
+  ['Trust', ['facts', 'security', 'is-this-allowed', 'where-it-runs', 'not-proven-yet']],
 ];
 
 // Shorter names for the docs menu than the pages' own titles.
@@ -30,7 +30,8 @@ export const mdUrlOf = (url) => (url === '/' ? '/index.md' : url.endsWith('.html
 // A search result shows about 60 characters: " · Hoprig" goes where it would cut the page's own title (a use case's
 // question is kept whole).
 export function pageTitle(page) {
-  if (page.url === '/') return `Hoprig: ${page.title.replace(/\.$/, '')}`;
+  // The landing page has a title of its own for search results (searchTitle): its headline does not name the tools.
+  if (page.url === '/') return page.data.searchTitle ? String(page.data.searchTitle) : `Hoprig: ${page.title.replace(/\.$/, '')}`;
   const full = `${page.title} · Hoprig`;
   return full.length > 60 ? page.title : full;
 }

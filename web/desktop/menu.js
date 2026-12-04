@@ -35,8 +35,8 @@ export function closeMenuOf(el) {
 }
 
 /**
- * Open a menu at (x, y) on the page: `items` [{ label, icon, run, disabled, danger, checked, items, hint, keys }] or null for a
- * divider. `checked` (true or false): one of a set of choices, marked when chosen. `items`: a submenu that opens beside
+ * Open a menu at (x, y) on the page: `items` [{ label, icon, run, disabled, danger, checked, items, hint, keys, note }] or null
+ * for a divider. `note`: a word muted at the item's right (a submenu's choice now: Group by … Date). `checked` (true or false): one of a set of choices, marked when chosen. `items`: a submenu that opens beside
  * its entry (a click, Enter, the right arrow or the pointer over it; the left arrow or Escape goes back). `hint`: the key
  * for it, shown at its right; `keys`: the same for a screen reader (aria-keyshortcuts), which then hears it once, and
  * with no `hint` the keys of the command, shown at the item's end. `label` names
@@ -98,7 +98,7 @@ export function openMenu(x, y, items, label = 'Menu', { from = null } = {}) {
             else closeChild();
           },
         }, radio ? (it.checked ? icon('check', { size: 16 }) : h('span.desk-menu-gap')) : it.icon ? icon(it.icon, { size: 16 }) : h('span.desk-menu-gap'),
-        h('span', it.label), it.hint ? h('kbd.desk-menu-key', it.keys ? { 'aria-hidden': 'true' } : {}, keyParts(it.hint).map((p) => (p.arrow ? h('span.desk-key-arrow', p.text) : p.text))) : it.keys ? h('span.desk-menu-keys', { 'aria-hidden': 'true' }, it.keys) : null, subOf ? h('span.desk-menu-more', icon('chevronRight', { size: 14 })) : null);
+        h('span', it.label), it.hint ? h('kbd.desk-menu-key', it.keys ? { 'aria-hidden': 'true' } : {}, keyParts(it.hint).map((p) => (p.arrow ? h('span.desk-key-arrow', p.text) : p.text))) : it.keys ? h('span.desk-menu-keys', { 'aria-hidden': 'true' }, it.keys) : null, it.note ? h('span.desk-menu-note', it.note) : null, subOf ? h('span.desk-menu-more', icon('chevronRight', { size: 14 })) : null);
         b.sub = subOf ? { list: subOf, name: it.label } : null;
         if (!it.disabled) buttons.push(b);
         return b;

@@ -121,7 +121,9 @@ export function itemCard(it, catalog, tap, { changed = false, his = null, hisWay
   // The risk of a step is said on the card, where a phone and the keyboard see it (a title is only seen on hover).
   const risky = [main, ...others].map((a) => [a, catalog[a.id] || {}]).filter(([, c]) => RISK_WORDS[c.risk]);
   const subject = subjectWords(it);
-  const more = h('details.op-more', h('summary', { 'aria-label': `More steps for ${it.subject}` }, 'More steps'), h('div.op-more-acts', others.map((a) => actButton(it, a, catalog, { primary: false, tap }))));
+  // Not now alone stands beside the main step: a fold named More steps that holds no step is a tap for nothing.
+  const more = others.length === 1 ? actButton(it, others[0], catalog, { primary: false, tap })
+    : h('details.op-more', h('summary', { 'aria-label': `More steps for ${it.subject}` }, 'More steps'), h('div.op-more-acts', others.map((a) => actButton(it, a, catalog, { primary: false, tap }))));
   return h(`article.op-item.op-${it.class}`, { 'data-item': it.id },
     h('div.op-item-head',
       h('span.op-class', classWords(it)),

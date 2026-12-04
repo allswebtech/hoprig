@@ -31,7 +31,7 @@ const newId = () => `w${Date.now().toString(36).slice(-6)}${Math.random().toStri
  * ('end': the shell was ended too), `onMinimised(id)` after a minimise by the keyboard (its bar button takes it).
  * Returns the manager; `stop()` ends its listeners.
  */
-export function windowManager({ root, area, machineName, onChange = () => {}, askClose = async () => 'close', launch = () => {}, onMinimised = () => {} }) {
+export function windowManager({ root, area, machineName, onChange = () => {}, askClose = async () => 'close', launch = () => {}, beside = () => {}, onMinimised = () => {} }) {
   const key = layoutKey(machineName);
   // { id, app, hash, home (where its app starts), own (a shell the desktop started), title, rect, snap, min, z, el,
   //   placedIn (the area it was moved in, not kept), frame, titleEl }
@@ -269,6 +269,7 @@ export function windowManager({ root, area, machineName, onChange = () => {}, as
     else if (e.data.type === 'hoprig:escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); // moves.js
     else if (e.data.type === 'hoprig:logged-out') location.href = '/login';
     else if (e.data.type === 'hoprig:close') close(v.id); // its session ended on the window's start page
+    else if (e.data.type === 'hoprig:side' && /^#\/[^\s<>"']{0,2000}$/.test(e.data.hash || '')) beside(v.id, e.data.hash); // Open to the Side
     else if (e.data.type === 'hoprig:open' && APP_IDS.has(e.data.app) && /^#\/[^\s<>"']{0,2000}$/.test(e.data.hash || '')) launch(e.data.app, e.data.hash); // Show in Files
     else if (e.data.type === 'hoprig:goto' && /^#\/[^\s<>"']{0,2000}$/.test(e.data.hash || '')) {
       // A chat's "Open the terminal": the window that shows that session comes forward, else this one goes there.

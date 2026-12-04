@@ -30,6 +30,8 @@ import { blocksDir, readCheck, showWords } from './project.mjs';
 import { alive, askedAfter, sameProcess, startOf, system } from '../procid.mjs';
 import { commandRecord, commandRuns, endCommand, endWords, runCommand } from './runcmd.mjs';
 import { replaceFile } from '../replacefile.mjs';
+import { endTree } from '../cmdtree.mjs';
+import { createActivityLog } from '../automation/store.mjs';
 
 export const RUNS_KEPT = 10;
 const LAST_MAX = 6000;
@@ -41,8 +43,9 @@ const fileOf = (tree) => path.join(folder(), `${tree}.json`);
 
 /** Whether this computer is too busy for a check now: { over, why }. */
 export function overloaded({ load = os.loadavg()[0], cpus = os.cpus().length, mem = memory() } = {}) {
-  if (cpus && load / cpus > LOAD_PER_CPU) return { over: true, why: `the computer is busy (load ${load.toFixed(1)} on ${cpus} CPUs)` };
-  if (mem.total && (mem.available / mem.total) * 100 < MEM_FREE_PCT) return { over: true, why: `the computer has little free memory (${Math.round((mem.available / mem.total) * 100)} % free)` };
+  // Said with the bound, so a person knows how busy is too busy (the Operator's own limits).
+  if (cpus && load / cpus > LOAD_PER_CPU) return { over: true, why: `the computer is busy (load ${load.toFixed(1)} on ${cpus} CPUs, the check starts below ${Number((cpus * LOAD_PER_CPU).toFixed(1))})` };
+  if (mem.total && (mem.available / mem.total) * 100 < MEM_FREE_PCT) return { over: true, why: `the computer has little free memory (${Math.round((mem.available / mem.total) * 100)} % free, the check starts at ${MEM_FREE_PCT} %)` };
   return { over: false, why: null };
 }
 function memory() {
@@ -264,6 +267,21 @@ function writeChecks(rec) {
   replaceFile(tmp, fileOf(rec.tree));
 }
 
+// The check this Hoprig runs now, by its put-together's id: a Stop on its card ends its command (its whole process
+// group) and starts no next one. The run is then kept as not counted, stopped by you: neither a pass nor a fail.
+let current = null;
+export const STOPPED = 'you stopped it';
+
+/** Stop the check of put-together `together` that THIS Hoprig runs. → true when one ran here and was told to stop. */
+export function stopCheck(together, { by = 'owner' } = {}) {
+  if (!current || !together || current.together !== together) return false;
+  if (!current.stopped) current.stopped = { at: new Date().toISOString(), by };
+  if (current.end) current.end();
+  return true;
+}
+/** Whether THIS Hoprig runs the check of put-together `together` now (its card may offer Stop). */
+export const checkRunsHere = (together) => !!current && !!together && current.together === together;
+
 /** A command's last lines as they may be kept and shown: masked, this computer's paths short, the home folder as ~. */
 export const maskLines = (text) => cleanText(text, LAST_MAX, pathsOf({ home: os.homedir() }));
 
@@ -271,17 +289,29 @@ export const maskLines = (text) => cleanText(text, LAST_MAX, pathsOf({ home: os.
  * Run the check of the merged worktree `dir` of the project at real path `real`. `o`: { run (git), busy (overloaded()
  * stand-in), env, by ('owner' | 'auto') }. → the kept record of its tree, with this run last.
  */
-export async function runCheck(real, dir, { run = capture, busy = overloaded, env = process.env, by = 'owner', together = null, started = () => {} } = {}) {
+export async function runCheck(real, dir, { run = capture, busy = overloaded, env = process.env, by = 'owner', together = null, label = null, name = null, started = () => {} } = {}) {
   const { check, errors } = readCheck(blocksDir(real, dir));
   if (!check) throw fail(409, errors.length ? `the check cannot be used: ${errors[0]}` : 'this project has no "check" in its project.json');
   if (!isAllowed(real, 'check', check)) throw fail(409, 'these check commands are not confirmed for this project on this computer: look at them and confirm them first', 'not-confirmed');
   const lim = limiterOf();
   if (lim.run && !lim.allowed) throw fail(409, 'the words before each check command in Work → Go live changed after you confirmed them: confirm them again there first', 'limiter-changed');
   const b = busy();
-  if (b.over) throw fail(409, `the check waits: ${b.why}`, 'overloaded');
+  // Refused at once, never kept to start later: the words say so.
+  if (b.over) throw fail(409, `not started: ${b.why}. Start it again later`, 'overloaded');
   await closeLeftCheck();
-  const release = takeLock(path.join(stateDir(), 'ship'), 'check', { name: 'check.lock' });
+  // One check at a time on this computer, whichever project: the lock holds the name of the one that runs (`label`).
+  let release;
+  try {
+    release = takeLock(path.join(stateDir(), 'ship'), String(label || 'a check').slice(0, 120), { name: 'check.lock' });
+  } catch (e) {
+    if (!(e.details && e.details.code === 'busy')) throw e;
+    const h = lockHolder(path.join(stateDir(), 'ship'), { name: 'check.lock' });
+    const what = h && h.what && h.what !== 'check' && h.what !== 'a check' ? h.what : 'another put-together';
+    throw fail(409, `one check runs at a time on this computer: ${what} is being checked now. Start it again when it has ended`, 'busy');
+  }
   let own = null;
+  const me = { together, stopped: null, end: null };
+  current = me;
   try {
     const { tree, commit } = await treeIdOf(dir, run);
     await dropLeftFolders(dir, run);
@@ -298,6 +328,7 @@ export async function runCheck(real, dir, { run = capture, busy = overloaded, en
     started(rec);
     let ok = true;
     for (const c of commands) {
+      if (me.stopped) break;
       // endGroup: a check has no server that must outlive it; what it left running would hold its folder (and write into it).
       const r = await runCommand(c.run, { cwd: own, minutes: c.minutes, env, low: true, prefix: lim.run, branches: true, endGroup: true, started: (child) => {
         // The dashboard learns the command's identity a moment later: it is written then, while this command still runs.
@@ -308,14 +339,31 @@ export async function runCheck(real, dir, { run = capture, busy = overloaded, en
         };
         one.running = commandRecord(child, c.minutes, system, { later });
         writeChecks(rec);
+        // Its Stop: the command's whole process group, through its own handle (never by its number).
+        me.end = () => endTree({ pid: child.pid, start: Date.now(), alive: () => child.exitCode === null && child.signalCode === null, killRoot: (sig) => child.kill(sig) }, 'SIGKILL');
+        if (me.stopped) me.end();
       } });
+      me.end = null;
       one.running = null;
-      one.commands.push({ shown: showWords(c.run), code: r.code, ok: r.ok, timedOut: r.timedOut, ended: endWords(r, c.minutes), ms: r.ms, last: maskLines(r.last) });
+      one.commands.push({ shown: showWords(c.run), code: r.code, ok: r.ok, timedOut: r.timedOut, ended: me.stopped ? 'stopped by you' : endWords(r, c.minutes), ms: r.ms, last: maskLines(r.last) });
       writeChecks(rec);
+      if (me.stopped) break;
       if (!r.ok) {
         ok = false;
         break;
       }
+    }
+    if (me.stopped) {
+      // Neither a pass nor a fail: kept as not counted, with who stopped it and when.
+      Object.assign(one, { notCounted: STOPPED, stopped: me.stopped, ended: new Date().toISOString() });
+      writeChecks(rec);
+      // His press, in Work → Activity (src/work/history.mjs), by the put-together's name.
+      try {
+        createActivityLog(path.join(stateDir(), 'automation.log')).add({ automation: 'go-live-press', did: `${name || 'a put-together'}: you stopped its check`, outcome: 'ok' });
+      } catch {
+        /* the log is a convenience */
+      }
+      return rec;
     }
     one.ok = ok;
     rec.totals[ok ? 'passed' : 'failed'] += 1;
@@ -323,6 +371,7 @@ export async function runCheck(real, dir, { run = capture, busy = overloaded, en
     writeChecks(rec);
     return rec;
   } finally {
+    if (current === me) current = null;
     // The lock is released in a step of its own, whatever the clean-up does (it never throws, and if it did, still).
     try {
       if (own) await dropFolder(dir, own, run);

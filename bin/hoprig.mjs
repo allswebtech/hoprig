@@ -4,13 +4,14 @@ import '../src/nodeguard.mjs'; // first: on a Node.js that is too old, one plain
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { autoStatusLines, getAutoSwitch, limitedProfiles, setAutoSwitch } from '../src/autoswitch.mjs';
+import { exitAfterRun } from '../src/exitwatch.mjs';
 import { hookMain } from '../src/hook.mjs';
-import { hasSessionFlag, launch } from '../src/launch.mjs';
+import { launch } from '../src/launch.mjs';
 import { applyLaunch } from '../src/launchfile.mjs';
 import { routerMain } from '../src/router.mjs';
 import { moveStatusLines } from '../src/router/moves.mjs';
 import { profileUsage, routerAddress } from '../src/routerstate.mjs';
-import { addProfile, ago, askNext, chooseProfile, clock, menuProfiles } from '../src/menu.mjs';
+import { addProfile, ago, askNext, clock, menuProfiles } from '../src/menu.mjs';
 import { profilesDir } from '../src/paths.mjs';
 import { deleteProfile, publicProfile, readProfile, validName } from '../src/profiles.mjs';
 import { mapCommand } from '../src/providers/mapcli.mjs';
@@ -18,54 +19,57 @@ import { HELP_ALL } from '../src/helpall.mjs';
 import { helpRequest } from '../src/helpwords.mjs';
 import { needsYes } from '../src/yes.mjs';
 
+// The top help, in the main menu's order (src/mainmenu/entries.mjs). Room for the next lane: the commands that close
+// the gaps between the command line and the dashboard get their rows here when they exist; nothing is said of them now.
 const HELP = `Hoprig — Claude Code and OpenCode under several providers, and a dashboard for every computer
 
-Start work
-  hoprig                      choose a provider (a "profile"), then start Claude Code here
-  hoprig <profile>            start under that profile: hoprig api -c continues the last session;
+Every day
+  hoprig                      the menu: start or continue a session here, and the things of every day
+  hoprig <provider>           start under that provider: hoprig api -c continues the last session;
                               hoprig api -- "fix the tests" starts and sends that as the first message
-  hoprig chat [folder]        code in a chat in your browser instead (Hoprig opens it for you)
-  hoprig opencode [provider]  start OpenCode instead of Claude Code
-  hoprig auto                 start in Auto mode: at a provider's limit, work goes on under the next
-                              one by itself (hoprig auto on | off | status | order a b c)
-
-The dashboard
-  hoprig serve                start the web dashboard (hoprig service install keeps it running)
-  hoprig stop                 stop the dashboard (it stays stopped until hoprig service start)
-  hoprig link                 a one-time link and QR code that signs your phone in
-  hoprig public on | off      open the dashboard from anywhere, no server of your own needed
-  hoprig demo                 try the dashboard with sample data first
-
-Set up, check, update
-  hoprig setup                install what is missing and set everything up, step by step
-  hoprig doctor               check that everything works
+  hoprig link                 open the dashboard: a one-time link and QR code that signs your phone in
+                              (hoprig link --open: in this computer's own browser)
+  hoprig auto status          your providers: which can work, which is at a limit and until when
+  hoprig get <name>           get a project, with its code and its AI memory, onto this computer
+  hoprig doctor               Health: check that everything works
   hoprig update               update Hoprig (the dashboard: Settings, Version and updates)
 
-Providers and accounts
+Providers
   hoprig add [name]           add a provider: another Claude account, an API key, or a gateway
   hoprig profiles             list your providers (hoprig rm <name> deletes one)
+  hoprig auto                 start in Auto mode: at a provider's limit, work goes on under the next
+                              one by itself (hoprig auto on | off | order a b c)
 
-Projects and other computers
-  hoprig get <name>           get a project, with its code and its AI memory, onto this computer
+More ways to work
+  hoprig chat [folder]        code in a chat in your browser instead (Hoprig opens it for you)
+  hoprig opencode [provider]  start OpenCode instead of Claude Code
+  hoprig tasks                Work: your tasks and what needs you today
   hoprig sync                 bring your projects on this computer up to date with git
-  hoprig tasks                your tasks and what needs you today
-  hoprig machines             the other computers your dashboard shows
+
+The dashboard and this computer
+  hoprig serve                start the web dashboard (hoprig service install keeps it running)
+  hoprig stop                 stop the dashboard (it stays stopped until hoprig service start)
+  hoprig public on | off      Public link: open the dashboard from anywhere, no server of your own needed
+  hoprig setup                install what is missing and set everything up, step by step
+  hoprig machines             Computers: the other computers your dashboard shows
 
 More: workspace, project, pc, drop, adopt, sessions, ship, check, box, field, skills, addons,
   gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
-  passwd, service, move-to-user, tools, claude, version, help.
+  passwd, service, move-to-user, tools, claude, demo, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
 
 Your providers are files in ${profilesDir()}
 `;
+// `hoprig` alone (args undefined) or with a flag first: the main menu (src/mainmenu/), loaded only here. The words it
+// chooses run through main as if they had been typed.
 async function startFromMenu(args) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.error('hoprig: no terminal to show the menu in. Name the profile: hoprig <profile> [args]');
+    console.error('hoprig: every command is listed by: hoprig help');
     return 2;
   }
-  const choice = await chooseProfile({ sessionChosen: hasSessionFlag(args) });
-  if (!choice) return 0;
-  return start(choice.name, [...args, ...choice.extraArgs]);
+  const { mainMenu } = await import('../src/mainmenu/index.mjs');
+  return mainMenu(args, (words) => main(words));
 }
 
 function start(name, args) {
@@ -112,10 +116,13 @@ function autoCommand(args) {
   return 0;
 }
 
-async function main() {
-  applyLaunch(); // started by the dashboard: its launch file holds the folder and the arguments (src/launchfile.mjs)
-  const [cmd, ...rest] = process.argv.slice(2);
-  if (cmd === undefined) return startFromMenu([]);
+async function main(words) {
+  if (words === undefined) {
+    applyLaunch(); // started by the dashboard: its launch file holds the folder and the arguments (src/launchfile.mjs)
+    words = process.argv.slice(2);
+  }
+  const [cmd, ...rest] = words;
+  if (cmd === undefined) return startFromMenu(undefined);
   if (cmd === 'help' || cmd === '-h' || cmd === '--help') {
     // "hoprig help <command>" is "hoprig <command> help": that command's own help.
     if (cmd === 'help' && rest[0] === 'all') {
@@ -344,10 +351,12 @@ async function main() {
 
 // End with `code` only after everything printed has left the process. Output to a pipe is written in the
 // background on some systems: exiting right away cut `hoprig doctor --json` at 8 KB when another program read it
-// (seen on macOS with Node 20). An empty write's callback runs after all earlier writes are out.
+// (seen on macOS with Node 20). An empty write's callback runs after all earlier writes are out. A command that ran a
+// minute or more (a session's launcher, the keeper) exits through the watcher of src/exitwatch.mjs, as Node 24 to 26
+// may hang in process.exit() for ever; a short one (a hook call, a status) starts none.
 function exitWhenWritten(code) {
   process.exitCode = code;
-  process.stdout.write('', () => process.stderr.write('', () => process.exit(code)));
+  process.stdout.write('', () => process.stderr.write('', () => exitAfterRun(code)));
 }
 
 main().then(

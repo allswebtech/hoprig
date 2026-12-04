@@ -1,6 +1,8 @@
-/* The session rail (web/chat/rail.js): the session's details beside the chat on a wide screen, as the desktop app's.
+/* The session rail (web/chat/rail.js): the session's details beside the chat on a wide screen, as the desktop app's
+   panel: one quiet column, sections divided by a hairline, a small heading, rows of one line with an icon at the left.
    The chat and its dock are one column (.chat-main), the rail the other. Below 1100 px (rail.js RAIL_MIN_PX), and
-   when the owner hid it, there is no rail: the status line and the agents strip say these things there. */
+   when the owner hid it, there is no rail: the status line and the line above the box say these things there. The
+   background tasks and what fills the context are in tasks.css. */
 .chat-body { flex: 1; min-height: 0; display: flex; }
 .chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .chat-rail { display: none; }
@@ -9,16 +11,22 @@
 @media (min-width: 1100px) {
   .chat-railbtn { display: inline-flex; }
   .chat-wrap:not(.chat-rail-off) .chat-rail {
-    display: flex; flex-direction: column; gap: 10px; flex: none; width: 300px; overflow-y: auto; overscroll-behavior: contain;
-    padding: 14px 12px; border-left: 1px solid var(--border); background: var(--surface);
+    display: flex; flex-direction: column; flex: none; width: 300px; overflow-y: auto; overscroll-behavior: contain;
+    padding: 2px 16px 16px; border-left: 1px solid var(--border); background: var(--surface);
   }
   /* What the rail says, the dock does not say again: the context, the plan usage and the cost. */
   .chat-wrap:not(.chat-rail-off) .chat-st-part:is([data-k='Context'], [data-k='Plan limits'], [data-k='Cost so far']) { display: none; }
 }
 
-.chat-rcard { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 10px 12px; display: grid; gap: 8px; min-width: 0; }
+.chat-rail-panel { display: flex; flex-direction: column; min-width: 0; }
+/* A section: no box, a hairline above it (the first has none), a small heading. */
+.chat-rcard { padding: 14px 0; display: grid; gap: 8px; min-width: 0; }
+.chat-rail-panel > * + * { border-top: 1px solid var(--border); }
 .chat-rcard.hidden { display: none; }
-.chat-rcard-head { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-sm); font-weight: 650; color: var(--text); }
+.chat-rail [hidden] { display: none !important; }
+/* A section's heading: the session list's look (sidebar.css .chat-side-ghead), small and muted, its arrow 12 px. */
+.chat-rcard-head { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+.chat-rcard-fold > summary > svg, .chat-rt-head svg { width: 12px; height: 12px; }
 .chat-rcard-head > span:first-of-type { flex: 1; }
 .chat-rcard-end { flex: none; color: var(--text-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .chat-rcard-count { border: 0; background: none; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; font: inherit; cursor: pointer; }
@@ -43,8 +51,27 @@
 .chat-rail-files li { display: flex; gap: 8px; min-width: 0; }
 .chat-rail-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-rail-n, .chat-rail-new { flex: none; color: var(--muted); }
-.chat-rail-bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
-.chat-rail-bar > span { display: block; height: 100%; background: var(--accent); }
+/* Environment: a row per fact, its icon at the left, no label column; a value that opens something is a button. */
+.chat-env { display: grid; gap: 2px; min-width: 0; }
+.chat-env-row { display: flex; align-items: center; gap: 10px; min-height: 30px; min-width: 0; font-size: var(--fs-sm); color: var(--text); }
+.chat-env-row > svg { flex: none; color: var(--muted); }
+.chat-env-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-env-end { flex: none; margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-env-row .btn.small.chat-rail-link { flex: 1; min-width: 0; min-height: 28px; margin: 0 0 0 -4px; font-size: var(--fs-sm); font-weight: 400; color: var(--text); }
+.chat-env-row .btn.small.chat-rail-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-env-row .chat-rail-link > svg { flex: none; color: var(--muted); }
+.btn.small.chat-env-folder { gap: 0; }
+.chat-env-folder .chat-env-name { flex: 0 1 auto; }
+.chat-env-folder .chat-env-where { flex: 1 1 0; color: var(--muted); text-align: left; } /* not the button's centre: the path follows the name */
+.btn.small.chat-env-wide { justify-content: space-between; }
+.chat-env-row .switch { margin-left: auto; flex: none; }
+/* Context: the row says the percent beside a small meter; opened, what fills it (tasks.css). */
+:is(.chat-ctx, .chat-conn, .chat-parts) > summary > span:first-of-type { flex: none; }
+:is(.chat-ctx, .chat-conn) > summary .chat-rcard-end { margin-left: auto; font-weight: 400; }
+/* Opened, the section says the percent itself (28% used): the row's own percent and meter step back. */
+.chat-ctx[open] > summary :is(.chat-rcard-end, .chat-ctx-meter) { display: none; }
+.chat-ctx-meter { flex: none; width: 40px; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.chat-ctx-meter > span { display: block; height: 100%; background: var(--accent); }
 /* A finger (a tablet shows the rail): every control of the rail 44 px high. */
 @media (pointer: coarse) {
   .btn.small.chat-rail-link, .chat-rcard-count, .chat-rcard-fold > summary { min-height: 44px; }

@@ -101,7 +101,18 @@ test('Tia\'s page tools go through the page\'s own routes', { timeout: 120_000, 
 
   // The in-process request: a refused value comes back as the route's own message; another computer is the relay.
   const ops = app.features.find((f) => f.name === 'assistant').ops;
-  await assert.rejects(ops.startSession({ computer: 'this', folder: '/not/allowed', profile: 'sub', mode: 'new' }), /choose a folder inside the allowed roots/);
+  await assert.rejects(ops.startSession({ computer: 'this', folder: '/not/allowed', profile: 'sub', mode: 'new' }), /^Error: There is no folder at \/not\/allowed\.$/);
+  // A start and a terminal outside the folders: a folder that is there is outside; one that is not there is said apart
+  // (src/chat/deletes.mjs folderRefusal), never called outside.
+  const elsewhere = path.join(box.root, 'elsewhere');
+  fs.mkdirSync(elsewhere, { recursive: true });
+  const gone = path.join(box.root, 'not-there');
+  for (const route of ['/api/sessions', '/api/shells']) {
+    const out = await request(base, 'POST', route, { body: { dir: elsewhere, profile: 'sub' }, headers: { Cookie: cookie } });
+    assert.deepEqual([out.status, out.json && out.json.error], [400, 'This folder is outside the folders Hoprig may open (Settings → Security and sign-in). Pick a project inside them, or add its folder there.'], route);
+    const miss = await request(base, 'POST', route, { body: { dir: gone, profile: 'sub' }, headers: { Cookie: cookie } });
+    assert.deepEqual([miss.status, miss.json && miss.json.error], [400, `There is no folder at ${gone}.`], route);
+  }
   await assert.rejects(ops.accounts({ computer: 'nope' }), (e) => e.status >= 400);
 
   // Computers → setup: the check, then a fix that runs the setup part as a job (no terminal).
@@ -135,7 +146,7 @@ test('Tia\'s page tools go through the page\'s own routes', { timeout: 120_000, 
 
   // Automations: a schedule through its card, then the list says it the page's way.
   r = await call('manage_automation', { action: 'add_schedule', time: '08:15', folder: path.join(projects, 'shop'), account: 'sub', in: 'chat', text: 'run the tests' });
-  assert.match(r.text, /every day at 08:15, start a chat in .*shop on sub/);
+  assert.match(r.text, /every day at 08:15, start a chat in the project shop on Main/);
   assert.equal((await confirm(r.text)).status, 200);
   assert.deepEqual(loadConfig().automation.schedules.list.at(-1).action, { type: 'start', dir: path.join(projects, 'shop'), profile: 'sub', in: 'chat', prompt: 'run the tests' }, 'saved as a chat schedule');
   r = await call('manage_automation', { action: 'list' });

@@ -58,6 +58,17 @@ export function readInstep(file = instepFile()) {
   return { at: 0, items: [], looked: {} };
 }
 
+/** A project that left this computer (a drop): its rows are taken off the list at once. Never throws. */
+export function forgetProject(name, file = instepFile()) {
+  try {
+    const kept = readInstep(file);
+    const items = kept.items.filter((i) => i.project !== name);
+    if (items.length !== kept.items.length) writeAtomic(file, { ...kept, items });
+  } catch {
+    /* the next look leaves it out */
+  }
+}
+
 /** The list for the page: rows only, from the last look. */
 export const instepList = (file = instepFile()) => {
   const { at, items } = readInstep(file);
@@ -78,7 +89,9 @@ const ROWS = {
   diverged: (s) => `${n(s.ahead)} here and ${n(s.behind)} there`,
   unpushed: (s) => `${n(s.ahead)} only on this computer`,
 };
-const BUTTON = { behind: 'Get it', dirty: 'Show', diverged: 'Show', unpushed: 'Show' };
+// Each row's next step: what the git server has comes in; a decision (both sides moved, or the new commits touch a
+// file changed here) goes to the App; commits only here go up on the owner's own press (the page asks first).
+export const BUTTON = { behind: 'Get it', dirty: 'Sort it out in the App', diverged: 'Sort it out in the App', unpushed: 'Upload' };
 
 /** A rebase, merge, cherry-pick or revert under way in the repository: nothing is moved under it. */
 async function underWay(dir, run) {
@@ -121,7 +134,7 @@ async function lookOne(t, { dir, projects, move, busy, run, fetchMs, cancelled }
   const out = { label: t.label, fetched: f.ok };
   if (!s.ok || !s.upstream || s.branch === '(detached)') return out;
   const name = t.project || t.label;
-  const row = (state, why) => ({ id: t.label, label: t.label, project: name, state, why: ROWS[state](s, why), button: BUTTON[state] });
+  const row = (state, why) => ({ id: t.label, label: t.label, project: name, state, why: ROWS[state](s, why), button: BUTTON[state], dir: t.dir, ...(state === 'unpushed' ? { branch: s.branch, ahead: s.ahead } : {}) });
   if (s.ahead && s.behind) return { ...out, row: row('diverged') };
   if (s.ahead) return { ...out, row: row('unpushed') };
   if (!s.behind) return out;
@@ -180,8 +193,10 @@ export async function lookProjects({ dir = workspaceDir(), projects = projectsIn
     if (r.fetched) looked[r.label] = out.at;
     if (r.moved) out.moved.push({ label: r.label, n: r.moved });
   }
-  // The rows of the repositories looked at are replaced by this look's; the rest are kept (a look of one project).
-  out.items = [...kept.items.filter((i) => !mine.has(i.label)), ...done.filter((r) => r.row).map((r) => r.row)];
+  // The rows of the repositories looked at are replaced by this look's; the rest are kept (a look of one project),
+  // but only while their repository is on this computer: a dropped project has no row.
+  const here = new Set(all.filter((t) => isGitRepo(t.dir)).map((t) => t.label));
+  out.items = [...kept.items.filter((i) => !mine.has(i.label) && here.has(i.label)), ...done.filter((r) => r.row).map((r) => r.row)];
   if (cancelled()) return out;
   writeAtomic(file, { at: only || onlyDirs ? kept.at || out.at : out.at, items: out.items, looked });
   return out;
