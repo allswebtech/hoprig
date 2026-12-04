@@ -135,7 +135,7 @@ test('structure: the main pages, the second group, the Settings pages, and old a
   const group = (g) => pages.filter((m) => m[2] === g).sort((a, b) => a[3] - b[3]).map((m) => m[1]);
   assert.deepEqual(group('main'), ['chat', 'work', 'workspace', 'providers', 'computers'], 'Home is the router\'s own, then Code · Work · Workspace · Providers · Computers');
   // Automations has no page of its own any more: Work → Schedules, Settings → Automations, Work → Activity.
-  assert.deepEqual(group('more'), ['operator', 'skills', 'brain', 'tia', 'settings']);
+  assert.deepEqual(group('more'), ['operator', 'skills', 'connectors', 'brain', 'tia', 'settings']);
   // Every address in PAGE_ADDRESSES (what Tia's open_screen may open) leads to a page that exists.
   const ids = new Set([...pages.map((m) => m[1]), ...[...pageFiles().map(src).join('\n').matchAll(/registerPage\(\{\s*id: '([a-z-]+)'/g)].map((m) => m[1])]);
   const list = /export const PAGE_ADDRESSES = \[([\s\S]*?)\];/.exec(src('app.js'))[1];

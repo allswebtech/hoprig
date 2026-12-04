@@ -1,0 +1,48 @@
+{
+ "fits": [
+  {
+   "id": "tickets",
+   "name": "Tickets",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "address",
+   "needs": "signin",
+   "why": "package.json has @example/tickets-sdk 2.0.0",
+   "added": false
+  }
+ ],
+ "every": [
+  {
+   "id": "docs-lookup",
+   "name": "Docs lookup",
+   "for": "Look up current documentation.",
+   "kind": "address",
+   "needs": "none",
+   "why": "",
+   "added": true
+  }
+ ],
+ "yours": [
+  {
+   "id": "acme-panel",
+   "name": "Acme Panel",
+   "for": "Look at the Acme Panel of your team.",
+   "kind": "program",
+   "needs": "key",
+   "why": "",
+   "added": false,
+   "yours": true
+  }
+ ],
+ "known": [
+  {
+   "id": "browser",
+   "name": "Browser",
+   "for": "Open your web app in a real browser.",
+   "kind": "program",
+   "needs": "none",
+   "why": "",
+   "added": false
+  }
+ ],
+ "note": null
+}

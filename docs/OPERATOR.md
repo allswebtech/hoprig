@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 439 in all (48 commands, 364 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 311 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 451 in all (48 commands, 376 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 323 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -569,7 +569,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 439 in all (48
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (95):
+**A sign-in, a password, a key or a token, and who may control this computer** (107):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
@@ -583,6 +583,18 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 439 in all (48
 - `POST /api/settings/password`: The dashboard's password is yours alone to set.
 - `POST /api/profiles/add`: A provider file holds a key or a sign-in.
 - `POST /api/profiles/<id>/delete`: A provider file holds a key or a sign-in.
+- `POST /api/connectors/add`: A connector is added only by your press on its review card, and its key is yours alone.
+- `POST /api/connectors/undo`: A connector holds a key or a sign-in: it comes back only by your press.
+- `POST /api/connectors/<id>/switch`: A connector holds a key or a sign-in: which chats get it is decided only by your press.
+- `POST /api/connectors/<id>/secret`: A connector's key is yours alone to type.
+- `POST /api/connectors/<id>/remove`: Removing a connector deletes its key, which is yours alone.
+- `POST /api/connectors/<id>/test`: A Test starts the connector's program with its key, or calls its address with it: only by your press.
+- `POST /api/connectors/seen`: What a connector of the tools' own lists is, keys included, is seen only on your own page.
+- `POST /api/connectors/review`: A connector's review card can hold a key found in what you pasted: it is yours alone.
+- `POST /api/connectors/registry`: The public registry is asked only by your press, and what it gives is reviewed by you alone.
+- `POST /api/connectors/<id>/allow`: A project's connector starts a program only after you read its review card and said yes yourself.
+- `POST /api/connectors/<id>/move`: Moving a connector copies its key and runs claude mcp remove: only by your press.
+- `POST /api/connectors/<id>/signin`: Signing in to a connector is yours alone.
 - `POST /api/login/links`: Signing in, sign-in links and signing out are yours alone.
 - `POST /api/logout`: Signing in, sign-in links and signing out are yours alone.
 - `POST /api/hubprov/switch`: Whether your other computers may use this computer's providers spends its keys and limits; it is your own choice on your page.

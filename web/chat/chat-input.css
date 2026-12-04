@@ -10,22 +10,32 @@
 .chat-h1row .chat-h1 { min-width: 0; }
 
 /* ---------- the owner's message: the actions under it, pictures in it ---------- */
-/* The bubble at the right; Copy and Rewind to here under it, never beside it. */
+/* The bubble at the right; one quiet row under it, never beside it: Copy, Edit, Rewind to here, Branch from here, the time. */
 .chat-userrow { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; content-visibility: visible; }
-.chat-useracts { display: flex; justify-content: flex-end; gap: 2px; min-height: 28px; margin-top: 4px; opacity: 0; transition: opacity var(--tick); }
-.chat-useracts .btn { flex: none; min-width: 28px; min-height: 28px; padding: 0 6px; gap: 4px; border: 0; background: none; border-radius: var(--r-sm); font-size: var(--fs-xs); font-weight: 500; color: var(--muted); transition: color var(--tick), background var(--tick); }
-.chat-useracts .btn:hover { color: var(--text); background: var(--surface-3); }
-.chat-no-rewind .chat-rewindbtn { display: none; }
-/* A mouse: icons only, shown while the pointer or the keyboard is on the message. */
+.chat-useracts { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-height: 28px; margin-top: 4px; opacity: 0; transition: opacity var(--tick); }
+.chat-useracts .btn, .chat-copyturn .btn { flex: none; min-width: 28px; min-height: 28px; padding: 0 6px; border: 0; background: none; border-radius: var(--r-sm); color: var(--muted); transition: color var(--tick), background var(--tick); }
+.chat-useracts .btn:hover, .chat-copyturn .btn:hover { color: var(--text); background: var(--surface-3); }
+.chat-sign[aria-disabled="true"] { opacity: .45; cursor: default; }
+.chat-sign[aria-disabled="true"]:hover { color: var(--muted); background: none; }
+.chat-no-rewind .chat-rewindbtn, .chat-no-rewind .chat-editbtn { display: none; }
+/* A mouse: shown while the pointer or the keyboard is on the message. */
 .chat-userrow:hover .chat-useracts, .chat-userrow:focus-within .chat-useracts { opacity: 1; }
-.chat-actword { display: none; }
-/* A touch screen: nothing by default; a tap on the bubble shows them, the newest message always has them, in words. */
+/* A touch screen: nothing by default; a tap on the bubble shows them, the newest message always has them; 44 px presses. */
 @media (hover: none) and (pointer: coarse) {
   .chat-useracts { display: none; opacity: 1; margin-top: 0; }
   .chat-newest .chat-useracts, .chat-acts-on .chat-useracts { display: flex; }
-  .chat-useracts .btn { min-height: 44px; padding: 0 10px; font-weight: 500; color: var(--text-2); }
-  .chat-actword { display: inline; }
+  .chat-useracts .btn, .chat-copyturn .btn { min-width: 44px; min-height: 44px; padding: 0; color: var(--text-2); }
 }
+
+/* ---------- when: "11 h ago", its full date and time as a tip (pointer, keyboard, a press) ---------- */
+.when { position: relative; display: inline-flex; align-items: center; flex: none; min-height: 28px; padding: 0 6px; border: 0; background: none; font: inherit; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; cursor: default; border-radius: var(--r-sm); }
+.when time { font: inherit; color: inherit; }
+.when[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 5; padding: 4px 8px; border-radius: var(--r-sm); background: var(--text); color: var(--surface); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--tick); }
+.when[data-tip]:hover::after, .when[data-tip]:focus-visible::after, .when.when-on::after { opacity: 1; }
+.chat-copyturn .when[data-tip]::after { right: auto; left: 0; }
+@media (hover: none) and (pointer: coarse) { .when { min-height: 44px; } }
+/* The line when the day changes between messages. */
+.chat-day { margin: 12px 0 4px; text-align: center; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .chat-files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 6px; }
 .chat-user .chat-files .chip { min-height: 24px; border-color: var(--border); background: var(--chat-inset); color: var(--text-2); white-space: nowrap; }
 .chat-thumb-link { display: block; border-radius: 8px; overflow: hidden; line-height: 0; background: var(--surface-2); }

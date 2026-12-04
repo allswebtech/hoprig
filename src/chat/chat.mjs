@@ -459,9 +459,17 @@ export class Chat extends Timeline {
    * new chat's `fork`, or null when there is nothing to copy yet. A conversation rewound and not written to since is
    * copied as the rewind left it (cut at the same message); else all of it, up to its newest line (engine.endPoint).
    */
-  forkSource() {
+  forkSource({ before = null } = {}) {
     // Mid-turn the newest line may be a tool call whose result is not written yet: the copy waits for the turn's end.
     if (this.turn) throw fail(409, `${busyWords(this).split('.')[0]}: a fork copies the conversation once the turn is over. Wait, or press Stop first.`);
+    // Branch from here: a copy that ends just before the owner's message `before` (the line before it, as Rewind finds it).
+    if (before) {
+      const from = this.fork && !this.engine.exists(this.cwd, this.conversationId) ? this.fork.from : this.conversationId;
+      const point = typeof this.engine.forkPoint === 'function' ? this.engine.forkPoint(this.cwd, from, before) : null;
+      if (!point) throw fail(409, 'that message is not in the conversation\'s file yet');
+      if (!point.at) throw fail(409, 'nothing comes before your first message: start a new session for it instead');
+      return { from, at: point.at, messageId: before }; // the copy shows the old file cut there until it has its own
+    }
     if (this.fork && !this.engine.exists(this.cwd, this.conversationId)) return this.fork.at ? { ...this.fork } : null;
     const at = typeof this.engine.endPoint === 'function' ? this.engine.endPoint(this.cwd, this.conversationId) : null;
     return at ? { from: this.conversationId, at, messageId: null } : null;

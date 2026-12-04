@@ -935,9 +935,11 @@ export function chatFeature(ctx, o = {}) {
     // left it), with the same settings; the copy is made by the coding tool at the new chat's first message.
     ['POST', new RegExp(`^/api/chats/${ID}/fork$`), async (req, m) => {
       const c = chatOr404(m[1]);
-      await ctx.readJson(req);
+      const b = (await ctx.readJson(req)) || {};
       if (!c.engine.capabilities.fork || typeof c.engine.endPoint !== 'function') throw new HttpError(409, `${c.engine.label} cannot fork a conversation`);
-      const fork = c.forkSource();
+      // `before`: Branch from here, a copy up to before that message of the owner's (else all of it).
+      if (b.before !== undefined && b.before !== null && (typeof b.before !== 'string' || !/^[\w-]{1,80}$/.test(b.before))) throw new HttpError(400, 'before: the id of one of your messages');
+      const fork = c.forkSource({ before: b.before || null });
       if (!fork) throw new HttpError(409, 'there is nothing to fork yet: send a message first');
       if (chats.size >= OPEN_MAX) throw new HttpError(409, `${OPEN_MAX} chats are open; close one first`);
       const title = c.title ? `Fork of ${c.title}`.slice(0, 80) : '';
@@ -1069,6 +1071,10 @@ export function chatFeature(ctx, o = {}) {
       load();
       const c = chats.get(id);
       return c && !c.closed ? { ...c.record(), lead: c.lead, others: [...c.others], byTia: c.byTia === true } : null;
+    },
+    /** The running Claude Code chats' connectors as their start named them, with the context report (src/connectors). */
+    connectorsOf() {
+      return [...chats.values()].filter((c) => !c.closed && c.session && c.engine.id === 'claude' && c.info && Array.isArray(c.info.mcp)).map((c) => ({ cwd: c.cwd, connectors: c.info.mcp, usage: c.usage, at: Date.now() }));
     },
     /** Open chat `id` itself, or null: the set-up door (setupdoor.mjs) applies through it what it kept across a restart. */
     held(id) {

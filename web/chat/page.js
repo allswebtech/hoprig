@@ -188,9 +188,12 @@ function viewChat(ctx) {
     // A new App session on a copy of this conversation (the server makes it); this one stays as it is. As Claude Code:
     // Branch (the session menu, /branch [name]) switches into the copy; /fork [prompt] keeps working here, the copy
     // goes on in the session list (with the prompt as its first message, when one is given).
-    async fork({ stay = false, title = '', prompt = '' } = {}) {
+    // Branch from here (the row under a message): `before`, the copy ends before that message of the owner's; `text`:
+    // its words wait in the copy's box. From an answer without a later message: all of it, as Fork.
+    async fork({ stay = false, title = '', prompt = '', before = null, text = '' } = {}) {
       try {
-        const r = await api(`${A}/fork`, {});
+        const r = await api(`${A}/fork`, before ? { before } : {});
+        if (text) prefs.set(`chat.draft.${r.id}`, text);
         if (title) await api(`/api/chats/${r.id}/title`, { title: title.slice(0, 80) }).catch(() => {});
         if (prompt) await api(`/api/chats/${r.id}/send`, { text: prompt });
         store.refresh();
@@ -273,7 +276,11 @@ function viewChat(ctx) {
       return w ? { text: w.word } : null;
     },
     canRewind: () => !v || canRewind(), // before the first state: drawn, and hidden by the state's class if not
-    rewind: (m) => rewindSheet({ A, cwd: v ? v.cwd : '', m, conversation: canFork(), put: (t) => composer.putBack(t) }),
+    rewind: (m) => rewindSheet({ A, cwd: v ? v.cwd : '', m, conversation: canFork(), edit: !!m.edit, put: (t) => composer.putBack(t) }),
+    branch: (b) => act.fork(b),
+    canBranch: () => !v || canFork(),
+    // Why a sign under a message cannot run now (it is greyed with these words as its tip), or null.
+    why: () => (!v ? null : v.terminal ? 'a terminal runs this chat now; press Continue here first' : turnRuns(v) ? 'not while a turn works; wait for its end, or press Stop' : null),
   });
   add(scroll, timeline.el);
   const todos = h('div.chat-todos');
@@ -421,6 +428,7 @@ function viewChat(ctx) {
     if (!turnRuns(v)) turnAt = null;
     else if (turnAt === null) turnAt = Date.now();
     wrap.classList.toggle('chat-turn-runs', turnRuns(v));
+    timeline.paintSigns();
     live.paint(v, { since: turnAt });
     statusLine.paint(v);
     // The end grew or shrank, or the status line came or went: whoever was at the bottom stays there.

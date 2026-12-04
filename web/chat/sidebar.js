@@ -14,7 +14,7 @@
 // A row's state and time are in its title. Over the chat (below SIDE_MIN_PX) the list has a head: Home and a close
 // button. Archive asks nothing (a toast with Undo), only for a session that is working. Below SIDE_MIN_PX the list is not beside the chat: the head's list button opens it over the chat (overlay()). It reads the dashboard's store (store.js), the same list Home draws.
 import { icon } from '../icons.js';
-import { ago, api, bgCommandNote, chooseSheet, confirmSheet, fill, h, link, needsYou, prefs, stateOf, toast, worktreeOf } from '../lib.js';
+import { ago, api, bgCommandNote, chooseSheet, confirmSheet, fill, fullTime, h, link, needsYou, prefs, stateOf, toast, worktreeOf } from '../lib.js';
 import { failText } from './words.js';
 import { endPaneShells } from './termpane.js';
 import { deleteNow, notPickable, pickToDelete, trashSheet } from './deletes.js';
@@ -408,7 +408,7 @@ export function createSidebar(o) {
   const mineHere = () => deletableHere(o.store);
 
   // The state, the time, the computer and the branch are in the row's title: the row itself is the name and a dot.
-  const rowTitle = (head, at, tail) => `${head}${Number(at) ? ` · ${ago(Number(at))}` : ''}${tail}`;
+  const rowTitle = (head, at, tail) => `${head}${Number(at) ? ` · ${ago(Number(at))} (${fullTime(Number(at))})` : ''}${tail}`;
   /** The second line: only for a session that needs the owner (an OK, a question, a limit) or failed. */
   const secondLine = (s, st) => (needsYou(s) || s.endedInError ? { text: st.text, bad: !['attention', 'limit'].includes(st.key) } : null);
   let last = '';

@@ -149,7 +149,9 @@ export function createRail(o) {
     if (!list.length) return;
     const w = connectorWords(list);
     fill(connEnd, w);
-    fill(connList, list.map((c) => h(`li.is-${c.status === 'connected' ? 'ok' : c.status === 'failed' ? 'failed' : 'other'}`, h('span.chat-env-text', c.name), h('span.chat-env-end', CONNECTOR_STATE[c.status] || c.status))));
+    // Each name opens its sheet on the Connectors page, with the chat named (the sheet then offers "Turn off in this chat").
+    const sheet = (name) => link(`#/connectors/c/${encodeURIComponent(name)}?${new URLSearchParams({ ...(v.cwd ? { project: v.cwd } : {}), chat: String(o.A || '').split('/').pop() })}`);
+    fill(connList, list.map((c) => h(`li.is-${c.status === 'connected' ? 'ok' : c.status === 'failed' ? 'failed' : 'other'}`, h('a.chat-env-text', { href: sheet(c.name) }, c.name), h('span.chat-env-end', CONNECTOR_STATE[c.status] || c.status))));
   }
   const panel = h('div.chat-rail-panel', envCard, ctxCard, tasks.el, changesCard, connCard, parts.el);
   const el = h('aside.chat-rail', { 'aria-label': 'Session details' }, panel, tasksPane);

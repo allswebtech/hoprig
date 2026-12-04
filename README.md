@@ -495,6 +495,15 @@ global rules, skills and memory from your AI brain, a git repository of your own
 Nothing is overwritten: a file or folder that is already there is merged into the brain and kept as a dated
 backup. Details: [docs/WORKSPACE.md](docs/WORKSPACE.md).
 
+### Connectors
+
+A connector lets your coding tool use something outside the project: your code host, a database, a browser, an
+error tracker. **More → Connectors** lists every connector of the picked project with its state and what its tools
+cost, and where it came from when it is not Hoprig's own list. **Add connector** shows one review card before
+anything is added: what will run or what is called, what it can reach, and its key in a password field, sent once.
+**Suggested** offers what fits the project, with why. A chat's **Connectors** row opens each one's sheet. Guide:
+[docs/CONNECTORS.md](docs/CONNECTORS.md).
+
 ## Hit a usage limit? Continue the same session on another provider
 
 <p align="center">
@@ -1020,8 +1029,8 @@ Her administrator rights (Off, Ask each time, Full) and the git sign-in of the s
 ## The menu and the settings
 
 **Home** (every chat and session, the ones that need you first), **Code** (the chat you had open last), **Work**,
-**Workspace**, **Providers**, **Computers**, then under **More**: Operator, Skills, AI brain, Tia and Settings. On a
-phone the bar holds Home, Code, Work and More, and More lists the other pages too. **Settings** is a short list of
+**Workspace**, **Providers**, **Computers**, then under **More**: Operator, Skills, Connectors, AI brain, Tia and
+Settings. On a phone the bar holds Home, Code, Work and More, and More lists the other pages too. **Settings** is a short list of
 pages: New sessions (with the coding tools), Notifications, Appearance (with the code editor), Security and sign-in
 (with who can get in, the folders Hoprig may open and Sign out), Phones (connect your phone, and sign phones out),
 Public link, Workspace, While you are away, Tia, Version and updates

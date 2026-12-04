@@ -95,6 +95,8 @@ import { hubprovFeature } from '../hubprov/feature.mjs';
 import { pcsetupFeature } from '../pcsetup/feature.mjs';
 import { newProjectFeature } from '../pcsetup/newprojectstart.mjs';
 import { skillhubFeature } from '../skillhub/feature.mjs';
+import { connectorsFeature } from '../connectors/feature.mjs';
+import { joinMore } from '../connectors/more.mjs';
 import { learnFeature } from '../skillhub/learnfeature.mjs';
 import { fieldFeature } from '../field/feature.mjs';
 import { proposalsFeature } from '../skillhub/proposals.mjs';
@@ -409,7 +411,8 @@ export function createServer(opts = {}) {
   // The chat's tool preview (src/preview/chattool.mjs), served by the same door: its card's answer is a route below.
   const previewChat = previewTool({ chat, units: () => features.find((f) => f.name === 'preview')?.units, candidates: previewCandidates, push: (id, ev) => chat.event(id, ev), ...opts.previewTool });
   const setup = setupDoor({ chat, ctx, preview: previewChat, isPart: (id) => chat.cards().some((x) => parts.handedOf(x.id).some((p) => p.id === id)), limited: () => (autoswitch.unavailableProfiles ? autoswitch.unavailableProfiles() : {}), ...opts.setup });
-  chat.setStartMore((c) => setup.startMore(c));
+  const connectors = connectorsFeature(ctx, { chat, ...opts.connectors }); // Connectors: every connector in one place, given to a chat at its start
+  chat.setStartMore((c) => joinMore([setup.startMore(c), connectors.startMore(c)]));
   const learn = learnFeature(ctx, opts.learn);
   // A mission's choices go through the Operator's one decision door (src/mission/seam.mjs); the Operator is built below.
   const door = (item) => features.find((f) => f.name === 'operator')?.decide?.mission(item) ?? null;
@@ -448,6 +451,7 @@ export function createServer(opts = {}) {
     pcsetupFeature(ctx, opts.pcsetup), // PC → Setup: system status, set up this computer, projects, recipes
     newProjectFeature(ctx, { chat, ...opts.newproject }), // New project's "Start with AI": a session with the new-project skill and the brief
     skillhubFeature(ctx, opts.skillhub), // Skills: installed, suggested for a project, find, review → approve, updates
+    connectors, // Connectors: the list, Test, Add with a review, suggested by project (src/connectors)
     onboardingFeature(ctx, opts.onboarding), // Home → Get started: the steps a new user goes through, done or not
     workspaceFeature(ctx, opts.workspace), // Workspace: the tree, its map, restore and sync, Git and GitHub, the AI brain (read-only)
     leaveFeature(ctx, opts.leave), // Computers → Before you format this computer: the whole check (read only), the daily line on Home, the one press that pushes the other branches

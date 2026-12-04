@@ -96,3 +96,19 @@ test('no fork while a turn runs: the newest line may be a tool call still withou
   a.stop();
   assert.ok(a.forkSource(), 'after the stop it forks');
 });
+
+test('CT-2 Branch from here: a copy that ends just before one of his messages', { skip: process.platform === 'win32' && 'POSIX stand-in' }, async (t) => {
+  const a = newChat();
+  t.after(() => a.stopAndWait());
+  await turn(a, 'one');
+  await turn(a, 'two');
+  const [first, second] = a.events.filter((e) => e.kind === 'user');
+  const src = a.forkSource({ before: second.messageId });
+  assert.equal(src.from, a.conversationId);
+  const b = newChat({ fork: src });
+  t.after(() => b.stopAndWait());
+  b.load();
+  assert.deepEqual(users(b), ['one'], 'the copy holds what came before that message');
+  assert.throws(() => a.forkSource({ before: first.messageId }), (e) => e.status === 409 && /first message/.test(e.message));
+  assert.throws(() => a.forkSource({ before: 'no-such-message' }), (e) => e.status === 409);
+});

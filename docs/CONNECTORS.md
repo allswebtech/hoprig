@@ -1,0 +1,99 @@
+# Connectors
+
+A connector lets your coding tool use something outside the project: your code host, a database, a browser, an
+error tracker. The coding tools call it an MCP server; this page and the dashboard say connector. Each one adds its
+tools to what the coding tool can call, so keep the ones you use.
+
+## The page
+
+**More → Connectors** (on a phone under **More**, after Skills). Pick a project under **Connectors for:**, or
+**Every project**. The page has two parts:
+
+- **Added**: every connector the coding tool can use here, in groups: **Needs you**, **For this project**, **For every
+  project**, **Off here** and **Hoprig's own** (the last two folded). Each row says what it is ("A program on this
+  computer" or the address's host), its tools and their cost, and where it came from when it is not Hoprig's own
+  list: "Added in Claude Code", "From this project's file .mcp.json", "OpenCode's own", or "Claude Code brought this
+  one itself (a plugin or your Claude account)". At its end its state: **Works**, **Needs a sign-in**, **Needs its
+  key**, **Failed**, **Not tested yet**, **Off here**, **Waiting for your yes** or **New**. The number beside
+  Connectors in the menu counts the rows under **Needs you**.
+- **Suggested**: what fits the project, with why ("package.json has …"), what is useful in every project, **Yours**
+  (your own list) and **Well known**. **Search the public registry** asks registry.modelcontextprotocol.io, and only
+  when you press it.
+
+A row opens the connector's sheet: what it **Runs** (the command, or the address with its query hidden), its
+**Source**, **For**, what it **Brings**, what it **Can reach**, its **Key**, when it was **Added** and its **Last
+error**. Its buttons: **Test**, **Sign in** or **Sign out**, **Add its key** or **Replace its key**, **Turn off for
+this project** (or **Turn on for this project**), **Copy to another computer**, **Copy its config** (without its key), **Remove**, and for one the
+coding tool holds itself **Move to Hoprig**. Opened from a chat's Connectors row, the sheet also offers **Turn off in
+this chat**.
+
+## Adding one: the review card
+
+**Add connector** offers a search, up to five that fit the project, and three ways of your own: **From an
+address**, **From a command** (started directly, not through a shell: no pipes, no &&) and **Paste a config** (the
+part of another tool's config that names the connector; the pasted text is cleared at once and never kept).
+
+Whatever the source, one card comes first: "Add <name>?". It says **What it does**, then **What will run** or **What
+is called**:
+
+- A program: "It runs as you, with what the coding tool can read. It starts with every chat that uses it and can do
+  what you can: read files, use the network, start programs." A program from npm with an exact version is kept at that version; one
+  without says "This command takes the newest version at every start, so what runs can change without you seeing
+  it."
+- An address: "Your coding tool sends this service what a task needs. It runs on someone else's computers and cannot
+  read this computer by itself." An address that is plain http and not this computer says it is not encrypted.
+
+Then **What it needs** (a key in a password field, a sign-in, or nothing), **For** (every project or only the
+picked one) and **Name** (a-z, 0-9 and hyphens, 32 at most: it is part of every tool's name). Nothing runs before
+**Add**, and nothing starts by itself after it: the sheet opens with **Test**.
+
+A key is typed into a password field, sent once and cleared from the field; it is never in the page's address, in
+what the page keeps, or in a copied config. A program connector runs with your coding tool's own environment, the
+provider's key among it. The coding tool that uses a connector can read its key too: give a key only the rights it
+needs.
+
+## A project's own file waits for your yes
+
+A project can bring connectors of its own in a file `.mcp.json`, for example in a repository you cloned. Such an
+entry starts a program or calls an address, so it never runs before you said yes to exactly that entry. Until then
+the page shows it as **Waiting for your yes**, with what it would run or call, and every chat and terminal session
+Hoprig starts in that folder starts without it. A chat there says it once, quietly: "This folder brings 1 connector
+that waits for your yes:" with a link to **Connectors**. After your yes, the next start of a chat in that folder has
+it; a chat that is answering gets it when its reply ends. **Review** on its sheet shows its card with what it would
+run or call, and **Allow** gives your yes for exactly that; **Take your yes back** undoes it. When the file changes that
+entry, it waits for your yes again. A file in a parent folder counts too, as Claude Code reads those. A folder without
+such a file starts as before. An entry you approved in your own Claude Code settings is not asked again; a yes written
+in the project's own `.claude` files came with the repository and does not count.
+
+## Sign in through a browser
+
+**Sign in** shows the steps: open the sign-in page ("It opens <host>: check that this is the service you expect."),
+sign in there and allow access; your browser then goes to an address that starts with `http://localhost`. On a phone
+or away from the server that page does not load: that is expected. Copy the whole address from the browser's
+address bar and paste it under **The address your browser ended on**, then **Finish**. A pasted address that does not
+start with `http://localhost` and hold `code=` is refused on the page. Claude Code keeps the sign-in in its own store,
+in the Claude Code folder of the provider the project's chats use, so every later chat on that folder is signed in
+too, and the sheet then offers **Sign out**. A provider with a Claude Code folder of its own keeps its own sign-ins:
+pick the project to sign in for its chats; a chat on another such provider is not signed in by it. Its **Test** asks Claude Code itself:
+"Signed in through Claude Code: Hoprig asked Claude Code, so its tools are known by name and their size is not."
+
+| Case | How it signs in |
+|---|---|
+| Claude Code, a connector of Hoprig's list | link and paste |
+| a connector Claude Code holds itself | no button: "Claude Code holds this one itself: sign in with `claude mcp login <name> --no-browser` in a terminal session, or move it to Hoprig and sign in here." |
+| OpenCode | not in this version: "Sign in for OpenCode in a terminal session: `opencode mcp auth <name>`." |
+
+## What it costs
+
+The line above the list says, for the picked project, how many connectors are on, their tools and about how many
+tokens they take, for example: "In acme: 4 connectors, 31 tools, about 5,200 tokens when their tools are used; Claude Code loads
+them when a task needs them." With the real Claude Code 2.1.333 the first request of a chat only names a connector's
+tools; a tool's whole definition is loaded when a task needs it and stays in the requests after. "About" is an
+estimate from the tool list; a chat's own context report adds "Measured in your last chat here: …".
+
+## What does not work this way
+
+- A `claude` started outside Hoprig does not get Hoprig's connectors.
+- OpenCode does not get Hoprig's connectors in this version.
+- A project's file `.mcp.json` belongs to the project: Hoprig never writes it. Remove an entry there; on the page
+  you can take your yes back.

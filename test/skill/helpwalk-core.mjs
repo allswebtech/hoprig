@@ -9,13 +9,18 @@
 // seeded with settings, a profile and a state file, with every child_process call and every connection refused and
 // written down by a preload, and with the runner's traps first on PATH. The home's listing (sizes, times, contents)
 // before and after is the proof that nothing was written.
+//
+// The walk is about 900 children. As one file it took two to four minutes alone and passed the limit of a file (six
+// minutes) under load, so it is walked in parts: each test/skill/helpwalk-<part>.test.mjs walks the commands whose
+// first letter is in its range (PARTS below), and test/skill/helpwalk-parts.test.mjs holds that every command of the
+// dispatch is in exactly one part, that each part has its file, and that the whole walk is still as big as before.
+// This file is what the parts share; it has no tests of its own.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
 import { NO_OWN_HELP } from '../../src/helptext.mjs';
 import { PASSED_ON, VALUE_PLACES } from '../../src/helpwords.mjs';
 import { ROOT, probeEnv } from '../../tools/build-skill.mjs';
@@ -155,59 +160,104 @@ function verdict(r, { top, cmd, sub }) {
   return why.join('; ');
 }
 
+/**
+ * The cases of one command after its bare help: a made-up value after the command, and each subcommand its help names
+ * with each help word, alone and after a made-up value. `text` is what "hoprig <cmd> --help" printed.
+ * → { subs, more: [{ args, cmd, sub }] }
+ */
+export function casesOf(c, text) {
+  const passed = Object.hasOwn(PASSED_ON, c);
+  const subs = subsOf(c, text).filter((s) => !passed || PASSED_ON[c].includes(s));
+  const more = [];
+  // A made-up value after the command: its words are read as the command reads them.
+  if (!passed) for (const w of WORDS) more.push({ args: [c, VALUE, w], cmd: c });
+  for (const s of subs) {
+    const value = VALUE_PLACES.some(([vc, vs]) => vc === c && vs === s);
+    for (const w of WORDS) {
+      if (w === 'help' && value) continue; // there "help" is a value (a task's title, a word to search for)
+      more.push({ args: [c, s, w], cmd: c, sub: s });
+      more.push({ args: [c, s, VALUE, w], cmd: c, sub: s });
+    }
+  }
+  return { subs, more };
+}
+
+/**
+ * The parts of the walk, by the first letter of the command (a leading "_" left out). Each file alone on Linux, three
+ * runs each on 4 Dec 2026 (the whole walk as one file took 117 s there): a to g 13 to 14 s, h to r 18 to 22 s, s 22
+ * to 23 s, t to z 20 to 23 s.
+ */
+export const PARTS = { 'a-g': ['a', 'g'], 'h-r': ['h', 'r'], s: ['s', 's'], 't-z': ['t', 'z'] };
+
+/** The part a command is walked in, or null when its first letter is in none. */
+export function partOf(cmd) {
+  const first = cmd.replace(/^_+/, '')[0] ?? '';
+  return Object.keys(PARTS).find((k) => first >= PARTS[k][0] && first <= PARTS[k][1]) ?? null;
+}
+
+/** A root folder of the walk with the preload written into it. */
+function walkRoot() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'helpwalk-')));
+  const preload = path.join(root, 'preload.cjs');
+  fs.writeFileSync(preload, PRELOAD);
+  return { root, preload };
+}
+
+/** "hoprig <cmd> --help" for each command, in homes of their own, as the walk runs it: { cmd: result }. */
+export async function bareHelps(cmds) {
+  const { root, preload } = walkRoot();
+  try {
+    const results = await some(cmds.map((c) => () => run(root, preload, [c, '--help'])));
+    return Object.fromEntries(cmds.map((c, i) => [c, results[i]]));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 // One test per command. The whole walk is about 900 children and five minutes of CPU time: as one test it needs two
 // CPUs of its own to end within one test's time limit (tools/test.mjs, 180 s on Linux), and it ran out when two
 // suites shared the computer (pinned to one CPU it ran out at 180 s). One command's cases are at most a few dozen
 // children, well within the limit on a loaded computer, and every case is still checked.
-const commands = dispatched();
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'helpwalk-')));
-const preload = path.join(root, 'preload.cjs');
-fs.writeFileSync(preload, PRELOAD);
-test.after(() => fs.rmSync(root, { recursive: true, force: true }));
-let top = null;
-const subsFound = {};
-let walked = 0;
+/**
+ * One part of the walk, for its file to make the tests of (the runner counts a test where test() is called, so the
+ * calls stand in the part's own file): its commands, the top help first, one walk per command, the part's count, and
+ * the clean-up for test.after.
+ */
+export function walkPart(part) {
+  assert.ok(Object.hasOwn(PARTS, part), `no part named ${part}`);
+  const commands = dispatched().filter((c) => partOf(c) === part);
+  const { root, preload } = walkRoot();
+  let top = null;
+  const subsFound = {};
+  return {
+    commands,
+    async top() {
+      top = (await run(root, preload, ['help'])).out;
+      assert.match(top, /^Hoprig — /, 'the top help');
+      const all = dispatched();
+      assert.ok(all.length > 40 && all.includes('service') && all.includes('hook'), all.join(' '));
+      assert.ok(commands.length > 0, `part ${part} has commands`);
+    },
+    async command(c) {
+      assert.ok(top, 'the top help was read first');
+      // The bare forms first: they are also where the subcommands are read from.
+      const bare = WORDS.map((w) => [c, w]);
+      const bareResults = await some(bare.map((args) => () => run(root, preload, args)));
+      const cases = bare.map((args, i) => ({ args, cmd: c, r: bareResults[i] }));
+      const { subs, more } = casesOf(c, bareResults[WORDS.indexOf('--help')].out);
+      subsFound[c] = subs;
+      const moreResults = await some(more.map((m) => () => run(root, preload, m.args)));
+      more.forEach((m, i) => cases.push({ ...m, r: moreResults[i] }));
 
-test('the top help is Hoprig\'s, and the dispatch has every command', async () => {
-  top = (await run(root, preload, ['help'])).out;
-  assert.match(top, /^Hoprig — /, 'the top help');
-  assert.ok(commands.length > 40 && commands.includes('service') && commands.includes('hook'), commands.join(' '));
-});
-
-for (const c of commands) {
-  test(`every help form after "hoprig ${c}" and each of its subcommands prints that help and does nothing else`, async () => {
-    assert.ok(top, 'the top help was read first');
-    // The bare forms first: they are also where the subcommands are read from.
-    const bare = WORDS.map((w) => [c, w]);
-    const bareResults = await some(bare.map((args) => () => run(root, preload, args)));
-    const cases = bare.map((args, i) => ({ args, cmd: c, r: bareResults[i] }));
-    const passed = Object.hasOwn(PASSED_ON, c);
-    const text = bareResults[WORDS.indexOf('--help')].out;
-    const subs = subsOf(c, text).filter((s) => !passed || PASSED_ON[c].includes(s));
-    subsFound[c] = subs;
-    const more = [];
-    // A made-up value after the command: its words are read as the command reads them.
-    if (!passed) for (const w of WORDS) more.push({ args: [c, VALUE, w], cmd: c });
-    for (const s of subs) {
-      const value = VALUE_PLACES.some(([vc, vs]) => vc === c && vs === s);
-      for (const w of WORDS) {
-        if (w === 'help' && value) continue; // there "help" is a value (a task's title, a word to search for)
-        more.push({ args: [c, s, w], cmd: c, sub: s });
-        more.push({ args: [c, s, VALUE, w], cmd: c, sub: s });
-      }
-    }
-    const moreResults = await some(more.map((m) => () => run(root, preload, m.args)));
-    more.forEach((m, i) => cases.push({ ...m, r: moreResults[i] }));
-    walked += cases.length;
-
-    // A subcommand's help is its own where the command's help has lines for it.
-    const bad = cases.map((k) => [k.args.join(' '), verdict(k.r, { top, cmd: k.cmd, sub: k.sub })]).filter(([, v]) => v);
-    assert.equal(bad.length, 0, `${bad.length} of ${cases.length} help requests did more than print help:\n${bad.map(([a, v]) => `  hoprig ${a}: ${v}`).join('\n')}`);
-  });
+      // A subcommand's help is its own where the command's help has lines for it.
+      const bad = cases.map((k) => [k.args.join(' '), verdict(k.r, { top, cmd: k.cmd, sub: k.sub })]).filter(([, v]) => v);
+      assert.equal(bad.length, 0, `${bad.length} of ${cases.length} help requests did more than print help:\n${bad.map(([a, v]) => `  hoprig ${a}: ${v}`).join('\n')}`);
+    },
+    done() {
+      assert.deepEqual(Object.keys(subsFound), commands, 'every command of the part was walked');
+    },
+    end() {
+      fs.rmSync(root, { recursive: true, force: true });
+    },
+  };
 }
-
-test('the walk reached every command, more than 60 subcommands and more than 500 help requests', () => {
-  assert.deepEqual(Object.keys(subsFound), commands, 'every command was walked');
-  assert.ok(Object.values(subsFound).flat().length > 60, `subcommands found: ${JSON.stringify(subsFound)}`);
-  assert.ok(walked > 500, `${walked} cases`);
-});

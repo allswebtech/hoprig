@@ -1,0 +1,98 @@
+{
+ "version": 1,
+ "reviewed": "2026-12-04",
+ "entries": [
+  {
+   "id": "github", "name": "GitHub", "kind": "address", "url": "https://api.githubcopilot.com/mcp/",
+   "for": "Read and write issues, pull requests and checks of your repositories from the chat.",
+   "source": "https://github.com/github/github-mcp-server", "docs": "https://github.com/github/github-mcp-server",
+   "domains": ["githubcopilot.com", "github.com/github"],
+   "needs": "key", "secrets": [{ "name": "token", "label": "A GitHub personal access token", "where": "https://github.com/settings/personal-access-tokens", "header": "Authorization", "prefix": "Bearer " }],
+   "scope": "project", "signals": ["remote:github.com"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "playwright", "name": "Playwright", "kind": "program", "command": "npx", "args": ["-y", "@playwright/mcp@0.0.86"],
+   "package": { "registry": "npm", "name": "@playwright/mcp", "version": "0.0.86" },
+   "for": "Open your web app in a real browser, click through it and read what the page shows.",
+   "source": "https://github.com/microsoft/playwright-mcp", "docs": "https://github.com/microsoft/playwright-mcp",
+   "domains": ["github.com/microsoft"],
+   "needs": "none", "secrets": [], "scope": "project", "signals": ["npm:@playwright/test", "stack:web-ui"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "context7", "name": "Context7", "kind": "address", "url": "https://mcp.context7.com/mcp",
+   "for": "Look up the current documentation of the libraries your project uses.",
+   "source": "https://github.com/upstash/context7", "docs": "https://github.com/upstash/context7",
+   "domains": ["context7.com", "github.com/upstash"],
+   "needs": "none", "secrets": [], "scope": "all", "signals": ["stack:code"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "sentry", "name": "Sentry", "kind": "address", "url": "https://mcp.sentry.dev/mcp",
+   "for": "Read the errors your app reported, with their stack traces.",
+   "source": "https://github.com/getsentry/sentry-mcp", "docs": "https://mcp.sentry.dev/",
+   "domains": ["sentry.dev", "github.com/getsentry"],
+   "needs": "signin", "secrets": [], "scope": "project",
+   "signals": ["npm:@sentry/node", "npm:@sentry/nextjs", "npm:@sentry/react", "pub:sentry_flutter", "pypi:sentry-sdk"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "supabase", "name": "Supabase", "kind": "address", "url": "https://mcp.supabase.com/mcp",
+   "for": "Look at your database's tables, run queries and read your project's logs.",
+   "source": "https://github.com/supabase-community/supabase-mcp", "docs": "https://supabase.com/docs/guides/getting-started/mcp",
+   "domains": ["supabase.com", "github.com/supabase-community"],
+   "needs": "signin", "secrets": [], "scope": "project",
+   "signals": ["has:supabase/config.toml", "npm:@supabase/supabase-js", "pub:supabase_flutter"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "firebase", "name": "Firebase", "kind": "program", "command": "npx", "args": ["-y", "firebase-tools@15.38.1", "mcp"],
+   "package": { "registry": "npm", "name": "firebase-tools", "version": "15.38.1" },
+   "for": "Look at and manage your Firebase project: apps, rules, database, sign-in.",
+   "requires": "The Firebase sign-in on this computer (firebase login).",
+   "source": "https://github.com/firebase/firebase-tools", "docs": "https://firebase.google.com/docs/ai-assistance/mcp-server",
+   "domains": ["firebase.google.com", "github.com/firebase"],
+   "needs": "none", "secrets": [], "scope": "project", "signals": ["has:firebase.json", "npm:firebase", "pub:firebase_core"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "dart", "name": "Dart and Flutter", "kind": "program", "command": "dart", "args": ["mcp-server"],
+   "for": "Analyse and fix Dart code, run tests and look into a running Flutter app.",
+   "requires": "Dart 3.9 or newer on this computer; nothing is downloaded.",
+   "source": "https://github.com/dart-lang/ai/tree/main/pkgs/dart_mcp_server", "docs": "https://docs.flutter.dev/ai/mcp-server",
+   "domains": ["docs.flutter.dev", "github.com/dart-lang"],
+   "needs": "none", "secrets": [], "scope": "project", "signals": ["pub:flutter", "stack:dart"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "figma", "name": "Figma", "kind": "address", "url": "https://mcp.figma.com/mcp",
+   "for": "Read a design's frames, sizes and colours so the code matches it.",
+   "source": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/", "docs": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+   "domains": ["figma.com"],
+   "needs": "signin", "secrets": [], "scope": "project", "signals": ["npm:@figma/code-connect", "has:figma.config.json"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "vercel", "name": "Vercel", "kind": "address", "url": "https://mcp.vercel.com",
+   "for": "Read your deployments and their build and run logs.",
+   "source": "https://vercel.com/docs/agent-resources/vercel-mcp", "docs": "https://vercel.com/docs/agent-resources/vercel-mcp",
+   "domains": ["vercel.com"],
+   "needs": "signin", "secrets": [], "scope": "project", "signals": ["has:vercel.json", "has:.vercel/project.json"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "cloudflare", "name": "Cloudflare", "kind": "address", "url": "https://mcp.cloudflare.com/mcp",
+   "for": "Look at and manage your Workers and their storage.",
+   "source": "https://github.com/cloudflare/mcp", "docs": "https://github.com/cloudflare/mcp",
+   "domains": ["cloudflare.com", "github.com/cloudflare"],
+   "needs": "signin", "secrets": [], "scope": "project", "signals": ["has:wrangler.toml", "has:wrangler.jsonc", "npm:wrangler"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "stripe", "name": "Stripe", "kind": "address", "url": "https://mcp.stripe.com",
+   "for": "Look up customers, payments and products.",
+   "caution": "It can act on your account: when you sign in, allow only what it needs.",
+   "source": "https://docs.stripe.com/mcp", "docs": "https://docs.stripe.com/mcp",
+   "domains": ["stripe.com"],
+   "needs": "signin", "secrets": [], "scope": "project", "signals": ["npm:stripe", "pypi:stripe", "pub:flutter_stripe"], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "linear", "name": "Linear", "kind": "address", "url": "https://mcp.linear.app/mcp",
+   "for": "Read and update your team's issues and projects.",
+   "source": "https://linear.app/docs/mcp", "docs": "https://linear.app/docs/mcp",
+   "domains": ["linear.app"],
+   "needs": "signin", "secrets": [], "scope": "project", "signals": [], "reviewed": "2026-12-04"
+  }
+ ]
+}
