@@ -9,6 +9,7 @@ import { MACHINE_STATE, add, ago, api, btn, bytes, confirmSheet, fill, h, link, 
 import { errorBox, groupHead, okBox } from './shell.js';
 import { startSetup } from './setupjob.js';
 import { busy, cmdLine } from './joinlink.js';
+import { addonJob as gatewayJob, jobPart, placeBeside, updateQuestion, versionWords } from './gatewayacts.js';
 import { claudeLoginButton } from './claudelogin.js';
 
 const MARK = { ok: 'check', fail: 'x', warn: 'alert', info: 'info' };
@@ -266,16 +267,24 @@ export function healthSection(ctx) {
     }
     // `ask: false`: it goes at once (Start, as on the gateway's own page: web/gatewayacts.js startIt); the computer's
     // name is still sent as confirm.
-    const press = async (title, text, path, body, done, { ask = true } = {}) => {
+    // `el`: the pressed button; it is busy until the answer, and the answer shows right under its gateway's row.
+    const press = async (title, text, path, body, done, { ask = true, el = null } = {}) => {
       if (ask && !(await confirmSheet({ title, text, ok: title.replace(/\?$/, '') }))) return;
-      fill(msg, busy('Working on it…'));
+      const out = placeBeside(el, msg);
+      if (el) el.disabled = true;
+      fill(out, busy('Working on it…'));
       try {
         const r = await api(path, { ...body, confirm: d.computer });
-        fill(msg, done(r), firstBox(r.first));
+        fill(out, done(r), firstBox(r.first));
       } catch (e) {
-        return fill(msg, errorBox(e), firstBox(e.data && e.data.first));
+        if (el) el.disabled = false;
+        return fill(out, errorBox(e), firstBox(e.data && e.data.first));
       }
-      gateways();
+      // The answer stays under its gateway's row when the list is drawn again.
+      const id = out === msg ? null : el.closest('.cp-gwrow')?.dataset.gw;
+      await gateways();
+      const row = id ? [...gwBox.querySelectorAll('.cp-gwrow')].find((x) => x.dataset.gw === id) : null;
+      if (row) row.after(out);
     };
     const lingerBox = d.linger === 'off' ? h('p.banner.warn', icon('alert', { size: 18 }), h('span', `Services of ${d.computer} start only after you log in there, not after a restart.`),
       btn('small secondary', { label: 'Let them start after a restart', onclick: async () => {
@@ -289,8 +298,10 @@ export function healthSection(ctx) {
         }
         gateways();
       } })) : null;
+    // An Install, Update or Remove of a gateway that runs (pressed before a reload) or ended a moment ago, under its row.
+    const jobs = await Promise.all(d.gateways.map((g) => (g.manage ? api(`/api/addons/${g.id}/job?from=0`).catch(() => null) : null)));
     fill(gwBox, groupHead('Gateways', d.gateways.length), lingerBox,
-      d.gateways.length ? h('div.rows', d.gateways.map((g) => gatewayRow(g, d, press, msg))) : h('p.hint', 'No gateway is known on this computer.'),
+      d.gateways.length ? h('div.rows', d.gateways.map((g, i) => [gatewayRow(g, d, press, msg), jobPart(g, jobs[i], gateways)])) : h('p.hint', 'No gateway is known on this computer.'),
       msg);
   }
 
@@ -302,53 +313,42 @@ export function healthSection(ctx) {
     // Start goes at once, so what happens to what it prints is said on the card before it is pressed.
     const logLine = g.installed && !g.running ? (g.marksFirst ? 'What it prints first is shown here once, and its first password is kept out of its log.' : `What it prints goes to its log on ${d.computer} as it prints it, in a file only your user there can read.`) : null;
     const copyLine = g.copy === 'own' ? `Its copy is in ${APP_NAME}'s own folder.` : g.copy === 'global' ? `It runs from the copy installed with npm on ${d.computer}. It stays in use until you press Install or Update here, which put a copy in ${APP_NAME}'s own folder and use that one instead; the copy installed with npm is left as it was.` : null;
-    // Install and Update are the add-on's own jobs (/api/addons/<id>/<action>): the lines show as they come.
-    const addonJob = async (action, title, text, ok) => {
-      if (!(await confirmSheet({ title, text, ok }))) return;
-      const out = h('pre.output', { 'aria-live': 'polite' });
-      fill(msg, busy(`${{ update: 'Updating', remove: 'Removing' }[action] || 'Installing'} ${g.title}…`), out);
-      try {
-        await api(`/api/addons/${g.id}/${action}`, { confirm: d.computer });
-        let from = 0;
-        for (;;) {
-          const j = await api(`/api/addons/${g.id}/job?from=${from}`);
-          if (j.lines.length) add(out, `${j.lines.join('\n')}\n`);
-          from = j.next;
-          if (!j.running) {
-            if (j.result && !j.result.ok) throw new Error(j.result.error || `${g.title} could not ${action}`);
-            break;
-          }
-          await new Promise((res) => setTimeout(res, 1000));
-        }
-        gateways();
-      } catch (e) {
-        add(msg, errorBox(e));
-      }
-    };
+    // Install, Update and Remove are the add-on's own jobs (/api/addons/<id>/<action>, web/gatewayacts.js): the pressed
+    // button is busy, the steps show right under this row, and the end is one sentence.
+    const addonJob = (action, title, text, ok, el) => gatewayJob({ g, computer: d.computer, out: msg, reload: gateways }, action, title, text, ok, el);
     if (!g.installed && !g.defined) {
-      add(acts, btn('small primary', { icon: 'download', label: 'Install', onclick: () => addonJob('install', `Install ${g.title} on ${d.computer}?`, `${g.title} is installed with npm there. Its lines show here as they come.`, `Install on ${d.computer}`) }));
+      add(acts, btn('small primary', { icon: 'download', label: 'Install', onclick: (e) => addonJob('install', `Install ${g.title} on ${d.computer}?`, `${g.title} is installed with npm there. Its steps show here, under its row.`, `Install on ${d.computer}`, e.currentTarget) }));
     }
     if (g.installed) {
       add(acts, g.running
-        ? btn('small secondary', { icon: 'stop', label: 'Stop', onclick: () => press(`Stop ${g.title} on ${d.computer}?`, svc.made ? 'It is stopped now; its service starts it again after a restart.' : 'Sessions that use it stop working until it runs again.', `/api/gatewayhost/${g.id}/stop`, {}, (r) => okBox(said(r, `${g.title} stopped.`))) })
-        : btn('small primary', { icon: 'play', label: 'Start', onclick: () => press(`Start ${g.title} on ${d.computer}`, null, `/api/gatewayhost/${g.id}/start`, {}, (r) => okBox(said(r, `${g.title} runs.`)), { ask: false }) }));
+        ? btn('small secondary', { icon: 'stop', label: 'Stop', onclick: (e) => press(`Stop ${g.title} on ${d.computer}?`, svc.made ? 'It is stopped now; its service starts it again after a restart.' : 'Sessions that use it stop working until it runs again.', `/api/gatewayhost/${g.id}/stop`, {}, (r) => okBox(said(r, `${g.title} stopped.`)), { el: e.currentTarget }) })
+        : btn('small primary', { icon: 'play', label: 'Start', onclick: (e) => press(`Start ${g.title} on ${d.computer}`, null, `/api/gatewayhost/${g.id}/start`, {}, (r) => okBox(said(r, `${g.title} runs.`)), { ask: false, el: e.currentTarget }) }));
       if (svc.kind === 'systemd' || svc.kind === 'launchd') add(acts, btn('small secondary', { icon: 'restore', label: svc.made ? 'Remove the service' : 'Run as a service', onclick: () => service(g, d, msg) }));
       if (g.running) add(acts, btn('small ghost', { icon: 'external', label: 'Open its page', onclick: () => openPage(g, msg) }));
       if (g.firstWaiting) add(acts, btn('small secondary', { icon: 'key', label: 'Show what it printed first', onclick: () => press(`Show what ${g.title} printed first on ${d.computer}?`, 'It is shown this once, then Hoprig forgets it.', `/api/gatewayhost/${g.id}/first`, {}, () => null) }));
-      if (g.manage && g.copy === 'global') add(acts, btn('small secondary', { icon: 'download', label: 'Install here', onclick: () => addonJob('install', `Install ${g.title} in ${APP_NAME}'s own folder on ${d.computer}?`, `${g.title} is installed with npm in ${APP_NAME}'s own folder there. The copy that is installed on ${d.computer} now keeps running until you restart ${g.title}. Its lines show here as they come.`, `Install on ${d.computer}`) }));
+      if (g.manage && g.copy === 'global') add(acts, btn('small secondary', { icon: 'download', label: 'Install here', onclick: (e) => addonJob('install', `Install ${g.title} in ${APP_NAME}'s own folder on ${d.computer}?`, `${g.title} is installed with npm in ${APP_NAME}'s own folder there. The copy that is installed on ${d.computer} now keeps running until you restart ${g.title}. Its steps show here, under its row.`, `Install on ${d.computer}`, e.currentTarget) }));
       if (g.manage) manageActs(g, d, msg, acts, press, addonJob);
     }
-    return h('div.row.static.cp-gwrow', h('span.row-icon', icon('swap')), h('span.row-main', h('span.row-title', g.title), h('span.row-sub', state), g.installed && copyLine ? h('span.row-sub', copyLine) : null, g.note ? h('span.row-sub', g.note) : null, g.restart ? h('span.row-sub', g.restart) : null, g.problem ? h('span.row-sub', g.problem) : null, svc.sentence && g.installed ? h('span.row-sub', svc.sentence) : null, g.listens && g.installed ? h('span.row-sub', g.listens) : null, logLine ? h('span.row-sub', logLine) : null), acts);
+    // Which version runs and which this Hoprig sets up (web/gatewayacts.js versionWords), in its own line of the row.
+    const words = g.installed ? versionWords(g) : null;
+    const version = words ? h('span.row-sub.gw-version-line', words.text) : null;
+    return h('div.row.static.cp-gwrow', { dataset: { gw: g.id } }, h('span.row-icon', icon('swap')), h('span.row-main', h('span.row-title', g.title), h('span.row-sub', state), version, g.installed && copyLine ? h('span.row-sub', copyLine) : null, g.note ? h('span.row-sub', g.note) : null, g.restart ? h('span.row-sub', g.restart) : null, g.problem ? h('span.row-sub', g.problem) : null, svc.sentence && g.installed ? h('span.row-sub', svc.sentence) : null, g.listens && g.installed ? h('span.row-sub', g.listens) : null, logLine ? h('span.row-sub', logLine) : null), acts);
   }
 
   /** Restart, Log, Update, Remove and the first password of the gateway Hoprig manages itself (gatewayhost.mjs). */
   function manageActs(g, d, msg, acts, press, addonJob) {
-    add(acts, btn('small secondary', { icon: 'refresh', label: 'Restart', onclick: () => press(`Restart ${g.title} on ${d.computer}?`, 'It is stopped and started again, for a setting you changed in its own page. Sessions that use it wait a moment.', `/api/gatewayhost/${g.id}/restart`, {}, (r) => okBox(said(r, `${g.title} restarted.`))) }));
+    add(acts, btn('small secondary', { icon: 'refresh', label: 'Restart', onclick: (e) => press(`Restart ${g.title} on ${d.computer}?`, 'It is stopped and started again, for a setting you changed in its own page. Sessions that use it wait a moment.', `/api/gatewayhost/${g.id}/restart`, {}, (r) => okBox(said(r, `${g.title} restarted.`)), { el: e.currentTarget }) }));
     add(acts, btn('small secondary', { icon: 'text', label: 'Log', onclick: () => showLog(g, msg) }));
-    add(acts, btn('small secondary', { icon: 'download', label: 'Update', onclick: () => addonJob('update', `Update ${g.title} on ${d.computer}?`, `${g.copy === 'global' ? `${g.title} runs from a copy installed with npm there. The version this ${APP_NAME} was tested with is put into ${APP_NAME}'s own folder and started in its place if it runs; the npm copy is left as it was.` : `${g.title} is updated to the version this ${APP_NAME} was tested with, and started again if it runs.`} A copy at that version or newer is left as it is. Its lines show here as they come.`, `Update on ${d.computer}`) }));
+    // Update stops a gateway that runs: its question says which sessions lose their step, as Restart's does. The providers
+    // that go through it are read here for this computer only; for another one the page cannot see its sessions, and says so.
+    const viaOf = async () => (name ? null : ((await api('~/api/accounts').catch(() => null))?.accounts || null)?.filter((a) => a.viaGateway && a.viaGateway.id === g.id).map((a) => a.name) ?? null);
+    add(acts, btn('small secondary', { icon: 'download', label: 'Update', onclick: async (e) => {
+      const el = e.currentTarget;
+      addonJob('update', `Update ${g.title} on ${d.computer}?`, await updateQuestion({ g, computer: d.computer, via: await viaOf() }), `Update on ${d.computer}`, el);
+    } }));
     add(acts, btn('small secondary', { icon: 'key', label: 'Password', onclick: () => passwordSheet(g, d, msg) }));
     // Remove is the add-on's own job (/api/addons/<id>/remove), like Install and Update: its lines, with what was kept, show as they come.
-    add(acts, btn('small ghost', { icon: 'trash', label: 'Remove', onclick: () => addonJob('remove', `Remove ${g.title} from ${d.computer}?`, `It is stopped and its copy in ${APP_NAME}'s own folder is taken away. Its data (your providers and keys) and the provider ${g.title} made are kept, so a later Set up finds them.`, `Remove from ${d.computer}`) }));
+    add(acts, btn('small ghost', { icon: 'trash', label: 'Remove', onclick: (e) => addonJob('remove', `Remove ${g.title} from ${d.computer}?`, `It is stopped and its copy in ${APP_NAME}'s own folder is taken away. Its data (your providers and keys) and the provider ${g.title} made are kept, so a later Set up finds them.`, `Remove from ${d.computer}`, e.currentTarget) }));
   }
 
   async function showLog(g, msg) {

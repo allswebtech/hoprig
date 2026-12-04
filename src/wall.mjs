@@ -484,6 +484,15 @@ function neutralizeSafeSubst(line) {
   return out;
 }
 
+// Why the last readCommands gave a line up (null when it read it): a key of UNREADABLE_REASON, so the card can say
+// the cause of a hold instead of a bare "cannot be read". `lastHow`: the cause walk last returned 'unreadable' for.
+let readHow = null;
+let lastHow = null;
+const cannot = (how) => {
+  readHow = how;
+  return null;
+};
+
 /**
  * The line as a list of commands, each a list of { word, quoted }: `word` is the text with quotes taken off and
  * adjacent segments joined (so a quoted or split name is one word: `"sudo"`, `su""do` and `s'u'do` are all `sudo`),
@@ -492,6 +501,7 @@ function neutralizeSafeSubst(line) {
  * certainty: a quote that never closes, or a command substitution $( … ) or backtick (its value is any program).
  */
 export function readCommands(line) {
+  readHow = typeof line === 'string' && line.length > LINE_MAX ? 'long' : null;
   if (typeof line !== 'string' || line.length > LINE_MAX) return null;
   line = neutralizeSafeSubst(line);
   const commands = [];
@@ -605,10 +615,10 @@ export function readCommands(line) {
         word += line[++i];
         started = true;
       } else if (c === '`') {
-        return null;
+        return cannot('subst');
       } else if (c === '$') {
         const r = skipVar(i);
-        if (r.sub) return null;
+        if (r.sub) return cannot('subst');
         if (varStart < 0) varStart = word.length;
         varEnd = word.length;
         started = true;
@@ -639,10 +649,10 @@ export function readCommands(line) {
       }
       continue;
     }
-    if (c === '`') return null;
+    if (c === '`') return cannot('subst');
     if (c === '$') {
       const r = skipVar(i);
-      if (r.sub) return null;
+      if (r.sub) return cannot('subst');
       // A bare variable that is a redirection's target (`> $LOG`) is no command head: consume it and read on, so a
       // program after it is still the head and the line is not held for a head that cannot be read.
       if (redirectNext && !started) {
@@ -697,7 +707,7 @@ export function readCommands(line) {
       // A heredoc (<< or <<-, but not the <<< here-string): its body, which begins on the next line, is read line by
       // line as commands by this reader, so a word in the body (sudo, npm publish) would be taken for the act and
       // given a false reason. Until the body is parsed as a heredoc, the line cannot be read with certainty: held.
-      if (line[i + 1] === '<' && line[i + 2] !== '<') return null;
+      if (line[i + 1] === '<' && line[i + 2] !== '<') return cannot('heredoc');
       if (line[i + 1] === '<' && line[i + 2] === '<') i += 2; // <<< here-string: a word redirect, step over the operator
       // A redirection ends the WORD before it, but not the command: the word that follows is the redirection's
       // target, which stays in this command marked `redirect`, so the program before OR after it (`npm test < in`,
@@ -731,7 +741,7 @@ export function readCommands(line) {
     word += c;
     started = true;
   }
-  if (inSq || inDq) return null; // a quote that never closes
+  if (inSq || inDq) return cannot('quote'); // a quote that never closes
   endCommand();
   // Not enumerable: a list of commands as before, which also knows each command's place in the line it read, and
   // which of them have a bare variable for a head.
@@ -1271,6 +1281,7 @@ function walk(line, visit, depth = 0, found = null, platform = process.platform)
   const commands = readCommands(line);
   if (commands === null) {
     if (found) found.part = line;
+    lastHow = readHow;
     return UNREADABLE;
   }
   const at = (j) => {
@@ -1335,7 +1346,7 @@ function walk(line, visit, depth = 0, found = null, platform = process.platform)
         else if (!PS_SWITCH.test(w)) break;
         else if (PS_ENCODED.test(w)) {
           const text = psDecoded(k + 1 < cmd.length ? cmd[k + 1].word : null);
-          if (text === null) return UNREADABLE; // a hidden command that cannot be read: held
+          if (text === null) return (lastHow = null, UNREADABLE); // a hidden command that cannot be read: held
           texts.push(text);
           file = true; // nothing else of the line is its command
           break;
@@ -1375,7 +1386,7 @@ function walk(line, visit, depth = 0, found = null, platform = process.platform)
       // powershell -c "gsudo whoami"`, `find . -exec cmd /c gsudo whoami ;`): read further in, as the line's own
       // commands are. Each step is a shorter slice, so it ends; a chain longer than any real line is not read.
       if (win) {
-        if (hops >= 64) return UNREADABLE;
+        if (hops >= 64) return (lastHow = null, UNREADABLE);
         const deeper = inside(sub, subInfo, net, seen, hops + 1);
         if (deeper) return deeper;
       }
@@ -1403,6 +1414,7 @@ function walk(line, visit, depth = 0, found = null, platform = process.platform)
     }
     if (info.headVar) { // the head is a variable: which program would run cannot be read, so held
       at(j);
+      lastHow = 'var';
       return UNREADABLE;
     }
     if (depth >= 4) continue; // a nesting deeper than any real command line: do not recurse for ever
@@ -1619,13 +1631,14 @@ export function wallHeld({ tool, input, cwd = null, git = realGit, places = null
     if (!k && !net && (CHANGES_DIR.has(info.head) || info.chdir || setsRepoVar(info))) dirChanged = true;
     return k;
   }, 0, found, platformOf(p));
+  const how = id === UNREADABLE ? lastHow : null;
   // The acts on this line that are the owner's, in order (bashHeldActs). A kind read across the whole line (above)
   // stays the gate's primary. A delete is judged against the folder the shell really stands in: a cd into the
   // session's own folder is followed, so a delete that lands inside it is not "outside". A touch of Hoprig's own
   // files is also read on the whole command, as a floor that never under-holds.
   let primary = null;
   let acts = null;
-  if (id) primary = heldReason(id, shownPart(id, found.part || command, command), command);
+  if (id) primary = heldReason(id, shownPart(id, found.part || command, command), command, how);
   else if (p) { acts = bashHeldActs(command, cwd, git, p); primary = acts[0] || null; }
   if (!primary && p && lineTouchesHoprig(command, p, cwd)) primary = heldReason('settings', partWhere(command, (t) => !movesHome(t, p, cwd) && touchesHoprig(t, p, cwd)), command);
   if (!primary) return null;
@@ -1846,7 +1859,7 @@ export function adminDeletes(line) {
 // is the primary act in wallHeld; this list is for the card, so the owner sees all of what one Allow would run.
 function bashHeldActs(command, cwd, git, p) {
   const commands = readCommands(command);
-  if (commands === null) return [heldReason(UNREADABLE, command, command)];
+  if (commands === null) return [heldReason(UNREADABLE, command, command, readHow)];
   const acts = [];
   const seen = new Set();
   let dirChanged = false;
@@ -1888,6 +1901,7 @@ function bashHeldActs(command, cwd, git, p) {
       else if (!k && !net && (CHANGES_DIR.has(info.head) || info.chdir || setsRepoVar(info))) dirChanged = true;
       return null;
     }, 0, null, platformOf(p));
+    const wHow = w === UNREADABLE ? lastHow : null;
     if (id === null && w === UNREADABLE) id = UNREADABLE; // the command's head is a bare variable (walk), e.g. `$x true`
     if (id === null && p && mayDelete(part) && !(base && plainDelete(part, base))) id = 'delete outside';
     // Held when the command touches Hoprig's folders read from where the shell then stands (a followed cd/pushd) OR
@@ -1906,7 +1920,7 @@ function bashHeldActs(command, cwd, git, p) {
       const key = `${k}\u0000${part}`;
       if (seen.has(key)) return;
       seen.add(key);
-      acts.push(heldReason(k, shownPart(k, part, command), command));
+      acts.push(heldReason(k, shownPart(k, part, command), command, k === UNREADABLE ? wHow : null));
     };
     add(id);
     // An administrator command never hides what it does: what stands behind sudo is read as the same words without
@@ -2700,7 +2714,12 @@ function globTouchesHoprig(command, p, cwd) {
 const COARSE = Object.freeze({ 'push-prune': 'push', 'push-elsewhere': 'push', 'push-nodefault': 'push', 'merge-elsewhere': 'merge' });
 // `part`: what of the call is the owner's (the command of a longer line that was held, or the file a tool would write);
 // `whole`: the whole command or file, so the card can say the part is only a part of it.
-const heldReason = (id, part = '', whole = '') => ({ kind: COARSE[id] || id, why: WALL_REASON[id] ? id : UNREADABLE, reason: WALL_REASON[id] || WALL_REASON.unreadable, part, partOf: !!part && part !== whole });
+// `how`: for a line the wall cannot judge, why (a key of UNREADABLE_REASON); the reason then names that cause.
+const heldReason = (id, part = '', whole = '', how = null) => {
+  const why = WALL_REASON[id] ? id : UNREADABLE;
+  const cause = why === UNREADABLE && Object.hasOwn(UNREADABLE_REASON, how || '') ? how : null;
+  return { kind: COARSE[id] || id, why, ...(cause ? { how: cause } : {}), reason: cause ? UNREADABLE_REASON[cause] : WALL_REASON[why], part, partOf: !!part && part !== whole };
+};
 
 // What the card says first: which of his acts it is, in a few plain words (one per reason id of WALL_REASON).
 export const WALL_TITLE = Object.freeze({
@@ -2718,7 +2737,7 @@ export const WALL_TITLE = Object.freeze({
   deploy: 'A deploy',
   project: 'A change to project.json',
   settings: 'Hoprig\'s own files',
-  unreadable: 'A command Hoprig cannot read',
+  unreadable: 'A command Hoprig cannot judge',
 });
 
 // What the card and the terminal say: why this is his, in plain words.
@@ -2737,5 +2756,14 @@ export const WALL_REASON = Object.freeze({
   deploy: 'This runs a deploy, release or publish script, which stays yours.',
   project: 'This creates or changes the project\'s own project.json, which you approve, so it stays yours.',
   settings: 'This reads or changes the rules Hoprig runs the session under, which stays yours.',
-  unreadable: 'Hoprig could not read this command with certainty, so it is left to you.',
+  unreadable: 'Hoprig cannot tell for certain what this command would do, so it is left to you.',
+});
+
+// Why a line is left to him when the wall cannot judge it: its cause, said where the card shows the command whole.
+export const UNREADABLE_REASON = Object.freeze({
+  subst: 'It runs another command inside $(…) or backticks, which Hoprig does not check, so it is left to you.',
+  heredoc: 'It hands text in with <<, which Hoprig does not check line by line, so it is left to you.',
+  quote: 'A quote in it never closes, so Hoprig cannot tell where its words end, and it is left to you.',
+  var: 'The program it runs is named by a variable, so Hoprig cannot tell which program it is, and it is left to you.',
+  long: 'It is longer than the 4000 characters Hoprig checks, so it is left to you.',
 });

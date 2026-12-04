@@ -1,8 +1,8 @@
 // The chat with a coding tool (#/chat/<id>; #/m/<computer>/chat/<id> for another computer): coding without the
 // terminal, as Claude Code works. The parts are modules of this folder: the session list at the left (sidebar.js), the
 // head (header.js), the conversation
-// (timeline.js with tools.js, diff.js, asks.js), the agents strip (agents.js), the composer (composer.js with its
-// menus, popovers.js, and files, attach.js), the living line (statusline.js), the limit card (limit.js), the sheets of
+// (timeline.js with tools.js, diff.js, asks.js), the Background tasks sheet (agents.js), the composer (composer.js with its
+// menus, popovers.js, and files, attach.js), the living line (statusline.js), the status line above the box (stateline.js), the limit card (limit.js), the sheets of
 // the history and the rewind (sheets.js) and the keys (keys.js); stream.js follows the server (src/chat/feature.mjs,
 // live.mjs). Files dropped anywhere on the page go with the next message.
 // Text from Claude, tools and files is only ever set as text (h(), mdView).
@@ -21,11 +21,13 @@ import { handsOffBar, openConsentSheet } from '../handsoff.js';
 import { createRail, folderNews } from './rail.js';
 import { partsSheet } from './parts.js';
 import { archiveSession, createSidebar, deletableHere, nameOf, sideFits } from './sidebar.js';
+import { rememberChat, viewCode } from './codepage.js';
 import { createDiffPane } from './diffpane.js';
 import { openNewSession } from '../newsession-popup.js';
 import { chooseRewind, historySheet, rewindSheet } from './sheets.js';
 import { deleteNow, pickToDelete, trashSheet } from './deletes.js';
 import { createLiveLine } from './statusline.js';
+import { createStateLine } from './stateline.js';
 import { createTermPane } from './termpane.js';
 import { createPreviewPane } from './previewpane.js';
 import { follow } from './stream.js';
@@ -35,8 +37,9 @@ import { backWords, beforeState, billed, canCompact, caps as capsOf, chatState, 
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function viewChat({ sub }) {
-  const id = String(sub || '');
+function viewChat(ctx) {
+  const id = String(ctx.sub || '');
+  if (!id) return viewCode(ctx);
   if (!ID_RE.test(id)) {
     location.replace(link('#/'));
     return () => {};
@@ -47,6 +50,7 @@ function viewChat({ sub }) {
   document.body.classList.add('chat-mode');
   store.viewing = `chat:${id}`;
   named('App');
+  rememberChat(id, machine.current ?? null);
   // The page you came from (trail.js), else Home; in a window of the desktop the way back stays in its app, and a
   // window that started on this chat has none (null).
   const inWindow = windowWay();
@@ -290,12 +294,20 @@ function viewChat({ sub }) {
   // read come after it (the composer makes their list; it is placed here, in the conversation, where they will be read).
   const live = createLiveLine({ runs: (id) => timeline.runs(id) });
   add(timeline.tail, live.el);
+  // The chat's status right above the box (stateline.js): the one place of the words the title said before. A press on
+  // a waiting status brings that card into view; a press on its count opens Background tasks.
+  const statusLine = createStateLine({ tasks: () => strip.open(), ask: () => {
+    const card = timeline.openAsk();
+    if (!card) return timeline.toBottom(true);
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card.focus({ preventScroll: true });
+  } });
   const queueEl = typeof composer.queueEl === 'function' ? composer.queueEl() : composer.queueEl;
   if (queueEl) add(timeline.tail, queueEl);
   let turnAt = null; // when the turn began, as this page saw it (a page opened mid-turn counts from its opening)
   // The limit banner sits right above the box, where the eye is when a message does not go (limit.js).
   const limitSlot = h('div.chat-limitslot');
-  const dock = h('div.chat-dock', h('div.chat-col', todos, strip.el, limitSlot, composer.el));
+  const dock = h('div.chat-dock', h('div.chat-col', todos, limitSlot, statusLine.el, composer.el));
   const rail = createRail({
     A, view: () => timeline.view(), computer: () => (store.data && store.data.machineLabel) || 'This computer',
     stop: (taskId) => act.stopTask(taskId), canStop: () => !v || caps().stopTask !== false, jump: (toolId) => timeline.jump(toolId),
@@ -391,13 +403,16 @@ function viewChat({ sub }) {
     fill(limitSlot, limitCard(v, { id, moveProvider: header.providerMenu })); // right above the box, where the eye is
     wrap.classList.toggle('chat-no-rewind', !canRewind());
     const tailWas = timeline.tail.offsetHeight;
+    const statusWas = statusLine.el.offsetHeight;
     composer.paint(v); // the queue is drawn here (it is in the tail)
     // The living line: the turn's own clock starts when the page first sees the turn run.
     if (!turnRuns(v)) turnAt = null;
     else if (turnAt === null) turnAt = Date.now();
     wrap.classList.toggle('chat-turn-runs', turnRuns(v));
     live.paint(v, { since: turnAt });
-    if (timeline.tail.offsetHeight !== tailWas) timeline.settle(); // the end grew or shrank: stay at the bottom
+    statusLine.paint(v);
+    // The end grew or shrank, or the status line came or went: whoever was at the bottom stays there.
+    if (timeline.tail.offsetHeight !== tailWas || statusLine.el.offsetHeight !== statusWas) timeline.settle();
     rail.paint(v);
     strip.paint(v.tasks, v.skew);
     timeline.tasks(v.tasks);
@@ -471,6 +486,7 @@ function viewChat({ sub }) {
       v = beforeState(v, r);
       said = said || (r.events || []).some((x) => x.kind === 'user');
       timeline.apply(r);
+      if (!r.reset) live.heard(r.events || []); // a block ended: the next step's own seconds start
       // A tool ran, a turn ended, a rewind of files: the rail asks what changed in the folder (and after a turn, what
       // fills the context).
       const news = folderNews(r);
@@ -481,7 +497,10 @@ function viewChat({ sub }) {
       else if (news) rail.changed();
     },
     state,
-    live: (list) => timeline.live(list),
+    live: (list) => {
+      timeline.live(list);
+      live.heard(list); // the step line: what streams, so a long step is seen to move
+    },
     gone,
     connection: (ok) => fill(conn, ok ? null : h('div.banner.warn.chat-banner', { role: 'status' }, icon('refresh', { size: 18 }), h('span', 'Connection lost. Reconnecting…'))),
   });
@@ -552,7 +571,7 @@ function viewChat({ sub }) {
   };
 }
 
-registerPage({ id: 'chat', title: 'App', icon: 'text', navAs: 'home', perComputer: true, render: viewChat });
+registerPage({ id: 'chat', title: 'Code', icon: 'code', group: 'main', order: 2, render: viewChat });
 
 // The terminal session's "more" sheet: the same conversation in the App (it runs in the terminal until "Continue here").
 registerSessionAction({

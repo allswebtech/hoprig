@@ -6,7 +6,7 @@ hand or proposed by a session that researched the goal ("Plan with AI"). It also
 
 ## The page
 
-**Work** is in the sidebar right under Home, and in the phone's bar. On a phone the tabs are Today, Tasks, Plans,
+**Work** is in the sidebar under Home and Code, and in the phone's bar. On a phone the tabs are Today, Tasks, Plans,
 Schedules and **More**, which opens Activity, Go live and Team; More then bears the name of the open one.
 
 ![Work, Today tab: the sessions that run or wait, three tasks with their due days, and a column for each day of the week](screenshots/work-today-desktop-light.webp)

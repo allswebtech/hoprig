@@ -8,7 +8,7 @@
 import { linkBrainSheet, toolsPart } from './brainlink.js';
 import { identitySheet } from './gitsetup.js';
 import { icon } from './icons.js';
-import { ago, api, btn, bytes, fill, h, link, openSheet, toast } from './lib.js';
+import { ago, api, btn, bytes, fill, h, link, openSheet, press, toast } from './lib.js';
 import { mdView } from './mdtext.js';
 import { registerPage } from './registry.js';
 import { emptyState, errorBox, fold, groupHead, okBox, panel, skeletonRows } from './shell.js';
@@ -46,7 +46,7 @@ export async function setUpWorkspace(after = () => {}) {
     const intro = h('div', h('p.sheet-text', 'These will be created:'));
     const list = h('ul.ws-setup-list', plan.did.map((x) => h('li', h('code', x.path), ` — ${x.what}`)));
     const go = h('button.btn.primary', { type: 'button' }, icon('check', { size: 16 }), h('span', 'Create them'));
-    go.addEventListener('click', async () => {
+    go.addEventListener('click', press(go, async () => {
       go.disabled = true;
       go.classList.add('busy');
       try {
@@ -64,7 +64,7 @@ export async function setUpWorkspace(after = () => {}) {
         go.disabled = false;
         go.classList.remove('busy');
       }
-    });
+    }));
     return [
       intro,
       list,

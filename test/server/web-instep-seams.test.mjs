@@ -14,7 +14,7 @@ const { instepBlock } = await import('../../web/instep.js');
 
 test('the Projects page asks for the in-step list and draws the block on top, only when it is not null', () => {
   assert.match(projects, /import \{ instepBlock, instepList \} from '\.\/instep\.js'/);
-  assert.match(projects, /data\.instep = await instepList\(\)/);
+  assert.match(projects, /instepList\(\),\s*\n\s*\]\);\s*\n\s*data = Object\.assign\(projects, \{ computers, who, work, instep \}\);/);
   assert.match(projects, /const off = instepBlock\(data\.instep, \{ reload: load \}\);\s*\n\s*if \(off\) body\.prepend\(off\);/);
   assert.equal(instepBlock({ at: 1, items: [] }), null, 'all in step: nothing drawn');
 });

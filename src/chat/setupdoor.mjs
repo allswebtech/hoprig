@@ -38,7 +38,7 @@ export const ANSWER = Object.freeze({
   CARD: 'The owner is asked on a card in the chat. Nothing is changed yet: go on without it.',
 });
 export const SETUP_GO_ON = 'The set-up is changed as you said. Go on with the request of your last message.';
-export const AFTER = Object.freeze({ YES: 'Changed.', NO: 'Not changed.', REPLACED: 'Replaced by a newer change.', BACK: 'Put back.' });
+export const AFTER = Object.freeze({ YES: 'Changed.', NO: 'Not changed.', REPLACED: 'Replaced by a newer change.', BACK: 'Put back.', BACK_LATER: 'Put back when this reply ends.' });
 export const SETUP_ASK_HEAD = 'Change the set-up?';
 
 const send = (res, status, body) => {
@@ -75,18 +75,31 @@ export function setupDoor(o) {
   const followed = new Set();
   const owned = new Map(); // chat id → Set of message ids the owner's page sent (the turns that may call)
   const inFlight = new Map(); // chat id → count of the owner's page sends under way
+  let noAddressSaid = false; // the log's one line for a start without the dashboard's address
   let opening = 0; // the owner's page opening a chat (perhaps with its first message), under way
-  const pending = new Map(); // chat id → { plan, goOn, line } waiting for the reply's end
+  const pending = new Map(); // chat id → { p: { before, words }, laterChat, goOn, id, work, back } waiting for the reply's end
   const asks = new Map(); // ask id → { chat, wanted, plan }
-  let kept = readKept(); // { owners: [chat id], undo: { chat id: { id, before, scope } } }
+  // { owners: [chat id], undo: { chat id: { id, before, scope } }, wait: { chat id: what `pending` holds } }: on disk, so a
+  // restart of the dashboard during a reply applies what waited for its end.
+  let kept = readKept();
+  let stopping = false; // the dashboard stops: its chats close, and what waits stays on disk for its next start
 
   function readKept() {
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
     try {
       const x = JSON.parse(fs.readFileSync(keptFile(), 'utf8'));
-      return { owners: Array.isArray(x.owners) ? x.owners.filter((v) => typeof v === 'string').slice(-OWNED_MAX) : [], undo: x.undo && typeof x.undo === 'object' && !Array.isArray(x.undo) ? x.undo : {} };
+      return { owners: Array.isArray(x.owners) ? x.owners.filter((v) => typeof v === 'string').slice(-OWNED_MAX) : [], undo: obj(x.undo), wait: obj(x.wait) };
     } catch {
-      return { owners: [], undo: {} };
+      return { owners: [], undo: {}, wait: {} };
     }
+  }
+  /** A change that waits for the reply's end of chat `id` (w), or none (null): in memory and on disk. */
+  function keepWait(id, w) {
+    if (w) pending.set(id, w);
+    else pending.delete(id);
+    const { [id]: _, ...rest } = kept.wait;
+    kept.wait = w ? { ...rest, [id]: { p: { before: w.p.before || {}, words: w.p.words }, laterChat: w.laterChat, goOn: w.goOn === true, id: w.id, work: w.work === true, back: w.back === true } } : rest;
+    saveKept();
   }
   function saveKept() {
     fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
@@ -163,11 +176,7 @@ export function setupDoor(o) {
         const from = c.profile;
         c.setProfile(v.profile, label(v.profile), { quiet: true });
         c.carried = null; // the owner chose it: Hoprig does not take the chat back to an earlier provider
-        try {
-          (await import('../movelog.mjs')).noteChat({ chat: c.id, from, to: v.profile, cause: 'hand' });
-        } catch {
-          /* the record of moves is never worth the change */
-        }
+        import('../movelog.mjs').then((m) => m.noteChat({ chat: c.id, from, to: v.profile, cause: 'hand' })).catch(() => {}); // the record of moves is never worth the change
       }
       delete v.profile;
     }
@@ -182,6 +191,8 @@ export function setupDoor(o) {
     if (Object.keys(s).length) await c.setSettings(s);
     c.emit('record');
     c.emit('state');
+    // As the session sheet: what the owner chose for this chat is its folder's last choice (a new chat there takes it).
+    if (o.chat.rememberChat) o.chat.rememberChat(c);
     return later;
   }
   function applyDefaults(values) {
@@ -244,33 +255,35 @@ export function setupDoor(o) {
       goOn = goOn || was.goOn;
     }
     const id = line(c, lineOf(p, { waits: true, work }), false);
-    pending.set(c.id, { p, laterChat, goOn, id });
+    keepWait(c.id, { p, laterChat, goOn, id, work, back: false });
     follow(c);
-    if (work) whenIdle(c);
     return 'later';
   }
 
-  /** The reply ended (or its background work): a waiting change is applied, and the chat is sent on where asked. */
+  /**
+   * The reply ended (its result, the stop timer, the process's exit, or its background work): a waiting change is
+   * applied, and the chat is sent on where asked. `ev`: the turn's end event, or null (an end seen by its status).
+   */
   async function settle(c, ev) {
     const w = pending.get(c.id);
     if (!w || c.closed) return;
     if (c.turn || c.queue.length) return; // a message of his runs or waits: the change waits for its end
     if (c.busy()) {
-      const id = line(c, lineOf(w.p, { waits: true, work: true }), false);
-      w.id = id;
-      whenIdle(c);
+      if (!w.work && !w.back) keepWait(c.id, { ...w, work: true, id: line(c, lineOf(w.p, { waits: true, work: true }), false) });
       return;
     }
-    pending.delete(c.id);
+    keepWait(c.id, null);
     try {
       await applyChat(c, w.laterChat, { later: true });
     } catch (e) {
-      line(c, `It could not be changed: ${String(e.message).slice(0, 200)}`, false);
+      line(c, `It could not be ${w.back ? 'put back' : 'changed'}: ${String(e.message).slice(0, 200)}`, false);
       return;
     }
+    if (w.back) return backDone(c, w.id);
     const id = line(c, lineOf(w.p), true);
     keepUndo(c, id, w.p);
-    const stopped = c.handStop === true || (ev && ev.ok === false && ev.error === 'stopped');
+    // Sent on only after a reply that ended by itself: not after his Stop, an error or the process's end.
+    const stopped = c.handStop === true || (ev ? ev.ok === false && ev.error === 'stopped' : c.lastEnd !== 'ok');
     if (w.goOn && !stopped) {
       try {
         await (o.sendOwn ? o.sendOwn(c, SETUP_GO_ON) : c.send(SETUP_GO_ON, { by: 'hoprig' }));
@@ -279,26 +292,37 @@ export function setupDoor(o) {
       }
     }
   }
-  function whenIdle(c) {
-    if (c.setupIdle) return;
-    c.setupIdle = () => {
-      if (c.busy()) return;
-      c.off('status', c.setupIdle);
-      c.setupIdle = null;
-      void settle(c, null);
-    };
-    c.on('status', c.setupIdle);
-  }
   function follow(c) {
     if (followed.has(c.id) || typeof c.on !== 'function') return;
     followed.add(c.id);
     c.on('turn', (ev) => void settle(c, ev));
+    // A turn that ends without its turn event (the stop timer, the process's exit) and background work that ends: seen
+    // by the status, after the turn event of the same moment (which settles it first, when there is one).
+    c.on('status', () => {
+      if (pending.has(c.id)) setImmediate(() => void settle(c, null));
+    });
     c.once('closed', () => forget(c.id));
+  }
+  /** At the dashboard's start: a change that waited for a reply the restart cut is applied now, before the chat goes on. */
+  function applyKept() {
+    for (const [id, w] of Object.entries(kept.wait)) {
+      const c = o.chat.held ? o.chat.held(id) : null;
+      keepWait(id, null);
+      if (!c || !w || typeof w !== 'object' || !w.laterChat || typeof w.laterChat !== 'object') continue;
+      const p = { before: (w.p && w.p.before) || {}, words: String((w.p && w.p.words) || '') };
+      // Its lines after the conversation's first read, which starts the page over (as the restart's own line).
+      const say = (fn) => (c.loading ? c.loading.then(fn, fn) : fn());
+      applyChat(c, w.laterChat, { later: true }).then(() => say(() => {
+        if (w.back) return backDone(c, w.id);
+        keepUndo(c, line(c, lineOf(p), true), p);
+      }), (e) => say(() => line(c, `It could not be ${w.back ? 'put back' : 'changed'}: ${String(e.message).slice(0, 200)}`, false)));
+    }
   }
   function forget(id) {
     for (const [t, x] of tokens) if (x === id) tokens.delete(t);
     live.delete(id);
-    pending.delete(id);
+    if (stopping) pending.delete(id);
+    else if (pending.has(id)) keepWait(id, null);
     owned.delete(id);
     followed.delete(id);
     for (const [k, a] of asks) if (a.chat === id) asks.delete(k);
@@ -359,14 +383,33 @@ export function setupDoor(o) {
     return { ok: true, changed: true };
   }
 
+  function backDone(c, lineId) {
+    c.push({ kind: 'setup-line', id: lineId, done: true, text: AFTER.BACK, undo: false });
+    c.changed();
+  }
   async function undo(chatId, lineId) {
     const u = kept.undo[chatId];
     if (!u || u.id !== lineId) throw fail(409, 'only the newest change of a chat can be put back');
-    const c = live.get(chatId);
+    // Its process may not have started again since a restart of the dashboard: the chat is still there.
+    const c = live.get(chatId) || (o.chat.held ? o.chat.held(chatId) : null);
     const b = u.before || {};
+    // Another provider while a reply runs: nothing moves in the middle of it, so all of it goes back at its end.
+    if (b.chat && c && !c.closed && c.turn && 'profile' in b.chat && b.chat.profile !== c.profile) {
+      if (b.default) applyDefaults(b.default);
+      if (b.auto) applyAuto(b.auto);
+      const was = pending.get(c.id);
+      keepWait(c.id, { p: { before: {}, words: '' }, laterChat: { ...(was ? was.laterChat : {}), ...b.chat }, goOn: false, id: lineId, work: false, back: true });
+      const { [chatId]: _, ...rest } = kept.undo;
+      kept.undo = rest;
+      saveKept();
+      follow(c);
+      c.push({ kind: 'setup-line', id: lineId, text: AFTER.BACK_LATER, undo: false });
+      c.changed();
+      return { ok: true, text: AFTER.BACK_LATER };
+    }
     try {
       if (b.chat) {
-        if (!c || c.closed) throw new Error('this chat is not running here since Hoprig started again');
+        if (!c || c.closed) throw new Error('this chat is not open any more');
         await applyChat(c, b.chat, { later: false });
       }
       if (b.default) applyDefaults(b.default);
@@ -379,10 +422,7 @@ export function setupDoor(o) {
     const { [chatId]: _, ...rest } = kept.undo;
     kept.undo = rest;
     saveKept();
-    if (c) {
-      c.push({ kind: 'setup-line', id: lineId, done: true, text: AFTER.BACK, undo: false });
-      c.changed();
-    }
+    if (c) backDone(c, lineId);
     return { ok: true, text: AFTER.BACK };
   }
 
@@ -396,6 +436,7 @@ export function setupDoor(o) {
     name: 'chat-setup',
     /** At the dashboard's start: the files of an earlier run of it are useless (its tokens were in memory): removed. */
     start() {
+      applyKept();
       let names = [];
       try {
         names = fs.readdirSync(dirOf());
@@ -403,6 +444,10 @@ export function setupDoor(o) {
         return;
       }
       for (const n of names) if (FILE_RE.test(n)) fs.rmSync(path.join(dirOf(), n), { force: true });
+    },
+    /** The dashboard stops (server.mjs, before the chats close): a change that waits is kept for its next start. */
+    close() {
+      stopping = true;
     },
     setAddress(url) {
       address = url;
@@ -414,7 +459,12 @@ export function setupDoor(o) {
       // a chat only a schedule or Work wrote in gets no tool.
       if (!kept.owners.includes(c.id) && !inFlight.get(c.id) && !opening) return null;
       const url = address || (o.url ? o.url() : ownAddress());
-      if (!url) return null;
+      if (!url) {
+        // Said once in the dashboard's log, never in the chat: the chat works on, without the tool.
+        if (!noAddressSaid) console.error('chat set-up: the dashboard\'s own address is not known, so a chat starts without its set-up tool (say how to work, in the chat)');
+        noAddressSaid = true;
+        return null;
+      }
       for (const [t, id] of tokens) if (id === c.id) tokens.delete(t);
       live.set(c.id, c);
       follow(c);

@@ -157,7 +157,7 @@ export function askCard(ev, o) {
   } else if (ev.card && ev.card.held) {
     // A held act (the wall): the same card a terminal shows — what the session wanted, why it is his, Allow once / No.
     // No "always" on it (the owner approves this one act), as on a terminal.
-    fill(body, heldActCard(ev.card.held));
+    fill(body, heldActCard(ev.card.held, { asked: true }));
     const deny = () => note(`Why not? ${who} reads this (optional)`, 'Do not allow', (msg) => answer(false, msg ? { message: msg } : {}));
     keys = [() => answer(true), deny];
     fill(actions,

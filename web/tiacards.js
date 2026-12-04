@@ -12,7 +12,7 @@ import { store } from './store.js';
 
 const HREF = /^#\/[A-Za-z0-9_\-./%:]{0,190}$/;
 export const STATE_WORDS = {
-  starting: 'Starting', working: 'Working', waiting: 'Finished', asks: 'Needs your OK', limit: 'Stopped at a usage limit',
+  starting: 'Starting', working: 'Working', waiting: 'Waits for your message', asks: 'Needs your OK', limit: 'Stopped at a usage limit',
   ended: 'Ended', shell: 'Terminal', online: 'Online', offline: 'Not reachable now', unknown: 'Not known now', gone: 'Gone',
 };
 export const RUN_WORDS = { working: 'Working', waiting: 'Waiting for you', done: 'Done', stuck: 'Stuck', stopped: 'Stopped', failed: 'Failed', limit: 'Stopped at a usage limit', unknown: 'Not known now', gone: 'Gone' };

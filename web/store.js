@@ -6,7 +6,7 @@
 // It also raises the in-page notifications: a count in the tab title, an optional sound and vibration, and
 // browser notifications where the browser allows them.
 import { APP_NAME } from './brand.js';
-import { BARE, NOT_ONLINE, api, desktopParent, link, machine, prefs, stateOf } from './lib.js';
+import { BARE, NOT_ONLINE, api, askChanged, desktopParent, link, machine, prefs, stateOf } from './lib.js';
 
 const listeners = new Set();
 let all = null;
@@ -17,6 +17,7 @@ let again = false; // refresh() was asked for while a look was under way: what t
 let lastKeys = null; // session name → state key, for spotting changes
 let unread = 0;
 let readAt = null; // when the last poll that answered was asked (Date.now()): a card counts only a poll after it
+let held = null; // the last answer of the sessions list with its ETag (lib.js askChanged)
 
 // What an unreachable computer looks like to a view that expects /api/state.
 const EMPTY = { sessions: [], profiles: [], autoSwitch: { enabled: false, order: [] }, quickActions: [], recommended: null, backend: null };
@@ -105,7 +106,9 @@ async function refresh() {
   inflight = (async () => {
     try {
       const asked = Date.now();
-      const next = (await api('~/api/machines/sessions')).machines.map(tag);
+      const r = await askChanged('~/api/machines/sessions', held);
+      held = r.held;
+      const next = r.data.machines.map(tag);
       readAt = asked;
       error = null;
       notice(next.flatMap((m) => m.sessions));
@@ -128,6 +131,41 @@ async function refresh() {
     again = false;
   })();
   return inflight;
+}
+
+/** How long a poll waits: `ms` while the tab is seen, five times that while it is hidden (as the sessions list does). */
+export const pollDelay = (ms) => (document.visibilityState === 'hidden' ? ms * 5 : ms);
+
+/**
+ * fn() now and then every `ms` while the tab is seen, every 5 × `ms` while it is hidden, and at once when it is seen
+ * again, so a badge is never older than `ms` when a person looks. One call at a time. Returns stop().
+ */
+export function every(fn, ms) {
+  let timer = null;
+  let busy = false;
+  let stopped = false;
+  const run = async () => {
+    if (busy || stopped) return;
+    busy = true;
+    clearTimeout(timer);
+    try {
+      await fn();
+    } catch {
+      /* the poll says nothing of its own failures: the next one tries again */
+    }
+    busy = false;
+    if (!stopped) timer = setTimeout(run, pollDelay(ms));
+  };
+  const seen = () => {
+    if (document.visibilityState === 'visible') run();
+  };
+  if (document.addEventListener) document.addEventListener('visibilitychange', seen);
+  run();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    if (document.removeEventListener) document.removeEventListener('visibilitychange', seen);
+  };
 }
 
 // The desktop's windows find this store here (same origin only; see `host` above).

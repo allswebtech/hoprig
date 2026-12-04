@@ -1,5 +1,5 @@
 // "Allow everything" lifts the whole wall in a session the owner himself put in it (the decision of 27 Nov): with
-// Hands-off on, nothing of Hoprig's wall is held and nothing asks (a command Hoprig cannot read, a delete outside the
+// Hands-off on, nothing of Hoprig's wall is held and nothing asks (a command Hoprig cannot judge, a delete outside the
 // folder, a push to a main branch, a publish, sudo): each runs and leaves one quiet line. What still holds: the floor
 // (a delete read for certain as the whole home, workspace, projects folder or disk), checked BEFORE a shell command runs
 // whether or not anything asks, in a terminal session and in a chat; a question and a plan; and every session that is

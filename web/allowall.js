@@ -8,7 +8,7 @@ export const ALL = 'allowEverything';
 
 /** What the mode means: said under the choice in the New Session options and Settings → New sessions. */
 export const ALL_SAYS = ['Nothing is held, also not what Hands-off holds, except a delete of your whole home, workspace or disk.', 'It is for work you watch or trust.'];
-export const ALL_MEANS = `${ALL_SAYS.join(' ')} Claude Code runs every command and changes every file without asking: a command Hoprig cannot read, a delete, a push, a release, a command with sudo. A wrong command can delete or overwrite your files. Questions, plans to approve, a sign-in and a usage limit still come to you. What Hoprig would have held leaves one quiet line in the session.`;
+export const ALL_MEANS = `${ALL_SAYS.join(' ')} Claude Code runs every command and changes every file without asking: a command Hoprig cannot judge, a delete, a push, a release, a command with sudo. A wrong command can delete or overwrite your files. Questions, plans to approve, a sign-in and a usage limit still come to you. What Hoprig would have held leaves one quiet line in the session.`;
 /** The note under the defaults select while Allow everything is the default. */
 export const ALL_DEFAULT_NOTE = 'Only sessions you start yourself on this page start in Allow everything. Sessions started by Tia, a schedule, Work or another computer start in Bypass permissions.';
 export const ACK_TITLE = 'Allow everything on this computer?';

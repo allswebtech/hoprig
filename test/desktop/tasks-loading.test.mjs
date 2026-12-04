@@ -41,3 +41,24 @@ test('DARKTABLET-5: Processes and Disks say Loading… from the moment they open
   stop();
   root.remove();
 });
+
+test('W1-5: opened at ?part=disks the Task manager starts on Disks, not the process list', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const stop = mount(root, { machine: null, query: new URLSearchParams('part=disks') });
+  await tick();
+  const on = root.querySelectorAll('button.seg').find((b) => b.getAttribute('aria-checked') === 'true');
+  assert.equal(said(on), 'Disks');
+  release();
+  await tick();
+  assert.doesNotMatch(said(root), /processes/, 'no process list');
+  stop();
+  const other = document.createElement('div');
+  document.body.append(other);
+  const stop2 = mount(other, { machine: null, query: new URLSearchParams('part=nothing') });
+  await tick();
+  assert.equal(said(other.querySelectorAll('button.seg').find((b) => b.getAttribute('aria-checked') === 'true')), 'Processes', 'an unknown part: Processes');
+  release();
+  await tick();
+  stop2();
+});

@@ -73,7 +73,7 @@ test('a provider that cannot run Claude Code is never the way on', () => {
 test('a provider that is itself almost used up is no way on, on the line or on the card', () => {
   const ps = [near, { name: 'pro', label: 'Pro', kind: 'subscription', autoPlace: 1, usage: { fiveHour: { pct: 95 } } }, { name: 'team', label: 'Team', kind: 'subscription', autoPlace: 2 }];
   const line = accountsLine([{ machineLabel: 'Desk', profiles: ps }], false).text;
-  assert.match(line, /^Max is almost used up .* Pro is almost used up .*When it runs out, sessions can go on with Team\.$/);
+  assert.match(line, /^Max · 97% of its 5-hour limit\. Pro · 95% of its 5-hour limit\. When they run out, sessions can go on with Team\.$/);
   assert.doesNotMatch(line, /go on with Pro/);
   assert.equal(cardMain(ps), 'Team');
 });

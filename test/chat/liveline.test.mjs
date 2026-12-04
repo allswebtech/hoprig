@@ -117,7 +117,7 @@ test('chatState says the same words as Home\'s list (lib.js stateOf) for every s
   }
   assert.deepEqual(['working', 'background', 'attention', 'finished', 'ready', 'error', 'limit', 'ended', 'terminal'], cases.map(([c]) => W.chatState(c).key).filter((k, i, all) => all.indexOf(k) === i));
   assert.equal(W.chatState({ ...idle, lastEnd: 'stopped', hasMessage: true }).key, 'stopped', 'the owner\'s Stop: its own key, the words of Finished');
-  assert.equal(W.chatState({ ...idle, lastEnd: 'stopped', hasMessage: true }).text, 'Finished');
+  assert.equal(W.chatState({ ...idle, lastEnd: 'stopped', hasMessage: true }).text, 'Waits for your message');
 });
 
 const draw = (events, o = {}) => {

@@ -179,3 +179,14 @@ test('the preview address comes from what Hoprig keeps about previews: a running
   records.push({ id: 'c', dir: real, state: 'running', port: 4300 });
   assert.equal(previewAddress(dir, { records: () => records }), 'http://127.0.0.1:4300/');
 });
+
+// Code scan alert 158: a browser ends a script at "</script >" (and "</SCRIPT>") too; the check reads the page as it does.
+test('alert 158: a script that ends with a space or in capitals is still a script', () => {
+  const page = `<html lang="en"><head><title>a</title>
+<script type="application/ld+json">{"broken": </script >
+<SCRIPT>document.write("<h1>no</h1><a href='/gone'>x</a>")</SCRIPT  ></head>
+<body><h1>a</h1></body></html>`;
+  const f = pageFaults(page, { page: 'p', exists: (u) => u !== '/gone' }).faults;
+  assert.ok(f.includes('p: structured data that does not parse'), f.join('\n'));
+  assert.ok(!f.some((x) => /h1 headings|link \/gone/.test(x)), f.join('\n'));
+});

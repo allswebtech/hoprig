@@ -27,7 +27,7 @@ export const GROUPS = [
   ['needs', 'Needs you', ['attention', 'limit', 'failed']],
   ['working', 'Working', ['working', 'starting']],
   ['error', 'Stopped with an error', []],
-  ['waiting', 'Finished', ['waiting', 'ended']],
+  ['waiting', 'Waits for your message', ['waiting', 'ended']],
   ['ready', 'Ready', []],
   // A plain terminal is not Claude: it waits for nobody's message and never needs anyone, so it comes last.
   ['terminals', 'Terminals', ['shell']],
@@ -61,6 +61,7 @@ const andList = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1
  * sessions can go on with Team plan." The last half only when another provider is free; over several computers it names
  * the way only when each computer that has one picks the same, else "another provider". A provider that is not signed
  * in is no warning (one may simply not use it here): it is counted quietly, and Providers has its Sign in button.
+ * Several providers: one short line each ("sub2 · at its limit · free Tue 01:44") and the way on once, last.
  */
 export function accountsLine(machines, multi) {
   const troubled = new Map(); // the provider's label -> { label, limited, near, computers }
@@ -94,6 +95,17 @@ export function accountsLine(machines, multi) {
     };
     const picks = machines.map(pickOn).filter(Boolean);
     const other = !picks.length ? '' : new Set(picks.map((x) => x.label)).size === 1 ? `${picks[0].label}${costWords(picks[0])}` : 'another provider';
+    if (troubled.size > 1) {
+      // Several: one short line each and the way on once, last (a sentence each made the block 223 px on a phone and
+      // pushed the first question that waits under the footer).
+      const all = [...troubled.values()];
+      // The computers are not named here: the line opens Providers, where each provider stands under its computer.
+      const short = all.map((t) => `${t.label} · ${t.limited
+        ? `at its limit${t.limited.until ? ` · free ${until(t.limited.until)}` : ''}`
+        : `${Math.round(t.near[1].pct)}% of its ${t.near[0]} limit`}`);
+      if (other) short.push(all.some((t) => t.limited) ? `Sessions can go on with ${other}.` : `When they run out, sessions can go on with ${other}.`);
+      return { text: short.map((l) => (l.endsWith('.') ? l : `${l}.`)).join(' '), warn: true, lines: short };
+    }
     const lines = [...troubled.values()].map((t) => {
       const what = t.limited
         ? `${t.label} is at its limit${t.limited.until ? `, free ${until(t.limited.until)}` : ''}`

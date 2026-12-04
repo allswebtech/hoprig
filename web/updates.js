@@ -104,6 +104,7 @@ function updatesPage({ isAlive, here, settings }) {
         draw(await api('/api/updates/check', id ? { id } : {}));
       } catch (e) {
         toast(e, { kind: 'error' });
+        if (view) paintList(view); // the list it showed before, not "Looking for new versions…" for good
       }
     },
     async follow(id) {
@@ -182,8 +183,6 @@ function updatesPage({ isAlive, here, settings }) {
     };
     const waiting = v.items.filter((i) => i.updateAvailable && i.action === 'update').length;
     const checkAll = btn('secondary', { icon: 'refresh', label: 'Check now', onclick: async () => {
-      checkAll.disabled = true;
-      checkAll.classList.add('busy');
       fill(list, h('div.empty', h('div.spinner', { 'aria-hidden': 'true' }), h('p', 'Looking for new versions…')));
       await act.check(null);
     } });
@@ -197,13 +196,17 @@ function updatesPage({ isAlive, here, settings }) {
             btn(waiting ? 'primary' : 'secondary', { icon: 'download', label: 'Update all', disabled: !waiting || act.busy(), title: waiting ? '' : 'Nothing to update', onclick: () => act.run('all') }))));
     }
     drawTop();
+    paintList(v);
+    if (v.running && !following) follow(0);
+  }
+
+  function paintList(v) {
     outs = new Map();
     fill(list, v.items.map((it) => {
       const c = itemCard(it, act, (v.itemModes || {})[it.id] || null, settings && settings.platform);
       outs.set(it.id, c.out);
       return c.el;
     }));
-    if (v.running && !following) follow(0);
   }
 
   async function load() {

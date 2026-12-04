@@ -83,7 +83,10 @@ const real = {
 /** The steps, from facts. Pure, so each step's done/not-done can be tested. */
 export function onboardingSteps(f) {
   const page = (target) => ({ kind: 'page', target });
-  const claudeDone = !!(f.claude.installed && (f.claude.loggedIn || f.profiles.some((p) => p.kind !== 'login')));
+  const byProvider = f.profiles.find((p) => p.kind !== 'login');
+  const claudeDone = !!(f.claude.installed && (f.claude.loggedIn || byProvider));
+  // Done by a provider and not by a sign-in: the card names the provider, it does not say "signed in".
+  const by = claudeDone && !f.claude.loggedIn ? { label: byProvider.label || byProvider.name } : null;
   const auto = (() => {
     try {
       return !!(loadConfig().autoSwitch || {}).enabled;
@@ -96,6 +99,7 @@ export function onboardingSteps(f) {
       id: 'claude', title: 'Claude Code installed and signed in', optional: false, done: claudeDone,
       detail: !f.claude.installed ? 'Claude Code is not installed' : claudeDone ? `Claude Code ${f.claude.installed}` : 'not signed in yet',
       action: claudeDone ? null : !f.claude.installed ? { kind: 'install-claude', label: 'Install Claude Code' } : { kind: 'claude-login', label: 'Sign in to Claude' },
+      ...(by ? { by } : {}),
     },
     {
       id: 'tools', title: 'Tools for coding', optional: false, done: !f.tools.missing.length,

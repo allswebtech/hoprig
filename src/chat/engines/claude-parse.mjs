@@ -176,6 +176,12 @@ export function workflowTree(list) {
 export const mcpServers = (list) => (Array.isArray(list) ? list : []).slice(0, 50)
   .filter((x) => x && typeof x.name === 'string' && x.name).map((x) => ({ name: plainText(x.name, 100), status: str(x.status, 30) || 'unknown' }));
 
+// A question's title is its first question's words (a screen reader and a notification read it), never the tool's name.
+function questionTitle(input) {
+  const q = Array.isArray(input.questions) && input.questions[0] && typeof input.questions[0].question === 'string' ? plainText(input.questions[0].question, 200) : '';
+  return q || 'a question';
+}
+
 export class ClaudeParser {
   constructor() {
     this.msg = null; // the message being streamed
@@ -346,13 +352,23 @@ export class ClaudeParser {
         if (!b) return [];
         if (d.type === 'text_delta') return [{ kind: 'text-delta', blockId: b.blockId, text: String(d.text || ''), agent }];
         if (d.type === 'thinking_delta') return [{ kind: 'thinking-delta', blockId: b.blockId, text: String(d.thinking || ''), agent }];
-        if (d.type === 'input_json_delta' && b.type === 'tool_use' && !b.titled) {
-          b.json = (b.json + String(d.partial_json || '')).slice(0, 20000);
-          const title = partialTitle(b.json);
-          if (title) {
-            b.titled = true;
-            return [{ kind: 'tool-start', id: b.id, name: b.name, title, toolKind: toolKind(b.name), agent }];
+        if (d.type === 'input_json_delta' && b.type === 'tool_use') {
+          const part = String(d.partial_json || '');
+          const out = [];
+          if (!b.titled) {
+            b.json = (b.json + part).slice(0, 20000);
+            const title = partialTitle(b.json);
+            if (title) {
+              b.titled = true;
+              out.push({ kind: 'tool-start', id: b.id, name: b.name, title, toolKind: toolKind(b.name), agent });
+            }
           }
+          // How much of its input is written so far, once per 1000 characters: a long call (a file written whole) is
+          // seen to move on the step line while it streams (web/chat/statusline.js).
+          const was = b.chars || 0;
+          b.chars = was + part.length;
+          if (Math.floor(b.chars / 1000) > Math.floor(was / 1000)) out.push({ kind: 'tool-input', id: b.id, chars: b.chars, agent });
+          return out;
         }
         return [];
       }
@@ -426,7 +442,7 @@ export class ClaudeParser {
     const call = r.tool_use_id ? this.calls.get(String(r.tool_use_id)) : null;
     const full = r.input && typeof r.input === 'object' ? r.input : {};
     const a = {
-      kind: 'ask', request, tool, title: String(r.title || r.display_name || tool), toolId: r.tool_use_id ? String(r.tool_use_id) : null,
+      kind: 'ask', request, tool, title: tool === 'AskUserQuestion' ? questionTitle(full) : String(r.title || r.display_name || tool), toolId: r.tool_use_id ? String(r.tool_use_id) : null,
       description: typeof r.description === 'string' ? r.description.slice(0, 300) : '', input: clipInput(full), full,
       interactive: r.requires_user_interaction === true,
       reasonType: typeof r.decision_reason_type === 'string' ? r.decision_reason_type : null,

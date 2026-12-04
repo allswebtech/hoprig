@@ -70,8 +70,8 @@ export const WORDS = Object.freeze({
   notAName: (t) => `"${t}" is not a name, owner/name or git address.`,
 });
 
-/** The command `d` runs, by the dashboard's state. Only `serve` keeps the terminal (the dashboard runs in it). */
-const DASHBOARD = {
+/** The command `d` (and `hoprig open`) runs, by the dashboard's state. Only `serve` keeps the terminal (the dashboard runs in it). */
+export const DASHBOARD = {
   open: { argv: ['link', '--open'], again: true },
   phone: { argv: ['link'], again: true },
   service: { argv: ['service', 'start'], again: true },
@@ -89,7 +89,7 @@ export function screenOf(facts, name = 'top') {
   if (name === 'providers') {
     const items = [
       { key: '1', text: WORDS.addProvider, argv: ['add'], again: true },
-      { key: '2', text: WORDS.usage, argv: ['auto', 'status'], again: true },
+      { key: '2', text: WORDS.usage, argv: ['profiles', 'usage'], again: true },
       { key: '3', text: WORDS.auto(facts.autoOn), argv: ['auto', facts.autoOn ? 'off' : 'on'], again: true },
     ];
     if ((facts.all || []).length) items.push({ key: '4', text: WORDS.remove, go: 'remove' });

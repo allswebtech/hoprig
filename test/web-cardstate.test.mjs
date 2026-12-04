@@ -33,7 +33,7 @@ const card = (o, heading) => sessionCard({ name: 'shop', kind: 'claude', tool: '
 
 test('the state is said on the card under the heading that names it too', () => {
   assert.ok(texts(card({}, 'working')).join('').includes('Working'));
-  assert.ok(texts(card({ status: 'waiting' }, 'waiting')).join('').includes('Finished'));
+  assert.ok(texts(card({ status: 'waiting' }, 'waiting')).join('').includes('Waits for your message'));
 });
 
 test('the last line of the card is plain', () => {

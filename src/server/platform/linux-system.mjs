@@ -46,7 +46,12 @@ export async function processes(io) {
   return parsePsAll(r.stdout).map((p) => {
     const st = parseStat(io.readFile(`/proc/${p.pid}/stat`));
     const exe = p.args.split(' ')[0] || '';
-    return { ...p, name: st ? st.name : path.posix.basename(exe), args: redact(p.args || exe, 300), cpuTime: st ? st.ticks / TICKS : null };
+    // A Node program names its main thread "MainThread" in /proc: the row is named by its program instead (W1-9).
+    // A process that ended but was not collected yet lists "[node-MainThread]" as its command: its program is "node".
+    const thread = (n) => /(^|-)MainThread$/.test(n);
+    const program = (n) => n.replace(/^\[|\]$/g, '').replace(/-?MainThread$/, '') || n;
+    const name = st && !thread(st.name) ? st.name : thread(path.posix.basename(exe).replace(/\]$/, '')) ? program(path.posix.basename(exe)) : path.posix.basename(exe);
+    return { ...p, name, args: redact(p.args || exe, 300), cpuTime: st ? st.ticks / TICKS : null };
   });
 }
 

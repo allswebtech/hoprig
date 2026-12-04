@@ -29,7 +29,7 @@ const MODE_TONE = { bypassPermissions: 'danger', acceptEdits: 'warn', auto: 'war
 /**
  * What the phone's pill says, as parts: the mode always (Manual too, so the model's "Auto" is never read as the mode
  * Auto: CHATS-4), in its colour, then the model that answers (in Plan mode Claude Code's own one: CHATS-24), then
- * Ultracode and Lead only when they are on. "Bypass · Fable · Ultracode", "Manual · Auto". → [{ k, text, tone? }]
+ * Ultracode and Lead only when they are on. "Bypass · Fable · Ultracode", "Manual · Auto model". → [{ k, text, tone? }]
  */
 export function pillParts(v) {
   const mode = modeOf(v);
@@ -38,7 +38,8 @@ export function pillParts(v) {
   const manual = !mode || mode === 'manual';
   parts.push({ k: 'mode', text: modeChip(mode).replace(/ permissions$/i, ''), tone: manual ? '' : info && info.danger ? 'danger' : MODE_TONE[mode] || 'warn' });
   const pm = planModel(v);
-  parts.push({ k: 'model', text: pm ? modelName(pm) : v && v.model ? modelName(v.model) : 'Auto' });
+  // The model's Auto names itself ("Auto model"): beside the mode it is never read as the mode Auto (W1-9).
+  parts.push({ k: 'model', text: pm ? modelName(pm) : v && v.model ? modelName(v.model) : 'Auto model' });
   if (v && v.ultracode && caps(v).ultracode) parts.push({ k: 'ultra', text: 'Ultracode' });
   if (v && v.lead && v.engine && v.engine.id === 'claude') parts.push({ k: 'lead', text: 'Lead' });
   return parts;

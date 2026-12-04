@@ -426,7 +426,7 @@ test('a Sessions list drawn 15 s or more after it was made keeps its states: it 
     const at0 = texts(el).join(' ');
     assert.match(at0, /shop\s*Needs your OK/, 'the state of now, drawn 20 s after it was made');
     assert.match(at0, /alpha\s*Working/, 'what the poller says now, not what the list said then');
-    assert.match(at0, /Fix the cart\s*Finished/, 'a chat by its own name');
+    assert.match(at0, /Fix the cart\s*Waits for your message/, 'a chat by its own name');
     assert.match(at0, /beta\s*Gone/, 'a session the poller does not have any more');
     assert.doesNotMatch(at0, /Read at/);
     // The poller's next ticks (every 3 s): the states stay, and follow a change.

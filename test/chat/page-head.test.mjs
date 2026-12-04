@@ -311,25 +311,14 @@ const withMedia = (matches, fn) => {
 };
 const phoneMedia = (q) => /max-width: 599px|pointer: coarse/.test(q);
 
-test('the sub line starts with the state word, coloured by its key, when the session is not Ready or Finished', async () => {
-  const { createHeader, stateMark } = await import('../../web/chat/header.js');
-  assert.equal(stateMark({ ...V, status: 'waiting', lastMessage: 'x' }), null, 'Finished: no word');
-  assert.equal(stateMark({ ...V, status: 'waiting' }), null, 'Ready: no word');
-  assert.deepEqual(stateMark({ ...V, status: 'working', turn: true }), { key: 'working', text: 'Working' });
-  assert.deepEqual(stateMark({ ...V, status: 'attention' }).text, 'Needs your OK');
-  assert.deepEqual(stateMark({ ...V, status: 'waiting', limit: { text: 'x' } }), { key: 'limit', text: 'Limit reached' });
-  assert.equal(stateMark({ ...V, status: 'waiting', endedInError: true, lastMessage: 'x' }).key, 'error', 'the two Stopped words are red');
+test('the sub line says the folder and the provider only: what the chat does is said in the line above the box', async () => {
+  const { createHeader } = await import('../../web/chat/header.js');
   const hd = createHeader({ A: '/api/chats/x', way: null, act: {}, view: null });
-  hd.paint({ ...V, status: 'working', turn: true });
-  const sub = byClass(hd.el, 'chat-title-sub')[0];
-  const word = byClass(sub, 'chat-state')[0];
-  assert.equal(word.dataset.key, 'working');
-  assert.equal(texts(word).join(''), 'Working');
-  assert.equal(texts(sub).join(''), 'Working · shop · Max', 'the word, the folder, the provider');
-  assert.equal(byClass(byClass(hd.el, 'chat-sub')[0], 'chat-state').length, 1, 'wide: the same word as a small chip before the folder');
-  hd.paint({ ...V, status: 'waiting', lastMessage: 'x' });
-  assert.equal(byClass(hd.el, 'chat-state').length, 0, 'idle: no word, no dot without a word');
-  assert.equal(texts(byClass(hd.el, 'chat-title-sub')[0]).join(''), 'shop · Max');
+  for (const s of [{ status: 'working', turn: true }, { status: 'attention' }, { status: 'waiting', limit: { text: 'x' } }, { status: 'waiting', lastMessage: 'x' }]) {
+    hd.paint({ ...V, ...s });
+    assert.equal(texts(byClass(hd.el, 'chat-title-sub')[0]).join(''), 'shop · Max', JSON.stringify(s));
+    assert.equal(byClass(hd.el, 'chat-state').length, 0, 'no state word in the head');
+  }
 });
 
 test('on a phone the list button says Sessions, and the title and the dots open one merged sheet', async () => {
@@ -350,10 +339,10 @@ test('on a phone the list button says Sessions, and the title and the dots open 
   const groups = phoneGroups(v, { view: 'normal' });
   assert.deepEqual(groups.map((g) => g.title), ['Now', 'Open', 'This session', 'More']);
   const labels = (t) => groups.find((g) => g.title === t).items.map((x) => x.label);
-  assert.ok(labels('Now').some((l) => /^Stop/.test(l)) && labels('Now').includes('Background tasks') && labels('Now').includes('Compact'));
+  assert.ok(labels('Now').some((l) => /^Stop/.test(l)) && labels('Now').includes('Background tasks') && labels('Now').includes('Compact') && labels('Now').includes('Fork'));
   assert.deepEqual(labels('Open'), ['Continue in Terminal', 'Files', 'Changes']);
   for (const l of ['Rename', 'Provider', 'Clear', 'Archive', 'Delete']) assert.ok(labels('This session').includes(l), l);
-  for (const l of ['Fork', 'Earlier conversations', 'Transcript view', 'Copy branch name', 'Turn on Hands-off', 'Select to delete', 'Trash']) assert.ok(labels('More').includes(l), l);
+  for (const l of ['Earlier conversations', 'Transcript view', 'Copy branch name', 'Turn on Hands-off', 'Select to delete', 'Trash']) assert.ok(labels('More').includes(l), l);
   // Nothing of the two old menus is lost (the rail, the list and the shortcuts are not on a phone).
   const merged = new Set(groups.flatMap((g) => g.items.map((x) => x.value)));
   for (const x of [...sessionItems(v, { view: 'normal', phone: true }), ...moreItems(v, { touch: true })]) assert.ok(merged.has(x.value), `${x.value} is in the sheet`);
@@ -368,9 +357,8 @@ test('on a phone the bar is three things: Sessions, the title with its sub line,
   assert.match(phone, /\.chat-bar \.btn\.chat-sidebtn, \.chat-bar \.btn\.chat-morebtn \{[^}]*width: 44px[^}]*height: 44px[^}]*border-radius: 50%/, 'true circles of 44 by 44');
   assert.match(css, /\.chat-bar \{[^}]*min-height: 56px/);
   assert.match(phone, /\.chat-title-text \{[^}]*font-size: 17px[^}]*font-weight: 600/, 'the title: one line, 17 px, semibold');
-  assert.match(css, /\.chat-state\[data-key='working'\][^{]*\{[^}]*color: var\(--accent\)/);
-  assert.match(css, /\.chat-state\[data-key='attention'\] \{[^}]*var\(--warn\)/);
-  assert.match(css, /\.chat-state\[data-key='error'\][^{]*\{[^}]*var\(--danger\)/);
+  assert.match(css, /\.chat-stateline\[data-tone='wait'\] \.chat-sl-word \{[^}]*var\(--warn\)/, 'the status word, now in the line above the box');
+  assert.match(css, /\.chat-stateline\[data-tone='stop'\] \.chat-sl-word \{[^}]*var\(--danger\)/);
   assert.match(side, /\.chat-sidebtn \.ic-list/, 'the list picture on a phone, the panel picture where the list is beside the chat');
 });
 
@@ -396,10 +384,10 @@ test('CHATS-12: the phone menu folds the rare entries under More, says what Clea
   const more = groups.find((g) => g.title === 'More');
   assert.equal(more.fold, true, 'More is folded');
   assert.ok(groups.filter((g) => g !== more).every((g) => !g.fold), 'the others are open');
-  for (const x of ['fork', 'history', 'view', 'branch', 'handsoff', 'handsoffsettings']) assert.ok(more.items.some((it) => it.value === x), `${x} under More`);
+  for (const x of ['history', 'view', 'branch', 'handsoff', 'handsoffsettings']) assert.ok(more.items.some((it) => it.value === x), `${x} under More`);
   const shown = groups.filter((g) => !g.fold).flatMap((g) => g.items.map((it) => it.value));
   assert.ok(shown.length <= 12, `at most 12 rows in sight, not ${shown.length}`);
-  for (const x of ['compact', 'clear', 'rename', 'provider', 'archive', 'delete']) assert.ok(shown.includes(x), `${x} in sight`);
+  for (const x of ['compact', 'fork', 'clear', 'rename', 'provider', 'archive', 'delete']) assert.ok(shown.includes(x), `${x} in sight`);
   const clear = groups.flatMap((g) => g.items).find((it) => it.value === 'clear');
   assert.ok(phoneSays(clear), 'Clear shows its line');
   assert.match(clear.sub, /new session/i);

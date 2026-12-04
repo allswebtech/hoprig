@@ -192,6 +192,21 @@ const tiaView = (over = {}) => ({
   ...over,
 });
 
+test('W1-6: while Tia acts on nothing by herself, her rules wait in one closed fold under the switch; on, they are open', async () => {
+  const tia = await import('../../web/operator-tia.js');
+  const off = tia.tiaPanel(tiaView(), () => {});
+  const folds = all(off, (n) => n.tag === 'details' && n.className.split(' ').includes('op-tia-fold'));
+  assert.equal(folds.length, 1, 'one fold');
+  assert.ok(!folds[0].open, 'closed at first');
+  assert.equal(texts(folds[0].children[0]).join(' ').trim(), tia.RULES_FOLD, 'it says what is in it');
+  assert.ok(switchOf(folds[0], 'rule-limit'), 'the rules are inside it, not removed');
+  assert.ok(!switchOf(folds[0], 'master'), 'the master switch stays outside, one press away');
+  assert.ok(switchOf(off, 'master'));
+  const on = tia.tiaPanel(tiaView({ acts: true, active: true }), () => {});
+  assert.equal(all(on, (n) => n.tag === 'details' && n.className.split(' ').includes('op-tia-fold')).length, 0, 'on: no fold');
+  assert.ok(switchOf(on, 'rule-limit'));
+});
+
 test('the number fields of "Change the limits" are styled as every other field', async () => {
   const tia = await import('../../web/operator-tia.js');
   const inputs = all(tia.tiaPanel(tiaView(), () => {}), (n) => n.tag === 'input' && n.attrs.type === 'number');

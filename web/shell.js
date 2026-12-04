@@ -1,6 +1,6 @@
 // The frame every page is drawn in, and the shared parts of a page (style.css names the same components):
 //   sidebar      desktop (>= 900 px): logo and name, the main pages, a divider, the second group
-//   bottombar    phone: Home · Projects · Accounts · Computers · More (More lists the second group)
+//   bottombar    phone: Home · Code · Work · More (More lists the other pages)
 //   pagehead     the page's title, one sentence saying what it is for, at most one primary action
 //   switcher     which computer, on a page that belongs to one computer, only when there are several
 //   panel        a card with an icon, a title and one sentence
@@ -12,8 +12,8 @@
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
 import { helpParts } from './helpline.js';
-import { BARE, MACHINE_STATE, applyPageTheme, errorWords, fill, h, link, machine, prefs, wayLink } from './lib.js';
-import { navPages, pageById, registeredHeadTools } from './registry.js';
+import { BARE, MACHINE_STATE, applyPageTheme, errorWords, fill, h, link, machine, prefs, press, wayLink } from './lib.js';
+import { barPages, morePages, navPages, pageById, registeredHeadTools } from './registry.js';
 import { store } from './store.js';
 import { cameFrom, named, startOver, wayBack, windowWay } from './trail.js';
 
@@ -45,10 +45,11 @@ function paintNav(side, bottom, pageId) {
     h('a.side-brand', { href: '#/', onclick: startOver }, h('img.side-mark', { src: 'icon.svg', alt: '', width: 36, height: 36 }), h('span.side-name', APP_NAME)),
     h('div.side-group', main.map((p) => navItem(p, current, 'side-item'))),
     h('div.side-group', h('div.side-group-title', 'More'), more.map((p) => navItem(p, current, 'side-item'))));
-  const inMore = current === 'more' || more.some((p) => p.id === current);
-  const waiting = more.reduce((n, p) => n + p.count, 0);
+  const rest = morePages();
+  const inMore = current === 'more' || rest.some((p) => p.id === current);
+  const waiting = rest.reduce((n, p) => n + p.count, 0);
   fill(bottom,
-    main.map((p) => navItem(p, current, 'tab')),
+    [HOME, ...barPages()].map((p) => navItem(p, current, 'tab')),
     h('a.tab', { href: '#/more', 'aria-current': inMore ? 'page' : null, onclick: startOver }, icon('grid', { size: 22 }), h('span', 'More'),
       waiting ? h('span.nav-badge', { 'aria-label': badgeLabel(waiting) }, String(waiting)) : null));
 }
@@ -302,7 +303,7 @@ export function saveBar(label, fn, done = 'Saved') {
   const b = h('button.btn.primary', { type: 'button' }, label);
   const msg = h('p.form-error', { role: 'alert' });
   const mark = savedMark();
-  b.addEventListener('click', async () => {
+  b.addEventListener('click', press(b, async () => {
     b.disabled = true;
     msg.textContent = '';
     try {
@@ -313,7 +314,7 @@ export function saveBar(label, fn, done = 'Saved') {
     } finally {
       b.disabled = false;
     }
-  });
+  }));
   return h('div.savebar', msg, mark, b);
 }
 

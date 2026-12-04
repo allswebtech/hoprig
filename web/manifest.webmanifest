@@ -1,7 +1,7 @@
 {
-  "name": "Claude Code sessions",
-  "short_name": "Sessions",
-  "description": "Your Claude Code sessions, from any device.",
+  "name": "Hoprig",
+  "short_name": "Hoprig",
+  "description": "Your coding sessions on your own computers, from any device.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

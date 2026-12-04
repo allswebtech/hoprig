@@ -3,7 +3,7 @@
 // and what can be undone), and "Done by Tia" apart from "Done by you", with Undo where the act has one. Every change
 // here is the owner's: POST /api/operator/settings, /off and /undo answer only his own page.
 import { add, ago, api, confirmSheet, fill, h, machine, toast } from './lib.js';
-import { toggle } from './shell.js';
+import { fold, toggle } from './shell.js';
 import { decidePart } from './operator-decide.js';
 import { lookPart } from './operator-look.js';
 import { correctionsPart, decisionCount, tookBack } from './operator-corrections.js';
@@ -115,6 +115,9 @@ function ruleRow(r, after, corrected = null) {
     limitsForm(r, after));
 }
 
+/** The fold that holds her rules while she acts on nothing by herself (W1-6): nothing in it is removed, only folded. */
+export const RULES_FOLD = 'Her rules, for when she acts by herself';
+
 /** The panel: the master switch, Tia OFF, the sentence that says what is off, the rules. */
 export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
   if (remote()) {
@@ -155,13 +158,22 @@ export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
     h(`p.op-tia-said${v.active ? '.on' : ''}`, { id: 'op-tia-said', role: 'status' }, v.said),
     placeLinks(v.ways),
     master,
-    decidePart(v, after),
-    // His corrections of her decisions, shown where he decides about them; nothing changes by itself from them.
-    tookBack(decisionCount(v.corrections)) ? h('p.op-his.op-corrected', `Tia decides: ${tookBack(decisionCount(v.corrections))}`) : null,
-    lookPart(v, after),
-    correctionsPart(v, after),
-    h('ul.op-rules', v.rules.map((r) => ruleRow(r, after, v.corrections?.week?.rule?.[r.id] || 0))),
-    v.projectsOut.length ? h('p.hint', `She never acts in: ${v.projectsOut.join(', ')} (set on each project's page, under Advanced).`) : null);
+    // While she acts on nothing by herself the page says so in one sentence and the switch; the rules wait in a fold.
+    foldedWhileOff(v.acts, [
+      decidePart(v, after),
+      // His corrections of her decisions, shown where he decides about them; nothing changes by itself from them.
+      tookBack(decisionCount(v.corrections)) ? h('p.op-his.op-corrected', `Tia decides: ${tookBack(decisionCount(v.corrections))}`) : null,
+      lookPart(v, after),
+      correctionsPart(v, after),
+      h('ul.op-rules', v.rules.map((r) => ruleRow(r, after, v.corrections?.week?.rule?.[r.id] || 0))),
+      v.projectsOut.length ? h('p.hint', `She never acts in: ${v.projectsOut.join(', ')} (set on each project's page, under Advanced).`) : null]));
+}
+
+function foldedWhileOff(acts, parts) {
+  if (acts) return parts;
+  const d = fold('tia-rules', RULES_FOLD, ...parts);
+  d.className = `${d.className} op-tia-fold`;
+  return d;
 }
 
 /** Puts the focus on the control `key` names in `root` (a line gets tabindex -1 for it); false when it is not there. */

@@ -1,0 +1,47 @@
+// `hoprig update --check`: Check now of Settings → Version and updates, from a terminal. The same items and the same
+// rows as the page (src/automation/updateitems.mjs through src/automation/updater.mjs view, asked afresh), each in the
+// page's state word, with the command that updates it. Nothing is installed or changed.
+import { APP } from './checks.mjs';
+
+/** The page's state word of a row (web/updates.js stateOf; test/setup/updatecheck.test.mjs holds the two the same). */
+export function stateWord(it) {
+  if (it.error) return 'Could not look';
+  if (!it.installed) return 'Not installed';
+  if (it.updateAvailable) return 'Update available';
+  if (!it.latest) return it.method === 'git checkout' ? 'Git checkout' : it.canUpdate ? 'Newest unknown' : 'Installed';
+  return 'Up to date';
+}
+
+/** The command that updates a row's item from a terminal, or null (the tunnel helper comes with a Hoprig update). */
+const updateCommand = (it) => (it.id === 'hoprig' ? `${APP} update` : it.id === 'cloudflared' ? null : `${APP} tools update ${it.id}`);
+
+/** The lines of a check, from the updater's rows. */
+export function checkLines(rows) {
+  const lines = [];
+  for (const it of rows) {
+    const word = stateWord(it);
+    let line = `  ${it.title}: ${word}`;
+    if (it.error) line += ` (${it.error})`;
+    else if (it.updateAvailable) line += `, ${it.installed} → ${it.latest}${updateCommand(it) ? `  (${updateCommand(it)})` : ''}`;
+    else if (it.installed) line += `, ${it.installed}${it.why && !it.canUpdate ? `  (${it.why})` : ''}`;
+    lines.push(line);
+  }
+  const n = rows.filter((i) => i.updateAvailable).length;
+  lines.push(`${n ? `${n} update${n === 1 ? '' : 's'} available` : 'Nothing new'}. On the dashboard: Settings, Version and updates.`);
+  return lines;
+}
+
+/** `hoprig update --check` (the --check already taken out of `args`). o: { items (stand-ins), write } → exit code. */
+export async function updateCheck(args = [], { items, write = (s) => process.stdout.write(s) } = {}) {
+  if (args.length) {
+    write(`usage: ${APP} update [--dry-run | --check]\n`);
+    return 2;
+  }
+  const [{ createUpdater }, { realItems }, { loadConfig, saveConfig }] = await Promise.all([
+    import('../automation/updater.mjs'), import('../automation/updateitems.mjs'), import('../config.mjs'),
+  ]);
+  const updater = createUpdater({ items: items || realItems(), cards: async () => [], config: () => loadConfig() || {}, saveConfig });
+  const v = await updater.view({ fresh: true });
+  write(`Version and updates (Check now of Settings; nothing is installed):\n${checkLines(v.items).join('\n')}\n`);
+  return 0;
+}

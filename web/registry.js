@@ -9,7 +9,7 @@ const RESERVED = ['s', 'm', 'new', 'more', 'pc'];
 
 /**
  * A page: `#/<id>` and `#/<id>/<sub>` (and `#/m/<computer>/<id>…` for another computer).
- *   group     'main' (Home · Workspace · Providers · Computers), 'more' (the second group) or null (reached from
+ *   group     'main' (Home · Code · Work · Workspace · Providers · Computers), 'more' (the second group) or null (reached from
  *             another page only; `navAs` names the navigation item it lights up)
  *   order     its place in the group
  *   render(ctx)  draws the page with ctx.frame (shell.js) and returns its cleanup function. ctx: { frame,
@@ -54,6 +54,19 @@ const safe = (fn, dflt) => {
 /** The pages of a navigation group to show now (visible() true), in order, with their badge numbers. */
 export const navPages = (group) =>
   pages.filter((p) => p.group === group && safe(p.visible, true) !== false).sort((a, b) => a.order - b.order).map((p) => ({ ...p, count: Number(safe(p.badge, 0)) || 0 }));
+/** The main pages in the phone's bar after Home, before More: where he works, and what he reads daily away from the desk. */
+export const PHONE_BAR = Object.freeze(['chat', 'work']);
+/** The phone's bar: the main pages PHONE_BAR names, in the main order. */
+export const barPages = () => navPages('main').filter((p) => PHONE_BAR.includes(p.id));
+/**
+ * Pages in no group that More lists too, each right after the page it belongs with, with one line under its title:
+ * on a wide screen the page head's Desktop mode button opens the desktop; a phone has no such button.
+ */
+export const ALSO_IN_MORE = Object.freeze({ desktop: Object.freeze({ after: 'computers', sub: 'Files, terminal and logs of the computer' }) });
+/** More (the phone's More and #/more): the other main pages in their order, then the second group; ALSO_IN_MORE in their places. */
+export const morePages = () => [...navPages('main').filter((p) => !PHONE_BAR.includes(p.id)), ...navPages('more')].flatMap((p) => [p,
+  ...Object.entries(ALSO_IN_MORE).filter(([, x]) => x.after === p.id).map(([id, x]) => pageById(id)).filter(Boolean)
+    .map((q) => ({ ...q, sub: ALSO_IN_MORE[q.id].sub, count: 0 }))]);
 /** Every registered page, shown or not. */
 export const allPages = () => [...pages];
 export const pageById = (id) => pages.find((p) => p.id === id) || null;

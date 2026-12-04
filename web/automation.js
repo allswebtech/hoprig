@@ -7,7 +7,7 @@
 //   Activity   Work → Activity (#/work/activity): what the automations did, under the runs of the tasks
 // The same file brings the session view's "Queue" button and the "3 queued" badge on Home's session cards.
 import { icon } from './icons.js';
-import { TOOL_NAMES, ago, api, at, btn, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, needsYouFirst, openSheet, servesTool, stateOf, tildePath, toast } from './lib.js';
+import { TOOL_NAMES, ago, api, askChanged, at, btn, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, needsYouFirst, openSheet, press, servesTool, stateOf, tildePath, toast } from './lib.js';
 
 import { chatTools } from './chat/start.js';
 import { registerCardBadge, registerSessionAction, registerSettingsPage } from './registry.js';
@@ -742,9 +742,10 @@ function paintBadge(b) {
 function askCounts(key, m) {
   const c = counts.get(key);
   if (c && Date.now() - c.at < 5000) return;
-  counts.set(key, { at: Date.now(), queues: c ? c.queues : {} });
-  api(at(m, '/api/automation')).then((r) => {
-    counts.set(key, { at: Date.now(), queues: r.queues || {} });
+  counts.set(key, { at: Date.now(), queues: c ? c.queues : {}, held: c ? c.held : null });
+  // With the ETag of the last answer: unchanged queues cost a 304. The store's poll paces this, so a hidden tab asks less.
+  askChanged(at(m, '/api/automation'), c ? c.held : null).then(({ data: r, held }) => {
+    counts.set(key, { at: Date.now(), queues: r.queues || {}, held });
     for (const b of badges) {
       if (!b.el.isConnected) badges.delete(b);
       else if (b.key === key) paintBadge(b);
@@ -814,7 +815,7 @@ function queueSheet(name, after) {
     waits.style.display = q.waits ? '' : 'none'; // .banner is a flex box: the hidden attribute alone would not hide it
     waits.textContent = q.waits ? `Waiting: ${q.waits}.` : ''; // the server's plain sentence (automation/queue.mjs HELD_WHY)
     pauseBtn.textContent = q.paused ? 'Resume' : 'Pause';
-    pauseBtn.onclick = () => op({ op: 'pause', paused: !q.paused });
+    pauseBtn.onclick = press(pauseBtn, () => op({ op: 'pause', paused: !q.paused }));
     fill(list, q.items.length
       ? q.items.map((it, i) => h('div.row.static',
         h('span.order-n', String(i + 1)),

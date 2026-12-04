@@ -1059,6 +1059,16 @@ export function chatFeature(ctx, o = {}) {
       const c = chats.get(id);
       return c && !c.closed ? { ...c.record(), lead: c.lead, others: [...c.others], byTia: c.byTia === true } : null;
     },
+    /** Open chat `id` itself, or null: the set-up door (setupdoor.mjs) applies through it what it kept across a restart. */
+    held(id) {
+      load();
+      const c = chats.get(id);
+      return c && !c.closed ? c : null;
+    },
+    /** Chat `c`'s settings are now its folder's last ones, as the session sheet makes them (the owner's own choice). */
+    rememberChat(c) {
+      remember(c);
+    },
     /** One line in chat `id`'s timeline (a part handed, skipped or waiting for the owner). */
     notice(id, level, text) {
       const c = chats.get(id);

@@ -91,7 +91,7 @@ export const isUpdateDryRun = (args = []) => args.includes('--dry-run') || args.
 export async function selfUpdate(args = [], { write = (s) => process.stdout.write(s), run = stream, root = appRoot(), lookup = newestVersion, state } = {}) {
   const dryRun = isUpdateDryRun(args);
   if (args.some((a) => !['--dry-run', '-n'].includes(a))) {
-    write(`usage: ${APP} update [--dry-run]\n`);
+    write(`usage: ${APP} update [--dry-run | --check]\n`);
     return 2;
   }
   const kind = installKind(root);

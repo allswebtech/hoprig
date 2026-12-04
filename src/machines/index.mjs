@@ -47,6 +47,7 @@
 //                    /m/<name>/<page or file>                this dashboard's own page (rewritten, see below)
 import { RateLimiter } from '../server/auth.mjs';
 import { meStatus } from '../server/devices.mjs';
+import { sendJson } from '../server/compress.mjs';
 import { createHub, HubError } from './hub.mjs';
 import { JoinKeeper, joinByAddress, joinHub, leaveHub, loadJoined, publicJoined } from './join.mjs';
 import { LinkHub, createLinkCode, linkCodeStatus } from './link.mjs';
@@ -87,10 +88,8 @@ export const SELF_REVOKE = '/api/tokens/self/revoke';
 export const tokenIdOf = (req) => (req && req[TOKEN] ? req[TOKEN].id : null);
 export const tokenMayReach = (p) => p === SELF_REVOKE || (p.startsWith('/api/') && !TOKEN_FORBIDDEN.some((re) => re.test(p)));
 
-function send(res, status, body, headers = {}) {
-  res.writeHead(status, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(body));
-}
+// The dashboard's own JSON answer (server/compress.mjs): a GET's carries its validator and is compressed from 1 kB.
+const send = (res, status, body, headers = {}) => sendJson(res.req, res, status, JSON.stringify(body), headers);
 
 function readJson(req) {
   return new Promise((resolve, reject) => {

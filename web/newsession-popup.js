@@ -307,10 +307,12 @@ export function openNewSession({ m, project = null, address = false, folder = fa
     status.setAttribute('role', error ? 'alert' : 'status');
   };
   // A project's row: the whole row is the button, and a tap STARTS A NEW session there, also where something runs.
-  const row = (f, sub, onclick) =>
+  // `act`: the row's action said on it (W1-10), where Continue stands beside it and the two would read alike.
+  const row = (f, sub, onclick, act = null) =>
     h('button.row', { type: 'button', onclick, 'data-name': f.name, 'data-startctl': '', title: `A new session in ${f.name}` },
       h('span.row-icon', icon('folder')),
-      h('span.row-main', h('span.row-title', f.name), sub ? h('span.row-sub', sub) : null));
+      h('span.row-main', h('span.row-title', f.name), sub ? h('span.row-sub', sub) : null),
+      act ? h('span.ns-rowact', icon('plus', { size: 15 }), h('span', act)) : null);
   // What runs in a folder stays one tap away, as its own button beside the row (a divider between the two, so a
   // thumb on a phone cannot take one for the other): the session runningIn() names, or the list where several run.
   // A project's row stands for its own folder and its code folders (f.dirs); a plain folder for itself.
@@ -344,7 +346,7 @@ export function openNewSession({ m, project = null, address = false, folder = fa
   }
   const recentRow = (f) => {
     const open = openRunning(f);
-    const start1 = row(f, folderSub(f, projectsShort), (e) => start(f, e.currentTarget));
+    const start1 = row(f, folderSub(f, projectsShort), (e) => start(f, e.currentTarget), open ? (st.openAs === 'app' ? 'New chat' : 'New session') : null);
     return open ? h('div.ns-runrow', start1, open) : start1;
   };
   const leave = (hash) => {

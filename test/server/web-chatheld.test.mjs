@@ -50,9 +50,9 @@ const opts = () => ({ A: '/api/chats/c1', who: 'Claude', cwd: '/w', modes: null 
 
 test('a held permission shows the wall card in the chat: what it wanted, why it is his, both answers', () => {
   const words = texts(askCard(heldEv(), opts()));
+  // One title, the card's question; the kind of act labels the command (W2-2).
   for (const line of [
-    'A push to the main branch or a tag',
-    'The session wants to run this, as part of a longer command:',
+    'A push to the main branch or a tag, part of a longer command:',
     'git push origin main',
     'This would move a default branch or a tag, which stays yours.',
     'Allow runs it this once.',

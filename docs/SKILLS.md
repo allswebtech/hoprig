@@ -97,11 +97,13 @@ brief names one, use it before working by hand." `node tools/skilluse-real-run.m
 Code and a stand-in provider (in the source repository, not the package); on Claude Code 2.1.333 the helper's
 request held the Skill tool, the made-up skill's name and its sentence.
 
-A chat you start yourself in Claude Code says one quiet line when a skill fits the project and is not installed:
+A chat you start yourself in Claude Code says one quiet line, at the foot of its first answer, when a skill fits the
+project and is not installed:
 "A skill fits this project and is not installed: <name> (<the catalog's reason>). Review it under Skills →
 Suggested." (or "<n> skills fit this project …", naming up to five). The list is the one **Suggested** shows, from the
-project's manifests and the catalog that ships with Hoprig: nothing is fetched and no model is asked. Each name is
-said once per project, and a skill for you in every project once in all (`<state>/skillhub/chat-said.json`). Tia's
+project's manifests and the catalog that ships with Hoprig: nothing is fetched and no model is asked. A skill offered
+only because it comes with Hoprig (for every project) is not said in a chat, since nothing in the project chose it:
+**Suggested** keeps it. Each name is said once per project (`<state>/skillhub/chat-said.json`). Tia's
 chats, parts, Work's runs, schedules and folders outside the dashboard's allowed folders get no line. The line is the
 page's own: the model never sees it, and it installs nothing; you review and install on the Skills page as always.
 

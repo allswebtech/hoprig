@@ -100,6 +100,8 @@ function timeoutLine(error, who, tool) {
   const name = who.profile && who.profile.label ? who.profile.label : 'The provider';
   return `${name} did not answer${m ? ` for ${m[1]} minute${m[1] === '1' ? '' : 's'}` : ' in time'}, so ${tool} stopped waiting.`;
 }
+/** The timeout's line keeps its error, so a line drawn before the chat's state can be said again with its provider. */
+const unnamedTimeout = (el, error) => ((el.dataset.error = String(error || '')), el);
 /** A line of "trying again…" once the turn has ended without an answer: it tries no more. */
 const triedNoMore = (t) => String(t).replace(/;\s*trying again…$/i, '.').replace(/\s*Trying again…$/i, '');
 
@@ -122,7 +124,7 @@ function errorView(error, who = {}, ways = {}) {
       }
     };
     return h('div.chat-item.chat-error',
-      h('div.banner.error-box', { role: 'alert' }, icon('alert', { size: 18 }), h('span', timeoutLine(error, who, ways.tool || 'Claude'))),
+      h('div.banner.error-box', { role: 'alert' }, icon('alert', { size: 18 }), unnamedTimeout(h(`span${who.profile && who.profile.label ? '' : '.chat-timeout-unnamed'}`, timeoutLine(error, who, ways.tool || 'Claude')), error)),
       h('span.chat-banner-actions',
         ways.again ? h('button.btn.small.primary', { type: 'button', onclick: once(ways.again) }, icon('refresh', { size: 16 }), h('span', 'Try again')) : null,
         ways.move ? h('button.btn.small.secondary', { type: 'button', onclick: () => ways.move() }, icon('swap', { size: 16 }), h('span', 'Move to another provider')) : null),
@@ -454,6 +456,8 @@ export function createTimeline(o) {
           if (st) return (fill(st, icon('check', { size: 14 }), h('span', ...line)), null);
           return add(groupOf(at), h('p.chat-item.chat-note.ho-done', { role: 'status' }, ev.question ? `${ev.question} → ` : '', ...line));
         }
+        // A loop's or an hour's stop is said once, by the bar over the box with its button (web/handsoff.js handsOffBar).
+        if (ev.stopped === 'loop' || ev.stopped === 'hour') return null;
         const words = ev.stopped ? waitWords(ev.stopped) : waitWords(ev.waits);
         return words ? add(groupOf(at), h('p.chat-item.chat-note.ho-wait', { role: 'status' }, words)) : null;
       }
@@ -759,6 +763,14 @@ export function createTimeline(o) {
     /** The folder became known (the first state): paths drawn before it are said relative to it. */
     folder(cwd) {
       rePaths(list.parentNode || list, cwd);
+      // A timeout drawn before the first state (a fresh page gets its events first) names the chat's provider now.
+      const who = (o.provider && o.provider()) || {};
+      if (who.profile && who.profile.label) {
+        for (const box of (list.parentNode || list).querySelectorAll('.chat-timeout-unnamed')) {
+          fill(box, timeoutLine(box.dataset.error || '', who, o.who ? o.who() : 'Claude'));
+          box.classList.remove('chat-timeout-unnamed');
+        }
+      }
     },
     /** Live deltas (never numbered). */
     live(evs) {

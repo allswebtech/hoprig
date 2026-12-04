@@ -1,4 +1,4 @@
-# Hoprig 0.4.11: every command
+# Hoprig 0.4.12: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -14,12 +14,15 @@ Every day
   hoprig                      the menu: start or continue a session here, and the things of every day
   hoprig <provider>           start under that provider: hoprig api -c continues the last session;
                               hoprig api -- "fix the tests" starts and sends that as the first message
-  hoprig link                 open the dashboard: a one-time link and QR code that signs your phone in
+  hoprig open                 open the dashboard (in this browser, or a link for your phone; it starts it
+                              when it does not run)
+  hoprig link                 a one-time link and QR code that signs your phone in
                               (hoprig link --open: in this computer's own browser)
   hoprig auto status          your providers: which can work, which is at a limit and until when
   hoprig get <name>           get a project, with its code and its AI memory, onto this computer
   hoprig doctor               Health: check that everything works
-  hoprig update               update Hoprig (the dashboard: Settings, Version and updates)
+  hoprig update               update Hoprig (the dashboard: Settings, Version and updates);
+                              hoprig update --check only says what is new, as Check now there
 
 Providers
   hoprig add [name]           add a provider: another Claude account, an API key, or a gateway
@@ -55,6 +58,7 @@ Your providers are files in ~/.config/hoprig/profiles
 ```text
 usage:
   hoprig profiles [--json]    list profiles
+  hoprig profiles usage       each provider's usage and limits, and Auto mode (the same as hoprig auto status)
   hoprig profiles map <name> [on|off] [--yes]
                               a provider's model map (MODELS) for every session and chat on it:
                                  what it would rename, and whether it is on (off at first)
@@ -144,7 +148,8 @@ usage:
 
 ```text
 usage:
-  hoprig update [--dry-run]                                update hoprig itself
+  hoprig update [--dry-run | --check]                      update hoprig itself; --check: only say what is new
+                                                          (Hoprig, the coding tools), as Check now of Settings
 ```
 
 ## hoprig tools
@@ -527,6 +532,18 @@ usage: hoprig public [status] [--json]        whether this dashboard can be reac
                                                 turn the public link on (Temporary: a new address at each start,
                                                 nothing to set up; Custom: your own address, set up in the page)
        hoprig public off                        turn it off
+```
+
+## hoprig open
+
+`hoprig open --help` prints:
+
+```text
+usage:
+  hoprig open                 open the dashboard: in this computer's browser when one is here, else a link
+                                 and QR code that signs your phone in; when the dashboard does not run, it
+                                 starts it (the background service when it is installed, else in this terminal).
+                                 The same as the menu's d: it runs hoprig link --open, hoprig link,
 ```
 
 ## hoprig link

@@ -374,7 +374,7 @@ test('the section on her administrator rights and git sign-in says what the code
   assert.match(text, /A session of hers stays hers until it ends/);
   // The README points to it from Tia's section.
   assert.match(section('Tia (experimental, off by default)'), /docs\/OPERATOR\.md#administrator-rights-and-the-git-sign-in-of-her-sessions/);
-  assert.match(flat(section('Tia (experimental, off by default)')), /even at Full a delete outside the session's own folder \(also as administrator\), a push or a merge into the main branch, a release, a pull request, a direct call to GitHub or GitLab \(`gh api`, `glab api`\) that can change something there, a deploy, a change to `project\.json` or to Hoprig's own files, and a line Hoprig cannot read stay yours/);
+  assert.match(flat(section('Tia (experimental, off by default)')), /even at Full a delete outside the session's own folder \(also as administrator\), a push or a merge into the main branch, a release, a pull request, a direct call to GitHub or GitLab \(`gh api`, `glab api`\) that can change something there, a deploy, a change to `project\.json` or to Hoprig's own files, and a line Hoprig cannot judge stay yours/);
 });
 
 // docs/INSTALL.md:202-218 "A server with only a root login": the installer's one question as root, word for word
@@ -654,7 +654,7 @@ test('the operator guide lists what no level allows as adminRefusal and sudoArgv
   assert.equal(adminRefusal('sudo ls /tmp', ctx), null);
   const text = rights();
   assert.match(text, /\(`su`, `doas`, `pkexec`, `run0`, `sudo su`, `sudo -i`, `sudo -s`\), a sudo option that can change who or what runs \(`sudo -u`, a bundled flag: several one-letter options written as one word\), a program run as administrator through another program that hides which one runs \(`sudo nice …`, `sudo timeout …`, `sudo env -i …`\) or through a privilege tool \(`setpriv`, `unshare`, `chroot` and the like\)/);
-  assert.match(text, /naming one of their files is refused even to read it\), a set-user-id bit \(a mark that makes a program run as its owner, such as root\), a path inside Hoprig's own install, settings, state or service \(also to read it\), a line Hoprig cannot read with certainty, and a line that joins an administrator command with another command\./);
+  assert.match(text, /naming one of their files is refused even to read it\), a set-user-id bit \(a mark that makes a program run as its owner, such as root\), a path inside Hoprig's own install, settings, state or service \(also to read it\), a line Hoprig cannot judge with certainty, and a line that joins an administrator command with another command\./);
 });
 
 // docs/OPERATOR.md:336 the table's head: what else a session she starts holds as your card, at every level
@@ -672,10 +672,10 @@ test('the operator guide names every act a session she starts holds as your card
     assert.equal(herHeld(held, ev, { cfg, version: '2.0.0' }).kind, kind, `${kind} is held below Full`);
   }
   const text = rights();
-  assert.match(text, /Besides an administrator command, yours alone are: a push or a merge into the main branch, a push of a tag or one that deletes branches, a release, a pull request, a direct call to GitHub or GitLab \(`gh api`, `glab api`\) that can change something there, a deploy, a delete outside the session's own folder, a change to `project\.json` or to Hoprig's own files, and a line Hoprig cannot read\. \| Her level \| An administrator command \| Everything else that is yours alone \|/);
+  assert.match(text, /Besides an administrator command, yours alone are: a push or a merge into the main branch, a push of a tag or one that deletes branches, a release, a pull request, a direct call to GitHub or GitLab \(`gh api`, `glab api`\) that can change something there, a deploy, a delete outside the session's own folder, a change to `project\.json` or to Hoprig's own files, and a line Hoprig cannot judge\. \| Her level \| An administrator command \| Everything else that is yours alone \|/);
   // Each kind of the wall is named in the sentence before the table (by the words of its title).
   const head = text.slice(text.indexOf('Besides an administrator command, yours alone are:'), text.indexOf('|---|'));
-  for (const w of ['push', 'merge', 'push of a tag', 'deletes branches', 'release', 'pull request', 'GitHub or GitLab', 'deploy', 'delete outside', 'project.json', "Hoprig's own files", 'cannot read']) assert.ok(head.includes(w), w);
+  for (const w of ['push', 'merge', 'push of a tag', 'deletes branches', 'release', 'pull request', 'GitHub or GitLab', 'deploy', 'delete outside', 'project.json', "Hoprig's own files", 'cannot judge']) assert.ok(head.includes(w), w);
 });
 
 // docs/OPERATOR.md:290-291 the two settings under Settings → Tia by the page's own section titles (web/tia.js)
@@ -697,7 +697,7 @@ test('the README names every act a session she started keeps as your card at Ful
     else assert.equal(full && full.kind, kind, `${kind} stays his card at Full`);
   }
   const text = flat(section('Tia (experimental, off by default)'));
-  assert.match(text, /even at Full a delete outside the session's own folder \(also as administrator\), a push or a merge into the main branch, a release, a pull request, a direct call to GitHub or GitLab \(`gh api`, `glab api`\) that can change something there, a deploy, a change to `project\.json` or to Hoprig's own files, and a line Hoprig cannot read stay yours, and a Codex or OpenCode session of hers is refused below Full/);
+  assert.match(text, /even at Full a delete outside the session's own folder \(also as administrator\), a push or a merge into the main branch, a release, a pull request, a direct call to GitHub or GitLab \(`gh api`, `glab api`\) that can change something there, a deploy, a change to `project\.json` or to Hoprig's own files, and a line Hoprig cannot judge stay yours, and a Codex or OpenCode session of hers is refused below Full/);
 });
 
 // README.md, docs/COMPUTERS.md, docs/HUB.md, docs/INSTALL.md (:243, :247), docs/WORKSPACE.md, docs/PC-SETUP.md: the
@@ -986,7 +986,7 @@ test('LBL-38: README names Home\'s groups as web/home.js has them, not one group
   const src = read('web/home.js');
   const body = src.slice(src.indexOf('export const GROUPS = ['), src.indexOf('\n];', src.indexOf('export const GROUPS = [')));
   const groups = [...body.matchAll(/^\s*\['\w+', '([^']+)'/gm)].map((m) => m[1]);
-  assert.deepEqual(groups, ['Needs you', 'Working', 'Stopped with an error', 'Finished', 'Ready', 'Terminals']);
+  assert.deepEqual(groups, ['Needs you', 'Working', 'Stopped with an error', 'Waits for your message', 'Ready', 'Terminals']);
   const doc = flat(read('README.md'));
   assert.ok(!doc.includes('(whose group is **Finished**)'), 'the old words are gone');
   assert.ok(doc.includes(`Home groups them as ${groups.slice(0, -1).map((g) => `**${g}**`).join(', ')} and **${groups.at(-1)}**`), 'Home\'s groups are named in order');

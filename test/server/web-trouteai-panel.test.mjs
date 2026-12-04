@@ -68,7 +68,7 @@ test('the provider check makes the press for a managed TRouteAI, and copies the 
 
 test('the Providers page holds no gateway cards: TRouteAI is one row and a page of its own, on this computer only', () => {
   const acc = read('accounts.js');
-  assert.match(acc, /here \? \[groupHead\('Gateway'\), h\('div\.rows', listRow\(\{ href: link\('#\/providers\/trouteai'\), icon: 'swap', title: 'TRouteAI'/);
+  assert.match(acc, /here && data\.accounts\.length \? \[groupHead\('Gateway'\), h\('div\.rows\.acct-gwrow', listRow\(\{ href: link\('#\/providers\/trouteai'\), icon: 'swap', title: 'TRouteAI'/);
   assert.doesNotMatch(acc.slice(acc.indexOf('function viewAccounts')), /trouteaiPanel/, 'the page itself draws no TRouteAI card (its closed fold of the gateways on your computers is the one gateway part, with Use here)');
   assert.match(acc, /import \{ viewTrouteai \} from '\.\/trouteai\.js'/);
   assert.match(acc, /if \(sub === 'trouteai'\) return viewTrouteai\(\{ frame, sub, query \}\);/, 'its address draws the page of its own');

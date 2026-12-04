@@ -76,10 +76,10 @@ test('Stop is left out of the sheet where the coding tool cannot stop a task', a
 test('the status words of a chat are Home\'s: Working in the background, Finished, Ready, Ended', () => {
   const idle = { status: 'waiting', engine: { id: 'claude' }, live: [], tasks: [] };
   assert.equal(W.chatState({ ...idle, status: 'working', turn: false, tasks: [{ status: 'running', background: true }] }).text, 'Working in the background');
-  assert.equal(W.chatState({ ...idle, lastEnd: 'ok', hasMessage: true }).text, 'Finished');
-  assert.equal(W.chatState({ ...idle, lastEnd: null, hasMessage: true }).text, 'Finished', 'a chat reopened with its conversation');
+  assert.equal(W.chatState({ ...idle, lastEnd: 'ok', hasMessage: true }).text, 'Waits for your message');
+  assert.equal(W.chatState({ ...idle, lastEnd: null, hasMessage: true }).text, 'Waits for your message', 'a chat reopened with its conversation');
   assert.equal(W.chatState({ ...idle, lastEnd: null, hasMessage: false }).text, 'Ready', 'nothing sent yet');
-  assert.equal(W.chatState({ ...idle, lastEnd: 'ok' }).text, 'Finished', 'an older computer does not say: Finished');
+  assert.equal(W.chatState({ ...idle, lastEnd: 'ok' }).text, 'Waits for your message', 'an older computer does not say: Waits for your message');
   assert.equal(W.chatState({ ...idle, status: 'ended' }).key, 'ended');
 });
 

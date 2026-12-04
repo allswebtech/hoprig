@@ -10,7 +10,7 @@
 //          tap (a button or link of the bar, the foot or the tail: a finger presses it), round (drawn with border-radius 50%),
 //          oneLine + lines (text meant for one line, and how many lines it takes) }
 // The window: { w, h, scrollW, touch, fields, foot: { h, bg }, conv: { h, bg }, live: { present, last }, oldStatus, esc: [parts], beside: [parts] }
-// (scrollW: the page's own scroll width; foot: the dock, bg: with a Background tasks line; conv: the conversation;
+// (scrollW: the page's own scroll width; foot: the dock, bg: with the status line, a Background tasks line or the to-dos; conv: the conversation;
 // live: the living line and whether only queued messages come after it; oldStatus: the line under the box is still drawn;
 // esc: parts that name the Esc key; beside: controls that share a row with a sent message).
 // A fault: { part, kind, px, other? }; line() writes it as one line with the state and the width.
@@ -183,7 +183,7 @@ export const COLLECT = `(() => {
     .filter((e) => e.getClientRects().length).map((e) => ({ part: 'a field (' + (e.className || e.tagName).toString().split(' ')[0] + ')', fs: parseFloat(getComputedStyle(e).fontSize) })) : [];
   const shown = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const sizeOf = (sel) => { const e = document.querySelector(sel); return shown(e) ? e.getBoundingClientRect().height : 0; };
-  const bg = [...document.querySelectorAll('.chat-dock .chat-bg, .chat-dock .chat-todos')].some((e) => shown(e));
+  const bg = [...document.querySelectorAll('.chat-dock .chat-stateline, .chat-dock .chat-bg, .chat-dock .chat-todos')].some((e) => shown(e));
   const live = [...document.querySelectorAll('.chat-tail .chat-live')].find(shown);
   const after = live ? [...live.parentElement.children].slice([...live.parentElement.children].indexOf(live) + 1).filter(shown) : [];
   // What names the Esc key where a finger types: the box's hint, a button's name, the line under the box, the foot's words.

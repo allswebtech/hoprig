@@ -116,6 +116,16 @@ button: **Update** when its copy is older than the version Hoprig was tested wit
 else **Restart**. Update installs the tested version, never the newest, and leaves a copy at that version or newer as it
 is. Nothing restarts or updates by itself.
 
+**Which version, and what Update does.** Its page and Computer → Health → Gateways say in one line which version is
+there and which one this Hoprig sets up ("TRouteAI 1.1.2 runs. This Hoprig sets up 1.1.5: Update brings it."). When npm
+has a newer TRouteAI than that, the line says it comes with a newer Hoprig, with **Update Hoprig** beside it when a newer
+Hoprig is out (it opens Settings → Updates). Update stops a gateway that runs, so while a session works through it its
+question says the same as Restart's. After a press on **Update**, **Install** or **Remove** the button shows
+what runs ("Updating to 1.1.5…") and takes no second press; the steps show right under it (Stopping, Downloading and
+installing, Starting), npm's lines are folded under **What it runs**, and the end is one sentence ("TRouteAI 1.1.5
+runs.", or why it failed and what to do, with npm's last lines under **Details**). A page opened while it runs shows it
+running, and one opened within ten minutes after shows how it ended.
+
 On a computer where it is not set up, its page says what it is and has one button, **Set up TRouteAI**, with no second
 question. While it runs, the page shows the step it is at (Installing, Starting, Waiting until it is ready, Making the
 key), and what it runs is folded under **What it runs**. It goes on when the page is left, and a page opened later (a
@@ -157,6 +167,7 @@ map. Three or more names sent to the same model are one line ("Every model name 
 in its fold. With it on, new sessions and chats on the provider, and the agents inside them, get the renames through Claude
 Code's own `modelOverrides`, in the settings file Hoprig already writes for a session (with its hook and a project's
 extra folders), or as the settings argument of a chat that has no such file. Sessions already open keep what they have.
+Lead model's line on such a provider names the model each part is sent as after the renames.
 The small model is not renamed that way by the tool; its name goes into `ANTHROPIC_DEFAULT_HAIKU_MODEL` of that session
 only, under the same switch. Claude Code replaces your own `modelOverrides` with the file's, so your entries are copied
 in, and for a name both map yours wins. Your Claude Code settings file is only read.
@@ -216,6 +227,8 @@ also across a restart of the dashboard.
 `hoprig auto status` and **What the last moves cost** on the Providers page list what the last moves cost: the tokens
 the first answer read without the cache, how soon it came, how much came from the cache next and what it cost of the
 new provider's window; a provider that says nothing about its cache reads "cache not reported".
+`hoprig profiles usage` prints the same lines as `hoprig auto status`: each provider's usage and limits, under the
+providers, where a person looks for them.
 
 After a restart of the dashboard, a chat that was working (a turn or background work ran) carries on by itself while
 **Carry on after a restart** is on (on the Providers page, beside the choice at a limit; on where Auto mode is on and on
@@ -332,7 +345,9 @@ Auto), the helpers' provider with the model names its helpers send, and the prov
 limit with their model for each name (empty while Carry on with the next provider is off). Helpers never fall to a
 subscription, this chat's own sign-in neither: a subscription's limit is spent only by your choice, so with no API key or
 gateway left to fall to, the helper gets its provider's own answer and the lead goes on. The process's
-`ANTHROPIC_BASE_URL` is the router's address with `/via/<id>` in front of `/as/<provider>`.
+`ANTHROPIC_BASE_URL` is the router's address with `/via/<id>` in front of `/as/<provider>`. A helper's request
+goes to the helpers' provider under the name it asks for, not renamed by that provider's model map, so the helpers are
+offered that provider's own list.
 
 The rule per request: a model request that carries a helper's id (`x-claude-code-agent-id`) and asks for one of the
 route's model names goes to the helpers' provider, with that provider's own key; everything else goes where it goes

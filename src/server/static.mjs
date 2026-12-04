@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MIN_COMPRESS, compress, etagOf, hashOf, matches, pickEncoding } from './compress.mjs';
 
 const require = createRequire(import.meta.url);
 export const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
@@ -133,16 +134,75 @@ export function immutable(file) {
   return Boolean(m) && file.startsWith(m.dir + path.sep);
 }
 
-export function sendFile(res, file, headOnly = false) {
-  const type = TYPES[path.extname(file)];
-  const body = fs.readFileSync(file);
-  res.writeHead(200, {
-    'Content-Type': type,
-    'Content-Length': body.length,
-    // The page changes with each install; let the browser check every time (cheap on a LAN). The editor's files
-    // (several MB) are kept for good: a new version comes under a new URL. "private": they are sent only after the
-    // login, so a shared cache in front of the dashboard must not keep them.
+// Text that compresses well; pictures (and the icon) are compressed already.
+const TEXT = new Set(['.html', '.js', '.mjs', '.css', '.svg', '.webmanifest', '.json', '.ttf']);
+// A file of more than this is compressed beside the answers: its first request goes plain, the later ones compressed.
+const WAIT_MAX = 1024 * 1024;
+// What is known of each file served: { key (its size, change times and inode), size, hash, z: { br, gzip } (the
+// compressed copies, or the promise of one) }. A new version of a file (a go-live, an update) has another key, so it is
+// hashed and compressed again. The plain body is not kept: it is read from disk when it is sent.
+const known = new Map();
+
+const keyOf = (file) => {
+  const st = fs.statSync(file);
+  return { st, key: `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}` };
+};
+
+function versionOf(file) {
+  const { st, key } = keyOf(file);
+  let v = known.get(file);
+  if (!v || v.key !== key) {
+    v = { key, size: st.size, hash: hashOf(fs.readFileSync(file)), z: {} };
+    known.set(file, v);
+  }
+  return v;
+}
+
+/** The copy of `file` (version `v`) in `enc`, made once; null while a big one is being made, or when it failed. */
+async function compressedOf(file, v, enc) {
+  if (!v.z[enc]) {
+    const body = fs.readFileSync(file);
+    if (hashOf(body) !== v.hash) return null; // changed since its look: the next request starts again
+    v.z[enc] = compress(body, enc).catch(() => null);
+    v.z[enc].then((z) => {
+      v.z[enc] = z || false; // kept as bytes; false: it failed, sent plain from now on
+    });
+  }
+  const z = v.z[enc];
+  if (!(z instanceof Promise)) return z || null;
+  return v.size > WAIT_MAX ? null : z;
+}
+
+/**
+ * A file of the page, the terminal or the editor. Its validator (ETag) is the hash of its content, so a browser that
+ * has it gets "304 Not Modified" and no body; text goes br or gzip as the request takes it, compressed once per version
+ * of the file and kept in memory. A Range request gets the whole file, plain, as it always did.
+ */
+export async function sendFile(req, res, file, headOnly = false) {
+  const v = versionOf(file);
+  const text = TEXT.has(path.extname(file)) && v.size >= MIN_COMPRESS;
+  const head = {
+    'Content-Type': TYPES[path.extname(file)],
+    // The page changes with each install: the browser asks every time, and the validator makes that answer a few
+    // hundred bytes when nothing changed. The editor's files (several MB) are kept for good: a new version comes under
+    // a new URL. "private": they are sent only after the login, so a shared cache in front of the dashboard must not keep them.
     'Cache-Control': immutable(file) ? 'private, max-age=31536000, immutable' : 'no-cache',
-  });
+    ...(text ? { Vary: 'Accept-Encoding' } : {}),
+  };
+  const enc = text && !req.headers.range ? pickEncoding(req.headers['accept-encoding']) : null;
+  if (matches(req.headers['if-none-match'], v.hash)) {
+    // The validator the 200 would carry: the browser keeps the headers of a 304 with the body it has.
+    res.writeHead(304, { ...head, ETag: etagOf(v.hash, enc) });
+    return res.end();
+  }
+  const z = enc ? await compressedOf(file, v, enc) : null;
+  if (z) {
+    res.writeHead(200, { ...head, ETag: etagOf(v.hash, enc), 'Content-Encoding': enc, 'Content-Length': z.length });
+    return res.end(headOnly ? undefined : z);
+  }
+  const body = headOnly ? null : fs.readFileSync(file);
+  // Changed between the look and the read: sent without a validator rather than with the old one.
+  const same = body && keyOf(file).key === v.key;
+  res.writeHead(200, { ...head, ...(headOnly || same ? { ETag: etagOf(v.hash) } : {}), 'Content-Length': headOnly ? v.size : body.length });
   res.end(headOnly ? undefined : body);
 }
