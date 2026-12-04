@@ -75,6 +75,7 @@ const COMMAND = {
   rm: () => RM_USAGE,
   auto: () => AUTO_USAGE,
   chat: async () => (await import('./chat/cli.mjs')).USAGE,
+  preview: async () => (await import('./preview/cli.mjs')).USAGE,
   setup: async () => (await import('./setup/setup.mjs')).SETUP_USAGE,
   doctor: setupCli,
   claude: setupCli,

@@ -117,6 +117,7 @@ const NOT_A_LABEL = {
   '/exit': 'a command of Claude Code itself, typed in a terminal session',
   'Show a sign-in code': 'the button of the released 0.3.4 blocks; Settings → Phones has Connect a phone since, said as what it was',
   'Waiting for your next message': 'the old name of Home\'s group of sessions that finished their turn (now Finished), said in the released blocks as what it was',
+  'Started by Tia (Auto)': 'the first line of an Auto mission in the released 0.3.4 block; it reads "Started by Tia, by herself" since, said as what it was',
 };
 
 /**

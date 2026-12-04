@@ -20,6 +20,106 @@ that holds the project, says how it stands, opens it, and checks how it came out
    **Ask the chat to fix it** and **Start again**. Ask the chat to fix it puts the command, the reason and those lines
    into the message box. It does not send them. Opening the sheet again does not run the command again.
 
+## What can be previewed
+
+The **Preview** button shows only when the chat has something to preview: its own folder when Hoprig knows how to
+start it, and the repositories of its project under `code/` that can be previewed (one level down, at most 40, never
+a folder that leads out of the project). A running, failed or stopped preview, a kept APK and an app on the emulator
+show it too. The page reads this when the chat opens, after each turn of the chat ends, and when the page gets the
+focus (`GET /api/preview/candidates`).
+
+- One thing to preview: the press opens its sheet and starts it, as before.
+- Several and none chosen yet: the sheet is a list, **What do you want to preview?**, one row per folder:
+  "shop-web · Next.js", how it stands (Not started, Starting…, Live, Stopped, Did not start) and its branch, with
+  **Start** or **Open**. A press chooses it for this chat (`POST /api/preview/pick`), opens its sheet and starts it.
+- With one chosen, Preview opens its sheet at once. Its first line names it, with **All (3)** back to the list.
+- Nothing to preview: the button is hidden. The sheet **This session** (the settings pill under the message box)
+  then ends with **Set up a preview**, which opens the form below for the session's folder.
+
+The last entry of every Preview sheet is **All previews (N)** (below).
+
+## The link: who opens it, and when it is there
+
+The sheet gives no address, **Open** or code before **Ready**. While a preview starts it says each step: "Setting up:
+npm ci", "Getting the address…", the seconds so far while the program starts, then "The site answers here. Waiting
+for the address to answer…".
+
+The service that makes temporary addresses refuses one now and then. The preview then stays in Starting and says "The
+address service is busy. Hoprig tries again in 15 s (1 of 3)."; it tries three more times, waiting 15, 30 and 60 s.
+Only then does it stop, with "The address service stayed busy, so the preview got no address. Try again in a few
+minutes." and **Try again**.
+
+- **A temporary address** (`https://<words>.trycloudflare.com`): anyone who has this link can open it. The sheet says
+  so beside the link: "Anyone who has this link can open it." and "It stops by itself after 2 hours without a
+  visit." The address reaches only the app that is previewed.
+- **On this computer, and on your own domain**: "Only you can open it: Open signs you in. Anyone else sees that it is
+  private." (the sign-in below).
+
+At **Ready**: **Open**, **On my phone**, **Check** and **Stop** (and Show beside the chat, Device and Reload where
+they apply). **On my phone** shows a QR code of the link for your phone's camera; on this computer's own address it
+first makes a temporary one ("Makes a temporary https address. Anyone who has this link can open it.").
+
+The fold **Details** says: this is the dev server, so your changes show by themselves and a page's first visit can
+take some seconds; when it stops by itself; which settings of the app carry its address ("The app gets this address
+as SITE_URL. None of your files is changed.", or "The app is not told its address."); its data; your sign-in hint;
+its branch and commit; the command. It has **Restart**, **Edit how it starts** and, for a database on a server,
+**Make the demo data again**. A line comes by itself when the branch changed under the running preview, when a
+temporary address ended and the site was started again with a new one, and when the app sent the browser to an
+address of this computer (add the setting that holds its address under Edit how it starts).
+
+## Demo data
+
+A start that needs something first asks once, in the sheet and on the card in the chat, and starts only on your press:
+
+- **Set-up**: "Before the first start, Hoprig runs this in code/shop-web:", the commands, **Set up and start**.
+- **Data**: a preview gets a database of its own, never the one the app's files name. "Demo data: the preview gets a
+  database of its own (shop_preview), filled by: npm run db:seed. The app's own database is not touched." With no
+  demo-data script Hoprig knows, the database is empty and **Ask the chat to add demo data** puts a request into the
+  message box (it does not send it). A database that is not on this computer is never used by itself: that preview
+  does not start. An app that names no database: "This app names no database, so there is nothing to set up." An
+  app that reads its data from another service Hoprig does not know is not seen as having a database.
+- **A program already runs in the folder**, not started by Hoprig: **Stop it and start** or **Not now**.
+- **A small computer** (4 processors or fewer, or under 8 GB) while another preview runs: **Stop <other> and start**
+  or **Start both**.
+
+The app's own database is used only when you choose it in the form below, for that folder.
+
+## How it starts (the form)
+
+**Edit how it starts**, and the first start of a folder Hoprig cannot start by itself, open one form:
+
+| field | what it does |
+|---|---|
+| Command | the words that start it; `{port}` where the port goes, and `PORT` in its environment |
+| Tell the app its address as | names of its settings, such as `SITE_URL`: Hoprig sets them for the program it starts; your files stay as they are |
+| Before the start | a command per line; `npm install` runs only while `node_modules` is missing |
+| Health path | Hoprig gives you the link once this path answers |
+| Sign-in hint | shown beside the link, such as a demo account; never a real password |
+| Data | a database of the preview's own (demo data), or the database the app's files name |
+
+**Save and start** keeps it for that folder (`POST /api/preview/recipe`) and starts. **Forget and detect again** drops
+it. A recipe holds `run`, `port`, `addressEnv`, `setup`, `seed`, `health`, `signin`, `locks` and `data`.
+
+## From a chat
+
+When you say in a chat that you want to test, see or try the site, the chat calls Hoprig's tool `preview`. A card
+in the chat asks first, **Start a preview?**: what starts and where, what Hoprig will run, what runs first, the
+address ("It gets a temporary https address. Anyone who has this link can open it.", or "It opens on this computer
+only."), the data, and a tick "Do not ask again for previews of this project". **Start it** or **Not now**. Then a
+card shows the preview as the sheet does: its state, the link with Copy, **Open**, **On my phone** and **Stop**;
+a failed one its reason, its last 12 lines, **Ask the chat to fix it** and **Start again**.
+
+## All previews
+
+**All previews (N)**, the last entry of every Preview sheet, lists every preview of this computer, whatever chat,
+session or project started it, also one whose chat is gone, and one that failed: its name, project and folder, how it
+stands, the link while it is live, when it started and was last visited, and its chat (a press opens it). Each has
+**Open**, **Copy link**, **QR**, **Restart** and **Stop**; with two or more running, **Stop all** asks once. On Home
+one quiet line, "2 previews are running", shows while at least one runs, and opens the same list.
+
+A chat does not keep a preview out of sight: archiving a chat whose preview runs asks "Its preview is still running.
+Stop it too?" (**Stop it**, **Keep it running**); deleting a chat stops its preview and says so.
+
 ## How Hoprig knows how to start a project
 
 Hoprig looks in this order and stops at the first one it finds:
@@ -70,11 +170,15 @@ gateway's and Hoprig's own can never be a preview.
   "Building the app: about N s on this computer" (the last measured start), then "Still building…" with the seconds;
   it waits up to 10 minutes.
 - When it stops by itself you get "It stopped: exit code N." and the last 12 lines of its output (Hoprig keeps 40), without the terminal's prompt and with your home folder written as `~`.
-- Stop ends the terminal and what runs in it, and the port is free within 5 seconds. Archiving the chat that asked ends
-  it too.
-- After Hoprig restarts, a preview whose terminal is still alive (tmux keeps it) shows as running again. With the
+- Stop ends the terminal and what runs in it, and the port is free within 5 seconds. Archiving a chat whose preview runs asks
+  first: **Stop it** ends the preview too, **Keep it running** keeps it running.
+- A preview that did not start ends its program and its link itself, and stays in the list with its reason and
+  **Remove**.
+- After Hoprig restarts, a preview whose terminal is still alive (tmux keeps it) shows as running again, with a new
+  temporary address, and says so: "Hoprig restarted, so this preview has a new temporary address." With the
   built-in terminals the terminal ends with Hoprig, and the preview says "Stopped (Hoprig restarted)".
 - Preview is not built for Windows yet.
+- If the dashboard ends without its normal stop, a preview's link can stay up until the dashboard starts again.
 
 ## The address
 
@@ -118,7 +222,8 @@ door in front of it:
 
 ### Who may open a preview
 
-Only you, signed in to Hoprig.
+On this computer and on your own domain: only you, signed in to Hoprig. A temporary address is the exception: anyone
+who has its link opens the app ("The link: who opens it, and when it is there" above).
 
 1. You press Open. That is a plain link to `/preview/go/<id>` on your dashboard, which needs your sign-in.
 2. The dashboard makes a ticket: random, used once, valid for 60 seconds, for that one preview on that one address.
@@ -381,6 +486,9 @@ The dashboard page may frame only itself, the other loopback name (on this compu
 
 ## Not built yet
 
-Sharing a link, a terminal tab for the output, **Test**, links followed by the Check, Expo's
-web look, the iPhone simulator, and the rest of a device's Check (walking its tabs, crashes and Flutter errors from its
+A private link with a sign-in in front of a temporary address; open paths for another server's calls (webhooks, a
+sign-in provider); a production build as a second choice ("Test what will be deployed"); a second preview of one
+repository in a worktree Hoprig makes; a static folder served by Hoprig, an app in a subfolder, two ports in one
+preview; Expo's and React Native's dev client, an APK for other kinds than Flutter; a terminal tab for the output,
+**Test**, links followed by the Check, the iPhone simulator, and the rest of a device's Check (walking its tabs, crashes and Flutter errors from its
 log, the dark theme).

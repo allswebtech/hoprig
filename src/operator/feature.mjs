@@ -172,7 +172,11 @@ const firstUnder = (root, dir) => {
  * session is moved to another provider and stopped (the server's own functions, passed in by server.mjs). `acts`:
  * the other acts (tests pass stand-ins).
  */
-export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, now = Date.now, cacheMs, timeoutMs = 4000, accounts = null, keepLeftover, gateways = null, asks = asksAdapter(), turn, rooms = null, work = null, lookModel, watches = null } = {}) {
+// What Tia OFF does, said the same on the Operator page and on Work → Team (both buttons do the same: tiaOff below).
+// The rules that cost nothing are "Mend problems by itself" (their own switch, src/operator/rules.mjs ruleOn).
+export const TIA_OFF_SAID = 'Tia is off: her decisions, her team and her rules that use your providers start nothing new. Mends that cost nothing go on (Settings → While you are away). Her chat still answers you.';
+
+export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, now = Date.now, cacheMs, timeoutMs = 4000, accounts = null, keepLeftover, gateways = null, asks = asksAdapter(), turn, rooms = null, work = null, team = null, lookModel, watches = null } = {}) {
   const fail = (status, message, details) => Object.assign(new ctx.HttpError(status, message), details ? { details } : {});
   const looks = () => readJson(path.join(dir(), 'looks.json'), { prev: null, current: null });
   const dismissedFile = () => path.join(dir(), 'dismissed.json');
@@ -486,6 +490,30 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
     }
   };
 
+  /**
+   * "Tia OFF" of the Operator: her master switch off, a look in flight ended, her hold on new starts and her Start
+   * elsewhere ended. Work → Team's Tia OFF calls it too (o.tiaOff), so both buttons mean the same. → the view and `said`.
+   */
+  async function tiaOff() {
+    lk.off(); // a look in flight ends now
+    const r = await rx.off();
+    // "Tia OFF stops her at once": her hold on new starts is hers too, so it goes with her. A hold he set himself stays.
+    // Only her own part goes: when he also holds, his stays until his own time.
+    const by = heldBy(now());
+    const lifted = by === 'tia' || by === 'both';
+    if (lifted) {
+      liftHold('tia', now());
+      line.add({ at: new Date(now()).toISOString(), item: null, kind: 'machine', subject: 'new starts', act: 'lift-hold', ok: true, result: by === 'both' ? 'Tia OFF lifted her hold; yours stays' : 'Tia OFF lifted her hold: sessions and chats start again' });
+    }
+    // "Start new work on <name> until this computer is calm" that his rule set is hers too: it ends with her.
+    const away = readElsewhere(now());
+    if (away && away.by === 'tia') {
+      endElsewhere();
+      line.add({ at: new Date(now()).toISOString(), item: null, kind: 'machine', subject: 'new work', act: 'elsewhere-end', ok: true, result: `Tia OFF ended it: Tia's new work starts here again (it went to ${away.label})` });
+    }
+    return { ...rx.view(), ...r, said: `${TIA_OFF_SAID}${lifted ? (by === 'both' ? ' Her hold on new starts is lifted; yours stays.' : ' Her hold on new starts is lifted.') : ''}` };
+  }
+
   const routes = [
     ['GET', /^\/api\/operator\/attention(?:\?.*)?$/, async (req) => {
       notePort(req);
@@ -559,23 +587,9 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
     ['POST', /^\/api\/operator\/off$/, async (req) => {
       ownerOnly(req, '"Tia OFF"');
       await ctx.readJson(req);
-      lk.off(); // a look in flight ends now
-      const r = await rx.off();
-      // "Tia OFF stops her at once": her hold on new starts is hers too, so it goes with her. A hold he set himself stays.
-      // Only her own part goes: when he also holds, his stays until his own time.
-      const by = heldBy(now());
-      const lifted = by === 'tia' || by === 'both';
-      if (lifted) {
-        liftHold('tia', now());
-        line.add({ at: new Date(now()).toISOString(), item: null, kind: 'machine', subject: 'new starts', act: 'lift-hold', ok: true, result: by === 'both' ? 'Tia OFF lifted her hold; yours stays' : 'Tia OFF lifted her hold: sessions and chats start again' });
-      }
-      // "Start new work on <name> until this computer is calm" that his rule set is hers too: it ends with her.
-      const away = readElsewhere(now());
-      if (away && away.by === 'tia') {
-        endElsewhere();
-        line.add({ at: new Date(now()).toISOString(), item: null, kind: 'machine', subject: 'new work', act: 'elsewhere-end', ok: true, result: `Tia OFF ended it: Tia's new work starts here again (it went to ${away.label})` });
-      }
-      return { ...rx.view(), ...r, ...(lifted ? { said: by === 'both' ? 'Tia is off, and her hold on new starts is lifted; yours stays.' : 'Tia is off, and her hold on new starts is lifted.' } : {}) };
+      // One meaning on every page: her team goes off too (Work → Team's own switch, src/mission/feature.mjs).
+      if (team) await team().off();
+      return tiaOff();
     }],
     ['GET', /^\/api\/operator\/note(?:\?.*)?$/, async (req) => {
       // The server matches the path; the project is the query's (?project=<ref>).
@@ -640,7 +654,7 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
   ];
   // The Start-elsewhere hold's Undo (rooms.mjs): his rule leaves the overload item for the day.
   const elsewhereUndone = () => rx.undoneByHim('elsewhere', itemId('machine', 'load'), 'You ended "Start new work elsewhere" with Undo: the rule leaves it to you for today, or until you tap it.');
-  return { name: 'operator', routes, watches: watching, elsewhereUndone, forget: () => cache.forget(), machine: () => (src.machine ? src.machine() : null), list: async () => publicAttention(await list(), { limit: 20 }), reflex: rx, decide: dc, look: lk, looking: () => lookTick, deciding: () => looking, held: () => heldUntil(now()), close: () => unsubscribe?.() };
+  return { name: 'operator', routes, off: tiaOff, watches: watching, elsewhereUndone, forget: () => cache.forget(), machine: () => (src.machine ? src.machine() : null), list: async () => publicAttention(await list(), { limit: 20 }), reflex: rx, decide: dc, look: lk, looking: () => lookTick, deciding: () => looking, held: () => heldUntil(now()), close: () => unsubscribe?.() };
 }
 
 /** A result in a few words, for the timeline. */

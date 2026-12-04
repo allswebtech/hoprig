@@ -216,8 +216,9 @@ class OpencodeSession {
     return this.chain;
   }
 
-  send({ id, text, images }) {
+  send({ id, text: words, toolText, images }) {
     if (!this.alive) throw fail(409, 'OpenCode is not running in this chat');
+    const text = toolText || words; // the words with Hoprig's note (events.mjs withNotes)
     const files = (images || []).map((im, n) => ({ uri: `data:${im.mime};base64,${im.data}`, name: `picture-${n + 1}` }));
     this.#then(async () => {
       const r = await this.client.req('POST', `/api/session/${enc(this.id)}/prompt`, { text, ...(files.length ? { files } : {}) });

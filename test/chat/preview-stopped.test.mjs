@@ -81,7 +81,7 @@ test('PREVIEW-4: a command he typed that stopped: the reason, its output and Cha
   assert.equal(input.value, 'no-such-program-xyz --port {port}', 'his remembered words, with {port} as he wrote it');
   input.value = 'python3 -m http.server {port}';
   input.listeners.input();
-  btn('Start').listeners.click();
+  btn('Save and start').listeners.click();
   await settle();
   const [start] = posts(calls);
   assert.deepEqual(start.slice(1), ['/api/preview/start', { chat: 'c1', command: ['python3', '-m', 'http.server', '{port}'] }], 'the new words are sent and kept');
@@ -94,14 +94,14 @@ test('PREVIEW-5: How do I start it? keeps Start disabled while the field is empt
   await settle();
   const input = sheet().querySelector('input');
   assert.ok(input, words());
-  assert.equal(btn('Start').disabled, true, 'nothing to start yet');
+  assert.equal(btn('Save and start').disabled, true, 'nothing to start yet');
   input.value = 'npm run dev';
   input.listeners.input();
-  assert.equal(btn('Start').disabled, false);
+  assert.equal(btn('Save and start').disabled, false);
   input.value = '   ';
   input.listeners.input();
-  assert.equal(btn('Start').disabled, true, 'blanks are no command');
-  btn('Start').listeners.click();
+  assert.equal(btn('Save and start').disabled, true, 'blanks are no command');
+  btn('Save and start').listeners.click();
   await settle();
   assert.deepEqual(posts(calls), []);
   closeAll();

@@ -44,6 +44,20 @@
 //   POST /api/preview/emulator/setup/stop { chat }    end a set-up that runs
 //   POST /api/preview/emulator/remove { chat }   take away only what Hoprig set up for the emulator
 //   GET  /api/preview/emulator/shot?chat=<id>    a picture of the emulator's screen (PNG, answered by handle())
+//   GET  /api/preview/candidates?chat=<id>   what this chat can preview (src/preview/candidates.mjs): { show, project,
+//                                            picked, standing, list: [{ id, name, rel, kind, label, mobile, state, branch }] }
+//   POST /api/preview/pick { chat, at }      the candidate this chat previews from now on
+//   POST /api/preview/restart { chat, at? }  stop and start again, on the same address
+//   POST /api/preview/recipe { chat, at?, recipe | null }   his recipe for that folder (recipe.mjs cleanRecipe); null:
+//                                            forget it and detect again
+//   POST /api/preview/phone { chat, at? }    what his phone's QR code opens: { url, until }
+//   POST /api/preview/standing { chat, on: false }  his standing yes for chats starting previews of this project ends
+//   GET  /api/previews                       every preview of this computer, whatever chat started it: { list }
+//   POST /api/previews/stop { at }           stop one of them (at: its id in that list)
+//   POST /api/previews/stop-all {}           stop every one that runs or starts: { stopped }
+//
+// Every route of one chat takes `at`: a candidate id of THAT chat's list (never a path); without it the chat's pick,
+// else its only candidate, else its own folder. Start, stop and the state go through the units (src/preview/unit.mjs).
 //
 // The owner's own page only, for every route: a bearer token of any kind and the assistant's door are refused. The
 // project is the chat's own folder, looked up by the chat's id; no path from the browser is used.
@@ -63,7 +77,10 @@ import { qrRows } from '../server/loginlink.mjs';
 import { disposition } from '../editor/manage.mjs';
 import { look as realLook } from './look.mjs';
 import { DEVICES, chooseDevices } from '../preview/devices.mjs';
-import { idOf } from '../preview/runner.mjs';
+import { gitHead, idOf } from '../preview/runner.mjs';
+import { candidates as realCandidates } from '../preview/candidates.mjs';
+import { cleanRecipe, recipeOf } from '../preview/recipe.mjs';
+import { makeUnits } from '../preview/unit.mjs';
 import { probeDevices } from '../preview/deviceprobe.mjs';
 import { store as previewStore } from '../preview/store.mjs';
 import { frameHeaders, framing } from '../preview/framing.mjs';
@@ -77,6 +94,7 @@ const KEEP = 10; // checks kept per project
 const FILE_RE = /^(?:(phone|tablet|wide)-(light|dark)\.webp|android-screen\.png)$/;
 const DEVICE_PICTURE = 'android-screen.png'; // a device Check's one picture (the device's own PNG)
 const ID_RE = /^[0-9a-f]{22}$/;
+const AT_RE = /^[0-9a-f]{12}$/; // a candidate's id (runner.mjs idOf)
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 const PROBE_MS = 60_000; // the device probe is read again after a minute
 
@@ -165,17 +183,44 @@ export function checkFeature(ctx, o = {}) {
     reload: (dir) => (previewsNow().reload ? previewsNow().reload(dir) : none.reload()),
     close: () => (previewsNow().close ? previewsNow().close() : undefined),
   };
+  // The units (src/preview/unit.mjs): given by the preview feature; a test without one gets units over `previews`.
+  const ownUnits = makeUnits({ adapter: () => previews });
+  const units = () => (typeof o.units === 'function' ? o.units() : o.units) || ownUnits;
+  // An app of the project on the emulator keeps the button shown (candidates.mjs has).
+  const onEmulator = (d) => {
+    const e = emuNow();
+    const st = e && e.emulator && e.emulator.status ? e.emulator.status(idOf(d)) : null;
+    return !!st && (st.state === 'starting' || st.state === 'ready');
+  };
+  const candidatesOf = o.candidates || ((cwd) => realCandidates(cwd, { has: onEmulator }));
   const look = o.look || realLook;
   const root = () => (o.dir ? o.dir() : path.join(stateDir(), 'checks'));
   const now = o.now || Date.now;
   const ownerOnly = (req) => {
     if (bearerOf(req) !== null || (ctx.caller && ctx.caller(req) !== 'page')) throw fail(403, 'Preview is the owner\'s own page only');
   };
-  const folderOf = (id) => {
+  const cwdOf = (id) => {
     if (typeof id !== 'string' || !/^[0-9a-zA-Z_-]{1,80}$/.test(id)) throw fail(400, 'that is not a chat');
     const rec = o.chat && o.chat.recordOf ? o.chat.recordOf(id) : null;
     if (!rec || typeof rec.cwd !== 'string') throw fail(404, 'there is no such chat');
     return fs.realpathSync(rec.cwd);
+  };
+  /** The folder a route of chat `id` is about: `at` (a candidate of that chat's own list), else its pick, else its
+   *  only candidate, else its own folder. A path is never taken from the browser. */
+  const folderOf = (id, at) => {
+    const cwd = cwdOf(id);
+    const c = candidatesOf(cwd);
+    if (at !== undefined && at !== null) {
+      if (typeof at !== 'string' || !AT_RE.test(at)) throw fail(400, 'that is not something to preview');
+      const hit = c.list.find((x) => x.id === at);
+      if (!hit) throw fail(404, 'This chat cannot preview that.', 'not-a-candidate');
+      return hit.dir;
+    }
+    const pick = previewStore.pickOf(id);
+    const picked = pick ? c.list.find((x) => x.id === pick) : null;
+    if (picked) return picked.dir;
+    if (c.list.length === 1) return c.list[0].dir;
+    return cwd;
   };
   const keyOf = (dir) => crypto.createHash('sha256').update(dir).digest('hex').slice(0, 10);
   const readResult = (key, id) => {
@@ -232,13 +277,14 @@ export function checkFeature(ctx, o = {}) {
 
   const addressesNow = () => (typeof o.addresses === 'function' ? o.addresses() : o.addresses) || null;
   const state = (req, dir) => {
-    const s = previews.state(dir);
+    const s = units().view(dir, req.headers && req.headers.host);
     const host = req.headers && req.headers.host;
     const kinds = o.kinds ? o.kinds(host) : kindsFor(host);
     const kind = (o.defaultKind ? o.defaultKind(host) : defaultKind(host)) || null;
     const port = previews.portOf ? previews.portOf(dir) : s.port;
     const ad = addressesNow();
-    if (ad) {
+    // A unit with an address of its own (a quick tunnel, public) says its address itself; the others as before.
+    if (ad && !s.public) {
       // The address follows how he opened Hoprig (src/preview/address.mjs), always through the private proxy. Its entry is
       // made from the PRESS (the state's port, there while it starts): a page opened early gets the waiting page.
       const who = { dir, project: path.basename(dir), s: { ...s, port: s.port ?? port }, host };
@@ -247,7 +293,7 @@ export function checkFeature(ctx, o = {}) {
       const last = lastOf(dir);
       return { project: path.basename(dir), ...s, ...v, kinds: [], checking: running, check: last ? { at: last.at, reached: last.reached, count: last.count, browser: last.browser, seconds: last.seconds ?? null, last: lastLine(last, now()) } : null };
     }
-    const address = s.state === 'running' && port
+    const address = s.public ? s.address || null : s.state === 'running' && port
       ? (o.addressOf ? o.addressOf(dir, s, host) : (LOOPBACK.has(hostName(host)) ? `http://${otherLoopback(host)}:${port}/` : null))
       : null;
     const last = lastOf(dir);
@@ -271,7 +317,11 @@ export function checkFeature(ctx, o = {}) {
     }
     return hit.wait;
   };
-  const chatOf = (req, query, body) => folderOf(body ? body.chat : new URL(req.url, 'http://x').searchParams.get('chat'));
+  const chatOf = (req, query, body) => {
+    if (body) return folderOf(body.chat, body.at);
+    const q = new URL(req.url, 'http://x').searchParams;
+    return folderOf(q.get('chat'), q.has('at') ? q.get('at') : undefined);
+  };
 
   // The device probe, kept a minute per folder (the sheet opens again and again); his pick and the measured starts are
   // read fresh each time.
@@ -366,6 +416,18 @@ export function checkFeature(ctx, o = {}) {
     return { row: d.mobile ? d.rows.find((r) => r.id === 'android') || null : null, facts: (probed.get(dir) || {}).facts || null };
   };
 
+  /** GET /api/preview/candidates: what chat `id` can preview, each with its state. */
+  const candidatesView = (id) => {
+    const c = candidatesOf(cwdOf(id));
+    const pick = previewStore.pickOf(id);
+    return {
+      show: c.show, project: path.basename(c.project), picked: c.list.some((x) => x.id === pick) ? pick : null, standing: !!previewStore.standing(c.project),
+      list: c.list.map((x) => {
+        const v = units().view(x.dir) || {};
+        return { id: x.id, name: x.name, rel: x.rel, kind: x.kind, label: x.label, mobile: x.mobile, state: v.state || 'none', branch: gitHead(x.dir).branch, ...(v.state === 'starting' && Number.isFinite(v.seconds) ? { seconds: v.seconds } : {}) };
+      }),
+    };
+  };
   const routes = [
     ['GET', /^\/api\/preview\/emulator$/, async (req) => {
       ownerOnly(req);
@@ -373,8 +435,8 @@ export function checkFeature(ctx, o = {}) {
     }],
     ['POST', /^\/api\/preview\/emulator\/open$/, async (req) => {
       ownerOnly(req);
-      const b = await body(req, ['chat']);
-      const dir = folderOf(b.chat);
+      const b = await body(req, ['chat', 'at']);
+      const dir = folderOf(b.chat, b.at);
       const { row, facts } = await emulatorRow(dir);
       // This project's own emulator runs or starts already: Open joins it (the row's memory test counts its own use).
       const own = emu().emulator && emu().emulator.status ? emu().emulator.status(idOf(dir)) : null;
@@ -386,22 +448,22 @@ export function checkFeature(ctx, o = {}) {
     }],
     ['POST', /^\/api\/preview\/emulator\/reload$/, async (req) => {
       ownerOnly(req);
-      const b = await body(req, ['chat', 'how']);
-      const dir = folderOf(b.chat);
+      const b = await body(req, ['chat', 'at', 'how']);
+      const dir = folderOf(b.chat, b.at);
       const r = await emu().app.reload(dir, b.how);
       return { ...emuView(dir), reloaded: r.reloaded };
     }],
     ['POST', /^\/api\/preview\/emulator\/stop$/, async (req) => {
       ownerOnly(req);
-      const b = await body(req, ['chat']);
-      const dir = folderOf(b.chat);
+      const b = await body(req, ['chat', 'at']);
+      const dir = folderOf(b.chat, b.at);
       await emu().app.stop(dir);
       return emuView(dir);
     }],
     ['POST', /^\/api\/preview\/emulator\/setup$/, async (req) => {
       ownerOnly(req);
-      const b = await body(req, ['chat', 'seen']);
-      const dir = folderOf(b.chat);
+      const b = await body(req, ['chat', 'at', 'seen']);
+      const dir = folderOf(b.chat, b.at);
       if (b.seen === undefined) {
         const { row } = await emulatorRow(dir);
         if (!row || row.state !== 'setup' || !row.press) throw fail(409, 'There is nothing to set up for the Android emulator here.', 'not-offered');
@@ -414,15 +476,15 @@ export function checkFeature(ctx, o = {}) {
     }],
     ['POST', /^\/api\/preview\/emulator\/setup\/stop$/, async (req) => {
       ownerOnly(req);
-      const b = await body(req, ['chat']);
-      const dir = folderOf(b.chat);
+      const b = await body(req, ['chat', 'at']);
+      const dir = folderOf(b.chat, b.at);
       await emu().setup.cancel();
       return emuView(dir);
     }],
     ['POST', /^\/api\/preview\/emulator\/remove$/, async (req) => {
       ownerOnly(req);
-      const b = await body(req, ['chat']);
-      const dir = folderOf(b.chat);
+      const b = await body(req, ['chat', 'at']);
+      const dir = folderOf(b.chat, b.at);
       await emu().setup.remove();
       probed.delete(dir);
       return emuView(dir);
@@ -444,9 +506,9 @@ export function checkFeature(ctx, o = {}) {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      for (const k of Object.keys(b)) if (k !== 'chat' && k !== 'device') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
+      for (const k of Object.keys(b)) if (k !== 'chat' && k !== 'at' && k !== 'device') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
       if (!DEVICES.includes(b.device)) throw fail(400, 'that is not a device');
-      const dir = folderOf(b.chat);
+      const dir = folderOf(b.chat, b.at);
       const d = await devicesOf(dir);
       const row = d.mobile ? d.rows.find((r) => r.id === b.device) : null;
       if (!row || !row.press) throw fail(409, 'That device cannot open this app on this computer.', 'not-offered');
@@ -457,7 +519,7 @@ export function checkFeature(ctx, o = {}) {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      const dir = folderOf(b.chat);
+      const dir = folderOf(b.chat, b.at);
       const r = await previews.reload(dir);
       // reloaded: 'restart' (the tool said it restarted), 'waiting' (no page of the app had connected: remembered, sent
       // when one connects; state.restart says how it goes), 'failed' (no answer in time), 'again' (the tool ended on it:
@@ -472,8 +534,8 @@ export function checkFeature(ctx, o = {}) {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      for (const k of Object.keys(b)) if (k !== 'chat') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
-      const dir = folderOf(b.chat);
+      for (const k of Object.keys(b)) if (k !== 'chat' && k !== 'at') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
+      const dir = folderOf(b.chat, b.at);
       await apkJobs().start(dir, { chat: b.chat });
       return apkView(req, dir);
     }],
@@ -481,7 +543,7 @@ export function checkFeature(ctx, o = {}) {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      const dir = folderOf(b.chat);
+      const dir = folderOf(b.chat, b.at);
       await apkJobs().stop(dir);
       return apkView(req, dir);
     }],
@@ -489,10 +551,11 @@ export function checkFeature(ctx, o = {}) {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      for (const k of Object.keys(b)) if (k !== 'chat' && k !== 'command') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
-      const dir = folderOf(b.chat);
+      for (const k of Object.keys(b)) if (!['chat', 'at', 'command', 'ok'].includes(k)) throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
+      if (b.ok !== undefined && (!Array.isArray(b.ok) || b.ok.some((x) => !['setup', 'data', 'stray', 'small'].includes(x)))) throw fail(400, 'Say ok as a list of setup, data, stray, small');
+      const dir = folderOf(b.chat, b.at);
       // The chat goes with it: the runner records the preview's terminal for that chat, and archiving the chat ends it.
-      await previews.start(dir, { chat: b.chat, ...(b.command === undefined ? {} : { command: b.command }) });
+      await units().start(dir, { chat: b.chat, ok: b.ok || [], host: req.headers && req.headers.host, ...(b.command === undefined ? {} : { command: b.command }) });
       return state(req, dir);
     }],
     ['POST', /^\/api\/preview\/address$/, async (req) => {
@@ -500,7 +563,7 @@ export function checkFeature(ctx, o = {}) {
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
       if (!['setup-domain', 'random', 'install-tunnel', 'local'].includes(b.action)) throw fail(400, 'that is not something this takes');
-      const dir = folderOf(b.chat);
+      const dir = folderOf(b.chat, b.at);
       const ad = addressesNow();
       if (!ad) throw fail(501, 'Preview addresses are not available here');
       const host = req.headers && req.headers.host;
@@ -513,15 +576,81 @@ export function checkFeature(ctx, o = {}) {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      const dir = folderOf(b.chat);
-      await previews.stop(dir);
+      const dir = folderOf(b.chat, b.at);
+      await units().stop(dir);
       return state(req, dir);
+    }],
+    ['GET', /^\/api\/preview\/candidates$/, async (req) => {
+      ownerOnly(req);
+      return candidatesView(new URL(req.url, 'http://x').searchParams.get('chat'));
+    }],
+    ['POST', /^\/api\/preview\/pick$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat', 'at']);
+      if (b.at === undefined) throw fail(400, 'say which one (at)');
+      const dir = folderOf(b.chat, b.at);
+      previewStore.setPickOf(b.chat, idOf(dir));
+      return candidatesView(b.chat);
+    }],
+    ['POST', /^\/api\/preview\/restart$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat', 'at']);
+      const dir = folderOf(b.chat, b.at);
+      await units().restart(dir, { chat: b.chat });
+      return state(req, dir);
+    }],
+    ['POST', /^\/api\/preview\/recipe$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat', 'at', 'recipe']);
+      const dir = folderOf(b.chat, b.at);
+      if (b.recipe === undefined) throw fail(400, 'say the recipe, or null to detect again');
+      if (b.recipe === null) previewStore.setRecipe(dir, null);
+      else {
+        const c = cleanRecipe(b.recipe);
+        if (c.error) throw fail(400, c.error);
+        previewStore.setRecipe(dir, c.recipe);
+      }
+      return { recipe: recipeOf(dir) };
+    }],
+    ['POST', /^\/api\/preview\/phone$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat', 'at']);
+      const p = await units().phone(folderOf(b.chat, b.at), req.headers && req.headers.host);
+      // The rows of its QR code, for an address a phone can reach (https); none for one of this computer.
+      return { ...p, qr: p && /^https:\/\//.test(String(p.url)) ? qrRows(p.url) : null };
+    }],
+    ['POST', /^\/api\/preview\/standing$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['chat', 'on']);
+      if (b.on !== false) throw fail(400, 'a standing yes is given on a card in the chat; here it only ends (on: false)');
+      const c = candidatesOf(cwdOf(b.chat));
+      previewStore.setStanding(c.project, false);
+      return candidatesView(b.chat);
+    }],
+    ['GET', /^\/api\/previews$/, async (req) => {
+      ownerOnly(req);
+      return { list: units().list() };
+    }],
+    ['POST', /^\/api\/previews\/stop$/, async (req) => {
+      ownerOnly(req);
+      const b = await body(req, ['at']);
+      if (typeof b.at !== 'string' || !AT_RE.test(b.at)) throw fail(400, 'say which one (at)');
+      const u = units().list().find((x) => x.id === b.at);
+      if (!u) throw fail(404, 'There is no such preview.', 'no-preview');
+      await units().stop(u.dir);
+      return { list: units().list() };
+    }],
+    ['POST', /^\/api\/previews\/stop-all$/, async (req) => {
+      ownerOnly(req);
+      await body(req, []);
+      const r = await units().stopAll();
+      return { stopped: r.stopped, list: units().list() };
     }],
     ['POST', /^\/api\/preview\/check$/, async (req) => {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      const dir = folderOf(b.chat);
+      const dir = folderOf(b.chat, b.at);
       return oneAtATime(async () => {
         const port = previews.portOf ? previews.portOf(dir) : null;
         const key = keyOf(dir);

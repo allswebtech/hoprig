@@ -8,6 +8,9 @@
 // sessions, to continue one), Select to delete (several at once), Trash (Put back), Reset to defaults and View all
 // (Home, which lists them all). A row's own menu (its ⋯ button on hover or focus, always on a touch screen; a
 // right-click; the right arrow): Pin, Open in new window, Archive, Delete. Remembered in this browser (sidegroups.js).
+// Search at the top of the list (a search sign on a phone opens it): what is typed keeps the sessions whose name holds
+// it (no request); a pause or Enter asks the computer for the conversations whose words hold it (GET
+// /api/chats/search, src/chat/search.mjs), each hit with its chat, project, time and one line, the words marked.
 // A row's state and time are in its title. Over the chat (below SIDE_MIN_PX) the list has a head: Home and a close
 // button. Archive asks nothing (a toast with Undo), only for a session that is working. Below SIDE_MIN_PX the list is not beside the chat: the head's list button opens it over the chat (overlay()). It reads the dashboard's store (store.js), the same list Home draws.
 import { icon } from '../icons.js';
@@ -20,7 +23,9 @@ import { sessionHref } from '../sessionitem.js';
 import { oneCardPerKey } from '../onecard.js';
 import { asSheet } from './menu.js';
 import { DATE_GROUPS, dateGroupOf, foldKey, getFolds, isOpen, livePins, pinKey, resetFolds, setFold, setPin } from './sidegroups.js';
+import { closePreviews } from './previewlist.js';
 
+const FIND_PAUSE_MS = 500; // a pause in typing this long asks for the words of the conversations
 export const SIDE_MIN_PX = 900; // the width from which the list shows (sidebar.css says the same)
 /** The screen is wide enough for the list (asked each time). */
 export const sideFits = () => typeof matchMedia !== 'undefined' && matchMedia(`(min-width: ${SIDE_MIN_PX}px)`).matches;
@@ -51,6 +56,9 @@ export const folderOf = (s) => {
  */
 export async function archiveSession({ chatId, title = '', working = false, cwd = '', refresh = null, gone = null }) {
   if (working && !(await confirmSheet({ title: 'Archive this session?', text: 'It is working: archiving stops it. The conversation is kept.', ok: 'Archive anyway' }))) return false;
+  // Its preview runs: stop it too, or keep it running (it stays under All previews); closing the question keeps the chat.
+  const previews = await closePreviews(chatId);
+  if (!previews) return false;
   // A session on a branch of its own (its folder is under .claude/worktrees/) with changes not committed: they stay in that
   // folder, but the owner is told first.
   if (/[\\/]\.claude[\\/]worktrees[\\/]/.test(String(cwd))) {
@@ -59,7 +67,7 @@ export async function archiveSession({ chatId, title = '', working = false, cwd 
   }
   let r;
   try {
-    r = await api(`/api/chats/${chatId}/close`, {});
+    r = await api(`/api/chats/${chatId}/close`, previews === 'keep' ? { keepPreviews: true } : {});
   } catch (e) {
     toast(failText(e), { from: e, kind: 'error' });
     return false;
@@ -209,6 +217,64 @@ export function createSidebar(o) {
     const stop = rows.find((r) => r.classList.contains('current')) || rows[0];
     for (const r of rows) r.setAttribute('tabindex', r === stop ? '0' : '-1');
   }
+  // ---------- search ----------
+  const findBox = h('input.field.chat-side-find', { type: 'search', placeholder: 'Search sessions', 'aria-label': 'Search sessions: names as you type, then the words of the conversations', autocomplete: 'off', spellcheck: 'false',
+    oninput: () => typed(), onkeydown: (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        findWords(true);
+      } else if (e.key === 'Escape' && (findBox.value || el.classList.contains('chat-side-finding'))) {
+        e.preventDefault();
+        e.stopPropagation(); // the list over the chat stays open: Esc empties the field first
+        findBox.value = '';
+        el.classList.remove('chat-side-finding');
+        typed();
+        findBtn.focus();
+      }
+    } });
+  const findBtn = h('button.btn.icon.ghost.chat-side-findbtn', { type: 'button', title: 'Search sessions', 'aria-label': 'Search sessions', onclick: () => {
+    el.classList.add('chat-side-finding');
+    findBox.focus();
+  } }, icon('search', { size: 16 }));
+  const found = h('section.chat-side-found.hidden', { 'aria-label': 'Found in the conversations', 'aria-live': 'polite' });
+  const findWord = () => String(findBox.value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  let findTimer = null;
+  let asked = 0; // the newest search asked: an older answer that comes late is not drawn
+  let searched = '';
+  function typed() {
+    paint();
+    clearTimeout(findTimer);
+    const q = findWord();
+    if (q.length < 2) {
+      asked++;
+      searched = '';
+      found.classList.add('hidden');
+      return fill(found);
+    }
+    findTimer = setTimeout(() => findWords(), FIND_PAUSE_MS);
+  }
+  async function findWords(now = false) {
+    clearTimeout(findTimer);
+    const q = findWord();
+    if (q.length < 2 || (!now && q === searched)) return;
+    searched = q;
+    const mine = ++asked;
+    found.classList.remove('hidden');
+    fill(found, h('p.chat-side-empty', 'Searching the conversations…'));
+    let r;
+    try {
+      r = await api(`/api/chats/search?q=${encodeURIComponent(q)}`);
+    } catch (e) {
+      if (mine === asked) fill(found, h('p.chat-side-empty', failText(e)));
+      return;
+    }
+    if (mine !== asked) return;
+    fill(found, h('h2.chat-side-ghead', h('span.chat-side-glabel', 'In the conversations')),
+      r.hits.length ? h('ul', r.hits.map((x) => h('li', h('a.chat-side-hit', { href: link(`#/chat/${x.chat}${x.messageId ? `?at=${encodeURIComponent(x.messageId)}` : ''}`) },
+        h('span.chat-side-hit-head', h('span.chat-side-name', x.title), h('span.chat-side-folder', [x.project, ago(x.at)].filter(Boolean).join(' · '))),
+        h('span.chat-side-hit-line', x.who === 'you' ? h('span.chat-side-hit-who', 'You: ') : null, x.line.before, h('mark', x.line.match), x.line.after))))) : h('p.chat-side-empty', 'No conversation holds these words.'),
+      r.cut ? h('p.chat-side-empty', `These are the newest ${r.hits.length} chats that hold the words. Add a word to find fewer.`) : null);
+  }
   const sortBtn = h('button.btn.icon.ghost.chat-side-sort', { type: 'button', title: 'Group and sort', 'aria-label': 'Group and sort', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => sortMenu() }, icon('sort', { size: 15 }));
   const el = h('aside.chat-side', { 'aria-label': 'Session list' },
     // Over the chat only (sidebar.css): the way Home and the way out, as the Claude apps' drawer has them.
@@ -216,7 +282,8 @@ export function createSidebar(o) {
       h('a.btn.ghost.chat-side-home', { href: link('#/'), onclick: () => overlay(false) }, icon('home', { size: 18 }), h('span', 'Home')),
       h('button.btn.icon.ghost.chat-side-close', { type: 'button', title: 'Close the list', 'aria-label': 'Close the list', onclick: () => overlay(false) }, icon('x', { size: 18 }))),
     h('div.chat-side-top', h('button.btn.secondary.chat-side-new', { type: 'button', onclick: () => o.newSession() }, icon('plus', { size: 16 }), h('span', 'New'))),
-    h('div.chat-side-head', h('span', 'Sessions'), sortBtn),
+    h('div.chat-side-findrow', findBox), found,
+    h('div.chat-side-head', h('span', 'Sessions'), findBtn, sortBtn),
     list);
 
   // The list's menu, as the desktop app's: Group by and Sort by with the choice now muted at their right, each opening
@@ -348,8 +415,12 @@ export function createSidebar(o) {
   let arrived = false; // the group of the session open now was opened once, when the page came
   // The groups as drawn (foldGroups): the next and previous session keys walk the same.
   function drawn() {
-    const machines = o.store.all || [];
-    const groups = sideGroups(machines, { group, sort, multi: !!o.store.multi, pins: livePins(machines) });
+    const all = o.store.all || [];
+    const q = findWord();
+    // A word in the search field: only the sessions whose name holds it, every group open.
+    const machines = q ? all.map((m) => ({ ...m, sessions: (m.sessions || []).filter((s) => nameOf(s).toLowerCase().includes(q)) })) : all;
+    const groups = sideGroups(machines, { group, sort, multi: !!o.store.multi, pins: livePins(all) });
+    if (q) return groups.map((g) => ({ ...g, fold: foldKey(group, g), open: true, shown: g.sessions }));
     // Coming to a session in a folded group opens that group: the open session is never hidden.
     if (!arrived && o.current) {
       const home = groups.find((g) => g.label && g.sessions.some((s) => isCurrent(s, o.current)));
@@ -370,13 +441,13 @@ export function createSidebar(o) {
     const multi = !!o.store.multi;
     const groups = drawn();
     // Drawn again only when something it shows changed (the store asks every few seconds); the times are kept fresh.
-    const key = JSON.stringify([group, sort, multi, groups.map((g) => [g.key, g.label, g.sub, g.open, g.needs, g.shown.map((s) => [s.machine, s.name, nameOf(s), folderOf(s), stateOf(s).key, s.chatId])])]);
+    const key = JSON.stringify([findWord(), group, sort, multi, groups.map((g) => [g.key, g.label, g.sub, g.open, g.needs, g.shown.map((s) => [s.machine, s.name, nameOf(s), folderOf(s), stateOf(s).key, s.chatId])])]);
     if (key === last) {
       for (const a of list.querySelectorAll('a[data-at]')) a.title = rowTitle(a.dataset.head, a.dataset.at, a.dataset.tail);
       return;
     }
     last = key;
-    if (!groups.length) return fill(list, h('p.chat-side-empty', 'No sessions yet.'));
+    if (!groups.length) return fill(list, h('p.chat-side-empty', findWord() ? 'No session has these words in its name.' : 'No sessions yet.'));
     fill(list, groups.map((g) => h(`section.chat-side-group${g.label ? '' : '.bare'}`, { 'aria-label': g.label || 'Sessions' },
       // A heading is a button that folds its group (None's one group has none). A folded group says how many of its
       // sessions need the owner; a Folder group always does.

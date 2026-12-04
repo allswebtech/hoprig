@@ -7,6 +7,7 @@ import { getStartedArea } from './getstarted.js';
 import { closable, openCloseSheet } from './closesheet.js';
 import { foldLine, foldsAway, readyLast, splitWaiting } from './homefold.js';
 import { fieldLines } from './field.js';
+import { paintMemory } from './memoryline.js';
 import { icon } from './icons.js';
 import { MACHINE_STATE, WINDOW, api, ago, answeredNow, btn, costWords, fill, h, insecure, isPaid, link, nearLimit, needsYouFirst, prefs, stateOf, until, waysOn } from './lib.js';
 import { isStarting } from './newsession.js';
@@ -16,6 +17,7 @@ import { longStart, sessionCard } from './sessionitem.js';
 import { connectionBanner, emptyState, frame, groupHead } from './shell.js';
 import { pageNotify, store } from './store.js';
 import { weekArea } from './workweek.js';
+import { homeLine } from './chat/previewlist.js';
 
 // Where Home's note about bypass leads: New sessions, opened at the switch itself (showpart.js).
 export const BYPASS_SWITCH = '#/settings/new-sessions?show=bypass';
@@ -130,6 +132,7 @@ export function viewHome() {
   const bypassNote = h('div');
   const filters = h('div');
   const accountsRow = h('div');
+  const memoryRow = h('div'); // memory short, or a program the computer ended for lack of it (memoryline.js)
   const list = h('div.home-groups', skeleton());
   // "Get started" (getstarted.js): above everything while a step is missing.
   let noSessions = false;
@@ -150,7 +153,7 @@ export function viewHome() {
     primaryInHead: true,
     body: [
       insecure() ? h('div.banner.muted', icon('lock', { size: 18 }), h('span', 'Not encrypted. Use only on a network you trust, or put it behind HTTPS.')) : null,
-      top, bypassNote, fixed ? null : fieldLines(), gs.el, filters, accountsRow, fixed ? null : weekArea(), list,
+      top, bypassNote, fixed ? null : fieldLines(), gs.el, filters, accountsRow, memoryRow, fixed ? null : homeLine(), fixed ? null : weekArea(), list,
     ],
   });
   // Said once: the update kept "Allow bypass permissions mode" on, because this dashboard used bypass (src/bypassgate.mjs).
@@ -204,6 +207,7 @@ export function viewHome() {
     }
     const multi = store.multi;
     if (!fixed && (!multi || !all.some((m) => keyOf(m.machine) === only))) only = 'all';
+    paintMemory(memoryRow, all.filter((m) => m.status === 'online' && (only === 'all' || keyOf(m.machine) === only)), multi); // before the key: memory is not in it
     // An answer sent a moment ago is part of what a card shows (lib.js answeredNow): its buttons come back when it ends.
     // A session that has just waited 6 hours moves into the fold, with nothing else of it changed (homefold.js).
     const key = JSON.stringify([only, all.map((m) => [m.machine, m.machineLabel, m.status, m.error, m.sessions, m.profiles, m.sessions.map((s) => foldsAway(s)), m.sessions.map((s) => answeredNow(s))])]);

@@ -16,10 +16,11 @@ import path from 'node:path';
 import { runsDir as sessionRunsDir } from '../paths.mjs';
 import { readSettings } from '../automation/settings.mjs';
 import { basisOf, clockText, etaOf, runKind } from './estimate.mjs';
+import { kindName, kindOf, startedByOf } from './kinds.mjs';
 import { projectsIn } from '../workspace/layout.mjs';
 import { folderChoices, projectsByName } from './folders.mjs';
 import { cutter, endedWorkflows, finishedWorkflows, transcriptTokens, workflowsOf } from './pulsefiles.mjs';
-import { RUN_FILE_RE, readRun, runsDir, tokensOf, writerId } from './runs.mjs';
+import { RUN_FILE_RE, endsByItself, readRun, runsDir, tokensOf, writerId } from './runs.mjs';
 import { partsOf } from '../models/parts.mjs';
 import { projectDir } from '../sessions.mjs';
 import { listMissions } from '../mission/file.mjs';
@@ -241,7 +242,7 @@ export async function workUnits({ place = null, cfg = {}, alive, since = -Infini
       units.push({
         id: `run:${r.id}`, type: 'run', title: r.title, project: r.project, kind, state: r.state, startedAt: r.startedAt, endedAt: r.endedAt,
         reason: r.state === 'done' || !r.reason ? null : asksOf(r) ? `A step needed your OK (${asksOf(r)}); allow such steps on its schedule` : reasonOf(r.reason), tokens: tokensOf(r.used), steps: null, lastAt: r.endedAt || r.startedAt,
-        waitsSince: null, item: r.item, run: r.id, schedule: r.schedule || null, scheduleLabel: r.schedule ? labels.get(r.schedule) || null : null, by: r.by,
+        waitsSince: null, item: r.item, run: r.id, schedule: r.schedule || null, scheduleLabel: r.schedule ? labels.get(r.schedule) || null : null, by: r.by, model: typeof r.model === 'string' && r.model ? r.model : null, alone: endsByItself(r),
         asks: asksOf(r), // a schedule's run stopped at a step that needed an OK: the tools (WORKREST-4), else null
         mine: me !== null && r.writer === me, // only the dashboard that ran it tells of it (tell.mjs)
       });
@@ -332,7 +333,7 @@ function workflowUnit(w, conv, project) {
   return {
     id: `workflow:${conv}:${w.id}`, type: 'workflow', title: w.name, project, kind: `workflow:${w.name}`, state: w.state, startedAt: iso(w.startedMs),
     endedAt: w.state === 'running' ? null : iso(w.endedMs), reason: null, tokens: w.tokens, steps: w.steps, lastAt: iso(w.lastAt), waitsSince: null, item: null,
-    run: null, schedule: null, scheduleLabel: null, mine: true,
+    run: null, schedule: null, scheduleLabel: null, model: null, mine: true,
   };
 }
 
@@ -369,7 +370,7 @@ async function sessionUnit(r, { key, conv, project, state, item = null, run = nu
   return {
     id: `session:${key}`, type: 'session', title: `A session in ${project}`, project, kind: `session:${project}`, state, startedAt: iso(r.startedAt), endedAt: null,
     reason: null, tokens, steps: null, lastAt: iso(r.statusAt),
-    waitsSince: state === 'waiting' ? iso(Number.isFinite(r.askAt) ? r.askAt : r.statusAt) : null, item, run, schedule: null, scheduleLabel: null, mine: true,
+    waitsSince: state === 'waiting' ? iso(Number.isFinite(r.askAt) ? r.askAt : r.statusAt) : null, item, run, schedule: null, scheduleLabel: null, model: null, mine: true,
   };
 }
 
@@ -412,7 +413,8 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
   const done = [];
   const failed = [];
   for (const u of units) {
-    const base = { ...u, tokensText: u.tokens === null ? 'not reported' : `${NUMBER.format(u.tokens)} tokens` };
+    // What does the work (src/work/kinds.mjs: rule, job, agent), who started it, and its model (null: not named).
+    const base = { ...u, does: kindOf({ unit: u }), startedBy: startedByOf(u), model: u.model || null, stop: stopOf(u), tokensText: u.tokens === null ? 'not reported' : `${NUMBER.format(u.tokens)} tokens` };
     if (u.state === 'running') {
       const basis = basisOf(u.kind, finished);
       const eta = etaOf(basis, msOf(u.startedAt), now, tz);
@@ -436,6 +438,18 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
   // `stopped`: of the failed ones, those that were stopped (the time limit, a step that needed an OK), said apart in the line.
   const counts = { running: running.length, waiting: waiting.length, done: done.length, failed: failed.length, stopped: failed.filter((u) => u.state === 'stopped').length };
   return { at: new Date(now).toISOString(), atText: clockText(now, tz), since: new Date(since).toISOString(), running, waiting, done, failed, counts, line: lineOf(counts) };
+}
+
+/**
+ * How a unit is stopped: 'run' (POST /api/work/alone/stop: a run that ends by itself, of this dashboard), 'elsewhere'
+ * (such a run another dashboard started: stopped there), 'mission' (Stop this mission on its card), 'open' (in its chat
+ * or terminal: a session, a workflow, a Do it run).
+ */
+function stopOf(u) {
+  if (u.type !== 'run') return 'open';
+  if (u.by === 'mission') return 'mission';
+  if (u.alone) return u.mine ? 'run' : 'elsewhere';
+  return 'open';
 }
 
 /** The one line: "2 running · 1 waits for you · 12 done · 1 failed" (what is zero is left out; nothing: "Nothing runs"). */
@@ -469,11 +483,12 @@ export function sinceText(ms, now, tz = '') {
 /** A unit's title with its project, unless the title already names it ("A session in shop"). */
 const titleOf = (u) => (u.type === 'session' ? u.title : `${u.title} (${u.project})`);
 
-/** One running unit in words: "Cart fix (shop): since 22:10, about 1 h to 2 h, from 3 like it: done by about 23:40 to 00:10". */
+/** One running unit in words: "Cart fix (shop): since 22:10, about 1 h to 2 h, from 3 like it: done by about 23:40 to 00:10 (AI automation · you (Do it) · opus)". */
 export function runningText(u) {
   const steps = u.steps && u.steps.agents ? `, step ${u.steps.phase || 1} of ${u.steps.phases || 1}, ${u.steps.done} of ${u.steps.agents} agents done` : '';
   const est = u.basis.count < 2 ? u.basis.text : u.eta.past ? u.eta.text : `${u.basis.text}: ${u.eta.text}`;
-  return `${titleOf(u)}: ${u.sinceText || 'running'}${steps}; ${est}`;
+  const who = [kindName(u.does), u.startedBy, u.model].filter(Boolean).join(' · ');
+  return `${titleOf(u)}: ${u.sinceText || 'running'}${steps}; ${est}${who ? ` (${who})` : ''}`;
 }
 
 /** The whole progress as lines of text (the command, Tia's tool): what runs, waits, finished and failed. */

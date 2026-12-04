@@ -21,6 +21,8 @@
 //   GET  /api/chats/<id>/pr                       the branch's pull request and its checks (gh): the rail's PR line; POST .../pr/merge (confirm: true) merges when ready
 //   GET  /api/chats/<id>/tasks/<task>/output      a background task opened: a shell's last 2000 lines, an agent's report
 //   GET  /api/chats/<id>/diff?path=               one changed file's diff (git): the App's diff pane
+//   POST /api/chats/<id>/undone                   { path }   the person put that file back from the diff pane: a quiet line
+//                                                 in the chat, and a note to the coding tool with the next message
 //   POST /api/chats/<id>/shell                    { command }   "!" in the box: the owner's shell command, run in the
 //                                                 folder (bang.mjs) → { code, output, cut, timedOut, stopped, ms }
 //   GET  /api/chats/<id>/shell                    the one that runs now: { running, command, output (its end), ms }
@@ -35,7 +37,7 @@ import { chatSwitch } from './handsoff.mjs';
 import { handsOffOffered } from '../handsoff.mjs';
 import { within } from '../server/folders.mjs';
 import { bangCommand, runBang } from './bang.mjs';
-import { fileDiff, folderChanges } from './changes.mjs';
+import { changedPath, fileDiff, folderChanges } from './changes.mjs';
 import { mergeWhenReady, prState } from './pr.mjs';
 import { taskOutput } from './tasks.mjs';
 import { LEAD_ONLY_CLAUDE, leadPlan } from '../models/lead.mjs';
@@ -438,6 +440,14 @@ export function liveRoutes(ctx, { chatOr404, toolStillOn = () => {}, save, remem
       const run = shells.get(c.id);
       if (run) run.stop();
       return { stopped: !!run };
+    }],
+    ['POST', new RegExp(`^/api/chats/${ID}/undone$`), async (req, m) => {
+      const c = chatOr404(m[1]);
+      const b = await ctx.readJson(req);
+      const rel = changedPath(b.path);
+      if (!rel) throw bad('name a file of the folder, as the diff pane lists it');
+      c.undone(rel);
+      return { ok: true };
     }],
     ['GET', new RegExp(`^/api/chats/${ID}/diff$`), async (req, m, q) => {
       const c = chatOr404(m[1]);

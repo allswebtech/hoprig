@@ -2,7 +2,9 @@
 // who does it, one row of the list, the sheet that adds or changes an item, and the item's actions (done, open
 // again, drop, remove). Every change goes to /api/work/…, which checks it; the page only shows what it answered.
 import { icon } from './icons.js';
-import { api, btn, chooseSheet, confirmSheet, fill, h, openSheet, toast, wayLink } from './lib.js';
+import { api, btn, chooseSheet, confirmSheet, fill, h, openSheet, servesTool, toast, wayLink } from './lib.js';
+import { modelPicker } from './modelpicker.js';
+import { store } from './store.js';
 import { accept, doItSheet, openable, runsSheet, sendBack, sessionLink } from './workdo.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -288,7 +290,8 @@ export function itemSheet(it, ctx) {
     note: it ? it.note : '',
     status: it ? it.status : 'open',
     // A repeat (src/work/repeat.mjs) and "run by AI at" (work.at), as the server keeps them.
-    repeat: it && it.repeat ? { kind: it.repeat.kind, days: it.repeat.days || [1], day: it.repeat.day || 1 } : null,
+    // ctx.repeat: a new task that comes back (the Automation card of What should do the work?): Repeats is on, every day.
+    repeat: it && it.repeat ? { kind: it.repeat.kind, days: it.repeat.days || [1], day: it.repeat.day || 1 } : !it && ctx.repeat ? { kind: 'daily', days: [new Date().getDay()], day: new Date().getDate() } : null,
     runAt: it && it.work && it.work.at ? { ...it.work.at } : null,
   };
   const keptRepeat = it && it.repeat ? JSON.stringify({ kind: it.repeat.kind, ...(it.repeat.days ? { days: it.repeat.days } : {}), ...(it.repeat.day ? { day: it.repeat.day } : {}) }) : 'null';
@@ -333,6 +336,17 @@ export function itemSheet(it, ctx) {
     // Run by AI at a time: a run that ends by itself, on the computer chosen.
     const runBox = h('div.wk-runbox');
     let shownComputers = [];
+    let efforts = ['low', 'medium', 'high', 'xhigh', 'max']; // the computer's own list once /api/settings answers
+    // The providers that serve Claude Code here; left at Default the run takes the project's default provider (alone.mjs).
+    const providers = () => {
+      const list = ((store.data && store.data.profiles) || []).filter((x) => servesTool(x, 'claude')).map((x) => [x.name, x.virtual ? 'Auto mode (the next provider at a limit)' : x.label]);
+      const a = v.runAt;
+      return a && a.provider && !list.some(([n]) => n === a.provider) ? [...list, [a.provider, a.provider]] : list;
+    };
+    const keep = (a, k, x) => {
+      if (x) a[k] = x;
+      else delete a[k];
+    };
     const paintRun = (computers) => {
       shownComputers = computers;
       const a = v.runAt;
@@ -346,6 +360,16 @@ export function itemSheet(it, ctx) {
           h('label.fieldrow', h('span.field-label', 'On the computer'), h('select.field', { onchange: (e) => (a.computer = e.target.value || null) },
             h('option', { value: '', selected: !a.computer }, 'Choose the computer'),
             computers.map((c) => h('option', { value: c.id, selected: c.id === a.computer }, c.here ? `${c.label} (this computer)` : c.label))))) : null,
+        a ? h('div.wk-trio',
+          h('label.fieldrow', h('span.field-label', 'Provider'), h('select.field', { 'data-key': 'provider', 'aria-label': 'Provider', onchange: (e) => {
+            keep(a, 'provider', e.target.value);
+            delete a.model; // another provider has its own models
+            paintRun(shownComputers);
+          } }, [['', "The project's default"], ...providers()].map(([n, t]) => h('option', { value: n, selected: n === (a.provider || '') }, t)))),
+          modelPicker({ provider: a.provider || null, tool: 'claude', value: a.model || '', key: 'model', emptyLabel: 'Default', quiet: true, onchange: (x) => keep(a, 'model', x) }),
+          h('label.fieldrow', h('span.field-label', 'Effort'), h('select.field', { 'data-key': 'effort', 'aria-label': 'Effort', onchange: (e) => keep(a, 'effort', e.target.value) },
+            [['', 'Default'], ...efforts.map((x) => [x, x])].map(([x, t]) => h('option', { value: x, selected: x === (a.effort || '') }, t))))) : null,
+        a ? h('p.hint', "Left at Default, the run uses the provider's own default model and effort. For a job that repeats, a smaller model costs less every run.") : null,
         a ? h('label.fieldrow.wk-inline', h('span.field-label', 'Time limit (minutes)'), h('input.field.au-num', { type: 'number', min: 1, max: 240, value: a.minutes || 30, oninput: (e) => (a.minutes = Number(e.target.value)) })) : null,
         a && !v.project ? h('p.wk-waits', icon('alert', { size: 14 }), h('span', 'Choose the project it runs in (above): it runs nowhere until then.')) : null,
         a ? h('p.hint', 'It works in a separate copy of its project, ends by itself at the time limit, and its result waits for your review. Without a computer it runs nowhere.') : null);
@@ -353,6 +377,11 @@ export function itemSheet(it, ctx) {
     paintRun([]);
     paintWho();
     api('/api/work/computers').then((r) => paintRun(r.computers || []), () => {});
+    api('/api/settings').then((r) => {
+      const list = r && r.sessionChoices && r.sessionChoices.efforts;
+      if (Array.isArray(list) && list.length) efforts = list;
+      if (v.runAt) paintRun(shownComputers);
+    }, () => {});
     const note = h('textarea.field', { rows: 3, maxlength: 2000, value: v.note, placeholder: 'Anything that helps: a link, a name, the next step', oninput: (e) => (v.note = e.target.value) });
     const submit = async (e) => {
       e.preventDefault();
@@ -361,7 +390,8 @@ export function itemSheet(it, ctx) {
       const r = v.repeat;
       const repeat = r ? (r.kind === 'weekly' ? { kind: 'weekly', days: r.days } : r.kind === 'monthly' ? { kind: 'monthly', day: r.day } : { kind: 'daily' }) : null;
       if (JSON.stringify(repeat) !== keptRepeat) body.repeat = repeat;
-      const runAt = v.runAt ? { time: v.runAt.time, computer: v.runAt.computer || null, ...(v.runAt.minutes ? { minutes: v.runAt.minutes } : {}), ...(v.runAt.provider ? { provider: v.runAt.provider } : {}) } : null;
+      const ra = v.runAt;
+      const runAt = ra ? { time: ra.time, computer: ra.computer || null, ...Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell'].filter((k) => ra[k]).map((k) => [k, ra[k]])) } : null;
       if (JSON.stringify(runAt) !== keptRunAt) body.runAt = runAt;
       if (it) {
         if (v.status !== it.status) body.status = v.status;

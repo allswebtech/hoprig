@@ -11,7 +11,7 @@ test.after(() => box.cleanup());
 const { saveConfig, loadConfig } = await import('../../src/config.mjs');
 const { operatorFeature } = await import('../../src/operator/feature.mjs');
 
-test('with "Tia acts by herself" off, the line names the switch by the page\'s own label', () => {
+test('with "Tia acts on what stopped" off, the line names the switch by the page\'s own label', () => {
   saveConfig({ assistant: { enabled: true }, operator: { acts: false, rules: {} } });
   const ctx = { HttpError: Error, caller: () => 'page', readJson: async (req) => req.body ?? {}, config: () => loadConfig(), saveConfig, state: async () => ({}), onTick: () => () => {} };
   const f = operatorFeature(ctx, {
@@ -25,11 +25,11 @@ test('with "Tia acts by herself" off, the line names the switch by the page\'s o
   try {
     const v = f.reflex.view();
     assert.equal(v.acts, false);
-    assert.equal(v.said, '"Tia acts by herself" is off: she follows none of the Operator\'s rules on her own and decides nothing by herself. Work you ask of her is not affected.');
+    assert.equal(v.said, '"Tia acts on what stopped" is off: she follows none of the Operator\'s rules on her own and decides nothing by herself. Work you ask of her is not affected.');
     // The page's switch carries that very label.
     const page = fs.readFileSync(new URL('../../web/operator-tia.js', import.meta.url), 'utf8');
     const label = page.match(/sw\('([^']+)', v\.acts,/)?.[1];
-    assert.equal(label, 'Tia acts by herself');
+    assert.equal(label, 'Tia acts on what stopped');
     assert.ok(v.said.includes(`"${label}"`));
   } finally {
     f.close();

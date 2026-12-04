@@ -5,6 +5,9 @@
 //   POST /api/preview/command { dir, seen }             his yes for the project's own "preview" words, as the page showed them
 //                                      (seen: their hash)
 //   POST /api/preview/free { port }    end the program that holds a port, when it is his own and not Hoprig's: { freed }
+//   POST /api/previews/command { action: list | stop | stop-all, name? }   `hoprig preview` on this computer, with the
+//                                      preview command token (a file of mode 600 in Hoprig's state folder, new at every
+//                                      start, good for this route only): the list of every preview, or Stop
 //
 // Start, stop and the state of a folder's preview are NOT routes of this file: the Preview button's own routes (the chat's
 // project, GET /api/preview?chat=, POST /api/preview/start and /stop, src/check/feature.mjs) call `adapter` below, built on
@@ -18,15 +21,23 @@ import { folderRefusal } from '../chat/deletes.mjs';
 import { insideRoots, resolveRoots } from '../server/folders.mjs';
 import { absPath } from '../server/validate.mjs';
 import { cleanPreview, readPreview } from './manifest.mjs';
-import { ownerOfPort } from './port.mjs';
+import { PORTS, ownerOfPort } from './port.mjs';
 import { previewAdapter } from './adapter.mjs';
 import { makeApk } from './apk.mjs';
 import { emulator as theEmulator } from './emulator.mjs';
 import { makeEmuApp } from './emuapp.mjs';
 import { makeEmuSetup } from './emusetup.mjs';
 import { makeRunner } from './runner.mjs';
+import { makeUnits, realTunnels } from './unit.mjs';
 import { store } from './store.mjs';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { COMMAND_HEADER, TOKEN_RE, commandTokenFile } from './cli.mjs';
+import { replaceFile } from '../replacefile.mjs';
 
+// `hoprig preview`'s route: the same as cli.mjs COMMAND_PATH (test/preview/cli.test.mjs holds them equal).
+export const COMMAND_ROUTE = '/api/previews/command';
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const keys = (b, allowed) => {
@@ -44,6 +55,11 @@ export function previewFeature(ctx, o = {}) {
       madeShell: o.madeShell || (() => {}),
       reserved: o.reserved || (() => []),
       dashboardPort: () => (ctx.listening && ctx.listening() ? ctx.listening().port : null),
+      // "preview": { "ports": [from, to] } of the settings, else the product's range.
+      ports: () => {
+        const r = cfg().preview && cfg().preview.ports;
+        return Array.isArray(r) && r.length === 2 && r.every((n) => Number.isInteger(n) && n > 1024 && n < 65536) && r[0] <= r[1] ? r : PORTS;
+      },
       ...o.runnerOptions,
     });
   // Make an APK (apk.mjs): a build job in a terminal of its own, on the same backend; its routes are the sheet's (check).
@@ -66,6 +82,17 @@ export function previewFeature(ctx, o = {}) {
     return dir;
   };
   const planOf = (dir) => runner.plan(dir);
+  // The units: the runner, the address of his domain (preview-address feature), the quick tunnels (cloudflared).
+  let tunnels = null;
+  void (o.tunnels ? Promise.resolve(o.tunnels) : realTunnels()).then((t) => { tunnels = t; }, () => {});
+  const units = o.units || makeUnits({
+    runner,
+    addresses: o.addresses || null,
+    tunnels: () => tunnels,
+    idleMinutes: () => { const v = cfg().preview && cfg().preview.idleMinutes; return Number.isInteger(v) && v >= 0 ? v : 120; },
+    outlives: () => !!(ctx.backend && ctx.backend.capabilities && ctx.backend.capabilities.persistent),
+    ...o.unitOptions,
+  });
 
   const routes = [
     ['POST', /^\/api\/preview\/command$/, async (req) => {
@@ -103,15 +130,63 @@ export function previewFeature(ctx, o = {}) {
     }],
   ];
 
+  // `hoprig preview`: the token is made at the start and is good for COMMAND_PATH only.
+  let token = null;
+  const tokenOk = (given) => typeof given === 'string' && TOKEN_RE.test(given) && !!token && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token));
+  async function command(b) {
+    keys(b, ['action', 'name']);
+    if (b.action === 'list') return { list: units.list() };
+    if (b.action === 'stop-all') return { ...(await units.stopAll()), list: units.list() };
+    if (b.action !== 'stop' || typeof b.name !== 'string' || !b.name || b.name.length > 200) throw fail(400, 'say list, stop with a name, or stop-all');
+    const all = units.list();
+    const hit = all.filter((r) => r.name === b.name || `${r.project}/${r.name}` === b.name);
+    if (!hit.length) throw fail(404, `No preview is named ${b.name.slice(0, 80)}. hoprig preview lists them.`);
+    if (hit.length > 1) throw fail(409, `Two previews are named ${b.name.slice(0, 80)}: say ${hit.map((r) => `${r.project}/${r.name}`).join(' or ')}.`);
+    await units.stop(hit[0].dir);
+    return { name: hit[0].name, list: units.list() };
+  }
+  const handle = async (req, res) => {
+    if (req.method !== 'POST' || String(req.url || '').split('?')[0] !== COMMAND_ROUTE) return false;
+    const send = (status, body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(body));
+    };
+    if (!tokenOk(req.headers && req.headers[COMMAND_HEADER])) {
+      send(401, { error: 'the preview command token is not this dashboard\'s: run the command again' });
+      return true;
+    }
+    try {
+      send(200, await command(await ctx.readJson(req)));
+    } catch (e) {
+      send(e.status || 500, { error: String((e && e.message) || e).slice(0, 300) });
+    }
+    return true;
+  };
+
   return {
     name: 'preview',
     routes,
+    handle,
     start: () => {
-      runner.restore().catch(() => {}); // a restart takes up the previews whose terminal is still alive
+      try {
+        token = `hpv_${crypto.randomBytes(32).toString('hex')}`;
+        const f = commandTokenFile();
+        fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(`${f}.${process.pid}.tmp`, `${token}\n`, { mode: 0o600 });
+        replaceFile(`${f}.${process.pid}.tmp`, f);
+      } catch {
+        token = null; // the state folder cannot be written: hoprig preview says the dashboard does not answer
+      }
+      // A restart takes up the previews whose terminal is still alive, then the units their address.
+      runner.restore().then(async () => { if (!tunnels && !o.tunnels) tunnels = await realTunnels().catch(() => null); await units.restore(); }).catch(() => {});
       apk.begin(); // APKs past their time are removed
       if (emu.emulator.begin) emu.emulator.begin(); // an emulator a crashed dashboard left behind is ended
     },
     close: async () => {
+      try {
+        if (token && fs.readFileSync(commandTokenFile(), 'utf8').trim() === token) fs.rmSync(commandTokenFile(), { force: true });
+      } catch { /* gone already */ }
+      await units.close().catch(() => {}); // a unit stays whole where its terminal outlives the dashboard
       runner.close();
       apk.close();
       emu.app.close();
@@ -120,6 +195,7 @@ export function previewFeature(ctx, o = {}) {
     },
     previews: runner, // for the proxy: get(id), list(), byDir(dir), onEnd(fn)
     adapter: previewAdapter(runner), // for the Check's routes: state(dir), start(dir, { command }), stop(dir), reload(dir), portOf(dir)
+    units, // one preview as one unit (unit.mjs): the Check's routes, the chat's tool and hoprig preview
     apk, // for the sheet's APK routes (src/check/feature.mjs): start(dir), view(dir), stop(dir), file(id)
     emu, // for the sheet's emulator routes: { emulator, app (open, view, reload, stop), setup (view, prepare, run, cancel, remove) }
   };

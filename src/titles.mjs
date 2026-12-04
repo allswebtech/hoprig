@@ -16,6 +16,7 @@ import path from 'node:path';
 import { inTurn } from './oneturn.mjs';
 import { stateDir } from './paths.mjs';
 import { replaceFile } from './replacefile.mjs';
+import { withoutNotes } from './chat/events.mjs';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CHUNK = 256 * 1024;
@@ -54,7 +55,7 @@ function readLine(st, buf, end) {
   }
   else if (m.type === 'summary' && plain(m.summary)) st.summary = plain(m.summary);
   else if (!st.first && m.type === 'user' && !m.isMeta && !m.isSidechain && m.message) {
-    const t = textOf(m.message.content).trim();
+    const t = withoutNotes(textOf(m.message.content)).trim(); // Hoprig's note beside it is not the person's
     // Machine-made turns (command wrappers, reminders, tool results) are not the person's words.
     if (t && !t.startsWith('<') && !t.startsWith('Caveat:')) st.first = plain(t);
   }

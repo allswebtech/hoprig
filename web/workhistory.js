@@ -9,6 +9,7 @@ import { api, btn, fill, h, link, openSheet, toast } from './lib.js';
 import { emptyState, errorBox, groupHead, skeletonRows } from './shell.js';
 import { runCard } from './workdo.js';
 import { useSummaryCard } from './workuse.js';
+import { kindBadge } from './kinds.js';
 
 export const KINDS = {
   session: ['sessions', 'Session'],
@@ -72,14 +73,22 @@ export function runSheet(id, title, { onTask = null } = {}) {
   });
 }
 
+/**
+ * Who did the work of a line that went on by itself (web/kinds.js): a schedule's run or what a schedule started is AI
+ * automation, a mission's run an AI agent; a line of a rule keeps its mark Automation; his own Do it has none.
+ */
+export const lineKind = (l) => (l.kind === 'run' && l.by === 'schedule' ? 'job' : l.kind === 'run' && l.by === 'mission' ? 'agent' : l.kind === 'automation' && l.automation === 'schedules' ? 'job' : null);
+
 /** One line of the history: its kind's mark, its words, and below them the detail, the project, who and the time. */
 export function historyLine(l, { onRun = null } = {}) {
-  const [ic, word] = KINDS[l.kind] || ['info', l.kind];
+  // A schedule's line is no rule's: its mark is the schedule's, beside the badge AI automation.
+  const [ic, word] = l.kind === 'automation' && l.automation === 'schedules' ? ['clock', 'Schedule'] : KINDS[l.kind] || ['info', l.kind];
   // A commit's detail names its repository already ("shop/code/web · abc1234"): the project is not said twice.
   const named = l.project && String(l.detail || '').split(' · ').some((x) => x === l.project || x.startsWith(`${l.project}/`));
   const sub = [l.detail, named ? null : l.project || (l.kind === 'session' ? 'outside the workspace' : null), WHO_WORDS[l.who] || null, timeOf(l.at)].filter(Boolean).join(' · ');
   const opens = l.run && onRun ? () => onRun(l) : null;
-  const main = [h('span.wk-hist-text', l.text), h('span.row-sub.wk-hist-sub', sub)];
+  const k = lineKind(l);
+  const main = [h('span.wk-hist-text', l.text, k ? [' ', kindBadge(k)] : null), h('span.row-sub.wk-hist-sub', sub)];
   const mark = h(`span.wk-hist-kind.wk-hist-${l.kind}`, icon(ic, { size: 14 }), h('span', word));
   if (l.chat && l.open) return h('a.row.wk-hist', { href: link(`#/chat/${l.chat}`), dataset: { kind: l.kind } }, mark, h('span.row-main', ...main));
   if (opens) return h('button.row.wk-hist', { type: 'button', onclick: opens, dataset: { kind: l.kind } }, mark, h('span.row-main', ...main));

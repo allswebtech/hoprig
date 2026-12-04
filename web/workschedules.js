@@ -1,4 +1,5 @@
-// Work → Schedules (#/work/schedules): the schedules of this computer and the repeating tasks in ONE list, each with
+// Work → Schedules (#/work/schedules): the schedules of this computer and the repeating tasks under two heads by who
+// does the work (AI automation: the schedules and a task's run time; Automation: a task that only repeats), each with
 // what it does, on which computer, and when it runs next (on that computer's clock); "Add schedule" opens the form that
 // reads like a sentence (automation.js scheduleForm); the queue of messages below it. A repeating task is changed on
 // its own sheet (Tasks); here it says its rule, its run time and where that runs.
@@ -55,10 +56,13 @@ export function paintSchedules(slot, { open = null } = {}) {
       return;
     }
     const thisYear = Number(String(rows.today || '').slice(0, 4)) || null;
-    const repeats = rows.rows.filter((x) => x.kind === 'repeat').map((x) => repeatRow(x, rows.timeZone, { open, computers: comps.computers || [], thisYear, paused: !!st.settings.paused }));
+    const repeat = (x) => repeatRow(x, rows.timeZone, { open, computers: comps.computers || [], thisYear, paused: !!st.settings.paused });
+    const tasks = rows.rows.filter((x) => x.kind === 'repeat');
+    // By who does the work: a task with a run time is an AI's (AI automation), one that only repeats is the list's (Automation).
+    const runs = Object.fromEntries(rows.rows.filter((x) => x.kind === 'schedule').map((x) => [x.id, { last: x.last || null, week: x.week || null }]));
     fill(slot,
       pausedBanner(st, reload),
-      schedulesPart(st, { reload, addSchedule: add, rows: repeats, computers: comps.computers || [] }),
+      schedulesPart(st, { reload, addSchedule: add, rows: tasks.filter((x) => !x.ai).map(repeat), aiRows: tasks.filter((x) => x.ai).map(repeat), runs, computers: comps.computers || [] }),
       h('section.wk-section.wk-queue', h('h2.group-head.wk-queue-head', 'Queued messages'), queuePart(st, reload)));
   }
   draw();

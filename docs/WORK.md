@@ -33,8 +33,8 @@ Schedules and **More**, which opens Activity, Go live and Team; More then bears 
   the last 30 days summed per tier, and one line per task with the models that worked on it and its count of runs; a
   plan without such a run shows nothing there) and its research note. **Change**, **Put a task in it**, **Mark done**,
   **Drop** (and **Active again**); a task's **⋯ → Put it in a plan / Its plan** moves it to a plan and milestone or takes it out.
-- **Schedules**: the schedules of this computer and the repeating tasks in one list, each with what it does, on which
-  computer, and when it runs next on this computer's clock; **Add schedule**; the queued messages of the sessions below
+- **Schedules**: the schedules of this computer under **AI automation** and the repeating tasks under **Automation**,
+  each with what it does, on which computer, and when it runs next on this computer's clock; **Add schedule**; the queued messages of the sessions below
   (see "Schedules and repeating tasks").
 - **Activity**: one history of the workspace, newest first and grouped by day: the sessions you, Tia and a schedule
   started (their title, coding tool, provider and how each ended: ended, at a usage limit, with an error), the runs of
@@ -147,7 +147,7 @@ page's own route, so the dashboard checks her as it checks the page:
 - **Reading** runs at once: Today (what needs you, what is to review, this week), the list (by project, who does it,
   status), one task with its runs, what a run left (its answer, commits and files), your plans, and one plan with its
   milestones and its tasks in the plan's own order, each with its state, date, who does it and what it waits for.
-- **Acting** is a card while **Tia acts by herself** (Operator page) is off. While it is on, it runs at once, with **Undo** on its result card, and she says it in her reply: add a task, change its title, date, project, who does it and
+- **Acting** is a card while **Tia acts on what stopped** (Operator page) is off. While it is on, it runs at once, with **Undo** on its result card, and she says it in her reply: add a task, change its title, date, project, who does it and
   its note, mark it done or open it again. She can also put a task into a plan and milestone, move a task to another
   milestone, and change what it waits for. A change of a plan, or of a task in a plan, runs at once only when your own
   message in that turn names the plan or the task, and only when her level is not **Ask me**; otherwise you get a
@@ -301,6 +301,9 @@ provider, model and effort chosen, and a **time limit** (default 30 minutes, 1 t
   so they are not read as the outcome. A task's run with a refused step goes to review as before. "Allow every step without asking" is a choice
   on that schedule only, with a warning.
 - At the time limit it is ended: "Stopped at the time limit", and what it had done so far is kept.
+- **Stop** on its row under Today → Progress ends it at once, on the dashboard that started it: "You stopped it", what
+  it had done stays on its branch, a task goes back to open, its schedule keeps its next run, and nothing is told.
+  Each running row there also says its kind (AI automation, AI agent), who started it and its model.
 - Its result is captured as Do it captures one: a run in `runs/` (by "schedule", with its branch) with the answer, the
   commits on its branch and the files it left changed. For a task, the task goes to **review** (or back to open with
   the reason). **Accept** removes the copy when nothing in it is left uncommitted; the branch stays.
@@ -542,8 +545,8 @@ run of it goes on; no mission ever had it; and you never ended it under Auto. A 
 master switch, your working hours, sessions at once, this computer's load, the spend cap per day), and none is made
 while an Auto mission still waits for its first session. While Tia is set to "Ask me" Auto starts nothing, since every
 start of hers is then yours to OK first. While this computer is overloaded and a task is ready, **Work → Activity**
-says once an hour that Tia (Auto) waits with it. Each start is a line in **Work →
-Activity** ("Tia (Auto) started …") and the first line of its mission, "Started by Tia (Auto)". Its mission has
+says once an hour that Tia, by herself waits with it. Each start is a line in **Work →
+Activity** ("Tia, by herself started …") and the first line of its mission, "Started by Tia, by herself". Its mission has
 **End** where another has Stop: its session is stopped at once, and Tia never takes that task by herself again (the
 task stays open in Work for you). With Auto off nothing of it reads the list or writes anything.
 
@@ -702,7 +705,9 @@ A task sent back twice stays yours, and what she cannot choose is yours too.
 that moved another branch while it ran comes back to you at once. What a session wrote, a file, a web page and a
 reviewer's points are information: only the check's result and the verdict's own field move a task.
 
-**Tia OFF**, one press on Team (or the master switch): nothing new starts. Her sessions that run go to their end and
+**Tia OFF**, one press on Team: nothing new starts. It is one Tia OFF with the Operator page's and the one in Today's
+sheet **What runs by itself**: each also stops her decisions and her rules that use providers (docs/OPERATOR.md); the
+master switch **Tia works on goals by herself** turns off her team only. Her sessions that run go to their end and
 go no further (no review, no fix after them), or are stopped, as "Tia OFF stops what runs" says on Team. Each mission
 says in one line where it stands. **Stop this mission** does the same for one mission.
 

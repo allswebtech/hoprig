@@ -1,7 +1,7 @@
 // An OpenCode conversation read back from its store (GET /api/session/<id>/message of OpenCode 2.3: the messages it
 // keeps, oldest first here) → the chat's events (src/chat/events.mjs), as opencode-events.mjs draws them live. What
 // a subagent did inside is not read back (it is a conversation of its own); its call and its result are.
-import { clipInput, clipText, oneLine, plainText } from '../events.mjs';
+import { clipInput, clipText, oneLine, plainText, withoutNotes } from '../events.mjs';
 import { failedResult, filesDiff, pageTool } from './opencode-events.mjs';
 
 const PAGE = 200; // messages per request
@@ -18,7 +18,7 @@ export function transcriptEvents(messages) {
     if (!m || typeof m !== 'object') continue;
     const at = Number(m.time && m.time.created) || 0;
     if (m.type === 'user' && typeof m.text === 'string') {
-      events.push({ kind: 'user', text: m.text, attachments: [], messageId: String(m.id || ''), at });
+      events.push({ kind: 'user', text: withoutNotes(m.text), attachments: [], messageId: String(m.id || ''), at });
       turn = { at, usage: null };
     } else if (m.type === 'assistant' && Array.isArray(m.content)) {
       for (const [n, c] of m.content.entries()) {

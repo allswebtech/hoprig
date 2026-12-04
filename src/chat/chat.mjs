@@ -14,9 +14,10 @@ import crypto from 'node:crypto';
 import { engineOf } from './engines/index.mjs';
 import { allowPending, answerAsk, cancelAsks, keepGrants } from './asks.mjs';
 import { applySettings, renameChat, usageNow } from './controls.mjs';
-import { oneLine, plainText } from './events.mjs';
+import { oneLine, plainText, withNotes } from './events.mjs';
 import { conversationTitle, ownEntry, sessionName, setOwnName, sizeOf } from '../titles.mjs';
 import { MessageQueue } from './queue.mjs';
+import { askShortTitle, titleAskOf } from './shorttitle.mjs';
 import { checkWaiting, earlier, knowSize, load, markRecord, refresh, restoredMark } from './reading.mjs';
 import { ensure, start, stop, stopAndWait } from './run.mjs';
 import { LiveBlocks } from './streaming.mjs';
@@ -33,6 +34,8 @@ const MESSAGE_ENDS_MAX = 1000; // the newest message ends a chat keeps in memory
 const fail = (status, message, details) => Object.assign(new Error(message), { status }, details ? { details } : {});
 const ownStatOf = (x) => (x && Number.isFinite(x.size) && x.size >= 0 && Number.isFinite(x.mtimeMs) ? { size: x.size, mtimeMs: x.mtimeMs } : null);
 const busyWords = (chat) => `${chat.engine.id === 'claude' ? 'Claude' : chat.engine.label} is working. Wait until it is done, or press Stop first.`;
+
+const NOTES_MAX = 20; // files put back before the next message: the note names the last ones
 
 export class Chat extends Timeline {
   /**
@@ -80,6 +83,7 @@ export class Chat extends Timeline {
     this.permissionMode = o.permissionMode || null;
     this.title = o.title || '';
     this.named = o.named === true; // the owner named it in the dashboard: that name wins over the transcript's
+    this.titledFor = typeof o.titledFor === 'string' ? o.titledFor : null; // the conversation whose short title was asked (never twice)
     // Tia started this very chat (feature.mjs openChat): a fact of this chat, never of its id, which a chat opened
     // later on the same conversation may get again. Her rules let her answer OKs only in a chat of hers.
     this.byTia = o.byTia === true;
@@ -115,6 +119,9 @@ export class Chat extends Timeline {
     this.tasks = new TaskTable(); // subagents, background shells and workflows (tasks.mjs)
     this.tasks.staleMs = this.o.owedMs ?? OWED_MS;
     this.queue = new MessageQueue(() => this.emit('state')); // messages written while a turn runs (queue.mjs)
+    // What the person did that the coding tool should know (a file put back from the diff pane): it goes with the
+    // person's next message (events.mjs withNotes), never as a message of its own.
+    this.notes = Array.isArray(o.notes) ? o.notes.filter((x) => typeof x === 'string').slice(-NOTES_MAX) : [];
     this.live = new LiveBlocks(); // what still streams (streaming.mjs)
     this.shown = new Set(); // ids of the owner's messages shown (the coding tool's echo of one is not shown twice)
     this.messageEnds = new Map(); // the owner's message id → how its turn ended, or that it never ran (messageEnd)
@@ -266,6 +273,11 @@ export class Chat extends Timeline {
     this.handsOffRow = 0; // a message of the owner's: work between Hands-off's answers
     // by: 'hoprig' for Hoprig's own message (its compact before a move): the page shows it as Hoprig's, never the person's.
     const msg = { id: crypto.randomUUID(), text, images, attachments, ...(clientId ? { clientId } : {}), ...(by === 'hoprig' ? { by } : {}) };
+    if (this.notes.length && by !== 'hoprig') {
+      msg.toolText = withNotes(text, this.notes);
+      this.notes = [];
+      this.emit('record');
+    }
     if (this.turn) {
       this.queue.add(msg, this.engine.capabilities.queue ? this.session : null);
       return { id: msg.id, queued: true };
@@ -304,6 +316,14 @@ export class Chat extends Timeline {
     if (!q) return;
     this.#begin(q);
     this.session.send(q);
+  }
+
+  /** The person put file `rel` back (the diff pane's Undo): one quiet line here, and a note with the next message. */
+  undone(rel) {
+    const line = `You put ${rel} back.`;
+    this.notes = [...this.notes.filter((x) => x !== line), line].slice(-NOTES_MAX);
+    this.push({ kind: 'notice', level: 'info', text: line });
+    this.emit('record');
   }
 
   /** Take a queued message back. Refused once the coding tool has started on it. */
@@ -494,24 +514,31 @@ export class Chat extends Timeline {
 
   /**
    * Claude Code names a conversation by itself only in its terminal: started headless (-p), as the App starts it, it
-   * writes no title (2.1.327). So after a turn of a conversation that has no name yet, the App asks for one as the
-   * terminal gets it: from the first prompt, kept in the transcript, where every list reads it. Once per conversation
-   * while the chat is open; a Claude Code that does not know the request leaves the first words as the name. It is one
-   * small request to the session's own provider (its model's tokens, as the terminal spends them); Settings → "Name
-   * sessions with a short title" turns it off (config sessionTitles: false), and then nothing is sent.
+   * writes no title (2.1.327). So after the first turn of a conversation that has no name yet, the App asks once for a
+   * short one (Settings → New sessions → "Name new sessions with a short title", on unless config sessionTitles is
+   * false). Where the provider is reached with a key, the ask is Hoprig's own small request (shorttitle.mjs: the first
+   * message cut to 600 characters, the first 300 of the answer, a short instruction, the provider's small model where
+   * it names one); with a Claude plan's sign-in, Claude Code's own request (its instructions are longer), which keeps
+   * the title in the transcript. Never for a name the person gave, never twice for one conversation.
    */
   askTitle() {
     const s = this.session;
     if (this.o.titles && !this.o.titles()) return;
-    if (!s || !s.alive || !this.engine.capabilities.titles || this.named || this.titleAsked === this.conversationId) return;
+    if (!s || !s.alive || !this.engine.capabilities.titles || this.named || this.titleAsked === this.conversationId || this.titledFor === this.conversationId) return;
     const cc = conversationTitle(this.file());
     if (cc.custom || cc.ai || !cc.first || ownEntry(this.conversationId)) return;
     const id = this.conversationId;
     this.titleAsked = id;
-    // titlePending: Delete waits for it, since the title line written before the answer is the session's own.
-    this.titlePending = s.generateTitle(cc.first).then((r) => {
-      if (this.conversationId !== id) return;
-      this.knowSize(); // it wrote the title line before it answered (2.1.327): that line is the session's own
+    this.titledFor = id; // written with the record when the title comes (heardTitle below)
+    const small = titleAskOf(this.titleEnv, this.liveModel || this.model);
+    // titlePending: Delete waits for it, since Claude Code writes its title line before it answers.
+    const asked = small ? askShortTitle(small, cc.first, this.lastText).then((title) => ({ title }))
+      : s.generateTitle(cc.first).then((r) => {
+        this.knowSize(); // it wrote the title line before it answered (2.1.327): that line is the session's own
+        return r;
+      });
+    this.titlePending = asked.then((r) => {
+      if (this.conversationId !== id || this.named || ownEntry(id)) return; // renamed meanwhile: the person's name stays
       const t = r && typeof r.title === 'string' ? plainText(r.title, 200) : '';
       if (!t) return;
       this.heardTitle(t);
@@ -616,7 +643,7 @@ export class Chat extends Timeline {
       id: this.id, ...(this.conversationId !== this.id ? { conversationId: this.conversationId } : {}), engine: this.engine.id,
       cwd: this.cwd, profile: this.profile, model: this.model, effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
       ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}), ...(this.helpers ? { helpers: this.helpers } : {}), ...(this.helpersChosen ? { helpersChosen: true } : {}),
-      title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
+      title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...(this.titledFor ? { titledFor: this.titledFor } : {}), ...(this.notes.length ? { notes: [...this.notes] } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
       ...(this.cut ? { cut: this.cut } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.signinOwed ? { signinOwed: this.signinOwed } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
       ...(this.hers ? { hers: true } : {}), ...(this.paidBudget ? { paidBudget: true } : {}), ...(this.handsOff ? { handsOff: this.handsOff } : {}), ...(this.handsOffStop ? { handsOffStop: this.handsOffStop } : {}),
       ...(this.handsOffRow ? { handsOffRow: this.handsOffRow } : {}), ...(this.handsOffTimes.length ? { handsOffTimes: this.handsOffTimes } : {}),

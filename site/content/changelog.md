@@ -7,6 +7,30 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.13 (5 December 2026)
+
+This version names what runs by itself by who does the work, lets a chat put one changed file back, searches the words of your conversations, and makes a session's short title with a much smaller ask. It also makes Preview one press: it starts the right part of your project, gives it demo data of its own, and gives you a link that works on your phone, once it answers. Every preview of this computer is in one list.
+
+### The main changes
+
+- **What runs by itself is named by who does the work: Automation, AI automation or AI agent.** Each item carries its kind as a small badge. Work → Today → Progress says, on each running row, its kind, who started it and its model, and a run of a schedule or a task has **Stop** there ("You stopped it"; what it did stays on its branch). One line over the rows opens **What runs by itself**: the three kinds side by side, each with what is on and its one stop. Work → Schedules lists the schedules under **AI automation** and the repeating tasks under **Automation**, each row with its model, effort, limit, last run and use; **Add schedule** first asks **What should do the work?**, and the form has **Model** and **Effort**. **Tia OFF** means one thing on the Operator page, on Work → Team and in the sheet: her decisions, her team and her rules that use your providers start nothing new.
+- **One press on Preview makes a working link.** The sheet lists what can be previewed in the project (its repositories under `code/` and the session's own folder); the button is hidden where there is nothing. While it starts it says each step, and the link appears only once it answers.
+- **The link is a temporary https address that anyone who has it can open**, and it reaches only the previewed app. It stops by itself after 2 hours without a visit. **On my phone** shows its QR code. A preview on your own domain keeps its sign-in.
+- **Demo data by default.** A preview gets a database of its own, filled by the project's seed script, never the one the app's files name. An app whose database is not on this computer does not start.
+- **All previews in one place**: the last entry of every Preview sheet, and a line on Home while one runs. Each has Open, Copy link, QR, Restart and Stop, with Stop all. `hoprig preview` lists them and stops one or all.
+- **From a chat**: "I want to test the shop" asks on a card, then starts it and puts the link on the card; "stop the preview" stops it.
+- **A busy address service is tried again** three times before the preview stops, with **Try again**.
+
+### Chats
+
+- **Undo this file** above a file's diff in a chat's Changes puts that one file back, with the editor's own Discard question. The chat then says "You put app/page.js back.", and Claude learns it with your next message, never as a message of its own.
+- **Search sessions** at the top of the session list (the search sign on a phone) keeps the sessions whose name holds what you type; after a pause or Enter it also reads the words of this computer's open App conversations, with no index, and lists each chat once, newest first, at most 30, with its project, when, and one line with the words marked. A press opens the chat at that message.
+- **A session's short title costs about 270 tokens at most.** After the first reply Hoprig asks the provider once, with your first message cut to 600 characters and the first 300 of the reply, on its small model where it names one; before, Claude Code's own ask sent about 3,400 characters. With a Claude plan's sign-in Claude Code still asks itself. **Name new sessions with a short title** in Settings → New sessions turns it off; a name you give is never replaced.
+
+### Also mended
+
+- **A program that runs out of memory no longer restarts the dashboard on Linux.** The computer ends that one program, the dashboard and every other session keep running, and the session and Home say what was ended (its name and size); while memory is short, Home names the largest program of your sessions.
+
 ## 0.4.12 (5 December 2026)
 
 This version puts a chat's status in one line right above the box, adds Code to the menu with a phone bar of four, and has every button that starts work show it at once. The gateway's page says which version runs, the dashboard loads faster, and the first hour, the phone and the coding chat get their mends.

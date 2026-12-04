@@ -8,6 +8,8 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
   hoprig chat [folder]        code in a chat in the dashboard instead: prints its address and opens it
                                  in your browser (set up as your last chat in that folder;
                                  --tool opencode: a chat with OpenCode, where the dashboard offers it)
+  hoprig preview              the previews of this computer: name, state, link, project
+                                 (hoprig preview stop <name> | stop --all: stop one, or all)
   hoprig <profile> [args]     start under that profile; args go to Claude Code
                                 hoprig api -c            continue the last session of this folder
                                 hoprig sub2 --resume ID  continue one session

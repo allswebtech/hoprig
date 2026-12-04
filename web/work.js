@@ -26,6 +26,7 @@ import { paintHistory } from './workhistory.js';
 import { paintPlans } from './workplans.js';
 import { planWithAiSheet, proposalSections } from './workpropose.js';
 import { paintSchedules } from './workschedules.js';
+import { addByKind } from './whatdoes.js';
 import { goalSheet, paintBrief, paintTeam, viewMission } from './mission.js';
 import { needsNoneWords, paintProgress } from './workpulse.js';
 import { paintShip } from './ship.js';
@@ -81,7 +82,7 @@ function viewWork({ frame, sub, query }) {
   // The page's main action. None on a proposal's screen (its own Accept is the one thing to press there), and none
   // while the list could not be read: then Try again is the one thing to press, and an Add task would go nowhere.
   let unread = false;
-  const primary = () => (unread || /^proposal\//.test(sub) || tab === 'golive' ? null : tab === 'team' ? { label: 'Give Tia a goal', icon: 'sparkle', onclick: () => goalSheet((data && data.projects) || [], { turnOn: (step) => teamPart && teamPart.turnOn && teamPart.turnOn(step) }).then((r) => r && teamPart && teamPart.refresh()) } : tab === 'schedules' ? { label: 'Add schedule', icon: 'plus', onclick: () => schedulesPart && schedulesPart.add() } : tab === 'plans' ? { label: 'Plan with AI', icon: 'sparkle', onclick: () => planWithAiSheet(live) } : { label: 'Add task', icon: 'plus', onclick: add });
+  const primary = () => (unread || /^proposal\//.test(sub) || tab === 'golive' ? null : tab === 'team' ? { label: 'Give Tia a goal', icon: 'sparkle', onclick: () => goalSheet((data && data.projects) || [], { turnOn: (step) => teamPart && teamPart.turnOn && teamPart.turnOn(step) }).then((r) => r && teamPart && teamPart.refresh()) } : tab === 'schedules' ? { label: 'Add schedule', icon: 'plus', onclick: () => addByKind({ rule: () => itemSheet(null, { ...ctx(), repeat: true }).then((ok) => ok && load()), job: () => schedulesPart && schedulesPart.add(), agent: () => goalSheet((data && data.projects) || []).then((r) => r && (location.hash = '#/work/team')) }) } : tab === 'plans' ? { label: 'Plan with AI', icon: 'sparkle', onclick: () => planWithAiSheet(live) } : { label: 'Add task', icon: 'plus', onclick: add });
   const drawFrame = () => frame({
     title: 'Work',
     page: 'work',

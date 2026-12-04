@@ -18,17 +18,33 @@ import { createDeviceScreen } from './devicescreen.js';
 import { ADD_WEB_PRESS, DEVICE_CHECKING, APK_AGAIN, APK_DOWNLOAD, APK_INSTALL, APK_INSTALL_NOTE, APK_NO_REACH, APK_REMOVE, APK_RETRY, APK_SIGNED_IN, APK_STOP, DEVICE_ITEM, DEVICE_TITLE, NOTHING_PRESS, OPEN_PHONE_SIZE, PHONE_SIZE, POLL_MS, READY_POLL_MS, RECOMMENDED, GET_APK_PRESS, SHOW_BESIDE, OPEN_SCREEN, screenName, RELOAD_BUSY, RELOAD_PRESS, RELOAD_WAITING, RESTART_AGAIN_PRESS, reloadToast, restartFailedWords, restartNews, restarting, addressAction, apkFailedMessage, apkWords, asksDevice, awayWords, buttonTitle, checkingWords, failedMessage, joinWords, noWebWords, pictureWords, pressWords, splitWords, stateWords, webBuildWords } from './previewwords.js';
 import { portTakenWords, portUseWords, stoppedBadly } from '../../src/preview/words.mjs';
 import { failText } from './words.js';
+import { keepSetUp, listOf, previewList, previewSetUp, readCandidates } from './previewlist.js';
+import { FORM, askDemo, envNames, needBlock, needPresses } from './previewwords.js';
+import { allPreviews, readAll } from './previewlist.js';
+import { allEntry } from './previewwords.js';
+import { keepPut } from './previewcard.js';
+import { ASK_AGAIN, DATA_AGAIN_PRESS, DATA_WORDS, DETAILS, DEV_SERVER, DOMAIN_LINE, EDIT_PRESS, PHONE_MAKES, PHONE_NEW, PHONE_ONCE, PHONE_PRESS, PHONE_SCAN, RESTART_PRESS, STANDING_ON, WHO_PRIVATE, WHO_PUBLIC, allWords, candidateName, dataWords, envWords, hintWords, idleWords, localAddress, movedWords, signinWords } from './previewwords.js';
+
+export { previewSetUp };
 
 /**
  * o: { id (the chat's id), put(text) (puts words into the message box, never sends), pane (the pane beside the chat:
  * previewpane.js; none in a page without it) }
- * → { el (the bar's button), refresh() (read the state again: the dot), open() }
+ * → { el (the bar's button, hidden while there is nothing to preview), refresh() (read the candidates and the state
+ *   again), open(), turn(runs) (the chat's turn runs or ended: read again at its end), stop() (the page went) }
  */
 export function createPreview(o) {
   const dot = h('span.chat-pvdot', { 'aria-hidden': 'true' });
   const word = h('span.chat-pvword', 'Preview');
   const el = h('button.btn.ghost.chat-pvbtn', { type: 'button', title: 'Preview', 'aria-label': 'Preview', onclick: () => open() }, icon('play', { size: 16 }), word, dot);
+  // Built hidden: shown once GET /api/preview/candidates says there is something to preview (docs/PREVIEW.md).
+  el.hidden = true;
+  keepPut(o.id, o.put); // the card in the chat puts "Ask the chat to fix it" into this chat's box
+  let cands = null; // the chat's candidates as last read: { show, project, picked, standing, list }
   const q = `chat=${encodeURIComponent(o.id)}`;
+  let at = null; // the candidate this sheet is about (the routes' `at`), or null: the chat's pick or its one folder
+  const who = () => ({ chat: o.id, ...(at ? { at } : {}) });
+  const qs = () => `${q}${at ? `&at=${encodeURIComponent(at)}` : ''}`;
   let now = null; // the last state read
   const pane = o.pane || null;
   let sheetDone = null; // closes the open sheet (the site that became ready opens beside the chat instead)
@@ -47,7 +63,7 @@ export function createPreview(o) {
   };
   const read = async () => {
     const was = now;
-    now = await api(`/api/preview?${q}`);
+    now = await api(`/api/preview?${qs()}`);
     news(was, now);
     paintButton();
     if (pane) {
@@ -63,18 +79,46 @@ export function createPreview(o) {
     now = s;
     paintButton();
   });
+  // Several candidates and none picked: the button names the one that is live or starting (no folder is meant yet).
+  const unpicked = () => listOf(cands).length > 1 && !at && !listOf(cands).some((x) => x.id === cands.picked);
   const refresh = async () => {
+    try {
+      cands = await readCandidates(o.id);
+    } catch {
+      cands = null; // a dashboard without the route: the button of before, always there
+    }
+    const show = !cands || cands.show !== false;
+    el.hidden = !show;
+    keepSetUp(o.id, show ? null : () => open({ setUp: true }));
+    if (!show) return;
+    if (unpicked()) {
+      const r = listOf(cands).find((x) => x.state === 'running') || listOf(cands).find((x) => x.state === 'starting');
+      now = r ? { state: r.state, name: r.name } : null;
+      return paintButton();
+    }
     try {
       await read();
     } catch {
       /* the button stays plain: a chat that is not a project, or a computer without the feature */
     }
   };
+  // Read again after each turn's end (the chat may have made something to preview) and when the page gets the focus.
+  let turning = false;
+  const turn = (runs) => {
+    if (turning && !runs) refresh();
+    turning = !!runs;
+  };
+  const onFocus = () => refresh();
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('focus', onFocus);
 
   let sheetOpen = false;
-  async function open() {
+  // how.setUp: "Set up a preview" of the sheet This session: the form "How do I start it?" for the session's folder.
+  async function open(how = {}) {
     if (sheetOpen) return;
     sheetOpen = true;
+    let listing = false; // the sheet is the list of what can be previewed
+    let phone = null; // On my phone: { url, until, qr } (POST /api/preview/phone), shown under the actions
+    let dataAgain = false; // Make the demo data again of a database on a server: what to do, said
     const body = h('div.pv');
     let result = null; // the Check shown, or null
     let checking = false;
@@ -104,9 +148,9 @@ export function createPreview(o) {
       }
       paint();
     };
-    const start = (command) => run(async () => {
+    const start = (command, ok) => run(async () => {
       asking = false;
-      now = await api('/api/preview/start', { chat: o.id, ...(command ? { command } : {}) });
+      now = await api('/api/preview/start', { ...who(), ...(command ? { command } : {}), ...(ok ? { ok } : {}) });
       held = null;
       paintButton();
     });
@@ -138,7 +182,7 @@ export function createPreview(o) {
       paint();
       run(async () => {
         try {
-          result = await api('/api/preview/check', { chat: o.id });
+          result = await api('/api/preview/check', { ...who() });
         } finally {
           checking = false;
         }
@@ -146,14 +190,14 @@ export function createPreview(o) {
       });
     };
     const showLast = () => run(async () => {
-      result = await api(`/api/preview/check?${q}`);
+      result = await api(`/api/preview/check?${qs()}`);
     });
     const ask = (text) => {
       o.put(text);
       close(null);
     };
     const readDevices = async () => {
-      devices = await api(`/api/preview/devices?${q}`).catch(() => ({ mobile: false })); // a computer without the route: a website's sheet
+      devices = await api(`/api/preview/devices?${qs()}`).catch(() => ({ mobile: false })); // a computer without the route: a website's sheet
     };
     const mobile = () => !!devices && devices.mobile === true;
     const apkHere = () => mobile() && devices.rows.some((r) => r.id === 'phone' && r.press);
@@ -167,23 +211,23 @@ export function createPreview(o) {
       }
     };
     const readApk = async () => {
-      if (apkHere()) setApk(await api(`/api/preview/apk?${q}`).catch(() => null));
+      if (apkHere()) setApk(await api(`/api/preview/apk?${qs()}`).catch(() => null));
     };
     const makeApk = () => run(async () => {
-      setApk(await api('/api/preview/apk', { chat: o.id }));
+      setApk(await api('/api/preview/apk', { ...who() }));
     });
     const stopApk = () => run(async () => {
-      setApk(await api('/api/preview/apk/stop', { chat: o.id }));
+      setApk(await api('/api/preview/apk/stop', { ...who() }));
     });
     // The Android emulator: read for every mobile project (an emulator that runs shows with its Stop even when its row
     // is not offered now, as when it uses the memory itself), or when something of it runs.
     // The sheet stays open the whole way (starting, building, running or failed) and says each step; the device's
     // screen opens on his press of Open, never by itself over the words of a build that still runs.
     const readEmu = async () => {
-      if (mobile() || (emu && emu.app && emu.app.state !== 'none')) emu = await api(`/api/preview/emulator?${q}`).catch(() => emu);
+      if (mobile() || (emu && emu.app && emu.app.state !== 'none')) emu = await api(`/api/preview/emulator?${qs()}`).catch(() => emu);
     };
     const emuPost = (what, extra = {}) => run(async () => {
-      emu = await api(`/api/preview/emulator/${what}`, { chat: o.id, ...extra });
+      emu = await api(`/api/preview/emulator/${what}`, { ...who(), ...extra });
       if (what === 'setup' || what === 'remove') await readDevices(); // the row changes with what is set up
       if (what === 'stop' && !(now && now.state === 'running')) pane?.close(); // its screen beside the chat ends with it
       // After Stop the device list shows again (its rows read anew), so the next Open is one press, not Start first.
@@ -195,7 +239,7 @@ export function createPreview(o) {
     });
     const emuOpen = () => run(async () => {
       choosing = false;
-      emu = await api('/api/preview/emulator/open', { chat: o.id });
+      emu = await api('/api/preview/emulator/open', { ...who() });
       await readEmu();
     });
     // His press on a row: the device is remembered for this project, then the Web look starts as a preview does, or
@@ -208,13 +252,13 @@ export function createPreview(o) {
       return pickWeb(r);
     };
     const pickWeb = (r) => run(async () => {
-      devices = await api('/api/preview/device', { chat: o.id, device: r.id });
+      devices = await api('/api/preview/device', { ...who(), device: r.id });
       choosing = false;
       if (r.id === 'web' && now.state !== 'running' && now.state !== 'starting') {
-        now = await api('/api/preview/start', { chat: o.id });
+        now = await api('/api/preview/start', { ...who() });
         paintButton();
       }
-      if (r.id === 'phone' && !(apk && apk.state === 'building')) setApk(await api('/api/preview/apk', { chat: o.id }));
+      if (r.id === 'phone' && !(apk && apk.state === 'building')) setApk(await api('/api/preview/apk', { ...who() }));
     });
     const chooser = (d) => {
       const row = (r) => {
@@ -303,7 +347,7 @@ export function createPreview(o) {
       } else actions.push(...more, h('button.btn.ghost.danger-text', { type: 'button', onclick: () => emuPost('stop') }, EMU_STOP));
       kids.push(h('div.pv-actions', actions));
       // The picture of its screen comes after the buttons: on a phone they stay in sight.
-      if (a.state === 'running') kids.push(h('div.pv-pics', h('img.pv-emushot', { src: `/api/preview/emulator/shot?${q}&n=${shotAt}`, alt: EMU_PICTURE, title: EMU_PICTURE })));
+      if (a.state === 'running') kids.push(h('div.pv-pics', h('img.pv-emushot', { src: `/api/preview/emulator/shot?${qs()}&n=${shotAt}`, alt: EMU_PICTURE, title: EMU_PICTURE })));
       return h('div.pv-emu', kids);
     };
     // The set-up block: what it installs and where, the commands and the licences before his yes; its progress; Remove.
@@ -341,7 +385,7 @@ export function createPreview(o) {
     // and sent when one connects (the page beside the chat is loaded again so that it does; "Restarting…" until the
     // tool's line); or no answer in time (the change is not in); or it ended on it and is started again.
     const reload = () => run(async () => {
-      now = await api('/api/preview/reload', { chat: o.id });
+      now = await api('/api/preview/reload', { ...who() });
       if (now.reloaded === 'waiting') pane?.reloadPage();
       toast(reloadToast(now), { kind: now.reloaded === 'failed' ? 'error' : 'info' });
       paint();
@@ -356,10 +400,10 @@ export function createPreview(o) {
       const v = createDeviceScreen({ id: sc.id, name: screenName(dev), full: true, reload: reloadQuiet });
       add(document.body, v.el);
     };
-    const reloadQuiet = () => api('/api/preview/emulator/reload', { chat: o.id, how: 'reload' }).then((r) => toast(reloadWords(r.app && r.app.reload) || emuWords(r.app).line, { kind: r.reloaded === 'done' ? 'info' : 'error' }), (e) => toast(failText(e), { from: e, kind: 'error' }));
+    const reloadQuiet = () => api('/api/preview/emulator/reload', { ...who(), how: 'reload' }).then((r) => toast(reloadWords(r.app && r.app.reload) || emuWords(r.app).line, { kind: r.reloaded === 'done' ? 'info' : 'error' }), (e) => toast(failText(e), { from: e, kind: 'error' }));
     const startAgain = () => run(async () => {
-      await api('/api/preview/stop', { chat: o.id });
-      now = await api('/api/preview/start', { chat: o.id });
+      await api('/api/preview/stop', { ...who() });
+      now = await api('/api/preview/start', { ...who() });
       paintButton();
     });
 
@@ -378,20 +422,56 @@ export function createPreview(o) {
         h('button.btn.secondary', { type: 'button', onclick: runCheck }, 'Check again')),
     ];
     // How do I start it? (also Change the command: his remembered words, {port} where he wrote it). Start waits for words.
+    // The form "How it starts": the command of today, the settings that carry the address, the steps before the start,
+    // the health path, a sign-in hint and (for an app that names a database) the data. Only a command: started as
+    // today; anything more is kept as his recipe for this folder (POST /api/preview/recipe), then started.
     const asker = (s) => {
-      const said = Array.isArray(s.asked) ? joinWords(s.asked) : '';
-      const go = () => {
-        const words = splitWords(input.value);
-        if (words.length) start(words);
-      };
-      const press = h('button.btn.primary', { type: 'button', onclick: go }, 'Start');
-      const input = h('input.field.pv-cmd', { type: 'text', value: said, 'aria-label': 'Command that starts it', placeholder: 'npm run dev', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, oninput: () => { press.disabled = !splitWords(input.value).length; } });
+      const said = Array.isArray(s.asked) ? joinWords(s.asked) : typeof s.command === 'string' ? s.command : Array.isArray(s.command) ? joinWords(s.command) : '';
+      const plain = { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false };
+      const val = (f) => String(f.value || '');
+      const go = () => run(async () => {
+        const words = splitWords(val(input));
+        if (!words.length) return;
+        const recipe = { run: words };
+        // A field counts when he changed it: the names the view had already (detected) are no recipe of his.
+        const names = envNames(val(env));
+        if (names.join(',') !== envNames((s.envKeys || []).join(',')).join(',')) recipe.addressEnv = names;
+        const steps = val(steps_).split('\n').map(splitWords).filter((x) => x.length);
+        if (steps.length) recipe.setup = steps;
+        if (val(health).trim()) recipe.health = val(health).trim();
+        if (val(signin).trim() !== (s.signin || '')) recipe.signin = val(signin).trim() || null;
+        if (dataPick === 'real') recipe.data = 'real';
+        if (Object.keys(recipe).length > 1) await api('/api/preview/recipe', { ...who(), recipe });
+        await start(words);
+      });
+      const press = h('button.btn.primary', { type: 'button', onclick: go }, FORM.save);
+      const input = h('input.field.pv-cmd', { ...plain, value: said, 'aria-label': 'Command that starts it', placeholder: 'npm run dev', oninput: () => { press.disabled = !splitWords(input.value).length; } });
       press.disabled = !splitWords(said).length;
+      const env = h('input.field.pv-cmd.pv-env', { ...plain, value: (s.envKeys || []).join(', '), 'aria-label': FORM.env, placeholder: 'SITE_URL' });
+      const steps_ = h('textarea.field.pv-cmd.pv-setup', { rows: 2, autocapitalize: 'off', spellcheck: false, 'aria-label': FORM.setup, placeholder: 'npm run db:seed' });
+      const health = h('input.field.pv-cmd.pv-health', { ...plain, 'aria-label': FORM.health, placeholder: '/' });
+      const signin = h('input.field.pv-cmd.pv-signin', { ...plain, value: s.signin || '', 'aria-label': FORM.signin, placeholder: 'demo@example.com / demo' });
+      let dataPick = 'own';
+      const realNote = h('p.pv-note', { role: 'status' });
+      const radio = (value, text) => h('label.pv-choice', h('input.pv-data', { type: 'radio', name: 'pv-data', value, checked: value === 'own', onchange: () => {
+        dataPick = value;
+        fill(realNote, value === 'real' ? DATA_WORDS.DATA_REAL() : null);
+      } }), text);
+      const named = s.data && s.data.kind && !['none', 'remote'].includes(s.data.kind);
+      const label = (t) => h('p.pv-label', t);
       return [
-        h('p.pv-line', 'Type the command that starts your site. Hoprig remembers it for this project.'),
-        input,
-        h('p.pv-note', 'It gets a free port in PORT. If the command takes the port as an option, write {port}.'),
-        h('div.pv-actions', press),
+        h('p.pv-line', FORM.line),
+        label(FORM.command), input, h('p.pv-note', FORM.commandNote),
+        label(FORM.env), env, h('p.pv-note', FORM.envNote),
+        label(FORM.setup), steps_, h('p.pv-note', FORM.setupNote),
+        label(FORM.health), health, h('p.pv-note', FORM.healthNote),
+        label(FORM.signin), signin, h('p.pv-note', FORM.signinNote),
+        named ? [label(FORM.data), radio('own', FORM.dataOwn), radio('real', FORM.dataReal), realNote] : null,
+        h('div.pv-actions', press, h('button.btn.secondary', { type: 'button', onclick: () => run(async () => {
+          await api('/api/preview/recipe', { ...who(), recipe: null });
+          asking = false;
+          await read();
+        }) }, FORM.forget)),
       ];
     };
     // The project's own start words wait for his yes: shown as they are, allowed for exactly those words, then started.
@@ -404,26 +484,116 @@ export function createPreview(o) {
         await start();
       }) }, 'Allow and start')),
     ];
+    // Several candidates: the list, a press picks one for this chat (POST /api/preview/pick) and opens its sheet.
+    const pick = (x) => run(async () => {
+      cands = await api('/api/preview/pick', { chat: o.id, at: x.id });
+      at = x.id;
+      listing = false;
+      now = null;
+      paint();
+      await firstLook();
+    });
+    const toList = () => run(async () => {
+      listing = true;
+      cands = await readCandidates(o.id);
+    });
+    const head = () => {
+      const rows = listOf(cands);
+      const cur = at && rows.length > 1 ? rows.find((x) => x.id === at) : null;
+      return cur ? h('div.pv-head', h('p.pv-devname', candidateName(cur)), h('button.btn.ghost.pv-all', { type: 'button', onclick: toList }, allWords(rows.length))) : null;
+    };
+    // The last entry of every Preview sheet: all previews of this computer (allPreviews), with their count.
+    let allN = 0;
+    const entry = () => (allN > 0 ? h('button.btn.ghost.pv-allentry', { type: 'button', onclick: () => allPreviews() }, allEntry(allN)) : null);
+    const put = (...k) => fill(body, head(), ...k, entry());
+    // On my phone: a QR code of what the phone opens (the link itself on a temporary address; a code once, else).
+    const phoneCode = () => run(async () => {
+      phone = await api('/api/preview/phone', { ...who() });
+      await read();
+    });
+    const phoneBlock = (p) => h('div.pv-apk.pv-phone',
+      p.qr ? h('div.pv-qr', h('div.qrbox', qrSvg(p.qr, 180))) : null,
+      h('div.pv-addr', h('code.pv-url', p.url)),
+      h('p.pv-note', now && now.public ? PHONE_SCAN : PHONE_ONCE),
+      now && now.public ? null : h('div.pv-actions', h('button.btn.secondary', { type: 'button', onclick: phoneCode }, PHONE_NEW)));
+    // The fold Details of a preview that runs: what it is, what the app is told, its data, branch and command.
+    const details = (s) => {
+      const kids = [h('summary', DETAILS), h('p.pv-note', DEV_SERVER)];
+      const idle = s.address && !localAddress(s.address) ? idleWords(s.idleMinutes) : '';
+      if (idle) kids.push(h('p.pv-note', idle));
+      kids.push(h('p.pv-note', envWords(s.envKeys)));
+      const dw = dataWords(s.data);
+      if (dw) kids.push(h('p.pv-note', dw));
+      if (dataAgain && s.data) kids.push(h('p.pv-line', { role: 'status' }, DATA_WORDS.DATA_AGAIN(s.data)));
+      if (s.signin) kids.push(h('p.pv-note', signinWords(s.signin)));
+      if (s.branch) kids.push(h('p.pv-note', [s.branch, s.commit].filter(Boolean).join(' · ')));
+      if (s.command) kids.push(h('div.pv-addr', h('code.pv-url', Array.isArray(s.command) ? joinWords(s.command) : String(s.command))));
+      kids.push(h('div.pv-actions',
+        h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/restart', { ...who() }); paintButton(); }) }, RESTART_PRESS),
+        h('button.btn.secondary', { type: 'button', onclick: () => { asking = true; paint(); } }, EDIT_PRESS),
+        s.data && s.data.kind === 'server' ? h('button.btn.secondary', { type: 'button', onclick: () => { dataAgain = true; paint(); } }, DATA_AGAIN_PRESS) : null));
+      if (s.standing) {
+        kids.push(h('p.pv-note', STANDING_ON), h('div.pv-actions', h('button.btn.secondary', { type: 'button', onclick: () => run(async () => {
+          cands = await api('/api/preview/standing', { chat: o.id, on: false });
+          await read();
+        }) }, ASK_AGAIN)));
+      }
+      // A temporary address while his own domain could give one that stays: today's press, here.
+      if (s.public && s.need) kids.push(h('p.pv-note', DOMAIN_LINE), h('div.pv-actions', h('button.btn.secondary', { type: 'button', disabled: working, onclick: () => setAddress(s) }, working ? 'Working…' : s.need.press)));
+      return h('details.pv-away.pv-details', kids);
+    };
+    // What a start asks first: one block per need, then its presses; a start answers ok with the kinds shown.
+    const needsView = (s) => {
+      const kinds = s.needs.map((n) => n.kind);
+      const press = (p) => h(`button.btn.${p.primary ? 'primary' : 'secondary'}`, { type: 'button', onclick: () => {
+        if (p.act === 'start') return start(undefined, kinds);
+        if (p.act === 'ask') return ask(askDemo(s.name || s.project));
+        if (p.act === 'close') return close(null);
+        return run(async () => {
+          const other = ((await readAll()).list || []).find((x) => x.name === p.other && (x.state === 'running' || x.state === 'starting'));
+          if (other) await api('/api/previews/stop', { at: other.id });
+          await start(undefined, kinds);
+        });
+      } }, p.label);
+      return [
+        ...s.needs.map((n) => {
+          const b = needBlock(n);
+          return h('div.pv-need', { dataset: { kind: b.kind } }, ...b.lines.map((t) => h('p.pv-line', t)), b.code.length ? h('pre.pv-tail', b.code.join('\n')) : null, b.note ? h('p.pv-note', b.note) : null);
+        }),
+        h('div.pv-actions', needPresses(s.needs).map(press)),
+      ];
+    };
     const paint = () => {
       const s = now;
       const w = stateWords(s);
-      if (!s) return fill(body, h('p.pv-line', 'Looking…'));
-      if (choosing && mobile()) return fill(body, chooser(devices));
+      if (listing) return fill(body, previewList(cands, { pick }) || h('p.pv-line', 'Looking…'), entry());
+      if (!s) return put(h('p.pv-line', 'Looking…'));
+      if (choosing && mobile()) return put(chooser(devices));
       // The emulator in use (or being set up) is the sheet: the Web look's own block stays below only while it runs.
       const emuShown = !!emu && ((emu.app && emu.app.state !== 'none') || (emu.setup && emu.setup.state !== 'none' && emu.setup.state !== 'done') || (emu.setup && emu.setup.state === 'done' && emu.app && emu.app.state === 'none'));
       if (emuShown && s.state !== 'running' && s.state !== 'starting') {
         const device = h('button.btn.secondary', { type: 'button', onclick: () => { choosing = true; paint(); } }, DEVICE_ITEM);
-        return fill(body, emu.app && emu.app.state !== 'none' ? emuBlock(emu.app, [device]) : [setupBlock(emu.setup), h('div.pv-actions', device)]);
+        return put(emu.app && emu.app.state !== 'none' ? emuBlock(emu.app, [device]) : [setupBlock(emu.setup), h('div.pv-actions', device)]);
       }
-      if (asking) return fill(body, asker(s));
-      if (s.ask && s.ask.kind === 'confirm' && (s.state === 'none' || s.state === 'stopped')) return fill(body, confirmer(s.ask));
+      if (asking) return put(asker(s));
+      if (Array.isArray(s.needs) && s.needs.length && s.state !== 'running' && s.state !== 'starting') return put(needsView(s));
+      if (s.ask && s.ask.kind === 'confirm' && (s.state === 'none' || s.state === 'stopped')) return put(confirmer(s.ask));
       const webFail = webBuildWords(s); // a Flutter web build that failed: its first error, and the APK still works
       const kids = [h('p.pv-state', { dataset: { tone: webFail ? 'bad' : w.tone } }, h('span.pv-dot', { 'aria-hidden': 'true' }), webFail ? 'It did not start' : w.head), webFail ? h('p.pv-line', webFail) : w.line ? h('p.pv-line', w.line) : null];
       if (s.state === 'running' && s.address) {
         kids.push(h('div.pv-addr', h('code.pv-url', s.address),
           h('button.btn.icon.ghost', { type: 'button', title: 'Copy', 'aria-label': 'Copy the address', onclick: async () => toast(await copyText(s.address) ? 'Copied' : 'The browser did not let the page copy', { kind: 'info' }) }, icon('copy', { size: 16 }))));
       }
+      if (s.state === 'running' && s.address) {
+        // Who opens the link, and when it stops by itself (docs/PREVIEW.md "The link: who opens it").
+        kids.push(h('p.pv-note.pv-who', s.public ? WHO_PUBLIC : WHO_PRIVATE));
+        const idle = localAddress(s.address) ? '' : idleWords(s.idleMinutes);
+        if (idle) kids.push(h('p.pv-note', idle));
+      }
       if (s.state === 'running' && s.address && s.note) kids.push(h('p.pv-note', s.note));
+      // Lines that come by themselves: the branch moved under it; the app sent the browser to this computer.
+      if (s.state === 'running' && s.moved && s.moved.was && s.moved.now) kids.push(h('p.pv-line', { dataset: { tone: 'bad' }, role: 'status' }, movedWords(s.moved)));
+      if (s.state === 'running' && s.hint && s.hint.to) kids.push(h('p.pv-line', { dataset: { tone: 'bad' }, role: 'status' }, hintWords(s.hint)));
       if (s.state === 'running' && flutter() && restarting(s)) kids.push(h('p.pv-line.pv-restart', { role: 'status' }, `${RELOAD_BUSY} ${s.restart.state === 'waiting' ? RELOAD_WAITING : ''}`.trim()));
       const notIn = s.state === 'running' && flutter() && s.restart && s.restart.state === 'failed';
       if (notIn) kids.push(h('p.pv-line.pv-restart', { dataset: { tone: 'bad' } }, `${restartFailedWords(s)} ${RESTART_AGAIN_PRESS} builds it again.`));
@@ -432,16 +602,20 @@ export function createPreview(o) {
       if ((s.state === 'failed' || webFail || crashed) && s.tail.length) kids.push(h('pre.pv-tail', s.tail.slice(-12).join('\n')));
       const actions = [];
       if (s.state === 'running') {
-        if (s.open) actions.push(h('a.btn.primary', { href: s.open, target: '_blank', rel: 'noopener', ...(flutter() ? { onclick: openPhoneSize } : {}) }, icon('external', { size: 15 }), flutter() && !onPhone ? OPEN_PHONE_SIZE : 'Open'));
-        if (s.open && pane && paneFits()) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => pane.show(now) && close(null) }, SHOW_BESIDE));
-        else if (s.need) actions.push(h('button.btn.primary', { type: 'button', disabled: working, onclick: () => setAddress(s) }, working ? 'Working…' : s.need.press));
+        if (s.open && s.address) actions.push(h('a.btn.primary', { href: s.open, target: '_blank', rel: 'noopener', ...(flutter() ? { onclick: openPhoneSize } : {}) }, icon('external', { size: 15 }), flutter() && !onPhone ? OPEN_PHONE_SIZE : 'Open'));
+        if (s.address) actions.push(h('button.btn.secondary', { type: 'button', onclick: phoneCode }, PHONE_PRESS));
+        if (s.open && s.address && pane && paneFits()) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => pane.show(now) && close(null) }, SHOW_BESIDE));
+        else if (s.need && !s.public) actions.push(h('button.btn.primary', { type: 'button', disabled: working, onclick: () => setAddress(s) }, working ? 'Working…' : s.need.press));
         actions.push(h('button.btn.secondary', { type: 'button', disabled: checking, onclick: runCheck }, 'Check'));
         if (flutter()) actions.push(h('button.btn.secondary', { type: 'button', title: 'Hot restart of the app', onclick: reload }, RELOAD_PRESS));
         if (notIn) actions.push(h('button.btn.secondary', { type: 'button', onclick: startAgain }, RESTART_AGAIN_PRESS));
         if (mobile()) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => { choosing = true; paint(); } }, DEVICE_ITEM));
-        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/stop', { chat: o.id }); result = null; paintButton(); pane?.close(); }) }, 'Stop'));
+        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/stop', { ...who() }); result = null; paintButton(); pane?.close(); }) }, 'Stop'));
       } else if (s.state === 'starting') {
-        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/stop', { chat: o.id }); paintButton(); pane?.close(); }) }, 'Stop'));
+        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/stop', { ...who() }); paintButton(); pane?.close(); }) }, 'Stop'));
+      } else if (s.state === 'failed' && s.retry) {
+        // The address service stayed busy: nothing of the project is at fault, so no log and nothing to fix.
+        actions.push(h('button.btn.primary', { type: 'button', onclick: () => start() }, 'Try again'));
       } else if (s.state === 'failed' || crashed) {
         actions.push(h('button.btn.primary', { type: 'button', onclick: () => ask(failedMessage(s)) }, 'Ask the chat to fix it'));
         actions.push(h('button.btn.secondary', { type: 'button', onclick: () => start() }, 'Start again'));
@@ -463,17 +637,21 @@ export function createPreview(o) {
         if (pw.stop) actions.unshift(h('button.btn.primary', { type: 'button', onclick: freeAndStart }, 'Stop it'));
       }
       kids.push(h('div.pv-actions', actions));
+      // Before a temporary address exists, On my phone makes one.
+      if (s.state === 'running' && s.address && localAddress(s.address) && !phone) kids.push(h('p.pv-note', PHONE_MAKES));
+      if (s.state === 'running' && phone) kids.push(phoneBlock(phone));
+      if (s.state === 'running') kids.push(details(s));
       if (s.state === 'running' && s.check && !checking && !result) kids.push(h('button.pv-last', { type: 'button', onclick: showLast }, s.check.last));
       if (checking) kids.push(h('p.pv-line.pv-checking', { role: 'status' }, checkingWords(s.checking > 1, s.check && s.check.seconds)));
       if (result) kids.push(h('div.pv-card', card(result)));
       if (apk) kids.push(apkBlock(apk));
       if (emuShown) kids.push(emu.app && emu.app.state !== 'none' ? emuBlock(emu.app) : setupBlock(emu.setup));
-      fill(body, kids);
+      put(kids);
     };
 
     // First look; a mobile app asks where to open it (unless the light Web look he chose last time is Recommended
     // again); a project that cannot be started yet asks how; a first press starts it at once.
-    run(async () => {
+    const firstLook = async () => {
       await Promise.all([read(), readDevices()]);
       await Promise.all([readApk(), readEmu()]);
       const emuOn = !!emu && ((emu.app && emu.app.state !== 'none') || (emu.setup && !['none', 'done'].includes(emu.setup.state)));
@@ -483,9 +661,26 @@ export function createPreview(o) {
         const kept = (!!apk && apk.state !== 'none') || !!webBuildWords(now) || stoppedBadly(now);
         if (kept) choosing = false;
         else if (asksDevice(devices)) choosing = true;
-        else if (now.needCommand) asking = true;
+        else if (now.needCommand || how.setUp) asking = true;
         else await start();
       }
+    };
+    run(async () => {
+      readAll().then((r) => {
+        allN = Array.isArray(r && r.list) ? r.list.length : 0;
+        paint();
+      }, () => {});
+      cands = await readCandidates(o.id).catch(() => cands);
+      const rows = listOf(cands);
+      if (!how.setUp && rows.length > 1) {
+        const picked = rows.find((x) => x.id === (at || cands.picked));
+        if (!picked) {
+          listing = true;
+          return;
+        }
+        at = picked.id;
+      }
+      await firstLook();
     });
     let ticks = 0;
     timer = setInterval(() => {
@@ -500,7 +695,8 @@ export function createPreview(o) {
         run(readEmu);
       }
     }, POLL_MS);
-    openSheet({ title: 'Preview', subtitle: now ? now.project : null }, (c) => {
+    // Several candidates: the first line names the one shown (head), so no subtitle says it again.
+    openSheet({ title: 'Preview', subtitle: listOf(cands).length > 1 ? null : now ? now.project : null }, (c) => {
       close = c;
       sheetDone = c;
       paint();
@@ -508,5 +704,10 @@ export function createPreview(o) {
     }).then(stop);
   }
   refresh();
-  return { el, refresh, open };
+  const stopAll = () => {
+    keepSetUp(o.id, null);
+    keepPut(o.id, null);
+    if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('focus', onFocus);
+  };
+  return { el, refresh, open, turn, stop: stopAll };
 }

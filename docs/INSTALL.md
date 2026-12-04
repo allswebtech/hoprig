@@ -261,6 +261,19 @@ On Linux, to keep the dashboard running while you are logged out: open **Compute
 press **Let them start after a restart** (it asks first; where sudo would ask for a password, the page shows the line
 to type). In a terminal: `sudo loginctl enable-linger $USER`.
 
+On Linux, a program that the computer ends because it ran out of memory (a large build, an emulator) ends alone. The
+background service says `OOMPolicy=continue`, so systemd does not stop the dashboard with it (its default stops the
+whole service), and the dashboard is the last program the kernel picks (`OOMScoreAdjust=100`); every program the
+dashboard starts, the sessions' among them, gets the score of an ordinary program again (200). An install of an
+older version gets these lines at the dashboard's next start, for example the restart of an update: it writes the
+service file again and has systemd read it again. They hold fully from the start after that (the next update,
+`hoprig service restart`, or a restart of the computer). Nothing is restarted for it. The session the program belonged to and Home then say what was
+ended, with its name and size, for an hour; where this user cannot read the kernel log, Home says only that a program
+was ended. While less than 10 % of the memory is free, Home names the largest program of your sessions, with **Open**.
+Hoprig stops nothing by itself. On macOS and Windows nothing changes: launchd watches only the dashboard's own process
+and starts it again when it ends, and Windows has no such killer (a program that asks for more memory than there is
+gets an error, and Windows warns that memory is low).
+
 `hoprig doctor --json` gives the same as JSON (`{ ok, groups: [{ title, checks }] }`); `--offline` skips every
 network lookup.
 

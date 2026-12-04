@@ -10,6 +10,7 @@ import { mdView } from '../mdtext.js';
 import { messageFiles } from './attach.js';
 import { OUTCOME, askCard } from './asks.js';
 import { pathButton } from './pathmenu.js';
+import { previewEvent } from './previewcard.js';
 import { answerLine, waitWords } from '../handsoff.js';
 import { outputView, rePaths, toolCard } from './tools.js';
 import { thinkingOpen, transcriptView } from './transcript.js';
@@ -571,6 +572,13 @@ export function createTimeline(o) {
           status);
         setupAsks.set(ev.id, card);
         return add(groupOf(at), card);
+      }
+      case 'preview-ask':
+      case 'preview-ask-closed':
+      case 'preview-card': {
+        // A preview's cards (src/preview/chattool.mjs): painted by previewcard.js.
+        const el = previewEvent(ev, { chat: o.A, cwd: o.cwd() });
+        return el ? add(groupOf(at), el) : null;
       }
       case 'setup-ask-closed': {
         const card = setupAsks.get(ev.id);

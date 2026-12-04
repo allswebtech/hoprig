@@ -61,7 +61,7 @@ const NO_SWITCH = new Set(['notify_owner', 'finish_job', 'open_screen']);
  */
 export function switchGate(tool, d, tia, a, f) {
   if (!d || d.level !== 'L1' || NO_SWITCH.has(tool.name)) return d;
-  if (!(tia && tia.actAlone === true)) return { level: 'L2', why: `${ASSISTANT_NAME} may not act alone yet: the Operator page, What ${ASSISTANT_NAME} does by herself, ${ASSISTANT_NAME} acts by herself` };
+  if (!(tia && tia.actAlone === true)) return { level: 'L2', why: `${ASSISTANT_NAME} may not act alone yet: the Operator page, What ${ASSISTANT_NAME} does by herself, ${ASSISTANT_NAME} acts on what stopped` };
   if (a === undefined || aloneOf(tool.name, a, f)) return d;
   return { level: 'L2', why: 'it cannot be put back with one press, so it is your tap, even while you let her act by herself' };
 }

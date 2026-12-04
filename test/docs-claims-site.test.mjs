@@ -105,18 +105,18 @@ test('the Tia use case: at Hands off a paid start runs without a card only insid
 test('the plan use case: Tia starts a plan\'s tasks and accepts results only once her switches are on, all off at first', async () => {
   const mission = await import('../src/mission/settings.mjs');
   const s = mission.missionSettings({});
-  assert.equal(s.on, false, 'Tia works by herself is off at first');
+  assert.equal(s.on, false, 'Tia works on goals by herself is off at first');
   assert.deepEqual(s.selfAccept, [], 'Accept by itself: no kind at first');
   assert.deepEqual(Object.keys(mission.SELF_KINDS), ['docs', 'tests'], 'only documents and tests can be accepted by her');
   assert.equal(mission.worksOn(s, 'shop'), false);
   assert.equal(mission.worksOn(mission.missionSettings({ missions: { on: true, projects: { shop: { on: true } } } }), 'shop'), true);
-  assert.match(read('web/mission.js'), /toggle\('Tia works by herself', s\.on/);
+  assert.match(read('web/mission.js'), /toggle\('Tia works on goals by herself', s\.on/);
   assert.match(read('web/mission.js'), /h\('h3\.ms-h3', 'Accept by itself'\)/);
   assert.match(read('web/workitems.js'), /h\('span\.field-label', 'Run by AI'\)/);
   const page = flat(read('site/content/use-cases/plan-with-ai.md'));
   assert.doesNotMatch(page, /Nothing starts by itself\. Every task starts on your \*\*Do it\*\*/);
   assert.match(page, /At first nothing starts by itself\. A task starts on your \*\*Do it\*\*, or at the time you set on it with \*\*Run by AI\*\*\./);
-  assert.match(page, /\*\*Tia works by herself\*\* on Work → Team lets Tia start a plan's tasks herself\. Its \*\*Accept by itself\*\* switches let her accept the results of documents and tests\. All of them are off at first\./);
+  assert.match(page, /\*\*Tia works on goals by herself\*\* on Work → Team lets Tia start a plan's tasks herself\. Its \*\*Accept by itself\*\* switches let her accept the results of documents and tests\. All of them are off at first\./);
 });
 
 test('the night-work use case: a schedule runs once, every day, on some days or every month, as Work → Schedules offers', () => {
@@ -155,7 +155,7 @@ test('the Operator use case: the order of the list, and every switch of Tia off 
   assert.equal(l.perDay, 2);
   assert.equal(l.dollarsPerDay, 3);
   // The switches' names are the page's own.
-  assert.match(read('web/operator-tia.js'), /sw\('Tia acts by herself'/);
+  assert.match(read('web/operator-tia.js'), /sw\('Tia acts on what stopped'/);
   assert.match(read('web/operator-decide.js'), /toggle\('Tia decides'/);
   assert.match(read('web/operator-decide.js'), /toggle\('Also a mission\\'s choices'/);
   assert.match(read('web/operator-look.js'), /toggle\('Tia looks into what nobody can explain'/);
@@ -180,7 +180,7 @@ test('the Operator use case: the switches in the panel\'s order, what each needs
   const panel = fn.slice(fn.lastIndexOf("return h('section.op-tia'"), fn.indexOf('\n}\n'));
   const order = ['master,', 'decidePart(', 'lookPart(', 'correctionsPart(', "h('ul.op-rules'"].map((w) => panel.indexOf(w));
   assert.ok(order.every((at, i) => at > -1 && (i === 0 || at > order[i - 1])), `the panel's order: ${order}`);
-  const said = ['**Tia acts by herself** is the main switch', '- **Tia decides**:', '- **Tia looks into what nobody can explain**:', '- **Tia keeps your corrections**:', '- Last come her seven rules'].map((w) => page.indexOf(w));
+  const said = ['**Tia acts on what stopped** is the main switch', '- **Tia decides**:', '- **Tia looks into what nobody can explain**:', '- **Tia keeps your corrections**:', '- Last come her seven rules'].map((w) => page.indexOf(w));
   assert.ok(said.every((at, i) => at > -1 && (i === 0 || at > said[i - 1])), `the page's order: ${said}`);
   // Tia OFF is drawn only while she may act and is on in Settings → Tia; turning the main switch on asks first, with
   // what the panel knows (while she is off in Settings the question says to turn her on there).

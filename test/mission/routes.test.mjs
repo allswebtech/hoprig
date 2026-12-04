@@ -168,3 +168,9 @@ test('the mission\'s read never waits for the box\'s check: it answers at once, 
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual((await read()).mission.box, { ok: true });
 });
+
+test('K3: the overview says what her team spent today, for Today\'s sheet', async () => {
+  const o = await call('GET', '/api/work/missions');
+  assert.deepEqual(Object.keys(o.spent).sort(), ['tokens', 'unknown', 'usd']);
+  assert.equal(o.spent.usd, 0, 'nothing ran today in this home');
+});

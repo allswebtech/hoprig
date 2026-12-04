@@ -26,6 +26,7 @@
 // once at Ready), everything else 503 with Retry-After, so no browser keeps an answer of a half-built app (a Flutter
 // app's empty module list while it builds left a tab white for ever). Answers are streamed as they come (no limit in time: a stream or a
 // hot-reload socket stays open as long as the page wants).
+import crypto from 'node:crypto';
 import http from 'node:http';
 import { RateLimiter, hostName, parseCookies } from '../server/auth.mjs';
 import { forwardedVisitor } from '../server/security.mjs';
@@ -465,4 +466,158 @@ export class PreviewProxy {
     });
     up.end();
   }
+}
+
+// ---- a PUBLIC preview: a listener of its own that serves one app and nothing else ----
+//
+// A preview on a quick tunnel is public (docs/PREVIEW.md "The link"): anyone who has the link opens the app, with no
+// sign-in and no ticket. Its tunnel leads to a listener of its own on 127.0.0.1, which passes EVERY path and the
+// hot-reload socket on to that one app's port, with the local Host and Origin (src/preview/rewrite.mjs, as for the
+// private proxy): no route, page, socket or file of the dashboard is behind it. Hoprig's own answers there are only:
+// the waiting page while the app starts (an address is given only once it answers), "not running" after Stop, and
+// 204 to a request that carries the unit's own probe word in X-Hoprig-Probe (the unit asks, to know the tunnel
+// reaches here; a word nobody else has). A request whose Host is not the tunnel's name is refused (404).
+//
+//   const p = await openPublic({ id, port?, status(), portOf(), origin? })   → p.listen (its port, kept for a restart)
+//   p.origin = 'https://<words>.trycloudflare.com'      the tunnel's address, once it is known
+//   p.probe                                             the probe word
+//   p.visit() → { at, open }                            the last request and the sockets open now (the idle stop)
+//   p.hint                                              { to }: the app sent the browser to a loopback address that is
+//                                                       not its own port (it reads its own address from a setting)
+//   await p.close()
+export const PROBE_HEADER = 'x-hoprig-probe';
+const LOOPBACK_TO = /^(?:https?:)?\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::(\d+))?(?:[/?#]|$)/i;
+
+export function openPublic({ id, port = 0, status = () => ({ state: 'ready' }), portOf, origin = null, now = Date.now }) {
+  const sockets = new Set();
+  const box = { id, origin, probe: crypto.randomBytes(18).toString('base64url'), listen: null, hint: null, lastAt: now(), open: 0 };
+  const entryNow = () => {
+    const p = portOf();
+    return Number.isInteger(p) && box.origin ? { id, origin: box.origin, host: hostOnly(new URL(box.origin).host), port: p, target: '127.0.0.1', ancestors: [] } : null;
+  };
+  const ownHost = (req) => !!box.origin && hostOnly(req.headers.host) === hostOnly(new URL(box.origin).host);
+  const phase = () => {
+    let st = null;
+    try {
+      st = status();
+    } catch { /* not known */ }
+    return st && ['starting', 'ready', 'stopped'].includes(st.state) ? st : { state: 'ready' };
+  };
+  const page = (res, code, html) => {
+    res.writeHead(code, pageHeaders([]));
+    res.end(html);
+  };
+  const isProbe = (req) => typeof req.headers[PROBE_HEADER] === 'string' && req.headers[PROBE_HEADER] === box.probe;
+  const forward = (req, res, entry) => {
+    const up = http.request({ host: entry.target, port: entry.port, method: req.method, path: req.url, headers: requestHeaders(req.headers, entry), agent: false });
+    up.on('response', (pres) => {
+      const to = typeof pres.headers.location === 'string' ? LOOPBACK_TO.exec(pres.headers.location) : null;
+      if (to && Number(to[2] || 80) !== entry.port) box.hint = { to: pres.headers.location };
+      const headers = responseHeaders(pres.headers, entry, { ancestors: [] });
+      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(new URL(req.url, 'http://x').pathname)) {
+        const parts = [];
+        let size = 0;
+        pres.on('data', (c) => {
+          size += c.length;
+          if (size > DEBUG_LINK_MAX) return void (pres.destroy(), res.destroy());
+          parts.push(c);
+        });
+        pres.on('end', () => {
+          const body = Buffer.from(debugLinkHere(Buffer.concat(parts).toString('utf8'), entry));
+          const out = { ...headers, 'content-length': String(body.length) };
+          delete out.etag;
+          res.writeHead(pres.statusCode, pres.statusMessage, out);
+          res.end(body);
+        });
+        return;
+      }
+      res.writeHead(pres.statusCode, pres.statusMessage, headers);
+      res.flushHeaders();
+      pres.pipe(res);
+      pres.on('error', () => res.destroy());
+    });
+    up.on('error', () => (res.headersSent ? res.destroy() : page(res, 502, notAnsweringPage())));
+    res.on('close', () => {
+      if (!res.writableFinished) up.destroy();
+    });
+    req.pipe(up);
+  };
+  const server = http.createServer((req, res) => {
+    if (!ownHost(req)) return page(res, 404, notFoundPage());
+    if (isProbe(req)) {
+      res.writeHead(204, { 'Cache-Control': 'no-store', 'X-Hoprig-Preview': '1', 'X-Content-Type-Options': 'nosniff' });
+      return res.end();
+    }
+    box.lastAt = now();
+    const st = phase();
+    const entry = entryNow();
+    if (st.state === 'stopped' || !entry) return page(res, 503, notRunningPage());
+    if (st.state === 'starting') {
+      if (navigation(req)) return page(res, 503, req.method === 'HEAD' ? '' : waitingPage({ name: st.name, kind: st.kind, seconds: st.seconds, about: st.about }));
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '2', 'X-Content-Type-Options': 'nosniff' });
+      return res.end('starting');
+    }
+    forward(req, res, entry);
+  });
+  server.requestTimeout = 0;
+  server.timeout = 0;
+  server.on('connection', (s) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  });
+  server.on('clientError', (_e, socket) => socket.writable && socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'));
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
+    const say = (code, text) => socket.writable && socket.end(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    if (!ownHost(req)) return say(404, 'Not Found');
+    const entry = entryNow();
+    if (!entry || phase().state !== 'ready') return say(503, 'Service Unavailable');
+    box.lastAt = now();
+    const up = http.request({ host: entry.target, port: entry.port, method: 'GET', path: req.url, headers: requestHeaders(req.headers, entry, { upgrade: true }), agent: false });
+    up.on('upgrade', (pres, psock, phead) => {
+      box.open += 1;
+      let counted = true;
+      const done = () => {
+        if (counted) {
+          counted = false;
+          box.open -= 1;
+          box.lastAt = now();
+        }
+      };
+      psock.on('error', () => socket.destroy());
+      socket.on('close', () => { done(); psock.destroy(); });
+      psock.on('close', () => { done(); socket.destroy(); });
+      let lines = `HTTP/1.1 ${pres.statusCode} ${pres.statusMessage}\r\n`;
+      for (let i = 0; i < pres.rawHeaders.length; i += 2) lines += `${pres.rawHeaders[i]}: ${pres.rawHeaders[i + 1]}\r\n`;
+      socket.write(`${lines}\r\n`);
+      if (phead && phead.length) socket.write(phead);
+      if (head && head.length) psock.write(head);
+      psock.pipe(socket);
+      socket.pipe(psock);
+    });
+    up.on('response', (pres) => {
+      let lines = `HTTP/1.1 ${pres.statusCode} ${pres.statusMessage}\r\n`;
+      for (let i = 0; i < pres.rawHeaders.length; i += 2) lines += `${pres.rawHeaders[i]}: ${pres.rawHeaders[i + 1]}\r\n`;
+      socket.write(`${lines}Connection: close\r\n\r\n`);
+      pres.pipe(socket);
+    });
+    up.on('error', () => say(502, 'Bad Gateway'));
+    up.end();
+  });
+  const at = (p) => new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(p, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve(server.address().port);
+    });
+  });
+  return (port ? at(port).catch((e) => (e && e.code === 'EADDRINUSE' ? Promise.reject(e) : at(0))) : at(0)).then((p) => Object.assign(box, {
+    listen: p,
+    visit: () => ({ at: box.lastAt, open: box.open }),
+    close: () => new Promise((resolve) => {
+      for (const s of sockets) s.destroy();
+      if (!server.listening) return resolve();
+      server.close(() => resolve());
+    }),
+  }));
 }

@@ -72,7 +72,7 @@ wget -qO- https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh |
   server of your own.
 - **Several computers in one place**: home PC, office PC, servers. Computers behind a router connect out by
   themselves.
-- **Tia**, an assistant that does the work through the dashboard's own routes. With **Tia acts by herself** off (Operator page, the way it is installed), every change she makes is a card; with it on she does by herself only what one press of **Undo** in her Activity takes back, or her own work on sessions she started. What she asks to install, update,
+- **Tia**, an assistant that does the work through the dashboard's own routes. With **Tia acts on what stopped** off (Operator page, the way it is installed), every change she makes is a card; with it on she does by herself only what one press of **Undo** in her Activity takes back, or her own work on sessions she started. What she asks to install, update,
   restart or power off on your computer, or to end a process there, comes to you as a card first, at every level. So
   does what costs money, except where you choose otherwise. Within a daily limit for paid use you set in Settings → Tia (none at first), she
   may write to sessions on providers billed by use unless her level is **Ask me**, and at **Hands off** also start or move her
@@ -311,6 +311,10 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   **Archive** and **Delete** (the desktop app's Split view has no counterpart here); a phone keeps Back to Home. Each
   row is one line: a dot for its state, the name, and its folder's name small at the right; a second line only says
   what needs you or failed. Pins, folds and the grouping are kept in this browser.
+  **Search sessions** at the top of the list (the search sign on a phone) keeps the sessions whose name holds what
+  you type; after a pause or Enter it also reads the words of the App's open conversations on this computer (no
+  index) and lists each chat once, newest first, at most 30, with its project, when, and one line with the words
+  marked; a press opens the chat at that message. With more than 30 it says so, so you can add a word.
   Ctrl+Shift+] and Ctrl+Shift+[ open the next and the previous session of that list. **Keyboard shortcuts** (Ctrl+/,
   or `?` outside the message box) lists every key of the App, and under "Kept by the browser" the desktop app's keys
   a page never gets (Ctrl+N, Ctrl+W, Ctrl+Tab) with where the App has them.
@@ -323,15 +327,19 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   that title. **The person's newest rename wins, wherever it was typed** (**Rename** here, a click on the title, or
   `/rename` in Claude Code); a title Claude Code generates never wins over a rename. A rename made here is kept by
   Hoprig, also after a restart. Started from the App, Claude Code makes no title by itself, so after a session's first
-  reply the App asks it for one: one small request to the session's own provider. **Name sessions with a short
-  title** (a session's short name) is always on now; an old setting that turned it off is still honoured.
+  reply the App asks once for a two to five word name (**Name new sessions with a short title**, Settings → New
+  sessions, on by default): your first message cut to 600 characters and the first 300 of the reply, to the
+  provider's small model where it names one, about 270 tokens at most. With a Claude plan's sign-in Claude Code asks
+  itself (about 850 tokens). Never for a session you named, never twice.
 - **Delete** (the last entry of the session menu, of a row's menu, and a button on each ended conversation of
   **Earlier conversations**) moves the conversation to Hoprig's trash: the toast has **Undo**, **Trash** in the list's
   menu has **Put back**, and after 30 days it is removed with its transcript. **Select to delete** in the same menu
   picks several at once. Only Claude Code's own files of that conversation move (its `.jsonl` and its folder of the
   same id); a session that is working, waits for an OK or runs in a terminal is not deleted, and the page says why.
   **Changes** (or the rail's Changes card) opens the diff pane: the folder's files, unified or side by side; a **+**
-  by a line opens a comment box, Enter queues the comment, Cmd/Ctrl+Enter sends them all as one message. Each of
+  by a line opens a comment box, Enter queues the comment, Cmd/Ctrl+Enter sends them all as one message.
+  **Undo this file** above a file's diff puts that one file back, with the editor's own Discard question; the chat
+  then says "You put <file> back.", and Claude learns it with your next message. Each of
   your messages has **Rewind to here**: **Restore code and conversation**, **Restore conversation**, **Restore
   code** or **Never mind**, as Claude Code's rewind (its Summarize choices are not offered: the coding tool's
   stream has no request for them). Dollars per turn show only in Verbose and only for a provider billed by
@@ -363,6 +371,15 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   &nbsp;
   <img src="docs/screenshots/session-phone-light.webp" alt="A terminal session on a phone: the real terminal, a key bar and a message box" width="250">
 </p>
+
+### Preview: one press, a link you open on your phone
+
+**Preview** in a chat starts the project's site or app and gives you its link once the link answers. In a project
+with several repositories under `code/` it first asks which one. A temporary address is open to anyone who has the
+link and stops by itself after 2 hours without a visit; **On my phone** shows it as a QR code. A preview gets a
+database of its own, never the app's own, unless you choose it. Say "I want to test it" in the chat and a card asks
+before it starts. **All previews** lists every preview of this computer, with Stop. See
+[docs/PREVIEW.md](docs/PREVIEW.md).
 
 ### Lead model: one model plans, others do the parts (Claude Code)
 
@@ -823,6 +840,20 @@ did is in **Work → Activity**, and the switches are at the top of **Work → S
 **Pause all automations** is under **Settings → While you are away → Advanced**; while they are paused, that page and
 Work → Schedules say so with a Resume button.
 
+**Three kinds of work go on by themselves**, named by who does the work, and each item carries its kind as a small badge:
+
+- **Automation**: a fixed rule does the same steps every time. No AI, no tokens (the switches above, Hands-off).
+- **AI automation**: at a set time or event an AI does the one job you wrote, then stops for your look. Tokens every
+  run (a schedule that lets the AI work by itself, a task run by AI at a set time, Tia decides).
+- **AI agent**: you give a goal; the AI chooses its own steps and keeps going inside your limits until it is done or
+  you stop it. The most tokens (Tia's team on Work → Team, a chat of your own).
+
+**Work → Today → Progress** is the one list of what runs: each running row says its kind, who started it and its
+model, and has its way to stop. **Stop** ends a run that ends by itself at once ("You stopped it"; what it did stays
+on its branch). Over the rows, while something is on, one line ("Runs by itself: 3 rules · 1 schedule") opens
+**What runs by itself**: the three kinds side by side, each with what is on and its one stop (**Pause all
+automations**, **Run schedules**, **Tia OFF**).
+
 ## Updates
 
 <p align="center">
@@ -854,7 +885,9 @@ An assistant in the dashboard: a round button at the bottom right of every page,
 She manages what is described above and gets a coding job done for you: she opens a chat in a project, picks a
 provider among the ones you allow, sends the task, watches it, and reports. She is a headless Claude Code that
 may use only Hoprig's own tools (`hoprig mcp`; while she is on, your own Claude Code can use the same tools). She is off until you
-turn her on under **Settings → Tia**. The provider she thinks on is set there by **Tia runs on**. Left at
+turn her on under **Settings → Tia**. **Tia OFF** means one thing wherever it stands (the Operator page, Work → Team, Today's
+sheet): her decisions, her team and her rules that use your providers start nothing new; mends that cost nothing go on,
+and her chat still answers you. The provider she thinks on is set there by **Tia runs on**. Left at
 **Automatic**, it is the first of the subscriptions she may use that can answer now, so a message to her costs
 nothing beyond your plan. With no such subscription, it is Auto mode when that is on and you allow it to her, else the
 first provider you allow her that can run Claude Code. She runs only on a provider you ticked, also one you chose
@@ -1067,6 +1100,8 @@ Said plainly, so nothing here is a surprise:
   terminal from starting a second process on it.
 - **On Windows**, a second temporary address of the public link whose file names no process identity (one an earlier
   version started) cannot be stopped by Hoprig: it says so, and that helper is ended by hand.
+- **Preview, not proven yet**: Expo's web look is written from its documentation; a real Next.js and a real Vite app
+  through the temporary link have not been run yet.
 - **Not proven on real devices**: a phone's on-screen keyboard in the editor and the chat; changing the Claude
   account of a provider from the page end to end with a real account; a real stop or restart of a service from the
   desktop.

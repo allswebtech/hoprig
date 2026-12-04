@@ -24,7 +24,8 @@ import { cleanHelpers, takesHelpers } from '../models/helpers.mjs';
 import { helpersRefused } from '../router/via.mjs';
 import { replaceFile } from '../replacefile.mjs';
 import { SAY, askLines, lineOf, planSetup } from './setup.mjs';
-import { SETUP_RULE, SETUP_SERVER } from './setupmcp.mjs';
+import { SETUP_RULE, SETUP_SERVER, SETUP_TOOLS_ENV } from './setupmcp.mjs';
+import { PREVIEW_TOOL, PREVIEW_WORDS } from '../preview/chattool.mjs';
 
 const TOKEN_RE = /^hcs_[a-f0-9]{48}$/;
 const BODY_MAX = 16 * 1024;
@@ -63,7 +64,9 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 /**
  * o: { chat (the chat feature: recordOf, forgetFolderKeys), ctx (the server's: config, caller, readJson),
- * isPart(id) (a part of another chat), ownerPage(req, what) (throws unless the owner's own page), url(), now }.
+ * isPart(id) (a part of another chat), ownerPage(req, what) (throws unless the owner's own page), url(), now,
+ * preview (the chat's preview tool, src/preview/chattool.mjs: on(chat), call(chat, body)) }.
+ * The same token reaches POST /api/chat-setup/preview, for the tool preview, after the same own-turn check.
  * → a feature { name, handle, routes, start, startMore(chat), setAddress(url) }.
  */
 export function setupDoor(o) {
@@ -121,6 +124,7 @@ export function setupDoor(o) {
     ownerChat(id);
   };
   const on = () => cfg().chatSetup !== false;
+  const previewOn = (c) => !!(o.preview && o.preview.on && o.preview.on(c.id));
   const mine = (c) => !!c && c.engine && c.engine.id === 'claude' && !c.byTia && !c.hers && !c.restoredMark && !(o.isPart && o.isPart(c.id));
 
   // ---- the facts, the dashboard's own ----
@@ -336,6 +340,12 @@ export function setupDoor(o) {
     const mine = owned.get(c.id) || new Set();
     return !!(c.turn && mine.has(c.turn.messageId) && (c.turn.took || []).every((id) => mine.has(id)));
   };
+  /** One call of the tool preview: his own turn, as for set_up, then the tool's own answer. */
+  async function previewCall(c, b) {
+    for (let i = 0; i < 100 && !ownTurn(c) && c.turn && (inFlight.get(c.id) || opening); i++) await new Promise((r) => setTimeout(r, 50));
+    if (!ownTurn(c)) return { isError: true, text: 'Only the owner\'s own message can start or stop a preview.' };
+    return o.preview.call(c.id, b);
+  }
   async function call(c, b) {
     // His page's answer may still be on its way (the model was quick): it is waited for, a few seconds at most.
     for (let i = 0; i < 100 && !ownTurn(c) && c.turn && (inFlight.get(c.id) || opening); i++) await new Promise((r) => setTimeout(r, 50));
@@ -454,7 +464,10 @@ export function setupDoor(o) {
     },
     /** What chat `c`'s start gets (lead.mjs startArgs `more`): the one tool, its sentence, its allow rule; or null. */
     startMore(c) {
-      if (!on() || !mine(c)) return null;
+      const setupOn = on();
+      if (!mine(c)) return null;
+      const withPreview = previewOn(c);
+      if (!setupOn && !withPreview) return null; // with set-up off the server lists the tool preview alone
       // A chat he opened or wrote in, or one his page is opening or writing in now (its answer names his message):
       // a chat only a schedule or Work wrote in gets no tool.
       if (!kept.owners.includes(c.id) && !inFlight.get(c.id) && !opening) return null;
@@ -474,9 +487,16 @@ export function setupDoor(o) {
       const tokenFile = path.join(dirOf(), `${c.id}.token`);
       fs.writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 });
       const file = path.join(dirOf(), `${c.id}.json`);
-      const conf = { mcpServers: { [SETUP_SERVER]: { type: 'stdio', command: process.execPath, args: [binFile(), 'mcp', '--setup'], env: { HOPRIG_DASHBOARD_URL: url, HOPRIG_SETUP_TOKEN_FILE: tokenFile } } } };
+      // Without the preview tool the server's environment is that of before: set_up alone, the same bytes.
+      const tools = withPreview ? { [SETUP_TOOLS_ENV]: [...(setupOn ? ['set_up'] : []), PREVIEW_TOOL].join(',') } : {};
+      const conf = { mcpServers: { [SETUP_SERVER]: { type: 'stdio', command: process.execPath, args: [binFile(), 'mcp', '--setup'], env: { HOPRIG_DASHBOARD_URL: url, HOPRIG_SETUP_TOKEN_FILE: tokenFile, ...tools } } } };
       fs.writeFileSync(file, `${JSON.stringify(conf)}\n`, { mode: 0o600 });
-      return { words: [SETUP_WORDS], mcp: [file], allowed: [SETUP_RULE] };
+      const previewRule = `mcp__${SETUP_SERVER}__${PREVIEW_TOOL}`;
+      return {
+        words: [...(setupOn ? [SETUP_WORDS] : []), ...(withPreview ? [PREVIEW_WORDS] : [])],
+        mcp: [file],
+        allowed: [...(setupOn ? [SETUP_RULE] : []), ...(withPreview ? [previewRule] : [])],
+      };
     },
     routes: [
       ['POST', /^\/api\/chat-setup\/(a_[0-9a-f]{10})\/answer$/, async (req, m) => {
@@ -532,7 +552,7 @@ export function setupDoor(o) {
     const id = TOKEN_RE.test(t) ? tokens.get(t) : null;
     const p = String(req.url || '').split('?')[0];
     if (!id) return send(res, 401, { error: 'unknown set-up token' }), true;
-    if (p !== '/api/chat-setup' || req.method !== 'POST') return send(res, 403, { error: 'a set-up token only reaches POST /api/chat-setup' }), true;
+    if ((p !== '/api/chat-setup' && p !== '/api/chat-setup/preview') || req.method !== 'POST') return send(res, 403, { error: 'a set-up token only reaches POST /api/chat-setup' }), true;
     let b;
     try {
       b = await new Promise((resolve, reject) => {
@@ -558,6 +578,16 @@ export function setupDoor(o) {
       return send(res, 400, { error: 'send JSON' }), true;
     }
     const c = live.get(id);
+    if (p === '/api/chat-setup/preview') {
+      if (!c || c.closed || !previewOn(c)) return send(res, 200, { isError: true, text: 'Error: previews cannot be started from this chat any more.' }), true;
+      try {
+        const r = await previewCall(c, b);
+        send(res, 200, { isError: r.isError === true, text: r.text });
+      } catch (e) {
+        send(res, 200, { isError: true, text: `Error: ${String(e.message).slice(0, 200)}` });
+      }
+      return true;
+    }
     if (!c || c.closed || !on()) return send(res, 200, { isError: true, text: 'Error: this chat cannot change its set-up any more. Nothing was changed.' }), true;
     try {
       const r = await call(c, b);

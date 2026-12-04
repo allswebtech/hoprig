@@ -3,6 +3,7 @@
 // workspace from git" or a new project), and Settings → Workspace (where things are, the folders, the map, syncing
 // with another computer, keeping it in step by itself). Every route answers for the open computer.
 import { icon } from './icons.js';
+import { kindBadge } from './kinds.js';
 import { add, api, btn, confirmSheet, copyText, fill, h, link, openSheet, promptSheet, tildePath, toast } from './lib.js';
 import { workspaceFolders } from './brain.js';
 import { syncRows } from './projects.js';
@@ -680,7 +681,7 @@ function autoPanel(onMap = () => {}) {
     why = st.commitMap && st.commitMap.chosen === false ? st.commitMap : null;
     paint();
   }, (e) => fill(box, errorBox(e)));
-  return panel({ icon: 'clock', title: 'By itself', desc: 'What the computer does with the workspace on its own.' }, box);
+  return panel({ icon: 'clock', title: ['By itself', kindBadge('rule')], desc: 'What the computer does with the workspace on its own.' }, box);
 }
 
 /**

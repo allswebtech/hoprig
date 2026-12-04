@@ -108,6 +108,8 @@ import { workFeature } from '../work/feature.mjs';
 import { modelsFeature } from '../models/feature.mjs';
 import { partDoor } from '../models/partdoor.mjs';
 import { setupDoor } from '../chat/setupdoor.mjs';
+import { previewTool } from '../preview/chattool.mjs';
+import { candidates as previewCandidates } from '../preview/candidates.mjs';
 import { modelProblem } from '../models/catalog.mjs';
 import { editorFeature } from '../editor/feature.mjs';
 import { chatFeature } from '../chat/feature.mjs';
@@ -137,6 +139,7 @@ import { oneCard } from './onecard.mjs';
 import { codetoolsFeature } from '../codetools/feature.mjs';
 import { operatorFeature } from '../operator/feature.mjs';
 import { roomsFeature } from '../operator/rooms.mjs';
+import { memoryWatch } from './memwatch.mjs';
 import { providersFeature } from '../providers/feature.mjs';
 import { heldError, heldUntil } from '../operator/decide-store.mjs';
 import { asksAdapter } from '../operator/decide-asks.mjs';
@@ -389,6 +392,13 @@ export function createServer(opts = {}) {
   const gateway = gatewayFeature(ctx, { hub: machines.machines.hub, ...opts.gateway });
   const hubprov = hubprovFeature(ctx, { machines: machines.machines, ...opts.hubprov });
   const chat = chatFeature(ctx, opts.chat);
+  // A program the computer ended for lack of memory, and whose it was; the largest program of the sessions while memory
+  // is short (memwatch.mjs). It is given each session's own process: a terminal's shell, a running chat's coding tool.
+  const memSessions = async () => [
+    ...(await backend.list()).filter((t) => Number.isInteger(t.pid) && t.pid > 0).map((t) => ({ name: t.session, pid: t.pid })),
+    ...(typeof chat.processes === 'function' ? chat.processes() : []),
+  ];
+  const memory = typeof opts.memory === 'function' ? opts.memory(memSessions) : memoryWatch({ sessions: memSessions });
   // The owner's watches: ONE store, Tia's watch_work writes it and the operator's attention loop evaluates it and tells him.
   const watches = (opts.operator && opts.operator.watches) || new WatchStore({ notify: (text) => ctx.notify({ force: true, status: 'waiting', session: 'tia', title: 'Hoprig', message: text }) });
   // "Use other providers": a Lead chat's one tool. Work's runs and these parts share the computer's slots.
@@ -396,12 +406,14 @@ export function createServer(opts = {}) {
   const parts = partDoor({ chat, config: cfg, readJson: (req) => readJson(req), aloneRunning: () => (work && work.sched && work.sched.running ? work.sched.running() : 0), ...opts.parts });
   chat.setPartsConfig((c) => parts.configFor(c), (id) => parts.handedOf(id));
   // "Say how to work, in the chat": an App chat's one tool for its set-up (src/chat/setupdoor.mjs).
-  const setup = setupDoor({ chat, ctx, isPart: (id) => chat.cards().some((x) => parts.handedOf(x.id).some((p) => p.id === id)), limited: () => (autoswitch.unavailableProfiles ? autoswitch.unavailableProfiles() : {}), ...opts.setup });
+  // The chat's tool preview (src/preview/chattool.mjs), served by the same door: its card's answer is a route below.
+  const previewChat = previewTool({ chat, units: () => features.find((f) => f.name === 'preview')?.units, candidates: previewCandidates, push: (id, ev) => chat.event(id, ev), ...opts.previewTool });
+  const setup = setupDoor({ chat, ctx, preview: previewChat, isPart: (id) => chat.cards().some((x) => parts.handedOf(x.id).some((p) => p.id === id)), limited: () => (autoswitch.unavailableProfiles ? autoswitch.unavailableProfiles() : {}), ...opts.setup });
   chat.setStartMore((c) => setup.startMore(c));
   const learn = learnFeature(ctx, opts.learn);
   // A mission's choices go through the Operator's one decision door (src/mission/seam.mjs); the Operator is built below.
   const door = (item) => features.find((f) => f.name === 'operator')?.decide?.mission(item) ?? null;
-  work = workFeature(ctx, { chat, learn, hub: machines.machines.hub, door, othersRunning: () => parts.running(), ...opts.work });
+  work = workFeature(ctx, { chat, learn, hub: machines.machines.hub, door, othersRunning: () => parts.running(), tiaOff: () => features.find((f) => f.name === 'operator')?.off(), ...opts.work });
   // Each computer's room for new work (src/operator/rooms.mjs): read on his look; by itself only with his switch.
   const rooms = roomsFeature(ctx, { hub: machines.machines.hub, running: () => (work.sched && work.sched.running ? work.sched.running() : 0), machine: () => features.find((f) => f.name === 'operator')?.machine(), changed: () => features.find((f) => f.name === 'operator')?.forget(), undone: () => features.find((f) => f.name === 'operator')?.elsewhereUndone(), ...opts.rooms });
   const previewProxy = previewProxyFeature(ctx, { wanted: previewsWanted, status: proxyStatus(() => features.find((f) => f.name === 'preview')?.previews), ...opts.previewProxy });
@@ -454,10 +466,10 @@ export function createServer(opts = {}) {
       stop: async (name) => { await sessionOr404(name); await backend.kill(name); },
       nudge: async (name, text) => { await sessionOr404(name); await deck.sendToTool(name, text, { enter: true }); }, // only while the coding tool is in front (typing.mjs)
       start: (o) => { const a = features.find((f) => f.name === 'automation')?.automation; if (!a) throw new HttpError(503, 'automations are not running'); return a.deck.start(o); }, // a rule reopens a session whose coding tool died: the very start a restart makes
-    }, asks: asksAdapter({ chat }), rooms: () => rooms.keeper.view(), work: () => work.looks, watches, ...opts.operator }),
+    }, asks: asksAdapter({ chat }), rooms: () => rooms.keeper.view(), work: () => work.looks, team: () => ({ off: () => work.missionsOff() }), watches, ...opts.operator }),
     rooms, // GET /api/operator/rooms: each computer's room for new work; the switch "Look at my other computers too"
-    previewFeature(ctx, { madeShell: (id, name) => chat.madeShell(id, name), ...opts.preview }), // the Preview button: start a project's website or app in a terminal, say when it answers, stop it (docs/PREVIEW.md)
-    checkFeature(ctx, { chat, previews: () => features.find((f) => f.name === 'preview')?.adapter, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
+    previewFeature(ctx, { madeShell: (id, name) => chat.madeShell(id, name), addresses: () => previewAddress.addresses, ...opts.preview }), // the Preview button: start a project's website or app in a terminal, say when it answers, stop it (docs/PREVIEW.md)
+    checkFeature(ctx, { chat, previews: () => features.find((f) => f.name === 'preview')?.adapter, units: () => features.find((f) => f.name === 'preview')?.units, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
     shipFeature(ctx, { chat, assistant: () => features.find((f) => f.name === 'assistant'), ...opts.ship }), // Work → Go live: put finished task branches together, check them, go live on the owner's tap
     previewProxy, // Preview: the private proxy that shows a project's dev server to the signed-in owner only (its own listener, never the dashboard's)
     previewAddress, // Preview: the address of a preview follows how the owner opened Hoprig (this computer, his own domain, a random address): the rest goes through the private proxy
@@ -594,6 +606,12 @@ export function createServer(opts = {}) {
       // signed in (the provider's accountAt), to offer "Continue with the new account".
       if (c.limit || c.runLimit) c.limitAt = (c.runLimit && c.runLimit.at) || watcher.seen.get(c.runId) || null;
     }
+    // A program of this session the computer ended for lack of memory, for an hour (memwatch.mjs).
+    for (const c of list) {
+      const oom = memory.notice(c.name);
+      if (oom) c.oom = oom;
+    }
+    const mem = memory.view();
     // The provider a new session starts on (src/defaultprovider.mjs): "auto" while Auto mode is on. `recommendedIn`:
     // the folders whose own default (the provider used last there) differs from it.
     const recommended = defaultFor(profiles);
@@ -621,7 +639,7 @@ export function createServer(opts = {}) {
     })) : null;
     const qa = cfg().server.quickActions;
     return {
-      sessions: list, profiles, autoSwitch: auto, recommended, recommendedIn, ...(passedOver.length ? { passedOver } : {}), ...(autoSlow ? { autoSlow: true } : {}), ...(toolDefaults ? { toolDefaults } : {}),
+      sessions: list, profiles, autoSwitch: auto, ...(mem ? { memory: mem } : {}), recommended, recommendedIn, ...(passedOver.length ? { passedOver } : {}), ...(autoSlow ? { autoSlow: true } : {}), ...(toolDefaults ? { toolDefaults } : {}),
       quickActions: Array.isArray(qa) ? qa : DEFAULT_QUICK_ACTIONS,
       backend: { kind: backend.kind, capabilities: backend.capabilities || {} },
       ...(opts.demo ? { demo: true } : {}), // `hoprig demo` (src/demo): the page shows a "Demo" marker
@@ -667,7 +685,7 @@ export function createServer(opts = {}) {
       uploads: { dir: s.uploadsDir || DEFAULT_UPLOADS_DIR, maxMB: Number(s.uploadMaxMB) || DEFAULT_UPLOAD_MAX_MB },
       notifyEvents: EVENTS,
       sessionDefaults: cfg().sessionDefaults || {},
-      sessionTitles: cfg().sessionTitles !== false, // the App asks Claude Code for a session's title (chat.mjs askTitle)
+      sessionTitles: cfg().sessionTitles !== false, // the App asks for a session's short title (chat.mjs askTitle): on unless turned off
       chatSetup: cfg().chatSetup !== false, // an App chat gets the one tool set_up (src/chat/setupdoor.mjs); on when absent
       sessionChoices: { permissionModes: ownerModes(PERMISSION_MODES, cfg(), asRoot), efforts: EFFORTS, models: sessionModels() },
       // As root: the line the sheet and Settings say where bypass would be chosen (null otherwise).
@@ -1291,6 +1309,11 @@ export function createServer(opts = {}) {
       return { ...link, qr: qrRows(link.url), local, ...(b.for === 'phone' ? { base, reach: phone ? phone.reach : new URL(base).protocol === 'https:' ? 'anywhere' : 'wifi' } : {}) };
     }],
     ['GET', /^\/api\/login\/links\/([0-9a-f]{12})$/, async (req, m) => ({ status: loginLinkStatus(m[1]) })],
+    // His press on a preview's card in a chat (Start it, Not now): the owner's own page only.
+    ['POST', /^\/api\/chat-preview\/(p_[0-9a-f]{10})\/answer$/, async (req, m) => {
+      if (ctx.caller(req) !== 'page' || fromHerDoor(ctx, req)) throw new HttpError(403, 'Answering a preview card is the owner\'s own tap in the chat');
+      return previewChat.answer(m[1], await readJson(req));
+    }],
     ['POST', /^\/api\/logout$/, async (req, m, q, res) => {
       sessions.destroy(parseCookies(req.headers.cookie)[COOKIE]);
       res.setHeader('Set-Cookie', clearCookie(isHttps(req, proxyOpts())));
@@ -1577,6 +1600,7 @@ export function createServer(opts = {}) {
         server.listen(port, host);
         function started() {
           if (opts.watch !== false) watcher.start();
+          if (opts.watch !== false) memory.start();
           // Its requests list the run records: on Windows asking the system who runs a pid takes most of a second.
           processes.askInBackground();
           // Whether a Claude account is signed in here, and on which plan: asked once now and then every half hour,
@@ -1630,6 +1654,7 @@ export function createServer(opts = {}) {
       clearInterval(loginTimer);
       clearInterval(signInTimer);
       watcher.stop();
+      memory.close();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       const done = new Promise((resolve) => server.close(() => resolve()));

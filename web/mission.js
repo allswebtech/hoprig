@@ -6,6 +6,7 @@ import { icon } from './icons.js';
 import { api, btn, confirmSheet, fill, h, kindLabel, openSheet, toast } from './lib.js';
 import { emptyState, errorBox, field, groupHead, skeletonRows, toggle } from './shell.js';
 import { money } from './chat/words.js';
+import { KINDS } from './kinds.js';
 import { keepFocus } from './workdo.js';
 import { placeLinks } from './operator-ways.js';
 import { providerWord } from './providerword.js';
@@ -37,7 +38,7 @@ const RUN_WHO = { work: 'Its session', review: 'Its review', fix: 'Its fix' };
 const goingWords = (r) => `${RUN_WHO[r.kind] || 'Its session'} runs${r.startedAt ? ` for ${Math.max(0, Math.round((Date.now() - Date.parse(r.startedAt)) / 60_000))} min` : ''}${r.budget ? `, may spend up to ${money(r.budget)}` : ''}`;
 const firstWords = (v) => (v === true ? 'Yes' : v === false ? 'No, it needed a fix' : 'Not yet');
 const enc = encodeURIComponent;
-export const AUTO_BY = 'Started by Tia (Auto)';
+export const AUTO_BY = 'Started by Tia, by herself';
 export const missionHref = (id) => `#/work/mission/${enc(id)}`;
 // A provider by the name the owner gave it, as every other page says it (WORKREST-11); its file name only while the
 // computer's first look has not come yet.
@@ -61,8 +62,9 @@ export function offBar(s, after, { steps = [], turnOn = null } = {}) {
     btn('danger small', { icon: 'power', label: 'Tia OFF', dataset: { key: 'tia-off' }, onclick: async (e) => {
       e.currentTarget.disabled = true;
       try {
-        await api('/api/work/missions/off', {});
-        toast(s.offStops ? 'Tia is OFF: nothing new starts, and what ran is stopped' : 'Tia is OFF: nothing new starts; what runs goes to its end');
+        // The one Tia OFF of every page: the server says what it does (src/operator/feature.mjs TIA_OFF_SAID).
+        const r = await api('/api/work/missions/off', {});
+        toast(`${r.said || 'Tia is off.'} ${s.offStops ? 'What ran is stopped.' : 'What runs goes to its end.'}`, { kind: 'ok' });
       } catch (x) {
         toast(x, { kind: 'error' });
       }
@@ -118,7 +120,7 @@ function missionRow(m) {
 function missionsPart(d, onGoal) {
   const list = d.missions || [];
   const broken = (d.broken || []).length ? h('p.hint.ms-broken', `${d.broken.length} mission file${d.broken.length === 1 ? '' : 's'} could not be read and ${d.broken.length === 1 ? 'is' : 'are'} left alone: ${d.broken.slice(0, 3).join(', ')}`) : null;
-  return h('section.wk-section', groupHead('Missions', list.length),
+  return h('section.wk-section', groupHead("AI agents: Tia's team", list.length), h('p.hint.ms-hint.ms-kind-line', KINDS.agent.sentence),
     list.length ? h('div.rows', list.slice(0, 40).map(missionRow))
       : h('div.card.wk-start', emptyState('sparkle', d.settings.on ? 'No missions yet. Give Tia a goal: she plans it with Plan with AI, and once you accept the plan her sessions do its tasks.' : 'No missions yet. Turn Tia on with the button above, then give her a goal.', btn('secondary', { icon: 'sparkle', label: 'Give Tia a goal', dataset: { key: 'goal' }, onclick: onGoal }))),
     broken);
@@ -199,7 +201,7 @@ function settingsPart(d, reload, open) {
   const kinds = [['docs', 'Documents (the writer\'s tasks)'], ['tests', 'Tests (the tester\'s tasks)']];
   const body = h('div.ms-settings-body',
     h('div.card.ms-block',
-      toggle('Tia works by herself', s.on, (v) => save({ on: v }), 'The master switch. Off is "Tia OFF": nothing of hers starts, in any project.', { key: 'on', step: 'on' }),
+      toggle('Tia works on goals by herself', s.on, (v) => save({ on: v }), 'The master switch. Off is "Tia OFF": nothing of hers starts, in any project.', { key: 'on', step: 'on' }),
       toggle('Tia OFF stops what runs', s.offStops, (v) => save({ offStops: v }), s.offStops ? 'When you press Tia OFF, her sessions that run are stopped.' : 'When you press Tia OFF, her sessions that run go to their end; nothing further starts.', { key: 'offStops' })),
     h('div.card.ms-block', h('h3.ms-h3', 'Projects'), projects.length ? projects : h('p.hint', 'No project in the workspace yet.')),
     h('div.card.ms-block', h('h3.ms-h3', 'Limits'),
@@ -342,6 +344,23 @@ function testsBlock(x, f, mid, reload, box = null) {
     waiting ? status : null);
 }
 
+/** What a mission's sessions may do and never do (docs/WORK.md, Missions). */
+export const MAY_WORDS = 'May change files in its own copy of the project. Nothing of it merges, pushes, deletes or moves a default branch, or sends anything out.';
+
+/**
+ * The owner's limits as they hold now: "Limits: $1.20 of $5.00 today · 2 sessions at once · 09:00 to 18:00". Today's
+ * spend is the server's count against the cap (`spent`, limits.mjs spentOn; "+" where a run's cost is not known);
+ * the sessions at once are what this computer runs (the smaller of the setting and its places).
+ */
+export function limitsLine(d) {
+  const s = d.settings;
+  const sp = d.spent;
+  const cap = !(s.capUsd > 0) ? 'no spend cap per day yet, so nothing starts'
+    : sp ? `${money(sp.usd)}${sp.unknown || sp.tokens ? '+' : ''} of ${money(s.capUsd)} today` : `at most ${money(s.capUsd)} a day`;
+  const n = Math.max(1, Math.min(s.atOnce || 1, Number(d.slots) || s.atOnce || 1));
+  return `Limits: ${cap} · ${n} session${n === 1 ? '' : 's'} at once · ${s.hours ? `${s.hours.from} to ${s.hours.to}` : 'any hour'}`;
+}
+
 /** A mission's screen: what it is, where it stands, each task with its numbers, and the line of every act. */
 export function viewMission(content, id) {
   let alive = true;
@@ -383,6 +402,8 @@ export function viewMission(content, id) {
     const sum = h('div.card.ms-sum',
       h('div.ms-sum-head', badge(m.face || m.state), h('span.ms-sum-project', m.project), stop),
       h('h2.ms-title', m.goal),
+      h('p.ms-limits', limitsLine(d)),
+      h('p.hint.ms-may', MAY_WORDS),
       m.auto ? h('p.hint.ms-auto-by', `${AUTO_BY}: it was a ready task of ${m.project}. End stops it, and she never takes this task by herself again.`) : null,
       !ended && m.mine === false ? h('p.hint.ms-elsewhere', 'Started by another dashboard on this computer; stop it there.') : null,
       // Why it waits or stopped; a mission that waits for him says so in its lines below already.

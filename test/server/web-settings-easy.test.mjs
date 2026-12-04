@@ -130,7 +130,7 @@ test('SETTINGS-14: New sessions names the Lead model as the README and the chat 
   const lead = all(el).find((x) => x instanceof FakeElement && x.attrs['data-key'] === 'lead');
   assert.ok(lead, 'the Lead model switch');
   for (let p = lead.parentNode; p; p = p.parentNode) assert.notEqual(p.tag, 'details', 'the switch is on its own row, not inside a fold');
-  for (const gone of [/Session names/, /short title/, /Files you attach/, /Largest file/, /Folder name/, /Folders \(one full path/, /Advanced/]) assert.doesNotMatch(words, gone);
+  for (const gone of [/Session names/, /Name sessions with a short title/, /Files you attach/, /Largest file/, /Folder name/, /Folders \(one full path/, /Advanced/]) assert.doesNotMatch(words, gone);
   assert.match(words, /Security and sign-in → Folders Hoprig may open/, 'one line says where the folders went');
   assert.match(words, /Bypass permissions|Allow bypass permissions/, 'Bypass keeps its own card and acknowledgement');
 });
@@ -232,7 +232,7 @@ test('TIA-22: a number the field does not take stops the Save with its sentence,
   assert.match(said(), /Saved/);
 });
 
-test('old settings still read: no title, upload or push-format choice is shown, yet the computer still honours them', async () => {
+test('old settings still read: no upload or push-format choice is shown, yet the computer still honours them', async () => {
   const { cleanNotify } = await import('../../src/server/notify.mjs');
   assert.equal(cleanNotify({ url: 'https://ntfy.example.invalid/t', format: 'json' }).format, 'json');
   assert.equal(cleanNotify({ url: 'https://ntfy.example.invalid/t', format: 'ntfy' }).format, 'ntfy');
@@ -241,10 +241,10 @@ test('old settings still read: no title, upload or push-format choice is shown, 
   assert.equal(out.uploadsDir, '.up');
   assert.equal(out.uploadMaxMB, 5);
   const src = (f) => fs.readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
-  assert.match(src('src/chat/feature.mjs'), /titles: \(\) => cfg\(\)\.sessionTitles !== false/, 'an old false keeps titles off');
+  assert.match(src('src/chat/feature.mjs'), /titles: \(\) => cfg\(\)\.sessionTitles !== false/, 'an old false keeps titles off (its switch: chatplus-3)');
   assert.match(src('src/server/server.mjs'), /b\.sessionTitles/, 'the old key is still accepted');
   const pages = ['sessiondefaults.js', 'settings.js'].map((f) => src(`web/${f}`)).join('\n');
-  assert.doesNotMatch(pages, /sessionTitles|uploadsDir|uploadMaxMB/, 'the pages no longer draw them');
+  assert.doesNotMatch(pages, /uploadsDir|uploadMaxMB/, 'the pages no longer draw them');
 });
 
 test('SETTINGS-6: New sessions, Hands-off and Tia each have an icon of their own in the Settings list', () => {

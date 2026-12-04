@@ -1,7 +1,8 @@
 # Hands-off
 
 What a coding tool asks you is shown as the tool asked it, and, when you turn Hands-off on, Hoprig can answer some of
-it for you so the work goes on while you are away. It uses no AI model: it follows fixed rules, listed here.
+it for you so the work goes on while you are away. It uses no AI model: it follows fixed rules, listed here. Of the three kinds of work that go on by themselves (Automation, AI automation, AI agent), it is an
+Automation.
 
 **Both parts are built: every card is exact, and the switch may be turned on.** With Hands-off off — the shipped
 state, after an install and after every update — a card is shown as the tool asked it and nothing is answered for

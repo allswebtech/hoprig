@@ -26,6 +26,7 @@ import { commandWords } from './gate.mjs';
 import { readRun, writerId } from '../work/runs.mjs';
 import { faceOf, missionReport, morningBrief, teamView } from './report.mjs';
 import { cleanPatch, missionSettings, stepsOf, worksOn } from './settings.mjs';
+import { spentOn } from './limits.mjs';
 import { boxTools, toolDoor } from './boxtool.mjs';
 import { box as seamBox } from './seam.mjs';
 import { fromHerDoor } from '../server/herdoor.mjs';
@@ -120,6 +121,7 @@ export function missionPart(o) {
         return b ? { ok: b.ok, ...(b.ok ? {} : { why: b.why, ...(b.step ? { step: b.step } : {}) }) } : null;
       })(),
       team: teamView(missions, s.rolesOff), corrected: correctionCounts(now().getTime()).week.role, brief: morningBrief(missions, { from: addDays(day, -1) }), today: day, // corrected: his corrections per role this week (shown only)
+      spent: spentOn(missions, day), // today's spend against the cap, counted as the engine counts it before a start
     };
   }
 
@@ -180,7 +182,10 @@ export function missionPart(o) {
     ['POST', /^\/api\/work\/missions\/off$/, async (req) => {
       o.ownerOnly(req);
       keys(await o.sctx.readJson(req), []);
-      return saveSettings({ on: false });
+      // One meaning on every page: the Operator's Tia OFF goes with it (her decisions, her rules, her hold).
+      const out = await saveSettings({ on: false });
+      const op = o.tiaOff ? await o.tiaOff() : null;
+      return { ...out, ...(op && op.said ? { said: op.said } : {}) };
     }],
     ['POST', /^\/api\/work\/missions\/(m-[^/]+)\/stop$/, async (req, m) => {
       o.ownerOnly(req);
@@ -211,7 +216,7 @@ export function missionPart(o) {
     }],
   ];
 
-  return { routes, engine, planner, tools, door: toolDoor(tools), start: () => engine.begin(), close: async () => {
+  return { routes, engine, planner, tools, off: () => saveSettings({ on: false }), door: toolDoor(tools), start: () => engine.begin(), close: async () => {
     tools.dropAll();
     await engine.close();
   } };

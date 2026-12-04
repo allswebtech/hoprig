@@ -159,13 +159,14 @@ test('a home with no schedule and Work items with no run time: the start and thr
     'state/automation/workspace.json', // the automations' workspace care
     'state/bypass-first-look.json', // Settings → Allow bypass permissions mode
     'state/cleaned-vscode', // the code editor's one-time cleanup
+    'state/preview-command-token', // hoprig preview's command
     'state/project-command-token', // New project's command
     'state/work-command-token', // `hoprig tasks do` (Work)
     'state/work-writer', // Work's computer id (random): the one file of Work's runs by themselves, read by the tick's run-time check
   ].filter((f) => changed.includes(f)), 'only these state files');
   assert.ok(!changed.some((f) => /^state\/(work-alone|work-trees)(\/|$)/.test(f) || f === 'state/automation/items.json'), 'nothing of the runs that end by themselves');
-  // the stop only takes back the tokens it gave out (Work's command, New project's command, Tia's)
-  assert.deepEqual(changes(after, closed).filter((f) => !/^state\/(work-command|project-command|assistant)-token$/.test(f)), [], 'the stop writes nothing more');
+  // the stop only takes back the tokens it gave out (Work's command, New project's command, hoprig preview's, Tia's)
+  assert.deepEqual(changes(after, closed).filter((f) => !/^state\/(work-command|project-command|preview-command|assistant)-token$/.test(f)), [], 'the stop writes nothing more');
 });
 
 // A schedule as the released version saved it (its cleanSchedule: id, label, enabled, when, action, since; no

@@ -36,6 +36,7 @@ export const PROBES = [
   ['hoprig rm', ['rm', '--help']],
   ['hoprig auto', ['auto', '--help']],
   ['hoprig chat', ['chat', '--help']],
+  ['hoprig preview', ['preview', '--help']],
   ['hoprig opencode', ['opencode', '--help']],
   ['hoprig setup', ['setup', '--help']],
   ['hoprig doctor', ['doctor', '--help']],

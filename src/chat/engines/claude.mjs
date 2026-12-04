@@ -210,8 +210,8 @@ class ClaudeSession {
     });
   }
 
-  send({ id, text, images }) {
-    this.#write(userLine(text, { id, images }));
+  send({ id, text, toolText, images }) {
+    this.#write(userLine(toolText || text, { id, images })); // toolText: the words with Hoprig's note (events.mjs withNotes)
   }
   /** a: { allow, input, permissions (allow: session rule changes), message (deny) } */
   answer(request, a) {

@@ -121,7 +121,7 @@ export function cleanPatch(patch, current, { projects = [], providers = [] } = {
 
 /** What is still to be set before she starts anything, in the order of the page: [{ key, done, words }]. */
 export const stepsOf = (s) => [
-  { key: 'on', done: s.on === true, words: 'turn on "Tia works by herself"' },
+  { key: 'on', done: s.on === true, words: 'turn on "Tia works on goals by herself"' },
   { key: 'project', done: Object.values(s.projects).some((p) => p.on === true), words: 'turn her on for a project' },
   { key: 'capUsd', done: s.capUsd > 0, words: 'set a spend cap per day above $0' },
   { key: 'providers', done: s.providers.length > 0, words: 'allow a provider' },

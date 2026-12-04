@@ -9,6 +9,8 @@
 //                                          scheduleRows), each computer by its label
 //   GET  /api/work/alone                   what runs by itself now on this computer, and what waits for a place
 //   POST /api/work/alone/release { run }   the owner is done with a schedule's run: its worktree goes when clean
+//   POST /api/work/alone/stop { run }      the owner's Stop of a run that ends by itself (a schedule's or a task's):
+//                                          it ends as stopped ("You stopped it"), its branch stays, its task opens again
 //   POST /api/work/alone/run { schedule: { id, label? }, action }   another dashboard (its token) or the owner: start
 //                                          the run of a schedule here at its slot (the action as settings.mjs
 //                                          cleanAlone checks it, again here with this computer's projects)
@@ -25,7 +27,7 @@ import { defaultHubLabel } from '../machines/hub.mjs';
 import { callJson } from '../machines/relay.mjs';
 import { loadMachines } from '../machines/store.mjs';
 import { stateDir } from '../paths.mjs';
-import { aloneRunner } from './alone.mjs';
+import { STOPPED_ELSEWHERE, aloneRunner } from './alone.mjs';
 import { finishInterrupted } from './resume.mjs';
 import { readDoc } from './store.mjs';
 import { checkRunAt } from './repeat.mjs';
@@ -208,6 +210,17 @@ export function schedPart(o) {
       const b = await o.sctx.readJson(req);
       if (!isObj(b) || Object.keys(b).some((k) => k !== 'run') || typeof b.run !== 'string' || !/^\d{8}-\d{6}-[0-9a-f]{8}$/.test(b.run)) throw fail(400, 'send { run }');
       return runner.releaseRun(b.run);
+    }],
+    // His Stop of a run that ends by itself: only a run this dashboard started (another dashboard's ends there).
+    ['POST', /^\/api\/work\/alone\/stop$/, async (req) => {
+      const b = await o.sctx.readJson(req);
+      if (!isObj(b) || Object.keys(b).some((k) => k !== 'run') || typeof b.run !== 'string' || !/^\d{8}-\d{6}-[0-9a-f]{8}$/.test(b.run)) throw fail(400, 'send { run }');
+      const r = await runner.stopOwn(b.run);
+      if (r.elsewhere !== undefined) {
+        const on = r.elsewhere ? labelOf(r.elsewhere) : null;
+        throw fail(409, on ? `Started by ${on}; stop it there` : STOPPED_ELSEWHERE);
+      }
+      return { run: r.run, said: `You stopped it. What it did stays on its branch${r.run.branch ? ` ${r.run.branch}` : ''}.` };
     }],
     ['POST', /^\/api\/work\/alone\/run$/, async (req) => {
       const b = await o.sctx.readJson(req);

@@ -115,7 +115,7 @@ test('the AI team page: what is off at first is off in the defaults, and what st
   assert.deepEqual(DEFAULTS.providers, []);
   assert.deepEqual(DEFAULTS.projects, {});
   assert.ok(stepsOf(DEFAULTS).every((s) => !s.done), 'nothing of hers starts with the defaults');
-  assert.match(today, /turn on \*\*Tia works by herself\*\*, turn on your project under \*\*Projects\*\*, set a \*\*Spend cap per day \(\$\)\*\* above 0, and tick a provider .* under \*\*Providers\*\*\. All of them are off or empty at first/);
+  assert.match(today, /turn on \*\*Tia works on goals by herself\*\*, turn on your project under \*\*Projects\*\*, set a \*\*Spend cap per day \(\$\)\*\* above 0, and tick a provider .* under \*\*Providers\*\*\. All of them are off or empty at first/);
   assert.match(read('src/mission/engine.mjs'), /Nothing here merges, pushes or moves a default branch\./);
   assert.match(today, /nothing of a mission merges into your main branch, uploads \(pushes\), deletes, releases or sends anything out/);
 });

@@ -1,4 +1,4 @@
-# Hoprig 0.4.12: every command
+# Hoprig 0.4.13: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -43,7 +43,7 @@ The dashboard and this computer
   hoprig setup                install what is missing and set everything up, step by step
   hoprig machines             Computers: the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, check, box, field, skills, addons,
+More: workspace, project, pc, drop, adopt, sessions, ship, check, preview, box, field, skills, addons,
   gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
   passwd, service, move-to-user, tools, claude, demo, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
@@ -101,6 +101,17 @@ usage:
 
 ```text
 usage: hoprig chat [folder] [--tool <coding tool>] [--no-open]   (the folder: this one when left out)
+```
+
+## hoprig preview
+
+`hoprig preview --help` prints:
+
+```text
+usage:
+  hoprig preview                 the previews of this computer: name, state, link, project
+  hoprig preview stop <name>     stop one (<project>/<name> when two have the same name)
+  hoprig preview stop --all      stop every preview that runs or starts
 ```
 
 ## hoprig opencode

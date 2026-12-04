@@ -4,8 +4,16 @@
 //     devices:  { picks: { <real folder>: { pick, at } },        the device he last opened a mobile app on, per project
 //                 measured: { <device>: { readyS, at } } } }      the last measured start of a device on this computer
 //                 (the emulator's: { readyS, coldS, warmS, firstPictureS, bad, starts: [true | false, …], at }: emulatorStart)
-//     locals:   { <id>: port } }                                the private proxy's own port of each local preview, taken
+//     locals:   { <id>: port },                                 the private proxy's own port of each local preview, taken
 //                                                               again after a restart when it is free (proxy.mjs local)
+//     recipes:  { <real folder>: recipe },                      how a candidate starts, his own (recipe.mjs cleanRecipe)
+//     chats:    { <chat id>: <candidate id> },                  the candidate each chat last picked (the newest 500)
+//     standing: { <project folder>: { at } },                   his standing yes for chats starting previews there
+//     ran:      { <real folder>: { steps: <hash>, at } } }      the set-up and data steps that ran there once
+// A record may also carry: pgid, proc (the wrapper's identity, src/procid.mjs), main { kind, origin }, tunnel { pid, proc,
+// log }, envKeys [names], data { kind, name, madeAt }, branch, commit, health, phase, cookies [{ h, host, until }], public.
+// Never the value of an environment key: only its name.
+// An older file has none of the new keys: it reads as before, and is written back with them empty.
 // The file is mode 600. A record is rewritten at each change of state, so a restart of the dashboard can pick up a
 // preview whose shell is still alive (tmux keeps shells).
 import fs from 'node:fs';
@@ -15,6 +23,7 @@ import { stateDir } from '../paths.mjs';
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const RECORDS_MAX = 100;
 export const PICKS_MAX = 200;
+export const CHATS_MAX = 500;
 const own = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
 
 export const previewsFile = () => path.join(stateDir(), 'previews.json');
@@ -28,9 +37,10 @@ function readAll() {
   try {
     const j = JSON.parse(fs.readFileSync(previewsFile(), 'utf8'));
     const d = isObj(j.devices) ? j.devices : {};
-    return { commands: isObj(j.commands) ? j.commands : {}, records: isObj(j.records) ? j.records : {}, devices: { picks: isObj(d.picks) ? d.picks : {}, measured: isObj(d.measured) ? d.measured : {} }, locals: isObj(j.locals) ? j.locals : {} };
+    const o = (k) => (isObj(j[k]) ? j[k] : {});
+    return { commands: o('commands'), records: o('records'), devices: { picks: isObj(d.picks) ? d.picks : {}, measured: isObj(d.measured) ? d.measured : {} }, locals: o('locals'), recipes: o('recipes'), chats: o('chats'), standing: o('standing'), ran: o('ran') };
   } catch {
-    return { commands: {}, records: {}, devices: { picks: {}, measured: {} }, locals: {} };
+    return { commands: {}, records: {}, devices: { picks: {}, measured: {} }, locals: {}, recipes: {}, chats: {}, standing: {}, ran: {} };
   }
 }
 function writeAll(all) {
@@ -38,7 +48,8 @@ function writeAll(all) {
     fs.mkdirSync(path.dirname(previewsFile()), { recursive: true });
     const records = Object.fromEntries(Object.entries(all.records).slice(-RECORDS_MAX));
     const locals = Object.fromEntries(Object.entries(all.locals || {}).slice(-RECORDS_MAX));
-    fs.writeFileSync(previewsFile(), `${JSON.stringify({ commands: all.commands, records, devices: all.devices, locals }, null, 2)}\n`, { mode: 0o600 });
+    const chats = Object.fromEntries(Object.entries(all.chats || {}).slice(-CHATS_MAX));
+    fs.writeFileSync(previewsFile(), `${JSON.stringify({ commands: all.commands, records, devices: all.devices, locals, recipes: all.recipes || {}, chats, standing: all.standing || {}, ran: all.ran || {} }, null, 2)}\n`, { mode: 0o600 });
   } catch {
     /* the state folder cannot be written: the preview runs, and is simply not picked up after a restart */
   }
@@ -112,6 +123,50 @@ export const store = {
     const all = readAll();
     delete all.locals[id];
     own(all.locals, id, port); // the newest last
+    writeAll(all);
+  },
+  /** His own recipe of the folder `dir` (recipe.mjs cleanRecipe), or null. */
+  recipe(dir) {
+    const r = readAll().recipes;
+    return Object.hasOwn(r, dir) && isObj(r[dir]) ? r[dir] : null;
+  },
+  setRecipe(dir, recipe) {
+    const all = readAll();
+    delete all.recipes[dir];
+    if (recipe !== null) own(all.recipes, dir, recipe);
+    writeAll(all);
+  },
+  /** The candidate id the chat `chat` last picked, or null. */
+  pickOf(chat) {
+    const c = readAll().chats;
+    return Object.hasOwn(c, chat) && typeof c[chat] === 'string' ? c[chat] : null;
+  },
+  setPickOf(chat, id) {
+    const all = readAll();
+    delete all.chats[chat];
+    if (id !== null) own(all.chats, chat, id); // the newest last
+    writeAll(all);
+  },
+  /** His standing yes for the project folder `dir`: { at }, or null. */
+  standing(dir) {
+    const s = readAll().standing;
+    return Object.hasOwn(s, dir) && isObj(s[dir]) && Number.isFinite(s[dir].at) ? s[dir] : null;
+  },
+  setStanding(dir, on, at = Date.now()) {
+    const all = readAll();
+    delete all.standing[dir];
+    if (on) own(all.standing, dir, { at });
+    writeAll(all);
+  },
+  /** The hash of the steps that ran once in `dir` (set-up, demo data), or null. */
+  ran(dir) {
+    const r = readAll().ran;
+    return Object.hasOwn(r, dir) && isObj(r[dir]) && typeof r[dir].steps === 'string' ? r[dir].steps : null;
+  },
+  setRan(dir, steps, at = Date.now()) {
+    const all = readAll();
+    delete all.ran[dir];
+    if (steps !== null) own(all.ran, dir, { steps, at });
     writeAll(all);
   },
   drop(id) {

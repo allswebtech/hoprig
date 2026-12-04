@@ -7,6 +7,7 @@ import path from 'node:path';
 import { binFile } from '../../paths.mjs';
 import { APP_NAME } from '../brand.mjs';
 import { CARRIED_ENV, carried, swapBetween } from './env.mjs';
+import { CHILD_SCORE, CHILD_SCORE_VAR, DASHBOARD_SCORE } from './oomscore.mjs';
 
 export const UNIT = `${APP_NAME}.service`;
 // Runs `hoprig keep` when systemd gives up on the dashboard (src/keeper/keep.mjs).
@@ -48,6 +49,13 @@ export function unitText({ node = process.execPath, bin = binFile(), env = proce
     // When the dashboard is the first to use tmux, the tmux server starts inside this service. KillMode=process
     // stops only the dashboard on restart or stop, so the tmux server and every Claude session keep running.
     'KillMode=process',
+    // A program a session started that the out-of-memory killer ends (a big build, an emulator) ends alone: systemd's
+    // default (OOMPolicy=stop) would stop the whole dashboard with it. The dashboard is the last to be chosen; each
+    // program it starts goes back to the score of an ordinary program (oomscore.mjs). After the carried variables: the
+    // keeper takes those from the file there.
+    'OOMPolicy=continue',
+    `OOMScoreAdjust=${DASHBOARD_SCORE}`,
+    `Environment=${CHILD_SCORE_VAR}=${CHILD_SCORE}`,
     '',
     '[Install]',
     'WantedBy=default.target',

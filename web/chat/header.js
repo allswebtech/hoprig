@@ -389,7 +389,10 @@ export function createHeader(o) {
     /** The Terminal button says whether the shell pane is open (the screen reader's pressed state). */
     paintTerm: (on) => termBtn.setAttribute('aria-pressed', String(!!on)),
     /** The page went: its session menu goes with it (its entries would act on a session no longer shown). */
-    stop: () => closeMenuOf(menu),
+    stop: () => {
+      closeMenuOf(menu);
+      if (preview) preview.stop();
+    },
     /**
      * The chat is not open any more: the head names it and goes back, nothing else (its menus would act on nothing;
      * the page's .chat-closed hides them).
@@ -422,6 +425,7 @@ export function createHeader(o) {
       fill(provLabel, providerLabel(v));
       fill(toolSlot, toolBadge(v.engine && v.engine.id));
       provBtn.setAttribute('aria-label', `Provider ${v.profile ? v.profile.label : ''}: move to another`);
+      if (preview) preview.turn(turnRuns(v)); // the candidates are read again at a turn's end
     },
   };
 }

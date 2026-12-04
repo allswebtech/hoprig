@@ -115,8 +115,8 @@ test('Auto on: one ready task becomes a mission of that one task, one start per 
   assert.equal(m.plan, null);
   assert.equal(m.goal, 'A ready note');
   assert.ok(m.line[0].words.startsWith(STARTED_WORDS), m.line[0].words);
-  assert.equal(STARTED_WORDS, 'Started by Tia (Auto)');
-  assert.deepEqual(said, [{ automation: 'Tia (Auto)', did: 'Tia (Auto) started "A ready note" in shop', outcome: 'ok' }]);
+  assert.equal(STARTED_WORDS, 'Started by Tia, by herself');
+  assert.deepEqual(said, [{ automation: 'Tia, by herself', did: 'Tia, by herself started "A ready note" in shop', outcome: 'ok' }]);
   assert.equal(readMission(place(), m.id).tasks[0].state, 'running', 'its session started in the same look');
   await e.tick();
   ms = autos();
@@ -268,7 +268,7 @@ test('a busy computer: Auto starts nothing and says once in Activity that a read
   said.splice(0);
   for (let i = 0; i < 3; i++) await e.tick();
   assert.equal(autos().length, n, 'nothing starts on a busy computer');
-  const line = 'Tia (Auto) waits with "A note for a calm hour" in shop: this computer is overloaded (load 8.0 on 4 CPUs)';
+  const line = 'Tia, by herself waits with "A note for a calm hour" in shop: this computer is overloaded (load 8.0 on 4 CPUs)';
   assert.deepEqual(said.map((a) => a.did), [line], 'said once, not at every look');
   assert.deepEqual(logs, ['Auto starts nothing: this computer is overloaded (load 8.0 on 4 CPUs)']);
   clock += 59 * 60_000;
@@ -301,9 +301,9 @@ test('two looks at once (two dashboards of this computer) start a ready task onc
 test('the feature writes an Auto start into Work → Activity (the automation log of the state folder)', async () => {
   const { activityLine } = await import('../../src/mission/feature.mjs');
   const { stateDir } = await import('../../src/paths.mjs');
-  activityLine({ automation: 'Tia (Auto)', did: 'Tia (Auto) started "A note" in shop', outcome: 'ok' });
+  activityLine({ automation: 'Tia, by herself', did: 'Tia, by herself started "A note" in shop', outcome: 'ok' });
   const lines = fs.readFileSync(path.join(stateDir(), 'automation.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const e = lines[lines.length - 1];
-  assert.deepEqual([e.automation, e.did, e.outcome], ['Tia (Auto)', 'Tia (Auto) started "A note" in shop', 'ok']);
+  assert.deepEqual([e.automation, e.did, e.outcome], ['Tia, by herself', 'Tia, by herself started "A note" in shop', 'ok']);
   assert.ok(stateDir().startsWith(t.root), 'the temporary computer\'s state folder');
 });

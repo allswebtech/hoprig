@@ -100,13 +100,13 @@ test('the docs, the changelog and the README say what the code does, in the page
   const flat = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\s+/g, ' ');
   const web = flat('web/mission.js');
   assert.match(web, /export const AUTO_LABEL = 'Tia starts this project\\'s ready tasks by herself'/);
-  assert.match(web, /export const AUTO_BY = 'Started by Tia \(Auto\)'/);
+  assert.match(web, /export const AUTO_BY = 'Started by Tia, by herself'/);
   // "every 15 seconds" in the docs is the engine's own look.
   assert.match(flat('src/mission/engine.mjs'), /const TICK_MS = 15_000;/);
   const work = flat('docs/WORK.md');
   assert.match(work, /"Tia starts this project's ready tasks by herself", shown on Work → Team only under her switch for that project and off until you turn it on/);
   assert.match(work, /each look \(every 15 seconds\) takes at most one task/);
-  assert.match(work, /"Started by Tia \(Auto\)"/);
+  assert.match(work, /"Started by Tia, by herself"/);
   assert.match(work, /\*\*End\*\* where another has Stop: its session is stopped at once, and Tia never takes that task by herself again/);
   assert.match(work, /With Auto off nothing of it reads the list or writes anything\./);
   const log = flat('site/content/changelog.md');

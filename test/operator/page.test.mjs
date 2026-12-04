@@ -243,19 +243,6 @@ test('Cancel on "Let Tia act by herself?" or a refused change puts the switch ba
   assert.equal(ps.checked, false, 'refused: drawn as it was');
 });
 
-test('Settings → Tia asks the same question as the Operator page before she may act', async () => {
-  const tia = await import('../../web/operator-tia.js');
-  const box = h0();
-  answers.length = 0;
-  answers.push({ status: 200, body: tiaView() });
-  await tia.tiaActsSetting(box, { confirm: async () => false });
-  answers.calls = [];
-  await flip(switchOf(box, 'master'), true);
-  assert.deepEqual(answers.calls.filter(([, b]) => b), [], 'nothing is sent after Cancel');
-  const src = (await import('node:fs')).readFileSync(new URL('../../web/operator-tia.js', import.meta.url), 'utf8');
-  assert.equal(src.match(/confirm = confirmActs/g).length, 2, 'one question, used in both places');
-});
-
 test('after his own change the panel is drawn again while the focus is on the switch, and the focus stays on that switch', async () => {
   const tia = await import('../../web/operator-tia.js');
   const box = h0();
@@ -635,4 +622,63 @@ test('TIAACTS-21: a look that never started says so, not that it found nothing',
   const words = texts(page.itemCard(unknownItem, catalog, () => {}, { finding: { state: 'failed', finding: null, fault: 'it did not start: the dashboard is stopping', cost: null } })).join(' ');
   assert.match(words, /Tia's look did not start: the dashboard is stopping\./);
   assert.doesNotMatch(words, /found nothing/);
+});
+
+// K5: the panel says which kind each part is, the switch says what she acts on, Done by Tia marks who did each line.
+test('K5: the Tia panel has two heads by kind, the switch Tia acts on what stopped, and a badge on each line of Done by Tia', async () => {
+  const tia = await import('../../web/operator-tia.js');
+  const { KINDS } = await import('../../web/kinds.js');
+  const words = (n) => texts(n).join(' ').replace(/\s+/g, ' ');
+  const panel = tia.tiaPanel(tiaView({ acts: true }), () => {});
+  const heads = all(panel, (n) => n.tag === 'h3').map((n) => words(n).trim());
+  assert.deepEqual(heads, ['AI automation: Tia decides (one short call for a new item)', 'Automation: her rules (code, no AI)']);
+  const w = words(panel);
+  assert.ok(w.indexOf('Tia decides (one short call') < w.indexOf('her rules (code'), 'Tia decides first, as today; the rules last');
+  assert.match(w, /Tia acts on what stopped/);
+  assert.doesNotMatch(w, /Tia acts by herself/);
+  const lines = [
+    { at: '2026-12-04T10:00:00.000Z', by: 'reopen', ok: true, subject: 'app', result: 'reopened' },
+    { at: '2026-12-04T10:01:00.000Z', by: 'decide', ok: true, subject: 'shop', result: 'moved it on' },
+    { at: '2026-12-04T10:02:00.000Z', by: 'record', ok: true, subject: 'her record', result: 'kept' },
+  ];
+  const list = tia.byTiaList(lines, tiaView(), () => {});
+  const badges = all(list, (n) => /\bkind\b/.test(n.className) && /badge/.test(n.className)).map((n) => words(n).trim());
+  assert.deepEqual(badges, [KINDS.rule.name, KINDS.job.name, KINDS.rule.name]);
+  // the page's table of who did a line is the server's (src/work/kinds.mjs)
+  const K = await import('../../src/work/kinds.mjs');
+  assert.deepEqual(tia.LINE_KINDS, K.KIND_LISTS.line);
+});
+
+test('K5: the said line names the switch by its new label; Settings → Tia has no copy of it, only the way to its two places', async () => {
+  const fs = await import('node:fs');
+  const tia = await import('../../web/operator-tia.js');
+  assert.equal(typeof tia.tiaActsSetting, 'undefined', 'the copy is gone');
+  const page = fs.readFileSync(new URL('../../web/tia.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(page, /tiaActsSetting/);
+  assert.match(page, /What she does by herself: /);
+  const reflex = fs.readFileSync(new URL('../../src/operator/reflex.mjs', import.meta.url), 'utf8');
+  assert.match(reflex, /'"Tia acts on what stopped" is off: /);
+  // the two routes of that switch stay reached from the Operator panel: its switch and Tia OFF
+  answers.length = 0;
+  answers.calls = [];
+  answers.push({ status: 200, body: {} }, { status: 200, body: { said: 'off' } });
+  const panel = tia.tiaPanel(tiaView({ acts: false }), () => {}, { confirm: async () => true });
+  await flip(switchOf(panel, 'master'), true);
+  const on = tia.tiaPanel(tiaView({ acts: true }), () => {});
+  const off = all(on, (n) => n.tag === 'button' && texts(n).join('') === 'Tia OFF')[0];
+  await off.listeners.click({ currentTarget: off });
+  assert.deepEqual(answers.calls.map(([u]) => u), ['/api/operator/settings', '/api/operator/off']);
+});
+
+test('K5: under Tia title one line says she is an AI agent, her level and her paid use today, and opens Settings → Tia', async () => {
+  globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.location ??= { hash: '', pathname: '/', search: '' };
+  const { kindLine } = await import('../../web/tia.js');
+  const { KINDS } = await import('../../web/kinds.js');
+  const words = (n) => texts(n).join('').replace(/\s+/g, ' ').trim();
+  const line = kindLine({ ok: true, level: 'work', cap: 2, spent: 0.4 });
+  assert.equal(words(line), `${KINDS.agent.name} Do the work · $0.40 of $2.00 paid use today`);
+  assert.equal(line.attrs.href, '#/settings/tia');
+  assert.equal(words(kindLine({ ok: true, level: 'ask', cap: null })), `${KINDS.agent.name} Ask me · no daily limit for paid use`);
+  assert.equal(kindLine({ ok: false, problem: 'off' }), null, 'not ready: no line');
 });

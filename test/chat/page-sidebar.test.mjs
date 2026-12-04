@@ -184,7 +184,7 @@ test('Archive asks nothing, shows Archived with Undo, and asks only for a workin
   let gone = 0;
   const before = document.body.children.length;
   assert.equal(await S.archiveSession({ chatId: 'a', refresh: () => refreshed++, gone: () => gone++ }), true);
-  assert.deepEqual(calls.map((c) => c[0]), ['/api/chats/a/close'], 'closed at once, no sheet in between');
+  assert.deepEqual(calls.map((c) => c[0]), ['/api/previews', '/api/chats/a/close'], 'closed at once, no sheet in between (no preview of it runs)');
   assert.deepEqual([refreshed, gone], [1, 1]);
   const toastBox = document.body.children.slice(before).flatMap((n) => n.children || []);
   const t = toastBox.at(-1);
@@ -210,10 +210,10 @@ test('the session menu\'s Archive is the list\'s archiveSession; a branch of its
     return { ok: true, status: 200, json: async () => (String(u).endsWith('/changes') ? { git: true, files: 0 } : { ok: true, restore: null }) };
   };
   assert.equal(await S.archiveSession({ chatId: 'w', cwd: '/w/shop/.claude/worktrees/chat-ab12cd', gone() {} }), true);
-  assert.deepEqual(calls, ['/api/chats/w/changes', '/api/chats/w/close'], 'its changes are looked at first, nothing to ask');
+  assert.deepEqual(calls, ['/api/previews', '/api/chats/w/changes', '/api/chats/w/close'], 'its changes are looked at first, nothing to ask');
   calls.length = 0;
   await S.archiveSession({ chatId: 'p', cwd: '/w/shop' });
-  assert.deepEqual(calls, ['/api/chats/p/close'], 'a plain folder is not looked at');
+  assert.deepEqual(calls, ['/api/previews', '/api/chats/p/close'], 'a plain folder is not looked at');
   globalThis.setTimeout = st;
 });
 

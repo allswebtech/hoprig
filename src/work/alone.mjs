@@ -112,6 +112,10 @@ export function stillReason(head, detail, tail, name) {
   return `${head}${d})${t}${offSentence(n)}`;
 }
 const WAITING_MAX = 50;
+// The reason of a run he stopped himself (POST /api/work/alone/stop), and what the page says of a run another
+// dashboard started (that one ends it; this one cannot).
+export const STOPPED_BY_YOU = 'You stopped it';
+export const STOPPED_ELSEWHERE = 'Started by another dashboard; stop it there';
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -1009,7 +1013,7 @@ export function aloneRunner(o) {
         const used = s.result ? s.result.used : null;
         if (firstLine.wrong) end = { state: 'failed', reason: `It was ended at once: it did not start restricted (${firstLine.wrong}). Nothing it did counts`, answer: '', refused: [] };
         else if (j.restricted && !firstLine.seen && s.result && s.result.ok) end = { state: 'failed', reason: 'The coding tool never said which tools the session had, so its result does not count', answer: '', refused: [] };
-        else if (entry.stoppedBy) end = { state: 'stopped', reason: entry.stoppedBy, answer: s.text, refused: s.result ? s.result.refused : [] };
+        else if (entry.stoppedBy) end = { state: 'stopped', reason: entry.stoppedBy, answer: s.text, refused: s.result ? s.result.refused : [], ...(entry.byOwner ? { byOwner: true } : {}) };
         else if (entry.timedOut) end = { state: 'stopped', reason: `Stopped at the time limit (${j.minutes} minute${j.minutes === 1 ? '' : 's'}); what it had done so far is kept`, answer: s.text, refused: s.result ? s.result.refused : [] };
         else if (s.result && s.result.ok) end = { state: 'done', reason: null, answer: s.text, refused: s.result.refused };
         else if (s.result && s.result.limit) end = { state: 'limit', reason: 'The provider reached its usage limit', answer: s.text, refused: s.result.refused };
@@ -1134,7 +1138,8 @@ export function aloneRunner(o) {
     // Operator page, never a notification or a line of the automations' history.
     const look = j.by === 'look';
     if (!look) record({ did: `ran "${fin.title}" by itself on ${fin.branch}`, outcome: outcome.slice(0, 300) });
-    if (!look && (news || j.tell === 'always')) {
+    // His own Stop is no news to him: he pressed it on the page that shows its end.
+    if (!look && !end.byOwner && (news || j.tell === 'always')) {
       const head = fin.state === 'done' || end.refusedStop ? (refused ? `"${fin.title}" needs you` : `"${fin.title}" is done`) : fin.state === 'stopped' ? `"${fin.title}" stopped at its time limit` : `"${fin.title}" did not finish`;
       try {
         // A move first (his own commit is named there for him to recognise); the rest of the reason after it.
@@ -1292,6 +1297,30 @@ export function aloneRunner(o) {
       e.stoppedBy = String(why || 'Stopped').slice(0, 200);
       e.end();
       return true;
+    },
+    /**
+     * The owner's Stop of a run that ends by itself (a schedule's or a task's run, POST /api/work/alone/stop): it ends
+     * as stopped with STOPPED_BY_YOU, what it did stays on its branch, its task goes back to what it was (settle), its
+     * schedule keeps its next run, and nothing is told (he pressed it). → { run } once it settled (or `waitMs` passed);
+     * { elsewhere: writer } for a run another dashboard started; throws 404 / 409 with what to do instead.
+     */
+    async stopOwn(id, { waitMs = CLOSE_WAIT_MS } = {}) {
+      const r = readRun(place(), id);
+      if (!r) throw fail(404, 'there is no such run');
+      if (r.state !== 'running') throw fail(409, 'it is not running any more');
+      if (r.by === 'mission') throw fail(409, "it is a run of Tia's team: stop it with Stop this mission on its card (Work → Team)");
+      if (r.by === 'look' || !endsByItself(r)) throw fail(409, 'it runs in its chat: open it and stop it there');
+      if (r.writer !== me()) return { elsewhere: r.writer || null };
+      const e = live.get(id);
+      if (!e) throw fail(409, 'it is not running any more');
+      e.stoppedBy = STOPPED_BY_YOU;
+      e.byOwner = true;
+      clearTimeout(e.timer);
+      e.end();
+      let timer;
+      const fin = await Promise.race([e.done, new Promise((res) => (timer = setTimeout(() => res(null), waitMs)))]);
+      clearTimeout(timer);
+      return { run: fin || viewRun(readRun(place(), id) || r, me()) };
     },
     waiting: () => readWaiting().map(({ key, at, why }) => ({ key, at, why })),
     running: () => runningHere().map((r) => viewRun(r, me())),

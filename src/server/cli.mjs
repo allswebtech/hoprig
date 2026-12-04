@@ -12,6 +12,7 @@ import { notePassword, passwordProblem } from './strength.mjs';
 import { firstPassword, passwordFileFrom, publicUrlSettings, resolveListen } from './serveopts.mjs';
 import { APP_NAME } from './brand.mjs';
 import { service, serviceInstalled } from './service/index.mjs';
+import { keepChildrenAbove } from './service/oomscore.mjs';
 import { listenTakingOver } from './takeover.mjs';
 
 const A = APP_NAME;
@@ -224,6 +225,8 @@ async function serve(args) {
     console.error(`${A} serve: ${e.message}`);
     return 2;
   }
+  // Under systemd the dashboard is the last program the out-of-memory killer picks; what it starts is not (oomscore.mjs).
+  keepChildrenAbove();
   // A trial (--trial) starts nothing of its own, and asks no sign-in check either.
   const app = o.trial ? createServer({ host, port, watch: false, startFeatures: false }) : createServer({ host, port, loginCheck: true });
   try {

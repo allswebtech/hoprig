@@ -2,6 +2,7 @@
 // from the files and never told by a model. Today shows it first ("Progress": what runs, how far, the estimate with
 // its basis, what waits for you, what finished and failed in the last 24 hours); a task's runs sheet shows that
 // task's part. Every number on it is the server's: nothing is worked out here.
+import { kindLine, paintByItself, stopControl } from './byitself.js';
 import { icon } from './icons.js';
 import { api, fill, h } from './lib.js';
 import { groupHead } from './shell.js';
@@ -23,18 +24,20 @@ export function unitTitle(u, sessions = store.all.flatMap((m) => m.sessions || [
 
 const chatKey = () => JSON.stringify(store.all.flatMap((m) => m.sessions || []).filter((s) => s.kind === 'chat').map((s) => [s.sessionId, s.display || s.title]));
 
-/** One unit as a row: its title and project, and what the server says of it. */
-function unitRow(u, kind) {
+/** One unit as a row: its title and project, and what the server says of it; a running one its kind and its Stop. */
+function unitRow(u, kind, after = () => {}) {
   const steps = u.steps && u.steps.agents ? `Step ${u.steps.phase || 1} of ${u.steps.phases || 1} · ${u.steps.done} of ${u.steps.agents} agents done` : null;
   // A row without a basis says nothing of it: the one line under the count says it once (noEstimateLine).
   const est = kind === 'running' && !noBasis(u) ? (u.eta.past ? u.eta.text : `${u.eta.text} (${u.basis.text})`) : null;
-  const sub = kind === 'running' ? [u.sinceText ? cap(u.sinceText) : 'Running', steps, est].filter(Boolean).join(' · ')
+  const sub = kind === 'running' ? [u.sinceText ? cap(u.sinceText) : 'Running', u.model, steps, est].filter(Boolean).join(' · ')
     : kind === 'waiting' ? (u.why === 'review' ? 'Finished: look at it and accept it' : 'Waits for your answer in its session')
       : kind === 'done' ? `Finished · used ${u.tokensText}`
         : `${cap(u.state === 'limit' ? 'hit a usage limit' : u.state)}${u.reason ? `: ${u.reason}` : ''}`;
   return h(`div.row.static.wk-pulse-row.wk-pulse-${kind}`,
     h('span.row-icon', icon(STATE_ICON[kind === 'waiting' ? 'waiting' : kind === 'failed' ? 'failed' : kind] || 'clock')),
-    h('span.row-main', h('span.row-title', unitTitle(u), u.type === 'session' ? null : h('span.wk-pulse-project', ` · ${u.project}`)), h('span.row-sub', whole(sub))));
+    h('span.row-main', h('span.row-title', unitTitle(u), u.type === 'session' ? null : h('span.wk-pulse-project', ` · ${u.project}`)), h('span.row-sub', whole(sub)),
+      kind === 'running' && kindLine(u) ? h('span.row-sub.wk-pulse-kind', kindLine(u)) : null),
+    kind === 'running' ? stopControl(u, { after }) : null);
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const noBasis = (u) => !u.basis || u.basis.count < 2;
@@ -50,16 +53,17 @@ export function noEstimateLine(running) {
 const whole = (s) => s.replace(/(\d) (h|min)\b/g, '$1\u00a0$2').replace(/\bh (\d{2})\b/g, 'h\u00a0$1');
 
 /** The parts of a progress, as sections of rows (running first). `fold`: done and failed folded in a details. */
-export function progressParts(p, { title = 'Progress' } = {}) {
+export function progressParts(p, { title = 'Progress', byItself = null, after = () => {} } = {}) {
   const total = p.counts.running + p.counts.waiting + p.counts.done + p.counts.failed;
   const head = groupHead(title);
   const line = h('p.wk-pulse-line', { role: 'status' }, p.line);
-  if (!total) return h('section.wk-section.wk-pulse', head, line);
+  if (!total) return h('section.wk-section.wk-pulse', head, line, byItself);
   const none = noEstimateLine(p.running);
-  const part = (label, list, kind) => (list.length ? h('div.wk-pulse-part', h('h3.wk-pulse-label', label), h('div.rows', list.map((u) => unitRow(u, kind)))) : null);
+  const part = (label, list, kind) => (list.length ? h('div.wk-pulse-part', h('h3.wk-pulse-label', label), h('div.rows', list.map((u) => unitRow(u, kind, after)))) : null);
   const ended = p.done.length + p.failed.length;
   return h('section.wk-section.wk-pulse', head, line,
     none ? h('p.wk-pulse-none', none) : null,
+    byItself,
     part('Running', p.running, 'running'),
     part('Waits for you', p.waiting, 'waiting'),
     ended ? h('details.wk-pulse-ended', h('summary', `Finished and failed in the last 24 hours (${ended})`),
@@ -70,7 +74,12 @@ export function progressParts(p, { title = 'Progress' } = {}) {
 export async function paintProgress(slot) {
   try {
     const p = await api('/api/work/progress');
-    fill(slot, progressParts(p));
+    // "Runs by itself" over the rows (byitself.js): only while something is on; a Stop or a change reads Progress again.
+    const byItself = h('div.wk-byitself-slot');
+    const after = () => paintProgress(slot);
+    const draw = () => fill(slot, progressParts(p, { byItself, after }));
+    draw();
+    paintByItself(byItself);
     // A chat's row takes its title from the store (unitTitle), which may answer after the progress: drawn again when
     // the chats' titles change, until the slot leaves the page.
     let seen = chatKey();
@@ -80,7 +89,7 @@ export async function paintProgress(slot) {
       const now = chatKey();
       if (now === seen) return;
       seen = now;
-      fill(slot, progressParts(p));
+      draw();
     });
     return p;
   } catch {

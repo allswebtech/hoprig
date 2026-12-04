@@ -44,7 +44,7 @@ hop tasks runs <id>      # what the sessions did: answers, commits, changed file
 ## What it does not do
 
 - At first nothing starts by itself. A task starts on your **Do it**, or at the time you set on it with **Run by AI**. A result is done only when you accept it.
-- **Tia works by herself** on Work → Team lets Tia start a plan's tasks herself. Its **Accept by itself** switches let her accept the results of documents and tests. All of them are off at first.
+- **Tia works on goals by herself** on Work → Team lets Tia start a plan's tasks herself. Its **Accept by itself** switches let her accept the results of documents and tests. All of them are off at first.
 - It does not check that the plan is a good one, or that a session's work is right: you review both.
 - The proposal is read strictly, as data. One with HTML outside a code block, an image, a character nobody can see, or a link whose words show one address and that leads to another is refused, with the reason.
 - Plans were run on Linux only, in temporary homes, in this version.

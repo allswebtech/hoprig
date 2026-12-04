@@ -21,9 +21,9 @@ test('her act-alone right follows the one switch Tia acts by herself', async () 
 
 test('the sentence names words the page has, and no key she could send herself', () => {
   const why = decide({ act: 'hold-starts', value: true }, {}, { actAlone: false, level: 'work' }).why;
-  assert.match(why, /the Operator page, What Tia does by herself, Tia acts by herself/);
+  assert.match(why, /the Operator page, What Tia does by herself, Tia acts on what stopped/);
   assert.ok(page.includes("'What Tia does by herself'"), 'the fold is on the page');
-  assert.ok(page.includes("'Tia acts by herself'"), 'the switch is on the page');
+  assert.ok(page.includes("'Tia acts on what stopped'"), 'the switch is on the page');
 });
 
 test('she cannot raise her own right: the switch and the old key are the owner own', () => {

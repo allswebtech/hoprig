@@ -7,6 +7,7 @@
 //   Automatic             it also looks every 6 hours and installs the coding tools and the link helper at a safe
 //                         moment (said per card); a new Hoprig only gets told, the owner presses Update now
 import { api, ago, btn, fill, h, link, toast } from './lib.js';
+import { kindBadge } from './kinds.js';
 import { icon } from './icons.js';
 import { registerSettingsPage } from './registry.js';
 import { fieldReports } from './field.js';
@@ -188,7 +189,7 @@ function updatesPage({ isAlive, here, settings }) {
     } });
     function drawTop() {
       fill(top,
-        panel({ icon: 'download', title: 'How updates happen', desc: 'One choice for everything below.' },
+        panel({ icon: 'download', title: ['How updates happen', kindBadge('rule')], desc: 'One choice for everything below.' },
           radioCards('upd-mode', MODES, view.mode, (m) => set({ mode: m })),
           h('p.hint', 'Notifications tells you about new versions: ', h('a', { href: link('#/settings/notifications') }, 'Open Notifications'), '.'),
           h('div.savebar', mark,
