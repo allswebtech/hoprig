@@ -83,7 +83,7 @@ test('the judges that go through filedProcess pass a fresh moment, and so do the
   for (const [file, line] of [
     ['src/setup/gatewaycheck.mjs', /filedProcess\(file, rec, \{ after: freshAfter\(\) \}\)/],
     ['src/codetools/holds.mjs', /function holders\(tool, after = freshAfter\(\)\)[^]*filedProcess\(file, \{ pid, proc: holdIdentity\(file\) \}, \{ after \}\)/],
-    ['src/server/dashboardfile.mjs', /filedProcess\(dashboardFile\(\), d, \{ after: freshAfter\(\) \}\)/],
+    ['src/server/dashboardfile.mjs', /function runningDashboard\(\{ ident = system \} = \{\}\)[^]*filedProcess\(dashboardFile\(\), d, \{ ident, after: freshAfter\(\) \}\)/],
     ['src/ship/lock.mjs', /lockHolder\(folder, \{ ident = system, name = LOCK_NAME, after = freshAfter\(\) \} = \{\}\)[^]*filedProcess\(file, r, \{ ident, after \}\)/],
     ['src/ship/live.mjs', /function claimGone\(file, c, ident, after = freshAfter\(\)\)[^]*filedProcess\(file, c, \{ ident, after \}\)/],
     ['src/ship/runcmd.mjs', /commandRuns\(rec, ident = system, \{ after = freshAfter\(\), strict = false \} = \{\}\)[^]*ident\.of\(\[rec\.pid\], \{ after, born: strict \? 0 : startOf\(rec\.proc\) \}\)/],

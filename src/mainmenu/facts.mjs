@@ -10,6 +10,7 @@ import { readSwitch } from '../addons/linkswitch.mjs';
 import { ago, clock, enterDefault, menuProfiles } from '../menu.mjs';
 import { stateDir, tilde } from '../paths.mjs';
 import { listProfiles, publicProfile, servesTools } from '../profiles.mjs';
+import { noProgram } from '../procid.mjs';
 import { providerFacts } from '../routerstate.mjs';
 import { runningDashboard } from '../server/dashboardfile.mjs';
 import { serviceInstalled } from '../server/service/index.mjs';
@@ -67,7 +68,8 @@ export function facts({ args, sessionNamed = false, cwd = process.cwd(), env = p
     return { name: p.name, label: p.label || '', state, ...(state === 'limit' && l && Number.isFinite(l.until) ? { back: clock(l.until, now), about: !l.exact } : {}) };
   });
   const sessions = sessionNamed ? [] : sessionsIn(cwd);
-  const running = runningDashboard();
+  // No program (macOS asks ps for a start): the pid and the record's boot decide; `d` (hoprig link) asks when it runs.
+  const running = runningDashboard({ ident: noProgram });
   const service = serviceInstalled();
   const dashboard = running ? (browserAtHand(env) ? 'open' : 'phone') : service ? 'service' : 'terminal';
   return {

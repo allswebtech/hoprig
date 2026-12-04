@@ -137,10 +137,13 @@ test('a newer Hoprig only from the kept record of the dashboard\'s own look; the
   saveConfig({ publicLink: { on: false, kind: 'temporary', at: 1 } });
 });
 
-test('the facts and the screen are made with no program started and no connection made', () => {
-  const log = path.join(tmp, 'refused.log');
-  const preload = path.join(tmp, 'refuse.cjs');
+// On every system: macOS and Windows tell a process's start only through a program (ps, PowerShell), Linux from /proc.
+// The child is given the platform before any module of the menu loads, as the "darwin: the judges" tests of procid do.
+for (const platform of [...new Set([process.platform, 'darwin'])]) test(`the facts and the screen are made with no program started and no connection made (${platform})`, () => {
+  const log = path.join(tmp, `refused-${platform}.log`);
+  const preload = path.join(tmp, `refuse-${platform}.cjs`);
   fs.writeFileSync(preload, `'use strict';
+Object.defineProperty(process, 'platform', { ...Object.getOwnPropertyDescriptor(process, 'platform'), value: ${JSON.stringify(platform)} });
 const cp = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
