@@ -4,17 +4,20 @@
 //                                                  notListed: [saved] when the check would refuse it }. Asked when a
 //                                                  picker opens; the endpoint itself at most once in ten minutes.
 //   POST /api/models/check { provider, tool, model }  → { ok, why }: an exact name typed into the fallback's field.
-//   GET  /api/models/lead?provider=<name>&tool=<id>   → { can, line }: the one line under "Lead model" (which models
-//                                                  it uses on this provider, or why it cannot lead). Shares the
+//   GET  /api/models/lead?provider=<name>&tool=<id>&helpers=<name>   → { can, line }: the one line under "Lead model"
+//                                                  (which models it uses on this provider, or why it cannot lead;
+//                                                  with helpers=, the line for helpers on that provider). Shares the
 //                                                  picker's ask of the endpoint: at most once in ten minutes.
-//   GET  /api/models/others?provider=<name>          → { providers: [{ name, label, tools, paid, limited }] }: the
-//                                                  other providers "Use other providers" can tick. Names only.
+//   GET  /api/models/others?provider=<name>          → { providers: [{ name, label, tools, paid, limited }], helpers:
+//                                                  [{ name, label, paid, limited, can, why }] }: the other providers
+//                                                  "Use other providers" can tick, and those "Helpers run on" lists.
 // Names only: the server asks the endpoint with the profile's own values, and nothing of a key or an address leaves.
 import { readProfile, servesTools, NAME_RE } from '../profiles.mjs';
 import { knownModels, modelsOf } from '../chat/engines/served.mjs';
 import { MODEL_RE, modelProblem, modelsFor, notListedOf } from './catalog.mjs';
 import { leadPlan } from './lead.mjs';
 import { otherProviders } from './others.mjs';
+import { NO_HELPERS_PROVIDER, cleanHelpers, helperProviders } from './helpers.mjs';
 
 const TOOL_RE = /^[a-z]{1,20}$/;
 
@@ -52,13 +55,28 @@ export function modelsFeature(ctx, o = {}) {
         // The list the picker beside it asks for (one shared ask, kept ten minutes): the line is never drawn from a list
         // not known yet.
         if (tool === 'claude') await modelsFor(p, opts(tool)).catch(() => null);
-        const plan = leadPlan(p, { tool, ...(o.now ? { now: o.now } : {}) });
-        return { can: plan.can, line: plan.can ? plan.line : plan.why };
+        // "Helpers run on" another provider: checked as a chat's settings are (a sign-in refused in words), its list asked too.
+        let helpers = null;
+        const hq = q.get('helpers');
+        if (hq && tool === 'claude') {
+          try {
+            // models=: a kind's model the person named (runner=<id>,coder=<id>), checked against that provider's list.
+            const named = Object.fromEntries(String(q.get('models') || '').split(',').filter(Boolean).map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]));
+            if (Object.keys(named).length) await modelsFor(hq, opts(tool)).catch(() => null);
+            helpers = cleanHelpers({ provider: hq, ...(Object.keys(named).length ? { models: named } : {}) }, typeof p === 'string' ? p : p.name);
+          } catch (e) {
+            throw bad(e.message);
+          }
+          if (helpers) await modelsFor(helpers.provider, opts(tool)).catch(() => null);
+        }
+        const plan = leadPlan(p, { tool, ...(o.now ? { now: o.now } : {}), ...(helpers ? { helpers } : {}) });
+        return { can: plan.can, line: plan.can ? [plan.line, plan.helpersWhy].filter(Boolean).join('\n') : plan.why };
       }],
       ['GET', /^\/api\/models\/others$/, async (req, m, q) => {
         const own = q.get('provider');
         if (own && own !== 'auto') providerOf(own, 'claude');
-        return { providers: otherProviders(own || null).map(({ ticked, ...p }) => p) };
+        const helpers = helperProviders(own || null);
+        return { providers: otherProviders(own || null).map(({ ticked, ...p }) => p), helpers, ...(helpers.some((x) => x.can) ? {} : { helpersNone: NO_HELPERS_PROVIDER }) };
       }],
       ['POST', /^\/api\/models\/check$/, async (req) => {
         const b = await ctx.readJson(req);

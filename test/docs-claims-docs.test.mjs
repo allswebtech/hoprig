@@ -245,3 +245,27 @@ test('Workspace: the once-only note after the update comes only when keeping the
   assert.match(page, /When keeping the workspace in step is on, its first round after the update says this once, in a notification\./);
   assert.doesNotMatch(page, /notification as before\. The first round after the update says this once\./);
 });
+
+test('LBL-41: OPERATOR says Tia runs are not outside sessions, a repo with no git server, and no AI brain yet on Watched', () => {
+  assert.match(read('src/operator/sources.mjs'), /\.\.\.tiaConversations\(\)\]/, 'runs of her engine count as Hoprig\'s own');
+  assert.match(read('src/operator/detect/repo.mjs'), /const noUpstream = !!r\.branch && !r\.upstream && !alone;\n\s*if \(!behind && !ahead && !dirty && !noUpstream\) continue;/, 'no git server alone is no item');
+  assert.match(read('src/operator/board.mjs'), /v\?\.noBrain \? 'no AI brain yet: Work keeps its list in one/, 'Work on Watched with no AI brain');
+  const doc = flat(read(OPERATOR));
+  assert.ok(flat(part(OPERATOR, 'Sessions Hoprig did not start')).includes('A run of Tia\'s own engine is hers: it is told in her chat and never listed as a session not started by Hoprig.'));
+  assert.ok(doc.includes('A repository with no git server at all is an item only when it has uncommitted changes, and the item says it is only on this computer.'));
+  assert.ok(doc.includes('On a new computer Work reads "no AI brain yet" there: that is how a computer starts, not a fault.'));
+});
+
+test('HLOG-2: OPERATOR says no nudge and no stop are offered for a chat or a session Hoprig did not start, in the words of the code', () => {
+  const code = read('src/operator/decider.mjs');
+  const chat = 'Tia cannot nudge a chat from here: open the chat and write in it yourself';
+  const outside = 'Tia cannot nudge a session Hoprig did not start: it is yours';
+  assert.ok(code.includes(`if (s?.chatId) return '${chat}';`), 'the line of a stuck chat (untyped)');
+  assert.ok(code.includes(`if (s?.outside) return '${outside}';`), 'the line of a stuck session Hoprig did not start (untyped)');
+  assert.match(read('src/operator/decide-table.mjs'), /if \(session && \(session\.chatId \|\| session\.outside\)\) return \[\];/, 'neither step is prepared there');
+  const row = read(OPERATOR).split('\n').find((l) => l.startsWith('| stuck | nudge it once'));
+  assert.ok(row, 'the stuck row of the steps she may pick');
+  assert.ok(row.includes('Neither is offered for a chat or a session Hoprig did not start (nothing can be typed there from here)'), row);
+  assert.ok(row.includes(`"${chat}"`) && row.includes(`"${outside}"`), 'the item says why, in the code\'s words');
+  assert.doesNotMatch(row, /\(see \*\*Your note\*\* below\) \|$/, 'the old row, which said it of every stuck session');
+});

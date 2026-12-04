@@ -192,11 +192,23 @@ test('every press these sections name is a word of the dashboard, where the page
   for (const w of presses) assert.ok(new RegExp(`['"\`]${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`).test(web), `"${w}" is a word of web/`);
   // The ways to them: the tabs and pages as the sections say.
   assert.match(read('web/skillhub.js'), /\['suggested', 'Suggested'\].*\['learned', 'Learned'\]/);
-  assert.match(read('web/skilllearned.js'), /fill\(box, learnPanel\(\(\) => load\(\)\), list\)/); // the learn panel sits at the top of Skills → Learned
+  // The learn panel sits on Skills → Learned, under the drafts that wait (top), above the rest (list).
+  assert.match(read('web/skilllearned.js'), /fill\(box, top, learnPanel\(\(\) => load\(\)\), list\)/);
+  assert.match(read('web/skilllearned.js'), /fill\(top,[\s\S]{0,200}Waiting for you/);
   assert.match(read('web/workspace.js'), /registerSettingsPage\(\{ id: 'workspace', title: 'Workspace'/);
   assert.match(read('web/pc.js'), /\{ id: 'setup', title: 'Setup'/);
   assert.match(read('web/work.js'), /\['plans', 'Plans', '[a-z]+'\]/);
   assert.ok(read('src/pcsetup/status.mjs').includes("'Working rules', 'info'"), 'the row "Working rules"');
   // A line that names a command names its press first.
   for (const p of parts) for (const line of p.split('\n').filter((l) => /`hop /.test(l))) assert.ok(line.indexOf('**') >= 0 && line.indexOf('**') < line.indexOf('`hop '), line.slice(0, 80));
+});
+
+// SKILLS-1: a draft that waits now comes above the learn panel, so "the panel at the top of that tab" was no longer true.
+test('SKILLS-1: the guide and the page say the learn panel is at the top of Learned, under any draft that waits', () => {
+  const where = 'at the top of that tab, under any draft that waits for you';
+  for (const f of ['docs/SKILLS.md', MESSY]) {
+    const t = flat(read(f));
+    assert.ok(t.includes(where), `${f} says where the panel is now`);
+    assert.doesNotMatch(t, /the panel at the top of that tab(?!, under any draft)/, `${f} still says the old place`);
+  }
 });

@@ -61,7 +61,7 @@ export function verdict(r) {
   if (r.reached && r.browser === false) notes.push('Pictures and page errors need Chrome or Chromium on this computer.');
   if (r.reached && r.partial) notes.push(`Stopped at the time limit: looked at ${sizesWords(r.sizes || []) || 'nothing'} only.`);
   if (r.reached && r.device && !r.front && Array.isArray(r.deviceSize) && r.deviceSize[0]) notes.push(`Tested on: Android emulator, ${r.deviceSize[0]} × ${r.deviceSize[1]}.`);
-  if (r.reached && !r.device && r.browser !== false && !r.partial && (r.pictures || []).length) notes.push(r.darkFound ? 'Dark theme looked at.' : 'No dark theme found.');
+  if (r.reached && !r.device && r.browser !== false && !r.partial && (r.pictures || []).length) notes.push(r.darkFound ? 'Dark theme looked at.' : 'The site has no dark theme, so the pictures are light only.');
   if (r.privateAddress === 'ok') notes.push('Your address answers and is private.');
   else if (r.privateAddress === 'unreachable') notes.push('Your address did not answer from here (not checked).');
   const fix = count && !r.front

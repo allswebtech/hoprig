@@ -185,29 +185,37 @@ test('two dashboards: pair, see, drive and revoke through the hub', { skip, time
   assert.equal(pw.status, 403);
   assert.equal(pw.json.code, 'bad-answer');
 
+  // --- B revokes the code-paired hub: "not authorised" at once ---
+  const tokens = JSON.parse(b.cli('tokens', '--json'));
+  assert.equal(tokens.length, 1);
+  b.cli('tokens', 'revoke', tokens[0].id, '--yes');
+  const after = await hub('/m/b/api/state');
+  assert.equal(after.status, 403);
+  assert.equal(after.json.code, 'computer-not-allowed');
+  assert.equal((await hub('/api/machines?fresh=1')).json.machines.find((m) => m.name === 'b').state, 'unauthorised');
+
+  // --- the same dashboard by SSH while it is under Computers: refused, and the right it just gave handed back ---
+  const twice = await hub('/api/machines/ssh', { body: { target: 'alex@b-host', name: 'bssh' } });
+  assert.equal(twice.status, 409, twice.text);
+  assert.equal(twice.json.code, 'already-added');
+  assert.deepEqual(JSON.parse(b.cli('tokens', '--json')), [], 'no second token there');
+  // Removed here: its right was gone already, so there is nothing to remove there.
+  const gone = await hub('/api/machines/b/remove', { body: { confirm: 'b' } });
+  assert.equal(gone.json.revoked, true);
+  assert.equal(gone.json.note, null);
+
   // --- add by SSH in one step (fake ssh, real tunnel, hoprig only in the login shell) ---
   const viaSsh = await hub('/api/machines/ssh', { body: { target: 'alex@b-host', name: 'bssh' } });
   assert.equal(viaSsh.status, 200, viaSsh.text);
   assert.equal(viaSsh.json.machine.state, 'online');
   assert.ok((await hub('/m/bssh/api/state')).json.sessions.some((s) => s.name === name));
   assert.ok(ssh.calls().some((c) => c.at(-1).startsWith('$SHELL -lic')), 'found through the login shell');
-
-  // --- B revokes the code-paired hub: "not authorised" at once ---
-  const tokens = JSON.parse(b.cli('tokens', '--json'));
-  assert.equal(tokens.length, 2);
-  b.cli('tokens', 'revoke', tokens[0].id, '--yes');
-  const after = await hub('/m/b/api/state');
-  assert.equal(after.status, 403);
-  assert.equal(after.json.code, 'computer-not-allowed');
-  const list = (await hub('/api/machines?fresh=1')).json.machines;
-  assert.equal(list.find((m) => m.name === 'b').state, 'unauthorised');
-  assert.equal(list.find((m) => m.name === 'bssh').state, 'online', 'the other token still works');
+  ws.close();
+  await hub(`/m/bssh/api/sessions/${name}/kill`, { body: {} }).catch(() => {});
 
   // --- removing the SSH one revokes its token on B too ---
   assert.equal((await hub('/api/machines/bssh/remove', { body: { confirm: 'bssh' } })).json.revoked, true);
   assert.deepEqual(JSON.parse(b.cli('tokens', '--json')), []);
-  ws.close();
-  await hub(`/m/b/api/sessions/${name}/kill`, { body: {} }).catch(() => {});
 });
 
 test('a computer behind a router joins the hub by itself: driven from the hub, back after a restart, then leaves', { skip, timeout: 180_000 }, async (t) => {

@@ -115,3 +115,13 @@ test('computers whose state is not known say so; the list counts what needs the 
   const l = publicAttention(attention(await buildBoard({ sessions: () => [session({ name: 'a', limit: { at: ago(3) } })], repos: () => [{ name: 'shop', path: 'shop', branch: 'main', upstream: 'origin/main', behind: 1, ahead: 0, dirty: 0 }] }, { now: NOW }), { now: NOW }));
   assert.deepEqual([l.count, l.needs], [2, 1]);
 });
+
+test('TIA-12: a cause is said whole, and no AI brain yet is a normal state of Work', async () => {
+  const long = 'there is no list of this kind on this computer yet, so the part that reads it has nothing to show. Set one up on its own page, or choose another place.';
+  const b = await buildBoard({ work: () => { throw new Error(long); } }, { timeoutMs: 200 });
+  assert.equal(b.watched.find((w) => w.source === 'work').error, `could not be read: ${long}`);
+  const ok = await buildBoard({ work: () => ({ runs: [], checks: [], noBrain: true }) }, { timeoutMs: 200 });
+  const w = ok.watched.find((x) => x.source === 'work');
+  assert.equal(w.ok, true);
+  assert.equal(w.summary, 'no AI brain yet: Work keeps its list in one, or in a project you choose under Work');
+});

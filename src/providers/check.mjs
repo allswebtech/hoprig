@@ -107,13 +107,13 @@ export function cleanSaid(text, secrets = []) {
 
 // At most BODY_MAX bytes of an answer are read, then the rest is dropped unread: a gateway's body is outside the
 // product's control, and a whole one read first (r.text()) can hold hundreds of megabytes per request.
-async function headOf(r) {
+async function headOf(r, max = BODY_MAX) {
   if (!r.body) return '';
   const reader = r.body.getReader();
   const parts = [];
   let n = 0;
   try {
-    while (n < BODY_MAX) {
+    while (n < max) {
       const { done, value } = await reader.read();
       if (done) break;
       parts.push(value);
@@ -122,7 +122,29 @@ async function headOf(r) {
   } finally {
     reader.cancel().catch(() => {});
   }
-  return Buffer.concat(parts).subarray(0, BODY_MAX).toString('utf8');
+  return Buffer.concat(parts).subarray(0, max).toString('utf8');
+}
+
+// The list of the gateway Hoprig sets up held 112 names in 43 KiB in a real run; a list cut short is not read at all.
+const LIST_MAX = 1024 * 1024;
+
+/**
+ * The model names the endpoint lists itself (GET /v1/models with the same key), or null when it has no such list or
+ * does not answer with one. Read only when a refusal's words leave a name untold (see runCheck).
+ */
+async function listedNames(fetchImpl, ep) {
+  try {
+    const { 'content-type': _, ...headers } = ep.headers;
+    const r = await fetchImpl(ep.url.replace(/\/v1\/messages$/, '/v1/models'), { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), headers });
+    if (r.status !== 200) {
+      await r.body?.cancel().catch(() => {});
+      return null;
+    }
+    const data = JSON.parse(await headOf(r, LIST_MAX))?.data;
+    return Array.isArray(data) ? new Set(data.map((m) => m && m.id).filter((id) => typeof id === 'string')) : null;
+  } catch {
+    return null;
+  }
 }
 
 async function ask(fetchImpl, ep, model, content) {
@@ -264,6 +286,18 @@ export async function runCheck(p, { fetchImpl = fetch, now = Date.now, version }
   // it is told once (no row of it is a gap).
   const endpoint = sameForAll(out);
   const picture = out.pop();
+  // A name refused with words that say nothing about the model (the gateway Hoprig sets up sent a bare claude-opus-4-1 on to an outside
+  // provider, which answered "Model is unavailable."): the endpoint's own list tells. A name it does not list is not
+  // served there, and a list with no name at all is said as that. With no list, the row stays untold.
+  const unclear = endpoint ? [] : out.filter((r) => r.verdict === 'untold' && [400, 404, 422].includes(r.status));
+  const listed = unclear.length ? await listedNames(fetchImpl, ep) : null;
+  if (listed) {
+    for (const r of unclear.filter((x) => !listed.has(x.sends))) {
+      const said = r.said && !/[.!?]$/.test(r.said) ? `${r.said}.` : r.said;
+      r.verdict = 'refused';
+      r.said = `${said ? `${said} ` : ''}${listed.size ? `The endpoint does not list ${r.sends} among its models.` : 'The endpoint lists no model at all.'}`;
+    }
+  }
   mends(p, out, picture, { takes: plan.takes, own: plan.own });
   // `models`: the rules the MODELS lines were made from (a line is used only while the provider still has them).
   const result = { name: p.name, at: new Date(now()).toISOString(), tool: TOOL_VERSION, count: jobs.length, models: p.models || '', rows: out, picture, endpoint };

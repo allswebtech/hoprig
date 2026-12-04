@@ -6,13 +6,16 @@ hand or proposed by a session that researched the goal ("Plan with AI"). It also
 
 ## The page
 
-**Work** is in the sidebar right under Home, and in the phone's bar.
+**Work** is in the sidebar right under Home, and in the phone's bar. On a phone the tabs are Today, Tasks, Plans,
+Schedules and **More**, which opens Activity, Go live and Team; More then bears the name of the open one.
 
 ![Work, Today tab: the sessions that run or wait, three tasks with their due days, and a column for each day of the week](screenshots/work-today-desktop-light.webp)
 
 - **Today**: **Needs you** (tasks overdue or due this week, tasks waiting for you, and the sessions on any of your
-  computers that need an OK or reached a usage limit), **To review** (what a session has done: its answer, with
-  Accept and Send back), **This week** (today and the six days after, day by day) and **Done lately** (the last seven
+  computers that need an OK or reached a usage limit; Needs you shows at most five rows, the most pressing first; the
+  rest are one line ("and 19 more: overdue or due this week") that opens Tasks, where every task still is), **To
+  review** (what a session has done: its answer, with Accept and Send back), **This week** (today and the six days after, day by day), a line such as "2 tasks without a
+  date" for the open tasks with no date (it leads to them under No date in Tasks), **Done lately** (the last seven
   days), and **Plans to look at** (proposals of Plan with AI you have not answered). "This week" is one rule everywhere: today and
   the six days after, for Needs you, This week, the Tasks part's "Next seven days" and the command.
 - **Tasks**: every task, in groups: waiting for you, ready for your review, a session works on it, overdue, today,
@@ -205,8 +208,10 @@ a milestone that still has tasks is refused: move them first.
 ### Plan with AI
 
 **Plan with AI** opens a sheet: your goal in your own words, the project it is about (and others it is also about), and
-the provider, model and effort (the defaults as Do it has them), and **Lead model** with **Use other providers** (see
-the README; their defaults are in Settings → New sessions). **Plan** starts an App session in that project (you
+under one **Options** line that names what it runs on: the coding tool (when you have more than one), the provider,
+model and effort (the defaults as Do it has them), and **Lead model** with **Use other providers** (see the README;
+their defaults are in Settings → New sessions). Closed, the defaults are used; it is open by itself while no provider
+is chosen. **Plan** starts an App session in that project (you
 can watch it) whose first message asks it to research (the project's files, the web where the coding tool has it)
 and to answer with a research note and a draft plan with milestones and dated tasks, in one exact JSON shape. Its
 method is the skill **plan-work**, which ships with Hoprig (it is also offered under Skills for your coding tools);
@@ -267,9 +272,12 @@ own state, never in the repository.
 - send a message to an open session (it waits in that session's queue, so it never interrupts a reply).
 
 Clock changes: a time that does not exist on the day summer time starts runs at the same distance after the jump; a time
-that happens twice runs once. A slot missed while the computer was off runs once when it is at most "how late" hours
-late (2 by default; only the newest missed slot counts), else it is recorded as missed. A schedule made or
-changed after today's time starts next time.
+that happens twice runs once. A slot missed while the computer was off runs once when it is at most 2 hours
+late (only the newest missed slot counts), else it is recorded as missed. The 2 hours are `schedules.lateHours` in the
+settings (0 to 48, through `POST /api/automation/settings`); Work → Schedules has no field for it and says the hours
+in its foot. A missed slot shows as Missed: its row says "Missed today 15:30: the computer was off for more than 2
+hours", and for 24 hours Today names it under **Needs you** ("Missed: "<schedule>" did not run today 15:30"), a way to
+Schedules; "last ran" names only a slot that ran. A schedule made or changed after today's time starts next time.
 
 **A schedule on another computer** runs there only: at the slot this dashboard asks that computer over the existing link
 (its address and token, see `COMPUTERS.md`) to start it. When it cannot be reached, the slot is recorded as missed with
@@ -285,8 +293,13 @@ provider, model and effort chosen, and a **time limit** (default 30 minutes, 1 t
   `work/<task or schedule id>`: never on the default branch and never in your own checkout. Nothing is pushed, merged or
   published. A project that is not a git repository is refused.
 - It runs in the permission mode its schedule names, by default **the one that asks**: with nobody there, a step that
-  needs an OK is refused and the result says which. "Allow every step without asking" is a choice on that schedule
-  only, with a warning.
+  needs an OK is refused and the result says which. A schedule's own run whose step was refused ends as **Stopped**, not
+  Done (its badge: "Stopped: a step needed your OK"), and its result says where to allow it: "To allow such a step, change "What it may do without asking" on the
+  schedule (Work → Schedules)". Today names it under **Needs you**: "Stopped: "<schedule>" needed your OK (Bash)", a way
+  to Schedules. A once schedule's own row says how its run ended ("Ran once and stopped: a step needed your OK"), with
+  **Open the run**; on the run's sheet the coding tool's own last words stand under "The coding tool's last message",
+  so they are not read as the outcome. A task's run with a refused step goes to review as before. "Allow every step without asking" is a choice
+  on that schedule only, with a warning.
 - At the time limit it is ended: "Stopped at the time limit", and what it had done so far is kept.
 - Its result is captured as Do it captures one: a run in `runs/` (by "schedule", with its branch) with the answer, the
   commits on its branch and the files it left changed. For a task, the task goes to **review** (or back to open with
@@ -534,8 +547,9 @@ Activity** ("Tia (Auto) started …") and the first line of its mission, "Starte
 **End** where another has Stop: its session is stopped at once, and Tia never takes that task by herself again (the
 task stays open in Work for you). With Auto off nothing of it reads the list or writes anything.
 
-**Giving a goal**: **Give Tia a goal** on Work → Plans or Work → Team (the goal and its project; the sheet says
-whether Tia will work on it or it will be your plan to start), or ask Tia; her card says the same before your yes.
+**Giving a goal**: **Give Tia a goal** on Work → Team (the goal and its project; the sheet says
+whether Tia will work on it or it will be your plan to start; while she is off, its **Turn her on** opens her switches
+at the first step still to be set), or ask Tia; her card says the same before your yes.
 The planning session is Plan with AI's own. Nothing starts before you **Accept** its plan, and the mission's tasks are
 exactly the tasks that Accept made (a task another mission still holds stays that mission's). A task another program added with a Work token is never taken by itself: it stays yours
 to start from Work.
@@ -716,10 +730,11 @@ and Tia's decisions there do nothing: only the mission moves its own tasks.
 
 ## Where the data lives
 
-One file in a git repository of your workspace, chosen in **Work settings** (the fold at the foot of **Work → Tasks**; "Where your tasks are kept"):
+One file, in the AI brain or in a project of your workspace, chosen in **Work settings** (the fold at the foot of
+**Work → Tasks**; "Where your tasks are kept"). When that folder is a git repository, every computer that has it sees
+the same list after a sync; otherwise the list stays on this computer.
 
-- **The AI brain** (the default): `ai_brain/work/tasks.json`. The brain is on every computer of yours, so every
-  computer sees the same list after a sync.
+- **The AI brain** (the default): `ai_brain/work/tasks.json`.
 - **A project**: a folder inside one project of the workspace, for example `docs/plans`.
 
 The folder must be inside the brain or the project: a plain relative path, no `..`, no dot-folder, no private

@@ -23,7 +23,9 @@ export function shellText(runs) {
     const cut = r.cut || out.length > SENT_MAX;
     if (out.length > SENT_MAX) out = out.slice(-SENT_MAX);
     const end = r.timedOut ? 'It was stopped after 5 minutes.' : r.stopped ? 'I stopped it.' : r.code === 0 ? 'Exit code 0.' : r.code == null ? 'It did not finish.' : `Exit code ${r.code}.`;
-    return `I ran this command in the session's folder:\n$ ${r.command}\n\`\`\`\n${cut ? '[… the start of the output is left out]\n' : ''}${out || '(no output)'}\n\`\`\`\n${end}`;
+    // Indented, not fenced: the owner's bubble is plain text, where three back-ticks show as they are.
+    const body = `${cut ? '[… the start of the output is left out]\n' : ''}${out || '(no output)'}`.split('\n').map((l) => (l ? `    ${l}` : '')).join('\n');
+    return `I ran this command in the session's folder:\n$ ${r.command}\n${body}\n${end}`;
   }).join('\n\n');
 }
 
@@ -33,7 +35,7 @@ const endWord = (r) => (r.timedOut ? 'stopped after 5 minutes' : r.stopped ? 'st
 /**
  * o: { A (the chat's API path), changed() (the runs changed: the composer's buttons) }
  * → { el, run(cmd), adopt(), stop(), text(), count(), clear(), running() }
- * While a command runs its output shows as it comes (the end of it, open), with Stop; done, it folds away.
+ * While a command runs its output shows as it comes (the end of it, open), with Stop; done, the newest run stays open.
  */
 export function createShellRuns(o) {
   const runs = []; // done, not sent yet
@@ -47,7 +49,7 @@ export function createShellRuns(o) {
   function paint() {
     el.classList.toggle('hidden', !runs.length && !busy);
     fill(el,
-      runs.map((r) => h(`details.chat-shell-run${r.code === 0 ? '' : '.failed'}`,
+      runs.map((r, i) => h(`details.chat-shell-run${r.code === 0 ? '' : '.failed'}`, { open: i === runs.length - 1 },
         h('summary', icon('terminal', { size: 14 }), h('code.chat-shell-cmd', `$ ${r.command}`),
           h('span.chat-shell-end', endWord(r)),
           h('button.btn.icon.ghost.chat-shell-x', { type: 'button', 'aria-label': `Do not send the output of ${r.command}`, title: 'Do not send this', onclick: (e) => {

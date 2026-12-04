@@ -83,6 +83,9 @@ export function repoOf(real) {
 }
 const pictureFile = (id, n) => path.join(stateDir(), 'ship', 'pictures', `${id}-${n}.json`);
 export const activity = () => createActivityLog(path.join(stateDir(), 'automation.log'));
+// Work → Activity: a step the owner pressed is his ("go-live-press", src/work/history.mjs); only one that ran by itself
+// is an automation's ("go-live").
+const byName = (j) => (j && j.by === 'auto' ? 'go-live' : 'go-live-press');
 const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const running = new Set(); // step ids this process runs now
 
@@ -366,16 +369,16 @@ async function finishAfterUpdate(gitDir, j, { env, cut = false, updateCut = null
   // An update that did not run to its end is never "live", whatever the verify says: what it did and did not do is said.
   if (updateCut) {
     const why = `${updateCut}. ${v.ok ? 'It answers as it should' : `It does not answer as it should: ${v.results.at(-1).shown} ${v.results.at(-1).ended}`}${cmp.same ? '' : `; ${keptWords()}`}`;
-    activity().add({ automation: 'go-live', did: `${j.name}: not live: ${why}`, outcome: 'failed' });
+    activity().add({ automation: byName(j), did: `${j.name}: not live: ${why}`, outcome: 'failed' });
     return backByItself(end(gitDir, j, 'update-cut', { why, changed: cmp.changed, more: cmp.more }), { env });
   }
   if (v.ok && cmp.same) {
     const at = new Date();
-    activity().add({ automation: 'go-live', did: `${j.name}: live since ${hhmm(at)} (tree ${j.values.tree.slice(0, 12)})${note}` });
+    activity().add({ automation: byName(j), did: `${j.name}: live since ${hhmm(at)}${j.by === 'auto' ? ', by itself' : ''}${note}` });
     return end(gitDir, j, 'live', { liveSince: at.toISOString() });
   }
   const why = !v.ok ? `after the update it did not answer as it should: ${v.results.at(-1).shown} ${v.results.at(-1).ended}` : `kept files changed: ${cmp.changed.map((c) => `${c.path} (${c.what})`).join(', ')}${cmp.more ? ` and ${cmp.more} more` : ''}`;
-  activity().add({ automation: 'go-live', did: `${j.name}: not live${note}: ${why}`, outcome: 'failed' });
+  activity().add({ automation: byName(j), did: `${j.name}: not live${note}: ${why}`, outcome: 'failed' });
   const r = end(gitDir, j, v.ok ? 'changed' : 'not-verified', { why, changed: cmp.changed, more: cmp.more });
   return backByItself(r, { env });
 }
@@ -478,7 +481,7 @@ export async function goLive(real, t, { run = capture, env = process.env, by = '
       j.parts.push({ part: 'update', ok: u.ok, results: u.results, at: new Date().toISOString() });
       if (!claimStep(gitDir, j.id, 'dashboard')) return readLast(real);
       if (!u.ok) {
-        activity().add({ automation: 'go-live', did: `${j.name}: not live: the update failed`, outcome: 'failed' });
+        activity().add({ automation: byName(j), did: `${j.name}: not live: the update failed`, outcome: 'failed' });
         const why = `the update did not pass: ${u.results.at(-1).shown} ${u.results.at(-1).ended}`;
         const r = end(gitDir, j, 'not-verified', { why, changed: [], more: 0, updateFailed: true });
         return await backByItself(r, { env });
@@ -487,7 +490,7 @@ export async function goLive(real, t, { run = capture, env = process.env, by = '
     } catch (e) {
       // A step that cannot go on before its update did not start; after it, it is left for the next look.
       if (j.part === 'picture') {
-        activity().add({ automation: 'go-live', did: `${j.name}: did not start: ${e.message.slice(0, 200)}`, outcome: 'failed' });
+        activity().add({ automation: byName(j), did: `${j.name}: did not start: ${e.message.slice(0, 200)}`, outcome: 'failed' });
         return end(gitDir, j, 'did-not-start', { why: e.message.slice(0, 300) });
       }
       throw e;
@@ -530,7 +533,7 @@ function closeBack(gitDir, j, ok, { why = null, note = '' } = {}) {
   } catch {
     /* no first picture kept */
   }
-  activity().add({ automation: 'go-live', did: `${j.name}: ${ok ? 'taken back' : 'taking back failed'}${j.by === 'auto' ? ' by itself' : ''}${note}`, outcome: ok ? 'ok' : 'failed' });
+  activity().add({ automation: byName(j), did: `${j.name}: ${ok ? 'taken back' : 'taking back failed'}${j.by === 'auto' ? ' by itself' : ''}${note}`, outcome: ok ? 'ok' : 'failed' });
   return end(gitDir, j, ok ? 'taken-back' : 'back-failed', { why, keptSame: same ? same.same : null, changed: same ? same.changed : [] });
 }
 
@@ -574,7 +577,7 @@ export async function finishCut(real, { run = capture, env = process.env, who = 
     const step = (x) => (x && !x.unreadable ? JSON.stringify([x.id, x.part, x.updateDone, x.backDone, x.running]) : null);
     if (!step(again) || step(again) !== step(j)) return again || readLast(real);
     if (j.part === 'picture') {
-      activity().add({ automation: 'go-live', did: `${j.name}: did not start (it was cut off before the update)`, outcome: 'failed' });
+      activity().add({ automation: byName(j), did: `${j.name}: did not start (it was cut off before the update)`, outcome: 'failed' });
       return end(gitDir, j, 'did-not-start', { why: 'it was cut off before the update began; nothing was run' });
     }
     // Two questions, decided apart. GENUINE: the journal is this repository's own (its project, commits that are in it,
@@ -592,7 +595,7 @@ export async function finishCut(real, { run = capture, env = process.env, who = 
     if (!stillConfirmed(j)) {
       if (cmd) endCommand(cmd, system, { after });
       const why = `its go-live commands are no longer the ones confirmed on this computer (they were changed or the yes was taken back after it began): nothing more ran${j.part === 'picture' ? '' : '. The project may be part-way updated: look at it, then go live again'}`;
-      activity().add({ automation: 'go-live', did: `${j.name}: not confirmed: nothing more ran (it was cut off, and its commands changed since)`, outcome: 'failed' });
+      activity().add({ automation: byName(j), did: `${j.name}: not confirmed: nothing more ran (it was cut off, and its commands changed since)`, outcome: 'failed' });
       return end(gitDir, j, 'not-confirmed', { why });
     }
     // A command that ran when the step was cut off runs on in its own process group: each look waits for it, and at its

@@ -73,3 +73,7 @@ test('a plan: approved in the App with the mode it had, never a wider one; it wa
   // Hands-off is not offered on Windows (handsOffOffered), so the hook gives no answer and no wait there.
   if (process.platform !== 'win32') assert.deepEqual(handsOffFor(ev, run, { cfg, version, runId: 'r1', project: '/w/shop' }), { wait: 'plan-terminal' }, 'a plan in a terminal waits for him');
 });
+
+test('HANDSOFF-17: the page says a session that started in Plan goes on in Manual, which asks before each change', () => {
+  assert.ok(page().includes('A session that started in Plan goes on in Manual, which asks before each change.'));
+});

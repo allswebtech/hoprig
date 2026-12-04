@@ -80,10 +80,42 @@ export async function removeItem(it, after) {
   act(`/api/work/items/${enc(it.id)}/remove`, { at: it.at }, 'Task removed', after);
 }
 
+/**
+ * The day the next one of a repeating task comes when this one is closed, as the server makes it (src/work/repeat.mjs
+ * nextOccurrence: the day after its own date or today, whichever is later). → YYYY-MM-DD, or null.
+ */
+export function nextRepeatDate(it, today) {
+  const r = it && it.repeat;
+  if (!r || typeof today !== 'string') return null;
+  const from = typeof it.date === 'string' && it.date > today ? it.date : today;
+  const [y, m, d] = from.split('-').map(Number);
+  for (let i = 1; i <= 400; i++) {
+    const day = new Date(Date.UTC(y, m - 1, d + i));
+    const last = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
+    const on = r.kind === 'weekly' ? (r.days || []).includes(day.getUTCDay()) : r.kind === 'monthly' ? day.getUTCDate() === Math.min(r.day, last) : true;
+    if (on) return day.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
+/** Skip one of a repeating task (it is dropped, the next one comes): the toast names the next one's day. */
+async function skipOne(it, next, after) {
+  try {
+    const r = await api(`/api/work/items/${enc(it.id)}/status`, { at: it.at, status: 'dropped' });
+    const day = (r && r.next && r.next.date) || next;
+    toast(day ? `Skipped: the next comes ${dayName(day)}` : 'Skipped');
+  } catch (e) {
+    toast(`${e.message}. Nothing was changed.`, { kind: 'error', ms: 6000 });
+  }
+  after();
+}
+
 /** The "more" choices of an item: Do it, its runs, change, the statuses it can move to, drop, remove (only one you added). */
 export async function moreActions(it, ctx, after) {
   const closed = CLOSED.includes(it.status);
   const run = ctx.runs && ctx.runs[it.id];
+  const repeats = !!it.repeat;
+  const next = repeats ? nextRepeatDate(it, ctx.today) : null;
   const items = [
     canDoIt(it, ctx) ? { value: 'do', label: 'Do it with a session', sub: 'A coding session works on it; you look at what it did', icon: 'play' } : null,
     run ? { value: 'runs', label: 'Runs', sub: 'What the sessions did: their answers, commits and changed files', icon: 'text' } : null,
@@ -93,7 +125,10 @@ export async function moreActions(it, ctx, after) {
     planChooser && it.editable ? { value: 'plan', label: it.plan ? 'Its plan' : 'Put it in a plan', sub: it.plan ? 'Move it to another milestone or plan, or take it out' : 'A plan of your workspace and one of its milestones', icon: 'stack' } : null,
     closed ? { value: 'open', label: 'Open again', icon: 'undo' } : { value: 'done', label: 'Mark done', icon: 'check' },
     !closed && it.status !== 'waiting' ? { value: 'waiting', label: 'Waiting for you', sub: 'It needs you first: an account, a purchase, a yes', icon: 'clock' } : null,
-    !closed ? { value: 'dropped', label: 'Drop', sub: 'Not doing it; it stays in the list as dropped', icon: 'x' } : null,
+    // A repeating task: Drop skips this one and the next comes (WORKREST-6); ending the series is its own choice.
+    !closed && !repeats ? { value: 'dropped', label: 'Drop', sub: 'Not doing it; it stays in the list as dropped', icon: 'x' } : null,
+    !closed && repeats ? { value: 'skip', label: 'Skip this one', sub: next ? `It stays in the list as dropped; the next comes ${dayName(next)}` : 'It stays in the list as dropped; the next one comes', icon: 'x' } : null,
+    !closed && repeats && it.editable ? { value: 'norepeat', label: 'Stop repeating', sub: 'This one stays as it is; no next one is made', icon: 'refresh' } : null,
     it.removable
       ? { value: 'remove', label: 'Remove', sub: 'Take it out of the list', icon: 'trash', danger: true }
       : { value: 'none', label: 'Remove', sub: 'It came from a plan, so it is dropped instead of removed', icon: 'trash', disabled: true },
@@ -106,6 +141,8 @@ export async function moreActions(it, ctx, after) {
   if (pick === 'nowait') return act(`/api/work/items/${enc(it.id)}/plan`, { at: it.at, after: [] }, 'It no longer waits', after);
   if (pick === 'remove') return removeItem(it, after);
   if (pick === 'open') return setStatus(it, 'open', after, 'Open again');
+  if (pick === 'skip') return skipOne(it, next, after);
+  if (pick === 'norepeat') return act(`/api/work/items/${enc(it.id)}`, { at: it.at, repeat: null }, 'It no longer repeats', after);
   if (pick === 'done' || pick === 'waiting' || pick === 'dropped') return setStatus(it, pick, after, pick === 'done' ? 'Done' : pick === 'dropped' ? 'Dropped' : 'Waiting for you');
   return null;
 }

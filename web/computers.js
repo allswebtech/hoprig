@@ -9,14 +9,15 @@
 import { APP_NAME, COMMAND } from './brand.js';
 import { icon } from './icons.js';
 import {
-  MACHINE_STATE, add, api, at, btn, confirmSheet, copyText, fill, h, link, qrSvg, toast, ago,
+  MACHINE_STATE, add, api, at, btn, clockAt, confirmSheet, copyText, fill, h, link, qrSvg, toast, ago,
 } from './lib.js';
 import { registerPage } from './registry.js';
 import { emptyState, errorBox, field, fold, groupHead, okBox, panel, radioCards, steps } from './shell.js';
-import { busy, byCode, cmdLine, joinOther, mainLinkCard } from './joinlink.js';
+import { busy, byCode, cmdLine, joinOther, mainLinkCard, waitingCode } from './joinlink.js';
 import { rootLoginBox } from './rootlogin.js';
-import { byKey } from './sshkey.js';
-import { osName } from './pc.js';
+import { INSTALL_BRINGS_NODE, NO_MATCH, byKey, printCheck } from './sshkey.js';
+import { osName, restartDone, restartingSince } from './pc.js';
+import { partOf, showPart } from './showpart.js';
 import { store } from './store.js';
 
 // The Public link's switch on its settings page, opened at the switch itself (showpart.js).
@@ -24,12 +25,20 @@ export const PUBLIC_LINK_SWITCH = '#/settings/public-link?show=public-link-switc
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Follow a job's output ("…?from=N" answers { running, lines, next, result }) into `out` until it ends. */
-async function follow(path, out, isAlive) {
+// What the Workspace page of a main computer may do here (src/workspace/whomay.mjs), in the words of a person.
+export const MAIN_MAY = 'take a project off this computer, send its work to its git server, and change your folders of projects here';
+const MAIN_ROW = ` · your main computer: its Workspace page may also ${MAIN_MAY}`;
+
+/**
+ * Follow a job's output ("…?from=N" answers { running, lines, next, result }) into `out` until it ends; `seen`, when
+ * given, gets every line too.
+ */
+async function follow(path, out, isAlive, seen = null) {
   let from = 0;
   for (;;) {
     const r = await api(`${path}?from=${from}`);
     if (r.lines.length) add(out, `${r.lines.join('\n')}\n`);
+    if (seen) seen.push(...r.lines);
     out.scrollTop = out.scrollHeight;
     from = r.next;
     if (!r.running || !isAlive()) return r.result;
@@ -44,6 +53,10 @@ async function follow(path, out, isAlive) {
  */
 export function computerLine(s, m, update) {
   const online = s.status === 'online';
+  if (online) restartDone(s.machine);
+  // A restart pressed on its page: it comes back by itself, so no steps to check (pc.js markRestart).
+  const since = !online && s.status === 'offline' ? restartingSince(s.machine) : null;
+  if (since) return { online, first: `Restarting since ${clockAt(since)}`, claude: 'It shows again here once it is up.' };
   const state = online ? 'Online' : MACHINE_STATE[s.status] || s.status || 'Offline';
   // Offline says what to do next: its own page lists what to check (pc.js offlineCard).
   const first = !online && state === 'Offline' ? 'Cannot be reached · open it to see what to check'
@@ -52,13 +65,14 @@ export function computerLine(s, m, update) {
   return { online, first, claude };
 }
 
-function computerRow(s, m, update) {
+export function computerRow(s, m, update) {
   const l = computerLine(s, m, update);
   // The row opens the computer; "Health" beside it goes straight to its checks (two presses from the list, not three).
   return h(`div.row.cp-row.cp-rowwrap${l.online ? '' : '.cp-off'}`,
     h('a.cp-rowlink', { href: link('#/computer', s.machine) },
       h('span.row-icon', icon('cpu')),
-      h('span.row-main',
+      // The name wraps on a phone: the label after it (This computer) is never cut away.
+      h('span.row-main.cp-wrap',
         h('span.row-title', s.machineLabel, s.machine === null ? h('span.badge.soft', 'This computer') : null),
         h('span.row-sub', h(`span.cp-dot${l.online ? '.on' : ''}`, { 'aria-hidden': 'true' }), l.first),
         h('span.row-sub.cp-claude', l.claude)),
@@ -82,7 +96,7 @@ function viewList(frame) {
     page: 'computers',
     intro: 'Every computer whose sessions you see here. Open one to see how it is doing, set it up or change it.',
     primary: { label: 'Add a computer', icon: 'plus', href: '#/computers/add' },
-    body: [list, after, h('div.rows', h('a.row', { href: link('#/leave') }, h('span.row-icon', icon('archive')), h('span.row-main', h('span.row-title', 'Before you format this computer'), h('span.row-sub', 'What exists only on this computer, and what to do about each before it is erased.')), h('span.row-end', icon('chevronRight', { size: 18 }))))],
+    body: [list, after, h('div.rows', h('a.row', { href: link('#/leave') }, h('span.row-icon', icon('archive')), h('span.row-main.cp-wrap', h('span.row-title', 'Before you format this computer'), h('span.row-sub', 'What exists only on this computer, and what to do about each before it is erased.')), h('span.row-end', icon('chevronRight', { size: 18 }))))],
   });
   const paint = () => {
     if (!alive) return;
@@ -153,10 +167,12 @@ const WAYS = [
   { value: 'url', title: 'It has an address (the same network, or its public link)', sub: `Its own ${APP_NAME} dashboard can be opened from here. You enter its address and a pairing code.` },
 ];
 
-function viewAdd(frame) {
+// `query`: "?show=who-may-control" (Settings → Security → Other computers) opens that part under Advanced.
+function viewAdd(frame, query) {
   let alive = true;
   const isAlive = () => alive;
-  let way = null;
+  // A line shown in this tab still waits for its computer (a reload): that way is open again.
+  let way = waitingCode() ? 'join' : null;
   const choice = h('div');
   const how = h('div.cp-how');
   const paintChoice = () => fill(choice, radioCards('add-way', WAYS, way, (v) => {
@@ -166,6 +182,7 @@ function viewAdd(frame) {
   }));
   const paintHow = () => fill(how, way === 'ssh' ? bySsh(isAlive) : way === 'join' ? byCode(isAlive) : way === 'url' ? byAddress() : null);
   paintChoice();
+  paintHow();
   frame({
     title: 'Add a computer',
     page: 'computers',
@@ -178,22 +195,43 @@ function viewAdd(frame) {
       fold('computers-add', 'Advanced',
         panel({ icon: 'swap', title: 'Show this computer on another dashboard', desc: 'The other way round: this computer connects out to a dashboard on another computer, such as a server.' }, ...joinOther({ isAlive })),
         panel({ icon: 'key', title: 'Let another computer add this one', desc: 'Shows a pairing code to type on the other computer\'s page. Adding by SSH there needs no code.' }, ...pairCode({ isAlive })),
-        panel({ icon: 'lock', title: 'Who may control this computer', desc: 'Other computers\' dashboards that can see and drive the sessions here. They cannot change the password or this list.' }, ...tokens({ isAlive }))),
+        panel({ id: 'who-may-control', icon: 'lock', title: 'Who may control this computer', desc: 'Other computers\' dashboards that can see and drive the sessions here. They cannot change the password or this list.' }, ...tokens({ isAlive }))),
     ],
   });
+  // After the page is drawn (it opens at its top), as Work settings do (web/work.js).
+  const shown = partOf(query);
+  if (shown) setTimeout(() => alive && showPart(shown, { alive: isAlive }), 0);
   return () => {
     alive = false;
   };
 }
 
-/** The result of an add that worked: what was added, where to go next. */
-function added(m, hint) {
+/** The labels of the installer's closing list "Still yours to do:" (src/setup/ui.mjs closingList), in its order. */
+export function todoOf(lines) {
+  const at = lines.findLastIndex((l) => /^\s*Still yours to do:\s*$/.test(l));
+  if (at < 0) return [];
+  return lines.slice(at + 1).map((l) => /^\s*· ([^:]+):/.exec(l)).filter(Boolean).map((m) => m[1].trim());
+}
+
+/**
+ * The result of an add that worked: what was added, where to go next. `job` ({ out, lines }): the installer's output
+ * when this page installed it there; its to-do list stays in sight, and the output itself under Show what it did.
+ */
+function added(m, hint, job = null) {
   store.refresh();
   toast(`${m.label} added`);
+  const out = job && job.lines.length ? job.out : null;
+  const todo = out ? todoOf(job.lines) : [];
   return [
     okBox(`${m.label} is added. Its sessions show on Home and in the list of computers.`),
     hint ? h('p.banner.info', icon('info', { size: 18 }), h('span', hint)) : null,
-    h('div.savebar.start', h('a.btn.primary', { href: link('#/computer', m.name) }, `Open ${m.label}`), h('a.btn.ghost', { href: '#/computers' }, 'All computers')),
+    todo.length ? h('div.hint', h('p', h('b', `Still yours to do on ${m.label}:`)), h('ul.cp-todo', todo.map((t) => h('li', t)))) : null,
+    todo.includes('Sign in to Claude Code')
+      ? h('p.banner.info', icon('info', { size: 18 }), h('span', `A chat on ${m.label} needs Claude Code signed in there first: its Health shows how.`))
+      : null,
+    h('div.savebar.start', h('a.btn.primary', { href: link('#/computer', m.name) }, `Open ${m.label}`),
+      todo.length ? h('a.btn.ghost', { href: link('#/computer/health', m.name) }, `Health of ${m.label}`) : h('a.btn.ghost', { href: '#/computers' }, 'All computers')),
+    out ? h('details.fold', h('summary.fold-summary', h('span', 'Show what it did'), icon('chevronDown', { size: 18 })), h('div.fold-body', out)) : null,
   ];
 }
 
@@ -207,39 +245,51 @@ function bySsh(isAlive) {
   // `workUser`: he confirmed that the root login makes the work user there; the add then uses that user's login.
   async function install(target, stayRoot, rootWords = null, workUser = false) {
     const out = h('pre.output', { 'aria-live': 'polite' });
+    const lines = [];
     fill(msg, busy(`Installing ${APP_NAME} on ${target}… this can take a few minutes.`), out);
     try {
       await api('~/api/machines/install', { target, confirm: target, ...(stayRoot ? { stayRoot } : {}), ...(workUser ? { workUser } : {}) });
-      const r = await follow('~/api/machines/install', out, isAlive);
-      if (r && r.ok) return addIt(r.target || target);
-      add(msg, errorBox(r && r.error ? r.error : 'The installer did not finish: see its output above. Fix what it says, then press Add again.'));
+      const r = await follow('~/api/machines/install', out, isAlive, lines);
+      if (r && r.ok) return addIt(r.target || target, null, { out, lines });
+      // The job ended: its output and why, without the busy line.
+      fill(msg, out, errorBox(r && r.error ? r.error : 'The installer did not finish: see its output above. Fix what it says, then press Add again.'));
     } catch (e) {
       // A root login there: nothing was installed; the box says why and offers the work user or the sentence.
       const words = rootWords || e.message;
       if (e.code === 'root-login' || (e.code === 'stay-root' && rootWords)) return fill(msg, rootLoginBox(words, (s) => install(target, s, words), e.code === 'stay-root' ? e.message : null, { server: target.replace(/^.*@/, ''), makeUser: (w) => install(target, null, words, w || true) }));
-      add(msg, errorBox(e));
+      fill(msg, out.firstChild ? out : null, errorBox(e));
     }
   }
 
-  async function addIt(value) {
+  // `print`: the host key print he compared and confirmed, for a computer whose host key this one did not know yet.
+  // `job` ({ out, lines }): the installer's output, when this page has just installed it there.
+  async function addIt(value, print = null, job = null) {
     const target = (value ?? input.value).trim();
     if (!target) return fill(msg, errorBox('Type the SSH address of the other computer, such as me@laptop.'));
     go.disabled = true;
     fill(msg, busy(`Connecting to ${target} by SSH…`));
     try {
-      const r = await api('~/api/machines/ssh', { target });
+      const r = await api('~/api/machines/ssh', { target, ...(print ? { print } : {}) });
       input.value = '';
-      fill(msg, added(r.machine, r.hint));
+      fill(msg, added(r.machine, r.hint, job));
     } catch (e) {
       if (e.code === 'not-installed' || (e.data && e.data.installCommand)) {
         const cmd = e.data.installCommand;
         fill(msg,
           errorBox(e),
-          h('p.hint', e.data.canInstall ? 'Let this page install it there, or type this line there yourself (it needs Node.js 24.13.1 or newer), then press Add again:' : 'Type this line there (it needs Node.js 24.13.1 or newer), then press Add again:'),
+          h('p.hint', `${e.data.canInstall ? 'Let this page install it there, or type this line there yourself' : 'Type this line there'}, then press Add again. ${INSTALL_BRINGS_NODE}`),
           cmdLine(cmd),
-          e.data.canInstall ? h('div.savebar.start', btn('primary', { icon: 'download', label: 'Install it there for me', onclick: () => install(target) })) : null);
+          // Installing asks first, naming the computer, as the key-file way does (docs/COMPUTERS.md).
+          e.data.canInstall ? h('div.savebar.start', btn('primary', { icon: 'download', label: 'Install it there for me', onclick: async () => {
+            if (await confirmSheet({ title: `Install ${APP_NAME} on ${target}?`, text: `The installer runs on ${target} as the user this computer logs in with there. Its lines show here as they come.`, ok: `Install on ${target}` })) install(target);
+          } })) : null);
+      } else if (e.code === 'ssh-hostkey' && e.data && e.data.print) {
+        // A host key this computer does not know yet (the first time, the normal case): compared here, as the key-file
+        // way does, instead of in a terminal.
+        fill(msg, printCheck({ of: target, shown: target, print: e.data.print, onMatch: () => addIt(target, e.data.print), onNo: () => fill(msg, errorBox(NO_MATCH)) }));
       } else {
-        fill(msg, errorBox(e), h('p.hint', `Next: if it asks for a password, choose "I have a key file for it" above and give the key the company you rent it from gave you; or check that "ssh ${target}" works from this computer without a password, then press Add again.`));
+        // The way round a password belongs only under a refused login; any other refusal says itself what to fix.
+        fill(msg, errorBox(e), e.code === 'ssh-auth' ? h('p.hint', `Next: if it asks for a password, choose "I have a key file for it" above and give the key the company you rent it from gave you; or check that "ssh ${target}" works from this computer without a password, then press Add again.`) : null);
       }
     }
     go.disabled = false;
@@ -282,7 +332,7 @@ function byAddress() {
     try {
       const r = await api('~/api/machines/url', { url: urlInput.value.trim(), code: codeInput.value.trim() });
       urlInput.value = codeInput.value = '';
-      fill(msg, added(r.machine, r.hint));
+      fill(msg, added(r.machine, r.hint, job));
     } catch (e) {
       fill(msg, errorBox(e), h('p.hint', 'Next: check that the address opens in a browser on this computer, and that the code is fresh (it works once, for 10 minutes). Then press Pair again.'));
     }
@@ -346,11 +396,11 @@ function tokens({ isAlive }) {
       ? d.tokens.map((t) => h('div.row.static.col.mrow',
         h('div.mrow-top',
           h('span.row-icon', icon('cpu')),
-          h('span.row-main', h('span.row-title', t.name), h('span.row-sub.pj-wrap', `Added ${ago(t.created)}${t.lastUsed ? ` · last used ${ago(t.lastUsed)}` : ' · not used yet'}${t.hub ? ' · your main computer: its page may drop, push and change groups here' : ''}`))),
+          h('span.row-main', h('span.row-title', t.name), h('span.row-sub.pj-wrap', `Added ${ago(t.created)}${t.lastUsed ? ` · last used ${ago(t.lastUsed)}` : ' · not used yet'}${t.hub ? MAIN_ROW : ''}`))),
         // Two buttons: under the name, so that at phone width the name is never cut. A hub that added this computer
         // before tokens had the mark holds a plain one: the owner marks it here.
         h('div.mrow-actions', btn('small ghost', { icon: 'cpu', label: t.hub ? 'Not my main computer' : 'Mark as my main computer', onclick: async () => {
-          if (!t.hub && !(await confirmSheet({ title: `Is ${t.name} your main computer?`, text: `The Workspace page of ${t.name} may then drop a project here, push and change the groups of the map, each with the same questions as on this page. Mark it only for a dashboard of yours, never for a script.`, ok: 'Mark as my main computer' }))) return;
+          if (!t.hub && !(await confirmSheet({ title: `Is ${t.name} your main computer?`, text: `The Workspace page of ${t.name} may then ${MAIN_MAY}, each with the same questions as on this page. Mark it only for a dashboard of yours, never for a script.`, ok: 'Mark as my main computer' }))) return;
           try {
             await api(`~/api/tokens/${t.id}/hub`, { hub: !t.hub });
             toast(t.hub ? `${t.name} is no longer marked as your main computer` : `${t.name} is marked as your main computer`);
@@ -406,24 +456,29 @@ function phoneWays() {
 export function signIn({ isAlive, onUsed = null }) {
   const box = h('div.signin');
   let timer = null;
+  // The id of the last code made here while it still works: pressed again, the new code replaces it there, so only
+  // the one on the screen signs in.
+  let shown = null;
   async function show() {
     clearTimeout(timer);
     let l;
     try {
-      l = await api('~/api/login/links', { for: 'phone' });
+      l = await api('~/api/login/links', { for: 'phone', ...(shown ? { replaces: shown } : {}) });
     } catch (e) {
       return fill(box, e.code === 'phone-address' ? phoneWays() : h('p.form-error', e.message));
     }
+    shown = l.id;
     if (l.local) return fill(box, phoneWays());
     fill(box,
       l.qr ? h('div.qrbox', qrSvg(l.qr)) : null,
-      h('p.hint', 'Open the Hoprig app on your phone and scan this code. It works once, for 15 minutes.'),
+      h('p.hint', 'Scan this code with your phone\'s camera. It works once, for 15 minutes.'),
       h('p.hint', phoneWhere(l.url)),
       h('div.cmdline', h('code', l.url), btn('icon ghost', { icon: 'copy', title: 'Copy the link', onclick: async () => toast((await copyText(l.url)) ? 'Copied: it works once' : 'Select and copy it by hand') })));
     const poll = async () => {
       if (!isAlive()) return;
       try {
         const s = await api(`~/api/login/links/${l.id}`);
+        if (s.status === 'used' || s.status === 'expired') shown = null;
         if (s.status === 'used') {
           fill(box, h('p.banner.info', icon('check', { size: 18 }), h('span', 'Phone signed in. The code no longer works.')));
           return onUsed?.();
@@ -440,9 +495,9 @@ export function signIn({ isAlive, onUsed = null }) {
 }
 
 // ---- the page ----
-function viewComputers({ frame, sub }) {
+function viewComputers({ frame, sub, query }) {
   store.viewing = null;
-  if (sub === 'add') return viewAdd(frame);
+  if (sub === 'add') return viewAdd(frame, query);
   if (sub) location.replace('#/computers');
   return viewList(frame);
 }

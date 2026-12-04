@@ -2,8 +2,10 @@
 // someone else's words: they run only after the owner confirmed THOSE commands for that project on THIS computer.
 //
 // The yes is kept in Hoprig's settings (config.json "ship.allowed"), keyed by the project's real path, one value per
-// block: an HMAC of the block's canonical form under a key that lives only in this computer's state folder
-// (ship/computer.key, mode 600). So a block that changed (also one a task branch changed) asks again, and a settings
+// block, and for the check a list (the newest YES_KEPT sets of words he confirmed: two put-togethers whose branches
+// changed the check each keep theirs; a check runs in a folder of its own). Go-live words keep one yes: a new one
+// replaces it, so a step of the words before (one cut off) never goes on. Each is an HMAC of the block's canonical form under a key that lives only in this computer's
+// state folder (ship/computer.key, mode 600). So a block that changed (also one a task branch changed) asks again, and a settings
 // file copied from another computer, or a yes written by hand, holds nothing here. A program that runs as the owner can
 // read the key as he can: the yes does not guard against that (docs/GO-LIVE.md says so). The limiter prefix (a command the
 // checks run through, the owner's own words) is kept and confirmed the same way.
@@ -43,6 +45,10 @@ function computerKey({ make = false } = {}) {
 export const blockHash = (block) => crypto.createHash('sha256').update(canonical(block)).digest('hex');
 
 const mac = (key, real, kind, block) => crypto.createHmac('sha256', key).update(`${real}\0${kind}\0${canonical(block)}`).digest('hex');
+/** How many confirmed sets of check words a project keeps (several put-togethers may each change them). */
+export const YES_KEPT = 20;
+const MANY = new Set(['check']);
+const listOf = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.length === 64) : []);
 const shipOf = (cfg = loadConfig()) => (isObj(cfg.ship) ? cfg.ship : {});
 
 function saveShip(fn) {
@@ -59,18 +65,20 @@ export function isAllowed(real, kind, block, cfg = loadConfig()) {
   if (!key) return false;
   const kept = shipOf(cfg).allowed;
   const v = isObj(kept) && Object.hasOwn(kept, real) && isObj(kept[real]) ? kept[real][kind] : null;
-  if (typeof v !== 'string' || v.length !== 64) return false;
-  return crypto.timingSafeEqual(Buffer.from(v), Buffer.from(mac(key, real, kind, block)));
+  const want = Buffer.from(mac(key, real, kind, block));
+  return listOf(v).some((x) => crypto.timingSafeEqual(Buffer.from(x), want));
 }
 
-/** Keep the owner's yes for `block` (his press after he saw it). */
+/** Keep the owner's yes for `block` (his press after he saw it): beside his other check words, or in place of the go-live words before. */
 export function allow(real, kind, block) {
   if (!['check', 'live', 'preview', 'tools', 'site'].includes(kind) || !block) throw new Error('nothing to confirm');
   const key = computerKey({ make: true });
   saveShip((s) => {
     const all = isObj(s.allowed) ? s.allowed : {};
     const mine = Object.hasOwn(all, real) && isObj(all[real]) ? all[real] : {};
-    Object.defineProperty(all, real, { value: { ...mine, [kind]: mac(key, real, kind, block) }, enumerable: true, writable: true, configurable: true });
+    const m = mac(key, real, kind, block);
+    const value = MANY.has(kind) ? [m, ...listOf(mine[kind]).filter((x) => x !== m)].slice(0, YES_KEPT) : m;
+    Object.defineProperty(all, real, { value: { ...mine, [kind]: value }, enumerable: true, writable: true, configurable: true });
     return { ...s, allowed: all };
   });
 }

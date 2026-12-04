@@ -57,13 +57,18 @@ test('the command checks first: its first import is the guard, and on this Node.
 });
 
 // The pages cannot import src/nodefloor.mjs (the dashboard serves only web/): the words there are held here.
+// The install hints of both pages are one sentence, INSTALL_BRINGS_NODE of web/sshkey.js (COMPUTERS-38): that page
+// names the number, the Computers page says it through the sentence and names no other.
 test('the Computers pages say the same lowest Node.js for a computer Hoprig is installed on', () => {
-  for (const file of ['computers.js', 'sshkey.js']) {
-    const text = fs.readFileSync(path.join(ROOT, 'web', file), 'utf8');
-    const said = [...text.matchAll(/Node\.js (\d+(?:\.\d+)*) or newer/g)].map((m) => m[1]);
-    assert.ok(said.length > 0, `web/${file} names the lowest Node.js`);
-    assert.deepEqual([...new Set(said)], [MIN_NODE_TEXT], `web/${file}`);
-  }
+  const read = (file) => fs.readFileSync(path.join(ROOT, 'web', file), 'utf8');
+  const versions = (text) => [...new Set([...text.matchAll(/Node(?:\.js)? \(?(\d{2}(?:\.\d+)*)/g)].map((m) => m[1]))];
+  const key = read('sshkey.js');
+  assert.match(key, /export const INSTALL_BRINGS_NODE = '[^'\n]*Node\.js \(?(\d+(?:\.\d+)*) or newer/, 'web/sshkey.js names the lowest Node.js');
+  assert.deepEqual(versions(key), [MIN_NODE_TEXT], 'web/sshkey.js');
+  const pcs = read('computers.js');
+  assert.match(pcs, /import \{[^}]*\bINSTALL_BRINGS_NODE\b[^}]*\} from '\.\/sshkey\.js';/, 'web/computers.js takes the sentence');
+  assert.match(pcs, /\$\{INSTALL_BRINGS_NODE\}/, 'web/computers.js says it');
+  assert.deepEqual(versions(pcs).filter((v) => v !== MIN_NODE_TEXT), [], 'web/computers.js names no other Node.js');
 });
 
 test('the package, the installers and the workflows name the same lowest Node.js', () => {

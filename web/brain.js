@@ -6,6 +6,7 @@
 // Also here: "Workspace folders" (the tree the product sets up, GET /api/workspace) for a computer's Setup tab, and
 // the one way to create what is missing (POST /api/workspace/setup: the dry run first, then the real run).
 import { linkBrainSheet, toolsPart } from './brainlink.js';
+import { identitySheet } from './gitsetup.js';
 import { icon } from './icons.js';
 import { ago, api, btn, bytes, fill, h, link, openSheet, toast } from './lib.js';
 import { mdView } from './mdtext.js';
@@ -18,6 +19,19 @@ const enc = encodeURIComponent;
 
 // ======================= create what is missing =======================
 
+/**
+ * What set-up's run says of the brain's history (`git` of its answer), or null when it has one. Without a name and
+ * e-mail: one sentence and the button to the form; saving them gives the brain its first save (the identity route),
+ * then `after()` draws the page again.
+ */
+export function brainGitPart(git, after = () => {}) {
+  if (!git || git.done || !git.why) return null;
+  if (!git.needsIdentity) return h('p.hint', `The AI brain is not in git yet: ${git.why.replace(/[.\s]+$/, '')}.`);
+  return h('div.ws-brain-git',
+    h('p.hint', 'The AI brain gets its history (git) once git knows your name and e-mail: it puts them on every save.'),
+    btn('secondary', { icon: 'pencil', label: 'Set your name and e-mail', onclick: async () => (await identitySheet({})) && after() }));
+}
+
 /** Show what setup would create, then do it on the owner's word and say what it did. `after()` runs when done. */
 export async function setUpWorkspace(after = () => {}) {
   let plan;
@@ -29,16 +43,20 @@ export async function setUpWorkspace(after = () => {}) {
   if (!plan.did.length) return toast('Nothing is missing: the workspace is complete.');
   await openSheet({ title: 'Create what is missing', subtitle: `In ${plan.status ? plan.status.short : plan.dir}. Nothing that is there is moved, renamed or overwritten.` }, (close) => {
     const out = h('div');
+    const intro = h('div', h('p.sheet-text', 'These will be created:'));
+    const list = h('ul.ws-setup-list', plan.did.map((x) => h('li', h('code', x.path), ` — ${x.what}`)));
     const go = h('button.btn.primary', { type: 'button' }, icon('check', { size: 16 }), h('span', 'Create them'));
     go.addEventListener('click', async () => {
       go.disabled = true;
       go.classList.add('busy');
       try {
         const r = await api('/api/workspace/setup', { dryRun: false });
+        // What was made, said once above its list (never "These will be created" over what is there now).
+        fill(intro, okBox(`Created ${r.did.length} ${r.did.length === 1 ? 'thing' : 'things'}:`));
+        fill(list, r.did.map((x) => h('li', h('code', x.path), ` — ${x.what}`)));
         fill(out,
-          okBox(`Created ${r.did.length} ${r.did.length === 1 ? 'thing' : 'things'}.`),
           r.left.length ? h('div', h('p.field-label', 'Left as they are'), h('ul.ws-setup-list', r.left.map((x) => h('li', h('code', x.path), ` — ${x.why}`)))) : null,
-          r.git && !r.git.done && r.git.why ? h('p.hint', `The AI brain is not a git repository yet: ${r.git.why}`) : null);
+          brainGitPart(r.git, after));
         fill(go.parentElement, h('button.btn.primary', { type: 'button', onclick: () => close(true) }, 'Done'));
         after();
       } catch (e) {
@@ -48,8 +66,8 @@ export async function setUpWorkspace(after = () => {}) {
       }
     });
     return [
-      h('p.sheet-text', 'These will be created:'),
-      h('ul.ws-setup-list', plan.did.map((x) => h('li', h('code', x.path), ` — ${x.what}`))),
+      intro,
+      list,
       plan.left.length ? h('p.hint', `${plan.left.length} ${plan.left.length === 1 ? 'thing is' : 'things are'} there already and stay as they are.`) : null,
       out,
       h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Cancel'), go),

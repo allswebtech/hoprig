@@ -102,6 +102,8 @@ function spendsPaid(tool, a, f) {
   if (n === 'manage_automation') return a.action === 'queue_message';
   return false;
 }
+/** What a paid act is, for the id of its hold, so today's sum names it (spend.mjs holdKind): a start, a move, a message. */
+const paidKind = (n, a) => (n === 'switch_account' ? 'move' : n === 'start_session' || n === 'start_chat' || (n === 'manage_work' && a.action === 'start') ? 'start' : 'msg');
 // The same start twice (a retry after a timeout, a model that repeats itself) starts once: a start with the very same
 // input in the same conversation within REPEAT_MS answers what the first one did. Not a message or a key: the same
 // "yes" or "1" to a second question is right, and an answer is tied to the very OK it was judged on (send_to_chat).
@@ -239,16 +241,24 @@ export function createAssistantCore({
   /** A start under way: its key holds the promise of its result text; null when it failed (the key is free again). */
   function underWay(key) {
     let done;
-    recent.set(key, { at: now(), text: new Promise((r) => (done = r)) });
-    return (text) => {
+    const e = { at: now(), text: new Promise((r) => (done = r)) };
+    recent.set(key, e);
+    // `by`: the owner's OK that ran it ({ card, at, session, label, tool }), so a repeat says whose start it was (TIAACTS-18).
+    return (text, by = null) => {
       if (text === null) recent.delete(key);
-      else recent.set(key, { at: now(), text });
+      else Object.assign(e, { at: now(), text, by }) && recent.set(key, e);
       done(text);
     };
   }
-  const repeated = (text) => (text === null
+  const hhmm = (t) => {
+    const d = new Date(t);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  const repeated = (text, by = null) => (text === null
     ? { isError: true, text: errorText('the same call came at the same moment as one that failed: nothing was done by this one', 'check the state with list_sessions, then try once more or tell the owner') }
-    : { isError: false, text: `${text}\n(The same call came again within ${REPEAT_MS / 60_000} minutes: it was done once, nothing was done again. Next: read_session or list_sessions to see where it is.)` });
+    : by
+      ? { isError: false, text: `That ${by.tool === 'start_chat' ? 'chat' : 'session'} was started already: the owner confirmed card ${by.card} at ${hhmm(by.at)}, and it started ${by.tool === 'start_chat' ? 'chat' : 'session'} ${by.session || '(its name is in list_sessions)'} on ${by.label}. Nothing was started now. Next: read_session or list_sessions to see where it is.` }
+      : { isError: false, text: `${text}\n(The same call came again within ${REPEAT_MS / 60_000} minutes: it was done once, nothing was done again. Next: read_session or list_sessions to see where it is.)` });
 
   /** Tia's settings, resolved against the accounts of that computer. */
   async function tiaFor(computer = LOCAL) {
@@ -533,7 +543,7 @@ export function createAssistantCore({
       // undoOf: Undo from a card takes back the act that card names and no other (worktool.mjs checks it right before it acts).
       // heLast: his message of the turn this call is made in (none in a job's turn or at his tap on a card).
       const turn = turns.get(conversation);
-      const ctx = ctxFor(conversation, { accountWhy, accountKind: f.account ? f.account.kind : null, accountLabel: f.account ? f.account.label : null, heLast: turn && turn.origin === 'owner' ? turn.text : null, ...(undoOf ? { undoOf } : {}) });
+      const ctx = ctxFor(conversation, { accountWhy, accountKind: f.account ? f.account.kind : null, accountLabel: f.account ? f.account.label : null, accountPaid: !!(f.account && f.account.paid), heLast: turn && turn.origin === 'owner' ? turn.text : null, ...(undoOf ? { undoOf } : {}) });
       // The computer a start on another computer names, looked up here, before the repeat check: an await between that
       // check and the mark below would let two identical starts both pass it.
       const otherComputer = OTHER_COMPUTER_STARTS.has(name) && args.computer && args.computer !== LOCAL && turn?.origin === 'owner' && !byRoom
@@ -544,7 +554,10 @@ export function createAssistantCore({
       // run nothing awaits: the check, the hold and the mark of a start under way are one step.
       const key = REPEATS.has(name) ? repeatKey(conversation, name, args) : null;
       const was = key && recent.get(key);
-      if (was && now() - was.at < REPEAT_MS) return repeated(await was.text);
+      if (was && now() - was.at < REPEAT_MS) {
+        const text = await was.text;
+        return repeated(text, was.by || null);
+      }
       let d = switchGate(tool, decideLevel(tool, args, f, tia), tia, args, f);
       if (d.refuse) {
         log('refused', { error: d.refuse });
@@ -586,7 +599,7 @@ export function createAssistantCore({
       }
       let hold = null;
       if (d.level !== 'L2' && spendsPaid(tool, args, f)) {
-        hold = `act-${crypto.randomBytes(6).toString('hex')}`;
+        hold = `${paidKind(name, args)}-${crypto.randomBytes(6).toString('hex')}`;
         const why = spend.take(tia.dailyCapUsd, { id: hold });
         if (why) {
           d = { level: 'L2', why };
@@ -722,7 +735,7 @@ export function createAssistantCore({
         const f = await facts(tool, args);
         await pickAccount(tool, args, f, tia);
         if (!f.account.allowed) throw new Error(`provider ${args.account} is no longer allowed for ${ASSISTANT_NAME}`);
-        ctx = ctxFor(conversation, { accountKind: f.account.kind, accountLabel: f.account.label });
+        ctx = ctxFor(conversation, { accountKind: f.account.kind, accountLabel: f.account.label, accountPaid: !!f.account.paid });
       }
       before = await tool.before(ops, args, ctx);
       ctx.before = before; // what the card showed and the owner confirmed (an answer goes to that OK, no other)
@@ -763,12 +776,16 @@ export function createAssistantCore({
     }
     log('confirmed');
     const settle = key ? underWay(key) : null;
+    const tappedAt = now();
     try {
       const undoBefore = undoTop(conversation);
-      if (paidTap) spend.tapped(id);
+      // His tap's hold: the card's id with what it is in front (spend.mjs holdKind).
+      const tap = paidTap ? `${paidKind(card.tool, args)}-${id}` : null;
+      if (paidTap) spend.tapped(tap);
       const result = await runConfirmed({ id, tool: card.tool, input: args }, () => tool.run(ops, args, ctx));
-      if (paidTap) bindSpend(id, card.tool, args, paidTap, result);
-      settle?.(render(result, card.tool, args));
+      if (paidTap) bindSpend(tap, card.tool, args, paidTap, result);
+      const d = (result && result.data) || {};
+      settle?.(render(result, card.tool, args), { card: id, at: tappedAt, tool: card.tool, session: typeof d.session === 'string' ? d.session : null, label: d.account_label || args.account });
       if (result.shown) shown.add(conversation, result.shown);
       cards.finish(id, { ok: true, summary: result.summary });
       log('done', result.audit ? { result: result.audit } : {});
@@ -931,6 +948,18 @@ export function createAssistantCore({
     return { ok: true };
   }
 
+  /**
+   * The cards that ran out with no answer (TIAACTS-20): written "expired" in the record at once (not at the next start),
+   * and Tia is told with his next message, as for a card he declined. → [{ card, conversation, tool }], each once.
+   */
+  function expireCards() {
+    return cards.takeExpired().map((c) => {
+      audit.append({ actor: 'owner', conversation: c.conversation, tool: c.tool, level: 'L2', input: c.input, outcome: 'expired', card: c.id });
+      tell(c.conversation, c.id, `Card ${c.id} (${c.tool}) was not answered in 10 minutes, so it ran out: nothing was done. Do not say it was done; propose it again only if the owner still wants it.`);
+      return { card: c.id, conversation: c.conversation, tool: c.tool };
+    });
+  }
+
   function tell(conversation, card, text) {
     outcomes.push({ conversation, card, text });
     if (outcomes.length > 500) outcomes.shift();
@@ -987,6 +1016,7 @@ export function createAssistantCore({
     reject,
     stopJob,
     takeOutcomes,
+    expireCards,
     jobTick,
     refreshViews,
     undoView,

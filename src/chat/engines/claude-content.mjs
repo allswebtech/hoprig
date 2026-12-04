@@ -47,9 +47,10 @@ const resultText = (content) => {
 };
 
 // A tool call that did not run, in the words Claude Code writes for the model: the owner stopped the turn (or said
-// no in a terminal), or said no on the chat's card (asks.mjs writes that sentence, with his reason).
+// no in a terminal), or said no on the chat's card (asks.mjs writes that sentence, with his reason; for a plan, "keep
+// planning" with his note).
 const STOPPED_RESULT = /^\s*(<tool_use_error>)?\s*The user doesn't want to (proceed with this tool use|take this action)/;
-const DENIED_RESULT = /The user said no to this \S+ call in the dashboard(?:: ([\s\S]*?))?\. Do not do it another way/;
+const DENIED_RESULT = /(?:The user said no to this \S+ call in the dashboard|The user wants to keep planning)(?:: ([\s\S]*?))?\. (?:Do not do it another way|Change the plan and present it again)/;
 
 /** The tool-result events of one user message (tool_use_result: what Claude Code adds, an edit's patch among it). */
 export function toolResults(content, extra, agent) {

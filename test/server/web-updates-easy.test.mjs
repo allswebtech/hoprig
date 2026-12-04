@@ -80,3 +80,18 @@ test('the reports fold shows for this computer only, with its address and folder
   await settle();
   assert.deepEqual(asked.at(-1).body, { copyDir: '/some/folder' });
 });
+
+test('SETTINGS-8: a tool not installed shows one line and Install: no Newest, no Installed by, no Looked', async () => {
+  const was = updates.items;
+  updates.items = [item('hoprig'), item('opencode', { title: 'OpenCode', installed: null, latest: '2.4.3', method: "Hoprig's tools folder", action: 'install', note: 'Not installed. Install gives 2.3.0, the version this Hoprig is tested with.' })];
+  try {
+    const nodes = await render(true);
+    const card = nodes.flatMap((n) => all(n, (x) => x.className && x.className.split(' ').includes('panel') && /OpenCode/.test(texts(x).join('')))).at(-1);
+    const t = texts(card).join(' ');
+    assert.match(t, /Not installed\. Install gives 2\.3\.0, the version this Hoprig is tested with\./);
+    for (const gone of [/Newest/, /Installed by/, /Looked/, /2\.4\.3/]) assert.doesNotMatch(t, gone);
+    assert.equal(buttonsNamed([card], /^Install$/).length, 1);
+  } finally {
+    updates.items = was;
+  }
+});

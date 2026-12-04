@@ -148,7 +148,7 @@ export function toolItem(id, deps = {}) {
       const i = await tool.info({ fresh });
       const method = { hoprig: "Hoprig's tools folder", native: 'official installer', npm: 'npm', unknown: 'something other than the official installer or npm' }[i.method] || i.method || 'unknown';
       const note = !tool.managed ? null
-        : !i.installed ? `Installs ${tool.pin}, the version this Hoprig is tested with.`
+        : !i.installed ? `Not installed. Install gives ${tool.pin}, the version this Hoprig is tested with.`
           : i.latest && compareVersions(i.latest, tool.pin) > 0 ? `This Hoprig is tested with ${tool.pin}: a newer version may behave differently.` : null;
       return { installed: i.installed, latest: i.latest, method, updateAvailable: !!i.updateAvailable, canUpdate: true, note };
     },

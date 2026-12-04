@@ -112,6 +112,20 @@ test('a program that stops by itself: stopped, with its exit code and its last l
   r.close();
 });
 
+test('PREVIEW-9: a program that stops by itself: its last lines are kept and its terminal is closed, so no dead preview row stays', { skip }, async () => {
+  const dir = site({ 'crash.js': 'console.error("boom: missing module"); process.exit(4);', 'project.json': { preview: { run: [NODE, 'crash.js'] } } });
+  allow(dir, 'preview', cleanPreview({ run: [NODE, 'crash.js'] }).block);
+  const r = runner();
+  const v = await r.start({ dir });
+  const gone = await until(() => (r.get(v.id).state === 'stopped' ? r.get(v.id) : null));
+  assert.equal(gone.why, 'It stopped: exit code 4.');
+  assert.ok(gone.tail.some((l) => /boom: missing module/.test(l)), 'the lines were read before the terminal went');
+  await until(async () => !(await backend.list()).some((t) => t.session === v.shell), 5000);
+  assert.equal(r.get(v.id).tail.join('|'), gone.tail.join('|'), 'the kept lines stay after it closed');
+  await r.stop(v.id);
+  r.close();
+});
+
 test('nothing answering in time is said with the port, and the lines so far', { skip }, async () => {
   const words = [NODE, 'quiet.js'];
   const dir = site({ 'quiet.js': 'console.log("warming up"); setInterval(() => {}, 1000);', 'project.json': { preview: { run: words } } });

@@ -694,3 +694,14 @@ test('a plan made to copy everything retires as before: nothing is said left out
   assert.ok(done.ok, done.words);
   assert.equal(fs.existsSync(dir), false);
 });
+
+test('PROJECTSREST-7: the warning about files changed within the hour is said before the copy, and not in the result after a passed proof', async () => {
+  const pkg = repo(path.join(m.place, 'fresh7'), null, { 'README.md': '# fresh\n' });
+  writePlan(await makePlan(pkg, opts()));
+  const said = [];
+  const r = await applyPlan('fresh7', { projects, workspace: ws, identity: { name: 'Alex', email: 'alex@example.invalid' }, say: (l) => said.push(l) });
+  assert.ok(r.ok, JSON.stringify(r.lines.filter((l) => !l.ok)));
+  const at = said.findIndex((l) => l.what === 'recent');
+  assert.ok(at >= 0 && said[at].warn && at < said.findIndex((l) => l.what === 'copy'), 'said as it happens, before the copy');
+  assert.ok(!r.lines.some((l) => l.what === 'recent'), JSON.stringify(r.lines.map((l) => l.what)));
+});

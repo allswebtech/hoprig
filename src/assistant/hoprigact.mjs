@@ -18,6 +18,7 @@ import { LOCAL } from './shown.mjs';
 import { ASSISTANT_NAME } from './tia.mjs';
 import { comp, computer, findSession, session, toolError } from './toolkit.mjs';
 import { SETTINGS, auto_mode_act, change_setting_act } from './owner-tools.mjs';
+import { isPaid } from './spend.mjs';
 
 // The inventory is read when an act is first judged, never when this file loads: the server starts without reading it.
 let ROWS = null;
@@ -251,13 +252,13 @@ export const ACTS = {
       const r = await ops.accounts({ computer: comp(a) });
       const p = (r.profiles || []).find((x) => x.name === a.item);
       if (!p) throw toolError(`there is no provider "${a.item}"`, 'call get_computer_status with providers: true for the names');
-      return { paid: p.kind === 'api' || p.paid === true, order: (r.autoSwitch && r.autoSwitch.order) || [] };
+      return { paid: isPaid(p), order: (r.autoSwitch && r.autoSwitch.order) || [] };
     },
     async before(ops, a) {
       const r = await ops.accounts({ computer: comp(a) });
       const p = (r.profiles || []).find((x) => x.name === a.item);
       if (!p) throw toolError(`there is no provider "${a.item}"`, 'call get_computer_status with providers: true for the names');
-      return { order: (r.autoSwitch && r.autoSwitch.order) || [], paid: p.kind === 'api' || p.paid === true, first: ((r.autoSwitch && r.autoSwitch.order) || [])[0] || null };
+      return { order: (r.autoSwitch && r.autoSwitch.order) || [], paid: isPaid(p), first: ((r.autoSwitch && r.autoSwitch.order) || [])[0] || null };
     },
     cardLines: (a, b) => [
       `Put ${a.item} ${a.value === undefined ? 'last' : placeWord(a.value)} in the order?`,

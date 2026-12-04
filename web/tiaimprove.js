@@ -1,10 +1,11 @@
 // Settings → Tia → "Improve Tia": the owner starts a round (src/assistant/improve.mjs) on a provider he chooses, sees
-// what it costs before the press, follows it, stops it, and finds its better versions in Skills → Proposals. The
-// weekly round is a switch, off until he turns it on. Mounted from tia.js tiaSettings().
+// what it costs before the press, follows it, stops it, and finds its better versions under the line "N proposed changes
+// to Tia" of the Skills page. The weekly round is a switch, off until he turns it on. Mounted from tia.js
+// tiaSettings().
 import { money } from './chat/words.js';
 import { api, btn, fill, h, link, toast } from './lib.js';
 import { field, toggle } from './shell.js';
-import { CODE_LINE, PAID_LINE, SUB_LINE, WHAT, estimateWords, phaseWords, resultWords, triedWords, weeklyWords } from './tiaimprovewords.js';
+import { CODE_LINE, PAID_LINE, WHAT, billWord, estimateWords, freeLine, phaseWords, resultWords, triedWords, weeklyWords } from './tiaimprovewords.js';
 
 const R = '~/api/assistant/improve';
 
@@ -29,12 +30,12 @@ export function improveTia(slot, { isAlive }) {
       fill(moneyBox,
         p ? h('p.hint', estimateWords(p.estimate || v.estimate, p.paid)) : null,
         p && p.paid ? h('p.hint.tia-improve-paid', PAID_LINE, v.dailyCapUsd ? ` Today's limit is ${money(v.dailyCapUsd)}.` : ' Set a daily limit for paid use above first: without one, a round on this provider does not start.') : null,
-        p && !p.paid ? h('p.hint', SUB_LINE) : null);
+        p && !p.paid ? h('p.hint', freeLine(p)) : null);
     };
     const picker = h('select.field', { id: 'tia-improve-provider', onchange: (e) => {
       st.provider = e.target.value;
       drawMoney();
-    } }, v.providers.map((p) => h('option', { value: p.name, selected: p.name === st.provider }, `${p.label} · ${p.paid ? 'billed by use' : 'subscription'}`)));
+    } }, v.providers.map((p) => h('option', { value: p.name, selected: p.name === st.provider }, `${p.label} · ${billWord(p)}`)));
     const cap = h('input.field', { type: 'number', id: 'tia-improve-cap', min: 0.5, max: 100, step: 0.5, value: st.cap, oninput: (e) => (st.cap = Number(e.target.value)) });
     drawMoney();
     const running = round && round.running;
@@ -61,7 +62,7 @@ export function improveTia(slot, { isAlive }) {
     const said = !running ? resultWords(round) : null;
     const last = said ? h('div.tia-improve-last',
       h('p', h('strong', 'Last round: '), (round.proposals || []).length && !round.failed
-        ? [said.replace(/Skills → Proposals.*$/, ''), h('a', { href: link('#/skills') }, 'Skills → Proposals'), '.'] : said),
+        ? [said.replace(/"proposed changes to Tia".*$/, ''), h('a', { href: link('#/skills/proposals') }, 'proposed changes to Tia'), ' of the Skills page.'] : said),
       (round.tried || []).length ? h('ul.hint.tia-improve-tried', round.tried.map((t) => h('li', triedWords(t)))) : null) : null;
     const weekly = toggle('Run a round every week', v.settings.weekly, async (on) => {
       try {

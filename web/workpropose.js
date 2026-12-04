@@ -8,8 +8,8 @@ import { icon } from './icons.js';
 import { api, btn, confirmSheet, fill, h, openSheet, toast, wayLink } from './lib.js';
 import { modelPicker } from './modelpicker.js';
 import { leadSwitch } from './leadswitch.js';
-import { errorBox, groupHead, skeletonRows } from './shell.js';
-import { sessionLink, timeText } from './workdo.js';
+import { errorBox, fold, groupHead, skeletonRows } from './shell.js';
+import { optionsLine, sessionLink, timeText } from './workdo.js';
 import { whoText } from './workitems.js';
 
 const enc = encodeURIComponent;
@@ -84,6 +84,23 @@ export function mixedWords(text) {
 export function planMissing(project, provider) {
   const miss = [project ? null : 'the project the goal is about', provider ? null : 'a provider'].filter(Boolean);
   return miss.length ? `Choose ${miss.join(' and ')}.` : '';
+}
+
+/**
+ * The sheet's choices (tool, provider, model, effort, the models' split) under one line, as the Do it sheet has them
+ * (workdo.js optionsLine): closed, the defaults are used. Open by itself while no provider is chosen (Plan waits for one).
+ */
+function planOptions(c, v, ...children) {
+  const d = fold('work-plan-options', `Options · ${optionsLine(c, v, null)}`, ...children);
+  d.classList?.add('wk-do-options');
+  if (!(v.provider || c.provider)) d.open = true;
+  return d;
+}
+
+/** The reason a proposal could not be read, as a person reads it; the server's own words where there is no plainer. */
+export function unreadableText(problem) {
+  if (problem && problem.code === 'no-block') return 'The session\'s answer holds no plan Hoprig can read.';
+  return `${cap(problem.message)}.`;
 }
 
 export function planWithAiSheet(data, again = null) {
@@ -162,7 +179,7 @@ export function planWithAiSheet(data, again = null) {
           load({ project: x, tool: v.tool });
         }),
         others.length ? h('div.fieldrow', h('span.field-label', 'Also about'), also) : null,
-        h('div.wk-trio',
+        planOptions(c, v, h('div.wk-trio',
           c.tools.length > 1 ? select('Coding tool', v.tool || c.tool, c.tools.map((x) => [x.id, x.name]), (x) => {
             v.tool = x;
             v.provider = null;
@@ -179,7 +196,7 @@ export function planWithAiSheet(data, again = null) {
           modelPicker({ provider: v.provider || c.provider, tool: v.tool || c.tool, value: v.model || c.model || '', key: 'Model',
             emptyLabel: c.model ? `Default (${c.model})` : 'Default', onchange: (x) => (v.model = x || null) }),
           select('Effort', v.effort || c.effort || '', [['', c.effort ? `Default (${c.effort})` : 'Default'], ...c.efforts.filter((x) => x !== c.effort).map((x) => [x, x])], (x) => (v.effort = x || null))),
-        leadSwitch({ value: typeof v.lead === 'boolean' ? v.lead : c.lead === true, provider: v.provider || c.provider || null, tool: v.tool || c.tool, onchange: (on) => (v.lead = on), others: v.others || c.others || [], onothers: (l) => (v.others = l) }),
+        leadSwitch({ value: typeof v.lead === 'boolean' ? v.lead : c.lead === true, provider: v.provider || c.provider || null, tool: v.tool || c.tool, onchange: (on) => (v.lead = on), others: v.others || c.others || [], onothers: (l) => (v.others = l) })),
         project && (v.provider || c.provider) ? h('p.wk-do-line', icon('info', { size: 16 }),
           h('span', `A session starts in ${project}, in the App so you can watch. It reads the project (and the web where it can) and writes a research note and a draft plan with milestones and dated tasks. Nothing is created before you accept it.`)) : null,
         // Why Plan is grey stands beside it, in the footer that stays in view, not below the first screen.
@@ -234,7 +251,7 @@ export function viewProposal(content, id, { data, reload }) {
       return fill(content, back(), h('section.card.wk-plan-card',
         h('h2.wk-plan-title', rec.state === 'failed' ? 'Planning ended without a proposal' : 'The proposal could not be read'),
         goalLine(),
-        h('div.banner.warn', icon('alert', { size: 18 }), h('span', rec.state === 'failed' ? `${rec.reason || 'The session ended.'}` : `${cap(rec.problem.message)}.`)),
+        h('div.banner.warn', icon('alert', { size: 18 }), h('span', rec.state === 'failed' ? `${rec.reason || 'The session ended.'}` : unreadableText(rec.problem))),
         rec.answer ? [h('p.wk-prop-label', icon('sparkle', { size: 14 }), 'The session\'s answer, as text'), h('pre.wk-run-answer.wk-prop-answer', rec.answer)] : null,
         h('div.wk-plan-actions', watch(),
           hidden ? btn('small primary', { label: 'Take them out', onclick: async () => {

@@ -1,10 +1,15 @@
 // The session list at the left of the App on a wide screen, as the Claude Code desktop app's sidebar: "+ New" at its
-// top, then the sessions of every computer the dashboard knows (App sessions and terminals), grouped by folder by
-// default, every row one line (the name; a dot for its state; a second line only for a session that needs the owner or failed), the one open now marked as current. The Group and sort icon shows on
-// hover over the list's heading (always on a touch screen): Group by Folder, State or Computer, Sort by Recent
-// activity or Name, Archived (this computer's archived App sessions, to continue one), Select to delete (several at once), Trash (Put
-// back) and View all (Home, which lists them all). A row's own menu (its ⋯ button on hover or focus, always on a touch screen; a right-click; the right arrow): Open in new window, Archive, Delete. Remembered in this browser. A row's state and time are in its title. Over the chat (below SIDE_MIN_PX) the list has a head: Home and a close button. Archive asks nothing (a toast with Undo), only for a session
-// that is working. Below SIDE_MIN_PX the list is not beside the chat: the head's list button opens it over the chat (overlay()). It reads the dashboard's store (store.js), the same list Home draws.
+// top, then the sessions of every computer the dashboard knows (App sessions and terminals): Pinned on top, then by date
+// (Today, Yesterday, Last 7 days, Older) by default, every row one line (a dot for its state, the name, its folder's
+// name small at the right; a second line only for a session that needs the owner or failed), the one open now marked
+// as current. A press on a group's heading folds it (Older starts folded; the open session always stays in view). The
+// Group and sort icon shows on hover over the list's heading (always on a touch screen; a sheet on a phone): Group by
+// Date, Folder, State, Computer or None, Sort by Recent activity or Name, Archived (this computer's archived App
+// sessions, to continue one), Select to delete (several at once), Trash (Put back), Reset to defaults and View all
+// (Home, which lists them all). A row's own menu (its ⋯ button on hover or focus, always on a touch screen; a
+// right-click; the right arrow): Pin, Open in new window, Archive, Delete. Remembered in this browser (sidegroups.js).
+// A row's state and time are in its title. Over the chat (below SIDE_MIN_PX) the list has a head: Home and a close
+// button. Archive asks nothing (a toast with Undo), only for a session that is working. Below SIDE_MIN_PX the list is not beside the chat: the head's list button opens it over the chat (overlay()). It reads the dashboard's store (store.js), the same list Home draws.
 import { icon } from '../icons.js';
 import { ago, api, bgCommandNote, chooseSheet, confirmSheet, fill, h, link, needsYou, prefs, stateOf, toast, worktreeOf } from '../lib.js';
 import { failText } from './words.js';
@@ -13,12 +18,15 @@ import { deleteNow, notPickable, pickToDelete, trashSheet } from './deletes.js';
 import { closeMenuOf, openMenu } from '../desktop/menu.js';
 import { sessionHref } from '../sessionitem.js';
 import { oneCardPerKey } from '../onecard.js';
+import { asSheet } from './menu.js';
+import { DATE_GROUPS, dateGroupOf, foldKey, getFolds, isOpen, livePins, pinKey, resetFolds, setFold, setPin } from './sidegroups.js';
 
 export const SIDE_MIN_PX = 900; // the width from which the list shows (sidebar.css says the same)
 /** The screen is wide enough for the list (asked each time). */
 export const sideFits = () => typeof matchMedia !== 'undefined' && matchMedia(`(min-width: ${SIDE_MIN_PX}px)`).matches;
 
-export const GROUP_BY = [['folder', 'Folder'], ['state', 'State'], ['computer', 'Computer']];
+// Date first: the default for a browser that never chose (one that chose before keeps its choice). None: one list.
+export const GROUP_BY = [['date', 'Date'], ['folder', 'Folder'], ['state', 'State'], ['computer', 'Computer'], ['none', 'None']];
 export const SORT_BY = [['recent', 'Recent activity'], ['name', 'Name']];
 // The state groups, in Home's order (home.js GROUPS): what needs the owner first.
 const STATES = [['needs', 'Needs you', ['attention', 'limit']], ['working', 'Working', ['working', 'starting']], ['waiting', 'Finished', ['waiting', 'ended']], ['terminals', 'Terminals', ['shell']]];
@@ -28,12 +36,20 @@ const when = (s) => s.statusAt || s.activity || s.created || 0;
 /** The branch a session works on when it runs in a chat's own worktree, else null (its group is its project). */
 export const branchOf = (s) => (worktreeOf(s.cwd) || {}).branch || null;
 export const nameOf = (s) => s.display || s.title || s.name || '';
+/** The name of the folder a session works in (a chat on a branch of its own: its project's), or '' with none. */
+export const folderOf = (s) => {
+  const wt = worktreeOf(s.cwd);
+  const dir = wt ? wt.project : s.cwd || '';
+  return dir ? base(dir) : '';
+};
 /**
  * Archive an App session of this computer, as the desktop app does: no question first, a toast "Archived" with Undo (which
- * opens the same conversation again). It asks only for a session that is working ("Archive anyway"). o: { chatId, working,
- * refresh() (the list is read again), gone() (the page of this session goes) } → true when it was archived.
+ * opens the same conversation again, with its name). It asks only for a session that is working ("Archive anyway"). A
+ * session with no message of its own (a fork not written to yet) has nothing to keep: the toast says so, no Undo.
+ * o: { chatId, title (its name, given back by Undo), working, refresh() (the list is read again), gone() (the page of
+ * this session goes) } → true when it was archived.
  */
-export async function archiveSession({ chatId, working = false, cwd = '', refresh = null, gone = null }) {
+export async function archiveSession({ chatId, title = '', working = false, cwd = '', refresh = null, gone = null }) {
   if (working && !(await confirmSheet({ title: 'Archive this session?', text: 'It is working: archiving stops it. The conversation is kept.', ok: 'Archive anyway' }))) return false;
   // A session on a branch of its own (its folder is under .claude/worktrees/) with changes not committed: they stay in that
   // folder, but the owner is told first.
@@ -52,14 +68,18 @@ export async function archiveSession({ chatId, working = false, cwd = '', refres
   refresh?.();
   gone?.();
   const restore = r && r.restore;
-  toast('Archived', { ms: 8000, ...(restore ? { action: { label: 'Undo', run: async () => {
+  if (!restore) {
+    toast('Closed. It had no message of its own, so there is nothing to keep under Archived.', { ms: 8000 });
+    return true;
+  }
+  toast('Archived', { ms: 8000, action: { label: 'Undo', run: async () => {
     try {
-      await api('/api/chats', restore);
+      await api('/api/chats', title ? { ...restore, title: String(title).slice(0, 80) } : restore);
       refresh?.();
     } catch (e) {
       toast(failText(e), { from: e, kind: 'error' });
     }
-  } } } : {}) });
+  } } });
   return true;
 }
 
@@ -68,11 +88,13 @@ export const deletable = (s) => s.kind === 'chat' && (s.machine ?? null) === nul
 
 /**
  * The list's groups. machines: the store's (store.all: { machine, machineLabel, status, sessions }); o: { group
- * ('folder' | 'state' | 'computer'), sort ('recent' | 'name'), multi (several computers: a folder group names its
- * computer) } → [{ key, label, sub (a computer's name or ''), title (the folder's path), needs (how many need the
- * owner), sessions }]. A computer that cannot be reached adds nothing (Home says why).
+ * ('date' | 'folder' | 'state' | 'computer' | 'none'), sort ('recent' | 'name'), multi (several computers: a folder
+ * group names its computer), pins (the pinned keys, sidegroups.js pinKey: those sessions are in Pinned, first, and
+ * only there), now (the clock of the date groups) } → [{ key, label ('' for None's one group: no heading), sub (a
+ * computer's name or ''), title (the folder's path), needs (how many need the owner), sessions }]. A computer that
+ * cannot be reached adds nothing (Home says why).
  */
-export function sideGroups(machines, { group = 'folder', sort = 'recent', multi = false } = {}) {
+export function sideGroups(machines, { group = 'date', sort = 'recent', multi = false, pins = [], now = Date.now() } = {}) {
   // One row per conversation (onecard.js), as on Home.
   const all = oneCardPerKey((machines || []).filter((m) => m && m.status === 'online').flatMap((m) => (m.sessions || []).map((s) => ({ ...s, machine: s.machine ?? m.machine ?? null, machineLabel: s.machineLabel || m.machineLabel || 'This computer' }))));
   const bySort = sort === 'name' ? (a, b) => nameOf(a).localeCompare(nameOf(b)) || when(b) - when(a) : (a, b) => when(b) - when(a) || nameOf(a).localeCompare(nameOf(b));
@@ -81,8 +103,14 @@ export function sideGroups(machines, { group = 'folder', sort = 'recent', multi 
     if (!groups.has(key)) groups.set(key, { key, ...made, sessions: [] });
     groups.get(key).sessions.push(s);
   };
+  const pinned = new Set(pins);
   for (const s of all) {
-    if (group === 'state') {
+    if (pinned.has(pinKey(s))) put('pinned', { label: 'Pinned', sub: '', title: '' }, s);
+    else if (group === 'date') {
+      const d = dateGroupOf(when(s), now);
+      put(d, { label: DATE_GROUPS.find(([k]) => k === d)[1], sub: '', title: '' }, s);
+    } else if (group === 'none') put('all', { label: '', sub: '', title: '' }, s);
+    else if (group === 'state') {
       const st = stateOf(s).key;
       const g = STATES.find(([, , keys]) => keys.includes(st)) || STATES[2];
       put(g[0], { label: g[1], sub: '', title: '' }, s);
@@ -99,10 +127,13 @@ export function sideGroups(machines, { group = 'folder', sort = 'recent', multi 
     g.sessions.sort(bySort);
     g.needs = g.sessions.filter(needsYou).length;
   }
+  const pin = out.findIndex((g) => g.key === 'pinned');
+  const top = pin < 0 ? [] : out.splice(pin, 1);
   if (group === 'state') out.sort((a, b) => STATES.findIndex((x) => x[0] === a.key) - STATES.findIndex((x) => x[0] === b.key));
+  else if (group === 'date') out.sort((a, b) => DATE_GROUPS.findIndex((x) => x[0] === a.key) - DATE_GROUPS.findIndex((x) => x[0] === b.key));
   else if (sort === 'name') out.sort((a, b) => a.label.localeCompare(b.label) || a.sub.localeCompare(b.sub));
   else out.sort((a, b) => when(b.sessions[0]) - when(a.sessions[0]));
-  return out;
+  return [...top, ...out];
 }
 
 /** What Select to delete offers: Claude Code's App sessions of this computer, newest first (store: store.js). */
@@ -114,14 +145,28 @@ export const isCurrent = (s, current) => !!current && s.kind === 'chat' && s.cha
 
 /**
  * The session `d` rows on from the open one (1: the next, -1: the previous) in the list's order as drawn (`groups`:
- * sideGroups), round at the ends, as the desktop app's Ctrl+Shift+] and [ go. Null with fewer than two sessions.
+ * sideGroups, or foldGroups: a folded group's rows are not drawn, so not walked), round at the ends, as the desktop
+ * app's Ctrl+Shift+] and [ go. Null with fewer than two sessions.
  */
 export function sessionAfter(groups, current, d) {
-  const rows = (groups || []).flatMap((g) => g.sessions);
+  const rows = (groups || []).flatMap((g) => g.shown || g.sessions);
   if (rows.length < 2) return null;
   const i = rows.findIndex((s) => isCurrent(s, current));
   if (i < 0) return d > 0 ? rows[0] : rows[rows.length - 1];
   return rows[(i + (d > 0 ? 1 : -1) + rows.length) % rows.length];
+}
+
+/**
+ * The groups as drawn: each with `fold` (its key among the folds), `open` and `shown` (its rows on the page: all of an
+ * open group's; of a folded one only the session open now, which is never hidden). None's one group has no heading,
+ * so it never folds. grouping: the Group by choice; folds: sidegroups.js getFolds().
+ */
+export function foldGroups(groups, grouping, folds, current) {
+  return groups.map((g) => {
+    const fold = foldKey(grouping, g);
+    const open = !g.label || isOpen(folds, fold);
+    return { ...g, fold, open, shown: open ? g.sessions : g.sessions.filter((s) => isCurrent(s, current)) };
+  });
 }
 
 /**
@@ -130,22 +175,28 @@ export function sessionAfter(groups, current, d) {
  * → { el, stop() }
  */
 export function createSidebar(o) {
-  let group = prefs.get('chat.side.group', 'folder');
+  let group = prefs.get('chat.side.group', 'date');
   let sort = prefs.get('chat.side.sort', 'recent');
-  if (!GROUP_BY.some(([k]) => k === group)) group = 'folder';
+  if (!GROUP_BY.some(([k]) => k === group)) group = 'date';
   if (!SORT_BY.some(([k]) => k === sort)) sort = 'recent';
   let menu = null;
   let over = null; // the list opened over the chat below SIDE_MIN_PX: { scrim, off() }
-  // One tab stop for the whole list (the open session, else the first), the arrow keys inside it: with many sessions
-  // the keyboard would otherwise tab through every row before it reaches the chat.
-  const list = h('nav.chat-side-list', { 'aria-label': 'Sessions (arrow keys move between them, right arrow opens a row\'s menu)', onkeydown: (e) => {
-    const rows = [...list.querySelectorAll('.chat-side-row')];
+  // One tab stop for the whole list (the open session, else the first), the arrow keys inside it, over the groups'
+  // headings and the rows as drawn: with many sessions the keyboard would otherwise tab through every row before it
+  // reaches the chat.
+  const ITEMS = '.chat-side-gbtn, .chat-side-row';
+  const list = h('nav.chat-side-list', { 'aria-label': 'Sessions (arrow keys move between them, right arrow opens a row\'s menu or a group, left arrow closes a group)', onkeydown: (e) => {
+    const rows = [...list.querySelectorAll(ITEMS)];
     const i = rows.indexOf(e.target);
     if (i < 0) return;
-    // The row's menu from the keyboard: the ⋯ button's (the menu key opens it as a right-click).
-    if (e.key === 'ArrowRight') {
+    const heading = rows[i].classList.contains('chat-side-gbtn');
+    // A heading: the right arrow opens its group, the left arrow closes it. A row: the right arrow opens its menu, the
+    // ⋯ button's (the menu key opens it as a right-click).
+    if (e.key === 'ArrowRight' || (e.key === 'ArrowLeft' && heading)) {
       e.preventDefault();
-      return rows[i].parentNode.querySelector('.chat-side-more')?.click();
+      if (!heading) return rows[i].parentNode.querySelector('.chat-side-more')?.click();
+      if ((rows[i].getAttribute('aria-expanded') === 'true') !== (e.key === 'ArrowRight')) rows[i].click();
+      return;
     }
     const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : null;
     if (to === null || !rows[to]) return;
@@ -154,7 +205,7 @@ export function createSidebar(o) {
     rows[to].focus();
   } });
   function rove() {
-    const rows = [...list.querySelectorAll('.chat-side-row')];
+    const rows = [...list.querySelectorAll(ITEMS)];
     const stop = rows.find((r) => r.classList.contains('current')) || rows[0];
     for (const r of rows) r.setAttribute('tabindex', r === stop ? '0' : '-1');
   }
@@ -168,24 +219,66 @@ export function createSidebar(o) {
     h('div.chat-side-head', h('span', 'Sessions'), sortBtn),
     list);
 
+  // The list's menu, as the desktop app's: Group by and Sort by with the choice now muted at their right, each opening
+  // its choices (a check on the one chosen); under a hairline what else the list does. On a phone the same in sheets.
+  const choose = (k, x) => {
+    if (k === 'group') group = x;
+    else sort = x;
+    prefs.set(`chat.side.${k}`, x);
+    paint();
+  };
+  const labelOf = (pairs, k) => (pairs.find(([x]) => x === k) || [k, k])[1];
+  // Computer only with several computers (or when chosen before); None after a hairline, as the desktop app's.
+  const groupChoices = () => GROUP_BY.filter(([k]) => k !== 'computer' || o.store.multi || group === 'computer');
+  const others = () => [
+    ['archived', 'Archived', 'archive', () => archivedSheet()],
+    ['delete', 'Select to delete', 'checkAll', () => pickHere()],
+    ['trash', 'Trash', 'trashBack', () => trashSheet({ after: () => o.store.refresh?.() })],
+    ['reset', 'Reset to defaults', 'undo', () => resetList()],
+    ['all', 'View all', 'home', () => { location.hash = link('#/'); }],
+  ];
+  // Group, sort and the folds back to how a new browser has them; the pins stay (they are the owner's own picks).
+  function resetList() {
+    group = 'date';
+    sort = 'recent';
+    prefs.set('chat.side.group', group);
+    prefs.set('chat.side.sort', sort);
+    resetFolds();
+    last = '';
+    paint();
+  }
   function sortMenu() {
+    if (asSheet()) return sortSheet();
     const r = sortBtn.getBoundingClientRect();
-    const multi = !!o.store.multi;
-    const set = (k, x) => () => {
-      if (k === 'group') group = x;
-      else sort = x;
-      prefs.set(`chat.side.${k}`, x);
-      paint();
-    };
+    const radio = (k, pairs, now) => pairs.map(([x, label]) => ({ label, checked: now === x, run: () => choose(k, x) }));
+    const g = radio('group', groupChoices(), group);
+    const none = g.findIndex((it) => it.label === 'None');
+    if (none > 0) g.splice(none, 0, null);
+    const rest = others().map(([, label, ic, run]) => ({ label, icon: ic, run }));
     menu = openMenu(r.left, r.bottom + 4, [
-      { label: 'Group by', icon: 'grid', items: GROUP_BY.filter(([k]) => k !== 'computer' || multi || group === 'computer').map(([k, label]) => ({ label, checked: group === k, run: set('group', k) })) },
-      { label: 'Sort by', icon: 'clock', items: SORT_BY.map(([k, label]) => ({ label, checked: sort === k, run: set('sort', k) })) },
+      { label: 'Group by', icon: 'grid', note: labelOf(GROUP_BY, group), items: g },
+      { label: 'Sort by', icon: 'clock', note: labelOf(SORT_BY, sort), items: radio('sort', SORT_BY, sort) },
       null,
-      { label: 'Archived', icon: 'archive', run: () => archivedSheet() },
-      { label: 'Select to delete', icon: 'checkAll', run: () => pickHere() },
-      { label: 'Trash', icon: 'trashBack', run: () => trashSheet({ after: () => o.store.refresh?.() }) },
-      { label: 'View all', icon: 'home', run: () => { location.hash = link('#/'); } },
+      ...rest.slice(0, 3),
+      null,
+      ...rest.slice(3),
     ], 'Group and sort', { from: sortBtn });
+  }
+  // A phone: the menu as a sheet, Group by and Sort by each a second sheet of their choices.
+  async function sortSheet() {
+    const pick = await chooseSheet({ title: 'Sessions', items: [
+      { value: 'group', label: 'Group by', sub: labelOf(GROUP_BY, group), icon: 'grid' },
+      { value: 'sort', label: 'Sort by', sub: labelOf(SORT_BY, sort), icon: 'clock' },
+      ...others().map(([value, label, ic]) => ({ value, label, icon: ic })),
+    ] });
+    if (pick === 'group' || pick === 'sort') {
+      const pairs = pick === 'group' ? groupChoices() : SORT_BY;
+      const now = pick === 'group' ? group : sort;
+      const x = await chooseSheet({ title: pick === 'group' ? 'Group by' : 'Sort by', items: pairs.map(([value, label]) => ({ value, label, current: value === now })) });
+      if (x !== null && x !== undefined) choose(pick, x);
+      return;
+    }
+    others().find(([value]) => value === pick)?.[3]();
   }
 
   // The archived App sessions of this computer (GET /api/chats/archived): one is continued in a new App session.
@@ -222,9 +315,13 @@ export function createSidebar(o) {
   function rowMenu(e, s) {
     e.preventDefault();
     e.stopPropagation?.();
-    const items = [{ label: 'Open in new window', icon: 'external', run: () => window.open(link(sessionHref(s)), '_blank', 'noopener') }];
+    const pinned = livePins(o.store.all || []).includes(pinKey(s));
+    const items = [
+      { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', run: () => { setPin(s, !pinned); paint(); } },
+      { label: 'Open in new window', icon: 'external', run: () => window.open(link(sessionHref(s)), '_blank', 'noopener') },
+    ];
     if (s.kind === 'chat' && (s.machine ?? null) === null) {
-      items.push({ label: 'Archive', icon: 'archive', run: () => archiveSession({ chatId: s.chatId, cwd: s.cwd, working: ['working', 'starting'].includes(stateOf(s).key), refresh: () => o.store.refresh?.(), gone: () => isCurrent(s, o.current) && (location.hash = link('#/')) }) });
+      items.push({ label: 'Archive', icon: 'archive', run: () => archiveSession({ chatId: s.chatId, title: s.title, cwd: s.cwd, working: ['working', 'starting'].includes(stateOf(s).key), refresh: () => o.store.refresh?.(), gone: () => isCurrent(s, o.current) && (location.hash = link('#/')) }) });
     }
     if (deletable(s)) {
       const why = notPickable(s);
@@ -248,31 +345,58 @@ export function createSidebar(o) {
   /** The second line: only for a session that needs the owner (an OK, a question, a limit) or failed. */
   const secondLine = (s, st) => (needsYou(s) || s.endedInError ? { text: st.text, bad: !['attention', 'limit'].includes(st.key) } : null);
   let last = '';
-  function paint() {
+  let arrived = false; // the group of the session open now was opened once, when the page came
+  // The groups as drawn (foldGroups): the next and previous session keys walk the same.
+  function drawn() {
     const machines = o.store.all || [];
+    const groups = sideGroups(machines, { group, sort, multi: !!o.store.multi, pins: livePins(machines) });
+    // Coming to a session in a folded group opens that group: the open session is never hidden.
+    if (!arrived && o.current) {
+      const home = groups.find((g) => g.label && g.sessions.some((s) => isCurrent(s, o.current)));
+      if (home) {
+        arrived = true;
+        if (!isOpen(getFolds(), foldKey(group, home))) setFold(foldKey(group, home), true);
+      }
+    }
+    return foldGroups(groups, group, getFolds(), o.current);
+  }
+  // A press on a group's heading folds or opens it; the keyboard stays on that heading.
+  function fold(g) {
+    setFold(g.fold, !g.open);
+    paint();
+    [...list.querySelectorAll('.chat-side-gbtn')].find((b) => b.dataset.fold === g.fold)?.focus();
+  }
+  function paint() {
     const multi = !!o.store.multi;
-    const groups = sideGroups(machines, { group, sort, multi });
+    const groups = drawn();
     // Drawn again only when something it shows changed (the store asks every few seconds); the times are kept fresh.
-    const key = JSON.stringify([group, sort, multi, groups.map((g) => [g.key, g.label, g.sub, g.sessions.map((s) => [s.machine, s.name, nameOf(s), stateOf(s).key, s.chatId])])]);
+    const key = JSON.stringify([group, sort, multi, groups.map((g) => [g.key, g.label, g.sub, g.open, g.needs, g.shown.map((s) => [s.machine, s.name, nameOf(s), folderOf(s), stateOf(s).key, s.chatId])])]);
     if (key === last) {
       for (const a of list.querySelectorAll('a[data-at]')) a.title = rowTitle(a.dataset.head, a.dataset.at, a.dataset.tail);
       return;
     }
     last = key;
     if (!groups.length) return fill(list, h('p.chat-side-empty', 'No sessions yet.'));
-    fill(list, groups.map((g) => h('section.chat-side-group', { 'aria-label': g.label },
-      h('h2.chat-side-ghead', { title: `${g.title || g.label}${g.sub ? ` · ${g.sub}` : ''}` }, // both names whole, where either is cut
-        group === 'folder' ? icon('folder', { size: 13 }) : null,
-        h('span.chat-side-glabel', g.label), g.sub ? h('span.chat-side-gsub', g.sub) : null,
-        g.needs ? h('span.chat-side-gneeds', { title: `${g.needs} need${g.needs === 1 ? 's' : ''} you` }, String(g.needs)) : null),
-      h('ul', g.sessions.map((s) => {
+    fill(list, groups.map((g) => h(`section.chat-side-group${g.label ? '' : '.bare'}`, { 'aria-label': g.label || 'Sessions' },
+      // A heading is a button that folds its group (None's one group has none). A folded group says how many of its
+      // sessions need the owner; a Folder group always does.
+      g.label ? h('h2.chat-side-ghead', { title: `${g.title || g.label}${g.sub ? ` · ${g.sub}` : ''}` }, // both names whole, where either is cut
+        h('button.chat-side-gbtn', { type: 'button', 'aria-expanded': String(g.open), dataset: { fold: g.fold }, onclick: () => fold(g) },
+          group === 'folder' && g.key !== 'pinned' ? icon('folder', { size: 13 }) : null,
+          h('span.chat-side-glabel', g.label), g.sub ? h('span.chat-side-gsub', g.sub) : null,
+          icon(g.open ? 'chevronDown' : 'chevronRight', { size: 12 })),
+        g.needs && (!g.open || (group === 'folder' && g.key !== 'pinned')) ? h('span.chat-side-gneeds', { title: `${g.needs} need${g.needs === 1 ? 's' : ''} you` }, String(g.needs)) : null) : null,
+      g.shown.length ? h('ul', g.shown.map((s) => {
         const st = stateOf(s);
         const cur = isCurrent(s, o.current);
         const needs = needsYou(s);
         const at = when(s);
         const head = `${nameOf(s)}: ${st.text}`;
-        const tail = `${multi && group !== 'computer' && !g.sub ? ` · ${s.machineLabel}` : ''}${branchOf(s) ? ` · ${branchOf(s)}` : ''}`;
+        const tail = `${multi && (group !== 'computer' || g.key === 'pinned') && !g.sub ? ` · ${s.machineLabel}` : ''}${branchOf(s) ? ` · ${branchOf(s)}` : ''}`;
         const second = secondLine(s, st);
+        // Its folder's name at the right, where the heading does not say it (left out when it is the session's name).
+        const dir = group !== 'folder' || g.key === 'pinned' ? folderOf(s) : '';
+        const folder = dir && dir !== nameOf(s) ? dir : '';
         return h('li.chat-side-item', h(`a.chat-side-row.st-${st.key}${needs ? '.needs' : ''}${cur ? '.current' : ''}`, {
           href: sessionHref(s), ...(cur ? { 'aria-current': 'page' } : {}), oncontextmenu: (e) => rowMenu(e, s),
           title: rowTitle(head, at, tail), dataset: { head, at: at || '', tail },
@@ -283,10 +407,11 @@ export function createSidebar(o) {
         h('span.chat-side-text',
           h('span.chat-side-name', nameOf(s)),
           second ? h(`span.chat-side-meta${second.bad ? '.bad' : ''}`, { 'aria-hidden': 'true' }, second.text) : null),
-        h('span.chat-sr', `, ${st.text}${bgCommandNote(s) ? `. ${bgCommandNote(s)}` : ''}`), // the state the dot shows (and a background command, if any), for a screen reader
+        folder ? h('span.chat-side-folder', { 'aria-hidden': 'true' }, folder) : null,
+        h('span.chat-sr', `${folder ? `, in ${folder}` : ''}, ${st.text}${bgCommandNote(s) ? `. ${bgCommandNote(s)}` : ''}`), // the folder and the state the dot shows (and a background command, if any), for a screen reader
         s.kind !== 'chat' ? h('span.chat-side-kind', { title: 'A terminal session' }, icon('terminal', { size: 12 })) : null),
         h('button.btn.icon.ghost.chat-side-more', { type: 'button', tabindex: '-1', title: 'More', 'aria-label': `More for ${nameOf(s)}`, 'aria-haspopup': 'menu', onclick: (e) => rowMenu(e, s) }, icon('more', { size: 15 })));
-      })))));
+      })) : null)));
     rove();
   }
   const unsubscribe = o.store.subscribe(() => paint());
@@ -300,18 +425,21 @@ export function createSidebar(o) {
       return false;
     }
     const scrim = h('div.chat-side-scrim', { onclick: () => overlay(false) });
+    // Heard first and taken: the chat's own Escape (keys.js) would also stop the turn under the list.
     const key = (e) => {
-      if (e.key === 'Escape') overlay(false);
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      overlay(false);
     };
     const opener = document.activeElement;
     el.after(scrim);
     wrap.classList.add('chat-side-over');
     o.onOverlay?.(true);
-    document.addEventListener('keydown', key);
+    document.addEventListener('keydown', key, true);
     over = { off() {
       scrim.remove();
       wrap.classList.remove('chat-side-over');
-      document.removeEventListener('keydown', key);
+      document.removeEventListener('keydown', key, true);
       over = null;
       o.onOverlay?.(false);
       if (opener && opener.isConnected && opener !== document.body) opener.focus();
@@ -324,7 +452,7 @@ export function createSidebar(o) {
     overlay,
     /** Open the next (1) or the previous (-1) session of the list (the keys Ctrl+Shift+] and [). */
     go(d) {
-      const s = sessionAfter(sideGroups(o.store.all || [], { group, sort, multi: !!o.store.multi }), o.current, d);
+      const s = sessionAfter(drawn(), o.current, d);
       if (s) location.hash = sessionHref(s);
     },
     stop() {

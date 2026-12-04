@@ -88,7 +88,7 @@ test('round one: the tap, the update, the verify, "live since" in Activity', asy
   assert.equal(j.outcome, 'live', j.why);
   assert.equal(await get(), 200);
   assert.equal(t.git(shop, 'rev-parse', 'HEAD'), t.git(shop, 'rev-parse', 'work/one-all'));
-  assert.match(activity().recent(5)[0].did, /^one: live since \d\d:\d\d \(tree [0-9a-f]{12}\)$/);
+  assert.match(activity().recent(5)[0].did, /^one: live since \d\d:\d\d$/);
   assert.equal(readJournal(await gitFolder(shop)), null, 'the journal is gone once the step ended');
 });
 

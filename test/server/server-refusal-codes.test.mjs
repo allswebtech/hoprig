@@ -85,12 +85,12 @@ test('a sign-in code for a page whose address cannot be told: notify-address', a
   assert.equal(r.json.error, 'this page\'s address is not known here: set it in Settings → Notifications → This page\'s address');
 });
 
-test('a used or old sign-in code: the sign-in page says to show one again on the computer', async (t) => {
+test('SETTINGS-3: a used or old sign-in link: the sign-in page says both ways to make a new one', async (t) => {
   const d = await dashboard(false);
   t.after(() => d.close());
   const r = await fetch(`${d.base}/api/login/link`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: d.base }, body: JSON.stringify({ token: 'not-a-real-code' }) });
   assert.equal(r.status, 401);
-  assert.deepEqual(await r.json(), { error: 'This sign-in code was used already or is too old. On the computer, press Connect a phone again.' });
+  assert.deepEqual(await r.json(), { error: 'This sign-in link was used already or is too old. Make a new one: on the computer Hoprig runs on, type hoprig link; or, on a device that is signed in, open Settings → Phones and press Connect a phone.' });
 });
 
 test('as root, a start with bypass in every launch\'s arguments is still refused, now with root-bypass', async (t) => {

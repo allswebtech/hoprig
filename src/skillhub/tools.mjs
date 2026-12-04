@@ -10,10 +10,14 @@ import { forInstalls } from '../secretenv.mjs';
 import { capture, compareVersions, npmArgv, parseVersion, showCommand, stream, which } from '../setup/system.mjs';
 import { loadCatalog } from './catalog.mjs';
 
-/** Every tool the catalog names, once. */
+/** Every tool the catalog names, once: `for` the first catalog skill that uses it, `skills` the names of all of them. */
 export const catalogTools = () => {
   const seen = new Map();
-  for (const e of loadCatalog().entries) if (e.tool && !seen.has(e.tool.id)) seen.set(e.tool.id, { ...e.tool, for: e.id });
+  for (const e of loadCatalog().entries) {
+    if (!e.tool) continue;
+    if (!seen.has(e.tool.id)) seen.set(e.tool.id, { ...e.tool, for: e.id, skills: [] });
+    seen.get(e.tool.id).skills.push(e.skill || e.id);
+  }
   return [...seen.values()];
 };
 
@@ -72,17 +76,26 @@ export async function checkTool(tool, { run = capture, home = os.homedir() } = {
 }
 
 /**
- * Why an install failed, in one sentence from npm's own words: a folder npm may not write is said as such; else npm's
- * last error line that is not its pointer to the log; else the last line; else the exit code.
+ * Why an install of `bin` failed, in one plain sentence (npm's own lines stay in the page's fold): a folder npm may
+ * not write, a registry it cannot reach, a server that answered with an error; else npm's last error line that is not
+ * its pointer to the log; else the last line; else the exit code.
  */
-export function failCause(lines, code) {
+export function failCause(lines, code, bin = 'the tool') {
   const errs = lines.map((l) => String(l).trim()).filter((l) => /^npm (error|ERR!)/.test(l) && !/complete log of this run|^npm (error|ERR!)\s*$/.test(l));
   if (errs.some((l) => /\bEACCES\b|permission denied/i.test(l))) {
     const where = (errs.find((l) => /^npm (error|ERR!) path /.test(l)) || '').replace(/^npm (error|ERR!) path /, '');
-    return `npm may not write to its global folder${where ? ` (${where})` : ''}`;
+    return `${bin} was not installed: npm may not write to its global folder${where ? ` (${where})` : ''}.`;
   }
+  if (errs.some((l) => /\b(ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|ENETUNREACH)\b/.test(l))) {
+    return `npm could not reach its registry, so ${bin} was not installed. Check the connection and try again.`;
+  }
+  const status = errs.map((l) => /^npm (?:error|ERR!) (?:code E(\d{3})\b|(\d{3}) )/.exec(l)).find(Boolean);
+  const answered = status ? Number(status[1] || status[2]) : 0;
+  if (answered === 404) return `npm could not find ${bin} on its registry (the server answered 404).`;
+  if (answered >= 400) return `npm could not download ${bin} (the server answered ${answered}). Try again later.`;
   const last = errs.length ? errs[errs.length - 1].replace(/^npm (error|ERR!)\s*/, '') : lines.map((l) => String(l).trim()).filter(Boolean).pop();
-  return last || `npm stopped (exit ${code ?? '?'})`;
+  const why = last || `npm stopped (exit ${code ?? '?'})`;
+  return `${bin} was not installed: ${why}${/[.!?]$/.test(why) ? '' : '.'}`;
 }
 
 /** Run the install/update command of a checked tool, its output going to onLine. Resolves { ok, output }. */

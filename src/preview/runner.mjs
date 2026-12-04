@@ -26,6 +26,7 @@
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { checkPort } from '../addons/localservice.mjs';
 import { isSecretVar } from '../secretenv.mjs';
@@ -159,6 +160,32 @@ export async function endPgid(pgid, { ms = 3000, kill = process.kill.bind(proces
   return !groupAlive(pgid, kill);
 }
 
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The home folders a line may name: this process's (HOME) and the user's own as the system names it (a dashboard
+ *  started with a HOME of its own still runs tools from there). */
+export const homes = () => {
+  let own = null;
+  try {
+    own = os.userInfo().homedir;
+  } catch { /* no entry for this user */ }
+  return [...new Set([os.homedir(), own].filter(Boolean))];
+};
+/** `l` with each home folder of `home` (one path or a list) written as ~ (only where it is the whole folder name). */
+export function homeAsTilde(l, home = homes()) {
+  // The longest first, so that a home inside another is cut whole; / alone is never cut.
+  for (const one of [home].flat().filter((x) => x && x !== '/').map((x) => x.replace(/\/+$/, '')).sort((a, b) => b.length - a.length)) {
+    // The folder ends there: a /, a space, a quote or a sign after it, or the end of the line (/home/ab is not /home/abc).
+    l = l.replace(new RegExp(`${escapeRe(one)}(?=$|[/\\s'"\`:;,)}>\\]])`, 'g'), '~');
+  }
+  return l;
+}
+
+// A shell prompt line (user@host:folder$): the terminal's own, after the program ended, never a line of the program.
+export const PROMPT = /^[\w.-]+@[\w.-]+:.*[$#%>]$/;
+
+/** The last lines a preview keeps to show: without the terminal's prompt, the home folder written as ~. */
+export const keptTail = (lines, home = homes()) => lines.filter((l) => !PROMPT.test(String(l).trimEnd())).map((l) => homeAsTilde(l, home));
+
 /** The exit code our wrapper printed in `lines` (the last one), or null; and the lines without it. */
 export function endOf(lines) {
   const m = [...lines].reverse().map((l) => ENDED.exec(l)).find(Boolean);
@@ -216,7 +243,12 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
   async function ended(r, why) {
     const e = endOf(await capture(r));
     r.exit = e.exit;
-    r.tail = e.lines;
+    r.tail = keptTail(e.lines);
+    // Its lines are read: the terminal (left at its shell prompt) goes, so no dead preview-… row stays in the session
+    // list. The sheet shows the kept lines.
+    try {
+      await backend.kill(r.shell);
+    } catch { /* gone already */ }
     dropTemp(r.id); // the program ended: nothing of it uses its temp folder any more
     // Our own end line is printed only when the program ends by itself; with none, something ended it from outside.
     settle(r, 'stopped', why || (r.exit !== null ? `It stopped: exit code ${r.exit}.` : 'Its terminal was closed.'));
@@ -289,7 +321,7 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
         if (p && p !== r.port) {
           const c = checkPort(p, dashboardPort());
           if (c.error || reserved().includes(p)) {
-            r.tail = lines;
+            r.tail = keptTail(lines);
             return void settle(r, 'failed', c.error || 'That port is not for a preview.');
           }
           r.port = p;
@@ -304,7 +336,7 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
           settle(r, 'running');
         }
         else if (Date.now() - r.startedAt > bound * 1000) {
-          r.tail = await capture(r);
+          r.tail = keptTail(await capture(r));
           const min = Math.round(bound / 60);
           settle(r, 'failed', rule.how === 'flutter' ? `The app did not finish building within ${min} minutes.` : `Nothing answered on port ${r.port} within ${min} minutes.`);
         }
@@ -408,7 +440,7 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
     unwatch(id);
     r.stopping = true; // a Reload under way says "stopped", never "started again", when the mark file goes below
     const wasOver = r.state === 'stopped';
-    r.tail = wasOver ? r.tail : await capture(r);
+    r.tail = wasOver ? r.tail : keptTail(await capture(r));
     try {
       await backend.kill(r.shell);
     } catch {

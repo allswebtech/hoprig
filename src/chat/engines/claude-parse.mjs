@@ -172,6 +172,10 @@ export function workflowTree(list) {
   return { phases, agents };
 }
 
+/** The MCP servers Claude Code names when a session starts, by name and state ("connected", "failed", …). */
+export const mcpServers = (list) => (Array.isArray(list) ? list : []).slice(0, 50)
+  .filter((x) => x && typeof x.name === 'string' && x.name).map((x) => ({ name: plainText(x.name, 100), status: str(x.status, 30) || 'unknown' }));
+
 export class ClaudeParser {
   constructor() {
     this.msg = null; // the message being streamed
@@ -190,6 +194,23 @@ export class ClaudeParser {
   #call(id, name, input) {
     this.calls.set(id, { name, input });
     if (this.calls.size > 2000) this.calls.delete(this.calls.keys().next().value);
+  }
+
+  /**
+   * A shell started in the background: its first result names the file its output goes to ("Output is being written
+   * to: <path>."), long before the task's end says it. Taken only for the task this very call started, and only a file
+   * named after that task (tasks.mjs taskOutput checks it again).
+   */
+  #outputFile(content, extra) {
+    const id = extra && typeof extra === 'object' && typeof extra.backgroundTaskId === 'string' ? extra.backgroundTaskId : null;
+    if (!id) return [];
+    for (const c of Array.isArray(content) ? content : []) {
+      if (!c || c.type !== 'tool_result' || this.taskTool.get(id) !== String(c.tool_use_id || '')) continue;
+      const text = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((x) => (x && x.type === 'text' ? x.text : '')).join('\n') : '';
+      const m = /Output is being written to: (\/[^\n]{1,1000}?\.output)(?:\.|\s|$)/.exec(text);
+      if (m && m[1].endsWith(`/${id}.output`)) return [{ kind: 'task', taskId: id, outputFile: m[1] }];
+    }
+    return [];
   }
 
   /** The id of block `i` of an assistant line of message `id`: the one its deltas had while it streamed. */
@@ -257,7 +278,7 @@ export class ClaudeParser {
           const own = ownMessage(content);
           return own ? [{ kind: 'user', messageId: m.uuid ? String(m.uuid) : null, ...own, agent: null }] : [];
         }
-        return this.#todos(toolResults(content, m.tool_use_result, agent));
+        return this.#todos([...toolResults(content, m.tool_use_result, agent), ...this.#outputFile(content, m.tool_use_result)]);
       }
       case 'system':
         return this.#system(m);
@@ -353,6 +374,7 @@ export class ClaudeParser {
           version: str(m.claude_code_version, 40), tools: (m.tools || []).slice(0, 300).map(String),
           commands: (m.slash_commands || []).slice(0, 500).map(String), skills: (m.skills || []).slice(0, 500).map((s) => String(s.name || s)),
           agents: (m.agents || []).slice(0, 200).map((a) => String(a.name || a)),
+          mcp: mcpServers(m.mcp_servers), // the panel's Connectors
         }];
       case 'status': {
         const out = [];

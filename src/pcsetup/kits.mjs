@@ -511,31 +511,31 @@ function ghSteps(sys) {
   if (sys.pm === 'apt') {
     const line = `deb [arch=${debArch(sys.arch)} signed-by=${GH_KEYRING}] https://cli.github.com/packages stable main`;
     return [
-      { argv: su(sys, ['mkdir', '-p', '-m', '755', '/etc/apt/keyrings']), admin: !sys.root, why: 'GitHub\'s package signing key' },
-      { argv: su(sys, ['curl', '-fsSL', '-o', GH_KEYRING, 'https://cli.github.com/packages/githubcli-archive-keyring.gpg']), admin: !sys.root },
-      { argv: su(sys, ['chmod', 'go+r', GH_KEYRING]), admin: !sys.root },
-      { argv: su(sys, ['sh', '-c', `echo '${line}' > /etc/apt/sources.list.d/github-cli.list`]), admin: !sys.root, why: 'GitHub\'s package list' },
-      { argv: aptUpdate(sys), admin: !sys.root },
+      { argv: su(sys, ['mkdir', '-p', '-m', '755', '/etc/apt/keyrings']), admin: !sys.root, why: 'make the folder for GitHub\'s signing key' },
+      { argv: su(sys, ['curl', '-fsSL', '-o', GH_KEYRING, 'https://cli.github.com/packages/githubcli-archive-keyring.gpg']), admin: !sys.root, why: 'download GitHub\'s package signing key' },
+      { argv: su(sys, ['chmod', 'go+r', GH_KEYRING]), admin: !sys.root, why: 'let the package manager read that key' },
+      { argv: su(sys, ['sh', '-c', `echo '${line}' > /etc/apt/sources.list.d/github-cli.list`]), admin: !sys.root, why: 'add GitHub\'s package list' },
+      { argv: aptUpdate(sys), admin: !sys.root, why: 'refresh the package lists' },
       { argv: pmInstall(sys, ['gh']), admin: !sys.root },
     ];
   }
   if (sys.pm === 'dnf') {
     return sys.dnf5
       ? [
-        { argv: su(sys, ['dnf', 'install', '-y', 'dnf5-plugins']), admin: !sys.root },
-        { argv: su(sys, ['dnf', 'config-manager', 'addrepo', `--from-repofile=${GH_REPO_RPM}`]), admin: !sys.root },
+        { argv: su(sys, ['dnf', 'install', '-y', 'dnf5-plugins']), admin: !sys.root, why: 'the dnf plugins that add a package list' },
+        { argv: su(sys, ['dnf', 'config-manager', 'addrepo', `--from-repofile=${GH_REPO_RPM}`]), admin: !sys.root, why: 'add GitHub\'s package list' },
         { argv: su(sys, ['dnf', 'install', '-y', 'gh']), admin: !sys.root },
       ]
       : [
-        { argv: su(sys, ['dnf', 'install', '-y', 'dnf-command(config-manager)']), admin: !sys.root },
-        { argv: su(sys, ['dnf', 'config-manager', '--add-repo', GH_REPO_RPM]), admin: !sys.root },
+        { argv: su(sys, ['dnf', 'install', '-y', 'dnf-command(config-manager)']), admin: !sys.root, why: 'the dnf plugin that adds a package list' },
+        { argv: su(sys, ['dnf', 'config-manager', '--add-repo', GH_REPO_RPM]), admin: !sys.root, why: 'add GitHub\'s package list' },
         { argv: su(sys, ['dnf', 'install', '-y', 'gh']), admin: !sys.root },
       ];
   }
   if (sys.pm === 'zypper') {
     return [
-      { argv: su(sys, ['zypper', '--non-interactive', 'addrepo', GH_REPO_RPM]), admin: !sys.root },
-      { argv: su(sys, ['zypper', '--non-interactive', '--gpg-auto-import-keys', 'ref']), admin: !sys.root },
+      { argv: su(sys, ['zypper', '--non-interactive', 'addrepo', GH_REPO_RPM]), admin: !sys.root, why: 'add GitHub\'s package list' },
+      { argv: su(sys, ['zypper', '--non-interactive', '--gpg-auto-import-keys', 'ref']), admin: !sys.root, why: 'refresh the package lists' },
       { argv: su(sys, ['zypper', '--non-interactive', 'install', 'gh']), admin: !sys.root },
     ];
   }

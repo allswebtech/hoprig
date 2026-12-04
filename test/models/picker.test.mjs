@@ -57,3 +57,11 @@ test('the note under a subscription\'s list names no Claude Code version: the co
   assert.doesNotMatch(src, /read for version/);
   assert.match(src, /The models Claude Code offers a subscription\./);
 });
+
+test('CHATS-9: a subscription\'s models read as plain names, without Claude Code\'s own ids in brackets or a second 1M', () => {
+  const view = { source: 'subscription', models: [{ id: 'opus', label: 'Opus: for complex tasks' }, { id: 'opus[1m]', label: 'Opus, for long sessions (1M window)', window1m: true }, { id: 'opusplan', label: 'Opus to plan, Sonnet to do the work' }] };
+  const texts = pickerOptions(view, '', 'Default').map(([, t]) => t);
+  assert.deepEqual(texts, ['Default', 'Opus: for complex tasks', 'Opus, for long sessions (1M window)', 'Opus to plan, Sonnet to do the work']);
+  const gw = pickerOptions({ source: 'endpoint', models: [{ id: 'relay-main-2', label: 'Relay Main 2', window1m: true }] }, '', 'Default');
+  assert.equal(gw[1][1], 'Relay Main 2 (relay-main-2) · 1M window', 'a gateway\'s list keeps the exact id it is asked by');
+});

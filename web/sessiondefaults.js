@@ -3,9 +3,10 @@
 // Bypass permissions switch. A choice is kept when it is made ("Saved"), with POST /api/settings, checked there. The
 // folders sessions may start in are under Settings → Security and sign-in; a session's title and the folder and size
 // of attached files are the product's own values (an old setting file that names them is still read).
-import { api, confirmSheet, fill, h, link, toast } from './lib.js';
+import { api, btn, confirmSheet, fill, h, link, toast } from './lib.js';
 import { registerSettingsPage } from './registry.js';
-import { fold, panel, savedMark } from './shell.js';
+import { panel, saveBar, savedMark } from './shell.js';
+import { voicePanel } from './voice.js';
 import { codingToolsPanel } from './codingtools.js';
 import { MODE } from './chat/words.js';
 import { ALL_DEFAULT_NOTE, ALL_MEANS, askOnce } from './allowall.js';
@@ -29,16 +30,25 @@ export const toolWords = (others) => ({
   dflt: others ? ['', 'The coding tool\'s own default'] : CLAUDE_DEFAULT,
   desc: `For sessions started from now on. A session started with its own options keeps them.${others ? ' The model is for Claude Code; another coding tool in the App takes the mode and the effort where it has them.' : ''}`,
 });
+export const CHAT_SETUP_LABEL = 'Change the set-up by saying it in a chat';
+export const CHAT_SETUP_HINT = 'Claude Code gets one small tool of Hoprig\'s: write in a chat how it should work, and its settings follow. Anything that costs money or lets more run asks you on a card first.';
 const SHORT_MODE = Object.fromEntries(Object.entries(MODE).map(([m, w]) => [m, w.chip]));
 
 /** The one line in the Settings list. */
 export function summary({ settings }) {
   const d = settings.sessionDefaults || {};
-  const parts = [d.permissionMode ? SHORT_MODE[d.permissionMode] || d.permissionMode : null, d.effort ? `effort ${d.effort}` : null, d.model ? `model ${d.model}` : null, d.lead ? 'split across models' : null].filter(Boolean);
+  const parts = [d.permissionMode ? SHORT_MODE[d.permissionMode] || d.permissionMode : null, d.effort ? `How hard it thinks: ${(EFFORT[d.effort] || d.effort).split(':')[0]}` : null, d.model ? `model ${d.model}` : null, d.lead ? 'Lead model' : null].filter(Boolean);
   return parts.length ? parts.join(' · ') : 'Each coding tool\'s own defaults';
 }
 
-function defaultsPanel(settings, cur, others = false) {
+/** The provider new sessions start on here, from the page's poll: undefined while that has not answered yet. */
+const ownRecommended = () => {
+  const own = store.all.find((x) => !x.machine);
+  return own ? own.recommended || null : undefined;
+};
+
+// `rec`: the provider new sessions start on (null: there is none; undefined: not known yet, the field waits for it).
+function defaultsPanel(settings, cur, others = false, rec = ownRecommended()) {
   const { dflt: DEFAULT, desc } = toolWords(others);
   const choices = settings.sessionChoices || { permissionModes: Object.keys(MODES), efforts: Object.keys(EFFORT) };
   const warn = h('p.banner.muted', BYPASS_MEANS);
@@ -50,7 +60,8 @@ function defaultsPanel(settings, cur, others = false) {
   const mark = savedMark();
   const keep = async () => {
     try {
-      await api('/api/settings', { sessionDefaults: { permissionMode: cur.permissionMode || null, effort: cur.effort || null, model: cur.model || null, lead: cur.lead === true, others: cur.lead === true ? cur.others || [] : [] } });
+      await api('/api/settings', { sessionDefaults: { permissionMode: cur.permissionMode || null, effort: cur.effort || null, model: cur.model || null, lead: cur.lead === true, others: cur.lead === true ? cur.others || [] : [], ...(cur.lead === true ? { helpers: cur.helpers || null } : {}) } });
+      // Lead off: no helpers key, the body of before; the block is saved whole, so a choice made earlier goes with it.
       mark.show('Saved: new sessions start this way');
     } catch (e) {
       toast(e, { kind: 'error' });
@@ -67,8 +78,9 @@ function defaultsPanel(settings, cur, others = false) {
       } },
       options.map(([v, t]) => h('option', { value: v, selected: v === cur[key] }, t))), hint ? h('span.hint', hint) : null);
   // The models of the provider new sessions start on here (src/defaultprovider.mjs), asked when this is drawn; a name
-  // saved earlier that its list leaves out stays, marked.
-  const here = store.all.find((x) => !x.machine) || {};
+  // saved earlier that its list leaves out stays, marked. Opened before the page's poll answered, it waits for the
+  // computer's answer instead of saying there is no provider (PROVIDERS-27).
+  const provider = rec || null;
   showWarn();
   showAll();
   // As root (settings.rootBypass): Bypass is not offered, and the line says why. A default that names it already is
@@ -82,12 +94,28 @@ function defaultsPanel(settings, cur, others = false) {
     allWarn,
     sel('effort', 'How hard it thinks', [DEFAULT, ...choices.efforts.map((e) => [e, EFFORT[e] || e])],
       'More thinking: better on hard problems, slower, uses more of your plan.'),
-    modelPicker({ provider: here.recommended || null, tool: 'claude', value: cur.model, key: 'model', emptyLabel: CLAUDE_DEFAULT[1], quiet: true, at: (p) => `~${p}`,
-      onchange: (v) => { cur.model = v || ''; keep(); }, hint: 'Which Claude model answers in Claude Code. A provider that names its own model keeps it.' }),
-    // For new App sessions and plans; a session's own choice wins.
-    fold('settings-new-sessions-more', 'More',
-      leadSwitch({ value: cur.lead === true, partMode: cur.permissionMode || null, modes: choices.permissionModes, provider: here.recommended || null, at: (p) => `~${p}`,
-        onchange: (on) => { cur.lead = on; keep(); }, others: cur.others || [], onothers: (l, changed) => { cur.others = l; if (changed) keep(); } })),
+    rec === undefined
+      ? h('div.fieldrow.model-picker', h('span.field-label', 'Model'), h('span.hint', 'Asking which provider new sessions start on…'))
+      : modelPicker({ provider, tool: 'claude', value: cur.model, key: 'model', emptyLabel: CLAUDE_DEFAULT[1], quiet: true, at: (p) => `~${p}`,
+        noProvider: 'No provider yet: add one on the Providers page.',
+        onchange: (v) => { cur.model = v || ''; keep(); }, hint: 'Which Claude model answers in Claude Code. A provider that names its own model keeps it.' }),
+    // For new App sessions and plans; a session's own choice wins. In sight on its own row, by the name the chat uses.
+    leadSwitch({ value: cur.lead === true, partMode: cur.permissionMode || null, modes: choices.permissionModes, provider, at: (p) => `~${p}`,
+      onchange: (on) => { cur.lead = on; keep(); }, others: cur.others || [], onothers: (l, changed) => { cur.others = l; if (changed) keep(); },
+      forNew: true, helpers: cur.helpers || null, onhelpers: (x) => { cur.helpers = x; keep(); } }),
+    // "Say how to work, in the chat" (src/chat/setupdoor.mjs): on when the setting is absent.
+    // Drawn as the product's switch row (shell.js toggle, leadswitch.js), words left, switch right.
+    h('label.switchrow', h('span.switchrow-text', h('span.switchrow-label', CHAT_SETUP_LABEL), h('span.hint', CHAT_SETUP_HINT)),
+      h('input.switch', { type: 'checkbox', role: 'switch', checked: settings.chatSetup !== false, 'data-key': 'chatSetup', 'aria-label': CHAT_SETUP_LABEL, onchange: async (e) => {
+        try {
+          await api('/api/settings', { chatSetup: e.target.checked });
+          settings.chatSetup = e.target.checked;
+          mark.show(e.target.checked ? 'Saved: a chat changes its set-up when you say it' : 'Saved: a chat changes its set-up only from its chips');
+        } catch (err) {
+          e.target.checked = !e.target.checked;
+          toast(err, { kind: 'error' });
+        }
+      } })),
     h('p.hint.saved-line', mark));
 }
 
@@ -121,19 +149,47 @@ export function bypassPanel(state, changed) {
       more: 'It lets you choose Bypass permissions as a session\'s mode. The Claude Code desktop app has this switch under Settings > Code.' }, { tag: 'p.hint' }));
 }
 
+/** The buttons above a session's message box, each sending its message with one tap. */
+function quickPanel(actions) {
+  const rows = actions.map((a) => ({ ...a }));
+  const list = h('div.qlist');
+  const paint = () =>
+    fill(list, rows.length ? rows.map((r, i) =>
+      h('div.qrow',
+        h('input.field.qlabel', { value: r.label, placeholder: 'Button text', maxlength: 24, 'aria-label': 'Button text', oninput: (e) => (r.label = e.target.value) }),
+        h('input.field.qtext', { value: r.text, placeholder: 'Message it sends', maxlength: 500, 'aria-label': 'Message it sends', oninput: (e) => (r.text = e.target.value) }),
+        btn('icon ghost', { icon: 'up', title: 'Move up', disabled: i === 0, onclick: () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; paint(); } }),
+        btn('icon ghost', { icon: 'trash', title: 'Remove', onclick: () => { rows.splice(i, 1); paint(); } })))
+      : h('p.muted', 'No quick messages.'));
+  paint();
+  return panel({ id: 'quick', icon: 'send', title: 'Quick messages', desc: 'Buttons above the message box that send a message with one tap, like "continue" or "/compact".' },
+    list,
+    h('div.savebar',
+      btn('secondary', { icon: 'plus', label: 'Add', onclick: () => { rows.push({ label: '', text: '' }); paint(); } }),
+      // Its own words: the other choices on this page are kept as they are made.
+      saveBar('Save quick messages', () => api('/api/settings', { server: { quickActions: rows.filter((r) => r.label.trim() || r.text.trim()) } }).then(() => store.refresh()))));
+}
+
 registerSettingsPage({
-  id: 'new-sessions', title: 'New sessions', icon: 'sparkle', order: 10,
+  id: 'new-sessions', title: 'New sessions', icon: 'sessions', order: 10,
   desc: 'How every new session starts, and which coding tools are offered.',
   summary,
   render: ({ settings }) => {
     // Drawn for Claude Code alone, then again in neutral words once another coding tool is known to be on (the
     // choices made meanwhile are kept in `cur`).
     const cur = { permissionMode: '', effort: '', model: '', ...(settings.sessionDefaults || {}) };
-    const slot = h('div', defaultsPanel(settings, cur));
+    let rec = ownRecommended();
+    let shown = settings;
+    const slot = h('div', defaultsPanel(shown, cur, false, rec));
     let others = false;
+    // The page opened first after a load: the poll has not answered, the computer's own state says the provider.
+    if (rec === undefined) {
+      api('~/api/state').then((st) => (st && 'recommended' in st ? st.recommended || null : ownRecommended() ?? null), () => ownRecommended() ?? null)
+        .then((r) => { rec = r; fill(slot, defaultsPanel(shown, cur, others, rec)); });
+    }
     api('/api/codetools').then((v) => {
       others = (v.tools || []).some((t) => t.id !== 'claude' && t.on);
-      if (others) fill(slot, defaultsPanel(settings, cur, true));
+      if (others) fill(slot, defaultsPanel(shown, cur, true, rec));
     }, () => {});
     // The switch changes the modes offered: the defaults are drawn again with the dashboard's new lists.
     const bypass = h('div');
@@ -141,10 +197,11 @@ registerSettingsPage({
       const s = await api('/api/settings').catch(() => null);
       if (!s) return;
       if ((s.sessionDefaults || {}).permissionMode !== 'bypassPermissions' && cur.permissionMode === 'bypassPermissions') cur.permissionMode = '';
-      fill(slot, defaultsPanel(s, cur, others));
+      shown = s;
+      fill(slot, defaultsPanel(s, cur, others, rec));
     };
     api('/api/settings/bypass').then((b) => fill(bypass, bypassPanel(b, again)), () => {}); // an older computer: no switch
-    return [slot, codingToolsPanel(), bypass,
+    return [slot, codingToolsPanel(), bypass, quickPanel((settings.server || {}).quickActions || []), voicePanel(),
       h('p.hint', 'Where sessions may start: ', h('a', { href: link('#/settings/security?show=folders') }, 'Security and sign-in → Folders Hoprig may open'), '.')];
   },
 });

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { insideRoots, resolveRoots } from '../server/folders.mjs';
 import { runAdmin as runAdminCmd } from './adminrun.mjs';
+import { OUTSIDE_FOLDERS, folderRefusal } from '../chat/deletes.mjs';
 import { gatedDispatch } from './door.mjs';
 import * as v from '../server/validate.mjs';
 import { withoutSecrets } from '../secretenv.mjs';
@@ -372,7 +373,7 @@ export function createOps(o) {
       if (typeof command !== 'string' || !command.trim() || command.length > 2000 || /[\0\r\n]/.test(command)) throw fail(400, 'one command line of at most 2000 characters');
       const r = roots();
       const d = cwd ? insideRoots(v.absPath(localPath(cwd)), r) : r[0];
-      if (!d) throw fail(400, 'the folder must be inside the allowed roots');
+      if (!d) throw fail(400, cwd ? folderRefusal(localPath(cwd)) : OUTSIDE_FOLDERS);
       const ms = Number.isInteger(timeoutMs) ? Math.max(1000, Math.min(600_000, timeoutMs)) : 60_000;
       return o.runShell(command, { cwd: d, timeoutMs: ms });
     },
@@ -391,7 +392,7 @@ export function createOps(o) {
       if (!Array.isArray(argv) || argv[0] !== 'sudo') throw fail(400, 'an administrator run needs a sudo argv from the wall\'s reader');
       const r = roots();
       const d = cwd ? insideRoots(v.absPath(localPath(cwd)), r) : r[0];
-      if (!d) throw fail(400, 'the folder must be inside the allowed roots');
+      if (!d) throw fail(400, cwd ? folderRefusal(localPath(cwd)) : OUTSIDE_FOLDERS);
       return (o.runAdmin || runAdminCmd)({ argv, password, cwd: d });
     },
 

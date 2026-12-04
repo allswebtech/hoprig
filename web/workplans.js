@@ -4,7 +4,6 @@
 // and milestones week by week, with what waits for what said plainly. A plan is made by hand here, changed, marked
 // done or dropped; a task is put into a plan and taken out. "Plan with AI" and its proposals are workpropose.js.
 import { drawRows, partRows } from './chat/parts.js';
-import { goalSheet } from './mission.js';
 import { icon } from './icons.js';
 import { add, api, btn, fill, h, openSheet, toast } from './lib.js';
 import { mdView } from './mdtext.js';
@@ -72,7 +71,6 @@ function viewList(content, { data, reload }) {
     const head = h('div.wk-plans-head',
       h('p.hint.wk-plans-intro', 'A plan is a goal with milestones and the tasks that reach it. Its tasks are ordinary tasks of your list.'),
       h('div.wk-plans-actions',
-        btn('secondary', { icon: 'sparkle', label: 'Give Tia a goal', onclick: () => goalSheet(data.projects || []).then((r) => r && reload()) }),
         btn('secondary', { icon: 'plus', label: 'New plan', onclick: () => planSheet(null, data).then((p) => p && (location.hash = `#/work/plans/${enc(p.id)}`)) })));
     const waiting = proposalSections(data.proposals || []);
     const row = (p) => h('a.row.wk-plan-row', { href: `#/work/plans/${enc(p.id)}` },
@@ -90,8 +88,10 @@ function viewList(content, { data, reload }) {
     const done = r.plans.filter((p) => p.status === 'done');
     const dropped = r.plans.filter((p) => p.status === 'dropped');
     const broken = r.unreadable.length ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', `${plural(r.unreadable.length, 'file')} in the plans folder ${r.unreadable.length === 1 ? 'is' : 'are'} not read as a plan: ${r.unreadable.map((u) => `${u.name} (${u.why})`).join('; ')}.`)) : null;
-    const empty = !r.plans.length ? h('div.card.wk-start', emptyState('stack', 'No plans yet. Write a goal and let a session research it and propose milestones and dated tasks, or make a plan yourself.',
-      data.planWithAi ? btn('primary', { icon: 'sparkle', label: 'Plan with AI', onclick: () => planWithAiSheet(data) }) : null)) : null;
+    // Plan with AI is the page's one main button, at the top (work.js); here it is only named, not offered again.
+    const empty = !r.plans.length ? h('div.card.wk-start', emptyState('stack', data.planWithAi
+      ? 'No plans yet. Press Plan with AI at the top: a session researches your goal and proposes milestones and dated tasks. Or make a plan yourself with New plan.'
+      : 'No plans yet. Make one with New plan: a goal, its milestones and the tasks that reach it.')) : null;
     fill(content, head, waiting, broken, empty,
       active.length ? h('section.wk-section', groupHead('Active', active.length), h('div.rows', active.map(row))) : null,
       done.length ? fold('work-plans-done', `Done (${done.length})`, h('div.rows', done.map(row))) : null,
@@ -240,32 +240,47 @@ function milestoneEditor(list) {
 }
 
 /** Make a plan by hand (`p` null) or change one. Resolves the plan, or null. */
-function planSheet(p, data) {
+export function planSheet(p, data) {
   return openSheet({ title: p ? 'Change the plan' : 'New plan', tall: true }, (close) => {
     const err = h('p.form-error', { role: 'alert' });
     const title = h('input.field', { value: p ? p.title : '', maxlength: 200, autofocus: true, placeholder: 'What the plan reaches, in a few words' });
     const goal = goalField({ value: p ? p.goal : '', maxlength: 300, placeholder: 'The goal in one sentence: how you know it is reached' });
     const projects = checks([...new Set([...(data.projects || []), ...(p ? p.projects : [])])], p ? p.projects : [], 'Projects');
     const ms = milestoneEditor(p ? p.milestones : []);
+    // What is missing is said at once, each under its own field (the server checks the same again: src/work/plans.mjs).
+    const titleErr = h('span.form-error', { role: 'alert' });
+    const goalErr = h('span.form-error', { role: 'alert' });
+    const go = h('button.btn.primary', { type: 'submit' }, p ? 'Save changes' : 'Make the plan');
+    let busy = false; // a double press (a double tap on a phone) makes one plan
     const submit = async (e) => {
       e.preventDefault();
+      if (busy) return;
       err.textContent = '';
+      const t = title.value.trim().length;
+      const g = goal.value.trim().length;
+      titleErr.textContent = t < 3 || t > 200 ? 'Write what the plan reaches: 3 to 200 characters.' : '';
+      goalErr.textContent = !g || g > 300 ? 'Write the goal in one sentence, at most 300 characters.' : '';
+      if (titleErr.textContent || goalErr.textContent) return;
       const body = { title: title.value, goal: goal.value, projects: checked(projects), milestones: ms.value() };
+      busy = true;
+      go.disabled = true;
       try {
         const r = p ? await api(`/api/work/plans/${enc(p.id)}`, { seen: p.hash, ...body }) : await api('/api/work/plans', body);
         toast(p ? 'Plan changed' : 'Plan made');
         close(r.plan);
       } catch (x) {
-        err.textContent = x.message;
+        err.textContent = `${x.message.charAt(0).toUpperCase()}${x.message.slice(1)}${/[.!?]$/.test(x.message) ? '' : '.'}`;
+        busy = false;
+        go.disabled = false;
       }
     };
     return h('form.wk-form', { onsubmit: submit },
-      h('label.fieldrow', h('span.field-label', 'Plan'), title),
-      h('label.fieldrow', h('span.field-label', 'Goal'), goal),
+      h('label.fieldrow', h('span.field-label', 'Plan'), title, titleErr),
+      h('label.fieldrow', h('span.field-label', 'Goal'), goal, goalErr),
       h('div.fieldrow', h('span.field-label', 'Projects it is about'), projects),
       h('div.fieldrow', h('span.field-label', 'Milestones'), ms.el),
       err,
-      h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(null) }, 'Cancel'), h('button.btn.primary', { type: 'submit' }, p ? 'Save changes' : 'Make the plan')));
+      h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(null) }, 'Cancel'), go));
   });
 }
 

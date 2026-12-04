@@ -22,7 +22,8 @@ import { listRuns } from '../runs.mjs';
 import { handsOffOffered, hoprigVersion, projectEntry, sessionEntry, switchState } from '../handsoff.mjs';
 import { heldCard, noticeOnScreen } from '../askcard.mjs';
 import { sessionHasHold } from './handsoff.mjs';
-import { noteMove } from '../movelog.mjs';
+import { noteMove, recentMoves } from '../movelog.mjs';
+import { limitedProfiles } from '../autoswitch.mjs';
 import { codexScreenQuestion } from '../codetools/codex.mjs';
 import { codexHas } from '../codetools/stores.mjs';
 import { hasConversation, isSessionId, sessionsIn } from '../sessions.mjs';
@@ -49,6 +50,9 @@ import { safeSessionName, uniqueName } from './validate.mjs';
  * Claude Code options chosen for this one session (New session → Options: permission mode, effort); they come after
  * the defaults the launcher adds, so they win, and they move with the session like any other flag.
  */
+
+// The terminals the preview names for its programs (src/preview/runner.mjs launch, apk.mjs: -2, -3 when one was taken).
+const PREVIEW_TERM = /^(?:preview|apk)-[0-9a-f]{6}(?:-\d+)?$/;
 export const promptArgs = (prompt) => (prompt ? ['--', String(prompt)] : []);
 
 export function launchArgv(launcher, { tool = 'claude', profile, mode = 'new', sessionId = null, carryArgs = [], prompt = null, flags = [], fresh = false }) {
@@ -209,6 +213,7 @@ export class Deck {
     // The conversation's own queue (handoff.mjs claim, move): one start, take-over or move at a time.
     this.serial = queue();
     this.movedFrom = new Map(); // terminal id → the run record it was last moved away from: a move of that record is late
+    this.movedBy = new Map(); // session name → { by: 'tia' | 'auto', to, at }: who moved it last (a hand move clears it)
     this.handed = new Map(); // run id a move chose for its new record → when (#handOver): its switch entry waits for it
     this.forwards = new Map(); // old run id → { to, at }: a move was made while the old record was still there (#handOver)
     // Terminal ids of Health's line-ready sessions (src/machines/healthline.mjs): a line stands typed there for the
@@ -372,12 +377,26 @@ export class Deck {
     }
     await readTitles([...files.values()]);
     const profiles = new Map(this.profiles().map((p) => [p.name, p]));
+    // A move leaves the old provider's limit line on the screen until the session writes more (TIAACTS-11). A line seen
+    // only on the screen of a session moved to the provider it is on now, with no turn ended there since the move and
+    // that provider not marked at its limit since, is that old line: no limit (as src/operator/sources.mjs reads it).
+    const moves = recentMoves(this.now());
+    const limited = limitedProfiles(this.now());
+    const oldLimitLine = (name, run) => {
+      const m = moves.filter((x) => x.session === name).sort((x, y) => y.at - x.at)[0];
+      // A restart in place (from = to) leaves no other provider's line: only a move to another provider does.
+      if (!m || run.limit || m.to !== run.profile || m.from === m.to) return false;
+      const since = [run.stopAt, run.failure && run.failure.at, limited[run.profile] && limited[run.profile].at].map(Number).filter(Number.isFinite);
+      return !since.some((at) => at >= m.at);
+    };
     const groups = new Map();
     for (const t of terms) groups.set(t.session, [...(groups.get(t.session) || []), t]);
     const out = [];
     for (const [name, ts] of groups) {
       const t = pick(ts, byId);
       const run = byId.get(t.id) || null;
+      // A preview's own terminal (its program, or an APK build) is shown under its chat, not as a session (PREVIEW-9).
+      if (!run && PREVIEW_TERM.test(name)) continue;
       const cwd = run ? run.cwd : t.cwd;
       const card = {
         name,
@@ -412,6 +431,9 @@ export class Deck {
       // Its extra folders, by map name (launch.mjs: a need, --with, "Also open"), for its card and page.
       if (run && Array.isArray(run.extras) && run.extras.length) card.extras = run.extras.filter((x) => typeof x === 'string').slice(0, 10);
       if (isOwnFolder(cwd)) card.own = true; // Tia's working folder: shown on Home, not as a folder of the owner's
+      // Who moved it to the provider it is on (TIAACTS-8): Tia or Auto mode, until the next move. A move by hand says nothing.
+      const mover = run && this.movedBy.get(name);
+      if (mover && mover.to === run.profile) card.movedBy = { by: mover.by, at: mover.at };
       if (run) {
         const p = profiles.get(run.profile);
         Object.assign(card, {
@@ -448,6 +470,7 @@ export class Deck {
         try {
           screen = await this.backend.capture(t.id, 40);
           card.limit = detectLimit(screen);
+          if (card.limit && oldLimitLine(name, run)) card.limit = null;
         } catch {
           /* the terminal went away between list and capture */
         }
@@ -516,7 +539,7 @@ export class Deck {
       out.push(card);
     }
     for (const [k, file] of this.stopped) if (!groups.has(k)) dropLaunch(file); // it holds a first message: it goes with its terminal
-    for (const m of [this.idle, this.shown, this.refused, this.stopped]) for (const k of m.keys()) if (!groups.has(k)) m.delete(k);
+    for (const m of [this.idle, this.shown, this.refused, this.stopped, this.movedBy]) for (const k of m.keys()) if (!groups.has(k)) m.delete(k);
     for (const k of this.movedFrom.keys()) if (!terms.some((t) => t.id === k)) this.movedFrom.delete(k);
     return out.sort((a, b) => (b.statusAt || b.activity || 0) - (a.statusAt || a.activity || 0));
   }
@@ -670,9 +693,11 @@ export class Deck {
   }
 
   /** A plain shell, no Claude. */
-  async shell(dir) {
+  // `size`: { cols, rows } of the terminal that shows it (the editor's panel): the first prompt is drawn at that width,
+  // not at the backend's 80 columns and wrapped again by a narrower page (LBL-6). Absent: the backend's default.
+  async shell(dir, size = null) {
     assertFolder(dir);
-    const { name } = await this.backend.create({ name: await this.#newName('shell'), dir });
+    const { name } = await this.backend.create({ name: await this.#newName('shell'), dir, ...(size ? { cols: size.cols, rows: size.rows } : {}) });
     return name;
   }
 
@@ -791,7 +816,8 @@ export class Deck {
    * launcher with --resume (in a fresh shell, except on Windows, where the pty backend starts it directly). Claude writes its transcript as it goes, so at most the turn in
    * flight is lost.
    */
-  async move(term, run, profileName, { profile = null } = {}) {
+  // `by`: 'tia' for a move of the Operator's own (a rule, a decision), 'auto' for Auto mode's; null for a move by hand.
+  async move(term, run, profileName, { profile = null, by = null } = {}) {
     const target = profile || readProfile(profileName);
     if (!target) throw Object.assign(new Error('unknown provider'), { status: 400 });
     const tool = run.tool || 'claude';
@@ -822,6 +848,8 @@ export class Deck {
         if (note && note.mark === mark) note.launch = launch;
         // Every move, whoever asked for it: the Operator's limit rule never moves a session back within the hour.
         noteMove({ session: term.session, from: run.profile || null, to: target.name });
+        if (by === 'tia' || by === 'auto') this.movedBy.set(term.session, { by, to: target.name, at: Date.now() });
+        else this.movedBy.delete(term.session);
       } catch (e) {
         if (over) over.undo();
         if (this.launchOf(run.sessionId, tool)?.mark === mark) this.launchOf(run.sessionId, tool, { drop: true });

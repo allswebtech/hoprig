@@ -8,7 +8,7 @@ import { SHELL_STANDINS } from '../seal.mjs';
 const box = sandbox('lead');
 test.after(() => box.cleanup());
 const { chatArgs } = await import('../../src/chat/engines/claude-lines.mjs');
-const { LEAD_ONLY_CLAUDE, leadArgs, leadPlan } = await import('../../src/models/lead.mjs');
+const { LEAD_ONLY_CLAUDE, leadArgs, leadPlan, withOthers } = await import('../../src/models/lead.mjs');
 const { forgetModels, modelsFor } = await import('../../src/models/catalog.mjs');
 
 const sub = { name: 'team', kind: 'subscription', env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-test-abcdefghij' } };
@@ -37,7 +37,7 @@ test('Lead on, a subscription: sonnet runs, opus codes, fable thinks, given as C
   assert.deepEqual(Object.entries(agents).map(([n, x]) => [n, x.model, x.effort]), [['hoprig-runner', 'sonnet', 'low'], ['hoprig-coder', 'opus', 'medium'], ['hoprig-thinker', 'fable', 'high']]);
   assert.match(a[a.indexOf('--append-system-prompt') + 1], /You lead this task/);
   assert.deepEqual(a.slice(-2), ['--session-id', 'S1'], 'the conversation still comes last');
-  assert.equal(plan.line, 'Strong, running and recording: sonnet\nStrongest, writing and reviewing code: opus\nTop, hard thinking: fable');
+  assert.equal(plan.line, 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Fable, high effort');
 });
 
 test('Lead on a gateway: only its own models, never another provider\'s; nothing asked to decide', async () => {
@@ -49,8 +49,8 @@ test('Lead on a gateway: only its own models, never another provider\'s; nothing
   const plan = leadPlan(relay);
   assert.equal(plan.can, true);
   assert.deepEqual([plan.tiers.fast, plan.tiers.strong, plan.tiers.strongest], ['relay-sonnet-2', 'relay-sonnet-2', 'relay-opus-3']);
-  assert.match(plan.line, /^Strong, running and recording: relay-sonnet-2$/m);
-  assert.match(plan.line, /^Fable is not served here: hard thinking runs on relay-opus-3 at high$/m);
+  assert.match(plan.line, /^Running and recording: relay-sonnet-2, low effort$/m);
+  assert.match(plan.line, /^Hard thinking: relay-opus-3, high effort \(Fable is not served here\)$/m);
   const all = JSON.stringify(leadArgs(plan));
   assert.ok(!all.includes('sk-relay') && !all.includes('127.0.0.1'), 'no key or address in what the model is given');
   assert.ok(!/haiku|"opus"|"sonnet"/.test(all), 'no model of another provider');
@@ -90,4 +90,29 @@ test('a chat with Lead on starts Claude Code with its helpers; off, and an old r
   const r = await off.c.setSettings({ lead: true });
   assert.equal(off.c.lead, true);
   assert.equal(typeof r.restart, 'boolean');
+});
+
+test('CHATREST-8: reading a part runs without an OK (its own read-only tool, allowed at the start); handing one still asks', async () => {
+  const { PART_CATALOG, partClient } = await import('../../src/models/partmcp.mjs');
+  const plan = { can: true, agents: {}, words: 'w' };
+  const args = leadArgs(withOthers(plan, ['planb'], '/x/parts.json'));
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools'), args.indexOf('--allowedTools') + 2), ['--allowedTools', 'mcp__hoprig-parts__part_result']);
+  assert.ok(!args.some((a) => /hand_part/.test(a) && a.startsWith('mcp__')), 'a start is never allowed ahead');
+  assert.ok(!leadArgs(plan).includes('--allowedTools'), 'without other providers nothing is allowed');
+  const tools = JSON.parse(PART_CATALOG.toolsJson);
+  assert.deepEqual(tools.map((t) => t.name), ['hand_part', 'part_result']);
+  assert.equal(tools[1].annotations.readOnlyHint, true);
+  assert.ok(!JSON.stringify(tools[0].inputSchema).includes('"result"'), 'hand_part only starts a part');
+  assert.ok(PART_CATALOG.has('part_result') && PART_CATALOG.has('hand_part'));
+  assert.match(withOthers(plan, ['planb'], '/x/parts.json').words, /part_result/);
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const tokenFile = path.join(box.root, 'p.token');
+  fs.writeFileSync(tokenFile, 'hpt_x\n');
+  const sent = [];
+  const fetchImpl = async (u, o) => (sent.push(JSON.parse(o.body)), { status: 200, json: async () => ({ text: 'ok' }) });
+  const c = partClient({ HOPRIG_DASHBOARD_URL: 'http://127.0.0.1:1', HOPRIG_PART_TOKEN_FILE: tokenFile }, fetchImpl);
+  await c.call('part_result', { part: 'p_1' });
+  await c.call('hand_part', { provider: 'planb', kind: 'runner', brief: 'b', action: 'result' });
+  assert.deepEqual(sent.map((b) => b.action), ['result', 'start'], 'the door is told by the tool, never by what the model puts in');
 });

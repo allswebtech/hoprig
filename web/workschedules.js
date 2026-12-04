@@ -5,7 +5,7 @@
 import { icon } from './icons.js';
 import { api, fill, h } from './lib.js';
 import { errorBox } from './shell.js';
-import { nextRunText, pausedBanner, queuePart, scheduleForm, schedulesPart } from './automation.js';
+import { PAUSED_RUN, nextRunText, pausedBanner, queuePart, scheduleForm, schedulesPart } from './automation.js';
 import { dayName, whenText } from './workitems.js';
 
 const cap = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
@@ -14,14 +14,16 @@ const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.
 /**
  * One repeating task (or a task with a run time) as a row of the list: when next in words, as the Tasks rows say it
  * ("Due tomorrow", "2 days overdue"), the computer it runs on (and when that one is not connected now), the days it
- * missed by name. `open(id)`: the task's own sheet. `computers`: /api/work/computers.
+ * missed by name. `open(id)`: the task's own sheet. `computers`: /api/work/computers. `paused`: this computer's
+ * automations are paused (its run time then says so).
  */
-export function repeatRow(x, timeZone, { open = null, computers = [], thisYear = null } = {}) {
+export function repeatRow(x, timeZone, { open = null, computers = [], thisYear = null, paused = false } = {}) {
   const c = x.computer ? computers.find((k) => k.id === x.computer) : null;
   const label = x.computerLabel || (c && c.label) || 'a computer not linked now';
   const where = x.computer ? (x.here ? 'on this computer' : `on ${label}`) : null;
   const due = x.date ? whenText({ date: x.date, days: x.days, status: 'open', approx: false }, thisYear) : null;
-  const next = x.here && x.next ? `Next run ${nextRunText(x.next, Date.now(), timeZone)}`
+  // `paused`: all automations of this computer are paused, so its run time does not start the task.
+  const next = x.here && x.next && paused ? PAUSED_RUN : x.here && x.next ? `Next run ${nextRunText(x.next, Date.now(), timeZone)}`
     : x.at ? `${x.daily ? 'Every day' : due} at ${x.at} on ${label}'s clock`
       : due || 'No date';
   const away = x.computer && !x.here && c && c.reachable === false ? `${label} is not connected now: at its time this does not run anywhere` : null;
@@ -53,7 +55,7 @@ export function paintSchedules(slot, { open = null } = {}) {
       return;
     }
     const thisYear = Number(String(rows.today || '').slice(0, 4)) || null;
-    const repeats = rows.rows.filter((x) => x.kind === 'repeat').map((x) => repeatRow(x, rows.timeZone, { open, computers: comps.computers || [], thisYear }));
+    const repeats = rows.rows.filter((x) => x.kind === 'repeat').map((x) => repeatRow(x, rows.timeZone, { open, computers: comps.computers || [], thisYear, paused: !!st.settings.paused }));
     fill(slot,
       pausedBanner(st, reload),
       schedulesPart(st, { reload, addSchedule: add, rows: repeats, computers: comps.computers || [] }),

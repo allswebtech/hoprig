@@ -28,3 +28,11 @@ test('a list without watches is what it was', () => {
   const l = attention(board([{ name: 'a', state: 'ended', statusAt: new Date(999_000).toISOString() }]), { now: 1_000_000 });
   assert.equal(l.items.length, 1);
 });
+
+test('CHATS-20: the row of a watch on a chat opens the chat page', () => {
+  const watches = new WatchStore({ file: null, now: () => 1_000_000, notify: () => {} });
+  watches.add({ on: 'chat', target: 'chat:62a73e62-af18-49dd-9dae-0185aaaaaaaa', when: 'ends', tell: 'row' });
+  const l = attention(board([{ name: 'chat:62a73e62-af18-49dd-9dae-0185aaaaaaaa', chatId: '62a73e62-af18-49dd-9dae-0185aaaaaaaa', state: 'ended' }]), { now: 1_000_000, watches });
+  const row = l.items.find((i) => i.subject.startsWith('Watch:'));
+  assert.equal(row.acts[0].href, '#/chat/62a73e62-af18-49dd-9dae-0185aaaaaaaa');
+});

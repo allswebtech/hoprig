@@ -10,7 +10,7 @@ import { claudeVersionQuick } from '../../claudecode.mjs';
 import { chatHooks, leadHook, modelArgs } from '../../launch.mjs';
 import { loadConfig } from '../../config.mjs';
 import { handsOffOffered } from '../../handsoff.mjs';
-import { leadArgs } from '../../models/lead.mjs';
+import { startArgs } from '../../models/lead.mjs';
 import { hookSettingsDir } from '../../paths.mjs';
 import { readProfile } from '../../profiles.mjs';
 import { mapEnv, mapSettings, sessionMap } from '../../providers/sessionmap.mjs';
@@ -107,7 +107,7 @@ class ClaudeSession {
     // step may go a little past it. A function is asked at this start, so each new process gets what is left now.
     const usd = typeof o.maxBudgetUsd === 'function' ? o.maxBudgetUsd() : o.maxBudgetUsd;
     const budget = Number.isFinite(usd) && usd > 0 ? ['--max-budget-usd', String(usd)] : [];
-    const args = [...chatArgs({ sessionId: o.sessionId, resume: o.resume, fork: o.fork || null, permissionMode: o.mode, effort: o.effort, model, settings, allowBypass: o.allowBypass !== false, lead: leadArgs(o.lead), noWorkflow: !o.ultracode }), ...budget];
+    const args = [...chatArgs({ sessionId: o.sessionId, resume: o.resume, fork: o.fork || null, permissionMode: o.mode, effort: o.effort, model, settings, allowBypass: o.allowBypass !== false, lead: startArgs(o.lead, o.more), noWorkflow: !o.ultracode }), ...budget];
     this.noWorkflow = !o.ultracode; // the process has no Workflow tool: switching the chip on needs a new start (controls.mjs)
     const plan = o.command ? { command: o.command.command, args: [...o.command.args, ...args], options: {} } : claudeCommand(args, env);
     const child = (o.spawnImpl || spawn)(plan.command, plan.args, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...plan.options });

@@ -81,6 +81,9 @@ export const net = (io) => parseNetDev(io.readFile('/proc/net/dev'));
 /** A unit name as systemd writes it (escaped names keep their "\x2d"); never one that looks like an option. */
 export const UNIT_RE = /^(?!-)[A-Za-z0-9@._:\\-]{1,200}\.service$/;
 
+/** A unit name as a person reads it: systemd's escapes written out ("app-snap\x2duserd.service" → "app-snap-userd.service"). */
+export const unitLabel = (name) => name.replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+
 /** `systemctl list-units --type=service --all --plain --no-legend` → [{ name, load, active, sub, description }]. */
 export function parseUnits(text) {
   const out = [];
@@ -135,7 +138,7 @@ export const services = {
   isSsh: (name) => SSH_UNITS.has(name),
   cutsOff,
   own: ownUnits,
-  /** { available, note, services: [{ name, description, active, sub, enabled }] }. Unit files that are not loaded show as stopped. */
+  /** { available, note, services: [{ name, label, description, active, sub, enabled }] }: `label` the name to show. Unit files that are not loaded show as stopped. */
   async list(io, scope) {
     const u = scope === 'user' ? ['--user'] : [];
     const [units, files] = await Promise.all([
@@ -149,12 +152,12 @@ export const services = {
     for (const x of parseUnits(units.stdout)) {
       if (x.load === 'not-found' || seen.has(x.name)) continue; // a name something refers to, with no unit behind it
       seen.add(x.name);
-      list.push({ name: x.name, description: x.description, active: x.active, sub: x.sub, enabled: state.get(x.name) || null });
+      list.push({ name: x.name, label: unitLabel(x.name), description: x.description, active: x.active, sub: x.sub, enabled: state.get(x.name) || null });
     }
     for (const [name, en] of state) {
       // A template ("x@.service") is not a service by itself; its instances show when they run.
       if (seen.has(name) || name.includes('@.') || en === 'masked' || en === 'alias') continue;
-      list.push({ name, description: '', active: 'inactive', sub: 'dead', enabled: en });
+      list.push({ name, label: unitLabel(name), description: '', active: 'inactive', sub: 'dead', enabled: en });
     }
     return { available: true, note: null, services: list.sort((a, b) => a.name.localeCompare(b.name)) };
   },

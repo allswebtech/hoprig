@@ -61,3 +61,22 @@ test('an agent has its report or what it does now, no file', async () => {
   assert.equal((await taskOutput({ taskId: 'a', type: 'agent', status: 'completed', summary: 'It found three files.' })).text, 'It found three files.');
   assert.equal((await taskOutput({ taskId: 'a', type: 'agent', status: 'running', now: 'Reading a.js' })).text, 'Reading a.js');
 });
+
+test('CHATREST-3: a running shell names its output file in its first result, so its lines show while it runs', async () => {
+  const file = path.join(tasksDir, 'bq1.output');
+  fs.writeFileSync(file, 'dev server line 1\ndev server line 2\n');
+  const said = `Command running in background with ID: bq1. Output is being written to: ${file}. You will be notified when it completes. To check interim output, use Read on that file path.`;
+  const ev = parseLines([
+    { type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'serve', run_in_background: true } }] } },
+    { type: 'system', subtype: 'task_started', task_id: 'bq1', tool_use_id: 'tu1', task_type: 'local_bash', description: 'dev server' },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: said }] }, tool_use_result: { stdout: '', stderr: '', backgroundTaskId: 'bq1' } },
+  ]);
+  const t = new TaskTable();
+  for (const e of ev) if (e.kind === 'task') t.apply(e);
+  assert.equal(t.get('bq1').outputFile, file);
+  const r = await taskOutput(t.get('bq1'));
+  assert.deepEqual([r.text, r.running], ['dev server line 1\ndev server line 2', true]);
+  // Another task's id, or a sentence naming a file of another task: no path is taken.
+  const other = parseLines([{ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu2', content: said }] }, tool_use_result: { backgroundTaskId: 'bq2' } }]);
+  assert.ok(!other.some((e) => e.kind === 'task' && e.outputFile));
+});

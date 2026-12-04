@@ -20,6 +20,7 @@
 // (test/preview/proxyfeature.test.mjs pins it).
 import { bearerOf } from '../machines/tokens.mjs';
 import { isHttps, loopbackPeer, requestHost } from '../server/security.mjs';
+import { store } from './store.mjs';
 import { PreviewProxy } from './proxy.mjs';
 import { notRunningPage, pageHeaders } from './pages.mjs';
 
@@ -34,7 +35,8 @@ const pageLoad = (req) => {
 
 export function previewProxyFeature(ctx, opts = {}) {
   // status(id): how a preview stands (adapter.mjs proxyStatus): the proxy shows its waiting page while it starts
-  const proxy = opts.proxy || new PreviewProxy(opts.status ? { status: opts.status } : {});
+  // Each local preview's port is kept in the state folder (store.mjs), so it is the same after a restart when free.
+  const proxy = opts.proxy || new PreviewProxy({ ...(opts.status ? { status: opts.status } : {}), keep: { get: (id) => store.localPort(id), set: (id, port) => store.setLocalPort(id, port) } });
   const cfg = () => (ctx.config ? ctx.config() : {});
   const configuredPort = () => {
     if (Number.isInteger(opts.port)) return opts.port;

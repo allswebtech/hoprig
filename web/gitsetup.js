@@ -30,8 +30,10 @@ export function gitRows(g) {
   const brainText = !b.exists ? 'No AI brain yet: Create what is missing makes it'
     // Not in git, with a name and e-mail set: Keep on GitHub puts it in git too, so it reads as not on a server yet.
     // Without them: what puts it there is said as it is (set-up has run already and does not come back to it).
-    : !b.git && !(g.identity && g.identity.set) ? 'The AI brain is not in git yet: once your name and e-mail are set, Keep on GitHub puts it there (in a new private GitHub repository)'
-      : !b.remote ? (signedIn ? 'Not on a git server yet' : 'Not on a git server yet: sign in to GitHub first')
+    // Not in git without a name and e-mail: saving them puts it there by itself (the identity route makes its first save).
+    : !b.git && !(g.identity && g.identity.set) ? 'The AI brain is not in git yet: it goes there by itself once your name and e-mail are set'
+      : !b.git && !signedIn ? 'The AI brain is not in git yet: Put it in git gives it its history here, no git server needed'
+        : !b.remote ? (signedIn ? 'Not on a git server yet' : 'Not on a git server yet: sign in to GitHub first, or give the address of your own git server')
         // A set-up gap is said before the daily state: that would hide it.
         : !b.upstream ? 'Your AI brain here is not linked to its copy on your git server yet'
           : daily.text;
@@ -52,9 +54,10 @@ export const gitDone = (g) => !!g && !!(g.identity && g.identity.set) && !!(g.gh
 /**
  * The one button of a row (`r` of gitRows, `g` the route's answer), or null: { kind, label }. The panel draws it and a
  * test reads it, so a row that is not fine and has no button is seen. kind: 'identity', 'signin', 'keep' (into a new
- * GitHub repository), 'save' (the save sheet: link, save, get), 'create' (Create what is missing, as on Settings →
- * Workspace), 'workspace' (the Workspace page), 'install' (Set up this computer, on the Setup tab: no button there, its
- * own button is on the same page; Get started's step goes there).
+ * GitHub repository), 'history' (Put it in git: its first save here), 'server' (the address of any git server), 'save'
+ * (the save sheet: link, save, get), 'create' (Create what is missing, as on Settings → Workspace), 'workspace' (the
+ * Workspace page), 'install' (Set up this computer, on the Setup tab: no button there, its own button is on the same
+ * page; Get started's step goes there).
  */
 export function rowAction(r, g) {
   const b = g.brain || {};
@@ -66,6 +69,9 @@ export function rowAction(r, g) {
   if (!b.exists) return { kind: 'create', label: 'Create what is missing' };
   // Not in git yet: the same press puts it there first (gitstep.mjs startNew), once a commit can carry his name.
   if (g.gh && g.gh.signedIn && !b.remote && (b.git !== false || (g.identity && g.identity.set))) return { kind: 'keep', label: 'Keep on GitHub' };
+  // Without GitHub: its history here first, then the address of any git server (GitLab, your own SSH server).
+  if (b.git === false && g.identity && g.identity.set) return { kind: 'history', label: 'Put it in git' };
+  if (!b.remote && b.git !== false) return { kind: 'server', label: 'Give its address' };
   if (b.remote && !b.upstream) return { kind: 'save', label: 'Link it' };
   if (r.daily === 'save' || r.daily === 'get') return { kind: 'save', label: r.daily === 'get' ? 'Get them' : 'Save them' };
   if (r.daily === 'both') return { kind: 'workspace', label: 'Open Workspace' };
@@ -74,28 +80,34 @@ export function rowAction(r, g) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** What the identity route's answer says of the brain's first save (`r.brain`), for the toast: '' when nothing. */
+export const savedWords = (r) => (!r || !r.brain ? 'Saved' : r.brain.done ? 'Saved. The AI brain is in git now, with its first save.' : `Saved. The AI brain is not in git yet: ${String(r.brain.why || '').replace(/[.\s]+$/, '')}.`);
+
 /** The name and e-mail on what he saves: a small form. Resolves true when saved. */
 export function identitySheet(g) {
   return openSheet({ title: 'Your name and e-mail on what you save', subtitle: 'git puts them on every change you save in a project or the AI brain, so you can see who saved it.' }, (close) => {
     const name = h('input.field', { value: (g.identity && g.identity.name) || '', autofocus: true, autocomplete: 'name', 'aria-label': 'Name' });
     const email = h('input.field', { type: 'email', value: (g.identity && g.identity.email) || '', autocomplete: 'email', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'E-mail' });
-    const err = h('p.form-error', { role: 'alert' });
+    // One red line under each field, said by the server and cleared on every press; one under the form for the rest.
+    const errs = { name: h('p.form-error', { role: 'alert' }), email: h('p.form-error', { role: 'alert' }), form: h('p.form-error', { role: 'alert' }) };
     return h('form', {
+      novalidate: true, // the browser's own bubble would stop the press and leave an old line standing: the server says it
       onsubmit: async (e) => {
         e.preventDefault();
+        for (const x of Object.values(errs)) x.textContent = '';
         try {
-          await api('/api/workspace/git/identity', { name: name.value, email: email.value });
-          toast('Saved');
+          toast(savedWords(await api('/api/workspace/git/identity', { name: name.value, email: email.value })), { ms: 6000 });
           close(true);
         } catch (x) {
-          err.textContent = x.message;
+          const text = x.message.replace(/[.\s]*$/, '.');
+          (errs[x.data && x.data.field] || errs.form).textContent = text;
         }
       },
     },
-    h('label.fieldrow', h('span.field-label', 'Name'), name),
-    h('label.fieldrow', h('span.field-label', 'E-mail'), email,
+    h('label.fieldrow', h('span.field-label', 'Name'), name, errs.name),
+    h('label.fieldrow', h('span.field-label', 'E-mail'), email, errs.email,
       h('span.hint', 'GitHub shows it on what you save. GitHub\'s no-reply address (in GitHub\'s e-mail settings) keeps yours private.')),
-    err,
+    errs.form,
     h('div.sheet-actions',
       h('button.btn.secondary', { type: 'button', onclick: () => close(false) }, 'Cancel'),
       h('button.btn.primary', { type: 'submit' }, 'Save')));
@@ -382,11 +394,80 @@ export async function saveSheet() {
   });
 }
 
+/** Put it in git: the brain's first save here (POST /api/workspace/git/brain { history }). Resolves true when done. */
+export async function putInGit() {
+  try {
+    await api('/api/workspace/git/brain', { history: true });
+  } catch (e) {
+    toast(e, { kind: 'error', ms: 7000 });
+    return false;
+  }
+  toast('The AI brain is in git now, with its first save.');
+  return true;
+}
+
+/**
+ * Give its address: the AI brain onto any git server (an empty repository the owner made there), as a job
+ * (POST /api/workspace/git/brain { url }). Settings → Workspace opens the same sheet. Resolves true when it is there.
+ */
+export function serverSheet() {
+  let alive = true;
+  return openSheet({ title: 'Keep the AI brain on your git server', subtitle: 'Any git server: GitLab, Gitea, your own SSH server. Make an empty private repository there first.' }, (close) => {
+    const url = h('input.field', { autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off', placeholder: 'git@git.example.com:you/ai_brain.git', 'aria-label': 'Its address' });
+    const err = h('p.form-error', { role: 'alert' });
+    const out = h('pre.output', { hidden: true });
+    const state = h('div');
+    const go = btn('primary', { icon: 'git', label: 'Upload it', type: 'submit' });
+    const form = h('form', {
+      novalidate: true,
+      onsubmit: async (e) => {
+        e.preventDefault();
+        err.textContent = '';
+        go.disabled = true;
+        try {
+          await api('/api/workspace/git/brain', { url: url.value });
+        } catch (x) {
+          go.disabled = false;
+          err.textContent = x.message.replace(/[.\s]*$/, '.');
+          return;
+        }
+        out.hidden = false;
+        fill(state, h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', 'Uploading…')));
+        let from = 0;
+        for (;;) {
+          const j = await api(`/api/workspace/job?from=${from}`).catch(() => null);
+          if (!alive) return;
+          if (j) {
+            if (j.lines.length) add(out, `${j.lines.join('\n')}\n`);
+            from = j.next;
+            if (!j.running) {
+              const ok = j.result && j.result.ok;
+              go.disabled = ok;
+              return fill(state, ok ? okBox('Done: the AI brain is on your git server. On your next computer: Bring my workspace from git, with this address.') : errorBox((j.result && j.result.error) || 'It did not work: see the lines above.'),
+                ok ? h('div.sheet-actions', btn('primary', { label: 'Close', onclick: () => close(true) })) : null);
+            }
+          }
+          await sleep(800);
+        }
+      },
+    },
+    h('label.fieldrow', h('span.field-label', 'Its address'), url, err,
+      h('span.hint', 'The address your git server shows for cloning. This computer must be allowed to upload to it (its SSH key, or git\'s own sign-in).')),
+    h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(false) }, 'Cancel'), go));
+    return [form, out, state];
+  }).then((v) => {
+    alive = false;
+    return v === true;
+  });
+}
+
 /** What each kind of row button does (rowAction), in the page. Resolves true when something changed. */
 const ACT = {
   identity: (g) => identitySheet(g),
   signin: () => signinSheet(),
   keep: (g) => brainSheet(g),
+  history: () => putInGit(),
+  server: () => serverSheet(),
   save: () => saveSheet(),
   // Loaded on the press: the AI brain page's module is not needed until then.
   create: () => import('./brain.js').then((m) => m.setUpWorkspace()).then(() => true),
@@ -421,6 +502,9 @@ export async function openGitSetup(g = null) {
   return false;
 }
 
+/** The codes of a computer that did not answer the relay (src/machines/relay.mjs errorBody): said by Setup's head. */
+const UNREACHED = new Set(['offline', 'timeout', 'computer-not-allowed', 'not-authorised', 'too-old', 'bad-answer', 'hostkey']);
+
 /** The panel for a computer's Setup tab: the three rows, each with its own button where something is to do. */
 export function gitPanel() {
   const body = h('div.rows', h('div.row.static', h('span.row-sub', 'Looking at git and GitHub…')));
@@ -434,6 +518,8 @@ export function gitPanel() {
       if (a.kind === 'identity') return btn(r.ok ? 'small ghost' : 'small secondary', { icon: r.ok ? null : 'pencil', label: a.label, title: r.ok ? 'Change the name and e-mail on what you save' : null, onclick: async () => again(await identitySheet(g)) });
       if (a.kind === 'signin') return btn('small primary', { icon: 'git', label: a.label, onclick: async () => again(await signinSheet()) });
       if (a.kind === 'keep') return btn('small secondary', { icon: 'git', label: a.label, onclick: async () => again(await brainSheet(g)) });
+      if (a.kind === 'history') return btn('small primary', { icon: 'git', label: a.label, onclick: async () => again(await putInGit()) });
+      if (a.kind === 'server') return btn('small secondary', { icon: 'git', label: a.label, onclick: async () => again(await serverSheet()) });
       // The brain's state: one button that opens the save sheet; changed on both sides: the way to Sync.
       if (a.kind === 'save') return btn('small primary', { icon: 'git', label: a.label, onclick: async () => again(await saveSheet()) });
       if (a.kind === 'create') return btn('small primary', { icon: 'plus', label: a.label, onclick: async () => again(await ACT.create()) });
@@ -443,9 +529,15 @@ export function gitPanel() {
       h(`span.row-icon.pj-mark${r.ok ? '.ok' : '.warn'}`, icon(r.ok ? 'check' : 'alert')),
       h('span.row-main', h('span.row-title', r.title), h('span.row-sub', r.text)),
       actionOf(r))));
-  }, (e) => fill(body, h('div.row.static.git-row', h('span.row-sub', `Could not look: ${e.message}`)))); // wraps whole on a phone
-  load();
+    el.style.display = '';
+  }, (e) => {
+    // Another computer that does not answer (or no longer lets this dashboard in): its Setup tab says so once, in its
+    // head; this part says nothing more until it answers.
+    if (UNREACHED.has(e && e.code)) return (el.style.display = 'none');
+    fill(body, h('div.row.static.git-row', h('span.row-sub', `Could not look: ${e.message}`))); // wraps whole on a phone
+  });
   const el = panel({ icon: 'git', title: 'Git and GitHub', desc: 'So your projects and the AI brain are kept on a git server and come back on any computer.' }, body);
+  load();
   el.refresh = load; // Setup's own rows change the same things
   return el;
 }

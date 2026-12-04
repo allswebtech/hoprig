@@ -50,7 +50,7 @@ const ACTION_TOOL = { shell: 'shell', edit: 'edit', read: 'read', webfetch: 'web
  */
 export function refusedReason(message) {
   if (typeof message !== 'string') return '';
-  const m = /^The user said no to this \S+ call in the dashboard(?:: ([\s\S]*?))?\. Do not do it another way/.exec(message);
+  const m = /^(?:The user said no to this \S+ call in the dashboard|The user wants to keep planning)(?:: ([\s\S]*?))?\. (?:Do not do it another way|Change the plan and present it again)/.exec(message);
   return plainText(m ? m[1] || '' : message, 1000);
 }
 

@@ -55,7 +55,8 @@ function walkFiles(cwd, resolve) {
 /** How well `file` matches `q`: the letters of q in order, better when in the file's name and close together; -1 when not. */
 function score(file, q) {
   const f = file.toLowerCase();
-  const name = f.slice(f.lastIndexOf('/') + 1);
+  const bare = f.endsWith('/') ? f.slice(0, -1) : f; // a folder ("src/parts/") is named by its last part
+  const name = bare.slice(bare.lastIndexOf('/') + 1);
   if (name.startsWith(q)) return 1000 - f.length;
   if (name.includes(q)) return 800 - f.length;
   if (f.includes(q)) return 600 - f.length;
@@ -70,18 +71,29 @@ function score(file, q) {
   return 300 - gaps - f.length / 10;
 }
 
-/** The @ picker: up to 50 files of `cwd` (paths relative to it) that match `q`, best first. Folders too, by their path. */
+/** The folders that hold `files`, each ending in "/" ("src/", "src/parts/"), in the order first met. */
+function foldersOf(files) {
+  const out = new Set();
+  for (const f of files) for (let i = f.indexOf('/'); i > 0; i = f.indexOf('/', i + 1)) out.add(f.slice(0, i + 1));
+  return [...out];
+}
+
+/**
+ * The @ picker: up to 50 files and folders of `cwd` (paths relative to it, a folder ending in "/") that match `q`, best
+ * first; with nothing typed, the top folders and then the files (CHATREST-1).
+ */
 export async function searchFiles(cwd, q) {
   const now = Date.now();
   let hit = cache.get(cwd);
   if (!hit || now - hit.at > CACHE_MS) {
-    hit = { at: now, files: await listFiles(cwd) };
+    const files = await listFiles(cwd);
+    hit = { at: now, files, all: [...foldersOf(files), ...files] };
     cache.set(cwd, hit);
     if (cache.size > 50) cache.delete(cache.keys().next().value);
   }
   const query = String(q || '').trim().toLowerCase().replace(/^@/, '');
-  if (!query) return hit.files.slice(0, SHOWN_MAX);
-  return hit.files.map((f) => [f, score(f, query)]).filter(([, s]) => s >= 0).sort((a, b) => b[1] - a[1]).slice(0, SHOWN_MAX).map(([f]) => f);
+  if (!query) return [...hit.all.filter((f) => f.endsWith('/') && f.indexOf('/') === f.length - 1), ...hit.files].slice(0, SHOWN_MAX);
+  return hit.all.map((f) => [f, score(f, query)]).filter(([, s]) => s >= 0).sort((a, b) => b[1] - a[1]).slice(0, SHOWN_MAX).map(([f]) => f);
 }
 
 export const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };

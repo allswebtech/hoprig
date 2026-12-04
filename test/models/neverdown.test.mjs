@@ -36,7 +36,7 @@ test('Lead model: each helper runs on its kind\'s tier or higher; lower only whe
         assert.ok(!ids.some((id) => rank(id) >= TIERS.indexOf(k.tier)), `${name}/${k.id}: lower although a model that high is listed`);
         assert.ok(tiers.fell.some((f) => f.tier === k.tier), `${name}/${k.id}: the fall is kept`);
         const one = new Set(KINDS.kinds.map((x) => tiers[x.tier])).size === 1;
-        assert.ok(one ? /every part runs on/.test(line) : line.includes(`it has no ${k.tier} model`) || line.includes(`${KINDS.names.top} is not served here`), `${name}/${k.id}: the line says it: ${line}`);
+        assert.ok(one ? /every part runs on/.test(line) : line.includes(`it has no ${KINDS.names[k.tier]} model`) || line.includes(`${KINDS.names.top} is not served here`), `${name}/${k.id}: the line says it: ${line}`);
       }
       if (a.effort && EFF.indexOf(a.effort) < EFF.indexOf(k.effort)) assert.match(line, new RegExp(`no ${k.effort} effort for`), `${name}/${k.id}: a lower effort is said`);
     }
@@ -216,5 +216,5 @@ test('Auto: a lower provider only from the order, with the line; where Hoprig ch
 
 test('Auto, My order: a weaker provider first in the order is his word, and the sentence says so', async () => {
   const { orderWordLine } = await import('../../src/autoswitch.mjs');
-  assert.equal(orderWordLine('Plan K', 'Opus'), 'Your order puts Plan K first, though it serves no model of Opus level: your order is your word.');
+  assert.equal(orderWordLine('Opus'), 'It has no model as strong as Opus, so work runs on a weaker model there. To change that, move another provider to the top.');
 });

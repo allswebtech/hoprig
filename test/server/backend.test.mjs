@@ -275,12 +275,65 @@ test('tmux attach: keys typed before tmux has named its prefix are dropped when 
   const stream = new TmuxBackend({ bin, socket: 'late' }).attach('proj', { cols: 80, rows: 24 });
   stream.onData(() => {});
   await new Promise((r) => setTimeout(r, 100));
+  // node-pty tells an exit once, to the listeners it has then: listen before the client can end.
+  const ended = new Promise((r) => stream.onExit(r));
   stream.write('z'); // typed, and the page closed, in the same moment
   stream.close();
   stream.write('y');
   await new Promise((r) => setTimeout(r, 900));
   assert.equal(readOr(got), '', 'nothing is written after close (node-pty: "Unhandled pty write error EBADF")');
-  await new Promise((r) => stream.onExit(r));
+  await ended;
+});
+
+// A stand-in tmux that reads its client's keys slowly, as tmux does on a loaded computer: `chunk` bytes every `everyMs`.
+// As tmux, it shows its client "focused" until it has READ a focus-out (ESC [ O) among the keys, and again after a
+// focus-in (list-clients -F '#{client_pid}\t#{client_flags}').
+function slowReader(file, got, chunk, everyMs) {
+  const state = `${got}.state`;
+  fs.writeFileSync(file, `#!${process.execPath}\nconst fs = require('fs');\nconst a = process.argv.slice(2);\nconst state = ${JSON.stringify(state)};\nif (a.includes('display-message')) console.log('C-b\\tNone\\t10');\nelse if (a.includes('list-keys')) console.log('bind-key -T prefix C-b send-prefix');\nelse if (a.includes('list-clients')) {\n  try {\n    const s = JSON.parse(fs.readFileSync(state, 'utf8'));\n    console.log(s.pid + '\\t' + (s.out ? 'attached' : 'attached,focused'));\n  } catch {}\n}\nelse {\n  fs.writeFileSync(state, JSON.stringify({ pid: process.pid, out: false }));\n  process.stdin.setRawMode(true);\n  process.stdin.pause();\n  const b = Buffer.alloc(${chunk});\n  let tail = '';\n  setInterval(() => {\n    let n = 0;\n    try { n = fs.readSync(0, b, 0, b.length, null); } catch { return; }\n    fs.appendFileSync(${JSON.stringify(got)}, b.subarray(0, n));\n    const s = tail + b.subarray(0, n).toString('latin1');\n    const i = s.lastIndexOf('\\x1b[I');\n    const o = s.lastIndexOf('\\x1b[O');\n    tail = s.slice(-2);\n    if (i !== o) {\n      fs.writeFileSync(state + '.new', JSON.stringify({ pid: process.pid, out: o > i }));\n      fs.renameSync(state + '.new', state); // whole, as tmux answers: never half a file\n    }\n  }, ${everyMs});\n}\n`, { mode: 0o755 });
+}
+
+// Keys typed before tmux has named its prefix wait for it, and go when the page leaves first (the test above): a key
+// typed and read first, so the paste after it goes straight on.
+async function keysGo(stream, got) {
+  stream.write('k');
+  for (const end = Date.now() + 10_000; readOr(got) !== 'k';) {
+    assert.ok(Date.now() < end, 'the first key reached the client');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+test('TEST-1: tmux attach: a client slow to read gets a whole paste when the page leaves, the end still in the terminal buffer', { skip: process.platform === 'win32' && 'POSIX pseudo-terminal' }, async () => {
+  // About 400 KiB a second: node-pty's queue takes over 2 s to empty, and then the last tens of KiB still wait in the
+  // pseudo-terminal's own buffer. Ended then, the client lost them (red at a load of 26 to 38: 4 to 16 KiB short).
+  const got = path.join(box.root, 'slowread-got');
+  const bin = path.join(box.root, 'tmux-slowread');
+  slowReader(bin, got, 4096, 10);
+  const stream = new TmuxBackend({ bin, socket: 'slowread' }).attach('proj', { cols: 80, rows: 24 });
+  stream.onData(() => {});
+  await keysGo(stream, got);
+  const ended = new Promise((r) => stream.onExit(r));
+  const paste = `\x1b[200~${'A'.repeat(1 << 20)}\x1b[201~`;
+  stream.write(paste);
+  stream.close();
+  await ended;
+  const read = readOr(got);
+  assert.equal(read.replace(/\x1b\[O$/, '').length, 1 + paste.length, 'the client was ended before it had read the end of the paste');
+  assert.ok(read.endsWith('\x1b[201~\x1b[O'), 'the leaving is said after the paste, as a focus-out');
+});
+
+test('TEST-1: tmux attach: a page that had said it was left says it is back before it leaves, so the leaving shows', { skip: process.platform === 'win32' && 'POSIX pseudo-terminal' }, async () => {
+  const got = path.join(box.root, 'slowread2-got');
+  const bin = path.join(box.root, 'tmux-slowread2');
+  slowReader(bin, got, 4096, 10);
+  const stream = new TmuxBackend({ bin, socket: 'slowread2' }).attach('proj', { cols: 80, rows: 24 });
+  stream.onData(() => {});
+  await keysGo(stream, got);
+  const ended = new Promise((r) => stream.onExit(r));
+  stream.write(`x\x1b[O${'B'.repeat(200_000)}`); // the browser's tab went to the back, then a paste from the clipboard
+  stream.close();
+  await ended;
+  assert.equal(readOr(got), `kx\x1b[O${'B'.repeat(200_000)}\x1b[I\x1b[O`, 'every key, then back and left again');
 });
 
 test('tmux attach: a tmux slow to name its prefix does not hold the keys: they go on after a second', { skip: process.platform === 'win32' && 'POSIX pseudo-terminal' }, async () => {
@@ -352,6 +405,9 @@ test('tmux attach: a whole paste written just before the page leaves reaches the
   stream.onData(() => {});
   await wait(800);
   const paste = `\x1b[200~${'A'.repeat(1 << 20)}\x1b[201~`;
+  // node-pty tells an exit once, to the listeners it has then: on a loaded computer the client ends before the paste
+  // is read back, so the test listens before it closes.
+  const ended = new Promise((r) => stream.onExit(r));
   stream.write(paste);
   stream.close(); // the page left at once: the socket hands over a paste only when it is whole
   const read = () => (fs.existsSync(got) ? fs.readFileSync(got, 'latin1').replace(/\x1b\[[IO]/g, '') : '');
@@ -363,5 +419,5 @@ test('tmux attach: a whole paste written just before the page leaves reaches the
     if (now !== size) { size = now; grew = Date.now(); }
   }
   assert.equal(read().length, paste.length, 'cut off, the program stays inside the paste and takes the next keys as paste text');
-  await new Promise((r) => stream.onExit(r));
+  await ended;
 });

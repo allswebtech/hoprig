@@ -33,7 +33,7 @@ globalThis.document ??= { createElement: (t) => new FakeElement(t), createElemen
 
 const texts = (n) => (n instanceof FakeText ? [n.text] : (n.children || []).flatMap(texts));
 const src = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
-const { reachOf, rawError } = await import('../../web/pc.js');
+const { reachOf, reachThrough, rawError } = await import('../../web/pc.js');
 
 test('a public link that is on but broken: no "Settings → Public link" in words, the row opens the switch', () => {
   const s = { network: { host: '127.0.0.1', port: 7433 }, server: {} };
@@ -80,4 +80,17 @@ test('Claude Code not installed: on this computer the row has the one press Get 
   const checks = fs.readFileSync(new URL('../../src/setup/checks.mjs', import.meta.url), 'utf8');
   assert.match(checks, /return result\('claude', 'Claude Code', 'fail', 'not installed', `\$\{APP\} setup {3}\(or: \$\{APP\} claude install latest\)`\);/);
   assert.match(src('pcsetup.js'), /c\.fix && !c\.fixKit && !c\.setupKit && c\.action !== 'claude-login' \? h\('span\.row-sub\.mono', c\.fix\)/);
+});
+
+test('MACHINESREST-7: another computer opened through the main one is reached through it, never "only on the computer itself"', () => {
+  const r = reachThrough('Home server');
+  assert.equal(r.level, 'through');
+  assert.equal(r.text, 'Wherever you can open this page, you can open this computer too.');
+  assert.equal(r.href, undefined, 'no way to its own public-link switch: it is not needed');
+  const src = fs.readFileSync(new URL('../../web/pc.js', import.meta.url), 'utf8');
+  assert.match(src, /through: `Yes, through \$\{reach\.main\}`/);
+  // Its own page (no other computer open) keeps the public-link words.
+  assert.match(src, /set\(\{ info, \.\.\.\(machine\.current \? \{ reach: reachThrough\(info\.main\) \} : \{\}\) \}\)/);
+  assert.match(src, /main: d\.self\.label \|\| d\.self\.hostname \|\| 'the main computer'/, 'the main computer by its own name');
+  assert.match(src, /if \(!machine\.current\) Promise\.all/);
 });

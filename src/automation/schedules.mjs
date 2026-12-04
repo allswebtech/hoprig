@@ -110,9 +110,24 @@ export function decide({ schedules, lateHours, data, now }) {
     next[s.id].last = slot;
     const late = now - slot;
     const ok = late <= Math.max(ON_TIME_MS, lateHours * 3600_000);
+    // `last` is the slot dealt with; `ran` the last slot that ran and `missed` one skipped since then (WORKREST-8).
+    if (ok) {
+      next[s.id].ran = slot;
+      delete next[s.id].missed;
+    } else {
+      if (!('ran' in seen)) next[s.id].ran = seen.missed ? null : seen.last || null; // a record of an earlier version
+      next[s.id].missed = slot;
+    }
     actions.push({ type: ok ? 'run' : 'skip', schedule: s, slot, late });
   }
   return { actions, data: next };
+}
+
+/** A schedule's record as the page reads it: { lastAt (the last slot that ran), missedAt (one skipped after it) }. */
+export function slotsOf(seen) {
+  if (!seen || typeof seen !== 'object') return { lastAt: null, missedAt: null };
+  const lastAt = 'ran' in seen ? seen.ran || null : seen.missed ? null : seen.last || null;
+  return { lastAt, missedAt: seen.missed || null };
 }
 
 /**
@@ -146,7 +161,8 @@ export async function apply(actions, ctx) {
       if (s.action.type === 'alone') {
         // A run that ends by itself, here or on the computer it names (src/work/schedfeature.mjs): never anywhere else.
         if (!ctx.alone) throw new Error('runs that end by themselves are not available here');
-        const r = await ctx.alone(s, a);
+        // The run takes the schedule's one name (its name, else its sentence): never "Schedule <id>" (WORKREST-3).
+        const r = await ctx.alone({ ...s, label }, a);
         const on = r.on ? ` on ${r.on}` : '';
         if (r.waiting) ctx.record({ automation: 'schedules', did: `"${label}" waits to run${on}${lateNote}`, outcome: `waits: ${r.why}` });
         else ctx.record({ automation: 'schedules', did: `started "${label}"${on} on the branch ${r.run && r.run.branch ? r.run.branch : 'of its own'}${lateNote}`, outcome: 'ok' });

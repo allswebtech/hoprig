@@ -204,3 +204,44 @@ test('a very long line of word characters is cleaned at once, in the hook too (i
   assert.equal(p.failure.error, 'server_error');
   assert.equal(classify({ error: 'server_error', text: 'API Error: 500 for alex.relay@example.com' }).text, 'API Error: 500 for ***');
 });
+
+// The words below are the real answers of a run of Hoprig against TRouteAI (1.1.4 and the 1.1.5 candidate) with the
+// real Claude Code on 4 Dec 2026; only the gateway's account names are made up ("relay").
+const GW_ACCOUNT_115 = "Failed to authenticate. API Error: 401 The Anthropic API key account connected in this gateway was refused by the provider (401: invalid x-api-key). Connect that account again in the gateway's dashboard; the key you use for the gateway is fine.";
+const GW_ACCOUNT_114 = 'Failed to authenticate. API Error: 401 [anthropic-compatible-relay] All 1 connection(s) authentication expired — please reconnect in the dashboard [anthropic-compatible-relay/claude-sonnet-mock (401)]';
+const GW_OWN_KEY = 'Failed to authenticate. API Error: 401 Invalid API key. Check the key or create a new one in Dashboard > API Keys.';
+
+test("GWFIT-1: the gateway's own account refused by the provider is `account`; a refused key of Hoprig's own stays `auth`", () => {
+  for (const r of [
+    { error: 'authentication_failed', text: GW_ACCOUNT_115 },
+    { error: 'authentication_failed', text: GW_ACCOUNT_114 },
+    // The gateway's first answer, as the provider check and a transcript line read it.
+    { status: 401, type: 'authentication_error', text: '[401]: invalid x-api-key [anthropic-compatible-relay/claude-sonnet-mock (401)]' },
+  ]) {
+    const c = classify(r);
+    assert.equal(c.reason, 'account', r.text);
+    assert.equal(c.step, 'account');
+    assert.equal(c.words, "the gateway's account for the provider was refused");
+  }
+  // The gateway refused the key Hoprig holds for it, and Claude's own sign-in refused: a sign-in of Hoprig's own.
+  assert.equal(classify({ error: 'authentication_failed', text: GW_OWN_KEY }).reason, 'auth');
+  assert.equal(classify({ error: 'authentication_failed', status: 401, type: 'authentication_error', text: 'Invalid API key · Fix external API key' }).reason, 'auth');
+  // Words alone never make it: with no field of the tool they are prose.
+  assert.equal(classify({ text: 'please reconnect in the dashboard' }), null);
+});
+
+test('GWFIT-2: each class read from the real words of the gateway run, its two sentences for a model nobody serves among them', () => {
+  const cases = [
+    ['model', { status: 404, type: 'not_found_error', text: "Unable to determine provider for model 'proof-no-such-model'. Use a provider/model prefix (e.g. openai/proof-no-such-model) or ensure the model is added as a combo entry." }],
+    // The same words with the gateway's own 400 (no remap to 404), and its upstream's "Invalid model" sentence.
+    ['model', { status: 400, type: 'invalid_request_error', text: "Unable to determine provider for model 'proof-no-such-model'. Use a provider/model prefix (e.g. openai/proof-no-such-model) or ensure the model is added as a combo entry." }],
+    ['model', { error: 'unknown', text: 'API Error: 400 Invalid model. Please select a different model' }],
+    ['model', { error: 'model_not_found', text: "There's an issue with the selected model (proof-no-such-model). It may not exist or you may not have access to it. Run --model to pick a different model." }],
+    ['auth', { error: 'authentication_failed', text: GW_OWN_KEY }],
+    ['refusal', { error: 'invalid_request', text: "API Error: proof-combo's safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations." }],
+    ['server', { error: 'server_error', text: 'API Error: 529 [529]: Overloaded [anthropic-compatible-relay/claude-sonnet-mock (529)]. This is a server-side issue, usually temporary — try again in a moment.' }],
+    ['server', { error: 'server_error', text: 'API Error: 503 Service temporarily unavailable: all upstream accounts are inactive. This is a server-side issue, usually temporary — try again in a moment.' }],
+    ['limit', { error: 'rate_limit', text: "API Error: Request rejected (429) · All accounts of combo 'proof-combo' have reached their usage limit; the next one is usable at 2026-12-04T05:30:45.000Z (reset after 9m 57s)" }],
+  ];
+  for (const [want, r] of cases) assert.equal(classify(r)?.reason, want, r.text);
+});

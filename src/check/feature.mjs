@@ -203,7 +203,9 @@ export function checkFeature(ctx, o = {}) {
     return {
       id: res.id, at: res.at, reached: res.reached && !res.front, count: res.count, browser: res.browser, sizes: res.sizes, darkFound: res.darkFound, seconds: res.seconds,
       pictures: (res.pictures || []).map((p) => ({ ...p, url: `/api/preview/check/${res.id}/${p.file}` })), key,
-      ...v, notes: [...v.notes, ...(Array.isArray(res.more) ? res.more : [])], last: lastLine(res, now()),
+      // The project's own rows of hoprig check (tools it has or not) are apart: the card folds them after the pictures.
+      // A device's Check has no such rows: its own lines (what is in front) are notes of the card, as before.
+      ...v, notes: [...v.notes, ...(res.device && Array.isArray(res.more) ? res.more : [])], more: !res.device && Array.isArray(res.more) ? res.more : [], last: lastLine(res, now()),
     };
   };
   // The box is found only when a tool of the project is to run in it.
@@ -487,8 +489,10 @@ export function checkFeature(ctx, o = {}) {
       ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
+      for (const k of Object.keys(b)) if (k !== 'chat' && k !== 'command') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
       const dir = folderOf(b.chat);
-      await previews.start(dir, b.command === undefined ? {} : { command: b.command });
+      // The chat goes with it: the runner records the preview's terminal for that chat, and archiving the chat ends it.
+      await previews.start(dir, { chat: b.chat, ...(b.command === undefined ? {} : { command: b.command }) });
       return state(req, dir);
     }],
     ['POST', /^\/api\/preview\/address$/, async (req) => {

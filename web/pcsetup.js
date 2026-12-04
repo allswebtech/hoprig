@@ -11,7 +11,7 @@ import { setupJobCard, startSetup } from './setupjob.js';
 import { claudeLoginButton } from './claudelogin.js';
 
 const MARK = { ok: '✓', fail: '✗', warn: '!', info: '·' };
-export const GROUP_TITLES = { system: 'This computer', 'kit:basics': 'Basics', 'kit:node': 'Node.js', 'kit:python': 'Python', 'kit:github': 'GitHub', 'kit:extras': 'Terminal extras', 'kit:docker': 'Docker', 'kit:php': 'PHP + database', 'kit:fvm': 'Flutter versions (fvm)', 'kit:flutter': 'Flutter', 'kit:android': 'Android', java: 'Java', claude: 'Claude Code', codetools: 'Coding tools', projects: 'Projects' };
+export const GROUP_TITLES = { system: 'System', 'kit:basics': 'Basics', 'kit:node': 'Node.js', 'kit:python': 'Python', 'kit:github': 'GitHub', 'kit:extras': 'Terminal extras', 'kit:docker': 'Docker', 'kit:php': 'PHP + database', 'kit:fvm': 'Flutter versions (fvm)', 'kit:flutter': 'Flutter', 'kit:android': 'Android', java: 'Java', claude: 'Claude Code', codetools: 'Coding tools', projects: 'Projects' };
 async function post(path, body) {
   try {
     return await api(path, body);
@@ -81,23 +81,28 @@ export const installLabel = (n) => (n ? `Install ${plural(n, 'kit')}` : 'Install
 
 const wrap = { whiteSpace: 'normal', overflowWrap: 'anywhere' };
 
-/** One kit to install: its tick box (when it can be installed here), what exactly it installs, and its facts. */
+/**
+ * One kit to install: its tick box, what exactly it installs, and its facts. A kit that cannot be installed here yet
+ * has its box in the same place, greyed out, and one line under what it is: its first reason, which says what comes
+ * first. What it would download and change comes with the box once it can be ticked.
+ */
 function installRow(x, chosen, changed) {
   const k = x.kit;
-  const box = x.can ? h('input', { type: 'checkbox', checked: chosen.has(k.id), 'aria-label': `Install ${k.title}`, style: { width: '20px', height: '20px', marginTop: '2px', flex: 'none', accentColor: 'var(--accent)' }, onchange: (e) => {
+  const box = h('input', { type: 'checkbox', checked: x.can && chosen.has(k.id), disabled: !x.can, 'aria-label': x.can ? `Install ${k.title}` : `${k.title} cannot be installed yet`, style: { width: '20px', height: '20px', marginTop: '2px', flex: 'none', accentColor: 'var(--accent)' }, onchange: (e) => {
     if (e.target.checked) chosen.add(k.id);
     else chosen.delete(k.id);
     changed();
-  } }) : null;
+  } });
+  const first = (k.cannot || [])[0];
   return h(`${x.can ? 'label' : 'div'}.row.static.sj-kit`, { style: { cursor: x.can ? 'pointer' : 'default', alignItems: 'flex-start' } },
     box,
     h('span.row-main',
       h('span.row-title', k.title, k.defaultOn ? null : h('span.badge.soft', 'optional')),
       x.installs.length ? h('span.row-sub.sj-installs', { style: wrap }, `${x.can ? 'Installs' : 'Missing'}: ${andList(x.installs)}`) : h('span.row-sub', { style: wrap }, k.summary),
       x.can && k.admin ? h('span.row-sub.hint', { style: wrap }, 'Needs administrator rights (sudo).') : null,
-      ...(x.can ? [] : (k.cannot || []).map((c) => h('span.row-sub.sj-cannot', { style: wrap }, c))),
+      !x.can && first ? h('span.row-sub.sj-cannot', { style: wrap }, first) : null,
       // A toolchain kit: what it downloads, how big, what it changes, what was found, what stays yours.
-      ...kitFacts(k).map((f) => h(`span.row-sub.sj-fact.${f.kind}`, { style: wrap }, f.text,
+      ...(x.can ? kitFacts(k) : []).map((f) => h(`span.row-sub.sj-fact.${f.kind}`, { style: wrap }, f.text,
         f.code ? h('code.mono', { style: { display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '12px', marginTop: '4px', background: 'var(--surface-2)', padding: '6px 8px', borderRadius: '6px' } }, f.code) : null)),
       // Why a project here would use this optional kit; it stays unticked until you tick it.
       (k.suggested || []).length ? h('span.row-sub.sj-suggested', { style: wrap }, `Suggested: ${k.suggested.join('; ')}`) : null,
@@ -218,9 +223,9 @@ export function setupSummary(checks) {
  * Overview only where that can help. A computer that no longer lets this dashboard in says so on Overview already,
  * and its reason says what to do.
  */
-export function checkFailWords(e) {
+export function checkFailWords(e, other = Boolean(machine.current)) {
   const why = String((e && e.message) || 'It did not answer').trim().replace(/[.\s]+$/, '');
-  return e && e.code === 'computer-not-allowed' ? `${why}.` : `${why}. If it is another computer, see whether it answers on Overview, then check again.`;
+  return e && e.code === 'computer-not-allowed' ? `${why}.` : other ? `${why}. See whether it answers on Overview, then press Check again.` : `${why}. Press Check again.`;
 }
 
 /** What Setup shows when it could not check: the reason, and the button to the place its code names (Add a computer). */
@@ -318,9 +323,12 @@ export function setupSection() {
       fill(checked);
       if (!setupCache.has(key)) {
         fill(head, h('span.cp-result-icon.warn', icon('alert')), h('div.cp-result-text', ...checkFailParts(e)));
+        // The parts that read the same computer would only say the same reason again: hidden until it answers.
+        for (const el of later) el.style.display = 'none';
       } else toast(e, { kind: 'error' });
       return;
     }
+    for (const el of later) el.style.display = '';
     setupCache.set(key, d);
     computerName = d.computer || null;
     paint(d);
@@ -333,20 +341,21 @@ export function setupSection() {
 
   if (setupCache.has(key)) paint(setupCache.get(key));
   else fill(head, h('span.cp-result-icon', h('div.spinner.small', { 'aria-hidden': 'true' })), h('div.cp-result-text', h('strong', 'Checking this computer…'), h('span.hint', 'What it has for coding, and what is missing.')));
+  // The workspace's folders, its map and syncing live in Settings → Workspace; linking the brain to the coding tools
+  // on the AI brain page (and in Get started and Skills while something is not linked).
+  const wsLink = h('div.rows.ws-link', h('a.row', { href: link('#/settings/workspace') }, h('span.row-icon', icon('folder')),
+    h('span.row-main', h('span.row-title', 'Workspace folders and the map'), h('span.row-sub', 'Settings → Workspace: the folder tree, every repository by its address, keeping it in step')),
+    h('span.row-end', icon('chevronRight', { size: 18 }))));
+  // Used once per new computer: closed until opened.
+  const recipe = fold('computer-recipe', 'Advanced: recipe for another computer',
+    h('p.hint', 'Make your next computer like this one: save what is installed here, then use it there.'),
+    recipeActions);
+  const later = [git, wsLink, recipe]; // shown once the computer answers
   fill(root,
     h('section.card.panel.cp-resultcard', head, h('div.cp-recheck', checked, btn('small ghost', { icon: 'refresh', label: 'Check again', onclick: load }))),
     job.el,
     fixBox, optionalBox, fineBox,
-    git,
-    // The workspace's folders, its map and syncing live in Settings → Workspace; linking the brain to the coding tools
-    // on the AI brain page (and in Get started and Skills while something is not linked).
-    h('div.rows.ws-link', h('a.row', { href: link('#/settings/workspace') }, h('span.row-icon', icon('folder')),
-      h('span.row-main', h('span.row-title', 'Workspace folders and the map'), h('span.row-sub', 'Settings → Workspace: the folder tree, every repository by its address, keeping it in step')),
-      h('span.row-end', icon('chevronRight', { size: 18 })))),
-    // Used once per new computer: closed until opened.
-    fold('computer-recipe', 'Advanced: recipe for another computer',
-      h('p.hint', 'Make your next computer like this one: save what is installed here, then use it there.'),
-      recipeActions));
+    git, wsLink, recipe);
   load();
   return root;
 }

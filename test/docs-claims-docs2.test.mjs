@@ -107,3 +107,12 @@ test('FIELD-REPORTS: adopt and a service install after an update make reports, a
   const doc = flat(read('docs/FIELD-REPORTS.md'));
   assert.ok(doc.includes('`adopt apply` and `adopt retire` (and the same arranging from the dashboard), `update`, `service install` when it replaced an older version that was running'));
 });
+
+test('LBL-37: PC-SETUP says a .env is made only where git ignores it, and that project new keeps the name and e-mail', async () => {
+  assert.match(read('src/pcsetup/projects.mjs'), /check-ignore', '--quiet', '--', '\.env'/, 'the copy asks git whether it ignores .env');
+  assert.match(read('src/pcsetup/project.mjs'), /saveConfig\(\{ gitIdentity: \{ name: id\.who\.name, email: id\.who\.email \} \}\)/, 'project new keeps them');
+  const doc = flat(read('docs/PC-SETUP.md'));
+  assert.ok(!doc.includes('`.env.example` is copied to `.env` when there is none —'), 'the old sentence is gone');
+  assert.ok(doc.includes('`.env.example` is copied to `.env` when there is none and git ignores `.env` there (where git would commit it, one line says so and how to add it to `.gitignore`)'));
+  assert.ok(doc.includes('Where git knows no name and e-mail for commits, `project new` asks once (or takes `--git-name` and `--git-email`) and keeps them in Hoprig\'s settings for your next new projects; git itself is not changed.'));
+});

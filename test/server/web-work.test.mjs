@@ -39,6 +39,13 @@ class FakeElement extends FakeNode {
   querySelector() {
     return null;
   }
+  querySelectorAll() {
+    return [];
+  }
+  contains(n) {
+    return n === this || this.children.some((c) => c instanceof FakeElement && c.contains(n));
+  }
+  focus() {}
   remove() {}
   append(...n) {
     for (const x of n) this.children.push(x instanceof FakeNode ? x : new FakeText(String(x)));
@@ -49,6 +56,7 @@ class FakeElement extends FakeNode {
   }
 }
 globalThis.Node = FakeNode;
+globalThis.requestAnimationFrame ??= (fn) => setTimeout(fn, 0);
 globalThis.document ??= {
   createElement: (t) => new FakeElement(t),
   createElementNS: (ns, t) => new FakeElement(t),
@@ -429,4 +437,246 @@ test('a run line\'s sheet is the run\'s own card: a schedule\'s run that ended h
   done.fire('click');
   await settle();
   assert.deepEqual(asked[1], ['/api/work/alone/release', 'POST']);
+});
+
+test('TIA-18: while all automations are paused, a schedule and a repeating task of this computer say they will not run until you resume, not a next run', async () => {
+  const { schedulesPart } = await import('../../web/automation.js');
+  const { repeatRow } = await import('../../web/workschedules.js');
+  const sched = { id: 's1', label: 'Morning check', enabled: true, nextAt: Date.now() + 3600_000, lastAt: null, computer: null, when: { kind: 'daily', time: '09:30' }, action: { type: 'alone', project: 'shop', prompt: 'Check the dependencies' }, idle: {} };
+  const st = (paused) => ({ settings: { paused, schedules: { enabled: true, atOnce: 1, lateHours: 6 } }, schedules: [sched], timeZone: 'UTC' });
+  const words = (paused) => texts(h_(schedulesPart(st(paused), { reload: () => {}, addSchedule: () => {} }))).join(' ');
+  assert.match(words(false), /Next run/);
+  assert.doesNotMatch(words(true), /Next run/, words(true));
+  assert.match(words(true), /Paused: will not run until you resume/);
+  const task = { kind: 'repeat', id: 'deps', title: 'Check the dependencies', what: 'run by AI at 09:30', computer: 'a1', here: true, next: Date.now() + 3600_000, missed: [], date: null, days: null };
+  const rw = texts(repeatRow(task, 'UTC', { paused: true })).join(' ');
+  assert.doesNotMatch(rw, /Next run/, rw);
+  assert.match(rw, /Paused: will not run until you resume/);
+  assert.match(texts(repeatRow(task, 'UTC')).join(' '), /Next run/);
+});
+const h_ = (parts) => {
+  const box = document.createElement('div');
+  box.append(...[parts].flat(9).filter(Boolean));
+  return box;
+};
+
+test('PROJECTS-41: New plan says both missing fields at once, each under its own field, and a double press of Make the plan makes one plan', async () => {
+  const { planSheet } = await import('../../web/workplans.js');
+  document.body ??= new FakeElement('body');
+  const asked = [];
+  let answer;
+  globalThis.fetch = (u, o) => {
+    asked.push([u, o && o.method]);
+    return new Promise((r) => (answer = () => r({ ok: true, status: 200, json: async () => ({ plan: { id: 'launch-the-shop-201f2c' } }) })));
+  };
+  const made = planSheet(null, { projects: [] });
+  await settle();
+  const form = findAll(document.body, (n) => n.tag === 'form')[0];
+  const submit = () => form.listeners.submit.forEach((fn) => fn({ preventDefault: () => {}, target: form }));
+  const rows = findAll(form, (n) => /fieldrow/.test(n.className));
+  // The sheet writes its error lines with textContent, which this stand-in keeps as a property beside the children.
+  const said = (n) => (n instanceof FakeText ? [n.text] : [...(n.textContent ? [n.textContent] : []), ...n.children.flatMap(said)]);
+  const under = (label) => said(rows.find((r) => texts(r)[0] === label)).join(' ');
+  submit();
+  await settle();
+  assert.equal(asked.length, 0, 'nothing is sent while a field is missing');
+  assert.match(under('Plan'), /3 to 200 characters\./, under('Plan'));
+  assert.match(under('Goal'), /at most 300 characters\./, under('Goal'));
+  const [title, goal] = findAll(form, (n) => n.tag === 'input' || n.tag === 'textarea');
+  title.value = 'Launch the shop';
+  goal.value = 'The shop takes its first order';
+  submit();
+  submit();
+  await settle();
+  assert.equal(asked.length, 1, 'one plan, not two');
+  const go = findAll(form, (n) => n.tag === 'button' && texts(n).join('') === 'Make the plan')[0];
+  assert.equal(go.disabled, true, 'the button is off while it makes the plan');
+  assert.doesNotMatch(under('Plan'), /characters/, 'the old line is gone once the field is right');
+  answer();
+  assert.deepEqual(await made, { id: 'launch-the-shop-201f2c' });
+});
+
+test('TIA-19: the switch Run schedules says what each state does, not only Off', async () => {
+  const { schedulesPart } = await import('../../web/automation.js');
+  const st = { settings: { paused: false, schedules: { enabled: true, atOnce: 1, lateHours: 6 } }, schedules: [], timeZone: 'UTC' };
+  const box = h_(schedulesPart(st, { reload: () => {}, addSchedule: () => {} }));
+  const sw = findAll(box, (n) => /switchrow/.test(n.className) && texts(n).join(' ').startsWith('Run schedules'))[0];
+  const words = texts(sw).join(' ');
+  assert.match(words, /Off: nothing starts at a set time/, words);
+  assert.match(words, /on: [^.]+ start(s)? by (it|them)sel(f|ves)/i, words);
+  assert.ok(!/[.!?]\s+\S/.test(words.replace(/^Run schedules\s*/, '').trim()), 'one sentence, as every switch\'s first line (test/switchhelp.test.mjs)');
+});
+
+test('PROJECTS-29: Plans has one Plan with AI (the page head\'s), New plan as the quieter choice, and Give Tia a goal only on Team', async () => {
+  const { paintPlans } = await import('../../web/workplans.js');
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ plans: [], unreadable: [], today: '2026-12-02' }) });
+  const content = document.createElement('div');
+  paintPlans(content, { sub: '', data: { projects: ['shop'], planWithAi: true, proposals: [] }, ctx: {}, reload: () => {} });
+  await settle();
+  await settle();
+  const buttons = findAll(content, (n) => n.tag === 'button').map((b) => [texts(b).join(''), b.className]);
+  assert.ok(!buttons.some(([t]) => t === 'Give Tia a goal'), JSON.stringify(buttons));
+  assert.ok(!buttons.some(([t]) => t === 'Plan with AI'), 'the head has it once; not again below');
+  assert.ok(buttons.some(([t, c]) => t === 'New plan' && /secondary/.test(c)), JSON.stringify(buttons));
+  assert.match(texts(content).join(' '), /Plan with AI[^.]*at the top/);
+});
+
+test('PROJECTS-42: the Plan with AI sheet folds its choices into one Options line as Do it does; an answer without a plan says so plainly', async () => {
+  const { planWithAiSheet, viewProposal } = await import('../../web/workpropose.js');
+  document.body ??= new FakeElement('body');
+  const c = { project: 'shop', projects: ['shop'], tools: [{ id: 'claude', name: 'Claude Code' }], tool: 'claude', providers: [{ name: 'plana', label: 'Plan A' }], provider: 'plana', model: null, effort: null, efforts: ['low', 'high'], lead: false, others: [] };
+  globalThis.fetch = async (u) => ({ ok: true, status: 200, json: async () => (u.startsWith('/api/work/propose') ? c : u.startsWith('/api/models/lead') ? { line: '' } : { models: [], source: 'unknown' }) });
+  planWithAiSheet({ projects: ['shop'] });
+  await settle();
+  await settle();
+  const sheet = findAll(document.body, (n) => n.tag === 'dialog').pop();
+  assert.match(texts(sheet).join(' '), /Options · Claude Code on Plan A/);
+  const folds = findAll(sheet, (n) => n.tag === 'details');
+  const inFold = folds.some((d) => findAll(d, (n) => n.tag === 'select' && n.dataset.key === 'Provider').length);
+  assert.ok(inFold, 'the provider is chosen inside the Options fold');
+  assert.ok(folds.every((d) => !d.open), 'closed: the defaults are used unless opened');
+  const rec = { id: 'p1', state: 'unreadable', goal: 'Launch the shop', project: 'shop', also: [], answer: 'Here is my idea', session: null, problem: { message: 'the session did not answer with a plan in the shape Hoprig reads (it has no block of JSON with the plan)', code: 'no-block' } };
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ proposal: rec }) });
+  const content = document.createElement('div');
+  const v = viewProposal(content, 'p1', { data: {}, reload: () => {} });
+  await settle();
+  await settle();
+  v.stop();
+  const words = texts(content).join(' ');
+  assert.match(words, /The session's answer holds no plan Hoprig can read\./, words);
+  assert.doesNotMatch(words, /shape Hoprig reads|block of JSON/);
+});
+
+test('PROJECTS-40: Go live without check or live commands says what it needs in one sentence and offers a session to add them; the limiter is folded', async () => {
+  const { paintShip } = await import('../../web/ship.js');
+  globalThis.window ??= {};
+  globalThis.window.__home = '/h';
+  globalThis.location ??= { hash: '' };
+  const view = { project: 'shop', folder: '~/Workspace/projects/shop', base: 'main', cut: null, tap: null, limiter: null, last: null, branches: [], togethers: [], check: { shown: null, problem: null, confirmed: false }, live: { shown: null, problem: null, confirmed: false, restarts: false }, switches: { auto: false, from: '09:00', to: '18:00', autoBack: false }, step: null };
+  const posted = [];
+  globalThis.fetch = async (u, o = {}) => {
+    if (o.method === 'POST') posted.push([u, JSON.parse(o.body)]);
+    const r = u === '/api/ship' ? { projects: ['shop'] } : u === '/api/ship/limiter' ? { run: null } : u === '/api/chats' ? { id: 'c1' } : u.startsWith('/api/ship/p/') ? view : {};
+    return { ok: true, status: 200, json: async () => r };
+  };
+  const slot = document.createElement('div');
+  const ui = paintShip(slot);
+  for (let i = 0; i < 10; i++) await settle();
+  const words = texts(slot).join(' ');
+  assert.doesNotMatch(words, /shows a whole example/, words);
+  assert.match(words, /Go live needs/);
+  const ask = findAll(slot, (n) => n.tag === 'button' && texts(n).join('') === 'Ask a session to add them')[0];
+  assert.ok(ask, words);
+  const lim = findAll(slot, (n) => n.tag === 'details' && texts(n).join(' ').includes('The limiter'))[0];
+  assert.ok(lim && !lim.open, 'the limiter is folded away');
+  ask.fire('click');
+  for (let i = 0; i < 5; i++) await settle();
+  ui.stop();
+  const chat = posted.find(([u]) => u === '/api/chats');
+  assert.ok(chat, JSON.stringify(posted));
+  assert.equal(chat[1].dir, '/h/Workspace/projects/shop');
+  assert.match(chat[1].text, /project\.json/);
+});
+
+test('WORKREST-8: a schedule whose last slot was missed says so on its row, and "last ran" only for a slot that ran', async () => {
+  const { schedulesPart, missedText } = await import('../../web/automation.js');
+  const day = 86400_000;
+  const now = Date.parse('2026-12-02T19:09:00Z');
+  // The row reads the real clock: its slot is an hour ago; missedText's own words are checked on a fixed clock.
+  const missed = Date.now() - 3600_000;
+  const sched = { id: 's1', label: 'Daily look', enabled: true, nextAt: missed + day, lastAt: null, missedAt: missed, computer: null, when: { kind: 'daily', time: '15:30' }, action: { type: 'alone', project: 'shop', prompt: 'Look' } };
+  const st = (x) => ({ settings: { paused: false, schedules: { enabled: true, atOnce: 1, lateHours: 2 } }, schedules: [x], timeZone: 'UTC' });
+  const words = (x) => texts(h_(schedulesPart(st(x), { reload: () => {}, addSchedule: () => {} }))).join(' ');
+  assert.equal(missedText(Date.parse('2026-12-02T15:30:00Z'), 2, now, 'UTC'), 'Missed today 15:30: the computer was off for more than 2 hours');
+  assert.ok(words(sched).includes(missedText(missed, 2, Date.now(), 'UTC')), words(sched));
+  assert.doesNotMatch(words(sched), /last ran/);
+  // it ran before the missed slot: both are true, the missed one is said
+  assert.ok(words({ ...sched, lastAt: missed - day }).includes(missedText(missed, 2, Date.now(), 'UTC')));
+  // a slot that ran after it: no missed line
+  assert.doesNotMatch(words({ ...sched, lastAt: missed + 60_000 }), /Missed /);
+  assert.match(words({ ...sched, lastAt: missed + 60_000 }), /last ran/);
+});
+
+test('WORKREST-8: Today names a schedule missed in the last 24 hours once, as a way to Schedules', async () => {
+  const { missedRows } = await import('../../web/work.js');
+  const now = Date.parse('2026-12-02T19:09:00Z');
+  const one = { id: 's1', label: 'Missed look', enabled: true, lastAt: null, missedAt: Date.parse('2026-12-02T15:30:00Z'), when: { kind: 'daily', time: '15:30' }, action: { type: 'alone', project: 'shop', prompt: 'Look' } };
+  const st = { settings: { schedules: { lateHours: 2 } }, schedules: [one, { ...one, id: 's2', label: 'Old', missedAt: now - 3 * 86400_000 }, { ...one, id: 's3', label: 'Ran later', lastAt: now - 60_000 }], timeZone: 'UTC' };
+  const rows = missedRows(st, now);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].getAttribute('href'), '#/work/schedules');
+  assert.match(texts(rows[0]).join(' '), /Missed: "Missed look" did not run today 15:30/);
+  assert.match(texts(rows[0]).join(' '), /the computer was off for more than 2 hours/);
+  assert.deepEqual(missedRows(null, now), []);
+});
+
+test('WORKREST-2: a double press of Add schedule makes one schedule, and the button is off while it saves', async () => {
+  const { scheduleForm } = await import('../../web/automation.js');
+  document.body ??= new FakeElement('body');
+  const asked = [];
+  let answer;
+  globalThis.fetch = (u, o) => {
+    if (String(u).startsWith('/api/automation/schedules')) {
+      asked.push(o && o.body);
+      return new Promise((r) => (answer = () => r({ ok: true, status: 200, json: async () => ({ schedules: [] }) })));
+    }
+    // no projects folder (an older computer): the page goes on without it
+    if (String(u).startsWith('/api/pcsetup/projects')) return Promise.resolve({ ok: false, status: 404, json: async () => ({ error: 'not here' }) });
+    return Promise.resolve({ ok: true, status: 200, json: async () => (String(u).startsWith('/api/work') ? { projects: ['shop'], computers: [] } : { folders: [] }) });
+  };
+  const made = scheduleForm(null, { prompt: 'Look at the README' });
+  await settle();
+  const forms = findAll(document.body, (n) => n.tag === 'form' && /au-form/.test(n.className));
+  const form = forms[forms.length - 1];
+  const submit = () => form.listeners.submit.forEach((fn) => fn({ preventDefault: () => {}, target: form }));
+  submit();
+  submit();
+  await settle();
+  assert.equal(asked.length, 1, 'one schedule, not two');
+  const go = findAll(form, (n) => n.tag === 'button' && texts(n).join('') === 'Add schedule')[0];
+  assert.equal(go.disabled, true, 'the button is off while it saves');
+  answer();
+  assert.equal(await made, true);
+});
+
+test('WORKREST-6: on a repeating task Drop says it skips this one and names the next, and Stop repeating sits beside it', async () => {
+  const { moreActions } = await import('../../web/workitems.js');
+  document.body ??= new FakeElement('body');
+  const sent = [];
+  globalThis.fetch = async (u, o) => {
+    sent.push({ u, body: JSON.parse(o.body) });
+    return { ok: true, status: 200, json: async () => ({ item: {}, next: { date: '2026-12-04' } }) };
+  };
+  const it = { id: 'water', at: 1, status: 'open', editable: true, removable: true, title: 'Water the plants', date: '2026-12-03', repeat: { kind: 'daily' } };
+  const find = (n, ok) => (n instanceof FakeElement ? (ok(n) ? n : n.children.map((c) => find(c, ok)).find(Boolean)) : null);
+  const pick = async (label) => {
+    const done = moreActions(it, { runs: {}, today: '2026-12-03' }, () => {});
+    const sheets = findAll(document.body, (n) => n.tag === 'button' && texts(n).includes(label));
+    const b = sheets[sheets.length - 1];
+    assert.ok(b, `More offers ${label}`);
+    const words = texts(b).join(' ');
+    b.fire('click');
+    await done;
+    return words;
+  };
+  const skip = await pick('Skip this one');
+  assert.match(skip, /the next comes Fri 4 Dec/);
+  assert.deepEqual(sent.pop(), { u: '/api/work/items/water/status', body: { at: 1, status: 'dropped' } });
+  assert.ok(findAll(document.body, (n) => texts(n).join(' ') === 'Skipped: the next comes Fri 4 Dec').length, 'the toast names the next date');
+  const stop = await pick('Stop repeating');
+  assert.match(stop, /no next one is made/);
+  assert.deepEqual(sent.pop(), { u: '/api/work/items/water', body: { at: 1, repeat: null } });
+  // a task that does not repeat keeps Drop
+  const plain = moreActions({ ...it, id: 'once', repeat: null }, { runs: {}, today: '2026-12-03' }, () => {});
+  assert.ok(find(document.body, (n) => n.tag === 'button' && texts(n).includes('Drop')));
+  void plain;
+});
+
+test('WORKREST-9: a done task says when it was done, never when it was due, in Today and in the Tasks Done group alike', async () => {
+  const { doneWhen } = await import('../../web/work.js');
+  assert.equal(doneWhen('2026-12-03', '2026-12-03'), 'Done today');
+  assert.equal(doneWhen('2026-12-03', '2026-12-02'), 'Done yesterday');
+  assert.equal(doneWhen('2026-12-03', '2026-11-28'), 'Done on Sat 28 Nov');
+  assert.equal(doneWhen('2026-12-03', null), 'Done');
+  assert.match(fs.readFileSync(new URL('../../web/work.js', import.meta.url), 'utf8'), /g\.id === 'done' \? \{ why: doneWhen\(/, 'the Done group passes it');
 });

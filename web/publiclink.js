@@ -31,7 +31,7 @@ export function statePill(s) {
 export const KIND_PLAIN = Object.freeze({
   temporary: {
     needs: 'Nothing. The first time, Hoprig downloads a small free program from Cloudflare (the company that carries the link).',
-    gives: 'An https address that opens this page from anywhere, a new address each time the computer starts.',
+    gives: 'An https address that opens this page from anywhere.',
   },
 });
 export const kindWords = (k) => (k && Object.hasOwn(KIND_PLAIN, k.id) ? { ...k, ...KIND_PLAIN[k.id] } : k);
@@ -238,7 +238,7 @@ function render({ here, isAlive }) {
         copyBtn(s.url),
         ext(s.url, [icon('external', { size: 16 }), h('span', 'Open')], 'a.btn.small.secondary'),
         here ? btn('small secondary', { icon: 'grid', label: 'QR', title: 'A one-time sign-in QR for a phone', onclick: () => qrSheet(s.url) }) : null),
-      s.kind === 'temporary' ? h('p.hint', 'This address changes whenever Hoprig or this computer restarts (an update of Hoprig too). The new one shows here and goes to your notifications.') : null);
+      s.kind === 'temporary' ? h('p.hint', 'A new address each time Hoprig or this computer restarts (an update of Hoprig too). The new one shows here and goes to your notifications.') : null);
   }
 
   function visitorCard() {

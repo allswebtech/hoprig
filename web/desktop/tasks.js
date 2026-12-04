@@ -36,7 +36,8 @@ function processes(view, call) {
   let list = [];
   let q = '';
   let failed = null;
-  const status = h('span.dapp-status', { role: 'status' });
+  let loaded = false; // until the first answer the line says Loading…, never an empty table that reads as "nothing runs"
+  const status = h('span.dapp-status', { role: 'status' }, 'Loading…');
   const t = table('Processes', [
     { key: 'name', label: 'Name', w: 'minmax(120px, 1.2fr)', narrow: 'minmax(0, 1fr)' },
     { key: 'pid', label: 'PID', num: true, w: '72px', narrow: false },
@@ -63,13 +64,14 @@ function processes(view, call) {
       cls: p.guarded ? 'dapp-own' : null,
       cells: [h('span.dapp-strong', { title: p.name }, p.name), String(p.pid), p.user || '–', pct(p.cpu), bytes(p.rss), h('span.mono.dapp-cmd', { title: p.args }, p.args), endBtn(p)],
     })));
-    status.textContent = failed ? '' : `${found.length} of ${list.length} processes${found.length > SHOW_MAX ? `, the first ${SHOW_MAX} shown` : ''}`;
+    fill(status, failed ? '' : !loaded ? 'Loading…' : `${found.length} of ${list.length} processes${found.length > SHOW_MAX ? `, the first ${SHOW_MAX} shown` : ''}`);
   }
   const err = h('div');
   const p = poll(view, async () => {
     try {
       const r = await call('/api/system/processes');
       list = r.processes || [];
+      loaded = true;
       failed = null;
       fill(err);
     } catch (e) {
@@ -155,7 +157,8 @@ function disks(view, call) {
     { key: 'share', label: 'Use', num: true, w: 'minmax(110px, 1fr)', narrow: '60px' },
   ], { sort: { key: 'mount', desc: false }, onSort: () => draw() });
   let list = [];
-  const err = h('div');
+  // Loading… until the first answer, which fills this line with nothing or with its error.
+  const err = h('div', h('p.dapp-status', { role: 'status' }, 'Loading…'));
   const draw = () => t.draw(sortBy(list.map((d) => ({ ...d, share: d.size ? d.used / d.size : 0 })), t.sort.key, t.sort.desc).map((d) => ({
     key: d.mount,
     cells: [h('span.dapp-strong', d.mount), h('span.mono', d.fs || '–'), bytes(d.size), bytes(d.used), bytes(d.avail), h('span.dapp-share', meter(d.share), pct(d.share * 100))],

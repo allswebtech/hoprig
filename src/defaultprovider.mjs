@@ -22,6 +22,52 @@ import { stateDir } from './paths.mjs';
 import { replaceFile } from './replacefile.mjs';
 
 const MAX = 100;
+
+// What the accounts list last read of the gateway Hoprig sets up (src/server/accounts.mjs gatewayNeeds): provider name →
+// 'install' (its copy was removed) or 'account' (it holds no account turned on). The provider states the dashboard
+// chooses from do not carry it; nothing read yet says nothing. It is kept in <state>/gateway-needs.json, because Auto
+// mode chooses in other processes (the launcher, the router): what the last list read holds until the next one.
+let gatewayMarks = null; // null: not noted in this process, the file says
+const needsFile = () => path.join(stateDir(), 'gateway-needs.json');
+/** `marks`: { [provider]: 'install' | 'account' }, every provider of the list (one not named has no mark). */
+export function noteGatewayNeeds(marks = {}) {
+  const now = Object.fromEntries(Object.entries(marks).filter(([, need]) => need === 'install' || need === 'account'));
+  const same = JSON.stringify(now) === JSON.stringify(gatewayMarks || readMarks());
+  gatewayMarks = now;
+  if (same) return;
+  try {
+    fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+    const tmp = `${needsFile()}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(now) + '\n', { mode: 0o600 });
+    replaceFile(tmp, needsFile());
+  } catch {
+    /* only what this process chooses knows it then */
+  }
+}
+function readMarks() {
+  try {
+    const j = JSON.parse(fs.readFileSync(needsFile(), 'utf8'));
+    return j && typeof j === 'object' && !Array.isArray(j) ? j : {};
+  } catch {
+    return {};
+  }
+}
+/** What the gateway Hoprig sets up cannot do for a provider now: 'install' | 'account' | null. */
+export const gatewayNeedOf = (name) => {
+  const need = (gatewayMarks || readMarks())[name];
+  return need === 'install' || need === 'account' ? need : null;
+};
+/**
+ * Auto mode's order (provider names) with the providers their gateway cannot answer now moved to its end: Auto passes
+ * over them while another provider of the order works, and uses them only when nothing else is left.
+ */
+export function gatewayLast(names = []) {
+  const marks = gatewayMarks || readMarks();
+  const cannot = (n) => marks[n] === 'install' || marks[n] === 'account';
+  return [...names.filter((n) => !cannot(n)), ...names.filter(cannot)];
+}
+/** The provider goes through the gateway Hoprig sets up, and that gateway cannot answer it now. */
+const gatewayCannot = (p) => Boolean(p.gatewayNeeds || gatewayNeedOf(p.name));
 const file = () => path.join(stateDir(), 'folder-providers.json');
 
 /** { [folder]: { profile, at } } */
@@ -78,8 +124,21 @@ export function rememberFolderProvider(cwd, profile, tool = 'claude') {
  * }; `last`: the provider `tool` used last in the folder. Only a provider that serves `tool` is a candidate (`tools`;
  * a state without it is an older one of Claude Code's).
  */
-export function chooseDefault({ profiles = [], auto = {}, autoName = 'auto', last = null, tool = 'claude' }) {
-  if (auto.enabled && tool === 'claude') return fasterThanAuto(profiles, auto)?.name || autoName;
+export const chooseDefault = (o) => chooseDefaultWhy(o).name;
+
+/**
+ * Why a provider that is not chosen would have been: { limit, signin, hub, account, install }, or null when it works.
+ * `account`, `install`: its gateway needs an account there, or is not installed (gateway-needs.json).
+ */
+const whyNot = (p) => (p.limited ? 'limit' : p.signedIn === false ? 'signin' : p.hubOffline ? 'hub' : gatewayCannot(p) ? (p.gatewayNeeds || gatewayNeedOf(p.name)) === 'install' ? 'install' : 'account' : null);
+
+/**
+ * chooseDefault with the reason (LBL-54): { name, passedOver: [{ name, why }] }. `passedOver` names the provider the
+ * person would have expected (the folder's own, else the first of the order) when it is not the one chosen because it
+ * cannot work now (whyNot); empty otherwise, and always while Auto mode chooses.
+ */
+export function chooseDefaultWhy({ profiles = [], auto = {}, autoName = 'auto', last = null, tool = 'claude' }) {
+  if (auto.enabled && tool === 'claude') return { name: fasterThanAuto(profiles, auto)?.name || autoName, passedOver: [] };
   const serves = (p) => (Array.isArray(p.tools) ? p.tools.includes(tool) : tool === 'claude');
   // `unusable`: no coding tool of this version can use it (profiles.mjs publicProfile); never a default.
   const real = profiles.filter((p) => p && !p.virtual && !p.unusable && serves(p));
@@ -92,10 +151,13 @@ export function chooseDefault({ profiles = [], auto = {}, autoName = 'auto', las
   const shown = real.map((p, i) => [p, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([p]) => p);
   // A provider whose sign-in is gone (signedIn false; null is not known) is passed over while another one works: the
   // first message must not end in "Sign in again".
-  // A hub provider while its hub cannot be reached does not work either (src/hubprov: hubOffline).
-  const works = (p) => free(p) && p.signedIn !== false && !p.hubOffline;
+  // A hub provider while its hub cannot be reached does not work either (src/hubprov: hubOffline), nor one whose gateway
+  // cannot answer it (its row on Providers says it needs an account in that gateway).
+  const works = (p) => free(p) && p.signedIn !== false && !p.hubOffline && !gatewayCannot(p);
   const pick = shown.find((p) => works(p) && (auto.payPerUse || !p.paid)) || shown.find(works) || shown.find((p) => free(p) && (auto.payPerUse || !p.paid)) || shown.find(free) || shown[0];
-  return pick ? pick.name : null;
+  const expected = shown[0];
+  const why = expected && pick && expected.name !== pick.name ? whyNot(expected) : null;
+  return { name: pick ? pick.name : null, passedOver: why ? [{ name: expected.name, why }] : [] };
 }
 
 const isSub = (p) => p.kind === 'login' || p.kind === 'subscription';
@@ -116,7 +178,7 @@ export function fasterThanAuto(profiles = [], auto = {}) {
   const subs = inOrder.filter(isSub);
   const runsOn = subs.find((p) => !p.limited) || subs[0] || inOrder[0];
   if (!runsOn || !stuck(runsOn)) return null;
-  const can = profiles.filter((p) => serves(p) && !p.paid && p.name !== runsOn.name && (!isSub(p) || p.signedIn === true) && !p.limited && !stuck(p));
+  const can = profiles.filter((p) => serves(p) && !p.paid && p.name !== runsOn.name && (!isSub(p) || p.signedIn === true) && !p.limited && !stuck(p) && !gatewayCannot(p));
   // Measured fast first, the fastest of them first; then the rest as listed.
   const secs = (p) => (p.speed && p.speed.verdict === 'fast' ? p.speed.seconds : Infinity);
   return can.map((p, i) => [p, i]).sort((x, y) => secs(x[0]) - secs(y[0]) || x[1] - y[1])[0]?.[0] || null;

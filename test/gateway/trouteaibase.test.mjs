@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { commandToken, dataFolder, listenerUids, sameUserListener } from '../../src/gateway/trouteaibase.mjs';
+import { sealedPath } from '../seal.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tbase-'));
 const TOKEN = 'ab'.repeat(32);
@@ -70,4 +71,32 @@ test('sameUserListener on macOS reads lsof, and silence while something answers 
   assert.equal(await sameUserListener(20017, { ...mac, run: async () => ({ stdout: '' }) }), 'none');
   assert.equal(await sameUserListener(20017, { ...mac, answers: async () => true, run: async () => ({ stdout: '' }) }), 'foreign');
   assert.equal(await sameUserListener(20017, { ...mac, run: async () => { throw new Error('no lsof'); } }), 'foreign');
+});
+
+test('GWFIT-5: a "~" at the start of DATA_DIR is the home folder, as the gateway reads it', () => {
+  const home = tmp();
+  assert.equal(dataFolder({ DATA_DIR: '~' }, home, 'linux'), home);
+  assert.equal(dataFolder({ DATA_DIR: '~/gw data' }, home, 'linux'), path.posix.join(home, 'gw data'));
+  assert.equal(dataFolder({ DATA_DIR: ' ~/gwx ' }, home, 'linux'), path.posix.join(home, 'gwx'));
+  assert.equal(dataFolder({ DATA_DIR: '~\\gwx' }, 'C:\\Users\\a', 'win32'), 'C:\\Users\\a\\gwx');
+  // Only a "~" that stands alone or before a separator: another user's "~name" is not read as this home.
+  assert.equal(dataFolder({ DATA_DIR: '/srv/~gw' }, home, 'linux'), '/srv/~gw');
+  assert.equal(dataFolder({ XDG_CONFIG_HOME: '~/cfg' }, home, 'linux'), path.posix.join(path.resolve('~/cfg'), 'trouteai'), 'the gateway expands DATA_DIR only');
+});
+
+// The installed gateway's own rule, where a copy is named (HOPRIG_TEST_GATEWAY_COPY: its package folder). Its `key create`
+// against a port nobody listens on reads only its data folder and names it in its first line; nothing is written.
+test('GWFIT-5: the data folder is the one the installed gateway itself reads, "~" and all', { skip: !process.env.HOPRIG_TEST_GATEWAY_COPY && 'no gateway copy named (HOPRIG_TEST_GATEWAY_COPY)' }, async () => {
+  const { spawnSync } = await import('node:child_process');
+  const net = await import('node:net');
+  const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  const home = tmp();
+  const entry = path.join(process.env.HOPRIG_TEST_GATEWAY_COPY, 'bin', 'trouteai.mjs');
+  for (const v of ['~/gwx', '~', path.join(home, 'plain')]) {
+    const r = spawnSync(process.execPath, [entry, 'key', 'create', 'probe', '--port', String(port)], { env: { PATH: sealedPath(['/usr/bin', '/bin']), HOME: home, DATA_DIR: v }, encoding: 'utf8', timeout: 30_000 });
+    const said = `${r.stdout}${r.stderr}`.replace(/\s+/g, ' ');
+    const theirs = /(?:command token in|data folder) (\/[^\s)]+?)\.?(?=\s|\)|$)/.exec(said)?.[1];
+    assert.ok(theirs, said.slice(0, 300));
+    assert.equal(dataFolder({ DATA_DIR: v }, home, process.platform), theirs, v);
+  }
 });

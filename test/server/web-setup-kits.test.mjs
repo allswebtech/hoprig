@@ -106,8 +106,8 @@ test('on Windows the sheet names the kits it does not offer as one list that rea
 
 test('the sheet draws these lines in each kit row, before the commands and the one Install', () => {
   const src = read('web/pcsetup.js');
-  const row = src.indexOf('...kitFacts(k).map(');
-  assert.ok(row > 0, 'the kit row draws kitFacts');
+  const row = src.indexOf('...(x.can ? kitFacts(k) : []).map(');
+  assert.ok(row > 0, 'the kit row draws kitFacts (a kit that cannot be ticked yet: its one reason instead)');
   assert.ok(row > src.indexOf('function installRow(') && row < src.indexOf('export function setupBody('), 'in the row of a kit to install');
   const body = src.slice(src.indexOf('export function setupBody('), src.indexOf('async function setupSheet('));
   assert.ok(body.indexOf('installRow(x, chosen, paint)') < body.indexOf("h('div.sheet-actions'"), 'above the Install button');

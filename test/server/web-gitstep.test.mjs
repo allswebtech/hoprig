@@ -199,8 +199,8 @@ test('a brain not in git yet, with a name and e-mail set and GitHub signed in: K
   const noName = { ...g, identity: { set: false, name: '', email: '' } };
   assert.equal(rowAction(gitRows(noName)[2], noName), null);
   assert.match(gitRows(noName)[2].text, /once your name and e-mail are set/);
-  // Set-up has run already when he reads this: the row names what puts the brain in git, never set-up.
-  assert.equal(gitRows(noName)[2].text, 'The AI brain is not in git yet: once your name and e-mail are set, Keep on GitHub puts it there (in a new private GitHub repository)');
+  // Set-up has run already when he reads this: the row says what puts the brain in git (saving them), never set-up.
+  assert.equal(gitRows(noName)[2].text, 'The AI brain is not in git yet: it goes there by itself once your name and e-mail are set');
 });
 
 test('Sync says a repository without a linked copy is not linked, not that it is not on GitHub', () => {

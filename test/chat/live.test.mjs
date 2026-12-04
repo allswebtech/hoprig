@@ -120,7 +120,7 @@ test('the routes of a running chat', { timeout: 120_000, skip: process.platform 
   assert.equal((await owner('POST', `${A}/send`, { text: 'think' })).json.queued, false);
   await until('the end of the turn in the stream', () => s.got.some((e) => e.event === 'events' && e.data.events.some((x) => x.kind === 'turn-end')));
   const evs = s.got.filter((e) => e.event === 'events').flatMap((e) => e.data.events);
-  assert.deepEqual(evs.map((e) => e.kind), ['user', 'thinking', 'text', 'turn-end']);
+  assert.deepEqual(evs.filter((e) => e.topic !== 'skill-fits').map((e) => e.kind), ['user', 'thinking', 'text', 'turn-end']); // the quiet skill line of an owner's chat aside
   const deltas = s.got.filter((e) => e.event === 'live').flatMap((e) => e.data);
   assert.equal(deltas.filter((d) => d.kind === 'text-delta').map((d) => d.text).join(''), 'Forty-two.');
   assert.equal(s.got.filter((e) => e.event === 'state').at(-1).data.status, 'waiting');

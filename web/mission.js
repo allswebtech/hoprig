@@ -8,6 +8,8 @@ import { emptyState, errorBox, field, groupHead, skeletonRows, toggle } from './
 import { money } from './chat/words.js';
 import { keepFocus } from './workdo.js';
 import { placeLinks } from './operator-ways.js';
+import { providerWord } from './providerword.js';
+import { store } from './store.js';
 
 // running: a session of it works now; waiting: none does (the line under it says why); paused: Tia is OFF.
 export const MISSION_WORDS = { planning: 'Planning', running: 'Working', waiting: 'Waiting', paused: 'Paused: Tia OFF', done: 'Done', waits: 'Waits for you', failed: 'Failed', stopped: 'Stopped' };
@@ -37,6 +39,9 @@ const firstWords = (v) => (v === true ? 'Yes' : v === false ? 'No, it needed a f
 const enc = encodeURIComponent;
 export const AUTO_BY = 'Started by Tia (Auto)';
 export const missionHref = (id) => `#/work/mission/${enc(id)}`;
+// A provider by the name the owner gave it, as every other page says it (WORKREST-11); its file name only while the
+// computer's first look has not come yet.
+const provName = (n) => providerWord(n, (store.data && store.data.profiles) || []);
 const badge = (state) => h(`span.badge.ms-badge.ms-${state}`, icon(MISSION_ICONS[state] || 'info', { size: 12 }), MISSION_WORDS[state] || state);
 
 /**
@@ -96,7 +101,7 @@ export function paintTeam(content, { onGoal }) {
   }
   fill(content, skeletonRows(4));
   load();
-  return { refresh: load, stop: () => (alive = false) };
+  return { refresh: load, turnOn, stop: () => (alive = false) };
 }
 
 function missionRow(m) {
@@ -115,7 +120,7 @@ function missionsPart(d, onGoal) {
   const broken = (d.broken || []).length ? h('p.hint.ms-broken', `${d.broken.length} mission file${d.broken.length === 1 ? '' : 's'} could not be read and ${d.broken.length === 1 ? 'is' : 'are'} left alone: ${d.broken.slice(0, 3).join(', ')}`) : null;
   return h('section.wk-section', groupHead('Missions', list.length),
     list.length ? h('div.rows', list.slice(0, 40).map(missionRow))
-      : h('div.card.wk-start', emptyState('sparkle', d.settings.on ? 'No missions yet. Give Tia a goal: she plans it with Plan with AI, and once you accept the plan her sessions do its tasks.' : 'No missions yet. Turn Tia on below for a project, then give her a goal.', btn('secondary', { icon: 'sparkle', label: 'Give Tia a goal', dataset: { key: 'goal' }, onclick: onGoal }))),
+      : h('div.card.wk-start', emptyState('sparkle', d.settings.on ? 'No missions yet. Give Tia a goal: she plans it with Plan with AI, and once you accept the plan her sessions do its tasks.' : 'No missions yet. Turn Tia on with the button above, then give her a goal.', btn('secondary', { icon: 'sparkle', label: 'Give Tia a goal', dataset: { key: 'goal' }, onclick: onGoal }))),
     broken);
 }
 
@@ -178,8 +183,8 @@ function settingsPart(d, reload, open) {
   const firstProv = allowed[0] || (others[0] && others[0].name);
   const provRow = (name, i, on) => h('div.ms-prov',
     h('label.ms-prov-check', h('input', { type: 'checkbox', checked: on, dataset: { key: `prov:${name}`, ...(name === firstProv ? { step: 'providers' } : {}) }, onchange: (e) => save({ providers: e.target.checked ? [...allowed, name] : allowed.filter((x) => x !== name) }).catch(() => {}) }),
-      h('span', h('strong', name), ' ', h('span.hint', kindLabel({ kind: kindOf(name) })))),
-    on && i > 0 ? btn('small ghost', { icon: 'up', title: `Move ${name} up`, label: 'Up', dataset: { key: `up:${name}` }, onclick: () => save({ providers: [...allowed.slice(0, i - 1), name, allowed[i - 1], ...allowed.slice(i + 1)] }).catch(() => {}) }) : null);
+      h('span', h('strong', provName(name)), ' ', h('span.hint', kindLabel({ kind: kindOf(name) })))),
+    on && i > 0 ? btn('small ghost', { icon: 'up', title: `Move ${provName(name)} up`, label: 'Up', dataset: { key: `up:${name}` }, onclick: () => save({ providers: [...allowed.slice(0, i - 1), name, allowed[i - 1], ...allowed.slice(i + 1)] }).catch(() => {}) }) : null);
   const num = (label, key, v, attrs, hint, conv = Number) => {
     const el = h('input.field.ms-numin', { type: 'number', value: String(v), ...attrs, 'aria-label': label, dataset: { key, ...(key === 'capUsd' ? { step: 'capUsd' } : {}) } });
     el.addEventListener('change', () => {
@@ -400,7 +405,7 @@ export function viewMission(content, id) {
           x.why ? placeLinks(x.ways, x.title) : null,
           testsBlock(x, f, id, load, m.box || null),
           f.run ? h('span.row-sub.ms-task-nums.ms-going', goingWords(f.run)) : null,
-          f.run && !x.runs ? null : h('span.row-sub.ms-task-nums', `${f.run ? 'Before it: ' : ''}${tokens(x.tokens)} tokens · ${mins(x.minutes)} · ${money(x.cost)}${x.costUnknown ? '+' : ''} · first time: ${firstWords(x.firstPass)}${f.fixes ? ` · ${f.fixes} fix${f.fixes === 1 ? '' : 'es'}` : ''}${f.provider ? ` · ${f.provider}${f.model ? `, ${f.model}` : ''}` : ''}`),
+          f.run && !x.runs ? null : h('span.row-sub.ms-task-nums', `${f.run ? 'Before it: ' : ''}${tokens(x.tokens)} tokens · ${mins(x.minutes)} · ${money(x.cost)}${x.costUnknown ? '+' : ''} · first time: ${firstWords(x.firstPass)}${f.fixes ? ` · ${f.fixes} fix${f.fixes === 1 ? '' : 'es'}` : ''}${f.provider ? ` · ${provName(f.provider)}${f.model ? `, ${f.model}` : ''}` : ''}`),
           x.state === 'review' ? h('span.row-sub', h('a', { href: '#/work', dataset: { key: `accept:${x.id}` } }, 'Accept or Send back on Today')) : null));
     };
     const line = h('section.wk-section', groupHead('What happened', m.line.length),
@@ -422,21 +427,33 @@ export function viewMission(content, id) {
 // ---------- the goal ----------
 
 /** "Give Tia a goal": the goal and its project. → what the server did, or null. */
-export function goalSheet(projects) {
+/**
+ * Give Tia a goal. While she is off for the project, "Turn her on" closes the sheet and opens her switches at the first
+ * step still to be set (`turnOn(step)`, Team's own; without one, the way to Team), and Cancel closes it (WORKREST-10).
+ */
+export function goalSheet(projects, { turnOn = null } = {}) {
   return openSheet({ title: 'Give Tia a goal', subtitle: 'Plan with AI plans it; you accept the plan first' }, (close) => {
     const goal = h('textarea.field.wk-goal', { rows: 4, maxlength: 2000, autofocus: true, 'aria-label': 'The goal', placeholder: 'What you want reached, in your own words: "add a contact page to the shop site"' });
     const proj = h('select.field', { 'aria-label': 'The project' }, (projects || []).map((p) => h('option', { value: p }, p)));
     const err = h('p.form-error', { role: 'alert' });
     const words = h('p.hint.ms-goal-words', 'Loading…');
+    const way = h('div.ms-goal-way');
     const say = async () => {
       try {
         const d = await api('/api/work/missions');
         const s = d.settings;
         const on = s.on && s.projects[proj.value] && s.projects[proj.value].on;
         words.textContent = on ? 'Tia is on for this project: once you accept the plan, her sessions do its tasks, each on a branch of its own, within your limits. Nothing is merged or pushed.'
-          : `${s.on ? 'Tia is not on for this project' : 'Tia is OFF'}: the plan's tasks will be yours to start, as with Plan with AI. Turn her on under Work → Team.`;
+          : `${s.on ? 'Tia is not on for this project' : 'Tia is OFF'}: the plan's tasks will be yours to start, as with Plan with AI.`;
+        const step = !s.on ? ((d.steps || []).find((x) => !x.done) || { key: 'on' }).key : 'project';
+        fill(way, on ? null : btn('secondary small', { icon: 'power', label: 'Turn her on', onclick: () => {
+          close(null);
+          if (turnOn) turnOn(step);
+          else location.hash = '#/work/team';
+        } }));
       } catch {
         words.textContent = '';
+        fill(way);
       }
     };
     proj.addEventListener('change', say);
@@ -463,7 +480,7 @@ export function goalSheet(projects) {
       }
     } });
     if (!(projects || []).length) return [emptyState('folder', 'There is no project in the workspace yet.')];
-    return [field('The goal', goal), field('The project', proj), words, err, h('div.sheet-actions', go)];
+    return [field('The goal', goal), field('The project', proj), words, way, err, h('div.sheet-actions', btn('secondary', { label: 'Cancel', onclick: () => close(null) }), go)];
   });
 }
 

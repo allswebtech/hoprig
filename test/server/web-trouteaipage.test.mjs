@@ -62,15 +62,17 @@ test('Stop and Remove are only inside the Manage fold, never on the first screen
   assert.match(manage, /'\.tr-danger'/);
 });
 
-test('the folds are closed at first and nothing polls', () => {
-  assert.doesNotMatch(page, /setInterval|setTimeout/);
+test('the folds are closed at first and nothing polls, except a set-up that runs (it follows its job until it ends)', () => {
+  const part = page.slice(page.indexOf('function setupPart'), page.indexOf('/** #/providers/trouteai.'));
+  assert.doesNotMatch(page.replace(part, ''), /setInterval|setTimeout/);
+  assert.doesNotMatch(part, /setInterval/);
   for (const key of ['trouteai-public', 'trouteai-manage']) assert.match(page, new RegExp(`fold\\('${key}'`));
   assert.match(read('shell.js'), /prefs\.get\(`fold\.\$\{key\}`, false\)/);
 });
 
 test('each state of the page: not set up, not running, running with a problem', () => {
   assert.match(page, /TRouteAI is not set up on this computer\./);
-  assert.match(page, /setupBlock\(mine, \{ done: load \}\)/, 'not set up: the one-press set-up is all that shows');
+  assert.match(page, /setupPart\(\{ computer: host\.computer, job: failedJob, lead: SETUP_LEAD, done: load, alive: \(\) => alive \}\)/, 'not set up: the one-press set-up');
   assert.match(page, /'Not running'/);
   assert.match(page, /label: 'Start'/);
   assert.match(page, /g\.problem \? btn\('small secondary', \{ label: 'Update'[^]*label: 'Restart'/, 'a problem line has its one button');
@@ -166,4 +168,21 @@ test('running means it works: a copy that listens but fails says "does not work"
 test('a copy that does not start because a part of its install is missing says so on the page with Update', () => {
   const stopped = page.slice(page.indexOf('const broken = brokenFacts(g)'), page.indexOf('if (!g.running) {'));
   assert.match(stopped, /parts\.push\(brokenBanner/, 'the line and the press come before the stopped branch, so a stopped copy shows them too');
+});
+
+test('PROVIDERS-18, 19 and 20: one press sets it up, its step in plain words, the command folded, a failure once, and a page opened later shows the job', async () => {
+  const { stepOf } = await import('../../web/trouteaipage.js');
+  const part = page.slice(page.indexOf('function setupPart'), page.indexOf('/** #/providers/trouteai.'));
+  assert.doesNotMatch(part, /confirmSheet|Set up on /, 'no second question');
+  assert.match(part, /api\(T\('\/setup'\), \{ confirm: computer \}\)/);
+  assert.match(part, /h\('details\.adv', h\('summary', 'What it runs'\), pre\)/, 'the command and npm\'s lines are folded');
+  assert.match(part, /errorBox\(failed\.error, null, \(failed\.tail \|\| \[\]\)\.join\('\\n'\)\)/, 'a failure: its sentence once, npm\'s tail under Details');
+  assert.match(part, /`Tried \$\{ago\(failed\.endedAt\)\}\.`/);
+  const load = page.slice(page.indexOf('async function load()'));
+  assert.ok(load.indexOf("api(T('/setup/job?from=0'))") > -1 && load.indexOf("api(T('/setup/job?from=0'))") < load.indexOf('if (!g.installed)'), 'the job is asked before the page is drawn');
+  assert.match(load, /if \(job && job\.running\) return fill\(body/);
+  assert.match(load, /'Or use a gateway that another computer of yours shares:'/);
+  assert.equal(stepOf(['Installing TRouteAI… Two of its parts (a, b) build a helper program each on this computer while it installs.', '$ npm install --prefix /x trouteai@1.1.2', 'added 51 packages in 18s']), 'Installing TRouteAI…');
+  assert.equal(stepOf(['Installing TRouteAI…', 'TRouteAI 1.1.2 is installed in Hoprig\'s tools folder.', 'Starting TRouteAI…']), 'Starting TRouteAI…');
+  assert.equal(stepOf([]), null);
 });

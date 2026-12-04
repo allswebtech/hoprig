@@ -207,15 +207,15 @@ test('a refresh keeps the folds he closed and his focus, and paints nothing when
   const discard = box.querySelector(`[data-key="${other.id}:discard"]`);
   discard.focus();
   // The same answer: nothing is painted again.
-  const first = box.children[1].children[0]; // box.children[0] is the learn panel, drawn once
+  const first = box.children[0].children[1]; // the waiting drafts, above the learn panel (box.children[1], drawn once)
   timers.shift()();
   await tick();
-  assert.equal(box.children[1].children[0], first, 'it painted the same answer again');
+  assert.equal(box.children[0].children[1], first, 'it painted the same answer again');
   // A changed answer: painted, with the fold still closed and the focus on the same button.
   tries = [{ prompt: 'Fix it', without: 'a', with: null }];
   timers.shift()();
   await tick();
-  assert.notEqual(box.children[1].children[0], first);
+  assert.notEqual(box.children[0].children[1], first);
   assert.equal(foldOf().open, false, 'the fold he closed opened again');
   assert.equal(document.activeElement && document.activeElement.getAttribute('data-key'), `${other.id}:discard`, 'the focus was lost');
 });
@@ -245,14 +245,14 @@ test('Skills → Learned has the learn panel at its top: the last look is said a
   const { registeredSettingsPages } = await import('../../web/registry.js');
   assert.equal(registeredSettingsPages().find((p) => p.id === 'learn'), undefined, 'no Settings page of its own');
   const base = { settings: { on: true, provider: 'sub', model: 'haiku', perWeek: 5, last: null }, providers: [{ name: 'sub', label: 'Main' }], models: ['haiku'], looksThisWeek: 3, draftsThisWeek: 0, draftsPerWeek: 3 };
-  answers['/api/skills/learned'] = { on: true, looking: false, drafts: [draft('p1')], recent: [] };
+  answers['/api/skills/learned'] = { on: true, looking: false, drafts: [], recent: [] };
   for (const [lastLook, want] of [[{ at: Date.parse('2026-11-18T10:00:00Z'), result: 'failed' }, /The last look \(.+\) did not reach the model\./], [null, /No look has been made yet/]]) {
     answers['/api/skills/learn'] = { ...base, lastLook };
     const box = new FakeElement('div');
     const part = L.paintLearned(box, kit);
     await tick();
     assert.match(text(box), want);
-    assert.ok(text(box).indexOf('Skills from your own work') < text(box).indexOf('Waiting for you'), 'the panel is above the drafts');
+    assert.ok(text(box).indexOf('Skills from your own work') < text(box).indexOf('No drafts waiting'), 'with nothing waiting, the panel is first');
     assert.doesNotMatch(text(box), /Turn it on in Settings/);
     part.stop();
   }
@@ -317,4 +317,44 @@ test('each button names its skill; a risky one stays in the Tab walk; with many 
   const opened = cards.map((c) => all(c).filter((x) => x.tag === 'details' && x.open).length);
   assert.ok(opened[0] > 0, 'the newest card is closed');
   assert.deepEqual(opened.slice(1), [0, 0, 0, 0], 'older cards are open');
+});
+
+// SKILLS-23: a session's card said where it came from twice ("A coding session wrote down …" and "Why: A session wrote …")
+// in words a new person does not use. One line says where it came from.
+test('SKILLS-23: a draft a coding session wrote says where it came from once, in plain words', async () => {
+  answers['/api/skills/learn'] = { settings: { on: true, provider: 'sub', model: 'haiku', perWeek: 5, last: null }, providers: [{ name: 'sub', label: 'Main' }], models: ['haiku'], looksThisWeek: 0, draftsThisWeek: 0, draftsPerWeek: 3, lastLook: null };
+  for (const trigger of ['session', 'field']) {
+    const d = draft('w1', { name: 'hoprig-fixes', why: trigger === 'session' ? 'A session wrote what failed and what worked.' : 'The same trouble came up twice on this computer.', tests: [], cost: null, source: { trigger, title: 'x', words: null } });
+    answers['/api/skills/learned'] = { on: true, looking: false, drafts: [d], recent: [] };
+    const box = new FakeElement('div');
+    const part = L.paintLearned(box, kit);
+    await tick();
+    const card = text(find(box, (a) => a.tag === 'article'));
+    assert.doesNotMatch(card, /Why:/, trigger);
+    assert.doesNotMatch(card, /way round/i, trigger);
+    if (trigger === 'session') assert.match(card, /A coding session wrote this down after a Hoprig command failed\./);
+    part.stop();
+  }
+});
+
+// SKILLS-1: with learning off and no draft, three sentences said nothing is installed, and "a session's way round" was
+// jargon. Said once; the off line plainly; a draft that waits comes before the panel that explains.
+test('SKILLS-1: nothing is installed is said once, the off line is plain, and a waiting draft comes first', async () => {
+  answers['/api/skills/learn'] = { settings: { on: false, provider: null, model: 'haiku', perWeek: 5, last: null }, providers: [{ name: 'sub', label: 'Main' }], models: ['haiku'], looksThisWeek: 0, draftsThisWeek: 0, draftsPerWeek: 3, lastLook: null };
+  answers['/api/skills/learned'] = { on: false, looking: false, drafts: [], recent: [] };
+  let box = new FakeElement('div');
+  let part = L.paintLearned(box, kit);
+  await tick();
+  const t = text(box);
+  assert.equal(t.match(/nothing is installed|installed by itself|until you press Install/gi).length, 1, t);
+  assert.doesNotMatch(t, /way round/i);
+  assert.match(t, /Learning from Work is off, so no drafts come from your work\. A coding session can still suggest a lesson after a Hoprig command failed\. Turn it on above\./);
+  assert.ok(t.indexOf('Skills from your own work') < t.indexOf('No drafts waiting'), 'with nothing waiting, the panel is first');
+  part.stop();
+  answers['/api/skills/learned'] = { on: false, looking: false, drafts: [draft('f1')], recent: [] };
+  box = new FakeElement('div');
+  part = L.paintLearned(box, kit);
+  await tick();
+  assert.ok(text(box).indexOf('Waiting for you') < text(box).indexOf('Skills from your own work'), 'the waiting draft comes before the panel');
+  part.stop();
 });

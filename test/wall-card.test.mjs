@@ -294,3 +294,10 @@ test('the project.json card uses plain, second-person words and a relative path'
   assert.match(card.reason, /which you approve/);
   assert.doesNotMatch(card.reason, /the owner/);
 });
+
+// HANDSOFF-14: the card stays after "Stop Hands-off" (a chat of Tia's holds with it off too), so a reason says only why
+// the act is the owner's, never that Hands-off is on.
+test('HANDSOFF-14: no reason of the wall says Hands-off is on', () => {
+  for (const [id, r] of Object.entries(WALL_REASON)) assert.doesNotMatch(r, /Hands-off/, `${id}: ${r}`);
+  assert.equal(WALL_REASON.admin, 'This asks for administrator rights, which stay yours.');
+});

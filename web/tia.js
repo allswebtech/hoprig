@@ -18,7 +18,7 @@ import { knownChatTools } from './chat/start.js';
 import { keepTabIn } from './tabwrap.js';
 import { composerControls, micButton, speech, touchScreen } from './voice.js';
 import { tiaActsSetting } from './operator-tia.js';
-import { activityRows, activityWords, continuesOf, sessionWords, stamp, workCardWords } from './tiaactivity.js';
+import { DONE_ALONE_LINE, activityRows, activityWords, continuesOf, sessionWords, stamp, workCardWords } from './tiaactivity.js';
 import { DID, TOOL_WORDS, doingLine, jobChip, wordFor } from './tiawords.js';
 import { cardElement, closeChoice, formFields } from './tiacards.js';
 import { messageView, turnVoice } from './tiamsg.js';
@@ -46,6 +46,14 @@ const when = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute
 // number (a card with no expiresAt) is ran out too, as expireCard takes it: never "NaN:NaN left" beside "This ran out".
 export const mmss = (ms) => (!(ms > 0) ? 'ran out' : `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')} left`);
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+// A tool answer comes to her with its data fenced (src/assistant/fence.mjs: <untrusted_data …>…</untrusted_data>), for
+// her only. Her reply that quotes one shows her words without the fence, whole or cut off before its end (TIAACTS-17).
+const FENCED = /(\s*)<untrusted_([a-z]+)\b[^>]*>[\s\S]*?<\/untrusted_\2>(\s*)/g;
+const FENCE_LEFT_OPEN = /\s*<untrusted_[a-z]+\b[\s\S]*$/;
+export const shownText = (text) => String(text || '')
+  .replace(FENCED, (_, a, k, b) => (/\n/.test(a + b) ? '\n' : ' '))
+  .replace(FENCE_LEFT_OPEN, '')
+  .trim();
 const short = (v) => {
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   return s.length > 60 ? `${s.slice(0, 59)}…` : s;
@@ -247,7 +255,7 @@ export function cardView(card, decided) {
       if (how === 'confirm' && r && typeof r.open === 'string' && SHEET_LINK.test(r.open)) {
         location.hash = r.open;
         outcome = { ok: true, text: `The sheet is open on the Workspace page: you answer and press there. ${NAME} did nothing herself.` };
-      } else outcome = how === 'confirm' ? { ok: true, text: `Done. ${NAME} was told, and carries on.` } : { ok: true, text: `Declined. Nothing was changed; ${NAME} was told.` };
+      } else outcome = { ok: true, text: decidedWords(how) };
     } catch (err) {
       // A wrong password ran nothing and the card stays open: say so beside the password box, clear it and let him
       // type it again, rather than closing the card and sending him back to Tia.
@@ -295,6 +303,12 @@ export function cardView(card, decided) {
     h('div.tia-card-actions', ok, no, result));
 }
 
+/** The chip of her tool call whose card ran out with no answer (TIAACTS-20): never "waits" or "starting" any more. */
+export const RAN_OUT_CHIP = 'Waited for your OK: ran out';
+const STARTS = new Set(['start_chat', 'start_session', 'start_work']);
+/** The chat's line for a card nobody answered in its 10 minutes (TIAACTS-20): what did not happen, and what she asked. */
+export const ranOutWords = (tool, asked = null) => `Not answered in 10 minutes: nothing was ${STARTS.has(tool) ? 'started' : 'done'}.${asked ? ` ${NAME} asked: ${asked}` : ''}`;
+
 /**
  * A card whose time ran out (`ms` left, 0 or less): nothing can be confirmed or declined any more, and the card says
  * so in place of its buttons' result; its "Nothing happens until you confirm" (`wait`) asks for what he can no longer
@@ -306,6 +320,31 @@ export function expireCard({ buttons, result, wait = null }, ms) {
   if (wait) wait.textContent = ' Nothing happened.';
   result.textContent = `This ran out. Ask ${NAME} again.`;
   return true;
+}
+
+/**
+ * The line of a card he decided (TIA-9): what he decided reaches her with his next message (src/assistant/core.mjs
+ * takeOutcomes, at the start of her next turn), so the line says when she will know, never that she carries on now.
+ */
+export const decidedWords = (how) => (how === 'confirm' ? `Done. ${NAME} will know when you write to her next.`
+  : `Declined. Nothing was changed. ${NAME} will know when you write to her next.`);
+
+/**
+ * The end of a turn of hers that did not go well (TIA-3, TIA-20), once and in plain words: a provider that refused her
+ * key or sign-in (`code` refused: a new try cannot help, so the ways are Providers and another provider for her), one
+ * that could not be reached (unreachable: Try again, or another provider), his own Stop (stopped), else the coding
+ * tool's words. Its own text (`detail`) only under Details. `again`: send his last message again, or null.
+ */
+export function doneView(e, { again = null } = {}) {
+  if (e.code === 'stopped') return h('p.tia-note', 'You stopped her answer.');
+  const said = String(e.error || 'something went wrong').replace(/\.+$/, '');
+  const tryAgain = again ? btn('secondary small tia-again', { icon: 'refresh', label: 'Try again', onclick: (ev) => { ev.currentTarget.disabled = true; again(); } }) : null;
+  const other = h('a.btn.secondary.small', { href: RUNS_LINK }, `Choose another provider for ${NAME}`);
+  const details = e.detail ? h('details.tia-card-details', h('summary', 'Details'), h('p', String(e.detail))) : null;
+  const box = (...parts) => h('div.banner.error-box.tia-stopped', { role: 'alert' }, icon('alert', { size: 18 }), ...parts, details);
+  if (e.code === 'refused') return box(h('span', `${said}. Sign in again on the Providers page, or choose another provider for ${NAME}.`), h('a.btn.secondary.small', { href: '#/providers' }, 'Open Providers'), other);
+  if (e.code === 'unreachable') return box(h('span', `${NAME} could not finish her answer: ${said}. Try again later, or choose another provider for ${NAME}.`), tryAgain, other);
+  return box(h('span', `${NAME} could not finish her answer: ${said}. If it keeps happening, check her provider in `, h('a', { href: '#/settings/tia' }, `Settings → ${NAME}`), '.'), tryAgain);
 }
 
 /** A card after the owner decided: what happened, in one line, for a little while. */
@@ -419,9 +458,25 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
     const gap = shown.getBoundingClientRect().top - covered - 8;
     if (gap < 0) (scrollEl || document.scrollingElement || document.documentElement).scrollTop += gap;
   });
-  const busy = (text) => {
+  // His Stop for the answer she writes now (TIA-7): the chat route ends her turn; the turn's end then says so.
+  const stopBtn = btn('secondary small tia-stop', { icon: 'stop', label: 'Stop', onclick: async (ev) => {
+    const b = ev.currentTarget;
+    if (!conv) return;
+    b.disabled = true;
+    try {
+      await api(`${A}/chat`, { conversation: conv, stop: true });
+    } catch (err) {
+      if (err.status !== 409) toast(err.message, { kind: 'error', ms: 6000 }); // 409: her answer had ended already
+    } finally {
+      b.disabled = false;
+    }
+  } });
+  // `whole`: the text is a sentence of its own ("Cannot reach Plan A, trying again (1 of 10)"), not what she is doing.
+  const busy = (text, { whole = false } = {}) => {
     working.hidden = !text;
-    fill(working, text ? [h('span.tia-dots', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', `${NAME} is ${text}…`)] : null);
+    // Not while she waits for his OK on a card: there the card is the way.
+    stopBtn.hidden = !text || /^waiting/.test(text);
+    fill(working, text ? [h('span.tia-dots', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', whole ? `${text}…` : `${NAME} is ${text}…`), stopBtn] : null);
   };
   const empty = () => fill(list, h('div.tia-empty',
     h('span.tia-off-icon', icon('sparkle', { size: 26 })),
@@ -448,7 +503,7 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
     }
     if (e.kind === 'text') {
       tools = null;
-      const row = messageView('tia', e.text, { at: e.at, before: lastAt });
+      const row = messageView('tia', shownText(e.text), { at: e.at, before: lastAt });
       // Her words carry their number: Work's progress lines hide the ones that held a figure of her own.
       const said = row.querySelector('.tia-msg.tia');
       if (said) said.dataset.i = String(e.i);
@@ -474,6 +529,7 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
         const would = wordFor(TOOL_WORDS, t, act);
         const words = e.card ? 'waits for your OK' : e.isError ? `could not ${would && !/^(looked|read)/.test(would) ? would : 'do it'}` : wordFor(DID, t, act) || 'done';
         chip.classList.add(e.card ? 'card' : e.isError ? 'err' : 'ok');
+        if (e.card) chip.dataset.card = e.card; // a card that runs out later says so on this chip (RAN_OUT_CHIP)
         chip.lastChild.textContent = cap(words);
         chip.title = e.summary || '';
       }
@@ -484,6 +540,8 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
       // The card the result shows (made by the server from what the tool did; tiacards.js draws it as text).
       return showView(e.view);
     }
+    // The coding tool tries again to reach her provider: the line says so (the server's words), not "thinking" (TIA-3).
+    if (e.kind === 'retry') return void busy(e.text, { whole: true });
     if (e.kind === 'wake') return add(list, h('p.tia-note', `${when(e.at)} · a session in her job ${e.reason === 'needs_ok' ? 'asks for permission' : e.reason === 'notice' ? 'asks you something before it starts' : e.reason === 'limit' ? 'reached a usage limit' : e.reason === 'ended' ? 'ended' : e.reason === 'expired' ? 'ran past the time allowed' : 'is waiting'}`));
     if (e.kind === 'card') {
       // Her question as she asked it ("Start a chat in shop?"), after what came of it: a question stays a question.
@@ -493,10 +551,16 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
         done: `You confirmed, and it is done.${asked}`,
         failed: `You confirmed, but it did not run${e.error ? ` (${e.error})` : ''}.${asked}`,
         rejected: `You declined.${asked}`,
-        expired: `Nobody answered in time, so nothing was done.${asked}`,
+        expired: ranOutWords(e.tool, q),
         stale: `Not done, because things changed since ${NAME} asked.${q ? ` She asked: ${q}` : ''}`,
       }[e.status] || `${NAME}'s request: ${e.status}.`;
       add(list, h('p.tia-note', said));
+      if (e.status === 'expired') {
+        for (const chip of list.querySelectorAll(`.tia-tool[data-card="${CSS.escape(e.card)}"]`)) {
+          chip.classList.remove('card');
+          chip.lastChild.textContent = RAN_OUT_CHIP;
+        }
+      }
       return showView(e.view);
     }
     if (e.kind === 'progress') {
@@ -535,11 +599,9 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
       tools = null;
       busy(null);
       if (!e.ok) {
-        // What failed, and one tap to send his last message again.
+        // What failed, once, in plain words with what to do; one tap to send his last message again where that helps.
         const again = lastOwner;
-        return add(list, h('div.banner.error-box.tia-stopped', { role: 'alert' }, icon('alert', { size: 18 }),
-          h('span', `${NAME} could not finish her answer: ${e.error || 'something went wrong'}. If it keeps happening, check her provider in `, h('a', { href: '#/settings/tia' }, `Settings → ${NAME}`), '.'),
-          again ? btn('secondary small tia-again', { icon: 'refresh', label: 'Try again', onclick: (ev) => { ev.currentTarget.disabled = true; input.value = again; submit(); } }) : null));
+        return add(list, doneView(e, { again: again ? () => { input.value = again; submit(); } : null }));
       }
       return Number.isFinite(e.costUsd) && e.costUsd > 0 ? add(list, h('p.tia-note', `This answer cost ${money(e.costUsd)}`)) : null;
     }
@@ -597,13 +659,15 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
       if (!r.busy) busy(null);
     } catch (e) {
       if (e.status === 404) {
-        // The dashboard restarted (conversations are kept until then): say so, and leave no card of it on screen.
+        // The dashboard restarted (conversations are kept until then): say so, and leave no card of it on screen. It is
+        // remembered on this device, so the next open says it too until he writes again (TIA-8).
         convSet('');
+        prefs.set(GONE, true);
         conv = null;
         decidedCards.clear();
         fill(cardsBox, null);
         empty();
-        return add(list, h('p.tia-note.tia-gone', { role: 'status' }, `The dashboard restarted, so this conversation is closed. What ${NAME} did is under Activity; ask again to go on.`));
+        return add(list, h('p.tia-note.tia-gone', { role: 'status' }, goneLine()));
       }
     }
     pollTimer = setTimeout(follow, 3000);
@@ -659,6 +723,7 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
     busy('reading your message');
     try {
       const r = await api(`${A}/chat`, { text, conversation: conv || undefined, context: pageContext(), ...(spoken ? { spoken: true } : {}), ...(choice ? { choice } : {}), ...(Number.isInteger(noticeNo) ? { again: noticeNo } : {}) });
+      prefs.set(GONE, false); // he wrote again: the closed conversation is said no more (TIA-8)
       if (again === null) {
         input.value = '';
         input.style.height = '';
@@ -688,7 +753,11 @@ function chatPanel(host, { scrollEl = null, fresh = false } = {}) {
   if (conv) {
     fill(list, h('div.tia-loading', h('div.spinner', { 'aria-hidden': 'true' })));
     poll().then(() => list.querySelector('.tia-loading')?.remove());
+  } else if (!fresh && prefs.get(GONE, false)) {
+    empty();
+    add(list, goneNote());
   } else empty();
+  if (fresh) prefs.set(GONE, false); // a new chat he started: the closed one is said no more
   if (said === 'toast') toast('New chat started');
   // The box is hidden (closed, or not shown on this page): listening stops, the conversation stays.
   place();
@@ -944,10 +1013,12 @@ function viewTia({ frame, sub }) {
       return fill(body, h('p.banner.error-box', { role: 'alert' }, icon('alert', { size: 18 }), h('span', `Could not load the activity: ${e.message}. Reload the page to try again.`)));
     }
     if (!alive) return;
-    if (!r.entries.length) return fill(body, h('div.empty.compact', icon('text', { size: 28 }), h('div.empty-title', 'Nothing yet'), h('p', `Every change ${NAME} makes or proposes is listed here, and every OK you give.`)));
+    // Where her acts by herself are (TIAACTS-9): one line with the way there, on the list and on an empty Activity alike.
+    const doneAlone = () => h('p.hint.tia-done-alone', DONE_ALONE_LINE, ' ', h('a', { href: '#/operator' }, 'Open Done by Tia'));
+    if (!r.entries.length) return fill(body, doneAlone(), h('div.empty.compact', icon('text', { size: 28 }), h('div.empty-title', 'Nothing yet'), h('p', `Every change ${NAME} makes or proposes is listed here, and every OK you give.`)));
     // Each entry as one sentence (tiaactivity.js): providers, coding tools, chats and folders by their names; a card's
     // entries (her proposal, your answer, what came of it) as one row.
-    fill(body, h('div.rows', activityRows(r.entries).map(({ e, at, steps, error }) => {
+    fill(body, doneAlone(), h('div.rows', activityRows(r.entries).map(({ e, at, steps, error }) => {
       const w = activityWords(e, placeAt(e.input && e.input.computer));
       // An act she did alone can be taken back with one press (the server says which: e.undo), once.
       const undo = e.undo === 'press'
@@ -1013,6 +1084,11 @@ function viewTia({ frame, sub }) {
 // The open conversation, remembered per viewer.
 const convGet = () => prefs.get('tia.conversation', null);
 const convSet = (v) => prefs.set('tia.conversation', v);
+// The conversation open last was closed by a restart of the dashboard (TIA-8): said on each open until he writes again.
+const GONE = 'tia.gone';
+/** What the chat says once the dashboard restarted and her last conversation is gone (kept until then, in memory). */
+export const goneLine = () => `The dashboard restarted, so your last conversation with ${NAME} is closed. If a question of yours was still waiting, it was not answered. What she did is under Activity; ask again to go on.`;
+const goneNote = () => h('p.tia-note.tia-gone', { role: 'status' }, goneLine());
 
 registerPage({
   id: 'tia', title: NAME, icon: 'sparkle', group: 'more', order: 30, render: viewTia,
@@ -1177,6 +1253,9 @@ function tiaSettings({ isAlive }) {
   const box = h('div', h('p.hint', 'Loading…'));
   const usageBox = h('div');
   const clientBox = h('div');
+  // What matters only once she is on (TIA-2): her administrator rights and git sign-in, Improve Tia, Usage. Hidden
+  // while she is off, nothing removed; shown when the switch turns her on (the page is drawn again then).
+  const rest = h('div.tia-rest', { hidden: true }, tiaRights({ isAlive }), ((slot) => (import('./tiaimprove.js').then((m) => m.improveTia(slot, { isAlive })), slot))(h('div.tia-improve')), fold('tia-usage', 'Usage, and her tools in your own Claude Code', usageBox, clientBox));
   async function paint() {
     let v;
     try {
@@ -1188,7 +1267,7 @@ function tiaSettings({ isAlive }) {
     const s = v.settings;
     const st = { level: s.level, accounts: s.accounts ? [...s.accounts] : null, runsOn: s.runsOnSet || '', model: s.model || '', lead: s.lead === true, others: s.others || [], maxSteps: s.maxSteps, maxMinutes: s.maxMinutes, computers: Array.isArray(s.computers) ? s.computers.filter((n) => n !== 'this') : [], dailyCapUsd: s.dailyCapUsd ?? null };
     // On or off is kept at once (the page then shows or hides her settings); the rest with Save.
-    const onOff = toggle(`${NAME} is on`, s.enabled, async (on) => {
+    const onOff = toggle(onOffLabel(s.enabled), s.enabled, async (on) => {
       try {
         await api(`${A}/settings`, { enabled: on });
         pollOverview();
@@ -1217,7 +1296,7 @@ function tiaSettings({ isAlive }) {
     const levelHelp = h('p.hint.tia-level-help');
     const levelSeg = h('div.segmented', { role: 'radiogroup', 'aria-label': 'How far she may go' });
     const paintLevel = () => {
-      fill(levelSeg, v.levels.map((l) => h('button.seg', { type: 'button', role: 'radio', 'aria-checked': String(st.level === l), onclick: () => { st.level = l; paintLevel(); } }, h('span', levelWords[l][0]))));
+      fill(levelSeg, v.levels.map((l) => h('button.seg', { type: 'button', role: 'radio', 'aria-checked': String(st.level === l), onclick: () => { st.level = l; paintLevel(); dirty(true); } }, h('span', levelWords[l][0]))));
       levelHelp.textContent = levelWords[st.level][1];
     };
     paintLevel();
@@ -1229,6 +1308,8 @@ function tiaSettings({ isAlive }) {
         const cur = st.accounts || [...s.allowed];
         st.accounts = e.target.checked ? [...new Set([...cur, a.name])] : cur.filter((n) => n !== a.name);
         drawLead(); // her ticks under Lead model are only of the providers she may use
+        drawRuns(); // and "Tia runs on" offers only those
+        drawModel();
       } }),
       h('span', providerWords(a)))));
     // The computers she may start new work on (assistant.computers): only where several are linked.
@@ -1239,13 +1320,22 @@ function tiaSettings({ isAlive }) {
       } }),
       h('span', c.label)))) : null;
     const nameOf = (n) => (n === 'auto' ? 'Auto mode' : ((choices.find((a) => a.name === n) || {}).label || n));
+    // Automatic and the Now line under the ticks: drawn again from what the server kept after a Save (TIA-26).
+    const autoOption = h('option', { value: '', selected: !st.runsOn }, automaticWords(v.automatic || s, nameOf));
+    const nowLine = h('span.hint', v.help.accounts + allowedNowWords(s));
     const runs = h('select.field', { id: 'tia-runs-on', onchange: (e) => {
       st.runsOn = e.target.value;
       drawModel();
-    } },
-      h('option', { value: '', selected: !st.runsOn }, automaticWords(v.automatic || s, nameOf)),
-      // She thinks through Claude Code: only the providers that serve it (`thinks`; absent from an older computer).
-      choices.filter((a) => a.thinks !== false).map((a) => h('option', { value: a.name, selected: st.runsOn === a.name }, nameOf(a.name))));
+    } });
+    // Only the providers she may use, as the ticks stand now (TIA-5: she never uses one that is not ticked, and the
+    // server refuses it); a tick taken off the one she runs on puts the choice back to Automatic.
+    const drawRuns = () => {
+      const allowed = st.accounts || s.allowed;
+      if (st.runsOn && !allowed.includes(st.runsOn)) st.runsOn = '';
+      autoOption.selected = !st.runsOn;
+      fill(runs, autoOption, runsOnChoices(choices, allowed).map((a) => h('option', { value: a.name, selected: st.runsOn === a.name }, nameOf(a.name))));
+    };
+    drawRuns();
     // The models of the provider she runs on (src/models/catalog.mjs), asked when this is drawn; a name saved earlier
     // that the list leaves out stays, marked.
     const modelSlot = h('div');
@@ -1273,9 +1363,27 @@ function tiaSettings({ isAlive }) {
     const field = (label, input, hint) => h('label.fieldrow', h('span.field-label', label), input, hint ? h('span.hint', hint) : null);
     // Both Saves: the line under the field is drawn again from what the server answers (it counts today's spend), so
     // a limit just set is never shown as "No daily limit".
+    // One way to see what waits for Save (TIA-21): a change in the part below (not a switch, which is kept at once,
+    // except the Lead model ones, which go with Save) says "Not saved yet", and the Save then stays in sight at the
+    // bottom of the window (above the bottom bar on a phone) until it is saved.
+    const notSaved = h('p.hint.tia-notsaved', { role: 'status' });
+    const saveWrap = h('div.tia-savewrap');
+    const dirty = (on) => {
+      notSaved.textContent = on ? NOT_SAVED : '';
+      saveWrap.style.position = on ? 'sticky' : '';
+      saveWrap.style.bottom = on ? (covers() ? 'calc(59px + env(safe-area-inset-bottom))' : '0px') : '';
+      saveWrap.style.zIndex = on ? '5' : '';
+      saveWrap.style.background = on ? 'var(--bg)' : '';
+      saveWrap.style.paddingTop = on ? '8px' : '';
+    };
     const saveAll = async () => {
       const r = await api(`${A}/settings`, { level: st.level, accounts: st.accounts, runsOn: st.runsOn || null, model: st.model || null, lead: st.lead === true, others: st.lead === true ? st.others || [] : [], maxSteps: st.maxSteps, maxMinutes: st.maxMinutes, dailyCapUsd: st.dailyCapUsd, ...(pcs.length ? { computers: st.computers.length ? st.computers : null } : {}) });
       spentLine.textContent = spentWords(savedSpend(r, sp, st.dailyCapUsd));
+      dirty(false);
+      if (r && r.settings) {
+        nowLine.textContent = v.help.accounts + allowedNowWords(r.settings);
+        autoOption.textContent = automaticWords(r.automatic || r.settings, nameOf);
+      }
       pollOverview();
     };
     // Sent here to set the limit ("Set a daily limit for paid use"): its Save right under it, as the panel's Save.
@@ -1289,15 +1397,12 @@ function tiaSettings({ isAlive }) {
     if (capSave) capSave.classList.add('start', 'tia-cap-save');
     const acts = h('div.tia-acts');
     tiaActsSetting(acts);
-    fill(box,
-      onOff,
-      acts,
-      s.enabled ? [
+    const pending = h('div.tia-pending',
         h('div.fieldrow', h('span.field-label', 'How far she may go'), levelSeg, levelLines, fold('tia-level-more', 'What each level means', levelHelp)),
         answersHers,
         // The field, its Save when he was sent here, what is used today; the long text of what counts under "More".
         h('div.fieldrow', h('label.field-label', { for: 'tia-daily-cap' }, 'Daily limit for paid use (US $)'), cap, capSave, backSlot, spentLine, fold('tia-cap-more', 'What counts against the limit', h('p.hint', v.help.dailyCapUsd))),
-        h('div.fieldrow', h('span.field-label', 'Providers she may use'), checks, h('span.hint', v.help.accounts + (s.accountsDefault ? ' Now: the default — Auto mode when it is on, and every subscription; no API provider.' : ''))),
+        h('div.fieldrow', h('span.field-label', 'Providers she may use'), checks, nowLine),
         pcChecks ? h('div.fieldrow', h('span.field-label', 'Computers she may start work on'), pcChecks, h('span.hint', v.help.computers)) : null,
         field(`${NAME} runs on`, runs, v.help.runsOn),
         // For the chats she starts: their models are those of the provider she starts each one on, not of the one she
@@ -1306,9 +1411,14 @@ function tiaSettings({ isAlive }) {
           modelSlot,
           leadSlot,
           field('Answers per job', steps, v.help.maxSteps),
-          field('Minutes per job', mins, v.help.maxMinutes)),
-        saveBar('Save', saveAll),
-      ] : null);
+          field('Minutes per job', mins, v.help.maxMinutes)));
+    for (const ev of ['input', 'change']) pending.addEventListener(ev, (e) => { if (!e.target.closest('.switchrow') || e.target.closest('.lead-ticks, [data-key^="tia-lead"]')) dirty(true); });
+    rest.hidden = !s.enabled;
+    fill(box,
+      onOff,
+      s.enabled ? null : h('p.hint.tia-off-line', OFF_LINE),
+      s.enabled ? acts : null,
+      s.enabled ? [pending, fill(saveWrap, notSaved, saveBar('Save', saveAll))] : null);
     const u = v.usage;
     const line = (label, x) => h('div', h('span', label), h('strong', `${x.turns} turns · ${(x.input + x.cacheRead + x.cacheWrite).toLocaleString()} in / ${x.output.toLocaleString()} out · ${money(x.costUsd)}`));
     fill(usageBox, h('h3.section-title', 'Usage'), h('div.kv', line('Today', u.today), line('Last 7 days', u.week), u.conversations.slice(-5).reverse().map((c) => line(`Conversation ${c.id.slice(-6)}`, c))), h('p.hint', v.help.usage));
@@ -1332,8 +1442,8 @@ function tiaSettings({ isAlive }) {
         v.client ? btn('secondary', { icon: 'trash', label: 'Revoke', onclick: async () => { await api(`${A}/client-token/revoke`, {}); toast('Revoked'); paint(); } }) : null));
   }
   paint();
-  // What she has used and her tools for your own Claude Code: looked at rarely, so closed until opened.
-  return [box, tiaRights({ isAlive }), ((slot) => (import('./tiaimprove.js').then((m) => m.improveTia(slot, { isAlive })), slot))(h('div.tia-improve')), fold('tia-usage', 'Usage, and her tools in your own Claude Code', usageBox, clientBox)];
+  // What she has used and her tools for your own Claude Code: looked at rarely, so closed until opened (in `rest`).
+  return [box, rest];
 }
 
 /**
@@ -1354,7 +1464,10 @@ export function spentWords(sp) {
   const other = Math.round(((t.held || 0) - partsHeld - cutHeld - unseenHeld) * 100) / 100;
   // One act has one figure: "counts $0.50"; only several have "each" and a sum.
   // "Act" is not a word he knows here: what is counted is a session started, moved or written to.
-  const counted = n === 1 ? ` One start, move or message of a session on a provider billed by use whose cost Hoprig could not measure counts ${money(other || 0.5)}; it stays counted until the day ends.`
+  // `named` (the server's): what the holds were for ("1 move of a session and 2 decisions of Tia's"); without it the old words.
+  const named = typeof t.named === 'string' && t.named ? t.named : null;
+  const counted = named ? ` ${named[0].toUpperCase()}${named.slice(1)} on a provider billed by use whose cost Hoprig could not measure ${n === 1 ? `counts ${money(other || 0.5)}; it stays` : `count ${money(0.5)} each, ${money(other || n * 0.5)} in all; they stay`} counted until the day ends.`
+    : n === 1 ? ` One start, move or message of a session on a provider billed by use whose cost Hoprig could not measure counts ${money(other || 0.5)}; it stays counted until the day ends.`
     : n ? ` ${n} starts, moves or messages of sessions on a provider billed by use whose cost Hoprig could not measure count ${money(0.5)} each, ${money(other || n * 0.5)} in all; they stay counted until the day ends.` : '';
   const parts = partsHeld > 0 ? ` ${money(partsHeld)} is held for ${t.parts === 1 ? 'a part that runs now' : `${t.parts} parts that run now`} (a part is a piece of a task that a session handed to another provider); when a part ends, what it cost counts in its place.` : '';
   const cut = cutHeld > 0 ? ` ${money(cutHeld)} is counted for ${t.cuts > 1 ? `${t.cuts} parts that stopped before they reported what their last turn cost: Hoprig could not measure it, so the rest of their budgets stays` : 'a part that stopped before it reported what its last turn cost: Hoprig could not measure it, so the rest of its budget stays'} counted until the day ends.` : '';
@@ -1487,7 +1600,8 @@ export function noticeView(e, { resend = null, back = null } = {}) {
   const coded = chosen || subsAll || e.code === 'paid-no-cap' || e.code === 'cap-reached';
   if (!coded) return h('p.banner.warn', icon('alert', { size: 18 }), h('span', pageTime(e.text, e)));
   const use = e.use && typeof e.use.name === 'string' ? e.use : null;
-  const useBtn = use && resend ? btn('primary tia-notice-use', { label: `Use ${use.label || use.name} (included in your plan)`, onclick: async (ev) => {
+  const useBtn = use && resend ? btn('primary tia-notice-use', { label: `Use ${use.label || use.name} from now on (included in your plan)`, // it sets Tia runs on for good (TIA-6)
+     onclick: async (ev) => {
     const b = ev.currentTarget;
     b.disabled = true;
     try {
@@ -1516,9 +1630,32 @@ export function noticeView(e, { resend = null, back = null } = {}) {
 export const automaticWords = (a, nameOf = (n) => n) => `Automatic (now: ${a && a.runsOn ? nameOf(a.runsOn)
   : a && a.subsLimited ? 'none, every subscription is at its limit' : 'none'})`;
 
-/** A provider by its name, with "billed by use" for an API provider (her rule, policy.mjs) unless its name says so. */
+/**
+ * What the line under "Providers she may use" adds about the list kept now: the default list, or none when every
+ * provider is unticked (TIA-26); nothing for a list he ticked himself.
+ */
+export const allowedNowWords = (s) => (!s ? ''
+  : s.accountsDefault ? ' Now: the default — Auto mode when it is on, and every subscription; no API provider.'
+    : Array.isArray(s.allowed) && !s.allowed.length ? ' Now: none: Tia can use no provider.' : '');
+
+/** The providers "Tia runs on" offers: those ticked under "Providers she may use" that she can think on (TIA-5). */
+export const runsOnChoices = (choices, allowed) => choices.filter((a) => a.thinks !== false && allowed.includes(a.name));
+
+/** The line beside the Save of Settings → Tia while a choice there is not saved yet (TIA-21). */
+export const NOT_SAVED = 'Not saved yet: press Save.';
+
+/** The one sentence under the switch while she is off (TIA-2): what the page holds once she is on. */
+export const OFF_LINE = 'Turn Tia on to choose how far she may go, which providers she may use, her administrator rights on this computer and the git sign-in of her sessions.';
+
+/** The label of the main switch of Settings → Tia: the state it is in now (TIA-1), drawn again after each change. */
+export const onOffLabel = (on) => (on ? 'Tia is on' : 'Tia is off');
+
+/**
+ * A provider by its name, with "billed by use" for an API provider (her rule, policy.mjs) unless its name says so; a
+ * key the Providers page marks as a plan (`billing`: plan) is a coding plan, as the Providers page calls it (LBL-44).
+ */
 export const providerWords = (a) => (a.name === 'auto' ? 'Auto mode'
-  : `${a.label || a.name}${a.kind === 'api' && !/\b(pay|paid|billed)\b/i.test(a.label || a.name) ? ' · billed by use' : ''}`);
+  : `${a.label || a.name}${a.kind === 'api' && a.billing === 'plan' ? ' · coding plan' : a.kind === 'api' && !/\b(pay|paid|billed)\b/i.test(a.label || a.name) ? ' · billed by use' : ''}`);
 
 registerSettingsPage({
   id: 'tia', title: NAME, icon: 'sparkle', order: 50, onlyHere: true, tag: 'experimental',

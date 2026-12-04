@@ -4,6 +4,7 @@
 // The number keys answer the newest card (keys.js of the page routes them here). Answers go to POST /answer.
 import { icon } from '../icons.js';
 import { api, fill, h, toast } from '../lib.js';
+import { store } from '../store.js';
 import { mdView } from '../mdtext.js';
 import { inputView } from './tools.js';
 import { heldActCard } from '../handsoff.js';
@@ -32,14 +33,16 @@ export function askCard(ev, o) {
   const body = h('div.chat-ask-body');
   const extra = h('div.chat-ask-extra'); // the deny reason, the plan note
   // A permission is asked as a question ("Allow Claude to run a command?"); the other cards keep their own words.
-  const said = askTitle(ev.tool, ev.input || {}, who);
+  const profileLabel = (n) => (((store.data && store.data.profiles) || []).find((p) => p.name === n) || {}).label || n;
+  const said = askTitle(ev.tool, ev.input || {}, who, profileLabel);
   const wants = /^(.+?) wants to (.+)$/.exec(said);
   const title = ev.type === 'mcp' ? `The MCP server ${ev.server} asks you` : (!ev.type || ev.type === 'permission') && wants ? `Allow ${wants[1]} to ${wants[2]}?` : said;
   const el = h(`section.chat-item.chat-ask.chat-ask-${ev.type || 'permission'}`, { 'aria-label': title, tabindex: '-1' },
     h('div.chat-ask-head', icon(ev.type === 'question' || ev.type === 'mcp' ? 'info' : ev.type === 'plan' ? 'book' : 'alert', { size: 18 }), h('strong', title)),
     ev.description && !FILE_TOOLS.includes(ev.tool) ? h('p.chat-hint', ev.description) : null,
     body,
-    ev.why ? h('p.chat-hint.chat-ask-why', icon('info', { size: 14 }), h('span', ev.why)) : null,
+    // A held act's wall card says why it is his and what each answer does: no second grey line of it (HANDSOFF-13).
+    ev.why && !(ev.card && ev.card.held) ? h('p.chat-hint.chat-ask-why', icon('info', { size: 14 }), h('span', ev.why)) : null,
     actions, extra,
     status);
   let keys = [];
@@ -67,7 +70,9 @@ export function askCard(ev, o) {
     fill(extra, h('div.chat-ask-notebox', field, h('div.chat-ask-actions',
       h('button.btn.secondary.danger-text', { type: 'button', onclick: () => send(field.value.trim()) }, ok),
       h('button.btn.ghost', { type: 'button', onclick: () => fill(extra) }, 'Back'))));
-    field.focus();
+    // On a phone the field opens under the message box: the whole note box is brought into sight (CHATS-7).
+    field.focus({ preventScroll: true });
+    extra.scrollIntoView?.({ block: 'center' });
     field.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
@@ -138,7 +143,7 @@ export function askCard(ev, o) {
     };
   } else if (ev.type === 'plan') {
     fill(body, ev.plan ? h('div.chat-plan', mdView(ev.plan)) : h('p.chat-hint', `${who} wrote no plan text. Its messages above say what it wants to do.`));
-    const keep = () => note('What should change in the plan? (optional)', 'Keep planning', (msg) => answer(false, { message: msg || 'keep planning' }));
+    const keep = () => note('What should change in the plan? (optional)', 'Keep planning', (msg) => answer(false, msg ? { message: msg } : {}));
     const [go, review] = planAnswers(o.modes);
     keys = [
       () => answer(true, { mode: go.mode }),
@@ -170,7 +175,11 @@ export function askCard(ev, o) {
         sub: `${who} does not ask again in this project for: ${ruleWords(ev.projectText || ev.alwaysText) || 'this'} (kept in the project's local settings)${grantItems(ev.alwaysText).includes('all edits') ? '; and changes files without asking for the rest of this session' : ''}` } : null,
     ].filter(Boolean);
     const arrow = wider.length ? h('button.btn.primary.chat-allow-more', { type: 'button', 'aria-label': 'More ways to allow', 'aria-haspopup': 'menu', onclick: async (e) => {
-      const pick = await openMenu({ from: e.currentTarget, label: 'More ways to allow', title: 'Allow', sections: [{ items: wider }] });
+      const asked = openMenu({ from: e.currentTarget, label: 'More ways to allow', title: 'Allow', sections: [{ items: wider }] });
+      // A phone's sheet cuts the line under a choice at two lines; these say what else is allowed, at their end
+      // ("every edit of a file"), so they are read whole (CHATS-5).
+      for (const sub of document.body.querySelectorAll('dialog.sheet .choice-sub')) Object.assign(sub.style, { webkitLineClamp: 'unset', display: 'block' });
+      const pick = await asked;
       if (pick === 'session') answer(true, { always: true });
       else if (pick === 'project') answer(true, { always: 'project' });
     } }, icon('chevronDown', { size: 16 })) : null;

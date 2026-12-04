@@ -29,7 +29,7 @@ test('his paid choice with no daily limit: a notice with a code and the subscrip
   const { saveConfig, loadConfig } = await import('../../src/config.mjs');
   const { writeProfile } = await import('../../src/profiles.mjs');
   const { hashPassword } = await import('../../src/server/auth.mjs');
-  saveConfig({ ...loadConfig(), usage: false, server: { backend: 'pty', roots: [box.home], passwordHash: await hashPassword('pw-for-tests') }, assistant: { enabled: true, runsOn: 'api' } });
+  saveConfig({ ...loadConfig(), usage: false, server: { backend: 'pty', roots: [box.home], passwordHash: await hashPassword('pw-for-tests') }, assistant: { enabled: true, accounts: ['api', 'one'], runsOn: 'api' } });
   writeProfile('api', { label: 'Key', env: { ANTHROPIC_API_KEY: 'sk-made-up' } });
   writeProfile('one', { label: 'Plan one', env: { CLAUDE_CODE_OAUTH_TOKEN: 'made-up' } });
   const { createServer } = await import('../../src/server/server.mjs');

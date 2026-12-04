@@ -21,7 +21,7 @@ const list = (items) => (items && items.length ? h('ul.map-diff', items.map((x) 
  * after, ok } from the look; `done(r)`: the sentence after.
  */
 function lookSheet({ title, subtitle, look, words, yes, done }, refresh) {
-  openSheet({ title, subtitle }, (close) => {
+  return openSheet({ title, subtitle }, (close) => {
     const box = h('div', busy('Looking…'));
     look().then((r) => {
       const w = words(r);
@@ -49,8 +49,9 @@ function lookSheet({ title, subtitle, look, words, yes, done }, refresh) {
 const UPGRADE = '/api/workspace/map/upgrade';
 const CASE = '/api/workspace/map/case';
 
-function upgradeSheet(refresh) {
-  lookSheet({
+/** The upgrade's sheet; also opened from Add a group on a map in the old form (web/wsplaces.js). Resolves when closed. */
+export function upgradeSheet(refresh) {
+  return lookSheet({
     title: 'Upgrade the map', subtitle: 'From the old form to the new one',
     look: () => api(UPGRADE, { dryRun: true }),
     words: (r) => (r.already ? { text: 'The map is in the new form already.' } : { text: 'This is what the upgrade changes:', lines: r.lines, after: r.undo, ok: 'Upgrade the map' }),

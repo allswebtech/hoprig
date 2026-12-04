@@ -848,7 +848,8 @@ test('start_chat fork_of: a card at Hands off too, on the chat\'s own provider a
   assert.ok(staged(r), r.text);
   assert.ok(!writes(ops).includes('forkChat'), 'nothing forked before his yes');
   const card = core.cards.pending()[0].lines.join('\n');
-  assert.match(card, /Fork the chat "Fix the footer" \(chat:[0-9a-f-]+\) in \/home\/owner\/projects\/web on this under sub: a new chat goes on from a copy of its conversation/);
+  assert.match(card, /Fork the chat "Fix the footer" \(chat:[0-9a-f-]+\) in web on [^:]+: a new chat goes on from a copy of its conversation/);
+  assert.match(card, /^Folder: \/home\/owner\/projects\/web$/m, 'the whole folder on a line of its own');
   assert.match(card, /its OKs stay yours/);
   const done = await core.confirm(core.cards.pending()[0].id);
   assert.equal(done.ok, true, JSON.stringify(done));

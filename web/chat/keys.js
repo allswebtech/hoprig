@@ -35,7 +35,7 @@ export function desktopKeys(mac = isMac()) {
     { id: 'shortcuts', keys: `${C}+/`, mod: 'cmd', slash: true, what: 'These shortcuts (? too, outside the box)' },
     { id: 'mode', letter: 'M', what: 'The permission mode menu', ...near('M', mac ? 'switching browser users and payment info' : 'switching browser users') },
     { id: 'model', letter: 'I', what: 'The model menu', ...near('I', mac ? 'mailing a link to the page' : 'its developer tools') },
-    { id: 'effort', letter: 'E', keys: `${C}+Shift+E`, mod: 'cmd-shift', what: 'The effort menu (the model menu at its Effort section)' },
+    { id: 'effort', letter: 'E', keys: `${C}+Shift+E`, mod: 'cmd-shift', what: 'The effort menu (the model menu at its Effort step)' },
     mac ? { id: 'view', letter: 'O', keys: 'Ctrl+O', mod: 'ctrl', what: 'The next transcript view (Normal, Thinking, Verbose)' }
       : { id: 'view', letter: 'O', keys: 'Ctrl+Alt+O', mod: 'ctrl-alt', what: 'The next transcript view (Normal, Thinking, Verbose)', why: 'The desktop app\'s Ctrl+O; the browser keeps it for opening a file.' },
     { id: 'diff', letter: 'D', what: 'Open or close the diff pane', ...near('D', 'bookmarking every tab') },

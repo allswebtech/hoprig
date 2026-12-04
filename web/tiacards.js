@@ -285,7 +285,8 @@ export function fromStore(c, all, after = null, readAt = null) {
   const asked = key === 'asks' ? askLine(s.askCard) || s.note : '';
   const note = key === 'asks' && asked ? noteText(asked) : key === 'limit' ? 'Stopped at a usage limit.' : s.lastMessage ? noteText(s.lastMessage) : undefined;
   // The step says what to do in the state it is in now (as cardmake.mjs sessionStatus does), not the one it was made in.
-  const step = { ...c.step, label: key === 'asks' ? 'Answer it' : 'Open the session' };
+  // A chat is named as its start card names it, "a session in the App", so the card and its button say one thing (TIAACTS-17).
+  const step = { ...c.step, label: key === 'asks' ? 'Answer it' : s.kind === 'chat' ? 'Open the session in the App' : 'Open the session' };
   return { ...c, state: key, since: s.statusAt || c.since, note, step };
 }
 

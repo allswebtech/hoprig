@@ -11,7 +11,8 @@
 //   POST /api/gatewayhost/<id>/accounts/<id>/(test|remove) { confirm }       test: { valid, says }
 //   POST /api/gatewayhost/<id>/accounts/<id>/on { confirm, on }
 //   GET  /api/gatewayhost/<id>/providers           { catalog: true, providers: [{ id, name, category, authHint, apiHint,
-//                                                      website, flow }] } or { catalog: false, sentence }
+//                                                      website, flow, first? }] } (catalogList: the common ones first, no
+//                                                      Claude sign-in) or { catalog: false, sentence }
 //   POST /api/gatewayhost/<id>/add/key { confirm, provider, name, apiKey }   { id, valid, says }  (key: never returned)
 //   POST /api/gatewayhost/<id>/add/code { confirm, provider }                { ticket, userCode, link, interval, expiresIn }
 //   POST /api/gatewayhost/<id>/add/poll { confirm, ticket }                  { pending } | { done, id } (sent while its sheet is open)
@@ -76,6 +77,21 @@ export function accountView(a, now = Date.now()) {
   return { id: a.id, provider: a.provider, name: a.name, email: a.email, on: a.on, state, says: state === 'limited' ? 'Its limit is reached for now.' : state === 'error' ? errorWords(a.lastError, a.errorCode) || 'The last test failed.' : null, lastTested: a.lastTested, limitedUntil: limited ? a.limitedUntil : null };
 }
 
+/**
+ * Add account's list (GET …/providers): the providers a coding session most often uses through the gateway come first,
+ * in this order and marked `first`; the rest follow by name. A Claude sign-in is not offered: a subscription is used only
+ * by Claude Code itself, never through the gateway (docs/PROVIDERS.md).
+ */
+export const COMMON_PROVIDERS = ['openai', 'gemini', 'openrouter', 'deepseek', 'moonshot', 'kimi-coding', 'glm', 'minimax', 'qwen-cloud', 'xai', 'github', 'ollama-local'];
+export const NOT_HERE = ['claude', 'claude-web'];
+const NOT_HERE_SAYS = 'A Claude subscription is used by Claude Code itself, never through TRouteAI. Add it under Providers, Add provider, Claude subscription.';
+export function catalogList(providers) {
+  const kept = providers.filter((p) => !NOT_HERE.includes(p.id));
+  const first = COMMON_PROVIDERS.map((id) => kept.find((p) => p.id === id)).filter(Boolean).map((p) => ({ ...p, first: true }));
+  const rest = kept.filter((p) => !COMMON_PROVIDERS.includes(p.id)).sort((x, y) => x.name.localeCompare(y.name, 'en', { sensitivity: 'base' }));
+  return [...first, ...rest];
+}
+
 export function gatewayManageFeature(ctx, opts = {}) {
   const list = opts.addons || (() => gatewayAddons());
   const name = opts.computer || (() => defaultHubLabel());
@@ -123,7 +139,11 @@ export function gatewayManageFeature(ctx, opts = {}) {
   };
   const sId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,120}$/.test(v) ? v : null);
   const provId = (v) => (typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,59}$/.test(v) ? v : null);
-  const needProvider = (b) => provId(b.provider) || (() => { throw fail(400, 'say which provider to add'); })();
+  const needProvider = (b) => {
+    const id = provId(b.provider) || (() => { throw fail(400, 'say which provider to add'); })();
+    if (NOT_HERE.includes(id)) throw fail(409, NOT_HERE_SAYS);
+    return id;
+  };
 
   /** The catalog when the gateway answers it, else null (an older version). */
   const catalogOf = async (o) => {
@@ -198,7 +218,7 @@ export function gatewayManageFeature(ctx, opts = {}) {
         const { addon, opts: o } = await get(req, m[1]);
         if (await tooOld(addon)) return { catalog: false, needs: GATEWAY_NEEDS, sentence: `Adding an account from a list needs ${addon.title} ${GATEWAY_NEEDS}. Press Update.` };
         const providers = await run(() => catalogOf(o));
-        return providers ? { catalog: true, providers } : { catalog: false, sentence: OWN_PAGE };
+        return providers ? { catalog: true, providers: catalogList(providers) } : { catalog: false, sentence: OWN_PAGE };
       }],
       ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/add/key$`), async (req, m) => {
         const { b, opts: o } = await post(req, m[1]);
@@ -321,6 +341,7 @@ export function gatewayManageFeature(ctx, opts = {}) {
       ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/combos/make$`), async (req, m) => {
         const { b, opts: o } = await post(req, m[1]);
         const comboName = typeof b.name === 'string' ? b.name.trim() : '';
+        if (!comboName) throw fail(400, 'Type a name for the combo.');
         if (!/^[a-zA-Z0-9_/.\-[\] ]{1,100}$/.test(comboName)) throw fail(400, 'A combo\'s name has letters, digits, spaces and - _ / . [ ] only, up to 100.');
         const r = await run(() => call('GET', '/api/combos/builder/options', o));
         const known = new Set(r.providers.filter((p) => p.active > 0).flatMap((p) => p.models.map((x) => x.qualified)));

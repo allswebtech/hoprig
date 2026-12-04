@@ -30,9 +30,23 @@ function fakeCtx(initial = {}) {
   };
 }
 
+// A credentials folder with made-up token files: a file is chosen only when it can be read (TIA-28).
+async function madeUpCreds(names) {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hersignin-creds-')));
+  for (const n of names) {
+    fs.mkdirSync(path.dirname(path.join(root, n)), { recursive: true });
+    fs.writeFileSync(path.join(root, n), 'made-up-token\n');
+  }
+  return { dir: () => root, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
 test('the owner route reads and sets the chosen file, keeps other settings, clears it, and refuses a bad name', async () => {
   const ctx = fakeCtx({ server: { roots: ['/home/alex/projects'] } });
-  const f = herSigninFeature(ctx);
+  const creds = await madeUpCreds(['shop/shop.token', 'shop/token']);
+  const f = herSigninFeature(ctx, { credsDir: creds.dir });
   const get = f.routes.find(([m]) => m === 'GET')[2];
   const post = f.routes.find(([m]) => m === 'POST')[2];
   assert.deepEqual(await get(), { file: null });
@@ -49,6 +63,7 @@ test('the owner route reads and sets the chosen file, keeps other settings, clea
   await assert.rejects(() => post({ file: '../../etc/passwd' }), (e) => e.status === 400 && /credentials folder/.test(e.message));
   await assert.rejects(() => post({ file: '/etc/passwd' }), (e) => e.status === 400);
   assert.equal(herGitSigninFile(ctx.config()), 'shop/token');
+  creds.done();
 });
 
 test('the git sign-in cannot be chosen through Tia\'s door', () => {
@@ -86,6 +101,32 @@ test('the git sign-in is chosen, and checked, only from the owner\'s own page: a
   // The owner's own page ('page') still chooses the file.
   const ctx = fakeCtx({ server: {} });
   ctx.caller = () => 'page';
-  assert.deepEqual(await choose(herSigninFeature(ctx))({ file: 'shop/token' }), { file: 'shop/token' });
+  const creds = await madeUpCreds(['shop/token']);
+  assert.deepEqual(await choose(herSigninFeature(ctx, { credsDir: creds.dir }))({ file: 'shop/token' }), { file: 'shop/token' });
   assert.equal(herGitSigninFile(ctx.config()), 'shop/token');
+  creds.done();
+});
+
+test('TIA-28: a token file that is not there, or cannot be read, is refused and nothing is saved', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hersignin-save-')));
+  const creds = path.join(root, 'credentials');
+  fs.mkdirSync(path.join(creds, 'github'), { recursive: true });
+  fs.writeFileSync(path.join(creds, 'github', 'good.token'), 'made-up-token\n');
+  fs.writeFileSync(path.join(creds, 'github', 'empty.token'), '\n');
+  try {
+    const ctx = fakeCtx({ server: {} });
+    const post = herSigninFeature(ctx, { credsDir: () => creds }).routes.find(([m, re]) => m === 'POST' && re.test('/api/hersignin'))[2];
+    await assert.rejects(() => post({ file: 'github/missing.token' }), (e) => e.status === 400 && /not in the credentials folder/.test(e.message) && /nothing was saved/.test(e.message));
+    await assert.rejects(() => post({ file: 'github/empty.token' }), (e) => e.status === 400 && /empty/.test(e.message));
+    assert.equal(herGitSigninFile(ctx.config()), null, 'nothing was kept');
+    assert.deepEqual(await post({ file: 'github/good.token' }), { file: 'github/good.token' });
+    assert.equal(herGitSigninFile(ctx.config()), 'github/good.token');
+    // Clearing it needs no file.
+    assert.deepEqual(await post({ file: '' }), { file: null });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

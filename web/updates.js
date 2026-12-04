@@ -50,10 +50,11 @@ export function summaryOf(v) {
 function itemCard(it, act, own, platform) {
   const out = h('pre.output.hidden', { 'aria-live': 'polite', 'data-item': it.id });
   const mark = savedMark();
-  // Nothing to look up (an install Hoprig does not update): no "Newest" and no "Looked" line, the hint says why.
-  const looks = !(it.why && !it.canUpdate && !it.error);
-  const rows = [
-    info('Installed', it.installed || 'not installed'),
+  // Nothing to look up (an install Hoprig does not update): no "Newest" and no "Looked" line, the hint says why. Not
+  // installed: no rows at all (the tag says so, its one line says what Install gives).
+  const looks = !!it.installed && !(it.why && !it.canUpdate && !it.error);
+  const rows = !it.installed ? [] : [
+    info('Installed', it.installed),
     looks ? info('Newest', it.latest || (it.error ? 'could not look' : 'unknown (offline?)')) : null,
     it.method ? info('Installed by', it.method) : null,
     it.id === 'hoprig' && platform ? info('Computer system', platform) : null,
@@ -72,7 +73,7 @@ function itemCard(it, act, own, platform) {
     out,
     // What an update does to running work matters only once it is installed.
     el: panel({ icon: it.id === 'hoprig' ? 'info' : it.id === 'cloudflared' ? 'lock' : 'code', title: it.title, desc: it.installed ? it.whenRunning : null, tag: stateOf(it) },
-      h('div.info-list', rows),
+      rows.length ? h('div.info-list', rows) : null,
       own ? h('p.banner.info', icon('clock', { size: 18 }), h('span', `${it.title} ${own === 'auto' ? 'updates by itself' : 'is only updated when you press Update now'}: your earlier choice for it, kept when this page replaced it.`),
         btn('small secondary', { label: 'Follow the choice above', onclick: () => act.follow(it.id) })) : null,
       it.updateAvailable && !fresh ? h('p.banner.info', icon('download', { size: 18 }), h('span', `${it.latest} is available.`)) : null,

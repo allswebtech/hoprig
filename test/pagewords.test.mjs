@@ -80,7 +80,7 @@ test('Improve Tia says what it does, what it costs and that nothing changes with
   assert.equal(PAID_LINE, 'This counts against your daily limit for paid use.');
   assert.match(SUB_LINE, /uses that subscription's limits/);
   for (const w of ['Start a round', 'Stop', 'Run a round every week', 'Improve Tia']) assert.ok(page.includes(`'${w}'`), w);
-  assert.equal(resultWords({ proposals: ['a', 'b'], tried: [] }), '2 better versions are waiting in Skills → Proposals');
+  assert.equal(resultWords({ proposals: ['a', 'b'], tried: [] }), '2 better versions are waiting under the line "proposed changes to Tia" of the Skills page');
   assert.equal(resultWords({ proposals: [], tried: [] }), 'No version did better this time');
   const weekly = weeklyWords({ label: 'Paid X', paid: true }, { usd: 1.25 }, 6);
   assert.match(weekly, /on Paid X, about \$1\.25 at most each time \(the cap above\), within your daily limit for paid use/);

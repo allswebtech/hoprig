@@ -9,7 +9,7 @@
 // providerLabel }.
 
 import { act, makeItem } from '../item.mjs';
-import { ms, providerName, sessionHref, span } from './util.mjs';
+import { ms, openHref, openLabel, providerName, span } from './util.mjs';
 
 export const STUCK_MS = 20 * 60_000;
 
@@ -32,7 +32,7 @@ export function detectStuck(board, { now = Date.now(), stuckMs = STUCK_MS } = {}
       subject: `session ${s.name}`,
       since: at,
       facts,
-      acts: [act('open', { href: sessionHref(s.name), label: 'Open the session' }), 'stop'],
+      acts: [act('open', { href: openHref(s), label: openLabel(s) }), 'stop'],
       recommended: 'open',
       why: tool ? `A ${tool} call that runs this long often waits for something that never comes; look at its screen.` : 'Look at its screen before stopping it.',
       target: { session: s.name },

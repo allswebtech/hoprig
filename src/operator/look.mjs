@@ -98,7 +98,7 @@ export function strongestServed(profile, name = profile && profile.name) {
   const tiers = pickTiers(real ? view : { models: [] }, typeof profile === 'object' ? profile : null);
   if (!tiers.strongest || tiers.fell.some((f) => f.tier === 'strongest' && f.to !== 'top')) {
     return { why: real ? `${name} serves no model of the strongest family (Opus or Fable), so no look starts on it`
-      : `the models of ${name} have not been asked for yet (open its models once on Providers), so no look starts on it` };
+      : `the models of ${name} have not been asked for yet (open its models once on Providers), so no look starts on it`, ...(real ? {} : { code: 'models-unknown' }) };
   }
   return { model: tiers.strongest, family: familyOf({ id: tiers.strongest }) };
 }
@@ -282,6 +282,7 @@ export function looks({ ctx, runner, accounts, now = Date.now, model = null, dir
   let live = null; // { item, run } of the look this dashboard runs now
   let ticking = null;
   const waiting = new Map(); // item id → the provider's name as the page says it: its look waits for a session of his
+  const blocked = new Map(); // item id → { why, code, label }: no look can start on the provider now (TIAACTS-19)
 
   const on = () => {
     const cfg = ctx.config();
@@ -317,7 +318,11 @@ export function looks({ ctx, runner, accounts, now = Date.now, model = null, dir
     if (typeof project !== 'string' || !project) return { why: 'it names no project' };
     if (s.projectsOut.includes(project)) return { why: `it is in the project ${project}, where Tia never acts` };
     const c = await choose();
-    if (c.why) return { why: c.why };
+    if (c.why) {
+      blocked.set(it.id, { why: c.why, code: c.code || null, label: c.label || null });
+      return { why: c.why };
+    }
+    blocked.delete(it.id);
     const busy = busyOn(c.provider, sessions, (await accounts()) || { profiles: [] });
     waiting.delete(it.id);
     if (busy) {
@@ -503,6 +508,7 @@ export function looks({ ctx, runner, accounts, now = Date.now, model = null, dir
       const seen = new Set((store.read()?.looks || []).map((l) => l.item));
       const it = list.items.find((i) => i.kind === 'unknown' && !seen.has(i.id) && !engineOwns(i));
       for (const id of waiting.keys()) if (id !== it?.id) waiting.delete(id);
+      for (const id of blocked.keys()) if (id !== it?.id) blocked.delete(id);
       return it ? startOne(it, list.board?.sessions) : null;
     })().finally(() => (ticking = null));
     return ticking;
@@ -525,8 +531,9 @@ export function looks({ ctx, runner, accounts, now = Date.now, model = null, dir
       /* a profile that cannot be read: the one the accounts list gives */
     }
     prof = prof || listed;
-    const s = strongestServed(prof, c.provider);
-    return s.model ? { provider: c.provider, ...s, label: named(prof), ...pay } : { why: s.why };
+    // Named as the Providers page names it, in the line the switch and the item say (TIAACTS-19).
+    const s = strongestServed(prof, named(prof));
+    return s.model ? { provider: c.provider, ...s, label: named(prof), ...pay } : { why: s.why, ...(s.code ? { code: s.code } : {}), label: named(prof) };
   }
 
   /** What the panel shows: the switch, its limits, today's count and dollars, the model a look would run on (or why
@@ -551,7 +558,9 @@ export function looks({ ctx, runner, accounts, now = Date.now, model = null, dir
     }
     const l = (store.read()?.looks || []).find((x) => x.item === id);
     if (l) return { state: l.state === 'running' ? 'running' : l.state };
-    return waiting.has(id) ? { state: 'waits', on: waiting.get(id) } : null;
+    if (waiting.has(id)) return { state: 'waits', on: waiting.get(id) };
+    // The switch is on and no look can start: the item says why, as the switch does.
+    return blocked.has(id) && on() ? { state: 'cannot', ...blocked.get(id) } : null;
   }
 
   /** "Make it a task": the owner's tap only (the route checks it). → { finding } with its task. */

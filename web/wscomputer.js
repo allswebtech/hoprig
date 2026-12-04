@@ -16,7 +16,9 @@ function labelForm(suggestion, done) {
   const input = h('input.field.mono', { placeholder: suggestion || 'box2', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 32, 'aria-label': 'This computer\'s name in your workspace' });
   const res = h('div', { 'aria-live': 'polite' });
   const send = async (again = false) => {
-    const label = (input.value.trim() || '').toLowerCase();
+    // Sent as typed: the route lower-cases it, and quotes a refused name as it was typed.
+    const label = input.value.trim();
+    const kept = label.toLowerCase(); // the label as the route keeps it
     if (!label) return void fill(res, errorBox('Type a short name, for example the one shown in the field.'));
     try {
       const r = await api('/api/workspace/label', { label, ...(again ? { again: true } : {}) });
@@ -24,8 +26,8 @@ function labelForm(suggestion, done) {
       done();
     } catch (e) {
       if (/is taken/.test(e.message)) {
-        return void fill(res, h('div.banner.warn', icon('alert', { size: 18 }), h('span', `${label} is the name of another computer of yours. Is this computer ${label}, set up again (after a format, for example)? Its list of what is here then starts empty.`)),
-          h('div.btnrow', btn('small secondary', { label: `Yes, this is ${label}`, onclick: () => send(true) }), btn('small ghost', { label: 'No, another name', onclick: () => (fill(res), input.focus()) })));
+        return void fill(res, h('div.banner.warn', icon('alert', { size: 18 }), h('span', `${kept} is the name of another computer of yours. Is this computer ${kept}, set up again (after a format, for example)? Its list of what is here then starts empty.`)),
+          h('div.btnrow', btn('small secondary', { label: `Yes, this is ${kept}`, onclick: () => send(true) }), btn('small ghost', { label: 'No, another name', onclick: () => (fill(res), input.focus()) })));
       }
       fill(res, errorBox(e));
     }

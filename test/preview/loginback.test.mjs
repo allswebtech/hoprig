@@ -10,7 +10,7 @@ globalThis.window = { addEventListener() {} };
 globalThis.location = { protocol: 'http:', hostname: 'localhost', hash: '', search: '', pathname: '/login', origin: 'http://localhost:7433', replace() {} };
 globalThis.history = { replaceState() {} };
 globalThis.fetch = async () => ({ json: async () => ({ authed: false }) });
-const { backTarget } = await import('../../web/login.js');
+const { backTarget, onwardTarget, refusalText, NO_PASSWORD_WAY } = await import('../../web/login.js');
 
 const O = 'https://dash.example.test';
 test('back to a path of this dashboard after signing in; anything else goes to the dashboard', () => {
@@ -23,4 +23,29 @@ test('back to a path of this dashboard after signing in; anything else goes to t
   }
   assert.equal(backTarget(`?back=${encodeURIComponent('//evil.example/x')}`, O), './');
   assert.equal(backTarget(`?back=${encodeURIComponent('/\\evil.example')}`, O), './');
+});
+
+test('SETTINGS-20: after signing in, the page that was asked for: its #part comes along', () => {
+  assert.equal(onwardTarget('', '#/settings/security', O), './#/settings/security');
+  assert.equal(onwardTarget('', '#/chat/ab12', O), './#/chat/ab12');
+  assert.equal(onwardTarget('?back=%2Fpreview%2Fgo%2Fx', '', O), '/preview/go/x');
+  assert.equal(onwardTarget('', '', O), './');
+  for (const bad of ['#link=abc', '#javascript:alert(1)', '#/a b', '#/<x>', `#/${'a'.repeat(3000)}`]) assert.equal(onwardTarget('', bad, O), './', bad);
+});
+
+test('SETTINGS-2: a wrong password says so in one short line, then the way in without it', () => {
+  const said = refusalText(401, { error: 'Wrong password.' });
+  assert.ok(said.startsWith('Wrong password. Forgot it? On the computer Hoprig runs on, type hoprig link'), said);
+  assert.match(said, /on a device that is signed in, open Settings → Phones and press Connect a phone\.$/);
+  assert.doesNotMatch(said, /Signed in on another device/);
+  assert.ok(said.length <= 220, `${said.length} characters`);
+  assert.equal(refusalText(500, {}), 'Signing in failed (500).');
+});
+
+test('SETTINGS-1: too many tries says when the password may be tried again, and the way in without it', () => {
+  const now = new Date(2026, 11, 2, 17, 0, 10);
+  const said = refusalText(429, { error: 'Too many tries. Wait 15 min.' }, 870, now);
+  const at = new Date(2026, 11, 2, 17, 15).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  assert.equal(said, `Too many wrong passwords. Try again at ${at}. ${NO_PASSWORD_WAY}`);
+  assert.match(refusalText(429, { error: 'Too many tries. Wait 15 min.' }), /^Too many tries\. Wait 15 min\. Forgot it\?/, 'without the time from the server, its own words');
 });

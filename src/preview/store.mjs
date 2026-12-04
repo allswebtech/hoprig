@@ -4,6 +4,8 @@
 //     devices:  { picks: { <real folder>: { pick, at } },        the device he last opened a mobile app on, per project
 //                 measured: { <device>: { readyS, at } } } }      the last measured start of a device on this computer
 //                 (the emulator's: { readyS, coldS, warmS, firstPictureS, bad, starts: [true | false, …], at }: emulatorStart)
+//     locals:   { <id>: port } }                                the private proxy's own port of each local preview, taken
+//                                                               again after a restart when it is free (proxy.mjs local)
 // The file is mode 600. A record is rewritten at each change of state, so a restart of the dashboard can pick up a
 // preview whose shell is still alive (tmux keeps shells).
 import fs from 'node:fs';
@@ -26,16 +28,17 @@ function readAll() {
   try {
     const j = JSON.parse(fs.readFileSync(previewsFile(), 'utf8'));
     const d = isObj(j.devices) ? j.devices : {};
-    return { commands: isObj(j.commands) ? j.commands : {}, records: isObj(j.records) ? j.records : {}, devices: { picks: isObj(d.picks) ? d.picks : {}, measured: isObj(d.measured) ? d.measured : {} } };
+    return { commands: isObj(j.commands) ? j.commands : {}, records: isObj(j.records) ? j.records : {}, devices: { picks: isObj(d.picks) ? d.picks : {}, measured: isObj(d.measured) ? d.measured : {} }, locals: isObj(j.locals) ? j.locals : {} };
   } catch {
-    return { commands: {}, records: {}, devices: { picks: {}, measured: {} } };
+    return { commands: {}, records: {}, devices: { picks: {}, measured: {} }, locals: {} };
   }
 }
 function writeAll(all) {
   try {
     fs.mkdirSync(path.dirname(previewsFile()), { recursive: true });
     const records = Object.fromEntries(Object.entries(all.records).slice(-RECORDS_MAX));
-    fs.writeFileSync(previewsFile(), `${JSON.stringify({ commands: all.commands, records, devices: all.devices }, null, 2)}\n`, { mode: 0o600 });
+    const locals = Object.fromEntries(Object.entries(all.locals || {}).slice(-RECORDS_MAX));
+    fs.writeFileSync(previewsFile(), `${JSON.stringify({ commands: all.commands, records, devices: all.devices, locals }, null, 2)}\n`, { mode: 0o600 });
   } catch {
     /* the state folder cannot be written: the preview runs, and is simply not picked up after a restart */
   }
@@ -98,6 +101,17 @@ export const store = {
     if (warmS ?? coldS) m.readyS = warmS ?? coldS;
     if (warmS) m.firstPictureS = warmS;
     own(all.devices.measured, 'android', m);
+    writeAll(all);
+  },
+  /** The private proxy's last port for the local preview `id`, or null. */
+  localPort(id) {
+    const v = readAll().locals[id];
+    return Number.isInteger(v) && v > 0 && v < 65536 ? v : null;
+  },
+  setLocalPort(id, port) {
+    const all = readAll();
+    delete all.locals[id];
+    own(all.locals, id, port); // the newest last
     writeAll(all);
   },
   drop(id) {

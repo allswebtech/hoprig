@@ -94,7 +94,7 @@ test('in an open menu 1-9 pick an item, one number per item through the whole me
   document.removeEventListener('keydown', pageKey);
 });
 
-test('a menu of more than nine items (the model menu): only the section the keyboard is in shows numbers, and they follow the keyboard', async () => {
+test('a menu of more than nine items: only the section the keyboard is in shows numbers, and they follow the keyboard', async () => {
   const from = control();
   const sec = (name, n) => ({ label: name, items: Array.from({ length: n }, (_, i) => ({ value: `${name}:${i}`, label: `${name} ${i}`, current: i === 0 })) });
   const picked = M.openMenu({ from, label: 'Model and effort', sections: [sec('model', 4), sec('effort', 6)], at: 1 });
@@ -116,7 +116,7 @@ test('Escape closes the menu and does nothing else: no pick, the keyboard back w
   let stopped = 0;
   const unkeys = K.installKeys({ working: () => true, stop: () => stopped++, openAsk: () => null, box, nextMode() {} });
   const picked = M.openMenu({ from, label: 'Model and effort', sections: [{ label: 'Model', items: [{ value: 'a', label: 'Auto', current: true }] }, { label: 'Effort', items: [{ value: 'e1', label: 'Low', current: false }, { value: 'e2', label: 'High', current: true }] }], at: 1 });
-  assert.equal(texts(byClass(document.body, 'chat-menu')[0]).filter((t) => t === 'Effort').length, 1, 'Effort is a section of the model menu');
+  assert.equal(texts(byClass(document.body, 'chat-menu')[0]).filter((t) => t === 'Effort').length, 1, 'a menu with sections');
   assert.equal(document.activeElement.getAttribute('aria-checked'), 'true', 'at: 1 starts in Effort, on the one chosen');
   press('Escape');
   assert.equal(await picked, null);
@@ -317,26 +317,6 @@ test('a plan window whose reset time has passed is not shown: the ring falls bac
   assert.equal(W.limitsLine(gone), '', 'nor the status line');
   const both = { ...gone, seven_day: { percent: 20, resetsAt: now + 86_400_000 } };
   assert.equal(W.ringOf({ ...sub, limits: both }).text, 'Plan 20%', 'the window still counting');
-});
-
-test('the effort key with the model menu open moves the keyboard to Effort; the same key again, or the control, closes it', async () => {
-  const from = control();
-  const sec = (name, n) => ({ label: name, items: Array.from({ length: n }, (_, i) => ({ value: `${name}:${i}`, label: `${name} ${i}`, current: i === 0 })) });
-  const sections = [sec('model', 4), sec('effort', 6)];
-  const picked = M.openMenu({ from, label: 'Model and effort', sections, at: 0, key: true }); // Ctrl+Alt+I
-  assert.equal(await M.openMenu({ from, label: 'Model and effort', sections, at: 1, key: true }), null); // Ctrl+Shift+E
-  assert.ok(M.menuOpen(), 'still open');
-  assert.equal(texts(document.activeElement.querySelector('.chat-menu-label')).join(''), 'effort 0', 'the keyboard is at Effort, on the one chosen');
-  press('3');
-  assert.equal(await picked, 'effort:2', 'a number picks there');
-  const again = M.openMenu({ from, label: 'Model and effort', sections, at: 1, key: true });
-  await M.openMenu({ from, label: 'Model and effort', sections, at: 1, key: true });
-  assert.ok(!M.menuOpen(), 'the same key a second time closes it');
-  assert.equal(await again, null);
-  const click = M.openMenu({ from, label: 'Model and effort', sections, at: 1, key: true });
-  await M.openMenu({ from, label: 'Model and effort', sections, at: 0 }); // a press of the control
-  assert.ok(!M.menuOpen(), 'a press of its control closes it');
-  assert.equal(await click, null);
 });
 
 test('a resize of the height alone (a touch screen\'s keyboard going away) leaves the menu open; a new width closes it', async () => {

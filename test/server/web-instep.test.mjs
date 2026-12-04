@@ -82,3 +82,25 @@ test('a press names only its project; the credentials row sends nothing else', (
   assert.match(src, /api\('\/api\/workspace\/instep\/credentials', \{\}\)/);
   assert.doesNotMatch(src, /--push|push: true/, 'the page never pushes a main branch');
 });
+
+test('PROJECTSREST-1 each row offers its next step: the App where both sides changed, Upload for commits only here', async () => {
+  const list = { at: 1, items: [item('diverged', { dir: '/w/shop/code/diverged' }), item('dirty', { dir: '/w/shop/code/dirty' }), item('unpushed', { dir: '/w/shop/code/unpushed', branch: 'main', ahead: 2 })] };
+  const rows = instepRows(list);
+  assert.deepEqual(rows.map((r) => [r.action, r.button]), [['app', 'Sort it out in the App'], ['app', 'Sort it out in the App'], ['upload', 'Upload']]);
+  const block = instepBlock(list);
+  assert.equal(find(block, (n) => n.tag === 'a').length, 0, 'no Show link that only opens the project page again');
+  assert.match(textOf(block), /Sort it out in the App/);
+  assert.match(textOf(block), /Upload/);
+  // A row kept from an older look (no folder) still opens the project.
+  assert.equal(instepRows({ items: [item('diverged')] })[0].action, 'show');
+});
+
+test('PROJECTSREST-1 after Upload the toast says what went up', async () => {
+  const { pressWords } = await import('../../web/instep.js');
+  assert.equal(pressWords('dropme', { data: { repos: [{ did: [{ kind: 'pushed', count: 2 }], todo: [] }] } }), 'dropme: 2 saved changes uploaded.');
+});
+
+test('PROJECTSREST-1 the App opens on the computer whose page this is', () => {
+  const src = fs.readFileSync(new URL('../../web/instep.js', import.meta.url), 'utf8');
+  assert.match(src, /startChat\(row\.dir, \{ text: appPrompt\(row\) \}, machine\.current\)/);
+});

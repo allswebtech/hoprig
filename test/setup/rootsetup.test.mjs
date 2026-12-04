@@ -149,14 +149,14 @@ test('the summary as root: "This is root" after "ready"; on purpose as informati
   const { rootCheck } = await import('../../src/setup/rootfacts.mjs');
   const kept = rootCheck(facts({ stay: true }));
   let t = await say({ server: { sshPort: null }, root: kept, workUser: null });
-  assert.match(t, /is ready\.\n {2}This is root, on purpose, kept on root by your choice\. Claude Code refuses bypass permissions mode for root/);
+  assert.match(t, /is ready\.\n {2}This is root, on purpose, kept on root by your choice\. Claude Code's mode that asks nothing \(bypass permissions\) does not work as root/);
   // A work user Hoprig made: the ssh line names it, never root@.
   t = await say({ server: { sshPort: null }, root: kept, workUser: { name: 'hoprig', uid: 1001, home: '/home/hoprig' } });
   assert.match(t, / hoprig@203\.0\.114\.7$/m);
   assert.doesNotMatch(t, /root@/);
   // Not on purpose (a service of before kept working): the move is the step.
   t = await say({ server: { sshPort: null }, root: rootCheck(facts()), workUser: null });
-  assert.match(t, /^ {2}This is root, and Claude Code refuses bypass permissions mode for root .*\. Next: hoprig move-to-user\b/m);
+  assert.match(t, /^ {2}This is root, and Claude Code's mode that asks nothing \(bypass permissions\) does not work as root.*\. Next: hoprig move-to-user\b/m);
   // An ordinary user: nothing about root.
   assert.doesNotMatch(await say({ server: { sshPort: null }, workUser: null }, { user: 'alex' }), /This is root/);
 });

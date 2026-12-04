@@ -88,7 +88,7 @@ test('OpenCode starts only when it is on and installed, on a provider that serve
   // Claude Code: the command it always had.
   r = await call('/api/sessions', { dir: work, profile: 'gw', mode: 'new', effort: 'low' });
   assert.equal(r.status, 200);
-  assert.deepEqual(launched(created.pop().argv), ['L', 'gw', '--effort', 'low']);
+  assert.deepEqual(launched(created.pop().argv), ['L', 'gw', '--permission-mode', 'manual', '--effort', 'low']); // no mode chosen: Manual (LBL-5)
 });
 
 test('Codex is not part of this version: no start, resume or resume list, even when the config names it and it is installed', async () => {

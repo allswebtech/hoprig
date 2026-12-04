@@ -22,6 +22,8 @@ const README_PAGES = [
   { heading: 'Where it runs', slug: 'where-it-runs', title: 'Where it runs' },
   { heading: 'Not built, or not proven yet', slug: 'not-proven-yet', title: 'Not built, or not proven yet' },
   { heading: 'Commands', slug: 'commands', title: 'Commands' },
+  { heading: 'Questions', slug: 'questions', title: 'Questions about Hoprig' },
+  { heading: 'Facts', slug: 'facts', title: 'Facts about Hoprig' },
 ];
 
 // One line per docs page for the docs overview, llms.txt and search results (a doc's own first lines are often a
@@ -43,6 +45,8 @@ const DOC_DESCRIPTIONS = {
   'is-this-allowed': 'What Anthropic\'s documentation covers, what is yours to judge about several accounts and limits, and the sources.',
   'where-it-runs': 'Linux, macOS and Windows: what is run and tested, what is not, and what Hoprig needs.',
   'not-proven-yet': 'Everything that is not built or not proven yet in this version, said plainly.',
+  questions: 'What Hoprig is, who it is for, what it needs and costs, how to install, update and remove it, and whether your data leaves your computer.',
+  facts: 'The install lines, the systems and versions, the coding tools and providers, where the data is kept, the licence, and what Hoprig does not do.',
   commands: 'Every hop command in one list, with what each does: providers, chats, setup, projects, the workspace, skills, the dashboard and computers.',
 };
 

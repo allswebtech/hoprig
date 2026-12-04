@@ -333,7 +333,7 @@ test('session view: the header holds back, name and state, the account and one m
 // ---------- Home ----------
 test('Home: groups by what the session needs, plain terminals last, and one plain line about the providers', async () => {
   const { GROUPS, groupOf, accountsLine } = await import('../../web/home.js');
-  assert.deepEqual(GROUPS.map((g) => g[1]), ['Needs you', 'Working', 'Finished', 'Terminals']);
+  assert.deepEqual(GROUPS.map((g) => g[1]), ['Needs you', 'Working', 'Stopped with an error', 'Finished', 'Ready', 'Terminals']);
   assert.equal(groupOf({ status: 'attention' }), 'needs');
   assert.equal(groupOf({ status: 'waiting', limit: { text: 'x' } }), 'needs', 'a limit needs you');
   assert.equal(groupOf({ status: 'waiting' }), 'waiting', 'a finished turn only waits for the next message');
@@ -753,7 +753,11 @@ test('joining: the one line to paste on the main computer, the terminal line too
   assert.match(src, /title: `Linked to your main \$\{APP_NAME\}`/);
   assert.match(src, /lineIn\.form\.requestSubmit\(\)/, 'Enter in the one-line paste field links');
   assert.match(src, /h\('details\.adv\.cp-fold', h\('summary', 'For the terminal'\),\n\s+c\.note \? h\('p\.hint', c\.note\) : null,/, 'the note, under For the terminal');
-  assert.match(src, /cmdLine\(c\.line\)/);
+  // The line and the terminal command are copy lines whose text can gain a fingerprint: Copy copies what is shown.
+  assert.match(src, /const line = liveLine\(c\.line\);/);
+  assert.match(src, /const term = liveLine\(cmd\);/);
+  assert.match(src, /copyText\(code\.textContent\)/, 'the copy button copies the line as shown');
+  assert.match(src, /paste this line:`\), line\.el,/, 'the line, right under the step that says to paste it');
   assert.match(src, /c\.via === 'temporary'/, 'a Temporary address: the other computer must be linked again after a restart');
   assert.match(src, /api\('~\/api\/joins', \{ line: lineIn\.value\.trim\(\), insecure: insecure\.checked \}\)/);
   assert.match(src, /label: `Link to my main \$\{APP_NAME\}`/);
@@ -794,7 +798,7 @@ test('workspace: one line about it, the map in groups, commands that still work 
   const map = { exists: true, entries: [
     { kind: 'brain', label: 'ai_brain', state: 'here' },
     { kind: 'project', label: 'shop', state: 'here' }, { kind: 'repo', label: 'shop/code/api', state: 'here' },
-    { kind: 'project', label: 'invoices', state: 'missing' },
+    { kind: 'project', label: 'invoices', state: 'missing', url: 'https://git.example.test/team/invoices.git' },
     { kind: 'other', label: 'git/tool', state: 'here' }, { kind: 'other', label: 'development/flutter', state: 'here', tool: true },
   ], map: { others: [] } };
   // A project only in the map is the normal state: said after the line, never a warning.
@@ -842,7 +846,7 @@ test('Git and GitHub: three rows, done only when all are; a step of Get started'
   const good = { git: true, identity: { set: true, name: 'A', email: 'a@example.invalid' }, gh: { installed: true, signedIn: true, account: 'a' }, brain: { exists: true, git: true, remote: 'https://git.example.com/a/b.git', upstream: 'origin/main', ahead: 0, behind: 0, changes: 0 } };
   assert.equal(gitDone(good), true);
   const out = { ...good, gh: { installed: true, signedIn: false, account: null }, brain: { exists: true, git: true, remote: null } };
-  assert.deepEqual(gitRows(out).map((r) => [r.ok, r.text]), [[true, 'A · a@example.invalid'], [false, 'Not signed in'], [false, 'Not on a git server yet: sign in to GitHub first']]);
+  assert.deepEqual(gitRows(out).map((r) => [r.ok, r.text]), [[true, 'A · a@example.invalid'], [false, 'Not signed in'], [false, 'Not on a git server yet: sign in to GitHub first, or give the address of your own git server']]);
   assert.match(gitRows({ ...good, brain: { ...good.brain, ahead: 2 } })[2].text, /2 saved changes are not uploaded to your git server yet/);
   const { withGitStep, actionLabel } = await import('../../web/getstarted.js');
   const onb = { steps: [{ id: 'claude', done: true }], done: 1, total: 1 };
@@ -1080,8 +1084,9 @@ test('workspace strip: a project that is not here gets a button that says so, no
   const a = stripActions(map, workspaceLine(map, null));
   assert.deepEqual(texts(a), ['Get invoices', 'Sync']);
   assert.match(a.children[0].attrs.href || '', /^#\/get-project\/https%3A%2F%2Fgit\.example\.com%2Fdemo%2Finvoices\.git$/, 'what the card\'s Get it does');
-  const three = { exists: true, entries: [p('a', 'missing'), p('b', 'missing'), p('c', 'missing')] };
+  const three = { exists: true, map: { brain: { url: 'https://git.example.com/demo/brain.git' } }, entries: [p('a', 'missing'), p('b', 'missing'), p('c', 'missing')] };
   assert.deepEqual(texts(stripActions(three, workspaceLine(three, null))), ['Get 3 projects', 'Sync']);
+  assert.deepEqual(texts(stripActions({ ...three, map: {} }, workspaceLine(three, null))), ['Show them', 'Sync'], 'no brain address: the plan cannot be asked for');
   const none = { exists: true, entries: [p('bookshop', 'here')] };
   assert.deepEqual(texts(stripActions(none, workspaceLine(none, null))), ['Sync']);
   assert.equal(stripActions({ exists: false, entries: [] }, {}), null, 'no map: no buttons');
@@ -1348,7 +1353,7 @@ test('Settings → Hands-off: a note typed and not saved stays over a switch cha
 test('the Hands-off bar: in the App it says plans are approved too; the loop is said once, by the bar', async () => {
   const { handsOffBar } = await import('../../web/handsoff.js');
   const words = (el) => texts(el).join(' ');
-  assert.match(words(handsOffBar({ on: true }, async () => {}, null, { app: true })), /and approves plans, keeping the mode/);
+  // The rule itself is in Settings → Hands-off (HANDSOFF-12): the on bar says only that it is on, in both places.
   assert.doesNotMatch(words(handsOffBar({ on: true }, async () => {})), /plans/, 'a terminal\'s plan waits for the owner');
   const src = fs.readFileSync(path.join(WEB, 'session.js'), 'utf8');
   assert.match(src, /\(s\.handsWait === 'loop' \|\| s\.handsWait === 'hour'\) && s\.handsOff && s\.handsOff\.loop \? '' : waitWords\(s\.handsWait\)/);
@@ -1430,4 +1435,99 @@ test('the phone ways open the switch it names', async () => {
   const src = (f) => fs.readFileSync(path.join(WEB, f), 'utf8');
   assert.match(src('computers.js'), /turn on the public link\. ', h\('a', \{ href: link\(PUBLIC_LINK_SWITCH\) \}, 'Open the switch'\)/);
   assert.match(src('publiclink.js'), /return panel\(\{ id: 'public-link-switch' \},\n\s*h\('label\.switchrow\.pl-switch'/);
+});
+
+test('HANDSOFF-5: Settings → Hands-off, Add with an empty folder shows only the error line, never Saved', async () => {
+  const { registeredSettingsPages } = await import('../../web/registry.js');
+  await import('../../web/handsoffsettings.js');
+  const page = registeredSettingsPages().find((p) => p.id === 'handsoff');
+  const realFetch = globalThis.fetch;
+  const realWindow = globalThis.window;
+  const sent = [];
+  globalThis.fetch = async (u, o = {}) => {
+    if (o.method === 'POST') sent.push(JSON.parse(o.body));
+    return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+  };
+  globalThis.window = { dispatchEvent: () => {}, addEventListener: () => {} };
+  Object.defineProperty(FakeElement.prototype, 'classList', { configurable: true, get() { return { add: () => {}, remove: () => {}, toggle: () => {} }; } });
+  const walk = (n, f) => (n instanceof FakeElement ? [...(f(n) ? [n] : []), ...n.children.flatMap((c) => walk(c, f))] : []);
+  try {
+    const root = new FakeElement('div');
+    root.append(...page.render());
+    await new Promise((r) => setTimeout(r, 5));
+    for (const i of walk(root, (n) => n.tag === 'input')) i.value = ''; // the add field, left empty
+    const add = walk(root, (n) => n.tag === 'button' && texts(n).join('') === 'Add (off until you turn it on)')[0];
+    const bar = walk(root, (n) => /savebar/.test(n.className) && n.children.includes(add))[0];
+    await add.listeners.click();
+    const err = walk(bar, (n) => /form-error/.test(n.className))[0];
+    const mark = walk(bar, (n) => /saved-mark/.test(n.className))[0];
+    assert.equal(err.textContent, 'Write the folder first', 'the error line says what to do');
+    assert.notEqual(mark.textContent, 'Saved', 'nothing was saved, so no Saved');
+    assert.deepEqual(sent, [], 'nothing sent');
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.window = realWindow;
+    delete FakeElement.prototype.classList;
+  }
+});
+
+test('HANDSOFF-11: the answer line drops the note\'s own full stop before its comma', async () => {
+  const { answerLine } = await import('../../web/handsoff.js');
+  assert.equal(answerLine({ text: 'Choose the option with the fewest new dependencies.', because: 'note' }), 'Choose the option with the fewest new dependencies, from your note for this project');
+  assert.equal(answerLine({ text: 'Use npm...', because: 'note' }), 'Use npm..., from your note for this project', 'an ellipsis stays');
+});
+
+test('HANDSOFF-16: "Turn on for this session" is a bordered button, and a press shows no toast over the chat', async () => {
+  const { handsOffBar } = await import('../../web/handsoff.js');
+  const bar = handsOffBar({ on: false, own: true }, async () => {});
+  const button = bar.children.find((c) => c.tag === 'button');
+  assert.match(button.className, /\bsecondary\b/);
+  assert.doesNotMatch(button.className, /\bghost\b/);
+  const src = fs.readFileSync(path.join(WEB, 'handsoff.js'), 'utf8');
+  assert.doesNotMatch(src, /toast\(on \? 'Hands-off is on for this session'/, 'the bar says the state; no toast');
+});
+
+test('HANDSOFF-12: the on bar is one short line, "Hands-off on" opening Settings, with Stop beside it', async () => {
+  const { handsOffBar } = await import('../../web/handsoff.js');
+  const walk = (n, f) => (n instanceof FakeElement ? [...(f(n) ? [n] : []), ...n.children.flatMap((c) => walk(c, f))] : []);
+  for (const app of [true, false]) {
+    const bar = handsOffBar({ on: true }, async () => {}, null, { app });
+    assert.deepEqual(texts(bar), ['Hands-off on', 'Stop Hands-off']);
+    const a = walk(bar, (n) => n.tag === 'a')[0];
+    assert.equal(a.attrs.href || a.href, '#/settings/handsoff', 'a tap on the words opens Settings → Hands-off');
+  }
+  // The stopped and loop lines keep their reason.
+  assert.match(texts(handsOffBar({ on: false, loop: true, stopped: 'loop', holding: true }, async () => {})).join(' '), /three answers in a row.*still waits for your OK/);
+});
+
+test('HANDSOFF-7: Settings → Hands-off offers the workspace projects by name; one tap adds one, off; the row is its name first', async () => {
+  const { registeredSettingsPages } = await import('../../web/registry.js');
+  await import('../../web/handsoffsettings.js');
+  const page = registeredSettingsPages().find((p) => p.id === 'handsoff');
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (u, o = {}) => {
+    if (o.method === 'POST') sent.push(JSON.parse(o.body));
+    const body = String(u).includes('/api/pcsetup/projects') ? { repos: [{ id: 'shop', dir: '/w/projects/shop' }, { id: 'blog', dir: '/w/projects/blog' }] }
+      : o.method === 'POST' ? {} : { projects: [{ dir: '/w/projects/shop', on: false, stale: false, note: '' }] };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const walk = (n, f) => (n instanceof FakeElement ? [...(f(n) ? [n] : []), ...n.children.flatMap((c) => walk(c, f))] : []);
+  FakeElement.prototype.querySelectorAll = function () { return []; };
+  try {
+    const root = new FakeElement('div');
+    root.append(...page.render());
+    await new Promise((r) => setTimeout(r, 10));
+    const picks = walk(root, (n) => n.tag === 'button' && /ho-pick/.test(n.className));
+    assert.deepEqual(picks.map((b) => texts(b).join('')), ['blog'], 'a project not on the list yet, by its name');
+    await picks[0].listeners.click();
+    assert.deepEqual(sent, [{ dir: '/w/projects/blog', on: false }], 'one tap adds it, off');
+    const row = walk(root, (n) => /ho-project\b/.test(n.className))[0];
+    const words = texts(row);
+    assert.ok(words.indexOf('shop') < words.indexOf('/w/projects/shop'), 'the name first, the path under it');
+    assert.ok(walk(root, (n) => n.tag === 'input' && n.attrs['aria-label'] === 'Folder of a project').length, 'the typed path stays as a fallback');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete FakeElement.prototype.querySelectorAll;
+  }
 });

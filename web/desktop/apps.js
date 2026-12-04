@@ -13,9 +13,12 @@
  * pinned           on the desktop as an icon, and in the dock
  * single           one window is enough (each shows the same): opening it again brings that window to the front
  * keep             words for the start menu's search besides the title
+ * grid             { title, icon } on the grid of a small screen, where the app opens a page of another name
  */
 export const APPS = [
-  { id: 'sessions', title: 'Sessions', icon: 'sessions', kind: 'page', hash: '#/', pinned: true, single: true, keep: 'home chats conversations coding' },
+  { id: 'sessions', title: 'Sessions', icon: 'sessions', kind: 'page', hash: '#/', pinned: true, single: true, keep: 'home chats conversations coding',
+    // On a small screen it opens Home (the sessions of every computer, with Get started): the tile says so.
+    grid: { title: 'Home', icon: 'home' } },
   { id: 'terminal', title: 'Terminal', icon: 'terminal', kind: 'terminal', pinned: true, keep: 'shell console command' },
   { id: 'files', title: 'Files', icon: 'folder', kind: 'native', module: 'files.js', pinned: true, keep: 'folders documents upload download trash archive zip' },
   { id: 'editor', title: 'Editor', icon: 'code', kind: 'page', hash: '#/code', pinned: true, keep: 'code source text edit' },

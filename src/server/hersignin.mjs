@@ -3,7 +3,8 @@
 // refuses /api/hersignin), so a session, a token or another computer can never point her sessions at a different
 // sign-in than the one the owner chose.
 //   GET  /api/hersignin            → { file }          the chosen credentials-file name, or null when he chose none
-//   POST /api/hersignin   { file }  → { file }          choose a file (a name inside the credentials folder) or clear it
+//   POST /api/hersignin   { file }  → { file }          choose a file (a name inside the credentials folder) or clear it;
+//                                                       a file that is not there or cannot be read is refused (400)
 //   POST /api/hersignin/check       → { file, lines, … } ask the git server what the token may do (the owner's press)
 // The file's content (the token) is never returned by any of these: GET/POST only name the file, and the check reads
 // it, sends it in an Authorization header, and returns only plain words. `opts` lets a test point the check at a
@@ -45,6 +46,15 @@ export function herSigninFeature(ctx, opts = {}) {
           file = cleanHerGitSigninFile(b && b.file);
         } catch (e) {
           throw new ctx.HttpError(400, e.message);
+        }
+        // A file her sessions cannot read gives them no token at all (their git pushes fail), so it is not kept: the
+        // page then says why, not that her sessions will sign in (TIA-28). Only whether it can be read is looked at.
+        if (file) {
+          try {
+            readHerToken(credsDir(), file);
+          } catch (e) {
+            throw new ctx.HttpError(400, `${e.message}, so nothing was saved`);
+          }
         }
         ctx.saveConfig({ server: { herGitSignin: { file, at: Date.now() } } });
         return { file };

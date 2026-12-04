@@ -114,18 +114,49 @@ test('install: the script goes over the connection with --yes in the login shell
   const script = path.join(box.root, 'install.sh');
   fs.writeFileSync(script, 'echo "installing for $1 $2"\necho step two\n');
   const lines = [];
-  const res = await ssh.installOverSsh('box2', ssh.installSource(script), { env: r.sshEnv, onLine: (l) => lines.push(l) });
+  const res = await ssh.installOverSsh('box2', ssh.installSource(script), { env: r.sshEnv, fromMain: null, onLine: (l) => lines.push(l) });
   assert.equal(res.code, 0);
   assert.ok(lines.includes('installing for --yes --no-work-user'), lines.join('|'));
   assert.ok(lines.includes('step two'));
   assert.match(r.calls()[0].at(-1), /^\$SHELL -lic "sh -s -- --yes --no-work-user"$/);
   // After his confirmation that a root login makes the work user there: --yes alone, the yes of install.sh as root.
-  await ssh.installOverSsh('box2', ssh.installSource(script), { env: r.sshEnv, workUser: true, onLine: () => {} });
+  await ssh.installOverSsh('box2', ssh.installSource(script), { env: r.sshEnv, fromMain: null, workUser: true, onLine: () => {} });
   assert.match(r.calls()[1].at(-1), /^\$SHELL -lic "sh -s -- --yes"$/);
   assert.equal(ssh.installSource('https://x.example/install.sh?v=1').kind, 'url');
   assert.equal(ssh.installSource('https://x.example/$(id)'), null, 'nothing a shell would expand');
   assert.equal(ssh.installSource('http://x.example/i.sh'), null, 'https only');
   assert.equal(ssh.installSource('/no/such/file'), null);
+});
+
+// The set-up there tells, at its end, how to reach the dashboard; started by "Install it there for me" it is this
+// main computer that adds it at that moment, so the installer is told its name (a variable: a set-up of before ignores
+// it). Single-quoted inside the double-quoted login line, so only a plain name goes: anything else falls back to the
+// host name's first part, or to nothing.
+test('MACHINESREST-9: the install line names this main computer in HOPRIG_FROM_MAIN, only as a plain name', { skip }, async () => {
+  const r = remote({});
+  const script = path.join(box.root, 'install-main.sh');
+  fs.writeFileSync(script, 'echo "main is [$HOPRIG_FROM_MAIN]"\n');
+  const lines = [];
+  const res = await ssh.installOverSsh('box2', ssh.installSource(script), { env: r.sshEnv, fromMain: 'Office PC', onLine: (l) => lines.push(l) });
+  assert.equal(res.code, 0);
+  assert.ok(lines.includes('main is [Office PC]'), lines.join('|'));
+  assert.match(r.calls()[0].at(-1), /^\$SHELL -lic "HOPRIG_FROM_MAIN='Office PC' sh -s -- --yes --no-work-user"$/);
+  // From a URL: the variable goes on sh, after the pipe.
+  const url = { kind: 'url', value: 'https://x.example/install.sh' };
+  assert.equal(ssh.installLine(url, '--yes', 'Büro 2'), "curl -fsSL --proto =https https://x.example/install.sh | HOPRIG_FROM_MAIN='Büro 2' sh -s -- --yes");
+  // Anything a shell would act on, or a quote: not sent as it is.
+  for (const bad of ["Alex's PC", 'a$(id)', 'a`id`', 'a"b', 'a\\b', 'a!b', 'x\ny']) assert.equal(ssh.plainMainName(bad), null, bad);
+  assert.equal(ssh.plainMainName('Office PC (home)'), 'Office PC (home)');
+  assert.doesNotMatch(ssh.installLine(url, '--yes', null), /HOPRIG_FROM_MAIN/);
+  // By default: this computer's label (server.machineLabel, else its host name), as the Computers list shows it.
+  const was = process.env.HOPRIG_HOSTNAME;
+  process.env.HOPRIG_HOSTNAME = 'studio.local';
+  try {
+    assert.equal(ssh.mainName(), 'studio');
+  } finally {
+    if (was === undefined) delete process.env.HOPRIG_HOSTNAME;
+    else process.env.HOPRIG_HOSTNAME = was;
+  }
 });
 
 // Removing a computer revokes this dashboard's token there with "hoprig tokens revoke", which waits for a yes without
@@ -150,4 +181,18 @@ test('a Hoprig there from before --hub: asked again without it', { skip }, async
   const out = await ssh.pairOverSsh('box2', 'mac', { env: r.sshEnv });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.deepEqual(r.calls().map((c) => c.at(-1)), ['hoprig pair --json --name mac --hub', 'hoprig pair --json --name mac']);
+});
+
+// bash started as a login shell with -i but without a terminal (the installer's $SHELL -lic) prints two lines about job
+// control before anything else: they mean nothing to a person and look like errors, so the page never shows them.
+test('COMPUTERS-33: the installer lines leave out bash\'s two job-control lines', { skip }, async () => {
+  const r = remote({});
+  const script = path.join(box.root, 'install-jobs.sh');
+  fs.writeFileSync(script, 'echo "bash: cannot set terminal process group (-1): Inappropriate ioctl for device" >&2\necho "bash: no job control in this shell" >&2\necho "Hoprig: setting up this computer."\necho "no job control in this shell is fine to say inside a sentence"\n');
+  const lines = [];
+  const res = await ssh.installOverSsh('box2', ssh.installSource(script), { env: r.sshEnv, onLine: (l) => lines.push(l) });
+  assert.equal(res.code, 0);
+  assert.ok(lines.includes('Hoprig: setting up this computer.'), lines.join('|'));
+  assert.ok(lines.includes('no job control in this shell is fine to say inside a sentence'), 'only the whole line is left out');
+  assert.ok(!lines.some((l) => /cannot set terminal process group|^bash: no job control/.test(l)), lines.join('|'));
 });

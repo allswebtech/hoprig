@@ -24,13 +24,13 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { configDir, stateDir, hostName } from '../paths.mjs';
-import { defaultHubLabel, workspaceOf } from './hub.mjs';
+import { defaultHubLabel, idOf, sameDashboard, twinWords, workspaceOf } from './hub.mjs';
 import { label as cleanLabel, dashboardUrl, slug, sshTarget, tokenName, uniqueSlug } from './names.mjs';
 import { dashboardAddress, answers, machineInfo, API_VERSION } from './pairing.mjs';
 import { callJson } from './relay.mjs';
 import { findJson, reverseArgs, runHoprig } from './ssh.mjs';
 import { loadMachines, putMachine, removeMachine } from './store.mjs';
-import { createToken, revokeToken, storedTokens } from './tokens.mjs';
+import { createToken, mainTokenName, revokeToken, storedTokens } from './tokens.mjs';
 import { Tunnel } from './tunnels.mjs';
 import { LinkClient, claimLink, leaveLink } from './link.mjs';
 import { parsePin, pinMatches } from './hubcert.mjs';
@@ -112,7 +112,10 @@ export async function acceptReserve(b, { now = Date.now() } = {}) {
   const used = new Set([...machines.filter((m) => m.via === 'join').map((m) => m.port), ...list.map((r) => r.port)]);
   const id = before ? before.joinId : crypto.randomBytes(6).toString('hex');
   const port = before ? before.port : await pickPort(used);
-  saveReservations([...list.filter((r) => r.id !== id), { id, port, name, label: lbl, expires: now + RESERVE_MS }]);
+  // A new reserve from the same computer (same name and label, not joined before) replaces one still open: two
+  // Connects at once must not leave two entries here, one of them dead.
+  const same = (r) => !before && r.name === name && r.label === lbl;
+  saveReservations([...list.filter((r) => r.id !== id && !same(r)), { id, port, name, label: lbl, expires: now + RESERVE_MS }]);
   return { hoprig: 'accept', ok: true, step: 'reserve', id, port, hub: { label: defaultHubLabel(), hostname: hostName(), version: machineInfo().version } };
 }
 
@@ -150,6 +153,12 @@ export async function acceptConfirm(b, { now = Date.now, waitMs = 15_000, expose
     saveReservations(list.filter((x) => x.id !== b.id));
     return fail('exposed', `sshd here opens forwarded ports to the network (port ${port} answers on ${open}). Set "GatewayPorts no" (the default) or "clientspecified" in sshd_config, restart sshd, then join again.`);
   }
+  // The same dashboard already under Computers another way: refused; the joining computer revokes its token (LBL-18).
+  const twin = sameDashboard(idOf(info).id, before ? [before.name] : []);
+  if (twin) {
+    saveReservations(list.filter((x) => x.id !== b.id));
+    return fail('already-added', twinWords(twin));
+  }
   const taken = loadMachines().filter((m) => !before || m.name !== before.name).map((m) => m.name);
   const m = {
     name: before ? before.name : uniqueSlug(slug(info.hostname || (r && r.name)), taken),
@@ -160,7 +169,7 @@ export async function acceptConfirm(b, { now = Date.now, waitMs = 15_000, expose
     token: b.token,
     tokenId: ID_RE.test(String(b.tokenId)) ? b.tokenId : null,
     added: before ? before.added : now(),
-    info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info) },
+    info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info) },
   };
   putMachine(m);
   saveReservations(list.filter((x) => x.id !== b.id));
@@ -209,6 +218,7 @@ export const publicJoined = (h, status = null) => ({
   id: h.id, via: h.via === 'link' ? 'link' : 'ssh', target: h.target || null, url: h.url || null, hub: h.hubLabel || h.target || h.url,
   name: h.name || null, port: h.port || null, joined: h.joined || null, fingerprint: h.pin || null,
   state: status ? status.state : 'idle', upSince: status ? status.upSince : null, error: status ? status.error : null,
+  stopped: (status && status.stopped) || null,
 });
 
 /**
@@ -341,9 +351,23 @@ async function onHub(target, body, ssh) {
  * Join the hub reachable as `rawTarget`. `keeper` keeps the tunnel (the service's own, or a short-lived one).
  * Joining the same hub again reuses the registration and the port, with a new token. Resolves the joined entry.
  */
-export async function joinHub(rawTarget, { keeper, ssh = {}, now = Date.now } = {}) {
+// The SSH targets this process is joining right now: a second join to one of them (Connect pressed twice) is refused,
+// or the main computer keeps two entries, one of them dead, and this computer a token nobody uses.
+const joining = new Set();
+
+export async function joinHub(rawTarget, opts = {}) {
   const target = sshTarget(rawTarget);
   if (!target) throw new JoinError('bad-target', 'type the main computer\'s SSH address as user@host, a host name, or a name from ~/.ssh/config', 400);
+  if (joining.has(target)) throw new JoinError('busy', `This computer is already connecting to ${target}. Wait until that ends.`, 409);
+  joining.add(target);
+  try {
+    return await joinOnce(target, opts);
+  } finally {
+    joining.delete(target);
+  }
+}
+
+async function joinOnce(target, { keeper, ssh = {}, now = Date.now } = {}) {
   const addr = dashboardAddress();
   const said = await answers(addr);
   if (said === 'closed') throw new JoinError('not-running', `This computer's dashboard is not running (nothing on ${addr.host}:${addr.port}). Start it first: hoprig service install`);
@@ -352,8 +376,9 @@ export async function joinHub(rawTarget, { keeper, ssh = {}, now = Date.now } = 
   const me = machineInfo();
   const reserve = await onHub(target, { step: 'reserve', name: hostName().split('.')[0], label: defaultHubLabel(), joinId: before ? before.id : undefined }, ssh);
   const id = reserve.id;
-  const tname = tokenName(String(reserve.hub && reserve.hub.label || target).replace(/[^A-Za-z0-9 ._@()-]/g, '-').slice(0, 60)) || 'hub';
-  const { id: tokenId, token } = createToken(tname);
+  // Named and marked like the token the main computer gets when it adds this one (by SSH or with a code).
+  const tname = mainTokenName(reserve.hub && reserve.hub.hostname, String(reserve.hub && reserve.hub.label || target));
+  const { id: tokenId, token } = createToken(tname, { hub: true });
   const entry = { id, target, port: reserve.port, hubLabel: (reserve.hub && reserve.hub.label) || target, hubHostname: (reserve.hub && reserve.hub.hostname) || null, tokenId, joined: now() };
   keeper.busy.add(id);
   try {
@@ -382,12 +407,12 @@ export async function joinHub(rawTarget, { keeper, ssh = {}, now = Date.now } = 
  * Join a hub by its address and the one-time code it shows (the direct link, link.mjs): no SSH needed. Joining the
  * same address again replaces the old link. Resolves the joined entry once the link is up.
  */
-export async function joinByAddress(url, code, { keeper, insecure = false, fingerprint = null, waitMs = 20_000 } = {}) {
+export async function joinByAddress(url, code, { keeper, insecure = false, fingerprint = null, onPage = false, waitMs = 20_000 } = {}) {
   // Joined this address before: its secret proves to the hub that this is the same computer, so the hub replaces that
   // entry instead of listing a second one. Sent only to the same address it came from.
   const norm = dashboardUrl(String(url || ''));
   const prior = loadJoined().filter((h) => h.via === 'link' && h.url === norm);
-  const entry = await claimLink(url, code, { insecure, fingerprint, replaces: prior.length ? prior[prior.length - 1].secret : null });
+  const entry = await claimLink(url, code, { insecure, fingerprint, onPage, replaces: prior.length ? prior[prior.length - 1].secret : null });
   const replaced = entry.replaced === true;
   delete entry.replaced; // said once, not kept
   const before = loadJoined().filter((h) => h.via === 'link' && h.url === entry.url);
@@ -424,5 +449,6 @@ export async function leaveHub(idOrTarget, { keeper, ssh = {} } = {}) {
   revokeToken(h.tokenId);
   saveJoined(hubs.filter((x) => x !== h));
   keeper?.closeId(h.id);
-  return { left: true, hub: h.hubLabel || h.target, hubForgot };
+  // `name`: how the hub lists this computer, for the words when it could not be told (Remove it there).
+  return { left: true, hub: h.hubLabel || h.target, hubForgot, name: h.name || null };
 }

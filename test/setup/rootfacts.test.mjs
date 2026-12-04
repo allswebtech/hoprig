@@ -116,7 +116,9 @@ test('the root line: none for an ordinary user; a suggestion with the move; info
   assert.equal(plain.status, 'warn');
   assert.equal(plain.label, 'Runs as root');
   assert.match(plain.detail, /Hoprig works as root here/);
-  assert.ok(plain.detail.includes(R.CLAUDE_ROOT_REFUSAL), 'the coding tool\'s own words');
+  // ROOTUPD-6: plain words for a person; the coding tool's raw error only where a person meets it (bypassgate.mjs)
+  assert.ok(plain.detail.includes('Claude Code\'s mode that asks nothing (bypass permissions) does not work as root'), plain.detail);
+  assert.doesNotMatch(plain.detail, /dangerously|root\/sudo privileges/);
   // Health shows the fix with a Copy button: it is the command alone, which a shell runs as it is.
   assert.equal(plain.fix, 'hoprig move-to-user');
   assert.equal((await import('node:child_process')).spawnSync('sh', ['-n', '-c', plain.fix]).status, 0);
@@ -124,7 +126,8 @@ test('the root line: none for an ordinary user; a suggestion with the move; info
   const boxed = R.rootCheck({ root: true, container: ['/.dockerenv'], stay: false });
   assert.equal(boxed.status, 'info');
   assert.match(boxed.detail, /on purpose, inside a container \(\/\.dockerenv\)/);
-  assert.ok(boxed.detail.includes(R.CLAUDE_ROOT_REFUSAL));
+  assert.ok(boxed.detail.includes(R.ROOT_LIMITS));
+  assert.doesNotMatch(boxed.detail, /dangerously/);
   assert.equal(boxed.fix, '', 'nothing nags on purpose');
   const chosen = R.rootCheck({ root: true, container: [], stay: true });
   assert.equal(chosen.status, 'info');

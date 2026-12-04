@@ -314,3 +314,34 @@ export async function startNew(ui, { st, run, term, dir, owner: wantOwner = null
   ui.note(`On your next computer: ${bold(`hoprig workspace restore ${owner}/${name}`)}`);
   return true;
 }
+
+/**
+ * The brain onto any git server by its address (`url`: an empty repository there, made by the owner): put in git first
+ * when it is not, the map in it, pushed with its branch followed. A push that fails takes the address out again, so a
+ * wrong one leaves nothing behind. → true, or false with the reason said.
+ */
+export async function startOnServer(ui, { dir, url, run = capture }) {
+  const brain = path.join(dir, 'ai_brain');
+  const at = { root: brain, dir };
+  if (!isGitRepo(brain)) {
+    const i = await initRepo(brain, 'Start the AI brain', run, at);
+    if (!i.ok) return ui.line('fail', `git could not make the first commit: ${i.error}`) ?? false;
+    ui.line('ok', 'the AI brain is in git');
+  }
+  const a = await gitIn(at, brain, ['remote', 'add', 'origin', url], run);
+  if (!a.ok) return ui.line('fail', `git could not take the address: ${(a.stderr || '').trim().split('\n').pop()}`) ?? false;
+  const push = () => gitIn(at, brain, ['push', '--quiet', '-u', 'origin', 'HEAD'], run, { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  // The brain as it is goes first: a push that fails takes the address out again, and nothing else was changed.
+  const p = await push();
+  if (!p.ok) {
+    await gitIn(at, brain, ['remote', 'remove', 'origin'], run);
+    return ui.line('fail', `Your git server did not take it, so nothing was kept of the address: ${(p.stderr || '').trim().split('\n').pop() || 'git push failed'}. Check the address, that the repository there is empty, and that this computer may upload to it.`) ?? false;
+  }
+  // The map now knows the brain's address: write it, save only that file, upload it.
+  await updateMap({ dir });
+  await gitIn(at, brain, ['add', '--', MAP_FILE], run);
+  const c = await gitIn(at, brain, ['commit', '--quiet', '-m', 'Add the workspace map', '--', MAP_FILE], run);
+  if (c.ok && !(await push()).ok) return ui.line('warn', 'the AI brain is on your git server; its map is saved here and goes there with the next save') ?? true;
+  ui.line('ok', 'the AI brain and its map are on your git server');
+  return true;
+}

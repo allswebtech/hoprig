@@ -96,8 +96,11 @@ function webhookSheet(data, done) {
   });
 }
 
-/** The panel itself; it reloads its own list after each change. */
-export function accessPanel() {
+/**
+ * The panel itself; it reloads its own list after each change. `noList`: Work has no place for its list yet (no AI
+ * brain, a project gone): a token could add nothing, so the panel says so and New token is off until it has one.
+ */
+export function accessPanel({ noList = false } = {}) {
   const slot = h('div.wk-access', h('p.hint', 'Loading…'));
   // `focusOn` ("token" or "webhook"): the New button that gets the focus back after a change (the one that had it is
   // gone with the list it was in).
@@ -137,7 +140,8 @@ export function accessPanel() {
     return [
       h('h3.wk-sub-head', 'Tokens'),
       tokens,
-      h('div.btnrow', btn('primary', { icon: 'plus', label: 'New token', dataset: { focus: 'token' }, onclick: () => tokenSheet(() => load('token')) })),
+      noList ? h('p.hint.wk-nolist', 'Work has no place for its list yet, so a program could add nothing with a token. Choose where your tasks are kept first.') : null,
+      h('div.btnrow', btn('primary', { icon: 'plus', label: 'New token', disabled: noList, dataset: { focus: 'token' }, onclick: () => tokenSheet(() => load('token')) })),
       h('h3.wk-sub-head', 'Webhooks'),
       h('p.hint', 'A webhook is a web address of another program: Hoprig sends it a message when one of its tasks is done, has its result or needs you. A token is the key that program uses to reach Hoprig.'),
       hooks,
@@ -150,5 +154,5 @@ export function accessPanel() {
     ];
   }
   load();
-  return panel({ icon: 'key', title: 'Another program', desc: 'A token lets a script or another product add tasks and read the tasks it added and their results, nothing else. Its tasks start only when you start them.' }, slot);
+  return panel({ id: 'work-access', icon: 'key', title: 'Another program', desc: 'A token lets a script or another product add tasks and read the tasks it added and their results, nothing else. Its tasks start only when you start them.' }, slot);
 }

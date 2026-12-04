@@ -117,12 +117,13 @@ test('a Console sign-in alone in the order: Auto mode spends nothing while pay-p
   assert.equal(paidName('auto', accounts()), false);
   saveConfig({ autoSwitch: { enabled: true, order: ['key'], payPerUse: true } });
   assert.equal(paidName('auto', accounts()), true);
-  // An API provider through a gateway is not marked paid: the router keeps it, so it still counts (the safe side).
+  // An API provider through a gateway is not marked paid: the router keeps it, and it is not billed by use for Tia
+  // either (one meaning of billed by use in all of Hoprig: TIA-4).
   writeProfile('gw', { label: 'Gateway', env: { ANTHROPIC_BASE_URL: 'https://gateway.example/v1', ANTHROPIC_AUTH_TOKEN: 'gateway-token' } });
   try {
     saveConfig({ autoSwitch: { enabled: true, order: ['acct', 'gw'], payPerUse: false } });
     assert.deepEqual([A.usableOrder(), A.billedOutOfOrder()], [['gw'], ['acct']]);
-    assert.equal(paidName('auto', accounts()), true);
+    assert.equal(paidName('auto', accounts()), false);
   } finally {
     deleteProfile('gw');
   }

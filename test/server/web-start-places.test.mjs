@@ -11,7 +11,7 @@ globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 const links = (n) => (n instanceof FakeElement ? [...(n.tag === 'a' ? [n.attrs.href] : []), ...n.children.flatMap(links)] : []);
 
-test('voice typing: "Settings → Security" and "Settings → Appearance" lines carry a link there', async () => {
+test('voice typing: "Settings → Security" and "Settings → New sessions" lines carry a link there', async () => {
   globalThis.window.webkitSpeechRecognition = class {};
   globalThis.window.isSecureContext = false;
   const { micButton, voicePanel } = await import('../../web/voice.js');
@@ -21,8 +21,13 @@ test('voice typing: "Settings → Security" and "Settings → Appearance" lines 
   m.el.listeners.click();
   assert.deepEqual(links(m.note), ['#/settings/security']);
   delete globalThis.window.isSecureContext;
-  assert.equal(voicePanel().attrs.id, 'voice-typing', 'the panel the Appearance link shows');
-  assert.match(read('web/voice.js'), /'language-not-supported': \['#\/settings\/appearance\?show=voice-typing', 'Open Appearance'\]/);
+  assert.equal(voicePanel().attrs.id, 'voice-typing', 'the panel the New sessions link shows');
+  // LBL-50: voice typing moved from Appearance to New sessions; the words and the link go where it is.
+  const { VOICE_WORDS, VOICE_PLACE } = await import('../../web/voice.js');
+  assert.equal(VOICE_WORDS['language-not-supported'], 'The browser cannot hear this language. Choose another one in Settings → New sessions.');
+  assert.deepEqual(VOICE_PLACE['language-not-supported'], ['#/settings/new-sessions?show=voice-typing', 'Open New sessions']);
+  assert.doesNotMatch(read('web/voice.js'), /Appearance/, 'no word of the old place, comments too');
+  assert.match(read('web/sessiondefaults.js'), /voicePanel\(\)/, 'the panel is on New sessions');
 });
 
 test('Settings: "turn on Settings → Public link" opens its switch; About\'s This device panel can be shown', async () => {

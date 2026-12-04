@@ -1,16 +1,14 @@
 // The terminal menus: choose a profile, continue a session elsewhere, add a profile.
 import { spawnSync } from 'node:child_process';
 import readline from 'node:readline';
-import { getAutoSwitch, limitedProfiles, unavailableProfiles, usableOrder } from './autoswitch.mjs';
+import { getAutoSwitch, limitedProfiles, usableOrder } from './autoswitch.mjs';
 import { isOffered } from './codetools/offered.mjs';
 import { loadConfig } from './config.mjs';
 import { chooseDefault, lastProviderIn } from './defaultprovider.mjs';
 import { providerFacts, speedVerdicts } from './routerstate.mjs';
-import { tilde } from './paths.mjs';
 import { isSubscriptionToken, SUBSCRIPTION_TOKEN_SENTENCE, withoutSecrets } from './secretenv.mjs';
 import { presetProfile, presetRows } from './providers/presets.mjs';
 import { listProfiles, publicProfile, readProfile, servesTools, validName, writeProfile } from './profiles.mjs';
-import { sessionsIn } from './sessions.mjs';
 
 const out = (s = '') => process.stdout.write(s + '\n');
 const dim = (s) => (process.stdout.isTTY ? `\x1b[2m${s}\x1b[0m` : s);
@@ -161,51 +159,25 @@ export function enterDefault(profiles = menuProfiles(), limited = limitedProfile
 }
 
 /**
- * The start menu. `sessionChosen` is true when the caller already passed -c / --resume.
- * Resolves to { name, extraArgs } or null (quit).
+ * The start menu: the main menu's New session block alone (src/mainmenu/), on this process's input and output.
+ * `sessionChosen` is true when the caller already passed -c / --resume. Resolves to { name, extraArgs } or null (quit).
+ * Adding a provider (a) asks its questions, then the block comes again.
  */
 export async function chooseProfile({ sessionChosen = false } = {}) {
+  const { runMenu, canRaw, colorOn } = await import('./mainmenu/index.mjs');
+  const { facts } = await import('./mainmenu/facts.mjs');
   ensureFirstProfile();
   for (;;) {
-    const profiles = menuProfiles();
-    const limited = limitedProfiles();
-    const as = getAutoSwitch();
-    const def = enterDefault(profiles, unavailableProfiles()) || profiles[0] || null;
-    const sessions = sessionChosen ? [] : sessionsIn(process.cwd());
     out();
-    out(`${bold('Hoprig')} ${dim('·')} ${tilde(process.cwd())}`);
-    out();
-    if (profiles.length) table(profiles, (p) => [limitNote(p.name, limited), p.name === def.name ? dim('← Enter') : ''].filter(Boolean).join('  '));
-    else out(dim('  No provider here serves Claude Code yet. Add one with a.'));
-    out();
-    out(`  ${bold(' a')}  add a profile      ${bold('q')}  quit`);
-    out(dim(as.enabled
-      ? '  Auto mode is on: Enter starts under "auto".'
-      : '  Auto mode is off (turn it on: hoprig auto on). At a limit you choose the next profile yourself.'));
-    if (sessions.length) {
-      out(dim(`  Last session here: ${ago(sessions[0].mtimeMs)}. Add c to continue it (1c), r to choose one (1r).`));
-    }
-    const answer = await ask('> ');
-    if (answer === null || answer.toLowerCase() === 'q') return null;
-    if (answer.toLowerCase() === 'a') {
+    const f = facts({ args: [], sessionNamed: sessionChosen });
+    const r = await runMenu({ input: process.stdin, output: process.stdout, facts: f, raw: canRaw(process.stdin), color: colorOn(process.stdout), parseChoice });
+    if (!r) return null;
+    if (r.say) out(r.say);
+    if (r.argv[0] === 'add') {
       await addProfile();
       continue;
     }
-    if (answer === '' && !def) {
-      out('There is nothing to start on yet: type a to add a provider, or q to quit.');
-      continue;
-    }
-    const choice = answer === '' ? { profile: def, mode: 'new' } : parseChoice(answer, profiles);
-    if (!choice) {
-      out(`"${answer}" is not on the list.`);
-      continue;
-    }
-    if (choice.mode !== 'new' && !sessions.length) {
-      out(sessionChosen ? 'The session is already chosen by the flags you passed.' : 'There is no earlier session in this folder; starting a new one.');
-      choice.mode = 'new';
-    }
-    const extraArgs = choice.mode === 'continue' ? ['-c'] : choice.mode === 'pick' ? ['--resume'] : [];
-    return { name: choice.profile.name, extraArgs };
+    return { name: r.argv[0], extraArgs: r.argv.slice(1) };
   }
 }
 

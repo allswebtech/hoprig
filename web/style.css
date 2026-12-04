@@ -21,6 +21,7 @@
   --accent-soft-text: #4338ca;
   --ok: #15803d;      --ok-solid: #16a34a;   --ok-soft: #e8f7ee;
   --warn: #b45309;    --warn-solid: #d97706; --warn-soft: #fdf3e2;
+  --warn-badge: #b45309; /* white 11 px bold on it reads at 4.5 : 1 or more, in both themes */
   --danger: #b91c1c;  --danger-solid: #dc2626; --danger-soft: #fdecec;
   --info: #0369a1;    --info-soft: #e7f4fb;
   --console-bg: #0e101c; --console-text: #d7dbe8; --console-line: #23263a;
@@ -386,7 +387,6 @@ article.card:hover { box-shadow: var(--shadow-2); }
 /* New session (newsession-popup.js): one quiet line, More options, the computers as small chips, then big rows. */
 .ns-intro { margin: 0; }
 .ns-more { display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
-.ns-more-sum { margin-right: auto; color: var(--accent); }
 .ns-more .icon { flex: none; transition: transform 0.15s; }
 .ns-more[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .ns-more-slot:empty, .ns-computers:empty, .newopts:empty { display: none; }
@@ -441,7 +441,6 @@ article.card:hover { box-shadow: var(--shadow-2); }
 .ns-root { display: contents; } /* the popup's parts, one root for its start controls */
 .ns-status:empty { display: none; }
 .ns-status.ns-is-error { color: var(--danger); font-weight: 600; } /* its sticky bar sticks to the popup's scrolling body, not to this wrapper */
-.crumb { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
 .stickybar { position: sticky; top: 64px; z-index: 5; padding: 6px 0 10px; background: linear-gradient(var(--bg) 70%, transparent); }
 .toggle-line { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: var(--fs-sm); color: var(--text-2); min-height: var(--tap); }
 .toggle-line input { width: 20px; height: 20px; accent-color: var(--accent); }
@@ -473,6 +472,8 @@ dialog.sheet.sheet-tall { height: 100dvh; max-height: 100dvh; border-radius: 0; 
 .sheet-sub { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
 .sheet-body { padding: 6px 24px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; }
 .sheet-body form { display: flex; flex-direction: column; gap: 10px; }
+/* A list of rows hides what overflows its corners, so in this scrolling column it was shrunk to nothing: it keeps its height. */
+.sheet-body > .rows { flex-shrink: 0; }
 .sheet-text { color: var(--text-2); }
 .sheet-text { font-size: var(--fs-sm); }
 /* The actions sit at the bottom right and stay in view while the sheet scrolls. */
@@ -545,6 +546,8 @@ input.switch:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); border-ra
 .fontsize { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 650; }
 .savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 .savebar.start { justify-content: flex-start; }
+/* The AI brain set-up's sentence and its button (brain.js brainGitPart): the space of a sentence and its buttons. */
+.ws-brain-git { display: grid; gap: 12px; justify-items: start; }
 .savebar .form-error, .savebar .hint { flex: 1 1 200px; }
 /* Job output keeps the dark console look in both themes. */
 .output { max-height: 260px; overflow: auto; padding: 12px 14px; border-radius: 12px; background: var(--console-bg); border: 1px solid var(--console-line); color: var(--console-text); font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 0; }
@@ -614,6 +617,8 @@ input.switch:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); border-ra
 .toast { pointer-events: auto; cursor: pointer; }
 .toast.error { border-left-color: var(--danger-solid, var(--danger)); }
 .toast.error .icon { color: var(--danger); }
+.toast.busy { border-left-color: var(--accent); }
+.toast.busy .spinner { flex: none; }
 
 /* ---------- login ---------- */
 .login-page {
@@ -628,6 +633,7 @@ input.switch:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); border-ra
 .login h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
 .login-sub { color: var(--muted); margin-top: 4px; font-size: var(--fs-sm); }
 .login form { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
+.login-where { margin-top: 16px; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -840,7 +846,7 @@ body.is-demo .page-title::after {
    Each page's own styles live in its page-*.css with class names that start with the page's prefix; shared parts
    are only here. */
 .sidebar { display: none; }
-.nav-badge { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn-solid, var(--warn)); color: var(--on-solid); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.nav-badge { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn-badge); color: var(--on-solid); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
 
 /* The page head: sticky, the page's colour at 96% with a blur and a hairline below; the title and one hint line on
    the left, the tools in one row on the right. */

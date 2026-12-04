@@ -28,8 +28,10 @@ The same is on the dashboard: **Computers**, open the computer, **Setup** (one o
 **Settings → Workspace**. It shows the status with a **Fix**
 button where a fix exists, and **Set up this computer** installs only what is missing: its first group, **To
 install**, has the kits that miss something, each with a tick box (ticked when the kit is needed, not ticked when it is
-optional) and the missing parts by name; its second group, **Already on this computer**, has the kits where nothing is
-missing, with what was found and no tick box, so nothing there is installed again. The commit name and e-mail and the
+optional) and the missing parts by name; a kit that cannot be installed here yet (Flutter before the workspace is set
+up, fvm before Flutter) has its box greyed out and one line that says what comes first; its second group, **Already
+on this computer**, has the kits where nothing is missing, with what was found and no tick box, so nothing there is
+installed again. The commit name and e-mail and the
 GitHub sign-in are not installs: the **Git and GitHub** rows on the same page do them. The button says how many kits it
 installs and does nothing while none is ticked; when nothing needed is missing the dialog says **Everything needed is
 installed** and only the optional kits can be ticked. The exact commands are one press away under **The exact
@@ -161,7 +163,8 @@ docs.docker.com, brew.sh, docs.python.org, the winget package index, the distrib
 repositories to clone: paste Git addresses or `owner/repo`, or pick from your own GitHub repositories. For each
 clone it looks at what the project needs — the lockfile decides the dependency install (npm, pnpm, yarn, bun,
 uv, poetry, pip, bundler, composer, go, cargo), `.nvmrc`/`engines` the Node version, and `.env.example` is
-copied to `.env` when there is none — and asks before running the install. Nothing else of a project ever runs,
+copied to `.env` when there is none and git ignores `.env` there (where git would commit it, one line says so and how
+to add it to `.gitignore`) — and asks before running the install. Nothing else of a project ever runs,
 and an existing folder is never overwritten. The dashboard's **Workspace** page lists what is in the projects
 folder, each project with its sessions under it (change the folder there: **Advanced**, **Projects folder**, **Change**), and **New session** offers those projects. `hoprig pc clone <repo>…` does the same for given repositories.
 
@@ -293,6 +296,8 @@ dry run does not fetch: the server's new commits are named, and counted only whe
 - **`project new shop --github`** names the GitHub repository `shop`, or `shop-workspace` when your account has a
   repository `shop` already (often the product, made first); `--repo-name` chooses another name (without
   `--github` it is ignored, and said so). The folder is `shop` either way. `hoprig project add shop shop` makes `code/shop` for a product called like the project.
+  Where git knows no name and e-mail for commits, `project new` asks once (or takes `--git-name` and `--git-email`)
+  and keeps them in Hoprig's settings for your next new projects; git itself is not changed.
 - **project.json from a newer Hoprig.** A key this version does not know is kept as it is, whatever its name (also
   when the file is written again; only `__proto__`, `constructor` and `prototype` never are), and shown as a
   warning in `project status` and its `--json`; it never stops a clone. The keys it knows

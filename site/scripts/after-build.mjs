@@ -5,10 +5,11 @@
 //   node scripts/after-build.mjs [--out <folder>]     (default: $SITE_NEXT_DIST, else out/)
 //
 //  - each page's Markdown twin at the same address with .md, and the bundled skill as it ships (/skill/SKILL.md);
-//  - llms.txt, llms-full.txt, sitemap.xml, robots.txt, CNAME and .nojekyll;
+//  - llms.txt, llms-full.txt, sitemap.xml (with each page's last change), robots.txt, CNAME and .nojekyll;
 //  - in every HTML file, first in its head, a policy that allows the site's own files and each inline script of that
 //    page by its hash (Next writes its page data as inline scripts, different on every page), nothing from another
 //    origin, no inline style and no eval.
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +44,27 @@ export function withPolicy(html) {
   return html.slice(0, at.index + at[0].length) + meta + html.slice(at.index + at[0].length);
 }
 
+/**
+ * The day a page's source file last changed: its last commit's date from git, else (a file not committed yet) the
+ * file's own time. A shallow clone knows only its newest commit and would give every page that day, which is not
+ * true: there, and without git, no day is given and the sitemap leaves <lastmod> out.
+ */
+export function lastChange(root) {
+  const shallow = spawnSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: root, encoding: 'utf8', timeout: 10_000 });
+  if (shallow.status !== 0 || shallow.stdout.trim() !== 'false') return () => '';
+  const seen = new Map();
+  return (page) => {
+    if (!page.file) return '';
+    if (!seen.has(page.file)) {
+      const r = spawnSync('git', ['log', '-1', '--format=%cs', '--', page.file], { cwd: root, encoding: 'utf8', timeout: 10_000 });
+      const day = r.status === 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.stdout.trim()) ? r.stdout.trim() : '';
+      const file = path.join(root, page.file);
+      seen.set(page.file, day || (fs.existsSync(file) ? fs.statSync(file).mtime.toISOString().slice(0, 10) : ''));
+    }
+    return seen.get(page.file);
+  };
+}
+
 const write = (out, rel, text) => {
   const file = path.join(out, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -62,7 +84,7 @@ export async function siteFiles(root = ROOT) {
   const listed = pages.filter((p) => p.url !== '/404.html');
   files.set('llms.txt', llmsTxt(listed, { version }));
   files.set('llms-full.txt', llmsFull(listed));
-  files.set('sitemap.xml', sitemap(listed));
+  files.set('sitemap.xml', sitemap(listed, lastChange(root)));
   files.set('robots.txt', robots());
   files.set('CNAME', 'hoprig.com\n');
   files.set('.nojekyll', '');

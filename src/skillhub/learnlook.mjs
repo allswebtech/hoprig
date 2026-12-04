@@ -174,7 +174,8 @@ export function checkText(v, key, max, { min = 1, oneLine = false, optional = fa
   if (v === undefined && optional) return '';
   if (typeof v !== 'string') throw refuse('type', `"${key}" is not text`);
   const s = v.replace(/\r\n?/g, '\n').trim();
-  if (s.length < min) throw refuse('empty', `"${key}" is empty`);
+  if (!s) throw refuse('empty', `"${key}" is empty`);
+  if (s.length < min) throw refuse('too-short', `"${key}" is too short (at least ${min} characters)`);
   if (s.length > max) throw refuse('too-long', `"${key}" is longer than ${max} characters`);
   if (oneLine && s.includes('\n')) throw refuse('one-line', `"${key}" is more than one line`);
   // The patterns below run on at most LINE_MAX characters a line, as the scan's do (learnscan.mjs).

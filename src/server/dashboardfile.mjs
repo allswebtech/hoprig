@@ -64,13 +64,15 @@ export function removeDashboardFile() {
 
 /**
  * { pid, host, port } of the dashboard running now, or null (no file, or its process is gone: a dashboard that died
- * hard leaves the file, and after a restart of the computer its pid may be another program's).
+ * hard leaves the file, and after a restart of the computer its pid may be another program's). `ident`: the identity
+ * reader (procid.mjs); procid's noProgram for a look that may start no program (on macOS and Windows it then cannot
+ * compare identities: a record whose pid lives and that was written in this boot reads as running).
  */
-export function runningDashboard() {
+export function runningDashboard({ ident = system } = {}) {
   try {
     const d = JSON.parse(fs.readFileSync(dashboardFile(), 'utf8'));
     if (!Number.isInteger(d.pid) || !Number.isInteger(d.port) || typeof d.host !== 'string') return null;
-    return filedProcess(dashboardFile(), d, { after: freshAfter() }) !== false ? // a fresh identity (procid.mjs freshAfter)
+    return filedProcess(dashboardFile(), d, { ident, after: freshAfter() }) !== false ? // a fresh identity (procid.mjs freshAfter)
       { pid: d.pid, host: d.host, port: d.port } : null;
   } catch {
     return null;

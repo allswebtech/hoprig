@@ -7,6 +7,7 @@ import { mergeLimit, noteUsage } from './controls.mjs';
 import { rememberTurn } from './turns.mjs';
 import { ownEndpoint, retryCause } from '../codetools/ownsettings.mjs';
 import { usageLimitText } from './providerlimit.mjs';
+import { sayFittingSkills } from '../skillhub/chatline.mjs';
 
 // Errors that mean "this provider cannot serve now" (the coding tool's error categories).
 export const LIMIT_ERRORS = new Set(['rate_limit', 'billing_error']);
@@ -21,7 +22,8 @@ const strip = ({ full, ...rest }) => rest; // a tool's whole input stays on the 
 export function hear(chat, ev) {
   switch (ev.kind) {
     case 'session':
-      chat.info = { version: ev.version, tools: ev.tools, commands: ev.commands, skills: ev.skills, agents: ev.agents };
+      chat.info = { version: ev.version, tools: ev.tools, commands: ev.commands, skills: ev.skills, agents: ev.agents, mcp: ev.mcp };
+      sayFittingSkills(chat); // a skill that fits the project and is not installed: one quiet line, after this event
       chat.liveModel = ev.model;
       chat.liveMode = ev.mode;
       if (ev.mode === 'auto') chat.autoSeen = true;
@@ -207,7 +209,8 @@ function turnEnd(chat, ev) {
   chat.limit = limited ? { at: Date.now(), error: signin ? 'auth' : 'rate_limit', text: ev.error.slice(0, 300) } : ev.ok ? null : chat.limit;
   cancelAsks(chat, { turnEnd: true });
   chat.live.turnEnded();
-  const end = chat.push({ kind: 'turn-end', ok: ev.ok, subtype: ev.subtype, error: ev.ok || stopped || limited ? null : ev.error, limited, turnCostUsd: turnCost, usage: ev.usage, durationMs: ev.durationMs, stopped });
+  // signin: the provider refused the sign-in, which is no usage limit (the page says which it was).
+  const end = chat.push({ kind: 'turn-end', ok: ev.ok, subtype: ev.subtype, error: ev.ok || stopped || limited ? null : ev.error, limited, ...(signin ? { signin: true } : {}), turnCostUsd: turnCost, usage: ev.usage, durationMs: ev.durationMs, stopped });
   // Read back on a reload; with the chat's total after this turn, for Tia's ledger after a restart (feature.mjs messageEnd).
   if (chat.turn && chat.turn.messageId) rememberTurn(chat.o.turnsDir, chat.conversationId, chat.turn.messageId, Number.isFinite(chat.costTotal) ? { ...end, costTotal: chat.costTotal } : end);
   chat.endMessages(turnCost);

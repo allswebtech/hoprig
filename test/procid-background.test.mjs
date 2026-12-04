@@ -36,6 +36,19 @@ async function twoLooks(judge) {
   return judge();
 }
 
+// TEST-3: a look right after settle() has the answer, also when the computer holds the test longer than settle's timer.
+// The played answer comes at the next turn's check phase (setImmediate); a timer alone, as long as it is, can go first
+// when the computer held the test past it (red at a load of 18 busy loops on 6 processors: "kept: the same start").
+test('TEST-3: the kept answer is there after settle, also when the computer holds the test past its timer', async () => {
+  for (const kind of KINDS) {
+    await new Promise((r) => setImmediate(r)); // from the check phase: the reader's answer comes at the next one
+    queueMicrotask(() => {
+      for (const end = Date.now() + 60; Date.now() < end;); // held right after the question, as a loaded computer holds it
+    });
+    await keptSame(kind);
+  }
+});
+
 for (const kind of KINDS) {
   test(`${kind}: the judges that cannot wait decide at the next look`, async () => {
     const S = await import('../src/ship/lock.mjs');

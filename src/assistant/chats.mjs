@@ -35,6 +35,15 @@ async function findChat(ops, a) {
   return c;
 }
 
+// The provider's label and whether it is billed by use, for the card's words (TIAACTS-16); part of the before-state,
+// so a provider renamed or marked otherwise between the card and his tap makes the card stale.
+const cardFacts = (ctx) => ({ ...(ctx.accountLabel ? { label: ctx.accountLabel } : {}), ...(ctx.accountPaid === true ? { paid: true } : {}) });
+/**
+ * Where a chat starts, in the card's words (TIAACTS-16): the project by its folder's name and the provider by the label
+ * the pages show ("app on Key K (billed by use)"); another computer by its name. The whole folder is a line of its own.
+ */
+const whereWords = (a, b) => `${String(a.folder).replace(/\/+$/, '').split('/').pop() || a.folder} on ${b.label || a.account}${b.paid ? ' (billed by use)' : ''}${comp(a) === LOCAL ? '' : `, on the computer ${comp(a)}`}`;
+
 export const start_chat = tool({
   name: 'start_chat',
   level: 'L1',
@@ -147,11 +156,13 @@ export const start_chat = tool({
     };
   },
   cardLines: (a, b) => (a.fork_of ? [
-    `Fork the chat "${b.title}" (${a.fork_of}) in ${a.folder} on ${comp(a)} under ${a.account}${b.kind === 'api' ? ' (paid API provider)' : ''}: a new chat goes on from a copy of its conversation, with its model, effort and permission mode; the original stays as it is`,
+    `Fork the chat "${b.title}" (${a.fork_of}) in ${whereWords(a, b)}: a new chat goes on from a copy of its conversation, with its model, effort and permission mode; the original stays as it is`,
+    `Folder: ${a.folder}`,
     'Nothing runs in it until a message is sent to it; it holds your conversation, so its OKs stay yours',
     ...(a.watch ? [`Tells you when it ${a.watch === 'needs-me' ? 'needs you' : a.watch === 'ends' ? 'ends' : 'fails'}`] : []),
   ] : [
-    `Start ${aTool(a.coding_tool || 'claude')} chat in ${a.folder} on ${comp(a)} under ${a.account}${b.kind === 'api' ? ' (paid API provider)' : ''}, as Settings → New-session defaults say`,
+    `Start ${aTool(a.coding_tool || 'claude')} chat in ${whereWords(a, b)}`,
+    `Folder: ${a.folder}`,
     ...(a.conversation ? [`Continuing conversation ${a.conversation}`] : []),
     ...(a.message ? [`First message: ${a.message}`] : []),
     ...(a.goal ? [`Goal: ${a.goal}`] : []),
@@ -161,11 +172,11 @@ export const start_chat = tool({
     ...(a.watch ? [`Tells you when it ${a.watch === 'needs-me' ? 'needs you' : a.watch === 'ends' ? 'ends' : 'fails'}`] : []),
   ]),
   before: async (ops, a, ctx) => {
-    if (!a.fork_of) return { account: a.account, kind: ctx.accountKind || null, tool: a.coding_tool || 'claude' };
+    if (!a.fork_of) return { account: a.account, kind: ctx.accountKind || null, ...cardFacts(ctx), tool: a.coding_tool || 'claude' };
     // Read fresh for the card and again at his tap: a chat that moved provider or folder makes the card stale.
     const c = await findChat(ops, { session: a.fork_of, computer: a.computer });
     if (!c.profile || c.profile.name !== a.account || c.cwd !== a.folder) throw toolError(`${a.fork_of} moved to another provider or folder`, 'call list_sessions and propose the fork again');
-    return { account: a.account, kind: ctx.accountKind || null, tool: 'claude', title: short(c.display || c.title || 'New session', 80) };
+    return { account: a.account, kind: ctx.accountKind || null, ...cardFacts(ctx), tool: 'claude', title: short(c.display || c.title || 'New session', 80) };
   },
 });
 

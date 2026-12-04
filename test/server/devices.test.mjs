@@ -323,3 +323,67 @@ test('a device key alone, or with a dummy Cookie header, is refused on what is t
     assert.equal(r.status, 200);
   });
 });
+
+// ROOTUPD-1: a browser signed in by a code (Connect a phone, the QR's address) got a plain login cookie, so Settings →
+// Phones said "No phone is signed in." right under "Phone signed in", and that browser could never be signed out there.
+test('ROOTUPD-1: a browser signed in by a code is listed with a name and its last use, and its Sign out ends that cookie', async () => {
+  await withServer(async ({ origin, call, json, browser }) => {
+    const ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    const r = await call('POST', '/api/login/link', { body: { token: linkToken(origin) }, origin, headers: { 'User-Agent': ua } });
+    assert.equal(r.status, 200);
+    const scanned = r.headers.get('set-cookie').split(';')[0];
+    const own = await browser(); // signed in by the password: not a phone, not listed
+    const list = await json(await call('GET', '/api/devices', { cookie: own }));
+    assert.equal(list.body.devices.length, 1, JSON.stringify(list.body));
+    const d = list.body.devices[0];
+    assert.equal(d.name, 'Browser on an iPhone');
+    assert.equal(d.platform, 'browser');
+    assert.equal(typeof d.lastUsed, 'number');
+    assert.equal(d.current, false);
+    assert.deepEqual(Object.keys(d).sort(), ['created', 'current', 'id', 'lastUsed', 'name', 'platform']);
+    assert.equal((await json(await call('GET', '/api/devices', { cookie: scanned }))).body.devices[0].current, true, 'the browser itself is marked');
+    const out = await json(await call('POST', `/api/devices/${d.id}/revoke`, { cookie: own, origin, body: {} }));
+    assert.equal(out.status, 200);
+    assert.equal(out.body.revoked.name, 'Browser on an iPhone');
+    assert.equal((await call('GET', '/api/state', { cookie: scanned })).status, 401, 'its cookie ends at once');
+    assert.equal((await call('GET', '/api/state', { cookie: own })).status, 200, 'the other browser stays signed in');
+    assert.deepEqual((await json(await call('GET', '/api/devices', { cookie: own }))).body.devices, []);
+  });
+});
+
+// ROOTUPD-3: Connect a phone pressed again made a new code and showed only the newest, while the earlier one still
+// signed a browser in for 15 minutes. The page names the code it replaces; that one ends, and no other.
+test('ROOTUPD-3: a new code made in place of an earlier one ends that one only', async () => {
+  await withServer(async ({ origin, call, json, browser }) => {
+    const own = await browser();
+    const make = async (extra = {}) => {
+      const r = await json(await call('POST', '/api/login/links', { cookie: own, origin, body: { base: origin, ...extra } }));
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return { id: r.body.id, token: r.body.url.split('#link=').pop() };
+    };
+    const first = await make();
+    const other = await make(); // made elsewhere (hoprig link, another page): not replaced
+    const second = await make({ replaces: first.id });
+    assert.equal((await json(await call('GET', `/api/login/links/${first.id}`, { cookie: own }))).body.status, 'expired');
+    assert.equal((await call('POST', '/api/login/link', { body: { token: first.token }, origin })).status, 401, 'the replaced code no longer signs in');
+    assert.equal((await call('POST', '/api/login/link', { body: { token: other.token }, origin })).status, 200, 'another code still works');
+    assert.equal((await call('POST', '/api/login/link', { body: { token: second.token }, origin })).status, 200, 'the new one works');
+    for (const bad of ['zz', 42, '../x']) assert.equal((await call('POST', '/api/login/links', { cookie: own, origin, body: { base: origin, replaces: bad } })).status, 400);
+  });
+});
+
+// LBL-8 (SETTINGS-3): a phone's used or old code got "This sign-in code was used already or is too old." and no way on.
+// LBL-7 (TIA-23): the push test with no address said "set a notification URL first"; the page calls it the push address.
+test('LBL-8 and LBL-7: a used code says how to get a new one; the push test names the push address', async () => {
+  await withServer(async ({ call, json, origin, browser }) => {
+    const link = linkToken(origin);
+    assert.equal((await call('POST', '/api/devices/signin', { body: { link, name: 'Pixel 8' } })).status, 200);
+    const again = await json(await call('POST', '/api/devices/signin', { body: { link, name: 'Pixel 8' } }));
+    assert.equal(again.status, 401);
+    assert.equal(again.body.error, 'This sign-in code was used already or is too old. On the computer, press Connect a phone again.');
+    const cookie = await browser();
+    const r = await json(await call('POST', '/api/notify/test', { cookie, origin, body: {} }));
+    assert.equal(r.status, 400);
+    assert.equal(r.body.error, 'Set a push address first.');
+  });
+});

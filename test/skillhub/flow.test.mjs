@@ -221,3 +221,41 @@ test('a bundled skill is copied into its review folder whole: every file, its co
     hub.cancel(review.id);
   }
 });
+
+// SKILLS-19: `hoprig skills rm <name>` with no terminal printed only "Nothing changed." and ended with 0: a script read
+// that as done. With no terminal it says why nothing was removed and how, and ends with 1; the same for tools --update.
+test('SKILLS-19: rm and tools --update with no terminal say why nothing was done and end with 1', async () => {
+  const was = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+  Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+  try {
+    const project = writeTree(path.join(box.root, 'proj-rm-noterm'), { 'README.md': 'x' });
+    hub.approve((await hub.prepare(`${repo.url}#skills/other`, { project, forceProject: true })).id);
+    const dir = path.join(project, '.claude', 'skills', 'other');
+    assert.ok(fs.existsSync(path.join(dir, 'SKILL.md')));
+    const ui = fakeUi();
+    assert.equal(await cli.main('skills', ['rm', 'other', '--project', project], { ui }), 1);
+    assert.equal(ui.said.join('\n'), 'No terminal to ask in: nothing was removed. Run it again with --yes to remove it (it is kept for undo).');
+    assert.deepEqual(ui.asked, [], 'nothing was asked');
+    assert.ok(fs.existsSync(path.join(dir, 'SKILL.md')), 'the skill is still there');
+    const yes = fakeUi();
+    assert.equal(await cli.main('skills', ['rm', 'other', '--project', project, '--yes'], { ui: yes }), 0);
+    assert.equal(fs.existsSync(dir), false, '--yes removes it');
+    const ran = [];
+    const toolRun = async (argv) => (ran.push(argv.join(' ')), { ok: true, code: 0, stdout: '9.9.9\n', stderr: '' });
+    const tui = fakeUi();
+    assert.equal(await cli.main('skills', ['tools', '--update', 'rea'], { ui: tui, toolRun }), 1);
+    assert.match(tui.said.at(-1), /^No terminal to ask in: nothing was run\. Run it in a terminal, or run the command above yourself\.$/);
+    assert.ok(!ran.some((c) => / install /.test(c)), 'no install was run');
+  } finally {
+    if (was) Object.defineProperty(process.stdin, 'isTTY', was);
+    else delete process.stdin.isTTY;
+  }
+});
+
+// SKILLS-10: the refusal named a box "overwrite local edits" that exists nowhere; it names the page's box and the flag.
+test('SKILLS-10: the refusal over own edits names the real box and the real flag', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../../src/skillhub/hub.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /Approve with "overwrite local edits"/);
+  assert.match(src, /tick "Replace my edits here" on the page, or add --overwrite-local to the command/);
+});

@@ -38,11 +38,11 @@ test('one line: the one task in words, or the counts and kinds; nothing running 
   }
   const many = Array.from({ length: 23 }, (_, i) => T(`t${i}`, i < 15 ? 'shell' : 'workflow'));
   s.paint(many);
-  assert.equal(texts(byClass(s.el, 'chat-bg-label')[0]).join(''), '23 in the background: 15 shells, 8 workflows');
+  assert.equal(texts(byClass(s.el, 'chat-bg-label')[0]).join(''), '23 in the background: 15 commands, 8 workflows');
   s.paint(four);
-  assert.equal(texts(byClass(s.el, 'chat-bg-label')[0]).join(''), '4 in the background: 2 agents, 1 shell, 1 workflow');
+  assert.equal(texts(byClass(s.el, 'chat-bg-label')[0]).join(''), '4 in the background: 2 agents, 1 command, 1 workflow');
   s.paint([{ ...four[0], status: 'completed' }, ...four.slice(1)]);
-  assert.equal(texts(byClass(s.el, 'chat-bg-label')[0]).join(''), '3 in the background: 1 agent, 1 shell, 1 workflow', 'an ended task is gone from the line');
+  assert.equal(texts(byClass(s.el, 'chat-bg-label')[0]).join(''), '3 in the background: 1 agent, 1 command, 1 workflow', 'an ended task is gone from the line');
   s.stopClock?.();
 });
 
@@ -100,19 +100,29 @@ test('the actions under a sent message show on hover or focus, and on a touch sc
   assert.match(c, /@media \(hover: none\) and \(pointer: coarse\) \{[^@]*\.chat-newest \.chat-useracts/);
 });
 
-test('the whole tree has an Output button for each task, named for a screen reader', () => {
-  const tree = Ag.taskTree(four, null, () => {}, () => {});
-  const outs = byClass(tree, 'btn').filter((b) => texts(b).join('') === 'Output');
-  assert.equal(outs.length, 4);
+test('the tasks view has an Output button for each running task, a workflow too, named for a screen reader', async () => {
+  const V = await import('../../web/chat/taskview.js');
+  const view = V.tasksView({ stop: () => null, skew: () => 0, show: () => {}, jump: null });
+  view.paint(four);
+  const outs = byClass(view.el, 'btn').filter((b) => texts(b).join('') === 'Output');
+  assert.equal(outs.length, 4, 'a workflow has its Output on its card');
   assert.equal(outs[2].attrs['aria-label'], 'Output of npm run dev');
   const cards = css('chat-cards.css');
   assert.match(cards, /\.chat-task-out \{[^}]*max-height[^}]*overflow: auto[^}]*white-space: pre-wrap[^}]*overflow-wrap: anywhere/, 'a long line never widens the sheet');
+});
+
+test('where the panel shows, the line opens the tasks view in its place, not a sheet', () => {
+  let opened = 0;
+  const s = Ag.agentsStrip({ stop() {}, jump() {}, panel: { shows: () => true, open: () => opened++ } });
+  s.paint(four);
+  byClass(s.el, 'chat-bg-line')[0].listeners.click();
+  assert.equal(opened, 1);
+  s.stopClock?.();
 });
 
 test('a shell that runs in the foreground is not "in the background"', () => {
   const fore = T('f', 'shell', { title: 'sleep 90', background: false });
   assert.equal(Ag.bgWords([fore, T('w', 'workflow', { title: 'check' })]), Ag.bgWords([T('w', 'workflow', { title: 'check' })]), 'the foreground shell is not counted');
   assert.equal(Ag.bgWords([fore]), '');
-  assert.equal(Ag.taskCounts([fore]), '');
   assert.equal(Ag.bgWords([T('x', 'agent', { background: undefined }), T('y', 'agent')]), '2 in the background: 2 agents', 'unknown counts as background');
 });

@@ -9,7 +9,7 @@ import { tilde } from '../paths.mjs';
 import { initRepo } from '../pcsetup/workspace.mjs';
 import { leaves, leavesWords, mkdirIn, myLinkCommand, writeIn } from './inside.mjs';
 import { capture, showCommands } from '../setup/system.mjs';
-import { TREE, isDir, workspaceStatus } from './layout.mjs';
+import { TREE, isDir, isGitRepo, workspaceStatus } from './layout.mjs';
 
 const RULES_TEMPLATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'templates', 'working-rules.md');
 
@@ -123,7 +123,8 @@ export async function workspaceSetup({ dryRun = false, cfg, projectsDir, run = c
       });
       continue;
     }
-    make(p, f.rel, () => mkdirIn(at, p, f.mode === undefined ? {} : { mode: f.mode }));
+    // The folder's own sentence, the same one Settings → Workspace shows (layout.mjs TREE), never its bare name.
+    make(p, f.purpose, () => mkdirIn(at, p, f.mode === undefined ? {} : { mode: f.mode }));
   }
   let git = null;
   if (brainMade) git = await brainGit(path.join(st.dir, 'ai_brain'), { dryRun, run, ws: st.dir });
@@ -135,6 +136,17 @@ export async function workspaceSetup({ dryRun = false, cfg, projectsDir, run = c
  * MariaDB). Nothing that is there is touched, nothing is put inside it. → the same as workspaceSetup.
  */
 export const setUpFolder = (id, o = {}) => workspaceSetup({ ...o, only: id });
+
+/**
+ * The brain's first commit for a brain folder that is not in git yet (set-up made it before git knew a name and an
+ * e-mail): run when the name and e-mail are saved in the page, and on the brain row's own press. → { done, why? }, or
+ * null when there is nothing to do (no brain, or it is in git already).
+ */
+export async function brainHistory(ws, { run = capture } = {}) {
+  const dir = path.join(ws, 'ai_brain');
+  if (!isDir(dir) || isGitRepo(dir)) return null;
+  return brainGit(dir, { dryRun: false, run, ws });
+}
 
 /** git init and a first commit for a new brain, only when git knows a name and an e-mail (a commit needs them). */
 async function brainGit(dir, { dryRun, run, ws }) {

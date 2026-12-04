@@ -95,6 +95,8 @@ test('both sides moved: left alone, one row, no merge, no rebase', async () => {
   assert.equal(head(api), before);
   assert.equal(w.sh(api, 'rev-list', '--merges', 'HEAD'), '');
   assert.equal(rowOf(r).state, 'diverged');
+  assert.equal(rowOf(r).button, 'Sort it out in the App', 'PROJECTSREST-1: the row says its next step');
+  assert.equal(rowOf(r).dir, api, 'PROJECTSREST-1: the App opens in the repository');
 });
 
 test('commits only here: left alone, one row, nothing pushed', async () => {
@@ -105,6 +107,7 @@ test('commits only here: left alone, one row, nothing pushed', async () => {
   assert.equal(w.sh(path.join(w.server, 'team', 'shop-api.git'), 'rev-parse', 'main'), server, 'main was not pushed');
   assert.equal(rowOf(r).state, 'unpushed');
   assert.match(rowOf(r).why, /1 /);
+  assert.deepEqual([rowOf(r).button, rowOf(r).branch, rowOf(r).ahead, rowOf(r).dir], ['Upload', 'main', 1, api], 'PROJECTSREST-1: Upload, with what goes up');
 });
 
 test('a rebase under way, a detached head: left alone', async () => {

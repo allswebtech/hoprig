@@ -230,7 +230,37 @@ export function wayLink(err) {
   return w ? h('a.btn.secondary.err-way', { href: wayHref(err, w) }, w.button || `Open ${w.label}`) : null;
 }
 
-/** JSON API call. A 401 means the login has expired: go to the login page. */
+/**
+ * A server's error as the page shows it. The server writes sentences; some start small ("there is no AI brain…",
+ * "give at least one folder"), and those plain first words get their capital. Anything else is shown as the server
+ * wrote it: a name, an address, a path or a command ("nobody@testpc's host key", "http://…", "testpc did not answer",
+ * "git could not…"), since a copied user or host name with a capital is another one.
+ */
+const PLAIN_START = new Set((
+  'a accept accepting accounts act action acts add adding address after again also always amend an ' +
+  'another anyway asked at automations bad before billed budgets busy bypass call cancelled cannot chats ' +
+  'check checksum choose computers confirm confirmed conflict corrections could demo description did ' +
+  'duplicate each effort empty enabled ended ending entries error evaluate event events every expect ' +
+  'expired failed field figures files fingerprint fit folder for format frame from give groups has ' +
+  'headers her history holds host hostkey hours identity insecure invalid is it item its kind kits label lead ' +
+  'learned learning leaving level link list log looks machine mends method milestone mode model more ' +
+  'moving name names network no not note nothing notify offline old on one only open other others ' +
+  'outside own owner pack passphrase password paste path paths paused permission pick place places port ' +
+  'priority project projects proposals provider pushing put query quick quiet reach redirect refused ' +
+  'rejected reopening repo reports request restore resume revoke rules run runs save say schedules ' +
+  'scope see seen send server session sessions set sign since size skill skills something stale ' +
+  'starting status stopped stopping taken takes task tasks tell that the there these this timeout to ' +
+  'tokens too tools turning two type typed typing undo unknown unpack untrusted updates upload usage ' +
+  'use used values variant version watch weekly what whether who with work worktree write wrong your').split(' '));
+const sentence = (s) => {
+  const w = /^([a-z]+)(?=$|[\s,;!?]|[.:](?=\s|$))/.exec(s);
+  return w && PLAIN_START.has(w[1]) ? s[0].toUpperCase() + s.slice(1) : s;
+};
+
+/**
+ * JSON API call. A 401 means the sign-in has expired: go to the sign-in page, with the #part of the page that was
+ * open, so that it opens again once signed in (web/login.js onwardTarget).
+ */
 export async function api(path, body, method = body === undefined ? 'GET' : 'POST') {
   let r;
   try {
@@ -244,12 +274,12 @@ export async function api(path, body, method = body === undefined ? 'GET' : 'POS
   }
   if (r.status === 401 && !path.startsWith('/api/settings/password')) {
     // Inside a window of the desktop the whole desktop goes to the login, not this one window.
-    if (!tellDesktop({ type: 'hoprig:logged-out' })) location.href = url('/login');
-    throw new ApiError('Logged out', 401);
+    if (!tellDesktop({ type: 'hoprig:logged-out' })) location.href = url('/login') + (location.hash || '');
+    throw new ApiError('Signed out', 401);
   }
   const data = await r.json().catch(() => ({}));
   const from = (/^\/m\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(url(path)) || [])[1] || null;
-  if (!r.ok) throw new ApiError(data.error ? data.error.charAt(0).toUpperCase() + data.error.slice(1) : `Request failed (${r.status})`, r.status, data, from);
+  if (!r.ok) throw new ApiError(data.error ? sentence(String(data.error)) : `Request failed (${r.status})`, r.status, data, from);
   return data;
 }
 
@@ -306,13 +336,37 @@ export function qrSvg(rows, size = 220) {
   return svg;
 }
 
-/** Copy text; true when it worked. */
+/**
+ * Copy text; true when it worked. The clipboard API first; where the browser has none (plain http to an address that
+ * is not this computer, as a phone on the network address) or refuses it, a hidden read-only field is selected and
+ * copied with execCommand, which needs no secure context. False only when both fail.
+ */
 export async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
+    /* no clipboard API here: the field below */
+  }
+  let field = null;
+  const had = document.activeElement;
+  try {
+    field = document.createElement('textarea');
+    field.value = String(text);
+    field.readOnly = true; // no keyboard on a phone
+    field.setAttribute('readonly', '');
+    field.setAttribute('aria-hidden', 'true');
+    Object.assign(field.style, { position: 'fixed', left: '0', top: '0', width: '1px', height: '1px', opacity: '0', border: '0', padding: '0', fontSize: '16px' });
+    document.body.append(field);
+    field.focus();
+    field.select();
+    field.setSelectionRange(0, field.value.length); // iOS selects only this way
+    return document.execCommand('copy') === true;
+  } catch {
     return false;
+  } finally {
+    if (field) field.remove();
+    if (had && typeof had.focus === 'function') had.focus();
   }
 }
 
@@ -408,7 +462,15 @@ export function worktreeOf(cwd) {
   return m ? { project: m[1], name: m[2], branch: `worktree-${m[2]}` } : null;
 }
 
+// A start that goes on for minutes runs nothing: the coding tool waits on its screen for an answer of its own (an API
+// key, a folder to trust, its first theme) that no hook reports (TIAACTS-8). It needs the owner: Home, every count of
+// Needs you and the session page read it the same (stateOf).
+const LONG_START_MS = 2 * 60_000;
+export const longStart = (s, now = Date.now()) => !!s && s.status === 'starting' && !s.startFailed && !s.startStopped && Number.isFinite(Number(s.statusAt)) && now - Number(s.statusAt) > LONG_START_MS;
+
 export function stateOf(s) {
+  // A provider that refused the sign-in is no limit: the words the chat says (web/chat/limit.js), still under Needs you.
+  if (s.limit && s.limit.error === 'auth') return { key: 'limit', text: 'Sign-in refused', rank: 1 };
   if (s.limit || s.runLimit) return { key: 'limit', text: 'Limit reached', rank: 1 };
   // The coding tool ended at its start (src/startfail.mjs): its terminal is back at the shell, but this is no terminal.
   if (s.startFailed) return { key: 'failed', text: 'Did not start', rank: 0 };
@@ -423,7 +485,7 @@ export function stateOf(s) {
     // Finished: its turn is over and nothing runs. Ready: nothing of Claude yet (a new chat, a terminal not yet given a
     // prompt), so it has finished nothing.
     case 'waiting': return { key: 'waiting', text: s.endedInError ? 'Stopped with an error' : s.lastMessage ? 'Finished' : 'Ready', rank: 2 };
-    case 'starting': return { key: 'starting', text: 'Starting', rank: 3 };
+    case 'starting': return longStart(s) ? { key: 'attention', text: 'Not started yet', rank: 0 } : { key: 'starting', text: 'Starting', rank: 3 };
     // `background`: the reply ended, but subagents or a workflow go on and Claude continues when they finish.
     case 'working': return { key: 'working', text: s.background ? 'Working in the background' : 'Working', rank: 4 };
     case 'ended': return { key: 'ended', text: 'Ended', rank: 5 };
@@ -549,6 +611,12 @@ export function profileState(p) {
   if (p.unusable) return { key: 'unusable', text: 'Not used by this version of Hoprig' };
   // Its PRERUN starts a gateway that was removed (src/server/accounts.mjs): its sessions end at the start.
   if (p.gatewayGone) return { key: 'unusable', text: `Its gateway ${p.gatewayGone.id} ${p.gatewayGone.notLoaded ? 'was not loaded' : 'was removed'}` };
+  // The gateway Hoprig sets up cannot answer it (src/server/accounts.mjs gatewayNeeds): its copy was removed, or it holds
+  // no account that is turned on. Its sessions would get no answer, so it is not counted as one that can work.
+  if (p.gatewayNeeds) {
+    const t = (p.viaGateway && p.viaGateway.title) || 'Its gateway';
+    return { key: 'unusable', text: p.gatewayNeeds === 'install' ? `${t} is not installed` : `Needs an account in ${t}` };
+  }
   // A Codex sign-in when Codex is not installed (or does not say whether it is signed in).
   if (p.kind === 'chatgpt' && p.signedIn == null) return { key: 'signin', text: 'Codex is not installed' };
   if (p.limited) {
@@ -570,6 +638,8 @@ export const insecure = () => location.protocol === 'http:' && !['localhost', '1
 let sheetEl = null;
 let sheetNow = null; // the open sheet: { resolve, result }
 let sheetSkip = 0; // close events still to come from sheets that made way for the next one
+// The page an address shows: the hash without its query ("#/providers?show=x" is the Providers page).
+const pageOf = (hash) => String(hash || '#/').split('?')[0];
 function sheetElement() {
   if (!sheetEl) {
     sheetEl = h('dialog.sheet', { 'aria-modal': 'true' });
@@ -585,6 +655,14 @@ function sheetElement() {
       if (e.key === 'Escape' && kept()) e.preventDefault(); // a browser that no longer lets a second cancel be stopped
     });
     keepTabIn(sheetEl); // Tab stays in the sheet
+    // A sheet belongs to the page it was opened on: an address that leaves that page (the browser's Back, a phone's
+    // back gesture, a link) closes it with the page, as its Close button would. A kept sheet stays until its button.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('hashchange', () => {
+        const s = sheetNow;
+        if (s && !s.keep && sheetEl.open && pageOf(location.hash) !== s.page) sheetEl.close();
+      });
+    }
     // The browser reports a close a moment later. A sheet that made way for another one was answered already: its
     // report must not end the one that is open now.
     sheetEl.addEventListener('close', () => {
@@ -628,7 +706,7 @@ export function openSheet({ title, subtitle, wide = false, tall = false, keep = 
     before.resolve(before.result);
   } else if (d.open) d.close();
   return new Promise((resolve) => {
-    const mine = { resolve, result: null, opener, keep };
+    const mine = { resolve, result: null, opener, keep, page: typeof location !== 'undefined' ? pageOf(location.hash) : null };
     const close = (value = null) => {
       if (sheetNow !== mine) return; // it made way already
       mine.result = value;
@@ -738,7 +816,8 @@ export function toast(text, { kind = 'info', ms = 3500, action = null, from = nu
     ms = Math.max(ms, 8000);
   }
   // `action` { label, run, title }: one button on the toast (Undo); pressing it runs it and the toast goes.
-  const t = h(`div.toast.${kind}`, icon(kind === 'error' ? 'alert' : 'check', { size: 18 }), h('span', text),
+  // `busy`: work that goes on (a restart); a spinner, never the tick of a success.
+  const t = h(`div.toast.${kind}`, kind === 'busy' ? h('span.spinner.small', { 'aria-hidden': 'true' }) : icon(kind === 'error' ? 'alert' : 'check', { size: 18 }), h('span', text),
     action ? h('button.btn.ghost.small.toast-action', { type: 'button', ...(action.title ? { title: action.title, 'aria-label': action.title } : {}), onclick: () => {
       t.remove();
       action.run();
@@ -1018,6 +1097,8 @@ export function askNoteNodes(note) {
 
 export function permissionActions(s, after, { here = false } = {}) {
   if (stateOf(s).key !== 'attention') return null;
+  // A long start: its card says to open it (sessionitem.js); its own page says where it is answered.
+  if (longStart(s) && !here) return null;
   if (s.kind === 'chat') return chatAnswers(s, after);
   // The answer keys are Claude Code's: in Codex and OpenCode the owner answers in the terminal.
   if (!isClaudeCard(s)) return null;

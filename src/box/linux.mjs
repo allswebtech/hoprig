@@ -101,13 +101,13 @@ export function startFailure(line) {
   const l = String(line || '').trim().split('\n')[0] || 'no reason given';
   // The box itself is fine here: bwrap could not START THE COMMAND. A command that is not there or is not executable
   // is the caller's, not a broken box, so it gets no step (and never the AppArmor one the permission match below
-  // would otherwise give for its "Permission denied").
+  // would otherwise give for its "Permission denied"). `command: true`: the box started, only the command did not.
   const exec = /execvp (.+?): (.+)$/.exec(l);
   if (exec) {
     const [, cmd, reason] = exec;
-    if (/No such file or directory/i.test(reason)) return { why: `the command could not be started: ${cmd} is not there`, step: '' };
-    if (/Permission denied|not permitted/i.test(reason)) return { why: `the command could not be started: ${cmd} cannot be run (is it executable?)`, step: '' };
-    return { why: `the command could not be started: ${cmd} (${reason})`, step: '' };
+    if (/No such file or directory/i.test(reason)) return { why: `${cmd} is not there (inside the box)`, step: '', command: true };
+    if (/Permission denied|not permitted/i.test(reason)) return { why: `${cmd} cannot be run inside the box (is it executable?)`, step: '', command: true };
+    return { why: `${cmd} could not be started inside the box (${reason})`, step: '', command: true };
   }
   if (/Unknown option|unrecognized option/i.test(l)) {
     return { why: `this bubblewrap does not know an option the box needs (${l})`, step: 'install bubblewrap 0.8 or later' };

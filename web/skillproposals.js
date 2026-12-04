@@ -28,7 +28,9 @@ const CHECK = {
 // The server compares the numbers (p.verdict): a rise is green, a fall red with the word, so colour is never alone.
 function numbers(p) {
   const n = p.numbers;
-  const c = n.cost;
+  const c = n.cost || {};
+  // No cost numbers kept (LOOK-PROPOSAL-COST): one plain line, never question marks where the numbers would stand.
+  const costKnown = [c.requests, c.whole, c.single].some((x) => typeof x === 'number');
   const v = p.verdict || {};
   const row = (label, before, after, state) => h('div.pp-num', h('span.pp-label', label),
     h('span.pp-vals', h('span', before), icon('chevronRight', { size: 14 }), h(`strong${state === 'better' ? '.pp-up' : state === 'worse' ? '.pp-down' : ''}`, after), state === 'worse' ? h('span.pp-down', 'worse') : null));
@@ -41,7 +43,7 @@ function numbers(p) {
     // against itself, so a gain smaller than it would be chance.
     n.fresh ? h('p.hint.pp-cost', `Tried again on ${n.fresh.cases} case${n.fresh.cases === 1 ? '' : 's'}, ${n.fresh.rounds} times each: the text now passed ${n.fresh.live.join(', ')}; the new text ${n.fresh.candidate.join(', ')}. The text now varies by ${n.fresh.spread} between tries on its own, so only a gain larger than that counts.`) : null,
     v.gain ? null : h('p.pp-nogain', 'No better on the eval: accepting it changes the text but not the result.'),
-    h('p.hint.pp-cost', `Finding it cost ${c.dollars === null ? 'an unknown amount' : `about ${money(c.dollars)}`}: ${c.requests ?? '?'} requests to the model that wrote it, ${c.whole ?? '?'} whole eval runs and ${c.single ?? '?'} single cases. Nothing more is spent by accepting it.`));
+    h('p.hint.pp-cost', !costKnown ? 'What it cost to find is not known. Nothing more is spent by accepting it.' : `Finding it cost ${c.dollars === null || c.dollars === undefined ? 'an unknown amount' : `about ${money(c.dollars)}`}: ${c.requests ?? '?'} requests to the model that wrote it, ${c.whole ?? '?'} whole eval runs and ${c.single ?? '?'} single cases. Nothing more is spent by accepting it.`));
 }
 
 /** One line of the diff: removed red, added green, as the update review shows them. */
@@ -120,8 +122,11 @@ export function paintProposals(box, { diffView, tag }) {
         h('div.lr-side.lr-with', h('span.lr-label', 'After'), scrollBox(`${p.name} after`, p.after))));
     const stale = p.stale ? h('div.lr-risky', { role: 'note' }, icon('alert', { size: 18 }), h('div', h('strong', 'Changed since'),
       h('p', 'This text was changed after the proposal was measured, so it cannot be accepted. A new run measures it again.'))) : null;
-    const blocked = (p.verdict && p.verdict.blocked) || (p.refusal ? `the new text itself is refused: ${p.refusal}` : null);
-    const worse = blocked ? h('div.lr-risky', { role: 'note' }, icon('alert', { size: 18 }), h('div', h('strong', 'Worse than the text now'), h('p', `It cannot be accepted: ${blocked}.`))) : null;
+    // "Worse" only when the numbers say so; a new text refused for another reason says that reason under its own heading.
+    const worseWhy = p.verdict && p.verdict.blocked;
+    const blocked = worseWhy || p.refusal || null;
+    const worse = worseWhy ? h('div.lr-risky', { role: 'note' }, icon('alert', { size: 18 }), h('div', h('strong', 'Worse than the text now'), h('p', `It cannot be accepted: ${worseWhy}.`)))
+      : p.refusal ? h('div.lr-risky', { role: 'note' }, icon('alert', { size: 18 }), h('div', h('strong', 'Cannot be accepted'), h('p', `The new text is refused: ${p.refusal}.`))) : null;
     // An issue text is for a change to code: shown with Copy, never applied here.
     const issue = !skill && p.issue ? h('details.lr-more', h('summary', 'An issue text for a coding session'),
       h('p.hint', 'For a change to Hoprig\'s code, which is never made here: give it to a coding session in the Hoprig project.'),

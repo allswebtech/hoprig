@@ -85,7 +85,9 @@ export function suggestFor(project) {
     const why = [];
     for (const s of e.signals) {
       const ev = signalEvidence(project, s);
-      if (ev && !why.includes(ev)) why.push(ev);
+      // Two stacks seen from one file ("a web app", "a server", both from next in package.json): the first says it.
+      const file = ev && /\(([^()]+)\)$/.exec(ev);
+      if (ev && !why.includes(ev) && !(file && why.some((w) => w.endsWith(`(${file[1]})`)))) why.push(ev);
     }
     if (why.length) {
       const strong = e.signals.some((s) => !s.startsWith('stack:') && s !== 'always' && signalEvidence(project, s));

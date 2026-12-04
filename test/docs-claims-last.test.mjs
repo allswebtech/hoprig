@@ -412,13 +412,15 @@ test('README: New session opens with the projects as rows, one tap starts, More 
 
 test('README: Tia runs on, Automatic is the first subscription that can answer now, never a paid provider by herself', () => {
   const page = readme();
-  assert.match(page, /The provider she thinks on is set there by \*\*Tia runs on\*\*\. Left at \*\*Automatic\*\*, it is the first of the subscriptions she may use that can answer now, so a message to her costs nothing beyond your plan\. With no such subscription, it is Auto mode when that is on and you allow it to her, else the first provider you allow her that can run Claude Code; left at Automatic, she never runs on one you did not tick \(a provider you choose yourself under \*\*Tia runs on\*\* is used even when it is not ticked\)\. When none you allow her can run her, she says so and where to tick one \(Settings → Tia → "Providers she may use"\)\. On a provider billed by use she answers only within the daily limit for paid use you set there\. When every one of those subscriptions is at its limit, she says so, and when Hoprig knows it, the time the first one can be used again; she never moves by herself to a provider billed by use\. The chats she starts run on the providers you allow her; on a provider billed by use they cost money \(see below\)\./);
+  assert.match(page, /The provider she thinks on is set there by \*\*Tia runs on\*\*\. Left at \*\*Automatic\*\*, it is the first of the subscriptions she may use that can answer now, so a message to her costs nothing beyond your plan\. With no such subscription, it is Auto mode when that is on and you allow it to her, else the first provider you allow her that can run Claude Code\. She runs only on a provider you ticked, also one you chose yourself under \*\*Tia runs on\*\*: a Save that names one you did not tick says to tick it first\. When none you allow her can run her, she says so and where to tick one \(Settings → Tia → "Providers she may use"\)\. On a provider billed by use she answers only within the daily limit for paid use you set there\. When every one of those subscriptions is at its limit, she says so, and when Hoprig knows it, the time the first one can be used again; she never moves by herself to a provider billed by use\. The chats she starts run on the providers you allow her; on a provider billed by use they cost money \(see below\)\./);
   assert.doesNotMatch(page, /even one you did not tick for her/);
   // No subscription: Auto mode only when on AND ticked for her, else the first ticked provider that serves Claude
   // Code, else none; none ticked that can, while one he left out could: readiness names the place to tick one.
   const tiaCode = flat(read('src/assistant/tia.mjs'));
-  // A provider chosen under "Tia runs on" is taken when it serves Claude Code, ticked or not.
-  assert.match(tiaCode, /const chosen = r\.runsOn && \(r\.runsOn === 'auto' \? autoOn : thinks\.includes\(r\.runsOn\)\) \? r\.runsOn : null;/);
+  // A provider chosen under "Tia runs on" is taken when it serves Claude Code and is ticked (TIA-5): she never uses one
+  // that is not ticked, and a Save of an unticked one is refused.
+  assert.match(tiaCode, /const chosen = r\.runsOn && allowed\.includes\(r\.runsOn\) && \(r\.runsOn === 'auto' \? autoOn : thinks\.includes\(r\.runsOn\)\) \? r\.runsOn : null;/);
+  assert.match(read('src/assistant/feature.mjs'), /const unticked = ticksHoldRunsOn\(\{ \.\.\.raw\(\), \.\.\.patch \}, accounts\);/);
   assert.match(tiaCode, /const runsOn = chosen \|\| \(firstFree/);
   assert.match(tiaCode, /: autoOn && allowed\.includes\('auto'\) \? 'auto' : allowed\.find\(\(n\) => thinks\.includes\(n\)\) \|\| null\);/);
   assert.match(tiaCode, /const noneAllowed = !runsOn && !subs\.length && thinks\.length > 0;/);
@@ -810,4 +812,56 @@ test('README, Auto mode: a chat moves before the limit at a reply end, goes back
   assert.ok(move.includes("if (!why) return o.replyEnd && c.session ? wallDue(c, as, o) : null;"), 'before the limit: only at a reply end');
   assert.ok(read('src/autoswitch.mjs').includes("carryRestart: typeof a.carryRestart === 'boolean' ? a.carryRestart : a.enabled === true || !Object.keys(a).length,"), 'on where Auto mode is on');
   assert.ok(read('src/chat/restart.mjs').includes('if (!was || !getAutoSwitch().carryRestart) return'), 'carried on by the switch');
+});
+
+test('LBL-42: COMPUTERS says a computer that does not answer names when its health was last read here, as Health does', () => {
+  const src = read('web/health.js');
+  assert.match(src, /export const notReached = \(label, seenAt\) => `\$\{label\} does not answer now\. \$\{seenAt \? `Its health was last read here on /, 'Health names the last read');
+  assert.match(src, /'Its health was never read here\.'/, 'or that it was never read');
+  const page = flat(read('docs/COMPUTERS.md'));
+  assert.ok(!page.includes('"was not reached since …"'), 'the old words are gone');
+  assert.ok(page.includes('A computer that does not answer says "does not answer now; its health was last read here on …" (or "was never read here"), and nothing of it is shown as fine.'));
+});
+
+test('LBL-43: COMPUTERS names each way that refuses the same server twice, as the code does', () => {
+  assert.match(read('src/machines/keyadd.mjs'), /m\.via === 'ssh' && m\.target === targetOf\(addr\)[\s\S]*has the same host key/, 'a key file: same address, or same host key');
+  assert.match(read('src/machines/hub.mjs'), /async function keyedTwin\(target\)/, 'an SSH name: the keyed computer it is');
+  assert.equal((read('src/machines/hub.mjs').match(/const twin = sameDashboard\(/g) || []).length, 2, 'by SSH and by address and code: the same dashboard');
+  assert.match(read('src/machines/link.mjs'), /const twin = sameDashboard\(idOf\(info\)\.id/, 'the pasted line: the same dashboard (LBL-17)');
+  assert.match(read('src/machines/link.mjs'), /id: installId\(\)/, 'the pasted line says which dashboard it is');
+  assert.match(read('src/machines/join.mjs'), /const twin = sameDashboard\(idOf\(info\)\.id/, 'a computer that joins by SSH: the same dashboard (LBL-18)');
+  const page = flat(read('docs/COMPUTERS.md'));
+  assert.ok(!page.includes('is refused: by its address, and by its host key under another address.'), 'the old sentence is gone');
+  assert.ok(!page.includes('is not checked for this yet'), 'the pasted line is checked now');
+  assert.ok(page.includes('**Adding the same server twice** is refused, and the message names the computer already there: with a key file, by its address or by its host key under another address; by an SSH name, when ssh reaches a computer already added with a key file; by SSH, by address and code, by the pasted line, or when the other computer joins by SSH, when the dashboard there is one already under Computers.'));
+});
+
+test('M4: COMPUTERS says that Leave ends it on both sides only when the main computer can be told, and what to do when not', () => {
+  const page = flat(read('docs/COMPUTERS.md'));
+  assert.ok(!page.includes('Either one ends it on both sides.'), 'the old sentence is gone');
+  assert.ok(page.includes('Remove ends it on both sides. Leave does too when the main computer can be told; when it cannot (it is off, or its certificate changed), the PC still leaves and says so: the main computer keeps listing the PC until you remove it there (open it, **Advanced → Remove from this list**).'));
+  // The page says the same (web/joinlink.js leftWords).
+  const join = read('web/joinlink.js');
+  assert.match(join, /could not be told, so it still lists this computer/);
+  assert.match(join, /→ Advanced → Remove from this list\./);
+});
+
+test('CHK-M2: INSTALL names where the password file is when HOPRIG_CONFIG_DIR or XDG_CONFIG_HOME is set', async () => {
+  const before = { a: process.env.HOPRIG_CONFIG_DIR, b: process.env.XDG_CONFIG_HOME };
+  try {
+    const { configDir } = await import('../src/paths.mjs');
+    process.env.HOPRIG_CONFIG_DIR = '/tmp/own-config';
+    process.env.XDG_CONFIG_HOME = '/tmp/xdg';
+    assert.equal(configDir(), '/tmp/own-config', 'HOPRIG_CONFIG_DIR first');
+    delete process.env.HOPRIG_CONFIG_DIR;
+    assert.equal(configDir(), path.join('/tmp/xdg', 'hoprig'), 'then XDG_CONFIG_HOME/hoprig');
+  } finally {
+    for (const [k, v] of [['HOPRIG_CONFIG_DIR', before.a], ['XDG_CONFIG_HOME', before.b]]) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+  assert.match(read('src/setup/setup.mjs'), /defaultPasswordFile = \(\) => path\.join\(configDir\(\), 'dashboard-password\.txt'\)/);
+  const page = flat(read('docs/INSTALL.md'));
+  assert.ok(page.includes('`dashboard-password.txt` in the settings folder (`~/.config/hoprig`; on Windows `%APPDATA%\\hoprig`; where `HOPRIG_CONFIG_DIR` is set, that folder, else where `XDG_CONFIG_HOME` is set, `hoprig` in it;'));
 });

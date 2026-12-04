@@ -15,6 +15,7 @@ import { detectProviderStop } from './detect/providerstop.mjs';
 import { detectRepo } from './detect/repo.mjs';
 import { detectStuck } from './detect/stuck.mjs';
 import { detectUnknown } from './detect/unknown.mjs';
+import { openHref, sessionHref } from './detect/util.mjs';
 
 /** The sources each kind's detector reads: a put-off item is forgotten only when these were read on that look. */
 export const KIND_SOURCES = Object.freeze({
@@ -29,7 +30,14 @@ export const DETECTORS = Object.freeze({
   providerstop: detectProviderStop, unknown: detectUnknown,
 });
 
-const WATCH_HREF = (w) => (w.on === 'session' || w.on === 'chat' ? `#/s/${encodeURIComponent(w.target)}` : w.on === 'computer' ? '#/computers' : w.on === 'provider' ? '#/providers' : '#/operator');
+// A watched session or chat opens where the board opens it (a chat by its own page); one no longer on the board by its
+// name, a chat's name ("chat:<id>") as its page.
+const WATCH_HREF = (w, board) => {
+  if (w.on !== 'session' && w.on !== 'chat') return w.on === 'computer' ? '#/computers' : w.on === 'provider' ? '#/providers' : '#/operator';
+  const s = (board.sessions || []).find((x) => x.name === w.target);
+  if (s) return openHref(s);
+  return String(w.target).startsWith('chat:') ? `#/chat/${encodeURIComponent(String(w.target).slice(5))}` : sessionHref(w.target);
+};
 
 /**
  * Watches (src/assistant/watches.mjs, the owner's own state): this look's facts decide which of them fire (a push, no model
@@ -39,7 +47,7 @@ function watchRows(watches, board, items, now) {
   watches.evaluate(factsOf(board, items));
   return watches.rows().map((w) => makeItem({
     kind: 'ended', cls: 'waits', subject: `Watch: ${w.on}${w.target ? ` ${w.target}` : ''}`, key: `watch-${w.id}`, since: w.firedAt || now,
-    facts: [sentence(w), 'You asked to be told.'], acts: [act('open', { href: WATCH_HREF(w), label: 'Open' })],
+    facts: [sentence(w), 'You asked to be told.'], acts: [act('open', { href: WATCH_HREF(w, board), label: 'Open' })],
     why: 'Watching is off now: ask Tia to watch it again if you want.', target: { watch: w.id },
   }));
 }

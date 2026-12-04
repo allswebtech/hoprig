@@ -111,7 +111,7 @@ test('the coding chat in the dashboard', { timeout: 120_000, skip: process.platf
   assert.equal(v1.permissionMode, 'manual', 'the session defaults apply');
   assert.equal(v1.profile.label, 'Main');
   assert.equal(v1.short.endsWith('proj'), true);
-  assert.deepEqual(v1.events.map((e) => e.kind), ['user', 'text', 'turn-end']);
+  assert.deepEqual(v1.events.filter((e) => e.topic !== 'skill-fits').map((e) => e.kind), ['user', 'text', 'turn-end']); // the quiet skill line of an owner's chat aside
   assert.ok(!JSON.stringify(v1).includes('secret-of-the-test'));
 
   // the long poll waits while nothing changes (first the idle process stops: that is news too, `running` changes)

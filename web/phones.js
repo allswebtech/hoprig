@@ -17,7 +17,8 @@ async function summary() {
 }
 
 function phonesPage({ isAlive }) {
-  const list = h('div.rows.phones-list');
+  // The phones in an outlined list; with none, or when it fails, a plain line without the outline.
+  const list = h('div');
   async function load() {
     let devices;
     try {
@@ -26,7 +27,7 @@ function phonesPage({ isAlive }) {
       return fill(list, h('p.form-error', e.message));
     }
     if (!devices.length) return fill(list, h('p.hint', 'No phone is signed in.'));
-    fill(list, devices.map((d) => h('div.row.phone-row',
+    fill(list, h('div.rows.phones-list', devices.map((d) => h('div.row.phone-row',
       h('span.row-icon', icon('user')),
       h('span.row-main', h('span.row-title', d.name), h('span.row-sub', d.lastUsed ? `Last used ${ago(d.lastUsed)}` : 'Not used yet')),
       h('span.row-end', btn('secondary', {
@@ -40,7 +41,7 @@ function phonesPage({ isAlive }) {
           toast(`${d.name} is signed out`);
           load();
         },
-      })))));
+      }))))));
   }
   load();
   return [
@@ -51,6 +52,6 @@ function phonesPage({ isAlive }) {
 
 registerSettingsPage({
   id: 'phones', title: 'Phones', icon: 'user', order: 42, onlyHere: true,
-  desc: 'Connect the Hoprig app on your phone, and sign phones out.',
+  desc: 'Connect your phone, and sign phones out.',
   summary, render: phonesPage,
 });

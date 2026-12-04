@@ -20,6 +20,11 @@
 .ph-mend { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ph-code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 8px; background: var(--ok-soft); color: var(--text-2); }
 .ph-map li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.ph-map .ph-fold { width: 100%; }
+.ph-map .ph-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
+.ph-map .ph-fold > summary::-webkit-details-marker { display: none; }
+.ph-map .ph-fold[open] > summary > code + svg { transform: rotate(180deg); }
+.ph-names { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; display: grid; gap: 4px; }
 .ph-left li { font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
 .ph-use { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .ph-by::before { content: ' '; }

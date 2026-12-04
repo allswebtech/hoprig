@@ -356,12 +356,22 @@ export class TmuxBackend {
     // keys go as they are. Nothing is written once the page has left: the client is gone (node-pty: EBADF).
     let filter = null;
     let closed = false;
-    let wrote = 0; // when the browser last typed: the client gets a moment to read it before it ends
+    let gone = false;
+    term.onExit(() => void (gone = true));
+    let sent = false; // a key reached the client: what it has not read yet must not be lost when the page leaves
+    let focused = true; // as tmux holds it: focused from the attach on, then as the browser's focus reports say
+    const send = (s) => {
+      sent = true;
+      const i = s.lastIndexOf('\x1b[I');
+      const o = s.lastIndexOf('\x1b[O');
+      if (i !== o) focused = i > o;
+      term.write(s);
+    };
     const early = [];
     const use = (f) => {
       if (closed) return;
       filter = f;
-      for (const s of early.splice(0)) term.write(f(s));
+      for (const s of early.splice(0)) send(f(s));
     };
     const slow = setTimeout(() => filter || use((s) => s), 1000);
     this.#prefixFilter(name).then((f) => {
@@ -373,8 +383,7 @@ export class TmuxBackend {
       onExit: (fn) => term.onExit(fn),
       write: (s) => {
         if (closed) return;
-        wrote = Date.now();
-        if (filter) term.write(filter(s));
+        if (filter) send(filter(s));
         else early.push(s);
       },
       resize: (c, r) => term.resize(c, r),
@@ -384,25 +393,80 @@ export class TmuxBackend {
         closed = true;
         early.length = 0;
         clearTimeout(slow);
-        // Ended at once, the client lost what it had not read yet: a whole paste written just before the page left
-        // reached the program as its first 4 KiB, without its end mark, and the program stayed inside the paste.
-        // node-pty writes in the background; the client ends once that queue is empty and it has had a moment to
-        // read the rest, at most 5 s later. (The queue is node-pty's own field: without it, the moment only.)
-        const queued = () => term._writeStream?._writeQueue?.length || 0;
-        const until = Date.now() + 5000;
-        const end = () => {
-          if (queued() && Date.now() < until) return void setTimeout(end, 20);
-          setTimeout(() => {
-            try {
-              term.kill(); // ends only this attach client; the session keeps running
-            } catch {
-              /* already gone */
-            }
-          }, Date.now() - wrote < 2000 ? 200 : 0);
+        // Ended at once, the client lost what tmux had not read yet: a whole paste written just before the page left
+        // reached the program without its end mark, and the program stayed inside the paste. On a loaded computer the
+        // last kilobytes still waited in the pseudo-terminal when node-pty's queue was empty. tmux reads the client's
+        // keys in order, so the page's leaving is typed after them as the focus-out it is (after a focus-in when the
+        // page had already said it was left), and the client ends once tmux shows that change: everything before it
+        // was read. The wait ends 5 s after the last sign of tmux reading (node-pty's queue getting shorter: a megabyte
+        // took more than 5 s on a loaded computer), at most a minute after the page left. A tmux that never shows
+        // "focused" gets the moment it had before.
+        const last = Date.now() + 60_000;
+        let until = Date.now() + 5000;
+        let left = Infinity;
+        // node-pty's queue of writes is its own field: without it, only the 5 s.
+        const queued = () => (term._writeStream?._writeQueue || []).reduce((n, t) => n + t.buffer.byteLength - t.offset, 0);
+        const timeUp = () => {
+          const now = queued();
+          if (now < left) until = Math.min(last, Date.now() + 5000);
+          left = now;
+          return Date.now() >= until;
         };
-        end();
+        const kill = () => {
+          try {
+            term.kill(); // ends only this attach client; the session keeps running
+          } catch {
+            /* already gone */
+          }
+        };
+        // `ms` 0: tmux has read it all. Else, as before: once node-pty's queue is empty, a moment more.
+        const end = (ms = 0) => {
+          if (ms && queued() && !timeUp()) return void setTimeout(() => end(ms), 20);
+          setTimeout(kill, ms);
+        };
+        if (!sent || gone) return void end();
+        // 'seen' once tmux shows the client focused as `want` after a look that did not; 'first' when the first look
+        // already does (a tmux without the flag shows every client unfocused); null when it cannot say (no client, or
+        // time up).
+        const shows = async (want) => {
+          for (let looks = 0; !timeUp() && !gone;) {
+            // What is still in node-pty's queue has not reached tmux, the focus report last: no need to ask yet.
+            if (queued()) {
+              await new Promise((r) => setTimeout(r, 20));
+              continue;
+            }
+            const flags = await this.#clientFlags(term.pid);
+            if (flags === null) return null;
+            if (/(^|,)focused(,|$)/.test(flags) === want) return looks ? 'seen' : 'first';
+            looks += 1;
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          return null;
+        };
+        (async () => {
+          if (!focused) {
+            // The page's own focus-out first (tmux may not have read it yet), then a focus-in to leave from.
+            if (!(await shows(false)) || gone) return end(200);
+            term.write('\x1b[I');
+            if (!(await shows(true))) return end(200);
+          }
+          if (gone) return;
+          term.write('\x1b[O');
+          end((await shows(false)) === 'seen' ? 0 : 200);
+        })();
       },
     };
+  }
+
+  /** The flags tmux shows for its client of process `pid` (attached,focused,...), or null when it has no such client. */
+  async #clientFlags(pid) {
+    try {
+      const out = String(await this.run(['list-clients', '-F', '#{client_pid}\t#{client_flags}'], { now: true }));
+      const row = out.split('\n').find((l) => l.split('\t')[0] === String(pid));
+      return row === undefined ? null : row.split('\t')[1] || '';
+    } catch {
+      return null;
+    }
   }
 
   /** The writer's filter that doubles session `name`'s prefix key; one that changes nothing when tmux cannot say. */

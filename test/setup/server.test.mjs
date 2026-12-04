@@ -227,6 +227,22 @@ test('doctor: a dashboard open to the network on a server is a failing line with
   assert.equal(K.accessCheck({ server: { host: '0.0.0.0' } }, { running: false }, null, sys()).status, 'info', 'a desktop at home: information as before');
 });
 
+test('MACHINESREST-9: installed by a main computer, the end says that computer shows it now, not to add it or open "this computer"', async () => {
+  fresh();
+  saveConfig({ server: { host: '127.0.0.1', port: 7433 } });
+  const S = sys({ env: SSH });
+  const { ui: u, rec } = ui({ yes: true });
+  await SU.stepSummary(u, { server: SV.serverReason(S), passwordFile: '/x/pw.txt', fromMain: 'office-pc' }, S);
+  assert.match(rec.text, /^ {2}office-pc shows this computer now\.$/m);
+  assert.doesNotMatch(rec.text, /I can reach it by SSH|Computers → this computer → Health/);
+  assert.match(rec.text, /hoprig public on/, 'the other ways stay');
+  // the main computer names itself in HOPRIG_FROM_MAIN (a variable: a set-up of before ignores it); one plain line
+  assert.equal(SU.fromMainName({ HOPRIG_FROM_MAIN: ' office-pc\n\u001b[31mx ' }), 'office-pc [31mx');
+  assert.equal(SU.fromMainName({ HOPRIG_FROM_MAIN: 'a'.repeat(200) }).length, 64);
+  assert.equal(SU.fromMainName({ HOPRIG_FROM_MAIN: ' ' }), null);
+  assert.equal(SU.fromMainName({}), null);
+});
+
 test('the end on a server: how to open it, no QR code and no private address', async () => {
   fresh();
   saveConfig({ server: { host: '127.0.0.1', port: 7433 } });

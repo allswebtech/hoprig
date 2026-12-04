@@ -230,7 +230,7 @@ test('it never says ready: a sentence with the next step; a failed install and a
     assert.match(slow.r.error, /did not say ready/);
     assert.match(slow.r.error, /Next step/);
     const noInstall = await setup(gw, addonOf(gw, { installed: false, install: async () => ({ ok: false }) }));
-    assert.match(noInstall.r.error, /could not be installed\. Next step: npm install -g trouteai/);
+    assert.match(noInstall.r.error, /could not be installed\. Next step: press Set up again; if it repeats, run this in a terminal: npm install -g trouteai$/);
     const noStart = await setup(gw, addonOf(gw, { start: async () => ({ ok: false, error: 'TRouteAI stopped at once (exit code -2).' }) }));
     assert.match(noStart.r.error, /stopped at once \(exit code -2\)\. Next step/);
   } finally {
@@ -279,4 +279,24 @@ test('how it listens, in one line: this computer only, or the network', () => {
   assert.match(wide, /own HOST setting/);
   assert.doesNotMatch(wide, /other computers that can reach this one can use it/);
   assert.equal(listensSentence({ title: 'X' }), null);
+});
+
+test('PROVIDERS-19: a failed install says its cause first, once; npm\'s lines come back as a short tail without the stack', async () => {
+  reset();
+  const gw = await fakeGateway({ managed: { token: TOKEN } });
+  try {
+    const output = ['$ npm install --prefix /x/tools/trouteai trouteai@1.1.2', 'npm error code ECONNREFUSED', 'npm error syscall connect',
+      'npm error FetchError: request to https://registry.npmjs.org/trouteai failed, reason: connect ECONNREFUSED 127.0.0.1:9',
+      'npm error     at ClientRequest.<anonymous> (/x/lib/index.js:130:14)', 'npm error     at ClientRequest.emit (node:events:514:20)',
+      "npm error   code: 'ECONNREFUSED',", 'npm error }', 'npm error', 'TRouteAI 1.1.2 was not installed.'].join('\n');
+    const net = await setup(gw, addonOf(gw, { installed: false, install: async () => ({ ok: false, output }) }));
+    assert.equal(net.r.error, 'This computer could not reach npm to download TRouteAI (connect ECONNREFUSED 127.0.0.1:9). Check its internet connection or proxy, then press Set up again.');
+    assert.deepEqual(net.r.tail, ['npm error code ECONNREFUSED', 'npm error syscall connect', 'npm error FetchError: request to https://registry.npmjs.org/trouteai failed, reason: connect ECONNREFUSED 127.0.0.1:9', 'TRouteAI 1.1.2 was not installed.']);
+    const other = await setup(gw, addonOf(gw, { installed: false, install: async () => ({ ok: false, output: 'npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/trouteai - Not found' }) }));
+    assert.equal(other.r.error, 'TRouteAI could not be installed: npm error 404 Not Found - GET https://registry.npmjs.org/trouteai - Not found. Next step: press Set up again; if it repeats, run this in a terminal: npm install -g trouteai');
+    const busy = await setup(gw, addonOf(gw, { installed: false, install: async () => ({ ok: false, busy: true }) }));
+    assert.equal(busy.r.error, 'Another install or update of TRouteAI is running right now. Wait a minute, then press Set up again.');
+  } finally {
+    await gw.close();
+  }
 });

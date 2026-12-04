@@ -58,7 +58,7 @@ test('a failed upload is one plain sentence why', () => {
   assert.equal(failWords('big.mov', 413, 'the file is larger than 25 MB'), 'big.mov was not sent: the file is larger than 25 MB.');
   assert.equal(failWords('a.png', 404, 'no such session'), 'a.png was not sent: the session has ended.');
   assert.equal(failWords('a.png', 0, 'Upload failed: connection lost'), 'a.png was not sent: there is no connection to the dashboard.');
-  assert.equal(failWords('a.png', 401, 'log in first'), 'a.png was not sent: you are logged out.');
+  assert.equal(failWords('a.png', 401, 'log in first'), 'a.png was not sent: you are signed out.', 'LBL-49: the words of the sign-in page');
 });
 
 test('Ctrl+V and Ctrl+Shift+V are the paste key; Cmd+V and Ctrl+Alt+V are not taken', () => {

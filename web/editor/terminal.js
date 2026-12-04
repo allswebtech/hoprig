@@ -3,9 +3,35 @@
 // page in a frame, as a Terminal window of the desktop shows it. Hiding the panel keeps the shell running (VS Code
 // does the same); the bin button ends it. A reload of the page finds the same shell again (kept per folder in this
 // tab). Where the computer gives no terminal (a hub, none installed), the panel says why in one line.
-import { api, at, btn, fill, h } from '../lib.js';
+import { api, at, btn, fill, h, prefs } from '../lib.js';
 import { frameSrc, sessionHash } from '../desktop/apps.js';
 import { strokeOf, terminalKeyReader } from './commands.js';
+
+const MONO = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "Noto Sans Mono", FreeMono, monospace';
+/** The width of one terminal cell at `size` px, as the session page's terminal measures it (web/session.js's font). */
+function cellWidth(size) {
+  try {
+    const c = document.createElement('canvas').getContext('2d');
+    c.font = `${size}px ${MONO}`;
+    return c.measureText('W').width || size * 0.6;
+  } catch {
+    return size * 0.6;
+  }
+}
+
+/**
+ * The size a new shell is made at: the panel's box as the session page's terminal fills it (its font size, line
+ * height 1.1, the terminal's inset of 12 px across and 8 px down: page-session.css .term-el). Made at the backend's
+ * 80 columns instead, a phone's narrower panel wrapped the first prompt again and showed it twice (LBL-6). Null when
+ * the box has no size yet: the shell then starts at the default and is sized when it is shown.
+ */
+export function panelSize(box, { font = prefs.get('term.font', innerWidth < 600 ? 13 : 14), measure = cellWidth } = {}) {
+  const r = box.getBoundingClientRect();
+  const cols = Math.floor((r.width - 12) / measure(font));
+  const rows = Math.floor((r.height - 8) / Math.round(font * 1.1));
+  if (!(cols >= 2 && rows >= 2)) return null;
+  return { cols: Math.min(cols, 500), rows: Math.min(rows, 200) };
+}
 
 /** wb: { root, machine, onHide(), run(id): a command of commands.js }. */
 export function createTerminal(wb) {
@@ -56,7 +82,7 @@ export function createTerminal(wb) {
     if (name && (await alive(name))) return name;
     say('Starting a terminal…');
     try {
-      name = (await api(at(wb.machine, '/api/shells'), { dir: wb.root })).name;
+      name = (await api(at(wb.machine, '/api/shells'), { dir: wb.root, ...(panelSize(box) || {}) })).name;
     } catch (e) {
       name = null;
       keep(null);

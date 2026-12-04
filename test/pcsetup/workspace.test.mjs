@@ -214,7 +214,8 @@ test('end to end: new project + child pushed; cloned elsewhere; memory written o
   const d = await W.syncRepo(rootB, '.');
   assert.deepEqual(d.did, []);
   assert.match(d.todo[0].why, /both moved \(1 ahead, 1 behind\)/);
-  assert.match(d.todo[0].command, /pull --rebase/);
+  assert.match(d.todo[0].command, /pull --no-rebase$/, 'PROJECTSREST-16: one advice, a merge');
+  assert.doesNotMatch(d.todo[0].command, /--rebase\b|\(or:/, 'PROJECTSREST-16: never two ways');
   assert.equal(sh(rootB, 'rev-parse', 'HEAD'), head);
 
   const st = await W.workspaceState(rootB);

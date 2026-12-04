@@ -260,6 +260,13 @@ export function makeIdentity({ platform = process.platform, read = (p) => fs.rea
 export const system = makeIdentity();
 
 /**
+ * An identity reader that never starts a program: Linux reads /proc as `system` does; on macOS and Windows of() knows
+ * no other process's identity, so a judge falls back to its rule for "cannot be compared" (the pid lives, the file is
+ * of this boot). For a look that must never wait or start anything (the main menu); a command that acts asks `system`.
+ */
+export const noProgram = makeIdentity({ run: () => null });
+
+/**
  * What a judge of one record asks for (a lock, a claim, a hold: "does the process that wrote it still run?"): an
  * identity the system gave at most FRESH_MS ago, as `of(pids, { after: freshAfter() })` or `filedProcess(…, { after:
  * freshAfter() })`. A kept answer (of() keeps one 30 s on macOS, five minutes on Windows) may be from before that

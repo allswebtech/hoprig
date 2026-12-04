@@ -146,3 +146,27 @@ test('Tia\'s door refuses every one of these routes', () => {
     assert.throws(() => checkRoute(m, p, { confirm: 'box2' }), (e) => e.status === 403, `${m} ${p}`);
   }
 });
+
+test('PROVIDERS-19 and 20: a failed set-up keeps its sentence once (in the result, not again as a line), npm\'s short tail and when it ended', async () => {
+  const f2 = gatewayHostFeature({ HttpError, readJson: async (req) => req.body, caller: () => 'page' }, {
+    addons: () => [mk()], computer: () => 'box2', plan: () => ({ kind: 'none', sentence: 'no service here' }),
+    setup: async ({ onLine }) => {
+      onLine('Installing TRouteAI…');
+      onLine('npm error code ECONNREFUSED');
+      return { ok: false, error: 'This computer could not reach npm to download TRouteAI.', tail: ['npm error code ECONNREFUSED'] };
+    },
+  });
+  const r2 = (method, p) => {
+    for (const [m, re, fn] of f2.routes) {
+      const hit = re.exec(p);
+      if (hit && m === method) return (body, caller, q) => fn({ body, caller }, hit, q);
+    }
+    throw new Error(`no route ${method} ${p}`);
+  };
+  await r2('POST', '/api/gatewayhost/trouteai/setup')({ confirm: 'box2' });
+  let j;
+  for (let i = 0; i < 50 && (j = await r2('GET', '/api/gatewayhost/trouteai/setup/job')({})).running; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(j.lines, ['Installing TRouteAI…', 'npm error code ECONNREFUSED'], 'the sentence is not a line too');
+  assert.deepEqual(j.result, { ok: false, error: 'This computer could not reach npm to download TRouteAI.', tail: ['npm error code ECONNREFUSED'] });
+  assert.ok(Number.isFinite(j.endedAt) && j.endedAt <= Date.now(), 'when it ended, for a page opened later');
+});

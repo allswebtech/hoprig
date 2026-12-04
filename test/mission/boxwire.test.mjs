@@ -305,7 +305,7 @@ test('in the real box: a test command that cannot start is "not run", with the b
   assert.equal(g.ok, true, said(g));
   assert.equal(g.testsNotRun, true, said(g));
   assert.equal(g.boxed, undefined);
-  assert.match(said(g), /tests not run: yours to check \(the box did not start: the command could not be started/);
+  assert.match(said(g), /tests not run: yours to check \(nothing ran: .*no-such-program is not there \(inside the box\)/);
   assert.ok(!said(g).includes(root), `no path of this computer: ${said(g)}`);
   noLink(p);
 });

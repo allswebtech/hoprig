@@ -50,9 +50,9 @@ test('Setup: one period after the reason, and no Overview advice for a computer 
   assert.doesNotMatch(line, /\.\./);
   assert.doesNotMatch(line, /Overview|check again/);
   // A computer that does not answer keeps the advice, with one period between.
-  const off = setup.checkFailWords(Object.assign(new Error('Old box does not answer.'), { code: 'offline' }));
-  assert.equal(off, 'Old box does not answer. If it is another computer, see whether it answers on Overview, then check again.');
-  assert.equal(setup.checkFailWords(new Error('Request failed (502)')), 'Request failed (502). If it is another computer, see whether it answers on Overview, then check again.');
+  const off = setup.checkFailWords(Object.assign(new Error('Old box does not answer.'), { code: 'offline' }), true);
+  assert.equal(off, 'Old box does not answer. See whether it answers on Overview, then press Check again.');
+  assert.equal(setup.checkFailWords(new Error('Request failed (502)'), false), 'Request failed (502). Press Check again.');
 });
 
 test('Health: the red box names the state of a computer that refuses us, never "never reached"', () => {
@@ -61,10 +61,10 @@ test('Health: the red box names the state of a computer that refuses us, never "
   assert.doesNotMatch(`${w.head} ${w.hint}`, /never reached|not reached since|until it answers/);
   assert.match(w.hint, /Do what the line above says, then press Refresh\./);
   // The other states keep their words.
-  assert.equal(health.unreachedWords({ state: 'offline', seenAt: null }, 'Old box').head, 'Old box was never reached from here.');
+  assert.equal(health.unreachedWords({ state: 'offline', seenAt: null }, 'Old box').head, 'Old box does not answer now. Its health was never read here.');
   assert.match(health.unreachedWords({ state: 'offline', seenAt: null }, 'Old box').hint, /Check that it is on and online/);
   assert.match(health.unreachedWords({ state: 'hostkey', seenAt: null }, 'Old box').hint, /Its host key shows both prints/);
-  assert.match(health.unreachedWords({ state: 'too-old', seenAt: Date.now() }, 'Old box').head, /^Old box was not reached since /);
+  assert.equal(health.unreachedWords({ state: 'too-old', seenAt: Date.now() }, 'Old box').head, 'Old box: Needs a Hoprig update.');
 });
 
 test('Advanced: no move and no power while it refuses us; both, with its label, once it answers', () => {
@@ -73,7 +73,7 @@ test('Advanced: no move and no power while it refuses us; both, with its label, 
   const ctx = (m) => ({ entry: () => m, label: () => (m && m.machineLabel) || 'oldbox' });
   const none = words(pc.advancedActs(ctx(refused), 'oldbox', { powerBtn, powerMsg }));
   assert.doesNotMatch(none, /Move Hoprig|Show what the move does|Restart|Shut down/);
-  const both = words(pc.advancedActs(ctx(online), 'oldbox', { powerBtn, powerMsg }));
+  const both = words(pc.advancedActs(ctx(online), 'oldbox', { powerBtn, powerMsg, info: { via: 'ssh' }, root: true }));
   assert.match(both, /Move Hoprig to an ordinary user/);
   assert.match(both, /Where Hoprig works as root on Old box \(added by SSH\)/);
   assert.doesNotMatch(both, /on oldbox/);

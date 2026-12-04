@@ -30,6 +30,8 @@ import { secretCount } from './secrets.mjs';
 import { copyTree } from '../copytree.mjs';
 
 export const doneFile = (name) => path.join(plansDir(), `${name}.done.json`);
+/** What a dry run says when no name and e-mail were given and git has none: Arrange will need them. */
+export const NEEDS_WHO = 'Arrange makes one first commit of Hoprig\'s own files, and it needs a name and an e-mail for it: git has none on this computer, so give them before you arrange';
 export const MOVED_BEGIN = '<!-- hoprig: moved here -->';
 export const MOVED_END = '<!-- /hoprig: moved here -->';
 
@@ -177,6 +179,7 @@ export async function applyPlan(name, { projects, workspace, identity = null, dr
   }
 
   async function applyHeld() {
+    let cleaned = null; // the line of a stopped run's half-made copy removed first (it is in the result too)
     if (!held) {
       const rec = readMarker(marker);
       if (rec) {
@@ -187,7 +190,8 @@ export async function applyPlan(name, { projects, workspace, identity = null, dr
         if (path.resolve(rec.root) === path.resolve(root) && rec.token && tokenIn(root) === rec.token) {
           if (!cleanStopped || dryRun) throw fail('ESTOPPED', `${root} is a half-made copy: an earlier apply of ${name} stopped partway (${when}). Your originals were not touched. To remove only that folder and arrange again: hoprig adopt apply ${name} --clean-stopped`);
           removeIn(at, root, { recursive: true, writable: true });
-          say({ what: 'cleaned', ok: true, words: `removed ${root}, the half-made copy of the apply that stopped (${when})` });
+          cleaned = { what: 'cleaned', ok: true, words: `removed ${root}, the half-made copy of the apply that stopped (${when})` };
+          say(cleaned);
         }
       }
       if (!dryRun) {
@@ -219,8 +223,9 @@ export async function applyPlan(name, { projects, workspace, identity = null, dr
       const g = await Promise.all(['user.name', 'user.email'].map((k) => capture(['git', 'config', '--get', k], { cwd: os.tmpdir() }).then((r) => r.stdout.trim())));
       if (g[0] && g[1]) who = { name: g[0], email: g[1] };
     }
-    if (!who) throw fail('ENOIDENTITY', 'the parent\'s first commit needs a name and an e-mail: give them for this command (--name "Your Name" --email you@example.com); nothing global is set');
-    const lines = [];
+    // A dry run makes no commit: it says once what Arrange will need instead of refusing.
+    if (!who && !dryRun) throw fail('ENOIDENTITY', 'the parent\'s first commit needs a name and an e-mail: give them for this command (--name "Your Name" --email you@example.com); nothing global is set');
+    const lines = cleaned ? [cleaned] : [];
     // A line is ok, failed, or a warning (warn: it did not stop the run, but it is something to look at).
     const line = (what, ok, words, warn = false) => {
       const l = warn ? { what, ok, words, warn: true } : { what, ok, words };
@@ -228,7 +233,8 @@ export async function applyPlan(name, { projects, workspace, identity = null, dr
       say(l);
     };
     if (dryRun) {
-      line('plan', true, `would make ${root} ${madeWords(plan, adds)}, with commits by ${who.name}`);
+      line('plan', true, `would make ${root} ${madeWords(plan, adds)}${who ? `, with commits by ${who.name}` : ''}`);
+      if (!who) line('identity', true, NEEDS_WHO, true);
       for (const c of cs) line('copy', true, `would copy ${c.from} to ${path.relative(root, c.to) || '.'}${c.kind === 'private' ? ` (${PRIVATE_COPY})` : ''}`);
       for (const l of plan.leftOut || []) line('left out', true, leftLine(plan, l, true));
       if (recent) line('recent', true, recentWords(recent), true);
@@ -284,6 +290,9 @@ export async function applyPlan(name, { projects, workspace, identity = null, dr
         undo('a copy is not the same as its original');
         return { ok: false, lines, needs: [], plan };
       }
+      // Every copy was proved the same: nobody wrote meanwhile, so the warning said before the copy is no longer one.
+      const early = lines.findIndex((l) => l.what === 'recent');
+      if (early >= 0) lines.splice(early, 1);
       // Hoprig's own files of the parent, then its first commit (only those: what was copied is the owner's to commit).
       const repos = plan.repos.map((r) => ({ r, url: gitUrl(r.from) })).filter((x) => x.url && parseRepo(x.url) && x.r.to !== '.').map((x) => ({ dir: x.r.to, url: x.url }));
       // A file of the old folder's own (its project.json, its AGENTS.md) is never written into: only what Hoprig added.
@@ -381,6 +390,19 @@ function readMarker(marker) {
   return { root, pid: /^\d+$/.test(pid) ? Number(pid) : null, proc: proc || null, token: token || null };
 }
 
+/**
+ * The folder of project `name` at `root`, when it is the half-made copy of an apply that stopped (its marker names it, no
+ * run holds that marker, and the folder holds the marker's token) → { when } ('2026-12-04 01:33 UTC'), else null.
+ */
+export function stoppedCopy(name, root) {
+  const marker = path.join(plansDir(), `${name}.applying`);
+  const rec = readMarker(marker);
+  if (!rec || !rec.token || path.resolve(rec.root) !== path.resolve(root) || tokenIn(root) !== rec.token) return null;
+  if (runOf(marker, rec) !== 'stopped') return null;
+  const st = fs.statSync(marker, { throwIfNoEntry: false });
+  return { when: st ? `${st.mtime.toISOString().slice(0, 16).replace('T', ' ')} UTC` : null };
+}
+
 /** The token in a folder a run was making, or null. */
 function tokenIn(root) {
   try {
@@ -471,7 +493,7 @@ async function afterProof(plan, cs, line) {
     writeIn(at, dest, pointerSkill(fs.readFileSync(where, 'utf8'), relDir, s.tool), { excl: true });
     line('skill', true, `the ${s.tool} skill ${s.name}: a pointer in .claude/skills/${s.name} to ${relDir}/`);
   }
-  for (const r of plan.tools.rules) needs.push({ kind: 'rules', words: `${locateRel(plan, r.file)} (${r.tool}): a rules file to read with the owner: what is about him goes to the brain's rules, what is about the project stays` });
+  for (const r of plan.tools.rules) needs.push({ kind: 'rules', words: `${locateRel(plan, r.file)} (${r.tool}): a rules file. Decide what in it is about you (it can go to the brain's rules) and what is about the project (it stays)` });
   for (const h of plan.tools.hooks) needs.push({ kind: 'hook', words: `${locateRel(plan, h.file)}${h.event ? ` (${h.event})` : ''}: a hook of ${h.tool}. If it guards something, Claude Code needs its equal; it was not run and not dropped` });
   for (const l of plan.leftOut || []) needs.push({ kind: 'left out', words: leftLine(plan, l, false) });
   for (const n of plan.nested || []) needs.push({ kind: 'another project inside', words: `${locateRel(plan, n)}: an untracked folder that looks like another project (its own git folder or project file). It came along as it was; decide whether it belongs in this repository before any first push` });

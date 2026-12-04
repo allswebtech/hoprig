@@ -78,6 +78,23 @@ test('the hub shows the whole line, with its authority\'s fingerprint', async ()
   assert.equal(pinOf(ca.certificate), pin);
 });
 
+test('MACHINESREST-11: a hub that cannot read its own authority gives the line without one and says why, for the page', async () => {
+  current = null;
+  skew += 6000;
+  forgetHubCertificate();
+  try {
+    const c = (await browser('/api/links/code', { body: {} })).json;
+    assert.equal(c.certificate, 'unknown');
+    assert.equal(c.via, 'set');
+    assert.equal(c.fingerprint, null);
+    assert.match(c.why, /could not be read here/);
+  } finally {
+    current = A.root.cert;
+    skew += 6000;
+    forgetHubCertificate();
+  }
+});
+
 test('without the fingerprint, or with a wrong one: refused before the code is used; no token is left behind', async () => {
   const c = (await browser('/api/links/code', { body: {} })).json;
   const tokens = storedTokens().length;
@@ -88,6 +105,30 @@ test('without the fingerprint, or with a wrong one: refused before the code is u
   assert.deepEqual((await browser(`/api/links/code?id=${c.id}`)).json, { status: 'pending' }, 'the code was never sent');
   assert.equal(storedTokens().length, tokens);
   assert.equal(loadMachines().some((m) => m.via === 'link'), false);
+});
+
+test('MACHINESREST-1: every refusal about the line names the page way that gives it, never the pairing code button', async () => {
+  const c = (await browser('/api/links/code', { body: {} })).json;
+  for (const fingerprint of [null, pinOf(other.root.cert), 'sha256:abc']) {
+    await assert.rejects(join.joinByAddress(url, c.code, { keeper, fingerprint }), (e) => {
+      assert.match(e.message, /Computers → Add a computer → It is at home or behind a router → Show the line to paste/);
+      assert.doesNotMatch(e.message, /Show a code/);
+      return true;
+    });
+  }
+});
+
+test('MACHINESREST-12: a page line without its fingerprint, pasted on the page, is told the page form of the line', async () => {
+  const { joinLine } = await import('../../src/machines/joinline.mjs');
+  const c = (await browser('/api/links/code', { body: {} })).json;
+  const r = await asBrowser(me.base)('/api/joins', { body: { line: joinLine(url, c.code) } });
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  assert.match(r.json.error, /ends with &fingerprint=sha256:…/);
+  assert.match(r.json.error, /Computers → Add a computer → It is at home or behind a router → Show the line to paste/);
+  assert.doesNotMatch(r.json.error, /--fingerprint|hoprig machines invite/, 'no terminal words on the page');
+  // In a terminal the command form is named, as before.
+  await assert.rejects(join.joinByAddress(url, c.code, { keeper }), (e) => /ends with --fingerprint sha256:…/.test(e.message));
+  assert.deepEqual((await browser(`/api/links/code?id=${c.id}`)).json, { status: 'pending' }, 'the code was never sent');
 });
 
 test('with the fingerprint: joined, the link comes up over verified wss, the hub reaches the computer', async () => {
@@ -127,6 +168,79 @@ test('a hub whose authority changed is refused, in plain words; the old authorit
   await until('back up', async () => status(h.id).state === 'up', 20_000);
 });
 
+test('MACHINESREST-10: a pinned refusal is a stop, said as such on this computer\'s page; a cut that comes back is not', async () => {
+  const h = join.loadJoined().find((x) => x.via === 'link');
+  const here = asBrowser(me.base);
+  const row = async () => (await here('/api/joins')).json.joined.find((j) => j.id === h.id);
+  assert.equal((await row()).stopped, null, 'up: not stopped');
+  front.use(chainOf(other));
+  front.drop();
+  const r = await until('stopped', async () => ((await row()).stopped === 'certificate' ? row() : null));
+  assert.notEqual(r.state, 'up');
+  // A plain cut (nothing answers for a moment) is not a stop.
+  front.use(chainOf(A));
+  await until('back up', async () => (await row()).state === 'up', 20_000);
+  assert.equal((await row()).stopped, null, 'up again: the stop is gone');
+});
+
+test('MACHINESREST-4: the main computer says when a computer that pinned its certificate stops because it changed', async () => {
+  const errorOnHub = async () => ((await browser('/api/machines?fresh=1')).json.machines.find((m) => m.via === 'link') || {}).error || '';
+  const m = loadMachines().find((x) => x.via === 'link');
+  assert.equal(m.pin, pin, 'the hub keeps the fingerprint the computer joined with');
+  // The hub's authority made new (Caddy set up again): it knows its own certificate is not the pinned one.
+  front.use(chainOf(other));
+  current = other.root.cert;
+  skew += 6000;
+  forgetHubCertificate();
+  front.drop();
+  const said = await until('told on the hub', async () => {
+    const e = await errorOnHub();
+    return /certificate changed/.test(e) ? e : null;
+  });
+  assert.match(said, /Show the line to paste/);
+  assert.match(said, /Link again/);
+  assert.doesNotMatch(said, /connects again by itself/);
+  // Its Health and Home read the same words (a string, never a pending answer).
+  const hl = (await browser(`/api/machines/${m.name}/health`)).json;
+  assert.equal(typeof hl.error, 'string', JSON.stringify(hl));
+  assert.match(hl.error, /certificate changed/);
+  // A front the hub cannot vouch for: it may be the certificate, and it is said as a may, never "by itself".
+  current = A.root.cert;
+  skew += 6000;
+  forgetHubCertificate();
+  const may = await until('may on the hub', async () => {
+    const e = await errorOnHub();
+    return /may refuse/.test(e) ? e : null;
+  });
+  assert.doesNotMatch(may, /connects again by itself/);
+  front.use(chainOf(A));
+  front.drop();
+  await until('back up', async () => (await linkedState()) === 'online', 20_000);
+  forgetHubCertificate();
+});
+
+test('MACHINESREST-15: Leave that could not tell the main computer says so, with the name it is listed under there', async () => {
+  const before = join.loadJoined().find((x) => x.via === 'link');
+  const here = asBrowser(me.base);
+  // Stopped by a new authority on the hub: the leave cannot get through.
+  front.use(chainOf(other));
+  front.drop();
+  await until('stopped', async () => (status(before.id).stopped === 'certificate' ? true : null));
+  const r = await here(`/api/joins/${before.id}/leave`, { body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.hubForgot, false);
+  assert.equal(r.json.name, before.name, 'the name it is listed under there');
+  assert.equal(loadMachines().filter((m) => m.via === 'link').length, 1, 'the hub still lists it: only Remove there ends it');
+  // Back on the hub's own authority and joined again: one entry is left once the dead one is removed there.
+  front.use(chainOf(A));
+  front.drop();
+  const m = loadMachines().find((x) => x.via === 'link');
+  assert.equal((await browser(`/api/machines/${m.name}/remove`, { body: { confirm: m.name } })).status, 200);
+  const c = (await browser('/api/links/code', { body: {} })).json;
+  await join.joinByAddress(url, c.code, { keeper, fingerprint: pin });
+  assert.equal(loadMachines().filter((x) => x.via === 'link').length, 1);
+});
+
 test('the hub\'s authority is made new: its line and /api/link/ca follow at once; joining again replaces the entry', async () => {
   const h = join.loadJoined().find((x) => x.via === 'link');
   const name = loadMachines().find((m) => m.via === 'link').name;
@@ -150,4 +264,12 @@ test('leaving goes over the same verified connection', async () => {
   const r = await join.leaveHub(h.id, { keeper });
   assert.equal(r.hubForgot, true);
   assert.equal(loadMachines().some((m) => m.via === 'link'), false);
+});
+
+test('MACHINESREST-10, MACHINESREST-11: docs/HUB.md says what the pages do when the fingerprint changes or is not known', async () => {
+  const fs = await import('node:fs');
+  const doc = fs.readFileSync(new URL('../../docs/HUB.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.match(doc, /its Computers page says \*\*Stopped\*\* with \*\*Link again\*\*/);
+  assert.match(doc, /the main computer's list says it stopped because this certificate changed/);
+  assert.match(doc, /says so beside the line, with a field \*\*Fingerprint \(if needed\)\*\* that adds it to the line/);
 });

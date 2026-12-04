@@ -99,7 +99,7 @@ export function cardOf({ tool, input = {}, engine = 'claude', source = 'hook', w
   return { ...base, kind: 'permission', permission: { tool: t, what: cut(what, 300) }, less: '' };
 }
 
-// The trust notice in the tool's own words, as drawn (notice-trust-100.txt): the folder under "Accessing workspace:",
+// The trust notice in the tool's own words, as drawn (notice-trust-100.txt): the folder under "Accessing workspace:" (wrapped over lines, joined again),
 // the question (wrapped over lines, joined again) up to the empty line, what the tool will be able to do, and the two
 // answers in their order. Nothing of Hoprig's own; a part not found is left out.
 function trustWords(lines) {
@@ -111,7 +111,8 @@ function trustWords(lines) {
   const answers = lines.filter((l) => /^(?:❯\s*)?(?:\d\.\s*)?(?:No, exit|Yes, I trust this folder)$/.test(l)).map((l) => l.replace(/^(?:❯\s*)?(?:\d\.\s*)?/, ''));
   const cut = (s, n) => String(s || '').slice(0, n);
   return {
-    folder: ws >= 0 && lines[ws + 1] && ws + 1 !== q ? cut(lines[ws + 1], 300) : '',
+    // A long folder wraps over lines (a path breaks inside a word): every line up to the question, joined again.
+    folder: ws >= 0 && q > ws + 1 ? cut(lines.slice(ws + 1, q).join(''), 300) : '',
     text: cut(lines.slice(q, end).join(' '), 600),
     detail: can >= 0 ? cut(lines[can], 200) : '',
     answers: answers.slice(0, 2),

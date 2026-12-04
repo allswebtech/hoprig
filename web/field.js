@@ -33,6 +33,8 @@ const reportText = (text) => h('pre.output.field-report', { tabindex: '0', 'aria
 export function fieldReports() {
   const box = h('div', h('div.empty', h('div.spinner', { 'aria-hidden': 'true' }), h('p', 'Loading…')));
   let v = null;
+  // The "Saved" marks of the paint now on the page, by name (a save paints the form anew: the old marks are gone).
+  let marks = {};
   async function set(patch, mark) {
     const was = document.activeElement;
     const keep = was && box.contains(was) && was.dataset ? was.dataset.keep : null;
@@ -41,7 +43,7 @@ export function fieldReports() {
       paint();
       const again = keep ? findKeep(box, keep) : null;
       if (again) again.focus();
-      if (mark) mark.show();
+      if (mark && marks[mark]) marks[mark].show();
       return true;
     } catch (e) {
       toast(e, { kind: 'error' });
@@ -55,6 +57,7 @@ export function fieldReports() {
     const copy = h('input.field', { type: 'text', value: s.copyDir, placeholder: 'A folder of yours, its whole path', autocomplete: 'off', spellcheck: 'false', dataset: { keep: 'copy' } });
     const copyMark = savedMark();
     const choiceMark = savedMark();
+    marks = { addr: addrMark, copy: copyMark, choice: choiceMark };
     const last = v.reports[0];
     fill(box,
       panel({ icon: 'info', title: 'What a field report is' },
@@ -65,15 +68,16 @@ export function fieldReports() {
       panel({ id: 'field-send', icon: 'send', title: 'Send reports to Hoprig\'s developers', desc: 'Only if you want to, and only what you can read first.' },
         field('Where reports go', h('div.field-addr', addr, addrMark),
           h('span', { id: 'field-addr-hint' }, 'An https address the developers give you. Empty means nothing is ever sent and nothing is asked.')),
-        h('div.savebar', btn('secondary', { label: 'Save the address', dataset: { keep: 'addr-save' }, onclick: () => set({ sendTo: addr.value }, addrMark) })),
+        h('div.savebar', btn('secondary', { label: 'Save the address', dataset: { keep: 'addr-save' }, onclick: () => set({ sendTo: addr.value }, 'addr') })),
         s.sendTo ? [
           h('p.field-label', h('span', { id: 'field-choice' }, 'Send them?'), choiceMark),
           v.question ? h('p.hint', 'You have not chosen yet, so nothing is sent.') : null,
-          radioCards('field-choice', CHOICES, v.choice, (c) => set({ choice: c }, choiceMark), { labelledBy: 'field-choice' }),
+          // While the question is open nothing is chosen yet: no card is ticked (Never is what happens, the line says so).
+          radioCards('field-choice', CHOICES, v.question ? null : v.choice, (c) => set({ choice: c }, 'choice'), { labelledBy: 'field-choice' }),
         ] : null),
       panel({ icon: 'folder', title: 'Also write each report into this folder', desc: 'For your own computers: one folder of yours gathers the reports of each. Off when empty.' },
         field('Folder', h('div.field-addr', copy, copyMark), 'Only the report\'s own file is written there, never anything else.'),
-        h('div.savebar', btn('secondary', { label: 'Save the folder', dataset: { keep: 'copy-save' }, onclick: () => set({ copyDir: copy.value }, copyMark) }))));
+        h('div.savebar', btn('secondary', { label: 'Save the folder', dataset: { keep: 'copy-save' }, onclick: () => set({ copyDir: copy.value }, 'copy') }))));
   }
   api('/api/field').then((d) => {
     v = d;

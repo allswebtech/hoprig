@@ -59,7 +59,8 @@ export function partGate(s, provider, { tia = null, running = 0, atOnce = 1, pai
   // Her chats follow her own rule (src/assistant/policy.mjs): every API provider is paid per token, as her own start
   // of a session there is; the owner's chats, a key straight to the vendor (profiles.mjs isPayPerUse).
   // A stored sign-in on a key billed by use (routerstate.mjs billedLogin) is billed by use too.
-  const paid = p.paid === true || billedLogin(p) || (s.byTia === true && p.kind === 'api');
+  // A key the Providers page marks as a plan (BILLING=plan) is a fixed price, for her too.
+  const paid = p.paid === true || billedLogin(p) || (s.byTia === true && p.kind === 'api' && p.billing !== 'plan');
   if (paid && !ownerYes && !(s.byTia ? tia && tia.level === 'handsoff' : paidOk)) return { card: `the provider "${provider}" is billed by use: the owner's OK comes first` };
   // Hands off lets her spend only inside the daily limit he set, as her own paid acts (src/assistant/spend.mjs).
   if (paid && !ownerYes && s.byTia) {

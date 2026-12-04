@@ -24,7 +24,7 @@ test('the chat\'s panel: the Provider row keeps its name and says in plain words
   const R = await import('../../web/chat/rail.js');
   const rail = R.createRail({ A: '/x', view: () => 'normal', computer: () => 'This computer', providers() {} });
   rail.paint({ cwd: '/w/shop', short: '~/w/shop', branch: 'main', profile: { name: 'p', label: 'Example plan', kind: 'subscription' }, engine: { id: 'claude', capabilities: {} }, usage: {} });
-  const rows = byClass(rail.el, 'chat-rail-rows')[0];
+  const rows = byClass(rail.el, 'chat-env')[0];
   const words = texts(rows).join(' | ');
   assert.match(words, /Provider/, 'the name stays');
   assert.equal(byClass(rows, 'chat-rail-said').length, 0, 'no block of text under the row');

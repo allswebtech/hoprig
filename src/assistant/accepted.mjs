@@ -27,6 +27,8 @@ const MAX_TEXT = 16 * 1024;
 const MAX_RECORD = 4096;
 const MAX_FILES = 64;
 const PROPOSAL_ID = /^[0-9]{8}-[0-9]{6}-(tool|prompt)-[a-z0-9_-]{1,64}$/;
+/** Why a tool of hers outside her main ones (an old name, reached through another tool) is no target. */
+export const MAIN_TOOLS_ONLY = `only the descriptions of her ${EAGER_NAMES.length} main tools can be changed`;
 export const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 /** Hoprig's own text of a target, or null when it has none. */
@@ -48,7 +50,7 @@ export function acceptedTextProblems(kind, name, text) {
     const why = sectionRefusal(name, typeof text === 'string' ? text.trim() : text);
     if (why) return [why];
   } else if (kind === 'tool') {
-    if (shipped === null) return [`Tia has no tool "${String(name).slice(0, 64)}"`];
+    if (shipped === null) return [byName.has(name) ? MAIN_TOOLS_ONLY : `Tia has no tool "${String(name).slice(0, 64)}"`];
     const t = typeof text === 'string' ? text.trim() : '';
     if (t.length < 40 || t.length > 1024) return ['a tool\'s description is 40 to 1024 characters'];
     if (/[\u0000-\u001f\u007f]/.test(t)) out.push('the description holds a line break or a control character');

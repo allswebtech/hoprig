@@ -185,7 +185,7 @@ export function correctionCounts(now = Date.now()) {
   // This week's corrections of a decision by their kind: an Undo of her act is not a chat card he declined, nor a plan
   // he changed, so the page names each where it belongs.
   const decisionKinds = Object.fromEntries(KINDS.map((k) => [k, week.filter((r) => r.about.decision && r.kind === k).length]));
-  return { week: per, weekTotal: week.length, total: all.length, byKind, decisionKinds, days: KEEP_DAYS, evidence: evidenceKept() };
+  return { week: per, weekTotal: week.length, total: all.length, skills: all.filter((r) => r.about.skill).length, byKind, decisionKinds, days: KEEP_DAYS, evidence: evidenceKept() };
 }
 
 /**
@@ -196,6 +196,7 @@ export function correctionCounts(now = Date.now()) {
 export function writeEvidence(now = Date.now()) {
   const all = listCorrections(now);
   const lines = all.filter((r) => r.about.skill).map((r) => ({ target: `skill:${r.about.skill}`, kind: 'correction', text: r.words || `The owner ${KIND_WORDS[r.kind]}.`, seen: new Date(r.at).toISOString().slice(0, 10) }));
+  if (!lines.length) return { file: evidenceFile(), lines: 0, leftOut: all.length }; // nothing about a skill: no empty file
   fs.mkdirSync(path.dirname(evidenceFile()), { recursive: true, mode: 0o700 });
   const tmp = `${evidenceFile()}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, lines.map((l) => `${JSON.stringify(l)}\n`).join(''), { mode: 0o600 });

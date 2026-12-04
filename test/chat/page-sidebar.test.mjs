@@ -7,21 +7,23 @@ import { byClass, texts } from './fakedom.mjs';
 
 globalThis.window = globalThis.window || { addEventListener() {} };
 const S = await import('../../web/chat/sidebar.js');
+// The sessions of today (the list groups by date by default; Older starts folded).
+const T = Date.now() - 1000;
 
 const machines = [
   { machine: null, machineLabel: 'Workstation', status: 'online', sessions: [
-    { name: 'chat:a', kind: 'chat', chatId: 'a', display: 'Fix the cart', cwd: '/w/shop', short: '~/w/shop', status: 'waiting', statusAt: 100 },
-    { name: 'shop', kind: 'claude', cwd: '/w/shop', short: '~/w/shop', status: 'attention', statusAt: 50 },
-    { name: 'api', kind: 'claude', cwd: '/w/api', short: '~/w/api', status: 'working', statusAt: 300 },
+    { name: 'chat:a', kind: 'chat', chatId: 'a', display: 'Fix the cart', cwd: '/w/shop', short: '~/w/shop', status: 'waiting', statusAt: T + 100 },
+    { name: 'shop', kind: 'claude', cwd: '/w/shop', short: '~/w/shop', status: 'attention', statusAt: T + 50 },
+    { name: 'api', kind: 'claude', cwd: '/w/api', short: '~/w/api', status: 'working', statusAt: T + 300 },
   ] },
   { machine: 'laptop', machineLabel: 'Laptop', status: 'online', sessions: [
-    { name: 'chat:b', kind: 'chat', chatId: 'b', display: 'Blog post', cwd: '/w/shop', short: '~/w/shop', status: 'waiting', statusAt: 200, limit: { text: 'limit' } },
+    { name: 'chat:b', kind: 'chat', chatId: 'b', display: 'Blog post', cwd: '/w/shop', short: '~/w/shop', status: 'waiting', statusAt: T + 200, limit: { text: 'limit' } },
   ] },
   { machine: 'old', machineLabel: 'Old box', status: 'offline', sessions: [{ name: 'gone', kind: 'claude', cwd: '/w/x', status: 'waiting' }] },
 ];
 
 test('the list groups the sessions of every computer by folder, a folder per computer, the newest group first', () => {
-  const g = S.sideGroups(machines, { multi: true });
+  const g = S.sideGroups(machines, { group: 'folder', multi: true });
   assert.deepEqual(g.map((x) => [x.label, x.sub, x.sessions.map((s) => s.name)]), [
     ['api', 'Workstation', ['api']],
     ['shop', 'Laptop', ['chat:b']],
@@ -29,24 +31,24 @@ test('the list groups the sessions of every computer by folder, a folder per com
   ], 'the same folder on two computers is two groups; a computer that cannot be reached adds nothing');
   assert.equal(g[2].title, '~/w/shop', 'the heading names the folder\'s path on hover');
   assert.deepEqual(g.map((x) => x.needs), [0, 1, 1], 'a limit and an OK that waits both need the owner');
-  assert.equal(S.sideGroups(machines, { multi: false })[0].sub, '', 'one computer: no computer name on the heading');
+  assert.equal(S.sideGroups(machines, { group: 'folder', multi: false })[0].sub, '', 'one computer: no computer name on the heading');
 });
 
 test('a chat on a branch of its own is listed under its project, with its branch said, not as a project of its own', async () => {
   const wt = '/w/shop/.claude/worktrees/chat-a1b2c3';
   const m = [{ machine: null, machineLabel: 'Workstation', status: 'online', sessions: [
-    { name: 'chat:a', kind: 'chat', chatId: 'a', display: 'Fix the cart', cwd: '/w/shop', short: '~/w/shop', status: 'waiting', statusAt: 100 },
-    { name: 'chat:w', kind: 'chat', chatId: 'w', display: 'Try a thing', cwd: wt, short: `~/w/shop/.claude/worktrees/chat-a1b2c3`, status: 'waiting', statusAt: 200 },
+    { name: 'chat:a', kind: 'chat', chatId: 'a', display: 'Fix the cart', cwd: '/w/shop', short: '~/w/shop', status: 'waiting', statusAt: T + 100 },
+    { name: 'chat:w', kind: 'chat', chatId: 'w', display: 'Try a thing', cwd: wt, short: `~/w/shop/.claude/worktrees/chat-a1b2c3`, status: 'waiting', statusAt: T + 200 },
   ] }];
-  const g = S.sideGroups(m);
+  const g = S.sideGroups(m, { group: 'folder' });
   assert.deepEqual(g.map((x) => [x.label, x.title, x.sessions.map((s) => s.name)]), [['shop', '~/w/shop', ['chat:w', 'chat:a']]]);
   assert.equal(S.branchOf(m[0].sessions[1]), 'worktree-chat-a1b2c3');
   assert.equal(S.branchOf(m[0].sessions[0]), null);
-  // Home's card names the project and the branch in its folder line.
+  // Home's card names the project (the folder's own name) and the branch in its folder line.
   const { folderLine, folderWorthShowing } = await import('../../web/sessionitem.js');
-  assert.equal(folderLine(m[0].sessions[1]), '~/w/shop · worktree-chat-a1b2c3');
+  assert.equal(folderLine(m[0].sessions[1]), 'shop · worktree-chat-a1b2c3');
   assert.equal(folderWorthShowing(m[0].sessions[1]), true);
-  assert.equal(folderLine(m[0].sessions[0]), '~/w/shop');
+  assert.equal(folderLine(m[0].sessions[0]), 'shop');
 });
 
 test('Group by State and Computer, Sort by Name', () => {
@@ -54,7 +56,7 @@ test('Group by State and Computer, Sort by Name', () => {
     ['Needs you', ['chat:b', 'shop']], ['Working', ['api']], ['Finished', ['chat:a']],
   ], 'Home\'s order: what needs the owner first');
   assert.deepEqual(S.sideGroups(machines, { group: 'computer' }).map((x) => x.label), ['Workstation', 'Laptop']);
-  const byName = S.sideGroups(machines, { sort: 'name', multi: true });
+  const byName = S.sideGroups(machines, { group: 'folder', sort: 'name', multi: true });
   assert.deepEqual(byName.map((x) => `${x.label} ${x.sub}`), ['api Workstation', 'shop Laptop', 'shop Workstation']);
   assert.deepEqual(byName[2].sessions.map((s) => S.nameOf(s)), ['Fix the cart', 'shop'], 'sessions by their names too');
 });
@@ -67,7 +69,7 @@ test('the session open now is the App session of this id on this computer only',
 });
 
 test('the next and the previous session go in the list\'s order as drawn, round at the ends', () => {
-  const g = S.sideGroups(machines, { multi: true }); // api, chat:b, chat:a, shop
+  const g = S.sideGroups(machines, { group: 'folder', multi: true }); // api, chat:b, chat:a, shop
   const here = { chat: 'a', machine: null };
   assert.equal(S.sessionAfter(g, here, 1).name, 'shop');
   assert.equal(S.sessionAfter(g, here, -1).name, 'chat:b');
@@ -148,6 +150,8 @@ test('the keyboard: the list is one tab stop (the open session), the arrow keys 
   assert.equal(document.activeElement, rows[at + 1]);
   assert.equal(rows[at + 1].getAttribute('tabindex'), '0', 'the tab stop moves with it');
   list.listeners.keydown({ key: 'Home', target: rows[at + 1], preventDefault() {} });
+  assert.equal(document.activeElement, list.querySelector('.chat-side-gbtn'), 'Home: the first group\'s heading (the arrow keys walk the headings too)');
+  list.listeners.keydown({ key: 'ArrowDown', target: document.activeElement, preventDefault() {} });
   assert.equal(document.activeElement, rows[0]);
   const said = rows.map((r) => r.querySelector('.chat-sr')).map((x) => x && x.children.map((c) => c.text).join(''));
   assert.ok(said.every((t) => t && t.startsWith(', ')), 'each row\'s state in words, not only in its dot and title');
@@ -157,7 +161,7 @@ test('the keyboard: the list is one tab stop (the open session), the arrow keys 
 
 test('Archived and a row\'s own menu: the list\'s menu has Archived; a row has Open in new window, and Archive for an App session here', () => {
   const src = fs.readFileSync(new URL('../../web/chat/sidebar.js', import.meta.url), 'utf8');
-  assert.match(src, /\{ label: 'Archived', icon: 'archive', run: \(\) => archivedSheet\(\) \},\n\s*\{ label: 'Select to delete'.*\n\s*\{ label: 'Trash'.*\n\s*\{ label: 'View all'/, 'View all stays the last row');
+  assert.match(src, /\['archived', 'Archived', 'archive', \(\) => archivedSheet\(\)\],\n\s*\['delete', 'Select to delete'.*\n\s*\['trash', 'Trash'.*\n\s*\['reset', 'Reset to defaults'.*\n\s*\['all', 'View all'/, 'View all stays the last row');
   assert.match(src, /list = \(await api\('\/api\/chats\/archived'\)\)\.list/);
   assert.match(src, /await api\('\/api\/chats', \{ dir: x\.cwd, tool: x\.tool, profile: x\.profile, sessionId: x\.conversationId \}\)/, 'continued in a new session');
   assert.match(src, /oncontextmenu: \(e\) => rowMenu\(e, s\)/);
@@ -290,11 +294,68 @@ test('narrower than 900: the list opens over the chat, closes by a tap outside o
   scrim.listeners.click();
   assert.ok(!classes.has('chat-side-over'), 'a tap outside closes it');
   side.overlay();
-  keys.at(-1)[1]({ key: 'Escape' });
+  keys.at(-1)[1]({ key: 'Escape', preventDefault() {} });
   assert.ok(!classes.has('chat-side-over'), 'Escape closes it');
   assert.deepEqual(events, [true, false, true, false]);
   document.addEventListener = prev;
   document.removeEventListener = prevOff;
   const css = fs.readFileSync(new URL('../../web/chat/sidebar.css', import.meta.url), 'utf8');
   assert.match(css, /@media \(max-width: 899\.98px\)[^]*chat-side-over \.chat-side \{[^}]*position: fixed/);
+});
+
+test('CHATS-11: Undo of Archive gives back the session with its name; a session with nothing to keep says so instead of a false Archived', async () => {
+  const st = globalThis.setTimeout;
+  globalThis.setTimeout = (f, ms) => st(f, ms).unref();
+  globalThis.location = { hash: '', href: 'http://x/' };
+  const calls = [];
+  let restore = { dir: '/w/shop', tool: 'claude', profile: 'sub', sessionId: 'conv-2' };
+  globalThis.fetch = async (u, init) => {
+    calls.push([String(u).replace(/^https?:\/\/[^/]+/, ''), init && init.body]);
+    return { ok: true, status: 200, json: async () => (String(u).endsWith('/close') ? { ok: true, restore } : { id: 'b' }) };
+  };
+  const last = () => byClass(document.body, 'toast').at(-1);
+  await S.archiveSession({ chatId: 'f', title: 'Fork of Hello shop' });
+  byClass(last(), 'toast-action')[0].listeners.click();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(calls.at(-1), ['/api/chats', JSON.stringify({ ...restore, title: 'Fork of Hello shop' })], 'the same conversation, its own name');
+  restore = null;
+  await S.archiveSession({ chatId: 'g', title: 'Fork of Hello shop' });
+  assert.doesNotMatch(texts(last()).join(''), /^Archived/, 'not called archived: it is in no list');
+  assert.match(texts(last()).join(''), /no message of its own/);
+  assert.equal(byClass(last(), 'toast-action').length, 0, 'no Undo: there is nothing to put back');
+  const page = fs.readFileSync(new URL('../../web/chat/page.js', import.meta.url), 'utf8');
+  assert.match(page.slice(page.indexOf('async close()'), page.indexOf('async remove()')), /title: v && v\.title/, 'the session menu hands its name');
+  const side = fs.readFileSync(new URL('../../web/chat/sidebar.js', import.meta.url), 'utf8');
+  assert.match(side.slice(side.indexOf("label: 'Archive', icon: 'archive'")).split('\n')[0], /title: s\.title/, 'the list hands its name');
+  globalThis.setTimeout = st;
+});
+
+test('CHATDESK2-3: Escape on the list over the chat closes the list only, it never stops the turn under it', async () => {
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
+  const keys = [];
+  const prev = document.addEventListener;
+  const prevOff = document.removeEventListener;
+  const off = [];
+  document.addEventListener = (k, f, capture) => keys.push([k, f, capture]);
+  document.removeEventListener = (k, f, capture) => off.push([k, f, capture]);
+  try {
+    const store = { all: [], multi: false, subscribe: (f) => (f(), () => {}) };
+    const side = S.createSidebar({ store, current: null, newSession() {} });
+    const wrap = document.createElement('div');
+    wrap.append(side.el);
+    wrap.classList = { add() {}, remove() {}, contains: () => false };
+    side.overlay(true);
+    const [k, f, capture] = keys.at(-1);
+    assert.equal(k, 'keydown');
+    assert.equal(capture, true, 'heard before the chat\'s own keys (keys.js, where Escape stops the turn)');
+    const e = { key: 'Escape', defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} };
+    f(e);
+    assert.ok(e.defaultPrevented, 'the key is taken: keys.js leaves a taken key alone');
+    assert.deepEqual(off.at(-1), ['keydown', f, true], 'the same listener is taken off');
+    const src = fs.readFileSync(new URL('../../web/chat/keys.js', import.meta.url), 'utf8');
+    assert.match(src, /if \(e\.defaultPrevented\) return;/);
+  } finally {
+    document.addEventListener = prev;
+    document.removeEventListener = prevOff;
+  }
 });

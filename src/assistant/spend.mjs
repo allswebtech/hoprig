@@ -99,8 +99,12 @@ export const CAP_MAX_USD = 10_000;
 export const PART_MIN_USD = 0.01;
 export const spendFile = () => path.join(stateDir(), 'assistant', 'spend.jsonl');
 
-/** A provider billed by use: an API key, or one the profile says is paid per use (profiles.mjs isPayPerUse). */
-export const isPaid = (p) => !!p && p.name !== 'auto' && (p.kind === 'api' || p.paid === true);
+/**
+ * A provider billed by use, by the one rule of Hoprig: the mark `paid` the dashboard's list gives every provider
+ * (profiles.mjs isPayPerUse: a BILLING line first, then the address), so a key whose file says it is a plan is not.
+ * A provider listed without the mark (an older computer) keeps the old rule: an API key counts as paid, the safe side.
+ */
+export const isPaid = (p) => !!p && p.name !== 'auto' && (typeof p.paid === 'boolean' ? p.paid : p.kind === 'api');
 
 /**
  * The provider `name` spends by use, by the accounts as the dashboard lists them ({ profiles, autoSwitch }). Auto mode
@@ -323,12 +327,21 @@ export class SpendLedger {
    * less what they cost so far), and cuts and cutHeld (the parts that ended before they reported a turn's cost, and
    * the rest of their budgets, which is in held: counted for the day as what could not be measured).
    */
-  detail(rests = null) {
-    return this.#sum([...this.#carried(), ...this.#day()], rests);
+  detail(rests = null, kinds = null) {
+    return this.#sum([...this.#carried(), ...this.#day()], rests, null, kinds);
   }
 
-  /** The sum of entries `day` (detail()); `still` (a Set, optional) gets the ids of the holds it still counts. */
-  #sum(day, rests = null, still = null) {
+  /**
+   * The sum of entries `day` (detail()); `still` (a Set, optional) gets the ids of the holds it still counts; `kinds`
+   * (a Map, optional) gets how many of the unmeasured holds are of each kind (holdKind), so they are named by what they
+   * were for (heldList).
+   */
+  #sum(day, rests = null, still = null, kinds = null) {
+    const kindOne = (e) => {
+      if (!kinds) return;
+      const k = holdKind(e.id);
+      kinds.set(k, (kinds.get(k) || 0) + 1);
+    };
     let spent = day.filter((e) => e.kind === 'spent').reduce((n, e) => n + (Number.isFinite(e.usd) && e.usd > 0 ? e.usd : 0), 0);
     const latest = new Map(); // session → its newest measure (its cost so far)
     const looks = new Map(); // session → its measures, with their place in the day's entries
@@ -450,6 +463,7 @@ export class SpendLedger {
         if (still) still.add(e.id);
         held += HOLD_USD;
         unmeasured++;
+        kindOne(e);
         continue;
       }
       const chat = e.id ? boundTo.get(e.id) : null;
@@ -461,6 +475,7 @@ export class SpendLedger {
       if (still && e.id) still.add(e.id);
       held += HOLD_USD;
       unmeasured++;
+      kindOne(e);
     }
     const r4 = (v) => Math.round(v * 10_000) / 10_000;
     return { spent: r4(spent), held: r4(held), unmeasured, tapped, ...(parts ? { parts, partsHeld: r4(partsHeld) } : {}), ...(cuts ? { cuts, cutHeld: r4(cutHeld) } : {}), ...(unseen ? { unseen, unseenHeld: r4(unseenHeld) } : {}) };
@@ -585,7 +600,10 @@ export class SpendLedger {
     // Two dashboards on one state folder share this ledger: the check and the hold happen under one lock file, so
     // two takers at the same moment in two processes never pass the last free amount together.
     const why = this.#locked((keep) => {
-      const t = this.detail();
+      const kinds = new Map();
+      const t = this.detail(null, kinds);
+      // `named`: the unmeasured holds by what they were for (heldList), for the words of a refusal.
+      t.named = heldList(kinds, t.unmeasured);
       // A hold not written (the lock was taken over meanwhile) is refused as busy: nothing was held.
       if (amount !== null) {
         const usd = typeof amount === 'function' ? amount(t) : amount;
@@ -599,7 +617,7 @@ export class SpendLedger {
         const ch = t.cutHeld || 0;
         const uh = t.unseenHeld || 0;
         const other = Math.round((t.held - ph - ch - uh) * 100) / 100;
-        const parts = `${money(t.spent)} spent${ph > 0 ? `, ${money(ph)} held by ${t.parts === 1 ? 'a part that runs now' : `${t.parts} parts that run now`}` : ''}${ch > 0 ? `, ${money(ch)} counted for ${cutWords(t.cuts)}` : ''}${uh > 0 ? `, ${money(uh)} counted for ${unseenWords(t.unseen)}` : ''}${other > 0 ? `, and ${money(other)} counted for ${unmeasuredWords(t.unmeasured)}` : ''}`;
+        const parts = `${money(t.spent)} spent${ph > 0 ? `, ${money(ph)} held by ${t.parts === 1 ? 'a part that runs now' : `${t.parts} parts that run now`}` : ''}${ch > 0 ? `, ${money(ch)} counted for ${cutWords(t.cuts)}` : ''}${uh > 0 ? `, ${money(uh)} counted for ${unseenWords(t.unseen)}` : ''}${other > 0 ? `, and ${money(other)} counted for ${unmeasuredWords(t.unmeasured, t.named)}` : ''}`;
         // "Reached" only when it is: a limit with less than one hold of room left says how much of it is used.
         return used + 1e-9 >= cap
           ? `today's daily limit for paid use of ${money(cap)} is reached (${parts}); raise the limit, or wait for tomorrow`
@@ -810,9 +828,51 @@ export class SpendLedger {
  * that failed, his own tap on a card), each counted until the day ends. "Act" is not a word he knows, so the words are
  * Settings → Tia's (web/tia.js spentWords); one of them has one figure and no "each".
  */
-export const unmeasuredWords = (n) => (n === 1
-  ? `one start, move or message of a session on a provider billed by use whose cost Hoprig could not measure, ${money(HOLD_USD)} until the day ends`
-  : `${n} starts, moves or messages of sessions on a provider billed by use whose cost Hoprig could not measure, ${money(HOLD_USD)} each until the day ends`);
+export const unmeasuredWords = (n, list = null) => (list
+  ? `${list} on a provider billed by use whose cost Hoprig could not measure, ${money(HOLD_USD)}${n === 1 ? '' : ' each'} until the day ends`
+  : n === 1
+    ? `one start, move or message of a session on a provider billed by use whose cost Hoprig could not measure, ${money(HOLD_USD)} until the day ends`
+    : `${n} starts, moves or messages of sessions on a provider billed by use whose cost Hoprig could not measure, ${money(HOLD_USD)} each until the day ends`);
+
+/**
+ * What a $0.50 hold was for, by the start of its id: each place that takes one names it so (core.mjs paidKind, the
+ * Operator's moves, typing, decisions and looks, her own turns, the digest, a part of his yes). `type` (the Operator
+ * typing into a session) is a message like hers. Anything else: null (an older entry, said in the old words).
+ */
+const KIND_RE = /^(start|move|msg|type|mission|decide|look|turn|digest|part)-/;
+export const holdKind = (id) => {
+  const m = KIND_RE.exec(String(id || ''));
+  return !m ? null : m[1] === 'type' ? 'msg' : m[1];
+};
+// One and several of each kind, in the order they are said.
+const KIND_WORDS = [
+  ['start', 'start of a session', 'starts of sessions'],
+  ['move', 'move of a session', 'moves of sessions'],
+  ['msg', 'message into a session', 'messages into sessions'],
+  ['mission', 'move of a task', 'moves of tasks'],
+  ['decide', "decision of Tia's", "decisions of Tia's"],
+  ['look', "look of Tia's", "looks of Tia's"],
+  ['turn', "answer of Tia's in her chat", "answers of Tia's in her chat"],
+  ['digest', 'digest Tia wrote', 'digests Tia wrote'],
+  ['part', 'part you said yes to', 'parts you said yes to'],
+];
+
+/**
+ * The unmeasured holds (`kinds`: detail()'s count by kind; `n`: how many) by what they were for: "1 move of a session
+ * and 2 decisions of Tia's"; one alone: "one look of Tia's". None of a known kind: null (the old words stand).
+ */
+export function heldList(kinds, n) {
+  if (!kinds || !n) return null;
+  const other = kinds.get(null) || 0;
+  if (other === n) return null;
+  if (n === 1) {
+    const w = KIND_WORDS.find(([k]) => kinds.get(k));
+    return `one ${w[1]}`;
+  }
+  const bits = KIND_WORDS.filter(([k]) => kinds.get(k)).map(([k, one, many]) => `${kinds.get(k)} ${kinds.get(k) === 1 ? one : many}`);
+  if (other) bits.push(`${other} ${other === 1 ? 'other start, move or message of a session' : 'other starts, moves or messages of sessions'}`);
+  return bits.length > 1 ? `${bits.slice(0, -1).join(', ')} and ${bits.at(-1)}` : bits[0];
+}
 
 /** The parts that ended before they reported a turn's cost, in Settings → Tia's words (web/tia.js spentWords). */
 export const cutWords = (n) => (n === 1
@@ -843,7 +903,7 @@ function tooLittle(cap, t) {
   if (t.cutHeld > 0) bits.push(`${money(t.cutHeld)} counted for ${cutWords(t.cuts)}`);
   if (t.unseenHeld > 0) bits.push(`${money(t.unseenHeld)} counted for ${unseenWords(t.unseen)}`);
   const other = Math.round((t.held - (t.partsHeld || 0) - (t.cutHeld || 0) - (t.unseenHeld || 0)) * 100) / 100;
-  if (other > 0) bits.push(`${money(other)} counted for ${unmeasuredWords(t.unmeasured)}`);
+  if (other > 0) bits.push(`${money(other)} counted for ${unmeasuredWords(t.unmeasured, t.named)}`);
   const list = bits.length > 1 ? `${bits.slice(0, -1).join(', ')} and ${bits.at(-1)}` : bits[0];
   return `today's daily limit for paid use of ${money(cap)} has too little left for another part (${list}); raise the limit in Settings → Tia, or ${t.parts ? 'wait until a part ends' : 'wait for tomorrow'}`;
 }

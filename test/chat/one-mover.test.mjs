@@ -114,10 +114,11 @@ const KNOWN = {
   'src/chat/feature.mjs': { why: 'the open chats\' record' }, // chats.json, written whole (src/replacefile.mjs)
   'src/chat/engines/claude.mjs': { why: 'starts Claude Code on a conversation', not: [/fs\.rmSync\(this\.settingsFile, \{ force: true \}\)/, /^\s*rename\(title\) \{/, /\brename: true\b/] }, // its per-process settings file; the conversation's name told to the tool
   'src/chat/engines/claude-transcript.mjs': { why: 'reads a transcript' },
-  'src/menu.mjs': { why: 'lists the conversations to continue' },
+  'src/mainmenu/facts.mjs': { why: 'the main menu: reads the conversations of this folder (sessionsIn) to offer Continue; it moves and removes nothing' },
   'src/work/use.mjs': { why: 'the weekly line: reads a chat\'s conversation file for its totals when the chat is idle; it moves and removes nothing there' },
   'src/work/sessionlog.mjs': { why: 'reads a session\'s conversation for its title, for the history; it moves and removes nothing there', not: [/fs\.renameSync\(tmp, file\)/] }, // its own log, written whole
   'src/demo/work.mjs': { why: 'the demo: writes one made-up conversation with its helpers\' records under the demo\'s own home (who did what); it moves and removes nothing' },
+  'src/work/pulse.mjs': { why: 'progress: reads the end of an App chat\'s conversation file to tell an ended turn from one that works; it moves and removes nothing there' },
   'src/work/pulsefiles.mjs': { why: 'reads the coding tool\'s workflow records beside a conversation, for progress; it moves and removes nothing' },
   'src/models/parts.mjs': { why: 'reads the helpers\' records beside a Lead chat\'s conversation, for who did what; it moves and removes nothing' },
   'src/codetools/stores.mjs': { why: 'reads each coding tool\'s conversations' },

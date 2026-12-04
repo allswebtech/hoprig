@@ -50,9 +50,12 @@ export function detectUnknown(board, { now = Date.now(), windowMs = UNKNOWN_WIND
   }
   for (const r of recent) {
     if (twice.has(r.id) || explained(r.reason)) continue;
+    // Named by its task's own title (TIAACTS-21); its id is still made from the run id, so a look's finding kept
+    // under it stays its own.
+    const titled = typeof r.title === 'string' && r.title.trim();
     out.push(makeItem({
-      kind: 'unknown', cls: 'stopped', subject: `Work run ${r.id}`, since: ms(r.endedAt),
-      facts: [`"${r.title}" failed ${span(now - ms(r.endedAt))} ago`, r.project ? `project ${r.project}` : null, r.reason ? `reason: ${r.reason}` : 'no reason was given'],
+      kind: 'unknown', cls: 'stopped', subject: titled ? `Work run "${r.title.trim()}"` : `Work run ${r.id}`, key: `Work run ${r.id}`, since: ms(r.endedAt),
+      facts: [titled ? `it failed ${span(now - ms(r.endedAt))} ago` : `"${r.title}" failed ${span(now - ms(r.endedAt))} ago`, r.project ? `project ${r.project}` : null, r.reason ? `reason: ${r.reason}` : 'no reason was given'],
       acts: [act('open', open)],
       why: 'It failed for a reason no check of Hoprig knows.',
       target: { case: 'reason', run: r.id, item: r.item || null, project: r.project || null },

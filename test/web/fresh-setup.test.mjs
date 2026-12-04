@@ -5,7 +5,7 @@
 // runs and which kit failed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { texts } from '../chat/fakedom.mjs';
+import { byClass, texts } from '../chat/fakedom.mjs';
 
 globalThis.localStorage ??= { getItem: () => null, setItem() {} };
 globalThis.location ??= { hostname: '127.0.0.1', pathname: '/', hash: '', origin: 'http://127.0.0.1' };
@@ -109,4 +109,45 @@ test('the job says which kit and step run with the newest line, and a failure na
   const failed = jobWords({ running: false, result: { ok: false, error: 'that failed (exit 100)' }, steps: [steps[0], { ...steps[1], state: 'fail' }, { ...steps[2], state: 'ok' }] });
   assert.equal(failed.failed, 'Python: install pip, venv did not work. What else was chosen went on.');
   assert.equal(jobWords({ running: false, result: { ok: true }, steps }).failed, null);
+});
+
+// G17: on a computer without the workspace, fvm, Flutter and Android stood under To install with no tick box at all,
+// their titles further left than their neighbours', and with every reason and every fact of an install that is not
+// offered (Flutter's row ran to ten lines on a phone). A kit that cannot be ticked has its box in the same place, greyed
+// out, and ONE line: the first reason, which says what comes first. The rest comes with the box once it can be ticked.
+const LATER = [
+  { id: 'fvm', title: 'Flutter versions (fvm)', summary: 'Only for work on several Flutter versions at once: fvm keeps one Flutter per project. Needs Flutter first.', defaultOn: false, items: [item('fvm', 'fvm', 'missing')], installs: [], commands: [], admin: false, cannot: ['Install Flutter first; fvm comes with Flutter\'s dart command.'] },
+  { id: 'flutter', title: 'Flutter', summary: 'Google\'s Flutter SDK (the stable release).', defaultOn: false, items: [item('flutter', 'Flutter', 'missing')], installs: [], commands: [], admin: false, cannot: ['Set up the workspace first (hoprig workspace setup): Flutter goes into its development/ folder.'], downloads: [{ text: 'Flutter 3.38 from storage.googleapis.com' }], size: { text: 'about 1.2 GB' }, yours: [{ text: 'Flutter needs zip', command: 'sudo apt-get install zip' }] },
+  { id: 'android', title: 'Android', summary: 'Google\'s Android SDK command-line tools.', defaultOn: false, items: [item('android-sdk', 'Android SDK', 'missing'), item('android-studio', 'Android Studio', 'missing')], installs: [], commands: [], admin: false, cannot: ['Set up the workspace first (hoprig workspace setup): the Android SDK goes into its development/ folder.', 'Hoprig does not download Android Studio (it is large and has its own installer).'] },
+];
+
+test('G17: a kit that cannot be ticked has its box greyed out in the same place and one line saying what comes first', () => {
+  const parts = setup.setupBody({ kits: [...KITS.kits, ...LATER] }, () => {});
+  const kitsList = parts.find((p) => p && /sj-kits/.test(p.className));
+  const rows = kitsList.children;
+  const box = (r) => (r.tag === 'input' ? r : (r.children || []).map(box).find(Boolean) || null);
+  for (const r of rows) assert.ok(box(r) && r.children[0] === box(r), `${texts(r)[0]}: a box first, in the same place as its neighbours'`);
+  for (const r of rows.slice(0, 3)) assert.ok(!('disabled' in box(r).attrs) && box(r).disabled !== true, 'a kit that can be installed is not greyed out');
+  for (const k of LATER) {
+    const r = rows.find((x) => texts(x).includes(k.title));
+    assert.ok(box(r).disabled === true || 'disabled' in box(r).attrs, `${k.title}: its box cannot be ticked`);
+    assert.equal(box(r).attrs['aria-label'], `${k.title} cannot be installed yet`);
+    const lines = byClass(r, 'row-sub').map((n) => texts(n).join(''));
+    assert.deepEqual(lines, [k.summary, k.cannot[0]], `${k.title}: what it is, then the one reason`);
+  }
+  const go = parts.at(-1).children.at(-1);
+  assert.equal(go.textContent, 'Install 2 kits', 'a box that cannot be ticked is never counted');
+});
+
+// G23 (seen at 393 and 1280 px, on the base build too): the sheet's body is a flex column that scrolls, and a list of
+// rows in it hides what overflows its rounded corners, so the browser shrank "Already on this computer" to 0 px high
+// when the sheet was full: its heading stood there with nothing under it. A list of rows directly in a sheet never
+// shrinks; the sheet scrolls instead.
+test('G23: a list of rows in a sheet keeps its height; the sheet scrolls', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../../web/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.sheet-body \{[^}]*overflow-y: auto;[^}]*display: flex; flex-direction: column;/, 'the body is a flex column that scrolls');
+  assert.match(css, /\.sheet-body > \.rows \{ flex-shrink: 0; \}/, 'its lists of rows do not shrink');
+  const parts = setup.setupBody(KITS, () => {});
+  assert.ok(parts.some((p) => p && /sj-already/.test(p.className) && /\brows\b/.test(p.className)), 'Already on this computer is such a list');
 });

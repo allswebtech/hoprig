@@ -118,7 +118,7 @@
 .chat-help-cmds dt code { font: 600 12.5px var(--mono); color: var(--text); }
 
 /* ---------- the composer's menus (menu.js): at their control, above it; a sheet on a narrow touch screen ---------- */
-.chat-menu { position: fixed; z-index: 60; display: grid; gap: 2px; min-width: 240px; max-width: min(360px, calc(100vw - 16px)); padding: 6px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-2); }
+.chat-menu { position: fixed; z-index: 60; display: grid; gap: 2px; min-width: 240px; max-width: min(360px, calc(100vw - 16px)); padding: 6px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow-2); }
 .chat-menu-group + .chat-menu-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
 .chat-menu-head { margin: 2px 10px 4px; font-size: var(--fs-xs); font-weight: 650; color: var(--muted); }
 .chat-menu-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 5px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
@@ -133,6 +133,29 @@
 .chat-menu-item:hover .chat-menu-sub, .chat-menu-item:focus-visible .chat-menu-sub { color: inherit; opacity: .85; }
 .chat-menu-num { min-width: 20px; padding: 0 5px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font: 600 11px/18px var(--mono); text-align: center; }
 @media (pointer: coarse) { .chat-menu-item { min-height: 44px; } .chat-menu-num { display: none; } }
+/* The model menu (modelmenu.js): compact rows, the check at the right in the accent colour (the number keys' hint where
+   no check is), a muted value and an arrow on a row that opens a step, a switch on Ultracode and Lead model. */
+.chat-menu-checkend .chat-menu-item { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 4px 10px; }
+.chat-menu-checkend .chat-menu-main { flex: 1; }
+.chat-menu-checkend .chat-menu-label { font-weight: 450; }
+.chat-menu-checkend .chat-menu-mark { order: 2; }
+.chat-menu-checkend .chat-menu-mark:empty, .chat-menu-checkend .chat-is-current .chat-menu-num { display: none; }
+.chat-menu-checkend .chat-menu-num { order: 3; border: 0; padding: 0; min-width: 14px; font-weight: 500; }
+.chat-menu-end { flex: none; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.chat-menu-go { display: grid; place-items: center; flex: none; color: var(--muted); }
+.chat-menu-go svg { width: 14px; height: 14px; }
+.chat-menu-item:hover .chat-menu-end, .chat-menu-item:focus-visible .chat-menu-end, .chat-menu-item:hover .chat-menu-go, .chat-menu-item:focus-visible .chat-menu-go { color: inherit; }
+.chat-menu-step[aria-expanded='true'] { background: var(--surface-2); }
+.chat-menu-note { margin: 4px 10px 6px; color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; }
+.chat-menu-checkend { width: min(300px, calc(100vw - 16px)); }
+[role='switch'][aria-checked='true'] .chat-switch { background: var(--accent); border-color: var(--accent); }
+[role='switch'][aria-checked='true'] .chat-switch::after { transform: translateX(16px); background: var(--on-solid); }
+/* The sheet's step: Back to the first view. */
+.chat-menu-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: -6px 0 2px -6px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.chat-menu-sheet .chat-menu-note { margin: 0 0 10px; max-width: none; font-size: var(--fs-sm); }
+.chat-menu-sheet .chat-set-value { margin-left: auto; color: var(--muted); }
+.chat-menu-sheet .choice-end { display: flex; }
+.chat-menu-sheet .choice-list + .choice-list { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 
 /* ---------- the + button and the microphone at the left of the box; a message that did not arrive ---------- */
 .chat-plus { flex: none; border-radius: 50%; }

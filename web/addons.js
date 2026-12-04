@@ -11,7 +11,8 @@ import { APP_NAME, COMMAND } from './brand.js';
 import { icon } from './icons.js';
 import { confirmGatewayProgram, defineGatewaySheet, needsConfirmText, removeGateway, runsLine } from './gatewaydefine.js';
 import { gatewayPageLink } from './gateways.js';
-import { add, api, btn, confirmSheet, fill, h, link, toast } from './lib.js';
+import { add, api, btn, confirmSheet, fill, h, link, openSheet, toast } from './lib.js';
+import { moreFold } from './helpline.js';
 import { registerSettingsPage } from './registry.js';
 
 /**
@@ -37,6 +38,23 @@ export const pageOf = (a) => ('page' in a ? a.page : a.url) || null;
 const skipped = (r) => ((r && Array.isArray(r.skipped)) ? r.skipped : []);
 export const skippedLines = (r) => skipped(r)
   .map((x) => `A gateway in config.json${x.id ? ` (${x.id})` : ''} was not loaded: ${x.error}.`);
+
+/**
+ * The question before a gateway is installed: one plain sentence, and what it builds and the exact command under More.
+ * `title`, `ok`: the sheet's title and its yes. → true when the owner says yes.
+ */
+export function installQuestion(a, { title, ok }) {
+  // A shipped gateway goes into Hoprig's own folder; one of the owner's own with an npm package is installed with npm.
+  const where = a.defined ? 'It is installed with npm.' : `It goes into ${APP_NAME}'s own folder.`;
+  const more = [a.builds, a.installCommand ? `This runs: ${a.installCommand}` : null].filter(Boolean).join(' ');
+  return openSheet({ title }, (close) => [
+    h('p.sheet-text', `${where} Its lines show here as they come.`),
+    more ? moreFold(more) : null,
+    h('div.sheet-actions',
+      h('button.btn.secondary', { type: 'button', autofocus: true, onclick: () => close(false) }, 'Cancel'),
+      h('button.btn.primary', { type: 'button', onclick: () => close(true) }, ok)),
+  ]).then((v) => v === true);
+}
 
 const STATE = (a) => (a.job && a.job.running ? ['working', 'Busy…'] : !a.installed && /^gone/.test(a.needsConfirm || '') ? ['ended', 'Program moved'] : !a.installed ? ['shell', 'Not installed'] : a.running ? ['waiting', 'Running'] : a.foreign ? ['ended', 'Port in use'] : a.needsConfirm ? ['ended', a.needsConfirm === 'changed' ? 'Program changed' : 'Not confirmed'] : ['ended', 'Installed, stopped']);
 
@@ -117,7 +135,8 @@ function render({ isAlive, here = true }) {
     const install = () => btn('small secondary', {
       icon: 'download', label: 'Install', disabled: busy,
       onclick: async () => {
-        if (a.gateway && !(await confirmSheet({ title: `Install ${a.title} on ${computer}?`, text: `${a.builds ? `${a.builds} ` : ''}${a.installCommand ? `This runs on ${computer}: ${a.installCommand}` : `It is installed with npm on ${computer}. Its lines show here as they come.`}`, ok: `Install on ${computer}` }))) return;
+        // On this computer's own page it is "this computer"; on another one's, that computer by its name.
+        if (a.gateway && !(await installQuestion(a, here ? { title: `Install ${a.title} on this computer?`, ok: 'Install' } : { title: `Install ${a.title} on ${computer}?`, ok: `Install on ${computer}` }))) return;
         if (!a.gateway && a.builds && !(await confirmSheet({ title: `Install ${a.title}?`, text: `${a.builds} This runs: ${a.installCommand}`, ok: 'Install' }))) return;
         act(a, 'install', out);
       },

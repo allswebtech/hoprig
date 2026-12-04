@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { sandbox } from '../server/helpers.mjs';
 
 const box = sandbox('editor-git');
@@ -189,4 +190,106 @@ test('the porcelain v2 parser: a conflict, a rename with spaces, a detached head
   assert.deepEqual(s.conflicts, [{ path: '../both.txt', x: 'U', y: 'U' }]);
   assert.deepEqual(s.changes, [{ path: 'file.txt', x: '.', y: 'M' }]);
   assert.deepEqual(s.untracked, [{ path: 'new.txt', x: '?', y: '?' }]);
+});
+
+test('DESKTOP-14: without a name and e-mail in git a commit is refused and asked for; a commit names its author', async () => {
+  const head = () => g('rev-parse', 'HEAD').trim();
+  const empty = path.join(box.root, 'no-identity.gitconfig');
+  fs.writeFileSync(empty, '[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n');
+  write('who.txt', 'who made this\n');
+  await post('/api/code/git/stage', { root: repo, paths: ['who.txt'] });
+  const keep = process.env.GIT_CONFIG_GLOBAL;
+  const before = head();
+  process.env.GIT_CONFIG_GLOBAL = empty; // this computer's git knows no name and no e-mail
+  try {
+    const r = await post('/api/code/git/commit', { root: repo, message: 'a commit without an author' });
+    assert.deepEqual([r.status, r.json.code], [409, 'no-identity']);
+    assert.match(r.json.error, /name and e-mail/);
+    assert.equal(head(), before, 'nothing was committed under a name git made up');
+    // The repository's own setting counts.
+    g('config', 'user.name', 'Repo Person');
+    g('config', 'user.email', 'repo@example.invalid');
+    const ok = await post('/api/code/git/commit', { root: repo, message: 'with the repository name' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.json.author, 'Repo Person <repo@example.invalid>');
+  } finally {
+    process.env.GIT_CONFIG_GLOBAL = keep;
+    g('config', '--unset', 'user.name');
+    g('config', '--unset', 'user.email');
+  }
+  // The page asks with the dashboard's own form (Setup's name and e-mail), then commits; the toast says the author.
+  const scm = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', 'editor', 'scm.js'), 'utf8');
+  assert.match(scm, /import \{ identitySheet \} from '\.\.\/gitsetup\.js'/);
+  assert.match(scm, /e\.code === 'no-identity'/);
+  assert.match(scm, /Committed \$\{r\.commit\} as \$\{r\.author\}/);
+});
+
+test('DESKREST-5: a merge that stopped at a conflict is in the status, Stop the merge ends it, a merge keeping one side commits', async () => {
+  const m = path.join(projects, 'merging');
+  fs.mkdirSync(m, { recursive: true });
+  const mg = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...a], { cwd: m, stdio: 'pipe' }).toString();
+  mg('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(m, 'README.md'), 'one\n');
+  mg('add', '.');
+  mg('commit', '-qm', 'first');
+  mg('checkout', '-q', '-b', 'other');
+  fs.writeFileSync(path.join(m, 'README.md'), 'other side\n');
+  mg('commit', '-qam', 'other side');
+  mg('checkout', '-q', 'main');
+  fs.writeFileSync(path.join(m, 'README.md'), 'main side\n');
+  mg('commit', '-qam', 'main side');
+  const merge = () => assert.throws(() => mg('merge', 'other'));
+  merge();
+  let s = await status(m);
+  assert.deepEqual([paths(s.conflicts), s.merging && s.merging.branch], [['README.md'], 'other']);
+  assert.match(s.merging.message, /^Merge branch 'other'/);
+  // Stop the merge: asked first, then every file as before it.
+  assert.equal((await post('/api/code/git/merge-abort', { root: m })).status, 400);
+  const stop = await post('/api/code/git/merge-abort', { root: m, confirm: true });
+  assert.deepEqual([stop.status, stop.json.stopped], [200, true]);
+  s = await status(m);
+  assert.deepEqual([s.merging, s.conflicts, fs.readFileSync(path.join(m, 'README.md'), 'utf8')], [null, [], 'main side\n']);
+  const again = await post('/api/code/git/merge-abort', { root: m, confirm: true });
+  assert.deepEqual([again.status, again.json.code], [409, 'no-merge']);
+  // Kept mine whole: nothing differs from the last commit, and the merge still commits (git makes the merge commit).
+  merge();
+  fs.writeFileSync(path.join(m, 'README.md'), 'main side\n');
+  await post('/api/code/git/stage', { root: m, paths: ['README.md'] });
+  const c = await post('/api/code/git/commit', { root: m, message: (await status(m)).merging.message });
+  assert.equal(c.status, 200, JSON.stringify(c.json));
+  assert.equal(mg('rev-list', '--count', '--merges', 'HEAD').trim(), '1');
+  assert.equal((await status(m)).merging, null);
+});
+
+test('DESKREST-3: amend with nothing staged gives the last commit a new message; the log has the whole message', async () => {
+  const a = path.join(projects, 'amending');
+  fs.mkdirSync(a, { recursive: true });
+  const ag = (...x) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...x], { cwd: a, stdio: 'pipe' }).toString();
+  ag('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(a, 'a.txt'), 'a\n');
+  ag('add', '.');
+  ag('commit', '-qm', 'Add a wtih a typo\n\nThe body stays.');
+  ag('config', 'user.name', 'T');
+  ag('config', 'user.email', 't@example.invalid');
+  const before = (await get('/api/code/git/log', { root: a, n: '1' })).json.commits[0];
+  assert.equal(before.message, 'Add a wtih a typo\n\nThe body stays.');
+  const r = await post('/api/code/git/commit', { root: a, message: 'Add a with no typo\n\nThe body stays.', amend: true });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const log = (await get('/api/code/git/log', { root: a })).json.commits;
+  assert.deepEqual(log.map((c) => c.subject), ['Add a with no typo'], 'one commit, its message new');
+  assert.equal(log[0].message, 'Add a with no typo\n\nThe body stays.');
+});
+
+test('DESKREST-4: the status names the remotes, so a branch that is not published can say where it would go', async () => {
+  const p = path.join(projects, 'publishing');
+  fs.mkdirSync(p, { recursive: true });
+  const pg = (...x) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...x], { cwd: p, stdio: 'pipe' }).toString();
+  pg('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(p, 'a.txt'), 'a\n');
+  pg('add', '.');
+  pg('commit', '-qm', 'first');
+  assert.deepEqual((await status(p)).remotes, []);
+  pg('remote', 'add', 'origin', path.join(box.root, 'nowhere.git'));
+  const s = await status(p);
+  assert.deepEqual([s.remotes, s.upstream], [['origin'], null]);
 });

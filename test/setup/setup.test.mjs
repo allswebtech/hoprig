@@ -68,6 +68,16 @@ test('setup arguments', () => {
   assert.throws(() => SU.parseSetupArgs(['--password-file']), /needs a value/);
 });
 
+test('MACHINESREST-2: a main computer\'s option without --hub names the options given and the line with --hub', () => {
+  const said = (args) => SU.hubOnlyRefusal(SU.parseSetupArgs(args));
+  assert.equal(said(['--tls-internal']), '--tls-internal is for a main computer: hoprig setup --hub --ip <its address> --tls-internal');
+  assert.equal(said(['--ip', '192.168.1.5', '--tls-internal']), '--ip and --tls-internal are for a main computer: hoprig setup --hub --ip 192.168.1.5 --tls-internal');
+  assert.equal(said(['--domain', 'hub.example.com']), '--domain is for a main computer: hoprig setup --hub --domain hub.example.com');
+  assert.equal(said(['--ip', '1.1.1.1']), '--ip is for a main computer: hoprig setup --hub --ip 1.1.1.1');
+  assert.equal(said(['--hub', '--tls-internal']), null);
+  assert.equal(said([]), null);
+});
+
 test('what the official installer needs first (docs: Alpine needs bash and curl)', () => {
   const has = (...names) => ({ platform: 'linux', has: (c) => names.includes(c) });
   assert.deepEqual(SU.installerNeeds(has('bash', 'curl')), []);

@@ -46,7 +46,15 @@ const ELSEWHERE = 'Change this on that computer\'s own dashboard.';
 const remote = () => !!machine.current;
 
 /** "Let Tia act by herself?": asked before the master switch goes on, on the Operator page and in Settings alike. */
-export const confirmActs = () => confirmSheet({ title: 'Let Tia act by herself?', text: 'She then does what the rules you switch on say, within their limits, without asking you. Every act is written under Done by Tia. Tia OFF stops her at once.', ok: 'Let her act' });
+export const confirmActs = async (v) => {
+  // While Tia is off in Settings the switch would promise acts that never come: the sheet says to turn her on first.
+  if (v && v.tia === false) {
+    if (await confirmSheet({ title: 'Tia is turned off', text: offWords, ok: 'Open Settings → Tia' })) location.hash = '#/settings/tia';
+    return false;
+  }
+  return confirmSheet({ title: 'Let Tia act by herself?', text: 'She then does what the rules you switch on say, within their limits, without asking you. Every act is written under Done by Tia. Tia OFF stops her at once.', ok: 'Let her act' });
+};
+export const offWords = 'Tia is turned off in Settings → Tia. Turn her on there first: until then she does nothing by herself, whatever this switch says.';
 
 /** What a card says when a rule left the item to him; null when no rule did (or the item changed since). */
 export function hisWords(it, reflexes) {
@@ -67,7 +75,7 @@ export function hisCap(it, reflexes) {
 }
 
 /** The words of one rule's limits. */
-export const limitWords = (r) => `At most ${r.budget.perHour} acts an hour and ${r.budget.perDay} a day, ${r.budget.waitMinutes} min between two tries on the same thing; after two tries that did not help (it came back within the hour), it is yours. Left now: ${r.left.hour} this hour, ${r.left.day} today.`;
+export const limitWords = (r) => `At most ${r.budget.perHour} act${r.budget.perHour === 1 ? '' : 's'} an hour and ${r.budget.perDay} a day, ${r.budget.waitMinutes} min between two tries on the same thing; after two tries that did not help (it came back within the hour), it is yours. Left now: ${r.left.hour} this hour, ${r.left.day} today.`;
 
 function limitsForm(r, after) {
   const box = h('details.op-limits', h('summary', { 'aria-label': `Change the limits of the rule: ${r.sentence}`, dataset: { focus: `limits-${r.id}` } }, 'Change the limits'));
@@ -128,7 +136,7 @@ export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
     after('master'); // the button is gone once she is off: the focus goes to the master switch
   } }, 'Tia OFF') : null;
   const master = sw('Tia acts by herself', v.acts, async (on) => {
-    if (on && !(await confirm())) {
+    if (on && !(await confirm(v))) {
       after('master');
       return false;
     }
@@ -142,7 +150,8 @@ export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
     after('master');
   }, 'Off after an install and after an update. Only the rules below that you switch on, and small jobs on Hoprig itself, each with Undo.', 'master');
   return h('section.op-tia', { 'aria-label': 'What Tia does by herself' },
-    h('div.op-tia-head', h('h2.op-h', 'What Tia does by herself'), off),
+    // Tia OFF only while she can act: beside the sentence that she is off in Settings it would stop nothing.
+    h('div.op-tia-head', h('h2.op-h', 'What Tia does by herself'), v.tia === false ? null : off),
     h(`p.op-tia-said${v.active ? '.on' : ''}`, { id: 'op-tia-said', role: 'status' }, v.said),
     placeLinks(v.ways),
     master,
@@ -180,6 +189,11 @@ export function drawTia(box, v, after, { drawn = null, force = false, focus = nu
   return key;
 }
 
+// An item of this computer is named on its card by its title (operator.js subjectWords), not by its inner word: the
+// same words here (TIAACTS-10).
+const MACHINE_TITLES = { load: 'This computer is busy', memory: 'This computer is low on memory' };
+const lineSubject = (l) => (l.kind === 'machine' && MACHINE_TITLES[l.subject]) || l.subject;
+
 /** "Done by Tia": every act of a rule, done or refused, newest first, with Undo where it still can be. */
 export function byTiaList(lines, v, after) {
   if (!lines.length) return h('p.hint', 'Tia has done nothing by herself.');
@@ -194,7 +208,7 @@ export function byTiaList(lines, v, after) {
   return h('ul.op-timeline', lines.map((l) => h(`li${l.ok ? '' : '.op-failed'}${l.refused ? '.op-refused' : ''}`, l.undo ? { dataset: { focus: `undo-${l.undo}` } } : null,
     h('span.op-t-at', { title: l.at }, when(l.at)),
     h('span.op-t-what',
-      h('span', `${l.subject}: ${l.result}`),
+      h('span', `${lineSubject(l)}: ${l.result}`),
       l.decided ? h('span.op-t-why', `Why: ${l.decided}`) : null,
       h('span.op-t-by', l.by === 'record' ? 'about her record' : l.by === 'decide' ? (l.refused ? 'left to you' : l.ok ? 'decided by Tia' : l.cutOff ? 'her decision was cut off by a stop of the dashboard' : 'decided by Tia, and it failed') : l.refused ? `the ${l.by} rule did not act` : l.ok ? `done by the ${l.by} rule` : l.cutOff ? `the ${l.by} rule was cut off by a stop of the dashboard` : `the ${l.by} rule tried, and it failed`),
       (l.ok || l.cutOff) && l.undo && can.has(l.undo) && !remote()
@@ -223,7 +237,7 @@ export async function tiaActsSetting(box, { confirm = confirmActs } = {}) {
     }
     fill(box, sw('Tia acts by herself', v.acts, async (on) => {
       // The same question as on the Operator page before she may act.
-      if (on && !(await confirm())) return false;
+      if (on && !(await confirm(v))) return false;
       try {
         await api(`${A}/settings`, { acts: on });
       } catch (e) {

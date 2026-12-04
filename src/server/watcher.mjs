@@ -210,7 +210,7 @@ export class Watcher {
       try {
         const found = await this.deck.find(m.name);
         if (!found || !found.run) continue;
-        await this.deck.move(found.term, found.run, m.to);
+        await this.deck.move(found.term, found.run, m.to, { by: 'auto' }); // Home says Auto mode moved it (deck.mjs movedBy)
         this.auto.markLimited(m.from, { text: m.text, reason: 'screen', until: this.auto.parseResets ? this.auto.parseResets(m.text) : null });
         this.pending.set(m.name, { to: m.to, prompt: auto.prompt, since: this.now() });
         this.log(`auto-switch: moved "${m.name}" from ${m.from} to ${m.to} (limit seen on screen: ${m.text.slice(0, 80)})`);

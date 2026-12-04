@@ -28,6 +28,12 @@ export function parseAptCheck(text) {
   const m = /^(\d+);(\d+)$/m.exec(String(text || '').trim());
   return m ? { updates: Number(m[1]), security: Number(m[2]) } : null;
 }
+/** Ubuntu's own note of the updates (update-notifier writes it): "8 updates can be applied immediately." → 8, or null. */
+export function parseUpdatesAvailable(text) {
+  const m = /^(\d+) updates? can be applied immediately/m.exec(String(text || ''));
+  return m ? Number(m[1]) : null;
+}
+const UPDATES_FILE = '/var/lib/update-notifier/updates-available';
 /** `apt list --upgradable`: one "name/suite version arch [upgradable from: …]" line per package. */
 export const parseAptList = (text) => String(text || '').split('\n').filter((l) => /\[upgradable from:/.test(l)).length;
 /** `dnf check-update` / `checkupdates` / `apk version -l '<'`: one package per non-empty, non-header line. */
@@ -53,6 +59,17 @@ export async function updatesCheck(sys, { offline = false } = {}) {
   if (sys.platform === 'linux') {
     const restart = sys.exists('/var/run/reboot-required'); // a file read, always safe
     // offline skips the package-manager probe (which starts a real program), as the macOS branch skips softwareupdate.
+    // Offline (Health reads it so): the count Ubuntu keeps in a file, so Health and Setup give one answer (a file read).
+    if (offline && sys.pm === 'apt' && sys.exists(UPDATES_FILE)) {
+      let text = '';
+      try {
+        text = sys.read ? sys.read(UPDATES_FILE) : fs.readFileSync(UPDATES_FILE, 'utf8');
+      } catch {
+        /* unreadable: not checked */
+      }
+      const n = parseUpdatesAvailable(text);
+      if (n !== null) return say(n, restart, 'sudo apt update && sudo apt upgrade');
+    }
     if (!offline && sys.pm === 'apt') {
       if (sys.exists('/usr/lib/update-notifier/apt-check')) {
         const c = parseAptCheck((await sys.run(['/usr/lib/update-notifier/apt-check'])).stderr);
@@ -326,6 +343,6 @@ export async function pcStatus({ sys, offline = false, projects, fetchImpl } = {
   return [os1, ...diskChecks([sys.home, projects]), ...mem, clock, ...more.filter((c) => c.group === 'system'), ...kits, ...more.filter((c) => c.group === 'java'), ...claude, ...tools, ...proj];
 }
 
-export const GROUPS = { system: 'This computer', ...Object.fromEntries(KITS.map((k) => [`kit:${k.id}`, k.title])), java: 'Java', claude: 'Claude Code', codetools: 'Coding tools', projects: 'Projects' };
+export const GROUPS = { system: 'System', ...Object.fromEntries(KITS.map((k) => [`kit:${k.id}`, k.title])), java: 'Java', claude: 'Claude Code', codetools: 'Coding tools', projects: 'Projects' };
 export const exitCode = (checks) => (checks.some((c) => c.status === 'fail') ? 1 : 0);
 export { kitById };

@@ -1,8 +1,8 @@
 // What a fresh clone of a project gets set up, and the one place where each of it is done, said or asked:
 //   memory     Claude Code's memory folder for the project linked to the one in its repository
 //   hooks      git's hooks path set to the repository's .githooks
-//   env        .env made from .env.example (the owner fills in its values)
-//   install    the dependency install of each repository, always asked
+//   env        .env made from .env.example (the owner fills in its values), only where git ignores .env
+//   install    the dependency install of each repository, always asked (with nobody to ask: said, never run)
 //   credentials  the credential links project.json names (workspace/credlinks.mjs): made only where it is safe, the rest
 //              said (waiting for the credentials, refused, in the way)
 // A fresh clone (`hoprig get`, `workspace restore`, `project setup`) does them. A dry run only says each one. A project
@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stream } from '../setup/system.mjs';
 import { sysFacts } from './detect.mjs';
-import { prepareEnv, projectNeeds, projectsDir } from './projects.mjs';
+import { envCommitted, prepareEnv, projectNeeds, projectsDir } from './projects.mjs';
 import { runInstall } from './setup.mjs';
 import { hooksToUse, linkMemory, planMemories, useHooks } from './workspace.mjs';
 import { leaves, leavesWords } from '../workspace/inside.mjs';
@@ -103,11 +103,14 @@ export async function setupItems(root, manifest, { ui, dir, runner = stream, sys
   }
   for (const d of dirs) {
     const n = projectNeeds(d, { has: sys.has });
-    if (n.envExample) items.push({ kind: 'env', dir: d, what: `copy .env.example to .env in ${rel(d)}`, do: () => prepareEnv(d, (l) => ui.line('info', l), root, at) });
+    // A .env git would not ignore is never made: it would be a change nobody made, and one commit would save it.
+    const committed = n.envExample ? await envCommitted(d) : '';
+    if (committed) notes.push(committed);
+    else if (n.envExample) items.push({ kind: 'env', dir: d, what: `copy .env.example to .env in ${rel(d)}`, do: () => prepareEnv(d, (l) => ui.line('info', l), root, at) });
     if (n.node && !n.node.ok) notes.push(`${rel(d)} wants Node ${n.node.wants}, this computer has ${n.node.have}: run nvm install in ${d}`);
     for (const i of n.installs) {
       if (!i.ready) notes.push(`${rel(d)}: ${i.label} — ${i.why}`);
-      else items.push({ kind: 'install', dir: d, what: `run ${i.label} in ${rel(d)}`, question: `${path.basename(d)}: run ${i.label}? (installs its dependencies)`, do: () => runInstall(ui, d, i, runner, { root, at }) });
+      else items.push({ kind: 'install', dir: d, label: i.label, where: rel(d), what: `run ${i.label} in ${rel(d)}`, question: `${path.basename(d)}: run ${i.label}? (installs its dependencies)`, do: () => runInstall(ui, d, i, runner, { root, at }) });
     }
   }
   return { items, notes };
@@ -131,7 +134,9 @@ export async function finishProject(root, manifest, { ui, dir, runner = stream, 
   for (const it of items) {
     if (fresh === true || fresh.has(it.dir) || it.kind === 'credentials') {
       if (it.kind === 'install') {
-        if (await ui.confirm(it.question, true)) await it.do(); // a dry run: "would ask"
+        // Nobody to answer (the page's Get, a run without a terminal): one plain line, never a question with a flag.
+        if (!ui.interactive && !ui.yes && !ui.dryRun) ui.line('info', `${it.where}: its dependencies are not installed yet (${it.label}). The project's page offers to install them; in a terminal: ${command || `hoprig project setup ${name}`}`);
+        else if (await ui.confirm(it.question, true)) await it.do(); // a dry run: "would ask"
       } else if (ui.dryRun) ui.note(`(dry run) would ${it.what}`);
       else await it.do();
     } else if (ui.interactive && !ui.yes) {

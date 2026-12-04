@@ -285,6 +285,18 @@ test('start-body-has-no-provider-mode-model: the App and the terminal leave them
   answers['/api/chats'] = { id: 'new-chat' };
 });
 
+test('CHATREST-9: a tick on the tapped project is left out, and one line says so; the other ticks go with the start', async () => {
+  const pc = { machine: null, recommended: 'max', recommendedIn: {}, toolDefaults: {}, profiles: [{ name: 'max', tools: ['claude'] }] };
+  calls.length = 0;
+  const st = { m: null, tool: 'claude', also: ['kits', 'shop'] };
+  await S.startSession({ path: '/w/shop', name: 'shop' }, { st, pc, way: 'chat', toolName: 'Claude Code', busy() {}, failed: (e) => assert.fail(e.message), leave() {}, picking() {} });
+  assert.deepEqual(calls.filter(([m]) => m === 'POST').map(([, p, b]) => [p, b.with]), [['/api/chats', ['kits']]]);
+  assert.match(text(body), /shop is the project itself, so it is not opened beside it/, 'the tick is never dropped silently');
+  calls.length = 0;
+  await S.startSession({ path: '/w/shop', name: 'shop' }, { st: { m: null, tool: 'claude', also: ['shop'] }, pc, way: 'claude', toolName: 'Claude Code', busy() {}, failed: (e) => assert.fail(e.message), leave() {}, picking() {} });
+  assert.equal(calls.filter(([m]) => m === 'POST')[0][2].with, undefined, 'the terminal too: nothing else ticked, nothing sent');
+});
+
 test('earlier-conversation-picks-newest-first: the list after the project tap, one tap continues it', async () => {
   const keep = answers['/api/folders/sessions'];
   answers['/api/folders/sessions'] = { sessions: [{ id: 'old', at: 1000, title: 'Old one' }, { id: 'new', at: 3000, title: 'Newest one' }, { id: 'mid', at: 2000, title: 'Middle one' }] };
@@ -372,7 +384,7 @@ test('options: Read other projects too only where the map offers something, behi
 test('more-options-summary-only-when-not-default: the button says why a tap will not open the App', async () => {
   localStorage.setItem('pref:new.openAs', JSON.stringify('terminal'));
   const a = await openOn(null);
-  assert.match(text(moreBtn(a.sheet)), /^\s*Terminal\s*More options\s*$/);
+  assert.match(text(moreBtn(a.sheet)), /^\s*Opens in a terminal\s*More options\s*$/);
   a.sheet.close();
   await a.done;
   localStorage.removeItem('pref:new.openAs');
@@ -405,7 +417,7 @@ test('the remembered three: the computer, App or Terminal, and the coding tool; 
   await done;
   // The next popup: the three come back as chosen, one tap on a project starts there.
   const next = await openOn(null);
-  assert.match(text(moreBtn(next.sheet)), /Terminal · OpenCode/);
+  assert.match(text(moreBtn(next.sheet)), /Opens in a terminal · OpenCode/);
   calls.length = 0;
   next.sheet.querySelector('button.row[data-name="shop"]').fire('click');
   await settle();
@@ -425,7 +437,7 @@ test('opened from a project: the project set, Change, Start, no heading and no c
   const preset = find(sheet, (x) => x.classList.contains('ns-preset'));
   assert.match(text(preset), /shop ~\/shop Change/);
   assert.ok(find(sheet, (x) => x.attrs['data-start'] === '1'), 'a Start button');
-  assert.match(text(moreBtn(sheet)), /Terminal · OpenCode/, 'the tool its newest conversation ran in');
+  assert.match(text(moreBtn(sheet)), /Opens in a terminal · OpenCode/, 'the tool its newest conversation ran in');
   calls.length = 0;
   find(sheet, (x) => x.attrs['data-start'] === '1').fire('click');
   await settle();
@@ -602,7 +614,7 @@ test('More options built by itself: the terminal switch changes the way, the too
   find(nodes[1], (x) => x.attrs['data-choice'] === 'opencode').fire('click');
   assert.equal(st.tool, 'opencode');
   assert.deepEqual(seen, ['way', 'tool']);
-  assert.equal(O.summaryOf(st, tools2), 'Terminal · OpenCode');
+  assert.equal(O.summaryOf(st, tools2), 'Opens in a terminal · OpenCode');
 });
 
 // ---------- one start at a time ----------
@@ -723,7 +735,7 @@ test('a tool without an App on the computer is no choice for the App; the termin
     key(sheet, 'terminal').fire('change');
     await settle();
     assert.ok(choice(sheet, 'opencode'), 'ready for the terminal');
-    assert.match(text(moreBtn(sheet)), /Terminal · OpenCode/, 'and chosen, as last time');
+    assert.match(text(moreBtn(sheet)), /Opens in a terminal · OpenCode/, 'and chosen, as last time');
     calls.length = 0;
     sheet.querySelector('button.row[data-name="site"]').fire('click');
     await settle();
@@ -772,4 +784,96 @@ test('the focus keeps its control while the coding tools arrive late, and never 
   } finally {
     globalThis.fetch = real;
   }
+});
+
+// ---------- the walk of 2 Dec 2026 ----------
+test('CHATS-1: An earlier conversation has a hint, and with nothing to continue one line says a new one is started', async () => {
+  const opt = O.optionsFor({ st: { openAs: 'app', tool: 'claude', earlier: false }, tools: [], toolName: () => 'Claude Code', onchange() {} });
+  const earlier = opt.find((x) => find(x, (y) => y.attrs['data-key'] === 'earlier'));
+  assert.match(text(earlier), /Pick one of the conversations of the project you tap, to go on with it\./);
+  const keep = answers['/api/folders/sessions'];
+  answers['/api/folders/sessions'] = { sessions: [] };
+  try {
+    calls.length = 0;
+    await S.startSession({ path: '/w/app', name: 'app' }, { st: { m: null, tool: 'claude', earlier: true }, pc: pcHere, way: 'chat', toolName: 'Claude Code', busy() {}, failed: (e) => assert.fail(e.message), leave() {}, picking: () => assert.fail('no list') });
+    assert.match(text(body), /No earlier conversation in app: a new one is started\./);
+    assert.equal(calls.find(([m, p]) => m === 'POST' && p === '/api/chats')[2].sessionId, undefined);
+  } finally {
+    answers['/api/folders/sessions'] = keep;
+  }
+});
+
+test('CHATS-21: Continue (2) lists Sessions in <project>, each row with its state and time; the summary reads as a choice', async () => {
+  const keep = answers['/api/machines/sessions'];
+  const now = Date.now();
+  const two = [{ name: 'chat:a', kind: 'chat', chatId: 'a', display: 'Hello shop', cwd: '/w/shop', status: 'waiting', lastMessage: 'Hi', statusAt: now - 300_000, profile: { name: 'max', label: 'Claude Max' } },
+    { name: 'chat:b', kind: 'chat', chatId: 'b', display: 'Hello shop', cwd: '/w/shop', status: 'working', statusAt: now - 60_000, profile: { name: 'key', label: 'Key' } }];
+  answers['/api/machines/sessions'] = { machines: [{ ...keep.machines[0], sessions: two }] };
+  await pageStore.refresh();
+  try {
+    const { sheet } = await openOn(null);
+    find(sheet, (x) => x.attrs['data-open'] === 'shop').fire('click');
+    await settle();
+    const list = dialog();
+    const words = text(list);
+    assert.ok(/Sessions in shop/.test(words), `the heading: ${words}`);
+    assert.ok(!/Running here/.test(words), 'not Running here');
+    assert.ok(/Finished · 5 min ago · App · Claude Max/.test(words), `the first row: ${words}`);
+    assert.ok(/Working · 1 min ago · App · Key/.test(words), `the second row: ${words}`);
+  } finally {
+    if (dialog() && dialog().open) dialog().close();
+    await settle();
+    answers['/api/machines/sessions'] = keep;
+    await pageStore.refresh();
+    location.hash = '#/';
+  }
+  assert.equal(O.summaryOf({ openAs: 'terminal', tool: 'claude' }), 'Opens in a terminal');
+  assert.doesNotMatch(O.moreButton({ open: false, summary: 'x', onclick() {} }).children.map((c) => c.className || '').join(' '), /ns-more-sum/, 'not the blue word');
+});
+
+test('CHATS-26: Another folder says where it is from the workspace in plain type, and folds More options', async () => {
+  answers['/api/folders/browse'] = () => ({ path: '/w/p/app', short: '/w/p/app', parent: '/w/p', dirs: [] });
+  answers['/api/pcsetup/projects'] = { projectsDir: '/w/p', projectsShort: '/w/p', workspaces: [], repos: [] };
+  const { sheet, done } = await openOn(null);
+  try {
+    await opened(sheet);
+    sheet.querySelector('.ns-elsewhere').querySelector('button').fire('click');
+    await settle();
+    assert.ok(sheet.querySelector('.crumb') === null, 'no typewriter path');
+    assert.ok(/w \/ p \/ app/.test(text(sheet)), 'the place from the workspace');
+    assert.equal(moreBtn(sheet).attrs['aria-expanded'], 'false');
+    assert.ok(key(sheet, 'terminal') === undefined, 'the options are folded');
+  } finally {
+    sheet.close();
+    await done;
+    answers['/api/folders/browse'] = { path: '/w/other', short: '~/other', parent: null, dirs: [] };
+    delete answers['/api/pcsetup/projects'];
+  }
+});
+
+test('COMPUTERS-30: a greyed computer chip says why under the chips', async () => {
+  const { sheet, done } = await openOn(null);
+  try {
+    assert.ok(/Box 3 cannot be reached now\./.test(text(sheet)), 'the reason under the chips');
+  } finally {
+    sheet.close();
+    await done;
+    localStorage.removeItem('pref:new.machine');
+  }
+});
+
+test('CHATS-2: the first-run card\'s My own folder opens the folder list itself, not the projects', async () => {
+  calls.length = 0;
+  const done = P.openNewSession({ m: null, folder: true });
+  await settle();
+  const sheet = dialog();
+  try {
+    assert.ok(calls.some(([m, p]) => m === 'GET' && p === '/api/folders/browse'), 'the folders of the first root');
+    assert.ok(find(sheet, (x) => x.attrs['data-starthere'] === '1') !== undefined, 'Start here');
+  } finally {
+    sheet.close();
+    await done;
+  }
+  const fs = await import('node:fs');
+  assert.match(fs.readFileSync(new URL('../../web/firstrun.js', import.meta.url), 'utf8'), /openNewSession\(\{ folder: true \}\)/);
 });

@@ -35,7 +35,7 @@ test('the step says what its press makes, and the sheet does not offer the same 
   const sheet = document.body.querySelector('dialog');
   assert.equal(made.length, 1);
   const said = texts(sheet).join(' ');
-  assert.equal((said.match(/scan this code/g) || []).length, 1, 'the scan sentence once');
+  assert.equal((said.match(/scan this code/gi) || []).length, 1, 'the scan sentence once');
   assert.ok(![...sheet.querySelectorAll('button')].some((x) => texts(x).join('') === 'Connect a phone'), 'no button for a code already on screen');
   const b = [...sheet.querySelectorAll('button')].find((x) => texts(x).join('') === 'Make a new code');
   assert.ok(b, 'the button makes a new code');

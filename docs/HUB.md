@@ -104,13 +104,15 @@ so nothing happens on the computers.
 
 **When the fingerprint changes.** Only when Caddy's authority itself is new: Caddy reinstalled with its data
 folder lost, a new server, or the root at the end of its ten years. Then each joined computer stops connecting and
-says so ("…is no longer signed by the authority this computer pinned when it joined…"). Show the line on the main computer
-again and run it on each computer.
+says so ("…is no longer signed by the authority this computer pinned when it joined…"): its Computers page says **Stopped** with **Link again**,
+and the main computer's list says it stopped because this certificate changed. Show the line on the main computer
+again and paste it on each computer with Link again (or run it there); the main computer keeps one entry for each.
 
 **When the main computer cannot tell its fingerprint.** The main computer reads Caddy's authority from Caddy's admin API
 (`localhost:2019`, on by default, also in a container) and checks that its own address really presents a
 certificate signed by it. When that fails (the admin API turned off, another web server in front), the line comes
-without the fingerprint and says so. Read it on the main computer by hand:
+without the fingerprint and says so beside the line, with a field **Fingerprint (if needed)** that adds it to the line.
+Read it on the main computer by hand:
 
 ```sh
 hoprig machines fingerprint

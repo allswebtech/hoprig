@@ -229,9 +229,10 @@ function addSheet(done) {
 
 /**
  * The panel on the Providers list, open. `useLocal(g)` adds this computer's own gateway `g` as a provider (its steps in Add provider);
- * `changed()` draws the provider list again after a provider was added here.
+ * `changed()` draws the provider list again after a provider was added here. `ownRow`: the id of this computer's gateway that
+ * has a row of its own on the Providers list (its own page): it is not shown here a second time.
  */
-export function gatewaysPanel({ useLocal, changed }) {
+export function gatewaysPanel({ useLocal, changed, ownRow = null }) {
   const box = h('div', skeletonRows(2));
   const done = () => {
     load();
@@ -245,15 +246,20 @@ export function gatewaysPanel({ useLocal, changed }) {
       return fill(box, errorBox(e, load));
     }
     const rows = [];
+    // This computer's gateway with a row of its own on Providers (under Gateway, its own page): not shown here a second time.
+    let own = null;
     for (const c of d.computers) {
       if (c.state !== 'online' && !c.gateways.length) {
         rows.push(h('div.row.static.gw-row', h('span.row-icon', icon('cpu')),
           h('span.row-main', h('span.row-title', machinePill(c.label, { state: 'offline' })), h('span.row-sub', c.state === 'unauthorised' ? ['It does not let this dashboard in any more. ', h('a', { href: link('#/computers') }, 'Link it again on the Computers page'), '.'] : AWAY[c.state] || AWAY.offline))));
       }
-      for (const g of c.gateways) rows.push(row(c, g, { useLocal, done }));
+      for (const g of c.gateways) {
+        if (!c.machine && ownRow && g.id === ownRow) own = g.title;
+        else rows.push(row(c, g, { useLocal, done }));
+      }
     }
     fill(box,
-      rows.length ? h('div.rows', rows) : h('p.hint', 'No gateway is known on your computers.'),
+      rows.length ? h('div.rows', rows) : h('p.hint', own ? `${own} on this computer has its own row, under Gateway.` : 'No gateway is known on your computers.'),
       addSharedRow(done));
   }
   load();

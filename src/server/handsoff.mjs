@@ -52,10 +52,24 @@ export const NOT_OFFERED = 'Hands-off is not offered on this computer';
 // marker only decides whether to START the hook; a marker left behind merely wastes a start. It sits inside Hoprig's
 // state folder, which the wall protects, so a session cannot remove it to go unheld.
 const activeMark = () => path.join(stateDir(), 'handsoff-active');
+// A chat's own switch lives with the chat (chats.json, chat/feature.mjs), so a chat turned on with its project off
+// starts the hook too.
+const chatSwitches = () => {
+  try {
+    const all = JSON.parse(fs.readFileSync(path.join(stateDir(), 'chats.json'), 'utf8'));
+    return Array.isArray(all) ? all.map((c) => c && c.handsOff) : [];
+  } catch {
+    return [];
+  }
+};
 const anyOn = (cfg, version) => {
   const ho = (cfg && cfg.handsOff) || {};
-  return [...Object.values(ho.projects || {}), ...Object.values(ho.sessions || {})].some((e) => e && e.on === true && e.version === version);
+  return [...Object.values(ho.projects || {}), ...Object.values(ho.sessions || {}), ...chatSwitches()].some((e) => e && e.on === true && e.version === version);
 };
+/** Bring the hook's cheap gate in step with every switch; the chats' route calls it after a chat's own switch changed. */
+export function syncHandsOffMark(cfg, version = hoprigVersion()) {
+  syncActive(cfg, version);
+}
 function syncActive(cfg, version) {
   try {
     if (anyOn(cfg, version)) fs.writeFileSync(activeMark(), '', { mode: 0o600 });
@@ -72,8 +86,17 @@ export function handsOffFeature(ctx, { version = hoprigVersion() } = {}) {
     const full = typeof dir === 'string' && (dir === '~' || dir.startsWith('~/')) ? path.join(os.homedir(), dir.slice(1)) : dir;
     if (typeof full !== 'string' || !path.isAbsolute(full)) throw bad('write the folder\'s full path, or one that starts with ~/');
     const d = insideRoots(path.normalize(full), resolveRoots(ctx.config().server.roots));
-    if (!d) throw bad('choose a folder inside the allowed roots');
-    return d;
+    if (d) return d;
+    // Two reasons, said apart: a folder that is not there, and one outside the folders the dashboard may open (the
+    // owner sets those under Settings → Security and sign-in).
+    let there = false;
+    try {
+      there = fs.statSync(path.normalize(full)).isDirectory();
+    } catch {
+      there = false;
+    }
+    if (!there) throw bad(`There is no folder at ${path.normalize(full)}.`);
+    throw bad('This folder is outside the folders Hoprig may open (Settings → Security and sign-in). Pick a project inside them, or add its folder there.');
   };
   // The live sessions in folder `dir` that the switch answers for but whose acts it cannot hold (uncoveredName). Read
   // on every look at the project, so the page's line about them stays while they run (and goes when they end). Only

@@ -64,3 +64,16 @@ test('parts that hold a budget are said as such, apart from the $0.50 each', () 
   assert.match(tia.spentWords({ cap: 5, today: { spent: 0, held: 1, unmeasured: 0, parts: 1, partsHeld: 1 } }), /^Today: \$0 spent\. \$1\.00 is held for a part that runs now \(a part is a piece of a task that a session handed to another provider\); /);
 });
 
+
+test('TIAACTS-15: the holds are named by what they were for, as the server lists them', () => {
+  const s = tia.spentWords({ cap: 1.6, today: { spent: 0, held: 1.5, unmeasured: 3, named: "1 move of a session and 2 decisions of Tia's" } });
+  assert.equal(s, "Today: $0 spent. 1 move of a session and 2 decisions of Tia's on a provider billed by use whose cost Hoprig could not measure count $0.50 each, $1.50 in all; they stay counted until the day ends. $1.50 of your $1.60 daily limit is used. The daily limit has no room for another $0.50: raise it, or wait for tomorrow.");
+  assert.doesNotMatch(s, /starts|messages/);
+  assert.match(tia.spentWords({ cap: 5, today: { spent: 0, held: 0.5, unmeasured: 1, named: "one look of Tia's" } }), /^Today: \$0 spent\. One look of Tia's on a provider billed by use whose cost Hoprig could not measure counts \$0\.50; it stays counted until the day ends\./);
+});
+
+test('LBL-44: Settings → Tia calls a key marked as a plan a coding plan, never billed by use', () => {
+  assert.equal(tia.providerWords({ name: 'keyp', label: 'Key P', kind: 'api', paid: false, billing: 'plan' }), 'Key P · coding plan');
+  assert.equal(tia.providerWords({ name: 'keyk', label: 'Key K', kind: 'api', paid: true }), 'Key K · billed by use');
+  assert.equal(tia.providerWords({ name: 'plana', label: 'Plan A', kind: 'subscription', paid: false }), 'Plan A');
+});

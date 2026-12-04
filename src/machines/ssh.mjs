@@ -5,7 +5,9 @@
 // A trap on many machines: node (and with it hoprig) is on PATH only in a login + interactive shell, for
 // example when nvm is loaded from ~/.bashrc, which returns early for non-interactive shells. So every remote
 // hoprig command is tried plainly first, then through the user's own shell as `$SHELL -lic '...'`.
-import { INSTALL_SCRIPT_URL } from '../paths.mjs';
+import { INSTALL_SCRIPT_URL, hostName } from '../paths.mjs';
+import { loadConfig } from '../config.mjs';
+import { label as cleanLabel } from './names.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
@@ -202,6 +204,9 @@ export async function revokeOverSsh(target, tokenId, opts = {}) {
 /** Bring the hub mark of this dashboard's token up to date there: the token goes on the remote input, never on a command line. */
 export const markHubOverSsh = (target, token, opts = {}) => runHoprig(target, ['tokens', 'mark-main'], { timeoutMs: 20_000, ...opts, stdin: `${token}\n` });
 
+/** The two lines bash prints when it is started with -i but without a terminal (the installer's login shell). */
+export const JOB_CONTROL_RE = /^(?:-?[a-z]*sh: )?(?:cannot set terminal process group \(-?\d+\): Inappropriate ioctl for device|no job control in this shell)\s*$/;
+
 /** https URL without characters a shell would act on inside double quotes. */
 const SAFE_URL_RE = /^https:\/\/[A-Za-z0-9._~:/?#%+=&@-]+$/;
 
@@ -224,7 +229,38 @@ export const installHint = (src) =>
  * Run the installer there, through the user's login shell so it sees their usual PATH (an nvm Node included).
  * `--yes` because there is no terminal to answer questions in. Output lines go to onLine as they come.
  */
-export function installOverSsh(target, src, { onLine, timeoutMs = 20 * 60_000, stayRoot = false, workUser = false, ...opts } = {}) {
+/**
+ * A name for HOPRIG_FROM_MAIN as it may go into the login line: single-quoted inside its double quotes, so letters,
+ * digits, spaces and . _ @ ( ) , + - only (no quote, $, backquote, backslash or !), at most 64. Else null.
+ */
+export function plainMainName(v) {
+  const s = typeof v === 'string' ? v.trim() : '';
+  return /^[\p{L}\p{N} ._@(),+-]{1,64}$/u.test(s) ? s : null;
+}
+
+/** This computer's name as the Computers list shows it (server.machineLabel, else its host name), when plain. */
+export function mainName() {
+  let l = null;
+  try {
+    l = cleanLabel(loadConfig().server.machineLabel);
+  } catch {
+    /* unreadable config: the host name */
+  }
+  return plainMainName(l) || plainMainName(hostName().split('.')[0]);
+}
+
+/**
+ * The installer's line inside the login shell. `name`: this main computer, handed to the set-up there in
+ * HOPRIG_FROM_MAIN so its closing words say this computer shows it now (src/setup/setup.mjs fromMainName); a variable,
+ * not an option, so a set-up of before ignores it. Left out when it is not a plain name.
+ */
+export function installLine(src, flags, name) {
+  const n = plainMainName(name);
+  const sh = `${n ? `HOPRIG_FROM_MAIN='${n}' ` : ''}sh -s -- ${flags}`;
+  return src.kind === 'url' ? `curl -fsSL --proto =https ${src.value} | ${sh}` : sh;
+}
+
+export function installOverSsh(target, src, { onLine, timeoutMs = 20 * 60_000, stayRoot = false, workUser = false, fromMain, ...opts } = {}) {
   // --stay-root: the owner typed the sentence that keeps Hoprig on root there. `workUser`: he confirmed that a root
   // login makes the work user there (install.sh's --yes as root). Otherwise --no-work-user: as root nothing is made.
   // workUser may name the user and say no administrator rights ({ name, noAdmin }); the name is checked here, it goes
@@ -233,8 +269,11 @@ export function installOverSsh(target, src, { onLine, timeoutMs = 20 * 60_000, s
   if (w.name !== undefined && !/^[a-z_][a-z0-9_-]{0,31}$/.test(String(w.name))) throw new Error(`"${w.name}" is not a user name`);
   const more = `${w.name ? ` --user ${w.name}` : ''}${w.noAdmin === true ? ' --no-admin' : ''}`;
   const flags = stayRoot ? '--yes --stay-root' : workUser ? `--yes${more}` : '--yes --no-work-user';
-  const inner = src.kind === 'url' ? `curl -fsSL --proto =https ${src.value} | sh -s -- ${flags}` : `sh -s -- ${flags}`;
-  return runSsh(commandArgs(target, `$SHELL -lic "${inner}"`, opts.sshExtra), { ...opts, onLine, timeoutMs, input: src.kind === 'file' ? src.value : undefined });
+  // fromMain: this computer's name unless the caller names another (null: none).
+  const inner = installLine(src, flags, fromMain === undefined ? mainName() : fromMain);
+  // bash started as a login shell without a terminal says so in two lines that mean nothing to a person: left out.
+  const said = onLine ? (l) => !JOB_CONTROL_RE.test(l) && onLine(l) : undefined;
+  return runSsh(commandArgs(target, `$SHELL -lic "${inner}"`, opts.sshExtra), { ...opts, onLine: said, timeoutMs, input: src.kind === 'file' ? src.value : undefined });
 }
 
 /**

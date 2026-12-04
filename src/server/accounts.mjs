@@ -24,7 +24,8 @@
 //   GET  /api/accounts                         accounts with kind, state, usage, model, Auto membership (viaGateway:
 //                                              { id, title } of the gateway its PRERUN starts, or null; gatewayGone:
 //                                              { id, notLoaded? } when that gateway is not there any more, with why
-//                                              config.json's definition of it was not loaded, if it has one); defaults; the
+//                                              config.json's definition of it was not loaded, if it has one; gatewayNeeds:
+//                                              'install' | 'account' when the gateway Hoprig sets up cannot answer it); defaults; the
 //                                              gateways on this computer: [{ id, title, words, page, installable,
 //                                              installed, version, running, url, defaults: { name, label, baseUrl } }]
 //   POST /api/accounts/probe                   { baseUrl, key } or { account }: models + which header works → { probe,
@@ -49,8 +50,12 @@
 //   POST /api/accounts/subscription/start      { mode?: "add", name?, label? } a new provider, or
 //                                              { mode: "signin", name } sign in again for an existing provider that
 //                                              signs in (not an API key): → { state: "link", url, name, label, mode }
-//   POST /api/accounts/subscription/code       { code } → { state: "done", name, label, mode } or an error
-//   POST /api/accounts/subscription/cancel
+//   POST /api/accounts/subscription/code       { code, id? } → { state: "done", name, label, mode } or an error: a
+//                                              code that is not whole leaves the same sign-in waiting (400); one
+//                                              for a sign-in that ended is 409 with code "signin-ended" and `boot`
+//   POST /api/accounts/subscription/cancel     { id? } that sign-in only, else whichever is open
+// Every answer about the sign-in carries `boot` (this run of the dashboard) and, while one is open, its `id`: a page
+// tells a restart (the sign-in is held in memory only) from a sign-in that ended or was cancelled elsewhere.
 // "signin" keeps the provider's name, label, place in Auto mode's order and settings, and replaces its sign-in only
 // when the new one succeeded: until then, and after a cancelled or failed attempt, its file is untouched.
 // Probe and test calls are rate limited (they reach out to the internet with a key).
@@ -69,11 +74,16 @@ import { billedLogin, clearRefused, newSignIn } from '../routerstate.mjs';
 import { createLimitReader } from '../providers/readlimits.mjs';
 import { lastBackup, ownEndpoint, ownEndpointWords, ownGatewaySecret, removeOwnEndpoint, restoreBackup } from '../codetools/ownsettings.mjs';
 import { hasSetUp } from '../gateway/trouteai.mjs';
+import { callGateway } from '../gateway/trouteaimanage.mjs';
+import { dataFolder } from '../gateway/trouteaibase.mjs';
 import { firstCheck } from '../providers/check.mjs';
 import { billingFor, getPreset, pickModels, publicPresets } from '../providers/presets.mjs';
-import { deleteProfile, knownShapes, listProfiles, metaOf, ownFolder, readProfile, servesTools, validName, writeProfile } from '../profiles.mjs';
+import { noteGatewayNeeds } from '../defaultprovider.mjs';
+import { deleteProfile, knownShapes, listProfiles, metaOf, ownFolder, readOwnProfile, readProfile, servesTools, validName, writeProfile } from '../profiles.mjs';
 import { isKept, relayable, sharing } from '../hubprov/list.mjs';
 import { loadMachines } from '../machines/store.mjs';
+import { stateDir } from '../paths.mjs';
+import { replaceFile } from '../replacefile.mjs';
 
 export const ANTHROPIC_URL = 'https://api.anthropic.com';
 export const OPENAI_URL = 'https://api.openai.com';
@@ -82,12 +92,34 @@ export { explain, listModels, passing, probeShapes, scrub, shapesAfterTest, test
 
 const KEYED = ['api', 'openai']; // the kinds with an endpoint and a key
 const PROBE_TTL_MS = 15 * 60_000;
+const UNDO_MS = 60_000; // a removed provider can be put back this long (the page's Undo shows for 12 seconds)
 const FLOW_TTL_MS = 10 * 60_000;
 const LINK_WAIT_MS = 45_000;
 const TOKEN_WAIT_MS = 60_000;
 const KEY_RE = /^[\x21-\x7e]{8,500}$/; // printable ASCII, no spaces
 const TOKEN_RE = /sk-ant-oat\d+-[A-Za-z0-9_-]{20,}/;
 const SIGNIN_HOSTS = /(^|\.)(claude\.com|claude\.ai|anthropic\.com)$/;
+// The code the sign-in page shows: two parts with a # between them (the route refuses anything else at once).
+const CODE_RE = /^[A-Za-z0-9_\-.~]{4,400}#[A-Za-z0-9_\-.~]{4,400}$/;
+// Claude Code finds the code not whole and waits for it again (2.1.333: "That doesn't look like the full code";
+// older versions: "Invalid code").
+const PARTIAL_RE = /Invalid code|look like the full code/i;
+// Claude Code ended the sign-in with an error and offers only a new one (2.1.333: "OAuth error: ... Press Enter to
+// retry"; older versions: "Login failed").
+const ENDED_RE = /OAuth error|Press Enter to retry|Login failed/i;
+const OFFLINE_RE = /get an answer from the sign-in service|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|proxy/i;
+
+/** What the sign-in says to a person, the same on every page that shows it (web/subsignin.js). */
+export const SIGNIN_WORDS = Object.freeze({
+  partial: 'That is not the whole code. Copy all of it from the sign-in page (it has a # in the middle) and paste it again.',
+  refused: 'Claude did not accept the code. Get a new link and sign in again.',
+  offline: 'This computer could not reach the sign-in service of Claude. Check its internet connection or proxy, then get a new link.',
+  silent: 'Claude gave no answer to the code within a minute. Get a new link and try again.',
+  open: 'A sign-in started earlier is still in progress, in another tab or on a page closed before it ended.',
+  ended: 'This sign-in has ended. Get a new link.',
+  cancelled: 'This sign-in was cancelled in another tab. Get a new link.',
+  late: 'The sign-in was open for 10 minutes and has ended. Get a new link.',
+});
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -145,6 +177,15 @@ export function freeName(base, { bare = true, from = 2 } = {}) {
   return `${base}-${Date.now().toString(36)}`;
 }
 
+/**
+ * The name to show of a provider made under a free short name (freeName): "Claude API 2" beside claude-api2, so two
+ * rows of Providers never read alike; the first keeps the plain name.
+ */
+export function numberedLabel(label, base, name) {
+  const n = typeof name === 'string' && name.startsWith(base) ? name.slice(base.length) : '';
+  return /^\d+$/.test(n) ? `${label} ${n}` : label;
+}
+
 /** Plain text of terminal output: cursor jumps become spaces, other escape codes go. */
 export function plainText(s) {
   return String(s)
@@ -193,8 +234,9 @@ export const findToken = (raw) => {
 /** An error line Claude Code shows after a bad code. */
 export function findSigninError(raw) {
   const t = plainText(raw);
-  const m = /(Invalid code[^\n]*|OAuth error[^\n]*|[^\n]*(?:failed|error)[^\n]*)/i.exec(t);
-  return m ? scrub(m[1].trim()) : null;
+  // Claude Code's own words first: a line may start with its spinner ("✽ Finishing sign-i … ✘ OAuth error: …").
+  const m = /(?:OAuth error|Invalid code|That doesn't look like the full code)[^\n]*/i.exec(t) || /[^\n]*(?:failed|error)[^\n]*/i.exec(t);
+  return m ? scrub(m[0].replace(/\s*Press Enter to retry\.?\s*$/i, '').trim()) : null;
 }
 
 /** The environment for `claude setup-token`: no secret (../secretenv.mjs), no provider, no browser to open on the PC. */
@@ -208,6 +250,7 @@ export function signinEnv(base = process.env) {
 class SigninFlow {
   constructor({ bin, name, label, mode = 'add', spawn = ptySpawn, times = {} }) {
     Object.assign(this, { name, label, mode });
+    this.id = crypto.randomBytes(6).toString('hex'); // a page that shows this sign-in tells it from a later one
     this.times = { link: LINK_WAIT_MS, token: TOKEN_WAIT_MS, ttl: FLOW_TTL_MS, ...times };
     this.state = 'starting';
     this.out = '';
@@ -227,7 +270,7 @@ class SigninFlow {
       this.exited = true;
       this.#wake();
     });
-    this.timer = setTimeout(() => this.close('The sign-in took longer than 10 minutes and was stopped. Start again.'), this.times.ttl);
+    this.timer = setTimeout(() => this.close(SIGNIN_WORDS.late), this.times.ttl);
     this.timer.unref?.();
   }
 
@@ -251,6 +294,7 @@ class SigninFlow {
 
   async link() {
     const url = await this.waitFor(() => findSigninUrl(this.out), this.times.link);
+    if (this.cancelled) throw this.cancelledError();
     if (!url) {
       const why = this.exited ? findSigninError(this.out) || 'Claude Code stopped before showing a sign-in link' : 'Claude Code showed no sign-in link';
       this.close(why);
@@ -261,19 +305,45 @@ class SigninFlow {
     return url;
   }
 
+  /**
+   * Types the code. Resolves with the token. A code Claude Code finds not whole leaves the sign-in waiting for the
+   * code again (state "link"); any other end closes it, said in SIGNIN_WORDS, with Claude Code's own line as `said`.
+   */
   async code(code) {
-    if (this.state !== 'link') throw fail(409, 'There is no sign-in waiting for a code. Start again.');
+    if (this.state !== 'link') throw fail(409, SIGNIN_WORDS.ended);
     this.state = 'checking';
     const mark = this.out.length;
     this.term.write(code);
     await new Promise((r) => setTimeout(r, 300));
     this.term.write('\r');
     const after = () => this.out.slice(mark);
-    const token = await this.waitFor(() => findToken(after()) || (/Invalid code/i.test(plainText(after())) ? 'bad' : null), this.times.token);
-    if (token && token !== 'bad') return token;
-    const why = (token === 'bad' && 'The code was not accepted. Copy the whole code (it contains a #) and try again with a new link.') || findSigninError(after()) || 'No token came back within a minute.';
+    const seen = () => {
+      const t = plainText(after());
+      return (PARTIAL_RE.test(t) && 'partial') || (ENDED_RE.test(t) && 'ended') || null;
+    };
+    const got = await this.waitFor(() => findToken(after()) || seen(), this.times.token);
+    if (this.cancelled) throw this.cancelledError();
+    if (got && got !== 'partial' && got !== 'ended') return got;
+    const said = findSigninError(after());
+    if (got === 'partial' && !this.exited && this.state === 'checking') {
+      this.state = 'link';
+      throw Object.assign(fail(400, SIGNIN_WORDS.partial), { details: { said } });
+    }
+    const why = !got ? SIGNIN_WORDS.silent : said && OFFLINE_RE.test(said) ? SIGNIN_WORDS.offline : SIGNIN_WORDS.refused;
     this.close(why);
-    throw fail(400, why);
+    throw Object.assign(fail(got ? 400 : 504, why), { details: { said } });
+  }
+
+  /** Ended by Cancel (another tab, or Cancel that sign-in and start again): every wait of it ends with this cause. */
+  cancel() {
+    if (this.state === 'closed') return false;
+    this.cancelled = true;
+    this.close(SIGNIN_WORDS.cancelled);
+    return true;
+  }
+
+  cancelledError() {
+    return Object.assign(fail(409, SIGNIN_WORDS.cancelled), { details: { code: 'signin-cancelled' } });
   }
 
   close(error = null) {
@@ -311,8 +381,13 @@ export function accountsFeature(ctx, opts = {}) {
   const offered = (ids) => ids.filter((id) => tool(id));
   const limits = createLimitReader({ now, ...(opts.readLimits || {}) });
   const probes = new Map(); // id → { baseUrl, key, auth, models, at, account }
+  const removed = new Map(); // undo id → { profile, place, at }: Remove's Undo (put-back), in memory only
   let flow = null;
   let lastFlowError = null;
+  let lastCancelled = null; // { id, error } of the last sign-in Cancel ended: a tab that still shows it says so
+  // This run of the dashboard: a page that showed a sign-in tells a restart (the sign-in is held in memory only) from
+  // a sign-in cancelled elsewhere.
+  const boot = crypto.randomBytes(6).toString('hex');
 
   // Probes and tests reach out with a key: at most 30 per 10 minutes per address.
   const hits = new Map();
@@ -363,6 +438,8 @@ export function accountsFeature(ctx, opts = {}) {
   const hostOf = (preset) => new URL(preset.keyPage).hostname.replace(/^www\./, '');
   const refusedWords = (preset) => `${preset.label} refused the key. Check it at ${hostOf(preset)} and paste it again.`;
   const silentWords = (preset) => `${preset.label} does not answer from here.`;
+  // Key or address: an address that does not answer now is said plainly, and can still be saved (Save anyway).
+  const deadWords = (baseUrl, then) => `${new URL(baseUrl).host} does not answer from this computer. Check the address, or ${then}.`;
   /** The row a page named, only one that has an address of its own (OpenAI goes through the gateway). */
   function presetOf(id) {
     const preset = typeof id === 'string' ? getPreset(id) : null;
@@ -424,9 +501,54 @@ export function accountsFeature(ctx, opts = {}) {
   }
 
   function signinState() {
-    if (flow && flow.state !== 'closed') return { state: flow.state, url: flow.url, name: flow.name, label: flow.label, mode: flow.mode };
+    const more = lastCancelled ? { cancelled: lastCancelled } : {};
+    if (flow && flow.state !== 'closed') return { state: flow.state, url: flow.url, name: flow.name, label: flow.label, mode: flow.mode, id: flow.id, boot, ...more };
     const error = (flow && flow.error) || lastFlowError;
-    return error ? { state: 'error', error } : { state: 'none' };
+    return error ? { state: 'error', error, boot, ...more } : { state: 'none', boot, ...more };
+  }
+
+  // Whether the gateway Hoprig sets up can answer the providers that go through it: 'install' (its copy was removed),
+  // 'account' (it holds no account that is turned on), else null. A stopped gateway is not asked (the first session on
+  // such a provider starts it): what was read while it ran still holds. An answer that does not come says nothing.
+  // The list waits at most QUICK_MS for the answer: a gateway that hangs answers the next list (one question at a time).
+  const accountsOn = opts.gatewayAccounts || (async (g) => (await callGateway('GET', '/api/providers', { port: Number(g.gateway.port()), folder: dataFolder(), deps: { timeoutMs: 3000 } })).accounts.filter((a) => a.on).length);
+  const QUICK_MS = 300;
+  // gateway id → accounts turned on, as last read while it ran. Kept in <state>/gateway-accounts.json too (CHK-P4), so a
+  // restarted dashboard says the same of a gateway that is stopped: { [id]: { on, at } }, nothing else of the gateway.
+  const knownFile = () => path.join(stateDir(), 'gateway-accounts.json');
+  const knownOn = new Map((() => {
+    try {
+      const j = JSON.parse(fs.readFileSync(knownFile(), 'utf8'));
+      return Object.entries(j && typeof j === 'object' && !Array.isArray(j) ? j : {}).filter(([, v]) => v && Number.isInteger(v.on) && v.on >= 0).map(([id, v]) => [id, v.on]);
+    } catch {
+      return [];
+    }
+  })());
+  const keepKnown = () => {
+    try {
+      fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+      const tmp = `${knownFile()}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries([...knownOn].map(([id, n]) => [id, { on: n, at: now() }]))) + '\n', { mode: 0o600 });
+      replaceFile(tmp, knownFile());
+    } catch {
+      /* only what the row says after a restart */
+    }
+  };
+  const asking = new Map(); // gateway id → the question under way
+  async function needsOf(g) {
+    const s = await Promise.resolve(g.status({ version: false })).catch(() => null);
+    if (!s) return null;
+    if (!s.installed) return 'install';
+    if (s.running) {
+      if (!asking.has(g.id)) {
+        const q = Promise.resolve().then(() => accountsOn(g)).then((n) => { if (knownOn.get(g.id) !== n) { knownOn.set(g.id, n); keepKnown(); } }, () => { if (knownOn.delete(g.id)) keepKnown(); }).finally(() => asking.delete(g.id));
+        asking.set(g.id, q);
+      }
+      let t;
+      await Promise.race([asking.get(g.id), new Promise((r) => { t = setTimeout(r, QUICK_MS); })]);
+      clearTimeout(t);
+    }
+    return knownOn.get(g.id) === 0 ? 'account' : null;
   }
 
   async function list() {
@@ -437,6 +559,10 @@ export function accountsFeature(ctx, opts = {}) {
     const gws = gateways();
     // A Codex sign-in: whether Codex is signed in on this computer (null: Codex is not installed or does not say).
     const all = listProfiles();
+    const needs = new Map();
+    for (const g of gws.filter((x) => hasSetUp(x) && all.some((p) => gatewayOfPrerun(p.prerun, gws) === x))) needs.set(g.id, await needsOf(g));
+    // The default provider of a new session passes over one its gateway cannot answer (src/defaultprovider.mjs).
+    noteGatewayNeeds(Object.fromEntries(all.map((p) => [p.name, needs.get(gatewayOfPrerun(p.prerun, gws)?.id) || null])));
     // Whether this computer has linked computers of the owner's own to share with (src/hubprov): the page shows its one switch then.
     const sharesWith = loadMachines().some((m) => m.own !== false);
     const codexIn = codexOffered() && all.some((p) => p.kind === 'chatgpt') ? await (opts.codexSignedIn || codexSignedIn)().catch(() => null) : null;
@@ -454,6 +580,7 @@ export function accountsFeature(ctx, opts = {}) {
         name: p.name, label: p.label, kind: p.kind, paid: p.paid === true || billedLogin(p), billing: p.billing || '', host, model: KEYED.includes(p.kind) ? k.model : '', smallModel: p.kind === 'api' ? k.smallModel : '',
         tools, api: p.api || [], ...(tools.length ? {} : { unusable: true }), ...(ownFolder(p) ? { ownFolder: true } : {}),
         viaGateway: ((g) => (g ? { id: g.id, title: g.title } : null))(gatewayOfPrerun(p.prerun, gws)),
+        ...((n) => (n ? { gatewayNeeds: n } : {}))(needs.get(gatewayOfPrerun(p.prerun, gws)?.id)),
         ...oldVia(gws, gatewayOfPrerun(p.prerun, gws)),
         // Its PRERUN starts a gateway that is not there any more: every session on it would end at the start.
         // notLoaded: config.json still holds it, but it was not loaded, and why (Settings → Add-ons says the same).
@@ -480,7 +607,7 @@ export function accountsFeature(ctx, opts = {}) {
           const p = g.profile();
           return {
             id: g.id, title: g.title, words: g.words, page: g.page ? g.page() : null, installable: g.installable !== false, setup: hasSetUp(g),
-            ...(await g.status()), defaults: { name: freeName(p.name), label: p.label, baseUrl: p.env.ANTHROPIC_BASE_URL },
+            ...(await g.status()), defaults: { name: freeName(p.name), label: numberedLabel(p.label, p.name, freeName(p.name)), baseUrl: p.env.ANTHROPIC_BASE_URL },
           };
         } catch {
           return null;
@@ -504,11 +631,11 @@ export function accountsFeature(ctx, opts = {}) {
         // turns on with it.
         payPerUse: auto.getAutoSwitch().payPerUse === true,
         defaults: {
-          subscription: { name: freeName('sub', { bare: false }), label: '' },
-          api: { name: freeName('claude-api'), label: 'Claude API', baseUrl: ANTHROPIC_URL },
+          subscription: { name: freeName('sub'), label: '' },
+          api: { name: freeName('claude-api'), label: numberedLabel('Claude API', 'claude-api', freeName('claude-api')), baseUrl: ANTHROPIC_URL },
           ...oldDefaults,
-          openai: { name: freeName('openai'), label: 'OpenAI API', baseUrl: OPENAI_URL },
-          ...(codexOffered() ? { codex: { name: freeName('chatgpt'), label: 'Codex sign-in' } } : {}),
+          openai: { name: freeName('openai'), label: numberedLabel('OpenAI API', 'openai', freeName('openai')), baseUrl: OPENAI_URL },
+          ...(codexOffered() ? { codex: { name: freeName('chatgpt'), label: numberedLabel('Codex sign-in', 'chatgpt', freeName('chatgpt')) } } : {}),
         },
         ...old,
         gateways: gws,
@@ -596,13 +723,15 @@ export function accountsFeature(ctx, opts = {}) {
       } catch (e) {
         if (preset && e.status === 400) throw fail(400, refusedWords(preset));
         if (preset && e.status === 502) throw fail(502, silentWords(preset));
-        throw e;
+        if (preset || account || e.status !== 502) throw e;
+        r = { auth: null, models: null, unreachable: deadWords(baseUrl, 'type the model and save it anyway') };
       }
       const id = crypto.randomBytes(12).toString('base64url');
       for (const [k, v] of probes) if (now() - v.at > PROBE_TTL_MS) probes.delete(k);
       probes.set(id, { baseUrl, key, auth: r.auth || (preset ? preset.auth : null), at: now(), account, openai, preset: preset ? preset.id : null });
       return {
         probe: id, auth: r.auth === 'bearer' ? 'Authorization: Bearer' : r.auth === 'x' ? 'x-api-key' : null, models: r.models, note: r.note, baseUrl,
+        ...(r.unreachable ? { unreachable: r.unreachable } : {}),
         ...(preset ? { pick: pickModels(preset, r.models) } : {}),
       };
     }],
@@ -624,6 +753,7 @@ export function accountsFeature(ctx, opts = {}) {
         if (/^The key was refused/.test(r.error)) return { ok: false, error: refusedWords(row) };
         if (/^Cannot reach/.test(r.error)) return { ok: false, error: silentWords(row) };
       }
+      if (!r.ok && /^Cannot reach/.test(r.error)) return { ok: false, error: deadWords(p.baseUrl, 'save it anyway') };
       return r.ok ? { ok: true } : { ok: false, error: r.error };
     }],
     ['POST', /^\/api\/accounts\/save$/, async (req) => {
@@ -633,7 +763,7 @@ export function accountsFeature(ctx, opts = {}) {
       const model = cleanModel(b.model, { optional: true });
       if (p.openai) {
         const name = cleanNewName(b.name, freeName('openai'));
-        const label = cleanLabel(b.label, 'OpenAI API');
+        const label = cleanLabel(b.label, numberedLabel('OpenAI API', 'openai', name));
         const env = { OPENAI_API_KEY: p.key, ...(p.baseUrl !== OPENAI_URL ? { OPENAI_BASE_URL: p.baseUrl } : {}) };
         writeProfile(name, { label, models: model ? `*=${model}` : '', api: p.shapes || [], env });
         probes.delete(b.probe);
@@ -644,7 +774,7 @@ export function accountsFeature(ctx, opts = {}) {
         const row = presetOf(p.preset);
         const billing = billingFor(row, b.billing);
         const name = cleanNewName(b.name, freeName(row.id));
-        const label = cleanLabel(b.label, row.label);
+        const label = cleanLabel(b.label, numberedLabel(row.label, row.id, name));
         const smallModel = cleanModel(b.smallModel, { optional: true });
         const made = writeProfile(name, { label, billing, models: model ? `*=${model}` : '', env: envFor({ ...p, auth: p.auth || row.auth, model, smallModel }) });
         probes.delete(b.probe);
@@ -658,7 +788,7 @@ export function accountsFeature(ctx, opts = {}) {
       const gw = gatewayOf(b.via);
       const prof = gw ? gw.profile() : null;
       const name = cleanNewName(b.name, prof ? freeName(prof.name) : freeName('claude-api'));
-      const label = cleanLabel(b.label, prof ? prof.label : 'Claude API');
+      const label = cleanLabel(b.label, prof ? numberedLabel(prof.label, prof.name, name) : numberedLabel('Claude API', 'claude-api', name));
       const smallModel = cleanModel(b.smallModel, { optional: true });
       const prerun = prof ? prof.prerun : '';
       const made = writeProfile(name, { label, prerun, models: model ? `*=${model}` : '', env: envFor({ ...p, auth: p.auth || 'x', model, smallModel }) });
@@ -693,6 +823,14 @@ export function accountsFeature(ctx, opts = {}) {
       limit(req);
       const k = stored(prof);
       if (!k.key) throw fail(400, 'This provider has no key stored');
+      // LBL-51: a gateway on this computer that is stopped is started first, as the provider's first session does (its
+      // PRERUN); a start that fails is said as that, not as an address that does not answer.
+      const g = gatewayOfPrerun(prof.prerun, gateways());
+      const gs = g && typeof g.start === 'function' ? await Promise.resolve(g.status({ version: false })).catch(() => null) : null;
+      if (gs && gs.installed && !gs.running) {
+        const st = await Promise.resolve(g.start()).catch((e) => ({ ok: false, error: e.message }));
+        if (!st || !st.ok) return { ok: false, shapes: [], unsure: [], tools: offered(servesTools(prof)), error: `${g.title} is stopped and did not start${st && st.error ? ` (${scrub(String(st.error)).replace(/\.$/, '')})` : ''}. Start it on Providers → ${g.title}, then Test again.` };
+      }
       let model = k.model;
       if (!model) {
         const l = await listModels(fetchImpl, k.baseUrl, k.key, k.auth || 'bearer');
@@ -712,7 +850,7 @@ export function accountsFeature(ctx, opts = {}) {
       if (!codexOffered()) throw fail(404, 'Codex is not part of this version of Hoprig.');
       const b = await ctx.readJson(req);
       const name = cleanNewName(b.name, freeName('chatgpt'));
-      const label = cleanLabel(b.label, 'Codex sign-in');
+      const label = cleanLabel(b.label, numberedLabel('Codex sign-in', 'chatgpt', name));
       writeProfile(name, { label, signin: 'codex' });
       return { ok: true, name };
     }],
@@ -730,16 +868,47 @@ export function accountsFeature(ctx, opts = {}) {
     ['POST', /^\/api\/accounts\/([^/]+)\/delete$/, async (req, m) => {
       const prof = accountOr404(m);
       await ctx.readJson(req);
-      if (opts.removing) await opts.removing(prof); // another computer's gateway: its key there is given up
+      // Another computer's gateway: its key there is given up, so that provider cannot be put back as it was.
+      const gaveUp = opts.removing ? (await opts.removing(prof)) === true : false;
+      const own = readOwnProfile(prof.name);
+      let place = -1;
       deleteProfile(prof.name);
       try {
         const a = auto.getAutoSwitch();
-        if ((a.order || []).includes(prof.name)) auto.setAutoSwitch({ order: a.order.filter((n) => n !== prof.name) });
+        place = (a.order || []).indexOf(prof.name);
+        if (place >= 0) auto.setAutoSwitch({ order: a.order.filter((n) => n !== prof.name) });
         auto.clearLimited(prof.name);
       } catch {
         /* nothing recorded */
       }
-      return { ok: true };
+      if (!own || gaveUp) return { ok: true };
+      for (const [k, v] of removed) if (now() - v.at > UNDO_MS) removed.delete(k);
+      const undo = crypto.randomBytes(12).toString('base64url');
+      removed.set(undo, { profile: own, place, at: now() });
+      return { ok: true, undo };
+    }],
+    // Remove's Undo: the provider comes back as it was (its file, its name, its place in Auto mode's order), once.
+    ['POST', /^\/api\/accounts\/([^/]+)\/put-back$/, async (req, m) => {
+      const b = await ctx.readJson(req);
+      const name = decodeURIComponent(m[1]);
+      const u = typeof b.undo === 'string' ? removed.get(b.undo) : null;
+      if (!u || u.profile.name !== name || now() - u.at > UNDO_MS) throw fail(404, 'This provider can no longer be put back: add it again');
+      removed.delete(b.undo);
+      if (readProfile(name)) throw fail(409, `There is already a provider called "${name}"`);
+      const p = u.profile;
+      writeProfile(name, { ...metaOf(p), env: p.env });
+      try {
+        const a = auto.getAutoSwitch();
+        // A provider billed by use goes back into the order only while pay-per-use is on: putting it back never turns that on.
+        if (u.place >= 0 && !(a.order || []).includes(name) && (a.payPerUse === true || !(p.paid === true || billedLogin(p)))) {
+          const order = [...(a.order || [])];
+          order.splice(Math.min(u.place, order.length), 0, name);
+          auto.setAutoSwitch({ order });
+        }
+      } catch {
+        /* the provider is back; its place is not */
+      }
+      return { ok: true, name, label: p.label };
     }],
     // Sign out of a provider that has its own key: this computer forgets the key (the key is not cancelled at Claude).
     ['POST', /^\/api\/accounts\/([^/]+)\/signout$/, async (req, m) => {
@@ -766,7 +935,7 @@ export function accountsFeature(ctx, opts = {}) {
       const b = await ctx.readJson(req);
       const mode = b.mode === undefined || b.mode === null || b.mode === '' ? 'add' : b.mode;
       if (mode !== 'add' && mode !== 'signin') throw fail(400, 'mode must be "add" (a new provider) or "signin" (sign in again for an existing one)');
-      if (flow && flow.state !== 'closed') throw fail(409, 'A sign-in is already in progress. Finish or cancel it first.');
+      if (flow && flow.state !== 'closed') throw Object.assign(fail(409, SIGNIN_WORDS.open), { details: { code: 'signin-open' } });
       let name;
       let label;
       if (mode === 'signin') {
@@ -775,7 +944,7 @@ export function accountsFeature(ctx, opts = {}) {
         const prof = signinProvider(b.name);
         ({ name, label } = prof);
       } else {
-        name = cleanNewName(b.name, freeName('sub', { bare: false }));
+        name = cleanNewName(b.name, freeName('sub'));
         const n = /(\d+)$/.exec(name);
         label = cleanLabel(b.label, `Claude subscription${n ? ` ${n[1]}` : ''}`);
       }
@@ -789,25 +958,31 @@ export function accountsFeature(ctx, opts = {}) {
       const f = flow;
       try {
         const url = await f.link();
-        return { state: 'link', url, name, label, mode };
+        return { state: 'link', url, name, label, mode, id: f.id, boot };
       } catch (e) {
-        lastFlowError = f.error;
-        flow = null;
-        throw e;
+        if (!f.cancelled) lastFlowError = f.error; // a cancel leaves nothing open and no error: a new start goes at once
+        if (flow === f) flow = null;
+        throw Object.assign(e, { details: { ...(e.details || {}), boot } });
       }
     }],
     ['POST', /^\/api\/accounts\/subscription\/code$/, async (req) => {
       const b = await ctx.readJson(req);
       const code = typeof b.code === 'string' ? b.code.trim() : '';
-      if (!/^[A-Za-z0-9_\-#.~]{10,512}$/.test(code)) throw fail(400, 'Paste the whole code shown after you signed in (letters, digits and a #)');
-      if (!flow || flow.state !== 'link') throw fail(409, 'There is no sign-in waiting for a code. Start again.');
+      // `id`: the sign-in the page shows; a code for an earlier one never reaches a sign-in started since.
+      const mine = typeof b.id !== 'string' || !b.id || (flow && b.id === flow.id);
+      if ((!flow || !mine) && lastCancelled && typeof b.id === 'string' && b.id === lastCancelled.id) throw Object.assign(fail(409, SIGNIN_WORDS.cancelled), { details: { code: 'signin-cancelled', boot } });
+      if (!flow || flow.state !== 'link' || !mine) throw Object.assign(fail(409, SIGNIN_WORDS.ended), { details: { code: 'signin-ended', boot } });
+      // Not the whole code: said at once, and the same sign-in waits for the code again.
+      if (!CODE_RE.test(code)) throw fail(400, SIGNIN_WORDS.partial);
       const f = flow;
       let token;
       try {
         token = await f.code(code);
       } catch (e) {
-        lastFlowError = f.error;
-        flow = null;
+        if (f.state === 'closed' && flow === f) {
+          lastFlowError = f.error;
+          flow = null;
+        }
         throw e;
       }
       let label = f.label;
@@ -832,8 +1007,10 @@ export function accountsFeature(ctx, opts = {}) {
       return { state: 'done', name: f.name, label, mode: f.mode };
     }],
     ['POST', /^\/api\/accounts\/subscription\/cancel$/, async (req) => {
-      await ctx.readJson(req);
-      if (flow) flow.close('Cancelled');
+      const b = await ctx.readJson(req);
+      // `id`: only that sign-in (a sheet closed late never ends one started since); none: whichever is open.
+      if (flow && b && typeof b.id === 'string' && b.id && b.id !== flow.id) return { ok: true, cancelled: false };
+      if (flow && flow.cancel()) lastCancelled = { id: flow.id, error: SIGNIN_WORDS.cancelled };
       flow = null;
       lastFlowError = null;
       return { ok: true };

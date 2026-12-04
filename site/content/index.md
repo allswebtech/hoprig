@@ -1,6 +1,7 @@
 ---
 title: One command, and a computer is ready to code with AI.
-description: Hoprig sets a computer up for coding with AI, brings your workspace and AI memory back from git, and moves a session to another provider at a usage limit.
+searchTitle: "Hoprig: set up a computer for Claude Code and OpenCode"
+description: Hoprig sets up a computer for Claude Code and OpenCode, puts every session on one dashboard, also on a phone, and moves it to another provider at a usage limit.
 kicker: Free · open source (Apache-2.0) · runs on your own computer
 lead: Your rules, skills and memory come along to every machine, and every session is on one page, also on your phone.
 under: Works on Windows, macOS and Linux. Windows is new: a real home Windows PC has seen less of it than a Linux computer has.

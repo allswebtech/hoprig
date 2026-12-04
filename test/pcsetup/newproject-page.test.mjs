@@ -63,14 +63,15 @@ test('no provider: the step cannot start the session, says where to add one (a l
   const a = all(box, (n) => n.tag === 'a')[0];
   assert.ok(a && a.attrs.href === '#/providers' && texts(a).join('') === 'Providers', 'Providers is a link');
   const failed = np.startFailed(Object.assign(new Error('There is no provider for this coding tool yet: add one under Providers first'), { code: 'no-provider' }), () => {});
-  assert.equal(texts(failed).join(''), 'The project is ready, but the session did not start: there is no provider for this coding tool yet. Add one under Providers, then try again.Start with AI', 'one plain sentence, no capital in its middle');
-  assert.ok(all(failed, (n) => n.tag === 'a' && n.attrs.href === '#/providers').length === 1, 'and a link to Providers');
-  assert.equal(all(failed, (n) => n.tag === 'button').length, 1);
+  assert.equal(texts(failed).join(''), 'The project is ready, but the session did not start: there is no provider for this coding tool yet. Add one, then come back to this tab to start it.Add a provider', 'one plain sentence, no capital in its middle');
+  assert.ok(all(failed, (n) => n.tag === 'a' && n.attrs.href === '#/providers').length === 1, 'and one button to Providers');
+  assert.equal(all(failed, (n) => n.tag === 'button').length, 0, 'no Start with AI that cannot start');
 });
 
 test('a project made with a brief but not started: the done step says so and offers "Start with AI"; a failed start says why', () => {
   const later = np.startLater({ name: 'later-one', brief: 'A shop.', choices: null, v: {} }, null);
-  assert.match(texts(later).join(''), /Its AI session has not started yet: start it now, or later with hoprig project start later-one\./);
+  assert.match(texts(later).join(''), /Its AI session has not started yet\.Start with AI$/);
+  assert.doesNotMatch(texts(later).join(''), /hoprig project start/, 'no terminal command on the page');
   const buttons = all(later, (n) => n.tag === 'button');
   assert.equal(buttons.length, 1);
   assert.match(texts(buttons[0]).join(''), /Start with AI/);

@@ -177,3 +177,32 @@ test('a put-together stopped at a conflict can be dropped; its branch stays and 
   assert.ok(t.git(diner, 'rev-parse', '--verify', 'work/one-all'), 'its branch stays');
   assert.equal((await ship(['together', 'diner', 'two', 'work/a'])).code, 0, 'the tasks can be put together again');
 });
+
+test('GOLIVE-3 GOLIVE-8: status has one line per open put-together, newest first, with its check, live or not, and its own commands', async () => {
+  const cafe = path.join(t.projects, 'cafe');
+  const live = { update: [['node', '-e', '0']], verify: [['node', '-e', '0']], back: [['node', '-e', '0']] };
+  t.repo(cafe, { 'project.json': JSON.stringify({ check: [['node', '-e', 'process.exit(0)']], live }) });
+  t.branch(cafe, 'work/tea', { 'tea.txt': 'tea\n' }, 'Tea');
+  t.branch(cafe, 'work/cake', { 'project.json': JSON.stringify({ check: [['node', '-e', 'process.exit(3)']], live }) }, 'Cake checks otherwise');
+  assert.equal((await ship(['together', 'cafe', 'one', 'work/tea'])).code, 0);
+  assert.equal((await ship(['allow', 'cafe', 'check', 'one'], ['y'])).code, 0);
+  assert.equal((await ship(['check', 'cafe', 'one'])).code, 0);
+  assert.equal((await ship(['allow', 'cafe', 'live', 'one'], ['y'])).code, 0);
+  assert.equal((await ship(['live', 'cafe', 'one'], ['y'])).code, 0);
+  await new Promise((res) => setTimeout(res, 20)); // "two" is the newer one
+  assert.equal((await ship(['together', 'cafe', 'two', 'work/cake'])).code, 0);
+  const s = await ship(['status', 'cafe']);
+  assert.equal(s.code, 0, s.err);
+  const lines = s.out.split('\n');
+  const two = lines.findIndex((l) => l.startsWith('Put together "two"'));
+  const one = lines.findIndex((l) => l.startsWith('Put together "one"'));
+  assert.ok(two >= 0 && one > two, `newest first:\n${s.out}`);
+  assert.equal(lines[two], 'Put together "two" (work/two-all): all 1 merged, check not checked, not live');
+  assert.equal(lines[two + 1], "  Check: node -e 'process.exit(3)' (not confirmed yet)");
+  assert.equal(lines[two + 2], "  Go live: node -e 0 (confirmed)");
+  assert.equal(lines[one], 'Put together "one" (work/one-all): all 1 merged, check ready (1 passed, 0 failed), live');
+  assert.equal(lines[one + 1], "  Check: node -e 'process.exit(0)' (confirmed)");
+  assert.ok(!lines.some((l) => /^Check: |^Go live: /.test(l)), 'no project-wide line that is only the newest one\'s');
+  const j = JSON.parse((await ship(['status', 'cafe', '--json'])).out);
+  assert.deepEqual(j.togethers.map((x) => [x.name, x.check, x.live, x.commands.check.confirmed]), [['two', 'none', false, false], ['one', 'ready', true, true]]);
+});

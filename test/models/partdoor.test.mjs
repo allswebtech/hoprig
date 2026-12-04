@@ -151,6 +151,8 @@ test('a part reaches only a ticked provider, through the one door, checked by th
   saveConfig({ autoSwitch: { enabled: false, order: ['sub', 'paid'] } });
   const pd = (await part({ action: 'start', provider: 'paid', kind: 'runner', brief: 'look around' })).json;
   assert.match(pd.text, /Waiting for the owner's OK: Paid key is billed by use/);
+  assert.match(pd.text, /call part_result with part "p_[0-9a-f]+"/, 'CHATREST-8: the read is its own tool, named as it is');
+  assert.doesNotMatch(pd.text, /action "result"/);
   const askId = /Part (p_[0-9a-f]+) starts there/.exec(pd.text)[1];
   // No answer in time: the lead is told to do it itself, and in that same step the card is closed for good. A Yes
   // pressed afterwards starts nothing and says that the lead did it (the same work twice, money he did not mean).
@@ -182,6 +184,7 @@ test('a part reaches only a ticked provider, through the one door, checked by th
   const a = (await part({ action: 'start', provider: 'alpha', brief: 'write notes.txt' })).json;
   assert.ok(!a.isError, a.text);
   const pid = /Started part (p_[0-9a-f]+)/.exec(a.text)[1];
+  assert.match(a.text, /Ask for its result with part_result and part "p_[0-9a-f]+"/, 'CHATREST-8: the read tool by its name');
   const chats = (await owner('GET', '/api/chats')).json.chats;
   const onAlpha = chats.filter((c) => c.profile && c.profile.name === 'alpha');
   assert.equal(onAlpha.length, 1, 'one session on the ticked provider');

@@ -290,9 +290,11 @@ export function gatewayFeature(ctx, { hub = null, addons = null, now = Date.now,
 
   /** /gateway/<id>/…: this computer's gateway, for a computer that holds a key. */
   async function share(req, res, id, rest, search) {
+    // Marked as a shared gateway's own refusal: "Add a shared gateway" says its words as they are (an earlier version's
+    // unmarked refusal is known by its sentences: gatewayRefusal below).
     const deny = (status, type, message, headers) => {
       req.resume();
-      apiError(res, status, type, message, headers);
+      apiError(res, status, type, message, headers, { hoprig: 'gateway' });
     };
     const g = gateways().find((x) => x.id === id);
     if (!g) return deny(404, 'not_found_error', `There is no gateway "${id}" on ${label()}.`);
@@ -555,15 +557,17 @@ export function gatewayFeature(ctx, { hub = null, addons = null, now = Date.now,
       const m = full ? DIRECT_RE.exec(new URL(full).pathname.replace(/\/+$/, '')) : null;
       if (!m) throw fail(400, 'Paste the whole address the other computer shows, ending in /gateway/<name>');
       const key = typeof b.key === 'string' ? b.key.trim() : '';
-      if (!looksLikeKey(key)) throw fail(400, 'Paste the whole gateway key: it starts with hop_gw_');
+      if (!looksLikeKey(key)) throw fail(400, key.startsWith('hop_gw_') ? 'That is not a whole gateway key: copy the whole key the other computer shows.' : 'Paste the whole gateway key: it starts with hop_gw_');
       const u = new URL(full);
       const r = await callJson(epOf(u), { machine: u.host, path: `${u.pathname.replace(/\/+$/, '')}/__status`, headers: { Authorization: `Bearer ${key}` }, timeoutMs: 8000 })
         .catch((e) => {
           throw fail(502, e.message);
         });
       if (r.status !== 200 || !r.json || r.json.hoprig !== 'gateway') {
-        const said = r.json && r.json.error && (r.json.error.message || r.json.error);
-        throw fail(400, typeof said === 'string' ? said : `${u.host} did not answer as a shared gateway (HTTP ${r.status})`);
+        // A shared gateway's own refusal (a key removed, sharing off), of this version or an earlier one, says why;
+        // another server's word means nothing here.
+        const said = gatewayRefusal(r.json);
+        throw fail(400, said || `${u.host} answers, but not as a shared gateway of Hoprig. Copy the address from Share with your other computers on the computer that runs the gateway.`);
       }
       const title = cleanLabel(String(r.json.title || m[2]).slice(0, 40), m[2]);
       const computer = cleanLabel(String(r.json.computer || u.hostname).slice(0, 40), u.hostname);
@@ -571,10 +575,10 @@ export function gatewayFeature(ctx, { hub = null, addons = null, now = Date.now,
     }],
   ];
 
-  /** A provider here is being removed: when it used another computer's gateway, its key there is given up. */
+  /** A provider here is being removed: when it used another computer's gateway, its key there is given up (→ true). */
   async function forget(profile) {
     const use = remoteUse(profile);
-    if (!use || (use.kind === 'linked' && !hub)) return;
+    if (!use || (use.kind === 'linked' && !hub)) return false;
     try {
       const t = await targetOf(use, 3000);
       if (!t.gone) await callJson(t.ep, { machine: t.who, method: 'POST', path: `${t.path}/__revoke`, body: {}, headers: { Authorization: `Bearer ${gatewayKeyOf(profile)}` }, timeoutMs: 3000 });
@@ -582,9 +586,33 @@ export function gatewayFeature(ctx, { hub = null, addons = null, now = Date.now,
       /* offline: the key stays listed there, with "remove" */
     }
     changed();
+    return true;
   }
 
   return { name: 'gateway', handle, routes, states, forget };
+}
+
+// The refusals of a shared gateway (share() below, the same words in every version since 0.3.3). An earlier Hoprig
+// sends them without the mark: it is known by its answer shape, one of the error types share() uses, and one of these
+// sentences of its own; another server's answer of the same shape says something else.
+const SHARE_TYPES = ['not_found_error', 'rate_limit_error', 'authentication_error', 'permission_error', 'api_error'];
+const SHARE_REFUSALS = [
+  /^There is no gateway "[a-z][a-z0-9-]{0,30}" on .{1,100}\.$/,
+  /^Too many wrong gateway keys\. Wait a few minutes\.$/,
+  /^This gateway key is not valid on .{1,100}: it was removed or belongs to another gateway\.$/,
+  /^.{1,100} on .{1,100} needs a gateway key from its dashboard\.$/,
+  /^Too many requests through .{1,100} on .{1,100} right now\.$/,
+  /^Sharing of .{1,100} is turned off on .{1,100}\.$/,
+  /^.{1,100} on .{1,100} has no provider to share any more\. Turn sharing on again there\.$/,
+];
+
+/** A shared gateway's own refusal, in its own words: this version's (marked) or an earlier one's; else null. */
+function gatewayRefusal(json) {
+  const e = json && typeof json === 'object' ? json.error : null;
+  if (!e || typeof e !== 'object' || typeof e.message !== 'string') return null;
+  if (json.hoprig === 'gateway') return e.message;
+  const shape = json.type === 'error' && Object.keys(json).length === 2 && Object.keys(e).length === 2 && SHARE_TYPES.includes(e.type);
+  return shape && SHARE_REFUSALS.some((re) => re.test(e.message)) ? e.message : null;
 }
 
 /** Where an address is reached, in the shape of the machines relay: { protocol, hostname, port, basePath }. */

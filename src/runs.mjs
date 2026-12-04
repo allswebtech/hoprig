@@ -58,6 +58,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { allMarkFile } from './allmark.mjs';
+import { limitedProfiles } from './autoswitch.mjs';
 import { herMarkFile } from './hermark.mjs';
 import { hookSettingsDir, runsDir, stateDir } from './paths.mjs';
 import { stillOwned, system } from './procid.mjs';
@@ -79,12 +80,18 @@ const ENDED_DAY = 24 * 3600_000;
 const ENDED_MAX_BYTES = 64 * 1024;
 const endedFile = () => path.join(stateDir(), 'runs-ended.jsonl');
 
+// A run record's limit as the hook writes it (hookrecord.mjs): { at, error, text }, or null.
+const limitOf = (l) => (l && typeof l === 'object' && Number.isFinite(l.at) && typeof l.error === 'string' && typeof l.text === 'string' ? { at: l.at, error: l.error.slice(0, 60), text: l.text.slice(0, 300) } : null);
+
 function noteEnded(run, at = Date.now()) {
   try {
     const conversation = run && (run.sessionId || run.conversation);
     if (typeof conversation !== 'string' || !conversation || typeof run.profile !== 'string' || !run.profile) return;
     fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
-    fs.appendFileSync(endedFile(), `${JSON.stringify({ conversation, tool: run.tool || 'claude', profile: run.profile, until: at })}\n`, { mode: 0o600 });
+    // A run that ended at a usage limit says so (TIAACTS-14): a restart ends the dashboard's terminals and their records,
+    // and the record of the run that reopens the conversation on that provider takes the limit over (createRun).
+    const limit = limitOf(run.limit);
+    fs.appendFileSync(endedFile(), `${JSON.stringify({ conversation, tool: run.tool || 'claude', profile: run.profile, until: at, ...(limit ? { limit } : {}) })}\n`, { mode: 0o600 });
     if (fs.statSync(endedFile()).size > ENDED_MAX_BYTES) {
       const keep = ranBefore(at).map((r) => JSON.stringify(r)).join('\n');
       const tmp = `${endedFile()}.${process.pid}.tmp`;
@@ -111,7 +118,8 @@ export function ranBefore(now = Date.now()) {
       const r = JSON.parse(l);
       if (!r || typeof r.conversation !== 'string' || typeof r.profile !== 'string' || !Number.isFinite(r.until)) continue;
       const until = Math.min(r.until, now);
-      if (now - until < ENDED_DAY) out.push({ conversation: r.conversation, tool: typeof r.tool === 'string' ? r.tool : 'claude', profile: r.profile, until });
+      const limit = limitOf(r.limit);
+      if (now - until < ENDED_DAY) out.push({ conversation: r.conversation, tool: typeof r.tool === 'string' ? r.tool : 'claude', profile: r.profile, until, ...(limit ? { limit } : {}) });
     } catch {
       /* a line cut off: skipped */
     }
@@ -177,6 +185,16 @@ export function createRun({ profile, cwd, carryArgs = [], tool = 'claude', conve
   // says. The wall still holds by the switch (hook.mjs preToolHold); the stop only ends the answers. Never on a
   // relaunch of the same record (`again`), and never over a real carried stop.
   if (!again && !run.handsOffStop && hand && hand.reset === true) run.handsOffStop = 'reset';
+  // The conversation's last run ended at a usage limit on this same provider (a restart took its terminal and its record):
+  // the limit holds until the next prompt, as it did in that record, while the provider is still at it (TIAACTS-14). Never
+  // after a run on another provider.
+  // The same holds for a record written anew on that provider and conversation (the launcher writes its record first,
+  // then again as the tool starts: launch.mjs).
+  if (conversation) {
+    const last = before ? (before.sessionId || before.conversation) === conversation ? before : null : ranBefore(now).filter((r) => r.conversation === conversation && r.tool === tool).at(-1);
+    const limit = last && last.profile === profile ? limitOf(last.limit) : null;
+    if (limit && limitedProfiles(now)[profile]) run.limit = limit; // only while it still is
+  }
   fs.mkdirSync(runsDir(), { recursive: true, mode: 0o700 });
   write(file, run);
   noteStart(file, run); // Work's history (never throws)

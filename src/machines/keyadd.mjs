@@ -12,9 +12,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { HubError } from './hub.mjs';
-import { keepHostKey, keptHostKey, scanHostKey } from './hostkeys.mjs';
+import { acceptKnownKey, keepHostKey, keptAgainst, keptHostKey, knownHost, knownKeys, scanHostKey, sshView } from './hostkeys.mjs';
 import { checkKey, dropKey, hasKey, keepKey, keysDir, knownHostsFile, sshExtraOf } from './keys.mjs';
-import { label as cleanLabel, machineName, slug, uniqueSlug } from './names.mjs';
+import { addressOf, label as cleanLabel, machineName, slug, uniqueSlug, userOf } from './names.mjs';
 import { getMachine, loadMachines } from './store.mjs';
 
 const PENDING_MS = 10 * 60_000;
@@ -32,20 +32,13 @@ export function checkAddress({ host, user, port } = {}) {
   return { host: h, user: u, port: p };
 }
 
-/** The user of a stored ssh target (user@host or ssh://user@[host]:port), or null. */
-const userOf = (target) => /^(?:ssh:\/\/)?([^@/]+)@/.exec(String(target || ''))?.[1] || null;
-
 /** The ssh target for that address: user@host, or ssh://user@[host]:port for another port. */
 export const targetOf = ({ host, user, port }) => {
   const hh = host.includes(':') ? `[${host}]` : host;
   return port === 22 ? `${user}@${hh}` : `ssh://${user}@${hh}:${port}`;
 };
 
-/** The address in an ssh target as targetOf writes it: { host, port }, or null. */
-export function addressOf(target) {
-  const m = /^(?:ssh:\/\/)?[^@\s]+@(\[[^\]]+\]|[^:\s/]+)(?::(\d+))?$/.exec(String(target || ''));
-  return m ? { host: m[1].replace(/^\[|\]$/g, ''), port: m[2] ? Number(m[2]) : 22 } : null;
-}
+export { addressOf };
 
 /**
  * @param {object} o
@@ -83,6 +76,21 @@ export function keyAdder({ addBySsh, ssh = {}, now = Date.now } = {}) {
     }
   };
 
+  /**
+   * The same server under Computers by a name ssh knows (COMPUTERS-22): ssh reaches it as the same user, at this address,
+   * or ssh keeps for it a host key this server shows. Read on this computer only (ssh -G and its known-hosts files).
+   */
+  async function knownTwin(addr, scan) {
+    for (const m of loadMachines().filter((x) => x.via === 'ssh' && x.key !== true)) {
+      const view = await sshView(m.target, { env: ssh.env, spawnImpl: ssh.spawnImpl, sshBin: ssh.sshBin });
+      if (!view || view.user !== addr.user) continue;
+      if (view.host === addr.host && view.port === addr.port) return m;
+      const keys = knownKeys(view.files, view.name);
+      if (keys.some((k) => scan.keys.some((x) => x.b64 === k.b64))) return m;
+    }
+    return null;
+  }
+
   async function begin(b = {}) {
     sweep();
     dropOrphans();
@@ -108,8 +116,8 @@ export function keyAdder({ addBySsh, ssh = {}, now = Date.now } = {}) {
     if (!scan.ok) throw new HubError(422, scan.message, { code: 'no-hostkey' });
     // The same server under another address (its name and its IP, another port forwarded to it): the same host key and
     // the same user as a computer added with a kept key. Another user there is another computer (a home and a dashboard
-    // of its own). Only kept host keys are compared; one added by a name ssh knows keeps ssh's own.
-    const twin = loadMachines().find((m) => m.key === true && userOf(m.target) === addr.user && keptHostKey(knownHostsFile(m.name))?.b64 === scan.key.b64);
+    // of its own). A computer added by a name ssh knows is compared by ssh's own view of it (knownTwin).
+    const twin = loadMachines().find((m) => m.key === true && userOf(m.target) === addr.user && keptHostKey(knownHostsFile(m.name))?.b64 === scan.key.b64) || (await knownTwin(addr, scan));
     if (twin) throw new HubError(409, `${twin.label || twin.name} (${twin.target}) has the same host key (${scan.key.print}): it is this server, already under Computers. To give it another key, remove it there and add it again.`, { code: 'already-added' });
     const id = crypto.randomBytes(12).toString('hex');
     pending.set(id, { at: now(), name, label: cleanLabel(b.label) || null, target: targetOf(addr), host: addr.host, user: addr.user, port: addr.port, text, key: scan.key });
@@ -170,14 +178,16 @@ export function keyAdder({ addBySsh, ssh = {}, now = Date.now } = {}) {
     return run(p.target, { sshExtra: sshExtraOf({ name: p.name, key: true }), onUser });
   }
 
-  /** A computer added with a key file, and its address: { m, host, port }, or a 404/409 in plain words. */
+  /** A computer added with a key file, and its address: { m, host, port }; one added by a name ssh knows: { m, known: true }. */
   const keyed = (name) => {
     const m = typeof name === 'string' ? getMachine(name) : null;
     if (!m) throw new HubError(404, 'no such computer');
+    if (m.via === 'ssh' && m.key !== true) return { m, known: true };
     const a = m.key === true ? addressOf(m.target) : null;
-    if (!a) throw new HubError(409, `${m.label || m.name} was not added with a key file: its host key is the one ssh itself keeps (~/.ssh/known_hosts).`, { code: 'not-keyed' });
+    if (!a) throw new HubError(409, `${m.label || m.name} is not reached by SSH from here, so it has no host key on this computer.`, { code: 'not-keyed' });
     return { m, ...a };
   };
+  const knownOpts = { env: ssh.env, spawnImpl: ssh.spawnImpl, sshBin: ssh.sshBin, keyscanBin: ssh.keyscanBin };
   const scan = async (host, port) => {
     const r = await scanHostKey(host, port, { env: ssh.env, spawnImpl: ssh.spawnImpl, bin: ssh.keyscanBin });
     if (!r.ok) throw new HubError(422, r.message, { code: 'no-hostkey' });
@@ -186,7 +196,16 @@ export function keyAdder({ addBySsh, ssh = {}, now = Date.now } = {}) {
 
   /** The kept host key's print and the one the computer shows now: { kept, now, same }. Changes nothing. */
   async function hostKey(name) {
-    const { m, host, port } = keyed(name);
+    const { m, host, port, known } = keyed(name);
+    if (known) {
+      // Added by a name ssh knows: the key ssh keeps for it in its own known-hosts (COMPUTERS-25).
+      const k = await knownHost(m.target, knownOpts);
+      if (!k) throw new HubError(422, `This computer's ssh does not say how it reaches ${m.target}.`, { code: 'no-hostkey' });
+      if (k.proxied) throw new HubError(409, `This computer's ssh reaches ${m.target} through another computer, so its host key cannot be read from here. Connect once by hand to check it: ssh ${m.target}`, { code: 'proxied' });
+      if (!k.scan.ok) throw new HubError(422, k.scan.message, { code: 'no-hostkey' });
+      const { same, kept } = keptAgainst(k.kept, k.scan);
+      return { machine: m.name, kept: kept ? kept.print : null, now: k.scan.key.print, kind: k.scan.key.kind, same, known: true };
+    }
     const kept = keptHostKey(knownHostsFile(m.name));
     const now = await scan(host, port);
     return { machine: m.name, kept: kept ? kept.print : null, now: now.print, kind: now.kind, same: !!kept && kept.b64 === now.b64 };
@@ -197,7 +216,12 @@ export function keyAdder({ addBySsh, ssh = {}, now = Date.now } = {}) {
    * the print his confirmation showed. Anything else changes nothing.
    */
   async function replaceHostKey(name, b = {}) {
-    const { m, host, port } = keyed(name);
+    const { m, host, port, known } = keyed(name);
+    if (known) {
+      const a = await acceptKnownKey(m.target, { now: b.print }, knownOpts);
+      if (!a.ok) throw new HubError(a.status, a.code === 'print' ? `that is not the print ${m.label || m.name} shows now: compare again` : a.message, { code: a.code });
+      return { machine: m.name, kept: a.print };
+    }
     const now = await scan(host, port);
     if (b.print !== now.print) throw new HubError(400, `that is not the print ${m.label || m.name} shows now: compare again`, { code: 'print' });
     keepHostKey(knownHostsFile(m.name), now);

@@ -131,7 +131,7 @@ test('a failed install names its cause from npm own words, not only that it did 
   });
   await other('POST', '/api/skillhub/tools/rea/update', {});
   await new Promise((r) => setTimeout(r, 20));
-  assert.match((await other('GET', '/api/skillhub/tools/job')).error, /404 Not Found/);
+  assert.match((await other('GET', '/api/skillhub/tools/job')).error, /answered 404/);
 });
 
 test('the page polls the job and keeps the result on the row: no short toast as the only word', () => {
@@ -139,4 +139,75 @@ test('the page polls the job and keeps the result on the row: no short toast as 
   const part = src.slice(src.indexOf('async function paintTools('), src.indexOf('if (advanced.open) paintTools();'));
   assert.match(part, /\/api\/skillhub\/tools\/job/, 'the page follows the job');
   assert.ok(!/toast\(r\.ok \?/.test(part), 'the result is not only a toast');
+});
+
+// SKILLS-16: a failed download said "rea was not installed: 500 Internal Server Error - GET http://…tgz." and the fold
+// ended with npm's log path under the full home folder. One plain sentence first; npm's lines keep the home as ~.
+test('SKILLS-16: a failed download says it in one plain sentence; npm lines show the home as ~', async () => {
+  const { failCause } = await import('../../src/skillhub/tools.mjs');
+  const e500 = ['npm error code E500', 'npm error 500 Internal Server Error - GET http://127.0.0.1:1/rea-agents/-/rea-agents-1.2.0.tgz', 'npm error A complete log of this run can be found in: /x/y.log'];
+  assert.equal(failCause(e500, 1, 'rea'), 'npm could not download rea (the server answered 500). Try again later.');
+  assert.equal(failCause(['npm error code E404', 'npm error 404 Not Found - GET https://registry.npmjs.org/rea-agents - Not found'], 1, 'rea'), 'npm could not find rea on its registry (the server answered 404).');
+  assert.equal(failCause(['npm error code ECONNREFUSED', 'npm error syscall connect'], 1, 'rea'), 'npm could not reach its registry, so rea was not installed. Check the connection and try again.');
+  assert.equal(failCause(['npm error something odd happened.'], 1, 'rea'), 'rea was not installed: something odd happened.');
+  assert.equal(failCause([], 7, 'rea'), 'rea was not installed: npm stopped (exit 7).');
+  const call = harness(async (argv, { onLine }) => {
+    for (const l of e500) onLine(l);
+    onLine(`npm error A complete log of this run can be found in: ${path.join(os.homedir(), '.npm', '_logs', 'x-debug-0.log')}`);
+    return { ok: false, code: 1, output: '' };
+  });
+  await call('POST', '/api/skillhub/tools/rea/update', {});
+  await new Promise((r) => setTimeout(r, 20));
+  const j = await call('GET', '/api/skillhub/tools/job');
+  assert.equal(j.error, 'npm could not download rea (the server answered 500). Try again later.');
+  assert.ok(!j.lines.join('\n').includes(os.homedir()), 'no full home folder in npm lines');
+  assert.match(j.lines.at(-1), /found in: ~\/\.npm\/_logs\/x-debug-0\.log$/);
+});
+
+// SKILLS-17: each opening of the Advanced fold waited seconds on "Looking…": the route ran npm view and npm prefix -g
+// every time. It answers from the last npm look at once; an older look is said (stale) and fresh=1 looks again.
+test('SKILLS-17: the tools list answers from the last npm look; an old look is stale; fresh=1 looks again', async () => {
+  let npmCalls = 0;
+  let at = 1_000_000;
+  const sctx = { config: () => ({ server: { roots: [box.home] } }), readJson: async (req) => req.body || {}, notify: async () => ({ sent: false }) };
+  const run = async (argv) => {
+    if (/\bnpm\b/.test(argv.join(' ')) && /view|prefix/.test(argv.join(' '))) npmCalls++;
+    return npmRun('/nowhere-r32')(argv);
+  };
+  const f = skillhubFeature(sctx, { toolRun: run, now: () => at });
+  const get = (q = '') => {
+    const u = new URL(`/api/skillhub/tools${q}`, 'http://x');
+    const [, re, fn] = f.routes.find(([m, re]) => m === 'GET' && re.test(u.pathname));
+    return fn(Object.assign(Readable.from([]), { headers: {} }), re.exec(u.pathname), u.searchParams);
+  };
+  const first = await get();
+  assert.ok(npmCalls > 0, 'the first opening asks npm');
+  assert.equal(first.tools[0].latest, '7.0.0');
+  assert.equal(first.stale, false);
+  const n = npmCalls;
+  const again = await get();
+  assert.equal(npmCalls, n, 'a second opening asks npm nothing');
+  assert.equal(again.tools[0].latest, '7.0.0');
+  at += 2 * 3600_000;
+  const old = await get();
+  assert.equal(npmCalls, n, 'an old look still answers at once');
+  assert.equal(old.stale, true, 'and says it is old, so the page asks again');
+  const fresh = await get('?fresh=1');
+  assert.ok(npmCalls > n, 'fresh=1 asks npm again');
+  assert.equal(fresh.stale, false);
+});
+
+// SKILLS-2: with no skill installed the panel listed rea "Not installed · needed by reverse-engineer-anything", which
+// was false. Each tool says whether a skill installed here (for you, or in the project asked for) uses it.
+test('SKILLS-2: a tool is needed only when a skill that uses it is installed', async () => {
+  const call = harness(async () => ({ ok: true, code: 0, output: '' }));
+  assert.equal((await call('GET', '/api/skillhub/tools')).tools.find((t) => t.id === 'rea').needed, false, 'no skill uses it');
+  const dir = path.join(box.claude, 'skills', 'reverse-engineer-anything');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: reverse-engineer-anything\ndescription: x\n---\n');
+  try {
+    assert.equal((await call('GET', '/api/skillhub/tools')).tools.find((t) => t.id === 'rea').needed, true, 'its skill is installed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

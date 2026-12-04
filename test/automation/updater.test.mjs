@@ -91,6 +91,39 @@ test('Update now: one at a time, refused with the reason when it must wait, the 
   assert.match(rec[0].outcome, /ok: now 1\.1\.0/);
 });
 
+test('HLOG-3 a git step that fails: the cause in a sentence with what to do, git\'s own last line kept, the page and the line the same', async () => {
+  const cases = [
+    [['From example.org:hoprig', 'hint: Diverging branches can\'t be fast-forwarded, you need to either:', 'fatal: Not possible to fast-forward, aborting.'], 128, /holds commits of its own.*git yourself/, /fatal: Not possible to fast-forward/],
+    [['You are not currently on a branch.', 'Please specify which branch you want to merge with.'], 1, /not on a branch.*git yourself/, /not currently on a branch/],
+    [['error: Your local changes to the following files would be overwritten by merge:', '\tsrc/x.mjs', 'Aborting'], 1, /changed file.*src\/x\.mjs.*git yourself/, /would be overwritten/],
+    [["fatal: unable to access 'https://example.org/x.git/': Could not resolve host: example.org"], 1, /could not reach the git server.*network/i, /Could not resolve host/],
+    [['fatal: something else went wrong'], 128, /^git stopped/, /fatal: something else went wrong/],
+  ];
+  for (const [said, code, cause, kept] of cases) {
+    const it = fakeItem('hoprig', { info: newer() });
+    it.update = async ({ onLine }) => {
+      onLine('$ git -C ~/hoprig pull --ff-only');
+      for (const l of said) onLine(l);
+      onLine('The update did not work. Version 1.0.0 is back.');
+      return { ok: false, version: '1.0.0', output: `exit code ${code}` };
+    };
+    const { u, rec } = make([it]);
+    await u.start('hoprig');
+    const r = (await settle(u)).results.hoprig;
+    assert.equal(r.ok, false);
+    assert.match(r.error, cause, r.error);
+    assert.match(r.error, kept, 'git\'s own words are kept');
+    assert.doesNotMatch(r.error, /^exit code/);
+    assert.equal(rec[0].outcome, `failed: ${r.error}`, 'the line says what the page says');
+  }
+  // A step that is not git keeps its own last line, as before.
+  const npm = fakeItem('claude', { info: newer() });
+  npm.update = async ({ onLine }) => (onLine('$ npm install -g x'), onLine('npm error code E404'), { ok: false, output: 'npm error code E404' });
+  const { u } = make([npm]);
+  await u.start('claude');
+  assert.equal((await settle(u)).results.claude.error, 'npm error code E404');
+});
+
 test('two presses at once (a double click, two pages, the automatic rule) start one update, not two', async () => {
   let active = 0;
   let most = 0;
@@ -187,7 +220,7 @@ test('a coding tool that is missing is installed by its row; one that is there i
   let why = null;
   const it = toolItem('codex', { tool: t, turnOn: (id) => on.push(id), readyToReplace: async () => why });
   assert.equal((await it.info()).method, "Hoprig's tools folder");
-  assert.match((await it.info()).note, /Installs 0\.169\.0, the version this Hoprig is tested with/);
+  assert.equal((await it.info()).note, 'Not installed. Install gives 0.169.0, the version this Hoprig is tested with.', 'SETTINGS-8: one line for a tool not installed');
   await it.update();
   have = '0.169.0';
   await it.update();

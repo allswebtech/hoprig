@@ -154,6 +154,18 @@ test('the card says how the fresh tries went on both texts, and that only a gain
   assert.doesNotMatch(text(none), /Tried again on/);
 });
 
+test('LOOK-PROPOSAL-COST: a proposal with no cost numbers says the cost is not known, never question marks', async () => {
+  const base = card('20261119-150000-skill-get-coding-done');
+  for (const cost of [{ requests: null, tokens: null, whole: null, single: null, dollars: null }, undefined]) {
+    const box = await paint(list({ waiting: [{ ...base, numbers: { ...base.numbers, cost } }] }));
+    const t = text(box);
+    assert.match(t, /What it cost to find is not known\. Nothing more is spent by accepting it\./);
+    assert.doesNotMatch(t, /\?/, 'no question mark stands for a number');
+  }
+  const known = await paint(list({ waiting: [base] }));
+  assert.match(text(known), /Finding it cost about .*: 2 requests to the model that wrote it, 2 whole eval runs and 22 single cases\./);
+});
+
 test('a proposal that gained nothing, with a worse held-out part, is marked and cannot be accepted', async () => {
   const id = '20261119-080000-skill-triage-sessions';
   const box = await paint(list({ waiting: [card(id, { name: 'triage-sessions', verdict: verdict({ whole: 'same', heldout: 'worse', gain: false, blocked: 'it passes fewer of the cases it never saw while searching than the text now' }) })] }));
@@ -252,4 +264,17 @@ test('after Show again on a card that cannot be accepted, the focus goes to its 
   await tick();
   await tick();
   assert.equal(globalThis.document.activeElement.getAttribute('aria-label'), 'Not now: triage-sessions');
+});
+
+// SKILLS-14: "Worse than the text now" only when the numbers are worse; a new text refused for another reason says that
+// reason under its own heading.
+test('SKILLS-14: a refused new text with better numbers is not called worse', async () => {
+  const id = '20261204-013000-tool-steer_work';
+  const box = await paint(list({ waiting: [card(id, { kind: 'tool', name: 'steer_work', refusal: 'a tool\'s description is 40 to 1024 characters' })] }));
+  const t = text(box);
+  assert.doesNotMatch(t, /Worse than the text now/);
+  assert.match(t, /Cannot be accepted/);
+  assert.match(t, /The new text is refused: a tool's description is 40 to 1024 characters\./);
+  const accept = byLabel(box, 'Accept the new text of steer_work');
+  assert.ok(accept && ('disabled' in accept.attrs || accept.disabled === true), 'Accept is disabled');
 });

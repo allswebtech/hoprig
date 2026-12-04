@@ -571,7 +571,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       if (!installFlags(def)) return badFlags();
       const r = await own.install({ onLine, ...toolOptions() });
       if (r.ok && (await runs()).mine && copy()?.kind === 'own') onLine(`${title} is running from the copy that was there before: it uses this one from its next start.`);
-      return { ok: r.ok, version: r.version, ...(r.busy ? { busy: true } : {}) };
+      return { ok: r.ok, version: r.version, ...(r.busy ? { busy: true } : {}), ...(r.ok ? {} : { output: r.output || '' }) };
     }
     const argv = installArgv(def);
     if (!argv) return badFlags();

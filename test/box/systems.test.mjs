@@ -86,12 +86,19 @@ test('a bwrap that may not make its spaces, or is too old: that why, and the ste
   assert.equal(startFailure('bwrap: execvp x: No such file or directory').step, '');
 });
 
+test('HANDSOFF-1: a command that is not there inside the box is said as the command\'s, never as a box that did not start', () => {
+  const f = startFailure('bwrap: execvp nosuchprog: No such file or directory');
+  assert.equal(f.why, 'nosuchprog is not there (inside the box)');
+  assert.equal(f.command, true, 'the box started; only the command did not');
+  assert.equal(startFailure('bwrap: Unknown option --size').command, undefined, 'a real bubblewrap failure stays one');
+});
+
 test('a command that cannot be started is not a broken box: its own message, and never the AppArmor step', () => {
   const notThere = startFailure('bwrap: execvp nosuchprog: No such file or directory');
-  assert.match(notThere.why, /^the command could not be started: nosuchprog is not there$/);
+  assert.match(notThere.why, /^nosuchprog is not there \(inside the box\)$/);
   assert.equal(notThere.step, '');
   const notExec = startFailure('bwrap: execvp ./notexec.sh: Permission denied');
-  assert.match(notExec.why, /^the command could not be started: \.\/notexec\.sh cannot be run/);
+  assert.match(notExec.why, /^\.\/notexec\.sh cannot be run inside the box/);
   assert.equal(notExec.step, '', 'no AppArmor step for a command that only lacks its execute bit');
 });
 

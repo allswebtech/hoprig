@@ -4,11 +4,13 @@
 //
 //   { at, actor: "assistant" | "owner", door: "team", conversation, tool, level, input, outcome, card?, error?, result? }
 //   result: what a tool says its act did, where the input alone does not (a new task's id, what an undo took back)
-//   outcome: "done" | "staged" | "confirmed" | "declined" | "refused" | "failed" | "stale" | "expired" | "replaced" (her
+//   outcome: "done" | "staged" | "confirmed" | "declined" | "refused" | "failed" | "stale" | "expired" | "unanswered"
+//   (a card the dashboard's restart dropped: endLeftCards) | "replaced" (her
 //   answer to a progress question held a figure no tool gave: the page showed the tool's lines only)
 import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
+import { CARD_TTL_MS } from './cards.mjs';
 import { maskForAudit } from './secrets.mjs';
 
 const MAX_BYTES = 5 * 1024 * 1024; // then the file is rotated once to .1
@@ -90,4 +92,23 @@ export class AuditLog {
       return [];
     }
   }
+}
+
+/**
+ * Her cards are kept in memory, so a restart drops every card still waiting for his OK (TIA-24). At the start, each
+ * card the record leaves at "staged" from before `startedAt` gets its end: "unanswered" (the restart dropped it), or
+ * "expired" when its time had run out before. Once: an ended card is not ended again. → how many were ended.
+ */
+export function endLeftCards(audit, startedAt, ttlMs = CARD_TTL_MS) {
+  const left = new Map();
+  for (const e of audit.since(0)) {
+    if (!e.card) continue;
+    if (e.outcome === 'staged') {
+      if (e.at < startedAt) left.set(e.card, e);
+    } else left.delete(e.card);
+  }
+  for (const e of left.values()) {
+    audit.append({ actor: 'owner', conversation: e.conversation, tool: e.tool, level: e.level || 'L2', input: e.input, outcome: startedAt >= e.at + ttlMs ? 'expired' : 'unanswered', card: e.card });
+  }
+  return left.size;
 }

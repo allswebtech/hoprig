@@ -49,9 +49,17 @@ export const COMMANDS = [
   // cannot, so here it is the nearest thing, the file's row in the Explorer. VS Code gives this command no key.
   { id: 'reveal', label: 'File: Reveal Active File in Explorer View', keys: ['Ctrl+K R'] },
   { id: 'wordWrap', label: 'View: Toggle Word Wrap', keys: ['Alt+Z'] },
+  // One tab group here: VS Code's Split Editor is a second Editor window beside this one, the two as halves of the
+  // desktop. Only in a window of the desktop (desktop: true): a phone or a page outside it has no second window.
+  { id: 'openToSide', label: 'View: Split Editor (Open to the Side)', keys: ['Ctrl+\\'], desktop: true },
+  // VS Code's own command has no key; here every command has one, a chord no other command takes.
+  { id: 'amend', label: 'Git: Commit (Amend)', keys: ['Ctrl+K A'] },
   { id: 'settings', label: 'Preferences: Open Settings', keys: ['Ctrl+,'] },
   { id: 'shortcuts', label: 'Preferences: Open Keyboard Shortcuts', keys: ['Ctrl+K Ctrl+S'] },
 ];
+
+/** The commands of this page: those of the desktop only (desktop: true) where it is a window of the desktop. */
+export const commandsHere = (inWindow) => COMMANDS.filter((c) => !c.desktop || inWindow);
 
 // The key of a keydown by its place on the keyboard (e.code), so Shift and Alt do not change it; the rest by e.key.
 const CODES = { Backquote: '`', Backslash: '\\', Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: '\'', BracketLeft: '[', BracketRight: ']' };

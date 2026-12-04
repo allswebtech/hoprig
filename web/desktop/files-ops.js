@@ -1,7 +1,7 @@
 // The changes Files makes (files.js): new folder or file, rename, copy and move, the trash, pack, unpack, upload.
 // Each says what it did in a toast, or why not, and reads the folder again.
 import { api, at, confirmSheet, promptSheet, toast } from '../lib.js';
-import { pickFolder, splitPath, uploadFile } from './files-parts.js';
+import { download, pickFolder, splitPath, uploadFile } from './files-parts.js';
 import { errorText } from './native.js';
 
 const NAME_RE = /^[^/\\\0]+$/;
@@ -22,9 +22,12 @@ export function fileOps(f) {
   const { machine, busy, after, load, clear, chosen, isFind } = f;
   const call = (p, body) => api(at(machine, p), body);
   const failText = (r) => r.failed.map((x) => `${splitPath(x.path).name}: ${x.error}`).join('\n');
+  // A name that is taken in the folder shown is said under the field, and the sheet stays open with what was typed
+  // (the computer still has the last word: a name taken since is answered in a toast).
+  const taken = (v, own = null) => (v.trim() !== own && f.cur().entries.some((x) => x.name === v.trim()) ? `${v.trim()} is already in this folder.` : '');
 
   async function make(kind) {
-    const name = await promptSheet({ title: kind === 'dir' ? 'New folder' : 'New file', text: `In ${f.cur().path}`, ok: 'Make it', label: 'Name', check: nameProblem });
+    const name = await promptSheet({ title: kind === 'dir' ? 'New folder' : 'New file', text: `In ${f.cur().path}`, ok: 'Make it', label: 'Name', check: (v) => nameProblem(v) || taken(v) });
     if (name === null) return;
     try {
       await call('/api/files/new', { dir: f.cur().path, name: name.trim(), kind });
@@ -34,7 +37,10 @@ export function fileOps(f) {
     }
   }
   async function renameIt(e) {
-    const name = await promptSheet({ title: `Rename ${e.name}`, value: e.name, ok: 'Rename', label: 'New name', check: nameProblem });
+    // The name is chosen without its ending (notes of notes.txt), as a file manager does; a folder's whole name.
+    const dot = e.kind === 'dir' ? -1 : e.name.lastIndexOf('.');
+    const name = await promptSheet({ title: `Rename ${e.name}`, value: e.name, ok: 'Rename', label: 'New name', select: [0, dot > 0 ? dot : e.name.length],
+      check: (v) => nameProblem(v) || (isFind() ? '' : taken(v, e.name)) });
     if (name === null || name.trim() === e.name) return;
     try {
       const r = await call('/api/files/rename', { path: e.path, name: name.trim() });
@@ -47,13 +53,21 @@ export function fileOps(f) {
   async function transfer(copy) {
     const items = chosen();
     if (!items.length) return;
-    const to = await pickFolder(machine, f.cur().path, { title: `${copy ? 'Copy' : 'Move'} ${items.length === 1 ? items[0].name : `${items.length} items`} to…`, ok: copy ? 'Copy here' : 'Move here' });
+    const to = await pickFolder(machine, f.cur().path, { title: `${copy ? 'Copy' : 'Move'} ${items.length === 1 ? items[0].name : `${items.length} items`} to…`, ok: copy ? 'Copy here' : 'Move here', count: items.length });
     if (!to) return;
     busy.textContent = copy ? 'Copying…' : 'Moving…';
     try {
       const r = await call(`/api/files/${copy ? 'copy' : 'move'}`, { paths: items.map((e) => e.path), to });
       if (r.failed.length) toast(failText(r), { kind: 'error', ms: 9000 });
-      if (r.done.length) toast(`${copy ? 'Copied' : 'Moved'} ${r.done.length === 1 ? splitPath(r.done[0].to).name : `${r.done.length} items`} to ${splitPath(to).name || to}`);
+      // A move can be undone as a delete can: each thing goes back to the folder it came from.
+      const undo = async () => {
+        const dirs = [...new Set(r.done.map((d) => splitPath(d.from).dir))];
+        const back = await Promise.allSettled(dirs.map((dir) => call('/api/files/move', { paths: r.done.filter((d) => splitPath(d.from).dir === dir).map((d) => d.to), to: dir })));
+        const lost = back.flatMap((x) => (x.status === 'rejected' ? [errorText(x.reason)] : x.value.failed.map((y) => y.error)));
+        if (lost.length) toast(`${lost.length} could not be moved back: ${lost[0]}`, { kind: 'error', ms: 8000 });
+        load();
+      };
+      if (r.done.length) toast(`${copy ? 'Copied' : 'Moved'} ${r.done.length === 1 ? splitPath(r.done[0].to).name : `${r.done.length} items`} to ${splitPath(to).name || to}`, copy ? {} : { ms: 8000, action: { label: 'Undo', run: undo } });
       clear();
     } catch (e) {
       toast(errorText(e), { kind: 'error', ms: 7000 });
@@ -62,9 +76,11 @@ export function fileOps(f) {
     }
     load();
   }
+  let trashing = false; // a second press (a double tap) while the first runs is not sent again
   async function trashIt() {
     const items = chosen();
-    if (!items.length) return;
+    if (!items.length || trashing) return;
+    trashing = true;
     try {
       const r = await call('/api/files/trash', { paths: items.map((e) => e.path) });
       // Too big to copy into the trash from another disk: deleting it for good is offered, and asked first.
@@ -84,6 +100,8 @@ export function fileOps(f) {
       clear();
     } catch (e) {
       toast(errorText(e), { kind: 'error', ms: 7000 });
+    } finally {
+      trashing = false;
     }
     load();
   }
@@ -114,6 +132,20 @@ export function fileOps(f) {
       busy.textContent = '';
     }
   }
+  /** A folder as a download: packed into a .tar.gz beside it on the way (the archive stays, and is said to). */
+  async function downloadFolder(e) {
+    busy.textContent = 'Packing…';
+    try {
+      const r = await call('/api/files/pack', { paths: [e.path] });
+      const { name } = splitPath(r.path);
+      download(machine, r.path);
+      after(`${name} is downloading. It stays next to ${e.name} until you delete it.`, isFind() ? null : name);
+    } catch (err) {
+      toast(errorText(err), { kind: 'error', ms: 8000 });
+    } finally {
+      busy.textContent = '';
+    }
+  }
   async function unpackIt(e) {
     busy.textContent = 'Unpacking…';
     try {
@@ -134,12 +166,13 @@ export function fileOps(f) {
         const r = await uploadFile(machine, dir, f, busy);
         if (r) last = r.name;
       } catch (e) {
-        toast(`${f.name}: ${e.message}`, { kind: 'error', ms: 8000 });
+        toast(e.status === 413 ? `${f.name} was not uploaded: ${e.message}, the upload limit. Send a larger file another way, such as scp, or raise the limit (server.uploadMaxMB in config.json).`
+          : `${f.name}: ${e.message}`, { kind: 'error', ms: e.status === 413 ? 12000 : 8000 });
       }
     }
     if (last) after(`Uploaded ${files.length === 1 ? last : `${files.length} files`}`, last);
   }
 
 
-  return { make, renameIt, transfer, trashIt, packIt, unpackIt, uploadAll };
+  return { make, renameIt, transfer, trashIt, packIt, unpackIt, uploadAll, downloadFolder };
 }

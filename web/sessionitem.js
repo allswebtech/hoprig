@@ -3,7 +3,7 @@
 import { heldActCard } from './handsoff.js';
 import { hasCard, runsInBackground } from './homefold.js';
 import { icon } from './icons.js';
-import { api, askNote, askNoteNodes, atOf, bgCommandNote, h, isCodingCard, limitBox, link, liveBasic, machinePill, permissionActions, profileIcon, profileText, stateOf, statusPill, switchProfile, toast, toolChip, worktreeOf } from './lib.js';
+import { api, askNote, askNoteNodes, atOf, bgCommandNote, h, isCodingCard, limitBox, link, liveBasic, longStart, machinePill, permissionActions, profileIcon, profileText, stateOf, statusPill, switchProfile, toast, toolChip, worktreeOf } from './lib.js';
 import { isStarting, markStarting, startingPill } from './newsession.js';
 import { registeredCardBadges } from './registry.js';
 
@@ -39,7 +39,17 @@ export function plainLine(text) {
 // A short title never breaks for its pill: they share a line only when both fit whole (page-home.css); a long one keeps two lines.
 export const shortTitle = (t) => String(t).length <= 20;
 const chatTag = (s) => (s.kind === 'chat' ? h('span.badge.soft', icon('text', { size: 13 }), 'App') : null);
-const chip = (s, opts) => (isStarting(s) ? startingPill(s) : statusPill(s, opts));
+// A long start (lib.js longStart: the coding tool waits on its screen for an answer of its own) needs the owner, and its
+// card says so.
+export { longStart };
+const minutes = (ms) => { const m = Math.floor(ms / 60_000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const longStartPill = () => h('span.pill.st-attention', h('span.dot'), 'Not started yet');
+const longStartNote = (s) => h('p.card-note.card-start-note', `It has been starting for ${minutes(Date.now() - Number(s.statusAt))}: open it to see what its screen asks.`);
+// Moved by Tia or by Auto mode (the server's movedBy, until the next move): the card says who, so a session on another
+// provider than he left it on is no riddle (TIAACTS-8). A move by hand says nothing.
+const MOVERS = { tia: 'Tia', auto: 'Auto mode' };
+export const movedByLine = (s) => (s && s.movedBy && MOVERS[s.movedBy.by] && s.profile ? `${MOVERS[s.movedBy.by]} moved it to ${s.profile.label || s.profile.name}.` : null);
+const chip = (s, opts) => (isStarting(s) ? startingPill(s) : longStart(s) ? longStartPill() : statusPill(s, opts));
 
 /**
  * The folder line of a card: only when it says more than the name, i.e. not for <…>/projects/<name> (the folder a
@@ -52,10 +62,18 @@ export function folderWorthShowing(s) {
   const [parent, last] = parts.slice(-2);
   return !(parent === 'projects' && (last === s.name || last === s.display));
 }
-/** The folder line of a card: where the session runs; a chat in its own worktree says its project and its branch. */
+/**
+ * The folder line of a card: where the session runs, by the folder's own name (the rest of the path is the part a
+ * phone cuts off, and stays in the title); a chat in its own worktree says its project and its branch.
+ */
 export function folderLine(s) {
   const wt = worktreeOf(s.cwd);
-  return wt ? `${String(s.short || wt.project).replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '')} · ${wt.branch}` : s.short;
+  const where = wt ? String(s.short || wt.project).replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '') : String(s.short || '');
+  const parts = where.split(/[\\/]/).filter(Boolean);
+  // The folder's own name for any path (TIAACTS-11): a phone cuts a long path at its end, which is the part a person
+  // knows. The whole path stays in the line's title.
+  const place = parts.length ? parts.at(-1) : where;
+  return wt ? `${place} · ${wt.branch}` : place;
 }
 /**
  * The extra folders a session may read (a need of its project, --with, "Also open"), by their map names, or null.
@@ -244,14 +262,15 @@ export function sessionCard(s, profiles, refresh, multi) {
       toolChip(s),
       multi ? machinePill(s.machineLabel) : null,
       provider(s),
-      folderWorthShowing(s) ? h('span.card-path', icon('folder', { size: 14 }), folderLine(s)) : null,
+      movedByLine(s) ? h('span.card-moved', movedByLine(s)) : null,
+      folderWorthShowing(s) ? h('span.card-path', { title: s.short }, icon('folder', { size: 14 }), folderLine(s)) : null,
       extrasLine(s),
       liveBasic(s),
       registeredCardBadges().map((b) => b(s))),
     s.lastMessage ? h('p.card-msg', plainLine(s.lastMessage)) : s.title && s.kind !== 'chat' ? h('p.card-msg.title', s.title) : null,
     // A held act: show what the wall held (web/handsoff.js) in place of the short note, so the owner sees the whole
     // act before Allow, here on Home too and not only on the session page.
-    st.key === 'attention' && s.held ? heldActCard(s.held) : st.key === 'attention' && s.note ? h('p.card-note', askNoteNodes(s.note)) : st.key === 'failed' && s.note ? h('p.card-note', s.note) : null,
+    longStart(s) ? longStartNote(s) : st.key === 'attention' && s.held ? heldActCard(s.held) : st.key === 'attention' && s.note ? h('p.card-note', askNoteNodes(s.note)) : st.key === 'failed' && s.note ? h('p.card-note', s.note) : null,
     // Refused as root: what to do next, in plain words.
     st.key === 'failed' && rootRefusedNext(s.note) ? h('p.card-note.card-next', rootRefusedNext(s.note)) : null,
     // A command still running in the background while it waits for the owner (web/lib.js): the state stays

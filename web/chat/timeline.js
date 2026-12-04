@@ -5,7 +5,7 @@
 // view stays at the bottom unless the owner scrolled up. A screen reader hears only what is new and whole (a reply,
 // a card), never the list as it streams.
 import { icon } from '../icons.js';
-import { add, api, copyText, fill, h, link, toast } from '../lib.js';
+import { add, ago, api, copyText, fill, h, link, toast } from '../lib.js';
 import { mdView } from '../mdtext.js';
 import { messageFiles } from './attach.js';
 import { OUTCOME, askCard } from './asks.js';
@@ -13,7 +13,7 @@ import { pathButton } from './pathmenu.js';
 import { answerLine, waitWords } from '../handsoff.js';
 import { outputView, rePaths, toolCard } from './tools.js';
 import { thinkingOpen, transcriptView } from './transcript.js';
-import { askTitle, failText, ownMessageView, signInWay, startFold, took, turnErrorWords, turnParts } from './words.js';
+import { askTitle, failText, modelName, ownMessageView, signInWay, startFold, took, turnErrorWords, turnParts } from './words.js';
 
 const NEAR_PX = 120;
 
@@ -24,8 +24,26 @@ const codeBlock = (code) => h('div.chat-codewrap', h('pre.md-code', code),
 
 const FOLD_LINES = 8;
 /** The words of a sent message; one that runs past 8 lines is folded, with Show more (and Show less) under it. */
+// A "!" run sent with a message (web/chat/bang.js shellText): "$ cmd", its output indented, then how it ended.
+const BANG_RUN = /I ran this command in the session's folder:\n(\$ [^\n]*)\n((?:(?: {4}[^\n]*)?\n)*?)(Exit code -?\d+\.|It was stopped after 5 minutes\.|I stopped it\.|It did not finish\.)/g;
+/** The bubble's text with each "!" run as a code block of its command and output (LBL-24); the rest as it is. */
+function bangParts(text) {
+  const out = [];
+  let at = 0;
+  for (const m of String(text).matchAll(BANG_RUN)) {
+    const lead = 'I ran this command in the session\'s folder:';
+    out.push(String(text).slice(at, m.index) + lead);
+    const lines = m[2].replace(/\n$/, '').split('\n').map((l) => (l.startsWith('    ') ? l.slice(4) : l));
+    out.push(h('pre.chat-shell-out.chat-user-run', [m[1], ...lines].join('\n')));
+    out.push(m[3]);
+    at = m.index + m[0].length;
+  }
+  if (!out.length) return [text];
+  out.push(String(text).slice(at));
+  return out.filter((x) => x !== '');
+}
 function userBubble(text, files) {
-  const body = h('div.chat-usertext', text);
+  const body = h('div.chat-usertext', ...bangParts(text));
   const bubble = h('div.chat-user', body);
   const lines = String(text).replace(/\s+$/, '').split('\n').length;
   let more = null;
@@ -68,11 +86,48 @@ function setupBubble(fold, name, files) {
  *      who() (the coding tool as a sentence names it: "Claude", "OpenCode"), canStopTask(), modes() (the chat's
  *      permission modes, or null), provider() (the chat's { profile: { name, kind, ownFolder? }, tool, remote }, or null) }
  */
+// Hoprig's continue message after a dashboard restart (src/chat/restart.mjs restartPrompt): Hoprig's words to the coding
+// tool, drawn as Hoprig's note, live and read back from the transcript alike.
+const RESTART_SAID = /^The dashboard restarted while you were working\. /;
+// Claude Code's own line after /model ("Set model to `haiku (claude-haiku-5-5)`", "Set model to `Haiku 5.5` for this
+// session only"): said as the chip says a model.
+const MODEL_SET = /^Set model to `?([A-Za-z0-9.[\]_ -]+?)(?:\s*\([^)]*\))?`?(\s+for this session only)?\.?$/i;
+// Claude Code gave up on a provider that sent nothing ("Request timed out. No data arrived for more than 5 minutes. …").
+const TIMED_OUT = /^Request timed out\b/i;
+/** "Plan B did not answer for 5 minutes, so Claude stopped waiting." */
+function timeoutLine(error, who, tool) {
+  const m = /more than (\d+) minutes?/i.exec(error);
+  const name = who.profile && who.profile.label ? who.profile.label : 'The provider';
+  return `${name} did not answer${m ? ` for ${m[1]} minute${m[1] === '1' ? '' : 's'}` : ' in time'}, so ${tool} stopped waiting.`;
+}
+/** A line of "trying again…" once the turn has ended without an answer: it tries no more. */
+const triedNoMore = (t) => String(t).replace(/;\s*trying again…$/i, '.').replace(/\s*Trying again…$/i, '');
+
 /**
  * A turn that ended in an error: a plain line for a known kind (the tool's own text folded), else the text. `who`:
  * the chat's provider and coding tool ({ profile, tool }), so a refused sign-in offers what fixes it for that provider.
+ * `ways`: { again() (sends "Try again."), move() (the provider menu), tool (the coding tool's name) }:
+ * a provider that did not answer in time offers both.
  */
-function errorView(error, who = {}) {
+function errorView(error, who = {}, ways = {}) {
+  if (TIMED_OUT.test(String(error || ''))) {
+    const once = (fn) => async (e) => {
+      const b = e && e.currentTarget;
+      if (b) b.disabled = true;
+      try {
+        await fn();
+      } catch (err) {
+        toast(failText(err), { kind: 'error' });
+        if (b) b.disabled = false;
+      }
+    };
+    return h('div.chat-item.chat-error',
+      h('div.banner.error-box', { role: 'alert' }, icon('alert', { size: 18 }), h('span', timeoutLine(error, who, ways.tool || 'Claude'))),
+      h('span.chat-banner-actions',
+        ways.again ? h('button.btn.small.primary', { type: 'button', onclick: once(ways.again) }, icon('refresh', { size: 16 }), h('span', 'Try again')) : null,
+        ways.move ? h('button.btn.small.secondary', { type: 'button', onclick: () => ways.move() }, icon('swap', { size: 16 }), h('span', 'Move to another provider')) : null),
+      h('details.adv', h('summary', 'Details'), h('pre.output', String(error))));
+  }
   const known = turnErrorWords(error);
   if (!known) return h('div.chat-item.banner.error-box', { role: 'alert' }, icon('alert', { size: 18 }), h('span', error || 'The reply ended with an error.'));
   const way = known.kind === 'auth' ? signInWay(who.profile, who.tool, { remote: who.remote === true }) : null;
@@ -97,6 +152,8 @@ export function createTimeline(o) {
   const tools = new Map(); // tool call id → its card
   const asks = new Map(); // request id → its card
   const partAsks = new Map(); // a part's card for the owner, by part id (part-ask)
+  const setupAsks = new Map(); // a set-up change that asks first, by its id (setup-ask, src/chat/setupdoor.mjs)
+  const setupLines = new Map(); // a set-up change's line, by its id: Undo goes from it
   const blocks = new Map(); // block id → its element (live while it streams, then final)
   let backOn = null; // whether the session state has a way back waiting (backWait); null before the first state
   let backBtn = null; // "Go back now" of the newest waiting line, while it is there
@@ -108,6 +165,10 @@ export function createTimeline(o) {
   let main = { root: list, group: null }; // where new events go
   let first = 0; // the number of the first event drawn
   let stick = true;
+  let lastSaid = null; // the text of the last message that started a turn (a turn to try again)
+  let retryNote = null; // the newest "trying again…" line of the turn, while the turn may still get its answer
+  let waysBox = null; // the buttons of the newest timeout box: gone once a later message starts a turn
+  let errNote = null; // the newest red line of an error the coding tool wrote: its turn's end says it once, with the ways on
   let asked = false; // a card that waits for the owner came while the view was scrolled up
   let view = null; // the transcript view (transcript.js), made with the root below
   // On a touch screen the row of actions shows under the newest sent message and under one that was tapped.
@@ -240,6 +301,16 @@ export function createTimeline(o) {
       case 'user': {
         // Hoprig's own compact before a move (by: 'hoprig'): never a bubble of the person's; the move's one line says it.
         if (ev.by === 'hoprig') return null;
+        lastSaid = ev.text;
+        retryNote = null;
+        errNote = null;
+        waysBox?.remove(); // an older timeout's Try again would send a word into a conversation that went on
+        waysBox = null;
+        if (RESTART_SAID.test(String(ev.text || ''))) {
+          return add(group(at), h('div.chat-item.chat-note.chat-hoprigsaid',
+            h('p.chat-startsaid', `Hoprig asked ${who()} to carry on after the restart`),
+            h('details.chat-startfull', h('summary', 'Show the full message'), h('div.chat-startfulltext', { style: { textAlign: 'left' } }, ev.text))));
+        }
         const g = group(at);
         const { text, files } = ownMessageView(ev.text, Array.isArray(ev.attachments) ? ev.attachments : []);
         const fold = startFold(text);
@@ -346,17 +417,37 @@ export function createTimeline(o) {
             add(g, h(`p.chat-item.chat-turnend${rest ? '' : '.chat-moneyonly'}`, icon('check', { size: 13 }),
               h('span', cost ? h('span.chat-money', rest ? `${cost} · ` : cost) : null, rest)));
           }
+        }
+        // The turn is over without an answer: a "trying again…" line of it tries no more.
+        if (!ev.ok && retryNote && retryNote.el.parentNode) fill(retryNote.el, triedNoMore(retryNote.text));
+        retryNote = null;
+        if (ev.ok) {
+          // said above
         } else if (ev.stopped || ev.subtype === 'stopped' || ev.error === 'stopped') add(g, h('p.chat-item.chat-note', `You stopped ${who()}.`));
-        // A usage limit is said once, by the limit card at the top with what to do next.
-        else if (ev.limited) add(g, h('p.chat-item.chat-note', 'Stopped at the provider\'s usage limit (see above).'));
-        else add(g, errorView(ev.error, (o.provider && o.provider()) || {}));
+        // A usage limit, or a refused sign-in, is said by the card over the box with what to do next: here one line of what stopped it.
+        else if (ev.limited) add(g, h('p.chat-item.chat-note', ev.signin ? 'Stopped: the provider did not accept the sign-in.' : 'Stopped at the provider\'s usage limit.'));
+        else {
+          // The coding tool's own red line of the same error (read back from its transcript) is not said twice.
+          const same = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().slice(0, 200) === String(b || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+          if (errNote && errNote.el.parentNode && same(errNote.text, ev.error)) errNote.el.remove();
+          // Try again: the message that failed is still in the conversation, so a short word sends it on (not a copy of it).
+          const box = errorView(ev.error, (o.provider && o.provider()) || {}, {
+            tool: who(), move: o.moveProvider || null,
+            again: lastSaid !== null ? () => api(`${o.A}/send`, { text: 'Try again.' }) : null,
+          });
+          waysBox = box.querySelector('.chat-banner-actions');
+          add(g, box);
+        }
+        errNote = null;
         at.group = null;
         return null;
       }
       case 'handsoff': {
         // Hands-off (src/chat/handsoff.mjs): what it answered for the owner and why, or why it left the ask to him.
         if (ev.text) {
-          const line = [h('strong', 'Answered by Hoprig: '), answerLine({ text: ev.text, because: ev.because })];
+          // With its time in the head, as the session's bar says it (web/handsoff.js answeredLines).
+          const when = Number(ev.at) > 0 ? ` ${ago(Number(ev.at))}` : '';
+          const line = [h('strong', `Answered by Hoprig${when}: `), answerLine({ text: ev.text, because: ev.because })];
           // Said once, on the card it answered (closed just before by ask-closed); a line of its own only without one.
           const card = asks.get(ev.request);
           const st = card && card.done ? card.querySelector('.chat-ask-status') : null;
@@ -437,6 +528,57 @@ export function createTimeline(o) {
         if (had && st) st.focus();
         return null;
       }
+      case 'setup-line': {
+        // "Say how to work, in the chat": what a change did, one quiet line; Undo puts back the newest one.
+        const had = setupLines.get(ev.id);
+        const undo = ev.undo === true ? h('span.chat-note-act', ' ', h('button.btn.secondary.chat-note-btn', { type: 'button', onclick: (e) => setupUndo(ev.id, e.currentTarget || e.target) }, 'Undo')) : null;
+        if (had) {
+          fill(had, ev.text, undo);
+          return null;
+        }
+        const el = h('p.chat-item.chat-note.chat-setup-line', { role: 'status' }, ev.text, undo);
+        setupLines.set(ev.id, el);
+        return add(groupOf(at), el);
+      }
+      case 'setup-ask': {
+        // A change that costs money or lets more run: the owner's tap first (the part card's pattern).
+        const status = h('p.chat-ask-status', { role: 'status', tabindex: '-1' });
+        const say = async (allow) => {
+          const pressed = card.contains(document.activeElement) ? document.activeElement : null;
+          fill(status, allow ? 'Changing it…' : 'Leaving it as it is…');
+          if (pressed) status.focus();
+          for (const b of card.querySelectorAll('button')) b.disabled = true;
+          try {
+            await api(`/api/chat-setup/${ev.id}/answer`, { allow });
+          } catch (e) {
+            for (const b of card.querySelectorAll('button')) b.disabled = false;
+            fill(status);
+            if (pressed) pressed.focus();
+            toast(failText(e), { from: e, kind: 'error' });
+          }
+        };
+        const card = h('section.chat-item.chat-ask.chat-ask-setup', { 'aria-label': ev.head || 'Change the set-up?', tabindex: '-1' },
+          h('div.chat-ask-head', icon('alert', { size: 18 }), h('strong', ev.head || 'Change the set-up?')),
+          ...(Array.isArray(ev.lines) ? ev.lines : []).map((x) => h('p.chat-hint', String(x))),
+          ...(Array.isArray(ev.why) ? ev.why : []).map((x) => h('p.chat-hint', String(x))),
+          h('div.chat-ask-actions',
+            h('button.btn.small.primary', { type: 'button', onclick: () => say(true) }, 'Change it'),
+            h('button.btn.small.secondary', { type: 'button', onclick: () => say(false) }, 'Do not change')),
+          status);
+        setupAsks.set(ev.id, card);
+        return add(groupOf(at), card);
+      }
+      case 'setup-ask-closed': {
+        const card = setupAsks.get(ev.id);
+        const text = String(ev.text || '');
+        if (!card) return add(groupOf(at), h('p.chat-item.chat-note', text));
+        const had = card.contains(document.activeElement);
+        for (const b of card.querySelectorAll('button')) b.remove();
+        const st = card.querySelector('.chat-ask-status');
+        fill(st, text);
+        if (had && st) st.focus();
+        return null;
+      }
       case 'notice':
         if (ev.topic === 'parts-restart') {
           restartNote = ev.text || null; // said later, and only if a part was handed
@@ -445,6 +587,8 @@ export function createTimeline(o) {
         // "Compacted" after /compact: the divider says it already.
         if (ev.local && /^\s*Compacted\.?\s*$/i.test(ev.text)) return null;
         // What Claude Code answered by itself (/cost, /context): its text as it wrote it, in a box.
+        const model = ev.local ? MODEL_SET.exec(String(ev.text || '').trim()) : null;
+        if (model) return add(groupOf(at), h('p.chat-item.chat-note', `Model: ${modelName(model[1].trim())}${model[2] ? ', for this session only' : ''}`));
         if (ev.local) return add(groupOf(at), h('div.chat-item.chat-local', h('p.chat-local-head', icon('terminal', { size: 13 }), h('span', 'Claude Code')), outputView(ev.text, { cls: 'chat-local-text' })));
         // "X is free again. This chat goes back to it when its background work has ended": with the one way to end it now.
         // Only the newest such line has it, and only while that way back still waits (backWait): an old line keeps its words.
@@ -454,9 +598,28 @@ export function createTimeline(o) {
           backLine = h('p.chat-item.chat-note', ev.text, backBtn);
           return add(groupOf(at), backLine);
         }
-        return add(groupOf(at), h(`p.chat-item.chat-note${ev.level === 'error' ? '.chat-is-err' : ''}`, ev.text));
+        {
+          // A link of the page itself (an address starting with #/), drawn as a small button after the text, on the
+          // computer whose chat this is (link: #/m/<computer>/… on another one's page).
+          const go = ev.link && typeof ev.link.href === 'string' && /^#\//.test(ev.link.href) && ev.link.text ? h('span.chat-note-act', ' ', h('a.btn.secondary.chat-note-btn', { href: link(ev.link.href) }, String(ev.link.text))) : null;
+          const el = h(`p.chat-item.chat-note${ev.level === 'error' ? '.chat-is-err' : ''}`, ev.text, go);
+          if (/trying again…$/i.test(String(ev.text || ''))) retryNote = { el, text: ev.text };
+          if (ev.level === 'error') errNote = { el, text: ev.text };
+          return add(groupOf(at), el);
+        }
       default:
         return null;
+    }
+  }
+  // Undo of a set-up change (src/chat/setupdoor.mjs): the line says what came of it (a setup-line event).
+  async function setupUndo(id, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api(`${o.A.replace('/api/chats/', '/api/chat-setup/')}/undo`, { line: id });
+      if (r && r.ok === false && r.text) toast(r.text, { kind: 'error' });
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      toast(failText(e), { from: e, kind: 'error' });
     }
   }
   const goBackBtn = () => h('span.chat-note-act', ' ', h('button.btn.secondary.chat-note-btn', { type: 'button', onclick: () => o.goBack() }, 'Go back now'));

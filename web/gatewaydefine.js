@@ -7,6 +7,7 @@
 import { COMMAND } from './brand.js';
 import { api, fill, h, link, openSheet, toast } from './lib.js';
 import { errorBox, field } from './shell.js';
+import { ID_HINT, ID_RE, TITLE_HINT, TITLE_RE } from '../src/addons/gatewayrules.mjs';
 
 const busy = (text) => h('div.empty.compact', h('div.spinner', { 'aria-hidden': 'true' }), h('p', text));
 
@@ -53,6 +54,19 @@ export function shortNameOf(title) {
 /** The form's label of each part of a definition, as the server names it in an error's `field`. */
 export const FIELD_LABELS = { title: 'Name', id: 'Short name', bin: 'Program', port: 'Port', args: 'Arguments', dashboard: 'Its own page', npm: 'npm package', firstPassword: 'Its first password\'s line' };
 
+// The rules of src/addons/gateways.mjs checkDefinition that need no computer, in its words: the page marks every part
+// that breaks one at once (the server still checks each part, and the program on the computer). The name and short-name
+// rules come from the one module both read (src/addons/gatewayrules.mjs).
+/** The parts of a definition that are wrong by the form alone: [{ field, hint }], in the form's order. */
+export function formProblems(d) {
+  const out = [];
+  if (!TITLE_RE.test(d.title)) out.push({ field: 'title', hint: TITLE_HINT });
+  if (!ID_RE.test(d.id)) out.push({ field: 'id', hint: ID_HINT });
+  if (!d.bin && !d.npm) out.push({ field: 'bin', hint: 'say which program it is (or, under More, its npm package)' });
+  if (!Number.isInteger(d.port) || d.port < 1024 || d.port > 65535) out.push({ field: 'port', hint: 'a number from 1024 to 65535' });
+  return out;
+}
+
 /** The definition the form describes (the server checks every part of it). */
 function definitionOf(f) {
   const d = { id: f.id.value.trim(), title: f.title.value.trim(), port: /^\d{1,5}$/.test(f.port.value.trim()) ? Number(f.port.value.trim()) : f.port.value.trim() };
@@ -97,15 +111,21 @@ export function defineGatewaySheet(done) {
         f[k].removeAttribute('aria-describedby');
       }
     };
+    // Each part named is marked under itself; the focus goes to the first of them.
+    const markParts = (list) => {
+      for (const { field: k, hint } of list) {
+        errs[k].textContent = `${FIELD_LABELS[k]}: ${hint}`;
+        errs[k].hidden = false;
+        f[k].setAttribute('aria-invalid', 'true');
+        f[k].setAttribute('aria-describedby', `gw-err-${k}`);
+        if (k === 'dashboard' || k === 'npm') more.open = true;
+      }
+      f[list[0].field].focus();
+    };
     const showError = (e) => {
       const k = e.data && e.data.field;
       if (!k || !errs[k]) return false;
-      errs[k].textContent = `${FIELD_LABELS[k]}: ${e.data.hint || e.message}`;
-      errs[k].hidden = false;
-      f[k].setAttribute('aria-invalid', 'true');
-      f[k].setAttribute('aria-describedby', `gw-err-${k}`);
-      if (k === 'dashboard' || k === 'npm') more.open = true;
-      f[k].focus();
+      markParts([{ field: k, hint: e.data.hint || e.message }]);
       return true;
     };
     const go = h('button.btn.primary', { type: 'button' }, 'Check');
@@ -146,8 +166,15 @@ export function defineGatewaySheet(done) {
     go.addEventListener('click', async () => {
       go.disabled = true;
       clearErrors();
-      fill(out, busy('Checking it on the computer…'));
       const definition = definitionOf(f);
+      const wrong = formProblems(definition);
+      if (wrong.length) {
+        fill(out);
+        markParts(wrong);
+        go.disabled = false;
+        return;
+      }
+      fill(out, busy('Checking it on the computer…'));
       try {
         const r = await api('/api/gateways/defined/add', { definition });
         fill(out);

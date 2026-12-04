@@ -209,6 +209,19 @@ export function sessionEntry(cfg, runId) {
 }
 
 /**
+ * A chat's own switch ({ on, version, at }), or null: a chat of the App keeps it with the chat, in the dashboard's list
+ * of open chats (`chats`: the parsed <stateDir>/chats.json, written by the dashboard's route alone, in the state folder
+ * the wall protects). Found by the conversation Claude Code names in the hook's event (`sessionId`), never by the run
+ * record the session can write.
+ */
+export function chatEntry(chats, sessionId) {
+  if (!Array.isArray(chats) || typeof sessionId !== 'string' || !sessionId) return null;
+  const c = chats.find((x) => x && typeof x === 'object' && (x.engine || 'claude') === 'claude' && (x.conversationId || x.id) === sessionId);
+  const e = c && c.handsOff;
+  return e && typeof e === 'object' && typeof e.on === 'boolean' ? e : null;
+}
+
+/**
  * Is run `runId` being moved by the dashboard right now (server/deck.mjs: its stops and its count were read for the
  * new run)? Then Hands-off answers nothing more for it: an answer now would not be counted on the run it moves to. The
  * wall goes on holding: this is no switch, and the old run's own switch stays as it was until the move is done.
@@ -232,9 +245,14 @@ export function projectEntry(cfg, dir) {
 export const MODE_WORDS = Object.freeze({ manual: 'Manual', acceptEdits: 'Accept edits', plan: 'Plan', auto: 'Auto', dontAsk: 'Don\'t ask', bypassPermissions: 'Bypass permissions' });
 export const modeWords = (m) => MODE_WORDS[m] || 'Manual';
 
-/** The answer as one line for the owner: "node:test (Recommended)", "approved the plan; it goes on in Accept edits, the mode it had". */
-export function answerText(card, d) {
+/**
+ * The answer as one line for the owner: "node:test (Recommended)", "approved the plan; it goes on in Accept edits, the
+ * mode it had". `had`: the session's mode before the plan. A session that started in Plan never had the mode it goes
+ * on in (keptMode gives Manual), so the line says what that mode does instead.
+ */
+export function answerText(card, d, had = null) {
   if (!d || !d.answer) return '';
+  if (d.answer.mode && had === 'plan') return `approved the plan; it goes on in ${modeWords(d.answer.mode)} (it asks before each change)`;
   if (d.answer.mode) return `approved the plan; it goes on in ${modeWords(d.answer.mode)}, the mode it had`;
   return Object.values(d.answer.answers).join('; ').slice(0, 300);
 }

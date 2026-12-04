@@ -178,13 +178,19 @@ export function decideStore({ dir = () => path.join(stateDir(), 'operator'), now
   // As record.mjs: a stale lock is renamed aside, not removed, and put back when it turns out fresh, so two dashboards
   // that both saw it stale never both hold it (one would remove the lock the other had just taken).
   const fresh = (f) => Math.abs(Date.now() - fs.statSync(f).mtimeMs) <= LOCK_STALE_MS;
+  // A lock written by a process that no longer runs (a dashboard stopped in the middle of a decision) is stale at once,
+  // not only after LOCK_STALE_MS: else the next start decides nothing for two minutes (TIAACTS-13).
+  const leftByStopped = (f) => {
+    const pid = Number.parseInt(fs.readFileSync(f, 'utf8'), 10);
+    return Number.isInteger(pid) && pid > 0 && pid !== process.pid && !runs(pid);
+  };
   function lock() {
     if (take()) return true;
     try {
-      if (fresh(lockFile())) return false;
+      if (fresh(lockFile()) && !leftByStopped(lockFile())) return false;
       const aside = `${lockFile()}.${process.pid}.stale`;
       fs.renameSync(lockFile(), aside);
-      if (fresh(aside)) {
+      if (fresh(aside) && !leftByStopped(aside)) {
         fs.renameSync(aside, lockFile());
         return false;
       }
@@ -203,6 +209,29 @@ export function decideStore({ dir = () => path.join(stateDir(), 'operator'), now
     }
   };
   return { read, peek, write, lock, unlock, touch, file };
+}
+
+/** Whether process `pid` runs (one of another user's counts as running). */
+export function runs(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+}
+
+/**
+ * The ids of today's holds of decision calls that a restart of the dashboard cut (decider.mjs: such a call never came
+ * back, so its hold was never settled and stays counted for the day). For the words of the spending record.
+ */
+export function cutHolds(now = Date.now(), dir = path.join(stateDir(), 'operator')) {
+  try {
+    const d = JSON.parse(fs.readFileSync(path.join(dir, 'decisions.json'), 'utf8'));
+    return new Set((Array.isArray(d?.calls) ? d.calls : []).filter((c) => c && c.cut === true && typeof c.hold === 'string' && Number.isFinite(c.at) && now - c.at < DAY_MS).map((c) => c.hold));
+  } catch {
+    return new Set();
+  }
 }
 
 /** What a day and an hour of decisions used, from the record's calls. */

@@ -111,6 +111,25 @@ test('no phone yet: one plain line', async () => {
   assert.match(text(el), /No phone is signed in\./);
 });
 
+test('ROOTUPD-7: no phone yet: the line is a plain hint, not inside the outlined list', async () => {
+  state.devices = [];
+  const el = render();
+  await tick();
+  const hint = all(el).find((x) => x instanceof FakeElement && x.tag === 'p' && text(x) === 'No phone is signed in.');
+  assert.ok(hint, 'the hint');
+  const inList = (n) => all(n).includes(hint);
+  assert.ok(!all(el).some((x) => x instanceof FakeElement && x.className.split(' ').includes('rows') && inList(x)), 'not inside div.rows');
+  state.devices = [{ id: 'aaaaaaaaaaaa', name: 'Pixel 8', platform: 'android', created: now, lastUsed: now, current: false }];
+  const two = render();
+  await tick();
+  const list = all(two).find((x) => x instanceof FakeElement && x.className.split(' ').includes('phones-list'));
+  assert.ok(list && /Pixel 8/.test(text(list)), 'a phone still shows in the list');
+});
+
+test('ROOTUPD-2: the page line names no phone app', () => {
+  assert.equal(page('phones').desc, 'Connect your phone, and sign phones out.');
+});
+
 test('Connect a phone: one press makes the code, asks for a phone address, and says where the phone will connect', async () => {
   state.devices = [];
   state.link = { id: 'k1', url: 'http://192.168.1.20:7433/login#link=x', expires: now + 900000, qr: null, local: false };
@@ -124,8 +143,40 @@ test('Connect a phone: one press makes the code, asks for a phone address, and s
   const made = calls.find((c) => c.path === '/api/login/links');
   assert.deepEqual(made.body, { for: 'phone' });
   const said = text(el);
-  assert.match(said, /Open the Hoprig app on your phone and scan this code\. It works once, for 15 minutes\./);
+  assert.match(said, /Scan this code with your phone's camera\. It works once, for 15 minutes\./);
+  assert.doesNotMatch(said, /Hoprig app/, 'ROOTUPD-2: there is no phone app; the code is a web address');
   assert.match(said, /Your phone will use http:\/\/192\.168\.1\.20:7433 \(this Wi-Fi only\)/);
+});
+
+// Pressed again, the new code replaces the one on the screen: the server ends that one (POST /api/login/links takes
+// `replaces`), so only the code shown signs in. A code that was used or ran out is not named again.
+test('ROOTUPD-3: Connect a phone pressed again names the code shown before, which then ends', async () => {
+  state.devices = [];
+  state.linkError = null;
+  state.link = { id: 'a1a1a1a1a1a1', url: 'http://192.168.1.20:7433/login#link=x', expires: now + 900000, qr: null, local: false };
+  const el = render();
+  await tick();
+  calls.length = 0;
+  pressed(el, 'Connect a phone').click();
+  await tick();
+  assert.deepEqual(calls.filter((c) => c.path === '/api/login/links').map((c) => c.body), [{ for: 'phone' }]);
+  state.link = { id: 'b2b2b2b2b2b2', url: 'http://192.168.1.20:7433/login#link=y', expires: now + 900000, qr: null, local: false };
+  pressed(el, 'Connect a phone').click();
+  await tick();
+  state.link = { id: 'c3c3c3c3c3c3', url: 'http://192.168.1.20:7433/login#link=z', expires: now + 900000, qr: null, local: false };
+  pressed(el, 'Connect a phone').click();
+  await tick();
+  assert.deepEqual(calls.filter((c) => c.path === '/api/login/links').map((c) => c.body), [{ for: 'phone' }, { for: 'phone', replaces: 'a1a1a1a1a1a1' }, { for: 'phone', replaces: 'b2b2b2b2b2b2' }]);
+  // A refusal leaves the code made before working, so the next press still names it.
+  state.linkError = { status: 500, body: { error: 'made up' } };
+  pressed(el, 'Connect a phone').click();
+  await tick();
+  state.linkError = null;
+  state.link = { id: 'd4d4d4d4d4d4', url: 'http://192.168.1.20:7433/login#link=w', expires: now + 900000, qr: null, local: false };
+  pressed(el, 'Connect a phone').click();
+  await tick();
+  const last = calls.filter((c) => c.path === '/api/login/links').map((c) => c.body).slice(-2);
+  assert.deepEqual(last, [{ for: 'phone', replaces: 'c3c3c3c3c3c3' }, { for: 'phone', replaces: 'c3c3c3c3c3c3' }]);
 });
 
 test('Connect a phone: an address from anywhere is said so', async () => {

@@ -729,6 +729,21 @@ test('a failed reply written by the earlier hook (no `own` mark: it put an agent
   cards.length = 0;
 });
 
+test('TIA-11: a run of Tia\'s own engine is hers, never "not started by Hoprig"', async () => {
+  const { stateDir } = await import('../../src/paths.mjs');
+  const { projectSlug } = await import('../../src/sessions.mjs');
+  const work = path.join(stateDir(), 'assistant', 'conversations', 't1tia11abc', 'work');
+  fs.mkdirSync(work, { recursive: true });
+  const sid = '7c7c7c7c-1111-4222-8333-444444444444';
+  const dir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(work));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), `${JSON.stringify({ type: 'assistant', timestamp: new Date(Date.now() - 60_000).toISOString(), cwd: work, sessionId: sid, error: 'unknown', isApiErrorMessage: true, message: { stop_reason: 'stop_sequence', content: [{ type: 'text', text: 'API Error: Connection refused (ECONNREFUSED)' }] } })}\n`);
+  const outsideItems = (l) => l.items.filter((i) => /not started by Hoprig/.test(i.subject || ''));
+  assert.deepEqual(outsideItems(await look(defaultSources(ctx, { port: () => null }))), [], 'her engine\'s stop is in her own chat, not on this list');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(path.dirname(work), { recursive: true, force: true });
+});
+
 test('a session Hoprig ran is never "not started by Hoprig", also after its run record went and after a restart', async () => {
   const sid = '7a7a7a7a-1111-4222-8333-444444444444';
   const dir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-work-ran');

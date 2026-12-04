@@ -185,7 +185,7 @@ test('a code that is not finished in time, or cancelled, is over', async () => {
 test('Add by a link: the address pasted back (or a bare code) is exchanged; another sign-in\'s address is refused', async () => {
   const s = await setup();
   try {
-    const a = await s.ok('POST', `${T}/add/link`, { provider: 'claude' });
+    const a = await s.ok('POST', `${T}/add/link`, { provider: 'xai-oauth' });
     assert.match(a.link, /^https:\/\/example\.com\/authorize/);
     await assert.rejects(s.route('POST', `${T}/add/finish`)({ confirm: 'box2', ticket: a.ticket, address: 'http://localhost:8080/callback?code=abc&state=other' }), (e) => e.status === 409);
     await assert.rejects(s.route('POST', `${T}/add/finish`)({ confirm: 'box2', ticket: a.ticket, address: 'http://localhost:8080/callback?nothing=1' }), (e) => e.status === 400);
@@ -194,7 +194,7 @@ test('Add by a link: the address pasted back (or a bare code) is exchanged; anot
     const ex = s.gw.state.calls.find((c) => c.url.endsWith('/exchange'));
     assert.deepEqual(ex.body, { code: 'the-code-1', redirectUri: 'http://localhost:8080/callback', codeVerifier: 'verifier-SECRET', state: 'st-1' });
     assert.equal(s.gw.state.bearers.size, 0);
-    const b = await s.ok('POST', `${T}/add/link`, { provider: 'claude' });
+    const b = await s.ok('POST', `${T}/add/link`, { provider: 'xai-oauth' });
     await s.ok('POST', `${T}/add/finish`, { ticket: b.ticket, address: 'plain-code-123' });
     assert.equal(s.gw.state.calls.filter((c) => c.url.endsWith('/exchange')).at(-1).body.code, 'plain-code-123');
   } finally {
@@ -346,6 +346,21 @@ test('a listener that is not the user\'s gets nothing and the answer says so', a
   try {
     await assert.rejects(s.route('GET', `${T}/accounts`)({}), (e) => e.status === 409 && /not yours/.test(e.message));
     assert.equal(s.gw.state.calls.length, 0);
+  } finally {
+    await s.close();
+  }
+});
+
+test('PROVIDERS-24: the list of providers: the common choices first, the rest by name, and no Claude sign-in', async () => {
+  const catalog = [['suno', 'Suno'], ['claude', 'Claude Code', 'link-and-paste'], ['openrouter', 'OpenRouter'], ['claude-web', 'Claude Web'], ['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['Abc', 'abc'], ['jina-reader', 'Jina Reader'], ['ollama-local', 'Ollama']]
+    .map(([id, name, flow = 'api-key']) => ({ id: id.toLowerCase(), name, flow }));
+  const s = await setup({ catalog });
+  try {
+    const r = await s.ok('GET', `${T}/providers`);
+    assert.deepEqual(r.providers.map((p) => [p.id, p.first === true]), [['openai', true], ['openrouter', true], ['ollama-local', true], ['abc', false], ['anthropic', false], ['jina-reader', false], ['suno', false]]);
+    for (const id of ['claude', 'claude-web']) {
+      await assert.rejects(s.route('POST', `${T}/add/link`)({ confirm: 'box2', provider: id }), (e) => e.status === 409 && /used by Claude Code itself/.test(e.message));
+    }
   } finally {
     await s.close();
   }

@@ -1,7 +1,7 @@
 // The composer, one rounded box as Claude Code's: the field on top and ONE row inside the box. The row: + (the files
 // to send, attach.js: a paste or a drop too, and the "/" and "@" menus, popovers.js), then on a phone ONE pill that says
 // the mode, the model and what is on and opens the sheet This session (the mode, model, effort, Ultracode, Lead model and
-// the context with Compact), on a wide screen the chips (the permission mode, Ultracode and Lead, Hoprig's own, the
+// the context with Compact), on a wide screen the chips (the permission mode, Ultracode and Lead only while on, the
 // model with its effort, and the usage ring); then the microphone and ONE round Send or Stop (Enter on a desktop, also
 // while Claude works: it reads the message after its current step). The messages sent while Claude works are drawn
 // by this file too (queueEl: the page puts it into the conversation, where they will be read; each can be taken back
@@ -14,10 +14,12 @@ import { bangOf, createShellRuns } from './bang.js';
 import { recall } from './keys.js';
 import { FIRST_PLACEHOLDER, FIRST_PLACEHOLDER_SHORT, NARROW_BOX, doneFirstChat, isFirstChat } from './firstchat.js';
 import { asSheet, closeMenu, openMenu } from './menu.js';
+import { LEAD_SAID, modelMenu, ultraSaid } from './modelmenu.js';
 import { createMenus, ownSlash } from './popovers.js';
 import { micButton } from '../voice.js';
 import { askOnce } from '../allowall.js';
-import { CONTEXT_FULL, MODE, backWords, boxWords, canCompact, modeMenu, caps, contextPercent, effortName, failText, hasPlan, kilo, modeChip, modeInfo, modeOf, modelName, modelWords, nextMode, planWindows, ringOf, toolWord, touchScreen, turnRuns, modelSub } from './words.js';
+import { helpersPart, othersPart } from '../leadswitch.js';
+import { CONTEXT_FULL, MODE, backWords, boxWords, canCompact, modeMenu, caps, contextPercent, effortName, failText, hasPlan, kilo, modeChip, modeInfo, modeOf, modelName, modelWords, nextMode, planLine, planModel, planWindows, ringOf, toolWord, touchScreen, turnRuns } from './words.js';
 
 // Enter sends unless the screen is touched (a phone's Enter makes a new line; its Send button sends).
 const finePointer = () => !touchScreen();
@@ -25,15 +27,18 @@ const finePointer = () => !touchScreen();
 // The pill's colour by mode (a mode this page does not know is amber; its own flag for a risky one makes it red).
 const MODE_TONE = { bypassPermissions: 'danger', acceptEdits: 'warn', auto: 'warn', plan: 'plan' };
 /**
- * What the phone's pill says, as parts: the mode when it is not Manual (in its colour), then the model, then Ultracode and
- * Lead only when they are on. "Bypass · Fable · Ultracode"; Manual shows just the model. → [{ k, text, tone? }]
+ * What the phone's pill says, as parts: the mode always (Manual too, so the model's "Auto" is never read as the mode
+ * Auto: CHATS-4), in its colour, then the model that answers (in Plan mode Claude Code's own one: CHATS-24), then
+ * Ultracode and Lead only when they are on. "Bypass · Fable · Ultracode", "Manual · Auto". → [{ k, text, tone? }]
  */
 export function pillParts(v) {
   const mode = modeOf(v);
   const info = modeInfo(v, mode);
   const parts = [];
-  if (mode && mode !== 'manual') parts.push({ k: 'mode', text: modeChip(mode).replace(/ permissions$/i, ''), tone: info && info.danger ? 'danger' : MODE_TONE[mode] || 'warn' });
-  parts.push({ k: 'model', text: v && v.model ? modelName(v.model) : 'Auto' });
+  const manual = !mode || mode === 'manual';
+  parts.push({ k: 'mode', text: modeChip(mode).replace(/ permissions$/i, ''), tone: manual ? '' : info && info.danger ? 'danger' : MODE_TONE[mode] || 'warn' });
+  const pm = planModel(v);
+  parts.push({ k: 'model', text: pm ? modelName(pm) : v && v.model ? modelName(v.model) : 'Auto' });
   if (v && v.ultracode && caps(v).ultracode) parts.push({ k: 'ultra', text: 'Ultracode' });
   if (v && v.lead && v.engine && v.engine.id === 'claude') parts.push({ k: 'lead', text: 'Lead' });
   return parts;
@@ -63,17 +68,35 @@ export function createComposer(o) {
   const leadWord = h('span.chat-chip-v');
   const leadBtn = h('button.chip.chat-chip.chat-lead', { type: 'button', 'aria-pressed': 'false', onclick: () => toggleLead() }, icon('stack', { size: 13 }), h('span.chat-chip-k', 'Lead'), leadWord);
   const ring = h('button.chat-ring', { type: 'button', onclick: () => usageSheet() }, h('span.chat-ring-pie', { 'aria-hidden': 'true' }), h('span.chat-ring-text'));
-  // The desktop's order: the mode at the left, the model picker toward the right with the ring next to it; ultracode and Lead
-  // are Hoprig's own and sit just left of the model chip.
+  // The desktop's order: the mode at the left, the model picker toward the right with the ring next to it. Ultracode and
+  // Lead are switched in the model menu's Effort step; one that is on shows as a chip just left of the model chip, so
+  // its state is in view and a press turns it off.
   const chips = h('div.chat-chips', modeBtn, h('span.chat-chips-gap'), ultraBtn, leadBtn, modelBtn, ring);
   // A phone has no room for the chips: ONE pill says what matters and opens the sheet This session (settingsSheet).
   const pillBtn = h('button.chat-setpill', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => settingsSheet() });
+  // The pill never cuts its words (CHATDESK2-3): what does not fit at the end folds into "+N", the mode always stays;
+  // the label says all of it and the sheet This session shows and switches each. Measured where it is drawn: a pill
+  // not drawn (a wide screen, not in the page yet) keeps all its words.
+  let pillAll = [];
+  const drawPill = (list, more) => {
+    const text = h('span.chat-pill-text', list.flatMap((x, i) => [i ? h('span.chat-pill-dot', ' · ') : null, h(`span.chat-pill-${x.k}`, x.text)]), more ? [h('span.chat-pill-dot', ' · '), h('span.chat-pill-more', `+${more}`)] : null);
+    fill(pillBtn, text, icon('chevronDown', { size: 14 }));
+    return text;
+  };
+  function fitPill() {
+    let text = drawPill(pillAll, 0);
+    for (let keep = pillAll.length - 1; keep >= 1 && text.clientWidth > 0 && text.scrollWidth > text.clientWidth; keep--) text = drawPill(pillAll.slice(0, keep), pillAll.length - keep);
+  }
   // Speak instead of typing: the words go into the box, and the owner sends them (voice.js).
   const mic = micButton(textarea);
   // A message that did not arrive: why, and Retry (its words and files are still in the box).
   const unsent = h('div.chat-unsent.hidden', { role: 'alert' });
   // The box: the field on top, one row inside it (the pill on a phone, the chips on a wide screen: styles show one).
-  const box = h('div.chat-composer.chat-box', textarea, h('div.chat-box-row', plusBtn, pillBtn, chips, h('span.chat-row-gap'), mic.el, sendBtn, stopBtn, fileInput));
+  const boxRow = h('div.chat-box-row', plusBtn, pillBtn, chips, h('span.chat-row-gap'), mic.el, sendBtn, stopBtn, fileInput);
+  const box = h('div.chat-composer.chat-box', textarea, boxRow);
+  // A turned phone, a window made narrower: the pill is fitted again.
+  const rowSize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => pillAll.length && fitPill()) : null;
+  if (rowSize) rowSize.observe(boxRow);
   const el = h('div.chat-composer-wrap', menus.el, shell.el, files.el, unsent, mic.note, box);
   let v = null;
   // A message is on its way (its files upload, then POST /send): Send, Enter and a "/" command wait for it. The box
@@ -339,7 +362,8 @@ export function createComposer(o) {
     const now = modeOf(v);
     const item = (m) => {
       const w = modeInfo(v, m);
-      return { value: m, label: w ? w.chip : modeChip(m), sub: w ? w.sub : '', current: m === now, danger: !!(w && w.danger) };
+      const other = planLine(v, m); // Haiku chosen: Plan mode answers with Sonnet (CHATS-24)
+      return { value: m, label: w ? w.chip : modeChip(m), sub: [w ? w.sub : '', other].filter(Boolean).join('. '), current: m === now, danger: !!(w && w.danger) };
     };
     // The desktop app's order; a mode it does not offer (don't ask) waits under "More modes", never gone.
     const { main, rare } = modeMenu(v.choices ? v.choices.modes : Object.keys(MODE));
@@ -377,26 +401,14 @@ export function createComposer(o) {
     }
   }
   /**
-   * The model menu, as the desktop app's model picker: the models, then its Effort section. what: 'model' or 'effort'
-   * (the keyboard starts in that section: /effort and Ctrl+Shift+E open the same menu at Effort). byKey: a desktop key
-   * asked (with the menu open, its key for the other section moves there).
+   * The model menu, as the desktop app's model picker (modelmenu.js): the models, then the row Effort, a step with the
+   * levels and the switches Ultracode and Lead model. what: 'model' or 'effort' (/effort and Ctrl+Shift+E open it at
+   * the Effort step). byKey: a desktop key asked (with the menu open, its key for the other step moves there).
    */
   async function choose(what, { byKey = false, sheet = false } = {}) {
     if (!v || !v.choices) return;
-    const claude = toolWord(v) === 'Claude';
-    const first = v.choices.models[0]; // another tool's Auto: the provider's own model, else this one
-    const mark = (x, cur) => ({ ...x, current: (x.v || null) === (cur || null) });
-    const models = [{ v: '', label: 'Auto', sub: claude ? 'Claude Code\'s own model; each agent gets the model its task needs' : `The provider's own model when it names one, else the first it lists${first ? ` (${modelName(first)})` : ''}` }, ...v.choices.models.map((m) => ({ v: m, label: modelName(m), sub: modelSub(m, v.choices) }))]
-      .map((x) => ({ ...mark(x, v.model), value: `model:${x.v}` }));
-    // Another tool's ultracode is its model's highest effort: while it is on, it decides, not this choice.
-    const over = !claude && v.ultracode;
-    const efforts = [{ v: '', label: 'Auto', sub: claude ? 'Claude Code\'s own effort; each agent gets the effort its task needs' : 'The model\'s own default' }, ...v.choices.efforts.map((e) => ({ v: e, label: effortName(e) }))]
-      .map((x) => ({ ...mark(x, v.effort), value: `effort:${x.v}` }));
-    const pick = await openMenu({
-      from: anchorOf(modelBtn), sheet, label: 'Model and effort', at: what === 'effort' ? 1 : 0, key: byKey, title: what === 'effort' ? 'Effort' : 'Model and effort',
-      subtitle: 'Changes at once, in this session. A new model reads the conversation again, which costs more once.',
-      sections: [{ label: 'Model', items: models }, { label: over ? 'Effort (ultracode is on: the highest)' : 'Effort', items: efforts }],
-    });
+    const pick = await openMenu({ from: anchorOf(modelBtn), sheet, key: byKey, opens: what === 'effort' ? 'effort' : null,
+      ...modelMenu(v, { ultra: (on) => toggleUltra(on), lead: canLead() ? (on) => toggleLead(on) : null }) });
     if (!pick) return;
     const [key, ...rest] = pick.split(':');
     const value = rest.join(':') || null;
@@ -409,12 +421,36 @@ export function createComposer(o) {
       toast(failText(e), { from: e, kind: 'error' });
     }
   }
-  async function toggleLead() {
+  // The chat's own ticks in words: the + menu's line and the Lead chip's title (names only, as the sheet shows them).
+  const ticksOf = (x) => (x.others || []).filter((n) => !x.profile || n !== x.profile.name);
+  const othersWords = (x) => (ticksOf(x).length ? `${ticksOf(x).length} provider${ticksOf(x).length === 1 ? '' : 's'} ticked; change them in This session` : 'Off: the lead uses this provider only');
+  const othersTitle = (x) => (ticksOf(x).length ? `It may also hand parts to ${ticksOf(x).length} other provider${ticksOf(x).length === 1 ? '' : 's'} you ticked.` : '');
+  async function saveOthers(list) {
     try {
-      const r = await api(`${o.A}/settings`, { lead: !v.lead });
-      toast(`Lead model ${v.lead ? 'off' : 'on'}${r && r.restart ? ` from when ${toolWord(v)} starts again with the next message` : ''}`);
+      const r = await api(`${o.A}/settings`, { others: list });
+      toast(`${list.length ? 'The lead may use other providers' : 'The lead uses this provider only'}${r && r.restart ? ` from when ${toolWord(v)} starts again with the next message` : ''}`);
     } catch (e) {
       toast(failText(e), { from: e, kind: 'error' });
+    }
+  }
+  // "Helpers run on" of this chat: null is its own provider. Saved at once, used from its next start.
+  async function saveHelpers(x) {
+    try {
+      const r = await api(`${o.A}/settings`, { helpers: x });
+      toast(`${x ? 'Helpers run on the provider you chose' : 'Helpers run on this chat\'s provider'}${r && r.restart ? ` from when ${toolWord(v)} starts again with the next message` : ''}`);
+    } catch (e) {
+      toast(failText(e), { from: e, kind: 'error' });
+    }
+  }
+  // on: the state wanted (a switch says it); → false when it failed (the switch turns back).
+  async function toggleLead(on = !v.lead) {
+    try {
+      const r = await api(`${o.A}/settings`, { lead: on });
+      toast(`Lead model ${on ? 'on' : 'off'}${r && r.restart ? ` from when ${toolWord(v)} starts again with the next message` : ''}`);
+      return true;
+    } catch (e) {
+      toast(failText(e), { from: e, kind: 'error' });
+      return false;
     }
   }
   async function plusMenu() {
@@ -424,15 +460,12 @@ export function createComposer(o) {
       sections: [{ items: [
         { value: 'files', label: 'Add files or photos', sub: 'Or paste or drop them on the page', icon: 'paperclip' },
         { value: 'slash', label: 'Slash commands', sub: 'Commands and skills, as / at the start of the box', icon: 'text' },
-        // On a first look Ultracode and Lead are not in the chip row (tucked): they are here, each line the press it is
-        // (Turn on …), with its state in the sub line.
-        ...(tucked() && !phone() && caps(v).ultracode ? [{ value: 'ultra', label: 'Turn on Ultracode', sub: `Off now. ${ultraBtn.title.replace(/^Ultracode: /, '')}; it uses more of your plan or money.`, icon: 'grid' }] : []),
-        ...(tucked() && !phone() && canLead() ? [{ value: 'lead', label: 'Turn on Lead model', sub: 'Off now: the model you chose does every part. On, it hands parts to faster and stronger models.', icon: 'stack' }] : []),
+        // A wide screen has no pill: "Use other providers" of this chat is reached here while Lead is on (CHATREST-7).
+        ...(!phone() && canLead() && v.lead ? [{ value: 'others', label: 'Use other providers', sub: othersWords(v), icon: 'stack' }] : []),
       ] }],
     });
     if (pick === 'files') fileInput.click();
-    else if (pick === 'ultra') toggleUltra();
-    else if (pick === 'lead') toggleLead();
+    else if (pick === 'others') settingsSheet();
     else if (pick === 'slash') {
       // To browse the commands: the box shows "/" alone; words written there wait aside (giveBack), untouched.
       if (!textarea.value.startsWith('/')) {
@@ -444,10 +477,7 @@ export function createComposer(o) {
       menus.update();
     }
   }
-  // A first look (o.firstLook: fewer than three chats on this computer) keeps the row to what a newcomer needs:
-  // Ultracode and Lead go behind + while both are off; one that is on stays in the row, so its state is in view.
   const canLead = () => !!(v && v.engine && v.engine.id === 'claude');
-  const tucked = () => !!(v && o.firstLook && o.firstLook() && !v.ultracode && !v.lead);
   // The first chat of a new install (firstchat.js): the box says what to do, and the row keeps to the mode (the model
   // and the ring come with the next chat), until the first message is sent.
   const firstChat = () => !!(v && isFirstChat() && o.firstLook && o.firstLook());
@@ -456,12 +486,14 @@ export function createComposer(o) {
     modelBtn.classList.toggle('hidden', f);
     if (f) ring.classList.add('hidden');
   };
-  async function toggleUltra() {
+  async function toggleUltra(on = !v.ultracode) {
     try {
-      await api(`${o.A}/settings`, { ultracode: !v.ultracode });
-      said(`Ultracode ${v.ultracode ? 'off' : 'on'}`);
+      await api(`${o.A}/settings`, { ultracode: on });
+      said(`Ultracode ${on ? 'on' : 'off'}`);
+      return true;
     } catch (e) {
       toast(failText(e), { from: e, kind: 'error' });
+      return false;
     }
   }
   /**
@@ -538,10 +570,12 @@ export function createComposer(o) {
         role ? h('span.chat-switch', { 'aria-hidden': 'true' }) : value === null ? null : icon('chevronRight', { size: 16 }));
       return [
         row('Permission mode', mw ? mw.chip : modeChip(mode), { go: () => chooseMode({ sheet: true }), tone: mw && mw.danger ? 'danger' : '' }),
-        row('Model', v.model ? modelName(v.model) : 'Auto', { go: () => choose('model', { sheet: true }) }),
+        row('Model', v.model ? modelName(v.model) : 'Auto', { sub: planLine(v) || null, go: () => choose('model', { sheet: true }) }),
         row('Effort', !claude && v.ultracode ? 'Highest' : v.effort ? effortName(v.effort) : 'Auto', { go: () => choose('effort', { sheet: true }) }),
-        caps(v).ultracode ? row('Ultracode', v.ultracode ? 'On' : 'Off', { role: 'switch', on: !!v.ultracode, sub: claude ? 'Plans the work out to agents' : 'The model thinks as hard as it can', go: () => toggleUltra() }) : null,
-        canLead() ? row('Lead model', v.lead ? 'On' : 'Off', { role: 'switch', on: !!v.lead, sub: 'Hands parts to other models', go: () => toggleLead() }) : null,
+        caps(v).ultracode ? row('Ultracode', v.ultracode ? 'On' : 'Off', { role: 'switch', on: !!v.ultracode, sub: ultraSaid(claude), go: () => toggleUltra() }) : null,
+        canLead() ? row('Lead model', v.lead ? 'On' : 'Off', { role: 'switch', on: !!v.lead, sub: LEAD_SAID, go: () => toggleLead() }) : null,
+        canLead() && v.lead ? helpersRow() : null,
+        canLead() && v.lead ? othersRow() : null,
         row(ring && ring.kind === 'plan' ? 'Plan usage' : 'Context', ring ? `${ring.percent}% used` : 'Not known yet', { go: () => usageSheet() }),
         canCompact(v) ? row('Compact now', null, { sub: 'Goes on from a summary', go: () => {
           close();
@@ -549,9 +583,31 @@ export function createComposer(o) {
         } }) : null,
       ];
     };
+    // "Use other providers" of this chat (CHATREST-7): its own ticks, kept while the sheet is open, each change saved
+    // to the chat at once and told to the lead at its next start.
+    let kept = null;
+    // "Helpers run on" of this chat, right above it: its own choice, kept while the sheet is open, saved at once.
+    let keptHelpers = null;
+    const helpersRow = () => {
+      const own = v.profile ? v.profile.name : null;
+      if (!keptHelpers) keptHelpers = { helpers: v.helpers || null };
+      return h('div.chat-set-helpers', ...helpersPart({ provider: own, onhelpers: saveHelpers }, keptHelpers));
+    };
+    const othersRow = () => {
+      const own = v.profile ? v.profile.name : null;
+      if (!kept) {
+        const ticks = (v.others || []).filter((n) => n !== own);
+        kept = { ticks, use: ticks.length > 0 };
+      }
+      return h('div.chat-set-others', ...othersPart({ provider: own, partMode: modeOf(v), modes: v.choices ? v.choices.modes : null, onothers: (list, byHand) => byHand && saveOthers(list) }, kept));
+    };
     let drawn = '';
     const list = h('div.choice-list.chat-set-list');
     const mine = () => {
+      if (!v.lead) {
+        kept = null;
+        keptHelpers = null;
+      }
       const key = JSON.stringify([modeOf(v), v.model, v.effort, v.ultracode, v.lead, ringOf(v), canCompact(v)]);
       if (key === drawn) return;
       drawn = key;
@@ -590,6 +646,7 @@ export function createComposer(o) {
     /** The page is left: the microphone stops, so nothing heard later reaches this box or its saved draft. */
     destroy: () => {
       mic.dispose();
+      if (rowSize) rowSize.disconnect();
       document.removeEventListener('chat-attach-path', attachPath);
     },
     focus: () => textarea.focus(),
@@ -632,7 +689,7 @@ export function createComposer(o) {
       const who = toolWord(v);
       textarea.setAttribute('aria-label', `Message to ${who}`);
       stopBtn.title = `Stop ${who} (${finePointer() ? 'Esc; ' : ''}the turn ends${caps(v).stopTask ? ', background agents go on' : ''})`;
-      ultraBtn.classList.toggle('hidden', !caps(v).ultracode || tucked());
+      ultraBtn.classList.toggle('hidden', !caps(v).ultracode || !v.ultracode); // off: in the model menu's Effort step
       ultraBtn.title = who === 'Claude' ? 'Ultracode: Claude plans the work out to agents and workflows' : 'Ultracode: the model thinks as hard as it can';
       paintPlaceholder();
       paintQueue(v.queue);
@@ -647,7 +704,8 @@ export function createComposer(o) {
       // The phone's pill: the mode when it is not Manual, the model, what is on; its colour is the mode's.
       const parts = pillParts(v);
       pillBtn.setAttribute('data-tone', parts[0].k === 'mode' ? parts[0].tone : '');
-      fill(pillBtn, h('span.chat-pill-text', parts.flatMap((x, i) => [i ? h('span.chat-pill-dot', ' · ') : null, h(`span.chat-pill-${x.k}`, x.text)])), icon('chevronDown', { size: 14 }));
+      pillAll = parts;
+      fitPill();
       pillBtn.setAttribute('aria-label', `This session: ${parts.map((x) => x.text).join(', ')}. Change settings`);
       pillBtn.disabled = ro;
       if (settingsLive) settingsLive();
@@ -659,12 +717,13 @@ export function createComposer(o) {
       modelBtn.setAttribute('aria-label', `${mdl.said}. Change them`);
       modelBtn.title = mdl.said;
       ultraBtn.setAttribute('aria-pressed', String(!!v.ultracode));
+      ultraBtn.setAttribute('aria-label', `Ultracode: ${v.ultracode ? 'on' : 'off'}. Turn it ${v.ultracode ? 'off' : 'on'}`);
       fill(ultraWord, v.ultracode ? 'on' : 'off'); // said in words, not only by its colour
       // Lead model: only Claude Code can lead; the chip says on or off, its title the line of what it uses.
-      leadBtn.classList.toggle('hidden', !canLead() || tucked());
+      leadBtn.classList.toggle('hidden', !canLead() || !v.lead); // off: in the model menu's Effort step
       leadBtn.setAttribute('aria-pressed', String(!!v.lead));
       fill(leadWord, v.lead ? 'on' : 'off');
-      leadBtn.title = v.lead ? `Lead model is on. ${v.leadLine || ''}`.trim() : 'Lead model is off: the model you chose does every part. Turn it on to hand parts to faster and stronger models.';
+      leadBtn.title = v.lead ? [`Lead model is on. ${v.leadLine || ''}`.trim(), othersTitle(v)].filter(Boolean).join('\n') : 'Lead model is off: the model you chose does every part. Turn it on to hand parts to faster and stronger models.';
       leadBtn.setAttribute('aria-label', `Lead model: ${v.lead ? 'on' : 'off'}. Turn it ${v.lead ? 'off' : 'on'}`);
       // Plan usage where the provider reports it, else context; the label says which (words.js ringOf).
       const r = ringOf(v);

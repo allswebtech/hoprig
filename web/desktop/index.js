@@ -18,6 +18,7 @@ import { pageNotify, store } from '../store.js';
 import { named } from '../trail.js';
 import { APPS, appById, appHash, cardHash, onComputer, queryOf, sessionHash } from './apps.js';
 import { drawBars } from './bar.js';
+import { openBeside } from './beside.js';
 import { withMenu } from './menu.js';
 import { keysRow } from './keyset.js';
 import { nativeBody } from './native.js';
@@ -152,6 +153,7 @@ function mountDesktop() {
      * that shows a conversation keeps it.
      */
     showSessions: () => desk.launch('sessions'),
+    beside: (fromId, hash) => openBeside(desk.wm, area, fromId, hash), // the Editor's Open to the Side
     openSession(s) {
       // A chat opens at its conversation (#/chat/<id>): a window of Sessions that is not its list (wm.only).
       desk.wm.open(s.kind === 'shell' ? 'terminal' : 'sessions', cardHash(s, machineName), { title: s.display || s.name });
@@ -165,7 +167,7 @@ function mountDesktop() {
     },
   };
   let bars = null;
-  desk.wm = windowManager({ root, area, machineName, onChange: () => bars && bars.paint(), askClose: (v) => askCloseShell(v, machineName), launch: (id, hash) => desk.launch(id, hash), onMinimised: (id) => bars && bars.focusWindow(id) });
+  desk.wm = windowManager({ root, area, machineName, onChange: () => bars && bars.paint(), askClose: (v) => askCloseShell(v, machineName), launch: (id, hash) => desk.launch(id, hash), beside: (id, hash) => desk.beside(id, hash), onMinimised: (id) => bars && bars.focusWindow(id) });
   // Leaving the desktop with unsaved changes in an Editor window asks first, as the editor's own page does.
   leaveGuard = (e) => {
     const n = desk.wm.unsaved();
@@ -248,7 +250,7 @@ function mountDesktop() {
 function appsGrid(frame) {
   const m = machine.current;
   const tile = (a) => {
-    const inner = [h('span.desk-tile-icon', icon(a.icon, { size: 24 })), h('span.desk-tile-name', a.title)];
+    const inner = [h('span.desk-tile-icon', icon((a.grid || a).icon, { size: 24 })), h('span.desk-tile-name', (a.grid || a).title)];
     if (a.kind !== 'terminal') return h('a.desk-tile', { href: appHash(a, m), dataset: { app: a.id } }, inner);
     return h('button.desk-tile', { type: 'button', onclick: async (e) => {
       const b = e.currentTarget;
@@ -299,6 +301,14 @@ function viewDesktop({ frame, sub }) {
   if (sub) {
     const wide = !!a && matchMedia(WIDE).matches;
     if (wide) launchNext = a.id;
+    // Terminal on a small screen: a new shell, as its tile starts one; its page takes the place of this address.
+    if (a && a.kind === 'terminal' && !wide) {
+      newShell(machine.current).then((name) => location.replace(sessionHash(name, machine.current)), (err) => {
+        toast(`No terminal: ${err.message}`, { kind: 'error' });
+        location.replace(link('#/desktop'));
+      });
+      return () => {};
+    }
     location.replace(a && !wide && a.kind === 'page' ? appHash(a, machine.current) : link('#/desktop'));
     return () => {};
   }
@@ -376,7 +386,7 @@ export function reachRow(settings) {
   paint(s.reach === 'everything' ? 'everything' : 'home');
   return h('div.reach-row', { id: 'reach' },
     h('div.fieldrow', h('span.field-label', 'What Files and the editor can open', mark), seg,
-      h('span.hint', 'Only these folders: the list above (your home folder if it is empty). Every folder my user can open: as a terminal can. Hoprig\'s own folders and sign-in files stay locked either way.')),
+      h('span.hint', 'Only these folders: the list above. Every folder my user can open: as a terminal can. Hoprig\'s own folders and sign-in files stay locked either way.')),
     err);
 }
 

@@ -183,6 +183,10 @@ async function tools(flags, ui, opts = {}) {
     ui.say(`${t.bin} is up to date.`);
     return 0;
   }
+  if (!process.stdin.isTTY) {
+    ui.say('No terminal to ask in: nothing was run. Run it in a terminal, or run the command above yourself.');
+    return 1;
+  }
   if (!(await ui.confirm(`Run "${t.commandText}"?`))) {
     ui.say('Nothing changed.');
     return 0;
@@ -244,6 +248,11 @@ export async function main(command, args = [], { ui = hub.consoleUi(), toolRun =
           return 2;
         }
         const scope = flags.project ? { project: flags.project } : {};
+        // With no terminal nothing can be asked: a script must not read "nothing changed" as done.
+        if (!flags.yes && !process.stdin.isTTY) {
+          ui.say('No terminal to ask in: nothing was removed. Run it again with --yes to remove it (it is kept for undo).');
+          return 1;
+        }
         if (!flags.yes && !(await ui.confirm(`Remove the skill "${pos[0]}" (${flags.project ? `project ${flags.project}` : 'yours'})? It is kept for "skills undo".`))) {
           ui.say('Nothing changed.');
           return 0;

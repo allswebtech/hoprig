@@ -133,7 +133,7 @@ export function partDoor(o) {
       const id = `p_${crypto.randomBytes(5).toString('hex')}`;
       parts.set(id, { chat: rec.id, id: null, provider, at: now(), asked: true, brief: b.brief, kind: b.kind || null });
       o.chat.event(rec.id, { kind: 'part-ask', part: id, provider, label, partKind: kindLabel(b.kind), brief: b.brief.replace(/\s+/g, ' ').slice(0, 300) });
-      return { text: `Waiting for the owner's OK: ${label} is billed by use${short ? `, and ${short}` : ''}. Part ${id} starts there only when he says yes. Do not do this part meanwhile: call action "result" with part "${id}"; it waits up to a minute for his answer. If he says no or does not answer, you do the part yourself (his card is closed then, so it is never done twice).` };
+      return { text: `Waiting for the owner's OK: ${label} is billed by use${short ? `, and ${short}` : ''}. Part ${id} starts there only when he says yes. Do not do this part meanwhile: call part_result with part "${id}"; it waits up to a minute for his answer. If he says no or does not answer, you do the part yourself (his card is closed then, so it is never done twice).` };
     }
     if (g.refuse) {
       if (/at its limit/.test(g.refuse)) o.chat.notice(rec.id, 'info', `A part for ${label} was skipped: that provider is at its limit.`);
@@ -155,7 +155,7 @@ export function partDoor(o) {
       if (r.isError) ledger().spent(0, 'part', hold);
       else ledger().bind(hold, `this|chat:${parts.get(id).id}`, 0, true);
     }
-    return r.isError ? r : { text: `Started part ${id} on ${provider}. Ask for its result with action "result" and part "${id}".` };
+    return r.isError ? r : { text: `Started part ${id} on ${provider}. Ask for its result with part_result and part "${id}".` };
   }
 
   /**

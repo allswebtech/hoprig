@@ -37,3 +37,10 @@ test('a session whose background tasks are quiet too says that they run, so it i
   const [it] = detectStuck({ sessions: [session({ name: 'lane', progressAt: ago(30), background: 2 })] }, { now: NOW });
   assert.ok(it.facts.includes('2 background tasks run, quiet too'), it.facts.join('|'));
 });
+
+test('CHATS-20: a stuck chat opens its own chat page, never a terminal page of its name', () => {
+  const b = { sessions: [session({ name: 'chat:62a73e62-af18-49dd-9dae-0185aaaaaaaa', chatId: '62a73e62-af18-49dd-9dae-0185aaaaaaaa', display: 'Fix it', progressAt: ago(40) })] };
+  const [it] = detectStuck(b, { now: NOW });
+  assert.equal(it.acts[0].href, '#/chat/62a73e62-af18-49dd-9dae-0185aaaaaaaa');
+  assert.equal(it.acts[0].label, 'Open the chat');
+});

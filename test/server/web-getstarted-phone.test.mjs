@@ -36,7 +36,7 @@ test('loading Get started makes no code, and the phone step\'s button opens the 
   assert.equal(globalThis.location.hash, '#/', 'he stays on Home: no settings page to search on');
   assert.equal(made.length, 1, 'his press made one code');
   assert.match(texts(sheet).join(' '), /Connect a phone/);
-  assert.match(texts(sheet).join(' '), /Open the Hoprig app on your phone and scan this code/);
+  assert.match(texts(sheet).join(' '), /Scan this code with your phone's camera/);
   sheet.close();
   await done;
   assert.equal(TARGETS['settings/signin-device'], '#/settings/phones', 'the address itself still opens the page, which makes no code by itself');

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 
 const { MARK, askKey, cardOf, markedOption, noticeOnScreen } = await import('../src/askcard.mjs');
-const { LOOP_MAX, NOTICES_SEEN, decide, handsOffOffered, keptMode, ownersAlone, projectEntry, switchState } = await import('../src/handsoff.mjs');
+const { LOOP_MAX, NOTICES_SEEN, answerText, decide, handsOffOffered, keptMode, ownersAlone, projectEntry, switchState } = await import('../src/handsoff.mjs');
 
 const q = (question, labels, o = {}) => ({ question, header: o.header || 'Choice', multiSelect: !!o.multi, options: labels.map((l, i) => ({ label: l, description: (o.desc || [])[i] || `About ${l}` })) });
 const card = (...questions) => cardOf({ tool: 'AskUserQuestion', input: { questions } });
@@ -541,4 +541,12 @@ test('an OpenCode form field that is a number takes no note as its answer; a tex
   assert.deepEqual(decide(oc('number'), { note: 'Choose the simplest.' }), { wait: 'no-free-text' });
   assert.equal(oc('string').questions[0].freeText, true);
   assert.equal(decide(oc('string'), { note: 'Choose the simplest.' }).because, 'note');
+});
+
+test('HANDSOFF-17: a plan approved for a chat that started in Plan does not say it goes on in the mode it had', () => {
+  const plan = cardOf({ tool: 'ExitPlanMode', input: { plan: 'Plan: rename a helper.' } });
+  const d = (had) => decide(plan, { mode: had });
+  assert.equal(answerText(plan, d('plan'), 'plan'), 'approved the plan; it goes on in Manual (it asks before each change)');
+  assert.equal(answerText(plan, d('acceptEdits'), 'acceptEdits'), 'approved the plan; it goes on in Accept edits, the mode it had');
+  assert.equal(answerText(plan, d(null), null), 'approved the plan; it goes on in Manual, the mode it had');
 });

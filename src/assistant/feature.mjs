@@ -28,22 +28,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { runningDashboard } from '../server/dashboardfile.mjs';
-import { AuditLog } from './audit.mjs';
+import { AuditLog, endLeftCards } from './audit.mjs';
 import { CONVERSATION_HEADER, tokenFile } from './client.mjs';
 import { dashboardActs } from './actsrun.mjs';
 import { VIEW_LINE, createAssistantCore } from './core.mjs';
 import { DYNAMIC } from './cardkinds.mjs';
-import { Engine } from './engine.mjs';
+import { Engine, REFUSED } from './engine.mjs';
 import { createOps, runShell as realRunShell } from './ops.mjs';
 import { tiaPrompt } from './accepted.mjs';
 import { loadMachines } from '../machines/store.mjs';
-import { ASSISTANT_NAME, DEFAULTS as TIA_DEFAULTS, HELP, LEVELS, cleanTiaPatch, resolveTia, savedTiaChoice, servesTool, tiaChoices, tiaRaw } from './tia.mjs';
+import { ASSISTANT_NAME, DEFAULTS as TIA_DEFAULTS, HELP, LEVELS, cleanTiaPatch, resolveTia, savedTiaChoice, servesTool, tiaChoices, tiaRaw, ticksHoldRunsOn } from './tia.mjs';
 import { KEY_NOTE, maskInput } from './secrets.mjs';
 import { keepSample } from '../work/tellwire.mjs';
 import { readUsage, recordUsage, summarizeUsage, turnUsage, usageFile } from './usage.mjs';
 import { progressAnswer } from './answercheck.mjs';
 import { noteCorrection } from '../operator/corrections.mjs';
-import { BUSY, SpendLedger, measureChats, paidName } from './spend.mjs';
+import { BUSY, SpendLedger, heldList, isPaid, measureChats, paidName } from './spend.mjs';
 import { replaceFile } from '../replacefile.mjs';
 
 /** A time in this computer's clock, with the day when it is not today: "11:27", "09:00 on Tue, 24 Nov". */
@@ -85,12 +85,29 @@ export function chosenLimitedLine({ name, until }, accounts = {}, now = Date.now
 export function paidNotice(why, { cap, runsOn = null }, accounts = {}) {
   if (why === BUSY) return { code: 'busy', text: `${ASSISTANT_NAME} did not answer: another dashboard is writing the record of paid use just now. Send your message again in a moment.` };
   const order = accounts.autoSwitch && Array.isArray(accounts.autoSwitch.order) ? accounts.autoSwitch.order : [];
-  const paidInAuto = order.map((n) => (accounts.profiles || []).find((p) => p.name === n)).filter((p) => p && p.name !== 'auto' && (p.kind === 'api' || p.paid === true));
+  const paidInAuto = order.map((n) => (accounts.profiles || []).find((p) => p.name === n)).filter(isPaid);
   const on = runsOn === 'auto'
     ? `Auto mode, which can use ${andList(paidInAuto.map((p) => p.label || p.name)) || 'a paid provider'}`
     : runsOn ? labelOf(accounts, runsOn) : 'a paid provider';
   if (!(Number.isFinite(cap) && cap > 0)) return { code: 'paid-no-cap', text: `${ASSISTANT_NAME} did not answer: to answer she would use ${on}, which costs money, and you have not set a daily limit for paid use yet.` };
   return { code: 'cap-reached', text: `${ASSISTANT_NAME} did not answer: to answer she would use ${on}, which costs money, and ${why}.` };
+}
+
+/** The line while Claude Code tries again to reach her provider (TIA-3). */
+export const retryLine = (label, attempt, max) => `Cannot reach ${label}, trying again (${attempt} of ${max})`;
+
+/**
+ * Plain words for a turn that ended because her provider refused it or could not be reached (TIA-3, TIA-20), with the
+ * coding tool's own text apart as `detail`; null for any other end (its own text says it). `retries`: the turn's
+ * retry events (engine.mjs); `label`: her provider as the pages name it.
+ */
+export function troubleOf(done, retries, label) {
+  // His Stop ends the turn, whatever the provider did before it (LBL-9): "You stopped her answer", never "could not be reached".
+  if (!done || done.ok === true || done.subtype === 'stopped') return null;
+  const detail = String(done.text || '').slice(0, 300);
+  if (done.subtype === 'refused') return { code: 'refused', error: `${label} refused ${ASSISTANT_NAME}'s request: its key or sign-in is not accepted`, detail };
+  if (Array.isArray(retries) && retries.length) return { code: 'unreachable', error: `${label} could not be reached (tried ${retries.length} ${retries.length === 1 ? 'time' : 'times'})`, detail };
+  return null;
 }
 
 /**
@@ -339,7 +356,18 @@ export function assistantFeature(ctx, o = {}) {
         });
         c.engine.on('event', (ev) => {
           // A small model sometimes writes a bare "(empty)" next to a tool call: nothing to show.
-          if (ev.kind === 'text') {
+          // A try to reach her provider again: a line while she waits (a refused sign-in has its own end, below).
+          if (ev.kind === 'retry') {
+            if (c.turn) c.turn.retries.push(ev);
+            if (!REFUSED.includes(ev.status) && (ev.status === null || ev.status >= 500) && Number.isFinite(ev.attempt) && Number.isFinite(ev.max)) {
+              push(c, { kind: 'retry', text: retryLine(c.turn ? c.turn.label : 'her provider', ev.attempt, ev.max), attempt: ev.attempt, max: ev.max });
+            }
+          }
+          // The coding tool's own error written as text: kept for the end of the turn, not shown as her answer too.
+          else if (ev.kind === 'text' && ev.synthetic) {
+            if (c.turn) c.turn.synthetic.push(ev.text);
+          }
+          else if (ev.kind === 'text') {
             if (ev.text.trim() !== '(empty)') {
               const e = push(c, { kind: 'text', text: ev.text });
               if (c.turn) c.turn.texts.push({ i: e.i, text: ev.text });
@@ -361,7 +389,7 @@ export function assistantFeature(ctx, o = {}) {
       // A paid turn may spend at most what is left of today's daily limit for paid use (the coding tool stops it there); else her usual budget.
       c.engine.o.maxBudgetUsd = ready.paid ? Math.max(0.01, Math.min(spend.left(ready.cap, hold), o.maxBudgetUsd || Infinity)) : o.maxBudgetUsd || null;
       core.beginTurn(c.id, origin === 'job' ? { origin: 'job', job, mode } : { origin: 'owner', text, spoken });
-      c.turn = { texts: [], results: [], progress: null };
+      c.turn = { texts: [], results: [], progress: null, retries: [], synthetic: [], label: ready.runsOn === 'auto' ? 'Auto mode' : labelOf(ready.accounts || {}, ready.runsOn) };
       try {
         const r = await c.engine.send(message);
         const d = r.done;
@@ -378,7 +406,11 @@ export function assistantFeature(ctx, o = {}) {
         } catch {
           /* the usage list is a nice-to-have */
         }
-        push(c, { kind: 'done', ok: d.ok, error: d.ok ? null : d.text.slice(0, 300), costUsd: d.costUsd });
+        // A text of the coding tool in a turn that ended well is shown after all (nothing else says it).
+        if (d.ok) for (const t of c.turn.synthetic) push(c, { kind: 'text', text: t });
+        const trouble = troubleOf(d, c.turn.retries, c.turn.label);
+        const stopped = d.subtype === 'stopped' ? { code: 'stopped', error: 'stopped by you' } : null;
+        push(c, { kind: 'done', ok: d.ok, error: d.ok ? null : trouble ? trouble.error : stopped ? stopped.error : d.text.slice(0, 300), ...(trouble ? { code: trouble.code, detail: trouble.detail } : stopped ? { code: stopped.code } : {}), costUsd: d.costUsd });
       } finally {
         core.endTurn(c.id);
         c.turn = null;
@@ -409,6 +441,11 @@ export function assistantFeature(ctx, o = {}) {
       measureChats(spend, cards, o.chat && typeof o.chat.messageEnd === 'function' ? (id, m) => o.chat.messageEnd(id, m) : null);
     } catch {
       /* the holds stay counted: the safe side */
+    }
+    // A card that ran out with no answer: one line in its chat, once (the page says it ran out, never that work starts).
+    for (const x of core.expireCards()) {
+      const c = convs.get(x.conversation);
+      if (c) push(c, { kind: 'card', card: x.card, status: 'expired', tool: x.tool });
     }
     const active = core.jobs.list({ active: true });
     if (!active.length) return;
@@ -444,14 +481,21 @@ export function assistantFeature(ctx, o = {}) {
       automatic: (({ runsOn, subsLimited }) => ({ runsOn, subsLimited }))(resolveTia({ ...rawTia(), runsOn: null }, accounts)),
       levels: LEVELS,
       help: HELP,
-      // Only the providers she can use (tiaChoices); `thinks`: she can run on it (it serves Claude Code).
+      // Only the providers she can use (tiaChoices); `thinks`: she can run on it (it serves Claude Code); `paid`: billed
+      // by use, by the one rule (spend.mjs isPaid), which the page says beside its name.
       accounts: [...(accounts.profiles || []).filter((p) => p.virtual), ...tiaChoices(accounts)]
-        .map((p) => ({ name: p.name, label: p.label, kind: p.kind, limited: !!p.limited, virtual: !!p.virtual, thinks: servesTool(p, 'claude') })),
+        .map((p) => ({ name: p.name, label: p.label, kind: p.kind, paid: isPaid(p), ...(p.billing === 'plan' ? { billing: 'plan' } : {}), limited: !!p.limited, virtual: !!p.virtual, thinks: servesTool(p, 'claude') })),
       autoOn: !!(accounts.autoSwitch && accounts.autoSwitch.enabled),
       // The computers of the hub he may let her start work on (Settings → Tia; assistant.computers).
       computers: hubComputers(),
       // Beside the level that runs without asking: the daily limit for paid use he set and what was spent against it today (spend.mjs).
-      spend: { cap: tia.dailyCapUsd, today: spend.detail() },
+      // `named`: the unmeasured holds by what they were for (spend.mjs heldList), so the page never names acts that did not happen.
+      spend: (() => {
+        const kinds = new Map();
+        const today = spend.detail(null, kinds);
+        const named = heldList(kinds, today.unmeasured);
+        return { cap: tia.dailyCapUsd, today: named ? { ...today, named } : today };
+      })(),
       usage: { today: usage.today, week: usage.week, conversations: Object.entries(usage.byConversation).slice(-20).map(([id, u]) => ({ id, ...u })) },
       client: c ? { created: c.created || null } : null,
     };
@@ -474,6 +518,13 @@ export function assistantFeature(ctx, o = {}) {
     ['POST', /^\/api\/assistant\/chat$/, async (req) => {
       ownerOnly(req);
       const b = await ctx.readJson(req);
+      // His Stop for the answer she writes now (TIA-7): { conversation, stop: true }. The turns queued behind it still run.
+      if (b.stop === true) {
+        const c0 = typeof b.conversation === 'string' && CONV_RE.test(b.conversation) ? convs.get(b.conversation) : null;
+        if (!c0) throw new HttpError(404, 'no such conversation (they are kept until the dashboard restarts)');
+        if (!c0.busy || !c0.engine || !c0.engine.cancel()) throw Object.assign(new HttpError(409, `${ASSISTANT_NAME} is not writing an answer now`), { details: { code: 'not-busy' } });
+        return { ok: true, conversation: c0.id };
+      }
       const again = b.again === undefined || b.again === null ? null : b.again;
       if (again !== null && !(Number.isInteger(again) && again >= 0)) throw new HttpError(400, 'bad again');
       if (!(again !== null && (b.text === undefined || b.text === null)) && (typeof b.text !== 'string' || !b.text.trim() || b.text.length > 8000)) throw new HttpError(400, 'write a message of 1 to 8000 characters');
@@ -623,6 +674,9 @@ export function assistantFeature(ctx, o = {}) {
       // she may not use is refused, and a tick left on one the owner unticks from her list goes (it never comes back by
       // itself when he allows that provider again).
       const allowedAfter = resolveTia({ ...rawTia(), ...patch }, accounts).allowed;
+      // "Tia runs on" only among the ticked providers, as the Save leaves them (TIA-5).
+      const unticked = ticksHoldRunsOn({ ...raw(), ...patch }, accounts);
+      if (unticked) throw new HttpError(400, unticked);
       if (patch.others) {
         const out = patch.others.find((n) => !allowedAfter.includes(n));
         if (out) throw new HttpError(400, `"${out}" is not a provider she may use: tick it under "Providers she may use" first`);
@@ -743,6 +797,12 @@ export function assistantFeature(ctx, o = {}) {
     tokenKind,
     start() {
       rotateToken();
+      // A card the last run left waiting for his OK is gone with it: Activity says it ended unanswered (TIA-24).
+      try {
+        endLeftCards(audit, startedAt);
+      } catch {
+        /* the record cannot be read: its lines stay as they are */
+      }
       if (!address) address = ownAddress();
       unsubscribe = ctx.onTick((cards) => onTick(cards));
     },

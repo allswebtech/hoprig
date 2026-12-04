@@ -108,7 +108,7 @@ export const PARTS = [
   ['the input box', '.chat-composer'], ['the text field', 'textarea.chat-input'], ['an input button', '.chat-composer button, .chat-composer .btn'],
   ['the row of chips', '.chat-chips'], ['a chip', '.chat-chip'], ['the line under the box', '.chat-status'],
   ['the title text', '.chat-title-text'], ['the head of the list over the chat', '.chat-side-over-head'],
-  ['the panel at the right', '.chat-rail'], ['a card of the panel', '.chat-rcard'], ['a row of the panel', '.chat-rail-rows dt, .chat-rail-link'],
+  ['the panel at the right', '.chat-rail'], ['a card of the panel', '.chat-rcard'], ['a row of the panel', '.chat-env-row, .chat-rail-rows dt, .chat-rail-link'],
   ['a button of the foot or the tail', '.chat-dock button, .chat-dock a, .chat-tail button, .chat-tail a, .chat-side-over .chat-side button, .chat-side-over .chat-side a'],
 ];
 // Text that is one line by design: the title, a session's name.

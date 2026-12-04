@@ -12,7 +12,9 @@ const lstart = (ms) => {
 };
 /** A start as `kind`'s system gives it (macOS: whole seconds). */
 export const startAs = (kind, ms) => (kind === 'darwin' ? Math.floor(ms / 1000) * 1000 : ms);
-export const settle = () => new Promise((r) => setTimeout(r, 30));
+// The played answer comes at a check phase (setImmediate in playedReader): after the timer, one check phase more, so
+// that a computer that holds the test past the timer does not let the next look go before the answer (TEST-3).
+export const settle = () => new Promise((r) => setTimeout(r, 30)).then(() => new Promise((r) => setImmediate(r)));
 
 /**
  * → { id (the reader, in the background), table, asked (the calls made) }. `lag`: how far in the past an answer is

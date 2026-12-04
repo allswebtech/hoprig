@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
-  <title>Log in</title>
+  <title>Sign in</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
   <link rel="alternate icon" href="favicon.ico">
@@ -25,9 +25,10 @@
       <label class="fieldrow"><span class="field-label">Password</span>
         <input id="password" class="field" type="password" name="password" autocomplete="current-password" required autofocus>
       </label>
-      <button class="btn primary block" type="submit">Log in</button>
+      <button class="btn primary block" type="submit">Sign in</button>
       <p id="error" class="form-error" role="alert"></p>
     </form>
+    <p class="hint login-where">Your password is in the file <code>dashboard-password.txt</code> on the computer Hoprig runs on (unless you chose your own); to choose a new one, type <code>hoprig passwd</code> there.</p>
   </main>
 </body>
 </html>

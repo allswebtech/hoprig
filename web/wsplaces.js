@@ -6,8 +6,9 @@
 //   computersPanel(who)       which computer has what, from each computer's own file in the AI brain
 // Every route answers for the open computer (another one's goes through the hub, and is checked there).
 import { icon } from './icons.js';
-import { api, btn, confirmSheet, fill, h, openSheet, toast } from './lib.js';
+import { api, btn, confirmSheet, fill, h, machine, openSheet, toast } from './lib.js';
 import { errorBox, okBox } from './shell.js';
+import { upgradeSheet } from './workspacemap.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const day = (ms) => (ms ? new Date(ms).toLocaleDateString([], { dateStyle: 'medium' }) : '');
@@ -21,19 +22,47 @@ export const asOfWords = (c) => (c.mine && c.fromDisk ? 'this computer, now (fro
 
 /** A line of the terminal without its mark (✓ ✗ ! ·). */
 const unmark = (l) => String(l).trim().replace(/^[✓✗!·]\s+/, '');
-/** What a stopped drop says, without the terminal's mark. */
-export const stoppedWords = (r) => unmark((r.lines || []).filter(Boolean).pop() || 'nothing was dropped');
+/**
+ * The question that still waits for an answer, in one sentence ('' when every one has its answer): Drop it stays off
+ * until then. `qs`: the check's questions; `answers`: what was pressed; `typed`: the name field.
+ */
+export function waitingWords(qs, answers, typed) {
+  const defs = qs.filter((q) => q.ask === 'default branch').length;
+  for (const q of qs) {
+    if (q.ask === 'needed' && !answers.needed) return 'Tick the box to drop it all the same first, or press Cancel.';
+    if (q.ask === 'work' && !answers.work) return 'Tick the box about the work that is not committed first, or press Cancel: without it nothing is dropped.';
+    if (q.ask === 'default branch' && !answers.defaults[q.repo]) return `Choose what happens to the ${plural(q.commits, 'commit')} on ${q.branch}${defs > 1 ? ` of ${q.repo.split('/').pop()}` : ''} first.`;
+    if (q.ask === 'confirm' && !String(typed || '').trim()) return `Type ${q.name} to confirm the list first.`;
+  }
+  return '';
+}
+
+/** A drop that stopped at a question, said once, with the project by its name. */
+export const stoppedLine = (name, answers) => (Object.values(answers.defaults || {}).includes('stop') ? `Nothing was dropped: you chose to stop, so ${name} stays here.` : `Nothing was dropped: ${name} stays here.`);
 
 /** The check's own lines (the terminal's words) and the list that would go with the project. */
 export function checkView(c) {
   // The terminal's own lines, without its marks (✓ ✗ ! ·) and its first line (the project and its folder: the title
   // says it). Where the sheet asks the questions itself, the terminal's "it asks: …" lines would only say them twice.
   const asked = (c.questions || []).length > 0;
-  const lines = c.lines.filter(Boolean).slice(1).map(unmark).filter((l) => !(asked && /^it asks: /.test(l))).map((l) => l.replace(/ \(above\)$/, asked ? ' (the questions below)' : ''));
+  // A refused check ends with the terminal's "nothing was dropped": the banner under the list says it on the page.
+  const refused = (c.refusals || []).length > 0;
+  // A refusal with plain words is said in them; the terminal's line and its command go (the command under a fold).
+  const plainOnes = (c.refusals || []).filter((x) => x.says);
+  const said = new Set(plainOnes.flatMap((x) => [`${x.repo}: ${x.what}`, x.command].filter(Boolean)));
+  const lines = c.lines.filter(Boolean).slice(1).map(unmark).filter((l) => !said.has(l) && !(asked && /^it asks: /.test(l)) && !(refused && l === 'nothing was dropped')).map((l) => l.replace(/ \(above\)$/, asked ? ' (the questions below)' : ''));
   return h('div.ws-drop-check',
     h('p.field-label', 'What the check found'),
-    h('ul.ws-drop-lines', lines.map((l) => h('li', l))));
+    h('ul.ws-drop-lines', [
+      ...plainOnes.map((x) => h('li', h('span', x.says), x.command ? h('details.pj-cmd', h('summary', 'Show the git command'), h('code.mono', x.command)) : null)),
+      ...lines.map((l) => h('li', l)),
+    ]));
 }
+
+/** The button of a refused drop: a session in the project that sorts out what keeps it here. */
+export const REFUSED_APP = 'Sort it out in the App';
+/** Its first message: each thing the check found, in plain words, and nothing done without a yes. */
+export const refusedPrompt = (name, refusals) => `Before ${name} can be taken off this computer, this has to be sorted out: ${refusals.map((x) => x.says || `${x.repo}: ${x.what}`).join(' ')} Show me what each one holds, then ask me before you commit, push, merge or delete anything.`;
 
 /**
  * What the scan puts into the map with a new group, in two parts: what is in the group's folder, and what it finds
@@ -95,30 +124,52 @@ export function dropSheet(name, after = () => {}, { on = null } = {}) {
       if (c.refusals.length || !c.ticket) {
         return fill(body, banner, checkView(c),
           c.refusals.length ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', 'It cannot be dropped yet: each line above says what to do first.')) : null,
-          h('div.sheet-actions', h('button.btn.primary', { type: 'button', autofocus: true, onclick: () => close(null) }, 'Close')));
+          c.refusals.length && c.folder
+            ? h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(null) }, 'Close'),
+              btn('primary', { icon: 'play', label: REFUSED_APP, onclick: async (e) => {
+                const b = e.currentTarget; // kept: after an await the event no longer has it
+                b.disabled = true;
+                try {
+                  const { startChat } = await import('./chat/start.js');
+                  await startChat(c.folder, { text: refusedPrompt(name, c.refusals) }, machine.current);
+                  close(null);
+                } catch (er) {
+                  toast(er.message, { kind: 'error', ms: 7000 });
+                  b.disabled = false;
+                }
+              } }))
+            : h('div.sheet-actions', h('button.btn.primary', { type: 'button', autofocus: true, onclick: () => close(null) }, 'Close')));
       }
       const answers = { needed: false, work: false, defaults: {} };
       const qs = [];
       let typed = null;
+      // Drop it is off while a question waits; the line beside it says which one.
+      const waitLine = h('p.hint', { 'aria-live': 'polite' });
+      let go = null;
+      const update = () => {
+        const waiting = waitingWords(c.questions, answers, typed ? typed.value : '');
+        if (go) go.disabled = Boolean(waiting);
+        fill(waitLine, waiting);
+      };
       for (const q of c.questions) {
         if (q.ask === 'needed') {
-          qs.push(neededQuestion(q, (e) => (answers.needed = e.target.checked)));
+          qs.push(neededQuestion(q, (e) => ((answers.needed = e.target.checked), update())));
         } else if (q.ask === 'work') {
-          qs.push(workQuestion(q, (e) => (answers.work = e.target.checked)));
+          qs.push(workQuestion(q, (e) => ((answers.work = e.target.checked), update())));
         } else if (q.ask === 'default branch') {
           const group = `ws-q-${q.repo.replace(/[^a-z0-9]+/gi, '-')}`;
           qs.push(h('fieldset.ws-q', h('legend', q.words), h('p.hint', q.release),
             h('div.ws-q-choices', { role: 'radiogroup', 'aria-label': q.words }, q.choices.map((x) => h('label.toggle-line',
-              h('input', { type: 'radio', name: group, value: x.value, onchange: () => (answers.defaults[q.repo] = x.value) }), h('span', x.words))))));
+              h('input', { type: 'radio', name: group, value: x.value, onchange: () => ((answers.defaults[q.repo] = x.value), update()) }), h('span', x.words))))));
         } else {
           typed = h('input.field.mono', { type: 'text', value: '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': q.words,
-            onpaste: (e) => e.preventDefault(), ondrop: (e) => e.preventDefault() });
+            onpaste: (e) => e.preventDefault(), ondrop: (e) => e.preventDefault(), oninput: () => update() });
           qs.push(h('fieldset.ws-q', h('legend', `Files that cannot be made again (${plural(q.items, 'item')}, listed above)`),
             h('label.fieldrow', h('span.field-label', `${q.words}.`), typed)));
         }
       }
       const res = h('div', { role: 'status' });
-      const go = btn('danger', { icon: 'trash', label: 'Drop it', onclick: async () => {
+      go = btn('danger', { icon: 'trash', label: 'Drop it', onclick: async () => {
         go.disabled = true;
         fill(res, busyLine('Fetching, pushing what you said yes to, and checking everything again…'));
         let r;
@@ -136,11 +187,12 @@ export function dropSheet(name, after = () => {}, { on = null } = {}) {
           return close(true);
         }
         // Stopped at a question: its ticket is used, so the sheet starts again from the fresh check the server gave.
-        if (r.result === 'stopped' && r.check) return show(r.check, h('div.banner.muted', { role: 'alert' }, h('span', `Stopped: ${stoppedWords(r)}. Answer every question, then press Drop it again.`)));
-        go.disabled = false;
-        fill(res, r.result === 'stopped' ? h('div.banner.muted', h('span', `Stopped: ${stoppedWords(r)}`)) : errorBox(r.lines.filter(Boolean).slice(-3).map(unmark).join(' ') || 'Nothing was dropped.'));
+        if (r.result === 'stopped' && r.check) return show(r.check, h('div.banner.muted', { role: 'alert' }, h('span', stoppedLine(name, answers))));
+        update();
+        fill(res, r.result === 'stopped' ? h('div.banner.muted', h('span', stoppedLine(name, answers))) : errorBox(r.lines.filter(Boolean).slice(-3).map(unmark).join(' ') || 'Nothing was dropped.'));
       } });
-      fill(body, banner, checkView(c), qs.length ? h('div.ws-qs', qs) : h('p.hint', 'No question: everything of it is on its git server.'), res,
+      update();
+      fill(body, banner, checkView(c), qs.length ? h('div.ws-qs', qs) : h('p.hint', 'No question: everything of it is on its git server.'), res, waitLine,
         h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close(null) }, 'Cancel'), go));
       (body.querySelector('.ws-q input') || go).focus();
     };
@@ -198,10 +250,23 @@ export function groupSheet(given = {}, after = () => {}) {
         checkRow.style.display = 'none';
         add.focus();
       } catch (er) {
+        // A map in the old form knows no groups: the upgrade is offered here, and the sheet comes back after it.
+        if (er.data && er.data.code === 'map-old') return void fill(res, oldMapBox(() => upgradeFirst()));
         fill(res, errorBox(er.message));
       }
     };
-    const checkRow = h('div.sheet-actions.ws-group-check', h('button.btn.secondary', { type: 'submit' }, 'Check what it writes'));
+    const upgradeFirst = async () => {
+      const typed = { group: dir.value, repo: repo.value, holds: holds.value };
+      let upgraded = false;
+      await upgradeSheet(() => {
+        upgraded = true;
+        after();
+      });
+      if (upgraded) groupSheet(typed, after);
+    };
+    const checkRow = h('div.sheet-actions.ws-group-check',
+      h('button.btn.secondary', { type: 'button', onclick: () => close(null) }, 'Cancel'),
+      h('button.btn.primary', { type: 'submit' }, 'Check what it writes'));
     // A field changed after the check: the answer no longer says what Add would write, so it goes and Check comes back.
     for (const f of [dir, repo, holds]) f.addEventListener('input', () => { if (shown) { shown = null; fill(res); checkRow.style.display = ''; } });
     return h('form', { onsubmit: look },
@@ -211,6 +276,14 @@ export function groupSheet(given = {}, after = () => {}) {
       res,
       checkRow);
   });
+}
+
+/** What Add a group says on a map in the old form: why, and the upgrade's own sheet one press away. */
+export const OLD_MAP_GROUP = 'Your workspace map is in the old form, which has no groups. Upgrade it first: nothing on disk changes, and you can undo it on this computer.';
+export function oldMapBox(onUpgrade) {
+  return h('div',
+    h('div.banner.warn', icon('alert', { size: 18 }), h('span', OLD_MAP_GROUP)),
+    h('div.savebar.start', btn('secondary', { icon: 'eye', label: 'See what the upgrade changes', onclick: onUpgrade })));
 }
 
 /** Take a group out of the map: never its folder. */
@@ -232,7 +305,7 @@ export async function removeGroup(dir, after = () => {}) {
   }
 }
 
-/** Which computer has what: each computer with what it has and when its file was written; one without a file: unknown. */
+/** Which computer has what: each computer with what it has and when its file was written; one without a file: no file yet. */
 export function computersPanel(who) {
   const refused = (who && who.refused) || [];
   const conflicts = (who && who.conflicts) || [];
@@ -256,7 +329,8 @@ export function computersPanel(who) {
       const u = (who.unjoined || []).find((x) => x.name === n);
       return h('div.row.static',
         h('span.row-icon', icon('cpu')),
-        h('span.row-main', h('span.row-title', n, h('span.badge.soft', 'unknown')), h('span.row-sub.pj-wrap', u ? `Its Hoprig has not said its name in the workspace, so it could not be joined with a computer's file. It may be ${u.maybe.join(' or ')}. Updating Hoprig there joins them.` : 'It has written no file in the AI brain, so what it has is not known.')));
+        // Its label, as Home and Computers name it; the badge says what is missing, not that the computer is unknown.
+        h('span.row-main', h('span.row-title', (who.labels || {})[n] || n, h('span.badge.soft', u ? 'not joined' : 'no file yet')), h('span.row-sub.pj-wrap', u ? `Its Hoprig has not said its name in the workspace, so it could not be joined with a computer's file. It may be ${u.maybe.join(' or ')}. Updating Hoprig there joins them.` : 'It has written no file in the AI brain yet, so what it has here is not known.')));
     }),
     refused.map((r) => warn(r.name.replace(/\.json$/, ''), `Its file in the AI brain was refused (${r.why}), so what it has is not known.`)),
     conflicts.map((c) => warn(c.label, `${c.why}.`)),

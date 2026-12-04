@@ -22,6 +22,9 @@ const VERB = { start: 'Start', stop: 'Stop', restart: 'Restart' };
 const DONE = { start: 'started', stop: 'stopped', restart: 'restarted' };
 const LOG_LINES = 120;
 
+/** The name a person reads (systemd's escapes written out; the server's `label`); actions use the real name. */
+const shown = (s) => s.label || s.name;
+
 /** Which of the filter's groups a service is in. */
 const groupOf = (s) => (s.active === 'failed' ? 'failed' : s.active === 'active' || s.active === 'activating' || s.active === 'reloading' ? 'running' : 'stopped');
 
@@ -83,12 +86,12 @@ export function mount(root, { machine }) {
     const sc = data.scope;
     const s = q.trim().toLowerCase();
     const found = data.services.map((x) => ({ ...x, group: groupOf(x) }))
-      .filter((x) => (group === 'all' || x.group === group) && (!s || `${x.name} ${x.description}`.toLowerCase().includes(s)));
+      .filter((x) => (group === 'all' || x.group === group) && (!s || `${shown(x)} ${x.name} ${x.description}`.toLowerCase().includes(s)));
     t.draw(sortBy(found, t.sort.key, t.sort.desc).map((x) => ({
       key: x.name,
       cls: chosen === x.name ? 'dapp-picked' : null,
       cells: [
-        h('button.dapp-link', { type: 'button', title: `Show the log of ${x.name}`, dataset: { scope: sc }, onclick: () => showLog(x.name, sc) }, h('span.dapp-link-text', x.name), x.ssh ? h('span.badge.soft', 'SSH') : null),
+        h('button.dapp-link', { type: 'button', title: `Show the log of ${shown(x)}`, dataset: { scope: sc }, onclick: () => showLog(x.name, sc) }, h('span.dapp-link-text', shown(x)), x.ssh ? h('span.badge.soft', 'SSH') : null),
         h('span.dapp-dim', { title: x.description }, x.description || '–'),
         h(`span.pill.dapp-st-${x.group}`, { title: `systemd: ${x.active}${x.sub && x.sub !== x.active ? ` (${x.sub})` : ''}` }, h('span.dot'), h('span.dapp-st-word', STATE_WORD[x.group])),
         h('span.dapp-dim', { title: x.enabled ? `systemd: ${x.enabled}` : '' }, START_WORD[x.enabled] || x.enabled || '–'),
@@ -131,7 +134,7 @@ export function mount(root, { machine }) {
   async function act(s, sc, action) {
     // A stop or a restart is said first (SSH and the like ask for their name instead, on the server's word).
     if (ASK[action] && !s.critical) {
-      const yes = await confirmSheet({ title: `${VERB[action]} ${s.name}?`, text: ASK[action](s.name), ok: VERB[action], danger: action === 'stop' });
+      const yes = await confirmSheet({ title: `${VERB[action]} ${shown(s)}?`, text: ASK[action](shown(s)), ok: VERB[action], danger: action === 'stop' });
       if (!yes) return;
     }
     let extra = {};
@@ -148,7 +151,7 @@ export function mount(root, { machine }) {
           return;
         }
         if (r.ok) {
-          toast(`${s.name} ${DONE[action]}.`);
+          toast(`${shown(s)} ${DONE[action]}.`);
           if (chosen === s.name) showLog(s.name, sc);
           return;
         }
@@ -185,7 +188,7 @@ export function mount(root, { machine }) {
     chosen = name;
     draw();
     logPane.classList.remove('hidden');
-    fill(logHead, h('strong', name), h('span.hint', `the last ${LOG_LINES} lines`), h('span.desk-grow'),
+    fill(logHead, h('strong', shown((data && data.services.find((x) => x.name === name)) || { name })), h('span.hint', `the last ${LOG_LINES} lines`), h('span.desk-grow'),
       h('button.dapp-btn', { type: 'button', title: 'Read again', 'aria-label': 'Read the log again', onclick: () => showLog(name, sc) }, icon('refresh', { size: 14 })),
       h('button.dapp-btn', { type: 'button', title: 'Close the log', 'aria-label': 'Close the log', onclick: () => {
         chosen = null;

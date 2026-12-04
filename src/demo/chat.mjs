@@ -65,7 +65,7 @@ const result = () => {
   cost += 0.04;
   out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: sessionId, total_cost_usd: cost, duration_ms: 9000, num_turns: 1, usage, modelUsage: { 'sample-model': { inputTokens: 1200, outputTokens: 140, costUSD: cost, contextWindow: 200000 } } });
 };
-const init = () => out({ type: 'system', subtype: 'init', session_id: sessionId, model, permissionMode: mode, tools: ['Read', 'Edit', 'Write', 'Bash', 'TodoWrite'], slash_commands: ['compact', 'review'], skills: ['commit-messages'], claude_code_version: TOOLS.claude.installed });
+const init = () => out({ type: 'system', subtype: 'init', session_id: sessionId, model, permissionMode: mode, tools: ['Read', 'Edit', 'Write', 'Bash', 'TodoWrite'], slash_commands: ['compact', 'review'], skills: ['commit-messages'], mcp_servers: [{ name: 'tickets', status: 'connected' }], claude_code_version: TOOLS.claude.installed });
 
 const waiting = new Map();
 function ask(id, name, input, more = {}) {
@@ -92,8 +92,45 @@ const storyHere = () => {
   }
 };
 let told = 0;
+
+// Background work beside the story, so the session's panel and its Background tasks view have something to show: a
+// workflow with two phases (agents done, running and waiting; a phase not started), a command that runs, and some
+// that ended, one of them failed. The same lines Claude Code writes for its tasks (src/chat/engines/claude-parse.mjs).
+const task = (subtype, fields) => out({ type: 'system', subtype, session_id: sessionId, ...fields });
+function backgroundWork() {
+  const ended = [
+    ['d1', 'local_agent', 'Read the cart tests', 'completed', 94_000],
+    ['d2', 'local_bash', 'npm run lint', 'completed', 21_000],
+    ['d3', 'local_agent', 'Look for other places that round money', 'completed', 163_000],
+    ['d4', 'local_bash', 'git log --oneline -20', 'completed', 2_000],
+    ['d5', 'local_bash', 'npm run e2e', 'failed', 48_000, 'Exit code 1: 2 of 31 browser checks failed'],
+  ];
+  for (const [id, type, title, status, ms, error] of ended) {
+    task('task_started', { task_id: id, task_type: type, description: title });
+    task('task_notification', { task_id: id, status, usage: { duration_ms: ms, total_tokens: type === 'local_agent' ? 18_400 : 0, tool_uses: type === 'local_agent' ? 7 : 0 }, ...(error ? { error } : {}) });
+  }
+  const agent = (index, label, phaseIndex, state, ms) => ({ type: 'workflow_agent', index, label, phaseIndex, agentId: `a${index}`, model: 'claude-sonnet-4-5', effort: 'medium', state, tokens: state === 'queued' ? 0 : 12_000 + index * 3_100, toolCalls: state === 'queued' ? 0 : 4 + index, durationMs: ms });
+  task('task_started', { task_id: 'wf1', task_type: 'local_workflow', workflow_name: 'cart-audit', description: 'cart-audit' });
+  // The workflow starts now, so its agents are first all running or waiting; two of them end a few seconds later, each
+  // having taken less time than the workflow has run (the tasks view shows both times side by side).
+  const progress = (first, second) => task('task_progress', { task_id: 'wf1', description: 'Read-only audit of the cart: find every place that rounds money, then check each finding', workflow_progress: [
+    { type: 'workflow_phase', index: 0, title: 'Find' }, { type: 'workflow_phase', index: 1, title: 'Verify' },
+    first, second, agent(2, 'taxes', 0, 'running', null),
+    agent(3, 'currency', 0, 'running', null), agent(4, 'coupons', 0, 'queued', null), agent(5, 'check findings', 1, 'queued', null),
+  ] });
+  progress(agent(0, 'totals', 0, 'running', null), agent(1, 'discounts', 0, 'running', null));
+  setTimeout(() => progress(agent(0, 'totals', 0, 'done', 7_000), agent(1, 'discounts', 0, 'done', 9_000)), 10_000);
+  // A command that runs, with output the page can open (where Claude Code keeps a task's output: tasks/<id>.output).
+  const outFile = path.join(process.env.CLAUDE_CONFIG_DIR, 'tasks', 'sh1.output');
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, '> shop-frontend@1.0.0 dev\n> vite\n\n  VITE ready in 412 ms\n  Local: http://localhost:5173/\n');
+  task('task_started', { task_id: 'sh1', task_type: 'local_bash', description: 'npm run dev', output_file: outFile });
+  task('background_tasks_changed', { tasks: [{ task_id: 'wf1' }, { task_id: 'sh1' }] });
+}
+
 async function story() {
   out({ type: 'system', subtype: 'session_title_changed', title: 'Fix the cart total with a discount', session_id: sessionId });
+  backgroundWork();
   await assistant([{ type: 'thinking', thinking: 'The total is off by a cent for some carts. That smells like rounding each line before the discount is taken off. Let me read the cart first.', signature: 'ZGVtbw' }]);
   let id = await tool('TodoWrite', { todos: todos(0) });
   user([{ type: 'tool_result', tool_use_id: id, content: 'Todos have been modified successfully.' }]);

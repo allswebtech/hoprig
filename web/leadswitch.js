@@ -6,11 +6,19 @@
 import { api, fill, h, link } from './lib.js';
 import { MODE } from './chat/words.js';
 import { helpParts } from './helpline.js';
+import { modelPicker } from './modelpicker.js';
 
-export const LEAD_LABEL = 'Split work across models';
+export const LEAD_LABEL = 'Lead model';
 export const OTHERS_LABEL = 'Use other providers';
 export const OTHERS_HELP = 'The lead may also hand a part to a provider you tick below.';
 export const OTHERS_NONE = 'Tick at least one provider: with none ticked, this stays off.';
+// "Helpers run on" (src/models/helpers.mjs): Lead's helpers on an API key or gateway provider other than the lead's.
+export const HELPERS_LABEL = 'Helpers run on';
+export const HELPERS_OWN = 'This chat\'s provider';
+export const HELPERS_OWN_SETTINGS = 'The session\'s own provider';
+// Shown under the line of helpers on another provider: where they may go at its limit, and where never (the lead's rule).
+export const HELPERS_FALL = 'Helpers never fall to a subscription, this chat\'s own sign-in neither: a subscription\'s limit is spent only by your choice, so with no API key or gateway left to fall to, the helper gets its provider\'s own answer and the lead goes on.';
+const KIND_OF_LINE = { 'Running and recording': 'runner', 'Writing and reviewing code': 'coder', 'Hard thinking': 'thinker' };
 // What Lead costs, as measured on a small task of three parts: 3.3 times the tokens of the same task without it, and
 // 5.7 times with one part handed to another provider. The cost stands in the one line under the switch (never folded
 // away); how it works is under "More".
@@ -71,6 +79,7 @@ export function leadSwitch(o) {
   const billed = o.billed || ((p) => p.paid === true);
   const line = h('span.hint.lead-line', { role: 'status', style: { whiteSpace: 'pre-line' } }); // one short line per tier
   const othersSlot = h('div.lead-others');
+  const helpersSlot = h('div.lead-helpers');
   const lead = switchRow(LEAD_LABEL, { line: LEAD_HELP, more: LEAD_MORE }, { checked: o.value && !o.off, disabled: tool !== 'claude' || !!o.off, key, onchange: (on) => {
     o.onchange(on);
     say();
@@ -88,48 +97,126 @@ export function leadSwitch(o) {
   // The ticks that can stand: never the session's own provider (it is not another one), only names that may be ticked.
   // A tick that cannot stand is dropped here and the caller is told, so what is sent is what is shown.
   const given = Array.isArray(o.others) ? o.others : [];
-  let ticks = given.filter((n) => n !== o.provider && (!o.only || o.only.includes(n)));
-  if (o.onothers && ticks.length !== given.length) o.onothers(ticks);
-  let useOthers = ticks.length > 0;
+  const kept = { ticks: given.filter((n) => n !== o.provider && (!o.only || o.only.includes(n))) };
+  if (o.onothers && kept.ticks.length !== given.length) o.onothers(kept.ticks);
+  kept.use = kept.ticks.length > 0;
+  const keptHelpers = { helpers: o.helpers && o.helpers.provider !== o.provider ? o.helpers : null };
   function drawOthers(on) {
+    // "Helpers run on" stands above "Use other providers", while Lead is on, for Claude Code only.
+    if (o.onhelpers && on && tool === 'claude' && !o.off) fill(helpersSlot, ...helpersPart({ ...o, at, key }, keptHelpers));
+    else fill(helpersSlot);
     if (!o.onothers || !on || tool !== 'claude' || o.off) return void fill(othersSlot);
-    const list = h('div.checks.lead-ticks', h('span.hint', 'Asking for your providers…'));
-    const none = h('span.hint.lead-none', { role: 'status' });
-    const sayNone = () => (none.textContent = useOthers && !ticks.length ? OTHERS_NONE : '');
-    // The mode parts run in changes with the session's mode: a line of its own under the switch, never folded away.
-    const mode = h('span.hint.lead-mode', partModeHint(o.partMode || null, o.modes || null));
-    const sw = switchRow(OTHERS_LABEL, OTHERS_HELP, { checked: useOthers, key: `${key}-others`, onchange: (v) => {
-      useOthers = v;
-      o.onothers(useOthers ? ticks : [], true);
-      list.classList.toggle('hidden', !useOthers);
-      sayNone();
-    } });
-    // The ticks are all this switch does: shown right under it while it is on, never folded away.
-    list.classList.toggle('hidden', !useOthers);
-    sayNone();
-    fill(othersSlot, sw.el, mode, list, none);
-    const q = o.provider ? `?provider=${encodeURIComponent(o.provider)}` : '';
-    api(at(`/api/models/others${q}`)).then((r) => {
-      // A tick on a name that is no longer another provider for Claude Code (removed under Providers, or a tick from
-      // another computer) has no box to untick: dropped, and the caller told, so what is sent is what is shown.
-      const names = r.providers.map((p) => p.name);
-      if (ticks.some((n) => !names.includes(n))) {
-        ticks = ticks.filter((n) => names.includes(n));
-        o.onothers(useOthers ? ticks : []);
-        sayNone();
-      }
-      const shown = r.providers.filter((p) => !o.only || o.only.includes(p.name));
-      if (!shown.length) return void fill(list, h('span.hint', o.only ? 'None of the providers she may use is another one for Claude Code.' : 'You have no other provider for Claude Code.'));
-      fill(list, shown.map((p) => h('label.check',
-        h('input', { type: 'checkbox', checked: ticks.includes(p.name), 'data-key': `tick-${p.name}`, onchange: (e) => {
-          ticks = e.target.checked ? [...new Set([...ticks, p.name])] : ticks.filter((n) => n !== p.name);
-          o.onothers(ticks, true);
-          sayNone();
-        } }),
-        h('span', p.label, h('span.hint', ` · ${p.tools.map((t) => TOOL_WORD[t] || t).join(', ')}${billed(p) ? ' · billed by use' : ''}${p.limited ? ' · at its limit' : ''}`)))));
-    }, () => fill(list, h('span.hint', 'Your providers could not be listed.')));
+    fill(othersSlot, ...othersPart({ ...o, at, key, billed }, kept));
   }
   say();
   drawOthers(!!o.value);
-  return h('div.fieldrow.lead-switch', lead.el, line, othersSlot);
+  return h('div.fieldrow.lead-switch', lead.el, line, helpersSlot, othersSlot);
+}
+
+/**
+ * "Helpers run on" alone: a choice of this chat's provider or one API key or gateway provider, the line of which model
+ * each kind runs on there (GET /api/models/lead with helpers=), and Change beside a kind's line (the model picker on the
+ * helpers' provider's list). A provider that cannot take them is listed with why. o: { provider (null: Settings), at,
+ * key, forNew (Settings → New sessions), onhelpers(x) }; `kept`: { helpers: { provider, models? } | null }, kept by the caller across draws. → nodes.
+ */
+export function helpersPart(o, kept) {
+  const at = o.at || ((p) => p);
+  const key = o.key || 'lead';
+  // Settings → New sessions (`forNew`, or no provider known) says it of the session to come, a chat of itself.
+  const own = o.forNew || !o.provider ? HELPERS_OWN_SETTINGS : HELPERS_OWN;
+  const sel = h('select.field', { 'data-key': `${key}-helpers`, 'aria-label': HELPERS_LABEL, disabled: true, onchange: (e) => {
+    kept.helpers = e.target.value ? { provider: e.target.value } : null;
+    o.onhelpers(kept.helpers);
+    say();
+  } }, h('option', { value: '' }, own));
+  const why = h('div.lead-helpers-why');
+  const lines = h('div.lead-helpers-line', { role: 'status' });
+  const fall = h('span.hint.lead-helpers-fall');
+  const models = () => Object.entries((kept.helpers && kept.helpers.models) || {}).map(([k, m]) => `${k}=${m}`).join(',');
+  function say() {
+    fill(lines);
+    fall.textContent = kept.helpers ? HELPERS_FALL : '';
+    if (!kept.helpers || !o.provider) return;
+    const hp = kept.helpers.provider;
+    const q = `provider=${encodeURIComponent(o.provider)}&tool=claude&helpers=${encodeURIComponent(hp)}${models() ? `&models=${encodeURIComponent(models())}` : ''}`;
+    api(at(`/api/models/lead?${q}`)).then((r) => fill(lines, String(r.line || '').split('\n').map((t) => {
+      const kind = KIND_OF_LINE[t.slice(0, t.indexOf(':'))];
+      if (!kind || !r.can) return h('span.hint', t);
+      const slot = h('div');
+      const change = h('button.btn.ghost.small', { type: 'button', 'data-key': `${key}-helpers-${kind}`, onclick: () => fill(slot, modelPicker({ provider: hp, tool: 'claude', at, key: `${key}-helpers-model-${kind}`, label: t.slice(0, t.indexOf(':')), emptyLabel: 'Hoprig\'s choice',
+        value: (kept.helpers.models || {})[kind] || '',
+        onchange: (v) => {
+          const next = { ...(kept.helpers.models || {}) };
+          if (v) next[kind] = v;
+          else delete next[kind];
+          kept.helpers = { provider: hp, ...(Object.keys(next).length ? { models: next } : {}) };
+          o.onhelpers(kept.helpers);
+          say();
+        } })) }, 'Change');
+      return h('div', h('span.hint', t, ' '), change, slot);
+    })), () => fill(lines));
+  }
+  const q = o.provider ? `?provider=${encodeURIComponent(o.provider)}` : '';
+  api(at(`/api/models/others${q}`)).then((r) => {
+    const list = Array.isArray(r.helpers) ? r.helpers : [];
+    const can = list.filter((p) => p.can);
+    // A choice that can no longer stand (removed, a sign-in now): dropped, and the caller told, so what is sent is what is shown.
+    if (kept.helpers && !can.some((p) => p.name === kept.helpers.provider)) {
+      kept.helpers = null;
+      o.onhelpers(null);
+    }
+    fill(sel, h('option', { value: '' }, own), can.map((p) => h('option', { value: p.name, selected: !!kept.helpers && kept.helpers.provider === p.name }, `${p.label}${p.paid ? ' · billed by use' : ''}${p.limited ? ' · at its limit' : ''}`)));
+    sel.value = kept.helpers ? kept.helpers.provider : '';
+    sel.disabled = !can.length;
+    fill(why, r.helpersNone ? h('span.hint', r.helpersNone) : null, list.filter((p) => !p.can).map((p) => h('span.hint', `${p.label} · ${p.why}`)));
+    say();
+  }).catch(() => fill(why, h('span.hint', 'Your providers could not be listed.')));
+  return [h('div.fieldrow', h('span.field-label', HELPERS_LABEL), sel), lines, fall, why];
+}
+
+/**
+ * "Use other providers" alone: its switch, the mode parts run in, and the ticks right under it (the part leadSwitch
+ * shows while Lead is on; the chat's sheet This session shows it under its own Lead model row). o: as leadSwitch's
+ * (provider, at, key, only, billed, partMode, modes, onothers(list, byHand)); `kept`: { ticks, use }, kept by the
+ * caller across draws. → nodes.
+ */
+export function othersPart(o, kept) {
+  const at = o.at || ((p) => p);
+  const key = o.key || 'lead';
+  const billed = o.billed || ((p) => p.paid === true);
+  const list = h('div.checks.lead-ticks', h('span.hint', 'Asking for your providers…'));
+  const none = h('span.hint.lead-none', { role: 'status' });
+  const sayNone = () => (none.textContent = kept.use && !kept.ticks.length ? OTHERS_NONE : '');
+  // The mode parts run in changes with the session's mode: a line of its own under the switch, never folded away.
+  const mode = h('span.hint.lead-mode', partModeHint(o.partMode || null, o.modes || null));
+  const sw = switchRow(OTHERS_LABEL, OTHERS_HELP, { checked: kept.use, key: `${key}-others`, onchange: (v) => {
+    kept.use = v;
+    o.onothers(kept.use ? kept.ticks : [], true);
+    list.classList.toggle('hidden', !kept.use);
+    sayNone();
+  } });
+  // The ticks are all this switch does: shown right under it while it is on, never folded away.
+  list.classList.toggle('hidden', !kept.use);
+  sayNone();
+  const q = o.provider ? `?provider=${encodeURIComponent(o.provider)}` : '';
+  api(at(`/api/models/others${q}`)).then((r) => {
+    // A tick on a name that is no longer another provider for Claude Code (removed under Providers, or a tick from
+    // another computer) has no box to untick: dropped, and the caller told, so what is sent is what is shown.
+    const names = r.providers.map((p) => p.name);
+    if (kept.ticks.some((n) => !names.includes(n))) {
+      kept.ticks = kept.ticks.filter((n) => names.includes(n));
+      o.onothers(kept.use ? kept.ticks : []);
+      sayNone();
+    }
+    const shown = r.providers.filter((p) => !o.only || o.only.includes(p.name));
+    if (!shown.length) return void fill(list, h('span.hint', o.only ? 'None of the providers she may use is another one for Claude Code.' : 'You have no other provider for Claude Code.'));
+    fill(list, shown.map((p) => h('label.check',
+      h('input', { type: 'checkbox', checked: kept.ticks.includes(p.name), 'data-key': `tick-${p.name}`, onchange: (e) => {
+        kept.ticks = e.target.checked ? [...new Set([...kept.ticks, p.name])] : kept.ticks.filter((n) => n !== p.name);
+        o.onothers(kept.ticks, true);
+        sayNone();
+      } }),
+      h('span', p.label, h('span.hint', ` · ${p.tools.map((t) => TOOL_WORD[t] || t).join(', ')}${billed(p) ? ' · billed by use' : ''}${p.limited ? ' · at its limit' : ''}`)))));
+  }).catch(() => fill(list, h('span.hint', 'Your providers could not be listed.'))); // an answer without a list too
+  return [sw.el, mode, list, none];
 }

@@ -85,6 +85,18 @@ export function parseSetupArgs(args) {
   return o;
 }
 
+/**
+ * A main computer's options (--domain, --ip, --tls-internal) given without --hub: the refusal, naming the options that
+ * were given and the whole line with --hub; null when there is nothing to refuse.
+ */
+export function hubOnlyRefusal(opts) {
+  const given = [opts.domain && '--domain', opts.ip && '--ip', opts.tlsInternal && '--tls-internal'].filter(Boolean);
+  if (!given.length || opts.hub) return null;
+  const names = given.length === 1 ? given[0] : `${given.slice(0, -1).join(', ')} and ${given.at(-1)}`;
+  const line = [`${APP} setup --hub`, opts.domain && `--domain ${opts.domain}`, opts.ip ? `--ip ${opts.ip}` : !opts.domain && '--ip <its address>', opts.tlsInternal && '--tls-internal'].filter(Boolean).join(' ');
+  return `${names} ${given.length === 1 ? 'is' : 'are'} for a main computer: ${line}`;
+}
+
 /** Run the package manager commands (after the user said yes to what they are for). Returns true on success. */
 async function runInstall(ui, sys, packages) {
   const cmds = sys.pm ? installCommands(sys.pm, packages, { root: sys.root }) : null;
@@ -583,6 +595,17 @@ export async function loginLink(baseUrl) {
 // web/pc.js Health tab), the command only as the other way, so nothing of a first day is a command alone.
 const addLine = () => `  Add another provider: on the dashboard, Providers → Add provider (or: ${bold(`${APP} add`)})`;
 const checkLine = () => `  Check everything: on the dashboard, Computers → this computer → Health (or: ${bold(`${APP} doctor`)})`;
+/**
+ * The main computer that runs this install over SSH ("Install it there for me"), by its name in HOPRIG_FROM_MAIN, or
+ * null. A variable, not an option: a set-up of before ignores it, where an unknown option would stop it. One plain line
+ * of at most 64 characters: it is printed.
+ */
+export function fromMainName(env = {}) {
+  const v = String(env.HOPRIG_FROM_MAIN || '').replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '').replace(/ +/g, ' ').trim().slice(0, 64);
+  return v || null;
+}
+// Installed by a main computer: it is adding this one at this moment, and its "this computer" is itself.
+const fromMainLine = (name) => `  ${name} shows this computer now.`;
 
 export async function stepSummary(ui, state, sys = {}) {
   const cfg = loadConfig();
@@ -620,12 +643,12 @@ export async function stepSummary(ui, state, sys = {}) {
   // A server (server.mjs): no QR code and no link to an address nobody outside can open, but how to reach it.
   if (state.server && !state.phoneUrl) {
     ui.out('  How to open the dashboard:');
-    for (const w of serverWays(port)) ui.out(`    · ${w}`);
+    for (const w of serverWays(port).slice(state.fromMain ? 1 : 0)) ui.out(`    · ${w}`);
     // The command alone on its line, so it can be copied without the words around it.
     ui.out(`        ${forwardLine(port, { sshPort: state.server.sshPort, ...sys, workUser: state.workUser || null })}`);
     if (state.passwordFile) ui.out(`  Password, if asked: in ${tilde(state.passwordFile)}`);
     ui.out(addLine());
-    ui.out(checkLine());
+    ui.out(state.fromMain ? fromMainLine(state.fromMain) : checkLine());
     return;
   }
   const link = phoneBase && !ui.dryRun ? await loginLink(phoneBase) : null;
@@ -657,7 +680,7 @@ export async function stepSummary(ui, state, sys = {}) {
     return;
   }
   ui.out(addLine());
-  ui.out(checkLine());
+  ui.out(state.fromMain ? fromMainLine(state.fromMain) : checkLine());
 }
 
 /** Run every step. Returns 0 when the dashboard can work, 1 when something needed is missing, 2 on bad options. */
@@ -707,7 +730,7 @@ export async function setup(args = [], { ui: givenUi, sys = sysInfo(), parts: pa
   }
   const ui = collectTodo(givenUi || makeUi({ yes: opts.yes, dryRun: opts.dryRun }));
   if (first) quietUi(ui);
-  const state = { changed: false, phoneUrl: null, passwordFile: null, access: null };
+  const state = { changed: false, phoneUrl: null, passwordFile: null, access: null, fromMain: fromMainName(sys.env) };
   // As root, the work user Hoprig made (rootfacts.mjs): the closing ssh line names it, never root@. `sys.workUser` from tests.
   if (sys.workUser !== undefined) state.workUser = sys.workUser;
   else if (sys.root === true && sys.platform !== 'win32') state.workUser = await findWorkUser().catch(() => null);
@@ -785,8 +808,9 @@ export async function setup(args = [], { ui: givenUi, sys = sysInfo(), parts: pa
     termOk = await stepTerminal(ui, sys);
     await stepProfile(ui);
   }
-  if ((opts.domain || opts.ip || opts.tlsInternal) && !hub) {
-    ui.line('fail', `--domain and --ip are for a main computer: ${APP} setup --hub --domain …`);
+  const hubOnly = hub ? null : hubOnlyRefusal(opts);
+  if (hubOnly) {
+    ui.line('fail', hubOnly);
     return 2;
   }
   if (doBase) {

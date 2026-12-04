@@ -51,6 +51,18 @@ test('demo: free port, own temp folder, one-time sign-in link, sample data, clea
     assert.equal(by['mobile-app'].status, 'attention');
     assert.ok(by['docs-site'].runLimit || by['docs-site'].limit, 'a session at its limit');
     assert.match(by['api-server'].short, /^~\/Workspace\/projects\/api-server$/, 'folders read ~/Workspace/projects/…, no real path');
+    // The App's session list groups by date: some sessions were left on an earlier day, the busy ones are today's.
+    const today = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
+    let ages = {};
+    for (let i = 0; i < 50; i++) {
+      const s = (await (await fetch(`${url}/api/state`, { headers: { Cookie: cookie } })).json()).sessions;
+      ages = Object.fromEntries(s.map((x) => [x.name, x.statusAt]));
+      if (ages['api-server'] < today && ages['data-pipeline'] < today) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(ages['api-server'] < today - 2 * 86400_000 + 12 * 3600_000, 'api-server: three days ago');
+    assert.ok(ages['data-pipeline'] < today && ages['data-pipeline'] >= today - 86400_000 - 2 * 3600_000, 'data-pipeline: yesterday');
+    assert.ok(ages['shop-frontend'] >= today, 'the busy one: today');
     const usage = Object.fromEntries(state.profiles.map((p) => [p.name, p.usage && p.usage.fiveHour && p.usage.fiveHour.pct]));
     assert.equal(usage.max, 96);
     assert.equal(usage.team, null, 'a Team plan reports no usage');
@@ -170,10 +182,11 @@ test('demo: free port, own temp folder, one-time sign-in link, sample data, clea
     } finally {
       delete process.env.HOPRIG_TEST_GITCHECK;
     }
-    await pickFile('not-there.token');
-    const miss = await chk();
+    // A file that is not there is refused at the Save (TIA-28): nothing is kept, the demo's file stays chosen.
+    const miss = await pickFile('not-there.token');
     assert.equal(miss.status, 400);
-    assert.match(miss.data.error, /not in the credentials folder/);
+    assert.match((await miss.json()).error, /not in the credentials folder, so nothing was saved/);
+    assert.equal((await chk()).status, 200, 'the file chosen before is still the one');
     await pickFile(''); // leave the demo as it was: no sign-in file chosen
 
     await hooks.stop();
@@ -248,6 +261,61 @@ test('demo: its environment keeps only what it needs; no secret, nothing else of
     assert.notEqual(env.APPDATA, 'C:\\Users\\someone\\AppData\\Roaming');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// TEST-2: a SIGTERM while the second computer is still starting. On a loaded computer that start takes many seconds; it
+// is stood in here by holding the second computer still (SIGSTOP) for 6 s while the first one gets the signal: longer
+// than the 3 s the first waits for its background work. The first ended without it, and the second ran its whole start
+// before it saw the first was gone, its folder left behind meanwhile (red at a load of 38: "left behind").
+test('TEST-2: demo: a SIGTERM while the second computer starts ends that one too, before the first has ended', { timeout: 150_000, skip: process.platform !== 'linux' && 'reads /proc' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-slow2-'));
+  const box = sandbox('demo-slow2');
+  const bin = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'bin', 'hoprig.mjs');
+  const child = spawn(process.execPath, [bin, 'demo', '--no-open'], { env: { ...process.env, TMPDIR: tmp }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '';
+  child.stdout.on('data', (d) => (out += d));
+  child.stderr.on('data', (d) => (out += d));
+  const ended = new Promise((r) => child.once('exit', r));
+  const demos = () => fs.readdirSync(tmp).filter((n) => n.startsWith('hoprig-demo-') && fs.statSync(path.join(tmp, n)).isDirectory());
+  const wait = async (what, ms) => {
+    for (let t = 0; t < ms && !what(); t += 100) await new Promise((r) => setTimeout(r, 100));
+    return what();
+  };
+  const pidOf = (n) => {
+    try {
+      return Number(fs.readFileSync(path.join(tmp, n, 'demo.pid'), 'utf8')) || null;
+    } catch {
+      return null;
+    }
+  };
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let second = null;
+  try {
+    assert.ok(await wait(() => /hoprig demo is running at/.test(out), 60_000), out);
+    second = await wait(() => demos().map(pidOf).find((p) => p && p !== child.pid), 90_000);
+    assert.ok(second, 'the second computer starts');
+    process.kill(second, 'SIGSTOP');
+    child.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 6000));
+    process.kill(second, 'SIGCONT');
+    await ended;
+    assert.equal(alive(second), false, 'the second computer still ran when the first had ended');
+    assert.ok(await wait(() => demos().length === 0, 15_000), `left behind: ${demos().join(', ')}`);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+    if (second && alive(second)) process.kill(second, 'SIGKILL');
+    await new Promise((r) => setTimeout(r, 300));
+    fs.rmSync(tmp, { recursive: true, force: true });
+    box.cleanup();
   }
 });
 

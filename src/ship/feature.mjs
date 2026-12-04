@@ -10,8 +10,9 @@
 //   POST /api/ship/p/<name>/handoff { id }                give the conflict to a session in that worktree
 //   POST /api/ship/p/<name>/allow { kind, seen, id? }     the owner's yes for the commands he was shown (seen: their hash)
 //   POST /api/ship/p/<name>/check { id }                  run the check of a put-together
+//   POST /api/ship/p/<name>/stopcheck { id }              stop the check of a put-together that this dashboard runs
 //   POST /api/ship/p/<name>/live { id, seen, anyway? }    go live (anyway: the turns and terminals named before the tap)
-//   POST /api/ship/p/<name>/back {}                       take the last go-live back
+//   POST /api/ship/p/<name>/back { id? }                  take the last go-live back (id: the one his card showed)
 //   POST /api/ship/p/<name>/auto { on?, typed?, from?, to?, autoBack? }
 //   POST /api/ship/p/<name>/drop { id }                   drop a put-together (its branch and worktree stay)
 //   GET  /api/ship/limiter                  the limiter's words as they are set (Work → Go live), and whether confirmed
@@ -35,7 +36,7 @@ import { resolvePlace } from '../work/place.mjs';
 import { listRuns } from '../work/runs.mjs';
 import { allow, blockHash, isAllowed, limiterOf, setLimiter, switchesOf } from './allow.mjs';
 import { afterCheck, setAuto } from './auto.mjs';
-import { readChecks, runCheck, treeIdOf, verdict } from './check.mjs';
+import { checkRunsHere, readChecks, runCheck, stopCheck, treeIdOf, verdict } from './check.mjs';
 import { gitFolder } from './lock.mjs';
 import { finishCut, goLive, openSteps, planLive, readJournal, readLast, repoOf, takeBack } from './live.mjs';
 import { backShown, blocksDir, readCheck, readLive, showWords } from './project.mjs';
@@ -114,10 +115,36 @@ export function shipFeature(ctx, opts = {}) {
   /** The last step, with the "back" it would run as it will run: its own confirmed words, its own values. */
   const lastView = (last) => (last ? { ...stepView(last), back: backShown(last) } : null);
 
+  const dirOf = (t) => (t && t.dir && fs.existsSync(t.dir) ? t.dir : null);
+  /** The check and go-live commands as the project.json in `where` has them: in full, with whether they are confirmed. */
+  const blocksOf = (pr, where) => {
+    const c = readCheck(where);
+    const l = readLive(where);
+    return {
+      check: { shown: shownCheck(c.check), problem: c.errors[0] || null, confirmed: isAllowed(pr.real, 'check', c.check) },
+      live: { shown: shownLive(l.live), problem: l.errors[0] || null, confirmed: isAllowed(pr.real, 'live', l.live), restarts: !!l.live && restartsDashboard(pr.real, l.live) },
+    };
+  };
+  /** What the tap of `t` would run, with {commit} and {before} filled in (only for a put-together that may go live). */
+  async function tapOf(pr, t) {
+    if (!t || !t.finished) return null;
+    try {
+      const p = await planLive(pr.real, t);
+      const limit = (list, shown) => shown.map((l, i) => (list[i].url ? l : `${l}  (up to ${list[i].minutes} min)`));
+      return {
+        id: t.id, update: limit(p.live.update, p.shown.update), verify: p.shown.verify, back: limit(p.live.back, p.shown.back), keep: p.shown.keep, github: p.shown.github,
+        commit: p.values.commit.slice(0, 12), before: p.values.before.slice(0, 12),
+      };
+    } catch {
+      return null; // not ready to go live: the page says why
+    }
+  }
+
+  // Each put-together with its own commands (its branch may have changed them), its own yes and its own tap.
   async function togetherView(pr, t) {
     let check = { state: 'none', passed: 0, failed: 0, last: null };
     let tree = null;
-    if (t.finished && t.dir && fs.existsSync(t.dir)) {
+    if (t.finished && dirOf(t)) {
       try {
         tree = (await treeIdOf(t.dir)).tree;
         check = verdict(readChecks(tree));
@@ -128,48 +155,43 @@ export function shipFeature(ctx, opts = {}) {
     return {
       id: t.id, name: t.name, branch: t.branch, base: t.base, branches: t.branches, titles: t.titles, done: t.done.map((d) => d.branch), finished: t.finished, problem: t.problem, at: t.at, tree,
       conflict: t.conflict ? { branch: t.conflict.branch, files: t.conflict.files, meets: t.conflict.meets, more: t.conflict.more, session: t.conflict.session } : null,
-      check: { state: check.state, passed: check.passed, failed: check.failed, notCounted: check.notCounted || null, last: check.last ? { at: check.last.at, ok: check.last.ok, commands: check.last.commands } : null },
+      check: { state: check.state, here: checkRunsHere(t.id), passed: check.passed, failed: check.failed, notCounted: check.notCounted || null, last: check.last ? { at: check.last.at, ok: check.last.ok, commands: check.last.commands } : null },
+      blocks: blocksOf(pr, blocksDir(pr.real, dirOf(t))),
+      tap: await tapOf(pr, t),
     };
   }
 
   async function view(pr) {
     const tg = togethersOf(pr.top).filter((t) => !t.closed);
-    const open = tg.find((t) => t.finished) || tg[0] || null;
-    const where = blocksDir(pr.real, open && open.dir && fs.existsSync(open.dir) ? open.dir : null);
-    const c = readCheck(where);
-    const l = readLive(where);
+    // The project's own commands: those of the newest put-together when it is finished (what the page shows first),
+    // else those in the project's folder. Each put-together carries its own beside them (togetherView).
+    const first = tg[0] && tg[0].finished ? tg[0] : null;
+    const own = blocksOf(pr, blocksDir(pr.real, dirOf(first)));
+    const togethers = await Promise.all(tg.map((t) => togetherView(pr, t)));
+    // Go-live words keep one yes per project (allow.mjs): a yes for other words takes back the yes of these, said before the press.
+    for (const t of togethers) {
+      const l = t.blocks.live;
+      const lost = l.shown && !l.confirmed ? togethers.filter((o) => o.blocks.live.confirmed && o.blocks.live.shown && o.blocks.live.shown.hash !== l.shown.hash) : [];
+      l.replaces = lost.length ? lost.map((o) => o.name) : null;
+    }
     let journal = null;
     try {
       journal = readJournal(await gitFolder(pr.top));
     } catch {
       /* no git folder */
     }
-    const restarts = !!l.live && restartsDashboard(pr.real, l.live);
+    const restarts = own.live.restarts || togethers.some((t) => t.blocks.live.restarts);
     const cut = restarts ? await whatRestartCuts(cutSources()) : null;
     const lim = limiterOf();
     // Read after every await above: a step that ended meanwhile is its own last record, never also "under way".
     const last = readLast(pr.real);
-    // What the tap would run, with {commit} and {before} filled in (only for a put-together that may go live).
-    let tap = null;
-    if (open && open.finished) {
-      try {
-        const p = await planLive(pr.real, open);
-        const limit = (list, shown) => shown.map((l, i) => (list[i].url ? l : `${l}  (up to ${list[i].minutes} min)`));
-        tap = {
-          id: open.id, update: limit(p.live.update, p.shown.update), verify: p.shown.verify, back: limit(p.live.back, p.shown.back), keep: p.shown.keep, github: p.shown.github,
-          commit: p.values.commit.slice(0, 12), before: p.values.before.slice(0, 12),
-        };
-      } catch {
-        /* not ready to go live: the page says why */
-      }
-    }
     return {
-      tap,
+      tap: first ? togethers[0].tap : null,
       project: pr.name, folder: tilde(pr.real),
       ...(await candidates(pr.top, { titles: titles() })),
-      togethers: await Promise.all(tg.map((t) => togetherView(pr, t))),
-      check: { shown: shownCheck(c.check), problem: c.errors[0] || null, confirmed: isAllowed(pr.real, 'check', c.check) },
-      live: { shown: shownLive(l.live), problem: l.errors[0] || null, confirmed: isAllowed(pr.real, 'live', l.live), restarts },
+      togethers,
+      check: own.check,
+      live: own.live,
       limiter: lim.run ? { shown: showWords(lim.run), confirmed: lim.allowed } : null,
       switches: switchesOf(pr.real),
       step: stepView(journal && !journal.unreadable && !(last && last.id === journal.id) ? journal : journal && journal.unreadable ? { unreadable: true } : null),
@@ -192,7 +214,7 @@ export function shipFeature(ctx, opts = {}) {
 
   /** A check of `t`, then (where his switch is on) the go-live by itself. */
   async function check(pr, t, by = 'owner') {
-    const rec = await runCheck(pr.real, t.dir, { by, together: t.id, ...(opts.busy ? { busy: opts.busy } : {}) });
+    const rec = await runCheck(pr.real, t.dir, { by, together: t.id, name: t.name, label: `${t.name} (${pr.name})`, ...(opts.busy ? { busy: opts.busy } : {}) });
     const l = readLive(blocksDir(pr.real, t.dir));
     const auto = await afterCheck(pr.real, pr.name, rec, l.live, { go: () => startLive(pr, t, { by: 'auto' }).catch((e) => ({ skipped: e.message })) }).catch((e) => ({ skipped: e.message }));
     return { check: verdict(rec), auto };
@@ -277,6 +299,16 @@ export function shipFeature(ctx, opts = {}) {
       if (!t.finished) throw fail(409, 'put all the tasks together first');
       return check(pr, t);
     }],
+    // GOLIVE-7: Stop on the running check's card. It changes nothing outside the check, so it asks nothing.
+    ['POST', /^\/api\/ship\/p\/([^/]+)\/stopcheck$/, async (req, m) => {
+      ownerOnly(req);
+      const b = await ctx.readJson(req);
+      keys(b, ['id']);
+      const pr = project(m[1]);
+      const t = together(pr, b.id);
+      if (!stopCheck(t.id)) throw fail(409, `no check of ${t.name} runs in this dashboard now`, 'not-running');
+      return { stopped: true };
+    }],
     ['POST', /^\/api\/ship\/p\/([^/]+)\/live$/, async (req, m) => {
       ownerOnly(req);
       const b = await ctx.readJson(req);
@@ -295,9 +327,15 @@ export function shipFeature(ctx, opts = {}) {
     ['POST', /^\/api\/ship\/p\/([^/]+)\/back$/, async (req, m) => {
       ownerOnly(req);
       const b = await ctx.readJson(req);
-      keys(b, []);
+      keys(b, ['id']);
       const pr = project(m[1]);
       if (steps.has(pr.real)) throw fail(409, 'a go-live of this project is under way: take it back when it has ended');
+      // The card he pressed names its go-live: one that is no longer the last is never taken back in its place.
+      if (b.id !== undefined && b.id !== null) {
+        if (typeof b.id !== 'string' || !/^[0-9a-f]{16}$/.test(b.id)) throw fail(400, 'that is not a go-live');
+        const last = readLast(pr.real);
+        if (!last || last.id !== b.id) throw fail(409, 'this was not the last go-live: look again', 'not-last');
+      }
       return stepView(await takeBack(pr.real));
     }],
     ['POST', /^\/api\/ship\/p\/([^/]+)\/drop$/, async (req, m) => {

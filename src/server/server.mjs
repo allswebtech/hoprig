@@ -36,6 +36,7 @@
 //   routes              [method, regex, handler(req, match, query, res)], behind the login, merged with the core ones
 //   start(ctx)          after the server listens;  close()  when it stops
 // A new feature is one file plus one line in that list.
+import { folderRefusal } from '../chat/deletes.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -46,7 +47,7 @@ import { Readable, Writable } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import * as autoswitchModule from '../autoswitch.mjs';
 import { recentMoveLines } from '../router/moves.mjs';
-import { chooseDefault, folderProviders, lastProviderIn } from '../defaultprovider.mjs';
+import { chooseDefault, chooseDefaultWhy, folderProviders, lastProviderIn } from '../defaultprovider.mjs';
 import { EFFORTS, MODELS, PERMISSION_MODES, cleanSessionDefaults, loadConfig, saveConfig } from '../config.mjs';
 import { ALL, BYPASS, allAllowed, bypassAllowed, gateModes, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
 import { allError, allRefusal } from '../allguard.mjs';
@@ -106,6 +107,7 @@ import { adoptFeature } from '../adopt/feature.mjs';
 import { workFeature } from '../work/feature.mjs';
 import { modelsFeature } from '../models/feature.mjs';
 import { partDoor } from '../models/partdoor.mjs';
+import { setupDoor } from '../chat/setupdoor.mjs';
 import { modelProblem } from '../models/catalog.mjs';
 import { editorFeature } from '../editor/feature.mjs';
 import { chatFeature } from '../chat/feature.mjs';
@@ -114,7 +116,7 @@ import { forwardLine, reasonWords, serverReason, serverWays } from '../setup/ser
 import { findWorkUser, rootFacts, rootView, STAY_ROOT_KEY, stayRootChoice } from '../setup/rootfacts.mjs';
 import { desktopFeature } from '../desktop/feature.mjs';
 import { localKey, removeDashboardFile, stateKey, writeDashboardFile } from './dashboardfile.mjs';
-import { createLoginLink, loginLinkStatus, qrRows, useLoginLink } from './loginlink.mjs';
+import { cancelLoginLink, createLoginLink, loginLinkStatus, qrRows, useLoginLink } from './loginlink.mjs';
 import { DeviceStore, deviceKeyOf, meStatus, platformOf } from './devices.mjs';
 import { devicesFeature } from './devicesfeature.mjs';
 import { installId } from './installid.mjs';
@@ -276,6 +278,14 @@ export function createServer(opts = {}) {
   };
   // Sessions are tied to the current password: a new password logs every browser out at once.
   const passwordTag = () => sha256(String(cfg().server.passwordHash || '')).slice(0, 16);
+  // What a browser signed in by a code is called in the phones list: by the kind of device its User-Agent names.
+  const browserName = (ua) => {
+    const u = String(ua || '');
+    if (/iPhone/.test(u)) return 'Browser on an iPhone';
+    if (/iPad/.test(u)) return 'Browser on an iPad';
+    if (/Android/.test(u)) return 'Browser on an Android phone';
+    return 'Browser';
+  };
   // A request the server makes to itself for the owner (ctx.dispatch, Tia's tools) carries this mark; no request
   // from the network can, so it counts as the owner's own login and its own site.
   const INTERNAL = Symbol('hoprig.internal');
@@ -307,6 +317,8 @@ export function createServer(opts = {}) {
   const ctx = {
     deck, backend, config: cfg, saveConfig, authed,
     devices, deviceOf, deviceTag: () => passwordTag(), // the phones signed in with a device key (devicesfeature.mjs)
+    // The browsers signed in by a code (loginByLink), listed with the phones; `linkedOf`: the one a request comes from.
+    sessions, linkedOf: (req) => sessions.idOf(parseCookies(req.headers.cookie)[COOKIE]),
     root: asRoot, // Hoprig runs as root here: no bypass permissions mode (bypassgate.mjs)
     // The loopback names the owner is signed in under here: a plain link to a gateway on this computer avoids them, as
     // a cookie goes to every port of its name (src/addons/gatewayhost.mjs, web/health.js plainHost).
@@ -379,6 +391,9 @@ export function createServer(opts = {}) {
   let work = null;
   const parts = partDoor({ chat, config: cfg, readJson: (req) => readJson(req), aloneRunning: () => (work && work.sched && work.sched.running ? work.sched.running() : 0), ...opts.parts });
   chat.setPartsConfig((c) => parts.configFor(c), (id) => parts.handedOf(id));
+  // "Say how to work, in the chat": an App chat's one tool for its set-up (src/chat/setupdoor.mjs).
+  const setup = setupDoor({ chat, ctx, isPart: (id) => chat.cards().some((x) => parts.handedOf(x.id).some((p) => p.id === id)), limited: () => (autoswitch.unavailableProfiles ? autoswitch.unavailableProfiles() : {}), ...opts.setup });
+  chat.setStartMore((c) => setup.startMore(c));
   const learn = learnFeature(ctx, opts.learn);
   // A mission's choices go through the Operator's one decision door (src/mission/seam.mjs); the Operator is built below.
   const door = (item) => features.find((f) => f.name === 'operator')?.decide?.mission(item) ?? null;
@@ -399,6 +414,7 @@ export function createServer(opts = {}) {
     herSigninFeature(ctx, opts.hersignin), // Settings → Tia: the owner's choice of which credentials file signs her sessions in to the git server
     assistantFeature(ctx, { hub: machines.machines.hub, chat, watches, ...opts.assistant }), // Tia; first, so her own token is checked before the machines gate
     parts, // a Lead chat's part token (src/models/partdoor.mjs): answered here only, before the machines gate
+    setup, // a chat's set-up token (src/chat/setupdoor.mjs): answered here only, before the machines gate; it also notes the owner's own sends
     gateway, // /gateway/…: a gateway shared with a gateway key (before the machines gate, which takes any bearer as its own)
     hubprov, // the hub's providers on the owner's other computers: /hubp (the relay) and /hub/p (a session's address), before the machines gate for the same reason
     machines, // other computers: relay, pairing, bearer tokens
@@ -429,7 +445,8 @@ export function createServer(opts = {}) {
     codetoolsFeature(ctx, opts.codetools), // Codex's and OpenCode's servers: stopped when no session uses them
     desktopFeature(ctx, opts.desktop), // the desktop's Task manager, Services and Logs: processes, usage, services, the journal and log files
     operatorFeature(ctx, { session: { // Operator: the board, the attention list and the owner's taps (the same move and stop as the session routes)
-      move: async (name, to) => { const { term, run } = await sessionOr404(name); if (!run) throw new HttpError(409, 'this is a plain shell'); const p = pickProfile(to, run.tool || 'claude'); if (!p) throw bad('there is no such provider'); await moveTo(term, run, p.name); },
+      // `by`: 'tia' when the move is the Operator's own (a rule, a decision), so Home can say who moved it; his tap passes none.
+      move: async (name, to, by) => { const { term, run } = await sessionOr404(name); if (!run) throw new HttpError(409, 'this is a plain shell'); const p = pickProfile(to, run.tool || 'claude'); if (!p) throw bad('there is no such provider'); await moveTo(term, run, p.name, by === 'tia' ? 'tia' : null); },
       stop: async (name) => { await sessionOr404(name); await backend.kill(name); },
       nudge: async (name, text) => { await sessionOr404(name); await deck.sendToTool(name, text, { enter: true }); }, // only while the coding tool is in front (typing.mjs)
       start: (o) => { const a = features.find((f) => f.name === 'automation')?.automation; if (!a) throw new HttpError(503, 'automations are not running'); return a.deck.start(o); }, // a rule reopens a session whose coding tool died: the very start a restart makes
@@ -513,8 +530,9 @@ export function createServer(opts = {}) {
   };
 
   /** Move a session to another profile; "auto" is not a profile file, so it is built here. */
-  async function moveTo(term, run, name) {
-    return deck.move(term, run, name, name === AUTO.name ? { profile: { name: AUTO.name, env: {} } } : {});
+  // `by`: who asked (deck.mjs move): 'tia' for the Operator's own move; absent for the owner's.
+  async function moveTo(term, run, name, by = null) {
+    return deck.move(term, run, name, { ...(name === AUTO.name ? { profile: { name: AUTO.name, env: {} } } : {}), ...(by ? { by } : {}) });
   }
 
   /**
@@ -576,6 +594,8 @@ export function createServer(opts = {}) {
     // The provider a new session starts on (src/defaultprovider.mjs): "auto" while Auto mode is on. `recommendedIn`:
     // the folders whose own default (the provider used last there) differs from it.
     const recommended = defaultFor(profiles);
+    // The provider a person would have expected there, when it cannot work now (LBL-54): New session says why it is passed over.
+    const { passedOver } = chooseDefaultWhy({ profiles, auto: { ...autoswitch.getAutoSwitch(), enabled: autoOn() }, autoName: AUTO.name });
     // Auto mode is on, yet a new session starts elsewhere: Auto's provider is slow or refusing now (fasterThanAuto).
     const autoSlow = autoOn() && recommended !== AUTO.name;
     const recommendedIn = {};
@@ -598,7 +618,7 @@ export function createServer(opts = {}) {
     })) : null;
     const qa = cfg().server.quickActions;
     return {
-      sessions: list, profiles, autoSwitch: auto, recommended, recommendedIn, ...(autoSlow ? { autoSlow: true } : {}), ...(toolDefaults ? { toolDefaults } : {}),
+      sessions: list, profiles, autoSwitch: auto, recommended, recommendedIn, ...(passedOver.length ? { passedOver } : {}), ...(autoSlow ? { autoSlow: true } : {}), ...(toolDefaults ? { toolDefaults } : {}),
       quickActions: Array.isArray(qa) ? qa : DEFAULT_QUICK_ACTIONS,
       backend: { kind: backend.kind, capabilities: backend.capabilities || {} },
       ...(opts.demo ? { demo: true } : {}), // `hoprig demo` (src/demo): the page shows a "Demo" marker
@@ -645,6 +665,7 @@ export function createServer(opts = {}) {
       notifyEvents: EVENTS,
       sessionDefaults: cfg().sessionDefaults || {},
       sessionTitles: cfg().sessionTitles !== false, // the App asks Claude Code for a session's title (chat.mjs askTitle)
+      chatSetup: cfg().chatSetup !== false, // an App chat gets the one tool set_up (src/chat/setupdoor.mjs); on when absent
       sessionChoices: { permissionModes: ownerModes(PERMISSION_MODES, cfg(), asRoot), efforts: EFFORTS, models: sessionModels() },
       // As root: the line the sheet and Settings say where bypass would be chosen (null otherwise).
       rootBypass: asRoot ? ROOT_BYPASS_LINE : null,
@@ -740,8 +761,10 @@ export function createServer(opts = {}) {
       if (held) throw heldError(held);
       if (b.permissionMode === BYPASS && asRoot) throw Object.assign(new HttpError(409, ROOT_BYPASS_LINE), { details: { code: 'root-bypass' } });
       if (b.permissionMode === BYPASS && !bypassAllowed(cfg(), asRoot)) throw Object.assign(bad('bypass permissions mode (the coding tool then acts without asking you first) is off: turn on "Allow bypass permissions mode" in Settings → New sessions first.'), { details: { code: 'bypass-off' } });
-      const dir = insideRoots(v.absPath(b.dir), roots());
-      if (!dir) throw bad('choose a folder inside the allowed roots');
+      const asked = v.absPath(b.dir);
+      const dir = insideRoots(asked, roots());
+      // The words of the rest of the product for this refusal (src/chat/deletes.mjs): outside, or no folder there.
+      if (!dir) throw bad(folderRefusal(asked));
       await refuseSecretStart(ctx, req, dir); // the credentials folder and the sign-in places: only his own page starts there
       await (await import('../workspace/instep.mjs')).lookBeforeStart(dir); // 3 seconds at most; never throws
       // `tool`: the coding tool (absent: Claude Code, as before). Codex and OpenCode take their own choices.
@@ -811,6 +834,11 @@ export function createServer(opts = {}) {
         if (!PERMISSION_MODES.includes(b.permissionMode)) throw bad(`the permission mode must be one of: ${PERMISSION_MODES.join(', ')}`);
         flags.push('--permission-mode', b.permissionMode);
       } else if ((cfg().sessionDefaults || {}).permissionMode === ALL && ownPage && allAllowed(cfg(), asRoot)) all = true;
+      else if (!(cfg().sessionDefaults || {}).permissionMode && !(cfg().claudeArgs || []).some((a) => /^--(permission-mode|dangerously-skip-permissions)(=|$)/.test(String(a)))) {
+        // No mode chosen, none in Settings → New sessions and none in every launch's own arguments: Manual, as the page
+        // says. Left to Claude Code, a start took its own default (auto in 2.1.333), which acts without asking (LBL-5).
+        flags.push('--permission-mode', 'manual');
+      }
       if (b.effort !== undefined && b.effort !== null) {
         if (!EFFORTS.includes(b.effort)) throw bad(`the effort must be one of: ${EFFORTS.join(', ')}`);
         flags.push('--effort', b.effort);
@@ -834,11 +862,16 @@ export function createServer(opts = {}) {
     ['POST', /^\/api\/shells$/, async (req) => {
       const b = await readJson(req);
       const r = roots();
-      const dir = b.dir ? insideRoots(v.absPath(b.dir), r) : r[0];
-      if (!dir) throw bad('choose a folder inside the allowed roots');
+      const asked = b.dir ? v.absPath(b.dir) : null;
+      const dir = asked ? insideRoots(asked, r) : r[0];
+      if (!dir) throw bad(asked ? folderRefusal(asked) : 'This folder is outside the folders Hoprig may open (Settings → Security and sign-in). Pick a project inside them, or add its folder there.'); // as a start says it (src/chat/deletes.mjs)
       // The terminal pane under a chat sends its chat's id: the shell is made for that chat and ends when it is archived.
       if (b.chat !== undefined && (typeof b.chat !== 'string' || !b.chat || b.chat.length > 100)) throw bad('bad chat');
-      const name = await deck.shell(dir);
+      // The page's terminal size, both or neither: whole numbers the terminal socket would take too.
+      const sized = b.cols !== undefined || b.rows !== undefined;
+      const inRange = (n, max) => Number.isInteger(n) && n >= 2 && n <= max;
+      if (sized && !(inRange(b.cols, 500) && inRange(b.rows, 200))) throw bad('The terminal size must be whole numbers: 2 to 500 columns and 2 to 200 rows.');
+      const name = await deck.shell(dir, sized ? { cols: b.cols, rows: b.rows } : null);
       if (b.chat) chat.madeShell(b.chat, name);
       return { name };
     }],
@@ -1089,6 +1122,7 @@ export function createServer(opts = {}) {
         // aside), so it is never chosen by one click or for a computer that is not on root.
         if (b.stayRoot !== undefined) stayRoot = stayRootChoice(b.stayRoot, asRoot);
         if (b.sessionTitles !== undefined && typeof b.sessionTitles !== 'boolean') throw new Error('sessionTitles must be true or false');
+        if (b.chatSetup !== undefined && typeof b.chatSetup !== 'boolean') throw new Error('chatSetup must be true or false');
         if (b.autoSwitch !== undefined) {
           if (!b.autoSwitch || typeof b.autoSwitch !== 'object' || Array.isArray(b.autoSwitch)) throw new Error('autoSwitch must be an object');
           autoswitch.setAutoSwitch(b.autoSwitch);
@@ -1101,6 +1135,7 @@ export function createServer(opts = {}) {
       if (serverPatch && Object.keys(serverPatch).length) saveConfig({ server: serverPatch });
       if (sessionDefaults) saveConfig({ sessionDefaults });
       if (typeof b.sessionTitles === 'boolean') saveConfig({ sessionTitles: b.sessionTitles });
+      if (typeof b.chatSetup === 'boolean') saveConfig({ chatSetup: b.chatSetup }); // "Say how to work, in the chat" (src/chat/setupdoor.mjs)
       if (stayRoot !== null) saveConfig({ [STAY_ROOT_KEY]: stayRoot });
       watcher.poke();
       return settingsView();
@@ -1131,7 +1166,7 @@ export function createServer(opts = {}) {
     ['POST', /^\/api\/notify\/test$/, async (req) => {
       await readJson(req);
       const n = cfg().server.notify;
-      if (!n || !n.url) throw bad('set a notification URL first');
+      if (!n || !n.url) throw bad('Set a push address first.');
       const r = await sendNotification(n, { force: true, status: 'waiting', session: 'test', title: 'Test notification', message: 'Notifications from your sessions will look like this.' }, { fetchImpl: notifyFetch });
       if (!r.sent) throw new HttpError(502, `not delivered: ${r.error}`);
       return r;
@@ -1220,7 +1255,11 @@ export function createServer(opts = {}) {
         base = want;
       }
       if (!base) throw Object.assign(bad('this page\'s address is not known here: set it in Settings → Notifications → This page\'s address'), { details: { code: 'notify-address' } });
+      // `replaces`: the id of the code this page showed before (Connect a phone pressed again): it ends once the new one
+      // is made, so only the code on the screen signs in. Codes made elsewhere (hoprig link, another page) stay.
+      if (b.replaces !== undefined && b.replaces !== null && !(typeof b.replaces === 'string' && /^[0-9a-f]{12}$/.test(b.replaces))) throw bad('bad code to replace');
       const link = createLoginLink({ baseUrl: base, minutes: 15 });
+      if (b.replaces) cancelLoginLink(b.replaces);
       const hostname = new URL(link.url).hostname;
       const local = /^(127\.|localhost$|\[?::1\]?$)/.test(hostname);
       return { ...link, qr: qrRows(link.url), local, ...(b.for === 'phone' ? { base, reach: phone ? phone.reach : new URL(base).protocol === 'https:' ? 'anywhere' : 'wifi' } : {}) };
@@ -1277,9 +1316,10 @@ export function createServer(opts = {}) {
     }
     const b = await readJson(req);
     linkLimiter.fail(ip, lim);
-    if (!useLoginLink(b.token)) return send(res, 401, { error: 'This sign-in code was used already or is too old. On the computer, press Connect a phone again.' });
+    if (!useLoginLink(b.token)) return send(res, 401, { error: 'This sign-in link was used already or is too old. Make a new one: on the computer Hoprig runs on, type hoprig link; or, on a device that is signed in, open Settings → Phones and press Connect a phone.' });
     linkLimiter.succeed(ip, lim);
-    return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(sessions.create(passwordTag()), { secure: isHttps(req, proxyOpts()) }) });
+    // A browser signed in by a code is listed under Settings → Phones (devicesfeature.mjs), named by what it says it is.
+    return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(sessions.create(passwordTag(), { name: browserName(req.headers['user-agent']) }), { secure: isHttps(req, proxyOpts()) }) });
   }
 
   /**
@@ -1301,7 +1341,7 @@ export function createServer(opts = {}) {
     }
     guard.fail(ip, where); // counted before the slow password check, as for the login
     if (byLink) {
-      if (!useLoginLink(b.link)) return send(res, 401, { error: 'This sign-in code was used already or is too old.', code: 'bad-link' });
+      if (!useLoginLink(b.link)) return send(res, 401, { error: 'This sign-in code was used already or is too old. On the computer, press Connect a phone again.', code: 'bad-link' });
     } else {
       const hash = cfg().server.passwordHash;
       if (b.password.length > 1024 || !(await verifyPassword(b.password, hash))) return send(res, 401, { error: 'Wrong password.', code: 'bad-password' });

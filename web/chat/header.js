@@ -6,7 +6,7 @@
 // rail). A conversation stays with the coding tool it started with: the provider changes, the coding tool does not.
 // On a phone the title opens the session menu, with the provider in it.
 import { icon } from '../icons.js';
-import { BARE, api, chooseSheet, fill, h, kindLabel, link, openApp, openSheet, profileIcon, profileState, promptSheet, servesTool, stateOf, toast, toolBadge } from '../lib.js';
+import { BARE, api, chooseSheet, fill, h, kindLabel, link, openApp, openSheet, profileIcon, profileState, promptSheet, servesTool, stateOf, toast, toolBadge, worktreeOf } from '../lib.js';
 import { closeMenuOf, openMenu } from '../desktop/menu.js'; // the drop-down menu with submenus (also the desktop's)
 import { store } from '../store.js';
 import { copyBranch, railFits } from './rail.js';
@@ -19,6 +19,11 @@ import { createPreview } from './preview.js';
 
 const phone = () => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 599px)').matches;
 const base = (p) => String(p || '').split('/').filter(Boolean).pop() || String(p || '');
+/** The folder as the head names it: the project's name, "shop (own branch)" for a chat on a branch of its own (its copy's folder name says nothing). */
+const folderName = (cwd) => {
+  const wt = worktreeOf(cwd);
+  return wt ? `${base(wt.project)} (own branch)` : base(cwd);
+};
 
 /**
  * The state word of the title bar's sub line: { key, text } when the session is doing something or stopped, null for
@@ -81,7 +86,7 @@ export function moreItems(v, { rail = null, wide = false, touch = false, side = 
     (can.rewind || can.fork) && v && !v.terminal ? { value: 'rewind', label: 'Rewind…', sub: 'Go back to before one of your messages: the code, the conversation or both', icon: 'undo' } : null,
     // Lead model: which model did which part, in a sheet (the rail's card is not drawn below its width).
     v && v.lead ? { value: 'parts', label: 'Who did what', sub: 'Which model did each part, with its tokens', icon: 'stack' } : null,
-    v && Array.isArray(v.tasks) && v.tasks.length ? { value: 'tasks', label: 'Background tasks', sub: 'Agents, shells and workflows of this session, each with its Stop', icon: 'grid' } : null,
+    v && Array.isArray(v.tasks) && v.tasks.length ? { value: 'tasks', label: 'Background tasks', sub: 'Agents, commands and workflows of this session, each with its Stop', icon: 'grid' } : null,
     touch ? null : { value: 'shortcuts', label: 'Keyboard shortcuts', sub: 'Enter, Esc, Shift+Tab, ↑, / and @', icon: 'info' },
     rail && wide ? { value: 'rail', label: rail.hidden() ? 'Show session rail' : 'Hide session rail', sub: 'The session\'s details beside the chat', icon: 'rail' } : null,
     side && sideWide ? { value: 'side', label: side.hidden() ? 'Show session list' : 'Hide session list', sub: 'The list of your sessions at the left', icon: 'panelLeft' } : null,
@@ -147,21 +152,32 @@ export function sessionTree(v, { view = null, thought = false, who = 'Claude', l
 const GROUP_OF = {
   stop: 'Now', tasks: 'Now', compact: 'Now', rewind: 'Now', parts: 'Now',
   terminal: 'Open', files: 'Open', diff: 'Open', changes: 'Open',
-  rename: 'This session', provider: 'This session', fork: 'This session', history: 'This session', clear: 'This session', archive: 'This session', delete: 'This session',
+  rename: 'This session', provider: 'This session', clear: 'This session', archive: 'This session', delete: 'This session',
 };
 export const GROUPS = ['Now', 'Open', 'This session', 'More'];
+/** The phone menu's head: the session's name and its project's name (never the machine path); a branch of its own names its project. */
+export const phoneHead = (v) => {
+  const wt = v && worktreeOf(v.cwd);
+  return { title: menuTitle(v), subtitle: v ? base(wt ? wt.project : v.cwd) : '' };
+};
+/** An entry that opens more (a list, a sheet to choose or type in) has a chevron; one that acts at once has none. */
+const OPENS = new Set(['rewind', 'provider', 'view', 'history', 'trash', 'pick', 'tasks', 'parts', 'rename']);
+export const opensMore = (value) => OPENS.has(value);
+/** An entry of the phone menu says its line only where the words carry a value (the branch, the provider, the view), what it does (Clear) or a reason (it is off). */
+export const phoneSays = (it) => !!it.sub && (it.disabled || ['branch', 'provider', 'view', 'clear'].includes(it.value));
 /**
  * A phone's one menu: the session menu and the more menu merged, each entry once, in four groups: Now (what the turn
- * does), Open (the terminal, the files, the changes), This session (rename, provider, fork, earlier conversations,
- * archive, delete) and More (the transcript view, the branch, Hands-off, Select to delete, Trash).
- * o: { view, rail, side } as sessionItems and moreItems take them → [{ title, items }]
+ * does), Open (the terminal, the files, the changes), This session (rename, provider, clear, archive, delete) and More,
+ * folded (fork, earlier conversations, the transcript view, the branch, Hands-off, Select to delete, Trash).
+ * o: { view, rail, side } as sessionItems and moreItems take them → [{ title, items, fold? }]
  */
 export function phoneGroups(v, { view = null, rail = null, side = null } = {}) {
   const seen = new Set();
   const all = [...moreItems(v, { rail, wide: false, touch: true, side, sideWide: false }), ...sessionItems(v, { view, phone: true })].filter((x) => !seen.has(x.value) && seen.add(x.value));
   const rank = (x) => (GROUP_OF[x.value] === 'Now' ? ['stop', 'tasks', 'compact', 'rewind', 'parts'].indexOf(x.value) : GROUP_OF[x.value] === 'Open' ? ['terminal', 'files', 'diff', 'changes'].indexOf(x.value)
-    : GROUP_OF[x.value] === 'This session' ? ['rename', 'provider', 'fork', 'history', 'clear', 'archive', 'delete'].indexOf(x.value) : 0);
-  return GROUPS.map((title) => ({ title, items: all.filter((x) => (GROUP_OF[x.value] || 'More') === title).sort((a, b) => rank(a) - rank(b)) })).filter((g) => g.items.length);
+    : GROUP_OF[x.value] === 'This session' ? ['rename', 'provider', 'clear', 'archive', 'delete'].indexOf(x.value)
+      : ['fork', 'history', 'view', 'branch', 'handsoff', 'handsoffsettings', 'pick', 'trash'].indexOf(x.value));
+  return GROUPS.map((title) => ({ title, items: all.filter((x) => (GROUP_OF[x.value] || 'More') === title).sort((a, b) => rank(a) - rank(b)), ...(title === 'More' ? { fold: true } : {}) })).filter((g) => g.items.length);
 }
 
 /**
@@ -352,20 +368,21 @@ export function createHeader(o) {
     if (pick && pick !== cur) o.act.moveTo(pick, (profiles.find((p) => p.name === pick) || {}).label || pick);
   }
 
-  // A phone: ONE sheet for the title and the dots, grouped (Now, Open, This session, More), its title the session's name.
+  // A phone: ONE sheet for the title and the dots, grouped (Now, Open, This session, More folded), its title the
+  // session's name, its line the project's.
   async function phoneMenu() {
-    // An entry says more only where the words carry a value (the branch, the provider, the view) or a reason (it is off).
-    const says = (it) => !!it.sub && (it.disabled || ['branch', 'provider', 'view'].includes(it.value));
-    const row = (it) => h(`button.choice${it.danger ? '.danger' : ''}${says(it) ? '.has-sub' : ''}`, { type: 'button', disabled: it.disabled, onclick: () => pickFrom(it.value) },
+    const row = (it) => h(`button.choice${it.danger ? '.danger' : ''}${phoneSays(it) ? '.has-sub' : ''}`, { type: 'button', disabled: it.disabled, onclick: () => pickFrom(it.value) },
       it.icon ? h('span.choice-icon', icon(it.icon)) : null,
       h('span.choice-main', h('span.choice-label', it.label), it.sub ? h('span.choice-sub', it.sub) : null),
-      h('span.choice-end', icon('chevronRight')));
+      opensMore(it.value) ? h('span.choice-end', icon('chevronRight')) : null);
     let pickFrom = () => {};
     const view = o.view ? o.view.now() : null;
     const groups = phoneGroups(v, { view, rail: null, side: null });
-    const pick = await openSheet({ title: menuTitle(v), subtitle: v ? v.short || v.cwd : null, tall: true }, (close) => {
+    const pick = await openSheet({ ...phoneHead(v), tall: true }, (close) => {
       pickFrom = close;
-      return groups.map((g) => h('section.chat-menu-group', { 'aria-label': g.title }, h('h3.chat-menu-gh', g.title), h('div.choice-list', g.items.map(row))));
+      return groups.map((g) => h('section.chat-menu-group', { 'aria-label': g.title }, g.fold
+        ? h('details.adv.choice-more', h('summary', g.title), h('div.choice-list', g.items.map(row)))
+        : [h('h3.chat-menu-gh', g.title), h('div.choice-list', g.items.map(row))]));
     });
     if (!pick) return;
     const moreValues = new Set(moreItems(v, { touch: true }).map((x) => x.value));
@@ -416,9 +433,9 @@ export function createHeader(o) {
       // The state word first, in its colour (nothing when the session is Ready or Finished), then the folder and provider.
       const mark = stateMark(v);
       const word = (cls) => (mark ? h(`span.chat-state${cls}`, { dataset: { key: mark.key } }, mark.text) : null);
-      fill(titleSub, mark ? [word(''), ' · '] : null, [v.engine && v.engine.id !== 'claude' ? v.engine.label : '', base(v.cwd), v.profile ? v.profile.label : ''].filter(Boolean).join(' · '));
+      fill(titleSub, mark ? [word(''), ' · '] : null, [v.engine && v.engine.id !== 'claude' ? v.engine.label : '', folderName(v.cwd), v.profile ? v.profile.label : ''].filter(Boolean).join(' · '));
       fill(stateSlot, word('.chat-statechip'));
-      fill(folderLabel, icon('folder', { size: 13 }), h('span.chat-chip-label', base(v.cwd)));
+      fill(folderLabel, icon('folder', { size: 13 }), h('span.chat-chip-label', folderName(v.cwd)));
       folderLabel.title = v.short || v.cwd || '';
       if (railBtn) {
         const word = o.rail.hidden() ? 'Show session rail' : 'Hide session rail';

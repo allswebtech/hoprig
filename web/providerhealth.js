@@ -130,7 +130,24 @@ function mapBlock(d, name = null, reload = null) {
   const state = on ? h('p.hint', 'On: every new session and chat on this provider sends these names instead. Your own settings file is never changed.')
     : h('p.hint', 'Off: sessions and chats on this provider send the names Claude Code chooses; only Auto mode uses this map. With it on, they would send:');
   const by = { profile: 'this provider', yours: 'your Claude Code settings', small: 'this provider' };
-  const list = rules.length ? h('ul.ph-map', rules.map((r) => h('li', h('code', r.from), icon('chevronRight', { size: 14 }), h('code', r.to), untaken ? null : h('span.hint.ph-by', `from ${by[r.by] || r.by}`))))
+  const from = (r) => (untaken ? null : h('span.hint.ph-by', `from ${by[r.by] || r.by}`));
+  // Names sent to the same model from the same place are one line when there are three or more (a provider with one
+  // model renames every name to it): the line says how many, and every name is in its fold. Nothing is left out.
+  const groups = [];
+  for (const r of rules) {
+    const key = `${r.to}\n${by[r.by] || r.by}`;
+    const g = groups.find((x) => x.key === key);
+    if (g) g.rules.push(r);
+    else groups.push({ key, rules: [r] });
+  }
+  const line = (g) => {
+    if (g.rules.length < 3) return g.rules.map((r) => h('li', h('code', r.from), icon('chevronRight', { size: 14 }), h('code', r.to), from(r)));
+    const r = g.rules[0];
+    return h('li', h('details.ph-fold',
+      h('summary', h('span', g.rules.length === rules.length ? `Every model name (${rules.length})` : `${g.rules.length} model names`), icon('chevronRight', { size: 14 }), h('code', r.to), icon('chevronDown', { size: 16 }), from(r)),
+      h('ul.ph-names', g.rules.map((x) => h('li', h('code', x.from))))));
+  };
+  const list = rules.length ? h('ul.ph-map', groups.flatMap((g) => line(g)))
     : h('p.hint', 'Its rules rename no name Claude Code sends.');
   return h('div', untaken, state, list, mapSwitch(name, d, reload));
 }

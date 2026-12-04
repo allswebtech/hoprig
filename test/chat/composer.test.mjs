@@ -694,13 +694,13 @@ test('every control in the row is a real button: the buttons that are round have
   assert.ok(classes(stop).includes('icon') && classes(byClass(c.el, 'chat-send')[0]).includes('icon'));
 });
 
-test('the pill says what matters in words: the mode when it is not Manual, then the model, then Ultracode and Lead only when on', () => {
+test('the pill says what matters in words: the mode always, then the model, then Ultracode and Lead only when on', () => {
   const parts = (v) => pillParts(v).map((p) => p.text).join(' · ');
   assert.equal(parts(claudeChat), 'Bypass · Fable · Ultracode');
-  assert.equal(parts({ ...claudeChat, permissionMode: 'manual', ultracode: false, model: 'opus' }), 'Opus', 'Manual shows just the model');
+  assert.equal(parts({ ...claudeChat, permissionMode: 'manual', ultracode: false, model: 'opus' }), 'Manual · Opus', 'Manual is named too (CHATS-4)');
   assert.equal(parts({ ...claudeChat, permissionMode: 'plan', ultracode: false }), 'Plan · Fable');
   assert.equal(parts({ ...claudeChat, permissionMode: 'acceptEdits', lead: true }), 'Accept edits · Fable · Ultracode · Lead');
-  assert.equal(parts({ ...claudeChat, permissionMode: 'manual', ultracode: false, model: null }), 'Auto');
+  assert.equal(parts({ ...claudeChat, permissionMode: 'manual', ultracode: false, model: null }), 'Manual · Auto');
   const tone = (v) => pillParts(v)[0].tone;
   assert.deepEqual(['bypassPermissions', 'acceptEdits', 'auto', 'plan'].map((m) => tone({ ...claudeChat, permissionMode: m })), ['danger', 'warn', 'warn', 'plan']);
   // A mode this page does not know (a newer server's) is drawn with the word the server gave, never lost.
@@ -716,7 +716,7 @@ test('the pill is painted from the state: its words, its colour, one label for a
   assert.match(pill.getAttribute('aria-label'), /^This session: Bypass, Fable, Ultracode/);
   c.paint({ ...claudeChat, permissionMode: 'manual', ultracode: false });
   assert.equal(pill.getAttribute('data-tone'), '');
-  assert.equal(saidOf(pill).join('').trim(), 'Fable');
+  assert.equal(saidOf(pill).join('').replace(/\s+/g, ' ').trim(), 'Manual · Fable');
 });
 
 test('the pill opens the sheet This session: rows of Permission mode, Model, Effort, Ultracode, Lead model and Context with Compact now; a change acts at once', async () => {
@@ -755,6 +755,103 @@ test('the pill opens the sheet This session: rows of Permission mode, Model, Eff
     // Compact now closes the sheet and compacts.
     byClass(sheet, 'chat-set-row')[6].fire('click');
     assert.equal(compacted, 1);
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
+test('a phone: /effort opens the model sheet at its Effort step, with Back, the note, the levels and the switches; Back shows the models and the row Effort', async () => {
+  const before = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (u, o) => {
+    calls.push([String(u), o && o.body ? JSON.parse(o.body) : null]);
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const c = createComposer({ A: '/api/chats/f6', id: 'f6', stop() {}, compact() {}, own: () => [] });
+    c.paint({ ...claudeChat, effort: 'high' });
+    c.choose('effort', { sheet: true });
+    await tick();
+    const sheet = byClass(document.body, 'sheet').at(-1);
+    const labels = () => byClass(sheet, 'choice').map((r) => saidOf(byClass(r, 'choice-label')[0]).join(''));
+    assert.match(saidOf(sheet).join(' '), /Model and effort/);
+    assert.equal(saidOf(byClass(sheet, 'chat-menu-back')[0]).join(''), 'Back');
+    assert.match(saidOf(byClass(sheet, 'chat-menu-note')[0]).join(''), /^Higher effort gives more thorough answers/);
+    assert.deepEqual(labels(), ['Auto', 'Low', 'High', 'Ultracode', 'Lead model']);
+    const ultra = byClass(sheet, 'choice')[3];
+    assert.deepEqual([ultra.getAttribute('role'), ultra.getAttribute('aria-checked')], ['switch', 'true']);
+    ultra.fire('click');
+    await tick();
+    assert.deepEqual(calls.filter((x) => x[0].endsWith('/settings')).at(-1), ['/api/chats/f6/settings', { ultracode: false }], 'a switch acts at once');
+    assert.equal(ultra.getAttribute('aria-checked'), 'false');
+    byClass(sheet, 'chat-menu-back')[0].fire('click');
+    assert.deepEqual(labels(), ['Auto', 'Fable', 'Opus', 'Effort']);
+    const effort = byClass(sheet, 'choice')[3];
+    assert.equal(saidOf(byClass(effort, 'chat-set-value')[0]).join(''), 'High', 'the level now at its right');
+    effort.fire('click');
+    assert.deepEqual(labels(), ['Auto', 'Low', 'High', 'Ultracode', 'Lead model'], 'and the step again');
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
+test('CHATREST-7: under Lead model the sheet shows Use other providers with the chat\'s own ticks, changed there for the next start', async () => {
+  const before = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (u, o) => {
+    calls.push([String(u), o && o.body ? JSON.parse(o.body) : null]);
+    const body = /\/api\/models\/others/.test(String(u)) ? { providers: [{ name: 'planb', label: 'Plan B', tools: ['claude'], paid: false, limited: null }] } : String(u).endsWith('/settings') ? { restart: true } : {};
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  try {
+    const c = createComposer({ A: '/api/chats/f7', id: 'f7', stop() {}, compact() {}, own: () => [] });
+    c.paint({ ...claudeChat, lead: false, profile: { name: 'plana', label: 'Plan A' }, others: ['planb'] });
+    byClass(c.el, 'chat-setpill')[0].fire('click');
+    await settle();
+    let sheet = byClass(document.body, 'sheet').at(-1);
+    assert.doesNotMatch(saidOf(sheet).join(' '), /Use other providers/, 'not while Lead is off');
+    c.paint({ ...claudeChat, lead: true, profile: { name: 'plana', label: 'Plan A' }, others: ['planb'] });
+    await settle();
+    sheet = byClass(document.body, 'sheet').at(-1);
+    const all = saidOf(sheet).join(' ');
+    assert.match(all, /Use other providers/);
+    assert.match(all, /Plan B/);
+    assert.ok(calls.some(([u]) => u === '/api/models/others?provider=plana'), 'the providers other than the chat\'s own');
+    const find = (n, k) => (n instanceof FakeText ? [] : [...(n.getAttribute('data-key') === k ? [n] : []), ...n.children.flatMap((x) => find(x, k))]);
+    const tick = find(sheet, 'tick-planb')[0];
+    assert.ok(tick && tick.getAttribute('checked') !== null, 'the chat\'s own tick is shown ticked');
+    tick.fire('change', { target: { checked: false } });
+    await settle();
+    assert.deepEqual(calls.filter((x) => x[0].endsWith('/settings')).at(-1), ['/api/chats/f7/settings', { others: [] }], 'a change is the chat\'s own');
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
+test('CHATREST-7 on a wide screen: with Lead on, + offers Use other providers (opening This session) and the Lead chip names the ticks', async () => {
+  const before = globalThis.fetch;
+  globalThis.fetch = async (u) => ({ ok: true, status: 200, json: async () => (/\/api\/models\/others/.test(String(u)) ? { providers: [{ name: 'planb', label: 'Plan B', tools: ['claude'], paid: false, limited: null }] } : {}) });
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  try {
+    const c = createComposer({ A: '/api/chats/f8', id: 'f8', stop() {}, compact() {}, own: () => [] });
+    c.paint({ ...claudeChat, lead: true, leadLine: 'Running and recording: Sonnet, low effort', profile: { name: 'plana', label: 'Plan A' }, others: ['planb'] });
+    const chip = byClass(c.el, 'chat-lead')[0];
+    assert.match(chip.title, /may also hand parts to 1 other provider you ticked/);
+    c.plusMenu();
+    const item = byClass(document.body, 'chat-menu-item').filter((b) => saidOf(b).join('').includes('Use other providers')).at(-1);
+    assert.ok(item, 'the + menu has it while Lead is on');
+    assert.match(saidOf(item).join(''), /1 provider ticked/);
+    item.fire('click');
+    await settle();
+    const sheet = byClass(document.body, 'sheet').at(-1);
+    assert.match(saidOf(sheet).join(' '), /This session.*Use other providers.*Plan B/);
+    c.paint({ ...claudeChat, lead: false, profile: { name: 'plana', label: 'Plan A' }, others: ['planb'] });
+    c.plusMenu();
+    await settle();
+    const menus = byClass(document.body, 'chat-menu');
+    assert.ok(!saidOf(menus.at(-1) || document.body).join('').includes('Use other providers') || !menus.length, 'not while Lead is off');
   } finally {
     globalThis.fetch = before;
   }
@@ -813,6 +910,65 @@ test('a message that went out takes the conversation to its end, a message that 
     await tick();
     await tick();
     assert.equal(ends, 1, 'a failed send moves nothing');
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
+test('CHATDESK2-3 M1: on a narrow phone the pill is never cut: what does not fit folds into +N, all of it in the label and the sheet', () => {
+  // The browser's measure, stood in: the pill's words take 6 px a character, the room is `room` px.
+  let room = 0;
+  const words = (n) => saidOf(n).join('');
+  Object.defineProperty(FakeElement.prototype, 'scrollWidth', { configurable: true, get() { return this.className.includes('chat-pill-text') ? words(this).length * 6 : 0; } });
+  Object.defineProperty(FakeElement.prototype, 'clientWidth', { configurable: true, get() { return this.className.includes('chat-pill-text') ? Math.min(room, words(this).length * 6) : 0; } });
+  try {
+    const c = createComposer({ A: '/api/chats/m1', id: 'm1', stop() {}, compact() {}, own: () => [] });
+    const pill = byClass(c.el, 'chat-setpill')[0];
+    const both = { ...claudeChat, permissionMode: 'manual', model: null, ultracode: true, lead: true };
+    const text = () => byClass(pill, 'chat-pill-text')[0];
+    for (const [px, said] of [[400, 'Manual · Auto · Ultracode · Lead'], [185, 'Manual · Auto · Ultracode · +1'], [161, 'Manual · Auto · +2'], [100, 'Manual · +3']]) {
+      room = px;
+      c.paint(both);
+      assert.equal(words(text()).replace(/\s+/g, ' ').trim(), said, `${px} px`);
+      assert.ok(text().scrollWidth <= text().clientWidth, `${px} px: nothing cut`);
+      assert.equal(pill.getAttribute('aria-label'), 'This session: Manual, Auto, Ultracode, Lead. Change settings', 'all of it for a screen reader');
+    }
+    room = 0; // the pill not drawn (a wide screen): its words as they are
+    c.paint(both);
+    assert.equal(words(text()).replace(/\s+/g, ' ').trim(), 'Manual · Auto · Ultracode · Lead');
+  } finally {
+    delete FakeElement.prototype.scrollWidth;
+    delete FakeElement.prototype.clientWidth;
+  }
+});
+
+test('helpers in This session: under Lead model, Helpers run on comes above Use other providers with the chat\'s own choice; a change is saved to the chat', async () => {
+  const before = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (u, o) => {
+    calls.push([String(u), o && o.body ? JSON.parse(o.body) : null]);
+    const body = /\/api\/models\/others/.test(String(u))
+      ? { providers: [{ name: 'kimi', label: 'Kimi', tools: ['claude'], paid: false, limited: null }], helpers: [{ name: 'kimi', label: 'Kimi', paid: false, limited: null, can: true, why: null }] }
+      : /\/api\/models\/lead/.test(String(u)) ? { can: true, line: 'The lead stays on Plan A. Helpers run on Kimi:\nWriting and reviewing code: claude-opus-5-5, medium effort' }
+        : String(u).endsWith('/settings') ? { restart: true } : {};
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  try {
+    const c = createComposer({ A: '/api/chats/f9', id: 'f9', stop() {}, compact() {}, own: () => [] });
+    c.paint({ ...claudeChat, lead: true, profile: { name: 'plana', label: 'Plan A' }, others: [], helpers: { provider: 'kimi' } });
+    byClass(c.el, 'chat-setpill')[0].fire('click');
+    await settle();
+    const sheet = byClass(document.body, 'sheet').at(-1);
+    const all = saidOf(sheet).join(' ');
+    assert.ok(all.indexOf('Helpers run on') >= 0 && all.indexOf('Helpers run on') < all.indexOf('Use other providers'), all);
+    assert.match(all, /The lead stays on Plan A\. Helpers run on Kimi:/, 'the line for the chat\'s own choice');
+    const find = (n, k) => (n instanceof FakeText ? [] : [...(n.getAttribute('data-key') === k ? [n] : []), ...n.children.flatMap((x) => find(x, k))]);
+    const sel = find(sheet, 'lead-helpers')[0];
+    assert.ok(sel, 'the choice');
+    sel.fire('change', { target: { value: '' } });
+    await settle();
+    assert.deepEqual(calls.filter((x) => x[0].endsWith('/settings')).at(-1), ['/api/chats/f9/settings', { helpers: null }], 'a change is the chat\'s own');
   } finally {
     globalThis.fetch = before;
   }

@@ -16,7 +16,7 @@ import { REPO, asBrowser, fakeRemote, miniDashboard } from './harness.mjs';
 const box = sandbox('machines-relay');
 const { createMachines } = await import('../../src/machines/index.mjs');
 const { createToken, listTokens, revokeToken } = await import('../../src/machines/tokens.mjs');
-const { putMachine, loadMachines } = await import('../../src/machines/store.mjs');
+const { putMachine, loadMachines, removeMachine } = await import('../../src/machines/store.mjs');
 
 const skip = process.platform === 'win32' && 'POSIX scripts';
 const fast = { claudeVersion: async () => null, relayIdleMs: 800, hub: { probeTimeoutMs: 600, tunnelWaitMs: 5000, hubName: 'test-hub' } };
@@ -203,8 +203,9 @@ test('rename and remove', async () => {
   assert.equal((await browser('/api/machines/rev2/rename', { body: { name: 'rem' } })).status, 409);
   const rm = await browser('/api/machines/rev2/remove', { body: { confirm: 'rev2' } });
   assert.equal(rm.json.removed, true);
-  assert.equal(rm.json.revoked, false);
-  assert.match(rm.json.note, /Who may control this computer/);
+  // Its right there is gone already (it said "Not allowed any more"): nothing is left to remove there, so no advice.
+  assert.equal(rm.json.revoked, true);
+  assert.equal(rm.json.note, null);
   assert.equal((await browser('/api/machines/rev2/remove', { body: { confirm: 'rev2' } })).status, 404);
 });
 
@@ -225,6 +226,8 @@ test('add by address and code, through the hub API', async () => {
 test('add by SSH in one step: hoprig only in the login shell, a real tunnel, then requests and a terminal', { skip }, async () => {
   saveConfig({ server: { host: '127.0.0.1', port: remote.port } });
   sshRemote = fakeRemote(path.join(box.root, 'ssh'), { script: `exec "${process.execPath}" "${path.join(REPO, 'bin', 'hoprig.mjs')}" "$@"` });
+  // The earlier tests added this same dashboard by its address: one dashboard is under Computers once, so they go first.
+  for (const x of loadMachines()) if (x.info && x.info.id) removeMachine(x.name);
   await hub.close();
   hub = await miniDashboard({ createMachines, opts: hubOpts(), sessions: [{ name: 'hub-own' }] }).listen();
   browser = asBrowser(hub.base);

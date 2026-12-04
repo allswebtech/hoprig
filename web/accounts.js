@@ -22,7 +22,7 @@ import { claudeSignIn } from './claudelogin.js';
 import { icon } from './icons.js';
 import { middleModel } from './modelpicker.js';
 import {
-  add, ago, api, at, btn, speedWords, confirmSheet, copyText, fill, h, insecure, isPaid, kindLabel, link, machine, openSheet, profileState, promptSheet,
+  add, ago, api, at, btn, speedWords, confirmSheet, fill, h, insecure, isPaid, kindLabel, link, machine, openSheet, profileState, promptSheet,
   servesClaude, clockAt, startOrder, subscriptionsNote, toast, toolsText, until,
 } from './lib.js';
 import { presetChips, presetSheet } from './addsheet.js';
@@ -32,8 +32,10 @@ import { ownBackupPanel, ownEndpointPanel, ownNote } from './ownendpoint.js';
 import { providerHealth } from './providerhealth.js';
 import { registerPage } from './registry.js';
 import { partOf, showPart } from './showpart.js';
-import { emptyState, errorBox, fold, groupHead, listRow, openLabel, panel, radioCards, saveBar, savedMark, steps, toggle } from './shell.js';
+import { emptyState, errorBox, fold, groupHead, listRow, openLabel, panel, radioCards, savedMark, steps, toggle } from './shell.js';
 import { store } from './store.js';
+import { undoToast } from './chat/deletes.js';
+import { choiceWords, linkStep as subLinkStep, startRefused } from './subsignin.js';
 
 const A = (p) => at(machine.current, `/api/accounts${p}`); // the accounts of the computer whose page is open
 
@@ -85,6 +87,17 @@ export function usageBars(u, reported = null, running = false) {
       : null;
   const old = !running && Number.isFinite(u.at);
   return h('div.limitbars', bar('5-hour limit', u.fiveHour), bar('Weekly limit', u.week), old ? h('span.limitbars-age', `as of ${ago(u.at)}`) : null);
+}
+
+/**
+ * The line where a provider's usage figures would be while none are known. A provider whose gateway cannot answer it
+ * (src/server/accounts.mjs gatewayNeeds) says why no answer comes, not that figures follow the first answer (LBL-52).
+ */
+export function noFiguresWords(a) {
+  const t = a.viaGateway && a.viaGateway.title;
+  if (t && a.gatewayNeeds === 'account') return `${t} holds no account that is turned on, so this provider gets no answer. Add an account on the ${t} page.`;
+  if (t && a.gatewayNeeds === 'install') return `${t} is not installed, so this provider gets no answer. Set it up on the ${t} page.`;
+  return 'No usage figures yet: they appear after the first answer on this provider.';
 }
 
 const ORDINAL = (n) => `${n}${[, 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
@@ -201,17 +214,17 @@ function limitBody(start, accounts, onSaved, startWhy = null, startMoves = []) {
       ], choice, (v) => save({ enabled: v === 'carry', ...(v === 'carry' && !rows.length ? { order: startOrder(accounts, auto.payPerUse === true) } : {}) })),
       restartToggle(auto.carryRestart === true, (v) => save({ carryRestart: v })),
       flash ? mark : null,
-      fold('auto-how', 'How it works',
-        h('ul.howlist',
-          auto.mode === 'chooses' ? h('li', 'Hoprig chooses at the start of work, when a conversation has paused, and before a limit at the end of a reply, so that the cache is kept.') : null,
-          h('li', 'On an API provider the session goes on without stopping.'),
-          h('li', 'On another subscription, Claude Code restarts on that provider and carries on with the same conversation.'),
-          auto.mode === 'order' ? h('li', 'Providers lower in the order are used only while the ones above are at their limit.') : null,
-          h('li', 'While Auto mode\'s provider is slow or refusing, a new session starts on another provider that is free of charge and signed in, also one not in this order.'),
-          h('li', 'An API key straight to Anthropic costs money for every use; Auto mode uses one only when you allow it.'),
-          h('li', 'Auto mode and plan usage work with Claude Code only: an OpenCode session is never moved by itself. Tia starts an OpenCode session in the App when you name it, and every OK of one comes to you.')),
-        subscriptionsNote(rows.map((n) => accounts.find((p) => p.name === n)))),
+      // Auto mode's own parts show only once it is chosen (PROVIDERS-11): with Stop and ask me they mean nothing yet.
       choice === 'carry' ? [
+        fold('auto-how', 'How it works',
+          h('ul.howlist',
+            auto.mode === 'chooses' ? h('li', 'Hoprig chooses at the start of work, when a conversation has paused, and before a limit at the end of a reply, so that the cache is kept.') : null,
+            h('li', 'On an API provider the session goes on without stopping.'),
+            h('li', 'On another subscription, Claude Code restarts on that provider and carries on with the same conversation.'),
+            auto.mode === 'order' ? h('li', 'Providers lower in the order are used only while the ones above are at their limit.') : null,
+            h('li', 'While Auto mode\'s provider is slow or refusing, a new session starts on another provider that is free of charge and signed in, also one not in this order.'),
+            h('li', 'Auto mode works with Claude Code only: a session of another coding tool is never moved.')),
+          subscriptionsNote(rows.map((n) => accounts.find((p) => p.name === n)))),
         autoModeBlock(auto.mode, why && why.sentence, (v) => save({ mode: v })),
         movesFold(moves),
         h('div.field-label', 'Order of providers'),
@@ -219,9 +232,9 @@ function limitBody(start, accounts, onSaved, startWhy = null, startMoves = []) {
         toggle('Also use pay-per-use providers', auto.payPerUse === true, (v) => save({ payPerUse: v }),
           PAY_PER_USE_HELP),
         auto.mode === 'order' ? backWhenBlock(auto.backWhen, (v) => save({ backWhen: v })) : null,
-      ] : null,
-      // Sessions on one provider: one fold from the list, as it was before.
-      fold('limit-advanced', 'Advanced', fixedPanel(auto)));
+        // Sessions on one provider: one fold from the list, as it was before; each part saves at once, as the rest.
+        fold('limit-advanced', 'Advanced', fixedPanel(auto, save)),
+      ] : null);
     if (flash) setTimeout(() => mark.show(), 0);
   }
   draw();
@@ -234,7 +247,10 @@ function limitBody(start, accounts, onSaved, startWhy = null, startMoves = []) {
  */
 export function autoModeBlock(mode, sentence, pick) {
   return h('div.modechoice',
-    radioCards('auto-mode', [{ value: 'chooses', title: 'Hoprig chooses' }, { value: 'order', title: 'My order' }], mode, pick),
+    radioCards('auto-mode', [
+      { value: 'chooses', title: 'Hoprig chooses', sub: 'Most limit left first, then your order; pay-per-use last' },
+      { value: 'order', title: 'My order', sub: 'The first in the order below that can work' },
+    ], mode, pick),
     sentence ? h('p.mode-why', sentence) : null);
 }
 
@@ -265,16 +281,25 @@ export function backWhenBlock(value, pick) {
     ], value === 'now' ? 'now' : 'idle', pick));
 }
 
-/** Advanced: sessions started on one fixed account while Auto mode is on. */
-function fixedPanel(auto) {
-  const st = { returnToPreferred: auto.returnToPreferred, prompt: auto.prompt || '' };
+/** Advanced: sessions started on one fixed account while Auto mode is on. Each part saves at once (`save`). */
+function fixedPanel(auto, save) {
   return panel({ icon: 'swap', title: 'Sessions on one provider', desc: 'For sessions started on a fixed provider instead of Auto, while Auto mode is on: what happens at a limit.' },
-    toggle('Go back to the first provider', st.returnToPreferred, (v) => { st.returnToPreferred = v; return false; }, // kept by Save below
+    toggle('Go back to the first provider', auto.returnToPreferred === true, (v) => save({ returnToPreferred: v }),
       'When a provider higher in the order is free again, the session moves back at the end of its current reply.'),
-    h('label.fieldrow', h('span.field-label', 'Message after a move'), h('input.field', { value: st.prompt, maxlength: 500, oninput: (e) => (st.prompt = e.target.value) }),
-      h('span.hint', 'Typed into the session after it moved to another provider, so Claude Code carries on with the work.')),
-    saveBar('Save', () => api('/api/settings', { autoSwitch: { returnToPreferred: st.returnToPreferred, prompt: st.prompt } })));
+    // Saved when the field is left; an empty field keeps the message it had.
+    h('label.fieldrow', h('span.field-label', 'Message after a move'), h('input.field', { value: auto.prompt || '', maxlength: 500, onchange: (e) => {
+      const v = e.target.value.trim();
+      if (!v) return void (e.target.value = auto.prompt || '');
+      if (v !== auto.prompt) save({ prompt: v });
+    } }),
+      h('span.hint', 'Typed into the session after it moved to another provider, so Claude Code carries on with the work. Saved when you leave the field.')));
 }
+
+/** The word after a row's name, or null when the name says it already ("Claude API", not "Claude API · API"). */
+export const rowPlan = (a) => {
+  const w = planWord(a);
+  return w && !new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(a.label || '') ? w : null;
+};
 
 // What a provider is in one word for its row: the plan of a Claude sign-in (a key has none: Subscription), API, OpenAI API, Codex.
 const planWord = (a) => (CLAUDE_SIGNIN.includes(a.kind) ? (isPaid(a) ? 'Billed by use' : a.plan ? PLAN(a.plan) : 'Subscription')
@@ -301,7 +326,7 @@ function accountRow(a, place, autoOn, signIn, another, own = null, payPerUse = f
   const off = autoOn && place && leftOut(a, payPerUse);
   const page = link(`#/providers/${encodeURIComponent(a.name)}`);
   const button = rowButton(a, Boolean(signIn), usesStoredLogin(a));
-  const plan = planWord(a);
+  const plan = rowPlan(a);
   const sub = off || unusedByAuto(a, autoOn, payPerUse, ps) ? stateWords(a, false) : ps.text;
   const extra = [remoteText(a), a.kind === 'api' && a.viaGateway && ps.key === 'free' ? 'billed by your gateway' : null].filter(Boolean).join(' · ');
   const slow = a.speed && ['slow', 'refusing'].includes(a.speed.verdict) ? speedWords(a.speed) : null;
@@ -341,10 +366,15 @@ export const LIMIT_PARTS = ['accounts', 'auto-how', 'at-limit'];
 export const gatewayWords = (host, accounts = []) => {
   if (!host) return '';
   const g = (host.gateways || []).find((x) => x.id === 'trouteai' && !x.defined);
-  const word = !g || !g.installed ? 'Not installed' : g.problem ? 'Needs attention' : g.running ? 'Running' : 'Stopped';
-  if (!g || !g.installed) return word;
+  const word = !g || !g.installed ? 'Not set up' : g.problem ? 'Needs attention' : g.running ? 'Running' : 'Stopped';
   const via = accounts.filter((a) => a.viaGateway && a.viaGateway.id === 'trouteai');
-  if (via.length) return g.running && !g.problem ? `${word} · used by ${via[0].label}${via.length > 1 ? ` and ${via.length - 1} more` : ''}` : `${word} · ${via[0].label} cannot answer until it runs`;
+  // Not set up: what it is, so the row says why a person would open it (PROVIDERS-1).
+  // Each line fits one row of a phone: the page itself says the rest.
+  if (!g || !g.installed) return via.length ? `${word} · ${via[0].label} needs it` : `${word} · a free gateway for OpenAI, Gemini, OpenRouter or a local model`;
+  if (via.some((a) => a.gatewayNeeds === 'account')) return `${word} · no account yet`;
+  // Stopped: the first session on such a provider starts it (its PRERUN); a damaged copy does not start that way.
+  if (via.length) return g.running && !g.problem ? `${word} · used by ${via[0].label}${via.length > 1 ? ` and ${via.length - 1} more` : ''}`
+    : g.problem ? `${word} · ${via[0].label} cannot answer until it runs` : `${word} · the next session starts it`;
   const other = accounts.find((a) => a.viaGateway || a.remote);
   if (other) return `${word} · your sessions use ${other.viaGateway ? other.viaGateway.title : other.remote.title || 'another gateway'}`;
   return word;
@@ -417,8 +447,9 @@ function viewAccounts({ frame, sub, query }) {
     fill(answer,
       data.accounts.length ? h('div.prov-summary',
         line ? h('p.prov-count', line) : null,
-        when || here ? h('div.prov-read', h('span.prov-read-when', when),
-          here ? h('button.btn.small.secondary.prov-refresh', { type: 'button', title: 'Asks each subscription one small question; it uses a very small part of its limit', disabled: reading, 'aria-busy': reading ? 'true' : null, onclick: readNow },
+        // Refresh asks subscriptions only: with none there is nothing to press and nothing to say about it.
+        when || (here && subs) ? h('div.prov-read', h('span.prov-read-when', when),
+          here && subs ? h('button.btn.small.secondary.prov-refresh', { type: 'button', title: 'Asks each subscription one small question; it uses a very small part of its limit', disabled: reading, 'aria-busy': reading ? 'true' : null, onclick: readNow },
             reading ? h('span.spinner.small', { 'aria-hidden': 'true' }) : icon('refresh', { size: 15 }), h('span', reading ? 'Reading…' : 'Refresh')) : null) : null) : null,
       groups.map((g) => [groupHead(g.title, g.rows.length), h('div.rows', g.rows.map(rowOf))]),
       here ? [groupHead('Gateway'), h('div.rows', listRow({ href: link('#/providers/trouteai'), icon: 'swap', title: 'TRouteAI', sub: gatewayWords(host, data.accounts) }))] : null);
@@ -449,7 +480,7 @@ function viewAccounts({ frame, sub, query }) {
             here ? btn('primary', { icon: 'plus', label: 'Add provider', onclick: () => addWizard(data, refresh) }) : null)),
         h('div.prov-side',
           limit,
-          here ? gatewaysPanel({ useLocal: (g) => addWizard(data, refresh, { start: g.id }), changed: () => refresh() }) : null,
+          here ? gatewaysPanel({ useLocal: (g) => addWizard(data, refresh, { start: g.id }), changed: () => refresh(), ownRow: 'trouteai' }) : null,
           here ? null : h('p.hint', `Providers of ${openLabel()} are added on that computer's own page: a key or a sign-in never travels through this one.`),
           // The one switch of the hub's providers: only where another computer of his own is linked, inside a closed fold.
           here && data.hubShare ? fold('hubshare', 'More', toggle('My other computers may use this computer\'s providers', data.hubShare.on === true, async (v) => {
@@ -534,10 +565,14 @@ async function removeProvider(a) {
     : 'Its stored key or token is removed from the computer. Conversations are kept and can continue on another provider.';
   if (!(await confirmSheet({ title: `Remove ${a.label}?`, text, ok: 'Remove', danger: true }))) return;
   try {
-    await api(A(`/${encodeURIComponent(a.name)}/delete`), {});
-    toast(`${a.label} removed`);
+    const r = await api(A(`/${encodeURIComponent(a.name)}/delete`), {});
     store.refresh();
     location.hash = link('#/providers');
+    // Undo, as archive and the other removals have it: the provider comes back as it was, and its page opens again.
+    if (!r || !r.undo) return void toast(`${a.label} removed`);
+    undoToast(`${a.label} removed`, () => api(A(`/${encodeURIComponent(a.name)}/put-back`), { undo: r.undo })
+      .then(() => { toast(`${a.label} is back`); store.refresh(); location.hash = link(`#/providers/${encodeURIComponent(a.name)}`); })
+      .catch((e) => toast(e, { kind: 'error' })));
   } catch (e) {
     toast(e, { kind: 'error' });
   }
@@ -686,8 +721,11 @@ function viewAccount(frame, name) {
         : a.kind === 'chatgpt' ? codexSigninBox(a, d) : needsSignin
         ? h('div.banner.warn.mbanner', icon('alert', { size: 18 }), h('span', reasonLine),
           d.full ? btn('small primary', { icon: 'user', label: a.hub ? 'Sign in here' : a.signinRefused ? 'Sign in again' : 'Sign in', onclick: () => signInAgain(a, d, refresh) }) : null)
+        : a.gatewayNeeds && a.viaGateway
+          ? h('div.banner.warn.mbanner', icon('alert', { size: 18 }), h('span', noFiguresWords(a)),
+            d.full ? btn('small primary', { icon: 'swap', label: a.gatewayNeeds === 'install' ? `Set up ${a.viaGateway.title}` : 'Add an account', onclick: () => { location.hash = link(`#/providers/${encodeURIComponent(a.viaGateway.id)}`); } }) : null)
           : CLAUDE_SIGNIN.includes(a.kind) || a.kind === 'api'
-          ? usageBars(a.usage, a.usageReported, a.inUse > 0) || (a.kind === 'api' && isPaid(a) ? h('p.hint', 'Billed by use: no limits to show.') : h('p.hint', 'No usage figures yet: they appear after the first answer on this provider.'))
+          ? usageBars(a.usage, a.usageReported, a.inUse > 0) || (a.kind === 'api' && isPaid(a) ? h('p.hint', 'Billed by use: no limits to show.') : h('p.hint', noFiguresWords(a)))
           : null,
       stored && ps.key === 'limit'
         ? h('div.banner.warn.mbanner.acct-limit', icon('alert', { size: 18 }), h('span', 'The work goes on under this provider with the other account.'),
@@ -854,7 +892,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
     const choose = () =>
       fill(panel,
         h('div.choice-list',
-          choice('user', 'Claude subscription', 'Another Claude Pro or Max account. You sign in through a link; nothing to install.', () => subscription()),
+          choice('user', 'Claude subscription', choiceWords(data.accounts), () => subscription()),
           // The ready providers (web/addsheet.js): one chip each; a chip opens its own small sheet.
           presetChips(data, (p) => presetSheet(p, { panel, back, finish, close, openai: () => { const o = otherProvidersChoice(gateways()); return o ? (o.pick ? pickGateway() : viaGateway(o.id)) : null; } })),
           choice('key', 'Key or address', 'Anthropic, OpenAI, or any address that speaks their API.', () => apiForm({ via: 'key' })),
@@ -872,74 +910,56 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
         h('p.sheet-text', 'Which gateway on this computer?'),
         h('div.choice-list', gateways().map((g) => choice('sparkle', g.title, g.words.choice, () => viaGateway(g.id)))));
     }
-    const back = () => signIn ? null : h('button.btn.ghost.small.backlink', { type: 'button', onclick: async () => { await cleanup?.(); cleanup = null; choose(); } }, icon('back', { size: 16 }), h('span', 'Other ways'));
+    const back = () => signIn ? null : h('button.btn.ghost.small.backlink', { type: 'button', onclick: async () => { await cleanup?.(); cleanup = null; choose(); } }, icon('back', { size: 16 }), h('span', 'All choices'));
 
     // ---------- Claude subscription ----------
-    function subscription() {
+    // `kept`: the names of a sign-in that ended; its new link is asked for at once.
+    function subscription(kept = null) {
       const d = data.defaults.subscription;
       const n = /(\d+)$/.exec(d.name);
-      const name = h('input.field.mono', { value: d.name, autocapitalize: 'off', spellcheck: 'false', maxlength: 32 });
-      const label = h('input.field', { value: `Claude subscription${n ? ` ${n[1]}` : ''}`, maxlength: 60 });
+      const name = h('input.field.mono', { value: kept ? kept.name : d.name, autocapitalize: 'off', spellcheck: 'false', maxlength: 32 });
+      const label = h('input.field', { value: kept ? kept.label : `Claude subscription${n ? ` ${n[1]}` : ''}`, maxlength: 60 });
       const go = h('button.btn.primary.block', { type: 'button' }, icon('play', { size: 18 }), h('span', 'Get the sign-in link'));
       const out = h('div');
-      go.addEventListener('click', async () => {
+      const start = async () => {
         go.disabled = true;
         fill(out, busy('Getting a sign-in link from Claude (up to a minute)…'));
         try {
           const r = await api(A('/subscription/start'), { name: name.value, label: label.value });
-          cleanup = () => api(A('/subscription/cancel'), {}).catch(() => {});
-          linkStep(r);
+          linkStep(r, () => subscription({ name: name.value, label: label.value }));
         } catch (e) {
-          fill(out, errorBox(e), terminalLink());
+          // One left open (a page closed mid-way, another device): it can be ended here, then this one starts.
+          fill(out, startRefused(e, { path: A, retry: start, extra: terminalLink() }));
           go.disabled = false;
         }
-      });
+      };
+      go.addEventListener('click', start);
       fill(panel, back(),
         h('p.sheet-text', 'You sign in with the account you want to add; the computer keeps a long-lived key for it. The key never comes to this page.'),
-        h('details.adv', h('summary', 'Names'),
-          field('Short name', name, `Used on the command line, e.g. ${COMMAND} sub2.`),
-          field('Name to show', label)),
+        h('details.adv', h('summary', 'Name it (optional)'),
+          field('Short name', name, `Used on the command line, e.g. ${COMMAND} ${d.name}.`),
+          field('Name to show', label, 'Shown on Providers and in the session menus.')),
         go, out);
+      if (kept) start();
     }
 
-    function linkStep(r) {
-      const code = h('input.field.mono', { placeholder: 'Paste the code here', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' });
-      const add = h('button.btn.primary', { type: 'button' }, signIn ? 'Sign in' : 'Add provider');
-      const out = h('div');
-      add.addEventListener('click', async () => {
-        if (!code.value.trim()) return code.focus();
-        add.disabled = true;
-        fill(out, busy('Checking the code…'));
-        try {
-          const res = await api(A('/subscription/code'), { code: code.value });
+    // The link and the code (web/subsignin.js). `newLink()`: a new sign-in at once, after this one ended.
+    function linkStep(r, newLink = again) {
+      const first = another ? 'Open this link. If claude.ai shows the account of now, sign out there first (or open the link in a private window), then sign in with the other account.'
+        : signIn ? 'Open this link and sign in with the Claude account this provider uses.' : 'Open this link and sign in with the account you want to add.';
+      cleanup = subLinkStep({
+        r, path: A, panel, head: back(), first, label: signIn ? 'Sign in' : 'Add provider', extra: terminalLink(),
+        done: async (res, wait) => {
           // Read that one account at once, so its row moves to Can work now with its figures and not to "not known".
           if (signIn) {
-            fill(out, busy('Reading its limits…'));
+            wait('Reading its limits…');
             await api(A('/limits/read'), { name: signIn.name }).catch(() => {});
           }
           finish(signIn ? `${res.label || signIn.label} is signed in again` : `${res.label} added`);
-        } catch (e) {
-          cleanup = null;
-          fill(out, errorBox(e), h('div.savebar', btn('secondary', { icon: 'refresh', label: 'Start again', onclick: subscription })), terminalLink());
-        }
+        },
+        again: () => newLink(),
+        close: () => close(),
       });
-      // Where the browser can read the clipboard, a phone needs no long press to paste the code.
-      const paste = navigator.clipboard && navigator.clipboard.readText
-        ? btn('secondary small', { icon: 'copy', label: 'Paste', onclick: async () => { try { code.value = (await navigator.clipboard.readText()).trim(); } catch { code.focus(); } } }) : null;
-      const first = another ? 'Open this link. If claude.ai shows the account of now, sign out there first (or open the link in a private window), then sign in with the other account.'
-        : signIn ? 'Open this link and sign in with the Claude account this provider uses.' : 'Open this link and sign in with the account you want to add.';
-      fill(panel, back(),
-        steps(
-          [h('p', first),
-            h('div.btnrow',
-              h('a.btn.primary', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external', { size: 18 }), h('span', 'Open the sign-in page')),
-              btn('secondary', { icon: 'copy', label: 'Copy link', onclick: async () => toast((await copyText(r.url)) ? 'Link copied' : 'Copy did not work') }))],
-          [h('p', 'After you allow access, the page shows a code. Paste it here.'), h('div.pasterow', code, paste)],
-        ),
-        out,
-        h('p.hint', 'The sign-in stays open for 10 minutes.'),
-        h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: async () => { await cleanup?.(); cleanup = null; close(); } }, 'Cancel'), add));
-      code.focus();
     }
 
     // ---------- an API key (Claude's API directly, or through a gateway) ----------
@@ -972,7 +992,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
 
     // `gw`: the gateway this key is for (via is then its id).
     // via 'key': one row for both. An sk-ant- key starts on Anthropic's address and another key on OpenAI's (until the
-    // address is typed over); the address decides at "Find models": OpenAI's own host is OpenAI's API, any other is Claude's shape.
+    // address is typed over); the address decides at "Check the key": OpenAI's own host is OpenAI's API, any other is Claude's shape.
     function apiForm({ via, gw = null, baseUrl: fixedBase = null, intro = null }) {
       const merged = via === 'key';
       if (merged) via = 'api';
@@ -988,11 +1008,11 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       }
       const name = h('input.field.mono', { value: d.name, autocapitalize: 'off', spellcheck: 'false', maxlength: 32 });
       const label = h('input.field', { value: d.label, maxlength: 60 });
-      const find = h('button.btn.primary.block', { type: 'button' }, h('span', 'Find models'));
+      const find = h('button.btn.primary.block', { type: 'button' }, h('span', 'Check the key'));
       const out = h('div');
       find.addEventListener('click', async () => {
         find.disabled = true;
-        fill(out, busy('Asking the service for its models…'));
+        fill(out, busy('Checking the key…'));
         try {
           if (merged) {
             let host = '';
@@ -1050,7 +1070,9 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       });
       find.classList.add('hidden');
       fill(out,
-        h('div.banner.ok-box', icon('check', { size: 18 }), h('span', `The key works${probe.auth && via !== 'openai' ? ` (sent as ${probe.auth})` : ''}.`)),
+        // An address that does not answer now: said plainly; the model is typed, and Save anyway follows the test.
+        probe.unreachable ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', probe.unreachable))
+          : h('div.banner.ok-box', icon('check', { size: 18 }), h('span', `The key works${probe.auth && via !== 'openai' ? ` (sent as ${probe.auth})` : ''}.`)),
         h('details.adv', h('summary', 'Names'), field('Short name', name, 'Used on the command line.'), field('Name to show', label)),
         pick.node, result,
         h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Cancel'), save));

@@ -90,6 +90,14 @@ test('a wrong option or a folder that is not there: nothing runs', async () => {
   }
 });
 
+test('HANDSOFF-1: the box started but the command is not there: "nothing ran" with the command\'s why, not "the box did not start"', { skip: noBox }, async () => {
+  const c = counter({ started: false, code: null, signal: null, out: 'bwrap: execvp nosuchprog: No such file or directory\n', timedOut: false });
+  const r = await runWith(['nosuchprog'], OPTS, { check: YES, run: c.run });
+  assert.equal(r.ok, false);
+  assert.equal(r.code, null);
+  assert.equal(r.why, 'nothing ran: nosuchprog is not there (inside the box)');
+});
+
 test('a start that fails is a failure, never a run outside', { skip: noBox }, async () => {
   const c = counter({ started: false, code: null, signal: null, out: 'bwrap: Unknown option --size\n', timedOut: false });
   const r = await runWith(['/bin/true'], OPTS, { check: YES, run: c.run });

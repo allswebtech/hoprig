@@ -58,8 +58,12 @@ asks nothing, shows one tick line for each thing it does, and does only what a f
 1. **Node.js, Hoprig and Claude Code.** Claude Code is installed for you, without a question, when it is missing. A
    Claude sign-in that is already there on this computer is found and not asked for again.
 2. **The dashboard**, kept to this computer only (nobody else can open it), with a password made for you and kept in
-   a private file, running in the background so that it starts with the computer (on Windows with Task Scheduler and
-   a Start menu entry **Hoprig**, on Linux with an app-menu entry **Hoprig**).
+   a private file, `dashboard-password.txt` in the settings folder (`~/.config/hoprig`; on Windows `%APPDATA%\hoprig`;
+   where `HOPRIG_CONFIG_DIR` is set, that folder, else where `XDG_CONFIG_HOME` is set, `hoprig` in it;
+   the sign-in page says so too; `hoprig passwd` sets a new one and then removes this file, whose password no longer
+   works, and says so; `hoprig passwd --generate <file>` naming this same file writes the new password into it
+   instead), running in the background so that it starts with the computer (on Windows with Task Scheduler and a
+   Start menu entry **Hoprig**, on Linux with an app-menu entry **Hoprig**).
 3. **Your browser opens**, signed in by a link that works once, and says "You can close this window". If it did not
    open, the line above it is the link. Coming back another day, use the **Hoprig** entry of the Start menu or the
    app menu.

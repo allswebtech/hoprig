@@ -77,3 +77,12 @@ export function tokenName(v) {
   const s = v.trim();
   return s && s.length <= 60 && /^[A-Za-z0-9 ._@()-]+$/.test(s) ? s : null;
 }
+
+/** The user of a stored ssh target (user@host or ssh://user@[host]:port), or null. */
+export const userOf = (target) => /^(?:ssh:\/\/)?([^@/]+)@/.exec(String(target || ''))?.[1] || null;
+
+/** The address in an ssh target written as user@host or ssh://user@[host]:port: { host, port }, or null. */
+export function addressOf(target) {
+  const m = /^(?:ssh:\/\/)?[^@\s]+@(\[[^\]]+\]|[^:\s/]+)(?::(\d+))?$/.exec(String(target || ''));
+  return m ? { host: m[1].replace(/^\[|\]$/g, ''), port: m[2] ? Number(m[2]) : 22 } : null;
+}

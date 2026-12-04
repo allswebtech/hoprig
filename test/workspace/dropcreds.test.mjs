@@ -69,7 +69,7 @@ test('provable credential links go without a word and without a terminal; --chec
   assert.match(chk.text, /nothing of it exists only here/);
   assert.match(chk.text, /drop would take away 2 credential links that project\.json names \(only the links: the credentials stay in their folder\), and hoprig get makes them again/);
   for (const p of PLACES) assert.doesNotMatch(chk.text, new RegExp(`${re(p)} `), `${p} is not on the typed list`);
-  assert.doesNotMatch(chk.text, /TOKEN|shop\.env|api\.env|Files git ignores/, 'no target, no content, no list');
+  assert.doesNotMatch(chk.text, /TOKEN|shop\.env|api\.env|Files on no git server/, 'no target, no content, no list');
   const dry = await dropOn(A, ['shop', '--dry-run']);
   assert.match(dry.text, /\(dry run\) drop would take away 2 credential links/);
   const d = await dropOn(A, ['shop']); // no terminal: nothing to ask

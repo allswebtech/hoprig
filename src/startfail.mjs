@@ -91,24 +91,32 @@ export const noteOfTerminal = (n, t) => !!n && !!t && (t.id === n.termId || t.id
 // Escape codes (colours, cursor moves, a title), then any other control character.
 const ESC_RE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]|[\x00-\x08\x0b-\x1f\x7f]/g;
 
+// At most this many screen lines above the launcher's line are read (its own line before the start is the top).
+const LINES_MAX = 60;
+
 /**
  * What the tool printed last, from the terminal's `screen`: the lines above the launcher's line (endedLine), up to
- * its own line before the start, cleaned (escape codes and secrets out, spaces made one) and cut to REASON_MAX,
- * keeping the end. '' when the line is not on the screen.
+ * its own line before the start, cleaned (escape codes and secrets out, spaces made one). The terminal wraps a long
+ * line, so the lines of one paragraph are joined with a space and only paragraphs (an empty line between) with " · ".
+ * Cut to REASON_MAX keeping the start: a tool says its error first, then what to try. '' when the line is not there.
  */
 export function reasonFrom(screen) {
   const lines = String(screen || '').split(/\r?\n/).map((l) => l.replace(ESC_RE, '').trimEnd());
   let end = -1;
   for (let i = lines.length - 1; i >= 0; i--) if (ENDED_RE.test(lines[i].trim())) { end = i; break; }
   if (end < 0) return '';
-  const said = [];
-  for (let i = end - 1; i >= 0 && said.length < 6; i--) {
-    const l = lines[i].trim();
-    if (PROFILE_RE.test(l) || ENDED_RE.test(l)) break;
-    if (l) said.unshift(l);
+  let top = end;
+  while (top > 0 && end - top < LINES_MAX && !PROFILE_RE.test(lines[top - 1].trim()) && !ENDED_RE.test(lines[top - 1].trim())) top--;
+  const paragraphs = [];
+  let cur = [];
+  for (const raw of lines.slice(top, end)) {
+    const l = raw.trim();
+    if (l) cur.push(l);
+    else if (cur.length) paragraphs.push(cur.join(' ')), (cur = []);
   }
-  const text = redact(said.join(' · ')).replace(/\s+/g, ' ').trim();
-  return text.length > REASON_MAX ? `…${text.slice(text.length - REASON_MAX + 1)}` : text;
+  if (cur.length) paragraphs.push(cur.join(' '));
+  const text = redact(paragraphs.join(' · ')).replace(/\s+/g, ' ').trim();
+  return text.length > REASON_MAX ? `${text.slice(0, REASON_MAX - 1).trimEnd()}…` : text;
 }
 
 /** What a card says when the tool's own words are not on the screen any more. */

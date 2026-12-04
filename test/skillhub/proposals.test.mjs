@@ -364,3 +364,23 @@ test('his Undo of a skill\'s text the improvement loop proposed is one correctio
   assert.deepEqual(listCorrections().map((c) => [c.kind, c.about]), [['undo', { skill: 'get-coding-done' }]]);
 });
 
+
+// SKILLS-14: a proposal for a tool whose description cannot change (one of her old names, not one of her 10 main tools)
+// was listed with better numbers and a red "Worse than the text now ... Tia has no tool". Both untrue: it is refused when
+// the file is read, with the true reason.
+test('SKILLS-14: a proposal for a tool outside her 10 main tools is refused when read, with the true reason', async () => {
+  const { acceptedTextProblems } = await import('../../src/assistant/accepted.mjs');
+  const id = '20261204-013000-tool-list_sessions';
+  const before = liveText('tool', 'list_sessions');
+  write(id, proposal({ id, target: { kind: 'tool', name: 'list_sessions' }, before, after: `${before} Use it also when he asks what is running now.` }));
+  const l = await call('GET', '/api/skills/proposals');
+  assert.ok(!l.waiting.some((x) => x.id === id), 'not listed as waiting');
+  const bad = l.unreadableFiles.find((x) => x.file === `${id}.json`);
+  assert.match(bad.why, /^only the descriptions of her 10 main tools can be changed/);
+  assert.doesNotMatch(bad.why, /has no tool/);
+  await assert.rejects(() => call('POST', `/api/skills/proposals/${id}/accept`), /only the descriptions of her 10 main tools/);
+  const [why] = acceptedTextProblems('tool', 'list_sessions', `${before} Use it also when he asks what is running now.`);
+  assert.match(why, /^only the descriptions of her 10 main tools can be changed/);
+  assert.match(acceptedTextProblems('tool', 'no_such_tool', 'x'.repeat(50))[0], /Tia has no tool "no_such_tool"/);
+  fs.rmSync(path.join(proposalsDir(), `${id}.json`));
+});

@@ -230,6 +230,8 @@
 .wk-ms-count { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: var(--fs-xs); font-weight: 650; letter-spacing: 0; }
 .wk-waits { display: flex; align-items: flex-start; gap: 5px; font-size: var(--fs-sm); color: var(--warn); overflow-wrap: anywhere; }
 .wk-waits .icon { flex: none; margin-top: 2px; }
+/* Today's stopped and missed rows: the tool and the fix are read whole on a phone, never cut (LOOK-WORKREST-4-CUT) */
+.wk-asks .row-title, .wk-asks .row-sub { white-space: normal; overflow-wrap: anywhere; }
 .wk-plan-link { color: var(--accent); text-decoration: none; }
 .wk-plan-link:hover { text-decoration: underline; }
 .wk-plan-name { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -324,13 +326,17 @@ textarea.wk-goal-line { min-height: 0; resize: none; overflow: hidden; font: var
 .wk-autolog { margin-top: 24px; }
 .au-bypass { margin-top: 4px; }
 
-/* Work's parts on a phone: one row that scrolls sideways, as the settings list does, labels only and closer
-   together; the open part is scrolled into view (work.js), and the row's end is faded so more is seen to follow. */
+/* Work's parts on a phone: one row, labels only and closer together, with the first four parts and More at its end
+   (work.js workTabs opens the other three), so every tab in the row is whole and in sight (WORKREST-1). It still
+   scrolls sideways on a screen narrower than the row, never in rows of a grid. More is drawn on a phone only. */
+button.wk-more { display: none; background: none; border: 0; border-bottom: 2px solid transparent; font-family: inherit; line-height: inherit; cursor: pointer; }
 @media (max-width: 600px) {
-  .wk-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain;
-    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  .wk-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
   .wk-tabs .tabs-item { flex: none; padding: 0 10px; gap: 0; }
   .wk-tabs .tabs-item .icon { display: none; }
+  .wk-tabs .wk-tab-far { display: none; }
+  .wk-tabs .wk-more { display: inline-flex; gap: 4px; margin-left: auto; }
+  .wk-tabs .wk-more .icon { display: inline-block; }
 }
 button.row.wk-repeat { width: 100%; text-align: left; font: inherit; color: inherit; background: none; border-left: 0; border-right: 0; border-bottom: 0; }
 

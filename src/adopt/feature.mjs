@@ -20,14 +20,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { capture } from '../setup/system.mjs';
+import { loadConfig } from '../config.mjs';
 import { tildeText } from '../pcsetup/feature.mjs';
 import { projectsDir } from '../pcsetup/projects.mjs';
 import { NAME_RE } from '../pcsetup/workspace.mjs';
 import { claudeDir, hoprigOwnDirs } from '../paths.mjs';
 import { workspaceDir } from '../workspace/layout.mjs';
 import { scanPlaces } from './scan.mjs';
-import { NAME_WORDS, addsOf, foundWords, makePlan, planFile, planNameOf, readPlan, writePlan } from './plan.mjs';
-import { applyPlan, busyIn, doneFile, leftAt, leftLine } from './apply.mjs';
+import { addsOf, foundWords, freeName, makePlan, nameSentence, planFile, planNameOf, readPlan, writePlan } from './plan.mjs';
+import { applyPlan, busyIn, doneFile, leftAt, leftLine, stoppedCopy } from './apply.mjs';
 import { usualPlaces } from './cli.mjs';
 import { pageRetire } from './retireweb.mjs';
 import { ownerPageOnly } from '../workspace/whomay.mjs';
@@ -39,6 +40,7 @@ const fail = (status, message, code) => Object.assign(new Error(message), { stat
 const PAGE_WORDS = {
   ENOIDENTITY: () => 'The new folder\'s first commit needs a name and an e-mail, and git has none on this computer. Type your name and e-mail above, then press Arrange again. Nothing is set for other programs.',
   ECHANGED: (plan) => `${plan} changed after its plan was made (a file, a commit or a branch), so the plan may be wrong. Nothing was copied. Make the plan again, then arrange.`,
+  ESTOPPED: (_from, to) => `${to} is the half-made copy of an Arrange that stopped partway. Your old folders were not touched. Remove the half-made copy and arrange again: only that folder goes.`,
 };
 const keys = (b, allowed) => {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw fail(400, 'send a JSON object');
@@ -85,10 +87,10 @@ export function adoptFeature(ctx, opts = {}) {
   };
 
   const shown = (projects) => projects.map((p) => ({
-    name: p.name, dir: t(p.dir), layout: p.layout, ai: p.ai, neighbours: p.neighbours, privates: p.privates,
+    name: p.name, dir: t(p.dir), layout: p.layout, git: p.git !== false, ai: p.ai, neighbours: p.neighbours, privates: p.privates,
     planName: planNameOf(p.dir), planned: fs.existsSync(planFile(planNameOf(p.dir))),
     ...arrangedOf(planNameOf(p.dir)),
-    repos: p.repos.map((r) => ({ ...r, dir: t(path.relative(p.dir, r.dir) || '.'), remote: r.remote ? t(r.remote) : null })),
+    repos: p.repos.map((r) => ({ ...r, dir: t(path.relative(p.dir, r.dir) || '.'), remote: r.remote ? t(r.remote) : null, worktreeDirs: (r.worktreeDirs || []).map(t) })),
   }));
 
   /** Whether apply arranged this project, and where (its record, doneFile). */
@@ -102,8 +104,30 @@ export function adoptFeature(ctx, opts = {}) {
   };
 
   /** A plan for the page: paths with ~, nothing of a private folder (a plan never holds anything of one). */
+  const pageWords = (code, p) => PAGE_WORDS[code](t(p.from), t(p.to));
+  /** The name and e-mail Setup keeps (config.json gitIdentity, as New project does), for Arrange's fields: only when
+   * git has none of its own (then git's are used and the fields stay empty). → { name, email } or null. */
+  const keptWho = async () => {
+    const g = await Promise.all(['user.name', 'user.email'].map((k) => capture(['git', 'config', '--get', k], { cwd: os.tmpdir(), timeout: 10_000 }).then((r) => (r.stdout || '').trim(), () => '')));
+    if (g[0] && g[1]) return null;
+    let kept = {};
+    try {
+      kept = loadConfig().gitIdentity || {};
+    } catch {
+      return null;
+    }
+    const name = typeof kept.name === 'string' && /^[^\0-\x1f\x7f"\\<>]{1,100}$/.test(kept.name.trim()) ? kept.name.trim() : '';
+    const email = typeof kept.email === 'string' && /^[^\s@<>"\\]{1,64}@[A-Za-z0-9.-]{1,190}$/.test(kept.email.trim()) ? kept.email.trim() : '';
+    return name && email ? { name, email } : null;
+  };
   const planView = (p) => ({
     name: p.name, from: t(p.from), to: t(p.to), layout: p.layout, adds: addsOf(p), found: foundWords(p), exists: fs.existsSync(p.to), made: p.made,
+    // The folder is there already: a name that is free, offered on the plan (Arrange never writes into a folder there).
+    free: fs.existsSync(p.to) ? freeName(p.name, where().projects, p.from) : null,
+    // The folder there is the half-made copy of an Arrange that stopped: the page offers to remove it and arrange again.
+    stopped: fs.existsSync(p.to) ? stoppedCopy(p.name, p.to) : null,
+    arranged: fs.existsSync(doneFile(p.name)), // Arrange finished (a page that lost the dashboard meanwhile goes to the list)
+    arranging: running, // an Arrange runs now (only its connection was lost: the page waits for it)
     repos: p.repos.map((r) => ({ rel: r.rel, to: r.to, visibility: r.visibility || null, worktrees: r.worktrees.map((w) => ({ from: t(w.from), to: w.to })) })),
     neighbours: p.neighbours.map((n) => ({ from: n.from, kind: n.kind, to: n.to, read: !!n.read, private: !!n.private, why: n.why || null, bytes: Number.isFinite(n.bytes) ? n.bytes : null })),
     leftOut: (p.leftOut || []).map((l) => ({ at: leftAt(p, l.dir), bytes: l.bytes, files: l.files, remake: l.remake, words: leftLine(p, l, true) })), copyInstalled: !!p.copyInstalled,
@@ -114,7 +138,8 @@ export function adoptFeature(ctx, opts = {}) {
     ['GET', /^\/api\/adopt$/, async (req) => {
       ownPage(req);
       return { usual: usualPlaces(home()).map(t), places: last ? last.places.map((x) => ({ ...x, dir: t(x.dir) })) : [], projects: last ? shown(last.projects) : [], workspace: t(where().projects),
-        home: last && last.home ? { ...last.home, links: last.home.links.map(t) } : null }; // what the look over the home did
+        home: last && last.home ? { ...last.home, links: last.home.links.map(t) } : null, // what the look over the home did
+        who: await keptWho() };
     }],
     ['POST', /^\/api\/adopt\/scan$/, async (req) => {
       ownPage(req);
@@ -151,7 +176,7 @@ export function adoptFeature(ctx, opts = {}) {
       ownPage(req);
       const b = await ctx.readJson(req);
       keys(b, ['dir', 'name', 'copyInstalled']);
-      if (b.name !== undefined && (typeof b.name !== 'string' || !NAME_RE.test(b.name))) throw fail(400, `"${String(b.name).slice(0, 100)}": ${NAME_WORDS}`, 'name');
+      if (b.name !== undefined && (typeof b.name !== 'string' || !NAME_RE.test(b.name))) throw fail(400, nameSentence(b.name), 'name');
       if (b.copyInstalled !== undefined && typeof b.copyInstalled !== 'boolean') throw fail(400, 'copyInstalled is true or false');
       const found = last && last.projects.find((p) => t(p.dir) === b.dir || p.dir === b.dir);
       if (!found) throw fail(400, 'that is not a project of your last look: look again first');
@@ -178,9 +203,10 @@ export function adoptFeature(ctx, opts = {}) {
     ['POST', /^\/api\/adopt\/apply$/, async (req) => {
       ownPage(req);
       const b = await ctx.readJson(req);
-      keys(b, ['name', 'dryRun', 'identity']);
+      keys(b, ['name', 'dryRun', 'identity', 'cleanStopped']);
       if (typeof b.name !== 'string' || !NAME_RE.test(b.name)) throw fail(400, 'name: a project name');
       if (b.dryRun !== undefined && typeof b.dryRun !== 'boolean') throw fail(400, 'dryRun is true or false');
+      if (b.cleanStopped !== undefined && typeof b.cleanStopped !== 'boolean') throw fail(400, 'cleanStopped is true or false');
       let identity = null;
       if (b.identity !== undefined) {
         keys(b.identity, ['name', 'email']);
@@ -193,12 +219,12 @@ export function adoptFeature(ctx, opts = {}) {
       const startedAt = Date.now();
       const report = async (x) => (await import('../field/wire.mjs')).reportAdopt(x, startedAt); // a field report (src/field)
       try {
-        const r = await applyPlan(b.name, { projects: w.projects, workspace: w.workspace, dryRun: b.dryRun === true, identity });
+        const r = await applyPlan(b.name, { projects: w.projects, workspace: w.workspace, dryRun: b.dryRun === true, cleanStopped: b.cleanStopped === true, identity });
         await report(r);
         return { ok: r.ok, dryRun: !!r.dryRun, to: t(r.plan.to), from: t(r.plan.from), lines: r.lines.map((l) => ({ ...l, words: t(l.words) })), needs: r.needs.map((n) => ({ ...n, words: t(n.words) })), error: r.error ? t(r.error) : null };
       } catch (e) {
         if (b.dryRun !== true) await report({ code: e.code });
-        if (e.code) throw fail(e.code === 'EPLAN' ? 404 : 409, PAGE_WORDS[e.code] ? PAGE_WORDS[e.code](t(readPlan(b.name, { projects: w.projects }).from)) : t(e.message), e.code);
+        if (e.code) throw fail(e.code === 'EPLAN' ? 404 : 409, PAGE_WORDS[e.code] ? pageWords(e.code, readPlan(b.name, { projects: w.projects })) : t(e.message), e.code);
         throw e;
       } finally {
         running = false;

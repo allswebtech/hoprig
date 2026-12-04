@@ -137,7 +137,8 @@ export function printComputers(ui, who) {
   }
   for (const n of who.unknown || []) {
     const u = (who.unjoined || []).find((x) => x.name === n);
-    ui.line('info', u ? `${n}  unknown: not joined with a file (its Hoprig has not said its workspace label); it may be ${u.maybe.join(' or ')}` : `${n}  unknown: it has written no file in the brain`);
+    const shown = (who.labels || {})[n] || n; // its label, as the dashboard names it
+    ui.line('info', u ? `${shown}  not joined with a file (its Hoprig has not said its workspace label); it may be ${u.maybe.join(' or ')}` : `${shown}  no file yet: it has written no file in the brain yet`);
   }
   for (const r of who.refused) ui.line('warn', `ai_brain/computers/${r.name} was refused: ${r.why}`);
 }
@@ -225,7 +226,7 @@ export async function main(args = [], { ui = makeUi({}), write = (s) => process.
     const needs = await (await import('./needs.mjs')).needsHere({ projects: st.projectsDir }).catch(() => []);
     // --all: the one reader of which computer has what (whohas.mjs), the same answer the page and get --list give.
     const wh = rest.includes('--all') ? await (await import('./whohas.mjs')).whoHas({ projects: st.projectsDir, machines: await (await import('./whohas.mjs')).machineNames() }) : null;
-    const all = wh ? { computers: wh.computers.map(({ label, hoprig, here, written, old, mine, listedAs }) => ({ label, hoprig, here, folders: (who.computers.find((c) => c.label === label) || {}).folders || {}, written, old, ...(mine ? { mine } : {}), ...(listedAs ? { listedAs } : {}) })), unknown: wh.unknown, ...some('unjoined', wh.unjoined || []), ...some('refused', who.refused), ...(who.folderWhy ? { folderWhy: who.folderWhy } : {}) } : {};
+    const all = wh ? { computers: wh.computers.map(({ label, hoprig, here, written, old, mine, listedAs }) => ({ label, hoprig, here, folders: (who.computers.find((c) => c.label === label) || {}).folders || {}, written, old, ...(mine ? { mine } : {}), ...(listedAs ? { listedAs } : {}) })), unknown: wh.unknown, ...(Object.keys(wh.labels || {}).length ? { labels: wh.labels } : {}), ...some('unjoined', wh.unjoined || []), ...some('refused', who.refused), ...(who.folderWhy ? { folderWhy: who.folderWhy } : {}) } : {};
     if (rest.includes('--json')) write(JSON.stringify({ ...st, computer, ...all, ...some('groups', groups), ...some('tools', tools), map: { exists: ms.exists, errors: ms.errors, counts: ms.counts, entries: ms.entries, ...some('groups', ms.groups) }, leftovers: leftovers.map(({ path: p, url, complete, aside, fix }) => ({ path: p, url, complete, aside, fix })), locks, ...some('credLinks', credLinks), ...some('brokenAside', brokenAside), ...some('dropping', dropping), ...some('needs', needs), workspaceRules }, null, 2) + '\n');
     else {
       printStatus(ui, st);
@@ -245,7 +246,7 @@ export async function main(args = [], { ui = makeUi({}), write = (s) => process.
       }
       if (who.label) ui.line('ok', `this computer is ${who.label} in the workspace`);
       else ui.line('info', 'this computer has no label in the workspace yet, so it writes no file of its own in the brain:  hoprig workspace label <name>');
-      if (rest.includes('--all')) printComputers(ui, { ...who, computers: who.computers.map((c) => ({ ...c, ...(wh.computers.find((x) => x.label === c.label) || {}) })), unknown: wh.unknown, unjoined: wh.unjoined || [] });
+      if (rest.includes('--all')) printComputers(ui, { ...who, computers: who.computers.map((c) => ({ ...c, ...(wh.computers.find((x) => x.label === c.label) || {}) })), unknown: wh.unknown, labels: wh.labels || {}, unjoined: wh.unjoined || [] });
       // The workspace rules file, only when the owner wrote it once: older than what the map says now.
       if (wr.exists && wr.ours && !wr.current) ui.line('info', `${wr.file} is older than what the workspace map says now:  hoprig workspace rules --write`);
       else if (notWrittenWhy(wr)) ui.line('warn', notWrittenWhy(wr));

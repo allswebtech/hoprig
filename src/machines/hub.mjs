@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.mjs';
-import { MACHINE_RE, dashboardUrl, label as cleanLabel, machineName, slug, sshHost, sshTarget, tokenName, uniqueSlug } from './names.mjs';
+import { MACHINE_RE, addressOf, dashboardUrl, label as cleanLabel, machineName, slug, sshHost, sshTarget, tokenName, uniqueSlug, userOf } from './names.mjs';
 import { API_VERSION, normalizeCode } from './pairing.mjs';
 import { NOT_ALLOWED, RelayError, callJson } from './relay.mjs';
 import { installHint, installOverSsh, installSource, markHubOverSsh, pairOverSsh, remoteUid, revokeOverSsh, runHoprig } from './ssh.mjs';
@@ -16,9 +16,20 @@ import { Tunnels } from './tunnels.mjs';
 // The other computer's label in the workspace, as it said (an answer from another computer: checked here, kept only
 // when it is a label). Absent, never null, so an older computer's entry is not written again for it.
 export const workspaceOf = (j) => (j && typeof j.workspace === 'string' && MACHINE_RE.test(j.workspace) ? { workspace: j.workspace } : {});
+// The other dashboard's install id (src/server/installid.mjs), as it said: how one dashboard reached two ways is told.
+export const idOf = (j) => (j && typeof j.id === 'string' && /^[0-9a-f]{32}$/.test(j.id) ? { id: j.id } : {});
+
+/**
+ * The entry under Computers that is the dashboard with install id `id` (another way, another address), names in
+ * `except` apart, or null. Every way that saves a computer asks it first (COMPUTERS-16, COMPUTERS-20).
+ */
+export const sameDashboard = (id, except = []) => (id ? loadMachines().find((x) => x.info && x.info.id === id && !except.includes(x.name)) || null : null);
+const wayOf = (x) => (x.via === 'ssh' ? `by SSH as ${x.target}` : x.via === 'url' ? `by its address ${x.url}` : 'connected by itself');
+/** What the refusal of that same dashboard says. */
+export const twinWords = (x) => `That is the dashboard of ${x.label || x.name}, already under Computers (${wayOf(x)}). Nothing was added, and the right it just gave was handed back. To reach it this way instead, remove ${x.label || x.name} there first.`;
 import { legEncrypted } from './legs.mjs';
-import { dropKey, moveKey, sshExtraOf } from './keys.mjs';
-import { hostKeyRefused } from './hostkeys.mjs';
+import { dropKey, knownHostsFile, moveKey, sshExtraOf } from './keys.mjs';
+import { acceptKnownKey, hostKeyRefused, keptAgainst, keptHostKey, knownHost, knownKeys, sshView } from './hostkeys.mjs';
 import { hostName } from '../paths.mjs';
 import { pickHealth } from './health.mjs';
 
@@ -73,7 +84,7 @@ const settle = (p, ms, onTimeout) =>
  * @param {number}  [o.probeTimeoutMs]  per machine, for the list and the sessions of all machines
  * @param {number}  [o.tunnelWaitMs]    how long a request waits for a tunnel to come up
  */
-export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntries(Object.entries({ sshBin: ssh.sshBin, spawnImpl: ssh.spawnImpl, env: ssh.env }).filter(([, v]) => v !== undefined)), extraOf: sshExtraOf }), hubName = defaultHubName(), hubLabel = defaultHubLabel, onRemove = () => {}, linkEncrypted = () => false, installer = () => configuredInstaller(), probeTimeoutMs = 4000, tunnelWaitMs = 15_000, now = Date.now } = {}) {
+export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntries(Object.entries({ sshBin: ssh.sshBin, spawnImpl: ssh.spawnImpl, env: ssh.env }).filter(([, v]) => v !== undefined)), extraOf: sshExtraOf }), hubName = defaultHubName(), hubLabel = defaultHubLabel, onRemove = () => {}, linkEncrypted = () => false, ownCert = async () => null, installer = () => configuredInstaller(), probeTimeoutMs = 4000, tunnelWaitMs = 15_000, now = Date.now } = {}) {
   const probeCache = new Map(); // name -> { at, result }
 
   /** Where machine `m`'s dashboard answers. Starts its tunnel when needed. */
@@ -91,13 +102,33 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
     } catch (e) {
       // A computer with a kept host key that now shows another: ssh refused to connect (StrictHostKeyChecking=yes).
       if (m.key === true && hostKeyRefused(e.message)) throw new RelayError('hostkey', `${m.label || m.name} shows another host key than the one kept for it, so nothing is sent to it. Compare the two prints on its page, under Advanced → Its host key, and choose there.`);
+      // One added by a name ssh knows: ssh's own known-hosts holds another key for it, or none (any more).
+      if (hostKeyRefused(e.message)) {
+        const view = await sshView(m.target, ssh);
+        const kept = view ? knownKeys(view.files, view.name).length > 0 : false;
+        throw new RelayError('hostkey', kept
+          ? `${m.label || m.name} shows another host key than the one ssh on this computer keeps for it, so nothing is sent to it. Compare the two prints on its page, under Advanced → Its host key, and choose there.`
+          : `This computer does not know the host key of ${m.label || m.name} (any more), so nothing is sent to it. Compare its print on its page, under Advanced → Its host key, and choose there.`);
+      }
       throw new RelayError(e.code === 'timeout' ? 'timeout' : 'offline', `${m.label || m.name} cannot be reached by SSH: ${e.message}`);
     }
   }
 
   const stateOf = (e) => (NOT_ALLOWED.has(e.code) ? 'unauthorised' : e.code === 'too-old' ? 'too-old' : e.code === 'hostkey' ? 'hostkey' : 'offline');
   // A computer that joined is offline when its own connection is down; say that, not "its dashboard is not running".
-  const why = (m, e) => ((m.via === 'join' || m.via === 'link') && stateOf(e) === 'offline' ? `${m.label || m.name} is not connected right now. It connects again by itself once it is on and online.` : e.message);
+  // One linked with a fingerprint (m.pin) refuses this computer once its certificate is not of that authority any more
+  // (MACHINESREST-4): then it never comes back by itself. `ownCert()`: this computer's own certificate (hubcert.mjs).
+  const AGAIN = 'On this computer: Computers → Add a computer → It is at home or behind a router → Show the line to paste; on that computer: Link again, and paste it.';
+  async function linkedWhy(m) {
+    const name = m.label || m.name;
+    if (m.via === 'link' && m.pin) {
+      const cert = await ownCert().catch(() => null);
+      if (cert && (cert.kind === 'public' || (cert.kind === 'own' && cert.pin !== m.pin))) return `${name} stopped connecting: this computer's certificate changed since it was linked, so it refuses this computer and sends nothing. ${AGAIN}`;
+      if (cert && cert.kind === 'unknown') return `${name} is not connected right now. If this computer's certificate changed since it was linked, ${name} may refuse it and does not come back by itself. ${AGAIN}`;
+    }
+    return `${name} is not connected right now. It connects again by itself once it is on and online.`;
+  }
+  const why = async (m, e) => ((m.via === 'join' || m.via === 'link') && stateOf(e) === 'offline' ? linkedWhy(m) : e.message);
 
   /** How machine `m` is: online (with its host name, OS and versions), offline, unauthorised or too-old. */
   async function probe(m, { fresh = false, timeoutMs = probeTimeoutMs } = {}) {
@@ -113,7 +144,7 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
       const j = r.json;
       Object.assign(out, { state: 'online', hostname: j.hostname || null, platform: j.platform || null, version: j.version || null, claude: j.claude || null });
       // Keep what it told us, so the list shows it while the machine is offline later.
-      const info = { hostname: out.hostname, platform: out.platform, version: out.version, ...workspaceOf(j) };
+      const info = { hostname: out.hostname, platform: out.platform, version: out.version, ...workspaceOf(j), ...idOf(j) };
       if (JSON.stringify(info) !== JSON.stringify(m.info || null)) {
         const list = loadMachines();
         const cur = list.find((x) => x.name === m.name && x.token === m.token);
@@ -123,7 +154,7 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
         }
       }
     } catch (e) {
-      Object.assign(out, { state: stateOf(e), error: why(m, e) });
+      Object.assign(out, { state: stateOf(e), error: await why(m, e) });
       if (m.info) Object.assign(out, { hostname: m.info.hostname || null, platform: m.info.platform || null, version: m.info.version || null });
     }
     if (m.via === 'ssh') out.tunnel = tunnels.peek(m.name)?.status() || null;
@@ -144,7 +175,7 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
         if (r.status !== 200 || !r.json) throw new RelayError('bad-answer', r.json && r.json.error ? r.json.error : `HTTP ${r.status}`);
         return { ...base, status: 'online', error: null, ...r.json };
       } catch (e) {
-        return { ...base, status: stateOf(e), error: why(m, e), sessions: [] };
+        return { ...base, status: stateOf(e), error: await why(m, e), sessions: [] };
       }
     })();
     return settle(work, timeoutMs + 500, () => ({ ...base, status: 'offline', error: `${m.label || m.name} did not answer in time.`, sessions: [] }));
@@ -173,17 +204,74 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
     return uniqueSlug(slug(fromHost), taken);
   }
 
+  /** What that dashboard says it is (GET /api/machine with the new token): its answer, or null. */
+  async function askId(m) {
+    try {
+      const r = await callJson(await endpoint(m, tunnelWaitMs), { machine: m.label || m.name, path: '/api/machine', token: m.token, timeoutMs: probeTimeoutMs });
+      return r.status === 200 ? r.json : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Add (or pair again) a machine by SSH: one step for the user. Runs `hoprig pair --json` there, stores the
    * token, starts the tunnel and returns how the machine is. Failures carry `code` (ssh-auth, ssh-hostkey,
    * not-installed, too-old, ...) and, when hoprig is missing, the install command.
    */
-  async function addBySsh({ target: rawTarget, name, label, key = false, sshExtra = [] } = {}) {
+  // The SSH adds under way, by target: the check before the pair and the save after it are one step (COMPUTERS-4).
+  const adding = new Set();
+  async function addBySsh({ target: rawTarget, ...o } = {}) {
     const target = sshTarget(rawTarget);
     if (!target) throw new HubError(400, 'type the SSH target as user@host, a host name, or a name from ~/.ssh/config');
+    if (adding.has(target)) throw new HubError(409, `${target} is being added already: wait for that`, { code: 'busy' });
+    adding.add(target);
+    try {
+      return await addSsh(target, o);
+    } finally {
+      adding.delete(target);
+    }
+  }
+
+  /** A label the list does not show yet (this computer's own row included): the first free one of `cands`. */
+  function freeLabel(cands, keep) {
+    const taken = new Set([hubLabel(), ...loadMachines().filter((x) => !keep || x.name !== keep.name).map((x) => x.label || x.name)]);
+    const ok = cands.map((c) => cleanLabel(String(c || ''))).filter(Boolean);
+    return ok.find((c) => !taken.has(c)) || ok[0] || null;
+  }
+
+  /**
+   * A server already under Computers with a key file, reached here by a name ssh knows: the same address and user, or a
+   * host key ssh keeps for that name that is the kept one of that computer (the same user). Read here only, nothing sent.
+   */
+  async function keyedTwin(target) {
+    const keyed = loadMachines().filter((x) => x.via === 'ssh' && x.key === true);
+    if (!keyed.length) return null;
+    const view = await sshView(target, ssh);
+    if (!view) return null;
+    const ours = knownKeys(view.files, view.name);
+    return keyed.find((x) => {
+      if (userOf(x.target) !== view.user) return false;
+      const a = addressOf(x.target);
+      if (a && a.host === view.host && a.port === view.port) return true;
+      const k = keptHostKey(knownHostsFile(x.name));
+      return !!k && ours.some((o) => o.b64 === k.b64);
+    }) || null;
+  }
+
+  async function addSsh(target, { name, label, key = false, sshExtra = [], hostKey } = {}) {
     if (label !== undefined && label !== '' && !cleanLabel(label)) throw new HubError(400, 'the label must be 1 to 40 characters on one line');
     // A computer added with a kept key is its own entry (its own key and host key), never merged into one ssh knows.
     const existing = key ? null : loadMachines().find((m) => m.via === 'ssh' && m.target === target && !m.key) || null;
+    if (!key) {
+      const twin = await keyedTwin(target);
+      if (twin) throw new HubError(409, `${twin.label || twin.name} (${twin.target}) is this server, already under Computers with a key file. To reach it by ${target} instead, remove it there first.`, { code: 'already-added' });
+    }
+    // The owner compared the print the page showed and chose it: ssh on this computer keeps that key for the name.
+    if (!key && hostKey !== undefined) {
+      const a = await acceptKnownKey(target, hostKey, ssh);
+      if (!a.ok) throw new HubError(a.status, a.message, { code: a.code });
+    }
     const opts = { ...ssh, sshExtra };
     const r = await pairOverSsh(target, hubName, opts);
     if (!r.ok) {
@@ -192,12 +280,27 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
         const src = installer();
         Object.assign(extra, { installCommand: installHint(src), canInstall: !!src });
       }
-      throw new HubError(r.code === 'timeout' ? 504 : 422, r.message, extra);
+      // A host key ssh does not know yet, or another one than it keeps: its print, so the page can ask (COMPUTERS-2).
+      let message = r.message;
+      if (!key && (r.code === 'ssh-hostkey' || r.code === 'ssh-hostkey-changed')) {
+        const k = await knownHost(target, ssh);
+        if (k && !k.proxied && k.scan.ok && !keptAgainst(k.kept, k.scan).same) {
+          const kept = keptAgainst(k.kept, k.scan).kept;
+          extra.code = kept ? 'ssh-hostkey-changed' : 'ssh-hostkey';
+          extra.hostKey = { target, now: k.scan.key.print, kind: k.scan.key.kind, kept: kept ? kept.print : null };
+          extra.print = k.scan.key.print; // what the page shows and sends back after It matches
+          // The prints are in the sentence itself, so it holds where a page shows only the sentence.
+          message = kept
+            ? `${target} shows another host key (${k.scan.key.print}) than the one ssh on this computer keeps for it (${kept.print}). Nothing was sent to it. Use the new one only if the server's own print is the same: remove the old one with ssh-keygen -R, connect once by hand (ssh ${target}), then press Add again.`
+            : `This computer does not know the host key of ${target} yet. Its print is ${k.scan.key.print}: add it only if the server's own print is the same. Accept it once by hand (ssh ${target}), then press Add again.`;
+        }
+      }
+      throw new HubError(r.code === 'timeout' ? 504 : 422, message, extra);
     }
     const info = r.info;
     const m = {
       name: chooseName(name, info.hostname || sshHost(target), existing),
-      label: cleanLabel(label) || (existing && existing.label) || cleanLabel(String(info.hostname || '').split('.')[0]) || sshHost(target),
+      label: cleanLabel(label) || (existing && existing.label) || freeLabel([String(info.hostname || '').split('.')[0], sshHost(target)], existing) || sshHost(target),
       via: 'ssh',
       target,
       remoteHost: String(info.host || '127.0.0.1'),
@@ -205,9 +308,17 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
       token: info.token,
       tokenId: info.tokenId || null,
       added: now(),
-      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info) },
+      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info) },
       ...(key ? { key: true } : {}),
     };
+    // The same dashboard already under another name (another way, another address): refused, its new right given back.
+    if (!m.info.id) Object.assign(m.info, idOf(await askId(m)));
+    const twin = sameDashboard(m.info.id, [m.name, ...(existing ? [existing.name] : [])]);
+    if (twin) {
+      if (!existing || existing.name !== m.name) tunnels.close(m.name);
+      if (m.tokenId) await revokeOverSsh(target, m.tokenId, opts).catch(() => {});
+      throw new HubError(409, twinWords(twin), { code: 'already-added' });
+    }
     putMachine(m);
     // Paired again: the old token there is no longer used. Revoked (best effort) before the answer: left running in
     // the background, it went on changing that computer's settings after the dashboard had answered, or had stopped.
@@ -238,20 +349,25 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
       throw new HubError(e.code === 'timeout' ? 504 : 502, e.message, { code: e.code });
     }
     if (r.status === 429) throw new HubError(429, (r.json && r.json.error) || 'too many tries; wait a few minutes', { code: 'rate-limited' });
-    if (r.status === 403 && r.json && r.json.code === 'bad-code') throw new HubError(400, 'that code is wrong or has expired. Make a new one there: hoprig pair', { code: 'bad-code' });
+    if (r.status === 403 && r.json && r.json.code === 'bad-code') throw new HubError(400, 'That code is wrong or has expired. Show a new one on the other computer\'s page: Computers → Add a computer → Advanced → Let another computer add this one.', { code: 'bad-code' });
     if (r.status !== 200 || !r.json || typeof r.json.token !== 'string') {
       throw new HubError(502, `${host} does not answer like a Hoprig dashboard that can pair (HTTP ${r.status}). Update Hoprig there, and check the address.`, { code: 'too-old' });
     }
     const info = r.json;
+    const twin = sameDashboard(idOf(info).id, existing ? [existing.name] : []);
+    if (twin) {
+      await callJson(ep, { machine: host, method: 'POST', path: '/api/tokens/self/revoke', body: {}, token: info.token, timeoutMs: 10_000, raw: true }).catch(() => {});
+      throw new HubError(409, twinWords(twin), { code: 'already-added' });
+    }
     const m = {
       name: chooseName(name, info.hostname || host, existing),
-      label: cleanLabel(label) || (existing && existing.label) || cleanLabel(String(info.hostname || '').split('.')[0]) || host,
+      label: cleanLabel(label) || (existing && existing.label) || freeLabel([String(info.hostname || '').split('.')[0], host], existing) || host,
       via: 'url',
       url,
       token: info.token,
       tokenId: info.tokenId || null,
       added: now(),
-      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info) },
+      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info) },
     };
     putMachine(m);
     probeCache.delete(m.name);
@@ -264,12 +380,12 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
     if (!m) throw new HubError(404, 'no such computer');
     let revoked = false;
     // The token gives itself up over the API; by SSH the command there is the fallback (an older dashboard, or
-    // one that is not running).
+    // one that is not running). A token it refuses is gone there already: nothing is left to remove (COMPUTERS-13).
     try {
       const r = await callJson(await endpoint(m, probeTimeoutMs), { machine: m.label || m.name, method: 'POST', path: '/api/tokens/self/revoke', body: {}, token: m.token, timeoutMs: probeTimeoutMs });
       revoked = r.status === 200;
-    } catch {
-      /* offline, or already revoked */
+    } catch (e) {
+      if (NOT_ALLOWED.has(e.code)) revoked = true; // offline, or already revoked
     }
     if (!revoked && m.via === 'ssh' && m.tokenId) revoked = !!(await revokeOverSsh(m.target, m.tokenId, { ...ssh, sshExtra: sshExtraOf(m) })).ok;
     removeMachine(name);
@@ -388,7 +504,7 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
       return { machine: m.name, label, reached: true, seenAt: at, health: pickHealth(r.json) };
     } catch (e) {
       const seenAt = (getMachine(name) || {}).seenAt || null;
-      return { machine: m.name, label, reached: false, state: stateOf(e), error: why(m, e), seenAt, health: null };
+      return { machine: m.name, label, reached: false, state: stateOf(e), error: await why(m, e), seenAt, health: null };
     }
   }
 

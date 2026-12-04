@@ -31,8 +31,9 @@ export function mapUrl(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
   const url = cleanRemote(String(raw).trim());
   const ok = parseRepo(url);
-  if (!ok) throw new Error(`"${url.slice(0, 80)}" is not a git address the map can keep (https or SSH, nothing secret in it)`);
+  // Asked first: the refusal below says the address whole, so one with a secret in it is never said.
   if (looksSecret(url)) throw new Error('an address with something secret in it is never written to the map');
+  if (!ok) throw new Error(`"${url}" cannot be used: the address must start with https:// or be an SSH address (git@host:…).`);
   return ok.url;
 }
 

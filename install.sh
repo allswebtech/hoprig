@@ -743,8 +743,12 @@ work_handoff() {
   work_hand
   say "Installing Hoprig for $WU: its own Node.js, Claude Code, settings and workspace, in ${WU_HOME}…"
   if [ -n "$USRC" ]; then set -- "HOPRIG_SOURCE=$USRC" sh "$WDIR/install.sh" --yes "$@"; else set -- sh "$WDIR/install.sh" --yes "$@"; fi
+  # The main computer that started this over SSH ("Install it there for me") is named to the user's set-up too: its
+  # closing words are the ones a person reads (src/setup/setup.mjs fromMainName).
+  FM=
+  [ -z "${HOPRIG_FROM_MAIN:-}" ] || FM="HOPRIG_FROM_MAIN=$HOPRIG_FROM_MAIN"
   rc=0
-  as_user env "NVM_DIR=$WU_HOME/.nvm" "$@" || rc=$?
+  as_user env "NVM_DIR=$WU_HOME/.nvm" ${FM:+"$FM"} "$@" || rc=$?
   [ "$rc" = 0 ] || die "the set-up for $WU did not finish (exit $rc; its own lines above say why), so Hoprig does not run for $WU."
   addr=$(printf '%s' "${SSH_CONNECTION:-}" | awk '{ print $3 }')
   addr=${addr:-<the address you use for ssh>}

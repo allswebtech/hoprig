@@ -161,7 +161,7 @@ test('ignored files that cannot be made again: listed with their size, removed o
   const chk = await dropOn(A, ['shop', '--check']);
   assert.equal(chk.code, 1);
   for (const re of [/shop\/\.env {2}\.env file, 9 B/, /shop\/test-data\/ {2}test data, 2\.0 KB, 1 file/, /shop\/run\.log {2}file, 4 B/, /shop-api\/deploy\.pem {2}key file/]) assert.match(chk.text, re);
-  assert.doesNotMatch(chk.text.slice(chk.text.indexOf('Files git ignores')), /node_modules|dist\/|credentials/, 'build output is not on the list to confirm');
+  assert.doesNotMatch(chk.text.slice(chk.text.indexOf('Files on no git server')), /node_modules|dist\/|credentials/, 'build output is not on the list to confirm');
   assert.doesNotMatch(chk.text, /credentials/);
   assert.match(chk.text, /drop would delete with it what git ignores and a build or an install makes again: projects\/shop\/code\/shop-api\/dist\/, projects\/shop\/code\/shop-api\/node_modules\//, 'but it is said');
   assert.doesNotMatch(chk.text, /SECRET|KEY=x/, 'no content shown');

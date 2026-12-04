@@ -141,7 +141,7 @@ test('hoprig project setup --dry-run: nothing set up; without it the .env, hooks
   const real = await w.changed('project setup shop', () => project(['setup', 'shop']));
   assert.ok(exists(path.join(w.shop, 'code', 'shop-api', '.env')));
   assert.equal(w.sh(w.shop, 'config', '--get', 'core.hooksPath'), '.githooks');
-  assert.match(real.r.text, /shop-web: run npm install\? \(installs its dependencies\) skipped: no terminal/);
+  assert.match(real.r.text, /shop\/code\/shop-web: its dependencies are not installed yet \(npm install\)\. The project's page offers to install them/);
   const again = await w.unchanged('project setup shop, a second time', () => project(['setup', 'shop']));
   assert.doesNotMatch(again.text, /\.env/);
 });

@@ -2,6 +2,7 @@
 // reaches it on its own 127.0.0.1:<port>; reconnecting reuses the port; leaving and removing work from either side;
 // the token travels only on stdin; a port the hub's sshd opens to the network is refused.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
@@ -103,7 +104,7 @@ test('joining the same hub again keeps the registration and the port; the old to
 test('leave from this computer: the hub forgets it, the token is revoked, the tunnel closes', { skip }, async () => {
   const h = join.loadJoined()[0];
   const r = await join.leaveHub('alex@server', { keeper, ssh: { env: ssh.sshEnv } });
-  assert.deepEqual(r, { left: true, hub: h.hubLabel, hubForgot: true });
+  assert.deepEqual(r, { left: true, hub: h.hubLabel, hubForgot: true, name: h.name });
   assert.equal(joinedOnHub(), undefined);
   assert.deepEqual(join.loadJoined(), []);
   assert.equal(storedTokens().some((t) => t.id === h.tokenId), false);
@@ -171,5 +172,68 @@ test('a port the hub cannot give: the tunnel fails with sshd\'s reason', { skip 
   } finally {
     k.close();
     taken.close();
+  }
+});
+
+test('COMPUTERS-37: the token an SSH join makes carries the main computer\'s name and the main mark', { skip }, async () => {
+  const { defaultHubName } = await import('../../src/machines/hub.mjs');
+  const h = await join.joinHub('alex@server', { keeper, ssh: { env: ssh.sshEnv } });
+  try {
+    const t = storedTokens().find((x) => x.id === h.tokenId);
+    assert.equal(t.name, defaultHubName());
+    assert.equal(t.hub, true);
+  } finally {
+    await join.leaveHub('alex@server', { keeper, ssh: { env: ssh.sshEnv } });
+  }
+});
+
+test('COMPUTERS-26: a second join to the same main computer while one runs is refused; one entry there, one token here', { skip }, async () => {
+  const tokensBefore = storedTokens().length;
+  const both = await Promise.allSettled([1, 2].map(() => join.joinHub('alex@server', { keeper, ssh: { env: ssh.sshEnv } })));
+  const ok = both.filter((r) => r.status === 'fulfilled');
+  const refused = both.filter((r) => r.status === 'rejected');
+  try {
+    assert.equal(ok.length, 1, JSON.stringify(both.map((r) => r.reason && r.reason.message)));
+    assert.equal(refused[0].reason.code, 'busy');
+    assert.equal(refused[0].reason.status, 409);
+    assert.match(refused[0].reason.message, /already connecting to alex@server/);
+    assert.equal(loadMachines().filter((m) => m.via === 'join').length, 1, 'one entry on the main computer');
+    assert.equal(storedTokens().length, tokensBefore + 1, 'one token here');
+  } finally {
+    await join.leaveHub('alex@server', { keeper, ssh: { env: ssh.sshEnv } });
+  }
+  assert.equal(storedTokens().length, tokensBefore, 'Leave gives the token back');
+  assert.equal(loadMachines().filter((m) => m.via === 'join').length, 0);
+});
+
+test('COMPUTERS-26: on the main computer a second reserve from the same computer replaces the first', { skip }, async () => {
+  const req = (extra = {}) => JSON.stringify({ step: 'reserve', name: 'pc-b', label: 'PC B', ...extra });
+  const one = await join.accept(req());
+  const two = await join.accept(req());
+  assert.equal(one.ok && two.ok, true);
+  assert.notEqual(one.id, two.id);
+  const late = await join.accept(JSON.stringify({ step: 'confirm', id: one.id, token: `hop_${'A'.repeat(43)}` }));
+  assert.equal(late.code, 'expired', 'the first reserve is gone');
+  // Another computer's reserve is kept.
+  const other = await join.accept(req({ name: 'pc-c', label: 'PC C' }));
+  const again = await join.accept(req());
+  const { stateDir } = await import('../../src/paths.mjs');
+  const ids = JSON.parse(fs.readFileSync(path.join(stateDir(), 'join-reservations.json'), 'utf8')).list.map((r) => r.id);
+  assert.deepEqual(ids.sort(), [other.id, again.id].sort());
+  for (const id of [other.id, again.id]) await join.accept(JSON.stringify({ step: 'leave', id }));
+});
+
+test('LBL-18: an SSH join of a dashboard already listed another way is refused, its token handed back', { skip }, async () => {
+  const { installId } = await import('../../src/server/installid.mjs');
+  const { putMachine, removeMachine } = await import('../../src/machines/store.mjs');
+  for (const h of join.loadJoined()) await join.leaveHub(h.id, { keeper, ssh: { env: ssh.sshEnv } });
+  putMachine({ name: 'pc-b', label: 'pc-b', via: 'url', url: 'http://192.0.2.9:7433', token: `hop_${'T'.repeat(43)}`, added: Date.now(), info: { hostname: 'pc-b', id: installId() } });
+  try {
+    const tokens = storedTokens().length;
+    await assert.rejects(join.joinHub('alex@server', { keeper, ssh: { env: ssh.sshEnv } }), (e) => e.code === 'already-added' && /already under Computers/.test(e.message));
+    assert.equal(storedTokens().length, tokens);
+    assert.equal(loadMachines().some((m) => m.via === 'join'), false, 'no second row');
+  } finally {
+    removeMachine('pc-b');
   }
 });

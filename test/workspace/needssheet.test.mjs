@@ -55,7 +55,9 @@ test('Read other projects too: the needs as included, a tick per project, anothe
   assert.match(texts(later).join(' '), /shop reads docs: not on this computer, so it is not opened \(hoprig get docs\); allowed once it is here/, 'a need allowed before it is here says so');
   // The start sends them, to a terminal and to the App.
   const start = fs.readFileSync(path.join(WEB, 'newsession-start.js'), 'utf8');
-  assert.match(start, /with: alsoOf\(st\)/);
+  assert.match(start, /with: own \? \[\] : withs/);
+  assert.match(start, /\{ with: withs \}/);
+  assert.match(start, /const withs = ticked\.filter\(\(n\) => n !== f\.name\)/, 'never the tapped project itself (CHATREST-9)');
   assert.match(fs.readFileSync(path.join(WEB, 'chat', 'start.js'), 'utf8'), /body\.with = o\.with/);
 });
 

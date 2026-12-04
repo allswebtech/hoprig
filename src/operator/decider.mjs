@@ -15,7 +15,10 @@ import { readOperator, ruleFor, ruleOn } from './rules.mjs';
 import { ASK, MISSION_KINDS, TABLE_KINDS, offeredSteps } from './decide-table.mjs';
 import { engineOwns } from '../mission/seam.mjs';
 import { SYSTEM, itemPrompt, parseDecision } from './decide-prompt.mjs';
-import { CALL_TOKENS, TICK_LINE, decideStore, heldBy, heldUntil, mayEndFor, noteFor, readDecide, used } from './decide-store.mjs';
+import { CALL_TOKENS, TICK_LINE, decideStore, heldBy, heldUntil, mayEndFor, noteFor, readDecide, runs, used } from './decide-store.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { replaceFile } from '../replacefile.mjs';
 import { clock } from './detect/util.mjs';
 import { randomBytes } from 'node:crypto';
 import { paidName } from '../assistant/spend.mjs';
@@ -23,6 +26,8 @@ import { ACCOUNT } from '../assistant/toolkit.mjs';
 import { TYPING, hold, ledger, mayCall, paidStep, paidTyping, room, settle } from './money.mjs';
 
 export const SETTLE_MS = 5000;
+// A clock time or a date in a reason: the same reason at another time is the same reason (one line on the timeline).
+const TIMES = /\d{4}-\d\d-\d\d(?:[T ][\d:.]+Z?)?|\b\d\d:\d\d(?: UTC)?/g;
 export const CALL_TIMEOUT_MS = 60_000;
 export const OWED_MS = 10 * 60_000;
 /** Answers not taken (ask_owner, a failed call, a refused answer) on one item in a day before it is his with no call. */
@@ -111,7 +116,34 @@ export function noProvider(c) {
     const words = c.capped ? c.error.replace(/ \(Settings → Tia\)$/, '') : c.error;
     return { code: c.capped ? 'cap' : 'model', words: `${words[0].toUpperCase()}${words.slice(1)}: it is yours` };
   }
-  return { code: 'model', words: `Tia has no provider to decide with (${c.error}): it is yours` };
+  // "at its limit (the first frees up at <ISO time>)": said as the clock time the rest of the page uses, not nested.
+  const e = c.error.replace(/ \(the first frees up at ([^)]+)\)/, (_, t) => ` until ${clock(t)}`);
+  return { code: 'model', words: `Tia has no provider to decide with (${e}): it is yours` };
+}
+
+/** Why Tia has no step for a stuck session she cannot type into (a chat, a session Hoprig did not start), else null. */
+function untyped(it, board) {
+  if (it.kind !== 'stuck') return null;
+  const s = (board?.sessions || []).find((x) => x.name === it.target?.session);
+  if (s?.chatId) return 'Tia cannot nudge a chat from here: open the chat and write in it yourself';
+  if (s?.outside) return 'Tia cannot nudge a session Hoprig did not start: it is yours';
+  return null;
+}
+
+/**
+ * Why a call failed, in a few closed words: the row and the record keep only these, never the provider's text (it
+ * may hold a key or a body). A turn killed at CALL_TIMEOUT_MS ends with no exit code (learnlook.mjs claudeTurn).
+ */
+export function callFault(r) {
+  const e = String(r?.error || '');
+  const status = /\bAPI Error:\s*(\d{3})\b/.exec(e)?.[1];
+  if (/ended \(null\) without an answer/.test(e)) return `the call took longer than ${Math.round(CALL_TIMEOUT_MS / 1000)} s`;
+  if (status === '429') return 'the provider answered 429: it is at its limit';
+  if (status === '529' || /overloaded/i.test(e)) return `the provider answered ${status || 529}: it is overloaded`;
+  if (status === '401' || status === '403' || /invalid api key|authentication|oauth token|not logged in|\/login/i.test(e)) return 'the provider refused the sign-in';
+  if (status) return `the provider answered ${status}`;
+  if (/ENOENT|EACCES|spawn/.test(e)) return 'Claude Code could not start';
+  return 'the call failed';
 }
 
 /** A paid call: its hold taken now (→ { id }), or why not (→ { no }). Called right before the call starts. */
@@ -124,6 +156,56 @@ function holdCall(c, what) {
 
 export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = claudeTurn, line = null }) {
   const store = decideStore({ dir, now });
+  // The call in flight, written right before it starts and taken out when it comes back: <operator>/decide-flight.json,
+  // { <item id>: { at, rev, kind, subject, pid, hold } }. One left by a process that no longer runs was cut by a stop or
+  // a restart of the dashboard: cutOff() writes it (TIAACTS-13).
+  const flightFile = () => path.join(dir(), 'decide-flight.json');
+  const readFlight = () => {
+    try {
+      const f = JSON.parse(fs.readFileSync(flightFile(), 'utf8'));
+      return f && typeof f === 'object' && !Array.isArray(f) ? f : {};
+    } catch {
+      return {};
+    }
+  };
+  const writeFlight = (f) => {
+    try {
+      fs.mkdirSync(dir(), { recursive: true });
+      const tmp = `${flightFile()}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(f));
+      replaceFile(tmp, flightFile());
+    } catch {
+      /* not written: a cut call is then not told, as before */
+    }
+  };
+  const isCut = (e) => e && typeof e === 'object' && Number.isInteger(e.pid) && e.pid !== process.pid && !runs(e.pid);
+  /**
+   * A decision call a stop of the dashboard cut: it counts in her record of today (it may have spent tokens), one line
+   * under Done by Tia says so, and its item may be decided again (nothing marked it seen), if it still offers a step. The hold of a
+   * paid call stays counted for the day, unsettled: it may have spent (cutHolds in decide-store.mjs names it).
+   */
+  function cutOff() {
+    const f = readFlight();
+    const cut = Object.entries(f).filter(([, e]) => isCut(e));
+    if (!cut.length || !store.lock()) return;
+    try {
+      const { data } = store.read();
+      const t = now();
+      for (const [id, e] of cut) {
+        const at = Number.isFinite(e.at) ? Math.min(e.at, t) : t;
+        delete f[id];
+        if (t - at >= 24 * 3600_000) continue;
+        const hold = typeof e.hold === 'string' ? e.hold.slice(0, 40) : null;
+        data.calls.push({ at, tokens: CALL_TOKENS, item: id, rev: String(e.rev || ''), pick: ASK, cut: true, ...(hold ? { hold } : {}) });
+        line?.add({ at: new Date(t).toISOString(), item: id, kind: String(e.kind || ''), subject: String(e.subject || ''), by: 'decide', act: 'decide', ok: false, cutOff: true, result: `nothing was done: it is yours for now${hold ? '. The $0.50 held for the call stays counted today, as it may have spent' : ''}` });
+      }
+      store.write(data);
+      writeFlight(f);
+    } finally {
+      store.unlock();
+    }
+  }
+  cutOff();
   const firstSeen = new Map(); // item id → { rev, at }: a rev must hold SETTLE_MS before it is decided
   // item id → { rev, pick, why, at }: a step paid for whose act met the reflex record locked (an Undo, a forget, another
   // dashboard): done on a later look while the item is the same, with no new call; after OWED_MS it is his.
@@ -145,13 +227,14 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
 
   // The items to decide now: a kind of the table, with a prepared step, no rule on for it, a rev not decided yet that
   // held SETTLE_MS.
-  function due(items, data, s) {
+  function due(items, data, s, board) {
     const t = now();
     const out = [];
     const ids = new Set();
     for (const it of items) {
       // An item of a mission's session whose kind the mission's engine owns (seam.mjs OWNER_OF): never decided here.
-      if (!TABLE_KINDS.includes(it.kind) || !(it.steps || []).length || engineOwns(it)) continue;
+      // A stuck session she cannot type into has no step, and is let through once so its line says why.
+      if (!TABLE_KINDS.includes(it.kind) || (!(it.steps || []).length && !untyped(it, board)) || engineOwns(it)) continue;
       ids.add(it.id);
       if (data.seen[it.id] === it.rev) continue;
       // Seen with a paid move left out for money (`<rev>|<gate>`): looked at again on each tick, since the level or the
@@ -213,7 +296,10 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
         data.seen[it.id] = key;
         store.write(data);
         // The card says so, so he knows what the tick would allow.
-        if (tick) await rx.leave(it, 'tick', TICK_LINE);
+        if (tick && !untyped(it, board)) await rx.leave(it, 'tick', TICK_LINE);
+        // A stuck chat or a session Hoprig did not start: nothing can be typed into it from here, said once.
+        const u = untyped(it, board);
+        if (u) await rx.leave(it, 'no-step', u);
         return { item: it.id, his: 'no-step' };
       }
       // Stop is offered, so the tick is on: a line that said it was needed is untrue now and leaves his card.
@@ -260,7 +346,8 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
       // An item that comes and goes is a new event each time it comes back, and an answer that was not taken does not
       // count as a try at the door: two of them on one item today (ask_owner, or a pick the door did not do), and it is
       // his with no third call.
-      const unanswered = data.calls.filter((x) => x.item === it.id && (x.pick === ASK || x.notDone === true)).length;
+      // A call a restart cut is no answer of hers.
+      const unanswered = data.calls.filter((x) => x.item === it.id && !x.cut && (x.pick === ASK || x.notDone === true)).length;
       if (!over && unanswered >= ASKED_MAX) {
         store.write(data);
         await rx.leave(it, 'asked-twice', `Tia left it to you ${unanswered} times today, so she asks no model about it again today: it is yours`);
@@ -297,13 +384,21 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
         await rx.leave(it, 'cap', noProvider(held).words);
         return { item: it.id, his: 'cap' };
       }
-      const r = await turn({ provider: c.provider, model: c.model, system: SYSTEM, prompt, timeoutMs: CALL_TIMEOUT_MS, effort: DECIDE_EFFORT, fixedPrefix: true });
+      writeFlight({ ...readFlight(), [it.id]: { at: now(), rev: it.rev, kind: it.kind, subject: it.subject, pid: process.pid, hold: held.id || null } });
+      let r;
+      try {
+        r = await turn({ provider: c.provider, model: c.model, system: SYSTEM, prompt, timeoutMs: CALL_TIMEOUT_MS, effort: DECIDE_EFFORT, fixedPrefix: true });
+      } finally {
+        const f = readFlight();
+        delete f[it.id];
+        writeFlight(f);
+      }
       // What the call reported it cost settles its hold; a call that failed keeps it for the day (it may have spent).
       if (held.id && r?.ok) settle(Number(r.usd) || 0, 'a decision of the Operator', held.id);
       // A provider that reports no usage: the call is counted at the largest size measured on a real model (Claude Code
       // adds its own parts, so the prompt's own length would count about a quarter of it).
       const tokens = Number.isFinite(r?.tokens) && r.tokens > 0 ? r.tokens : Math.max(CALL_TOKENS, Math.ceil((SYSTEM.length + prompt.length) / 3));
-      const p = r?.ok ? parseDecision(r.text, steps) : { pick: ASK, why: '', fault: 'the call failed' };
+      const p = r?.ok ? parseDecision(r.text, steps) : { pick: ASK, why: '', fault: callFault(r) };
       // The record keeps the pick and its cost; the reason goes only to the line (no free text of the model's is kept here).
       call = { at: now(), tokens, item: it.id, rev: it.rev, pick: p.pick, why: p.why, ...(p.fault ? { fault: p.fault } : {}) };
       const { why: _w, ...kept } = call;
@@ -335,6 +430,7 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
     if (!on()) return Promise.resolve({ decided: [] }); // off: nothing read, written or called
     if (running) return running;
     running = (async () => {
+      cutOff(); // a cut call the start could not write (its record was locked then)
       const d = readDecide(ctx.config());
       const s = readOperator(ctx.config());
       let data = store.peek() || { seen: {} };
@@ -365,7 +461,7 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
         if (!done.locked && !done.frozen) owed.delete(id);
         out.push({ item: id, pick: o.pick, owed: owed.has(id), acted: done.acted || 0 });
       }
-      for (const it of due(list.items, data, s)) {
+      for (const it of due(list.items, data, s, list.board)) {
         if (!on()) break; // Tia OFF: no new decision starts
         out.push(await one(it, list.board, d));
       }
@@ -391,8 +487,9 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
     const say = (extra) => line && line.add({ at: new Date(now()).toISOString(), item: item.id, kind: item.kind, subject: item.subject, ...extra });
     // `ways`: the places `why` names, as codes of the page's table of places (web/errorways.js), for its line.
     const his = (why, keep = [], ways = null) => {
-      // Once per picture of the choice and reason: the engine may ask again on its next look.
-      const key = `${item.id}|${item.rev}|${why}`;
+      // Once per picture of the choice and reason: the engine may ask again on its next look. A time in the reason
+      // (when the first provider frees up) moves on each look while the reason stays the same: it is not part of it.
+      const key = `${item.id}|${item.rev}|${why.replace(TIMES, '…')}`;
       if (!told.has(key)) say({ by: 'decide', act: ASK, ok: false, refused: true, result: why, keep, ...(ways ? { ways } : {}) });
       told.add(key);
       if (told.size > 500) told.delete(told.values().next().value);
@@ -480,7 +577,7 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
       const r = await turn({ provider: c.provider, model: c.model, system: SYSTEM, prompt, timeoutMs: CALL_TIMEOUT_MS, effort: DECIDE_EFFORT, fixedPrefix: true });
       if (held.id && r?.ok) settle(Number(r.usd) || 0, 'a decision of the Operator', held.id);
       const tokens = Number.isFinite(r?.tokens) && r.tokens > 0 ? r.tokens : Math.max(CALL_TOKENS, Math.ceil((SYSTEM.length + prompt.length) / 3));
-      const p = r?.ok ? parseDecision(r.text, steps) : { pick: ASK, why: '', fault: 'the call failed' };
+      const p = r?.ok ? parseDecision(r.text, steps) : { pick: ASK, why: '', fault: callFault(r) };
       call = { at: now(), tokens, item: item.id, rev: item.rev, pick: p.pick, why: p.why, fault: p.fault || null };
       data.calls.push({ at: call.at, tokens, item: item.id, rev: item.rev, pick: p.pick, mission: true, ...(p.fault ? { fault: p.fault } : {}) });
       data.answers[item.id] = { rev: item.rev, pick: p.pick, at: call.at };

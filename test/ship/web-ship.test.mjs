@@ -53,8 +53,17 @@ test('the picker wraps long branch names instead of cutting them', async () => {
 
 test('the tap sheet says which commit is which, and how it is taken back', async () => {
   const { tapWords } = await import('../../web/ship.js');
-  const w = tapWords({ name: 'alpha', commit: 'ba5124de7052', before: 'b7d122a0541e', autoBack: false });
+  const words = ['node deploy.mjs {commit}', 'node deploy.mjs {before}'];
+  const w = tapWords({ name: 'alpha', commit: 'ba5124de7052', before: 'b7d122a0541e', autoBack: false, words });
   assert.equal(w.ids, "ba5124de7052… is alpha's last commit; b7d122a0541e… is the commit the project is on now.");
   assert.match(w.after, /take it back with one press/);
   assert.match(tapWords({ name: 'alpha', commit: 'a', before: 'b', autoBack: true }).after, /taken back by itself/);
+});
+
+test('GOLIVE-11: the tap sheet names only the commits its commands use', async () => {
+  const { tapWords } = await import('../../web/ship.js');
+  const ids = (words) => tapWords({ name: 'bad1', commit: '369589ecf7a4', before: '0fa5539850c0', autoBack: false, words }).ids;
+  assert.equal(ids(['sh scripts/updfail.sh', 'sh scripts/pass.sh']), null, 'neither id: no line');
+  assert.equal(ids(['sh scripts/update.sh {commit}', 'sh scripts/pass.sh']), "369589ecf7a4… is bad1's last commit.");
+  assert.equal(ids(['sh scripts/updfail.sh', 'git checkout --detach {before}']), '0fa5539850c0… is the commit the project is on now.');
 });

@@ -102,7 +102,7 @@ const mtime = (p) => {
 
 /**
  * The answer. `machines`: the names of the Computers list (another computer this dashboard shows); default: none.
- * → { label, computers: [{ label, mine, hoprig, here, written, old }], unknown: [name], entries: [{ kind, name, place,
+ * → { label, computers: [{ label, mine, hoprig, here, written, old }], unknown: [name], labels: { name: label }, entries: [{ kind, name, place,
  *   url, here, on, lastHere? }], refused, folderWhy?, noMap?, mapErrors?, notes }
  */
 export async function whoHas({ dir = workspaceDir(), projects = projectsIn(), machines = [], now = Date.now(), run = capture } = {}) {
@@ -138,11 +138,14 @@ export async function whoHas({ dir = workspaceDir(), projects = projectsIn(), ma
   }
   const loose = list.filter((x) => !named.has(keyOf(x)) && keyOf(x) !== who.label && !refusedLabels.has(keyOf(x)));
   const unknown = [...new Set(loose.map((x) => x.name))].sort();
+  // The label the rest of the dashboard shows for each of them (Home, Computers): one computer, one name.
+  const labels = Object.fromEntries(loose.filter((x) => typeof x.label === 'string' && x.label.trim() && x.label !== x.name).map((x) => [x.name, x.label.trim()]));
+  const shown = (n) => labels[n] || n;
   const unclaimed = computers.filter((c) => !c.mine && !claimed.has(c.label)).map((c) => c.label).sort();
   const unjoined = unclaimed.length ? [...new Set(loose.filter((x) => !x.workspace).map((x) => x.name))].sort().map((name) => ({ name, maybe: unclaimed })) : [];
   const notes = [];
   const conflicts = conflict ? [{ label: conflict.label, why: `ai_brain/${relFileOf(conflict.label)} holds another computer's id: two computers took the label ${conflict.label}, and this one does not write that file; give this computer another label (hoprig workspace label <name>)` }] : [];
-  const base = { label: who.label, computers, unknown, ...(unjoined.length ? { unjoined } : {}), refused: who.refused, ...(conflicts.length ? { conflicts } : {}), ...(who.folderWhy ? { folderWhy: who.folderWhy } : {}) };
+  const base = { label: who.label, computers, unknown, labels, ...(unjoined.length ? { unjoined } : {}), refused: who.refused, ...(conflicts.length ? { conflicts } : {}), ...(who.folderWhy ? { folderWhy: who.folderWhy } : {}) };
   if (m.errors) return { ...base, entries: [], mapErrors: m.errors, notes: [`the workspace map was refused: ${m.errors.join('; ')}`] };
   if (!m.exists) return { ...base, entries: [], noMap: true, notes: ['there is no workspace map yet (hoprig workspace map writes one)'] };
   const here = new Set(disk);
@@ -155,7 +158,7 @@ export async function whoHas({ dir = workspaceDir(), projects = projectsIn(), ma
     ...m.map.others.map((o) => ({ kind: 'other', name: o.dir, place: '', url: o.url || null, ...(o.sync === false ? { tool: true } : {}) })),
   ].map((e) => ({ ...e, here: here.has(e.name), on: on(e.name), ...(!here.has(e.name) && last.has(e.name) ? { lastHere: last.get(e.name) } : {}) }));
   if (!computers.length) notes.push('no computer has written its file in the brain yet, so where each is checked out on another computer is not known');
-  if (unknown.length) notes.push(`${unknown.join(', ')} ${unknown.length === 1 ? 'has' : 'have'} written no file in the brain: what ${unknown.length === 1 ? 'it has' : 'they have'} is not known`);
+  if (unknown.length) notes.push(`${unknown.map(shown).join(', ')} ${unknown.length === 1 ? 'has' : 'have'} written no file in the brain: what ${unknown.length === 1 ? 'it has' : 'they have'} is not known`);
   for (const u of unjoined) notes.push(`${u.name} could not be joined with a computer's file: its Hoprig has not said its workspace label (update Hoprig there). It may be ${u.maybe.join(' or ')}`);
   if (!who.label) notes.push('this computer has no label in the workspace yet (hoprig workspace label <name>): it writes no file of its own');
   for (const r of who.refused) notes.push(`ai_brain/computers/${r.name} was refused: ${r.why}`);
@@ -171,7 +174,7 @@ export async function whoHas({ dir = workspaceDir(), projects = projectsIn(), ma
 export async function machineNames() {
   try {
     const { loadMachines } = await import('../machines/store.mjs');
-    return loadMachines().map((x) => ({ name: x.name, ...(x.info && typeof x.info.workspace === 'string' ? { workspace: x.info.workspace } : {}) }));
+    return loadMachines().map((x) => ({ name: x.name, ...(typeof x.label === 'string' && x.label !== x.name ? { label: x.label } : {}), ...(x.info && typeof x.info.workspace === 'string' ? { workspace: x.info.workspace } : {}) }));
   } catch {
     return [];
   }

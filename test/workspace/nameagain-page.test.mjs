@@ -64,3 +64,14 @@ test('after a restore: one line to Settings → Workspace while this computer ha
   const src = fs.readFileSync(new URL('../../web/workspace.js', import.meta.url), 'utf8');
   assert.match(src, /r\.data\.projectsDir \? h\('p\.hint', `Projects are in \$\{tildePath\(r\.data\.projectsDir\)\}\.`\) : null,\n\s+nameLine\(close\),/, 'the restore sheet\'s result holds it');
 });
+
+test('LBL-55 the name goes as it was typed (trimmed): the route lower-cases it and quotes a refused one as typed', async () => {
+  label = null;
+  const el = computerPanel();
+  await settle();
+  const input = find(el, (n) => n.tag === 'input');
+  input.value = '  Alpha  ';
+  await press(find(el, (n) => n.tag === 'button' && texts(n).join('') === 'Save'));
+  assert.deepEqual(posts.at(-1), { label: 'Alpha' }, 'never lower-cased by the page');
+  assert.match(texts(el).join(' '), /alpha is the name of another computer of yours/, 'the question names the label as it is kept');
+});

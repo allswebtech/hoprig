@@ -5,6 +5,7 @@
 // environment variables, and "continue under another profile" is `claude --resume <id>` with other variables.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { getAutoSwitch, leftOutOfOrder, markLimited, nextProfile, parseResets, preferredAvailable, unavailableProfiles, usableOrder } from './autoswitch.mjs';
 import { claudeLoginStatus, claudeVersionQuick } from './claudecode.mjs';
@@ -32,6 +33,7 @@ import { markAll, unmarkAll } from './allmark.mjs';
 import { startAsHers } from './assistant/hersignin.mjs';
 import { credsDir } from './workspace/credlinks.mjs';
 import { endedAtStart, endedLine, noteStartFailure } from './startfail.mjs';
+import { replaceFile } from './replacefile.mjs';
 import { revokeSessionKeys } from './hubprov/localkeys.mjs';
 
 /**
@@ -415,6 +417,45 @@ export function statusScript(user) {
 }
 
 /**
+ * A key provider's ANTHROPIC_API_KEY makes Claude Code ask at its start "Detected a custom API key in your environment
+ * … Do you want to use this API key? Yes / No (recommended)" until the key is approved (checked with 2.1.333): a
+ * session started or moved by the dashboard waited there with nobody to see it, and an Enter dropped the key. The
+ * owner chose this key for this provider, so Hoprig approves it for its own launch, as Claude Code does on a Yes: the
+ * key's last 20 characters in "customApiKeyResponses.approved" of Claude Code's settings file (in CLAUDE_CONFIG_DIR, or
+ * ~/.claude.json), and out of "rejected". Never the whole key; nothing else of the file changes; an approved key or a
+ * file that is not JSON is left as it is, and a failure never stops the start.
+ */
+export function approveApiKey(env) {
+  const key = typeof env.ANTHROPIC_API_KEY === 'string' ? env.ANTHROPIC_API_KEY : '';
+  if (key.length < 20) return false;
+  const tail = key.slice(-20);
+  const file = env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(env.HOME || os.homedir(), '.claude.json');
+  try {
+    let data = {};
+    let mode = 0o600;
+    try {
+      data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      mode = fs.statSync(file).mode & 0o777;
+    } catch (e) {
+      if (e.code !== 'ENOENT') return false;
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+    const r = data.customApiKeyResponses && typeof data.customApiKeyResponses === 'object' ? data.customApiKeyResponses : {};
+    const approved = Array.isArray(r.approved) ? r.approved : [];
+    const rejected = Array.isArray(r.rejected) ? r.rejected : [];
+    if (approved.includes(tail) && !rejected.includes(tail)) return false;
+    data.customApiKeyResponses = { ...r, approved: approved.includes(tail) ? approved : [...approved, tail], rejected: rejected.filter((x) => x !== tail) };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode });
+    replaceFile(tmp, file);
+    return true;
+  } catch {
+    return false; // the question then shows as before; the start goes on
+  }
+}
+
+/**
  * Run one Claude Code process under `profile`. Resolves to { code, sessionId, signalled, auto }, where `auto` is
  * { to, why } when the launcher itself stopped Claude to continue the session on another profile.
  */
@@ -520,6 +561,7 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
       const found = resolveWindowsBin(cfg.claudeBin, env);
       if (found) plan = windowsSpawnPlan(found, full, env);
     }
+    approveApiKey(env);
     const spawnedAt = Date.now(); // an error end within the first seconds is an end at the start (startfail.mjs)
     const child = spawn(plan.command, plan.args, { stdio: 'inherit', env, ...plan.options });
     let signalled = false;

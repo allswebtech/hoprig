@@ -77,7 +77,10 @@ export function mounts() {
 // and the page share, so their words have one source while the server's code loads without web/. The page reaches it
 // by a relative import (web/chat/previewwords.js names ../../src/preview/words.mjs, which a browser resolves to this URL).
 const SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const FILE_MOUNTS = { '/src/preview/words.mjs': path.join(SRC_DIR, 'preview', 'words.mjs') };
+export const FILE_MOUNTS = {
+  '/src/preview/words.mjs': path.join(SRC_DIR, 'preview', 'words.mjs'),
+  '/src/addons/gatewayrules.mjs': path.join(SRC_DIR, 'addons', 'gatewayrules.mjs'), // web/gatewaydefine.js
+};
 
 export const TYPES = {
   '.html': 'text/html; charset=utf-8',

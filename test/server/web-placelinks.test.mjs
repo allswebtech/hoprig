@@ -7,12 +7,13 @@ import test from 'node:test';
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 // [file, the words of the sentence as the source has them, the link's target beside them]
+// Not here: the Code editor card's colours sentence, which names Page colours on the page it is on (Settings →
+// Appearance) and so links to none (DESKTOP-18, test/editor/page.test.mjs; test/server/web-page-theme-link.test.mjs).
 const PLACES = [
   ['web/workspace.js', '. Get one on ', "link('#/workspace')"],
   ['web/workspace.js', 'I can reach it by SSH', "link('#/computers/add')"],
   ['web/workspace.js', 'does that when you ask', "link('#/workspace')"],
   ['web/editor/index.js', ': the code button (</>) on its row', "link('#/workspace')"],
-  ['web/editor/index.js', 'The colours follow the page', "link('#/settings/appearance?show=page-theme')"],
   ['web/editor/places.js', 'Open the folder list', "link('#/settings/security?show=folders', null)"],
   ['web/field.js', 'A draft waits in Skills → Learned', "link('#/skills/learned')"],
   ['web/wscomputer.js', 'has the others', "link('#/settings/workspace')"],

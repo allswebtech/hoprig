@@ -175,15 +175,15 @@ export function planRun(argv, opts = {}, { execPath = process.execPath, real = f
       if (way.missing || way.real !== real(d)) return { why: `${what}: ${d} does not name one place (a part of its way is not there, or ".." follows a link); name the real folder` };
     }
   }
-  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { why: 'cwd must be an absolute path' };
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { why: 'the current folder must be an absolute path' };
   let where;
   try {
     where = real(cwd);
   } catch {
-    return { why: `cwd: the folder is not there: ${cwd}` };
+    return { why: `the current folder is not there: ${cwd}` };
   }
   const within = (d) => where === d || where.startsWith(d.endsWith('/') ? d : d + '/');
-  if (![...w.list, ...r.list].some(within)) return { why: 'cwd must be inside a write or read folder' };
+  if (![...w.list, ...r.list].some(within)) return { why: 'the current folder must be inside a folder named with --write or --read' };
   let runtime;
   try {
     runtime = runtimeOf(real(execPath));
@@ -265,7 +265,8 @@ export async function runWith(argv, opts, { check = boxCheck, run = runMeans, pl
   }
   if (!r.started && !r.timedOut) {
     const f = startFailure(r.failure || r.out);
-    return no(`the box did not start: ${f.why}`, { step: f.step });
+    // A command that is not there or cannot be run: the box started, so it is said as "nothing ran", not as a box fault.
+    return no(f.command ? `nothing ran: ${f.why}` : `the box did not start: ${f.why}`, { step: f.step });
   }
   const ok = r.started && !r.timedOut && r.code === 0;
   return { ok, code: r.code, signal: r.signal, out: r.out, timedOut: r.timedOut, why: ok ? '' : r.timedOut ? 'the time ran out' : `the command ended with ${r.code}`, dropped: r.dropped || 0 };

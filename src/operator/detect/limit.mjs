@@ -21,11 +21,15 @@ export function detectLimit(board, { now = Date.now() } = {}) {
       facts.push(`${who} stopped at a usage limit${at != null ? ` ${span(now - at)} ago` : ''}`);
       if (x.limit.text) facts.push(`it says: ${x.limit.text}`);
     }
+    // The limit rule acts only on a limit the run record states: one seen only on the screen stays the owner's (TIAACTS-14).
+    if (s.limitRuleOn && s.limit && s.limit.source === 'screen') facts.push("Tia's rule does not act on this: the limit shows only on the screen");
     const reset = stopped.map((x) => x.limit.resetsAt).find(Boolean);
-    if (reset) facts.push(`the limit resets at ${clock(reset, now)}`);
+    // The reset is said once, by the closing line (`why`), which names it whenever one is known (LOOK-TIAACTS-1-THRICE).
     const canMove = s.canSwitch && s.nextProvider && s.nextProvider !== s.provider;
-    const next = canMove ? providerName(s.nextProvider, s.nextProviderLabel) : null;
-    if (canMove) facts.push(`next provider in the order: ${next}`);
+    // A chat of the App is moved from its own page (its Move to another provider), never from here (TIAACTS-1).
+    const chatNext = !canMove && s.chatId && s.nextProvider && s.nextProvider !== s.provider;
+    const next = canMove || chatNext ? providerName(s.nextProvider, s.nextProviderLabel) : null;
+    if (next) facts.push(`next provider in the order: ${next}`);
     // A chat is opened by its own address and is not ended from here: its own page stops it. A session Hoprig did not
     // start is not ended from here either.
     const open = act('open', { href: openHref(s), label: openLabel(s) });
@@ -42,7 +46,7 @@ export function detectLimit(board, { now = Date.now() } = {}) {
       facts,
       acts,
       recommended: canMove ? 'switch' : 'open',
-      why: canMove ? `The work waits for the limit; ${next} can go on with it now${wait}.` : reset ? `No other provider can take it over here; wait until ${clock(reset, now)}.` : 'No other provider can take it over here; look at it.',
+      why: canMove ? `The work waits for the limit; ${next} can go on with it now${wait}.` : chatNext ? `${next} can go on with it now: open the chat and press Move to another provider${wait}.` : reset ? `No other provider can take it over here; wait until ${clock(reset, now)}.` : 'No other provider can take it over here; look at it.',
       // `hook`: the session's own run record states the limit (not only its screen): what a rule may act on.
       target: { session: s.name, to: canMove ? s.nextProvider : null, hook: s.limit?.source === 'hook', ...(s.mission === true ? { mission: true } : {}) },
     }));

@@ -126,7 +126,7 @@ test('GET /api/models/lead on a subscription: the one line under "Lead model", n
   const f = modelsFeature({ HttpError, readJson: async () => ({}) }, { fetchImpl: async () => assert.fail('asks nobody') });
   const [, , route] = f.routes.find(([m, re]) => m === 'GET' && re.test('/api/models/lead'));
   const r = await route({}, null, new URLSearchParams('provider=teamlead&tool=claude'));
-  assert.deepEqual(r, { can: true, line: 'Strong, running and recording: sonnet\nStrongest, writing and reviewing code: opus\nTop, hard thinking: fable' });
+  assert.deepEqual(r, { can: true, line: 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Fable, high effort' });
   await assert.rejects(route({}, null, new URLSearchParams('provider=nobody&tool=claude')), /no provider/);
 });
 

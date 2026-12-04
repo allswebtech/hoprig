@@ -941,7 +941,9 @@ test('the install guide says what sudo without a password means for the user, an
 test('the operator guide says the token check appears once a file is saved, and where the two settings stand', () => {
   const tia = read('web/tia.js');
   assert.match(tia, /sg\.file \? h\('div\.savebar', btn\('secondary', \{ label: 'Check what this token may do'/, 'the button is drawn only with a file');
-  assert.match(tia, /fold\('tia-advanced', 'Advanced',[\s\S]*?saveBar\('Save'[\s\S]*?return \[box, tiaRights\(\{ isAlive \}\)/, 'the rights box comes after Advanced and the first Save');
+  // The rights box is in the part shown once she is on (TIA-2), drawn after the box that ends with Advanced and the first Save.
+  assert.match(tia, /const rest = h\('div\.tia-rest', \{ hidden: true \}, tiaRights\(\{ isAlive \}\),/, 'the rights box is in the part after the first Save');
+  assert.match(tia, /fold\('tia-advanced', 'Advanced',[\s\S]*?saveBar\('Save', saveAll\)[\s\S]*?return \[box, rest\];/, 'the rights box comes after Advanced and the first Save');
   const t = rights();
   assert.match(t, /\*\*Check what this token may do\*\* \(a button that appears once a token file is saved; it asks on your press only\)/);
   assert.match(t, /Both stand below that page's first \*\*Save\*\* button and its \*\*Advanced\*\* fold, so scroll on past them\./);
@@ -978,4 +980,30 @@ test('HANDS-OFF says when the first-time sheet shows, where it is kept, how to r
   for (const f of ['web/session.js', 'web/chat/page.js', 'web/handsoffsettings.js']) assert.match(read(f), /openConsentSheet\(\)/, f);
   assert.match(read('src/handsoff.mjs'), /with no model/);
   assert.doesNotMatch(read('src/handsoff.mjs'), /\bfetch\(/, 'Hands-off asks no provider');
+});
+
+test('LBL-38: README names Home\'s groups as web/home.js has them, not one group Finished', () => {
+  const src = read('web/home.js');
+  const body = src.slice(src.indexOf('export const GROUPS = ['), src.indexOf('\n];', src.indexOf('export const GROUPS = [')));
+  const groups = [...body.matchAll(/^\s*\['\w+', '([^']+)'/gm)].map((m) => m[1]);
+  assert.deepEqual(groups, ['Needs you', 'Working', 'Stopped with an error', 'Finished', 'Ready', 'Terminals']);
+  const doc = flat(read('README.md'));
+  assert.ok(!doc.includes('(whose group is **Finished**)'), 'the old words are gone');
+  assert.ok(doc.includes(`Home groups them as ${groups.slice(0, -1).map((g) => `**${g}**`).join(', ')} and **${groups.at(-1)}**`), 'Home\'s groups are named in order');
+});
+
+test('LBL-39: README says Allow all edits in this session switches the session to Accept edits, and Manual asks again', () => {
+  assert.match(read('web/chat/asks.js'), /ev\.always === 'edits' \? 'Allow all edits in this session' : 'Allow in this session'/, 'an edit has its own button');
+  assert.match(read('src/chat/asks.mjs'), /EDITS_LINE = 'The permission mode is Accept edits now: [^']*Choose Manual to be asked again\.'/, 'the chat says so');
+  const doc = flat(read('README.md'));
+  assert.ok(doc.includes('For an edit the button is **Allow all edits in this session**: it switches the session to Accept edits, the chat says so in one line, and choosing Manual brings the asking back.'));
+});
+
+test('LBL-40: README names what Security and sign-in holds as the page has it', () => {
+  const src = read('web/settings.js');
+  assert.match(src, /function securityPage[\s\S]*passwordPanel\(\)[\s\S]*whoCanGetInPanel\(\)[\s\S]*foldersPanel\([\s\S]*thisDevicePanel\(\)/, 'the parts of the page');
+  assert.match(src, /label: 'Sign out on this device'/, 'the page word for leaving, the word of the sign-in page (LBL-48)');
+  const doc = flat(read('README.md'));
+  assert.ok(doc.includes('Security and sign-in (with who can get in, the folders Hoprig may open and Sign out)'));
+  assert.ok(!doc.includes('and Log out)'), 'the old word');
 });

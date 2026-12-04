@@ -12,7 +12,7 @@ import { MACHINE_STATE, WINDOW, api, ago, answeredNow, btn, costWords, fill, h, 
 import { isStarting } from './newsession.js';
 import { oneCardPerKey } from './onecard.js';
 import { openNewSession } from './newsession-popup.js';
-import { sessionCard } from './sessionitem.js';
+import { longStart, sessionCard } from './sessionitem.js';
 import { connectionBanner, emptyState, frame, groupHead } from './shell.js';
 import { pageNotify, store } from './store.js';
 import { weekArea } from './workweek.js';
@@ -21,14 +21,26 @@ import { weekArea } from './workweek.js';
 export const BYPASS_SWITCH = '#/settings/new-sessions?show=bypass';
 
 /** The three groups, by the state of a session (lib.js stateOf). "Needs you" is only what cannot go on without you. */
+// A turn that ended in an error and a session nobody wrote to yet wait too, but they finished nothing: each has a
+// group of its own, under the state's own words (lib.js stateOf).
 export const GROUPS = [
   ['needs', 'Needs you', ['attention', 'limit', 'failed']],
   ['working', 'Working', ['working', 'starting']],
+  ['error', 'Stopped with an error', []],
   ['waiting', 'Finished', ['waiting', 'ended']],
+  ['ready', 'Ready', []],
   // A plain terminal is not Claude: it waits for nobody's message and never needs anyone, so it comes last.
   ['terminals', 'Terminals', ['shell']],
 ];
-export const groupOf = (s) => (isStarting(s) ? 'working' : (GROUPS.find(([, , keys]) => keys.includes(stateOf(s).key)) || GROUPS[2])[0]);
+// The coarse group (what Workspace ranks a project by, projects.js): the four of before.
+export const groupOf = (s) => (isStarting(s) ? 'working' : longStart(s) ? 'needs' : (GROUPS.find(([, , keys]) => keys.includes(stateOf(s).key)) || GROUPS[3])[0]);
+/** Home's group: the coarse one, with Stopped with an error and Ready taken out of Finished. */
+export function homeGroupOf(s) {
+  const g = groupOf(s);
+  if (g !== 'waiting' || stateOf(s).key !== 'waiting') return g;
+  if (s.endedInError) return 'error';
+  return stateOf(s).text === 'Ready' ? 'ready' : g;
+}
 
 /**
  * Home's line for a computer that does not answer: what it means and where to look, in plain words. The system's
@@ -231,8 +243,8 @@ export function viewHome() {
           : noAccount
             ? emptyState('sessions', 'No sessions yet. Add a provider for your coding tool, then start a session.',
               h('a.btn.primary', { href: '#/providers' }, icon('plus', { size: 18 }), h('span', 'Add provider')))
-            : emptyState('sessions', 'No sessions yet. Start one in a project; it keeps running when you close this page.',
-              h('button.btn.primary', { type: 'button', onclick: () => openNewSession() }, icon('plus', { size: 18 }), h('span', 'New session'))));
+            // The page head has New session already: one button on a short screen, the line names it.
+            : emptyState('sessions', 'No sessions yet. New session starts one in a project; it keeps running when you close this page.'));
       };
       gs.repaint();
       paintEmpty();
@@ -241,7 +253,7 @@ export function viewHome() {
     paintEmpty = () => {};
     const after = () => store.refresh();
     fill(list, GROUPS.map(([id, title]) => {
-      const mine = sessions.filter((s) => groupOf(s) === id);
+      const mine = sessions.filter((s) => homeGroupOf(s) === id);
       if (!mine.length) return null;
       const card = (s) => sessionCard(s, profilesOf.get(s.machine) || [], after, multi);
       // Finished: what has waited for more than 6 hours stands folded under one line.

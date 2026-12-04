@@ -17,14 +17,15 @@ import { isDir, isGitRepo, projectsIn, workspaceDir } from './layout.mjs';
 import { mapUrl, normalizeMap, readMap, refOf, sameUrl, updateMap, validateMap, writeMap } from './map.mjs';
 import { tidyFolder } from './mapcheck.mjs';
 
-const fail = (status, message) => Object.assign(new Error(message), { status });
+const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
 
 /** The map a group command may change: one that exists, passes the check and is version 2. */
 function mapToChange(dir) {
   const cur = readMap(dir);
   if (cur.errors) throw fail(409, `the workspace map was refused, so nothing was changed: ${cur.errors.join('; ')}`);
   if (!cur.exists) throw fail(404, 'there is no workspace map yet: hoprig workspace map makes one');
-  if (cur.map.version !== 2) throw fail(409, 'groups need a map of version 2: hoprig workspace map --upgrade (it says first which computers need a newer Hoprig)');
+  // The code lets the Workspace page offer the upgrade in the group's own sheet (web/wsplaces.js groupSheet).
+  if (cur.map.version !== 2) throw fail(409, 'groups need a map of version 2: hoprig workspace map --upgrade (it says first which computers need a newer Hoprig)', 'map-old');
   return cur.map;
 }
 

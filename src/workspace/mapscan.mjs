@@ -10,7 +10,9 @@ import { groupFolders, safeFolders } from './groups.mjs';
 import { isDir, isGitRepo, isLinkedWorktree, projectsIn, workspaceDir } from './layout.mjs';
 import { BRANCH_RE, mapUrl, memberSpot, neverLook, placeOf, refOf, sameUrl, validateMap } from './mapcheck.mjs';
 
-export const emptyMap = () => ({ version: 1, brain: { url: null }, projects: [], others: [] });
+// A first map is written in the current form (version 2), so a new computer is never told to upgrade a map it just
+// made, and groups can be added to it at once. A map of version 1 that exists stays version 1 (map.mjs mergeMap).
+export const emptyMap = () => ({ version: 2, brain: { url: null }, projects: [], others: [], groups: [] });
 
 export const originOf = async (dir, run) => {
   const r = await gitRead(dir, ['config', '--get', 'remote.origin.url'], { run, timeout: 10_000 });

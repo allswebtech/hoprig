@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { exitWatched } from '../exitwatch.mjs';
 import { repoInfo } from '../pcsetup/workspace.mjs';
 import { demoOpenCode, seedCart } from './coding.mjs';
 import { demoDesktop } from './desktop.mjs';
@@ -761,15 +762,21 @@ function openBrowser(url, env) {
   }
 }
 
-/** Start the second demo computer (another demo server, its own temp folder) and wait until it is ready. */
-async function startLaptop() {
+/**
+ * Start the second demo computer (another demo server, its own temp folder) and wait until it is ready. `started` gets
+ * it at once, before it is ready: a demo stopped while it starts (many seconds on a loaded computer) ends it too.
+ */
+async function startLaptop(started = () => {}) {
   const ready = path.join(os.tmpdir(), `hoprig-demo-ready-${crypto.randomBytes(4).toString('hex')}.json`);
   // stdin is a pipe from us: when this process ends in any way, the pipe closes and the second computer stops too.
   const child = spawn(process.execPath, [SELF, '--secondary', '--no-open', '--quiet', '--ready-file', ready], { stdio: ['pipe', 'ignore', 'inherit'], env: { ...process.env } });
   const ended = new Promise((resolve) => child.once('exit', resolve)); // from the start: an early end is not missed
-  const info = await until(() => fs.existsSync(ready) && JSON.parse(fs.readFileSync(ready, 'utf8')), 30_000);
+  const laptop = { child, info: null, ended, signalled: false };
+  started(laptop);
+  laptop.info = await until(() => laptop.signalled || child.exitCode !== null || child.signalCode !== null || (fs.existsSync(ready) && JSON.parse(fs.readFileSync(ready, 'utf8'))), 30_000);
+  if (laptop.info === true) laptop.info = null; // stopped or ended before it was ready
   fs.rmSync(ready, { force: true });
-  return { child, info, ended, signalled: false };
+  return laptop;
 }
 
 /**
@@ -866,6 +873,14 @@ export async function main(args = [], hooks = {}) {
     }
     fs.rmSync(root, { recursive: true, force: true });
   };
+  // From the start, not once it is ready: a signal while it seeds (many seconds on a loaded computer; the second
+  // computer gets one when the demo is stopped while it starts) removes its folder too. It may run for hours: its exit
+  // is watched (exitwatch.mjs), so a demo stuck there is ended seconds later.
+  const quit = () => stop().then(() => exitWatched(0));
+  const removeRoot = () => fs.rmSync(root, { recursive: true, force: true });
+  process.once('SIGINT', quit);
+  process.once('SIGTERM', quit);
+  process.once('exit', removeRoot);
   try {
     const projects = await seed(home, { secondary: o.secondary, password });
     if (!o.secondary) demoOpenCode(root);
@@ -988,7 +1003,7 @@ export async function main(args = [], hooks = {}) {
       // ---- a second computer ----
       try {
         if (stopped) return;
-        laptop = await startLaptop();
+        laptop = await startLaptop((l) => (laptop = l));
         if (stopped) return void endLaptop(laptop); // the demo stopped while it was starting
         if (laptop.info) {
           const { putMachine } = await import('../machines/store.mjs');
@@ -1019,13 +1034,10 @@ export async function main(args = [], hooks = {}) {
     if (o.open && !o.secondary) openBrowser(link, ownEnv);
   } catch (e) {
     await stop();
+    process.off('SIGINT', quit).off('SIGTERM', quit).off('exit', removeRoot);
     console.error(`demo: ${e.message}`);
     return 1;
   }
-  const quit = () => stop().then(() => process.exit(0));
-  process.once('SIGINT', quit);
-  process.once('SIGTERM', quit);
-  process.once('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   hooks.stop = stop;
   if (o.secondary) {
     // The second computer lives as long as the demo that started it (see startLaptop).

@@ -27,12 +27,36 @@ export class SourceError extends Error {
   }
 }
 
-/** Run git; throws SourceError with git's own words when it fails. */
-export async function git(args, { cwd, timeout = 180_000 } = {}) {
+// What git said when it could not reach the host, and when the repository is not there (or not open to this
+// computer: GitHub answers a private one as a missing one).
+const UNREACHABLE = /Could not resolve host|Failed to connect to|Connection (refused|timed out)|Operation timed out|Network is unreachable|Could not resolve proxy|proxy CONNECT aborted|ssh: connect to host|Temporary failure in name resolution/i;
+const NOT_FOUND = /repository '[^']*' not found|does not appear to be a git repository|correct access rights|could not read Username|Authentication failed|returned error: 40[34]/i;
+const hostOf = (url) => {
+  const m = /^[\w.-]+@([\w.-]+):/.exec(String(url || ''));
+  if (m) return m[1];
+  try {
+    return new URL(url).hostname || null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Run git; throws SourceError when it fails: a plain sentence by cause (the host cannot be reached, the repository is
+ * not there), else git's own words. git's own last lines are kept in details.gitSaid. `url`: the address fetched.
+ */
+export async function git(args, { cwd, timeout = 180_000, url = null } = {}) {
   const r = await capture(['git', ...SAFE, ...args], { cwd, env: GIT_ENV(), timeout });
   if (r.error === 'ENOENT') throw new SourceError('git is not installed; it is needed to fetch skills', 500);
-  if (!r.ok) throw new SourceError(`git ${args[0]}: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ') || `exit ${r.code}`}`, 502);
-  return r.stdout;
+  if (r.ok) return r.stdout;
+  const said = (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ');
+  const where = url || (args[0] === 'ls-remote' ? args[args.indexOf('--') + 1] : null);
+  let e;
+  if (UNREACHABLE.test(said)) e = new SourceError(`Could not reach ${hostOf(where) || 'the skill\'s host'} to fetch the skill. Check the connection and try again.`, 502);
+  else if (NOT_FOUND.test(said)) e = new SourceError(`That repository was not found, or it is private: ${where || 'the address given'}`, 404);
+  else e = new SourceError(`git ${args[0]}: ${said || `exit ${r.code}`}`, 502);
+  e.details = { gitSaid: said.slice(0, 600) };
+  throw e;
 }
 
 /**
@@ -68,7 +92,7 @@ function checked(src) {
 
 /** The commit a ref (default: the repository's default branch) points to now, read with ls-remote. */
 export async function latestCommit(url, ref = null) {
-  const out = await git(['ls-remote', '--', url, ref ? ref : 'HEAD'], { timeout: 60_000 });
+  const out = await git(['ls-remote', '--', url, ref ? ref : 'HEAD'], { timeout: 60_000, url });
   const lines = out.trim().split('\n').filter(Boolean).map((l) => l.split('\t'));
   const want = ref ? [ref, `refs/heads/${ref}`, `refs/tags/${ref}^{}`, `refs/tags/${ref}`] : ['HEAD'];
   for (const w of want) {
@@ -87,7 +111,7 @@ export async function fetchCommit(dir, url, commitOrRef) {
   fs.mkdirSync(dir, { recursive: true });
   await git(['init', '-q', dir]);
   await git(['remote', 'add', 'origin', url], { cwd: dir });
-  await git(['fetch', '-q', '--depth', '1', '--filter=blob:none', '--no-tags', '--no-recurse-submodules', 'origin', commitOrRef], { cwd: dir });
+  await git(['fetch', '-q', '--depth', '1', '--filter=blob:none', '--no-tags', '--no-recurse-submodules', 'origin', commitOrRef], { cwd: dir, url });
   const commit = (await git(['rev-parse', 'FETCH_HEAD^{commit}'], { cwd: dir })).trim();
   if (HEX40.test(commitOrRef) && commit !== commitOrRef) throw new SourceError(`asked for ${commitOrRef}, got ${commit}`, 502);
   return commit;
@@ -131,7 +155,12 @@ export async function checkoutFolder(dir, commit, rel) {
 export async function chooseFolder(dir, commit, src, readName) {
   const all = await skillFolders(dir, commit);
   if (src.path) {
-    if (!all.includes(src.path)) throw new SourceError(`${src.path} has no SKILL.md in ${src.repo || src.url}`, 404);
+    if (!all.includes(src.path)) {
+      // A typo is said as one: the folder is not in the repository at that commit, or it is there without SKILL.md.
+      const there = (await git(['ls-tree', '--name-only', commit, '--', src.path], { cwd: dir })).trim();
+      if (!there) throw new SourceError(`There is no folder ${src.path} in ${src.repo || src.url}`, 404);
+      throw new SourceError(`${src.path} has no SKILL.md in ${src.repo || src.url}`, 404);
+    }
     return src.path;
   }
   if (src.skill) {

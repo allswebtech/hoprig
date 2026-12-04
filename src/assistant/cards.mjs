@@ -134,6 +134,14 @@ export class CardStore {
     return publicCard(c);
   }
 
+  /** The cards that ran out with no answer since the last call, each once (core.mjs expireCards says them). */
+  takeExpired() {
+    this.#sweep();
+    const out = [...this.cards.values()].filter((c) => c.status === 'expired' && !c.told);
+    for (const c of out) c.told = true;
+    return out.map(publicCard);
+  }
+
   #sweep() {
     const now = this.now();
     for (const c of this.cards.values()) {

@@ -58,7 +58,8 @@ export function firstRunCard(onb, o = {}) {
     h('span.gs-body', h('span.gs-title', w.start)),
     h('span.gs-buttons',
       btn(one.done ? 'primary.small' : 'secondary.small', { label: w.project, onclick: newProject }),
-      btn('secondary.small', { label: w.own, onclick: async () => (await import('./newsession-popup.js')).openNewSession() })));
+      // My own folder: the folder list itself (New session's Another folder), not the projects.
+      btn('secondary.small', { label: w.own, onclick: async () => (await import('./newsession-popup.js')).openNewSession({ folder: true }) })));
   return h('section.getstarted.firstrun', { 'aria-label': w.title },
     h('header.gs-head', h('h2.gs-heading', w.title),
       h('button.btn.icon.ghost.small', { type: 'button', title: 'Close', 'aria-label': 'Close', onclick: o.onDismiss }, icon('x', { size: 16 }))),

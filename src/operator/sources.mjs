@@ -7,7 +7,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { nextProfile, parseResets } from '../autoswitch.mjs';
+import { limitedProfiles, nextProfile, parseResets } from '../autoswitch.mjs';
+import { recentMoves } from '../movelog.mjs';
+import { readOperator, ruleOn } from './rules.mjs';
 import { findAddon } from '../addons/index.mjs';
 import { gatewayAddons, providersOf } from '../addons/gateways.mjs';
 import { noteStarted, stoppedAt } from '../addons/stopmark.mjs';
@@ -223,6 +225,26 @@ export function namedReset(text, usage, t = Date.now(), at = null) {
   return full ? iso(full.resetsAt) : null;
 }
 
+// Tia's own engine runs Claude Code in a working folder of each of her conversations (assistant/engine.mjs): its
+// conversations are Hoprig's, told in her chat, never a session "not started by Hoprig" a person could continue.
+const TIA_MAX = 200;
+function tiaConversations() {
+  const root = path.join(stateDir(), 'assistant', 'conversations');
+  const ids = [];
+  let convs = [];
+  try {
+    convs = fs.readdirSync(root).slice(0, TIA_MAX);
+  } catch {
+    return ids;
+  }
+  for (const c of convs) {
+    try {
+      for (const f of fs.readdirSync(projectDir(path.join(root, c, 'work')))) if (f.endsWith('.jsonl')) ids.push(f.slice(0, -6));
+    } catch { /* no run of her engine there yet */ }
+  }
+  return ids;
+}
+
 /** The product's sources. `port()`: the port this dashboard answers on; `address()`: the address it was reached on. */
 export function defaultSources(ctx, { port, address = () => null, now = Date.now, gateways = gatewayAddons, usersOf = providersOf, keepLeftover = null, rooms = null }) {
   const seenCoding = new Map(); // name → { provider, cwd, sessionId, runId, carryArgs, tool } as last seen (for "ended")
@@ -246,6 +268,24 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
     const usage = profileUsage(now());
     const labels = new Map((st.profiles || []).map((p) => [p.name, p.label || null]));
     const labelOf = (name) => labels.get(name) || null;
+    // A move leaves the old provider's limit line on the screen until the session writes more (TIAACTS-3). A line seen
+    // only on the screen of a session moved to the provider it is on now, with no turn ended there since the move and
+    // that provider not marked at its limit since, is that old line: no limit. The run record's own limit is always told.
+    const moves = recentMoves(now());
+    const limited = limitedProfiles(now());
+    const oldLine = (c, run) => {
+      const m = moves.filter((x) => x.session === c.name).sort((x, y) => y.at - x.at)[0];
+      if (c.runLimit || !c.limit || !m || m.to !== c.profile.name) return false;
+      const since = [run.stopAt, run.failure && run.failure.at, limited[c.profile.name] && limited[c.profile.name].at].map(Number).filter(Number.isFinite);
+      return !since.some((t) => t >= m.at);
+    };
+    // Whether the limit rule may act at all now: a limit seen only on the screen is then said to be one it leaves alone.
+    let limitRuleOn = false;
+    try { limitRuleOn = ruleOn(readOperator(ctx.config()), 'limit'); } catch { /* no settings: the rule is off */ }
+    // The limit menu (Stop and wait for limit to reset …) is no quote of the limit (TIAACTS-14): the provider's own line
+    // as it was marked, or nothing.
+    const MENU = /^(?:Stop and )?[Ww]ait for limit to reset\b|^Wait here, then continue/;
+    const screenText = (c) => (MENU.test(String(c.limit.text || '')) ? (limited[c.profile.name] && limited[c.profile.name].text) || '' : c.limit.text);
     for (const c of st.sessions || []) {
       if (c.kind === 'shell' || !c.profile) continue;
       coding.add(c.name);
@@ -258,7 +298,7 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
       const background = Array.isArray(run.background) ? run.background.length : 0;
       const agentsAt = background && convDir ? newestUnder(path.join(convDir, c.sessionId, 'subagents')) : null;
       const progress = Math.max(Number(run.statusAt) || 0, conv || 0, agentsAt || 0, Number(c.statusAt) || 0) || null;
-      const lim = c.runLimit || c.limit || (chat ? run.limit : null);
+      const lim = c.runLimit || (oldLine(c, run) ? null : c.limit ? { ...c.limit, text: screenText(c) } : null) || (chat ? run.limit : null);
       const claude = (c.tool || 'claude') === 'claude';
       // The owner's order first; with none set, his subscription providers in list order (a paid one is never named here).
       const next = c.profile.name === 'auto' ? null : nextProfile(c.profile.name) || defaultNext(c.profile.name, st.profiles, now());
@@ -291,6 +331,7 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
         canSwitch: !!c.canSwitch && (c.tool || 'claude') === 'claude' && c.profile.name !== 'auto',
         nextProvider: next,
         nextProviderLabel: next ? labelOf(next) : null, // the item names it as the Providers page does
+        limitRuleOn,
       });
     }
     // A coding session whose terminal is still there as a plain shell: its coding tool ended in it, and what it said
@@ -319,7 +360,7 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
     // names its conversation, now or in the last day) is left out: the hook's record of it wins.
     let mine;
     try {
-      mine = ours.note([...all.flatMap((r) => [r.sessionId, r.conversation]), ...(st.sessions || []).map((c) => c.sessionId)].filter(Boolean));
+      mine = ours.note([...all.flatMap((r) => [r.sessionId, r.conversation]), ...(st.sessions || []).map((c) => c.sessionId), ...tiaConversations()].filter(Boolean));
     } catch {
       mine = new Set();
     }
@@ -478,10 +519,12 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
         const s = await repoInfo(dir);
         if (!s.ok) continue;
         const rel = path.relative(root, dir);
+        // A repository with no git server at all: nothing to push to or fetch from (detect/repo.mjs says it once).
+        const remote = s.upstream ? true : await gitRead(dir, ['remote']).then((r) => (r.ok ? r.stdout.trim() !== '' : null), () => null);
         // A merge or a rebase left half done: git's own marks inside the .git folder (a linked worktree has none here).
         const g = path.join(dir, '.git');
         const merging = fs.existsSync(path.join(g, 'MERGE_HEAD')) ? 'merge' : fs.existsSync(path.join(g, 'rebase-merge')) || fs.existsSync(path.join(g, 'rebase-apply')) ? 'rebase' : null;
-        out.push({ name: rel.split(path.sep).join('/'), path: rel, project: p.name, ...(merging ? { merging } : {}), branch: s.branch || null, upstream: s.upstream || null, behind: s.behind || 0, ahead: s.ahead || 0, dirty: s.changes || 0, fetchedAt: iso(mtime(path.join(dir, '.git', 'FETCH_HEAD'))) });
+        out.push({ name: rel.split(path.sep).join('/'), path: rel, project: p.name, ...(merging ? { merging } : {}), branch: s.branch || null, upstream: s.upstream || null, behind: s.behind || 0, ahead: s.ahead || 0, dirty: s.changes || 0, ...(remote === false ? { remote: false } : {}), fetchedAt: iso(mtime(path.join(dir, '.git', 'FETCH_HEAD'))) });
       }
     }
     return out;
@@ -534,7 +577,14 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
       // A look of Tia's (src/operator/look.mjs) is no run of Work: its record stays in the runs folder, never on the board.
       // A run's reason is kept long here: the card's fact cuts it to its own length, with a mark (item.mjs).
       work: () => {
-        const place = resolvePlace(ctx.config(), {});
+        let place;
+        try {
+          place = resolvePlace(ctx.config(), {});
+        } catch (e) {
+          // No AI brain yet (a new computer): Work has no list to read, which is a state, not a fault (board.mjs summary).
+          if (e?.details?.code === 'no-workspace') return { runs: [], checks: [], noBrain: true };
+          throw e;
+        }
         return { runs: workRuns(place, { max: 40 }).filter((r) => r.by !== 'look').map((r) => ({ id: r.id, item: r.item, by: r.by, title: String(r.title || '').slice(0, 80), state: r.state, endedAt: r.endedAt || null, reason: r.reason ? String(r.reason).slice(0, 300) : null, project: r.project || null, mission: r.by === 'mission', ...workFrom(r, ctx.config()) })), checks: sameChecks(place) };
       },
       providers,

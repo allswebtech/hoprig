@@ -25,7 +25,8 @@ export function tellNotice(s) {
 
 /**
  * The pieces of the page. `st.work` holds the choices (only what differs from the defaults is saved; the page's Save
- * keeps them with the push address). → { notice, items (check boxes for the "Tell me when" list), quiet (a field),
+ * keeps them with the push address, after `check()`, which throws the sentence of a number not taken). → { notice,
+ * check, items (check boxes for the "Tell me when" list), quiet (a field),
  * more (the minutes, the hours and the digest's words) }.
  */
 export function workTellParts(st, { status = null } = {}) {
@@ -38,14 +39,24 @@ export function workTellParts(st, { status = null } = {}) {
   // Whether it can tell at all: filled in when the dashboard answers (a failed look says nothing here).
   const notice = h('div.wk-tell-notice');
   if (status) Promise.resolve().then(status).then((s) => fill(notice, tellNotice(s)), () => {});
-  const num = (k, label, min, max, hint) => field(label, h('input.field.wk-tell-num', { type: 'number', min, max, step: 1, value: w()[k], inputmode: 'numeric',
+  // A number the field does not take (empty, not whole, out of its range) is held here with its sentence: the page's
+  // Save asks `check()` first and says it, rather than leaving it out and saying Saved.
+  const bad = new Map();
+  const num = (k, label, min, max, unit, hint) => field(label, h('input.field.wk-tell-num', { type: 'number', min, max, step: 1, value: w()[k], inputmode: 'numeric',
     oninput: (e) => {
-      const n = Number(e.target.value);
-      if (Number.isInteger(n) && n >= min && n <= max) set(k, n);
+      const v = String(e.target.value).trim();
+      const n = Number(v);
+      if (v !== '' && Number.isInteger(n) && n >= min && n <= max) {
+        set(k, n);
+        bad.delete(k);
+      } else bad.set(k, `${label}: from ${min} to ${max} ${unit}.`);
     } }), hint);
   const time = (k, label) => h('label.wk-tell-time', h('span', label), h('input.field', { type: 'time', value: w()[k], onchange: (e) => set(k, e.target.value) }));
   return {
     notice,
+    check: () => {
+      if (bad.size) throw new Error([...bad.values()].join(' '));
+    },
     // The chips of the list are short; what each one means is its tooltip.
     items: ITEMS.map(([k, label, hint]) => h('label.check', { title: typeof hint === 'string' ? hint : hint.line },
       h('input', { type: 'checkbox', checked: w()[k], 'data-key': `work-${k}`, onchange: (e) => set(k, e.target.checked) }),
@@ -54,9 +65,9 @@ export function workTellParts(st, { status = null } = {}) {
       'Nothing is sent then; what happened goes as one message when they end. Empty: none.'),
     more: [
       h('div.wk-tell-nums',
-        num('waitsMinutes', 'Waits for your answer after', 1, 1440, 'Minutes (15 at first).'),
-        num('digestHours', 'A digest every', 1, 24, 'Hours, while work runs (4 at first).'),
-        num('gapMinutes', 'At most one message in', 0, 240, 'Minutes (10 at first); what comes meanwhile goes as one message.')),
+        num('waitsMinutes', 'Waits for your answer after', 1, 1440, 'minutes', 'Minutes (15 at first).'),
+        num('digestHours', 'A digest every', 1, 24, 'hours', 'Hours, while work runs (4 at first).'),
+        num('gapMinutes', 'At most one message in', 0, 240, 'minutes', 'Minutes (10 at first); what comes meanwhile goes as one message.')),
       toggle('Tia writes my digest', w().tiaWords, (v) => {
         set('tiaWords', v);
         return false; // kept by the page's Save

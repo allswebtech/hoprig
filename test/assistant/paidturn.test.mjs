@@ -31,7 +31,7 @@ test('her own turn on a paid provider past the cap, or under Auto with a paid ke
   const { hashPassword } = await import('../../src/server/auth.mjs');
   const { HOLD_USD, spendFile } = await import('../../src/assistant/spend.mjs');
   saveConfig({ usage: false, server: { backend: 'pty', roots: [box.home], passwordHash: await hashPassword('pw-for-tests') }, assistant: { enabled: true, level: 'handsoff', accounts: ['api', 'sub', 'auto'], runsOn: 'api', dailyCapUsd: HOLD_USD } });
-  writeProfile('api', { label: 'API', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
+  writeProfile('api', { label: 'API', billing: 'metered', env: { ANTHROPIC_API_KEY: 'sk-made-up', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
   writeProfile('sub', { label: 'Main' });
   // The day's cap is used already: one hold of HOLD_USD in today's ledger.
   fs.mkdirSync(path.dirname(spendFile()), { recursive: true });
@@ -75,7 +75,7 @@ test('her own paid turn inside the cap gets what is left of the cap as its budge
   const { writeProfile } = await import('../../src/profiles.mjs');
   const { hashPassword } = await import('../../src/server/auth.mjs');
   saveConfig({ usage: false, server: { backend: 'pty', roots: [box.home], passwordHash: await hashPassword('pw-for-tests') }, assistant: { enabled: true, level: 'handsoff', accounts: ['api'], runsOn: 'api', dailyCapUsd: 3 } });
-  writeProfile('api', { label: 'API', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
+  writeProfile('api', { label: 'API', billing: 'metered', env: { ANTHROPIC_API_KEY: 'sk-made-up', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
   const { createServer } = await import('../../src/server/server.mjs');
   const app = createServer({ watch: false, dashboardFile: false, assistant: { engine: { command: { command: process.execPath, args: [engine] }, resolveEnv: async () => ({ ...process.env }) } } });
   const { port } = await app.listen(0, '127.0.0.1');

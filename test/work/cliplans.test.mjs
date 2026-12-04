@@ -26,12 +26,14 @@ test('plans and plan, with --json and as text; a refusal names what is wrong', a
   assert.equal(r.code, 0);
   assert.match(r.out, /no plans yet/);
   const place = resolvePlace({});
-  const ctx = { today: '2026-11-18', ownerId: 'me', projects: ['shop'] };
+  // The dates lie ahead of the real day (the command reads the clock), a week apart so a time zone cannot move them past it.
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const ctx = { today: day(0), ownerId: 'me', projects: ['shop'] };
   const a = await acceptProposal(place, {
     title: 'Make the shop faster', goal: 'Two seconds on a phone.', projects: ['shop'], note: '## Research\n- Big images.',
-    milestones: [{ title: 'Images small', date: '2026-12-02' }],
+    milestones: [{ title: 'Images small', date: day(14) }],
     tasks: [
-      { title: 'Measure the page', date: '2026-11-24', milestone: 0, by: 'ai', after: [], brief: 'Measure it.', check: null, project: null },
+      { title: 'Measure the page', date: day(7), milestone: 0, by: 'ai', after: [], brief: 'Measure it.', check: null, project: null },
       { title: 'Shrink the images', date: null, milestone: 0, by: 'ai', after: [0], brief: null, check: null, project: null },
     ],
   }, ctx);
@@ -39,7 +41,7 @@ test('plans and plan, with --json and as text; a refusal names what is wrong', a
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(r.json.plans.map((p) => [p.id, p.progress]), [[a.plan, { done: 0, all: 2 }]]);
   r = await work('plans');
-  assert.match(r.out, new RegExp(`active\\s+0 of 2 done\\s+next \\d{4}-\\d{2}-\\d{2}\\s+${a.plan}\\s+Make the shop faster`));
+  assert.match(r.out, new RegExp(`active\\s+0 of 2 done\\s+next ${day(7)}\\s+${a.plan}\\s+Make the shop faster`));
   // A plan id longer than the others (up to 40 characters and its mark): every title still starts in one column.
   const b = await acceptProposal(place, {
     title: 'Move every shop page to the new layout and its colours', goal: 'One look everywhere.', projects: ['shop'], note: '', milestones: [],
@@ -51,7 +53,7 @@ test('plans and plan, with --json and as text; a refusal names what is wrong', a
   r = await work('plan', a.plan);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /Goal: Two seconds on a phone\./);
-  assert.match(r.out, /Images small {2}\(2026-12-02, 0 of 2 done\)/);
+  assert.match(r.out, new RegExp(`Images small {2}\\(${day(14)}, 0 of 2 done\\)`));
   assert.match(r.out, /shrink-the-images {2}Shrink the images {2}\(waits for measure-the-page\)/);
   assert.match(r.out, /Research note\n {2}## Research/);
   r = await work('plan', a.plan, '--json');

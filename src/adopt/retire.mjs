@@ -96,7 +96,9 @@ function borrowersIn(place, skip, stores) {
   return out;
 }
 
-const SHARED_WORDS = 'A clone made elsewhere with --shared or --reference from one of these borrows its objects and breaks when it goes: in that clone, run git repack -a -d first';
+// Such a clone outside the scanned place cannot be found (retire never looks at the whole disk): said once, as a case
+// that is rare, with the one step that keeps it working.
+export const SHARED_WORDS = 'Only if you made a clone of one of these with git clone --shared or --reference somewhere else (rare): that clone borrows its history from it and breaks when it goes, so in that clone run git repack -a -d first';
 
 export const NO_TERMINAL = 'retire removes your original folders: it needs the project\'s name typed on a terminal, and there is none here';
 
@@ -185,6 +187,40 @@ export const LEFT_HEAD = 'These were not copied (installed packages or build out
 export const leftWords = (l) => `${l.dir} (${sizeWords(l)}): not copied, removed with the old folder; ${l.remake ? `make it again with ${l.remake} in ${l.at}` : `the project's own build or install makes it again in ${l.at}`}`;
 
 /**
+ * The first working file that is not the same in an original and its copy (`cs`: the plan's copies), or null when every
+ * working file is (then a commit, a branch or a stash changed). Git folders are compared by their state, not here.
+ */
+export function firstChange(cs, leave = null) {
+  const map = cs.filter((c) => c.kind === 'repo' || c.kind === 'worktree').map((c) => [c.from, c.to]);
+  for (const c of cs.filter((x) => x.kind !== 'private')) {
+    let st;
+    try {
+      st = fs.lstatSync(c.from);
+    } catch {
+      return path.basename(c.from);
+    }
+    if (!st.isDirectory()) {
+      let same = false;
+      try {
+        same = fs.readFileSync(c.from).equals(fs.readFileSync(c.to));
+      } catch {
+        /* the copy is not there: not the same */
+      }
+      if (!same) return path.basename(c.from);
+      continue;
+    }
+    const a = treeOf(c.from, { rewrite: map, skipDirs: GIT_DIR, leave }).entries;
+    const b = treeOf(c.to, { skipDirs: GIT_DIR }).entries;
+    const hit = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().find((k) => byContent(a[k]) !== byContent(b[k]));
+    if (hit) return path.join(c.from, hit);
+  }
+  return null;
+}
+const GIT_DIR = new Set(['.git']);
+// A file by its kind, size, mode and content, never its time (as the fingerprint takes it: a touch alone is no change).
+const byContent = (v) => (v && v.startsWith('file ') ? v.split(' ').filter((_, i) => i !== 3).join(' ') : v ?? null);
+
+/**
  * What retire would remove and what stays. → { go: [path], keep: { path: [private folders kept in it, as bytes] }, stay:
  * [{ path, why }], changed: bool, plan }.
  * `changed`: the original is not as it was when it was copied (then nothing may go).
@@ -196,6 +232,8 @@ export async function retirePlan(name, { projects }) {
   const changed = now !== done.fingerprint;
   const left = await leftOutNow(plan, done);
   const cs = copies(plan);
+  // What changed, said by its file (the first one that is not the same in the original and its copy).
+  const changedFile = changed ? firstChange(cs, leftOutOf(plan)) : null;
   const go = cs.filter((c) => c.kind !== 'private').map((c) => c.from);
   const keep = Object.fromEntries(go.map((g) => [g, privatesBelow(g)]).filter(([, k]) => k.length));
   const stay = [
@@ -205,18 +243,18 @@ export async function retirePlan(name, { projects }) {
   ];
   // A parent in the layout that is a repository: its own history was not copied, so it stays.
   if (!plan.repos.some((r) => r.from === plan.from) && fs.existsSync(path.join(plan.from, '.git'))) stay.push({ path: path.join(plan.from, '.git'), why: 'the old folder\'s own git history: the new project has a history of its own, so this one stays' });
-  for (const c of cs) if (!fs.existsSync(c.to)) return { go: [], keep: {}, stay, changed, fingerprint: now, leftOut: left.ok, leftBad: left.bad, missing: c.to, plan };
+  for (const c of cs) if (!fs.existsSync(c.to)) return { go: [], keep: {}, stay, changed, changedFile, fingerprint: now, leftOut: left.ok, leftBad: left.bad, missing: c.to, plan };
   // A copy that borrows objects from a store outside the new folder breaks when that store goes.
   const inNew = (b) => b === plan.to || b.startsWith(plan.to + path.sep);
   for (const c of cs.filter((x) => x.kind === 'repo')) {
     const out = borrowedStores(c.to).find((b) => !inNew(b));
-    if (out) return { go: [], keep: {}, stay, changed, fingerprint: now, leftOut: left.ok, leftBad: left.bad, borrows: { copy: c.to, store: out }, plan };
+    if (out) return { go: [], keep: {}, stay, changed, changedFile, fingerprint: now, leftOut: left.ok, leftBad: left.bad, borrows: { copy: c.to, store: out }, plan };
   }
   // Another project's repository that borrows from an original's store (a clone --shared of it) breaks when it goes.
   const stores = cs.filter((x) => x.kind === 'repo').map((x) => commonDir(x.from)).filter(Boolean).map((d) => path.join(d, 'objects'));
   const borrowedBy = borrowersIn(path.dirname(plan.from), plan.from, stores);
-  if (borrowedBy.length) return { go: [], keep: {}, stay, changed, fingerprint: now, leftOut: left.ok, leftBad: left.bad, borrowedBy, plan };
-  return { go, keep, stay, changed, fingerprint: now, leftOut: left.ok, leftBad: left.bad, plan };
+  if (borrowedBy.length) return { go: [], keep: {}, stay, changed, changedFile, fingerprint: now, leftOut: left.ok, leftBad: left.bad, borrowedBy, plan };
+  return { go, keep, stay, changed, changedFile, fingerprint: now, leftOut: left.ok, leftBad: left.bad, plan };
 }
 
 export const COMPARES = 'Before anything goes, Hoprig compares each of them with its copy again: every commit, branch, tag, stash entry, worktree and working file.';
@@ -227,9 +265,12 @@ export function refusalWords(name, r) {
   if (r.borrows) return `${r.borrows.copy} borrows objects from ${r.borrows.store}, outside the project: its history would break without it, so nothing is removed`;
   if (r.borrowedBy) return `${r.borrowedBy[0].repo} borrows objects from ${r.borrowedBy[0].store}, an original that would go: its history would break, so nothing is removed. In it, run git repack -a -d, then remove its .git/objects/info/alternates, and retire again`;
   if (r.leftBad && r.leftBad.length) return `${r.leftBad.map((b) => `${b.dir}: ${b.why}`).join('; ')}. Apply left it out of the copy, so nothing is removed: retire goes on only while each folder left out is as it was when the project was arranged`;
-  if (r.changed) return `${r.plan.from} changed since it was copied (a file, a commit or a branch), so its copy may not hold everything: nothing is removed. Look with hoprig adopt verify ${name}`;
+  if (r.changed) return `${r.plan.from} changed since it was copied (${changedWords(r)}), so its copy may not hold everything: nothing is removed. Look with hoprig adopt verify ${name}`;
   return null;
 }
+
+/** What changed in an original since its copy: its first file that is not the same, else a commit or a branch. */
+export const changedWords = (r) => (r.changedFile ? `${r.changedFile} is not the same as in its copy` : 'a commit, a branch or a stash entry; every file is the same');
 
 /** What retire says before the name is typed: what goes and what stays (the terminal's lines, the page's sheet). */
 export function retireLines(r) {

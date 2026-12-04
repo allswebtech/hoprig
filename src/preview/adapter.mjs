@@ -62,7 +62,7 @@ export function previewAdapter(runner) {
       const v = runner.byDir(dir);
       const pl = runner.plan(dir);
       const text = pl.ask ? null : pl.text;
-      const ask = pl.ask && pl.ask.kind === 'confirm' ? { kind: 'confirm', text: pl.ask.text, seen: pl.ask.seen, dir } : null;
+      const ask = pl.ask && pl.ask.kind === 'confirm' ? { kind: 'confirm', text: pl.ask.text, seen: pl.ask.seen, dir, port: pl.ask.port ?? 'auto', words: pl.ask.words || [] } : null;
       return {
         id: v ? v.id : null,
         state: v ? v.state : 'none',
@@ -71,6 +71,8 @@ export function previewAdapter(runner) {
         command: v ? v.text : null,
         guess: text,
         needCommand: !v && !!pl.ask && pl.ask.kind === 'command',
+        // The words he typed for this folder ({port} where he wrote it), or null: the sheet's Change the command shows them.
+        asked: (store.command(dir) || {}).run || null,
         reason: v ? v.why : null,
         tail: v ? v.tail || [] : [],
         again: v ? !!v.again : false, // a Flutter app that ended on a Reload and was started again by the runner
@@ -83,14 +85,15 @@ export function previewAdapter(runner) {
         ...(ask && !v ? { ask } : {}),
       };
     },
-    /** Start (or leave it running). o: { command } the words he typed: kept for this folder, as /command keeps them. */
+    /** Start (or leave it running). o: { command } the words he typed: kept for this folder, as /command keeps them;
+     *  { chat } the chat that pressed Start: its terminal is recorded for that chat, so archiving the chat ends it. */
     async start(dir, o = {}) {
       if (o.command !== undefined) {
         const c = cleanPreview({ run: o.command });
         if (c.error) throw fail(400, c.error);
         store.setCommand(dir, c.block);
       }
-      const r = await runner.start({ dir });
+      const r = await runner.start({ dir, chat: typeof o.chat === 'string' ? o.chat : null });
       if (r.ask && r.ask.kind === 'command') throw fail(409, 'Hoprig does not know how to start this project: type the command', 'command');
       return r;
     },

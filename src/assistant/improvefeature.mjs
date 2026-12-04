@@ -143,7 +143,7 @@ export function improveFeature(sctx, opts = {}) {
       const key = p.kind === 'api';
       const smallModel = key ? p.env.ANTHROPIC_DEFAULT_HAIKU_MODEL || p.env.ANTHROPIC_SMALL_FAST_MODEL || null : null;
       return {
-        name: p.name, label: v.label || p.name, paid: isPaid(v) || billedLogin(p), claude: v.tools.includes('claude'),
+        name: p.name, label: v.label || p.name, paid: isPaid(v) || billedLogin(p), ...(p.billing === 'plan' ? { billing: 'plan' } : {}), claude: v.tools.includes('claude'),
         estimate: estimate(last, { provider: p.name, smallModel, gateway: key && !p.paid }),
       };
     }).filter((p) => p.claude);

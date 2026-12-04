@@ -40,8 +40,11 @@ const STARTS = new Set(['start_session', 'start_chat']);
  * order.first is the provider before every paid one that the session starts on, null when there is none: then the
  * router serves the first request with the first paid key, so money is spent from the start, not at a limit.
  */
+// Billed by use as the facts say it (core.mjs: the providers list's mark, spend.mjs paidName); facts without the mark
+// keep the old rule, an API key counts as paid (the safe side).
+const billed = (acc) => (typeof acc.paid === 'boolean' ? acc.paid : acc.kind === 'api');
 const paidWhy = (acc) => {
-  if (acc.name !== 'auto') return `${acc.name} is ${acc.kind === 'api' ? 'an API provider' : 'a provider billed by use'}: it is paid per token`;
+  if (acc.name !== 'auto') return `${acc.name} is billed by use: it is paid per token`;
   const paid = acc.order && acc.order.paid.length ? acc.order.paid : null;
   if (acc.order && !acc.order.first && paid) return `Auto mode runs this session on ${paid[0]} first, which costs money`;
   return `when ${(acc.order && acc.order.first) || 'a provider'} reaches its limit, Auto mode may move this session to ${paid ? paid.join(' or ') : 'a provider billed by use'}, which costs money`;
@@ -180,12 +183,12 @@ export function decideLevel(tool, a, f, tia) {
   }
   if (STARTS.has(name)) {
     if (tia.level === 'ask') return { level: 'L2', why: 'the owner set "Ask me"' };
-    if (f.account && (f.account.paid || f.account.kind === 'api') && tia.level !== 'handsoff') return { level: 'L2', why: paidWhy(f.account) };
+    if (f.account && billed(f.account) && tia.level !== 'handsoff') return { level: 'L2', why: paidWhy(f.account) };
     return { level: 'L1' };
   }
   if (name === 'switch_account') {
     if (tia.level === 'ask' || !f.mine) return { level: 'L2', why: f.mine ? 'the owner set "Ask me"' : `${ASSISTANT_NAME} did not start this session` };
-    if (f.account && (f.account.paid || f.account.kind === 'api') && tia.level !== 'handsoff') return { level: 'L2', why: paidWhy(f.account) };
+    if (f.account && billed(f.account) && tia.level !== 'handsoff') return { level: 'L2', why: paidWhy(f.account) };
     return { level: 'L1' };
   }
   if (name === 'stop_session') {

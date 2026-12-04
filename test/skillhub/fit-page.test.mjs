@@ -60,3 +60,23 @@ test('a skill added by itself and taken out offers Put back; nothing looked for 
   await tick();
   assert.match(texts(off).join(' '), /the switch is off/);
 });
+
+// SKILLS-20: with the switch on and nothing looked for yet the part said "Hoprig looks once the project has code" for a
+// project with code. It says the look runs, and fills in when it is done; without code the old sentence is true.
+test('SKILLS-20: the part says the truth while the first look runs, and fills in when it is done', async () => {
+  const empty = { project: '/p/shop', fit: true, firstCode: false, at: null, code: false, mine: [], added: [], waiting: [] };
+  const answers = [{ ...empty, hasCode: true, looking: true }, { ...LISTS, hasCode: true, looking: false }];
+  const call = async (p) => (p.startsWith('/api/skillhub/fit?') ? answers.shift() || LISTS : { ok: true });
+  const el = fitPart('/p/shop', { review() {}, reload: async () => {}, call, every: 5 });
+  await tick();
+  assert.match(texts(el).join(' '), /Looking now for skills that fit its technology…/);
+  assert.doesNotMatch(texts(el).join(' '), /once the project has code/);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(texts(el).join(' '), /Added by itself \(1\)/, 'filled in when the look ended');
+  const none = fitPart('/p/empty', { review() {}, reload: async () => {}, call: async () => ({ ...empty, hasCode: false, looking: false }) });
+  await tick();
+  assert.match(texts(none).join(' '), /Nothing looked for yet: Hoprig looks once the project has code\./);
+  const done = fitPart('/p/shop', { review() {}, reload: async () => {}, call: async () => ({ ...empty, hasCode: true, looking: false }) });
+  await tick();
+  assert.match(texts(done).join(' '), /Nothing looked for yet: Hoprig looks within the hour\./);
+});

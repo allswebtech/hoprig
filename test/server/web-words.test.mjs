@@ -103,7 +103,8 @@ test('New-session defaults and New session name the modes as the App does: the p
 test('New-session defaults: the coding tool\'s own default, the model Claude Code\'s', async () => {
   const { summary } = await import('../../web/sessiondefaults.js');
   assert.equal(summary({ settings: {} }), 'Each coding tool\'s own defaults');
-  assert.equal(summary({ settings: { sessionDefaults: { effort: 'high' } } }), 'effort high');
+  assert.equal(summary({ settings: { sessionDefaults: { effort: 'high' } } }), 'How hard it thinks: High', 'SETTINGS-14: the page\'s words');
+  assert.equal(summary({ settings: { sessionDefaults: { effort: 'max', lead: true } } }), 'How hard it thinks: Maximum · Lead model');
   // With Claude Code alone its own name; another coding tool on: the neutral words and what its chat takes.
   const { toolWords } = await import('../../web/sessiondefaults.js');
   assert.deepEqual(toolWords(false).dflt, ['', 'Claude Code\'s own default']);
@@ -219,10 +220,9 @@ test('a chat that closes: its stream says so, and the page shows it without aski
 
 test('trust words: what Tia does with OpenCode, her client tools only while she is on, Hands off in the README', () => {
   // She starts and moves OpenCode chats now: no page says she works with Claude Code only.
-  for (const f of ['web/codingtools.js', 'web/accounts.js']) {
-    assert.doesNotMatch(read(f), /and Tia work with Claude Code only/, f);
-    assert.match(read(f), /every OK of one comes to you/, f);
-  }
+  for (const f of ['web/codingtools.js', 'web/accounts.js']) assert.doesNotMatch(read(f), /and Tia work with Claude Code only/, f);
+  // Said once, where the coding tools are chosen; Auto mode's How it works on Providers says only what moves (PROVIDERS-11).
+  assert.match(read('web/codingtools.js'), /every OK of one comes to you/);
   // Her tools for the owner's own Claude Code answer only while she is on: the page offers no token while she is off.
   assert.match(read('web/tia.js'), /s\.enabled \? null : h\('p\.hint\.tia-client-off'/);
   assert.match(read('web/tia.js'), /s\.enabled && btn\('secondary', \{ icon: 'key'/);
@@ -284,12 +284,12 @@ test('a schedule row says when and where it runs in full on a phone: its line un
 
 test('the sign-in page: a wrong password says where the way in without one is', () => {
   const login = read('web/login.js');
-  assert.match(login, /r\.status === 401 \? ` \$\{NO_PASSWORD_WAY\}`/, 'said under a wrong password');
+  assert.match(login, /if \(status === 401\) return `\$\{body\.error \|\| 'Wrong password\.'\} \$\{NO_PASSWORD_WAY\}`/, 'said under a wrong password');
   const way = /NO_PASSWORD_WAY = '([^']+)'/.exec(login);
   assert.ok(way, 'the line is there');
   assert.match(way[1], /Settings → Phones/);
   assert.match(way[1], /Connect a phone/);
-  assert.match(way[1], /on the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link and a QR code/, 'and for someone with no other device');
+  assert.match(way[1], /On the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link\./, 'and for someone with no other device');
   assert.ok(read('web/phones.js').includes("title: 'Phones'"), 'the page it names is called that');
   assert.ok(read('web/computers.js').includes("label: 'Connect a phone'"), 'the button it names is called that');
 });
@@ -303,9 +303,11 @@ test('words: the git step, its rows and its sheets never say commit, push or ups
 });
 
 test('words: "provider" is the AI account only; a server is rented from a company', () => {
-  for (const file of ['web/computers.js', 'web/sshkey.js', 'src/machines/keyadd.mjs']) {
-    assert.doesNotMatch(read(file), /server\\?'s provider|its provider gave|provider gives? you/, file);
+  // LBL-56: the host-key hint of a computer's page too ("the one its provider shows").
+  for (const file of ['web/computers.js', 'web/sshkey.js', 'src/machines/keyadd.mjs', 'web/pc.js']) {
+    assert.doesNotMatch(read(file), /server\\?'s provider|its provider (gave|shows)|provider gives? you/, file);
   }
+  assert.match(read('web/pc.js'), /Compare the new print with the one the company you rent it from shows\./, 'LBL-56');
   // The first way to add a computer: its line says the same as its title (at home or behind a router).
   assert.match(read('web/computers.js'), /value: 'join', title: 'It is at home or behind a router[^']*', sub: 'A laptop or another computer of yours, at home or anywhere else: /);
 });

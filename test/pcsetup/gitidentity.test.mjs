@@ -45,6 +45,7 @@ test('--git-name and --git-email: the first commit has them, the global config i
 });
 
 test('asked in a terminal; from Hoprig\'s settings; project add the same way', async () => {
+  saveConfig({ gitIdentity: undefined }); // the one kept for the project before (gitidentity-kept.test.mjs): asked again
   const ui = await quietUi({ interactive: true, answers: (q) => (/name/.test(q) ? 'Sam Doe' : 'sam@example.com') });
   assert.equal(await projectNew(['beta', '--no-github'], { ui }), 0, ui.text());
   assert.ok(ui.asked.some((q) => /Your name for commits/.test(q)));

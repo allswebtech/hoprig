@@ -13,11 +13,17 @@ export function stateWords(s) {
     const b = buildingWords(s.seconds, s.about);
     return s.again ? { ...b, line: `${AGAIN_WORDS} ${b.line}` } : b;
   }
-  if (s.state === 'starting') return { head: 'Starting…', tone: 'busy', line: 'First start can take a minute.' };
+  if (s.state === 'starting') {
+    // A website: the seconds so far (the state's count; the waiting page counts on), then the wait it may take.
+    const n = Math.max(0, Math.round(Number(s.seconds) || 0));
+    return { head: 'Starting…', tone: 'busy', line: n > 0 ? `${duration(n)} so far. First start can take a minute.` : 'First start can take a minute.' };
+  }
   if (s.state === 'running' && s.making) return { head: 'Getting the address…', tone: 'busy', line: '' };
   if (s.state === 'running' && s.need) return { head: 'Ready', tone: 'ok', line: s.need.words };
   if (s.state === 'running') return { head: 'Ready', tone: 'ok', line: s.address ? (s.again ? AGAIN_WORDS : '') : 'This page is not on the computer that runs the site, so it cannot be opened from here yet. You can still Check it.' };
   if (s.state === 'failed') return { head: 'It did not start', tone: 'bad', line: s.reason || '' };
+  // A website that ended by itself with an error: the runner's reason ("It stopped: exit code N."), said as a fault.
+  if (s.state === 'stopped' && s.appKind !== 'flutter' && Number.isInteger(s.exit) && s.exit !== 0) return { head: 'Stopped', tone: 'bad', line: s.reason || `It stopped: exit code ${s.exit}.` };
   if (s.state === 'stopped') return { head: 'Stopped', tone: 'idle', line: appStoppedWords(s) };
   return { head: 'Not running', tone: 'idle', line: '' };
 }
@@ -65,6 +71,36 @@ export function appStoppedWords(s) {
   const lines = plainLines(s);
   const first = lines.find((l) => /^Hot restart failed/i.test(l)) || lines.find((l) => /\berror\b/i.test(l));
   return `The app stopped${first ? `: ${oneLine(first)}` : ` (exit code ${s.exit})`}.`;
+}
+
+/** A website (not a Flutter app: webBuildWords and appStoppedWords say those) that ended by itself with an exit code
+ *  other than 0: the sheet shows its last lines, Ask the chat to fix it and Start again, as for a start that failed. */
+export const stoppedBadly = (s) => !!s && s.state === 'stopped' && s.appKind !== 'flutter' && Number.isInteger(s.exit) && s.exit !== 0;
+
+/**
+ * The line that stays in the sheet when the port a preview needs is held (POST /api/preview/start answers 409
+ * "port-taken" with { port, owner: { name, pid, mine } | null }). `typed`: the command is his own (else the project's).
+ * → { line, stop (Stop it is offered: a program of his own user), more (the process id, for a detail; '' when none) }.
+ */
+export function portTakenWords(d, typed = false) {
+  const o = (d && d.owner) || null;
+  const name = o && o.name ? ` (${o.name})` : '';
+  const change = typed ? 'change the command' : 'change "port" in project.json';
+  const more = o && o.pid ? `Its process id is ${o.pid}.` : '';
+  if (o && o.mine && o.pid) return { line: `Port ${d.port} is used by another program of yours${name}. Stop it here, or ${change}.`, stop: true, more };
+  return { line: `Port ${d.port} is used by another program${name}. Stop that program, or ${change}.`, stop: false, more };
+}
+
+/**
+ * The port line of the confirm card (the project's own words wait for his yes): `port` is the block's "port" (a number,
+ * "{port}" or "auto"), `words` its run words. A bare number in the words without "port" is named, since Hoprig checks
+ * only the "port" key before it starts.
+ */
+export function portUseWords({ port, words = [] } = {}) {
+  if (Number.isInteger(port)) return `It uses port ${port}. Hoprig checks that it is free first.`;
+  if (port === '{port}' || (words || []).some((w) => String(w).includes('{port}'))) return 'Hoprig gives it a free port where {port} stands.';
+  const bare = (words || []).map(String).find((w) => /^\d{2,5}$/.test(w) && Number(w) >= 1024 && Number(w) <= 65535);
+  return `Hoprig gives it a free port in PORT.${bare ? ` If it listens on ${bare} instead, add "port": ${bare} to project.json so that Hoprig checks that port first.` : ''}`;
 }
 
 /** "3 min 10 s", "40 s". */

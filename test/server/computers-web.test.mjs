@@ -151,10 +151,11 @@ test('Overview: how busy in plain words first, the raw load second; the system d
   for (const l of [reachOf({ server: { publicUrl: 'https://x.example' }, network: {} })]) assert.doesNotMatch(l.text, /^Yes/, 'the title says yes once');
 });
 
-test('Add by SSH with a key file: the key is sent once and the field emptied before the answer; the print is confirmed by name', () => {
+test('Add by SSH with a key file: the field is emptied once the computer is added; the print is confirmed by name', () => {
   const k = src('sshkey.js');
-  const sent = k.indexOf("key.value = ''");
-  assert.ok(sent > 0 && sent < k.indexOf("await api('~/api/machines/ssh/key', body)"), 'the field is emptied before the request is answered');
+  // The key stays in its field after a refusal, so Next can be pressed again (COMPUTERS-6, web-computers-addforms).
+  const emptied = k.indexOf("key.value = ''");
+  assert.ok(emptied > k.indexOf("await api('~/api/machines/ssh/key/confirm'"), 'the field is emptied after the computer is added');
   assert.doesNotMatch(k, /localStorage|sessionStorage|console\.(log|error)/, 'the key is never kept or logged by the page');
   assert.match(k, /\/api\/machines\/ssh\/key\/confirm', \{ pending: s\.pending, print: s\.print, confirm: s\.name \}/);
   // Confirmed by name; the sentence of a root login goes with it only when typed (web/rootlogin.js).
@@ -164,8 +165,8 @@ test('Add by SSH with a key file: the key is sent once and the field emptied bef
 
 test('Health: since when a computer is not reached, the figures in words, and the rules of its buttons', async () => {
   const { figures, notReached } = await import('../../web/health.js');
-  assert.equal(notReached('Box 2', null), 'Box 2 was never reached from here.');
-  assert.match(notReached('Box 2', Date.now() - 3 * 3600_000), /^Box 2 was not reached since .+ \(3 h ago\)\.$|^Box 2 was not reached since .+\)\.$/);
+  assert.equal(notReached('Box 2', null), 'Box 2 does not answer now. Its health was never read here.');
+  assert.match(notReached('Box 2', Date.now() - 3 * 3600_000), /^Box 2 does not answer now\. Its health was last read here on .+ \(3 h ago\)\.$/);
   const f = figures({ load: [0.5, 0.4, 0.3], cpus: 4, memory: { total: 8e9, available: 6e9 }, disks: [{ mount: '/', size: 1e11, used: 2e10, avail: 8e10 }] });
   assert.deepEqual(f.map(([k]) => k), ['Load', 'Memory', 'Main disk']);
   const hs = src('health.js');
@@ -201,7 +202,7 @@ test('during an add the server is called by the address typed, and Health calls 
   assert.match(k, /shown: body\.host/);
   assert.doesNotMatch(k, /(label|title|text|ok): `[^`]*\$\{s\.name\}/, 'no inner name in what the page says');
   assert.match(src('health.js'), /unreachedWords\(r, r\.label \|\| ctx\.label\(\)\)/);
-  assert.match(src('health.js'), /head: notReached\(label, r\.seenAt\)/);
+  assert.match(src('health.js'), /: notReached\(label, r\.seenAt\),/);
   assert.match(src('health.js'), /head: `\$\{label\}: \$\{MACHINE_STATE\.unauthorised\}\.`/);
 });
 
@@ -228,7 +229,7 @@ test('Health shows why a computer was not reached, and says "on and online" only
     machine.set('box2');
     try {
       const el = healthSection({ label: () => 'Box 2' });
-      for (let i = 0; i < 20 && !words(el).includes('not reached'); i++) await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 20 && !/press Refresh|keep the new one/.test(words(el)); i++) await new Promise((r) => setTimeout(r, 10));
       return words(el);
     } finally {
       machine.set(null);
@@ -236,7 +237,7 @@ test('Health shows why a computer was not reached, and says "on and online" only
     }
   };
   const old = await drawn({ reached: false, state: 'too-old', label: 'Box 2', seenAt: Date.now() - 60_000, error: 'Box 2 runs a Hoprig too old for this. Update it there: hoprig update' });
-  assert.match(old, /Box 2 was not reached since/);
+  assert.match(old, /Box 2: Needs a Hoprig update\./);
   assert.match(old, /runs a Hoprig too old for this\. Update it there: hoprig update/, 'the hub\'s reason is shown');
   assert.doesNotMatch(old, /on and online/, 'no advice to switch on a computer that answered');
   const off = await drawn({ reached: false, state: 'offline', label: 'Box 2', seenAt: null, error: 'Box 2 cannot be reached by SSH: connection refused' });

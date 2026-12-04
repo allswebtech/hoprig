@@ -1,11 +1,13 @@
 // The presses that manage the gateway Hoprig sets up itself, as TRouteAI's own page uses them (#/providers/trouteai,
 // web/trouteaipage.js): Start, Stop, Restart, Start at boot, Update, Remove, the Log, the Password. The same routes as
-// Computer → Health → Gateways (src/addons/gatewayhost.mjs and the add-on jobs); only the place is new. Every press asks
-// first, names the computer in its confirmation, sends `confirm` with the computer's name and writes what it did under
-// the row it was pressed on (`out`). `ctx`: { g (the gateway's row of GET /api/gatewayhost), computer, out, reload }.
+// Computer → Health → Gateways (src/addons/gatewayhost.mjs and the add-on jobs); only the place is new. Start goes at once
+// and Restart too while no session works through it; both say what they do in a toast. Every other press, and a Restart
+// that would cut a session's step, asks first and names the computer in its question. Each
+// sends `confirm` with the computer's name and writes what it did under Manage (`out`). `ctx`: { g (the gateway's row of
+// GET /api/gatewayhost), computer, out, reload, via (the names of the providers that go through it; null: not known) }.
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
-import { add, api, btn, confirmSheet, fill, h, openSheet, promptSheet } from './lib.js';
+import { add, api, btn, confirmSheet, fill, h, openSheet, promptSheet, toast } from './lib.js';
 import { errorBox, okBox } from './shell.js';
 import { busy, cmdLine } from './joinlink.js';
 
@@ -22,45 +24,100 @@ export function firstBox(lines) {
 export const PASSWORD_MIN = 12;
 
 const base = (ctx) => `/api/gatewayhost/${ctx.g.id}`;
+// The longest wait a browser timer takes (about 24 days): the busy toast of a press ends with its answer, never before.
+const UNTIL_ANSWER = 2 ** 31 - 1;
 
-/** One confirmed press: asks, sends, shows what happened, and draws the page again. */
-async function press(ctx, { title, text, ok, path, body = {}, done }) {
-  if (!(await confirmSheet({ title, text, ok: ok || title.replace(/\?$/, '') }))) return;
-  fill(ctx.out, busy('Working on it…'));
+/**
+ * One press: asks first (`ask`, the default), sends, shows what happened, and draws the page again. A press that tells
+ * (`tell`: Start, and Restart also after its question) says at once what it does (`doing`) in a toast that stays until
+ * the answer, however long that takes, then its result (`say(r)`) in another: the line under Manage is drawn anew with the page, and Manage may
+ * be closed.
+ */
+async function press(ctx, { title, text, ok, path, body = {}, say = null, done = (r) => okBox(say(r)), ask = true, tell = !ask, doing = 'Working on it…' }) {
+  if (ask && !(await confirmSheet({ title, text, ok: ok || title.replace(/\?$/, '') }))) return;
+  fill(ctx.out, busy(doing));
+  const wait = tell ? toast(doing, { kind: 'busy', ms: UNTIL_ANSWER }) : null;
   try {
     const r = await api(path, { ...body, confirm: ctx.computer });
+    if (wait) wait.remove();
     fill(ctx.out, done(r), firstBox(r.first));
+    if (tell) toast(say(r));
   } catch (e) {
+    if (wait) wait.remove();
+    if (tell) toast(e, { kind: 'error', ms: 9000 });
     return fill(ctx.out, errorBox(e), firstBox(e.data && e.data.first));
   }
   ctx.reload();
 }
 
 export const startIt = (ctx) => press(ctx, {
-  title: `Start ${ctx.g.title} on ${ctx.computer}?`,
-  text: `On port ${ctx.g.port}. Hoprig asks it to listen on ${ctx.computer} only (127.0.0.1).${ctx.g.marksFirst ? ' What it prints first is shown here once, and its first password is kept out of its log.' : ` What it prints goes to its log on ${ctx.computer}.`}`,
+  ask: false,
+  doing: `Starting ${ctx.g.title}…`,
   path: `${base(ctx)}/start`,
-  done: (r) => okBox(said(r, `${ctx.g.title} runs.`)),
+  say: (r) => said(r, `${ctx.g.title} runs.`),
 });
 
 export const stopIt = (ctx) => press(ctx, {
   title: `Stop ${ctx.g.title} on ${ctx.computer}?`,
   text: ctx.g.service.made ? 'It is stopped now; its service starts it again after a restart.' : 'Sessions that use it stop working until it runs again.',
+  ok: 'Stop',
   path: `${base(ctx)}/stop`,
-  done: (r) => okBox(said(r, `${ctx.g.title} stopped.`)),
+  say: (r) => said(r, `${ctx.g.title} stopped.`),
 });
 
-export const restartIt = (ctx) => press(ctx, {
-  title: `Restart ${ctx.g.title} on ${ctx.computer}?`,
-  text: 'It is stopped and started again, for a setting you changed in its own page. Sessions that use it wait a moment.',
-  path: `${base(ctx)}/restart`,
-  done: (r) => okBox(said(r, `${ctx.g.title} restarted.`)),
-});
+const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+
+/**
+ * The question before a Restart, or null when it goes at once: a restart cuts the current step of every session working
+ * through the gateway. Read when pressed from this computer's sessions and chats (GET /api/state): one whose provider is
+ * one of `ctx.via`, or an Auto session that runs on one now (its `autoOn`); an Auto session that does not say where it
+ * runs counts as one that may, while Auto mode's order holds one of them. Sessions that cannot be read: it asks.
+ */
+export async function restartQuestion(ctx) {
+  const title = `Restart ${ctx.g.title} on ${ctx.computer}?`;
+  const via = Array.isArray(ctx.via) ? ctx.via : null;
+  if (via && !via.length) return null;
+  let st = null;
+  try {
+    st = await api('~/api/state');
+  } catch {
+    /* said below */
+  }
+  if (!via || !st || !Array.isArray(st.sessions)) return { title, text: 'Hoprig cannot see now whether a session is working through it. If one is, its current step is lost.', ok: 'Restart' };
+  const autoMay = ((st.autoSwitch && st.autoSwitch.order) || []).some((n) => via.includes(n));
+  let sure = 0;
+  let may = 0;
+  for (const s of st.sessions) {
+    if (!s || s.kind === 'shell' || s.status !== 'working' || !s.profile) continue;
+    if (via.includes(s.profile.name) || (s.autoOn && via.includes(s.autoOn.name))) sure += 1;
+    else if (s.profile.name === 'auto' && !s.autoOn && autoMay) may += 1;
+  }
+  if (!sure && !may) return null;
+  const text = !sure
+    ? `${many(may, 'session on Auto mode is', 'sessions on Auto mode are')} working and may go through it: ${may === 1 ? 'its' : 'their'} current step may be lost.`
+    : may
+      ? `${many(sure + may, 'session is', 'sessions are')} working through it (${may} of them on Auto mode, which may use another provider): their current step may be lost.`
+      : `${many(sure, 'session is', 'sessions are')} working through it: ${sure === 1 ? 'its' : 'their'} current step is lost.`;
+  return { title, text, ok: 'Restart' };
+}
+
+export async function restartIt(ctx) {
+  const q = await restartQuestion(ctx);
+  return press(ctx, {
+    ...(q || {}),
+    ask: q !== null,
+    tell: true,
+    doing: `Restarting ${ctx.g.title}…`,
+    path: `${base(ctx)}/restart`,
+    say: (r) => said(r, `${ctx.g.title} restarted.`),
+  });
+}
 
 /** "Show what it printed first" after a start made elsewhere. */
 export const showFirst = (ctx) => press(ctx, {
   title: `Show what ${ctx.g.title} printed first on ${ctx.computer}?`,
   text: 'It is shown this once, then Hoprig forgets it.',
+  ok: 'Show it',
   path: `${base(ctx)}/first`,
   done: () => null,
 });
@@ -90,12 +147,12 @@ export async function addonJob(ctx, action, title, text, ok) {
 }
 
 export const updateIt = (ctx) => addonJob(ctx, 'update', `Update ${ctx.g.title} on ${ctx.computer}?`,
-  `${ctx.g.copy === 'global' ? `${ctx.g.title} runs from a copy installed with npm there. The newest version is put into ${APP_NAME}'s own folder and started in its place if it runs; the npm copy is left as it was.` : `${ctx.g.title} is updated to the newest version with npm there, and started again if it runs.`} Its lines show here as they come.`,
-  `Update on ${ctx.computer}`);
+  `${ctx.g.copy === 'global' ? `${ctx.g.title} runs from a copy installed with npm there. The version this ${APP_NAME} was tested with is put into ${APP_NAME}'s own folder and started in its place if it runs; the npm copy is left as it was.` : `${ctx.g.title} is updated to the version this ${APP_NAME} was tested with, and started again if it runs.`} A copy at that version or newer is left as it is. Its lines show here as they come.`,
+  'Update');
 
 export const removeIt = (ctx) => addonJob(ctx, 'remove', `Remove ${ctx.g.title} from ${ctx.computer}?`,
   `It is stopped and its copy in ${APP_NAME}'s own folder is taken away. Its data (your providers and keys) and the provider ${ctx.g.title} made are kept, so a later Set up finds them.`,
-  `Remove from ${ctx.computer}`);
+  'Remove');
 
 export async function showLog(ctx) {
   fill(ctx.out, busy('Reading the log…'));

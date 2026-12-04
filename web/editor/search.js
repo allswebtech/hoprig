@@ -1,7 +1,7 @@
 // Search: find in files (Ctrl+Shift+F) with VS Code's three switches (case, whole word, regular expression) and
 // files to include or leave out; results grouped by file, a press opens the file at that line. Quick open (Ctrl+P):
 // a file by a few letters of its name.
-import { add, btn, confirmSheet, fill, h, toast } from '../lib.js';
+import { add, btn, bytes, confirmSheet, fill, h, toast } from '../lib.js';
 import { icon } from '../icons.js';
 import { patternSource } from './words.js';
 
@@ -201,6 +201,30 @@ export async function applyReplace(wb, plan, o, by) {
 }
 
 /** wb: { get, post, tabs, onChanged() }. */
+/**
+ * The files a search left out for their size (the server names them: large, largeCount, largeOver), as one sentence,
+ * or '' when none was: "No results" is never said of a file that was not searched.
+ */
+export function largeNote(r) {
+  const n = r.largeCount || 0;
+  if (!n) return '';
+  const over = `${Math.round(r.largeOver / (1024 * 1024))} MB`;
+  const named = (x) => `${x.path} (${bytes(x.size)})`;
+  if (n === 1 && r.large.length) return `${named(r.large[0])} was not searched: files over ${over} are left out.`;
+  const shown = r.large.slice(0, 3);
+  return `${n} files over ${over} were not searched: ${shown.map(named).join(', ')}${n > shown.length ? ` and ${n - shown.length} more` : ''}.`;
+}
+
+/** The line over the results: how many, in how many files, and what was not searched. */
+export function searchSummary(r, files) {
+  const n = r.matches.length;
+  const said = n
+    ? `${n.toLocaleString()} result${n === 1 ? '' : 's'} in ${files} file${files === 1 ? '' : 's'}${r.truncated ? ' (the first ones only: narrow the search)' : ''}${r.timedOut ? ' (stopped after 10 seconds)' : ''}`
+    : r.timedOut ? 'Nothing found in 10 seconds: narrow the search.' : 'No results.';
+  const note = largeNote(r);
+  return note ? `${said}${n ? '.' : ''} ${note}` : said;
+}
+
 export function createSearch(wb) {
   const opts = { q: '', regex: false, caseSensitive: false, word: false, include: '', exclude: '' };
   const input = h('input.field.ed-search-q', { type: 'text', placeholder: 'Search', 'aria-label': 'Search in files', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off' });
@@ -332,10 +356,7 @@ export function createSearch(wb) {
       if (!files.has(m.path)) files.set(m.path, []);
       files.get(m.path).push(m);
     }
-    const n = r.matches.length;
-    fill(summary, n
-      ? `${n.toLocaleString()} result${n === 1 ? '' : 's'} in ${files.size} file${files.size === 1 ? '' : 's'}${r.truncated ? ' (the first ones only: narrow the search)' : ''}${r.timedOut ? ' (stopped after 10 seconds)' : ''}`
-      : r.timedOut ? 'Nothing found in 10 seconds: narrow the search.' : 'No results.');
+    fill(summary, searchSummary(r, files.size));
     fill(results, [...files].map(([p, ms]) => {
       const group = h('div.ed-hitfile');
       const lines = h('div.ed-hits');
