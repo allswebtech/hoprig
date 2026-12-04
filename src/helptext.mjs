@@ -53,6 +53,7 @@ const workspaceCli = async () => (await import('./workspace/cli.mjs')).USAGE;
 // only names them ("hoprig help <command>" and "hoprig <command> --help" print these).
 const PROFILES_USAGE = `usage:
   hoprig profiles [--json]    list profiles
+  hoprig profiles usage       each provider's usage and limits, and Auto mode (the same as hoprig auto status)
   hoprig profiles map <name> [on|off] [--yes]
                               a provider's model map (MODELS) for every session and chat on it:
                                  what it would rename, and whether it is on (off at first)`;
@@ -102,6 +103,7 @@ const COMMAND = {
   gateways: async () => (await import('./addons/gatewaycli.mjs')).USAGE,
   public: async () => (await import('./addons/publiccli.mjs')).USAGE,
   mcp: async () => (await import('./assistant/cli.mjs')).USAGE,
+  open: async () => (await import('./opendashboard.mjs')).OPEN_USAGE,
   link: machinesCli,
   join: machinesCli,
   pair: machinesCli,

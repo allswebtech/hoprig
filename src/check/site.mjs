@@ -90,9 +90,10 @@ const textOf = (s) => s.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/
 
 /** The parts of a page this module reads. */
 export function readPage(html) {
-  const ld = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter((m) => /application\/ld\+json/i.test(m[1])).map((m) => m[2]);
+  // An end tag may carry spaces before its ">" (a browser ends a script at "</script >" too: code scan alert 158).
+  const ld = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].filter((m) => /application\/ld\+json/i.test(m[1])).map((m) => m[2]);
   let inline = 0;
-  const bare = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b([^>]*)>([\s\S]*?)<\/\1>/gi, (all, tag, a, body) => {
+  const bare = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi, (all, tag, a, body) => {
     if (!/application\/ld\+json/i.test(a)) inline += Buffer.byteLength(body);
     return `<${tag}${a}></${tag}>`;
   });

@@ -8,6 +8,8 @@ import { readProfile } from '../profiles.mjs';
 import { billedLogin } from '../routerstate.mjs';
 import { signinRefusal, takesHelpers } from './helpers.mjs';
 import { KINDS, TIERS, agentsFor, costLine, leadWords, pickTiers } from './tiers.mjs';
+import { sessionMap } from '../providers/sessionmap.mjs';
+import { isSmall } from '../providers/names.mjs';
 
 // The sources of a list that are a provider's own models (the fallback's family names are not: a gateway may serve none).
 export const REAL = new Set(['endpoint', 'subscription', 'auto']);
@@ -34,6 +36,8 @@ export function leadPlan(profile, { tool = 'claude', now, helpers = null } = {})
   if (helpers && typeof helpers.provider === 'string' && helpers.provider !== p.name) {
     const h = helpersPlan(p, helpers, now);
     if (h.can) return h;
+    // A list nobody asked for yet is asked at the start (chat/run.mjs) before the plan is made: said as what will happen.
+    if (h.next) return { ...ownPlan(p, now), helpersNext: `The lead stays on ${labelOf(p)}. Helpers run on ${h.label}: its models are asked for at the chat's next start.` };
     return { ...ownPlan(p, now), helpersWhy: `Helpers stay on this chat's provider: ${h.why}` };
   }
   return ownPlan(p, now);
@@ -45,7 +49,16 @@ function ownPlan(p, now) {
   const view = knownModelsFor(p, now ? { now } : {});
   const tiers = pickTiers(REAL.has(view.source) ? view : { models: [] }, p);
   if (tiers.missing) return { can: false, why: REAL.has(view.source) ? costLine(tiers) : view.why ? `${view.why.replace(/\.?$/, '.')} ${NO_SPLIT}` : NOT_KNOWN, tiers };
-  return { can: true, tiers, line: costLine(tiers), agents: agentsFor(tiers), words: leadWords(tiers) };
+  return { can: true, tiers, line: costLine(sentAs(tiers, p)), agents: agentsFor(tiers), words: leadWords(tiers) };
+}
+
+// "Use these names for every session" (providers/sessionmap.mjs): Claude Code renames a helper's model as it sends it,
+// so the line names the model each part is really sent as. The helpers keep the list's names (the rename is the tool's).
+function sentAs(tiers, p) {
+  const map = sessionMap(p);
+  if (!map.overrides && !map.haiku) return tiers;
+  const sent = (id) => (!id ? id : isSmall(id) ? map.haiku || id : (map.overrides && map.overrides[id]) || id);
+  return { ...tiers, ...Object.fromEntries(TIERS.map((t) => [t, sent(tiers[t])])) };
 }
 
 // A bare family name: Claude Code turns it into an id of its own, which the router would not know as a helper's.
@@ -65,9 +78,12 @@ function helpersPlan(lead, helpers, now) {
   const view = knownModelsFor(hp, now ? { now } : {});
   const real = REAL.has(view.source);
   const list = real ? view.models.filter((m) => !BARE.test(m.id)) : [];
-  const picked = pickTiers({ models: list }, hp);
+  // A helper's request goes through the route unmapped (router.mjs noMap): the provider's rename rule (MODELS) does not
+  // decide what the helpers are offered, its own list does.
+  const picked = pickTiers({ models: list }, { ...hp, models: '' });
   const named = Object.fromEntries(KINDS.kinds.filter((k) => helpers.models && typeof helpers.models[k.id] === 'string').map((k) => [k.tier, helpers.models[k.id]]));
   // The reason in words of its own: the lead still splits the work, on its own provider.
+  if (picked.missing && !Object.keys(named).length && view.source === 'unknown' && !view.why) return { can: false, next: true, label: labelOf(hp) };
   if (picked.missing && !Object.keys(named).length) return { can: false, why: real ? `${labelOf(hp)}'s list names no Haiku, Sonnet or Opus model.` : view.why ? view.why.replace(/\.?$/, '.') : `${labelOf(hp)}'s models have not been asked for yet.` };
   // The provider's own picks (with their falls), then a model the person named for a kind in that kind's place only.
   // With no pick at all, a kind not named runs on the nearest kind that is.

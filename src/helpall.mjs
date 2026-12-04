@@ -29,6 +29,7 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
 
   hoprig add [name]           add a profile (a provider: another Claude account, an API key, a proxy)
   hoprig profiles [--json]    list profiles
+  hoprig profiles usage       each provider's usage and limits (the same as hoprig auto status)
   hoprig profiles map <name> [on|off] [--yes]
                               a provider's model map (MODELS) for every session and chat on it:
                                  what it would rename, and whether it is on (off at first)
@@ -76,8 +77,11 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
   hoprig claude status        Claude Code's version (also: claude update, claude install <version>)
   hoprig tools                the coding tools: Claude Code, OpenCode (tools install <tool>,
                                  tools update <tool | all>, tools on | off <tool>)
-  hoprig update               update Hoprig itself
+  hoprig update               update Hoprig itself (update --check: only say what is new, for Hoprig
+                                 and the coding tools, as Check now of Settings)
 
+  hoprig open                 open the dashboard: in this browser, or a link for a phone; starts it when
+                                 it does not run (the same as the menu's d)
   hoprig link                 a one-time link and QR code that signs a phone or another browser in
   hoprig public on | off      open this dashboard from anywhere through Cloudflare, no server needed
                                  (public on --temporary | --custom; public status)

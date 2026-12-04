@@ -21,3 +21,16 @@ test('LBL-20: the chat page passes the provider menu to the timeline, and the ti
   const move = byClass(tl.el, 'btn').find((b) => texts(b).join('') === 'Move to another provider');
   assert.ok(move, texts(tl.el).join(' | '));
 });
+
+test('Z1-5: a timeout drawn before the chat\'s state (a fresh page: events come first) names the provider once the state is there', () => {
+  let v = null; // the page's state: none yet when the first events are drawn
+  const scroll = document.createElement('div');
+  Object.assign(scroll, { scrollHeight: 0, scrollTop: 0, clientHeight: 0 });
+  const tl = createTimeline({ scroll, A: '/x', cwd: () => '/p', canRewind: () => false, who: () => 'Claude', provider: () => (v ? { profile: v.profile } : null) });
+  tl.apply({ reset: true, events: [{ kind: 'user', text: 'hello', i: 0 }, { kind: 'turn-end', ok: false, error: 'Request timed out. No data arrived for more than 5 minutes.', i: 1 }], next: 2 });
+  v = { profile: { name: 'planb', label: 'Plan B' }, cwd: '/p' };
+  tl.folder('/p'); // the first state (web/chat/page.js state)
+  const said = texts(tl.el).join(' | ');
+  assert.match(said, /Plan B did not answer for 5 minutes, so Claude stopped waiting\./);
+  assert.doesNotMatch(said, /The provider did not answer/);
+});

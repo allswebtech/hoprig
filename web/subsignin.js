@@ -2,7 +2,7 @@
 // code, and every way the sign-in ends, said in the server's words (src/server/accounts.mjs SIGNIN_WORDS, sent as
 // each error). The dashboard holds a sign-in in memory only: the sheet never says it is open once it has ended.
 import { icon } from './icons.js';
-import { api, btn, copyText, fill, h, toast } from './lib.js';
+import { api, btn, copyText, fill, h, press, toast } from './lib.js';
 import { errorBox, steps } from './shell.js';
 
 export const OPEN_WORDS = 'The sign-in stays open for 10 minutes.';
@@ -79,7 +79,7 @@ export function linkStep({ r, path, panel, head = null, first, label, done, agai
     if (s.cancelled && r.id && s.cancelled.id === r.id && s.cancelled.error) return ended(s.cancelled.error);
     if (s.state === 'none' || s.state === 'error' || (s.id && r.id && s.id !== r.id)) ended(s.state === 'error' && s.error ? s.error : ENDED);
   };
-  add.addEventListener('click', async () => {
+  add.addEventListener('click', press(add, async () => {
     if (state !== 'waiting') return;
     if (!code.value.trim()) return code.focus();
     state = 'checking';
@@ -107,7 +107,7 @@ export function linkStep({ r, path, panel, head = null, first, label, done, agai
     state = 'done';
     clearInterval(timer);
     await done(res, (text) => fill(out, busy(text)));
-  });
+  }));
   // Where the browser can read the clipboard, a phone needs no long press to paste the code.
   const paste = navigator.clipboard && navigator.clipboard.readText
     ? btn('secondary small', { icon: 'copy', label: 'Paste', onclick: async () => { try { code.value = (await navigator.clipboard.readText()).trim(); } catch { code.focus(); } } }) : null;

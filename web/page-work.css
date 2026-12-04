@@ -205,6 +205,12 @@
 @media (pointer: coarse) {
   .wk-runline-actions .btn, .wk-review-bar .btn, .wk-run-actions .btn, .wk-more, .wk-show-more { min-height: 44px; }
   .wk-link { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  /* Mark done stays a 26 px circle and answers a 44 px finger (11 px around its 22 px inside the border); a title
+     and its plan answer around their line. */
+  .wk-check { position: relative; }
+  .wk-check::after { content: ''; position: absolute; inset: -11px; }
+  .wk-title, .wk-plan-link { padding-block: 13px; margin-block: -13px; }
+  .wk-day-item, .wk-pulse-ended > summary { min-height: 44px; }
 }
 
 /* ---------- Plans: the list, one plan, its timeline ---------- */

@@ -22,7 +22,7 @@ import { claudeSignIn } from './claudelogin.js';
 import { icon } from './icons.js';
 import { middleModel } from './modelpicker.js';
 import {
-  add, ago, api, at, btn, speedWords, confirmSheet, fill, h, insecure, isPaid, kindLabel, link, machine, openSheet, profileState, promptSheet,
+  add, ago, api, at, btn, speedWords, confirmSheet, fill, h, insecure, isPaid, kindLabel, link, machine, openSheet, press, profileState, promptSheet,
   servesClaude, clockAt, startOrder, subscriptionsNote, toast, toolsText, until,
 } from './lib.js';
 import { presetChips, presetSheet } from './addsheet.js';
@@ -357,6 +357,8 @@ function accountRow(a, place, autoOn, signIn, another, own = null, payPerUse = f
 // Advanced fold into the sheet of its row.
 export const GATEWAY_PARTS = ['gateways', 'trouteai'];
 export const LIMIT_PARTS = ['accounts', 'auto-how', 'at-limit'];
+/** "#/providers?show=add" (the welcome card's link for a key or another company): the Add provider sheet, open. */
+export const ADD_PART = 'add';
 
 /**
  * The gateway as one row among the providers: its name, one word of status, and which provider uses it. A stopped gateway
@@ -452,7 +454,8 @@ function viewAccounts({ frame, sub, query }) {
           here && subs ? h('button.btn.small.secondary.prov-refresh', { type: 'button', title: 'Asks each subscription one small question; it uses a very small part of its limit', disabled: reading, 'aria-busy': reading ? 'true' : null, onclick: readNow },
             reading ? h('span.spinner.small', { 'aria-hidden': 'true' }) : icon('refresh', { size: 15 }), h('span', reading ? 'Reading…' : 'Refresh')) : null) : null) : null,
       groups.map((g) => [groupHead(g.title, g.rows.length), h('div.rows', g.rows.map(rowOf))]),
-      here ? [groupHead('Gateway'), h('div.rows', listRow({ href: link('#/providers/trouteai'), icon: 'swap', title: 'TRouteAI', sub: gatewayWords(host, data.accounts) }))] : null);
+      // Before a first provider the gateway's row waits: Add provider offers it as Other providers.
+      here && data.accounts.length ? [groupHead('Gateway'), h('div.rows.acct-gwrow', listRow({ href: link('#/providers/trouteai'), icon: 'swap', title: 'TRouteAI', sub: gatewayWords(host, data.accounts) }))] : null);
   }
 
   let shownOnce = false;
@@ -480,7 +483,7 @@ function viewAccounts({ frame, sub, query }) {
             here ? btn('primary', { icon: 'plus', label: 'Add provider', onclick: () => addWizard(data, refresh) }) : null)),
         h('div.prov-side',
           limit,
-          here ? gatewaysPanel({ useLocal: (g) => addWizard(data, refresh, { start: g.id }), changed: () => refresh(), ownRow: 'trouteai' }) : null,
+          here ? gatewaysPanel({ useLocal: (g) => addWizard(data, refresh, { start: g.id }), changed: () => refresh(), ownRow: 'trouteai', ownShown: data.accounts.length > 0 }) : null,
           here ? null : h('p.hint', `Providers of ${openLabel()} are added on that computer's own page: a key or a sign-in never travels through this one.`),
           // The one switch of the hub's providers: only where another computer of his own is linked, inside a closed fold.
           here && data.hubShare ? fold('hubshare', 'More', toggle('My other computers may use this computer\'s providers', data.hubShare.on === true, async (v) => {
@@ -490,6 +493,7 @@ function viewAccounts({ frame, sub, query }) {
     const part = shownOnce ? null : partOf(query);
     shownOnce = true;
     if (LIMIT_PARTS.includes(part)) showPart('at-limit', { alive: () => alive });
+    if (here && part === ADD_PART) addWizard(data, refresh);
     if (!timer) timer = setInterval(() => { if (alive && document.visibilityState !== 'hidden') paint(); }, REDRAW_MS);
   }
   load();
@@ -812,7 +816,7 @@ async function modelSheet(a, done) {
       const pick = modelPicker(probe, a.model, a.smallModel, { withSmall: a.kind === 'api' });
       const out = h('div');
       const save = h('button.btn.primary', { type: 'button' }, 'Test and save');
-      save.addEventListener('click', async () => {
+      save.addEventListener('click', press(save, async () => {
         save.disabled = true;
         fill(out, busy('Testing…'));
         try {
@@ -831,7 +835,7 @@ async function modelSheet(a, done) {
           fill(out, errorBox(e));
           save.disabled = false;
         }
-      });
+      }));
       fill(panel, pick.node, out, h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Cancel'), save));
     })();
     return panel;
@@ -933,7 +937,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
           go.disabled = false;
         }
       };
-      go.addEventListener('click', start);
+      go.addEventListener('click', press(go, start));
       fill(panel, back(),
         h('p.sheet-text', 'You sign in with the account you want to add; the computer keeps a long-lived key for it. The key never comes to this page.'),
         h('details.adv', h('summary', 'Name it (optional)'),
@@ -970,7 +974,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       const label = h('input.field', { value: d.label, maxlength: 60 });
       const out = h('div');
       const add = h('button.btn.primary', { type: 'button' }, 'Add provider');
-      add.addEventListener('click', async () => {
+      add.addEventListener('click', press(add, async () => {
         add.disabled = true;
         try {
           const r = await api(A('/codex-signin'), { name: name.value, label: label.value });
@@ -981,7 +985,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
           fill(out, errorBox(e));
           add.disabled = false;
         }
-      });
+      }));
       fill(panel, back(),
         h('p.sheet-text', 'Codex keeps its own sign-in to a ChatGPT account on this computer. This provider lets Codex sessions use it; it works with Codex only.'),
         steps([h('p', 'Add the provider here.')], [h('p', 'On its page, press Sign in: a terminal opens with Codex\'s own sign-in, a link and a code for your browser. Until then it is "Not signed in".')]),
@@ -1010,7 +1014,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       const label = h('input.field', { value: d.label, maxlength: 60 });
       const find = h('button.btn.primary.block', { type: 'button' }, h('span', 'Check the key'));
       const out = h('div');
-      find.addEventListener('click', async () => {
+      find.addEventListener('click', press(find, async () => {
         find.disabled = true;
         fill(out, busy('Checking the key…'));
         try {
@@ -1032,7 +1036,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
           fill(out, errorBox(e));
           find.disabled = false;
         }
-      });
+      }));
       const addrRow = field('Address of the API', baseUrl, gw ? `${gw.title} on this computer. Change it only if you moved ${gw.title}.` : merged ? 'Leave it for a key from console.anthropic.com or platform.openai.com; change it for any other address that speaks their API.' : via === 'openai' ? 'Leave it for a key from platform.openai.com; change it for a service that speaks OpenAI\'s API.' : 'Leave it for a key from console.anthropic.com; change it for a gateway.');
       const warnRow = insecure() ? h('div.banner.warn', icon('lock', { size: 18 }), h('span', 'This page is not encrypted: the key would travel over the network in plain text. Use it only on a network you trust, or ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); terminalWay(); } }, 'use the terminal instead'), '.')) : null;
       const keyRow = field('API key', key, 'Sent to the computer once, checked, and kept only in its provider file there.');
@@ -1054,7 +1058,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
         finish(`${label.value || 'Provider'} added`);
         return r;
       };
-      save.addEventListener('click', async () => {
+      save.addEventListener('click', press(save, async () => {
         const model = pick.model();
         if (!model) return toast('Pick or type a model first', { kind: 'error' });
         save.disabled = true;
@@ -1067,12 +1071,12 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
           fill(result, errorBox(e));
         }
         save.disabled = false;
-      });
+      }));
       find.classList.add('hidden');
       fill(out,
         // An address that does not answer now: said plainly; the model is typed, and Save anyway follows the test.
         probe.unreachable ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', probe.unreachable))
-          : h('div.banner.ok-box', icon('check', { size: 18 }), h('span', `The key works${probe.auth && via !== 'openai' ? ` (sent as ${probe.auth})` : ''}.`)),
+          : h('div.banner.ok-box', icon('check', { size: 18 }), h('span', 'The key works.')),
         h('details.adv', h('summary', 'Names'), field('Short name', name, 'Used on the command line.'), field('Name to show', label)),
         pick.node, result,
         h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Cancel'), save));

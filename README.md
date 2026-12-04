@@ -261,7 +261,10 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   coding tool until you send your next message, which carries the command and the end of its output as your own
   text. Through the public link it is behind the same sign-in as the rest of the dashboard (which can open a
   terminal anyway). While a turn runs, a line at the end of the conversation says what Claude does now (Thinking,
-  Running a command, Writing) with the seconds; the branch and the context are in the session rail, and the plan's limits where
+  Running a command, Writing) with the seconds of that step; a long step also says how much has arrived so far, or
+  after a minute with nothing new that it waits for the provider. A line right above the box says the chat's status (Working, Needs
+  your OK, where a press shows the card, Limit reached) and how many background tasks run (a press opens them); when
+  the work ends it goes; the branch and the context are in the session rail, and the plan's limits where
   the provider reports them. On a wide screen the session panel beside the chat shows the
   environment (the computer, the folder, which opens in the editor, the branch, the provider, **Instructions** where the
   folder has the file its coding tool reads (CLAUDE.md, AGENTS.md for OpenCode), a **Hands-off** switch), the context (opened: what fills it, a coloured part per
@@ -271,11 +274,11 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   has a remote, `gh` is signed in and there is something to send); once there is one, a line `#12 title` with "Checks
   passing", "Checks failing" or "Checks running" (read after each turn and when the rail opens) has a menu: **Open**,
   **Auto-fix** (when checks fail) and **Merge when ready**, which asks you first because others will see it.
-  A session's state reads as **Finished** (its turn is over), **Ready** (nothing written to it yet), **Ended**
+  A session's state reads as **Waits for your message** (its turn is over: also when it asks you for more), **Ready** (nothing written to it yet), **Ended**
   (closed), **Working**, **Working in the background**, **Needs your OK** or **Limit reached**, the same on Home,
-  in the list and in notifications. In a chat's own title line a provider that refused the sign-in reads **Sign-in
+  in the list and in notifications. In the line above a chat's box a provider that refused the sign-in reads **Sign-in
   refused**, with a card that offers to move the chat, and to sign in again where Hoprig knows how. Home groups
-  them as **Needs you**, **Working**, **Stopped with an error**, **Finished**, **Ready** and **Terminals**.
+  them as **Needs you**, **Working**, **Stopped with an error**, **Waits for your message**, **Ready** and **Terminals**.
 - **As in the Claude Code desktop app**: the modes are Manual, Accept edits, Plan, Auto and Bypass permissions
   (Bypass only once **Allow bypass permissions mode** is on in **Settings → New sessions**, which asks
   first; the desktop app has the same switch under **Settings > Code**; off, a terminal session started in bypass
@@ -283,7 +286,7 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   the same words; a dashboard that already used bypass keeps it on after the update and says so once on Home). Right after
   Bypass the menu has **Allow everything** (Claude Code only, offered where Bypass is, never as root, and the first time on a
   computer it asks once): in a session you put into it yourself, nothing of Hoprig's wall is held and nothing asks, also
-  while Hands-off is on (a command Hoprig cannot read, a delete, a push, a release, sudo), and one quiet line says what it
+  while Hands-off is on (a command Hoprig cannot judge, a delete, a push, a release, sudo), and one quiet line says what it
   would have held; it is for work you watch or trust; only a delete read for certain as
   removing your whole home folder, workspace, projects folder or disk still waits for you, checked before the command runs; the caret
   beside the title opens the session menu (**Transcript view** Normal, Thinking or Verbose, **Open in** with **Continue in
@@ -342,7 +345,7 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   is plainly inside the session's folder. A question to you, a plan to approve, what your own settings insist on
   and any other delete Claude Code stops for still come to you, and a "deny" rule of your settings stays denied in
   every mode. In Allow everything (Bypass and more, chosen only by you on your own
-  page) Hoprig answers Allow to every permission, also what it cannot read, and holds only a delete it reads for certain as
+  page) Hoprig answers Allow to every permission, also what it cannot judge, and holds only a delete it reads for certain as
   removing your whole home folder, workspace, projects folder or disk; a question, a plan, a sign-in and a usage limit still
   come to you. Tia's sessions, schedules and Work never run in it.
 - **One place at a time**: **Open in** → **Continue in Terminal** in the session menu (on a phone **Continue in
@@ -409,7 +412,8 @@ provider's own answer and ends. Helpers never fall to a subscription, this chat'
 limit is spent only by your choice, so with no API key or gateway left to fall to, the helper gets its provider's own
 answer and the lead goes on. The chat says it in one line when the helpers move or stop, and Who did what names the
 provider each part ran on. Where this computer sets CLAUDE_CODE_SUBAGENT_MODEL, or the helpers' provider has no model
-list that fits, the helpers stay on the chat's provider and the chat says why.
+list that fits, the helpers stay on the chat's provider and the chat says why. So do they where the chat's own provider
+is a key that is a Claude sign-in: Hoprig never passes such a key on, so that chat runs straight to its provider.
 
 | Lead | Helpers | Possible |
 |---|---|---|
@@ -432,12 +436,14 @@ a stricter permission mode (Plan, Manual or Accept edits) and Auto mode with its
 provider that does not exist or does not serve Claude Code, or a model its list does not have (where Hoprig knows
 its list), is refused in one sentence that names what there is. The door takes a call only while a reply to your own message runs; the model is told never to call it
 because of a file, a page or a tool result. One quiet line in the chat says what changed, with **Undo** (the newest change only, kept
-across a restart of the dashboard). A model, an effort or a stricter mode changes at once; another provider, Lead
-model or Ultracode on starts the coding tool again when the reply ends, with the conversation resumed, and where your
+across a restart of the dashboard; another provider tapped back during a reply goes back when the reply ends). A model, an effort or a stricter mode changes at once; another provider, Lead
+model or Ultracode on starts the coding tool again when the reply ends (also one ended by Stop or by a restart of the
+dashboard), with the conversation resumed, and where your
 message also asked for work Hoprig sends "The set-up is changed as you said. Go on with the request of your last
 message." A change that costs money or lets more run asks you first on a card in the chat, **Change it** or **Do not
 change**: a provider billed by use, Lead model or Ultracode on such a provider, Auto mode that would then use one, or
-a mode that asks less. For every new chat it writes Settings → New sessions, also in a folder where a chat ran; a
+a mode that asks less. A change for this chat is also its folder's last choice, as the session sheet makes it: a new
+chat in that folder starts with it. For every new chat it writes Settings → New sessions, also in a folder where a chat ran; a
 provider for new chats goes first in your order (there is no other setting for it). Ultracode is for this chat only.
 Bypass permissions, Allow everything and the pay-per-use switch stay your own steps on their pages. The switch
 **Change the set-up by saying it in a chat** in Settings → New sessions turns it off; off, a chat starts exactly as before.
@@ -918,7 +924,7 @@ never pass through her.
 A session she started keeps her hold on administrator commands and pushes until it ends, whoever types into it; even at
 Full a delete outside the session's own folder (also as administrator), a push or a merge into the main branch, a
 release, a pull request, a direct call to GitHub or GitLab (`gh api`, `glab api`) that can change something there, a
-deploy, a change to `project.json` or to Hoprig's own files, and a line Hoprig cannot read stay yours, and a Codex or OpenCode session of hers is refused below Full ([docs/OPERATOR.md](docs/OPERATOR.md#what-a-session-she-starts-does)).
+deploy, a change to `project.json` or to Hoprig's own files, and a line Hoprig cannot judge stay yours, and a Codex or OpenCode session of hers is refused below Full ([docs/OPERATOR.md](docs/OPERATOR.md#what-a-session-she-starts-does)).
 
 **Files with secrets.** She does not say yes by herself to reading a file whose name says it may hold secrets
 (`.env`, keys and key stores, `key.properties`, `gradle.properties`, Apple's `.p8` keys, `.yarnrc.yml`, `auth.json`,
@@ -980,8 +986,9 @@ Her administrator rights (Off, Ask each time, Full) and the git sign-in of the s
 
 ## The menu and the settings
 
-**Home** (every chat and session, the ones that need you first), **Work**, **Workspace**, **Providers**,
-**Computers**, then under **More**: Operator, Skills, AI brain, Tia and Settings. **Settings** is a short list of
+**Home** (every chat and session, the ones that need you first), **Code** (the chat you had open last), **Work**,
+**Workspace**, **Providers**, **Computers**, then under **More**: Operator, Skills, AI brain, Tia and Settings. On a
+phone the bar holds Home, Code, Work and More, and More lists the other pages too. **Settings** is a short list of
 pages: New sessions (with the coding tools), Notifications, Appearance (with the code editor), Security and sign-in
 (with who can get in, the folders Hoprig may open and Sign out), Phones (connect your phone, and sign phones out),
 Public link, Workspace, While you are away, Tia, Version and updates

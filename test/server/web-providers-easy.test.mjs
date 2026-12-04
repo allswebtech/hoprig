@@ -42,7 +42,7 @@ test('the first screen: the answer (summary, groups, gateway) first, then the li
   assert.ok(order.every((n) => n >= 0) && order[0] < order[1] && order[1] < order[2], 'the answer, then the limit rule, then the gateways');
   const p = page();
   assert.match(p, /groups\.map\(\(g\) => \[groupHead\(g\.title, g\.rows\.length\)/, 'one heading with its count over each group of rows');
-  assert.match(p, /here \? \[groupHead\('Gateway'\), h\('div\.rows', listRow\(\{ href: link\('#\/providers\/trouteai'\), icon: 'swap', title: 'TRouteAI'/, 'the gateway row is its own group under the accounts');
+  assert.match(p, /here && data\.accounts\.length \? \[groupHead\('Gateway'\), h\('div\.rows\.acct-gwrow', listRow\(\{ href: link\('#\/providers\/trouteai'\), icon: 'swap', title: 'TRouteAI'/, 'the gateway row is its own group under the accounts, its whole line on a phone, after a first provider');
   assert.doesNotMatch(p, /intro:/, 'no intro sentence under the title');
   assert.doesNotMatch(l, /trouteaiPanel|fixedPanel/, 'no gateway card on the page');
   assert.match(p, /h\('div\.prov-grid'/, 'two columns from 900 px: the answer, and the limit rule with the gateways');
@@ -70,6 +70,20 @@ test('every old address lands: the gateway cards on the gateway page, the limit 
   assert.match(page(), /if \(sub === 'trouteai'\) return viewTrouteai\(/);
   assert.match(page(), /if \(LIMIT_PARTS\.includes\(part\)\) showPart\('at-limit'/);
   assert.match(read('errorways.js'), /'gateway-no-provider': \{ label: 'Providers', href: '#\/providers' \}/, 'the gateway errors lead to the Providers page: the fold of other computers\' gateways is gone');
+});
+
+test('W1-9: the key form says the key works without the header it went in; no TRouteAI row before a first provider', () => {
+  assert.doesNotMatch(read('accounts.js'), /sent as \$\{probe\.auth\}/, 'no "(sent as x-api-key)"');
+  assert.match(page(), /here && data\.accounts\.length \? \[groupHead\('Gateway'\)/, 'the gateway row waits for a first provider');
+  assert.match(list(), /here \? gatewaysPanel\(\{ useLocal:/, 'the gateways on your computers stay: they hold Add a shared gateway');
+  assert.match(list(), /ownRow: 'trouteai', ownShown: data\.accounts\.length > 0/, 'its line about the row under Gateway is not said while that row waits');
+  assert.match(read('gateways.js'), /own && !ownShown \? null/);
+  assert.match(read('trouteaipage.js'), /addSharedRow\(load\)/, 'Add provider → TRouteAI still offers a shared gateway');
+});
+
+test('W1-2: Providers opened at ?show=add opens the Add provider sheet once, on this computer only', () => {
+  assert.equal(A.ADD_PART, 'add');
+  assert.match(page(), /if \(here && part === ADD_PART\) addWizard\(data, refresh\)/);
 });
 
 test('a provider row keeps its Works with line where it is news, and a slow or refusing speed line', () => {

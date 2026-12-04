@@ -25,7 +25,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // ======================= the pages of Settings =======================
 
 // ---------- Notifications ----------
-const EVENT_LABELS = { waiting: 'Finished', attention: 'Needs your OK', limit: 'Limit reached', ended: 'Ended', switched: 'Moved to another provider', automation: 'An automation needs you' };
+const EVENT_LABELS = { waiting: 'Waits for your message', attention: 'Needs your OK', limit: 'Limit reached', ended: 'Ended', switched: 'Moved to another provider', automation: 'An automation needs you' };
 
 function notifyPage({ settings: s }) {
   const n = s.server.notify || {};

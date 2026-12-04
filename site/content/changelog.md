@@ -7,6 +7,57 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.12 (5 December 2026)
+
+This version puts a chat's status in one line right above the box, adds Code to the menu with a phone bar of four, and has every button that starts work show it at once. The gateway's page says which version runs, the dashboard loads faster, and the first hour, the phone and the coding chat get their mends.
+
+### The main changes
+
+- **A chat's status is one line right above the box**, in the words the title said (Working, Needs your answer, Limit reached), and it goes when the work ends: its dot breathes while it works, it counts the background tasks (a press opens them), a press on Needs your answer shows the card; the title says only the folder and the provider. What Claude does now (Thinking, Running with the seconds) stays at the end of the conversation.
+- **A long step in a chat is seen to move.** The line at the end of the conversation counts that step's own seconds, after 20 seconds it says how much has arrived so far (for example 12k characters), and after a minute with nothing new it says it waits for the provider.
+- **Code in the menu opens your coding chat.** It opens the chat you had open last on this device, else the newest one. On a phone the bar is Home, Code, Work and More, and More lists the rest.
+- **Every button that starts work shows it at once**: it is busy and cannot be pressed twice, says when it still works, and ends with what happened right beside it.
+- **The gateway's page and Health say which TRouteAI runs and which one this Hoprig sets up**; Update shows its steps under the button and ends in one sentence.
+- **The dashboard loads faster.** Its files and answers are compressed, and a browser that was there before fetches only what changed: Home at 393 px was 3.8 MB at every open, and is now 1.3 MB the first time and about 0.2 MB after. An open page asks only for what changed, so a tab left open moves about a quarter of the bytes it did, and Projects opens with half the calls.
+
+### The first hour
+
+- **The welcome card names the provider that did its first step, and leads a person with a key or another AI company to Add provider.** After only an API key it reads **Provider ready: Claude API**, not **Signed in to Claude**. **Have a key, or another AI company? Add provider** opens Providers with the **Add provider** sheet open.
+- **Check the key says The key works**, without the name of the header the key went in. Before a first provider, Providers shows no TRouteAI row: **Add provider** offers it under other providers.
+- **The folded Get started card calls the steps left more steps**, so its number is not read as the steps already done.
+- **New session tells a new chat from Continue.** A project's row with **Continue** beside it says **New chat** (**New session** for a terminal).
+- **Several providers at or near a limit take one short line each on Home**, with the way on said once under them, so on a phone the first question that waits is on the first screen.
+- **A chat whose turn is over reads Waits for your message**, also when the coding tool asks you for more: on Home and its group, in the chat's list, in notifications and on Tia's cards. The fold reads **Waiting more than 6 hours**.
+
+### Chats
+
+- **The line about skills that fit the project stands at the foot of the first answer**, not between your first message and the answer. The first chat in an empty project has no such line: a skill offered only because it comes with Hoprig is not said in a chat, and **Skills → Suggested** keeps it.
+- **An OK card for a command Hoprig cannot judge says why.** It names the cause, for example "It runs another command inside $(…) or backticks, which Hoprig does not check, so it is left to you.", where it said that Hoprig could not read a command it shows whole. In a chat the card has one title, its question.
+- **A waiting question is read out by its own words.** A screen reader hears the question Claude asks, not the name of its tool.
+- **The `/` menu shows no raw option syntax** beside a command's name, and on a phone each command's description has two lines before it is cut.
+
+### On a phone
+
+- **On a phone or tablet the buttons, chips and folds are as big as a finger**: 44 px, and the small buttons of a page's head answer a finger around them. On Work the circle that marks a task done and a task's title answer the same way.
+- **The phone's settings chip says Auto model** when no model is chosen, so it is never read as the mode Auto.
+- **Fork is in sight in the phone's session menu**, under Now right after **Rewind…**, no longer folded under More.
+- **Earlier conversations on Workspace show their whole title on a phone**, with Continue under it, as on a project's page.
+- **The gateway's row on Providers shows its whole line on a phone**, so it still says what the gateway is for.
+- **An app added to a phone's home screen is called Hoprig** and speaks of your coding sessions, not of one coding tool.
+
+### In a terminal
+
+- **`hoprig open` opens the dashboard from a terminal**, as `d` of the main menu does: in this computer's browser when one is here, else a link and QR code for your phone; when the dashboard does not run, it starts it. It says which command it ran.
+- **`hoprig profiles usage` prints each provider's usage and limits** under the providers, where you look for them: the same lines as `hoprig auto status`. **Usage and limits** in the main menu runs it.
+- **`hoprig update --check` only looks**: it says what is new for Hoprig and the coding tools, as **Check now** in **Settings → Version and updates** does, and installs nothing.
+
+### Also mended
+
+- **One full disk is one Operator card.** A disk that holds the temporary folder says so on its own card, and its button **Open Disks** opens the Task manager on **Disks**, not the list of processes.
+- **The Operator page folds Tia's rules while she acts on nothing by herself**: the sentence, the switch and one closed fold, **Her rules, for when she acts by herself**.
+- **The Task manager names a Node program by its program**, not by its thread **MainThread**.
+- **The number on the Ask Tia button reads well in dark colours**: it has the colour of the menu's own number.
+
 ## 0.4.11 (4 December 2026)
 
 This version lets a chat's helpers run on another provider than its lead, has the lead and its helpers use a fitting skill first, opens a main menu when you type `hoprig` alone, and gives the chat page a quiet side panel. It also mends what you meet on almost every page: each page now says what is true, in plain words, and keeps you where you were.

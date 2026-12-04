@@ -1,7 +1,8 @@
 // The computer itself: load above 1.5 per CPU, available memory under 10 %, a disk or the temporary folder at
 // 85 % or more.
 //
-// Reads board.machine: { cpus, load1, memTotal, memAvailable, disks: [{ mount, usedPct }], tmp: { usedPct } }.
+// Reads board.machine: { cpus, load1, memTotal, memAvailable, disks: [{ mount, usedPct }], tmp: { usedPct, mount } }
+// (tmp.mount: the disk of the list it lies on, when known).
 
 import { act, makeItem } from '../item.mjs';
 import { num } from './util.mjs';
@@ -19,6 +20,18 @@ const gb = (b) => `${(b / GiB).toFixed(1)} GB`;
 // How the Start-elsewhere hold ends (operator/where-hold.mjs), said on the item while it stands.
 const CALM_END = 'It ends once this computer has been calm for 10 minutes (2 hours at most)';
 
+/**
+ * The mount a folder lies on: the longest of `mounts` it is at or under, or null. A name that only starts the same
+ * ("/homework" and "/home") is not under it; a drive ("C:\\") holds what starts with it.
+ */
+export function mountOf(dir, mounts) {
+  const p = String(dir || '');
+  const under = (m) => (/[\\/]$/.test(m) ? p.toLowerCase().startsWith(m.toLowerCase()) : p === m || p.startsWith(`${m}/`) || p.startsWith(`${m}\\`));
+  return mounts.filter((m) => typeof m === 'string' && m && under(m)).sort((a, b) => b.length - a.length)[0] || null;
+}
+
+const TMP_FACT = 'tests and builds fail when it fills up';
+
 export function detectMachine(board, opts = {}) {
   const computers = detectComputer(board, opts);
   const m = board.machine;
@@ -29,6 +42,8 @@ export function detectMachine(board, opts = {}) {
     out.push(makeItem({ kind: 'machine', cls: 'machine', subject: 'Hoprig start', state: m.keeper.kind, facts: [m.keeper.text], acts: [m.keeper.kind === 'rollback' ? act('open', { href: '#/settings/updates', label: 'Open Updates' }) : act('open', { href: '#/computer/health', label: 'Open Health' })], why: m.keeper.kind === 'rollback' ? 'Update again when you are ready.' : 'See what was tried, then restart.' }));
   }
   const tasks = act('open', { href: '#/desktop/tasks', label: 'Open Tasks' });
+  // A full disk: the Task manager on its Disks part (where the room of each disk is), never the list of processes.
+  const disksAct = act('open', { href: '#/desktop/tasks?part=disks', label: 'Open Disks' });
   const cpus = num(m.cpus);
   const load = num(m.load1);
   if (cpus && load != null && load / cpus > LOAD_PER_CPU) {
@@ -44,15 +59,22 @@ export function detectMachine(board, opts = {}) {
     out.push(makeItem({ kind: 'machine', cls: 'machine', subject: 'memory', state: 'low', facts: [`${gb(avail)} of ${gb(total)} available (${Math.round((avail / total) * 100)} %)`], acts: [tasks], why: 'See which processes hold the memory.' }));
   }
   const own = num(m.ownTemp) > 0 ? m.ownTemp : 0;
-  const full = (place, pct) => {
+  // The temporary folder on a disk of the list: that disk's card says it, and no second card counts the same disk.
+  const tmpOn = typeof m.tmp?.mount === 'string' ? m.tmp.mount : null;
+  const full = (place, pct, tmpHere = false) => {
     const clean = own > 0 && pct >= CLEAN_PCT;
     return makeItem({
-      kind: 'machine', cls: 'machine', subject: place, state: ['full', clean], facts: [`${place} is ${Math.round(pct)} % full`, place === 'the temporary folder' ? 'tests and builds fail when it fills up' : null, clean ? `${bytesWords(own)} of it is Hoprig\'s own old files` : null],
-      acts: clean ? [act('clean'), tasks] : [tasks], recommended: clean ? 'clean' : undefined, why: clean ? 'Hoprig removes only its own old logs and temporary folders, never your files.' : 'Free some room before work fails for it.',
+      kind: 'machine', cls: 'machine', subject: place, state: ['full', clean], facts: [`${place} is ${Math.round(pct)} % full`, place === 'the temporary folder' ? TMP_FACT : tmpHere ? `the temporary folder is on it: ${TMP_FACT}` : null, clean ? `${bytesWords(own)} of it is Hoprig\'s own old files` : null],
+      acts: clean ? [act('clean'), disksAct] : [disksAct], recommended: clean ? 'clean' : undefined, why: clean ? 'Hoprig removes only its own old logs and temporary folders, never your files.' : 'Free some room before work fails for it.',
       ...(clean ? { target: { clean: true } } : {}),
     });
   };
-  for (const d of m.disks ?? []) if (num(d.usedPct) >= DISK_PCT) out.push(full(`disk ${d.mount}`, d.usedPct));
-  if (num(m.tmp?.usedPct) >= DISK_PCT) out.push(full('the temporary folder', m.tmp.usedPct));
+  const carded = new Set();
+  for (const d of m.disks ?? []) {
+    if (num(d.usedPct) < DISK_PCT) continue;
+    carded.add(d.mount);
+    out.push(full(`disk ${d.mount}`, d.usedPct, tmpOn != null && d.mount === tmpOn));
+  }
+  if (num(m.tmp?.usedPct) >= DISK_PCT && !(tmpOn != null && carded.has(tmpOn))) out.push(full('the temporary folder', m.tmp.usedPct));
   return out;
 }

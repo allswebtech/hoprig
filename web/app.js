@@ -1,10 +1,10 @@
 // The page's router. Pages draw themselves in the frame of shell.js; Home is home.js, New session a popup (newsession-popup.js),
 // a session session.js; every other page is registered by its feature (registry.js) and imported below.
-// Routes: #/  #/new  #/s/<session>  #/more  #/<page>  #/<page>/<sub>  #/<page>?<query> (the code editor's deep links)
+// Routes: #/  #/new  #/s/<session>  #/more  #/chat (Code)  #/<page>  #/<page>/<sub>  #/<page>?<query> (the code editor's deep links)
 //         #/m/<computer>/...   the same pages for another computer (Home is always every computer at once)
 // Addresses from before the pages were split keep working: ALIASES sends them to where the thing lives now.
 import { applyPageTheme, h, link, machine } from './lib.js';
-import { allPages, navPages } from './registry.js';
+import { allPages, morePages } from './registry.js';
 import { connectionBanner, endFrame, frame, listRow } from './shell.js';
 import { openSession } from './session.js';
 import { arrive } from './trail.js';
@@ -48,7 +48,7 @@ let stopView = () => {};
  * checks each one leads to a page.
  */
 export const PAGE_ADDRESSES = [
-  '#/', '#/new', '#/more',
+  '#/', '#/new', '#/more', '#/chat',
   '#/work', '#/work/today', '#/work/tasks', '#/work/plans', '#/work/schedules', '#/work/activity', '#/work/team', '#/work/golive',
   '#/workspace', '#/new-project', '#/get-project',
   '#/providers', '#/providers/trouteai',
@@ -115,14 +115,14 @@ export const renamed = (path) => {
   return null;
 };
 
-/** More (#/more): the second group of pages, as a list — the phone's fifth navigation item. */
+/** More (#/more): the main pages not in the phone's bar, then the second group, as a list: the phone's last item. */
 function viewMore() {
   store.viewing = null;
   frame({
     title: 'More',
     page: 'more',
-    intro: 'Everything else: skills, the AI brain, the assistant and the settings.',
-    body: [h('div.rows', navPages('more').map((p) => listRow({ href: p.perComputer ? link(`#/${p.id}`) : `#/${p.id}`, icon: p.icon, title: p.title, end: p.count ? h('span.badge', String(p.count)) : null })))],
+    intro: 'Everything else: your projects, providers, computers and their desktop, then the Operator, skills, the AI brain, the assistant and the settings.',
+    body: [h('div.rows', morePages().map((p) => listRow({ href: p.perComputer ? link(`#/${p.id}`) : `#/${p.id}`, icon: p.icon, title: p.title, sub: p.sub || null, end: p.count ? h('span.badge', String(p.count)) : null })))],
   });
 }
 

@@ -122,6 +122,17 @@ export const RESULT_MAX = 20_000;
 // What call() and confirm() add after a result is rendered (the hidden-characters note, the card line, a repeat's
 // sentence): kept free under RESULT_MAX, so the whole text she reads stays within it.
 const TAIL_ROOM = 800;
+
+/**
+ * Why an Undo failed, from the tool's error text: its first line without "Error: ", its "Next: …" and its full stop.
+ * Cut at the first ". Next: ", never by a pattern that backtracks over each one of them (code scan alert 111).
+ */
+export function undoWhy(text) {
+  const line = String(text).split('\n')[0].replace(/^Error: /, '');
+  const next = line.indexOf('. Next: ');
+  return (next < 0 ? line : line.slice(0, next)).replace(/\.$/, '');
+}
+
 const CUT = (n) => `\n…(${n} more characters cut: ask for less, a narrower filter or fewer lines)\n`;
 
 /**
@@ -909,7 +920,7 @@ export function createAssistantCore({
     v.hidden.used = true; // before the first await: a second tap, also from another tab, finds it used
     // Undo itself finds the computer of the act it takes back (worktool.mjs).
     const r = await call('manage_work', { action: 'undo' }, { conversation: v.conversation, actor: 'owner', undoOf: v.hidden.undo });
-    const why = r.isError ? r.text.split('\n')[0].replace(/^Error: /, '').replace(/\. Next: .*$/, '').replace(/\.$/, '') : '';
+    const why = r.isError ? undoWhy(r.text) : '';
     // Spent only when it is over: taken back, or the record was dropped because the task changed. A failure that passes
     // (she is off, the settings or the task list could not be read) leaves the card's Undo as it was, for another tap.
     const over = !r.isError || !(memo.get(`undo|${v.conversation}`) || []).includes(v.hidden.undo);

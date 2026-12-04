@@ -29,7 +29,8 @@ test('PROJECTS-45: a Do it session is listed under its project, not under Other 
   assert.deepEqual(otherSessions([acme, blog], all, runs), [away], 'only the folder outside every project is an other folder');
   assert.deepEqual(otherSessions([acme, blog], [doIt], doItOf(null)), [doIt], 'an older computer gives no project: as before');
   // Both pages read the runs and use the same rule.
-  assert.equal((src.match(/data\.work = await api\('\/api\/work'\)\.catch\(\(\) => null\)/g) || []).length, 2, 'the list and the project page read the runs');
+  assert.equal((src.match(/data\.work = await api\('\/api\/work'\)\.catch\(\(\) => null\)/g) || []).length, 1, 'the project page reads the runs');
+  assert.match(src, /api\('\/api\/work'\)\.catch\(\(\) => null\), \/\/ Do it runs[^\n]*\n\s*instepList\(\),\s*\n\s*\]\);\s*\n\s*data = Object\.assign\(projects, \{ computers, who, work, instep \}\);/, 'the list reads them too, beside its other parts');
   assert.match(src, /const others = otherSessions\(list, sessions, doIt\)/);
   assert.match(src, /const list = sessionsOf\(p, \(store\.data && store\.data\.sessions\) \|\| \[\], doItOf\(data && data\.work\)\)/);
 });

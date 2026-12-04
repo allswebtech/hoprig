@@ -23,7 +23,6 @@ export function hear(chat, ev) {
   switch (ev.kind) {
     case 'session':
       chat.info = { version: ev.version, tools: ev.tools, commands: ev.commands, skills: ev.skills, agents: ev.agents, mcp: ev.mcp };
-      sayFittingSkills(chat); // a skill that fits the project and is not installed: one quiet line, after this event
       chat.liveModel = ev.model;
       chat.liveMode = ev.mode;
       if (ev.mode === 'auto') chat.autoSeen = true;
@@ -74,6 +73,7 @@ export function hear(chat, ev) {
     case 'thinking-delta':
     case 'tool-start':
     case 'tool-progress':
+    case 'tool-input': // how much of a call's input is written so far (the step line counts it)
       if (chat.activity === 'requesting' && !ev.agent) {
         chat.activity = null; // the answer comes: what streams or runs says the rest
         chat.emit('state');
@@ -153,6 +153,7 @@ export function hear(chat, ev) {
       return;
     case 'turn-end':
       turnEnd(chat, ev);
+      sayFittingSkills(chat); // a skill that fits the project and is not installed: one quiet line, at the answer's foot
       return;
     case 'exit':
       exited(chat, ev);

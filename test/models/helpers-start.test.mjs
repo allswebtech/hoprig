@@ -135,3 +135,62 @@ test('M3: CLAUDE_CODE_SUBAGENT_MODEL, and a provider with no fitting list, keep 
   dark.exit();
   assert.equal(routes().length, 0, 'no route left behind');
 });
+
+test('z2-5: a lead whose key is a pasted Claude sign-in gets no route: it runs straight, the helpers stay, and one line says why', async () => {
+  const { leadRouteProblem } = await import('../../src/models/helpers.mjs');
+  writeProfile('pasted', { label: 'Pasted', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8264', ANTHROPIC_API_KEY: 'sk-' + 'ant-oat-test-pasted-0123' } });
+  await modelsFor('pasted', list(['claude-sonnet-4-5', 'claude-opus-4-6']));
+  const s = chatOf({ chat: { profile: 'pasted', helpers: { provider: 'kimi' } }, o: { resolveEnv: async () => ({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8264', ANTHROPIC_API_KEY: 'sk-' + 'ant-oat-test-pasted-0123' }) } });
+  assert.equal(await start(s.chat), true);
+  assert.equal(s.opened[0].env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:8264', 'straight to its provider, as before helpers ran elsewhere');
+  assert.deepEqual(s.notices, [leadRouteProblem('pasted')]);
+  assert.equal(s.notices[0], 'Helpers stay on this chat\'s provider: the key of Pasted is a Claude sign-in, and Hoprig never passes one on, so this chat runs straight to Pasted.');
+  assert.equal(leadRouteProblem('kimi'), '', 'a real key or a gateway leads through the router');
+  assert.equal(leadRouteProblem('max'), '', 'a subscription sends its own sign-in');
+  s.exit();
+  assert.equal(routes().length, 0, 'no route left behind');
+});
+
+test('z2-6: CLAUDE_CODE_SUBAGENT_MODEL set only in Claude Code settings files keeps the helpers on the chat provider, with the same line', async () => {
+  const own = path.join(process.env.CLAUDE_CONFIG_DIR, 'settings.json');
+  const local = path.join(box.workspace, '.claude', 'settings.local.json');
+  fs.mkdirSync(path.dirname(own), { recursive: true });
+  fs.writeFileSync(own, JSON.stringify({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'x-model' } }));
+  try {
+    const a = chatOf({ chat: { helpers: { provider: 'kimi' } } });
+    assert.equal(await start(a.chat), true);
+    assert.equal(a.opened[0].env.ANTHROPIC_BASE_URL, undefined, 'no route');
+    assert.deepEqual(a.notices, [SUBAGENT_MODEL_LINE]);
+    a.exit();
+    fs.rmSync(own);
+    // The folder own file (.claude/settings.local.json): the same.
+    fs.mkdirSync(path.dirname(local), { recursive: true });
+    fs.writeFileSync(local, JSON.stringify({ env: { CLAUDE_CODE_SUBAGENT_MODEL: 'x-model' } }));
+    const b = chatOf({ chat: { helpers: { provider: 'kimi' } } });
+    assert.equal(await start(b.chat), true);
+    assert.equal(b.opened[0].env.ANTHROPIC_BASE_URL, undefined, 'no route');
+    assert.deepEqual(b.notices, [SUBAGENT_MODEL_LINE]);
+    b.exit();
+  } finally {
+    fs.rmSync(own, { force: true });
+    fs.rmSync(path.dirname(local), { recursive: true, force: true });
+  }
+  // Nothing set anywhere: the route, as before.
+  const c = chatOf({ chat: { helpers: { provider: 'kimi' } } });
+  assert.equal(await start(c.chat), true);
+  assert.match(c.opened[0].env.ANTHROPIC_BASE_URL, /\/via\/[0-9a-f]{32}\/as\/max$/);
+  c.exit();
+  assert.equal(routes().length, 0);
+});
+
+test('Z1-1: before the start, helpers on a provider whose list was never asked say what the start will do, not that they stay', async () => {
+  writeProfile('fresh', { label: 'Fresh', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8265', ANTHROPIC_AUTH_TOKEN: 'sk-' + 'fresh-test-0123456789' } });
+  const before = leadPlan('max', { helpers: { provider: 'fresh' } });
+  assert.equal(before.helpersWhy, undefined, 'nothing says the helpers stay: the start asks the list first');
+  assert.equal(before.helpersNext, 'The lead stays on Max. Helpers run on Fresh: its models are asked for at the chat\'s next start.');
+  // The start asks the list (run.mjs), and the line after it names the helpers' models.
+  await modelsFor('fresh', list(['claude-sonnet-4-5', 'claude-opus-5-5']));
+  const after = leadPlan('max', { helpers: { provider: 'fresh' } });
+  assert.deepEqual([after.can, after.helpersNext, after.helpers && after.helpers.provider], [true, undefined, 'fresh']);
+  assert.equal(after.line.split('\n')[0], 'The lead stays on Max. Helpers run on Fresh:');
+});

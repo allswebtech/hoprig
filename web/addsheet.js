@@ -10,7 +10,7 @@
 // preset, addGatewayKey of src/gateway/); the toast's Undo takes all of it away again. Without such a gateway on
 // this computer, `ctx.openai(preset)` takes over (the gateway steps of Add provider).
 import { icon } from './icons.js';
-import { api, at, fill, h, machine, toast } from './lib.js';
+import { api, at, fill, h, machine, press, toast } from './lib.js';
 import { errorBox, radioCards } from './shell.js';
 
 const A = (p) => at(machine.current, `/api/accounts${p}`);
@@ -89,7 +89,7 @@ function gatewaySheet(preset, ctx) {
     add.disabled = !key.value.trim();
   };
   key.addEventListener('input', ready);
-  add.addEventListener('click', async () => {
+  add.addEventListener('click', press(add, async () => {
     add.disabled = true;
     try {
       const computer = (await api(at(machine.current, '/api/gatewayhost'))).computer;
@@ -114,7 +114,7 @@ function gatewaySheet(preset, ctx) {
       fill(out, errorBox(e));
       ready();
     }
-  });
+  }));
   fill(ctx.panel, ctx.back(),
     h('div.add-ready-title', icon('key', { size: 18 }), h('strong', preset.label)),
     presetLine(preset),
@@ -148,7 +148,7 @@ export function presetSheet(preset, ctx) {
     ctx.finish();
     toast(t.text, { action: t.action, ms: 8000 });
   };
-  add.addEventListener('click', async () => {
+  add.addEventListener('click', press(add, async () => {
     add.disabled = true;
     fill(out, busy(`Asking ${preset.label}…`));
     try {
@@ -163,7 +163,7 @@ export function presetSheet(preset, ctx) {
       fill(out, errorBox(e));
       ready();
     }
-  });
+  }));
 
   fill(ctx.panel, ctx.back(),
     h('div.add-ready-title', icon('key', { size: 18 }), h('strong', preset.label)),

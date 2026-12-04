@@ -383,7 +383,7 @@ export const MODE = {
   plan: { chip: 'Plan', sub: 'Explores, then proposes a plan without editing your code' },
   auto: { chip: 'Auto', sub: 'Runs without routine prompts; a background check reviews risky actions' },
   dontAsk: { chip: 'Don\'t ask', sub: 'Anything not already allowed is refused' },
-  bypassPermissions: { chip: 'Bypass permissions', sub: 'Runs without permission prompts; still stops before a risky delete or a command Hoprig cannot read', danger: true },
+  bypassPermissions: { chip: 'Bypass permissions', sub: 'Runs without permission prompts; still stops before a risky delete or a command Hoprig cannot judge', danger: true },
   // Hoprig's own mode beyond Bypass (src/bypassgate.mjs ALL): drawn stronger than Bypass (`strong`).
   allowEverything: { chip: 'Allow everything', sub: 'Nothing is held, also not what Hands-off holds, except a delete of your whole home, workspace or disk. It is for work you watch or trust.', danger: true, strong: true },
 };
@@ -624,8 +624,8 @@ export function chatState(v) {
   if (v.status === 'starting') return { key: 'starting', text: 'Starting' };
   if (v.lastError || v.endedInError || v.lastEnd === 'error') return { key: 'error', text: 'Stopped with an error' };
   const said = v.hasMessage !== false;
-  if (v.toolOff || v.lastEnd === 'stopped') return { key: 'stopped', text: said ? 'Finished' : 'Ready' };
-  return said ? { key: 'finished', text: 'Finished' } : { key: 'ready', text: 'Ready' };
+  if (v.toolOff || v.lastEnd === 'stopped') return { key: 'stopped', text: said ? 'Waits for your message' : 'Ready' };
+  return said ? { key: 'finished', text: 'Waits for your message' } : { key: 'ready', text: 'Ready' };
 }
 
 /**

@@ -11,7 +11,7 @@
 // option the tool marked, or null (markedOption). Only node: imports (the hook loads this, and Claude Code waits).
 import crypto from 'node:crypto';
 import { redact } from './assistant/secrets.mjs';
-import { WALL_REASON, WALL_TITLE } from './wall.mjs';
+import { UNREADABLE_REASON, WALL_REASON, WALL_TITLE } from './wall.mjs';
 
 // The tool's own mark: Claude Code 2.1.327 tells its model (AskUserQuestion's description): 'If you recommend a
 // specific option, make that the first option in the list and add "(Recommended)" at the end of the label'. Its data has
@@ -229,7 +229,10 @@ export function heldRecord(held, tool, at = Date.now()) {
   if (!held || typeof held !== 'object') return null;
   const one = (h) => {
     const part = redact(String((h && h.part) || ''));
-    return { why: h && Object.hasOwn(WALL_REASON, h.why) ? h.why : 'unreadable', part: part.slice(0, PART_KEPT), length: part.length, partOf: (h && h.partOf) === true };
+    const why = h && Object.hasOwn(WALL_REASON, h.why) ? h.why : 'unreadable';
+    // Why a line the wall cannot judge is held (wall.mjs UNREADABLE_REASON), kept only as one of the table's keys.
+    const how = why === 'unreadable' && h && typeof h.how === 'string' && Object.hasOwn(UNREADABLE_REASON, h.how) ? h.how : null;
+    return { why, ...(how ? { how } : {}), part: part.slice(0, PART_KEPT), length: part.length, partOf: (h && h.partOf) === true };
   };
   const acts = Array.isArray(held.acts) && held.acts.length ? held.acts : [held];
   const rec = { kind: String(acts[0].kind || 'unreadable').slice(0, 40), ...one(acts[0]), tool: String(tool || '').slice(0, 40), at };
@@ -247,7 +250,8 @@ function actView(x) {
   const why = typeof x.why === 'string' && Object.hasOwn(WALL_REASON, x.why) ? x.why : 'unreadable';
   const text = redact(typeof x.part === 'string' ? x.part : '');
   const whole = Number.isInteger(x.length) && x.length >= text.length ? x.length : text.length;
-  return { title: WALL_TITLE[why], what: text.slice(0, HELD_SHOWN), more: Math.max(0, whole - Math.min(text.length, HELD_SHOWN)), partOf: x.partOf === true, reason: WALL_REASON[why] };
+  const how = why === 'unreadable' && typeof x.how === 'string' && Object.hasOwn(UNREADABLE_REASON, x.how) ? x.how : null;
+  return { title: WALL_TITLE[why], what: text.slice(0, HELD_SHOWN), more: Math.max(0, whole - Math.min(text.length, HELD_SHOWN)), partOf: x.partOf === true, reason: how ? UNREADABLE_REASON[how] : WALL_REASON[why] };
 }
 
 /**

@@ -656,6 +656,15 @@ async function openWithRunning() {
   return { sheet: dialog(), done };
 }
 
+test('W1-10: a project row with Continue beside it says its own action, New chat; a row alone says nothing more', async () => {
+  const { sheet } = await openWithRunning();
+  const rowBtn = find(sheet, (x) => x.tag === 'button' && x.attrs['data-name'] === 'api');
+  assert.match(text(rowBtn), /New chat/, 'the row says it starts a new chat');
+  assert.match(text(find(sheet, (x) => x.attrs['data-open'] === 'api')), /Continue/, 'Continue stays beside it');
+  const alone = find(sheet, (x) => x.tag === 'button' && x.attrs['data-name'] === 'shop');
+  if (alone) assert.doesNotMatch(text(alone), /New chat/, 'where nothing runs the row is the only way: no word added');
+});
+
 test('a tap on a project where a session runs starts a new session; Continue beside it opens what runs and starts nothing', async () => {
   const { sheet, done } = await openWithRunning();
   const rowBtn = find(sheet, (x) => x.tag === 'button' && x.attrs['data-name'] === 'api');
@@ -818,7 +827,7 @@ test('CHATS-21: Continue (2) lists Sessions in <project>, each row with its stat
     const words = text(list);
     assert.ok(/Sessions in shop/.test(words), `the heading: ${words}`);
     assert.ok(!/Running here/.test(words), 'not Running here');
-    assert.ok(/Finished · 5 min ago · App · Claude Max/.test(words), `the first row: ${words}`);
+    assert.ok(/Waits for your message · 5 min ago · App · Claude Max/.test(words), `the first row: ${words}`);
     assert.ok(/Working · 1 min ago · App · Key/.test(words), `the second row: ${words}`);
   } finally {
     if (dialog() && dialog().open) dialog().close();

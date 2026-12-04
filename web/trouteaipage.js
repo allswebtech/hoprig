@@ -10,7 +10,7 @@ import { errorBox, fold, okBox, skeletonRows, toggle } from './shell.js';
 import { addSharedRow, sharing } from './gateways.js';
 import { busy } from './joinlink.js';
 import { accountRow, addSheet, combosPart, keysSheet, openGatewayPage, publicOffWords } from './trouteai.js';
-import { bootSheet, lingerLine, passwordSheet, removeIt, restartIt, showFirst, showLog, startIt, stopIt, updateIt } from './gatewayacts.js';
+import { bootSheet, jobPart, lingerLine, passwordSheet, removeIt, restartIt, showFirst, showLog, startIt, stopIt, updateIt, versionPart } from './gatewayacts.js';
 
 const ID = 'trouteai';
 const T = (p) => `~/api/gatewayhost/${ID}${p}`;
@@ -76,8 +76,8 @@ function publicFold(p, ctx) {
     fill(body, h('p.hint', sentence),
       kind === 'settings' ? h('a.btn.secondary', { href: link('#/settings/public-link') }, 'Open Settings, Public link') : null,
       kind === 'password' ? btn('secondary', { icon: 'key', label: 'Set a new password', onclick: () => passwordSheet(ctx) }) : null,
-      kind === 'start' ? btn('secondary', { icon: 'play', label: 'Start', onclick: () => startIt(ctx) }) : null,
-      kind === 'update' ? btn('secondary', { icon: 'download', label: 'Update', onclick: () => updateIt(ctx) }) : null);
+      kind === 'start' ? btn('secondary', { icon: 'play', label: 'Start', onclick: (e) => startIt(ctx, e.currentTarget) }) : null,
+      kind === 'update' ? btn('secondary', { icon: 'download', label: 'Update', onclick: (e) => updateIt(ctx, e.currentTarget) }) : null);
     return f;
   }
   fill(body, h('p.hint', PUBLIC_SENTENCE), sw);
@@ -96,14 +96,15 @@ function manageFold(ctx, gw) {
     lingerLine(ctx.host, ctx.out, ctx.reload),
     h('div.rows',
       boot ? manageRow('restore', 'Start at boot', g.service.made ? 'On' : 'Off', () => bootSheet(ctx)) : null,
-      g.running ? manageRow('refresh', 'Restart', null, () => restartIt(ctx)) : null,
-      manageRow('download', 'Update', gw && gw.version ? `Version ${gw.version}` : null, () => updateIt(ctx)),
+      g.running ? manageRow('refresh', 'Restart', null, (e) => restartIt(ctx, e.currentTarget)) : null,
+      // What Update brings: the version this Hoprig sets up (never the newest on npm), beside the one there now.
+      manageRow('download', 'Update', g.pin ? `${g.version ? `Version ${g.version} now · ` : ''}this Hoprig sets up ${g.pin}` : gw && gw.version ? `Version ${gw.version}` : null, (e) => updateIt(ctx, e.currentTarget)),
       manageRow('key', 'Password', null, () => passwordSheet(ctx)),
       manageRow('text', 'Log', null, () => showLog(ctx)),
       g.running ? manageRow('key', 'Keys Hoprig made', null, () => keysSheet(ctx)) : null,
       g.firstWaiting ? manageRow('key', 'Show what it printed first', null, () => showFirst(ctx)) : null,
-      g.running ? manageRow('stop', 'Stop', null, () => stopIt(ctx)) : null,
-      manageRow('trash', 'Remove TRouteAI', null, () => removeIt(ctx), '.tr-danger')));
+      g.running ? manageRow('stop', 'Stop', null, (e) => stopIt(ctx, e.currentTarget)) : null,
+      manageRow('trash', 'Remove TRouteAI', null, (e) => removeIt(ctx, e.currentTarget), '.tr-danger')));
 }
 
 /**
@@ -124,7 +125,7 @@ function statusLine(ctx, gw, others = []) {
   const first = broken ? broken.first : g.running ? ['Running', gw && gw.version ? `version ${gw.version}` : null, `on ${ctx.computer}`].filter(Boolean).join(' · ') : 'Not running';
   return h('div.tr-status', { role: 'status' },
     h('div.tr-state', h(`span.tr-dot.${g.running && !broken ? 'on' : 'off'}`, { 'aria-hidden': 'true' }), h('span.tr-state-text', first),
-      g.running ? null : btn('primary', { icon: 'play', label: 'Start', onclick: () => startIt(ctx) })),
+      g.running ? null : btn('primary', { icon: 'play', label: 'Start', onclick: (e) => startIt(ctx, e.currentTarget) })),
     used
       ? h('p.hint', 'Your sessions use it as ', h('a', { href: link(`#/providers/${encodeURIComponent(used.name)}`) }, used.label || used.name), g.running ? null : g.problem ? ', so they cannot answer until it runs.' : '. The first session on that provider starts it again.')
       : h('p.hint', 'Your sessions do not use it yet.', others.length ? ` ${otherWords(others)}` : ''));
@@ -272,12 +273,15 @@ export function trouteaiPage({ frame }) {
     let gws;
     let accts;
     let job;
+    let addonJob;
     try {
       host = await api('~/api/gatewayhost');
       gws = await api('~/api/gateways/all').catch(() => null);
       accts = await api('~/api/accounts').catch(() => null);
       // A set-up that runs or failed (started on another page, or before a reload): shown as it is, never hidden.
       job = await api(T('/setup/job?from=0')).catch(() => null);
+      // An Install, Update or Remove that runs (pressed before a reload, or in another browser), or ended a moment ago.
+      addonJob = await api(`/api/addons/${ID}/job?from=0`).catch(() => null);
     } catch (e) {
       return alive && fill(body, errorBox(e, load));
     }
@@ -290,14 +294,15 @@ export function trouteaiPage({ frame }) {
     const ctx = { g, host, computer: host.computer, port: g.port, out, reload: load, signedIn: host.signedIn || [], via: accts ? (accts.accounts || []).filter((a) => a.viaGateway && a.viaGateway.id === ID).map((a) => a.name) : null };
     if (job && job.running) return fill(body, h('div.tr-status', h('p.tr-state-text', 'TRouteAI is being set up on this computer.')), setupPart({ computer: host.computer, job, done: load, alive: () => alive }));
     const failedJob = job && job.result && !job.result.ok ? job : null;
+    const jobNow = jobPart(g, addonJob, load);
     if (!g.installed) {
-      return fill(body, h('div.tr-status', h('p.tr-state-text', 'TRouteAI is not set up on this computer.')),
+      return fill(body, h('div.tr-status', h('p.tr-state-text', 'TRouteAI is not set up on this computer.')), jobNow,
         setupPart({ computer: host.computer, job: failedJob, lead: SETUP_LEAD, done: load, alive: () => alive }),
         // Another computer's gateway is the other way to the same providers: said as that, not as a second set-up.
         h('p.hint.tr-or', 'Or use a gateway that another computer of yours shares:'), addSharedRow(load));
     }
     const others = ((accts && accts.accounts) || []).filter((a) => (a.viaGateway && a.viaGateway.id !== ID) || a.remote);
-    const parts = [statusLine(ctx, gw, others)];
+    const parts = [statusLine(ctx, gw, others), jobNow];
     // A set-up that failed after its install worked (the start, the ready wait, the token, the key) is shown in every state
     // here, with Set up again, until sessions use it or a new set-up runs.
     if (!(gw && gw.usedAs) && (failedJob || (g.running && !brokenFacts(g)))) parts.push(setupPart({ computer: host.computer, job: failedJob, label: 'Use it for my sessions', done: load, alive: () => alive }));
@@ -307,7 +312,7 @@ export function trouteaiPage({ frame }) {
       // It listens but does not work, or a part of its install is missing: the line why and the one press, before anything
       // that would ask it for its accounts (nothing is asked of a copy that is known to fail).
       const brokenBanner = h('div.banner.warn', icon('alert', { size: 18 }), h('span', broken.why),
-        btn('small secondary', { label: broken.button, onclick: () => (broken.button === 'Update' ? updateIt(ctx) : restartIt(ctx)) }));
+        btn('small secondary', { label: broken.button, onclick: (e) => (broken.button === 'Update' ? updateIt(ctx, e.currentTarget) : restartIt(ctx, e.currentTarget)) }));
       parts.push(brokenBanner);
       if (g.running) {
         parts.push(whyStopped(ctx, { start: false }), addSharedRow(load), manageFold(ctx, gw));
@@ -316,11 +321,11 @@ export function trouteaiPage({ frame }) {
     }
     if (problem) {
       parts.push(h('div.banner.warn', icon('alert', { size: 18 }), h('span', problem),
-        g.problem ? btn('small secondary', { label: 'Update', onclick: () => updateIt(ctx) }) : btn('small secondary', { label: 'Restart', onclick: () => restartIt(ctx) })));
-    } else if (g.newer && !broken) {
-      // Its own copy is older than the one Install puts there now: nothing changes by itself, Update is the owner's press.
-      parts.push(h('div.banner.warn', icon('alert', { size: 18 }), h('span', 'A newer TRouteAI is there.'), btn('small secondary', { label: 'Update', onclick: () => updateIt(ctx) })));
+        g.problem ? btn('small secondary', { label: 'Update', onclick: (e) => updateIt(ctx, e.currentTarget) }) : btn('small secondary', { label: 'Restart', onclick: (e) => restartIt(ctx, e.currentTarget) })));
     }
+    // Which version runs and which this Hoprig sets up, in one line (a newer one on npm comes with a newer Hoprig). Its
+    // Update is beside it only when no line above has one already; nothing changes by itself.
+    parts.push(versionPart(g, { quiet: Boolean(jobNow && jobNow.dataset.ended === 'ok'), update: broken || problem ? null : (el) => updateIt(ctx, el) }));
     if (!g.running) {
       parts.push(whyStopped(ctx), addSharedRow(load), manageFold(ctx, gw));
       return fill(body, ...parts);

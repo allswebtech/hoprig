@@ -77,7 +77,7 @@ async function menu(lines, codes = {}) {
 
 test('a look comes back to the menu below its output; a session ends it with its exit code; leaving is 0', async () => {
   let m = await menu(['h', 'p', '2', 'q']);
-  assert.deepEqual([m.code, m.ran], [0, ['doctor', 'auto status']]);
+  assert.deepEqual([m.code, m.ran], [0, ['doctor', 'profiles usage']]);
   assert.match(m.out, /The same from the command line:\n {2}hoprig doctor\n\(doctor ran\)\n\nHoprig · /, 'the line, the output, the menu again');
   m = await menu(['2c'], { beta: 7 });
   assert.deepEqual([m.code, m.ran], [7, ['beta']], 'no earlier session here: a new one');

@@ -344,12 +344,46 @@ function repoOf(p, s) {
   return r ? r.label : null;
 }
 
-// Earlier conversations per project folder, read once while the page is open (the page is drawn again often).
+// Earlier conversations per project folder, read once while the page is open (the page is drawn again often). The
+// cards drawn together ask in one call (GET /api/folders/sessions/all, at most 100 folders a call); a computer without
+// that route is asked per folder and coding tool, as before.
 const pastOf = new Map();
-async function pastIn(dir) {
+const ALL_MAX = 100;
+let batch = null; // { m, waits: Map folder → [resolve] }: the folders of the cards being drawn now
+export function pastIn(dir) {
   const key = `${machine.current || '~'}:${dir}`;
-  if (!pastOf.has(key)) pastOf.set(key, conversationsIn(dir).catch(() => []));
+  if (!pastOf.has(key)) pastOf.set(key, inBatch(dir));
   return pastOf.get(key);
+}
+function inBatch(dir) {
+  const m = machine.current;
+  if (!batch || batch.m !== m) {
+    const b = { m, waits: new Map() };
+    batch = b;
+    queueMicrotask(() => {
+      if (batch === b) batch = null;
+      askAll(b);
+    });
+  }
+  const waits = batch.waits;
+  return new Promise((resolve) => waits.set(dir, [...(waits.get(dir) || []), resolve]));
+}
+async function askAll(b) {
+  const dirs = [...b.waits.keys()];
+  const got = new Map();
+  try {
+    for (let i = 0; i < dirs.length; i += ALL_MAX) {
+      const r = await api(`/api/folders/sessions/all?${new URLSearchParams(dirs.slice(i, i + ALL_MAX).map((d) => ['path', d]))}`);
+      for (const f of r.folders || []) got.set(f.path, Array.isArray(f.sessions) ? f.sessions : []); // { error }: none, as before
+    }
+  } catch {
+    for (const d of dirs) {
+      const list = conversationsIn(d).catch(() => []);
+      for (const done of b.waits.get(d)) done(list);
+    }
+    return;
+  }
+  for (const d of dirs) for (const done of b.waits.get(d)) done(got.get(d) || []);
 }
 
 /**
@@ -515,12 +549,16 @@ function viewList(frame, query = new URLSearchParams()) {
   };
   async function load() {
     try {
-      data = await api('/api/pcsetup/projects');
-      // Which other computer has a project of the map (each computer's own file); an older computer has no answer.
-      data.computers = await api('/api/workspace/computers').catch(() => null);
-      data.who = await api('/api/workspace/whohas').catch(() => null);
-      data.work = await api('/api/work').catch(() => null); // Do it runs: their sessions go under their project
-      data.instep = await instepList();
+      // The parts side by side: the page waits for the slowest one, not for their sum.
+      const [projects, computers, who, work, instep] = await Promise.all([
+        api('/api/pcsetup/projects'),
+        // Which other computer has a project of the map (each computer's own file); an older computer has no answer.
+        api('/api/workspace/computers').catch(() => null),
+        api('/api/workspace/whohas').catch(() => null),
+        api('/api/work').catch(() => null), // Do it runs: their sessions go under their project
+        instepList(),
+      ]);
+      data = Object.assign(projects, { computers, who, work, instep });
     } catch (e) {
       if (alive) fill(body, errorBox(`Could not read the projects: ${e.message}`, () => { fill(body, skeleton(4)); load(); }));
       return;

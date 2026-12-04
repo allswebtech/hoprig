@@ -11,7 +11,7 @@ import { createChatRun, heldBefore, removeChatLeftovers, removeRun, updateRun } 
 import { hear, lostWork, processGone } from './hear.mjs';
 import { leadPlan, withOthers } from '../models/lead.mjs';
 import { modelsFor } from '../models/catalog.mjs';
-import { SUBAGENT_MODEL_LINE, dropRoute, fallNames, routeFor, viaAddress } from '../models/helpers.mjs';
+import { SUBAGENT_MODEL_LINE, dropRoute, fallNames, leadRouteProblem, routeFor, subagentModelSet, viaAddress } from '../models/helpers.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -106,12 +106,15 @@ async function open(chat, gen, hold) {
     // …and of every provider the route's fall may name, so one nobody asked yet is not left out of it.
     if (helpers) await Promise.all(fallNames(helpers.provider).map((n) => modelsFor(n).catch(() => null)));
     if (gen !== chat.gen || chat.closed) return null;
-    // CLAUDE_CODE_SUBAGENT_MODEL puts every helper on one model, whatever --agents says: no route then.
-    const oneModel = helpers && env && typeof env.CLAUDE_CODE_SUBAGENT_MODEL === 'string' && env.CLAUDE_CODE_SUBAGENT_MODEL !== '';
-    const plan = leadPlan(chat.profile, oneModel ? {} : { helpers });
+    // CLAUDE_CODE_SUBAGENT_MODEL (in the environment or a settings file of Claude Code's) puts every helper on one model,
+    // whatever --agents says: no route then. Nor for a lead whose key is a Claude sign-in: the router never passes it on.
+    const oneModel = !!helpers && subagentModelSet(env, chat.cwd);
+    const noRoute = helpers && !oneModel ? leadRouteProblem(chat.profile) : '';
+    const plan = leadPlan(chat.profile, oneModel || noRoute ? {} : { helpers });
     // Said once per start where it cannot lead: the switch still reads on, and every part runs on the lead's own model.
     if (!plan.can) chat.push({ kind: 'notice', level: 'warning', text: `Lead model started without helpers: ${plan.why}` });
     else if (oneModel) chat.push({ kind: 'notice', level: 'warning', text: SUBAGENT_MODEL_LINE });
+    else if (noRoute) chat.push({ kind: 'notice', level: 'warning', text: noRoute });
     else if (plan.helpersWhy) chat.push({ kind: 'notice', level: 'warning', text: plan.helpersWhy });
     if (plan.can && plan.helpers) {
       // The process talks to the router under the address of this chat's route; the router sends a helper's request to

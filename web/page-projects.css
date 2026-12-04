@@ -137,7 +137,11 @@
 .ws-pastslot:empty { display: none; }
 .ws-pastslot > .fold { margin: 0; padding: 0 16px 4px; border-top: 1px solid var(--border); }
 .ws-pastslot .fold-summary { min-height: 40px; font-size: var(--fs-sm); }
+@media (pointer: coarse) { .ws-pastslot .fold-summary { min-height: 44px; } }
 .ws-pastrows { box-shadow: none; background: var(--surface-2); margin-bottom: 12px; }
+.ws-pastrows .row { flex-wrap: wrap; }
+.ws-pastrows .row-main { flex: 1 1 200px; }
+.ws-pastrows .row-title { white-space: normal; }
 .ws-other { margin-top: 8px; }
 .ws-advice { margin: -4px 2px 10px; }
 @media (max-width: 480px) {

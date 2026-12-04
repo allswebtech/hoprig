@@ -68,6 +68,13 @@ async function copyText(text, fallbackEl) {
 
 /** Open the session view in `app`. Returns the cleanup function. */
 export function openSession(app, name) {
+  // An App chat by a terminal's address (an old link, a typed one): its own page, which reads it once and follows its
+  // stream. The terminal view here would read its whole record again at every close of a socket that cannot open.
+  const chat = /^chat:([0-9a-f-]{36})$/.exec(name);
+  if (chat) {
+    handOver(`#/chat/${chat[1]}`);
+    return () => {};
+  }
   document.body.classList.add('term-mode');
   store.viewing = name;
   pageNotify.setTitleBase(name);

@@ -113,7 +113,7 @@ export async function answerOnScreen(want, answers, { read, press, wait = (ms) =
  * programmer: which of his acts it is, what the session wanted to run (the held part, whole or plainly cut, and "part
  * of a longer command" when it is one), why it is his, and what each answer does.
  */
-export function heldActCard(held) {
+export function heldActCard(held, { asked = false } = {}) {
   if (!held || typeof held !== 'object' || typeof held.what !== 'string') return null;
   // One Allow runs the whole command, so a line with more than one of his acts lists them all: the owner sees each
   // before deciding, and no act is hidden behind the one shown first.
@@ -131,10 +131,14 @@ export function heldActCard(held) {
       h('ul.ho-held-answers', h('li', held.yes || ''), h('li', held.no || '')),
       h('p.ho-from', 'Held by Hoprig before it ran'));
   }
-  const asked = held.file ? 'The session wants to create or change this file:' : held.partOf ? 'The session wants to run this, as part of a longer command:' : 'The session wants to run this:';
+  const kind = held.title || 'An act that is yours';
+  // `asked`: the card stands under a question that already says what the session wants (the chat's "Allow Claude to
+  // run a command?"), so the kind of act labels the command instead of a second title (W2-2).
+  const label = asked ? h('p.ho-held-label', h('strong', held.partOf ? `${kind}, part of a longer command:` : `${kind}:`))
+    : h('p.ho-held-label', held.file ? 'The session wants to create or change this file:' : held.partOf ? 'The session wants to run this, as part of a longer command:' : 'The session wants to run this:');
   return h('div.ho-card.ho-held',
-    h('p.ho-held-title', h('strong', held.title || 'An act that is yours')),
-    h('p.ho-held-label', asked),
+    asked ? null : h('p.ho-held-title', h('strong', kind)),
+    label,
     h('pre.ho-held-what', held.what, held.more > 0 ? h('span.ho-held-more', ` … (${held.more} more characters)`) : null),
     h('p.ho-held-why', held.reason || ''),
     h('ul.ho-held-answers', h('li', held.yes || ''), h('li', held.no || '')),
@@ -242,7 +246,7 @@ export const OWNER_ACTS = [
   { title: 'A deploy', plain: 'Running a script that deploys, releases or publishes.' },
   { title: 'A change to project.json', plain: 'Creating or changing the project\'s own settings file (project.json).' },
   { title: 'Hoprig\'s own files', plain: 'Changing Hoprig\'s own settings or the rules it runs the session under.' },
-  { title: 'A command Hoprig cannot read', plain: 'A command Hoprig cannot read with certainty, so it asks you rather than guess.' },
+  { title: 'A command Hoprig cannot judge', plain: 'A command whose effect Hoprig cannot tell for certain, such as one that runs another command inside it, so it asks you rather than guess.' },
 ];
 
 // The same acts in six plain groups, the sheet's first view: every OWNER_ACTS title is under exactly one group (a
@@ -253,7 +257,7 @@ export const OWNER_GROUPS = [
   { title: 'Pushes, merges and pull or merge requests', plain: 'Changing the shared online copy of a project: its main line, its tags or branches, or a request to add changes.', kinds: ['A pull or merge request', 'A direct call to GitHub or GitLab', 'A push to the main branch or a tag', 'A push that deletes branches', 'A push Hoprig cannot place', 'A push Hoprig cannot check', 'A merge into the main branch', 'A merge Hoprig cannot place'] },
   { title: 'Deletes outside the folder', plain: 'Deleting files outside the folder the session is working in.', kinds: ['A delete outside the session\'s folder'] },
   { title: 'Hoprig\'s own files and project.json', plain: 'Changing Hoprig\'s settings, the rules it runs the session under, or the project\'s project.json.', kinds: ['A change to project.json', 'Hoprig\'s own files'] },
-  { title: 'A command it cannot read', plain: 'A command Hoprig cannot read with certainty, so it asks you rather than guess.', kinds: ['A command Hoprig cannot read'] },
+  { title: 'A command it cannot judge', plain: 'A command whose effect Hoprig cannot tell for certain, such as one that runs another command inside it, so it asks you rather than guess.', kinds: ['A command Hoprig cannot judge'] },
 ];
 
 /**

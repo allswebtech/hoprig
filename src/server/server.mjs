@@ -125,6 +125,7 @@ import { defaultHubLabel } from '../machines/hub.mjs';
 import { clientIp, forwardedVisitor, isHttps, originOk, requestHost, securityHeaders } from './security.mjs';
 import { notePassword, passwordProblem } from './strength.mjs';
 import { monacoManifest, resolveStatic, sendFile } from './static.mjs';
+import { sendJson } from './compress.mjs';
 import { attachTerminal } from './terminal.mjs';
 import { EVENTS, keepHeaders, sendNotification } from './notify.mjs';
 import { AUTO, DEFAULT_QUICK_ACTIONS, cleanServerPatch } from './settings.mjs';
@@ -148,6 +149,7 @@ import { proxyStatus } from '../preview/adapter.mjs';
 import { checkFeature } from '../check/feature.mjs';
 import { previewsWanted } from '../addons/fixedlink.mjs';
 import { enabledToolIds } from '../codetools/index.mjs';
+import { chatToolList } from '../chat/tools.mjs';
 import { assertHerToolBound, assertToolReady, toolFlags, toolFromRequest } from '../codetools/start.mjs';
 import { isToolSessionId, toolSessions } from '../codetools/stores.mjs';
 
@@ -189,6 +191,8 @@ class HttpError extends Error {
 const bad = (msg = 'bad request') => new HttpError(400, msg);
 
 /** An error as the page gets it: its message, plus the facts a deliberate refusal carries (e.g. a newer version). */
+// At most this many folders in one ask for their earlier conversations (GET /api/folders/sessions/all).
+const FOLDERS_MAX = 100;
 const errorBody = (e) => ({ ...(Number.isInteger(e.status) && e.details && typeof e.details === 'object' ? e.details : {}), error: e.message || 'server error' });
 
 function readJson(req) {
@@ -461,10 +465,9 @@ export function createServer(opts = {}) {
   ];
   const trusted = (req) => features.some((f) => f.trusted && f.trusted(req));
 
-  const send = (res, status, body, headers = {}) => {
-    res.writeHead(status, { ...headers, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(body));
-  };
+  // A JSON answer: a GET's carries the validator of its content (304 while it is the same) and goes compressed from 1 kB
+  // as the request takes it (compress.mjs). The server's own call to itself (dispatch) has no request: as it is.
+  const send = (res, status, body, headers = {}) => sendJson(res.req, res, status, JSON.stringify(body), headers);
 
   // A session of Health's line-ready kind (deck.mjs lineReady) holds a line for the owner to run himself: `owner: true`
   // there is taken only from this dashboard's own page, never from Tia (her door) or another computer's token.
@@ -692,6 +695,19 @@ export function createServer(opts = {}) {
   }
 
   // ---- API routes: [method, regex, handler(req, match, query, res)] ----
+  /**
+   * The earlier conversations of folder `dir` (inside the roots already) in coding tool `tool`, newest first, at most
+   * 30: { id, at, title, … }; Claude Code's also with chat (the App session that has it open) and terminal (a terminal
+   * session runs it now: its run record names it, read once for the whole list). A page offers no Delete for either.
+   */
+  async function conversationsOf(dir, tool) {
+    if (tool !== 'claude') return (await listToolSessions(tool, dir)).slice(0, 30).map((s) => ({ ...s, title: s.title || '(untitled)' }));
+    const list = sessionsIn(dir).slice(0, 30);
+    await readTitles(list.map((s) => s.file)); // only the ones shown, in pieces (titles.mjs)
+    const runs = listRuns().filter((r) => r.status !== 'ended');
+    return list.map((s) => ({ id: s.id, at: s.mtimeMs, title: sessionName(s.file, s.id).slice(0, 120) || '(untitled)', chat: chat.openOf(s.id), terminal: runs.some((r) => runsConversation(r, s.id)) }));
+  }
+
   const routes = [
     ['GET', /^\/api\/state$/, async () => {
       watcher.poke();
@@ -721,14 +737,24 @@ export function createServer(opts = {}) {
       const tool = toolFromRequest(q.get('tool'));
       if (tool !== 'claude') {
         assertToolReady(tool, cfg());
-        return { tool, sessions: (await listToolSessions(tool, dir)).slice(0, 30).map((s) => ({ ...s, title: s.title || '(untitled)' })) };
+        return { tool, sessions: await conversationsOf(dir, tool) };
       }
-      const list = sessionsIn(dir).slice(0, 30);
-      await readTitles(list.map((s) => s.file)); // only the ones shown, in pieces (titles.mjs)
-      // chat: the App session that has it open (as the App's own list says); terminal: a terminal session runs it now
-      // (its run record names it, read once for the whole list). A page offers no Delete for either.
-      const runs = listRuns().filter((r) => r.status !== 'ended');
-      return { sessions: list.map((s) => ({ id: s.id, at: s.mtimeMs, title: sessionName(s.file, s.id).slice(0, 120) || '(untitled)', chat: chat.openOf(s.id), terminal: runs.some((r) => runsConversation(r, s.id)) })) };
+      return { sessions: await conversationsOf(dir, 'claude') };
+    }],
+    // The Projects page's one call: the earlier conversations of each folder named (?path=…&path=…, at most
+    // FOLDERS_MAX) in every coding tool a chat runs here, newest first, each with its tool: what the route above
+    // answers per folder and tool, with the same rights. A folder outside the dashboard's folders says so on its own.
+    ['GET', /^\/api\/folders\/sessions\/all$/, async (req, m, q) => {
+      const asked = [...new Set(q.getAll('path'))];
+      if (!asked.length || asked.length > FOLDERS_MAX) throw bad(`name 1 to ${FOLDERS_MAX} folders, each as ?path=`);
+      const tools = chatToolList(cfg()).map((t) => t.id);
+      const r = roots();
+      return { folders: await Promise.all(asked.map(async (p) => {
+        const dir = insideRoots(v.absPath(p), r);
+        if (!dir) return { path: p, error: 'folder not found or not allowed' };
+        const lists = await Promise.all(tools.map((t) => conversationsOf(dir, t).then((l) => l.map((c) => ({ ...c, tool: t })), (e) => (t === 'claude' ? Promise.reject(e) : []))));
+        return { path: p, sessions: lists.flat().sort((a, b) => b.at - a.at) };
+      })) };
     }],
     // "Also open" in the new-session sheet: what may be opened beside a session in this folder, and its project's needs.
     ['GET', /^\/api\/folders\/extras$/, async (req, m, q) => {
@@ -1423,7 +1449,7 @@ export function createServer(opts = {}) {
     if (p === '/vendor/monaco.json') return send(res, ...(monacoManifest() ? [200, monacoManifest()] : [404, { error: 'the code editor is not installed' }]));
     const file = resolveStatic(p === '/login' ? '/login.html' : p);
     if (!file) return send(res, 404, { error: 'not found' });
-    return sendFile(res, file, method === 'HEAD');
+    return sendFile(req, res, file, method === 'HEAD');
   }
 
   /** ctx.dispatch: one in-process request through handle(), answered into memory. */

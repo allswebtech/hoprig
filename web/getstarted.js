@@ -226,7 +226,7 @@ export function getStartedCard(onb, opts = {}) {
     return h('section.getstarted.collapsed', { 'aria-label': 'Get started' },
       h('span.gs-tick', icon('check', { size: 16 })),
       h('span.gs-line', h('strong', 'Set up'), ` · all ${p.total} done`),
-      p.later.length ? h('button.btn.small.ghost', { type: 'button', onclick: opts.onToggle }, laterOpen ? `Later (${laterOpen})` : 'Later') : null,
+      p.later.length ? h('button.btn.small.ghost', { type: 'button', onclick: opts.onToggle }, laterOpen ? `${laterOpen} more step${laterOpen === 1 ? '' : 's'}` : 'Later') : null,
       close);
   }
   const step = (s) => {

@@ -4,7 +4,8 @@
 //   GET  /api/gatewayhost                         { computer, platform, linger, lingerCommand, gateways: [{ id, title,
 //                                                 defined, installed, running, copy ('own' | 'global'), note (another
 //                                                 user's program on its port), problem (a damaged copy), foreign, port, service: { kind, made, active,
-//                                                 sentence } }] }
+//                                                 sentence }, version, pin (the version this Hoprig sets up, for its own
+//                                                 gateway), registry (the newest one npm has, when it could be asked) }] }
 //   GET  /api/gatewayhost/<id>/service            what Run as a service would add: { kind, file, text, commands } or
 //                                                 { kind, sentence }
 //   POST /api/gatewayhost/<id>/start|stop { confirm }        start or stop it now (through its service once one is made)
@@ -93,6 +94,19 @@ export function gatewayHostFeature(ctx, opts = {}) {
   const input = opts.runInput || ((argv, text) => capture(argv, { timeout: 30_000, input: text }));
   const logOf = opts.logFile || logFileOf;
   const jobs = new Map(); // gateway id → { running, lines, result } of its Set up
+  // The newest version npm has of a gateway Hoprig sets up itself (its `pin` and `npmName`): only said on the page, never
+  // installed by Update. The real list asks the registry (cached there); a test list passes its own or none.
+  const newest = opts.registry || (opts.addons ? null : async (pkg) => (await import('../codetools/npmtool.mjs')).registryLatest(pkg));
+  async function registryOf(a) {
+    if (!newest || !a.pin || !a.npmName) return null;
+    let timer;
+    try {
+      // A registry that is slow or not reached never holds the list: unknown after a moment (the look-up goes on and is kept).
+      return await Promise.race([Promise.resolve(newest(a.npmName)).catch(() => null), new Promise((r) => { timer = setTimeout(() => r(null), 2500); })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const fail = (status, message, extra = {}) => Object.assign(new ctx.HttpError(status, message), extra);
 
   /** The owner's page or a hub's token, never Tia's door; and the confirmation that names this computer. */
@@ -231,8 +245,8 @@ export function gatewayHostFeature(ctx, opts = {}) {
         const gateways = await Promise.all(list().map(async (a) => {
           const st = await Promise.resolve(a.status()).catch(() => ({ installed: false, running: false }));
           const plan = planOf(a);
-          const look = await worksOf(a, st);
-          return { id: a.id, title: a.title, marksFirst: a.marksFirst === true, firstWaiting: Boolean(a.firstLines && a.firstLines.waiting()), defined: a.defined === true, manage: hasSetUp(a), listens: hasSetUp(a) ? listensSentence(a) : null, installed: !!st.installed, running: !!st.running, ...(st.version ? { version: st.version } : {}), ...(st.newer === true ? { newer: true } : {}), ...(st.copy ? { copy: st.copy } : {}), ...(st.note ? { note: st.note } : {}), ...(st.restart ? { restart: st.restart } : {}), ...(st.problem ? { problem: st.problem } : {}), ...(st.foreign ? { foreign: true } : {}), ...look, port: a.gateway ? Number(a.gateway.port()) : null, service: { kind: plan.kind, ...(plan.sentence ? { sentence: plan.kind === 'missing' && st.installed ? missingProgram(a.title, st.copy) : plan.sentence } : {}), ...(await serviceState(plan, { run })) } };
+          const [look, registry] = await Promise.all([worksOf(a, st), registryOf(a)]);
+          return { id: a.id, title: a.title, marksFirst: a.marksFirst === true, firstWaiting: Boolean(a.firstLines && a.firstLines.waiting()), defined: a.defined === true, manage: hasSetUp(a), listens: hasSetUp(a) ? listensSentence(a) : null, installed: !!st.installed, running: !!st.running, ...(st.version ? { version: st.version } : {}), ...(st.newer === true ? { newer: true } : {}), ...(a.pin ? { pin: a.pin } : {}), ...(registry ? { registry } : {}), ...(st.copy ? { copy: st.copy } : {}), ...(st.note ? { note: st.note } : {}), ...(st.restart ? { restart: st.restart } : {}), ...(st.problem ? { problem: st.problem } : {}), ...(st.foreign ? { foreign: true } : {}), ...look, port: a.gateway ? Number(a.gateway.port()) : null, service: { kind: plan.kind, ...(plan.sentence ? { sentence: plan.kind === 'missing' && st.installed ? missingProgram(a.title, st.copy) : plan.sentence } : {}), ...(await serviceState(plan, { run })) } };
         }));
         const linger = await lingerOf({ run }).catch(() => null);
         const signedIn = typeof ctx.signedInHosts === 'function' ? ctx.signedInHosts() : [];

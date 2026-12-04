@@ -60,7 +60,7 @@ test('each entry runs the command of the design', () => {
   assert.deepEqual(['open', 'phone', 'service', 'terminal'].map((d) => cmd({ ...BASE, dashboard: d }, 'top', 'd')), ['link --open', 'link', 'service start', 'serve']);
   assert.equal(cmd(BASE, 'top', 'h'), 'doctor');
   assert.equal(cmd(BASE, 'top', 'u'), 'update');
-  assert.deepEqual(['1', '2', '3', '4'].map((k) => (at(BASE, 'providers', k).argv || [at(BASE, 'providers', k).go]).join(' ')), ['add', 'auto status', 'auto on', 'remove']);
+  assert.deepEqual(['1', '2', '3', '4'].map((k) => (at(BASE, 'providers', k).argv || [at(BASE, 'providers', k).go]).join(' ')), ['add', 'profiles usage', 'auto on', 'remove']);
   assert.equal(cmd({ ...BASE, autoOn: true }, 'providers', '3'), 'auto off');
   assert.deepEqual(screenOf(BASE, 'remove').items.map((i) => i.argv.join(' ')), ['rm alpha', 'rm beta']);
   assert.deepEqual(screenOf(BASE, 'more').items.map((i) => i.argv.join(' ')), ['chat', 'opencode', 'tasks', 'sync', 'service restart', 'public on', 'setup', 'help']);
@@ -78,7 +78,7 @@ test('after a look or a setting the menu comes back; after a session, a chat or 
   for (const c of new Set(ends)) {
     assert.ok(providers.has(c.split(' ')[0]) || ['chat', 'opencode', 'serve', 'setup', 'help'].includes(c), `ends: ${c}`);
   }
-  for (const c of ['doctor', 'update', 'add', 'auto status', 'auto on', 'auto off', 'rm alpha', 'link --open', 'link', 'service start', 'tasks', 'sync', 'public on', 'public off', 'service restart']) {
+  for (const c of ['doctor', 'update', 'add', 'profiles usage', 'auto on', 'auto off', 'rm alpha', 'link --open', 'link', 'service start', 'tasks', 'sync', 'public on', 'public off', 'service restart']) {
     assert.ok(back.includes(c), `comes back: ${c}`);
   }
 });

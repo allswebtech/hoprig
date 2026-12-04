@@ -700,7 +700,7 @@ test('the pill says what matters in words: the mode always, then the model, then
   assert.equal(parts({ ...claudeChat, permissionMode: 'manual', ultracode: false, model: 'opus' }), 'Manual · Opus', 'Manual is named too (CHATS-4)');
   assert.equal(parts({ ...claudeChat, permissionMode: 'plan', ultracode: false }), 'Plan · Fable');
   assert.equal(parts({ ...claudeChat, permissionMode: 'acceptEdits', lead: true }), 'Accept edits · Fable · Ultracode · Lead');
-  assert.equal(parts({ ...claudeChat, permissionMode: 'manual', ultracode: false, model: null }), 'Manual · Auto');
+  assert.equal(parts({ ...claudeChat, permissionMode: 'manual', ultracode: false, model: null }), 'Manual · Auto model');
   const tone = (v) => pillParts(v)[0].tone;
   assert.deepEqual(['bypassPermissions', 'acceptEdits', 'auto', 'plan'].map((m) => tone({ ...claudeChat, permissionMode: m })), ['danger', 'warn', 'warn', 'plan']);
   // A mode this page does not know (a newer server's) is drawn with the word the server gave, never lost.
@@ -926,16 +926,16 @@ test('CHATDESK2-3 M1: on a narrow phone the pill is never cut: what does not fit
     const pill = byClass(c.el, 'chat-setpill')[0];
     const both = { ...claudeChat, permissionMode: 'manual', model: null, ultracode: true, lead: true };
     const text = () => byClass(pill, 'chat-pill-text')[0];
-    for (const [px, said] of [[400, 'Manual · Auto · Ultracode · Lead'], [185, 'Manual · Auto · Ultracode · +1'], [161, 'Manual · Auto · +2'], [100, 'Manual · +3']]) {
+    for (const [px, said] of [[400, 'Manual · Auto model · Ultracode · Lead'], [220, 'Manual · Auto model · Ultracode · +1'], [161, 'Manual · Auto model · +2'], [100, 'Manual · +3']]) {
       room = px;
       c.paint(both);
       assert.equal(words(text()).replace(/\s+/g, ' ').trim(), said, `${px} px`);
       assert.ok(text().scrollWidth <= text().clientWidth, `${px} px: nothing cut`);
-      assert.equal(pill.getAttribute('aria-label'), 'This session: Manual, Auto, Ultracode, Lead. Change settings', 'all of it for a screen reader');
+      assert.equal(pill.getAttribute('aria-label'), 'This session: Manual, Auto model, Ultracode, Lead. Change settings', 'all of it for a screen reader');
     }
     room = 0; // the pill not drawn (a wide screen): its words as they are
     c.paint(both);
-    assert.equal(words(text()).replace(/\s+/g, ' ').trim(), 'Manual · Auto · Ultracode · Lead');
+    assert.equal(words(text()).replace(/\s+/g, ' ').trim(), 'Manual · Auto model · Ultracode · Lead');
   } finally {
     delete FakeElement.prototype.scrollWidth;
     delete FakeElement.prototype.clientWidth;

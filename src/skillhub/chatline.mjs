@@ -1,7 +1,7 @@
 // One quiet line in a chat, so a skill that fits is seen where the work happens (docs/SKILLS.md "When a session uses a
 // skill"). The coding tool itself decides when to use a skill it has; this only says what it does not have:
 //   - a skill that fits the project (hub.suggest: its manifests and the catalog that ships with Hoprig, no AI, nothing
-//     fetched) and is not installed, said once per project and name in no chat twice (<state>/skillhub/chat-said.json);
+//     fetched; not one offered only because it comes with Hoprig) and is not installed, said once per project and name in no chat twice (<state>/skillhub/chat-said.json);
 //   - a chat started in a folder below its project that is a git repository of its own (seen on Claude Code 2.1.333:
 //     there it does not read the project's skills; a plain folder below does), said once per chat.
 // Only for an App chat of Claude Code the owner started himself, in the dashboard's allowed folders. A notice is the
@@ -13,11 +13,16 @@ import { claudeDir, tilde } from '../paths.mjs';
 import { replaceFile } from '../replacefile.mjs';
 import { resolveRoots, within } from '../server/folders.mjs';
 import { suggest } from './hub.mjs';
+import { signalEvidence } from './detect.mjs';
 import { MANIFEST, hubDir, listInstalled, readManifest, scopeOf } from './store.mjs';
 
 export const TOPIC = 'skill-fits';
 export const BELOW_TOPIC = 'skills-below';
 const NAMED = 5; // names in the line, then "and <n> more"
+// A skill offered only because it comes with Hoprig: nothing in the project chose it, so a chat does not say it
+// "fits this project" (W1-7); Skills → Suggested keeps it.
+const ALWAYS_WHY = signalEvidence(null, 'always');
+const readFromProject = (x) => Array.isArray(x.why) && x.why.some((w) => w !== ALWAYS_WHY);
 
 const saidFile = () => path.join(hubDir(), 'chat-said.json');
 function readSaid() {
@@ -69,7 +74,7 @@ export function fitLine(chat, allowed = allowedNow()) {
   }
   const said = readSaid();
   const before = new Set([...saidFor(said, s.project), ...saidFor(said, YOU)]);
-  const todo = s.suggestions.filter((x) => !x.installed && !own.has(x.name) && !before.has(x.name));
+  const todo = s.suggestions.filter((x) => readFromProject(x) && !x.installed && !own.has(x.name) && !before.has(x.name));
   if (!todo.length) return null;
   const text = todo.length === 1
     ? `A skill fits this project and is not installed: ${todo[0].name} (${todo[0].why[0]}). Review it under Skills → Suggested.`

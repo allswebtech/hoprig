@@ -653,7 +653,7 @@ test('README: the "Not built" list says a terminal session ends, never that it c
 
 test('README: a direct call to GitHub or GitLab that can change something stays yours at Full in her session', () => {
   const text = flat(part('README.md', 'Tia (experimental, off by default)'));
-  assert.match(text, /even at Full a delete outside the session's own folder \(also as administrator\), a push or a merge into the main branch, a release, a pull request, a direct call to GitHub or GitLab \(`gh api`, `glab api`\) that can change something there, a deploy, a change to `project\.json` or to Hoprig's own files, and a line Hoprig cannot read stay yours/);
+  assert.match(text, /even at Full a delete outside the session's own folder \(also as administrator\), a push or a merge into the main branch, a release, a pull request, a direct call to GitHub or GitLab \(`gh api`, `glab api`\) that can change something there, a deploy, a change to `project\.json` or to Hoprig's own files, and a line Hoprig cannot judge stay yours/);
   const wall = read('src/wall.mjs');
   // The wall's kind for it, its card's title, and the reason it is left to the owner.
   assert.match(wall, /if \(\(head === 'gh' \|\| head === 'glab'\) && a === 'api' && \(rest\.some\(isGraphqlEndpoint\) \|\| apiWrites\(rest\)\)\) return 'api-write';/);

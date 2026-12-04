@@ -5,15 +5,17 @@
 import { claudeSignIn } from './claudelogin.js';
 import { markFirstChat } from './chat/firstchat.js';
 import { icon } from './icons.js';
-import { api, btn, h, toast } from './lib.js';
+import { api, btn, h, link, toast } from './lib.js';
 
 /** The words of the card (a test holds them). */
 export const FIRST_WORDS = {
   title: 'Welcome to Hoprig',
   signIn: 'Sign in to Claude',
   signedIn: 'Signed in to Claude',
+  providerReady: 'Provider ready',
   signInButton: 'Sign in',
   paid: 'No Claude plan? Pay as you use',
+  key: 'Have a key, or another AI company? Add provider',
   start: 'Start your first chat',
   project: 'New project',
   own: 'My own folder',
@@ -25,10 +27,11 @@ export const FIRST_WORDS = {
  */
 export const isFirstRun = ({ onb, hub, dismissed, sessions }) => !!(onb && Array.isArray(onb.steps) && !hub && !dismissed && sessions === 0);
 
-/** Step 1 as the server lists it: { done, action }. */
+/** Step 1 as the server lists it: { done, action }, and `by` the provider's label when a provider did it, not a sign-in. */
 export const signInStep = (onb) => {
   const s = onb && Array.isArray(onb.steps) ? onb.steps.find((x) => x.id === 'claude') : null;
-  return { done: !!(s && s.done), action: s && !s.done ? s.action : null };
+  const by = s && s.done && s.by && s.by.label ? { by: String(s.by.label) } : {};
+  return { done: !!(s && s.done), action: s && !s.done ? s.action : null, ...by };
 };
 
 /** New project: the folder is made by the server, then the chat opens in it. */
@@ -49,8 +52,10 @@ export function firstRunCard(onb, o = {}) {
   const mark = (done) => h('span.gs-mark', done ? icon('check', { size: 14 }) : h('span.gs-dot'));
   const signIn = h('li.gs-step' + (one.done ? '.done' : '.next'),
     mark(one.done),
-    h('span.gs-body', h('span.gs-title', one.done ? w.signedIn : w.signIn),
-      one.done ? null : h('a.gs-paid', { href: '#', onclick: (e) => { e.preventDefault(); claudeSignIn({ done: o.refresh, console: true }); } }, w.paid)),
+    h('span.gs-body', h('span.gs-title', !one.done ? w.signIn : one.by ? `${w.providerReady}: ${one.by}` : w.signedIn),
+      one.done ? null : h('a.gs-paid', { href: '#', onclick: (e) => { e.preventDefault(); claudeSignIn({ done: o.refresh, console: true }); } }, w.paid),
+      // A key, or Kimi, GLM, DeepSeek, OpenAI and the rest: Providers with its Add provider sheet open.
+      one.done ? null : h('a.gs-paid', { href: link('#/providers?show=add') }, w.key)),
     one.done ? null : h('button.btn.small.primary', { type: 'button', onclick: () => (one.action && one.action.kind === 'install-claude' && o.run ? o.run(one.action) : claudeSignIn({ done: o.refresh })) },
       one.action && one.action.kind === 'install-claude' ? one.action.label || 'Install Claude Code' : w.signInButton));
   const start = h('li.gs-step' + (one.done ? '.next' : ''),

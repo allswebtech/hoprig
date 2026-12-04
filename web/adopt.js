@@ -5,7 +5,7 @@
 // Each step is an entry of the browser's history (the same address, its step in history.state): back goes one step
 // back, and a reload stays on the plan.
 import { icon } from './icons.js';
-import { api, btn, fill, h, link } from './lib.js';
+import { api, btn, fill, h, link, press } from './lib.js';
 import { registerPage } from './registry.js';
 import { emptyState, errorBox, okBox, panel, stepHeader } from './shell.js';
 import { AGAIN, RETIRE_LABEL, retireSheet } from './adoptretire.js';
@@ -163,7 +163,7 @@ function viewAdopt({ frame }) {
   function homePanel() {
     const err = h('p.form-error', { role: 'alert' });
     const go = btn('primary', { icon: 'search', label: 'Find the projects on this computer' });
-    go.onclick = async () => {
+    go.onclick = press(go, async () => {
       go.disabled = true;
       err.textContent = '';
       fill(go, h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', 'Looking through your home folder…'));
@@ -177,7 +177,7 @@ function viewAdopt({ frame }) {
         go.disabled = false;
         fill(go, icon('search', { size: 18 }), h('span', 'Find the projects on this computer'));
       }
-    };
+    });
     return panel({ icon: 'search', title: 'Find them for me', desc: 'Hoprig looks through your home folder, 4 levels down, for at most 20 seconds. It reads only folder names and whether a folder holds .git or a file such as package.json: it opens no file and changes nothing. It never goes into hidden folders, private folders (no-ai, ignore), installed packages, your workspace or the system\'s own folders, and never follows a link.' },
       err, h('div.pj-next', go));
   }
@@ -303,11 +303,11 @@ function viewAdopt({ frame }) {
       lastWho = { name: identity.name.value.trim(), email: identity.email.value.trim() };
       return lastWho.name || lastWho.email ? { ...lastWho } : undefined;
     };
-    arrange.onclick = () => {
+    arrange.onclick = press(arrange, () => {
       const id = who();
       if (id && (!id.name || !id.email)) return void (err.textContent = 'Give both a name and an e-mail, or neither (then git\'s own are used).');
       run(plan, id);
-    };
+    });
     fill(box, stepHeader(STEPS, 1),
       h('h2.adopt-title', `Plan for ${plan.name}`),
       h('p.hint', 'From ', h('span.mono', plan.from), ' into ', h('span.mono', plan.to), '. Nothing has been done yet.'),

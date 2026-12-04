@@ -6,13 +6,12 @@
 // rail). A conversation stays with the coding tool it started with: the provider changes, the coding tool does not.
 // On a phone the title opens the session menu, with the provider in it.
 import { icon } from '../icons.js';
-import { BARE, api, chooseSheet, fill, h, kindLabel, link, openApp, openSheet, profileIcon, profileState, promptSheet, servesTool, stateOf, toast, toolBadge, worktreeOf } from '../lib.js';
+import { BARE, api, chooseSheet, fill, h, kindLabel, link, openApp, openSheet, profileIcon, profileState, promptSheet, servesTool, toast, toolBadge, worktreeOf } from '../lib.js';
 import { closeMenuOf, openMenu } from '../desktop/menu.js'; // the drop-down menu with submenus (also the desktop's)
 import { store } from '../store.js';
 import { copyBranch, railFits } from './rail.js';
 import { notPickable } from './deletes.js';
 import { sideFits } from './sidebar.js';
-import * as W from './words.js';
 import { VIEWS, canCompact, caps, failText, providerLabel, toolWord, touchScreen, turnRuns, viewChoices } from './words.js';
 import { hasKeys } from './keys.js';
 import { createPreview } from './preview.js';
@@ -24,24 +23,6 @@ const folderName = (cwd) => {
   const wt = worktreeOf(cwd);
   return wt ? `${base(wt.project)} (own branch)` : base(cwd);
 };
-
-/**
- * The state word of the title bar's sub line: { key, text } when the session is doing something or stopped, null for
- * Ready and Finished (an idle session has no word; a dot is never drawn without one). The words are Home's (lib.js
- * stateOf); words.js chatState says the same for the whole chat page and is used when it is there.
- */
-export function stateMark(v) {
-  if (!v) return null;
-  let m;
-  if (typeof W.chatState === 'function') m = W.chatState(v);
-  else {
-    const st = stateOf(v);
-    const key = st.key === 'limit' ? 'limit' : st.key === 'failed' ? 'error' : st.key === 'shell' ? 'terminal' : st.key === 'attention' ? 'attention'
-      : st.key === 'waiting' ? (v.endedInError ? 'error' : v.lastMessage ? 'finished' : 'ready') : st.key === 'starting' ? 'working' : st.key === 'working' ? (v.background ? 'background' : 'working') : 'stopped';
-    m = { key, text: st.text };
-  }
-  return !m || m.key === 'ready' || m.key === 'finished' ? null : { key: m.key === 'failed' ? 'error' : m.key, text: m.text };
-}
 
 /** A provider's plan usage in a few words: "5-hour 42% · weekly 10%", or ''. */
 export function usageWords(p) {
@@ -150,7 +131,7 @@ export function sessionTree(v, { view = null, thought = false, who = 'Claude', l
 }
 
 const GROUP_OF = {
-  stop: 'Now', tasks: 'Now', compact: 'Now', rewind: 'Now', parts: 'Now',
+  stop: 'Now', tasks: 'Now', compact: 'Now', rewind: 'Now', fork: 'Now', parts: 'Now',
   terminal: 'Open', files: 'Open', diff: 'Open', changes: 'Open',
   rename: 'This session', provider: 'This session', clear: 'This session', archive: 'This session', delete: 'This session',
 };
@@ -167,16 +148,16 @@ export const opensMore = (value) => OPENS.has(value);
 export const phoneSays = (it) => !!it.sub && (it.disabled || ['branch', 'provider', 'view', 'clear'].includes(it.value));
 /**
  * A phone's one menu: the session menu and the more menu merged, each entry once, in four groups: Now (what the turn
- * does), Open (the terminal, the files, the changes), This session (rename, provider, clear, archive, delete) and More,
- * folded (fork, earlier conversations, the transcript view, the branch, Hands-off, Select to delete, Trash).
+ * does, Rewind and Fork beside it: W2-6), Open (the terminal, the files, the changes), This session (rename, provider,
+ * clear, archive, delete) and More, folded (earlier conversations, the transcript view, the branch, Hands-off, Select to delete, Trash).
  * o: { view, rail, side } as sessionItems and moreItems take them → [{ title, items, fold? }]
  */
 export function phoneGroups(v, { view = null, rail = null, side = null } = {}) {
   const seen = new Set();
   const all = [...moreItems(v, { rail, wide: false, touch: true, side, sideWide: false }), ...sessionItems(v, { view, phone: true })].filter((x) => !seen.has(x.value) && seen.add(x.value));
-  const rank = (x) => (GROUP_OF[x.value] === 'Now' ? ['stop', 'tasks', 'compact', 'rewind', 'parts'].indexOf(x.value) : GROUP_OF[x.value] === 'Open' ? ['terminal', 'files', 'diff', 'changes'].indexOf(x.value)
+  const rank = (x) => (GROUP_OF[x.value] === 'Now' ? ['stop', 'tasks', 'compact', 'rewind', 'fork', 'parts'].indexOf(x.value) : GROUP_OF[x.value] === 'Open' ? ['terminal', 'files', 'diff', 'changes'].indexOf(x.value)
     : GROUP_OF[x.value] === 'This session' ? ['rename', 'provider', 'clear', 'archive', 'delete'].indexOf(x.value)
-      : ['fork', 'history', 'view', 'branch', 'handsoff', 'handsoffsettings', 'pick', 'trash'].indexOf(x.value));
+      : ['history', 'view', 'branch', 'handsoff', 'handsoffsettings', 'pick', 'trash'].indexOf(x.value));
   return GROUPS.map((title) => ({ title, items: all.filter((x) => (GROUP_OF[x.value] || 'More') === title).sort((a, b) => rank(a) - rank(b)), ...(title === 'More' ? { fold: true } : {}) })).filter((g) => g.items.length);
 }
 
@@ -197,7 +178,6 @@ export function createHeader(o) {
   const titleH1 = h('h1.chat-h1', titleBtn);
   const caretBtn = h('button.btn.icon.ghost.chat-caret', { type: 'button', 'aria-label': 'Session menu', title: 'Session menu', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => sessionMenu() }, icon('chevronDown', { size: 16 }));
   const folderLabel = h('span.chat-folder');
-  const stateSlot = h('span.chat-stateslot'); // wide: the state word as a small chip before the folder (the phone has it in the sub line)
   const provLabel = h('span.chat-chip-label');
   const provBtn = h('button.chip.chat-hchip', { type: 'button', onclick: () => providerMenu() }, icon('user', { size: 13 }), provLabel, icon('chevronDown', { size: 12 }));
   const toolSlot = h('span.chat-toolslot'); // the coding tool's chip, when it is not Claude Code
@@ -249,7 +229,7 @@ export function createHeader(o) {
   const el = h('header.chat-bar',
     o.way && h('a.btn.ghost.chatback', { href: o.way.hash, 'aria-label': `Back to ${o.way.label}`, title: `Back to ${o.way.label}` }, icon('back'), h('span.chatback-label', o.way.label)),
     sideBtn, homeBtn,
-    h('div.chat-head', h('div.chat-h1row', titleH1, caretBtn), h('div.chat-sub', toolSlot, stateSlot, folderLabel, provBtn)),
+    h('div.chat-head', h('div.chat-h1row', titleH1, caretBtn), h('div.chat-sub', toolSlot, folderLabel, provBtn)),
     tbtns,
     preview && preview.el,
     moreBtn);
@@ -430,11 +410,8 @@ export function createHeader(o) {
       titleBtn.title = phone() ? '' : 'Rename this session';
       moreBtn.title = phone() ? 'Session menu' : 'More for this session';
       moreBtn.setAttribute('aria-label', moreBtn.title);
-      // The state word first, in its colour (nothing when the session is Ready or Finished), then the folder and provider.
-      const mark = stateMark(v);
-      const word = (cls) => (mark ? h(`span.chat-state${cls}`, { dataset: { key: mark.key } }, mark.text) : null);
-      fill(titleSub, mark ? [word(''), ' · '] : null, [v.engine && v.engine.id !== 'claude' ? v.engine.label : '', folderName(v.cwd), v.profile ? v.profile.label : ''].filter(Boolean).join(' · '));
-      fill(stateSlot, word('.chat-statechip'));
+      // The folder and the provider: what the chat is doing is said in one place, the line above the box (stateline.js).
+      fill(titleSub, [v.engine && v.engine.id !== 'claude' ? v.engine.label : '', folderName(v.cwd), v.profile ? v.profile.label : ''].filter(Boolean).join(' · '));
       fill(folderLabel, icon('folder', { size: 13 }), h('span.chat-chip-label', folderName(v.cwd)));
       folderLabel.title = v.short || v.cwd || '';
       if (railBtn) {

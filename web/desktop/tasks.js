@@ -13,10 +13,12 @@ const PARTS = [['procs', 'Processes'], ['perf', 'Performance'], ['disks', 'Disks
 const SHOW_MAX = 400; // rows drawn at once; the filter finds the rest
 const HISTORY = 60; // CPU readings kept for the strip in Performance
 
-export function mount(root, { machine }) {
+export function mount(root, { machine, query = new URLSearchParams() }) {
   const call = (p, body) => api(at(machine, p), body);
   const view = h('div.dapp-view');
-  let part = 'procs';
+  // "?part=disks" (a full-disk card of the Operator): opened on that part; anything else starts on Processes.
+  const asked = query && typeof query.get === 'function' ? query.get('part') : null;
+  let part = PARTS.some(([v]) => v === asked) ? asked : 'procs';
   let stopPart = () => {};
   const show = (p) => {
     stopPart();

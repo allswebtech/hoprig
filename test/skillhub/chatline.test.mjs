@@ -134,11 +134,11 @@ test('S2: the line is said after the event, never in it, and once per chat', asy
   await new Promise((r) => setTimeout(r, 50));
 });
 
-test('S2: hear() calls it right after the session\'s own list is kept', () => {
+test('S2: hear() calls it when a turn has ended (W2-7: at the foot of the first answer, not before it)', () => {
   const src = fs.readFileSync(new URL('../../src/chat/hear.mjs', import.meta.url), 'utf8');
-  const at = src.indexOf("chat.info = { version: ev.version");
+  const at = src.indexOf("case 'turn-end':");
   assert.ok(at > 0);
-  assert.match(src.slice(at, at + 260), /\n\s+sayFittingSkills\(chat\);/);
+  assert.match(src.slice(at, at + 200), /\n\s+sayFittingSkills\(chat\);/);
 });
 
 // S3, seen with the real Claude Code 2.1.333 (4 Dec 2026): started in a code folder below the project that is a git
@@ -180,11 +180,12 @@ test('S3: Tia\'s chat, a part and a folder outside the allowed folders get no li
   assert.deepEqual(skillLine({ ...chat(path.join(box.home, 'gone', 'code')) }), [], 'a folder that is gone');
 });
 
-test('S2: a skill for you in every project, once said, is not said again in another project', () => {
+test('W1-7: a skill offered only because it comes with Hoprig is never said in a chat: nothing in the project chose it', () => {
   const lead = (dir) => chat(dir, { c: { info: { skills: [] } } });
-  const a = skillLine(lead(project()));
-  assert.equal(a.length, 1);
-  assert.match(a[0].text, /plan-work/, 'the skills offered for every project are named once');
-  const b = skillLine(lead(project()));
-  assert.deepEqual(b, [], 'a second project does not name them again');
+  assert.deepEqual(skillLine(lead(project())), [], 'an empty project: no line before the first answer');
+  const docker = fitLine(lead(project({ Dockerfile: 'FROM scratch\n' })));
+  assert.ok(docker, 'a skill read from the project is still said');
+  assert.match(docker.text, /^A skill fits this project and is not installed: docker-build-strategies \(Dockerfile found\)/);
+  for (const name of ALWAYS) assert.doesNotMatch(docker.text, new RegExp(`\\b${name}\\b`), name);
+  assert.deepEqual(docker.mine, []);
 });

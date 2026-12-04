@@ -7,13 +7,13 @@
 // and, once decided, shows what happened. Styles: page-automations.css (every class starts with "tia-").
 import { money } from './chat/words.js';
 import { icon } from './icons.js';
-import { BARE, add, api, btn, confirmSheet, copyText, fill, h, prefs, toast, url } from './lib.js';
+import { BARE, add, api, askChanged, btn, confirmSheet, copyText, fill, h, prefs, toast, url } from './lib.js';
 import { navChanged, registerHeadTool, registerPage, registerSessionAction, registerSettingsPage } from './registry.js';
 import { fold, saveBar, tabBar, toggle } from './shell.js';
 import { modelPicker } from './modelpicker.js';
 import { leadSwitch } from './leadswitch.js';
 import { splitHelp } from './helpline.js';
-import { store } from './store.js';
+import { every, store } from './store.js';
 import { knownChatTools } from './chat/start.js';
 import { keepTabIn } from './tabwrap.js';
 import { composerControls, micButton, speech, touchScreen } from './voice.js';
@@ -61,6 +61,7 @@ const short = (v) => {
 
 // ---------- the navigation item: a badge with the cards waiting (registry.js) ----------
 let lastOverview = null;
+let overviewHeld = null; // the last overview with its ETag: an unchanged one costs a 304 (lib.js askChanged)
 let painted = '';
 function paintTab() {
   if (!lastOverview) return;
@@ -72,7 +73,9 @@ function paintTab() {
 }
 async function pollOverview() {
   try {
-    lastOverview = await api(`${A}`);
+    const r = await askChanged(A, overviewHeld);
+    overviewHeld = r.held;
+    if (!r.same || !lastOverview) lastOverview = r.data; // unchanged: the page keeps its own (it may be newer)
   } catch {
     /* logged out or offline: keep the last */
   }
@@ -82,8 +85,7 @@ async function pollOverview() {
 // Not inside a window of the desktop (lib.js BARE): Tia's button there is the desktop's, which polls for itself, and
 // without an overview the box and the head button stay away.
 if (typeof window !== 'undefined' && typeof location !== 'undefined' && !location.pathname.startsWith('/login') && !BARE) {
-  pollOverview();
-  setInterval(pollOverview, 8000);
+  every(pollOverview, 8000); // slower in a hidden tab, at once when it is seen again
   // The frame is drawn again on every route: put the badge back each time.
   const app = document.getElementById('app');
   if (app) new MutationObserver(() => paintTab()).observe(app, { childList: true });
@@ -1120,7 +1122,7 @@ export const STAYS_SHORT = 'In a session Tia started, the risky steps still wait
 
 // A session she started keeps her hold until it ends (docs/OPERATOR.md "What a session she starts does"). The hold is
 // the coding tool's own "wait for yes" in the session, not a card on this page, so the words say "waits for your yes".
-export const STAYS_HERS = 'A session Tia started stays hers until it ends, also when you type into it yourself. There each of these waits for your yes in that session, the same as one she runs: a push or a merge into the main branch, a release, a pull request, a deploy, a delete outside the session\'s folder, a change to project.json or to Hoprig\'s own files, a line Hoprig cannot read, a direct call to GitHub or GitLab that can change something there, and, below Full, an administrator command.';
+export const STAYS_HERS = 'A session Tia started stays hers until it ends, also when you type into it yourself. There each of these waits for your yes in that session, the same as one she runs: a push or a merge into the main branch, a release, a pull request, a deploy, a delete outside the session\'s folder, a change to project.json or to Hoprig\'s own files, a line Hoprig cannot judge, a direct call to GitHub or GitLab that can change something there, and, below Full, an administrator command.';
 
 // The limits the owner weighs (docs/OPERATOR.md "What a session she starts does"): the hook reads the command a session
 // runs, not what a program it starts does; and Hoprig has no hook for OpenCode or Codex, so she may start one only at

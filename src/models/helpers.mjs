@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getAutoSwitch, limitedProfiles, usableOrder } from '../autoswitch.mjs';
-import { stateDir } from '../paths.mjs';
+import { claudeDir, stateDir } from '../paths.mjs';
 import { sessionMap } from '../providers/sessionmap.mjs';
 import { lastChecks } from '../router/facts.mjs';
 import { billedLogin, routerSessions } from '../routerstate.mjs';
@@ -81,6 +81,39 @@ export function helpersOf(v) {
 // ---- the route file of a chat's start (M3): what the router reads to send a helper's request on ----
 
 export const SUBAGENT_MODEL_LINE = 'This computer sets CLAUDE_CODE_SUBAGENT_MODEL, so every helper runs on that model and stays on this chat\'s provider.';
+
+/**
+ * Is CLAUDE_CODE_SUBAGENT_MODEL set for a process started with `env` in folder `cwd`? In that environment, or in the
+ * "env" of a settings file Claude Code reads there: its own folder's settings.json (CLAUDE_CONFIG_DIR of `env`, else
+ * this computer's), and the folder's .claude/settings.json and .claude/settings.local.json. An organisation's managed
+ * settings are not read here.
+ */
+export function subagentModelSet(env, cwd) {
+  const set = (v) => typeof v === 'string' && v !== '';
+  if (env && set(env.CLAUDE_CODE_SUBAGENT_MODEL)) return true;
+  const files = [path.join((env && env.CLAUDE_CONFIG_DIR) || claudeDir(), 'settings.json')];
+  if (typeof cwd === 'string' && cwd) files.push(path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json'));
+  for (const f of files) {
+    try {
+      const x = JSON.parse(fs.readFileSync(f, 'utf8'));
+      if (x && x.env && typeof x.env === 'object' && set(x.env.CLAUDE_CODE_SUBAGENT_MODEL)) return true;
+    } catch {
+      /* no such file, or not settings: nothing set there */
+    }
+  }
+  return false;
+}
+
+/**
+ * Why a chat on provider `name` cannot lead through the router, or '': a key provider whose key is a Claude sign-in
+ * (a subscription token pasted as a key) runs straight to its provider, because the router never passes such a key on.
+ */
+export function leadRouteProblem(name) {
+  const p = typeof name === 'string' && name !== 'auto' ? readProfile(name) : null;
+  if (!p || p.kind !== 'api' || !p.env || !(isSubscriptionToken(p.env.ANTHROPIC_API_KEY) || isSubscriptionToken(p.env.ANTHROPIC_AUTH_TOKEN))) return '';
+  const label = labelOf(p);
+  return `Helpers stay on this chat's provider: the key of ${label} is a Claude sign-in, and Hoprig never passes one on, so this chat runs straight to ${label}.`;
+}
 export const routesDir = () => path.join(stateDir(), 'routes');
 const ROUTE_RE = /^[0-9a-f]{32}\.json$/;
 const BARE = /^(haiku|sonnet|opus|fable)$/;

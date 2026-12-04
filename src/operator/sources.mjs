@@ -23,6 +23,7 @@ import { endProcess } from '../desktop/procs.mjs';
 import { killProcess, parentLookup, snapshot } from '../server/platform.mjs';
 import { isShell, onlyIdleShells } from './detect/leftover.mjs';
 import { AGENT_STOP_MS } from './detect/providerstop.mjs';
+import { mountOf } from './detect/machine.mjs';
 import { capture } from '../setup/system.mjs';
 import { listRuns } from '../runs.mjs';
 import { classify } from '../providers/table.mjs';
@@ -541,10 +542,18 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
 
   const machineCheck = slow(MIN, async () => {
     const s = await snapshot();
+    const disks = (s.disks || []).filter((d) => d.size > 1e9).slice(0, 8).map((d) => ({ mount: d.mount, usedPct: Math.round((d.used / d.size) * 100) }));
     let tmp = null;
     try {
-      const f = fs.statfsSync(os.tmpdir());
-      tmp = { usedPct: Math.round((1 - f.bavail / f.blocks) * 100) };
+      const dir = os.tmpdir();
+      const f = fs.statfsSync(dir);
+      // The disk it lies on (detect/machine.mjs says it on that disk's card instead of a second card for it).
+      let real = dir;
+      try {
+        real = fs.realpathSync(dir);
+      } catch { /* the name as it is */ }
+      const mount = mountOf(real, disks.map((d) => d.mount));
+      tmp = { usedPct: Math.round((1 - f.bavail / f.blocks) * 100), ...(mount ? { mount } : {}) };
     } catch {
       /* not known on this system */
     }
@@ -556,7 +565,7 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
     return {
       ownTemp,
       cpus: s.cpus, load1: s.load?.[0] ?? null, memTotal: s.mem?.total ?? null, memAvailable: s.mem?.available ?? null,
-      disks: (s.disks || []).filter((d) => d.size > 1e9).slice(0, 8).map((d) => ({ mount: d.mount, usedPct: Math.round((d.used / d.size) * 100) })),
+      disks,
       tmp,
       keeper: readNote(),
     };

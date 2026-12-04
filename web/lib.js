@@ -22,9 +22,12 @@ export function h(spec, attrs, ...children) {
     children.unshift(attrs);
     attrs = null;
   }
+  // A press (click, submit) whose handler returns a promise follows the press rule (press() below); `press`:
+  // its words ({ busy, done }), or false for a control that stays quiet.
+  const way = attrs && attrs.press;
   for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    if (v === undefined || v === null || v === false || k === 'press') continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), (k === 'onclick' || k === 'onsubmit') && way !== false && typeof v === 'function' ? press(el, v, way || {}) : v);
     else if (k === 'class') el.className = `${el.className} ${v}`.trim();
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k === 'value') el.value = v; // a textarea's text is a property, not an attribute
@@ -72,6 +75,209 @@ export function add(el, ...children) {
 export function btn(cls, { icon: name, label, title, onclick, type = 'button', disabled, ...rest } = {}) {
   return h(`button.btn${cls ? '.' + cls : ''}`, { type, title: title || (label ? null : name), 'aria-label': label ? null : title || name, onclick, disabled, ...rest },
     name ? icon(name, { size: 18 }) : null, label ? h('span', label) : null);
+}
+
+// ---------- a press that starts work: the one way every page shows it ----------
+
+/** The line under a button whose work takes longer than about 8 seconds. */
+export const STILL_WORKING = 'Still working: this can take a while.';
+const PRESS_WORDS_MS = 1000; // a press's own busy words ("Saving…") once the wait is longer than a moment
+const STILL_MS = 8000;
+const DONE_MS = 3000;
+const attrOf = (el, k) => (typeof el.getAttribute === 'function' ? el.getAttribute(k) : null);
+const setAttr = (el, k, v) => (v === null ? typeof el.removeAttribute === 'function' && el.removeAttribute(k) : typeof el.setAttribute === 'function' && el.setAttribute(k, v));
+const pressLineOf = (t) => {
+  const n = t.previousSibling;
+  return n && n.classList && n.classList.contains('press-line') ? n : null;
+};
+/**
+ * One short line right before the button, as a Save bar's message stands: in a row that wraps it stays with its own
+ * button, never beside the next one. `kind` ok, error, or '' while it works. Null where it has no place.
+ */
+function lineBeside(t, text, kind = '') {
+  pressLineOf(t)?.remove();
+  if (!text || typeof t.before !== 'function' || !t.parentNode) return null;
+  const el = h(`span.press-line${kind ? `.${kind}` : ''}`, { role: kind === 'error' ? 'alert' : 'status' }, text);
+  t.before(el);
+  return el;
+}
+// A form sent by Enter has no submitter: its submit button is the one that shows the press (none found: the form).
+const submitOf = (form) => {
+  try {
+    return typeof form.querySelector === 'function' ? form.querySelector('button[type=submit]') : null;
+  } catch {
+    return null; // a host that cannot look (a test's stand-in)
+  }
+};
+// A server's refusal says itself what went wrong; a fault of the page is said plainly (its own words go to the console).
+const failWords = (e) => (e && typeof e === 'object' && 'status' in e ? errorWords(e) || 'That did not work.' : 'That did not work. Try again, or reload the page.');
+
+// The presses whose work may still ask the server, the latest last; the one running its handler now.
+const presses = [];
+let pressNow = null;
+// A press owns a request when the request starts during its handler or while its work goes on, unless a sheet opened
+// since stands between (the request is the sheet's: it shows its own progress) and the button is not in that sheet.
+let sheetBuilding = 0; // a sheet's content is being built: what it asks the server is the sheet's own
+const ownsNow = (p) => !sheetBuilding && (!sheetNow || sheetNow === p.sheet || (sheetEl && typeof sheetEl.contains === 'function' && sheetEl.contains(p.t)));
+// After the handler's first part, only a write counts: the page's own reads (a poll, a reload) go on beside it.
+// The press whose work goes on now, for an error toast its handler makes: its line beside the button says it instead.
+function pressOfError() {
+  const p = pressNow || [...presses].reverse().find((x) => x.asked());
+  return p && !p.quiet() && p.t.isConnected && p.t.parentNode && typeof p.t.before === 'function' ? p : null;
+}
+function pressOfRequest(method) {
+  if (pressNow) return ownsNow(pressNow) ? pressNow : null;
+  if (method === 'GET') return null;
+  for (let i = presses.length - 1; i >= 0; i--) if (ownsNow(presses[i])) return presses[i];
+  return null;
+}
+
+/**
+ * The press rule. `fn(e)` is a click or submit handler. While a request to the server that the press started runs,
+ * the button shows that the press was taken (busy, with a spinner) and takes no second press; after a moment it says
+ * its own words (`busy`: "Saving…"), after about 8 seconds that it still works. At the end: nothing extra (the page's
+ * change says it), `done` ("Saved.") beside it for a moment, or, when the handler's promise fails, the failure in one
+ * sentence beside it. A press that asks nothing of the server, one that waits for the person (a sheet, an edit in
+ * place), a button that opens a menu (aria-haspopup) stay quiet. A form's submit marks its submit button. h() uses
+ * this for every onclick and onsubmit; a listener added by hand wraps itself: el.addEventListener('click', press(el, fn)).
+ */
+// Buttons whose page shows its own steps beside them (the gateway page's placeBeside): the rule adds no line of its own.
+const ownStepButtons = new WeakSet();
+/** Marks `button`, during its press, as one whose page says its own steps and its end: busy and single, no line. */
+export function ownSteps(button) {
+  if (!button || typeof button !== 'object') return;
+  ownStepButtons.add(button);
+  pressLineOf(button)?.remove();
+}
+
+export function press(el, fn, { busy = '', done = '', lines = true } = {}) {
+  let running = 0; // requests of this button's presses that run now
+  return function pressed(e) {
+    if (running) {
+      e?.preventDefault?.();
+      e?.stopImmediatePropagation?.();
+      return undefined;
+    }
+    if (attrOf(el, 'aria-haspopup') !== null) return fn.call(this, e);
+    const form = String(el.tagName || el.tag || '').toLowerCase() === 'form';
+    const t = (e && e.submitter) || (form && submitOf(el)) || el;
+    if (t.parentNode) pressLineOf(t)?.remove(); // the line of the last press goes when he tries again
+    let words = '';
+    let line = null;
+    let timers = [];
+    let asked = false;
+    let settled = false;
+    let failed = null;
+    let told = false; // the handler said a failure itself (an error toast): it stands beside the button
+    // `lines: false`, or a button marked by ownSteps(): the page says its own steps and its end. The button is busy and
+    // single from its first request until the handler ends (its job, followed after that request), with no line.
+    const quiet = () => lines === false || ownStepButtons.has(t);
+    let handler = null;
+    let held = false;
+    const hadDisabled = attrOf(t, 'aria-disabled');
+    const paint = () => {
+      const on = running > 0;
+      t.classList?.toggle('busy', on);
+      setAttr(t, 'aria-busy', on ? 'true' : null);
+      setAttr(t, 'aria-disabled', on ? 'true' : hadDisabled);
+      if (on && words && !quiet()) {
+        if (!line || line.textContent !== words) line = lineBeside(t, words);
+      } else if (line) {
+        line.remove();
+        line = null;
+      }
+    };
+    const finish = () => {
+      const i = presses.indexOf(me);
+      if (i >= 0) presses.splice(i, 1);
+      if (!asked || told) return;
+      if (quiet()) {
+        // The page says how it ended; a fault of the page itself (not the server's answer) is still said.
+        if (failed && !(failed.err && typeof failed.err === 'object' && 'status' in failed.err)) {
+          if (typeof console !== 'undefined') console.error(failed.err);
+          try {
+            toast(failWords(failed.err), { kind: 'error', ms: 8000 });
+          } catch { /* no page to show it on */ }
+        }
+        return;
+      }
+      if (!failed) {
+        const l = done && t.isConnected !== false ? lineBeside(t, done, 'ok') : null;
+        if (l) setTimeout(() => l.remove(), DONE_MS);
+        return;
+      }
+      const err = failed.err;
+      if (err && err.status === 401) return; // signed out: the page goes to the sign-in
+      if (!(err && typeof err === 'object' && 'status' in err) && typeof console !== 'undefined') console.error(err);
+      const said = failWords(err);
+      if (t.isConnected && lineBeside(t, said, 'error')) return;
+      try {
+        toast(said, { kind: 'error', ms: 8000 }); // the button is gone (the page drew itself again): said all the same
+      } catch { /* no page to show it on */ }
+    };
+    const me = {
+      t,
+      sheet: sheetNow,
+      asked: () => asked,
+      quiet,
+      tell(text) {
+        const l = lineBeside(t, text, 'error');
+        if (l) {
+          told = true;
+          line = null; // the busy words went: the failure took their place
+        }
+        return l;
+      },
+      took(req) {
+        asked = true;
+        if (running++ === 0) {
+          words = '';
+          timers = [...(busy ? [setTimeout(() => ((words = busy), paint()), PRESS_WORDS_MS)] : []), setTimeout(() => ((words = STILL_WORKING), paint()), STILL_MS)];
+        }
+        paint();
+        req.then(release, release);
+        holdOn();
+      },
+    };
+    function release() {
+      if (--running === 0) {
+        timers.forEach(clearTimeout);
+        words = '';
+      }
+      paint();
+      if (!running && settled) finish();
+    }
+    // A quiet press stays busy until its handler ends: what it follows after its request is the page's own.
+    function holdOn() {
+      if (held || !handler || !asked || !quiet()) return;
+      held = true;
+      running++;
+      paint();
+      handler.then(release, release);
+    }
+    let r;
+    pressNow = me;
+    try {
+      r = fn.call(this, e);
+    } finally {
+      pressNow = null;
+    }
+    if (r && typeof r.then === 'function') {
+      handler = r;
+      holdOn();
+      presses.push(me);
+      r.then(() => {}, (x) => (failed = { err: x })).then(() => {
+        settled = true;
+        const i = presses.indexOf(me);
+        if (i >= 0) presses.splice(i, 1);
+        if (!running) finish();
+      });
+    } else {
+      settled = true;
+      if (!running) finish();
+    }
+    return r;
+  };
 }
 
 // ---------- server URLs: every request goes through these two ----------
@@ -261,7 +467,13 @@ const sentence = (s) => {
  * JSON API call. A 401 means the sign-in has expired: go to the sign-in page, with the #part of the page that was
  * open, so that it opens again once signed in (web/login.js onwardTarget).
  */
-export async function api(path, body, method = body === undefined ? 'GET' : 'POST') {
+export function api(path, body, method = body === undefined ? 'GET' : 'POST') {
+  const req = request(path, body, method);
+  pressOfRequest(method)?.took(req); // the button whose press asked shows it (press above)
+  return req;
+}
+
+async function request(path, body, method) {
   let r;
   try {
     r = await fetch(url(path), {
@@ -281,6 +493,28 @@ export async function api(path, body, method = body === undefined ? 'GET' : 'POS
   const from = (/^\/m\/([a-z0-9][a-z0-9_-]{0,31})\//.exec(url(path)) || [])[1] || null;
   if (!r.ok) throw new ApiError(data.error ? sentence(String(data.error)) : `Request failed (${r.status})`, r.status, data, from);
   return data;
+}
+
+/**
+ * A GET that names the answer the page holds (`held`, from the last call): the server answers 304 while its answer is
+ * the same (an ETag of the content), and the page goes on with what it had, at a few hundred bytes instead of the whole
+ * answer. Returns { data, held, same }; `data` is a fresh copy each time, as a new answer would be. Anything but a 200
+ * or that 304 is asked again through api(), which says what it is (and goes to the sign-in page on a 401).
+ */
+export async function askChanged(path, last = null) {
+  let r = null;
+  try {
+    r = await fetch(url(path), { headers: last ? { 'If-None-Match': last.tag } : {} });
+  } catch {
+    /* api() below says that the computer cannot be reached */
+  }
+  if (r && r.status === 304 && last) return { data: structuredClone(last.data), held: last, same: true };
+  if (r && r.ok) {
+    const data = await r.json().catch(() => ({}));
+    const tag = (r.headers && r.headers.get && r.headers.get('ETag')) || null;
+    return { data, held: tag ? { tag, data: structuredClone(data) } : null, same: false };
+  }
+  return { data: await api(path), held: null, same: false };
 }
 
 // ---------- computers ----------
@@ -482,9 +716,9 @@ export function stateOf(s) {
   switch (s.status) {
     // A notice is Claude Code's own question before it starts (src/askcard.mjs): nothing to allow, so not "OK".
     case 'attention': return { key: 'attention', text: (s.ask && ASK_TEXT[s.ask.type]) || (s.askCard && s.askCard.kind === 'notice' ? (s.askCard.notice && s.askCard.notice.type === 'trust' ? 'Trust this folder?' : 'Asks you first') : 'Needs your OK'), rank: 0 };
-    // Finished: its turn is over and nothing runs. Ready: nothing of Claude yet (a new chat, a terminal not yet given a
+    // Waits for your message: its turn is over and nothing runs (also when it asks for more: it is the owner's turn). Ready: nothing of Claude yet (a new chat, a terminal not yet given a
     // prompt), so it has finished nothing.
-    case 'waiting': return { key: 'waiting', text: s.endedInError ? 'Stopped with an error' : s.lastMessage ? 'Finished' : 'Ready', rank: 2 };
+    case 'waiting': return { key: 'waiting', text: s.endedInError ? 'Stopped with an error' : s.lastMessage ? 'Waits for your message' : 'Ready', rank: 2 };
     case 'starting': return longStart(s) ? { key: 'attention', text: 'Not started yet', rank: 0 } : { key: 'starting', text: 'Starting', rank: 3 };
     // `background`: the reply ended, but subagents or a workflow go on and Claude continues when they finish.
     case 'working': return { key: 'working', text: s.background ? 'Working in the background' : 'Working', rank: 4 };
@@ -687,6 +921,16 @@ function sheetElement() {
   return sheetEl;
 }
 
+// What a sheet's content asks the server while it is built is the sheet's: it shows its own progress (press above).
+function built(build, close) {
+  sheetBuilding++;
+  try {
+    return build(close);
+  } finally {
+    sheetBuilding--;
+  }
+}
+
 /**
  * Open a sheet. `build(close)` returns its content. Resolves with the value passed to close(), or null. A sheet
  * opened while another is open takes its place: the earlier one resolves (null) at once. `wide`: room for two
@@ -721,7 +965,7 @@ export function openSheet({ title, subtitle, wide = false, tall = false, keep = 
       h('header.sheet-head',
         h('div', h('h2.sheet-title', title), subtitle ? h('p.sheet-sub', subtitle) : null),
         keep ? null : btn('icon ghost', { icon: 'x', title: 'Close', onclick: () => close(null) })),
-      h('div.sheet-body', build(close)),
+      h('div.sheet-body', built(build, close)),
     );
     sheetNow = mine;
     d.showModal();
@@ -809,6 +1053,11 @@ export function toast(text, { kind = 'info', ms = 3500, action = null, from = nu
   placeToasts();
   const err = from || (isErrorLike(text) ? text : null);
   text = errorWords(text);
+  // An error of a press that works now is said beside its button (press above), unless the toast has a button of its
+  // own (Undo) or the error a place to open: that way is on the toast.
+  const by = kind === 'error' && !action && !(err && wayOf(err)) ? pressOfError() : null;
+  const beside = by ? by.tell(text) : null;
+  if (beside) return beside;
   const way = !action && err ? wayOf(err) : null;
   if (way) {
     const to = wayHref(err, way);

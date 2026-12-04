@@ -16,7 +16,7 @@ const { getStartedCard } = await import('../../web/getstarted.js');
 const read = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
 
 test('CHATS-3: a chat nobody wrote to is Ready, one that ended in an error stands apart; neither is Finished', () => {
-  assert.deepEqual(GROUPS.map((g) => g[1]), ['Needs you', 'Working', 'Stopped with an error', 'Finished', 'Ready', 'Terminals']);
+  assert.deepEqual(GROUPS.map((g) => g[1]), ['Needs you', 'Working', 'Stopped with an error', 'Waits for your message', 'Ready', 'Terminals']);
   assert.equal(homeGroupOf({ kind: 'chat', status: 'waiting' }), 'ready', 'never written to');
   assert.equal(homeGroupOf({ kind: 'chat', status: 'waiting', lastMessage: 'Done.' }), 'waiting', 'a turn that is over');
   assert.equal(homeGroupOf({ kind: 'chat', status: 'waiting', lastMessage: 'x', endedInError: true }), 'error', 'ended in an error');
@@ -49,7 +49,7 @@ test('SETTINGS-21: Later says one number, the open steps, on the button and over
   ];
   const onb = { steps, done: 1, total: 1 };
   const line = texts(getStartedCard(onb, {})).join(' ');
-  assert.match(line, /Later \(2\)/);
+  assert.match(line, /2 more steps/, 'what the number counts, beside "all 1 done" (w3-5)');
   const open = texts(getStartedCard(onb, { expanded: true })).join(' ');
   assert.match(open, /Later · 2 to do/);
   assert.doesNotMatch(open, /optional/);

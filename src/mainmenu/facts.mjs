@@ -38,6 +38,17 @@ export function browserAtHand(env = process.env, platform = process.platform, tt
   return !!(env.DISPLAY || env.WAYLAND_DISPLAY);
 }
 
+/**
+ * What `d` of the menu and `hoprig open` do about the dashboard: 'open' (it runs, a browser is at hand), 'phone' (it
+ * runs, no browser here: a link for a phone), 'service' (it does not run, the background service is installed) or
+ * 'terminal' (neither: it starts in this terminal). No program is started (macOS asks ps for a start): the pid and the
+ * record's boot decide; `hoprig link` asks when it runs.
+ */
+export function dashboardState(env = process.env, service = serviceInstalled()) {
+  const running = runningDashboard({ ident: noProgram });
+  return running ? (browserAtHand(env) ? 'open' : 'phone') : service ? 'service' : 'terminal';
+}
+
 const ownVersion = () => JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')).version;
 
 /** A newer Hoprig the dashboard's own look found and told (the automation store "updates", told.hoprig), or null. */
@@ -68,10 +79,8 @@ export function facts({ args, sessionNamed = false, cwd = process.cwd(), env = p
     return { name: p.name, label: p.label || '', state, ...(state === 'limit' && l && Number.isFinite(l.until) ? { back: clock(l.until, now), about: !l.exact } : {}) };
   });
   const sessions = sessionNamed ? [] : sessionsIn(cwd);
-  // No program (macOS asks ps for a start): the pid and the record's boot decide; `d` (hoprig link) asks when it runs.
-  const running = runningDashboard({ ident: noProgram });
   const service = serviceInstalled();
-  const dashboard = running ? (browserAtHand(env) ? 'open' : 'phone') : service ? 'service' : 'terminal';
+  const dashboard = dashboardState(env, service);
   return {
     folder: tilde(cwd),
     ...(args ? { flags: args } : {}),

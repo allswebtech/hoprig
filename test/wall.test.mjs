@@ -76,7 +76,7 @@ test(`held because it cannot be read with certainty (${UNREADABLE.length})`, () 
   // A heredoc body is not read as commands, so a "sudo" in a note is unreadable, not a false admin act.
   const heredoc = "cat > notes.md <<'EOF'\nsudo is needed to install the service\nEOF";
   assert.equal(wallKind(heredoc), 'unreadable');
-  assert.match(wallHeld({ tool: 'Bash', input: { command: heredoc } }).reason, /could not read this command/i);
+  assert.match(wallHeld({ tool: 'Bash', input: { command: heredoc } }).reason, /hands text in with <</i);
   // The <<< here-string is not a heredoc: it reads as it did before.
   assert.equal(wallKind('grep x <<< "some text"'), null);
 });

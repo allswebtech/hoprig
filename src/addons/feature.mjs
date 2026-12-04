@@ -7,7 +7,8 @@
 //                                            time per add-on; answers { started: true }. A gateway's install, update and
 //                                            remove need { confirm: <this computer's name> }; remove is only for one with a
 //                                            copy in Hoprig's own folder (the shipped one): its data and profile are kept
-//   GET  /api/addons/<id>/job?from=N         that job's output: { running, lines, next, result }
+//   GET  /api/addons/<id>/job?from=N         that job's output: { running, action, lines, next, result, endedAt } (result.said:
+//                                            the one sentence it ended with, when the add-on gave one)
 //   POST /api/addons/<id>/do/<action>        one of the add-on's own `actions` (the public link: its fixed address,
 //                                            another service) with the JSON body, as a job like the ones above. Its
 //                                            result may carry `confirm`: a question the page asks before it is sent
@@ -64,7 +65,8 @@ export function addonsFeature(sctx, opts = {}) {
   };
 
   function run(a, action, body = {}, by = null) {
-    const job = { running: true, lines: [], result: null };
+    // `action`: which press it is, so a page opened while it runs shows the same; `endedAt`: when it ended.
+    const job = { running: true, action, lines: [], result: null, endedAt: null };
     jobs.set(a.id, job);
     const onLine = (l) => {
       job.lines.push(String(l));
@@ -85,15 +87,16 @@ export function addonsFeature(sctx, opts = {}) {
           const lines = a.firstLines.take();
           job.first = lines.length ? { at: Date.now(), lines } : null;
         }
-        job.result = { ok: Boolean(r && r.ok), error: (r && r.error) || null, url: (r && r.url) || null, confirm: (r && typeof r.confirm === 'string' && r.confirm) || null, need: (r && typeof r.need === 'string' && r.need) || null };
+        job.result = { ok: Boolean(r && r.ok), error: (r && r.error) || null, url: (r && r.url) || null, confirm: (r && typeof r.confirm === 'string' && r.confirm) || null, need: (r && typeof r.need === 'string' && r.need) || null, said: (r && typeof r.said === 'string' && r.said) || null };
         if (r && r.error) onLine(r.error);
       })
       .catch((e) => {
-        job.result = { ok: false, error: e.message, url: null, confirm: null, need: null };
+        job.result = { ok: false, error: e.message, url: null, confirm: null, need: null, said: null };
         onLine(e.message);
       })
       .finally(() => {
         job.running = false;
+        job.endedAt = Date.now();
       });
   }
 
@@ -122,7 +125,7 @@ export function addonsFeature(sctx, opts = {}) {
       addons: await Promise.all(list().map(async (a) => {
         const st = await Promise.resolve(a.status()).catch(() => ({ installed: false, running: false }));
         const job = jobs.get(a.id);
-        return { id: a.id, title: a.title, summary: a.summary, homepage: a.homepage, ...(a.gateway ? { gateway: true } : {}), ...(a.installable === false ? { installable: false } : {}), ...(a.builds ? { builds: a.builds, installCommand: a.installHint() } : {}), ...(a.defined ? { defined: true, command: a.command(), page: a.page() } : {}), ...st, job: job ? { running: job.running, result: job.result } : null };
+        return { id: a.id, title: a.title, summary: a.summary, homepage: a.homepage, ...(a.gateway ? { gateway: true } : {}), ...(a.installable === false ? { installable: false } : {}), ...(a.builds ? { builds: a.builds, installCommand: a.installHint() } : {}), ...(a.defined ? { defined: true, command: a.command(), page: a.page() } : {}), ...st, job: job ? { running: job.running, action: job.action, result: job.result } : null };
       })),
     })],
     ['POST', /^\/api\/addons\/([^/]+)\/(install|update|start|stop)$/, (req, m) => act(req, m, m[2])],
@@ -144,7 +147,8 @@ export function addonsFeature(sctx, opts = {}) {
       // Once, and for ten minutes at most: after that Hoprig has forgotten them.
       const first = !job.running && job.first && Date.now() - job.first.at <= 10 * 60_000 ? job.first.lines : null;
       job.first = null;
-      return { running: job.running, lines: job.lines.slice(from), next: job.lines.length, result: job.result, ...(first ? { first } : {}) };
+      // `action` and `endedAt` only for a job there is: with none the answer is as it always was (an older page reads it).
+      return { running: job.running, ...(job.action ? { action: job.action } : {}), lines: job.lines.slice(from), next: job.lines.length, result: job.result, ...(job.endedAt ? { endedAt: job.endedAt } : {}), ...(first ? { first } : {}) };
     }],
     ...linkRoutes(sctx, { run, jobs, addon: opts.link || publicLink }),
     ...gatewayRoutes(sctx),

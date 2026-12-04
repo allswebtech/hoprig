@@ -5,7 +5,7 @@
 // after the yes is shown where the form is. The same question for Remove (it names the providers that start it), and
 // for Confirm the program (its program changed since the owner confirmed it: the file as it is now, its fingerprint).
 import { COMMAND } from './brand.js';
-import { api, fill, h, link, openSheet, toast } from './lib.js';
+import { api, fill, h, link, openSheet, press, toast } from './lib.js';
 import { errorBox, field } from './shell.js';
 import { ID_HINT, ID_RE, TITLE_HINT, TITLE_RE } from '../src/addons/gatewayrules.mjs';
 
@@ -141,7 +141,7 @@ export function defineGatewaySheet(done) {
     function question(definition, r) {
       const head = h('h3.gw-ask-title', { tabindex: -1 }, `Let Hoprig run ${definition.title}?`);
       const yes = h('button.btn.primary', { type: 'button' }, 'Add gateway');
-      yes.addEventListener('click', async () => {
+      yes.addEventListener('click', press(yes, async () => {
         yes.disabled = true;
         try {
           await api('/api/gateways/defined/add', { definition, confirmed: true, pin: r.pin });
@@ -156,14 +156,14 @@ export function defineGatewaySheet(done) {
         toast(`${definition.title} added`);
         close(true);
         done();
-      });
+      }, { lines: false }));
       fill(ask, head, ...questionText(r.confirm, r.runs),
         h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => showForm() }, 'Back'), yes));
       form.hidden = true;
       ask.hidden = false;
       head.focus();
     }
-    go.addEventListener('click', async () => {
+    go.addEventListener('click', press(go, async () => {
       go.disabled = true;
       clearErrors();
       const definition = definitionOf(f);
@@ -183,7 +183,7 @@ export function defineGatewaySheet(done) {
         fill(out, showError(e) ? null : errorBox(e));
         go.disabled = false;
       }
-    });
+    }, { lines: false }));
     const row = (k, hint) => h('div', field(FIELD_LABELS[k], f[k], hint), errs[k]);
     const more = h('details.adv', h('summary', 'More'),
       row('dashboard', 'The path of its page on that port, such as /. Leave it empty when it has none.'),

@@ -205,6 +205,10 @@ body.has-nav .page { padding-bottom: calc(150px + env(safe-area-inset-bottom)); 
 /* A button whose request runs: a small spinner before its label. */
 .btn.busy { opacity: .85; cursor: progress; }
 .btn.busy::before { content: ''; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; }
+/* The line a press leaves beside its button (web/lib.js press): its words while it works, "Saved.", or why it failed. */
+.press-line { display: inline-block; max-width: 100%; margin: 0 8px; font-size: var(--fs-sm); color: var(--muted); vertical-align: middle; overflow-wrap: anywhere; }
+.press-line.ok { color: var(--ok); font-weight: 650; }
+.press-line.error { color: var(--danger); }
 /* A square tool button (the page head's light/dark switch). */
 .icon-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: var(--r); border: 1px solid var(--border-strong); background: var(--surface); color: var(--muted); cursor: pointer; transition: background var(--tick), color var(--tick), border-color var(--tick); }
 .icon-btn:hover { color: var(--text); border-color: var(--ring); background: var(--surface-2); }
@@ -241,7 +245,7 @@ body.has-nav .page { padding-bottom: calc(150px + env(safe-area-inset-bottom)); 
 .pill-time { font-weight: 500; opacity: 0.85; }
 .st-working.pill { background: var(--accent-soft); color: var(--accent-soft-text); }
 .st-working.pill .dot { animation: pulse 1.4s ease-in-out infinite; }
-.st-waiting.pill { background: var(--ok-soft); color: var(--ok); } /* Finished and Ready: green */
+.st-waiting.pill { background: var(--ok-soft); color: var(--ok); } /* Waits for your message and Ready: green */
 .st-attention.pill { background: var(--warn-soft); color: var(--warn); }
 .st-starting.pill { background: var(--info-soft); color: var(--info); }
 .st-limit.pill { background: var(--danger-soft); color: var(--danger); }
@@ -425,6 +429,7 @@ article.card:hover { box-shadow: var(--shadow-2); }
 .ns-runrow:first-child { border-top: 0; }
 .ns-runrow > .row { flex: 1; min-width: 0; border-top: 0; }
 /* The divider and the gap keep "Open running" a target of its own beside the row that starts a new session. */
+.ns-rowact { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); white-space: nowrap; }
 .ns-openslot { flex: none; display: flex; align-items: center; align-self: stretch; padding: 0 12px; border-left: 1px solid var(--border); }
 .ns-openslot .ns-open { min-height: 40px; white-space: nowrap; }
 /* "Continue" and "Continue (3)" take the same width, so every row's Start word stands in one line. */
@@ -1188,4 +1193,18 @@ body.has-nav .page.fill { padding-bottom: calc(59px + env(safe-area-inset-bottom
   .find-places .row { flex-wrap: wrap; }
   .find-places .row-main { flex-basis: calc(100% - 60px); }
   .find-places .row > .btn { margin-left: auto; }
+}
+
+/* w3-3 A finger and not a mouse: on a touch screen every shared control is 44 px tall, here in one place instead of
+   a rule per page (a field and a button take it from --tap). The sheets and the chat head already were. */
+@media (pointer: coarse) {
+  :root { --tap: 44px; }
+  .btn.small, .seg, .chip, .switch-pill, .fold-summary, .check, .panel .fold-summary { min-height: 44px; }
+  .btn.icon.small { min-width: 44px; }
+  /* The page head's row keeps its small buttons, so the title stays whole beside them: each answers a 44 px finger
+     around it (6 px past its 32 px inside), and the head's icons stand 10 px apart so two areas never meet. */
+  .icon-btn, .pagehead-back, .pagehead-primary.head-always { position: relative; }
+  .icon-btn::after, .pagehead-back::after { content: ''; position: absolute; inset: -6px; }
+  .pagehead-primary.head-always::after { content: ''; position: absolute; inset: -6px 0; }
+  .head-icons { gap: 10px; }
 }

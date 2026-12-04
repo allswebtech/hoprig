@@ -18,7 +18,7 @@ test('the words: the mode, its line, and Bypass\'s line that tells the two apart
   assert.equal(A.ALL_SAYS.join(' '), W.MODE.allowEverything.sub, 'the line in the menu and the line before the choice are one');
   assert.match(A.ACK_TEXT, /^Nothing is held, also not what Hands-off holds/);
   assert.equal(W.MODE.allowEverything.strong, true);
-  assert.equal(W.MODE.bypassPermissions.sub, 'Runs without permission prompts; still stops before a risky delete or a command Hoprig cannot read');
+  assert.equal(W.MODE.bypassPermissions.sub, 'Runs without permission prompts; still stops before a risky delete or a command Hoprig cannot judge');
   assert.equal(A.ACK_TITLE, 'Allow everything on this computer?');
   assert.equal(A.ACK_OK, 'Allow everything');
   assert.equal(A.ACK_TOAST, 'Allow everything is accepted on this computer');

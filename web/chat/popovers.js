@@ -54,6 +54,15 @@ export const byName = (list) => [...list].sort((a, b) => a.name.localeCompare(b.
 const unusable = (c) => c.name.startsWith('__') || /^\(removed\)/i.test(String(c.description || '').trim());
 export const toolCommands = (list) => (list || []).filter((c) => c && c.name && !HIDDEN.has(c.name) && !unusable(c)).map((c) => ({ name: c.name, description: c.description || '', hint: c.argumentHint || '', skill: c.builtin === false }));
 
+/**
+ * The argument hint shown beside a command's name: a plain one ("[instructions]", "<name>"); one in flag syntax
+ * ("[--request-id <uuid>] (--with-plan | …)") is the coding tool's own help, not read at a glance, so none (W2-9).
+ */
+export const shownHint = (c) => {
+  const hint = String((c && (c.hint || c.args)) || '');
+  return /(^|[\s[(|])--?[a-z]/i.test(hint) ? '' : hint;
+};
+
 /** The commands a person uses most, first in the menu while nothing is typed after the "/". */
 const COMMON = ['clear', 'compact', 'model', 'effort', 'context', 'usage', 'resume', 'rewind', 'init'];
 /** The menu's list: typed, the best match first (filterCommands); else the common ones, then the rest by name. */
@@ -127,7 +136,7 @@ export function createMenus(o) {
     const all = menuList(own, commands || [], q).slice(0, SHOWN_MAX);
     return all.map((c) => ({
       ...c,
-      view: [h('span.chat-pop-name', `/${c.name}`, c.hint || c.args ? h('span.chat-pop-hint', ` ${c.hint || c.args}`) : null),
+      view: [h('span.chat-pop-name', `/${c.name}`, shownHint(c) ? h('span.chat-pop-hint', ` ${shownHint(c)}`) : null),
         h('span.chat-pop-desc', c.description || (c.skill ? 'A skill' : '')),
         c.skill ? h('span.chat-pop-tag', 'Skill') : null],
     }));

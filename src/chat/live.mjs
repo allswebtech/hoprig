@@ -55,6 +55,7 @@ const PING_MS = 20_000;
 /** The one line under "Lead model" for chat `c`: which models it uses on this provider, or why it cannot lead. */
 function leadLineOf(c) {
   const p = leadPlan(c.profile, { tool: c.engine.id, helpers: c.helpers });
+  if (p.helpersNext) return p.helpersNext; // the start asks the helpers' list first, then this line names their models
   return p.can ? [p.line, p.helpersWhy].filter(Boolean).join('\n') : p.why;
 }
 
@@ -62,11 +63,12 @@ export function stateOf(c) {
   return {
     // working: a turn or background work runs; turn: a turn runs (only that one Stop ends, and only then is a
     // message queued). now: this computer's clock, so a page elsewhere counts a tool's seconds right.
-    // turnAt: when the running turn began here, so a reloaded page counts on from it (statusline.js, LBL-22).
+    // turnAt: when the running turn began here, so a reloaded page counts on from it (statusline.js, LBL-22); liveAt:
+    // when the last block of the turn ended, where the next step's own seconds start.
     status: c.status(), running: !!c.session, working: c.busy(), turn: !!c.turn, turnAt: c.turn && Number.isFinite(c.turn.at) ? c.turn.at : null, activity: c.activity, pending: [...c.pending.keys()], now: Date.now(),
     asking: c.pending.size ? [...c.pending.values()][0].type : null, // permission | question | plan: the status line's words
     todos: c.todos, tasks: c.tasks.forPage(), queue: c.queue.list(),
-    live: [...c.live.values()], usage: c.usage, limits: c.limits, limit: c.limit, lastError: c.lastError, lastEnd: c.lastEnd, hasMessage: c.events.some((e) => e.kind === 'user'), title: c.currentTitle(),
+    live: [...c.live.values()], liveAt: c.live.lastAt ?? null, usage: c.usage, limits: c.limits, limit: c.limit, lastError: c.lastError, lastEnd: c.lastEnd, hasMessage: c.events.some((e) => e.kind === 'user'), title: c.currentTitle(),
     engine: { id: c.engine.id, label: c.engine.label, capabilities: c.engine.capabilities, version: c.info.version || null },
     ...(Array.isArray(c.info.mcp) ? { connectors: c.info.mcp } : {}), // the MCP servers the coding tool named at its start (the panel's Connectors)
     // lead: the switch; leadLine: which models it uses on this provider (or why it cannot), said before the next start.

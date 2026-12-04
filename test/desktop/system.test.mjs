@@ -17,6 +17,13 @@ import { redact } from '../../src/server/platform/common.mjs';
 
 const TOKEN = 'sk-' + 'A'.repeat(30);
 
+test('W1-9: a Node program whose main thread is named MainThread is listed by its program, not the thread', async () => {
+  const ps = '   5000       1  1000 dev                              51200     300 /usr/bin/node /srv/app/server.js\n   5001       1  1000 dev                              2048     300 /opt/x/bin/node-x run\n   5002       1  1000 dev                              0     300 [node-MainThread] <defunct>';
+  const stat = { '/proc/5000/stat': '5000 (MainThread) S 1 1 1 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 2 0 0', '/proc/5001/stat': '5001 (node-MainThread) S 1 1 1 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 2 0 0', '/proc/5002/stat': '5002 (node-MainThread) Z 1 1 1 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 2 0 0' };
+  const list = await L.processes({ run: async () => ({ ok: true, stdout: ps }), readFile: (p) => stat[p] || null });
+  assert.deepEqual(list.map((p) => p.name), ['node', 'node-x', 'node'], 'one that ended and was not collected yet too');
+});
+
 test('Linux: ps and /proc give every process with its CPU time; kernel threads and secrets left out', async () => {
   const ps = [
     '      1       0     0 root                             16660   81309 /usr/lib/systemd/systemd --switched-root',

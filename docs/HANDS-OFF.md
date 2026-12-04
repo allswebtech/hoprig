@@ -127,7 +127,7 @@ Hands-off has two parts, and they are not the same:
   - A delete outside the session's own folder is held.
   - A move, a write or any touch of Hoprig's own files is held.
 
-  A line the wall cannot read with certainty is held, not let through. Where a repository has no known default
+  A line the wall cannot judge with certainty is held, not let through. Where a repository has no known default
   branch (made with `git init` and `git remote add`, so it has no `origin/HEAD`: the record, kept in the repository, of
   which branch the server calls its default), the wall cannot tell which branch is the default, so **every** push
   there is held — a work branch's too (`git push origin feature`) — and the wall says so, with the one command that
@@ -251,9 +251,9 @@ delete after them stays held.
 How much the coding tool asks you first is its permission mode, set where you start a session, in the App's mode menu
 or in **Settings → New sessions**. **Bypass permissions** (offered once **Allow bypass permissions mode** is on, never as
 root) makes Claude Code ask nothing except a question, a plan, what your own settings insist on and a few deletes or
-command lines it cannot judge; while Hands-off is on, Hoprig still stops a command line it cannot read with certainty. **Allow everything**
+command lines it cannot judge; while Hands-off is on, Hoprig still stops a command line it cannot judge with certainty. **Allow everything**
 goes one step further and is Claude Code only. In a session or chat that you yourself put into it, on your own page,
-nothing of Hoprig's wall is held and nothing asks, also while Hands-off is on: a command Hoprig cannot read, a delete
+nothing of Hoprig's wall is held and nothing asks, also while Hands-off is on: a command Hoprig cannot judge, a delete
 inside or outside the session's folder, a push, a merge, a release, a publish, a command with sudo. Each one runs. When
 Hoprig would have held it (or the coding tool asked for it), one quiet line says so in the session: "Allowed without
 asking (Allow everything)" with the command, so you can read afterwards what ran. It is for work you watch or trust.

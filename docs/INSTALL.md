@@ -189,6 +189,10 @@ browser. In a terminal instead: run `claude`, type `/login`, sign in in the brow
 
 Run `hoprig setup` any time to see the QR code again; **Settings → Phones → Connect a phone** shows one on the page.
 
+`hoprig open` opens the dashboard from a terminal, as `d` of the menu does: in this computer's browser when one is here,
+else a link and QR code for your phone; when the dashboard does not run, it starts it (the background service when it
+is installed, else in that terminal). It says which command it ran.
+
 ### Change a choice
 
 ```sh
@@ -204,6 +208,7 @@ hoprig add                        # add another provider: a Claude account, an A
 ### Update
 
 ```sh
+hoprig update --check     # only look: what is new for Hoprig and the coding tools, as Check now of Settings; installs nothing
 hoprig update             # Hoprig itself (from where it was installed: the repository's main branch, or git pull + npm install in a git checkout)
 hoprig claude status      # Claude Code: installed version, newest version, login
 hoprig claude update      # update Claude Code

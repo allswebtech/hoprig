@@ -133,7 +133,7 @@ test('structure: the main pages, the second group, the Settings pages, and old a
   const src = (f) => fs.readFileSync(path.join(WEB, f), 'utf8');
   const pages = [...pageFiles().map(src).join('\n').matchAll(/registerPage\(\{\s*id: '([a-z-]+)', title: [^,]+, icon: '[a-z]+'(?:, group: '(main|more)', order: (\d+))?/g)];
   const group = (g) => pages.filter((m) => m[2] === g).sort((a, b) => a[3] - b[3]).map((m) => m[1]);
-  assert.deepEqual(group('main'), ['work', 'workspace', 'providers', 'computers'], 'Home is the router\'s own, then Work · Workspace · Providers · Computers');
+  assert.deepEqual(group('main'), ['chat', 'work', 'workspace', 'providers', 'computers'], 'Home is the router\'s own, then Code · Work · Workspace · Providers · Computers');
   // Automations has no page of its own any more: Work → Schedules, Settings → Automations, Work → Activity.
   assert.deepEqual(group('more'), ['operator', 'skills', 'brain', 'tia', 'settings']);
   // Every address in PAGE_ADDRESSES (what Tia's open_screen may open) leads to a page that exists.
@@ -333,7 +333,7 @@ test('session view: the header holds back, name and state, the account and one m
 // ---------- Home ----------
 test('Home: groups by what the session needs, plain terminals last, and one plain line about the providers', async () => {
   const { GROUPS, groupOf, accountsLine } = await import('../../web/home.js');
-  assert.deepEqual(GROUPS.map((g) => g[1]), ['Needs you', 'Working', 'Stopped with an error', 'Finished', 'Ready', 'Terminals']);
+  assert.deepEqual(GROUPS.map((g) => g[1]), ['Needs you', 'Working', 'Stopped with an error', 'Waits for your message', 'Ready', 'Terminals']);
   assert.equal(groupOf({ status: 'attention' }), 'needs');
   assert.equal(groupOf({ status: 'waiting', limit: { text: 'x' } }), 'needs', 'a limit needs you');
   assert.equal(groupOf({ status: 'waiting' }), 'waiting', 'a finished turn only waits for the next message');
@@ -724,7 +724,7 @@ test('providers: "Not signed in" with a Sign in button; usage with its age; a pl
   const both = accountsLine([{ machineLabel: 'A', profiles: [{ label: 'Pro', signedIn: false }, { label: 'Max', signedIn: true, usage: { fiveHour: { pct: 96 } } }] }], false);
   assert.deepEqual([both.text, both.warn], ['Max is almost used up (96% of its 5-hour limit).', true], 'the warning is about the limit only');
   const many = accountsLine([{ machineLabel: 'A', profiles: [{ label: 'Max', limited: {} }] }, { machineLabel: 'B', profiles: [{ label: 'Team', limited: {} }] }], true);
-  assert.deepEqual(many.lines, ['Max is at its limit, on A.', 'Team is at its limit, on B.'], 'one line per provider');
+  assert.deepEqual(many.lines, ['Max · at its limit', 'Team · at its limit'], 'one line per provider');
   assert.equal(accountsLine([{ profiles: [{ label: 'Max', signedIn: null }] }], false).text, '1 provider · all available', 'not checked yet claims nothing');
   const { profileState } = await import('../../web/lib.js');
   assert.deepEqual(profileState({ signedIn: false, kind: 'login' }), { key: 'signin', text: 'Not signed in' });
@@ -1052,7 +1052,7 @@ test('new session: what runs in a folder (a terminal session, or a chat at work)
   const src = fs.readFileSync(path.join(WEB, 'newsession-popup.js'), 'utf8');
   // One quiet line and More options first, then the projects.
   assert.ok(src.indexOf("'Tap a project to start'") < src.indexOf("groupHead('Recent')"), 'the line before the projects');
-  assert.match(src, /row\(f, folderSub\(f, projectsShort\), \(e\) => start\(f, e\.currentTarget\)\)/, 'a tap on a project starts a new session, also where one runs');
+  assert.match(src, /row\(f, folderSub\(f, projectsShort\), \(e\) => start\(f, e\.currentTarget\)(\)|, open \?)/, 'a tap on a project starts a new session, also where one runs');
   assert.match(src, /leave\(one \? link\(one, st\.m\) : sessionHref\(list\[0\]\)\)/, 'what runs there is its own button (runningIn)');
   assert.doesNotMatch(fs.readFileSync(path.join(WEB, 'newsession-options.js'), 'utf8'), /plain terminal/i, 'a plain shell opens from the chat, the Projects page and the editor');
 });

@@ -10,7 +10,8 @@ export const USAGE = `usage:
   ${APP} doctor [--offline] [--json]                       check everything, change nothing
   ${APP} claude status | update | install <version|stable|latest>
                                                           the Claude Code installation
-  ${APP} update [--dry-run]                                update ${APP} itself
+  ${APP} update [--dry-run | --check]                      update ${APP} itself; --check: only say what is new
+                                                          (Hoprig, the coding tools), as Check now of Settings
 `;
 
 async function claude(args) {
@@ -102,6 +103,8 @@ export async function main(command, args = []) {
     case 'claude':
       return claude(args);
     case 'update':
+      // --check only looks (Check now): no update runs, so no report of one.
+      if (args.includes('--check')) return (await import('./updatecheck.mjs')).updateCheck(args.filter((a) => a !== '--check'));
       return withReport('go-live', args, () => selfUpdate(args));
     default:
       process.stderr.write(USAGE);

@@ -526,6 +526,10 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const as = probeAs || /^\/as\/([a-z0-9_-]{1,32})(\/.*)$/.exec(rest);
     if (as) rest = as[2];
     const body = await readBody(req, BODY_MAX);
+    // The lead of a pinned route (no agent id): passed on as it came, its body never parsed here (it ran straight to its
+    // provider before helpers ran elsewhere; a long chat sends megabytes many times a minute). Only a refusal (400) it
+    // needs a mend for, and a mend kept for its provider, read it.
+    const leadOnly = Boolean(route && route.pinned) && typeof req.headers['x-claude-code-agent-id'] !== 'string';
     const profiles = listProfiles();
     // A route's process runs as a provider removed meanwhile: its request carries that provider's own sign-in, so it
     // is never given to Auto's pick in its place. Nothing is sent on.
@@ -602,7 +606,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const startedAt = clock();
     const usageAtStart = live ? profileUsage(startedAt) : null; // the figures before this answer: what a move cost of the new provider's window
     let turn = { turnStart: false, lifeMs: undefined, model: '' };
-    if (live) {
+    if (live && !leadOnly) {
       try {
         const json = JSON.parse(body.toString('utf8'));
         turn = { turnStart: timed && isTurnStart(json), lifeMs: markLifeMs(json), model: typeof json.model === 'string' ? json.model : '' };
@@ -805,7 +809,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         if (applied.length) mends.note(profile.name, mkey, applied);
         // A provider other than Anthropic made the next assistant message: its position is kept (never its text), so that a
         // later refusal from Anthropic can be mended by taking away exactly those messages' thinking.
-        if (timed && !anthropicSide && sid) {
+        if (timed && !anthropicSide && sid && !leadOnly) {
           try { mends.noteElsewhere(sid, JSON.parse(body.toString('utf8')).messages.length); } catch { /* not a conversation */ }
         }
       }

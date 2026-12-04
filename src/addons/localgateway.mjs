@@ -281,6 +281,23 @@ export function saidLines(file, from = 0) {
   return lines.length ? `It said: ${lines.join(' · ')}` : 'It said nothing.';
 }
 
+// npm's words for a cause a person can act on (its error code, as npm prints it).
+const NPM_NET = /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ESOCKETTIMEDOUT)\b/;
+/**
+ * Why an update of `title` to `pin` failed, in one plain sentence with what to do, from npm's output; npm's own last line
+ * when the cause is not one of these.
+ */
+export function updateWhy(output, title, pin) {
+  const text = String(output || '');
+  const net = NPM_NET.exec(text);
+  if (net) return `This computer could not reach npm to download ${title} ${pin} (${net[1]}). Check its internet connection or proxy, then press Update again.`;
+  if (/\b(ENOSPC|EDQUOT)\b/.test(text)) return `The disk is full, so ${title} ${pin} could not be installed. Free some space, then press Update again.`;
+  const denied = /\b(EACCES|EPERM)\b/.exec(text);
+  if (denied) return `npm was not allowed to write into Hoprig's tools folder (${denied[1]}). Check who owns that folder, then press Update again.`;
+  if (/\bETARGET\b|No matching version found/.test(text)) return `npm has no ${title} ${pin}. Press Update again later; if it repeats, update Hoprig.`;
+  return text.trim().split('\n').filter((l) => l.trim()).pop() || 'npm did not finish';
+}
+
 /** A gateway add-on (see index.mjs for the shape of an add-on) for `def`. */
 export function localGateway(def, { shipped = false, reason = () => serverReason(), nodeDir = ownNodeBin(), tools = {}, sameUser = sameUserListener } = {}) {
   const { id, title } = def;
@@ -571,7 +588,9 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       if (!installFlags(def)) return badFlags();
       const r = await own.install({ onLine, ...toolOptions() });
       if (r.ok && (await runs()).mine && copy()?.kind === 'own') onLine(`${title} is running from the copy that was there before: it uses this one from its next start.`);
-      return { ok: r.ok, version: r.version, ...(r.busy ? { busy: true } : {}), ...(r.ok ? {} : { output: r.output || '' }) };
+      if (r.ok) return { ok: true, version: r.version, said: `${title} ${r.version} is installed.` };
+      const why = r.busy ? `another install or update of ${title} is running right now. Wait a minute, then press Install again.` : updateWhy(r.output, title, def.own.pin).replace(/press Update again/g, 'press Install again');
+      return { ok: false, version: r.version, ...(r.busy ? { busy: true } : {}), output: r.output || '', error: `${title} was not installed: ${why}` };
     }
     const argv = installArgv(def);
     if (!argv) return badFlags();
@@ -604,7 +623,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     const have = copy()?.version;
     if (atLeast(have, def.own.pin) && !(missingPart() && !(await healthy()))) {
       onLine(`${title} ${have} is the version Hoprig was tested with (${def.own.pin}) or newer: it was left as it is.`);
-      return { ok: true, version: have };
+      return { ok: true, version: have, said: `${title} ${have} is the version this Hoprig sets up${have === def.own.pin ? '' : ' or newer'}: there was nothing to update.` };
     }
     if (copy()?.kind === 'global') onLine(`There is no copy of ${title} in Hoprig's own folder yet: a copy of its own is put there and runs instead. The copy installed with npm is left as it was.`);
     const was = (await runs()).mine;
@@ -615,6 +634,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       if (!r.ok) return { ok: false, error: `${title} was not updated: it could not be stopped (${r.error || 'no reason given'}). Nothing was changed.` };
     }
     const before = own.installedVersion();
+    onLine(`Downloading and installing ${title} ${def.own.pin}…`);
     const r = await own.install({ onLine, ...toolOptions() }); // the pin: the version Hoprig was tested with
     let started = { ok: true };
     if (was) {
@@ -636,13 +656,14 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       }
     }
     if (!r.ok) {
-      const why = String(r.output || '').trim().split('\n').pop() || 'npm did not finish';
+      const why = r.busy ? `another install or update of ${title} is running right now. Wait a minute, then press Update again.` : updateWhy(r.output, title, def.own.pin);
       const swapped = r.version && r.version !== before; // npm replaced the copy before its check failed
       const now = was && !started.ok ? ` ${title} is not running now (${started.error || 'it did not start'}).` : '';
       const disk = swapped ? ` ${title} ${r.version} is on disk now.` : '';
       return { ok: false, version: r.version, error: `${title} was not updated${was && started.ok && !swapped ? ' (it was started again as it was)' : ''}: ${why}${disk}${now}` };
     }
-    return started.ok ? { ok: true, version: r.version } : { ok: false, version: r.version, error: `${title} is updated to ${r.version} but did not start: ${started.error}` };
+    if (!started.ok) return { ok: false, version: r.version, error: `${title} is updated to ${r.version} but did not start: ${started.error}` };
+    return { ok: true, version: r.version, said: was ? `${title} ${r.version} runs.` : `${title} ${r.version} is installed. It is not running: Start runs it.` };
   }
 
   async function update({ onLine = () => {} } = {}) {
@@ -951,6 +972,8 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     dataDir: def.dataDir || null,
     // A program already on the computer: the page offers no Install or Update for it.
     ...(def.npm ? {} : { installable: false }),
+    // The version Install and Update put into Hoprig's own folder, and the npm package it comes from (the page names both).
+    ...(own ? { pin: def.own.pin, npmName: def.npm } : {}),
     defined: !shipped, // the owner defined it (gateways.mjs): it can be removed
     /** Its definition names the line of its first password: the start keeps that line out of the log, for its page once. */
     marksFirst: Boolean(def.firstPassword),

@@ -4,7 +4,7 @@
 // through another computer's page.
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
-import { ago, api, at, btn, confirmSheet, copyText, fill, h, insecure, link, machine, machinePill, openSheet, promptSheet, toast } from './lib.js';
+import { ago, api, at, btn, confirmSheet, copyText, fill, h, insecure, link, machine, machinePill, openSheet, press, promptSheet, toast } from './lib.js';
 import { errorBox, field, fold, okBox, panel, skeletonRows, steps, toggle } from './shell.js';
 import { plainHost } from './health.js';
 
@@ -201,7 +201,7 @@ function addSheet(done) {
     const key = h('input.field.mono', { type: 'password', placeholder: 'hop_gw_…', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     const out = h('div');
     const go = h('button.btn.primary', { type: 'button' }, 'Check and add');
-    go.addEventListener('click', async () => {
+    go.addEventListener('click', press(go, async () => {
       go.disabled = true;
       fill(out, busy('Asking that computer…'));
       try {
@@ -214,7 +214,7 @@ function addSheet(done) {
         fill(out, errorBox(e));
         go.disabled = false;
       }
-    });
+    }, { lines: false }));
     return h('div.wizard',
       h('p.sheet-text', 'On the computer that runs the gateway, open Providers → the gateway → Share with your other computers, turn sharing on and make a key for this computer. It shows the address and the key.'),
       field('Address', url, 'It ends in /gateway/ and the gateway\'s name.'),
@@ -232,7 +232,7 @@ function addSheet(done) {
  * `changed()` draws the provider list again after a provider was added here. `ownRow`: the id of this computer's gateway that
  * has a row of its own on the Providers list (its own page): it is not shown here a second time.
  */
-export function gatewaysPanel({ useLocal, changed, ownRow = null }) {
+export function gatewaysPanel({ useLocal, changed, ownRow = null, ownShown = true }) {
   const box = h('div', skeletonRows(2));
   const done = () => {
     load();
@@ -259,7 +259,7 @@ export function gatewaysPanel({ useLocal, changed, ownRow = null }) {
       }
     }
     fill(box,
-      rows.length ? h('div.rows', rows) : h('p.hint', own ? `${own} on this computer has its own row, under Gateway.` : 'No gateway is known on your computers.'),
+      rows.length ? h('div.rows', rows) : (own && !ownShown ? null : h('p.hint', own ? `${own} on this computer has its own row, under Gateway.` : 'No gateway is known on your computers.')),
       addSharedRow(done));
   }
   load();

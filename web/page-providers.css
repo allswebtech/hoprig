@@ -97,3 +97,5 @@
 .modechoice { display: grid; gap: 8px; }
 .modechoice .radiocards { grid-template-columns: 1fr 1fr; }
 .mode-why { margin: 0; font-size: 0.9rem; color: var(--muted, inherit); overflow-wrap: anywhere; }
+/* The gateway's row: its line says what the gateway is for, so it wraps instead of being cut on a phone. */
+.acct-gwrow .row-sub { white-space: normal; overflow-wrap: anywhere; }

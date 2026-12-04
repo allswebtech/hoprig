@@ -138,7 +138,7 @@ test('the sentence on a session she started names every act the wall keeps for h
     deploy: /a deploy/,
     project: /a change to project\.json/,
     settings: /Hoprig's own files/,
-    unreadable: /a line Hoprig cannot read/,
+    unreadable: /a line Hoprig cannot judge/,
     'api-write': /a direct call to GitHub or GitLab that can change something there/,
   };
   const kinds = Object.keys(WALL_TITLE).filter((k) => !/^(push|merge)-/.test(k));

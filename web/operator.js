@@ -5,8 +5,9 @@
 // timeline of what was done by a tap. A tap is POST /api/operator/act { item, act, seen }: the server refuses a tap
 // made on an item that changed, and then this page shows the item as it is now.
 import { icon } from './icons.js';
-import { add, ago, api, confirmSheet, fill, h, link, toast } from './lib.js';
+import { add, ago, api, askChanged, confirmSheet, fill, h, link, toast } from './lib.js';
 import { navChanged, registerPage } from './registry.js';
+import { every } from './store.js';
 import { emptyState, errorBox, skeletonRows } from './shell.js';
 import { byTiaList, drawTia, focusKey, hisCap, hisWays, hisWords } from './operator-tia.js';
 import { placeLinks } from './operator-ways.js';
@@ -20,10 +21,12 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ---------- the navigation item: the count of items ----------
 let count = 0;
+let held = null; // the last attention list with its ETag: an unchanged one costs a 304 (lib.js askChanged)
 async function pollCount() {
   try {
-    const r = await api(`${A}/attention`);
-    setCount(r.needs ?? r.count);
+    const r = await askChanged(`${A}/attention`, held);
+    held = r.held;
+    if (!r.same) setCount(r.data.needs ?? r.data.count);
   } catch {
     /* logged out, offline or an older computer: keep the last */
   }
@@ -35,8 +38,7 @@ function setCount(n) {
   }
 }
 if (typeof window !== 'undefined' && typeof location !== 'undefined' && !location.pathname.startsWith('/login')) {
-  pollCount();
-  setInterval(pollCount, 30_000);
+  every(pollCount, 30_000); // slower in a hidden tab, at once when it is seen again
 }
 
 const when = (iso) => (iso ? ago(Date.parse(iso)) : '');

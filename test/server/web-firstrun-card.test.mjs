@@ -33,9 +33,9 @@ test('signed out: two steps, the words of the design, nothing else', () => {
   assert.match(text, /Welcome to Hoprig/);
   assert.match(text, /Sign in to Claude/);
   assert.match(text, /Start your first chat/);
-  assert.deepEqual(buttons(card).sort(), ['My own folder', 'New project', 'No Claude plan? Pay as you use', 'Sign in'], 'four things to press, and the close mark');
+  assert.deepEqual(buttons(card).sort(), ['Have a key, or another AI company? Add provider', 'My own folder', 'New project', 'No Claude plan? Pay as you use', 'Sign in'], 'five things to press, and the close mark');
   for (const gone of ['Show all', 'of 3', 'Later', 'Tools for coding', 'optional', 'phone', 'Skills']) assert.ok(!text.includes(gone), gone);
-  assert.deepEqual(Object.keys(FIRST_WORDS).sort(), ['own', 'paid', 'project', 'signIn', 'signInButton', 'signedIn', 'start', 'title']);
+  assert.deepEqual(Object.keys(FIRST_WORDS).sort(), ['key', 'own', 'paid', 'project', 'providerReady', 'signIn', 'signInButton', 'signedIn', 'start', 'title']);
 });
 
 test('signed in already: step 1 says so and has no button; New project is the main button', () => {
@@ -47,6 +47,31 @@ test('signed in already: step 1 says so and has no button; New project is the ma
   assert.ok(buttons(card).includes('New project') && buttons(card).includes('My own folder'));
   assert.deepEqual(signInStep(signed), { done: true, action: null });
   assert.equal(signInStep(out).action.kind, 'claude-login');
+});
+
+test('W1-2: a person with a key or another AI company is led from step 1 to Add provider, open at once', () => {
+  const find = (n, re) => {
+    if (!n || !n.children) return null;
+    if (n.tag === 'a' && re.test(texts(n).join(' '))) return n;
+    for (const c of n.children) {
+      const f = find(c, re);
+      if (f) return f;
+    }
+    return null;
+  };
+  const a = find(firstRunCard(out, {}), /Add provider/);
+  assert.ok(a, 'the link is on the step');
+  assert.equal(texts(a).join(' ').trim(), 'Have a key, or another AI company? Add provider');
+  assert.match(String(a.attrs.href), /#\/providers\?show=add$/, 'Providers, with the Add provider sheet open');
+  assert.equal(find(firstRunCard(signed, {}), /Add provider/), null, 'step 1 done: no link');
+});
+
+test('W1-1: done by a key provider, step 1 says the provider is ready, never a sign-in', () => {
+  const byKey = { ...out, steps: [{ id: 'claude', done: true, action: null, by: { label: 'Claude API' } }, out.steps[1]] };
+  const text = words(firstRunCard(byKey, {}));
+  assert.match(text, /Provider ready: Claude API/);
+  assert.doesNotMatch(text, /Signed in/, 'nobody signed in to anything');
+  assert.deepEqual(signInStep(byKey), { done: true, action: null, by: 'Claude API' });
 });
 
 test('when it shows: only a new install with no session, not closed, not a hub', () => {

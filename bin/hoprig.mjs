@@ -27,12 +27,15 @@ Every day
   hoprig                      the menu: start or continue a session here, and the things of every day
   hoprig <provider>           start under that provider: hoprig api -c continues the last session;
                               hoprig api -- "fix the tests" starts and sends that as the first message
-  hoprig link                 open the dashboard: a one-time link and QR code that signs your phone in
+  hoprig open                 open the dashboard (in this browser, or a link for your phone; it starts it
+                              when it does not run)
+  hoprig link                 a one-time link and QR code that signs your phone in
                               (hoprig link --open: in this computer's own browser)
   hoprig auto status          your providers: which can work, which is at a limit and until when
   hoprig get <name>           get a project, with its code and its AI memory, onto this computer
   hoprig doctor               Health: check that everything works
-  hoprig update               update Hoprig (the dashboard: Settings, Version and updates)
+  hoprig update               update Hoprig (the dashboard: Settings, Version and updates);
+                              hoprig update --check only says what is new, as Check now there
 
 Providers
   hoprig add [name]           add a provider: another Claude account, an API key, or a gateway
@@ -164,6 +167,14 @@ async function main(words) {
       return 0;
     case 'profiles': {
       if (rest[0] === 'map') return mapCommand(rest.slice(1));
+      // Usage and limits where a person looks for them: the same lines as "hoprig auto status" (one code).
+      if (rest[0] === 'usage') {
+        if (rest.length > 1) {
+          console.error('usage: hoprig profiles usage');
+          return 2;
+        }
+        return autoCommand([]);
+      }
       // Every provider ("auto" too when it can be used, so wrapper scripts accept it as a profile name); its `tools`
       // name only the offered coding tools (publicProfile).
       const list = menuProfiles({ all: true }).map(publicProfile);
@@ -304,6 +315,12 @@ async function main(words) {
       const assistant = await import('../src/assistant/cli.mjs');
       const code = await assistant.main(cmd, rest);
       return Number.isInteger(code) ? code : null; // the MCP server keeps running until its client closes it
+    }
+    case 'open': {
+      // The menu's d under one word: the command it chooses runs through main as if it had been typed.
+      const { openWords } = await import('../src/opendashboard.mjs');
+      const chosen = openWords(rest);
+      return Array.isArray(chosen) ? main(chosen) : chosen;
     }
     case 'link':
     case 'join':

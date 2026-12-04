@@ -44,6 +44,17 @@ test('each step done or not, with what to open', () => {
   assert.equal(byId(ON.onboardingSteps({ ...empty, claude: { installed: '2.1.300', loggedIn: false }, profiles: [{ name: 'api', kind: 'api' }] })).claude.done, true);
 });
 
+test('W1-1: a step done by a provider names it; one done by a sign-in names none', () => {
+  const installed = { ...empty, claude: { installed: '2.1.300', loggedIn: false } };
+  const byKey = byId(ON.onboardingSteps({ ...installed, profiles: [{ name: 'api', kind: 'api', label: 'Claude API' }] })).claude;
+  assert.equal(byKey.done, true);
+  assert.deepEqual(byKey.by, { label: 'Claude API' }, 'the card says which provider, not a sign-in');
+  assert.equal(byId(ON.onboardingSteps(full)).claude.by, undefined, 'signed in to Claude: the sign-in is the word');
+  assert.equal(byId(ON.onboardingSteps(installed)).claude.by, undefined, 'not done: no provider to name');
+  const noLabel = byId(ON.onboardingSteps({ ...installed, profiles: [{ name: 'work', kind: 'api' }] })).claude;
+  assert.deepEqual(noLabel.by, { label: 'work' }, 'a provider with no label goes by its name');
+});
+
 test('SETTINGS-19: the phone step is done only when Settings -> Phones lists a phone, never for browser sign-ins', async () => {
   const phone = (f) => byId(ON.onboardingSteps(f)).phone;
   assert.equal(ON.browserSessions, undefined, 'browser sign-ins are not counted at all');

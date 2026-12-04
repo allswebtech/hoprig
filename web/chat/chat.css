@@ -56,14 +56,6 @@ body.chat-mode .toasts { top: calc(var(--chat-toast-top, calc(58px + env(safe-ar
 .chat-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn.danger-text { color: var(--danger); }
 /* A chat that is not open any more: read only. Its menus, chips and the cards' buttons act on nothing. */
-/* The state word of the title bar (header.js stateMark): in its colour, never a dot without a word. On a phone it starts
-   the sub line; wide it is a small chip before the folder. */
-.chat-state { font-weight: 600; color: var(--text-2); }
-.chat-state[data-key='working'], .chat-state[data-key='background'] { color: var(--accent); }
-.chat-state[data-key='attention'] { color: var(--warn); }
-.chat-state[data-key='error'], .chat-state[data-key='limit'], .chat-state[data-key='stopped'] { color: var(--danger); }
-.chat-stateslot:empty { display: none; }
-.chat-statechip { display: inline-flex; align-items: center; flex: none; min-height: 22px; padding: 0 8px; border-radius: 11px; background: var(--surface-3); font-size: var(--fs-xs); }
 /* The merged menu sheet of a phone: its four groups (header.js phoneGroups). */
 .chat-menu-group + .chat-menu-group { margin-top: 10px; }
 /* Flat rows (no card each) and no explaining line: the sheet has up to 19 entries and is one thumb's scroll. */
@@ -189,6 +181,28 @@ body.chat-mode .toasts { top: calc(var(--chat-toast-top, calc(58px + env(safe-ar
 .chat-bg-line svg { flex: none; margin-left: auto; color: var(--muted); }
 .chat-bg-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* The chat's status right above the box (stateline.js): the words the title said, in its colours, one row in the bubble
+   grey with the side panel's dot (tasks.css chat-run-dot: it breathes while the chat works). At rest there is none. */
+.chat-stateline { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 36px; padding: 0 4px 0 12px; border-radius: 10px; background: var(--chat-bubble); color: var(--text-2); font: 500 var(--fs-sm) var(--font); white-space: nowrap; }
+.chat-stateline[hidden], .chat-stateline [hidden] { display: none; }
+.chat-sl-go { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.chat-sl-go:disabled { cursor: default; opacity: 1; color: inherit; }
+.chat-sl-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-sl-word { font-weight: 600; color: var(--text); }
+.chat-stateline[data-tone='work'] .chat-sl-word { color: var(--accent); }
+.chat-stateline[data-tone='wait'] .chat-sl-word { color: var(--warn); }
+.chat-stateline[data-tone='stop'] .chat-sl-word { color: var(--danger); }
+.chat-stateline[data-tone='wait'] .chat-sl-dot { background: var(--warn); }
+.chat-stateline[data-tone='stop'] .chat-sl-dot { background: var(--danger); }
+.chat-sl-chev { display: none; flex: none; color: var(--muted); }
+.chat-stateline[data-tone='wait'] .chat-sl-chev { display: inline-flex; }
+.chat-stateline[data-tone='wait'] .chat-sl-go:hover .chat-sl-word { text-decoration: underline; }
+.chat-sl-tasks { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 8px 0 0; border: 0; border-radius: 8px; background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+.chat-sl-tasks:hover { color: var(--text); }
+.chat-sl-tasks svg { flex: none; color: var(--muted); }
+.chat-sl-sep { margin-right: 2px; color: var(--muted); }
+.chat-sl-n { font-variant-numeric: tabular-nums; }
+
 /* The living line (statusline.js): the last thing of the conversation while a turn runs. */
 .chat-tail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .chat-tail:has(> :not(.hidden, :empty)) { margin-top: 12px; }
@@ -201,6 +215,9 @@ body.chat-mode .toasts { top: calc(var(--chat-toast-top, calc(58px + env(safe-ar
 .chat-live-detail { display: none; }
 .chat-live-cmd { font: 12.5px var(--mono); font-weight: 400; color: var(--text-2); }
 .chat-live-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* What arrived of a long step (statusline.js): quiet, and the first to give way on a narrow screen. */
+.chat-live-flow { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-live-flow:empty { display: none; }
 .chat-live-esc { flex: none; color: var(--muted); font-size: var(--fs-xs); margin-left: auto; }
 .chat-live-esc.hidden { display: none; }
 
@@ -302,6 +319,8 @@ textarea.chat-input:disabled { opacity: 0.6; }
 
 /* ---------- phones ---------- */
 @media (max-width: 599px) {
+  /* The status line: the count is its sign and its number (its name says the words to a screen reader). */
+  .chat-sl-nword { display: none; }
   .chatback { width: 44px; min-height: 44px; padding: 0; }
   .chatback-label { display: none; }
   .chat-scroll { padding: 16px 16px 8px; }
@@ -329,7 +348,7 @@ textarea.chat-input:disabled { opacity: 0.6; }
   /* The placeholder stays on one line (the box is narrow beside the plus, the microphone and the button). */
   textarea.chat-input::placeholder { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chat-unqueue { width: 44px; min-height: 44px; }
-  .chat-queued-act, .chat-unqueue, .chat-bg-line, .chat-todos-head, .chat-think summary, .chat-queued-more { min-height: 44px; }
+  .chat-queued-act, .chat-unqueue, .chat-bg-line, .chat-stateline, .chat-sl-go, .chat-sl-tasks, .chat-todos-head, .chat-think summary, .chat-queued-more { min-height: 44px; }
   .chat-bg-line { padding: 0 12px; }
   .chat-banner .btn, .btn.chat-more, .btn.chat-down { min-height: 44px; }
   /* The head is one row: the title opens the session menu, with Open in and the provider (header.js). */

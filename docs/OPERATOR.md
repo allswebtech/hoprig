@@ -23,7 +23,9 @@ have to look at every page in turn. It recommends one step for each thing; nothi
   **Not known**) and why, with **Refresh** to read them again. The switch **Look at my other computers too** is off at
   first: then the other computers are read only when you open the page or press Refresh.
 - **What Tia does by herself**: the main switch **Tia acts by herself**, the button **Tia OFF** (shown while she may
-  act), **Tia decides**, her other switches and her seven rules (below).
+  act), **Tia decides**, her other switches and her seven rules (below). While **Tia acts by herself** is off, the
+  panel is the sentence that says so and the switch; the rest waits in one closed fold, **Her rules, for when she acts
+  by herself**.
 - **Done by Tia**: every step a rule or a decision of hers did, or was refused, with Undo where the step has one. A line never shows a
   path or an address, so a word with a slash in it (such as "and/or") may show as "…".
 - **Done by you**: the steps you tapped, with what happened.
@@ -340,7 +342,7 @@ one runs (`sudo nice …`, `sudo timeout …`, `sudo env -i …`) or through a p
 `chroot` and the like), a shell or an editor as administrator, changing who may be administrator or a password (the
 sudo rules, the administrator groups, `passwd`, `usermod`, PAM and polkit, the system's sign-in and permission rules; naming one of their
 files is refused even to read it), a set-user-id bit (a mark that makes a program run as its owner, such as root), a path inside Hoprig's own install, settings, state or service (also to read it), a line
-Hoprig cannot read with certainty, and a line that joins an administrator command with another command.
+Hoprig cannot judge with certainty, and a line that joins an administrator command with another command.
 
 ### What a session she starts does
 
@@ -349,7 +351,7 @@ added) is marked as hers by the dashboard before the coding tool starts. The cod
 command it runs, in every permission mode and whether or not Hands-off is on. Besides an administrator command, yours
 alone are: a push or a merge into the main branch, a push of a tag or one that deletes branches, a release, a pull
 request, a direct call to GitHub or GitLab (`gh api`, `glab api`) that can change something there, a deploy, a delete outside the session's own folder, a change to `project.json` or to
-Hoprig's own files, and a line Hoprig cannot read.
+Hoprig's own files, and a line Hoprig cannot judge.
 
 | Her level | An administrator command | Everything else that is yours alone |
 |---|---|---|
@@ -411,7 +413,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 425 in all (46 commands, 352 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 297 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 426 in all (47 commands, 352 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 298 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -565,11 +567,12 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 425 in all (46
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (94):
+**A sign-in, a password, a key or a token, and who may control this computer** (95):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
 - `hoprig router-url`: The router's address carries its key.
+- `hoprig open`: It opens the dashboard by a sign-in link that signs a browser in, or starts the dashboard.
 - `hoprig link`: A sign-in link signs a browser in.
 - `hoprig join`: Joining gives another dashboard control of this computer.
 - `hoprig pair`: Pairing gives another dashboard control of this computer.

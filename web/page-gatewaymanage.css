@@ -40,3 +40,10 @@
 .tr-why { display: grid; gap: 6px; }
 .tr-why .output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; margin: 0; }
 .tr-open-hint { display: grid; gap: 6px; justify-items: start; }
+/* A gateway press: its steps and its end, right under the part it was pressed in; the version line (web/gatewayacts.js). */
+.gw-job { margin: 8px 0; display: grid; gap: 8px; }
+.gw-job:empty { display: none; }
+.gw-version-body { display: grid; gap: 8px; min-width: 0; }
+.gw-version-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.gw-version-acts:empty, .gw-hoprig:empty { display: none; }
+.gw-version-line { color: var(--text); }
