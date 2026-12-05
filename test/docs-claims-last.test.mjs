@@ -265,14 +265,15 @@ test('OPERATOR: Tia OFF ends a Start-elsewhere hold only when her rule or she se
   assert.ok(doc.includes('**Undo** under **Computers** on this page ends it at once. **Tia OFF** on this page ends it too when this rule or Tia set it; one you started with your own tap stays until it ends by itself or you press Undo.'), 'the elsewhere row says which Tia OFF ends it');
   assert.ok(!doc.includes('ends one this rule set'), 'the broken sentence is gone');
   const feat = read('src/operator/feature.mjs');
-  // The Operator page's Tia OFF posts to /api/operator/off, which ends her hold; Team's posts to
-  // /api/work/missions/off, which only turns her work off.
+  // The Operator page's Tia OFF posts to /api/operator/off and Team's to /api/work/missions/off: both do the one
+  // Tia OFF (tiaOff), which ends her hold.
   assert.match(read('web/operator-tia.js'), /await api\(`\$\{A\}\/off`, \{\}\);[\s\S]{0,300}\}, 'Tia OFF'\)/);
-  assert.match(feat, /\['POST', \/\^\\\/api\\\/operator\\\/off\$\/[\s\S]{0,1500}endElsewhere\(\);/, 'the operator off route ends the hold');
+  assert.match(feat, /\['POST', \/\^\\\/api\\\/operator\\\/off\$\/[\s\S]{0,300}return tiaOff\(\);/, 'the operator off route is the one Tia OFF');
+  assert.match(feat, /async function tiaOff\(\) \{[\s\S]{0,1500}endElsewhere\(\);/, 'the one Tia OFF ends the hold');
   assert.match(read('web/mission.js'), /label: 'Tia OFF'[\s\S]{0,300}api\('\/api\/work\/missions\/off'/);
   const team = /\['POST', \/\^\\\/api\\\/work\\\/missions\\\/off\$\/, async \(req\) => \{([\s\S]*?)\}\],/.exec(read('src/mission/feature.mjs'));
   assert.ok(team, 'Team has its own off route');
-  assert.ok(!/Elsewhere|liftHold/.test(team[1]), "Team's Tia OFF ends no hold");
+  assert.ok(!/Elsewhere|liftHold/.test(team[1]) && /o\.tiaOff\(\)/.test(team[1]), "Team's Tia OFF ends the hold only through the one Tia OFF");
   assert.match(feat, /result = await act\(it, b\.act, guard \? 'tia' : 'owner'\)/, 'a rule or a decision acts as tia, his tap as owner');
   assert.match(feat, /if \(away && away\.by === 'tia'\) \{\s*endElsewhere\(\);/, 'Tia OFF ends only her own hold');
   assert.match(read('src/operator/rooms.mjs'), /rooms\\\/elsewhere\\\/end\$/, 'Undo ends it at once');

@@ -28,6 +28,7 @@ import { isStarting, markStarting, startingPill } from './newsession.js';
 export const START_STOPPED = 'The start was stopped before the coding tool ran. The conversation is free again: continue it in the App or start it again.';
 import { forgetHere, handOver, named, wayBack, windowWay } from './trail.js';
 import { extrasLine, rootRefusedNext, whereNow } from './sessionitem.js';
+import { oomNotice } from './memoryline.js';
 import { CTRL_V, KEY_BAR, KEY_HELP, backToLive, inOrder, inputMessages, keyBarTarget, mayConnect, pageTitle, pasteKey, reconnectWait, stickyCtrl, termKey } from './termkeys.js';
 import { clipboardPictures, dragHasFiles, failWords, filesOf, pastedFiles, typedPaths } from './termdrop.js';
 
@@ -773,7 +774,7 @@ export function openSession(app, name) {
     fill(toolSlot, toolChip(s));
     const before = needSlot.offsetHeight;
     const chat = chatLeft(s);
-    fill(needSlot, limitBox(s, profiles, moved) || (stateOf(s).key === 'attention' ? needsOk(s) : stateOf(s).key === 'failed' ? didNotStart(s) : chat ? chatLine(chat) : null), answeredLines(s.handsOffDone, { askAt: stateOf(s).key === 'attention' ? s.askAt : 0, onToggle: () => refit() }), handsBar(s), s.handsOff && s.handsOff.uncovered ? uncoveredLine([name], { linked: false }) : null, allowedNote(s), bgCommandNote(s) ? h('p.sess-ok-text.sess-bg-note', bgCommandNote(s)) : null, startStoppedNote(s));
+    fill(needSlot, limitBox(s, profiles, moved) || (stateOf(s).key === 'attention' ? needsOk(s) : stateOf(s).key === 'failed' ? didNotStart(s) : chat ? chatLine(chat) : null), answeredLines(s.handsOffDone, { askAt: stateOf(s).key === 'attention' ? s.askAt : 0, onToggle: () => refit() }), handsBar(s), s.handsOff && s.handsOff.uncovered ? uncoveredLine([name], { linked: false }) : null, allowedNote(s), bgCommandNote(s) ? h('p.sess-ok-text.sess-bg-note', bgCommandNote(s)) : null, oomNotice(s), startStoppedNote(s));
     if (needSlot.offsetHeight !== before) refit();
   });
 

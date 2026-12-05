@@ -509,8 +509,10 @@ export function assistantFeature(ctx, o = {}) {
     ['GET', /^\/api\/assistant$/, async (req) => {
       ownerOnly(req);
       const { accounts: _accounts, ...ready } = await readiness();
+      // Her paid use of today, as Settings → Tia counts it against the daily limit (spent and held): the line under her title.
+      const today = ready.ok ? spend.detail() : null;
       return {
-        name: ASSISTANT_NAME, enabled: enabled(), ready,
+        name: ASSISTANT_NAME, enabled: enabled(), ready: today ? { ...ready, spent: Math.round(((today.spent || 0) + (today.held || 0)) * 100) / 100 } : ready,
         conversations: [...convs.values()].sort((a, b) => b.createdAt - a.createdAt).map((c) => ({ id: c.id, title: c.title, busy: c.busy, events: c.events.length, at: c.createdAt })),
         cards: core.cards.pending(), jobs: core.jobs.list().slice(0, 30),
       };

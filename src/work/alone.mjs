@@ -33,6 +33,7 @@ import { stateDir } from '../paths.mjs';
 import { SAME_WITHIN, sameProcess, system as procIdent } from '../procid.mjs';
 import { capture } from '../setup/system.mjs';
 import { restrictedKnown } from '../claudecode.mjs';
+import { folderEntries } from '../connectors/outside.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
 import { dirtyOf, folderOf, headsOf, leftIn, projectsByName } from './folders.mjs';
 import { withLock } from './lock.mjs';
@@ -112,6 +113,10 @@ export function stillReason(head, detail, tail, name) {
   return `${head}${d})${t}${offSentence(n)}`;
 }
 const WAITING_MAX = 50;
+// The reason of a run he stopped himself (POST /api/work/alone/stop), and what the page says of a run another
+// dashboard started (that one ends it; this one cannot).
+export const STOPPED_BY_YOU = 'You stopped it';
+export const STOPPED_ELSEWHERE = 'Started by another dashboard; stop it there';
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -158,7 +163,7 @@ export function toolPlan(bin, args, { platform = process.platform, env = process
  * never read as an option): stream-json out (the answer so far is kept when
  * the time limit ends it), the permission mode ("manual" is Claude Code's default: a step that needs an OK is refused).
  */
-export function aloneArgs({ mode = 'manual', model = null, effort = null, allowed = null, denied = null, budget = null, restricted = null, dirs = null, tool = null } = {}) {
+export function aloneArgs({ mode = 'manual', model = null, effort = null, allowed = null, denied = null, budget = null, restricted = null, dirs = null, tool = null, disabled = null } = {}) {
   // allowed / denied: the tools a mission's role may use without an OK, and those it may never use (its ROLE.md).
   const tools = (flag, list) => (Array.isArray(list) && list.length ? [flag, list.join(',')] : []);
   const closed = Array.isArray(restricted) && restricted.length ? restricted : null;
@@ -184,6 +189,9 @@ export function aloneArgs({ mode = 'manual', model = null, effort = null, allowe
     ...tools('--disallowedTools', denied),
     // A mission's run: what is left of the owner's spend cap for it, so one turn cannot spend past the cap.
     ...(budget ? ['--max-budget-usd', String(budget)] : []),
+    // disabled: the folder's .mcp.json entries the person did not approve (src/connectors/outside.mjs folderEntries):
+    // never started by a run without a person either.
+    ...(Array.isArray(disabled) && disabled.length ? ['--settings', JSON.stringify({ disabledMcpjsonServers: disabled })] : []),
   ];
 }
 
@@ -853,7 +861,17 @@ export function aloneRunner(o) {
     }
     // The worktree's own git entry as the dashboard made it: compared again before the dashboard commits there.
     const gitEntry = j.commit ? gitEntryOf(tree.dir) : null;
-    const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool });
+    // A restricted run loads no tool server of anyone's (--strict-mcp-config); any other gets the folder's unapproved
+    // .mcp.json entries as disabled (the one read the chats use).
+    let disabled = [];
+    if (!j.restricted) {
+      try {
+        disabled = folderEntries(inTree).disabled;
+      } catch {
+        disabled = [];
+      }
+    }
+    const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool, disabled });
     // A look answers with its finding only (src/operator/look.mjs parses it strictly): no report is asked of it.
     const prompt = j.by === 'look' ? j.prompt : `${j.prompt}\n\n${ALONE_ASK}`;
     const plan = o.command ? { command: o.command.command, args: [...o.command.args, ...args], options: {} } : toolPlan(cfg().claudeBin || 'claude', args, { env, platform, exists: o.exists });
@@ -1009,7 +1027,7 @@ export function aloneRunner(o) {
         const used = s.result ? s.result.used : null;
         if (firstLine.wrong) end = { state: 'failed', reason: `It was ended at once: it did not start restricted (${firstLine.wrong}). Nothing it did counts`, answer: '', refused: [] };
         else if (j.restricted && !firstLine.seen && s.result && s.result.ok) end = { state: 'failed', reason: 'The coding tool never said which tools the session had, so its result does not count', answer: '', refused: [] };
-        else if (entry.stoppedBy) end = { state: 'stopped', reason: entry.stoppedBy, answer: s.text, refused: s.result ? s.result.refused : [] };
+        else if (entry.stoppedBy) end = { state: 'stopped', reason: entry.stoppedBy, answer: s.text, refused: s.result ? s.result.refused : [], ...(entry.byOwner ? { byOwner: true } : {}) };
         else if (entry.timedOut) end = { state: 'stopped', reason: `Stopped at the time limit (${j.minutes} minute${j.minutes === 1 ? '' : 's'}); what it had done so far is kept`, answer: s.text, refused: s.result ? s.result.refused : [] };
         else if (s.result && s.result.ok) end = { state: 'done', reason: null, answer: s.text, refused: s.result.refused };
         else if (s.result && s.result.limit) end = { state: 'limit', reason: 'The provider reached its usage limit', answer: s.text, refused: s.result.refused };
@@ -1134,7 +1152,8 @@ export function aloneRunner(o) {
     // Operator page, never a notification or a line of the automations' history.
     const look = j.by === 'look';
     if (!look) record({ did: `ran "${fin.title}" by itself on ${fin.branch}`, outcome: outcome.slice(0, 300) });
-    if (!look && (news || j.tell === 'always')) {
+    // His own Stop is no news to him: he pressed it on the page that shows its end.
+    if (!look && !end.byOwner && (news || j.tell === 'always')) {
       const head = fin.state === 'done' || end.refusedStop ? (refused ? `"${fin.title}" needs you` : `"${fin.title}" is done`) : fin.state === 'stopped' ? `"${fin.title}" stopped at its time limit` : `"${fin.title}" did not finish`;
       try {
         // A move first (his own commit is named there for him to recognise); the rest of the reason after it.
@@ -1292,6 +1311,30 @@ export function aloneRunner(o) {
       e.stoppedBy = String(why || 'Stopped').slice(0, 200);
       e.end();
       return true;
+    },
+    /**
+     * The owner's Stop of a run that ends by itself (a schedule's or a task's run, POST /api/work/alone/stop): it ends
+     * as stopped with STOPPED_BY_YOU, what it did stays on its branch, its task goes back to what it was (settle), its
+     * schedule keeps its next run, and nothing is told (he pressed it). → { run } once it settled (or `waitMs` passed);
+     * { elsewhere: writer } for a run another dashboard started; throws 404 / 409 with what to do instead.
+     */
+    async stopOwn(id, { waitMs = CLOSE_WAIT_MS } = {}) {
+      const r = readRun(place(), id);
+      if (!r) throw fail(404, 'there is no such run');
+      if (r.state !== 'running') throw fail(409, 'it is not running any more');
+      if (r.by === 'mission') throw fail(409, "it is a run of Tia's team: stop it with Stop this mission on its card (Work → Team)");
+      if (r.by === 'look' || !endsByItself(r)) throw fail(409, 'it runs in its chat: open it and stop it there');
+      if (r.writer !== me()) return { elsewhere: r.writer || null };
+      const e = live.get(id);
+      if (!e) throw fail(409, 'it is not running any more');
+      e.stoppedBy = STOPPED_BY_YOU;
+      e.byOwner = true;
+      clearTimeout(e.timer);
+      e.end();
+      let timer;
+      const fin = await Promise.race([e.done, new Promise((res) => (timer = setTimeout(() => res(null), waitMs)))]);
+      clearTimeout(timer);
+      return { run: fin || viewRun(readRun(place(), id) || r, me()) };
     },
     waiting: () => readWaiting().map(({ key, at, why }) => ({ key, at, why })),
     running: () => runningHere().map((r) => viewRun(r, me())),

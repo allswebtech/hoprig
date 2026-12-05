@@ -91,7 +91,7 @@ export function decidePart(v, after, { confirm = confirmDecide } = {}) {
       return false;
     }
     after('decide');
-  }, `${DECIDE_WORDS} She works only while "Tia acts by herself" is on. ${NOTE_PLACE}`);
+  }, `${DECIDE_WORDS} She works only while "Tia acts on what stopped" is on. ${NOTE_PLACE}`);
   const input = row.querySelector('input');
   input.dataset.focus = 'decide';
   input.setAttribute('aria-label', 'Tia decides');

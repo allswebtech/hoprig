@@ -88,3 +88,27 @@
 /* Its room is kept from the start (one line, never two): the screen does not shrink when the measured line comes. */
 .dscr-measure { min-height: 1lh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dscr-type { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* Preview with several candidates: the list (rows as the Device list's), and one candidate's first line with All (n). */
+.chat-pvbtn[hidden] { display: none; }
+.pv-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pv-head .pv-devname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pv-all { flex: none; min-height: 44px; color: var(--accent); }
+/* What a start asks first: one block per need, its words and the commands it runs. */
+.pv-need { display: grid; gap: 6px; }
+/* The form "How it starts": a label over each field, the data choice as rows of 44 px. */
+.pv-label { font-weight: 600; font-size: var(--fs-sm); margin-top: 4px; }
+textarea.pv-cmd { resize: vertical; padding-top: 10px; }
+.pv-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text-2); }
+.pv-choice input { width: 20px; height: 20px; flex: none; }
+/* The preview's cards in the chat (previewcard.js): the set-up card's frame, the sheet's lines inside. */
+.pv-chatcard .pv-cardbody { gap: 8px; }
+.pv-chatcard .pv-actions .btn { min-height: 44px; }
+/* All previews: one block per preview, a line between them; the entry at the end of a Preview sheet. */
+.pv-allrow { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); min-width: 0; }
+.pv-allchat { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: var(--fs-sm); }
+.pv-allentry { min-height: 44px; justify-content: flex-start; color: var(--accent); }
+/* Home's one quiet line while a preview runs: it opens All previews. */
+.pv-homeline { all: unset; box-sizing: border-box; min-height: 44px; display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: var(--fs-sm); cursor: pointer; }
+.pv-homeline:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The fold Details: its lines one under another, as the sheet's. */
+.pv-details[open] { display: grid; gap: 8px; }

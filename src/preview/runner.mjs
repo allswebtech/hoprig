@@ -35,7 +35,8 @@ import { showWords } from '../ship/project.mjs';
 import { detect } from './detect.mjs';
 import { readPreview, PORT_WORD } from './manifest.mjs';
 import { readyRule, reloadRule } from './adapter.mjs';
-import { answers, flutterBuilt, flutterServed, freePort, listening, ownerOfPort, portFromOutput } from './port.mjs';
+import { answers, flutterBuilt, flutterServed, freePort, listeners, listening, ownerOfPort, portsFromOutput, processFacts, programName } from './port.mjs';
+import { system as identity, sameProcess } from '../procid.mjs';
 import { markDir, store, tempDir, tempRoot } from './store.mjs';
 
 export const READY_SECONDS = 180;
@@ -60,7 +61,81 @@ const plain = (lines) => lines.map((l) => String(l).replace(/\x1b\[[0-9;?]*[A-Za
 // A fixed script of ours (the backend's one shell line cannot carry $ or quotes): it runs the program it is given and
 // prints its exit code when it ends. Written at each start into the state folder.
 // With `--pgid FILE` first it writes its process group there (a build's leftovers are ended by it: endGroup).
-const WRAPPER = '#!/bin/sh\nif [ "$1" = --pgid ]; then ps -o pgid= -p $$ > "$2"; shift 2; fi\n"$@"\nc=$?\necho "[preview ended: exit $c]"\n';
+// With `--envfile FILE` it reads the values of the preview's own settings from that file (mode 600) and removes it at once:
+// no value stands on the typed line. With `--setup FILE` it runs the set-up steps first, in the same terminal, and says
+// how they ended ("[preview set-up done]", or "[preview set-up failed: exit N]" and it ends).
+const WRAPPER = `#!/bin/sh
+while :; do
+  case "$1" in
+    --pgid) ps -o pgid= -p $$ > "$2"; shift 2 ;;
+    --envfile) . "$2"; rm -f "$2"; shift 2 ;;
+    --setup) s="$2"; shift 2; sh "$s"; c=$?; rm -f "$s"; if [ $c -ne 0 ]; then echo "[preview set-up failed: exit $c]"; exit $c; fi; echo "[preview set-up done]" ;;
+    *) break ;;
+  esac
+done
+"$@"
+c=$?
+echo "[preview ended: exit $c]"
+`;
+const SETUP_DONE = /\[preview set-up done\]/;
+const SETUP_FAILED = /\[preview set-up failed: exit (\d+)\]/;
+export const SETUP_SECONDS = 900;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,79}$/;
+const quote = (v) => `'${String(v).replace(/'/g, "'\\''")}'`;
+
+/** The file of a preview's own settings while its wrapper starts (it removes it at once). */
+export const envFileOf = (id) => path.join(markDir(), `${id}.env`);
+/** Write the values of `env` (and `unset` lines for `gone`) into the file of preview `id`, mode 600: its path. */
+export function writeEnvFile(id, env, gone = []) {
+  for (const k of [...Object.keys(env), ...gone]) if (!ENV_NAME.test(k)) throw new Error(`"${String(k).slice(0, 40)}" is not a name of a setting`);
+  fs.mkdirSync(markDir(), { recursive: true, mode: 0o700 });
+  const f = envFileOf(id);
+  fs.rmSync(f, { force: true });
+  const lines = [...(gone.length ? [`unset ${gone.join(' ')}`] : []), ...Object.entries(env).map(([k, v]) => `export ${k}=${quote(v)}`)];
+  fs.writeFileSync(f, `${lines.join('\n')}\n`, { mode: 0o600 });
+  return f;
+}
+/** The set-up steps (each a list of words) as the script the wrapper runs: every word quoted, stopped at the first fault. */
+function writeSetupFile(id, steps) {
+  const f = path.join(markDir(), `${id}.setup`);
+  fs.writeFileSync(f, `${steps.map((w) => `${w.map(quote).join(' ')} || exit $?`).join('\n')}\n`, { mode: 0o600 });
+  return f;
+}
+
+/** The branch and commit of the repository at `dir`, read from its .git (nothing run): { branch, commit } or nulls. */
+export function gitHead(dir) {
+  const read = (f) => {
+    try {
+      return fs.readFileSync(f, 'utf8').trim();
+    } catch {
+      return null;
+    }
+  };
+  let git = path.join(dir, '.git');
+  const file = read(git);
+  if (file && file.startsWith('gitdir: ')) git = path.resolve(dir, file.slice(8));
+  const head = read(path.join(git, 'HEAD'));
+  if (!head) return { branch: null, commit: null };
+  const common = read(path.join(git, 'commondir'));
+  const roots = [git, ...(common ? [path.resolve(git, common)] : [])];
+  const ref = /^ref: (refs\/heads\/(.+))$/.exec(head);
+  if (!ref) return { branch: null, commit: /^[0-9a-f]{40}$/.test(head) ? head.slice(0, 7) : null };
+  let hash = null;
+  for (const r of roots) {
+    hash = read(path.join(r, ref[1]));
+    if (!hash) {
+      const packed = read(path.join(r, 'packed-refs'));
+      const m = packed && packed.split('\n').map((l) => l.split(' ')).find((x) => x[1] === ref[1]);
+      hash = m ? m[0] : null;
+    }
+    if (hash) break;
+  }
+  return { branch: ref[2], commit: hash && /^[0-9a-f]{40}$/.test(hash) ? hash.slice(0, 7) : null };
+}
+const inside = (dir, f) => {
+  const rel = path.relative(dir, f);
+  return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
+};
 
 const fail = (status, message, details = {}) => Object.assign(new Error(message), { status, details });
 
@@ -204,13 +279,62 @@ export const idOf = (dir) => crypto.createHash('sha256').update(dir).digest('hex
 /** The words of the program, with `{port}` put where it stands. */
 const withPort = (run, port) => run.map((w) => w.split(PORT_WORD).join(String(port)));
 
-export function makeRunner({ backend, madeShell = () => {}, reserved = () => [], dashboardPort = () => null, env = () => process.env, every = 1000, readySeconds = READY_SECONDS, restartWaitMs = RESTART_WAIT_MS, pendingMs = PENDING_MS, platform = process.platform, find = detect, probe = answers, built = flutterBuilt, owner = ownerOfPort, taken = listening, free = freePort, project = readPreview } = {}) {
+/**
+ * o: … ports() (the range a preview's port is taken from, [from, to]; null: one the system gives), listen() (every
+ * program of this user that listens: port.mjs listeners), facts(pid) (port.mjs processFacts), ident (src/procid.mjs).
+ */
+export function makeRunner({ backend, madeShell = () => {}, reserved = () => [], dashboardPort = () => null, env = () => process.env, every = 1000, readySeconds = READY_SECONDS, restartWaitMs = RESTART_WAIT_MS, pendingMs = PENDING_MS, platform = process.platform, find = detect, probe = answers, built = flutterBuilt, owner = ownerOfPort, taken = listening, free = freePort, project = readPreview, ports = () => null, listen = listeners, facts = processFacts, ident = identity } = {}) {
   const live = new Map(); // id → record (the one the views are made from)
   const timers = new Map(); // id → timer
   const ends = new Set();
 
-  const view = (r) => ({ id: r.id, name: path.basename(r.dir), dir: r.dir, state: r.state, port: r.port, kind: r.kind, text: r.text, source: r.source, why: r.why || null, tail: r.tail || [], exit: r.exit ?? null, shell: r.shell, startedAt: r.startedAt, chat: r.chat || null, connected: !!r.connected, again: !!r.again, restart: r.restart ? { state: r.restart.state, at: r.restart.at, why: r.restart.why || null } : null });
-  const save = (r) => store.put({ id: r.id, dir: r.dir, shell: r.shell, mark: r.mark, port: r.port, kind: r.kind, text: r.text, source: r.source, state: r.state, why: r.why || null, startedAt: r.startedAt, chat: r.chat || null, readPort: !!r.readPort });
+  /** The branch it was started on and the one the folder is on now: { was, now } when they differ, else null. */
+  const movedOf = (r) => {
+    if (!r.branch) return null;
+    const now = gitHead(r.dir).branch;
+    return now && now !== r.branch ? { was: r.branch, now } : null;
+  };
+  const view = (r) => ({ id: r.id, name: path.basename(r.dir), dir: r.dir, state: r.state, port: r.port, kind: r.kind, text: r.text, source: r.source, why: r.why || null, tail: r.tail || [], exit: r.exit ?? null, shell: r.shell, startedAt: r.startedAt, chat: r.chat || null, connected: !!r.connected, again: !!r.again, restart: r.restart ? { state: r.restart.state, at: r.restart.at, why: r.restart.why || null } : null, phase: r.state === 'starting' ? r.phase || 'app' : null, branch: r.branch || null, commit: r.commit || null, moved: movedOf(r), envKeys: r.envKeys || [] });
+  // The record: never a value of the preview's own settings, only their names (envKeys).
+  const save = (r) => store.put({ id: r.id, dir: r.dir, shell: r.shell, mark: r.mark, port: r.port, kind: r.kind, text: r.text, source: r.source, state: r.state, why: r.why || null, startedAt: r.startedAt, chat: r.chat || null, readPort: !!r.readPort, pgid: r.pgid ?? null, proc: r.proc ?? null, branch: r.branch || null, commit: r.commit || null, envKeys: r.envKeys || [], phase: r.phase || null, ...(r.unit || {}) });
+
+  /**
+   * Whether the recorded group `rec.pgid` is still the one Hoprig started: its wrapper (the group's leader) runs with
+   * the recorded identity, or it ended and the group lives on (a group's id is not handed out again while one of its
+   * processes lives). Not known: not ours.
+   */
+  const ourGroup = (rec) => {
+    const pgid = rec && rec.pgid;
+    if (!Number.isInteger(pgid) || pgid <= 1 || platform === 'win32') return false;
+    try {
+      process.kill(-pgid, 0);
+    } catch (e) {
+      if (e.code !== 'EPERM') return false; // nothing of it is left
+    }
+    let leader = true;
+    try {
+      process.kill(pgid, 0);
+    } catch (e) {
+      leader = e.code === 'EPERM';
+    }
+    if (!leader) return true;
+    return sameProcess(rec.proc, ident.of([pgid]).get(pgid) ?? null) === true;
+  };
+  /** The group the wrapper wrote, and its identity, once it is there. */
+  const readGroup = (r) => {
+    if (r.pgid || !r.group) return;
+    try {
+      const n = Number(fs.readFileSync(r.group, 'utf8').trim());
+      if (!Number.isInteger(n) || n <= 1) return;
+      r.pgid = n;
+      r.proc = ident.of([n]).get(n) ?? null;
+      save(r);
+    } catch { /* not written yet */ }
+  };
+  const endOwnGroup = async (r) => {
+    readGroup(r);
+    if (r.pgid && ourGroup(r)) await endPgid(r.pgid);
+  };
 
   async function capture(r) {
     try {
@@ -250,6 +374,7 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
       await backend.kill(r.shell);
     } catch { /* gone already */ }
     dropTemp(r.id); // the program ended: nothing of it uses its temp folder any more
+    await endOwnGroup(r); // what it left running in its group
     // Our own end line is printed only when the program ends by itself; with none, something ended it from outside.
     settle(r, 'stopped', why || (r.exit !== null ? `It stopped: exit code ${r.exit}.` : 'Its terminal was closed.'));
   }
@@ -269,7 +394,21 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
 
   /** Start the program of `r` in a new terminal (the old one goes). Its record stays: the same id, port and address. */
   async function launch(r) {
-    const { mark, line } = launchLine(r.id, r.launch.argv, { ...r.launch.env, ...ownTemp(r.id) }, env());
+    const e = env();
+    const extra = r.launch.extra || {};
+    const steps = r.launch.setup || [];
+    const { mark, line: plainLine, group } = launchLine(r.id, r.launch.argv, { ...r.launch.env, HOPRIG_PREVIEW: r.id, ...ownTemp(r.id) }, e, { group: true });
+    // The values of its own settings never stand on the line: a file the wrapper reads and removes. The set-up steps run
+    // before the line's `env -u`, so the file also takes the dashboard's secrets out for them.
+    const files = [];
+    if (Object.keys(extra).length || steps.length) files.push('--envfile', writeEnvFile(r.id, extra, Object.keys(e).filter((k) => isSecretVar(k) && ENV_NAME.test(k))));
+    if (steps.length) files.push('--setup', writeSetupFile(r.id, steps));
+    const at = plainLine.indexOf('env');
+    const line = [...plainLine.slice(0, at), ...files, ...plainLine.slice(at)];
+    r.group = group;
+    r.pgid = null;
+    r.proc = null;
+    r.phase = steps.length ? 'setup' : null;
     const name = await freeName(backend, `preview-${r.id.slice(0, 6)}`);
     let made;
     try {
@@ -303,6 +442,19 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
     save(r);
   }
 
+  /** The first of `ports` that a process of the preview's own group listens on, or null. */
+  async function ownPrinted(r, ports) {
+    if (!ports.length || !r.pgid) return null;
+    const held = await listen();
+    for (const p of ports) {
+      for (const l of held.filter((x) => x.port === p)) {
+        const f = await facts(l.pid);
+        if (f && f.pgid === r.pgid) return p;
+      }
+    }
+    return null;
+  }
+
   /** One look at a preview that is starting or running. */
   async function tick(r, n) {
     if (r.state === 'stopped' || r.busy) return;
@@ -313,11 +465,30 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
         const there = (await backend.list()).some((t) => t.session === r.shell);
         if (!there) return void (await ended(r, 'Its terminal was closed.'));
       }
+      if (r.state === 'starting' && r.phase === 'setup') {
+        const lines = await capture(r);
+        const text = lines.join('\n');
+        const bad = SETUP_FAILED.exec(text);
+        if (bad) return void (await setupFailed(r, lines, Number(bad[1])));
+        if (SETUP_DONE.test(text)) {
+          r.phase = null;
+          r.launch.setup = []; // done here: a start again of the same record does not run it twice
+          r.appAt = Date.now();
+          save(r);
+        } else if (!alive) return void (await setupFailed(r, lines, null));
+        else {
+          if (Date.now() - r.startedAt > SETUP_SECONDS * 1000) return void (await setupFailed(r, lines, null, `The set-up did not finish within ${SETUP_SECONDS / 60} minutes.`));
+          return;
+        }
+      }
+      readGroup(r);
       if (!alive && endedOnReload(r)) return void (await startAgain(r));
       if (!alive) return void (await ended(r, null));
       if (r.readPort && r.state === 'starting' && n % 2 === 0) {
         const lines = await capture(r);
-        const p = portFromOutput(lines.join('\n'));
+        // P2: a port its output names is its own only when a process of its own group listens there (a dev script may
+        // print the address of an API or a database viewer first); never an address it only printed.
+        const p = await ownPrinted(r, portsFromOutput(lines.join('\n')).filter((x) => x !== r.port));
         if (p && p !== r.port) {
           const c = checkPort(p, dashboardPort());
           if (c.error || reserved().includes(p)) {
@@ -335,7 +506,7 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
           r.relaunched = false; // a later Reload that ends it again is started again again
           settle(r, 'running');
         }
-        else if (Date.now() - r.startedAt > bound * 1000) {
+        else if (Date.now() - (r.appAt || r.startedAt) > bound * 1000) {
           r.tail = keptTail(await capture(r));
           const min = Math.round(bound / 60);
           settle(r, 'failed', rule.how === 'flutter' ? `The app did not finish building within ${min} minutes.` : `Nothing answered on port ${r.port} within ${min} minutes.`);
@@ -349,6 +520,85 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
       }
     } finally {
       r.busy = false;
+    }
+  }
+
+  /** A set-up step failed: the terminal goes (its lines are kept) and the preview is failed; Stop clears it. */
+  async function setupFailed(r, lines, code, why = null) {
+    unwatch(r.id);
+    r.tail = keptTail(lines.filter((l) => !SETUP_FAILED.test(l) && !ENDED.test(l)));
+    await endOwnGroup(r);
+    try {
+      await backend.kill(r.shell);
+    } catch { /* gone already */ }
+    fs.rmSync(r.mark, { force: true });
+    dropTemp(r.id);
+    r.phase = null;
+    settle(r, 'failed', why || (code !== null ? `The set-up did not finish: exit code ${code}.` : 'The set-up did not finish: its terminal was closed.'));
+  }
+
+  /**
+   * Before a start of `dir`: a program of his that listens in that folder and was not started by Hoprig (no
+   * HOPRIG_PREVIEW of its own, not in a preview's recorded group). Never the dashboard itself.
+   */
+  async function straysOf(dir, rec) {
+    const out = [];
+    const mine = new Set([process.pid]);
+    for (const l of await listen()) {
+      if (mine.has(l.pid)) continue;
+      const f = await facts(l.pid);
+      if (!f || !f.cwd || !inside(dir, f.cwd) || f.preview) continue;
+      if (rec && rec.pgid && f.pgid === rec.pgid) continue;
+      if (f.pgid === process.pid) continue;
+      out.push({ kind: 'stray', name: programName(l.pid, null) || 'a program', pid: l.pid, port: l.port });
+    }
+    return out;
+  }
+  /** His yes: the programs of `needs` end, by their pid (TERM, up to 5 s, then KILL). */
+  async function endStrays(list) {
+    for (const x of list) {
+      try {
+        process.kill(x.pid, 'SIGTERM');
+      } catch { /* gone */ }
+    }
+    for (const end = Date.now() + 5000; Date.now() < end;) {
+      if (list.every((x) => !pidAlive(x.pid))) return;
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    for (const x of list) {
+      try {
+        process.kill(x.pid, 'SIGKILL');
+      } catch { /* gone */ }
+    }
+  }
+  const pidAlive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (e) {
+      return e.code === 'EPERM';
+    }
+  };
+  /** What an earlier run of this folder left (a record of it in the state file): its group and terminal end. */
+  async function endLeftover(id) {
+    const rec = store.records().find((x) => x.id === id);
+    if (!rec) return;
+    if (ourGroup(rec)) await endPgid(rec.pgid);
+    if (typeof rec.shell === 'string') {
+      try {
+        if ((await backend.list()).some((t) => t.session === rec.shell)) await backend.kill(rec.shell);
+      } catch { /* gone already */ }
+    }
+  }
+  /** The recipe's lock files: plain files inside the folder only. */
+  function dropLocks(dir, locks) {
+    for (const l of locks || []) {
+      const f = path.resolve(dir, String(l));
+      if (!inside(dir, f) || f === dir) continue;
+      try {
+        if (!inside(dir, fs.realpathSync(path.dirname(f)))) continue;
+        if (fs.lstatSync(f).isFile()) fs.rmSync(f, { force: true });
+      } catch { /* not there */ }
     }
   }
 
@@ -381,6 +631,8 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
       const argv = withPort(run, useP);
       return { argv, env: { PORT: String(useP), BROWSER: 'none' }, port: useP, number, kind, text: showWords(argv), source, readPort: number === null && !run.some((w) => w.includes(PORT_WORD)) };
     };
+    const kept = store.recipe(dir); // his own recipe (the form How it starts), before his typed command
+    if (kept && Array.isArray(kept.run) && kept.run.length) return from(kept.run, kept.port === 'auto' || kept.port === PORT_WORD || kept.port === undefined ? null : kept.port, 'kept', 'custom');
     if (mine) return from(mine.run, mine.port === 'auto' || mine.port === PORT_WORD ? null : mine.port, 'confirmed', 'custom');
     const pj = project(dir);
     if (pj.block) {
@@ -405,23 +657,35 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
     }
   }
 
-  async function start({ dir, chat = null, port = null }) {
+  /**
+   * Start `dir` as one unit. env: the preview's own settings (its address, its database), written to a file of mode
+   * 600 and never onto the line; setup: steps (lists of words) run first in the same terminal; locks: files inside the
+   * folder an earlier run leaves; ok: the kinds of needs he said yes to on this press ('stray'). → the view, { ask },
+   * or { needs: [{ kind: 'stray', name, pid, port }] } (nothing started).
+   */
+  async function start({ dir, chat = null, port = null, env: extra = {}, setup = [], locks = [], ok = [] }) {
     if (platform === 'win32') throw fail(501, 'Preview needs Linux or macOS for now.', { code: 'platform' });
     const id = idOf(dir);
     const was = live.get(id);
     if (was && (was.state === 'starting' || was.state === 'running')) return view(was);
+    const strays = await straysOf(dir, store.records().find((x) => x.id === id));
+    if (strays.length && !ok.includes('stray')) return { needs: strays };
     if (was) await stop(id).catch(() => {}); // failed or stopped: its terminal goes before a new one is made
+    await endLeftover(id);
+    if (strays.length) await endStrays(strays);
+    dropLocks(dir, locks);
     let wanted = null;
     if (port !== null && port !== undefined && port !== 'auto') {
       wanted = Number(port);
       if (!Number.isInteger(wanted)) throw fail(400, 'The port is a number from 1 to 65535.');
     }
-    const pick = wanted ?? (await free([...reserved(), ...(dashboardPort() ? [dashboardPort()] : [])]));
+    const pick = wanted ?? (await free([...reserved(), ...(dashboardPort() ? [dashboardPort()] : [])], ports()));
     const pl = plan(dir, pick, wanted !== null);
     if (pl.ask) return { ask: pl.ask };
     if (wanted !== null || pl.number !== null) await refuse(pl.port);
     const p = pl.port;
-    const r = { id, dir, port: p, kind: pl.kind, text: pl.text, source: pl.source, state: 'starting', why: null, chat, tail: [], readPort: pl.readPort, timed: true, launch: { argv: pl.argv, env: { ...pl.env, PORT: String(p) } } }; // timed: started here, not taken up after a restart
+    const head = gitHead(dir);
+    const r = { id, dir, port: p, kind: pl.kind, text: pl.text, source: pl.source, state: 'starting', why: null, chat, tail: [], readPort: pl.readPort, timed: true, branch: head.branch, commit: head.commit, envKeys: Object.keys(extra), launch: { argv: pl.argv, env: { ...pl.env, PORT: String(p) }, extra, setup } }; // timed: started here, not taken up after a restart
     try {
       await launch(r);
     } catch (e) {
@@ -447,6 +711,7 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
       /* the terminal is gone already */
     }
     fs.rmSync(r.mark, { force: true });
+    await endOwnGroup(r); // what is left of its group, after the terminal
     dropTemp(r.id);
     if (!wasOver) settle(r, 'stopped', 'Stopped.');
     // The port must be free within 5 s: the whole tree was ended with the terminal. Said, not assumed.
@@ -542,7 +807,7 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
     const now = new Set((await backend.list().catch(() => [])).map((t) => t.session));
     for (const rec of store.records()) {
       if (typeof rec.id !== 'string' || typeof rec.dir !== 'string' || live.has(rec.id)) continue;
-      const r = { ...rec, tail: [], termId: null };
+      const r = { ...rec, tail: [], termId: null, unit: { ...(rec.public ? { public: rec.public } : {}), ...(rec.tunnel ? { tunnel: rec.tunnel } : {}), ...(rec.data ? { data: rec.data } : {}) } };
       const up = ['starting', 'running'].includes(rec.state) && now.has(rec.shell) && typeof rec.mark === 'string' && fs.existsSync(rec.mark);
       if (!up) {
         if (['starting', 'running'].includes(rec.state)) {
@@ -578,6 +843,24 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
       return p.ask ? { ask: p.ask } : { source: p.source, kind: p.kind, text: p.text };
     },
     onEnd: (fn) => (ends.add(fn), () => ends.delete(fn)),
+    /** The programs of his that listen in `dir` and were not started by Hoprig (a start asks first: needs stray). */
+    strays: (dir) => straysOf(dir, store.records().find((x) => x.id === idOf(dir))),
+    /** What the unit keeps in the record of `id` beside the runner's own (its address, its tunnel): no secret. */
+    note(id, fields) {
+      const r = live.get(id);
+      if (!r) return false;
+      r.unit = { ...(r.unit || {}), ...fields };
+      save(r);
+      return true;
+    },
+    /** The unit's fields of record `id` (also of one taken up after a restart). */
+    noted: (id) => {
+      const r = live.get(id);
+      if (!r) return null;
+      if (r.unit) return r.unit;
+      const { public: pub, tunnel, data } = r;
+      return pub || tunnel || data ? { ...(pub ? { public: pub } : {}), ...(tunnel ? { tunnel } : {}), ...(data ? { data } : {}) } : null;
+    },
     close() {
       for (const id of [...timers.keys()]) unwatch(id);
     },

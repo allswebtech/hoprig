@@ -7,7 +7,7 @@
 // and, once decided, shows what happened. Styles: page-automations.css (every class starts with "tia-").
 import { money } from './chat/words.js';
 import { icon } from './icons.js';
-import { BARE, add, api, askChanged, btn, confirmSheet, copyText, fill, h, prefs, toast, url } from './lib.js';
+import { BARE, add, api, askChanged, btn, confirmSheet, copyText, fill, h, link, prefs, toast, url } from './lib.js';
 import { navChanged, registerHeadTool, registerPage, registerSessionAction, registerSettingsPage } from './registry.js';
 import { fold, saveBar, tabBar, toggle } from './shell.js';
 import { modelPicker } from './modelpicker.js';
@@ -17,7 +17,7 @@ import { every, store } from './store.js';
 import { knownChatTools } from './chat/start.js';
 import { keepTabIn } from './tabwrap.js';
 import { composerControls, micButton, speech, touchScreen } from './voice.js';
-import { tiaActsSetting } from './operator-tia.js';
+import { kindBadge } from './kinds.js';
 import { DONE_ALONE_LINE, activityRows, activityWords, continuesOf, sessionWords, stamp, workCardWords } from './tiaactivity.js';
 import { DID, TOOL_WORDS, doingLine, jobChip, wordFor } from './tiawords.js';
 import { cardElement, closeChoice, formFields } from './tiacards.js';
@@ -947,6 +947,7 @@ function viewTia({ frame, sub }) {
     }
     fill(top,
       fullHeadBanner(rightsLevel),
+      kindLine(o && o.ready),
       // Every subscription at its limit is said once: here until her notice in the chat says it (render removes this).
       o && o.ready && !o.ready.ok && !(o.ready.code === 'subs-limited' && saidInChat(body, o.ready.code))
         ? h('p.banner.warn.tia-ready', { dataset: { code: o.ready.code || '' } }, icon('alert', { size: 18 }), h('span', `${pageTime(o.ready.problem, o.ready)} `, bannerLink(o.ready)))
@@ -1397,8 +1398,9 @@ function tiaSettings({ isAlive }) {
       if (back) fill(backSlot, backButton(back));
     }) : null;
     if (capSave) capSave.classList.add('start', 'tia-cap-save');
-    const acts = h('div.tia-acts');
-    tiaActsSetting(acts);
+    // What she does by herself is switched where it is: the Operator (what stopped) and Work → Team (goals).
+    const acts = h('p.hint.tia-acts', 'What she does by herself: ', h('a', { href: link('#/operator') }, 'Operator'), ' (what stopped) and ',
+      h('a', { href: link('#/work/team') }, 'Work → Team'), ' (goals).');
     const pending = h('div.tia-pending',
         h('div.fieldrow', h('span.field-label', 'How far she may go'), levelSeg, levelLines, fold('tia-level-more', 'What each level means', levelHelp)),
         answersHers,
@@ -1454,6 +1456,17 @@ function tiaSettings({ isAlive }) {
  * (raise the daily limit for paid use or wait for tomorrow). Never "work under way": such an act stays counted after
  * its session ended. "Reached" only when it is.
  */
+const LEVEL_NAMES = { ask: 'Ask me', work: 'Do the work', handsoff: 'Hands off' };
+/**
+ * The one line under her title: what kind of work she is, how far she may go, and her paid use of today against
+ * the daily limit (`ready`, GET /api/assistant: level, cap, spent). It opens Settings → Tia. Null while not ready.
+ */
+export function kindLine(ready) {
+  if (!ready || !ready.level) return null;
+  const paid = ready.cap ? `${money(ready.spent || 0)} of ${money(ready.cap)} paid use today` : 'no daily limit for paid use';
+  return h('a.tia-kind-line', { href: link('#/settings/tia') }, kindBadge('agent'), ` ${[LEVEL_NAMES[ready.level] || ready.level, paid].join(' · ')}`);
+}
+
 export function spentWords(sp) {
   const t = (sp && sp.today) || { spent: 0, held: 0, unmeasured: 0 };
   const n = t.unmeasured || 0;

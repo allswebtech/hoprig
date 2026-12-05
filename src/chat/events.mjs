@@ -48,6 +48,15 @@ export function clipInput(v, depth = 0) {
 /** Text of a coding tool or a hook for the page: no escape sequences or other control characters, one line, cut. */
 export const plainText = (s, max) => (typeof s === 'string' ? s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max) : '');
 
+/**
+ * What Hoprig tells the coding tool beside the person's next message (the person put a file back from the diff pane):
+ * sent after the person's words in one marked part, never shown as theirs, never a message of its own that starts a turn.
+ */
+const NOTE = /\s*<hoprig-note>[\s\S]*?<\/hoprig-note>\s*$/;
+export const withNotes = (text, notes) => (notes && notes.length ? `${text}\n\n<hoprig-note>${notes.join(' ')}</hoprig-note>` : text);
+/** The person's own words of a message the coding tool kept: Hoprig's marked part taken off. */
+export const withoutNotes = (text) => (typeof text === 'string' ? text.replace(NOTE, '') : text);
+
 const DIFF_HUNKS = 50;
 const DIFF_LINES = 2000;
 /** A unified diff as hunks ({ oldStart, oldLines, newStart, newLines, lines: ["-a", "+b", " c"] }), cut for the page. */

@@ -79,6 +79,13 @@ export function previewAdapter(runner) {
         reload: v ? reloadRule(v.kind).how : null, // what Reload means for its kind (above)
         restart: v ? v.restart || null : null, // the last Reload's way: { state: waiting|restarting|done|failed, at, why }
         exit: v ? v.exit ?? null : null, // the program's own exit code when it ended by itself (a Flutter web build that failed)
+        // The unit's (runner.mjs start as a unit): the phase while it starts, the branch and commit it started on and
+        // whether the folder moved since, the names (never the values) of its own settings.
+        phase: v && v.state === 'starting' ? v.phase || 'app' : null,
+        branch: v ? v.branch || null : null,
+        commit: v ? v.commit || null : null,
+        moved: v ? v.moved || null : null,
+        envKeys: v ? v.envKeys || [] : [],
         // While it starts: the seconds so far, and for a Flutter app the last measured true start here (the sheet says
         // "Building the app: about N s on this computer", then "Still building…").
         ...(v && v.state === 'starting' ? { seconds: Math.max(0, Math.round((Date.now() - v.startedAt) / 1000)), about: v.kind === 'flutter' ? aboutWeb() : null } : {}),
@@ -93,8 +100,11 @@ export function previewAdapter(runner) {
         if (c.error) throw fail(400, c.error);
         store.setCommand(dir, c.block);
       }
-      const r = await runner.start({ dir, chat: typeof o.chat === 'string' ? o.chat : null });
+      // The unit's own (unit.mjs): its settings, set-up steps, lock files and the needs he said yes to on this press.
+      const more = Object.fromEntries(['env', 'setup', 'locks', 'ok'].filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+      const r = await runner.start({ dir, chat: typeof o.chat === 'string' ? o.chat : null, ...more });
       if (r.ask && r.ask.kind === 'command') throw fail(409, 'Hoprig does not know how to start this project: type the command', 'command');
+      if (r.needs) throw Object.assign(fail(409, 'A start asks first.', 'needs'), { needs: r.needs });
       return r;
     },
     async stop(dir) {

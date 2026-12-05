@@ -639,11 +639,92 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 
 // ---------- wording ----------
 
-export function ago(ms) {
+/**
+ * When something happened, in the one set of words of the whole dashboard: "just now", "5 min ago", "11 h ago", then
+ * "2 days ago" (Home's card says how long a session waited, in the unit of its End sheet). `dates` (a message of a
+ * chat, as the desktop apps say it): the units written out ("1 minute ago", "11 hours ago"), from one day on
+ * "yesterday" (the day before), then the date in the person's own format ("Dec 3"; with its year when not this year's).
+ */
+export function ago(ms, now = Date.now(), { dates = false } = {}) {
   if (!ms) return '';
-  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  const s = Math.max(0, Math.round((now - ms) / 1000));
   if (s < 45) return 'just now';
-  return `${span(s * 1000)} ago`;
+  if (!dates) return `${span(s * 1000)} ago`;
+  const n = (k, unit) => `${k} ${unit}${k === 1 ? '' : 's'} ago`;
+  if (s < 3600) return n(Math.max(1, Math.round(s / 60)), 'minute');
+  if (s < 86400) return n(Math.floor(s / 3600), 'hour');
+  const d = new Date(ms);
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'yesterday';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+/** The full date and time, in the person's own format and time zone: "Dec 4, 2026, 2:53 PM". */
+export const fullTime = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+/** The line between messages when the day changes: "Today", "Yesterday", "December 3" (with its year when not this year's). */
+export function dayWords(ms, now = Date.now()) {
+  const d = new Date(ms);
+  const t = new Date(now);
+  if (d.toDateString() === t.toDateString()) return 'Today';
+  t.setDate(t.getDate() - 1);
+  if (d.toDateString() === t.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'long', ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+/**
+ * A time that says when ("11 h ago") and shows the full date and time as its tip: with the pointer on it, with the
+ * keyboard's focus, and on a press (a phone). A screen reader gets the full time (`said`: the word before it, "Sent").
+ * In a row of its own it is a small button (only the tip opens); `inside` another control it is a plain <time> with
+ * the tip as its title. It moves on by itself (liveTimes).
+ */
+export function timeTip(ms, { said = '', inside = false } = {}) {
+  const full = fullTime(ms);
+  const t = h('time', { datetime: new Date(ms).toISOString() }, ago(ms, Date.now(), { dates: true }));
+  liveTimes();
+  if (inside) return (t.className = 'when', t.dataset.when = String(ms), t.setAttribute('title', full), t);
+  const el = h('button.when', {
+    type: 'button', press: false, 'aria-label': said ? `${said} ${full}` : full, dataset: { when: String(ms), tip: full },
+    onclick: () => openTip(el),
+  }, t);
+  return el;
+}
+/** A press on a time or a tip's words opens its tip, or closes it when it was open; one tip is open at a time. */
+function openTip(el) {
+  const on = !el.classList.contains('when-on');
+  closeTips();
+  if (on) el.classList.add('when-on');
+}
+/** Closes the tips a press opened; a press elsewhere on the page (`e.target` outside them) does it too. */
+export function closeTips(e) {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  for (const x of document.querySelectorAll('.when-on')) if (!e || !x.contains(e.target)) x.classList.remove('when-on');
+}
+/** A few quiet words with a tip of their own, as timeTip shows its tip ("took 2 min 14 s", tip: when it began and ended). */
+export const tipWords = (words, tip, cls = '') => h(`button.when${cls}`, {
+  type: 'button', press: false, 'aria-label': `${words}: ${tip}`, dataset: { tip },
+  onclick: (e) => openTip(e.currentTarget),
+}, words);
+
+/** Every time on the page moves on by itself: one timer for the whole page, idle while the tab is hidden. */
+let timesTimer = null;
+export function liveTimes(every = 30_000) {
+  if (timesTimer || typeof setInterval !== 'function' || typeof document === 'undefined') return;
+  const tick = () => document.visibilityState !== 'hidden' && document.body && tickTimes(document.body);
+  timesTimer = setInterval(tick, every);
+  timesTimer?.unref?.();
+  document.addEventListener?.('visibilitychange', tick);
+  document.addEventListener?.('click', closeTips, true);
+}
+/** The times under `root` say their words again ("just now" becomes "1 min ago"); the day lines too. */
+export function tickTimes(root, now = Date.now()) {
+  for (const el of root.querySelectorAll('.when')) {
+    if (!el.dataset.when) continue; // a tip of words of its own (tipWords)
+    const t = el.querySelector('time') || el;
+    fill(t, ago(Number(el.dataset.when), now, { dates: true }));
+  }
+  for (const el of root.querySelectorAll('.chat-day')) if (el.dataset.day) fill(el, dayWords(Number(el.dataset.day), now));
 }
 
 /** A length of time in the one unit rule of the page: "5 min", "7 h", "1 day", "2 days" (ago() and Home's End sheet). */
@@ -748,8 +829,9 @@ export function statusPill(s, { time = true, text = true } = {}) {
   const at = s.statusAt || s.activity;
   const when = time && at ? ago(at) : '';
   const cls = `span.pill.st-${st.key}${st.done ? '.st-done' : ''}`;
-  if (!text && when) return h(cls, { title: st.text }, h('span.dot'), h('span.pill-time', { dataset: { at, bare: '1' } }, when));
-  return h(cls, h('span.dot'), st.text, when ? h('span.pill-time', { dataset: { at } }, ` · ${when}`) : null);
+  // The time's tip: the full date and time, as under a message of a chat (timeTip).
+  if (!text && when) return h(cls, { title: `${st.text} · ${fullTime(at)}` }, h('span.dot'), h('span.pill-time', { dataset: { at, bare: '1' } }, when));
+  return h(cls, h('span.dot'), st.text, when ? h('span.pill-time', { dataset: { at }, title: fullTime(at) }, ` · ${when}`) : null);
 }
 
 export const KIND = { login: 'Subscription', subscription: 'Subscription', api: 'API', openai: 'OpenAI API', chatgpt: 'Codex sign-in', auto: 'Auto mode', unknown: 'Provider' };

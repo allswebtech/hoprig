@@ -61,7 +61,7 @@ test('C3 the phone bar is Home, the bar pages and More; More is lit and counted 
 test('C3 More lists the other main pages, then the second group, with its new intro; #/chat is a page address', () => {
   const app = src('app.js');
   const more = /function viewMore\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
-  assert.match(more, /intro: 'Everything else: your projects, providers, computers and their desktop, then the Operator, skills, the AI brain, the assistant and the settings\.',/);
+  assert.match(more, /intro: 'Everything else: your projects, providers, computers and their desktop, then the Operator, skills, connectors, the AI brain, the assistant and the settings\.',/); // follows on purpose: Connectors joined More
   assert.match(more, /h\('div\.rows', morePages\(\)\.map\(/);
   const list = /export const PAGE_ADDRESSES = \[([\s\S]*?)\];/.exec(app)[1];
   assert.ok(list.includes("'#/chat'"), '#/chat is in PAGE_ADDRESSES');
@@ -71,7 +71,7 @@ test('C3 More lists the other main pages, then the second group, with its new in
 test('C4 the README menu part and docs/WORK.md name Code and the phone bar of four', () => {
   const doc = (f) => fs.readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8').replace(/\n(?!\n)/g, ' ');
   const readme = doc('README.md');
-  assert.ok(readme.includes('**Home** (every chat and session, the ones that need you first), **Code** (the chat you had open last), **Work**, **Workspace**, **Providers**, **Computers**, then under **More**: Operator, Skills, AI brain, Tia and Settings. On a phone the bar holds Home, Code, Work and More, and More lists the other pages too.'));
+  assert.ok(readme.includes('**Home** (every chat and session, the ones that need you first), **Code** (the chat you had open last), **Work**, **Workspace**, **Providers**, **Computers**, then under **More**: Operator, Skills, Connectors, AI brain, Tia and Settings. On a phone the bar holds Home, Code, Work and More, and More lists the other pages too.'));
   const work = doc('docs/WORK.md');
   assert.ok(work.includes("**Work** is in the sidebar under Home and Code, and in the phone's bar."));
   assert.doesNotMatch(work, /right under Home/);

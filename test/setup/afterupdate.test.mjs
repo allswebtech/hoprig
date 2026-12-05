@@ -176,8 +176,15 @@ for (const kind of ['server', 'desktop']) {
     // Inside it: the dashboard file (this work gave it the key of the local facts route), and what the dashboard's other
     // parts keep there at every start, as before this work (their tokens, the automation's records, the login check's
     // answer, the public link's switch). A file not on this list fails the test: a new one is seen and named.
-    const KNOWN = ['dashboard.json', 'addons/link.json', 'assistant-token', 'automation/restore.json', 'automation/workspace.json', 'bypass-first-look.json', 'claude-login.json', 'cleaned-vscode', 'project-command-token', 'work-command-token'];
+    const KNOWN = ['dashboard.json', 'addons/link.json', 'assistant-token', 'automation/restore.json', 'automation/workspace.json', 'bypass-first-look.json', 'claude-login.json', 'cleaned-vscode', 'preview-command-token', 'project-command-token', 'work-command-token'];
     assert.deepEqual(changed.filter((c) => !KNOWN.some((k) => c === `added ${stateRel}/${k}`)), [], 'inside it, only the files the dashboard keeps there came');
+    // The tokens of the commands and Tia's own: for this user only.
+    if (process.platform !== 'win32') {
+      for (const k of KNOWN.filter((n) => n.endsWith('-token'))) {
+        const v = running[`${stateRel}/${k}`];
+        if (v) assert.ok(v.startsWith('600 '), `${k}: mode 600 (${v.split(' ')[0]})`);
+      }
+    }
     assert.ok(changed.includes(`added ${stateRel}/dashboard.json`), 'the dashboard file came');
     assert.deepEqual(byItself.outside, [], 'no write outside the temporary home');
     // What was asked to start: the login check's stand-in of Claude Code (as `serve` always ran it), and the names the

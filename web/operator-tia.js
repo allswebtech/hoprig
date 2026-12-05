@@ -8,8 +8,15 @@ import { decidePart } from './operator-decide.js';
 import { lookPart } from './operator-look.js';
 import { correctionsPart, decisionCount, tookBack } from './operator-corrections.js';
 import { placeLinks } from './operator-ways.js';
+import { kindBadge } from './kinds.js';
 
 const A = '/api/operator';
+// Who did a line of Done by Tia, by its `by` (the same closed list as src/work/kinds.mjs, kept equal by a test): one of
+// her rules (code, no AI), the rule about her own record, or Tia decides (one short model call).
+export const LINE_KINDS = Object.freeze({ limit: 'rule', gateway: 'rule', link: 'rule', leftover: 'rule', reopen: 'rule', clean: 'rule', elsewhere: 'rule', record: 'rule', decide: 'job' });
+// The two parts of the panel by who does the work (web/kinds.js).
+const DECIDES_HEAD = 'AI automation: Tia decides (one short call for a new item)';
+const RULES_HEAD = 'Automation: her rules (code, no AI)';
 const when = (iso) => (iso ? ago(Date.parse(iso)) : '');
 
 /**
@@ -126,6 +133,7 @@ export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
       h(`p.op-tia-said${v.active ? '.on' : ''}`, { id: 'op-tia-said', role: 'status' }, v.said),
       placeLinks(v.ways),
       h('p.hint', ELSEWHERE),
+      h('h3.op-kind-head', RULES_HEAD),
       h('ul.op-rules', v.rules.map((r) => h('li.op-rule', h('span', `${r.on ? 'On' : 'Off'}: ${r.sentence}`), h('p.hint.op-rule-limits', limitWords(r))))));
   }
   const off = v.acts ? h('button.btn.danger.op-off', { type: 'button', 'aria-describedby': 'op-tia-said', onclick: async (e) => {
@@ -138,7 +146,7 @@ export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
     }
     after('master'); // the button is gone once she is off: the focus goes to the master switch
   } }, 'Tia OFF') : null;
-  const master = sw('Tia acts by herself', v.acts, async (on) => {
+  const master = sw('Tia acts on what stopped', v.acts, async (on) => {
     if (on && !(await confirm(v))) {
       after('master');
       return false;
@@ -160,11 +168,13 @@ export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
     master,
     // While she acts on nothing by herself the page says so in one sentence and the switch; the rules wait in a fold.
     foldedWhileOff(v.acts, [
+      h('h3.op-kind-head', DECIDES_HEAD),
       decidePart(v, after),
       // His corrections of her decisions, shown where he decides about them; nothing changes by itself from them.
       tookBack(decisionCount(v.corrections)) ? h('p.op-his.op-corrected', `Tia decides: ${tookBack(decisionCount(v.corrections))}`) : null,
       lookPart(v, after),
       correctionsPart(v, after),
+      h('h3.op-kind-head', RULES_HEAD),
       h('ul.op-rules', v.rules.map((r) => ruleRow(r, after, v.corrections?.week?.rule?.[r.id] || 0))),
       v.projectsOut.length ? h('p.hint', `She never acts in: ${v.projectsOut.join(', ')} (set on each project's page, under Advanced).`) : null]));
 }
@@ -222,7 +232,7 @@ export function byTiaList(lines, v, after) {
     h('span.op-t-what',
       h('span', `${lineSubject(l)}: ${l.result}`),
       l.decided ? h('span.op-t-why', `Why: ${l.decided}`) : null,
-      h('span.op-t-by', l.by === 'record' ? 'about her record' : l.by === 'decide' ? (l.refused ? 'left to you' : l.ok ? 'decided by Tia' : l.cutOff ? 'her decision was cut off by a stop of the dashboard' : 'decided by Tia, and it failed') : l.refused ? `the ${l.by} rule did not act` : l.ok ? `done by the ${l.by} rule` : l.cutOff ? `the ${l.by} rule was cut off by a stop of the dashboard` : `the ${l.by} rule tried, and it failed`),
+      h('span.op-t-by', LINE_KINDS[l.by] ? [kindBadge(LINE_KINDS[l.by]), ' '] : null, l.by === 'record' ? 'about her record' : l.by === 'decide' ? (l.refused ? 'left to you' : l.ok ? 'decided by Tia' : l.cutOff ? 'her decision was cut off by a stop of the dashboard' : 'decided by Tia, and it failed') : l.refused ? `the ${l.by} rule did not act` : l.ok ? `done by the ${l.by} rule` : l.cutOff ? `the ${l.by} rule was cut off by a stop of the dashboard` : `the ${l.by} rule tried, and it failed`),
       (l.ok || l.cutOff) && l.undo && can.has(l.undo) && !remote()
         ? h('button.btn.small.secondary.op-undo', { type: 'button', 'aria-label': `Undo: ${l.subject}`, onclick: async (e) => {
           e.currentTarget.disabled = true;
@@ -236,32 +246,6 @@ export function byTiaList(lines, v, after) {
         : (l.ok || l.cutOff) && l.undo ? undoPart(l)
           : l.ok && l.noUndo ? h('span.op-t-noundo', l.noUndo) : null,
       placeLinks(l.ways, l.subject)))));
-}
-
-/** Settings → Tia: the same master switch, and Tia OFF while she may act. */
-export async function tiaActsSetting(box, { confirm = confirmActs } = {}) {
-  const paint = async () => {
-    let v;
-    try {
-      v = await api(`${A}/settings`);
-    } catch {
-      return fill(box);
-    }
-    fill(box, sw('Tia acts by herself', v.acts, async (on) => {
-      // The same question as on the Operator page before she may act.
-      if (on && !(await confirm(v))) return false;
-      try {
-        await api(`${A}/settings`, { acts: on });
-      } catch (e) {
-        toast(e.message, { kind: 'error', ms: 6000 });
-        return false;
-      } finally {
-        await paint();
-        focusKey(box, 'master'); // drawn again: the focus back on the switch
-      }
-    }, `${v.said} Which rules she follows, and whether she decides new items by one short call ("Tia decides", off until you turn it on), is set on the Operator page.`, 'master'));
-  };
-  return paint();
 }
 
 /** A project's page, under Advanced: "Tia never acts in this project" (the owner's switch, by the project's folder name). */

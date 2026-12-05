@@ -216,7 +216,7 @@ test('the Operator line: one recommended step, nothing without a tap unless a ru
   assert.ok(RULE_IDS.length > 0 && RULES.every((r) => off.rules[r.id] === (r.cost === 'none')), 'every rule that spends usage is off at first, the others are on');
   assert.equal(off.mends, true);
   assert.equal(readDecide({}).on, false, 'Tia decides is off at first');
-  // A look starts a session by itself with no rule and no Tia decides: only Tia acts by herself and the look's own switch.
+  // A look starts a session by itself with no rule and no Tia decides: only Tia acts on what stopped and the look's own switch.
   const { looks, readLook } = await import('../src/operator/look.mjs');
   assert.equal(readLook({}).on, false, 'the looks are off at first');
   const lookDir = fs.mkdtempSync(path.join(os.tmpdir(), 'look-'));
@@ -232,7 +232,7 @@ test('the Operator line: one recommended step, nothing without a tap unless a ru
   assert.match(op, /one recommended step for each/);
   // Both ways Tia acts without a tap are named, as the page names them.
   assert.match(op, /nothing that spends usage happens until you tap it, unless you switched on one of Tia's rules, \*\*Tia decides\*\* or \*\*Tia looks into what nobody can explain\*\* \(all are off at first/);
-  assert.match(flat(read('docs/OPERATOR.md')), /Tia may do any other step by herself only by a rule you switched on or by \*\*Tia decides\*\* \(below\), and only while \*\*Tia acts by herself\*\* is on and Tia herself is on \(Settings → Tia\): those are off after an install and after an update\./);
+  assert.match(flat(read('docs/OPERATOR.md')), /Tia may do any other step by herself only by a rule you switched on or by \*\*Tia decides\*\* \(below\), and only while \*\*Tia acts on what stopped\*\* is on and Tia herself is on \(Settings → Tia\): those are off after an install and after an update\./);
   assert.match(read('site/content/changelog.md'), /^- \*\*While Tia's rules, Tia decides and her looks are off, nothing happens until you tap\.\*\*/m);
   // Three places name what needs you; each says what it holds that the others do not.
   assert.match(op, /everything Hoprig watches/);
@@ -449,7 +449,7 @@ test('missions are off at first, twice, under the labels of Work → Team', asyn
   assert.equal(worksOn(missionSettings({}), 'shop'), false);
   assert.equal(worksOn(missionSettings({ missions: { on: true } }), 'shop'), false, 'the project switch is still off');
   const web = read('web/mission.js');
-  assert.match(web, /toggle\('Tia works by herself'/);
+  assert.match(web, /toggle\('Tia works on goals by herself'/);
   assert.match(web, /'Tia works on this by herself\.'/);
   assert.match(missions(), /\*\*It is off until you turn it on\*\*, twice/);
 });

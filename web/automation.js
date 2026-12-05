@@ -7,7 +7,7 @@
 //   Activity   Work → Activity (#/work/activity): what the automations did, under the runs of the tasks
 // The same file brings the session view's "Queue" button and the "3 queued" badge on Home's session cards.
 import { icon } from './icons.js';
-import { TOOL_NAMES, ago, api, askChanged, at, btn, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, needsYouFirst, openSheet, press, servesTool, stateOf, tildePath, toast } from './lib.js';
+import { TOOL_NAMES, add, ago, api, askChanged, at, btn, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, needsYouFirst, openSheet, press, servesTool, stateOf, tildePath, toast } from './lib.js';
 
 import { chatTools } from './chat/start.js';
 import { registerCardBadge, registerSessionAction, registerSettingsPage } from './registry.js';
@@ -17,6 +17,9 @@ import { accountLabel, providerLine } from './providerword.js';
 import './addons.js';
 import { askedStop } from './workdo.js';
 import { runSheet } from './workhistory.js';
+import { KINDS } from './kinds.js';
+import { money } from './chat/words.js';
+import { modelPicker } from './modelpicker.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -52,7 +55,7 @@ export function whenText(w) {
 export function whatText(a, accountLabel = (n) => n, sessionLabel = (n) => (n.startsWith('chat:') ? 'a session in the App' : n), o = {}) {
   if (a.type === 'alone') {
     const where = `${a.project || 'a project'}${a.folder ? `/${a.folder}` : ''}`;
-    return `let the AI work by itself in ${where} in a separate copy, so your project is not changed until you accept, for at most ${a.minutes || 30} minutes${a.provider ? ` on ${accountLabel(a.provider)}` : ''}${a.mode === 'bypassPermissions' ? ', allowed everything without asking' : a.mode === 'acceptEdits' ? ', allowed to edit files in its own copy' : ''}, and ${a.tell === 'always' ? 'tell you every time' : 'tell you only when there is something to report'}`;
+    return `let the AI work by itself in ${where} in a separate copy, so your project is not changed until you accept, for at most ${a.minutes || 30} minutes${a.provider ? ` on ${accountLabel(a.provider)}` : ''}${a.model ? ` with ${a.model}` : ''}${a.effort ? ` at ${a.effort} effort` : ''}${a.mode === 'bypassPermissions' ? ', allowed everything without asking' : a.mode === 'acceptEdits' ? ', allowed to edit files in its own copy' : ''}, and ${a.tell === 'always' ? 'tell you every time' : 'tell you only when there is something to report'}`;
   }
   if (a.type === 'start') {
     const where = folderName(a.dir);
@@ -147,7 +150,12 @@ const loading = (text = 'Loading…') => h('div.empty.compact.au-loading', h('di
 
 // ---------- Schedules ----------
 
-export function schedulesPart(st, { reload, addSchedule, rows = null, computers = [] }) {
+/**
+ * Work → Schedules, by who does the work (web/kinds.js): the head AI automation over the schedules and the tasks an AI
+ * does at a time (`aiRows`), the head Automation over the tasks that only repeat in the list (`rows`). `runs`: what
+ * each schedule's runs did, by its id ({ last, week }, GET /api/work/schedules).
+ */
+export function schedulesPart(st, { reload, addSchedule, rows = null, aiRows = null, runs = {}, computers = [] }) {
   // The two settings of the schedules, on top of the list they are about (they were in Settings → While you are away).
   const settings = h('div.card.au-sched-settings',
     toggle('Run schedules', st.settings.schedules.enabled, async (v) => {
@@ -155,7 +163,7 @@ export function schedulesPart(st, { reload, addSchedule, rows = null, computers 
       reload();
     }, 'Off: nothing starts at a set time; on: a schedule and the run time of a task start by themselves at their time.'),
     atOnceRow(st, () => reload()));
-  if (!st.schedules.length && !(rows && rows.length)) {
+  if (!st.schedules.length && !(rows && rows.length) && !(aiRows && aiRows.length)) {
     const example = {
       label: 'Morning dependency check',
       when: { kind: 'weekly', time: '08:30', days: [1, 2, 3, 4, 5] },
@@ -166,11 +174,13 @@ export function schedulesPart(st, { reload, addSchedule, rows = null, computers 
       h('p.au-example', '“Weekdays at 08:30, let the AI work by itself in my project and check for outdated dependencies.”'),
       btn('secondary', { icon: 'pencil', label: 'Start from this example', onclick: () => addSchedule(example) }))];
   }
-  const list = st.schedules.map((s) => scheduleRow(s, reload, st.timeZone, computers, !!st.settings.paused, st.settings.schedules.lateHours));
+  const list = st.schedules.map((s) => scheduleRow(s, reload, st.timeZone, computers, !!st.settings.paused, st.settings.schedules.lateHours, runs[s.id] || null));
+  // One head per kind with its sentence; a kind with no row has no head.
+  const group = (id, items) => (items.length ? [groupHead(KINDS[id].name, items.length), h('p.hint.au-kind-line', KINDS[id].sentence), h('div.rows', items)] : null);
   return [
     settings,
-    groupHead('Schedules and repeating tasks', st.schedules.length + (rows ? rows.length : 0)),
-    h('div.rows', list, rows || []),
+    group('job', [...list, ...(aiRows || [])]),
+    group('rule', rows || []),
     h('p.hint.au-foot', `Times are this computer's clock${st.timeZone ? ` (${st.timeZone})` : ''}. A run that ends by itself works in a separate copy of the project, so your project is not changed until you accept; a message waits in the session's queue, so it never interrupts a reply. A run missed while the computer was off still runs if it is less than ${st.settings.schedules.lateHours} hours late. A run on another computer that cannot be reached at its time is missed and runs nowhere else; at its time limit a run is stopped and keeps what it did.`),
   ];
 }
@@ -220,7 +230,36 @@ export function onceWords(r) {
   return 'Ran once and failed';
 }
 
-function scheduleRow(s, reload, timeZone, computers = [], paused = false, lateHours = 2) {
+const RUN_STATE = { done: 'Done', failed: 'Failed', stopped: 'Stopped', limit: 'Stopped at a usage limit', running: 'Running now' };
+const num = (n) => Number(n).toLocaleString('en');
+
+/**
+ * What a schedule works with and for how long, in a few words: "sonnet, low effort · at most 30 min". Without a model:
+ * "the provider's default model" (the run passes none, so Claude Code takes the provider's own). A session a schedule
+ * starts, or a message it sends, goes on in its session with no time limit.
+ */
+export function workWords(a) {
+  if (a.type !== 'alone') return 'goes on in its session: no time limit';
+  return `${[a.model || "the provider's default model", a.effort ? `${a.effort} effort` : null].filter(Boolean).join(', ')} · at most ${a.minutes || 30} min`;
+}
+
+/**
+ * What a schedule's runs did (src/work/clisched.mjs runsOfSchedule): "Last: Done 2 h ago, 84,000 tokens · 7 days: 5
+ * runs, 410,000 tokens ($0.31)". Tokens only where a run reported them, a cost only where it was paid. Null: no run.
+ */
+export function lastWords(r) {
+  if (!r || !r.last) return null;
+  const l = r.last;
+  const when = l.state === 'running' ? RUN_STATE.running : `${RUN_STATE[l.state] || 'Ended'} ${ago(l.at)}`;
+  const use = l.tokens === null ? 'its use not reported' : `${num(l.tokens)} tokens${l.costUsd !== null ? `, ${money(l.costUsd)}` : ''}`;
+  const w = r.week;
+  const weekUse = !w || w.runs === w.unrecorded ? 'use not reported'
+    : `${num(w.tokens)} tokens${w.costUsd !== null ? ` (${money(w.costUsd)})` : ''}${w.unrecorded ? `, ${w.unrecorded} not reported` : ''}`;
+  const week = w && w.runs ? ` · 7 days: ${w.runs} run${w.runs === 1 ? '' : 's'}, ${weekUse}` : '';
+  return `Last: ${when}, ${use}${week}`;
+}
+
+function scheduleRow(s, reload, timeZone, computers = [], paused = false, lateHours = 2, runs = null) {
   const mark = savedMark();
   const line = providerLine((label) => scheduleSentence(s, label));
   // The computer it runs on, by its name, and the time on that computer's own clock where it is another.
@@ -231,8 +270,12 @@ function scheduleRow(s, reload, timeZone, computers = [], paused = false, lateHo
   // that stopped or failed (LOOK-WORKREST-4-ROW). Until its run is read (or when it cannot be) it says only "Ran once".
   const ranAlone = s.enabled && !s.nextAt && s.action.type === 'alone' && !!s.lastAt;
   const state = h('span', !s.enabled ? 'Off' : paused && s.nextAt ? PAUSED_RUN : s.nextAt ? `Next run ${nextRunText(s.nextAt, Date.now(), timeZone)}` : ranAlone ? 'Ran once' : 'Done: it ran once');
-  const next = [state, s.action.type === 'alone' ? on : ''];
+  const next = [state, s.action.type === 'alone' ? on : '', ` · ${workWords(s.action)}`];
   const openRun = h('span.au-open-run');
+  // The newest run of this schedule (its run file): Open the run on every row that has one.
+  const last = runs && runs.last;
+  if (last) fill(openRun, btn('small ghost', { icon: 'play', label: 'Open the run', onclick: () => runSheet(last.id, s.label || "A schedule's run") }));
+  const lastLine = s.action.type === 'alone' ? lastWords(runs) || (s.lastAt ? null : 'Has not run yet') : null;
   if (ranAlone) {
     api(`/api/work/runs?item=${encodeURIComponent(s.id)}`).then(({ runs }) => {
       const r = runs && runs[0];
@@ -269,7 +312,8 @@ function scheduleRow(s, reload, timeZone, computers = [], paused = false, lateHo
     h('div.au-sched-main',
       h('span.row-title', s.label || line, mark),
       s.label ? h('span.au-sentence-line', line) : null,
-      h('span.row-sub', next, s.lastAt ? ` · last ran ${ago(s.lastAt)}` : ''),
+      h('span.row-sub', next, s.lastAt && !(runs && runs.last) ? ` · last ran ${ago(s.lastAt)}` : ''),
+      lastLine ? h('span.row-sub.au-last', lastLine) : null,
       wasMissed(s) ? h('span.wk-waits', icon('alert', { size: 14 }), h('span', missedText(s.missedAt, lateHours, Date.now(), timeZone))) : null,
       away ? h('span.wk-waits', icon('alert', { size: 14 }), h('span', away)) : null,
       h('div.au-sched-actions',
@@ -285,13 +329,15 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 export async function scheduleForm(old, preset = null) {
   const d = store.data || { sessions: [], profiles: [] };
   // The projects to pick from, recent first, as New session lists them; "Another folder" types one.
-  const [recent, proj, tools, work, comps] = await Promise.all([
+  const [recent, proj, tools, work, comps, settings] = await Promise.all([
     api('/api/folders/recent').catch(() => ({ folders: [] })),
     api('/api/pcsetup/projects').catch(() => null), // an older computer, or no projects folder
     chatTools(), // the coding tools a chat can run on the open computer (Claude Code alone on most)
     api('/api/work').catch(() => ({ projects: [] })), // the workspace's projects (a run that ends by itself works in one)
     api('/api/work/computers').catch(() => ({ computers: [] })), // this computer and the linked ones
+    api('/api/settings').catch(() => ({})), // the efforts this computer offers (sessionChoices)
   ]);
+  const efforts = (settings.sessionChoices && Array.isArray(settings.sessionChoices.efforts) && settings.sessionChoices.efforts) || ['low', 'medium', 'high', 'xhigh', 'max'];
   const wsProjects = work.projects || [];
   const computers = comps.computers || [];
   const folders = [...new Set([
@@ -430,9 +476,25 @@ export async function scheduleForm(old, preset = null) {
           h('textarea.field', { rows: 3, value: a.prompt || '', required: true, maxlength: 4000, placeholder: 'Check for outdated dependencies and update the safe ones', oninput: (e) => (a.prompt = e.target.value) })),
         h('div.au-inline-fields',
           accountsFor('claude').length
-            ? h('label.fieldrow', h('span.field-label', 'On the provider'), h('select.field', { onchange: (e) => { a.provider = e.target.value; paintSentence(); } }, accountsFor('claude').map(([v, t]) => h('option', { value: v, selected: v === a.provider }, t))))
+            ? h('label.fieldrow', h('span.field-label', 'On the provider'), h('select.field', { onchange: (e) => {
+              a.provider = e.target.value;
+              delete a.model; // another provider has its own models
+              paintWhat();
+              paintSentence();
+            } }, accountsFor('claude').map(([v, t]) => h('option', { value: v, selected: v === a.provider }, t))))
             : h('p.hint', 'No provider serves Claude Code yet: add one under ', h('a', { href: link('#/providers') }, 'Providers'), '.'),
+          modelPicker({ provider: a.provider, tool: 'claude', value: a.model || '', key: 'model', emptyLabel: 'Default', quiet: true, onchange: (x) => {
+            if (x) a.model = x;
+            else delete a.model;
+            paintSentence();
+          } }),
+          h('label.fieldrow', h('span.field-label', 'Effort'), h('select.field', { 'data-key': 'effort', 'aria-label': 'Effort', onchange: (e) => {
+            if (e.target.value) a.effort = e.target.value;
+            else delete a.effort;
+            paintSentence();
+          } }, [['', 'Default'], ...efforts.map((x) => [x, x])].map(([v, t]) => h('option', { value: v, selected: v === (a.effort || '') }, t)))),
           h('label.fieldrow', h('span.field-label', 'Time limit (minutes)'), h('input.field.au-num', { type: 'number', min: 1, max: 240, value: a.minutes || 30, oninput: (e) => (a.minutes = Number(e.target.value)) }))),
+        h('p.hint', "Left at Default, the run uses the provider's own default model and effort. For a job that repeats, a smaller model costs less every run."),
         computers.length > 1 ? h('label.fieldrow', h('span.field-label', 'On the computer'), h('select.field', { onchange: (e) => {
           if (e.target.value) s.computer = e.target.value;
           else delete s.computer;
@@ -573,6 +635,36 @@ function choiceRow(label, value, options, onchange, hint) {
  * "Mend problems by itself": the operator's own setting (operator.mends, on unless turned off), so it is read and written
  * through the operator's route; the automation route knows only the automation settings. `st.mends` holds it.
  */
+// Which lines of the activity log (src/automation/store.mjs) are a switch's: Close idle terminals and Stop an unused
+// gateway both write "idle", a terminal's line with its session, a gateway's without.
+const ACTED = {
+  mend: (e) => e.automation === 'mend',
+  retry: (e) => e.automation === 'retry',
+  restore: (e) => e.automation === 'restore',
+  shells: (e) => e.automation === 'idle' && !!e.session,
+  gateway: (e) => e.automation === 'idle' && !e.session,
+};
+
+/**
+ * When a switch last acted, from the newest line of its automation in `log` (newest first): "Last: 12 min ago,
+ * reopened on Plan A." with what went wrong after it, or "Has not acted yet". `log` null (not read): null.
+ */
+export function lastActed(log, key) {
+  if (!Array.isArray(log)) return null;
+  const e = log.find(ACTED[key]);
+  if (!e) return 'Has not acted yet';
+  const did = String(e.did || '').trim().replace(/[.!?]?$/, '.');
+  const { problem } = activityLine(e);
+  return `Last: ${ago(Date.parse(e.time))}, ${did}${problem ? ` ${problem}` : ''}`;
+}
+
+/** The switch row `row` (shell.js toggle) with its Last line under its words, where the log was read. */
+const withLast = (row, log, key) => {
+  const line = lastActed(log, key);
+  if (line) add(row.children[0], h('span.hint.au-last', line));
+  return row;
+};
+
 function mendsRow(st) {
   const row = toggle('Mend problems by itself', st.mends !== false, async (v) => {
     try {
@@ -585,7 +677,7 @@ function mendsRow(st) {
     }
   }, { line: 'Restarts a gateway or the public link that stops answering, reopens a session whose tool died, and clears its own leftovers.',
     more: 'No AI and no usage. Each mend is a line in Activity; one that did not help becomes a row in Needs you.' });
-  return row;
+  return withLast(row, st.log, 'mend');
 }
 
 export function rulesPart(st, after) {
@@ -595,7 +687,8 @@ export function rulesPart(st, after) {
     after(next);
     return next;
   };
-  // A switch that says "Saved" when the change is kept, and goes back when it was not.
+  // A switch that says "Saved" when the change is kept, and goes back when it was not; its Last line from the log.
+  const KEY_OF = { 'Try again after a server error': 'retry', 'Reopen sessions after a restart': 'restore', 'Close idle terminals': 'shells', 'Stop an unused gateway': 'gateway' };
   const rule = (label, on, patch, hint, done = () => {}) => {
     const row = toggle(label, on, async (v) => {
       try {
@@ -606,7 +699,7 @@ export function rulesPart(st, after) {
         throw e;
       }
     }, hint);
-    return row;
+    return withLast(row, st.log, KEY_OF[label]);
   };
   const hours = [1, 2, 4, 8, 12, 24, 48, 168].map((n) => [n, n === 168 ? 'a week' : `${n} ${n === 1 ? 'hour' : 'hours'}`]);
   const minutes = [15, 30, 60, 120, 240].map((n) => [n, n < 60 ? `${n} minutes` : `${n / 60} ${n === 60 ? 'hour' : 'hours'}`]);
@@ -663,23 +756,30 @@ function atOnceRow(st, after) {
     'Never two of one project; a run that has to wait starts when a place is free.');
 }
 
+/** The foot of While you are away: why the schedules are elsewhere, and where everything that runs by itself is. */
+export const awayFoot = () => h('p.hint.au-away-foot',
+  'Schedules put an AI to work, so they are not on this page: ', h('a', { href: link('#/work/schedules') }, 'Work → Schedules'),
+  '. Everything that runs by itself: ', h('a', { href: link('#/work') }, 'Work → Today'), '.');
+
 // Settings → While you are away: the switches of what the dashboard does by itself (the schedules' own two settings are
 // on top of Work → Schedules).
 function automationSettings() {
   const box = h('div.au-settings', loading());
   const paint = (st) => {
     cache.set(keyOf(), st);
-    const again = (next) => paint({ ...next, mends: st.mends }); // the operator's setting is not part of the automation state
+    const again = (next) => paint({ ...next, mends: st.mends, log: st.log }); // the operator's setting and the log are not part of the automation state
     fill(box,
       pausedBanner(st, again),
       rulesPart(st, again),
-      h('p.hint', 'Schedules: ', h('a', { href: link('#/work/schedules') }, 'Work → Schedules')),
+      awayFoot(),
       fold('automations-advanced', 'Advanced', panel({}, pauseRow(st, again))));
   };
   const seen = cache.get(keyOf());
   if (seen) paint(seen);
   // The mends switch is the operator's setting: read beside the automation settings (an older computer without it: on).
-  Promise.all([api('/api/automation'), api('/api/operator/settings').then((o) => o.mends, () => undefined)]).then(([st, mends]) => paint({ ...st, mends }), (e) => fill(box, errorBox(`Could not load the automations: ${e.message}`, () => automationSettings())));
+  // The log's newest 500 lines (its route's most) give each switch its Last line; not read: no line at all.
+  Promise.all([api('/api/automation'), api('/api/operator/settings').then((o) => o.mends, () => undefined), api('/api/automation/log?limit=500').then((r) => (Array.isArray(r.entries) ? r.entries : null), () => null)])
+    .then(([st, mends, log]) => paint({ ...st, mends, log }), (e) => fill(box, errorBox(`Could not load the automations: ${e.message}`, () => automationSettings())));
   return box;
 }
 registerSettingsPage({

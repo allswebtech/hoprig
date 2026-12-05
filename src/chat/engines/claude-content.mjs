@@ -1,7 +1,7 @@
 // What Claude Code's user lines hold (stream-json and its transcript alike): the owner's own words and pictures, a
 // command he typed and what it printed, the results of tool calls (also one the owner stopped or said no to), and
 // the to-do list followed from its tool calls. Used by claude-parse.mjs (live) and claude-transcript.mjs (read back).
-import { clipDiff, clipText, plainText } from '../events.mjs';
+import { clipDiff, clipText, plainText, withoutNotes } from '../events.mjs';
 
 const str = (x, max = 300) => (typeof x === 'string' ? x.slice(0, max) : null);
 
@@ -14,7 +14,7 @@ export const textOf = (content) => (typeof content === 'string' ? content : Arra
 
 /** The owner's own words and pictures in a user message, or null when it is machine-made. */
 export function ownMessage(content) {
-  const text = textOf(content);
+  const text = withoutNotes(textOf(content));
   if (MACHINE_TURN.test(text) || INTERRUPTED.test(text)) return null;
   const attachments = (Array.isArray(content) ? content : []).filter((c) => c && (c.type === 'image' || c.type === 'document'))
     .map((c) => ({ type: c.type === 'image' ? 'image' : 'file', name: str(c.title, 200) || '', mime: str(c.source && c.source.media_type, 100) || '' }));

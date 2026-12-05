@@ -22,12 +22,12 @@ const part = (file, heading, level = 2) => {
 };
 const OPERATOR = 'docs/OPERATOR.md';
 
-test('Operator: Tia acts by herself by a rule you switched on or by Tia decides, both only while Tia acts by herself and Tia are on; all off at first', async () => {
+test('Operator: Tia acts on what stopped by a rule you switched on or by Tia decides, both only while Tia acts on what stopped and Tia are on; all off at first', async () => {
   const { readOperator, RULE_IDS } = await import('../src/operator/rules.mjs');
   const { readDecide } = await import('../src/operator/decide-store.mjs');
   // At their defaults (an empty settings file): the master switch, every rule and Tia decides are off.
   const off = readOperator({});
-  assert.equal(off.acts, false, 'Tia acts by herself is off at first');
+  assert.equal(off.acts, false, 'Tia acts on what stopped is off at first');
   assert.equal(off.active, false);
   const { RULES } = await import('../src/operator/rules.mjs');
   assert.ok(RULE_IDS.length > 0 && RULES.every((r) => off.rules[r.id] === (r.cost === 'none')), 'a rule that spends usage is off at first, one that costs nothing is on');
@@ -38,7 +38,7 @@ test('Operator: Tia acts by herself by a rule you switched on or by Tia decides,
   assert.match(read('src/operator/decider.mjs'), /return readOperator\(cfg\)\.active && readDecide\(cfg\)\.on;/, 'Tia decides runs only while active');
   const rules = flat(part(OPERATOR, 'What Tia does by herself (her rules)')).trim();
   assert.match(rules, /^Hoprig mends by itself what costs nothing, with no model: the rules marked "costs nothing" below are on from the first run under \*\*Settings → While you are away → Mend problems by itself\*\*/);
-  assert.match(rules, /Tia may do any other step by herself only by a rule you switched on or by \*\*Tia decides\*\* \(below\), and only while \*\*Tia acts by herself\*\* is on and Tia herself is on \(Settings → Tia\): those are off after an install and after an update\./);
+  assert.match(rules, /Tia may do any other step by herself only by a rule you switched on or by \*\*Tia decides\*\* \(below\), and only while \*\*Tia acts on what stopped\*\* is on and Tia herself is on \(Settings → Tia\): those are off after an install and after an update\./);
   assert.doesNotMatch(rules, /only by a rule you switched on, and only while/);
 });
 

@@ -34,6 +34,9 @@ test('one row "N connected" while the coding tool runs, opened each by name with
     assert.equal(texts(card.children[0]).join(''), 'Connectors1 connected');
     assert.deepEqual(byClass(card, 'chat-conn-list')[0].children.map((li) => texts(li).join('|')), ['tickets|Connected', 'docs|Failed']);
     assert.ok(byClass(card, 'is-failed').length === 1, 'a failed one in red');
+    // K13: each name opens its sheet on the Connectors page, with the chat named (so the sheet offers "Turn off in this chat").
+    const names = byClass(card, 'chat-env-text');
+    assert.deepEqual(names.map((n) => [n.tag, n.attrs.href]), [['a', '#/connectors/c/tickets?project=%2Fw%2Fa&chat=x'], ['a', '#/connectors/c/docs?project=%2Fw%2Fa&chat=x']]);
   } finally {
     globalThis.matchMedia = mm;
     globalThis.fetch = realFetch;

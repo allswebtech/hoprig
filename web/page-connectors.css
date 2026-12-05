@@ -1,0 +1,50 @@
+/* Connectors (web/connectors.js and its sheets). Colours from the kit's own names only; narrow first. */
+.cn-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cn-cost { margin: 0 2px 4px; color: var(--text-2); font-size: var(--fs-sm); }
+.cn-group .group-head { margin-top: 18px; }
+.cn-group:first-child .group-head { margin-top: 4px; }
+.cn-added .fold { margin-top: 14px; }
+/* A row: two lines at 393 px, nothing scrolls sideways, the whole row opens the sheet. */
+.cn-row { width: 100%; text-align: left; align-items: flex-start; }
+.cn-row .row-title, .cn-row .row-sub { white-space: normal; overflow-wrap: anywhere; }
+.cn-for { display: none; }
+.cn-state { flex: none; align-self: center; white-space: nowrap; background: var(--surface-3); color: var(--text-2); }
+.cn-state.is-works { background: var(--ok-soft); color: var(--ok); }
+.cn-state.is-failed { background: var(--danger-soft); color: var(--danger); }
+.cn-state.is-signin, .cn-state.is-key, .cn-state.is-waiting, .cn-state.is-fresh { background: var(--warn-soft); color: var(--warn); }
+@media (min-width: 600px) { .cn-for { display: block; } }
+/* The sheet: its facts as label and lines; on a phone the buttons full width, 44 px at least. */
+.cn-facts { display: grid; gap: 10px; margin: 8px 0 4px; }
+.cn-fact { display: grid; gap: 2px; min-width: 0; }
+.cn-fact dt { font-size: var(--fs-sm); font-weight: 650; color: var(--muted); }
+.cn-fact dd { margin: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.cn-mono { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surface-2); border-radius: 6px; padding: 4px 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cn-tools summary { cursor: pointer; color: var(--text-2); margin-top: 4px; }
+.cn-tools ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.cn-said { margin: 8px 0 0; min-height: 1em; }
+.cn-said:empty { display: none; }
+.cn-note { margin: 4px 0 8px; }
+.cn-actions .btn { min-height: 44px; }
+@media (max-width: 639px) { .cn-actions .btn { flex: 1 1 100%; } }
+@media (min-width: 640px) { .cn-fact { grid-template-columns: 120px minmax(0, 1fr); gap: 12px; } }
+/* Add connector, Suggested, Sign in. */
+.cn-wrap { white-space: normal; overflow-wrap: anywhere; }
+.cn-pick .mrow-top { flex-wrap: wrap; align-items: flex-start; }
+.cn-pick .row-main { flex: 1 1 220px; }
+.cn-add, .cn-suggested, .cn-signin, .cn-review { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cn-ways { display: grid; gap: 8px; }
+.cn-way { border: 1px solid var(--border); border-radius: var(--r); padding: 10px 12px; }
+.cn-way summary { cursor: pointer; font-weight: 600; min-height: 28px; display: flex; align-items: center; }
+.cn-way-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.cn-way-body > .btn { align-self: flex-start; min-height: 44px; }
+.cn-envrow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 6px; }
+.cn-scope { display: grid; gap: 4px; }
+.cn-registry { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin-top: 12px; }
+.cn-registry .btn, .cn-open { min-height: 44px; }
+.cn-open { align-self: flex-start; }
+.cn-signin p { margin: 0; }
+.cn-keyform { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.cn-keyform > .btn { align-self: flex-start; min-height: 44px; }
+.cn-part > .field[type="search"] { margin-bottom: 10px; }
+@media (max-width: 639px) { .cn-way-body > .btn, .cn-registry .btn, .cn-open, .cn-keyform > .btn { align-self: stretch; } }
+.cn-act { display: flex; gap: 6px; margin-left: auto; flex: none; }

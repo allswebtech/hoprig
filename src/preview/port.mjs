@@ -5,8 +5,24 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 
-/** A port nothing listens on, asked of the system (not in `not`). The window between this and the start is short. */
-export async function freePort(not = []) {
+/** The ports of a preview's program when the settings name none ("preview": { "ports": [from, to] }). */
+export const PORTS = Object.freeze([7440, 7499]);
+const bindable = (port) => new Promise((resolve) => {
+  const s = net.createServer();
+  s.once('error', () => resolve(false));
+  s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+});
+
+/**
+ * A port nothing listens on (not in `not`): with `range` ([from, to]) the first free one of it, else one asked of the
+ * system. The window between this and the start is short.
+ */
+export async function freePort(not = [], range = null) {
+  if (Array.isArray(range) && range.length === 2 && Number.isInteger(range[0]) && Number.isInteger(range[1])) {
+    const [from, to] = range;
+    for (let p = from; p <= to; p += 1) if (!not.includes(p) && (await bindable(p))) return p;
+    throw new Error(`no free port from ${from} to ${to}`);
+  }
   for (let i = 0; i < 20; i += 1) {
     const port = await new Promise((resolve, reject) => {
       const s = net.createServer();
@@ -30,6 +46,16 @@ export function portFromOutput(text) {
   const m = LOCAL_URL.exec(String(text).replace(ANSI, ''));
   const n = m ? Number(m[1]) : NaN;
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null;
+}
+
+/** Every local address's port in a program's output, in order, each once. */
+export function portsFromOutput(text) {
+  const out = [];
+  for (const m of String(text).replace(ANSI, '').matchAll(new RegExp(LOCAL_URL.source, 'g'))) {
+    const n = Number(m[1]);
+    if (Number.isInteger(n) && n >= 1 && n <= 65535 && !out.includes(n)) out.push(n);
+  }
+  return out;
 }
 
 /** `ss -H -ltnp sport = :P`: { name, pid } (both null for a port of another user), or null when nothing listens. */
@@ -164,4 +190,66 @@ export async function waitAnswer(port, { seconds = 180, every = 1000, stop = () 
     if (Date.now() >= until) return false;
     await new Promise((r) => setTimeout(r, every));
   }
+}
+
+/** `ss -H -ltnp` (every listening socket): [{ pid, port }] of the programs this user may see. */
+export function parseSsAll(out) {
+  const rows = [];
+  for (const line of String(out).split('\n')) {
+    const cols = line.trim().split(/\s+/);
+    const m = cols.length > 3 ? /:(\d+)$/.exec(cols[3]) : null;
+    if (!m) continue;
+    for (const u of line.matchAll(/pid=(\d+)/g)) rows.push({ pid: Number(u[1]), port: Number(m[1]) });
+  }
+  return rows;
+}
+/** `lsof -nP -iTCP -sTCP:LISTEN -Fpn` (macOS): [{ pid, port }]. */
+export function parseLsofAll(out) {
+  const rows = [];
+  let pid = null;
+  for (const line of String(out).split('\n')) {
+    if (line.startsWith('p')) pid = Number(line.slice(1));
+    else if (line.startsWith('n') && pid) {
+      const m = /:(\d+)$/.exec(line);
+      if (m) rows.push({ pid, port: Number(m[1]) });
+    }
+  }
+  return rows;
+}
+/** Every program of this user that listens on a TCP port: [{ pid, port }] (one row per pid, its first port). */
+export async function listeners({ run = exec, platform = process.platform } = {}) {
+  let rows = [];
+  try {
+    if (platform === 'linux') rows = parseSsAll(await run('ss', ['-H', '-ltnp']));
+    else if (platform === 'darwin') rows = parseLsofAll(await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn']));
+  } catch {
+    return []; // the system cannot say: nothing is found, and nothing is ended
+  }
+  const seen = new Map();
+  for (const r of rows) if (Number.isInteger(r.pid) && r.pid > 0 && !seen.has(r.pid)) seen.set(r.pid, r);
+  return [...seen.values()];
+}
+
+/**
+ * What a process is, for the question whether it is a program of his in a folder: { cwd, ppid, pgid, preview } (preview:
+ * the HOPRIG_PREVIEW its environment carries, Linux only), or null when the system cannot say.
+ */
+export async function processFacts(pid, { run = exec, platform = process.platform, read = (f) => fs.readFileSync(f, 'utf8'), link = fs.readlinkSync } = {}) {
+  try {
+    if (platform === 'linux') {
+      const stat = read(`/proc/${pid}/stat`);
+      const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      let preview = null;
+      try {
+        preview = (read(`/proc/${pid}/environ`).split('\0').find((x) => x.startsWith('HOPRIG_PREVIEW=')) || '').slice(15) || null;
+      } catch { /* not ours to read */ }
+      return { cwd: link(`/proc/${pid}/cwd`), ppid: Number(f[1]), pgid: Number(f[2]), preview };
+    }
+    if (platform === 'darwin') {
+      const [ppid, pgid] = String(await run('ps', ['-o', 'ppid=,pgid=', '-p', String(pid)])).trim().split(/\s+/).map(Number);
+      const cwd = /^n(.+)$/m.exec(String(await run('lsof', ['-a', '-d', 'cwd', '-p', String(pid), '-Fn'])));
+      return cwd ? { cwd: cwd[1], ppid, pgid, preview: null } : null;
+    }
+  } catch { /* gone, or not readable */ }
+  return null;
 }

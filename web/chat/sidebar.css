@@ -134,3 +134,27 @@ label.del-row { cursor: pointer; }
   .del-trash .btn, .toast .btn.toast-action { min-height: 44px; }
   .del-row input[type=checkbox] { width: 22px; height: 22px; }
 }
+
+/* Search (sidebar.js): the field under + New; on a phone it folds under the search sign beside Group and sort. */
+.chat-side-findrow { padding: 0 0 6px; }
+.chat-side-find { width: 100%; min-height: 34px; }
+.chat-side-findbtn { display: none; }
+@media (max-width: 599px) {
+  .chat-side:not(.chat-side-finding) .chat-side-findrow { display: none; }
+  .chat-side-findbtn { display: inline-flex; }
+}
+.chat-side-found.hidden { display: none; }
+.chat-side-found { flex: none; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--border); margin-bottom: 6px; padding-bottom: 4px; }
+.chat-side-found ul { margin: 0; padding: 0; list-style: none; }
+.chat-side-hit { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; color: var(--text); text-decoration: none; min-width: 0; }
+.chat-side-hit:hover { background: var(--surface-2); }
+.chat-side-hit-head { display: flex; gap: 8px; min-width: 0; }
+.chat-side-hit-head .chat-side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.chat-side-hit-line { font-size: var(--fs-xs); color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.chat-side-hit-line mark { background: var(--accent-soft); color: var(--text); font-weight: 650; border-radius: 3px; padding: 0 2px; }
+.chat-side-hit-who { font-weight: 600; }
+@media (pointer: coarse) {
+  .chat-side .chat-side-find { min-height: 44px; }
+  .chat-side .chat-side-findbtn { width: 44px; min-height: 44px; }
+  .chat-side-hit { min-height: 44px; }
+}

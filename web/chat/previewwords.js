@@ -2,8 +2,8 @@
 // preview.js draws them.
 // The state words are shared with the server's waiting page: their one source is src/preview/words.mjs, which the
 // dashboard serves at the path below (the browser resolves it to /src/preview/words.mjs).
-import { AGAIN_WORDS, appStoppedWords, buildingWords, duration, stateWords, webBuildWords } from '../../src/preview/words.mjs';
-export { AGAIN_WORDS, appStoppedWords, buildingWords, duration, stateWords, webBuildWords };
+import { ADDRESS_AGAIN, AGAIN_WORDS, DATA_WORDS, appStoppedWords, askDemo, buildingWords, dataWords, duration, stateWords, stepText, webBuildWords } from '../../src/preview/words.mjs';
+export { ADDRESS_AGAIN, AGAIN_WORDS, DATA_WORDS, appStoppedWords, askDemo, buildingWords, dataWords, duration, stateWords, stepText, webBuildWords };
 
 /** Typed start words as a list: split at spaces, a "double quoted" part stays one word. [] for an empty line. */
 export function splitWords(text) {
@@ -33,7 +33,137 @@ export function failedMessage(s) {
 }
 
 /** The first line of a bar button's tooltip. */
-export const buttonTitle = (s) => (!s ? 'Preview' : s.state === 'running' ? 'Preview: running' : s.state === 'starting' ? 'Preview: starting' : 'Preview');
+export const buttonTitle = (s) => (!s ? 'Preview' : s.state === 'running' ? (s.name ? `Preview: ${s.name} is live` : 'Preview: running') : s.state === 'starting' ? (s.name ? `Preview: ${s.name} is starting` : 'Preview: starting') : 'Preview');
+
+// The list of what a chat can preview (several candidates, none picked yet): its head, and each row's state line.
+export const LIST_HEAD = 'What do you want to preview?';
+/** A row's state: "Not started", "Starting… 12 s", "Live", "Stopped" or "Did not start". */
+export const rowState = (c) => (c.state === 'running' ? 'Live' : c.state === 'starting' ? (Number(c.seconds) > 0 ? `Starting… ${Math.round(Number(c.seconds))} s` : 'Starting…') : c.state === 'stopped' ? 'Stopped' : c.state === 'failed' ? 'Did not start' : 'Not started');
+/** The first line of one candidate's sheet when there are several: "shop-web · Next.js". */
+export const candidateName = (c) => [c.name, c.label].filter(Boolean).join(' · ');
+/** The way back from one candidate's sheet to the list. */
+export const allWords = (n) => `All (${n})`;
+
+// The sheet of one preview at Ready (docs/PREVIEW.md "The link: who opens it, and when it is there").
+/** Beside a link on a temporary address: anyone who has it opens the app. */
+export const WHO_PUBLIC = 'Anyone who has this link can open it.';
+/** Beside a link on this computer or on his own domain: the sign-in of Hoprig stands in front of it. */
+export const WHO_PRIVATE = 'Only you can open it: Open signs you in. Anyone else sees that it is private.';
+/** When a preview stops by itself: "It stops by itself after 2 hours without a visit." ('' for never). */
+export const idleWords = (minutes) => {
+  const m = Number(minutes) || 0;
+  if (m <= 0) return '';
+  const t = m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} minutes`;
+  return `It stops by itself after ${t} without a visit.`;
+};
+export const PHONE_PRESS = 'On my phone';
+export const PHONE_MAKES = 'Makes a temporary https address. Anyone who has this link can open it.';
+export const PHONE_SCAN = 'Scan it with your phone\'s camera.';
+export const PHONE_ONCE = 'Scan it with your phone\'s camera. The code works once, for 5 minutes; that phone can then open this preview until you press Stop.';
+export const PHONE_NEW = 'New code';
+export const DETAILS = 'Details';
+export const DEV_SERVER = 'This is the dev server: your changes show by themselves. A page compiles at its first visit, so its first load can take some seconds.';
+/** The settings that carry the address: "The app gets this address as SITE_URL. None of your files is changed." */
+export const envWords = (keys) => {
+  const names = (keys || []).map((k) => String(k).split('=')[0]).filter(Boolean);
+  return names.length ? `The app gets this address as ${names.join(', ')}. None of your files is changed.` : 'The app is not told its address.';
+};
+export const signinWords = (hint) => `Sign-in: ${hint}`;
+export const RESTART_PRESS = 'Restart';
+export const EDIT_PRESS = 'Edit how it starts';
+export const DATA_AGAIN_PRESS = 'Make the demo data again';
+export const STANDING_ON = 'Chats start previews of this project without asking.';
+export const ASK_AGAIN = 'Ask again';
+export const DOMAIN_LINE = 'For an address that stays the same:';
+/** The branch moved under a running preview. */
+export const movedWords = (m) => `The branch changed under the running preview (${m.was} → ${m.now}). Restart it, or switch back.`;
+/** The app sent the browser to another address of this computer. */
+export const hintWords = (h) => `The app sent the browser to ${h.to}, an address of this computer. It reads its own address from a setting: add that setting's name under Edit how it starts.`;
+// What a start asks first (docs/PREVIEW.md "Demo data"): one block per need of the view, the same on the sheet and on
+// the card in the chat. A block: { kind, lines, code (words shown as they run) , note }. The presses of all the blocks
+// shown: { label, act: 'start' | 'stop-other' | 'ask' | 'close', primary }; a start answers ok: the kinds shown.
+export const SETUP_NOTE = 'This can take some minutes.';
+
+// The form "How it starts" (docs/PREVIEW.md): today's command, grown by what a recipe holds.
+export const FORM = Object.freeze({
+  line: 'Type the command that starts your site. Hoprig remembers it for this project.',
+  command: 'Command',
+  commandNote: 'It gets a free port in PORT. If the command takes the port as an option, write {port}.',
+  env: 'Tell the app its address as',
+  envNote: 'Names of its settings, such as SITE_URL. Hoprig sets them for the program it starts; your files stay as they are.',
+  setup: 'Before the start',
+  setupNote: 'A command per line. node_modules: npm install runs only while that folder is missing.',
+  health: 'Health path',
+  healthNote: 'Hoprig gives you the link once this path answers.',
+  signin: 'Sign-in hint',
+  signinNote: 'Shown beside the link, such as a demo account. Never a real password.',
+  data: 'Data',
+  dataOwn: 'A database of the preview\'s own (demo data)',
+  dataReal: 'The database the app\'s files name',
+  save: 'Save and start',
+  forget: 'Forget and detect again',
+});
+/** The names typed for the address settings: split at commas and spaces. */
+export const envNames = (text) => String(text || '').split(/[\s,]+/).filter(Boolean);
+export const ASK_DEMO_PRESS = 'Ask the chat to add demo data';
+export function needBlock(n) {
+  if (n.kind === 'setup') return { kind: 'setup', lines: [`Before the first start, Hoprig runs this in ${n.rel || '.'}:`], code: (n.steps || []).map(stepText), note: SETUP_NOTE };
+  if (n.kind === 'data') return { kind: 'data', lines: [dataWords(n)].filter(Boolean), code: [], note: null };
+  if (n.kind === 'stray') return { kind: 'stray', lines: [`A program already runs in this folder: ${n.name}, port ${n.port}, not started by Hoprig.`], code: [], note: null };
+  if (n.kind === 'small') return { kind: 'small', lines: [`This computer has ${n.cpus} processors, and ${n.other} is running.`], code: [], note: null };
+  return { kind: String(n.kind), lines: [], code: [], note: null };
+}
+export const needLines = (n) => needBlock(n).lines;
+export function needPresses(needs) {
+  const has = (k) => needs.some((n) => n.kind === k);
+  const data = needs.find((n) => n.kind === 'data');
+  const ask = data && (data.say === 'DATA_EMPTY' || data.say === 'DATA_REMOTE') ? { label: ASK_DEMO_PRESS, act: 'ask' } : null;
+  if (data && data.say === 'DATA_REMOTE') return [{ ...ask, primary: true }]; // its database is elsewhere: no start
+  const small = needs.find((n) => n.kind === 'small');
+  const starts = small
+    ? [{ label: `Stop ${small.other} and start`, act: 'stop-other', other: small.other, primary: true }, { label: 'Start both', act: 'start' }]
+    : [{ label: has('stray') ? 'Stop it and start' : has('setup') ? 'Set up and start' : 'Start', act: 'start', primary: true }];
+  return [...starts, ask, has('stray') ? { label: 'Not now', act: 'close' } : null].filter(Boolean);
+}
+
+// The card in the chat before a start (preview-ask): what starts, where, what runs first, and where it opens.
+export const ADDRESS_TEMPORARY = 'It gets a temporary https address. Anyone who has this link can open it.';
+export const ADDRESS_LOCAL = 'It opens on this computer only.';
+export const addressLine = (ev) => (ev.address === 'host' && ev.host ? `It gets the address ${ev.host}. Only you can open it.` : ev.address === 'local' ? ADDRESS_LOCAL : ADDRESS_TEMPORARY);
+export function askLines(ev) {
+  const needs = Array.isArray(ev.needs) ? ev.needs : [];
+  const first = needs.filter((n) => n.kind === 'setup' || n.kind === 'data').flatMap((n) => n.steps || []);
+  return [
+    `${ev.name}${ev.label ? ` (${ev.label})` : ''}${ev.rel ? ` in ${ev.rel}` : ''}`,
+    ev.run ? `Hoprig will run: ${Array.isArray(ev.run) ? joinWords(ev.run) : ev.run}` : null,
+    ...first.map((w) => `First: ${stepText(w)}`),
+    addressLine(ev),
+  ].filter(Boolean);
+}
+
+// All previews of this computer (Amendment 1): one sheet, opened from the last entry of every Preview sheet and from
+// Home's line while one runs.
+export const ALL_TITLE = 'Previews';
+export const allEntry = (n) => `All previews (${n})`;
+export const stopAllAsk = (n) => `Stop all ${n} previews?`;
+/** Home's one quiet line while at least one preview runs. */
+export const runningLine = (n) => (n === 1 ? '1 preview is running' : `${n} previews are running`);
+export const NO_CHAT = 'No chat';
+export const NONE_RUNS = 'No preview on this computer.';
+/** The questions when a chat whose preview runs is closed or deleted. */
+export const CLOSE_ASK = 'Its preview is still running. Stop it too?';
+export const CLOSE_STOP = 'Stop it';
+export const CLOSE_KEEP = 'Keep it running';
+export const DELETED_STOPPED = 'Its preview was stopped too.';
+
+/** Whether `url` is an address of this computer (a loopback name). */
+export const localAddress = (url) => {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
 
 /** The words over the pictures while a Check runs; `queued`: another Check is ahead of it. */
 // How long it takes is said from the last Check of this project on this computer (a Flutter app waits for its paint at each

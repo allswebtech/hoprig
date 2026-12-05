@@ -395,7 +395,7 @@ export function decide(a, f = {}, tia = {}) {
   // L1 from here. Undoing an act is as strict as the act it does.
   if (a.act === 'undo-act' && f.extra && f.extra.inverse === 'L2') return { level: 'L2', why: 'undoing it is an act that needs your tap' };
   if (tia.level === 'ask') return { level: 'L2', why: 'the owner set "Ask me"' };
-  if (tia.actAlone !== true) return { level: 'L2', why: `${ASSISTANT_NAME} may not act alone yet: the Operator page, What ${ASSISTANT_NAME} does by herself, ${ASSISTANT_NAME} acts by herself` };
+  if (tia.actAlone !== true) return { level: 'L2', why: `${ASSISTANT_NAME} may not act alone yet: the Operator page, What ${ASSISTANT_NAME} does by herself, ${ASSISTANT_NAME} acts on what stopped` };
   return { level: 'L1' };
 }
 function whyCard(facts) {

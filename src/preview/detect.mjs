@@ -75,7 +75,11 @@ export function detect(dir, port, { platform = process.platform } = {}) {
   } catch {
     return null;
   }
-  if (!j || typeof j !== 'object' || !j.scripts || typeof j.scripts !== 'object') return null;
+  if (!j || typeof j !== 'object') return null;
+  const all = { ...(j.devDependencies || {}), ...(j.dependencies || {}) };
+  // An Expo app with a web version: its web start, from Expo's documentation (not yet seen in a real run).
+  if (['expo', 'react-dom', 'react-native-web'].every((d) => Object.hasOwn(all, d))) return done(dir, 'expo', ['npx', 'expo', 'start', '--web', '--port', p, '--host', 'localhost'], { BROWSER: 'none' });
+  if (!j.scripts || typeof j.scripts !== 'object') return null;
   const script = ['dev', 'start', 'serve'].find((s) => typeof j.scripts[s] === 'string');
   if (!script) return null;
   const deps = { ...(j.devDependencies || {}), ...(j.dependencies || {}) };

@@ -104,7 +104,8 @@ test('While you are away: the page is renamed, has no queue switch and no schedu
   for (const l of ['Try again after a server error', 'Reopen sessions after a restart', 'Close idle terminals', 'Stop an unused gateway']) assert.ok(labels.includes(l), l);
   assert.ok(!labels.includes('Send the next queued message'), 'the queue switch leaves');
   assert.ok(!labels.includes('Run schedules'), 'the schedules switch moved');
-  assert.match(words(box), /Schedules: Work > Schedules|Schedules: .*Work → Schedules/);
+  // K4: the line "Schedules: Work → Schedules" became one sentence that says why they are elsewhere; its link stays.
+  assert.match(words(box), /Schedules put an AI to work, so they are not on this page: Work → Schedules/);
   assert.equal(typeof auto.QUEUE_SWITCH, 'undefined');
 });
 

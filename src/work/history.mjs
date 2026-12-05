@@ -9,7 +9,7 @@
 //   - the automations' log (a failed or missed line is an error) and the Operator's timeline lines that failed.
 // A line: { id, at, day, kind: session|run|commit|save|automation|error, project (null: outside every project), who:
 // owner|tia|schedule|null (null: not known, shown only under "everyone"), text, detail, and what opens it (item, run,
-// chat) }. No line holds a full path: free text is cleaned as a run's words are (runs.mjs cleanText).
+// chat); a run's line also its run file's `by`, an automation's line its `automation` }. No line holds a full path: free text is cleaned as a run's words are (runs.mjs cleanText).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -163,7 +163,7 @@ export function mergeHistory(src, { tz = '', clean = (s) => s, label = (n) => n 
     add({ id: `run:${r.id}`, at: r.endedAt || r.startedAt, kind: failed ? 'error' : 'run', project: r.project || null, who,
       text: failed ? `"${r.title}" failed${r.reason ? `: ${r.reason}` : ''}` : r.title,
       detail: `${r.by === 'schedule' ? 'A schedule ran it' : 'Do it'} · ${[TOOLS[r.tool] || r.tool, r.providerLabel || r.provider ? `on ${r.providerLabel || label(r.provider)}` : ''].filter(Boolean).join(' ')} · ${RUN_WORDS[r.state] || r.state}`,
-      item: r.item, run: r.id, state: r.state, tool: r.tool, provider: r.provider || null });
+      item: r.item, run: r.id, state: r.state, tool: r.tool, provider: r.provider || null, by: r.by || null });
   }
 
   for (const c of src.commits || []) {
@@ -190,8 +190,9 @@ export function mergeHistory(src, { tz = '', clean = (s) => s, label = (n) => n 
       add({ id: `auto:${e.time}:${e.automation}:${did.slice(0, 40)}`, at: e.time, kind: bad ? 'error' : 'run', project, who: 'owner', text: did, detail: 'Go live' });
       continue;
     }
-    add({ id: `auto:${e.time}:${e.automation}:${did.slice(0, 40)}`, at: e.time, kind: bad ? 'error' : 'automation', project, who: e.automation === 'schedules' ? 'schedule' : null,
-      text: `${e.automation === 'go-live' ? did : cap(did)}${bad ? `: ${outcome.replace(/^(failed|missed):?\s*/, '') || outcome}` : ''}`, detail: `Automation · ${e.automation}${!bad && outcome !== 'ok' ? ` · ${outcome}` : ''}` });
+    // A schedule puts an AI to work (AI automation): its line is not called Automation (src/work/kinds.mjs).
+    add({ id: `auto:${e.time}:${e.automation}:${did.slice(0, 40)}`, at: e.time, kind: bad ? 'error' : 'automation', project, who: e.automation === 'schedules' ? 'schedule' : null, automation: e.automation,
+      text: `${e.automation === 'go-live' ? did : cap(did)}${bad ? `: ${outcome.replace(/^(failed|missed):?\s*/, '') || outcome}` : ''}`, detail: `${e.automation === 'schedules' ? 'A schedule' : `Automation · ${e.automation}`}${!bad && outcome !== 'ok' ? ` · ${outcome}` : ''}` });
   }
 
   for (const l of src.operator || []) {

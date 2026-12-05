@@ -337,3 +337,37 @@ test('WORKREST-4: the unit of such a run says the step and where it is allowed, 
   assert.equal(u.reason, 'A step needed your OK (Bash); allow such steps on its schedule');
   fs.rmSync(path.join(runsDir(place), `${id}.json`), { force: true });
 });
+
+test('K1: each unit says what does the work (rule, job, agent), who started it and its model', async () => {
+  const p = await read();
+  const nightly = p.running.find((u) => u.title === 'Nightly');
+  assert.equal(nightly.does, 'job');
+  assert.equal(nightly.startedBy, 'a schedule', 'no label for the schedule in this home');
+  assert.equal(nightly.model, 'opus');
+  const cart = p.running.find((u) => u.title === 'Cart fix');
+  assert.deepEqual([cart.does, cart.startedBy, cart.model], ['job', 'you (Do it)', 'opus']);
+  const session = p.running.find((u) => u.type === 'workflow');
+  assert.deepEqual([session.does, session.startedBy, session.model], ['agent', 'you', null]);
+  for (const u of [...p.running, ...p.waiting, ...p.done, ...p.failed]) assert.ok(['rule', 'job', 'agent'].includes(u.does), `${u.id} has a kind`);
+  // A run of a schedule with a name, and a mission's run: by the label, by Tia's team.
+  const labelled = progress({ units: [{ ...nightly, scheduleLabel: 'Morning check', state: 'running' }], finished: [], now: NOW, tz: 'UTC' });
+  assert.equal(labelled.running[0].startedBy, 'the schedule "Morning check"');
+  const text = progressLines(p).join('\n');
+  assert.match(text, /Nightly \(alpha\): since 04:00; .*\(AI automation · a schedule · opus\)/);
+  assert.match(text, /Cart fix \(shop\): since .*\(AI automation · you \(Do it\) · opus\)/);
+  assert.match(text, /lane \(shop\): since 05:20.*\(AI agent · you\)/);
+});
+
+test('K3: each unit says how it is stopped: its own Stop, its mission, its chat, or the dashboard that started it', async () => {
+  const p = await read();
+  const nightly = p.running.find((u) => u.title === 'Nightly');
+  assert.equal(nightly.stop, 'run', 'a schedule\'s run of this dashboard: the Stop route');
+  const cart = p.running.find((u) => u.title === 'Cart fix');
+  assert.equal(cart.stop, 'open', 'a Do it run with no branch of its own: in its chat');
+  const wf = p.running.find((u) => u.type === 'workflow');
+  assert.equal(wf.stop, 'open');
+  const other = progress({ units: [{ ...nightly, mine: false, stop: undefined, state: 'running' }], finished: [], now: NOW, tz: 'UTC' });
+  assert.equal(other.running[0].stop, 'elsewhere');
+  const team = progress({ units: [{ ...nightly, by: 'mission', stop: undefined, state: 'running' }], finished: [], now: NOW, tz: 'UTC' });
+  assert.equal(team.running[0].stop, 'mission');
+});

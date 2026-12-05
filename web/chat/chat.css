@@ -120,16 +120,13 @@ body.chat-mode .toasts { top: calc(var(--chat-toast-top, calc(58px + env(safe-ar
 .chat-text .md { font-size: var(--fs-lg); line-height: 1.6; color: var(--text); }
 /* A reply's one Copy sits under the turn (timeline.js): quiet, shown when the turn is pointed at; on a touch screen only
    under the last reply of the conversation, once the turn has ended. */
-.chat-copyturn { display: flex; margin-top: -4px; opacity: 0; transition: opacity var(--tick); }
+.chat-copyturn { display: flex; align-items: center; gap: 2px; margin-top: -4px; opacity: 0; transition: opacity var(--tick); }
 .chat-turn:hover .chat-copyturn, .chat-copyturn:focus-within { opacity: 1; }
-.chat-copyturn .btn { flex: none; min-width: 28px; min-height: 28px; padding: 0 6px; gap: 4px; border: 0; background: none; border-radius: var(--r-sm); font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
-.chat-copyturn .btn:hover { color: var(--text); background: var(--surface-3); }
 @media (pointer: coarse) {
   .chat-copyturn { display: none; opacity: 1; }
   .chat-copyturn.chat-copy-last { display: flex; }
   .chat-turn-runs .chat-copyturn.chat-copy-last { display: none; }
   .chat-copyturn { margin-left: -10px; } /* the picture lines up with the reply's text, not with the press area */
-  .chat-copyturn .btn { min-height: 44px; padding: 0 10px; color: var(--text-2); }
 }
 .chat-note { justify-self: center; margin: 0; color: var(--muted); font-size: var(--fs-xs); text-align: center; }
 .chat-note.chat-is-err { color: var(--danger); }

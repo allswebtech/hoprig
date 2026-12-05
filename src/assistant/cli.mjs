@@ -22,8 +22,8 @@ export async function main(command, args = []) {
   }
   if (args.length === 1 && args[0] === '--setup') {
     // An App chat's one tool for its set-up (src/chat/setupmcp.mjs), started by Claude Code from that chat's --mcp-config.
-    const { SETUP_CATALOG, setupClient } = await import('../chat/setupmcp.mjs');
-    await serveMcp({ client: setupClient(), catalog: SETUP_CATALOG });
+    const { setupCatalog, setupClient } = await import('../chat/setupmcp.mjs');
+    await serveMcp({ client: setupClient(), catalog: setupCatalog() });
     return 0;
   }
   if (args.length) {

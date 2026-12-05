@@ -83,6 +83,9 @@ class ClaudeSession {
     // folders), or as the settings argument when there is no file (a record but a Claude Code too old for the hook).
     const mapped = mapSettings(map, version);
     if (Object.keys(mapped).length) settings = JSON.stringify({ ...(settings ? JSON.parse(settings) : {}), ...mapped });
+    // What other parts add to the settings (src/connectors: a folder's .mcp.json entries that wait for a yes, disabled).
+    const more = o.more && o.more.settings && typeof o.more.settings === 'object' ? o.more.settings : null;
+    if (more && Object.keys(more).length) settings = JSON.stringify({ ...(settings ? JSON.parse(settings) : {}), ...more });
     this.hooked = !!(chatOwnHooks && chatOwnHooks.PermissionRequest); // the PermissionRequest hook answers (asks.mjs); the stop events only write the record
     // "Lead model": a helper call's model and effort are taken out before it runs (launch.mjs leadHook), so each helper
     // runs on its kind's own model; a session that does not lead gets nothing of it.
@@ -95,7 +98,8 @@ class ClaudeSession {
     // The chat's extra folders (workspace/needs.mjs: its project's needs, "Also open"): additional directories with
     // their deny rules, in the same file, so the hook finds them too (hook.mjs extraDirs).
     const extra = o.extras && o.extras.settings ? o.extras.settings : null;
-    if (hooks || (extra && o.runFile)) {
+    // The names of a folder's unapproved .mcp.json entries go in the file too: never a long --settings argument (cmd.exe's line).
+    if (hooks || (extra && o.runFile) || (more && o.runFile)) {
       this.settingsFile = path.join(hookSettingsDir(), path.basename(o.runFile));
       fs.mkdirSync(hookSettingsDir(), { recursive: true, mode: 0o700 });
       fs.writeFileSync(this.settingsFile, `${JSON.stringify(withExtras({ ...(settings ? JSON.parse(settings) : {}), ...(hooks ? { hooks } : {}) }, extra))}\n`, { mode: 0o600 });
@@ -210,8 +214,8 @@ class ClaudeSession {
     });
   }
 
-  send({ id, text, images }) {
-    this.#write(userLine(text, { id, images }));
+  send({ id, text, toolText, images }) {
+    this.#write(userLine(toolText || text, { id, images })); // toolText: the words with Hoprig's note (events.mjs withNotes)
   }
   /** a: { allow, input, permissions (allow: session rule changes), message (deny) } */
   answer(request, a) {

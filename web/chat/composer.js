@@ -18,6 +18,7 @@ import { LEAD_SAID, modelMenu, ultraSaid } from './modelmenu.js';
 import { createMenus, ownSlash } from './popovers.js';
 import { micButton } from '../voice.js';
 import { askOnce } from '../allowall.js';
+import { previewSetUp } from './previewlist.js';
 import { helpersPart, othersPart } from '../leadswitch.js';
 import { CONTEXT_FULL, MODE, backWords, boxWords, canCompact, modeMenu, caps, contextPercent, effortName, failText, hasPlan, kilo, modeChip, modeInfo, modeOf, modelName, modelWords, nextMode, planLine, planModel, planWindows, ringOf, toolWord, touchScreen, turnRuns } from './words.js';
 
@@ -581,6 +582,11 @@ export function createComposer(o) {
         canCompact(v) ? row('Compact now', null, { sub: 'Goes on from a summary', go: () => {
           close();
           o.compact();
+        } }) : null,
+        // The chat's Preview button is hidden (nothing to preview yet): its form, for the session's folder.
+        previewSetUp(o.id) ? row('Set up a preview', null, { sub: 'Say how its site or app starts', go: () => {
+          close();
+          previewSetUp(o.id)();
         } }) : null,
       ];
     };

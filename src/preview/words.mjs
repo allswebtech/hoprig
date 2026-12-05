@@ -13,6 +13,11 @@ export function stateWords(s) {
     const b = buildingWords(s.seconds, s.about);
     return s.again ? { ...b, line: `${AGAIN_WORDS} ${b.line}` } : b;
   }
+  // A unit's phases before Ready (docs/PREVIEW.md): its set-up, the address, the program, the address answering.
+  if (s.state === 'starting' && s.phase === 'setup') return { head: 'Starting…', tone: 'busy', line: Array.isArray(s.steps) && s.steps.length ? `Setting up: ${s.steps.map((x) => (Array.isArray(x) ? x.join(' ') : String(x))).join(', ')}` : 'Setting up…' };
+  if (s.state === 'starting' && s.phase === 'address' && s.busy) return { head: 'Starting…', tone: 'busy', line: `The address service is busy. Hoprig tries again in ${Math.max(0, Math.round(Number(s.busy.inS) || 0))} s (${s.busy.attempt} of ${s.busy.of}).` };
+  if (s.state === 'starting' && s.phase === 'address') return { head: 'Starting…', tone: 'busy', line: 'Getting the address…' };
+  if (s.state === 'starting' && s.phase === 'answer') return { head: 'Starting…', tone: 'busy', line: 'The site answers here. Waiting for the address to answer…' };
   if (s.state === 'starting') {
     // A website: the seconds so far (the state's count; the waiting page counts on), then the wait it may take.
     const n = Math.max(0, Math.round(Number(s.seconds) || 0));
@@ -20,7 +25,10 @@ export function stateWords(s) {
   }
   if (s.state === 'running' && s.making) return { head: 'Getting the address…', tone: 'busy', line: '' };
   if (s.state === 'running' && s.need) return { head: 'Ready', tone: 'ok', line: s.need.words };
-  if (s.state === 'running') return { head: 'Ready', tone: 'ok', line: s.address ? (s.again ? AGAIN_WORDS : '') : 'This page is not on the computer that runs the site, so it cannot be opened from here yet. You can still Check it.' };
+  // (the waiting page inlines this function by its text: its words stand here, the same as the restart and the ended address below)
+  if (s.state === 'running' && s.address && s.renewed === 'restart') return { head: 'Ready', tone: 'ok', line: 'Hoprig restarted, so this preview has a new temporary address.' };
+  if (s.state === 'running' && s.address && s.renewed) return { head: 'Ready', tone: 'ok', line: 'The temporary address ended, so the site was started again with a new one.' };
+  if (s.state === 'running') return { head: 'Ready', tone: 'ok', line: s.address ? (s.again ? (s.public ? 'The temporary address ended, so the site was started again with a new one.' : AGAIN_WORDS) : '') : 'This page is not on the computer that runs the site, so it cannot be opened from here yet. You can still Check it.' };
   if (s.state === 'failed') return { head: 'It did not start', tone: 'bad', line: s.reason || '' };
   // A website that ended by itself with an error: the runner's reason ("It stopped: exit code N."), said as a fault.
   if (s.state === 'stopped' && s.appKind !== 'flutter' && Number.isInteger(s.exit) && s.exit !== 0) return { head: 'Stopped', tone: 'bad', line: s.reason || `It stopped: exit code ${s.exit}.` };
@@ -43,6 +51,29 @@ export function buildingWords(seconds, about) {
 
 /** The one line while a Flutter app that ended after a Reload runs again (the runner started it again by itself). */
 export const AGAIN_WORDS = 'The app was started again.';
+/** A unit on a temporary address whose tunnel ended by itself: started again once with a new address (stateWords says
+ *  it in its own words, as the waiting page inlines that function by its text). */
+export const ADDRESS_AGAIN = 'The temporary address ended, so the site was started again with a new one.';
+// A temporary address ends with the dashboard (nothing may reach a free port through it): a restart gives a new one.
+export const ADDRESS_RESTART = 'Hoprig restarted, so this preview has a new temporary address.';
+/** One step of a set-up as typed words: a list of words (a word with a space in quotes), or a line as it is. */
+export const stepText = (w) => (Array.isArray(w) ? w.map((x) => (/\s/.test(x) ? `"${x}"` : x)).join(' ') : String(w));
+
+// Demo data of a preview (docs/PREVIEW.md "Demo data"): the line the sheet and the card say for the plan's `say`.
+// n: { name, steps, key, file, other }. ASK_DEMO goes into the message box (never sent).
+export const DATA_WORDS = Object.freeze({
+  DATA_OWN: (n) => `Demo data: the preview gets a database of its own (${n.name}), filled by: ${(n.steps || []).map(stepText).join(', ')}. The app's own database is not touched.`,
+  DATA_EMPTY: (n) => `The preview gets an empty database of its own (${n.name}). This repository has no demo-data script Hoprig knows.`,
+  DATA_MAKE: (n) => `Hoprig cannot make the preview's database on this computer. Make a database named ${n.name}, then press Start.`,
+  DATA_REMOTE: (n) => `This app's database is not on this computer (${n.key} in ${n.file}). A preview never uses it by itself. Give the app a local database with demo data: the chat can set that up.`,
+  DATA_NONE: () => 'This app names no database, so there is nothing to set up.',
+  DATA_AGAIN: (n) => `Drop the database ${n.name} yourself, then press Start: Hoprig makes and fills it again.`,
+  DATA_REAL: () => 'The preview then shows and changes that data. Choose it only for data that may be seen and changed.',
+});
+/** The data line of `d` ({ say, name, steps, key, file }), or '' for a plan this page does not know. */
+export const dataWords = (d) => (d && DATA_WORDS[d.say] ? DATA_WORDS[d.say](d) : '');
+/** What Ask the chat to add demo data puts into the message box. */
+export const askDemo = (name) => `Please add demo data for a preview of ${name}: a seed script, and a local database if it has none.`;
 
 // A compiler line of the Dart front end ("lib/main.dart:3:8: Error: ...") or its summary: only these say the code did not
 // build. Anything else that ends `flutter run` (a hot restart the tool refused, a closed browser) is not the code's fault.

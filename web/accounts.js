@@ -16,6 +16,7 @@
 // "Use the terminal instead" stays for when the page flow does not work. Accounts are added on the computer whose
 // page this is (this dashboard's own): a key or a sign-in never travels to another computer through this page.
 import { COMMAND } from './brand.js';
+import { kindBadge } from './kinds.js';
 import { accountText, loadAccount, signOut, switchAccount, usesStoredLogin } from './claudeaccount.js';
 import { askedByRefresh, barsOf, figuresAt, groupRows, readLine, resultOf, rowButton, summaryLine } from './providerwords.js';
 import { claudeSignIn } from './claudelogin.js';
@@ -210,7 +211,7 @@ function limitBody(start, accounts, onSaved, startWhy = null, startMoves = []) {
     fill(box,
       radioCards('at-limit', [
         { value: 'stop', title: 'Stop and ask me', sub: 'The session waits. You pick another account, or wait.' },
-        { value: 'carry', title: 'Carry on with the next provider', sub: 'The work moves to the next provider in the order. This is called Auto mode.' },
+        { value: 'carry', title: 'Carry on with the next provider', sub: ['The work moves to the next provider in the order. This is called Auto mode. ', kindBadge('rule')] },
       ], choice, (v) => save({ enabled: v === 'carry', ...(v === 'carry' && !rows.length ? { order: startOrder(accounts, auto.payPerUse === true) } : {}) })),
       restartToggle(auto.carryRestart === true, (v) => save({ carryRestart: v })),
       flash ? mark : null,

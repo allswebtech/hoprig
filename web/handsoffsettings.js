@@ -1,6 +1,7 @@
 // Settings → Hands-off: the project's switch and its note (src/server/handsoff.mjs). What it answers and what it never
 // does is said here in plain words, the same as in docs/HANDS-OFF.md.
 import { openConsentSheet, uncoveredLine } from './handsoff.js';
+import { kindBadge } from './kinds.js';
 import { api, fill, h, toast } from './lib.js';
 import { registerSettingsPage } from './registry.js';
 import { field, fold, panel, saveBar, toggle } from './shell.js';
@@ -64,7 +65,7 @@ function render() {
   };
   reload();
   return [
-    panel({ icon: 'sparkle', title: 'What Hands-off answers', desc: WHAT },
+    panel({ icon: 'sparkle', title: ['What Hands-off answers', kindBadge('rule')], desc: WHAT },
       fold('handsoff-decides', 'How it decides what to leave to you', h('p.hint', NEVER), h('p.hint', WALL)),
       h('button.btn.secondary.small', { type: 'button', onclick: () => openConsentSheet({ always: true }) }, 'Read the first-time summary again')),
     panel({ icon: 'folder', title: 'Projects', desc: 'Turn it on per project. A session can also be turned on or stopped on its own page.' },

@@ -35,6 +35,8 @@ import { credsDir } from './workspace/credlinks.mjs';
 import { endedAtStart, endedLine, noteStartFailure } from './startfail.mjs';
 import { replaceFile } from './replacefile.mjs';
 import { revokeSessionKeys } from './hubprov/localkeys.mjs';
+import { dropRunFile as dropConnectors, forChat as connectorsFile } from './connectors/runfile.mjs';
+import { WAITING_LINE, folderEntries } from './connectors/outside.mjs';
 
 /**
  * The account Auto mode runs Claude Code as (see router.mjs), or null when no order is set. The router is not started.
@@ -459,6 +461,7 @@ export function approveApiKey(env) {
  * Run one Claude Code process under `profile`. Resolves to { code, sessionId, signalled, auto }, where `auto` is
  * { to, why } when the launcher itself stopped Claude to continue the session on another profile.
  */
+let saidWaiting = false; // the line of a folder's connectors that wait for a yes: once per launch
 function runOnce(profile, args, cfg, { interactive = false, fallback = false, file: again = null, extras = null, hers = false, everything = false } = {}) {
   const { file } = createRun({ profile: profile.name, cwd: process.cwd(), carryArgs: carryArgs(args), conversation: conversationOf(args), file: again });
   // The session's extra folders (by their map names) for its card and page.
@@ -501,6 +504,13 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
     }
   }
 
+  // The folder's own .mcp.json files, read once for this start (src/connectors/outside.mjs folderEntries).
+  let mcpFiles = { disabled: [], waiting: [], allowed: {} };
+  try {
+    mcpFiles = folderEntries(process.cwd());
+  } catch {
+    /* the folder's file could not be read: Claude Code's own rules hold */
+  }
   // Our hooks ride on --settings, as a file (a JSON argument would need different quoting on every platform).
   // When the caller passes their own --settings we leave it alone: no live status then.
   // A first message after "--" (the dashboard's start with a prompt, deck.mjs) stays last: flags added below
@@ -527,10 +537,27 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
     // One file carries the hooks (with the wall of Hands-off when offered), this provider's model map
     // (providers/sessionmap.mjs) and the project's extra folders.
     const version = claudeVersionQuick({ bin: cfg.claudeBin, env });
-    fs.writeFileSync(settingsFile, JSON.stringify(withExtras({ ...hookSettings({ ...status, version, offered: handsOffOffered(cfg), hers, floor: everything && !hers }), ...mapSettings(map, version) }, extras && extras.settings)) + '\n', { mode: 0o600 });
+    // A folder's .mcp.json entries Claude Code did not approve (src/connectors/outside.mjs, the same one read as the
+    // run file below): disabled; the waiting ones said once per launch.
+    if (mcpFiles.waiting.length && !hers && !saidWaiting) {
+      saidWaiting = true;
+      console.error(`hoprig: ${WAITING_LINE(mcpFiles.waiting.length)} see Connectors on the dashboard.`);
+    }
+    fs.writeFileSync(settingsFile, JSON.stringify(withExtras({ ...hookSettings({ ...status, version, offered: handsOffOffered(cfg), hers, floor: everything && !hers }), ...mapSettings(map, version), ...(mcpFiles.disabled.length ? { disabledMcpjsonServers: mcpFiles.disabled } : {}) }, extras && extras.settings)) + '\n', { mode: 0o600 });
   }
   const addDirs = settingsFile && extras ? extras.dirs : [];
-  const full = [...given, ...modelArgs(profile, given), ...(addDirs.length ? ['--add-dir', ...addDirs] : []), ...(settingsFile ? ['--settings', settingsFile] : []), ...promptTail];
+  // Connectors of Hoprig's list for this folder (src/connectors/runfile.mjs): one run file of this run's own, never
+  // carried into a move (each run writes its own), none for Tia's session or with his own --strict-mcp-config.
+  const connectorsId = `t-${path.basename(file, '.json')}`;
+  let connectors = null;
+  if (!hers && !hasFlag(given, '--strict-mcp-config')) {
+    try {
+      connectors = connectorsFile({ id: connectorsId, cwd: process.cwd() }, { allowed: () => mcpFiles.allowed });
+    } catch (e) {
+      console.error(`hoprig: the connectors of this folder could not be given to this session (${String(e.code || e.message).slice(0, 80)})`);
+    }
+  }
+  const full = [...given, ...modelArgs(profile, given), ...(addDirs.length ? ['--add-dir', ...addDirs] : []), ...(settingsFile ? ['--settings', settingsFile] : []), ...(connectors ? ['--mcp-config', connectors] : []), ...promptTail];
   // `keep`: this launcher moves the conversation on by itself. Its record stays, naming the conversation, until the
   // next run writes it anew: no moment without one, in which something else could start a process on it.
   // Returns true when the record went and something was typed for Claude during the run (typinglock.mjs).
@@ -551,6 +578,7 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
     fs.rmSync(usageFile(file), { force: true });
     if (settingsFile) fs.rmSync(settingsFile, { force: true });
     if (scriptFile) fs.rmSync(scriptFile, { force: true });
+    if (connectors) dropConnectors(connectorsId);
     return typed;
   };
 

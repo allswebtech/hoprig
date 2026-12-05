@@ -237,6 +237,12 @@ export function makeAddresses({ proxy, fixed, tunnels, computer = 'pc', later = 
   return {
     kindOf,
     view,
+    /** The stable address of `project` on his domain when previews there are set up, else null (decision 3). */
+    domainOrigin: (project) => {
+      if (!fixed.on() || !fixed.hostFor) return null;
+      const h = fixed.hostFor(project, computer);
+      return h ? `https://${h}` : null;
+    },
     /** The address of a preview that is not the local one (the Check asks it, without signing in, to see that it is private). */
     publicOf: (id) => { const e = entries.get(id) || entries.get(`${id}-r`); return e ? `${e.origin}/` : null; },
     kick,

@@ -5,11 +5,12 @@
 // view stays at the bottom unless the owner scrolled up. A screen reader hears only what is new and whole (a reply,
 // a card), never the list as it streams.
 import { icon } from '../icons.js';
-import { add, ago, api, copyText, fill, h, link, toast } from '../lib.js';
+import { add, ago, api, copyText, dayWords, fill, fullTime, h, link, timeTip, tipWords, toast } from '../lib.js';
 import { mdView } from '../mdtext.js';
 import { messageFiles } from './attach.js';
 import { OUTCOME, askCard } from './asks.js';
 import { pathButton } from './pathmenu.js';
+import { previewEvent } from './previewcard.js';
 import { answerLine, waitWords } from '../handsoff.js';
 import { outputView, rePaths, toolCard } from './tools.js';
 import { thinkingOpen, transcriptView } from './transcript.js';
@@ -18,6 +19,61 @@ import { askTitle, failText, modelName, ownMessageView, signInWay, startFold, to
 const NEAR_PX = 120;
 
 const copyDone = async (text) => toast((await copyText(text)) ? 'Copied' : 'Select it and copy it by hand');
+/**
+ * A sign of the row under a message: an icon with its name as a tip and for a screen reader. `why()`: the reason it
+ * cannot run now (a turn works, a terminal runs the chat), or null; a sign that needs it is greyed with that reason
+ * as its tip, and a press says the reason instead of doing it (paintSigns keeps it right as the state changes).
+ */
+function sign(cls, name, label, run, why = null, said = label) {
+  const el = h(`button.btn.ghost.icon.chat-sign.${cls}`, {
+    type: 'button', title: label, 'aria-label': said,
+    onclick: () => {
+      const no = why && why();
+      if (no) return toast(`${no[0].toUpperCase()}${no.slice(1)}`); // the tip says it after the sign's name; alone it starts a sentence
+      return run();
+    },
+  }, icon(name, { size: 16 }));
+  if (why) {
+    el.label = label;
+    el.why = why;
+    el.classList.add('chat-sign-needs');
+    paintSign(el);
+  }
+  return el;
+}
+function paintSign(el) {
+  const no = el.why();
+  if (no) el.setAttribute('aria-disabled', 'true');
+  else el.removeAttribute('aria-disabled');
+  el.setAttribute('title', no ? `${el.label}: ${no}` : el.label);
+}
+/** The words of an answer for the browser's own voice: the text without the marks of Markdown. */
+const spoken = (t) => String(t).replace(/```[\s\S]*?```/g, ' (a code block) ').replace(/[`*_#>|]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+const voice = () => (typeof globalThis.speechSynthesis === 'object' && globalThis.speechSynthesis && typeof globalThis.SpeechSynthesisUtterance === 'function' ? globalThis.speechSynthesis : null);
+/** Read aloud (the browser's own voice: no service, no request); a second press stops. Null where the browser has none. */
+function readAloud(textOf) {
+  const v = voice();
+  if (!v) return null;
+  let on = false;
+  const el = sign('chat-readbtn', 'volume', 'Read aloud', () => {
+    const set = (x) => {
+      on = x;
+      const label = x ? 'Stop reading' : 'Read aloud';
+      el.setAttribute('title', label);
+      el.setAttribute('aria-label', label);
+      el.setAttribute('aria-pressed', x ? 'true' : 'false');
+    };
+    v.cancel(); // one voice at a time: another answer's reading stops
+    if (on) return set(false);
+    const u = new globalThis.SpeechSynthesisUtterance(spoken(textOf()));
+    u.onend = () => set(false);
+    u.onerror = () => set(false);
+    set(true);
+    v.speak(u);
+  });
+  el.setAttribute('aria-pressed', 'false');
+  return el;
+}
 /** A code block of a reply, with its Copy at the top right. */
 const codeBlock = (code) => h('div.chat-codewrap', h('pre.md-code', code),
   h('button.btn.icon.ghost.chat-codecopy', { type: 'button', title: 'Copy', 'aria-label': 'Copy this code', onclick: () => copyDone(code) }, icon('copy', { size: 14 })));
@@ -197,6 +253,14 @@ export function createTimeline(o) {
     const kids = [...el.parentNode.children];
     el.parentNode.insertBefore(node, kids[kids.indexOf(el) + 1] || null);
   };
+  const why = () => (o.why ? o.why() : null);
+  const canBranch = () => !!(o.branch && (!o.canBranch || o.canBranch()));
+  /** The owner's first message after the answers of group `g`: a copy from there ends with them (none: the newest turn). */
+  function nextMessage(g) {
+    const rows = o.scroll.querySelectorAll ? [...o.scroll.querySelectorAll('.chat-userrow')] : [];
+    const later = rows.map((r) => ({ id: r.dataset.message, i: Number(r.dataset.i) })).filter((r) => r.id && r.i > (g.lastI ?? Infinity)).sort((a, b) => a.i - b.i);
+    return later.length ? later[0].id : null;
+  }
   let markingCopy = false;
   function markLastCopy() {
     if (markingCopy) return;
@@ -207,13 +271,24 @@ export function createTimeline(o) {
       rows.forEach((r, i) => r.classList.toggle('chat-copy-last', i === rows.length - 1));
     });
   }
-  function copyUnder(el) {
+  function copyUnder(el, at, i) {
     const g = el.parentNode;
     if (!g || !el.text.trim()) return;
     if (!g.replies) g.replies = [];
     if (!g.replies.includes(el)) g.replies.push(el);
+    const whole = () => g.replies.map((x) => x.text.trim()).filter(Boolean).join('\n\n');
     if (!g.copyRow) {
-      g.copyRow = h('div.chat-copyturn', h('button.btn.ghost.chat-copyreply', { type: 'button', title: 'Copy the reply', 'aria-label': 'Copy the reply', onclick: () => copyDone(g.replies.map((x) => x.text.trim()).filter(Boolean).join('\n\n')) }, icon('copy', { size: 16 }), h('span.chat-actword', 'Copy')));
+      // Copy (the answer as text, as written), Branch from here (a copy that ends with this answer), Read aloud, then
+      // how long the turn took (at its end) and when the answer came.
+      g.copyRow = h('div.chat-copyturn',
+        sign('chat-copyreply', 'copy', 'Copy', () => copyDone(whole()), null, 'Copy the reply'),
+        canBranch() ? sign('chat-branchbtn', 'git', 'Branch from here', () => o.branch({ before: nextMessage(g) }), why) : null,
+        readAloud(whole),
+        g.tookSlot = h('span.chat-tookslot'), g.timeSlot = h('span.chat-timeslot'));
+    }
+    if (Number(at) > 0) {
+      g.lastI = Math.max(g.lastI ?? -1, Number(i) || 0);
+      fill(g.timeSlot, timeTip(Number(at), { said: 'Answered' }));
     }
     after(el, g.copyRow);
     markLastCopy();
@@ -319,16 +394,21 @@ export function createTimeline(o) {
         const name = (fold && fold.name) || String(o.cwd() || '').split('/').filter(Boolean).pop() || 'the project';
         const shown = messageFiles(files, o.A);
         const bubble = fold ? setupBubble(fold, name, shown) : userBubble(text, shown);
+        const m = { messageId: ev.messageId, text: ev.text };
+        const can = ev.messageId && o.canRewind();
+        // Copy, Edit (the words back in the box, the conversation to before it: Rewind does it and asks as it asks),
+        // Rewind to here, Branch from here (a copy up to before it, the words in the copy's box), then when it was sent.
         const acts = h('div.chat-useracts',
-          h('button.btn.ghost.chat-copybtn', { type: 'button', title: 'Copy', 'aria-label': 'Copy this message', onclick: () => copyDone(text) },
-            icon('copy', { size: 16 }), h('span.chat-actword', 'Copy')),
-          // Rewind (the files, the conversation or both, to before this message). It puts the message back in the box, so it
-          // is also the way to edit it: no third button.
-          ev.messageId && o.canRewind() ? h('button.btn.ghost.chat-rewindbtn', {
-            type: 'button', title: 'Rewind to here: go back to before this message', 'aria-label': 'Rewind to here',
-            onclick: () => o.rewind({ messageId: ev.messageId, text: ev.text }),
-          }, icon('undo', { size: 16 }), h('span.chat-actword', 'Rewind to here')) : null);
-        const row = h('div.chat-item.chat-userrow', { dataset: { message: ev.messageId || '' } }, bubble, acts);
+          sign('chat-copybtn', 'copy', 'Copy', () => copyDone(text), null, 'Copy this message'),
+          can && canBranch() ? sign('chat-editbtn', 'pencil', 'Edit', () => o.rewind({ ...m, edit: true }), why) : null,
+          can ? sign('chat-rewindbtn', 'undo', 'Rewind to here', () => o.rewind(m), why) : null,
+          ev.messageId && canBranch() ? sign('chat-branchbtn', 'git', 'Branch from here', () => o.branch({ before: ev.messageId, text: ev.text }), why) : null,
+          Number(ev.at) > 0 ? timeTip(Number(ev.at), { said: 'Sent' }) : null);
+        // A line when the day changes ("Yesterday", "December 3"): before the first message of a day that is not the last one's.
+        const day = Number(ev.at) > 0 ? new Date(Number(ev.at)).toDateString() : null;
+        if (day && at.day && at.day !== day) g.insertBefore(h('p.chat-item.chat-day', { dataset: { day: String(ev.at) } }, dayWords(Number(ev.at))), null);
+        if (day) at.day = day;
+        const row = h('div.chat-item.chat-userrow', { dataset: { message: ev.messageId || '', i: String(ev.i ?? '') } }, bubble, acts);
         row.said = text;
         markNewest();
         return add(g, row);
@@ -357,7 +437,7 @@ export function createTimeline(o) {
           fill(el.body, el.text || h('span.chat-hint', `${who()} did not show what it thought.`));
         } else {
           fill(el, reply(el.text));
-          if (!ev.agent) copyUnder(el);
+          if (!ev.agent) copyUnder(el, ev.at, ev.i);
         }
         return el;
       }
@@ -412,6 +492,10 @@ export function createTimeline(o) {
       }
       case 'turn-end': {
         const g = groupOf(at);
+        // How long the turn took, at the end of its answer's row, with when it began and ended as its tip.
+        if (g.tookSlot && Number.isFinite(ev.durationMs) && ev.durationMs >= 1000 && Number(ev.at) > 0) {
+          fill(g.tookSlot, tipWords(`took ${took(ev.durationMs)}`, `Began ${fullTime(Number(ev.at) - ev.durationMs)} · ended ${fullTime(Number(ev.at))}`, '.chat-took'));
+        }
         if (ev.ok) {
           // Shown in the Verbose view; its dollars only on a provider billed by use (the root's classes decide).
           const { cost, rest } = turnParts(ev);
@@ -571,6 +655,13 @@ export function createTimeline(o) {
           status);
         setupAsks.set(ev.id, card);
         return add(groupOf(at), card);
+      }
+      case 'preview-ask':
+      case 'preview-ask-closed':
+      case 'preview-card': {
+        // A preview's cards (src/preview/chattool.mjs): painted by previewcard.js.
+        const el = previewEvent(ev, { chat: o.A, cwd: o.cwd() });
+        return el ? add(groupOf(at), el) : null;
       }
       case 'setup-ask-closed': {
         const card = setupAsks.get(ev.id);
@@ -743,6 +834,10 @@ export function createTimeline(o) {
       return card ? card.runs() : true;
     },
     asks,
+    /** The state changed (a turn began or ended, a terminal took the chat): the signs that need it say whether they can run. */
+    paintSigns() {
+      for (const el of o.scroll.querySelectorAll ? o.scroll.querySelectorAll('.chat-sign-needs') : []) if (el.why) paintSign(el);
+    },
     /** Numbered events: { reset, events, first?, older? } */
     apply(r) {
       if (r.reset) {

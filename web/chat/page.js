@@ -10,6 +10,7 @@ import { icon } from '../icons.js';
 import { BARE, add, api, closeWindow, confirmSheet, fill, goTo, h, link, machine, prefs, toast } from '../lib.js';
 import { registerPage, registerSessionAction } from '../registry.js';
 import { pageNotify, store } from '../store.js';
+import { oomNotice } from '../memoryline.js';
 import { forgetHere, handOver, named, wayBack, windowWay } from '../trail.js';
 import { askFirst, terminalWrites } from './handover.js';
 import { agentsStrip } from './agents.js';
@@ -30,6 +31,7 @@ import { createLiveLine } from './statusline.js';
 import { createStateLine } from './stateline.js';
 import { createTermPane } from './termpane.js';
 import { createPreviewPane } from './previewpane.js';
+import { deletePreviews } from './previewlist.js';
 import { follow } from './stream.js';
 import { createTimeline } from './timeline.js';
 import { opensAsChat } from './start.js';
@@ -44,6 +46,7 @@ function viewChat(ctx) {
     location.replace(link('#/'));
     return () => {};
   }
+  let at = ctx.query && typeof ctx.query.get === 'function' ? ctx.query.get('at') : null; // a search hit: its message (sidebar.js)
   const A = `/api/chats/${id}`;
   const app = document.getElementById('app');
   document.body.classList.remove('has-nav');
@@ -131,6 +134,8 @@ function viewChat(ctx) {
     async remove() {
       const r = await deleteNow({ chats: [id] }, [(v && v.title) || 'New session'], { after: () => store.refresh() });
       if (!r || !r.deleted.length) return;
+      const said = await deletePreviews(id);
+      if (said) toast(said, { kind: 'info' });
       forgetHere();
       if (inWindow !== null) location.hash = way.hash;
       else if (!closeWindow()) gone({ data: { closed: { cwd: v.cwd, title: v.title, tool: v.engine && v.engine.id, conversationId: null, deleted: true } } });
@@ -183,9 +188,12 @@ function viewChat(ctx) {
     // A new App session on a copy of this conversation (the server makes it); this one stays as it is. As Claude Code:
     // Branch (the session menu, /branch [name]) switches into the copy; /fork [prompt] keeps working here, the copy
     // goes on in the session list (with the prompt as its first message, when one is given).
-    async fork({ stay = false, title = '', prompt = '' } = {}) {
+    // Branch from here (the row under a message): `before`, the copy ends before that message of the owner's; `text`:
+    // its words wait in the copy's box. From an answer without a later message: all of it, as Fork.
+    async fork({ stay = false, title = '', prompt = '', before = null, text = '' } = {}) {
       try {
-        const r = await api(`${A}/fork`, {});
+        const r = await api(`${A}/fork`, before ? { before } : {});
+        if (text) prefs.set(`chat.draft.${r.id}`, text);
         if (title) await api(`/api/chats/${r.id}/title`, { title: title.slice(0, 80) }).catch(() => {});
         if (prompt) await api(`/api/chats/${r.id}/send`, { text: prompt });
         store.refresh();
@@ -244,6 +252,13 @@ function viewChat(ctx) {
   const header = createHeader({ A, way: inWindow === null ? null : way, act, view, rail: railCtl, side: sideCtl, preview: { id, put: (t) => composer.putBack(t), pane: pvPane } });
   const notes = h('div.chat-notes'); // a terminal runs it, a limit
   const conn = h('div.chat-conn'); // the connection
+  // A program of this chat the computer ended for lack of memory (its card's `oom`, memoryline.js).
+  const oomSlot = h('div.chat-oom');
+  const oomOff = store.subscribe((d) => {
+    const card = ((d && d.sessions) || []).find((s) => s.name === `chat:${id}`);
+    const key = JSON.stringify((card && card.oom) || null);
+    if (oomSlot.dataset.key !== key) (oomSlot.dataset.key = key), fill(oomSlot, oomNotice(card, 'div.banner.warn.chat-banner'));
+  });
   const scroll = h('div.chat-scroll', { role: 'region', 'aria-label': 'Conversation', tabindex: '-1' });
   const caps = () => capsOf(v);
   // Never while a terminal runs the conversation: a rewind runs Claude Code on it (one place at a time).
@@ -261,7 +276,11 @@ function viewChat(ctx) {
       return w ? { text: w.word } : null;
     },
     canRewind: () => !v || canRewind(), // before the first state: drawn, and hidden by the state's class if not
-    rewind: (m) => rewindSheet({ A, cwd: v ? v.cwd : '', m, conversation: canFork(), put: (t) => composer.putBack(t) }),
+    rewind: (m) => rewindSheet({ A, cwd: v ? v.cwd : '', m, conversation: canFork(), edit: !!m.edit, put: (t) => composer.putBack(t) }),
+    branch: (b) => act.fork(b),
+    canBranch: () => !v || canFork(),
+    // Why a sign under a message cannot run now (it is greyed with these words as its tip), or null.
+    why: () => (!v ? null : v.terminal ? 'a terminal runs this chat now; press Continue here first' : turnRuns(v) ? 'not while a turn works; wait for its end, or press Stop' : null),
   });
   add(scroll, timeline.el);
   const todos = h('div.chat-todos');
@@ -326,14 +345,14 @@ function viewChat(ctx) {
   } });
   // The diff pane (diffpane.js): beside the chat, in the rail's place while it is open; comments go as one message.
   const diffPane = createDiffPane({
-    A, send: (text) => api(`${A}/send`, { text }), editor: () => v && openEditor(v.cwd, 'changes'),
+    A, send: (text) => api(`${A}/send`, { text }), editor: () => v && openEditor(v.cwd, 'changes'), cwd: () => (v ? v.cwd : ''),
     onToggle: (on) => {
       if (on) pvPane.close();
       panesOpen();
     },
   });
   const termPane = createTermPane({ id, cwd: () => (v ? v.cwd : ''), onToggle: (on) => header.paintTerm(on) });
-  const pane = h('div.chat-pane', header.el, notes, conn,
+  const pane = h('div.chat-pane', header.el, notes, oomSlot, conn,
     h('div.chat-body', h('div.chat-main', h('div.chat-mid', scroll, timeline.downBtn), dock, termPane.el), diffPane.el, pvPane.el, rail.el));
   const wrap = h(`div.chat-wrap${rail.hidden() ? '.chat-rail-off' : ''}${side ? '.chat-has-side' : ''}${side && sideCtl.hidden() ? '.chat-side-off' : ''}`, side && side.el, pane);
   fill(app, wrap);
@@ -409,6 +428,7 @@ function viewChat(ctx) {
     if (!turnRuns(v)) turnAt = null;
     else if (turnAt === null) turnAt = Date.now();
     wrap.classList.toggle('chat-turn-runs', turnRuns(v));
+    timeline.paintSigns();
     live.paint(v, { since: turnAt });
     statusLine.paint(v);
     // The end grew or shrank, or the status line came or went: whoever was at the bottom stays there.
@@ -487,6 +507,12 @@ function viewChat(ctx) {
       said = said || (r.events || []).some((x) => x.kind === 'user');
       timeline.apply(r);
       if (!r.reset) live.heard(r.events || []); // a block ended: the next step's own seconds start
+      // Opened from a search hit: at that message when the page holds it, else at the end (as always).
+      if (at && r.reset) {
+        const row = [...scroll.querySelectorAll('.chat-userrow')].find((e) => e.dataset.message === at);
+        at = null;
+        if (row) row.scrollIntoView({ block: 'start' });
+      }
       // A tool ran, a turn ended, a rewind of files: the rail asks what changed in the folder (and after a turn, what
       // fills the context).
       const news = folderNews(r);
@@ -561,6 +587,7 @@ function viewChat(ctx) {
     side?.stop();
     header.stop(); // its session menu, drawn on the page's body
     unfollow();
+    oomOff();
     store.viewing = null;
     document.body.classList.remove('chat-mode');
     unkeys();

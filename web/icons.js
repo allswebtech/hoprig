@@ -74,6 +74,7 @@ const P = {
   // Services: a stack of running parts (the power glyph reads as "turn the computer off").
   stack: ['M12 3l9 4.5-9 4.5-9-4.5z', 'M3 12l9 4.5 9-4.5', 'M3 16.5l9 4.5 9-4.5'],
   // A microphone (voice typing), and one struck through (the browser cannot hear).
+  volume: ['M4 9.5h3.5L12 6v12l-4.5-3.5H4z', 'M15.5 9a4 4 0 0 1 0 6', 'M18 6.5a7.5 7.5 0 0 1 0 11'],
   mic: ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M5.5 11a6.5 6.5 0 0 0 13 0', 'M12 17.5V21', 'M9 21h6'],
   micOff: ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M5.5 11a6.5 6.5 0 0 0 13 0', 'M12 17.5V21', 'M9 21h6', 'M4 4l16 16'],
   // The App's session list: Group and sort (three lines, each shorter).
@@ -82,6 +83,7 @@ const P = {
   list: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
   // A comment on a line of a diff.
   comment: ['M4 5h16v11H9l-5 4z'],
+  plug: ['M9 3v5', 'M15 3v5', 'M6 8h12v3a6 6 0 0 1-12 0z', 'M12 17v4'],
 };
 
 const NS = 'http://www.w3.org/2000/svg';

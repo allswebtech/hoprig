@@ -1,0 +1,612 @@
+{
+ "project": "/w/acme",
+ "connectors": [
+  {
+   "name": "tickets",
+   "title": "tickets",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "program",
+   "runs": {
+    "command": "npx -y @example/tickets-mcp@1.4.2"
+   },
+   "host": null,
+   "source": {
+    "how": "typed",
+    "package": "@example/tickets-mcp",
+    "version": "1.4.2",
+    "repo": "github.com/example/tickets-mcp",
+    "reviewed": null
+   },
+   "held": "hoprig",
+   "tools": [
+    "claude"
+   ],
+   "scope": "project",
+   "offHere": false,
+   "state": "works",
+   "error": null,
+   "brings": {
+    "tools": 2,
+    "tokens": 310,
+    "how": "estimated",
+    "at": 1764857000000,
+    "names": [
+     {
+      "name": "list_tickets",
+      "what": "List the open tickets."
+     },
+     {
+      "name": "read_ticket",
+      "what": "Read one ticket."
+     }
+    ]
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "you"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": true,
+    "remove": true,
+    "move": false
+   }
+  },
+  {
+   "name": "tickets-web",
+   "title": "tickets-web",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "address",
+   "runs": {
+    "address": "https://mcp.example.com/tickets-web"
+   },
+   "host": "mcp.example.com",
+   "source": {
+    "how": "catalog",
+    "package": null,
+    "version": null,
+    "repo": "github.com/example/tickets-web-mcp",
+    "reviewed": "2026-12-02"
+   },
+   "held": "hoprig",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "signin",
+   "error": null,
+   "brings": {
+    "tools": null,
+    "tokens": null,
+    "how": null,
+    "at": null,
+    "names": []
+   },
+   "secret": "signin",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "you"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": true,
+    "switch": true,
+    "remove": true,
+    "move": false
+   }
+  },
+  {
+   "name": "tracker",
+   "title": "tracker",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "address",
+   "runs": {
+    "address": "https://mcp.example.com/tracker"
+   },
+   "host": "mcp.example.com",
+   "source": {
+    "how": "pasted",
+    "package": null,
+    "version": null,
+    "repo": "github.com/example/tracker-mcp",
+    "reviewed": null
+   },
+   "held": "hoprig",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "key",
+   "error": null,
+   "brings": {
+    "tools": null,
+    "tokens": null,
+    "how": null,
+    "at": null,
+    "names": []
+   },
+   "secret": "key",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "you"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": true,
+    "remove": true,
+    "move": false
+   }
+  },
+  {
+   "name": "broken",
+   "title": "broken",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "program",
+   "runs": {
+    "command": "npx -y @example/broken-mcp@1.4.2"
+   },
+   "host": null,
+   "source": {
+    "how": "yours",
+    "package": "@example/broken-mcp",
+    "version": "1.4.2",
+    "repo": "github.com/example/broken-mcp",
+    "reviewed": null
+   },
+   "held": "hoprig",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "failed",
+   "error": {
+    "at": 1764857000000,
+    "text": "the program ended at once: no such file"
+   },
+   "brings": {
+    "tools": null,
+    "tokens": null,
+    "how": null,
+    "at": null,
+    "names": []
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "you"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": true,
+    "remove": true,
+    "move": false
+   }
+  },
+  {
+   "name": "fresh-one",
+   "title": "fresh-one",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "program",
+   "runs": {
+    "command": "npx -y @example/fresh-one-mcp@1.4.2"
+   },
+   "host": null,
+   "source": {
+    "how": "registry",
+    "package": "@example/fresh-one-mcp",
+    "version": "1.4.2",
+    "repo": "github.com/example/fresh-one-mcp",
+    "reviewed": null
+   },
+   "held": "hoprig",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "untested",
+   "error": null,
+   "brings": {
+    "tools": null,
+    "tokens": null,
+    "how": null,
+    "at": null,
+    "names": []
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "you"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": true,
+    "remove": true,
+    "move": false
+   }
+  },
+  {
+   "name": "quiet",
+   "title": "quiet",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "program",
+   "runs": {
+    "command": "npx -y @example/quiet-mcp@1.4.2"
+   },
+   "host": null,
+   "source": {
+    "how": "catalog",
+    "package": "@example/quiet-mcp",
+    "version": "1.4.2",
+    "repo": "github.com/example/quiet-mcp",
+    "reviewed": "2026-12-02"
+   },
+   "held": "hoprig",
+   "tools": [
+    "claude"
+   ],
+   "scope": "project",
+   "offHere": true,
+   "state": "off",
+   "error": null,
+   "brings": {
+    "tools": 2,
+    "tokens": 310,
+    "how": "estimated",
+    "at": 1764857000000,
+    "names": [
+     {
+      "name": "list_tickets",
+      "what": "List the open tickets."
+     },
+     {
+      "name": "read_ticket",
+      "what": "Read one ticket."
+     }
+    ]
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "you"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": true,
+    "remove": true,
+    "move": false
+   }
+  },
+  {
+   "name": "shared",
+   "title": "shared",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "program",
+   "runs": {
+    "command": "npx -y @example/shared-mcp@1.4.2"
+   },
+   "host": null,
+   "source": {
+    "how": "project-file",
+    "package": "@example/shared-mcp",
+    "version": "1.4.2",
+    "repo": "github.com/example/shared-mcp",
+    "reviewed": null
+   },
+   "held": "project",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "waiting",
+   "error": null,
+   "brings": {
+    "tools": null,
+    "tokens": null,
+    "how": null,
+    "at": null,
+    "names": []
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "outside"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": true,
+    "remove": false,
+    "move": false
+   }
+  },
+  {
+   "name": "from-tool",
+   "title": "from-tool",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "address",
+   "runs": {
+    "address": "https://mcp.example.com/from-tool"
+   },
+   "host": "mcp.example.com",
+   "source": {
+    "how": "claude-user",
+    "package": null,
+    "version": null,
+    "repo": "github.com/example/from-tool-mcp",
+    "reviewed": null
+   },
+   "held": "tool",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "fresh",
+   "error": null,
+   "brings": {
+    "tools": null,
+    "tokens": null,
+    "how": null,
+    "at": null,
+    "names": []
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "outside"
+   },
+   "fresh": true,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": false,
+    "remove": true,
+    "move": true
+   }
+  },
+  {
+   "name": "local-tool",
+   "title": "local-tool",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "program",
+   "runs": {
+    "command": "npx -y @example/local-tool-mcp@1.4.2"
+   },
+   "host": null,
+   "source": {
+    "how": "claude-local",
+    "package": "@example/local-tool-mcp",
+    "version": "1.4.2",
+    "repo": "github.com/example/local-tool-mcp",
+    "reviewed": null
+   },
+   "held": "tool",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "works",
+   "error": null,
+   "brings": {
+    "tools": 2,
+    "tokens": 310,
+    "how": "estimated",
+    "at": 1764857000000,
+    "names": [
+     {
+      "name": "list_tickets",
+      "what": "List the open tickets."
+     },
+     {
+      "name": "read_ticket",
+      "what": "Read one ticket."
+     }
+    ]
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "outside"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": false,
+    "remove": true,
+    "move": true
+   }
+  },
+  {
+   "name": "oc-own",
+   "title": "oc-own",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "program",
+   "runs": {
+    "command": "npx -y @example/oc-own-mcp@1.4.2"
+   },
+   "host": null,
+   "source": {
+    "how": "opencode",
+    "package": "@example/oc-own-mcp",
+    "version": "1.4.2",
+    "repo": "github.com/example/oc-own-mcp",
+    "reviewed": null
+   },
+   "held": "tool",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "untested",
+   "error": null,
+   "brings": {
+    "tools": null,
+    "tokens": null,
+    "how": null,
+    "at": null,
+    "names": []
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "outside"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": false,
+    "remove": true,
+    "move": true
+   }
+  },
+  {
+   "name": "brought",
+   "title": "brought",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "address",
+   "runs": {
+    "address": "https://mcp.example.com/brought"
+   },
+   "host": "mcp.example.com",
+   "source": {
+    "how": "tool",
+    "package": null,
+    "version": null,
+    "repo": "github.com/example/brought-mcp",
+    "reviewed": null
+   },
+   "held": "tool",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "works",
+   "error": null,
+   "brings": {
+    "tools": 2,
+    "tokens": 310,
+    "how": "estimated",
+    "at": 1764857000000,
+    "names": [
+     {
+      "name": "list_tickets",
+      "what": "List the open tickets."
+     },
+     {
+      "name": "read_ticket",
+      "what": "Read one ticket."
+     }
+    ]
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "outside"
+   },
+   "fresh": false,
+   "can": {
+    "test": true,
+    "signin": false,
+    "switch": false,
+    "remove": true,
+    "move": true
+   }
+  },
+  {
+   "name": "hoprig-setup",
+   "title": "Chat set-up",
+   "for": "Read the tickets of a made-up tracker.",
+   "kind": "program",
+   "runs": {
+    "command": "npx -y @example/hoprig-setup-mcp@1.4.2"
+   },
+   "host": null,
+   "source": {
+    "how": "hoprig",
+    "package": "@example/hoprig-setup-mcp",
+    "version": "1.4.2",
+    "repo": "github.com/example/hoprig-setup-mcp",
+    "reviewed": null
+   },
+   "held": "own",
+   "tools": [
+    "claude"
+   ],
+   "scope": "all",
+   "offHere": false,
+   "state": "works",
+   "error": null,
+   "brings": {
+    "tools": 2,
+    "tokens": 310,
+    "how": "estimated",
+    "at": 1764857000000,
+    "names": [
+     {
+      "name": "list_tickets",
+      "what": "List the open tickets."
+     },
+     {
+      "name": "read_ticket",
+      "what": "Read one ticket."
+     }
+    ]
+   },
+   "secret": "none",
+   "signedIn": false,
+   "added": {
+    "at": 1764857000000,
+    "by": "you"
+   },
+   "fresh": false,
+   "can": {
+    "test": false,
+    "signin": false,
+    "switch": false,
+    "remove": false,
+    "move": false
+   }
+  }
+ ],
+ "cost": {
+  "tools": 12,
+  "tokens": 5200,
+  "how": "estimated",
+  "at": 1764857000000
+ },
+ "needs": 3
+}

@@ -3,9 +3,12 @@
 // one file's diff, unified or side by side. A + beside a line's number opens a comment box: Enter adds the comment
 // (queued here, nothing is sent), Shift+Enter is a new line, Esc closes the box; Cmd+Enter (macOS) or Ctrl+Enter
 // sends every queued comment as ONE message, which the owner sends (the Send button says how many). Claude reads them
-// and changes the code; the pane reads the folder again after each turn. Every line is set as text.
+// and changes the code; the pane reads the folder again after each turn. Every line is set as text. "Undo this file"
+// above a file's diff puts that one file back with the editor's own discard (its route and its question, scm.js);
+// the chat then says "You put <file> back." and the coding tool learns it with the person's next message.
 import { icon } from '../icons.js';
-import { api, fill, h, toast } from '../lib.js';
+import { api, btn, confirmSheet, fill, h, toast } from '../lib.js';
+import { discardWords } from '../editor/scm.js';
 import { failText } from './words.js';
 
 const mac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
@@ -67,7 +70,8 @@ export function commentsMessage(comments) {
 
 /**
  * o: { A (the chat's API path), send(text) → Promise (sends one message: the page's), editor() (the folder's
- * changes in the editor), onToggle(open) } → { el, open(path?), close(), isOpen(), refresh(), comments() }
+ * changes in the editor), cwd() (the chat's folder: the editor's root for its discard), onToggle(open) } → { el,
+ * open(path?), close(), isOpen(), refresh(), comments() }
  */
 export function createDiffPane(o) {
   let open = false;
@@ -191,8 +195,9 @@ export function createDiffPane(o) {
     editing = null;
     paintFoot();
     if (!diff) return;
-    if (diff.binary) return fill(body, h('p.dp-empty', `${diff.path} is not a text file: no lines to show.`));
-    if (!diff.hunks.length) return fill(body, h('p.dp-empty', `${diff.path} is empty.`));
+    const bar = undoBar(diff.path);
+    if (diff.binary) return fill(body, bar, h('p.dp-empty', `${diff.path} is not a text file: no lines to show.`));
+    if (!diff.hunks.length) return fill(body, bar, h('p.dp-empty', `${diff.path} is empty.`));
     const rows = diffRows(diff.hunks, split).map((r) => {
       if (r.kind === 'gap') return h('div.dp-gap', `Line ${r.line}`);
       if (split) {
@@ -204,7 +209,28 @@ export function createDiffPane(o) {
       return [h(`div.dp-row.dp-${r.kind}`, num(r.old), num(r.new, plus(side, n, r.text)), text(r.kind, r.text)),
       ...noteRows(side, n)];
     });
-    fill(body, h(`div.dp-diff${split ? '.dp-diff-split' : ''}`, rows), diff.cut ? h('p.dp-empty', 'The diff goes on: open the editor for the rest.') : null);
+    fill(body, bar, h(`div.dp-diff${split ? '.dp-diff-split' : ''}`, rows), diff.cut ? h('p.dp-empty', 'The diff goes on: open the editor for the rest.') : null);
+  }
+  // ---------- one file put back ----------
+  function undoBar(p) {
+    return h('div.dp-filebar', h('span.dp-filebar-name', h('bdi', { dir: 'ltr' }, p)),
+      btn('secondary small dp-undo', { icon: 'undo', label: 'Undo this file', 'aria-label': `Undo this file: ${p}`, onclick: () => undo(p) }));
+  }
+  async function undo(p) {
+    const f = files.find((x) => x.path === p);
+    // The editor's own question (a new file is deleted, a changed one goes back), with its button.
+    if (!(await confirmSheet({ ...discardWords([{ path: p, x: f && f.new ? '?' : 'M' }]), ok: 'Discard', danger: true }))) return;
+    try {
+      await api('/api/code/git/discard', { root: o.cwd(), paths: [p], confirm: true });
+    } catch (e) {
+      return toast(failText(e), { from: e, kind: 'error' });
+    }
+    // Put back: the chat says so in one quiet line, and the coding tool hears it with the next message.
+    await api(`${o.A}/undone`, { path: p }).catch(() => {});
+    queued.splice(0, queued.length, ...queued.filter((q) => q.path !== p)); // comments on lines that are gone
+    toast(`You put ${p} back.`);
+    if (chosen === p) chosen = null;
+    await refresh();
   }
   function openBox(row, side, n, text) {
     if (editing) editing.box.remove();

@@ -2,7 +2,7 @@
 // a chat) and the rewind to before one of the owner's messages (files, conversation or both), with a confirm that
 // says what each does.
 import { icon } from '../icons.js';
-import { TOOL_NAMES, ago, api, chooseSheet, fill, h, link, openSheet, toast } from '../lib.js';
+import { TOOL_NAMES, api, chooseSheet, fill, h, link, openSheet, timeTip, toast } from '../lib.js';
 import { store } from '../store.js';
 import { failText, inFolder } from './words.js';
 import { canDeleteConversation, deleteConversation } from './deletes.js';
@@ -39,7 +39,7 @@ export async function historySheet({ A, v, q = '', at = -1 }) {
       h('div.chat-history-row', { dataset: { id: c.id } },
         h(`button.choice${c.current ? '.current' : ''}`, { type: 'button', onclick: () => close(c) },
           h('span.choice-icon', icon('text')),
-          h('span.choice-main', h('span.choice-label', c.title || '(no words yet)', c.current ? h('span.badge', 'This conversation') : c.chat ? h('span.badge', 'Open') : null), h('span.choice-sub', ago(c.at))),
+          h('span.choice-main', h('span.choice-label', c.title || '(no words yet)', c.current ? h('span.badge', 'This conversation') : c.chat ? h('span.badge', 'Open') : null), h('span.choice-sub', timeTip(c.at, { inside: true }))),
           h('span.choice-end', icon(c.current ? 'check' : 'chevronRight'))),
         canDelete(c) ? h('button.btn.icon.ghost.chat-history-del', { type: 'button', title: `Delete "${c.title || 'Untitled conversation'}"`, 'aria-label': `Delete ${c.title || 'Untitled conversation'}`, onclick: () => remove(c) }, icon('trash', { size: 16 })) : null)));
     search?.addEventListener('input', () => paint(search.value.trim()));
@@ -79,7 +79,8 @@ const excerpt = (s, n = 140) => {
  * are not offered: the coding tool's stream protocol has no request for them (only rewind_files). m: { messageId,
  * text }; conversation: the coding tool can; put(text): back into the box.
  */
-export async function rewindSheet({ A, cwd, m, conversation = false, put }) {
+/** Rewind to before message `m`. `edit` (the message's Edit): the same, asked as Edit; it always takes the conversation back. */
+export async function rewindSheet({ A, cwd, m, conversation = false, edit = false, put }) {
   let r;
   try {
     r = await api(`${A}/rewind`, { messageId: m.messageId, dryRun: true, files: true, conversation });
@@ -96,7 +97,7 @@ export async function rewindSheet({ A, cwd, m, conversation = false, put }) {
   }
   // What the rewind itself does to the lines (Claude Code's own count).
   const counts = Number.isFinite(r.insertions) && Number.isFinite(r.deletions) && (r.insertions || r.deletions) ? ` (+${r.insertions} −${r.deletions} lines)` : '';
-  const choice = await openSheet({ title: 'Rewind to before this message?', subtitle: `“${excerpt(m.text, 80)}”` }, (close) => [
+  const choice = await openSheet({ title: edit && conv ? 'Edit this message?' : 'Rewind to before this message?', subtitle: `“${excerpt(m.text, 80)}”` }, (close) => [
     files.length ? [
       h('p.sheet-text', h('strong', 'Code: '), `${files.length === 1 ? 'this file goes back to how it was' : `these ${files.length} files go back to how they were`} before that message${counts}. Changes made by hand to ${files.length === 1 ? 'it' : 'them'} since are lost too.`),
       h('ul.chat-rewind-files', files.slice(0, 30).map((f) => h('li', inFolder(f, cwd))), files.length > 30 ? h('li', `… and ${files.length - 30} more`) : null),
@@ -106,7 +107,7 @@ export async function rewindSheet({ A, cwd, m, conversation = false, put }) {
       // Claude Code's order: both first, then the conversation, the code, and Never mind.
       files.length && conv ? h('button.btn.danger', { type: 'button', onclick: () => close({ files: true, conversation: true }) }, 'Restore code and conversation') : null,
       conv ? h('button.btn.secondary', { type: 'button', onclick: () => close({ files: false, conversation: true }) }, 'Restore conversation') : null,
-      files.length ? h('button.btn.secondary', { type: 'button', onclick: () => close({ files: true, conversation: false }) }, 'Restore code') : null,
+      files.length && !(edit && conv) ? h('button.btn.secondary', { type: 'button', onclick: () => close({ files: true, conversation: false }) }, 'Restore code') : null,
       h('button.btn.secondary', { type: 'button', onclick: () => close(null) }, 'Never mind')),
   ]);
   if (!choice || typeof choice !== 'object') return;

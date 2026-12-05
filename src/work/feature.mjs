@@ -365,7 +365,7 @@ export function workFeature(sctx, opts = {}) {
   };
   // Tia's missions (src/mission): a goal done by her sessions, through the same door; Plan with AI's Accept hands a
   // mission its tasks. Off until the owner turns it on, for the whole product and per project.
-  const missions = missionPart({ sctx, cfg, places, place, store, planner, runner: sched.runner, ownerOnly, projects: () => projectNames(cfg(), places()), door: opts.door,
+  const missions = missionPart({ sctx, cfg, places, place, store, planner, runner: sched.runner, ownerOnly, projects: () => projectNames(cfg(), places()), door: opts.door, ...(opts.tiaOff ? { tiaOff: opts.tiaOff } : {}),
     accept: (id) => (accepting ? accepting.accept(id) : store().status(id, 'done')), log: (s2) => log('missions', s2), ...run, ...(opts.now ? { now: opts.now } : {}), ...(opts.missions || {}) });
   routes.push(...missions.routes);
   // Another program (docs/WORK.md): Work tokens and their own routes, webhooks, and the owner's Settings routes for them.
@@ -391,6 +391,7 @@ export function workFeature(sctx, opts = {}) {
     name: 'work',
     routes: routes.map(([method, re, fn]) => [method, re, plain(fn)]),
     sched: sched.hooks, // for the automations (src/automation/feature.mjs)
+    missionsOff: () => missions.off(), // the Operator's Tia OFF turns her team off too (src/operator/feature.mjs)
     tokens, // the door of a Work token: its own entry in the server's features list
     boxTool: missions.door, // the door of a mission session's one tool (src/mission/boxtool.mjs): its own entry, first
     hooks, // the webhooks' deliveries (tests look at them)

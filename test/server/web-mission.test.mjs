@@ -228,7 +228,7 @@ test('with Tia OFF the bar says what is still to be set and opens her switches a
   const p = paintTeam(content, { onGoal: () => {} });
   await settle();
   const bar = content.querySelector('div.ms-offbar');
-  assert.match(bar.textContent, /To turn her on: turn on "Tia works by herself"; set a spend cap per day above \$0; allow a provider\./);
+  assert.match(bar.textContent, /To turn her on: turn on "Tia works on goals by herself"; set a spend cap per day above \$0; allow a provider\./);
   const go = bar.all().find((x) => x.tag === 'button' && /Turn Tia on/.test(x.textContent));
   assert.ok(go, 'a way to turn her on from the bar');
   go.fire('click');
@@ -524,13 +524,13 @@ test('a mission Tia started by herself says so on its row and its screen, and of
   const p = paintTeam(content, { onGoal: () => {} });
   await settle();
   const row = content.querySelector('a.ms-row');
-  assert.match(row.textContent, /Started by Tia \(Auto\)/);
-  assert.match(row.getAttribute('aria-label'), /\. Started by Tia \(Auto\)/);
+  assert.match(row.textContent, /Started by Tia, by herself/);
+  assert.match(row.getAttribute('aria-label'), /\. Started by Tia, by herself/);
   p.stop();
   const screen = new FakeElement('div');
   const v = viewMission(screen, m.id);
   await settle();
-  assert.match(screen.textContent, /Started by Tia \(Auto\): it was a ready task of shop\. End stops it, and she never takes this task by herself again\./);
+  assert.match(screen.textContent, /Started by Tia, by herself: it was a ready task of shop\. End stops it, and she never takes this task by herself again\./);
   const end = screen.all().find((x) => x.dataset.key === 'stop');
   assert.equal(end.textContent.trim(), 'End');
   assert.doesNotMatch(screen.textContent, /Stop this mission/);
@@ -539,7 +539,65 @@ test('a mission Tia started by herself says so on its row and its screen, and of
   serve([missionOf({ tasks: [taskOf({ state: 'running', run: RUN })] })]);
   const w = viewMission(plain, 'm-20261119-abcdef');
   await settle();
-  assert.doesNotMatch(plain.textContent, /Started by Tia \(Auto\)/, 'a mission of a plan he accepted is not marked');
+  assert.doesNotMatch(plain.textContent, /Started by Tia, by herself/, 'a mission of a plan he accepted is not marked');
   assert.match(plain.textContent, /Stop this mission/);
   w.stop();
+});
+
+test('K3: Team\'s Tia OFF shows the one sentence the server says, the same as the Operator\'s', async () => {
+  const content = new FakeElement('div');
+  serve([missionOf()]);
+  const p = paintTeam(content, { onGoal: () => {} });
+  await settle();
+  const said = 'Tia is off: her decisions, her team and her rules that use your providers start nothing new. Mends that cost nothing go on (Settings → While you are away). Her chat still answers you.';
+  serve([missionOf()], { ...ON, on: false });
+  answers['/api/work/missions/off'] = { settings: { ...ON, on: false }, said };
+  content.all().find((x) => x.dataset.key === 'tia-off').fire('click');
+  await settle();
+  assert.ok(body.textContent.includes(said), body.textContent.slice(-400));
+  p.stop();
+});
+
+// K5: Team says what kind of work it is, and a mission's card says its limits and what its sessions may do.
+test('K5: Team head is AI agents: Tia team; a mission card says its limits today and what it may do', async () => {
+  const { KINDS } = await import('../../web/kinds.js');
+  const content = new FakeElement('div');
+  const run = { day: '2026-11-19', cost: 1.2, tokens: 9000 };
+  serve([missionOf({ tasks: [taskOf({ runs: [run] })] })], { ...ON, capUsd: 5, atOnce: 2, hours: { from: '09:00', to: '18:00' } }, { slots: 2 });
+  answers['/api/work/missions'] = ((f) => () => ({ ...f(), spent: { usd: 1.2, tokens: 0, unknown: 0 } }))(answers['/api/work/missions']);
+  const p = paintTeam(content, { onGoal: () => {} });
+  await settle();
+  const heads = content.all().filter((x) => x.tag === 'h2' && /group-head/.test(x.className)).map((x) => x.textContent);
+  assert.match(heads[0], /^AI agents: Tia's team/);
+  assert.ok(content.textContent.includes(KINDS.agent.sentence), 'its sentence under the head');
+  assert.match(content.textContent, /Tia works on goals by herself/);
+  assert.doesNotMatch(content.textContent, /Tia works by herself/);
+  p.stop();
+  const card = new FakeElement('div');
+  const w = viewMission(card, 'm-20261119-abcdef');
+  await settle();
+  const words = card.textContent;
+  assert.match(words, /Limits: \$1\.20 of \$5\.00 today · 2 sessions at once · 09:00 to 18:00/);
+  assert.match(words, /May change files in its own copy of the project\. Nothing of it merges, pushes, deletes or moves a default branch, or sends anything out\./);
+  assert.ok(words.indexOf('A cart for the shop') < words.indexOf('Limits:'), 'the goal first, then its limits');
+  w.stop();
+});
+
+test('K5: without a spend cap the card says nothing starts; any hour without working hours', async () => {
+  const card = new FakeElement('div');
+  serve([missionOf()], { ...ON, capUsd: 0 });
+  const w = viewMission(card, 'm-20261119-abcdef');
+  await settle();
+  assert.match(card.textContent, /Limits: no spend cap per day yet, so nothing starts · 1 session at once · any hour/);
+  w.stop();
+});
+
+test('K5: what Tia starts by herself is said as Tia, by herself, on the page and in Activity', async () => {
+  const { AUTO_BY } = await import('../../web/mission.js');
+  const A = await import('../../src/mission/auto.mjs');
+  assert.equal(AUTO_BY, 'Started by Tia, by herself');
+  assert.equal(A.AUTO_WHO, 'Tia, by herself');
+  assert.equal(A.STARTED_WORDS, AUTO_BY);
+  const SET2 = await import('../../src/mission/settings.mjs');
+  assert.match(SET2.stepsOf(SET2.missionSettings({})).find((x) => x.key === 'on').words, /turn on "Tia works on goals by herself"/);
 });

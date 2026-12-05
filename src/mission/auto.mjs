@@ -16,7 +16,7 @@ import { missionsDir } from './file.mjs';
 import { ROLE_NAMES } from './roles.mjs';
 
 /** Who an Auto start is, in Activity and on the mission's line. */
-export const AUTO_WHO = 'Tia (Auto)';
+export const AUTO_WHO = 'Tia, by herself';
 export const STARTED_WORDS = `Started by ${AUTO_WHO}`;
 /** The roles Auto starts a task for: every role of hers but the reviewer (it reads other sessions' work only). */
 export const AUTO_ROLES = Object.freeze(ROLE_NAMES.filter((r) => r !== 'reviewer'));

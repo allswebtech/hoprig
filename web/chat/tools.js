@@ -3,12 +3,12 @@
 // workflow (its phases and agents, see agents.js). Long output shows its first lines and a "Show all". Whether a
 // call worked is said by an icon and a word as well as a colour. Everything from Claude is set as text.
 import { icon } from '../icons.js';
-import { fill, h } from '../lib.js';
+import { fill, fullTime, h, tipWords } from '../lib.js';
 import { mdView } from '../mdtext.js';
 import { taskLine, taskStop, workflowView } from './agents.js';
 import { addedView, diffView, hunkCounts, hunksOf } from './diff.js';
 import { pathButton, repathButton } from './pathmenu.js';
-import { exitCode, inFolder, lineCount, notRun, toolLine } from './words.js';
+import { exitCode, inFolder, lineCount, notRun, toolLine, took } from './words.js';
 
 const SHOW_LINES = 12;
 // The small picture at the start of a call's line: what kind of call it is (the state is the colour and the words).
@@ -105,6 +105,7 @@ export function toolCard(ev, o = {}) {
   const verb = h('span.chat-tool-verb');
   const detail = h('span.chat-tool-detail');
   const end = h('span.chat-tool-end');
+  const tookSlot = h('span.chat-tool-tookslot'); // how long the call took, once it ended (its tip: when it began and ended)
   const said = h('span.chat-tool-said'); // "failed", "running": the state in words
   const okd = h('span.chat-tool-said.chat-tool-okd'); // "allowed by you": its OK card, folded into this card
   const input = h('div.chat-tool-input');
@@ -112,7 +113,7 @@ export function toolCard(ev, o = {}) {
   const taskBox = h('div.chat-tool-task');
   const steps = h('div.chat-steps');
   const el = h('details.chat-item.chat-tool.chat-is-running',
-    h('summary', state, verb, detail, said, okd, end, h('span.chat-tool-chev', { 'aria-hidden': 'true' }, icon('chevronRight', { size: 14 }))),
+    h('summary', state, verb, detail, said, okd, end, tookSlot, h('span.chat-tool-chev', { 'aria-hidden': 'true' }, icon('chevronRight', { size: 14 }))),
     h('div.chat-tool-body', input, taskBox, steps, out));
   el.dataset.kind = ev.toolKind || 'other';
   el.steps = steps;
@@ -234,6 +235,13 @@ export function toolCard(ev, o = {}) {
   el.result = (r) => {
     ended = true;
     const x = result(r);
+    // A call that ran a second or more says how long, from its call to its result (both have their time in the record).
+    const from = Number(last.at || ev.at); // a card drawn live from tool-start has its time from the tool event (finish)
+    const to = Number(r.at);
+    const ms = to - from;
+    if (from > 0 && to > 0 && ms >= 1000 && !r.stopped && !r.denied && !(last.input || {}).run_in_background) {
+      fill(tookSlot, tipWords(took(ms), `Began ${fullTime(from)} · ended ${fullTime(to)}`, '.chat-tool-took'));
+    }
     if (task) el.task(task); // a result that comes after the task ended does not hide how it ended
     return x;
   };

@@ -1,8 +1,8 @@
 // Settings → New sessions: how every new session starts (config "sessionDefaults"; the launcher adds them first, so
 // options a session is given itself still win), which coding tools New session offers (codingtools.js) and the
 // Bypass permissions switch. A choice is kept when it is made ("Saved"), with POST /api/settings, checked there. The
-// folders sessions may start in are under Settings → Security and sign-in; a session's title and the folder and size
-// of attached files are the product's own values (an old setting file that names them is still read).
+// folders sessions may start in are under Settings → Security and sign-in; the folder and size of attached files are
+// the product's own values (an old setting file that names them is still read). Short titles have their switch here.
 import { api, btn, confirmSheet, fill, h, link, toast } from './lib.js';
 import { registerSettingsPage } from './registry.js';
 import { panel, saveBar, savedMark } from './shell.js';
@@ -31,6 +31,11 @@ export const toolWords = (others) => ({
   desc: `For sessions started from now on. A session started with its own options keeps them.${others ? ' The model is for Claude Code; another coding tool in the App takes the mode and the effort where it has them.' : ''}`,
 });
 export const CHAT_SETUP_LABEL = 'Change the set-up by saying it in a chat';
+export const TITLES_LABEL = 'Name new sessions with a short title';
+// Measured through a stand-in provider (chatplus-3): the ask is at most 1,070 characters (600 of the first message,
+// 300 of the answer, the instruction), about 270 tokens at four characters a token, and at most 24 tokens back. With a
+// Claude plan's sign-in Claude Code asks itself: about 3,400 characters, some 850 tokens.
+export const TITLES_HINT = 'Each new session asks once for a short title: about 270 tokens at most, on the provider\'s small model where it names one (with a Claude plan\'s sign-in Claude Code asks itself: about 850). A name you give is never replaced. Off: the first words are the name.';
 export const CHAT_SETUP_HINT = 'Claude Code gets one small tool of Hoprig\'s: write in a chat how it should work, and its settings follow. Anything that costs money or lets more run asks you on a card first.';
 const SHORT_MODE = Object.fromEntries(Object.entries(MODE).map(([m, w]) => [m, w.chip]));
 
@@ -111,6 +116,18 @@ function defaultsPanel(settings, cur, others = false, rec = ownRecommended()) {
           await api('/api/settings', { chatSetup: e.target.checked });
           settings.chatSetup = e.target.checked;
           mark.show(e.target.checked ? 'Saved: a chat changes its set-up when you say it' : 'Saved: a chat changes its set-up only from its chips');
+        } catch (err) {
+          e.target.checked = !e.target.checked;
+          toast(err, { kind: 'error' });
+        }
+      } })),
+    // Short titles (src/chat/chat.mjs askTitle): on unless turned off; its line says what one ask spends.
+    h('label.switchrow', h('span.switchrow-text', h('span.switchrow-label', TITLES_LABEL), h('span.hint', TITLES_HINT)),
+      h('input.switch', { type: 'checkbox', role: 'switch', checked: settings.sessionTitles !== false, 'data-key': 'sessionTitles', 'aria-label': TITLES_LABEL, onchange: async (e) => {
+        try {
+          await api('/api/settings', { sessionTitles: e.target.checked });
+          settings.sessionTitles = e.target.checked;
+          mark.show(e.target.checked ? 'Saved: a new session gets a short title after its first reply' : 'Saved: a session is named by its first words');
         } catch (err) {
           e.target.checked = !e.target.checked;
           toast(err, { kind: 'error' });

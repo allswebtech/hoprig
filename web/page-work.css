@@ -407,3 +407,16 @@ button.row.wk-repeat { width: 100%; text-align: left; font: inherit; color: inhe
   .wk-hist-kind { min-width: 0; }
   .wk-hist .row-main { flex: 1 1 100%; }
 }
+/* What runs by itself (web/byitself.js): the kind line under a running row, its Stop, the line over the rows and the sheet. */
+.wk-pulse-kind { color: var(--muted); }
+.wk-pulse-row > .btn, .wk-pulse-row > .hint { flex: none; align-self: center; }
+.wk-byitself-slot:empty { display: none; }
+.wk-byitself-slot { margin: 0 0 8px; }
+.wk-byitself { max-width: 100%; white-space: normal; text-align: left; }
+.bi-block + .bi-block { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.bi-name { margin: 0 0 2px; font-size: var(--fs-lg); }
+.bi-sentence { margin: 0 0 6px; }
+.bi-on { margin: 0 0 8px; overflow-wrap: anywhere; }
+.bi-way { display: inline-block; margin-top: 6px; font-size: var(--fs-sm); }
+/* What should do the work? (web/whatdoes.js): each card's sentence is read whole, never cut at two lines */
+.wd-card .choice-sub { -webkit-line-clamp: unset; display: block; }

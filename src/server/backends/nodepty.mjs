@@ -8,6 +8,7 @@
 // rejection: `hoprig doctor` and `hoprig setup` died with a stack trace instead of saying what is wrong. A require
 // that throws is an ordinary exception, caught here.
 import { createRequire } from 'node:module';
+import { aroundStart } from '../service/oomscore.mjs';
 import { ensureSpawnHelper } from './pty-helper.mjs';
 
 let nodePty = null;
@@ -26,7 +27,8 @@ try {
 export const ptySpawn = nodePty
   ? (...args) => {
       ensureSpawnHelper();
-      return nodePty.spawn(...args);
+      // node-pty forks below child_process's notice: the out-of-memory score of a program is set here (oomscore.mjs).
+      return aroundStart(() => nodePty.spawn(...args));
     }
   : () => {
       throw new Error('the terminal module (node-pty) does not work: run "hoprig doctor"');

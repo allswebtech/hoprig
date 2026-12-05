@@ -74,7 +74,7 @@ export function lookPart(v, after, { confirm = confirmLook } = {}) {
       return false;
     }
     after('look');
-  }, `${LOOK_WORDS} She looks only while "Tia acts by herself" is on.`);
+  }, `${LOOK_WORDS} She looks only while "Tia acts on what stopped" is on.`);
   const input = row.querySelector('input');
   input.dataset.focus = 'look';
   input.setAttribute('aria-label', 'Tia looks into what nobody can explain');

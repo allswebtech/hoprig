@@ -73,7 +73,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const autos = () => listMissions(resolvePlace(cfg)).missions.filter((m) => m.auto);
 const autoLines = () => {
   try {
-    return fs.readFileSync(path.join(stateDir(), 'automation.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.automation === 'Tia (Auto)');
+    return fs.readFileSync(path.join(stateDir(), 'automation.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.automation === 'Tia, by herself');
   } catch {
     return [];
   }
@@ -96,9 +96,9 @@ test('two dashboards in two processes, Auto switched on through both at once: a 
     const ms = autos();
     assert.equal(ms.length, 1, JSON.stringify(ms.map((m) => m.id)));
     assert.deepEqual(ms[0].tasks.map((x) => x.id), [id]);
-    assert.ok(ms[0].line[0].words.startsWith('Started by Tia (Auto)'), ms[0].line[0].words);
+    assert.ok(ms[0].line[0].words.startsWith('Started by Tia, by herself'), ms[0].line[0].words);
     assert.equal(autoLines().length, 1, 'one line in Work → Activity');
-    assert.equal(autoLines()[0].did, 'Tia (Auto) started "A ready note for two" in shop');
+    assert.equal(autoLines()[0].did, 'Tia, by herself started "A ready note for two" in shop');
   } finally {
     await Promise.all([a.end(), b.end()]);
   }

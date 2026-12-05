@@ -83,6 +83,7 @@ async function open(chat, gen, hold) {
     env = startAsHers(hold.file, env, { cfg: loadConfig(), credsDir: credsDir(), onProblem: (why) => chat.push({ kind: 'notice', level: 'warning', text: `Tia's git sign-in could not be used (${why}); her session signs in to git with no token until the file is fixed.` }) });
   }
   if (gen !== chat.gen || chat.closed) return null;
+  chat.titleEnv = env; // the provider's address and key for its short-title ask (chat.mjs askTitle); never written down
   const resume = await chat.engine.exists(chat.cwd, chat.conversationId, chat.o.engineOpts); // a promise for a tool read through its server
   if (gen !== chat.gen || chat.closed) return null;
   // A conversation rewound to an earlier message goes on as a copy of the old one up to there (a fork): until its

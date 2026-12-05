@@ -22,6 +22,7 @@ import './pc.js';
 import './automation.js';
 import './sessiondefaults.js';
 import './skillhub.js';
+import './connectors.js';
 import './brain.js';
 import './workspace.js';
 import './adopt.js';
@@ -121,7 +122,7 @@ function viewMore() {
   frame({
     title: 'More',
     page: 'more',
-    intro: 'Everything else: your projects, providers, computers and their desktop, then the Operator, skills, the AI brain, the assistant and the settings.',
+    intro: 'Everything else: your projects, providers, computers and their desktop, then the Operator, skills, connectors, the AI brain, the assistant and the settings.',
     body: [h('div.rows', morePages().map((p) => listRow({ href: p.perComputer ? link(`#/${p.id}`) : `#/${p.id}`, icon: p.icon, title: p.title, sub: p.sub || null, end: p.count ? h('span.badge', String(p.count)) : null })))],
   });
 }

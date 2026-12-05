@@ -4,6 +4,7 @@
 //
 //   GET  /api/chats                           the open chats, as cards
 //   GET  /api/chats/tools                     the coding tools a chat can run here: [{ id, name }] (on and installed)
+//   GET  /api/chats/search?q=                 the conversations whose words hold every word of q (search.mjs)
 //   POST /api/chats                           { dir, tool?, profile?, model?, effort?, permissionMode?, ultracode?, lead?, worktree?, sessionId?, text? }
 //                                             → { id, worktree? }   (worktree: { branch } or { why }, when it was asked for)
 //                                             what is left out: as the last chat in that folder ran
@@ -60,6 +61,7 @@ import { Chat } from './chat.mjs';
 import { makeWorktree } from './worktree.mjs';
 import { engineOf } from './engines/index.mjs';
 import { askNote, previewText } from './events.mjs';
+import { searchChats, searchWords } from './search.mjs';
 import { askRisky } from '../assistant/askrisk.mjs';
 import { readTurns } from './turns.mjs';
 import { gitBranch, readAttachments } from './files.mjs';
@@ -129,7 +131,8 @@ export function chatFeature(ctx, o = {}) {
   const shut = new Map(); // the chats closed since the start (the last 100): id → { cwd, conversationId, title, tool, terminal? }
   const shells = chatShells({ file: () => path.join(path.dirname(file()), 'chat-shells.json') });
   // The shells made for chat `id` end with it (the pane's own ending of them, in the page, may come first or after: harmless).
-  const endShells = (id) => Promise.all(shells.take(id).map((n) => Promise.resolve(ctx.backend.kill(n)).catch(() => {})));
+  // keepPreviews: a preview's terminal (preview-…) stays, its preview runs on (All previews has it).
+  const endShells = (id, { keepPreviews = false } = {}) => Promise.all(shells.take(id).filter((n) => !(keepPreviews && /^preview-/.test(n))).map((n) => Promise.resolve(ctx.backend.kill(n)).catch(() => {})));
   const archived = archivedSessions({ file: () => path.join(path.dirname(file()), 'chat-archived.json'), openChatOf: (id) => openChatOf(id) });
   let loaded = false;
   let closing = false; // the dashboard stops: what each chat was doing stays as it was last written (restart.mjs)
@@ -754,6 +757,13 @@ export function chatFeature(ctx, o = {}) {
       load();
       return { chats: [...chats.values()].map(card) };
     }],
+    // The words of the conversations, read on demand from the open chats (search.mjs: no index, bounded).
+    ['GET', /^\/api\/chats\/search$/, async (req, m, q) => {
+      load();
+      const words = searchWords(q.get('q'));
+      if (!words) throw bad('give 2 to 200 letters to search for');
+      return searchChats(chats.values(), words);
+    }],
     ['POST', /^\/api\/chats$/, async (req) => {
       const b = await ctx.readJson(req);
       const page = ctx.caller(req) === 'page' && !fromTia(req);
@@ -925,9 +935,11 @@ export function chatFeature(ctx, o = {}) {
     // left it), with the same settings; the copy is made by the coding tool at the new chat's first message.
     ['POST', new RegExp(`^/api/chats/${ID}/fork$`), async (req, m) => {
       const c = chatOr404(m[1]);
-      await ctx.readJson(req);
+      const b = (await ctx.readJson(req)) || {};
       if (!c.engine.capabilities.fork || typeof c.engine.endPoint !== 'function') throw new HttpError(409, `${c.engine.label} cannot fork a conversation`);
-      const fork = c.forkSource();
+      // `before`: Branch from here, a copy up to before that message of the owner's (else all of it).
+      if (b.before !== undefined && b.before !== null && (typeof b.before !== 'string' || !/^[\w-]{1,80}$/.test(b.before))) throw new HttpError(400, 'before: the id of one of your messages');
+      const fork = c.forkSource({ before: b.before || null });
       if (!fork) throw new HttpError(409, 'there is nothing to fork yet: send a message first');
       if (chats.size >= OPEN_MAX) throw new HttpError(409, `${OPEN_MAX} chats are open; close one first`);
       const title = c.title ? `Fork of ${c.title}`.slice(0, 80) : '';
@@ -945,11 +957,12 @@ export function chatFeature(ctx, o = {}) {
     }],
     ['POST', new RegExp(`^/api/chats/${ID}/close$`), async (req, m) => {
       const c = chatOr404(m[1]);
-      await ctx.readJson(req);
+      const b = await ctx.readJson(req);
+      const keepPreviews = !!(b && typeof b === 'object' && b.keepPreviews === true); // "Keep it running" at the archive
       chats.delete(c.id);
       save();
       const ended = c.close();
-      const shellsEnded = endShells(c.id);
+      const shellsEnded = endShells(c.id, { keepPreviews });
       c.emit('gone'); // closed for good: its page shows it as not open, without asking again (live.mjs)
       await Promise.all([ended, shellsEnded]);
       const kept = shut.get(c.id); // what 'closed' found of its conversation
@@ -1059,6 +1072,10 @@ export function chatFeature(ctx, o = {}) {
       const c = chats.get(id);
       return c && !c.closed ? { ...c.record(), lead: c.lead, others: [...c.others], byTia: c.byTia === true } : null;
     },
+    /** The running Claude Code chats' connectors as their start named them, with the context report (src/connectors). */
+    connectorsOf() {
+      return [...chats.values()].filter((c) => !c.closed && c.session && c.engine.id === 'claude' && c.info && Array.isArray(c.info.mcp)).map((c) => ({ cwd: c.cwd, connectors: c.info.mcp, usage: c.usage, at: Date.now() }));
+    },
     /** Open chat `id` itself, or null: the set-up door (setupdoor.mjs) applies through it what it kept across a restart. */
     held(id) {
       load();
@@ -1074,10 +1091,11 @@ export function chatFeature(ctx, o = {}) {
       const c = chats.get(id);
       if (c) c.push({ kind: 'notice', level, text });
     },
-    /** One event of the part door in chat `id`'s timeline (a part's card for the owner, and how it was answered). */
+    /** One event of the part door or of the preview tool in chat `id`'s timeline (a card for the owner, and how it was
+     *  answered: part-ask, part-ask-kept, part-ask-closed; preview-ask, preview-ask-closed, preview-card). */
     event(id, ev) {
       const c = chats.get(id);
-      if (c && (ev.kind === 'part-ask' || ev.kind === 'part-ask-kept' || ev.kind === 'part-ask-closed')) {
+      if (c && ['part-ask', 'part-ask-kept', 'part-ask-closed', 'preview-ask', 'preview-ask-closed', 'preview-card'].includes(ev.kind)) {
         c.push(ev);
         c.changed();
       }
@@ -1097,6 +1115,11 @@ export function chatFeature(ctx, o = {}) {
     cards() {
       load();
       return [...chats.values()].map(card);
+    },
+    /** The running chats' own processes, { name (the card's), pid }: the memory watch gives a program to its chat by them. */
+    processes() {
+      load();
+      return [...chats.values()].filter((c) => c.session && Number.isInteger(c.session.pid) && c.session.pid > 0).map((c) => ({ name: cardName(c.id), pid: c.session.pid }));
     },
     /**
      * Start a terminal on conversation `id` (server.mjs: New session, Tia) with `start()` → { name }, unless something
