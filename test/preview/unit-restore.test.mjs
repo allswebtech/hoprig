@@ -25,9 +25,10 @@ test('A4: the tunnel ends with the dashboard; a living unit gets a new address, 
   const two = shopWeb(box, 'shop2');
   for (const d of [one, two]) store.setRecipe(d, cleanRecipe(recipe()).recipe);
   const r1 = runnerOf();
-  const u1 = makeUnits({ dataPlan: noData, runner: r1, tunnels, every: 200, outlives: () => true });
+  // Not about a small computer: on one of 4 CPUs (a public test runner) the second start would ask first (needs small).
+  const u1 = makeUnits({ dataPlan: noData, runner: r1, tunnels, every: 200, outlives: () => true, small: () => false });
   for (const d of [one, two]) await u1.start(d, { host: 'localhost:7433' });
-  await until(() => u1.view(one).state === 'running' && u1.view(two).state === 'running');
+  await until(() => u1.view(one).state === 'running' && u1.view(two).state === 'running', 60_000, 100, { units: u1, dirs: [one, two] });
   const [a] = tunnels.made;
   const pgid = store.records().find((x) => x.dir === two).pgid;
   await u1.close(); // the dashboard ends; its terminals live on (tmux)
@@ -39,11 +40,11 @@ test('A4: the tunnel ends with the dashboard; a living unit gets a new address, 
   await r2.restore();
   const u2 = makeUnits({ dataPlan: noData, runner: r2, tunnels, every: 200 });
   await u2.restore();
-  const v = await until(() => (u2.view(one).state === 'running' ? u2.view(one) : null));
+  const v = await until(() => (u2.view(one).state === 'running' ? u2.view(one) : null), 60_000, 100, { units: u2, dirs: [one, two] });
   assert.notEqual(v.address, `${a.url}/`, 'a new address');
   assert.equal(v.renewed, 'restart');
   assert.match((await get(v.address.replace(/\/$/, ''), '/')).text, /first text/);
-  const w = await until(() => (u2.view(two).state === 'stopped' ? u2.view(two) : null));
+  const w = await until(() => (u2.view(two).state === 'stopped' ? u2.view(two) : null), 60_000, 100, { units: u2, dirs: [one, two] });
   assert.equal(w.reason, WORDS.wasOff);
   assert.equal(r2.byDir(two) && ['starting', 'running'].includes(r2.byDir(two).state), false, 'its program is not running');
   await u2.stopAll();
