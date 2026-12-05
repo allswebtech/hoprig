@@ -13,8 +13,6 @@ export const CORRECTIONS_WORDS = 'When you decline her card, press Undo on her a
 /** The question before "Forget these": one record is one. */
 export const forgetWords = (n) => `${n === 1 ? 'The 1 record goes' : `All ${n} records go`}, and so does the evidence file written from ${n === 1 ? 'it' : 'them'} by "Use these as evidence". This cannot be undone.`;
 export const tookBack = (n) => (n ? `You took this back ${n} time${n === 1 ? '' : 's'} this week.` : null);
-/** "sent back 4 of 9", or null when none. */
-export const sentBackWords = (n, of) => (n ? `You sent back ${n} of ${of} this week.` : null);
 /** This week's corrections that take back an act of "Tia decides": an Undo of her decision, a hold of hers lifted. */
 export const decisionCount = (c) => ((c && c.decisionKinds) ? (c.decisionKinds.undo || 0) + (c.decisionKinds['hold-lifted'] || 0) : 0);
 const times = (n) => `${n} time${n === 1 ? '' : 's'}`;

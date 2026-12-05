@@ -46,6 +46,16 @@ test('a link text inside code stays code, and a code span can become a path butt
   assert.equal(links(v).length, 0, 'inside code a link is not made');
 });
 
+test('a line that is only one comment is hidden; words between two comments on one line are shown (a plan the owner approves)', () => {
+  // A plan is drawn with no option (web/chat/asks.js): every word of it must be in front of the person who approves it.
+  const plan = mdView('Step one.\n<!-- a --> delete the backups <!-- b -->\nStep two.');
+  assert.ok(texts(plan).join(' ').includes('delete the backups'), texts(plan).join(' | '));
+  const only = texts(mdView('Before.\n<!-- hoprig: memory -->\nAfter.'));
+  assert.ok(!only.some((t) => t.includes('<!--')), 'a marker line is still not shown');
+  assert.ok(only.join(' ').includes('Before.') && only.join(' ').includes('After.'));
+  assert.equal(texts(mdView('  <!-- a -- b -->  ')).join(''), '', 'one comment with a dash inside, blanks around: hidden');
+});
+
 test('the code option draws a block', () => {
   const v = mdView('```js\nlet a = 1;\n```', { code: (c) => { const d = document.createElement('div'); d.className = 'cw'; d.append(c); return d; } });
   assert.equal(v.querySelectorAll('.cw').length, 1);

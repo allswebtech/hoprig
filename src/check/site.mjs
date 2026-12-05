@@ -94,7 +94,10 @@ export function readPage(html) {
   // "</script foo>" too: code scan alerts 158 and 177), never at "</scripts>" or "</script-x>".
   const ld = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi)].filter((m) => /application\/ld\+json/i.test(m[1])).map((m) => m[2]);
   let inline = 0;
-  const bare = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b([^>]*)>([\s\S]*?)<\/\1(?=[\s/>])[^>]*>/gi, (all, tag, a, body) => {
+  // Comments go in the same pass as scripts and styles, as a browser reads them: a "<!--" inside a script is
+  // script text, and a comment never closed runs to the end of the page (code scan alert 187).
+  const bare = html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style)\b([^>]*)>([\s\S]*?)<\/\1(?=[\s/>])[^>]*>/gi, (all, tag, a, body) => {
+    if (!tag) return '';
     if (!/application\/ld\+json/i.test(a)) inline += Buffer.byteLength(body);
     return `<${tag}${a}></${tag}>`;
   });

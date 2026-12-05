@@ -15,7 +15,7 @@ import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { JOURNAL_FOLDER, writeSynced } from './journal.mjs';
 import { withLock } from './lock.mjs';
-import { addItem, findItem, rawItems, setBrief, setKey } from './model.mjs';
+import { addItem, rawItems, setBrief, setKey } from './model.mjs';
 import { PLAN_FILE_RE, NOTE_FILE_RE, checkPlan, cleanGoal, cleanMilestones, cleanTitle, newPlanId, noteText, planPaths, planText, putInPlan, readPlan, setWaits, takeOutOfPlan, writePlan } from './plans.mjs';
 import { checkProposal } from './proposal.mjs';
 import { dropProposal, readProposal } from './proposals.mjs';

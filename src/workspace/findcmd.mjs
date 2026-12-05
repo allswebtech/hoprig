@@ -218,20 +218,22 @@ export const FIND_USAGE = `  hoprig workspace find --in <place> [--json]  what t
   hoprig workspace find --in <place> --place-it <repository> <folder> [--dry-run] [--json]
                                                record one repository that does not fit under the folder you name`;
 
-/** `hoprig workspace find …`. → exit code */
-export async function findMain(args, { ui, write, usage, gh = capture }) {
+/** `hoprig workspace find …`. → exit code. `locked(fn)`: fn holding the AI brain's lock (cli-git.mjs brainLocked). */
+export async function findMain(args, { ui, write, usage, gh = capture, locked = (fn) => fn() }) {
   const o = flags(args, { in: 'v', add: 'bool', 'place-it': 'v', 'dry-run': 'bool', json: 'bool' });
   if (o.errors.length || !o.in || (o['place-it'] ? o._.length !== 1 || o.add : o._.length)) return usage();
   const json = (v) => (write(JSON.stringify(v, null, 2) + '\n'), 0);
   try {
     if (o['place-it']) {
-      const r = await placeIt(o.in, o['place-it'], o._[0], { gh, dryRun: o['dry-run'] });
+      const go = () => placeIt(o.in, o['place-it'], o._[0], { gh, dryRun: o['dry-run'] });
+      const r = await (o['dry-run'] ? go() : locked(go));
       if (o.json) return json(r);
       ui.line('ok', `${r.dryRun ? 'would record' : 'recorded'} ${r.entry.url} as ${r.place}/${r.entry.name}${r.entry.repos.length ? `, with ${r.entry.repos.map((x) => x.dir.slice(5)).join(', ')}` : ''}${r.dryRun ? '' : ': commit the brain to share it; hoprig get fetches it'}`);
       return 0;
     }
     if (o.add) {
-      const r = await addFound(o.in, { gh, dryRun: o['dry-run'] });
+      const go = () => addFound(o.in, { gh, dryRun: o['dry-run'] });
+      const r = await (o['dry-run'] ? go() : locked(go));
       if (o.json) return json(r);
       for (const u of r.unlisted || []) ui.line('warn', `${u.why}: its repositories were not looked at`);
       for (const a of r.added) ui.line('ok', `${r.dryRun ? 'would add' : 'added'} to the map: ${a}`);

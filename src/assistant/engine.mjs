@@ -36,6 +36,7 @@ import path from 'node:path';
 import { loadConfig } from '../config.mjs';
 import { binFile, stateDir } from '../paths.mjs';
 import { profileEnv, readProfile } from '../profiles.mjs';
+import { priorityEnv } from '../addons/gatewaypriority.mjs';
 import { resolveWindowsBin, windowsSpawnPlan } from '../winspawn.mjs';
 import { endWith } from '../hubprov/localkeys.mjs';
 
@@ -74,7 +75,7 @@ export async function providerEnv(name, base = process.env, { avoid = [], prefer
 
 /** The environment for Tia's engine: the provider's, with the switches that keep the owner's instructions out. */
 export async function engineEnv(name, base = process.env) {
-  return { ...(await providerEnv(name, base)), ...ISOLATION_ENV };
+  return { ...priorityEnv(await providerEnv(name, base), name, 'background'), ...ISOLATION_ENV }; // nobody waits on her engine's turns
 }
 
 /** How to start Claude Code: claudeBin from the config; on Windows through windowsSpawnPlan (a .cmd shim). */

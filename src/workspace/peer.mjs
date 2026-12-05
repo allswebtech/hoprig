@@ -87,6 +87,8 @@ export async function pullFrom(dir, url, peer, run = capture, { dryRun = false, 
     }
   }
   const c = await gitRead(dir, ['rev-list', '--left-right', '--count', `HEAD...${ref}`], { run });
+  // A count git could not make (no commit here yet) is never read as "in step".
+  if (!c.ok) return { did, todo: [{ why: `could not compare ${s.branch} here with ${peer}: ${(c.stderr || '').trim().split('\n').pop() || 'git failed'}`, command: '' }], notes };
   const [ahead, behind] = c.stdout.trim().split(/\s+/).map(Number);
   if (ahead && behind) {
     // As in syncRepo: a merge or a rebase replaces what git ignores here without a word (inTheWay).

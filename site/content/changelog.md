@@ -7,6 +7,81 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.16 (6 December 2026)
+
+This version closes several ways a command could slip past Hoprig's checks, no longer takes a busy gateway for a usage limit, keeps the dashboard running when a connection drops, and reads file names with accented letters correctly.
+
+### Safety and checks
+
+- **A command written in ANSI-C quotes or split over two lines is checked like the plain command.** Bash reads `npm $'publish'` as `npm publish` and joins a line that ends in a backslash with the next one. Hoprig read both differently, so a release, an administrator command or a wipe of the home folder written that way was not held. Now Hoprig reads them as bash does.
+- **An answer passed on from another computer can never run as a page of the main computer.** Before, only files got this protection. Now every answer passed on from a linked computer gets it.
+- **Joining or linking a computer no longer waits for ever.** When the main computer sent too much or stopped in the middle of an answer about its certificate, the join waited with no end. Now it gives up after the wait.
+- **A project folder written with `..` that leads outside the allowed folders is refused for connectors.**
+- **Connectors refuse a project folder that is a link to a place outside the dashboard's folders.**
+- **A phone signed in to your main computer can no longer, through it, turn on a linked computer's public link**, make its sign-in links or pairing codes, see its tokens or change its password.
+- **After you sign in, a crafted address can no longer send you to another site**: you land on the dashboard.
+- **Moving Hoprig to another user's home never writes through a link.** A settings file swapped for a link during the move is left as it is, and nothing outside the new home is changed.
+- **A set-up recipe from an address is read only up to 64 KB and only over https**, also when the server sends it on elsewhere.
+- **A terminal session whose name starts with `hbt_` opens.** Its name was taken for a key and refused. Now only a real key is refused.
+- **The code editor comes with a newer copy of the DOMPurify library**, which security checks no longer report.
+
+### Gateways, providers and helpers
+
+- **Hoprig now sets up TRouteAI 1.1.7.** A chat is no longer refused as busy while an account of the gateway has a free place: each account takes more requests at once while the provider allows it, and fewer after a rate limit. A number you set for a combo stays the most it takes at once. When the gateway is busy after all, it says how long to wait, so Claude Code asks again by itself instead of ending the turn, and a long answer on an API key is no longer cut off after 15 seconds. Behind a reverse proxy, set `TROUTEAI_TRUST_PROXY` (its changelog says how).
+- **A chat on TRouteAI right after an update reaches TRouteAI.** When the router of the earlier version was still running for another session, a new or resumed chat on TRouteAI was sent to that router, which passed it on to Auto mode's first provider with TRouteAI's key. Now the chat goes straight to TRouteAI until the router of this version runs.
+- **A busy gateway no longer shows its provider as at its limit and no longer moves your sessions to another provider.** When the gateway had too many requests at once, Hoprig took its answer for a usage limit.
+- **A chat turn that a busy gateway ended goes on by itself** after the wait the gateway names, up to three times in a row, with one line in the chat.
+- **While Hoprig waits to carry a chat on after a busy gateway, the Operator no longer lists it as stopped**; pressing Stop in that wait ends it and nothing is sent.
+- **At a busy TRouteAI gateway your own chats go ahead of background runs.** Helpers and other providers get no such mark.
+- **At a busy gateway, a chat's helpers no longer take the chat's place in the queue**, and a linked computer that uses the main computer's gateway gets that place for its chats too.
+- **After an update, a router left running by an older Hoprig is replaced when it is idle**, so new chats use the new version. When it cannot be replaced, Hoprig says why once, and `hoprig doctor` shows which router runs and since when.
+- **The Operator's gateway rule restarts a gateway that hangs** (it holds its port but answers nothing), and such a restart no longer says it could not be stopped and then waits two minutes.
+- **Helpers on the chat's own provider keep the models you chose for them**, and a new chat says why helpers you chose cannot be used. A change of a chat's set-up is tried with one small request before it is saved.
+- **A provider's own extra headers go only to that provider.** When Auto mode moved on or helpers ran elsewhere, those headers went with them. A title request now carries them too.
+- **A chat whose Claude Code settings file sets its own address says that its helpers stay where that file sends the chat**, instead of running there with nothing said.
+- **When a main computer provider has the same name as one here, the helper lists add the main computer's name**, and Who did what names the lead's provider only when its helpers ran elsewhere.
+- **When you remove a provider, Tia lets go of it too.** It leaves the providers she may use, and **Tia runs on** goes back to Automatic. A provider removed earlier is cleared from her settings at the next start.
+- **Settings → Tia and the daily limit message say when a hold is for a decision of Tia that a restart of the dashboard cut**, instead of naming it like one still open.
+
+### Chat and dashboard
+
+- **Tia keeps a provider that could not be read for a moment.** A provider whose file could not be read at a start left Tia's lists for good. Now only a provider whose file is gone leaves them.
+- **The dashboard keeps running when a connection is reset while it opens.** A phone that lost its network while its terminal connected could end the dashboard. Now such a reset is ignored.
+- **Leaving the chat closes an open mode or model menu of the chat box**, so a key on the next page no longer changes the mode of the chat you left. A device screen beside the chat disconnects too.
+- **The chat page no longer draws an old answer over a newer one**: the diff pane shows the file you pressed last and lists the files a turn just changed, the session panel keeps a pull request, a stopped task keeps its last output, and a preview you stop or start no longer flips back for a few seconds.
+- **Set-up change lines and their Undo show again after the chat reconnects**, Show earlier messages no longer draws old messages above a conversation that started over, and Who did what shows a helper's part right after its turn.
+- **A reply cut by a dashboard stop shows its text up to the cut after the restart**, before Hoprig carries the chat on.
+- **Asking the chat to set up what is already set up no longer shows as a failure**; it says nothing needed to change.
+- **A planning answer full of unclosed code fences no longer holds up the dashboard** when Plan with AI reads it.
+- **Words between two comment markers on one line are shown**, in a plan you approve and on the website.
+- **A switch whose change is refused goes back to how it was and says why, on every page.** Before, some switches stayed flipped or said nothing.
+- **Operator lists a session that waits at its coding tool's first question under Needs you**, with **Open the session**.
+- **Tia's third level is now called On her own**, so Hands off means only the page that answers a coding tool's questions for you. What the level allows is the same.
+- **Tia's highest level is called On her own everywhere**, also in the Operator's rules and her refusals.
+- **Home no longer asks every computer for its automations every 5 seconds** to show the queued badge: the count comes with the session list.
+- **Pages of another computer opened through your main computer get "nothing changed" answers again**, and a busy terminal no longer stops the session list from answering so. Idle pages move less data.
+- **A preview shared through a public link keeps answering an odd address** such as `//`, which before got no answer.
+- **A plan address with a broken percent sign opens the plan page** instead of stopping half drawn.
+- **A page address with a broken percent sign opens the page** instead of a blank one, and a message to Tia from such a page goes through.
+- **"Stop it" on a busy port no longer stops the dashboard itself** when that port belongs to its own preview proxy or one of its previews.
+- **The terminal pane no longer starts two shells** when you open, close and open it quickly, and Home stops asking about running previews once you leave it.
+
+### Computers, workspace and work runs
+
+- **File names with accented letters are read as they are.** The `@` file picker offered a name that pointed at no file, a document named with an accent failed the check that only documentation changed, and a steering file such as `CLAUDE.md` in a folder with an accented name could reach a reviewer session. Now each name is read as the file is called.
+- **The output of a `!` command keeps accented letters whole.** A letter that arrived in two pieces showed as two marks. Now it shows as itself.
+- **`hoprig update` says when the background service starts another install.** If the service was set up for another Node.js or another install of Hoprig, a restart starts the old version again. Now `hoprig update` and `hoprig update --check` say so and name `hoprig service install`.
+- **`hoprig update` installs with the npm of the Node.js Hoprig runs on**, so the terminal module still loads when another Node.js comes first.
+- **Syncing with another computer says when a branch here cannot be compared**, instead of calling it in step.
+- **Go on in Put together finds every conflict marker left**, also in files with accented names, past the first fifty of a conflict, or with unusual characters in their names, which are shown escaped.
+- **Go live opens a project again when its saved confirmation was edited by hand**, instead of "Could not load".
+- **A project you forget stays out of the workspace map** when the dashboard's own round over your workspace was updating the map at that moment. While the AI brain (the folder with the rules, skills and memory your coding tools share) is in use, Write the map and Forget say it is busy, and the commands workspace map, forget and group add or remove wait for it.
+- **`hoprig workspace find --add` and `--place-it` wait while the dashboard's upkeep holds the AI brain**, so neither loses the other's change to the map.
+- **Two Work runs that start or end at the same moment keep track of each other's worktree**, and Projects in step no longer shows a project as behind right after it was brought up to date.
+- **Ending a Work run (its time limit or a stop) also ends a process the coding tool started while it was being stopped.**
+- **Stopping the demo while it is just starting now always removes its folder.**
+- **`hoprig check` no longer reports a page as missing its main heading when a script holds the text of a comment.** It read a comment start inside a script as the start of a comment and skipped the page up to a later one. Now it reads comments, scripts and styles as a browser does.
+
 ## 0.4.15 (5 December 2026)
 
 This version makes `hoprig check` read a page's scripts as a browser does in one more case, and takes a newer `ws` library that mends a memory fault.

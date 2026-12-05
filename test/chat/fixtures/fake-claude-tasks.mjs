@@ -15,6 +15,8 @@
 //   "compact"        compacting: status, compact_boundary
 //   "title <words>"  the conversation gets a title
 //   "slow <ms>"      answers after <ms> (a turn that runs a while)
+//   "halftext <words>" streams <words> as the start of a text block, then waits 60 s (a slow provider): a stop cuts the
+//                    reply in the middle, before Claude Code has written the block into its file
 //   "waitfor <file>" answers by itself once <file> exists (looked at every 50 ms), at the latest after 60 s: a turn
 //                    that runs exactly until a test lets it end
 //   "clear"          the conversation gets a new id (conversation_reset), as /clear does
@@ -168,6 +170,14 @@ export function tasks({ out, assistant, user, tool, result, sessionId, ownTurn }
     if ((m = /^slow (\d+)/.exec(text))) {
       await new Promise((r) => setTimeout(r, Number(m[1])));
       assistant([{ type: 'text', text: `slow: done after ${m[1]} ms` }]);
+      return result(true) || true;
+    }
+    if ((m = /^halftext (.+)/.exec(text))) {
+      const se = (event) => out({ type: 'stream_event', event, parent_tool_use_id: null, session_id: sessionId, uuid: `se${Math.random()}` });
+      se({ type: 'message_start', message: { id: `msg_half_${Date.now()}`, role: 'assistant', content: [] } });
+      se({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+      for (const t of m[1].match(/[\s\S]{1,5}/g)) se({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } });
+      await new Promise((r) => setTimeout(r, 60_000));
       return result(true) || true;
     }
     if ((m = /^waitfor (.+)/.exec(text))) {

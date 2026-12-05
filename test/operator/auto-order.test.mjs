@@ -61,7 +61,7 @@ test('Auto mode with nothing left in the order the router uses is not picked: th
 test('only Auto mode allowed, its order holding a provider billed by use: paid, and the reason names it', () => {
   fs.rmSync(spendFile(), { force: true });
   const work = pickProvider(cfg('work', ['auto'], 5), paid);
-  assert.equal(work.error, 'Auto mode\'s order holds a provider billed by use (paid-x), and she spends that only at "Hands off"');
+  assert.equal(work.error, 'Auto mode\'s order holds a provider billed by use (paid-x), and she spends that only at "On her own"');
   const none = pickProvider(cfg('handsoff', ['auto']), paid);
   assert.equal(none.error, 'Auto mode\'s order holds a provider billed by use (paid-x), and Tia has no daily limit for paid use (Settings → Tia)');
   for (const r of [work, none]) assert.doesNotMatch(r.error, /every provider Tia may use is billed by use/, 'never that untrue sentence');
@@ -84,10 +84,10 @@ test('Auto mode beside a provider billed by use: both paid, and the reason says 
   fs.rmSync(spendFile(), { force: true });
   assert.deepEqual(pickProvider(cfg('work', ['auto', 'paid-x']), free), { provider: 'auto' }, 'a free Auto mode is not paid');
   const r = pickProvider(cfg('work', ['auto', 'paid-y']), paid);
-  assert.equal(r.error, 'Auto mode\'s order holds a provider billed by use (paid-x); every other provider she may use is too, and she spends that only at "Hands off"');
+  assert.equal(r.error, 'Auto mode\'s order holds a provider billed by use (paid-x); every other provider she may use is too, and she spends that only at "On her own"');
   assert.deepEqual(pickProvider(cfg('handsoff', ['auto', 'paid-y'], 5), paid), { provider: 'auto', paid: true, cap: 5 });
   // Without Auto mode the sentence stays the one it was.
-  assert.equal(pickProvider(cfg('work', ['paid-x']), { profiles }).error, 'every provider Tia may use is billed by use, and she spends that only at "Hands off"');
+  assert.equal(pickProvider(cfg('work', ['paid-x']), { profiles }).error, 'every provider Tia may use is billed by use, and she spends that only at "On her own"');
 });
 
 test('a look judges Auto mode by its order the same way: free order starts with no hold, a paid one only inside the cap', async () => {
@@ -115,7 +115,7 @@ test('a look judges Auto mode by its order the same way: free order starts with 
   assert.deepEqual(entries(), [], 'a free Auto mode holds nothing');
   const w = await run('work', 5, paid);
   assert.deepEqual(w.started, []);
-  assert.equal(w.r.why, 'Auto mode\'s order holds a provider billed by use (paid-x), and she spends that only at "Hands off"');
+  assert.equal(w.r.why, 'Auto mode\'s order holds a provider billed by use (paid-x), and she spends that only at "On her own"');
   const n = await run('handsoff', null, paid);
   assert.deepEqual(n.started, []);
   assert.match(n.r.why, /^Auto mode's order holds a provider billed by use \(paid-x\), and Tia has no daily limit for paid use/);

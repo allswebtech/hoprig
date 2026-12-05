@@ -25,6 +25,14 @@ test('back to a path of this dashboard after signing in; anything else goes to t
   assert.equal(backTarget(`?back=${encodeURIComponent('/\\evil.example')}`, O), './');
 });
 
+test('a back path whose dots fold into //host is no path of this dashboard: the dashboard opens', () => {
+  for (const bad of ['/.//evil.example/x', '/a/..//evil.example', '/%2e//evil.example', '/./%2e//evil.example?y=1']) {
+    assert.equal(backTarget(`?back=${encodeURIComponent(bad)}`, O), './', bad);
+    assert.equal(onwardTarget(`?back=${encodeURIComponent(bad)}`, '#/settings', O), './#/settings', bad);
+  }
+  assert.equal(backTarget(`?back=${encodeURIComponent('/preview/./go/x')}`, O), '/preview/go/x', 'a dot that stays inside the dashboard still brings him back');
+});
+
 test('SETTINGS-20: after signing in, the page that was asked for: its #part comes along', () => {
   assert.equal(onwardTarget('', '#/settings/security', O), './#/settings/security');
   assert.equal(onwardTarget('', '#/chat/ab12', O), './#/chat/ab12');

@@ -101,17 +101,51 @@ export async function candidates(top, { titles = {}, run = capture } = {}) {
   return { base, branches: list };
 }
 
+// File names as the files are called (quotepath off): a quoted name (letters outside ASCII) is no path git can be
+// asked about again, so the search for conflict markers in it would find none.
+const NAMES = ['-c', 'core.quotepath=false'];
+// A name with a '"', a '\' or a control character git quotes all the same ("say \"hi\".txt"): read back as it is called.
+// A name as git writes it starts with '"' only when it is quoted.
+const ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+function unquote(name) {
+  if (name.length < 2 || !name.startsWith('"') || !name.endsWith('"')) return name;
+  const b = Buffer.from(name.slice(1, -1));
+  const out = [];
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] !== 0x5c) {
+      out.push(b[i]);
+      continue;
+    }
+    const octal = /^[0-7]{3}/.exec(b.subarray(i + 1, i + 4).toString('latin1'));
+    if (octal) {
+      out.push(Number.parseInt(octal[0], 8));
+      i += 3;
+      continue;
+    }
+    const c = ESCAPES[String.fromCharCode(b[i + 1])];
+    if (c === undefined) return name;
+    out.push(c);
+    i++;
+  }
+  return Buffer.from(out).toString('utf8');
+}
+const namesOf = (out) => (out || '').split('\n').filter(Boolean).map(unquote);
+// A name as the page, the command line and a session's brief show it: one with a control character (a task branch's
+// "\x1b[2J" would act in a terminal) is escaped and quoted, "bell\x07.txt"; any other as it is called.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const shown = (n) => (CONTROL.test(n) ? `"${n.replace(/["\\]/g, '\\$&').replace(new RegExp(CONTROL.source, 'g'), (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`)}"` : n);
+
 /** What git says is unmerged in the worktree `dir`, and whether a merge is in progress there. */
 async function mergeState(dir, run) {
-  const u = await read(dir, ['diff', '--name-only', '--diff-filter=U'], run);
+  const u = await read(dir, [...NAMES, 'diff', '--name-only', '--diff-filter=U'], run);
   const head = await read(dir, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], run);
-  return { unmerged: (u || '').split('\n').filter(Boolean), merging: !!head };
+  return { unmerged: namesOf(u), merging: !!head };
 }
 
 /** The files `branch` changed since it left `base` (for "which two tasks meet in which files"). */
 async function changedBy(top, base, branch, run) {
-  const out = await read(top, ['diff', '--name-only', '--no-renames', `${base}...refs/heads/${branch}`], run);
-  return new Set((out || '').split('\n').filter(Boolean));
+  const out = await read(top, [...NAMES, 'diff', '--name-only', '--no-renames', `${base}...refs/heads/${branch}`], run);
+  return new Set(namesOf(out));
 }
 
 /** Merge the branches of `r` from r.done.length on, until one meets a conflict. Writes the record after each. */
@@ -144,9 +178,11 @@ async function mergeOn(r, run) {
     for (const d of r.done) {
       const ch = await changedBy(r.top, r.baseCommit, d.branch, run);
       const shared = files.filter((f) => ch.has(f));
-      if (shared.length) meets.push({ branch: d.branch, files: shared });
+      if (shared.length) meets.push({ branch: d.branch, files: shared.map(shown) });
     }
-    r.conflict = { branch: b, commit: tip, files, meets, more: Math.max(0, st.unmerged.length - files.length), session: null };
+    r.conflict = { branch: b, commit: tip, files: files.map(shown), meets, more: Math.max(0, st.unmerged.length - files.length), session: null };
+    // Every name in conflict (the page and the command line show the first 50), for Go on's search for conflict markers.
+    r.unmerged = st.unmerged;
     return writeTogether(r);
   }
   r.finished = true;
@@ -204,10 +240,16 @@ async function goOnNow(r, run) {
     // The merge must be the branch's: its tip is one of HEAD's parents, and no conflict marker is left in its files.
     const parents = (await read(r.dir, ['rev-list', '--parents', '-n', '1', 'HEAD'], run) || '').split(' ').slice(1);
     if (!parents.includes(r.conflict.commit)) throw fail(409, `the last commit is not the merge of ${r.conflict.branch}`, 'still-conflict');
-    const marked = await read(r.dir, ['grep', '-l', '-e', '^<<<<<<< ', '-e', '^>>>>>>> ', 'HEAD', '--', ...r.conflict.files], run);
-    if (marked) throw fail(409, `conflict markers are still in ${marked.split('\n').map((l) => l.replace(/^HEAD:/, '')).join(', ')}`, 'still-conflict');
+    // Every file that was in conflict, also those past the 50 the page lists, 50 names to a search (a short command line).
+    // Literal: a task branch names its files, and a file called ":(exclude)*" must not turn the search into nothing.
+    const all = Array.isArray(r.unmerged) ? r.unmerged : r.conflict.files;
+    for (let i = 0; i < all.length; i += 50) {
+      const marked = await read(r.dir, ['--literal-pathspecs', ...NAMES, 'grep', '-l', '-e', '^<<<<<<< ', '-e', '^>>>>>>> ', 'HEAD', '--', ...all.slice(i, i + 50)], run);
+      if (marked) throw fail(409, `conflict markers are still in ${namesOf(marked.replace(/^HEAD:/gm, '')).map(shown).join(', ')}`, 'still-conflict');
+    }
     r.done.push({ branch: r.conflict.branch, commit: r.conflict.commit, resolved: true });
     r.conflict = null;
+    r.unmerged = null;
     writeTogether(r);
   }
   return mergeOn(r, run);

@@ -30,7 +30,7 @@ import { withLock } from '../work/lock.mjs';
 import { briefOf, findItem, rawItems, statusOf, todayIn, viewItem, whoOf } from '../work/model.mjs';
 import { resolvePlace } from '../work/place.mjs';
 import { readProposal } from '../work/proposals.mjs';
-import { cleanText, listRuns, pathsOf, readRun, writerId } from '../work/runs.mjs';
+import { listRuns, readRun, writerId } from '../work/runs.mjs';
 import { readDoc } from '../work/store.mjs';
 import { listMissions, newMissionId, newTask, readMission, say, writeMission } from './file.mjs';
 import { CHECK_MS, GATE_MS, boxReady, boxWhy, commandWords, gate, printedTail } from './gate.mjs';

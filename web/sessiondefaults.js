@@ -5,7 +5,7 @@
 // the product's own values (an old setting file that names them is still read). Short titles have their switch here.
 import { api, btn, confirmSheet, fill, h, link, toast } from './lib.js';
 import { registerSettingsPage } from './registry.js';
-import { panel, saveBar, savedMark } from './shell.js';
+import { NO_CHANGE, keepSwitch, panel, saveBar, savedMark } from './shell.js';
 import { voicePanel } from './voice.js';
 import { codingToolsPanel } from './codingtools.js';
 import { MODE } from './chat/words.js';
@@ -112,26 +112,18 @@ function defaultsPanel(settings, cur, others = false, rec = ownRecommended()) {
     // Drawn as the product's switch row (shell.js toggle, leadswitch.js), words left, switch right.
     h('label.switchrow', h('span.switchrow-text', h('span.switchrow-label', CHAT_SETUP_LABEL), h('span.hint', CHAT_SETUP_HINT)),
       h('input.switch', { type: 'checkbox', role: 'switch', checked: settings.chatSetup !== false, 'data-key': 'chatSetup', 'aria-label': CHAT_SETUP_LABEL, onchange: async (e) => {
-        try {
-          await api('/api/settings', { chatSetup: e.target.checked });
-          settings.chatSetup = e.target.checked;
-          mark.show(e.target.checked ? 'Saved: a chat changes its set-up when you say it' : 'Saved: a chat changes its set-up only from its chips');
-        } catch (err) {
-          e.target.checked = !e.target.checked;
-          toast(err, { kind: 'error' });
-        }
+        const on = e.target.checked;
+        if (await keepSwitch(e.target, on, (v) => api('/api/settings', { chatSetup: v })) === NO_CHANGE) return;
+        settings.chatSetup = on;
+        mark.show(on ? 'Saved: a chat changes its set-up when you say it' : 'Saved: a chat changes its set-up only from its chips');
       } })),
     // Short titles (src/chat/chat.mjs askTitle): on unless turned off; its line says what one ask spends.
     h('label.switchrow', h('span.switchrow-text', h('span.switchrow-label', TITLES_LABEL), h('span.hint', TITLES_HINT)),
       h('input.switch', { type: 'checkbox', role: 'switch', checked: settings.sessionTitles !== false, 'data-key': 'sessionTitles', 'aria-label': TITLES_LABEL, onchange: async (e) => {
-        try {
-          await api('/api/settings', { sessionTitles: e.target.checked });
-          settings.sessionTitles = e.target.checked;
-          mark.show(e.target.checked ? 'Saved: a new session gets a short title after its first reply' : 'Saved: a session is named by its first words');
-        } catch (err) {
-          e.target.checked = !e.target.checked;
-          toast(err, { kind: 'error' });
-        }
+        const on = e.target.checked;
+        if (await keepSwitch(e.target, on, (v) => api('/api/settings', { sessionTitles: v })) === NO_CHANGE) return;
+        settings.sessionTitles = on;
+        mark.show(on ? 'Saved: a new session gets a short title after its first reply' : 'Saved: a session is named by its first words');
       } })),
     h('p.hint.saved-line', mark));
 }

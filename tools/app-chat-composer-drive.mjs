@@ -59,14 +59,6 @@ const J = JSON.stringify;
 const ev = (e) => chrome.evaluate(e);
 const post = (p, body) => ev(`fetch(${J(p)}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${J(J(body))} }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }))`);
 const get = (p) => ev(`fetch(${J(p)}).then((r) => r.json())`);
-async function waitFor(expr, ms = 10000) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if (await ev(expr).catch(() => false)) return true;
-    await sleep(200);
-  }
-  return false;
-}
 let loads = 0;
 async function view(hash, wait = 2500) {
   await chrome.viewport(W, H, { mobile: MOBILE, theme: THEME });

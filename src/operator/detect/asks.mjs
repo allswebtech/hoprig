@@ -6,8 +6,9 @@
 import { act, makeItem } from '../item.mjs';
 import { ms, openHref, providerName, span, subjectOf } from './util.mjs';
 
-// What the owner gives: the session asked, he answers.
-const WHAT = { permission: 'your OK', question: 'your answer to its question', plan: 'your OK on its plan' };
+// What the owner gives: the session asked, he answers. `notice`: its tool's own question before it started (trust this
+// folder), which only its terminal takes.
+const WHAT = { permission: 'your OK', question: 'your answer to its question', plan: 'your OK on its plan', notice: 'your answer to its question in its terminal' };
 
 export function detectAsks(board, { now = Date.now() } = {}) {
   const out = [];

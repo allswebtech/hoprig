@@ -56,6 +56,38 @@ test('gap 5.6: hoprig update --check asks every item afresh, says what is new an
   assert.match(checkLines([{ id: 'claude', title: 'Claude Code', installed: '2.1.1', latest: '2.1.2', updateAvailable: true }]).join('\n'), /\(hoprig tools update claude\)/);
 });
 
+// The check reads the version of the install it runs from. The service's unit may start another Node.js or another
+// install, so "Up to date" here said nothing of the dashboard in the background: the check says so, and how to mend it.
+test('hoprig update --check says when the background service starts another Node or install than this command', { skip: process.platform !== 'linux' && 'the service played here is the systemd unit' }, async () => {
+  const { serviceFiles } = await import('../../src/server/service/index.mjs');
+  const before = process.env.XDG_CONFIG_HOME;
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'updatecheck-xdg-'));
+  process.env.XDG_CONFIG_HOME = own;
+  const check = async () => {
+    let out = '';
+    const items = [stand('hoprig', { installed: '0.4.11', latest: '0.4.11', method: 'npm', updateAvailable: false, canUpdate: true })];
+    assert.equal(await updateCheck([], { items, write: (s) => { out += s; } }), 0);
+    return out;
+  };
+  try {
+    assert.doesNotMatch(await check(), /service install/, 'no service');
+    for (const f of serviceFiles('linux')) {
+      fs.mkdirSync(path.dirname(f.file), { recursive: true });
+      fs.writeFileSync(f.file, f.text);
+    }
+    assert.doesNotMatch(await check(), /service install/, 'the service starts this install');
+    const [unit] = serviceFiles('linux');
+    fs.writeFileSync(unit.file, unit.text.replace(/^ExecStart=.*$/m, 'ExecStart="/opt/older-node/bin/node" "/opt/older-node/lib/node_modules/hoprig/bin/hoprig.mjs" serve'));
+    const out = await check();
+    assert.match(out, /^ {2}Hoprig: Up to date, 0\.4\.11$/m);
+    assert.equal(out.trimEnd().split('\n').at(-1), "The background service's files differ from what this version writes: the dashboard there may run another Node.js or another install of hoprig than the one checked here. To run this version there: hoprig service install");
+  } finally {
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = before;
+    fs.rmSync(own, { recursive: true, force: true });
+  }
+});
+
 test('gap 5.6: the command takes --check, its help says so, a stray word is refused', () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updatecheck-')));
   try {

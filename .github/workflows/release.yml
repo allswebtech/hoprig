@@ -48,6 +48,12 @@ jobs:
           persist-credentials: false
           ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0 # main's history: the tag's commit must be on it
+      - name: The tag still names the commit this run started for (a moved tag is never tested, released or published)
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse --verify --quiet "$GITHUB_SHA^{commit}")" ]; then
+            echo "::error::The tag $TAG names another commit than $GITHUB_SHA, the one this run started for. Start the release again from the tag (RELEASING.md)."
+            exit 1
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -77,6 +83,12 @@ jobs:
         with:
           persist-credentials: false
           ref: refs/tags/${{ env.TAG }}
+      - name: The tag still names the commit this run started for (a moved tag is never tested, released or published)
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse --verify --quiet "$GITHUB_SHA^{commit}")" ]; then
+            echo "::error::The tag $TAG names another commit than $GITHUB_SHA, the one this run started for. Start the release again from the tag (RELEASING.md)."
+            exit 1
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -109,6 +121,12 @@ jobs:
         with:
           persist-credentials: false
           ref: refs/tags/${{ env.TAG }}
+      - name: The tag still names the commit this run started for (a moved tag is never tested, released or published)
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse --verify --quiet "$GITHUB_SHA^{commit}")" ]; then
+            echo "::error::The tag $TAG names another commit than $GITHUB_SHA, the one this run started for. Start the release again from the tag (RELEASING.md)."
+            exit 1
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24

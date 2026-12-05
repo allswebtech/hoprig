@@ -51,7 +51,7 @@ import { sendJson } from '../server/compress.mjs';
 import { createHub, HubError } from './hub.mjs';
 import { JoinKeeper, joinByAddress, joinHub, leaveHub, loadJoined, publicJoined } from './join.mjs';
 import { LinkHub, createLinkCode, linkCodeStatus } from './link.mjs';
-import { loadConfig, saveConfig } from '../config.mjs';
+import { saveConfig } from '../config.mjs';
 import { hubCertificate, joinCommand } from './hubcert.mjs';
 import { reachable } from '../addons/reach.mjs';
 import { joinLine, parseJoinLine } from './joinline.mjs';

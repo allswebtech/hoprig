@@ -75,6 +75,21 @@ test('Home: one quiet line while at least one preview runs, which opens All prev
   all = ALL;
 });
 
+test('Home left before its line looked again (a chat opened within 15 s): the line does not ask every 15 s for the life of the tab', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const el = homeLine();
+  document.body.append(el);
+  await settle();
+  el.remove(); // the next page took Home's place
+  const asked = () => calls.filter(([m, u]) => m === 'GET' && u === '/api/previews').length;
+  const before = asked();
+  for (let i = 0; i < 40; i++) { // ten minutes
+    t.mock.timers.tick(15_000);
+    await settle();
+  }
+  assert.ok(asked() - before <= 10, `asked ${asked() - before} times in the ten minutes after Home was left`);
+});
+
 test('Archive asks in the one archive function (the session menu and a row of the list), Delete stops; Home shows the line', () => {
   const side = fs.readFileSync(new URL('../../web/chat/sidebar.js', import.meta.url), 'utf8');
   assert.match(side, /const previews = await closePreviews\(chatId\);\n\s*if \(!previews\) return false;/);

@@ -3,7 +3,7 @@
 // and what can be undone), and "Done by Tia" apart from "Done by you", with Undo where the act has one. Every change
 // here is the owner's: POST /api/operator/settings, /off and /undo answer only his own page.
 import { add, ago, api, confirmSheet, fill, h, machine, toast } from './lib.js';
-import { fold, toggle } from './shell.js';
+import { NO_CHANGE, fold, toggle } from './shell.js';
 import { decidePart } from './operator-decide.js';
 import { lookPart } from './operator-look.js';
 import { correctionsPart, decisionCount, tookBack } from './operator-corrections.js';
@@ -20,22 +20,17 @@ const RULES_HEAD = 'Automation: her rules (code, no AI)';
 const when = (iso) => (iso ? ago(Date.parse(iso)) : '');
 
 /**
- * A switch of the owner's: `change(value)` returns false (or throws) when nothing changed on the server (a Cancel, a
- * refusal), and then the switch is put back as it was. `key` names it, so the focus can come back to it after a redraw.
+ * A switch of the owner's: `change(value)` returns false when nothing changed on the server (a Cancel, a refusal it
+ * said itself), and then the switch goes back as it was (shell.js keepSwitch; a throw goes back and is said there).
+ * `key` names it, so the focus can come back to it after a redraw.
  */
 function sw(label, on, change, hint, key) {
-  let input = null;
   const row = toggle(label, on, async (v) => {
-    let r;
-    try {
-      r = await change(v);
-    } catch {
-      r = false;
-    }
-    if (r === false) input.checked = !v;
+    const r = await change(v);
+    if (r === false) throw NO_CHANGE;
     return r;
   }, hint);
-  input = row.querySelector('input');
+  const input = row.querySelector('input');
   input.dataset.focus = key;
   // Its name is the sentence alone; the rest is its description (read after the name, not as part of it).
   input.setAttribute('aria-label', label);

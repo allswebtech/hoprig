@@ -22,7 +22,6 @@ export const CHECK_MINUTES = { dflt: 10, max: 240 };
 export const LIVE_MINUTES = { dflt: 5, max: 60 };
 export const WAIT_SECONDS = { dflt: 120, min: 5, max: 1800 };
 export const TURN_SECONDS = { dflt: 300, min: 0, max: 3600 };
-export const PLACEHOLDERS = ['{commit}', '{branch}', '{tree}', '{before}'];
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function words(v, where, errors) {

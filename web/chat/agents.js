@@ -98,10 +98,12 @@ export function openTaskOutput(o) {
   let gone = false;
   let last = null; // nothing shown yet: an empty first answer says so ("Nothing written yet.", CHATREST-2)
   let shownStatus = null;
+  let reads = 0; // the last read: an older answer that comes back after it is not drawn over it
   async function load() {
+    const n = ++reads;
     try {
       const r = await o.read();
-      if (gone) return;
+      if (gone || n !== reads) return;
       const text = r && r.text ? r.text : '';
       if (text !== last) {
         last = text;
@@ -111,7 +113,8 @@ export function openTaskOutput(o) {
       }
       cut.classList.toggle('hidden', !(r && r.cut));
     } catch (e) {
-      if (!gone) fill(pre, `The output could not be read: ${errorWords(e) || 'try again'}`);
+      if (gone || n !== reads) return;
+      fill(pre, `The output could not be read: ${errorWords(e) || 'try again'}`);
     }
     paintTop();
   }

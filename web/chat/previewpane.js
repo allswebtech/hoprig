@@ -169,7 +169,9 @@ export function createPreviewPane(o) {
         bad ? h('button.btn.primary', { type: 'button', onclick: () => o.put(failedMessage(s)) }, 'Ask the chat to fix it') : null,
         h(`button.btn.${bad ? 'secondary' : 'primary'}`, { type: 'button', onclick: start }, 'Start again')));
   }
+  let pressed = 0; // the presses: a look that left before one is not drawn over its answer (a later look still is)
   async function run(fn) {
+    pressed += 1;
     try {
       await fn();
     } catch (e) {
@@ -198,9 +200,10 @@ export function createPreviewPane(o) {
     if (open && now && paneShows(now) === 'frame') load(now.open);
   }
   async function poll() {
+    const at = pressed;
     try {
       const s = await api(`/api/preview?${q}`);
-      if (!open) return;
+      if (!open || at !== pressed) return;
       heard(s);
       paint(s);
     } catch {
@@ -260,6 +263,7 @@ export function createPreviewPane(o) {
     stop() {
       clearInterval(timer);
       watchSize?.disconnect();
+      unscreen(); // a device's viewer holds the one socket of that device: it ends with the page, not behind it
     },
   };
 }

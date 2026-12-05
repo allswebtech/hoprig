@@ -97,6 +97,25 @@ test('a quoted or split program name is still read', () => {
   assert.equal(wallKind('g"h" pr create'), 'pr');
 });
 
+test('a backslash before a line break joins the two lines into one command, as bash reads it', () => {
+  assert.equal(wallKind('npm \\\npublish'), 'release');
+  assert.equal(wallKind('gh \\\n  pr create'), 'pr');
+  assert.deepEqual(readCommands('npm \\\npublish')[0].map((t) => t.word), ['npm', 'publish']);
+  assert.equal(readCommands('npm \\\npublish').length, 1);
+  assert.equal(wallKind('su\\\ndo true'), 'admin', 'inside a word the two halves are one word');
+  assert.equal(wallKind('sh -c "npm \\\npublish"'), 'release', 'in double quotes too');
+  // A plain line break still ends a command, and inside single quotes a backslash is itself.
+  assert.equal(readCommands('ls\nnpm test').length, 2);
+  assert.equal(wallKind("echo 'a\\\nb'"), null);
+});
+
+test('a word in ANSI-C quotes is read for its kind as bash reads it', () => {
+  assert.equal(wallKind("npm $'publish'"), 'release');
+  assert.equal(wallKind("npm $'\\x70ublish'"), 'release');
+  assert.equal(wallKind("gh $'\\x70r' create"), 'pr');
+  assert.equal(wallKind("$'\\x73udo' true"), 'admin');
+});
+
 test('wallHeld: only Bash, carries a reason, lets an empty or non-shell call through', () => {
   assert.equal(wallHeld({ tool: 'Bash', input: { command: 'sudo true' } }).kind, 'admin');
   assert.ok(/administrator/i.test(wallHeld({ tool: 'Bash', input: { command: 'sudo true' } }).reason));

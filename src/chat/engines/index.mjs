@@ -27,5 +27,3 @@ const ENGINES = new Map([[claude.id, claude], [opencode.id, opencode]]);
 export const engineIds = () => [...ENGINES.keys()];
 /** The engine `id`, or Claude Code (a chat kept from before engines had names). */
 export const engineOf = (id) => ENGINES.get(id) || claude;
-/** The engine `id`, or null (a chat must not start on an unknown one). */
-export const findEngine = (id) => ENGINES.get(id) || null;

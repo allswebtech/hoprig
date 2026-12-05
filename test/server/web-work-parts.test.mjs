@@ -10,7 +10,7 @@ globalThis.location ||= { hash: '', search: '', pathname: '/' };
 const { byClass, texts } = await import('../chat/fakedom.mjs');
 const { partRows } = await import('../../web/chat/parts.js');
 const { runCard, whoDidWhat } = await import('../../web/workdo.js');
-const { planPartsCard, taskModelsText } = await import('../../web/workplans.js');
+const { paintPlans, planPartsCard, taskModelsText } = await import('../../web/workplans.js');
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 
 const use = (i, o, c) => ({ in: i, out: o, cached: c });
@@ -97,6 +97,23 @@ test('a plan\'s card draws the chat page\'s tier rows of its runs, and per task 
   // A plan without any helper run: nothing is drawn.
   assert.equal(planPartsCard(undefined), null);
   assert.equal(planPartsCard({ lead: null, parts: [], tiers: [], tasks: [] }), null);
+});
+
+test('a plan address with a broken percent sign opens the plan page and asks for that id as typed', () => {
+  const asked = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = async (u) => {
+    asked.push(String(u));
+    throw new TypeError('no server in this test');
+  };
+  try {
+    const content = document.createElement('div');
+    const view = paintPlans(content, { sub: 'plans/%E0%A4%A', data: {}, ctx: {}, reload() {} });
+    view.stop(); // the answer that comes later draws nothing
+    assert.deepEqual(asked, ['/api/work/plans/%25E0%25A4%25A']);
+  } finally {
+    globalThis.fetch = was;
+  }
 });
 
 test('the card\'s rule sits beside the run\'s rules, and the page loads the chat page\'s rows rule', () => {

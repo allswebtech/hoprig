@@ -109,10 +109,6 @@ export function revokeKey(key) {
   }
 }
 
-export function revokeAll() {
-  fs.rmSync(dir(), { recursive: true, force: true });
-}
-
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'x-real-ip', 'cf-connecting-ip'];
 /** A request that came in on a loopback socket, with no sign of a proxy (a proxy on this computer would make it look local). */

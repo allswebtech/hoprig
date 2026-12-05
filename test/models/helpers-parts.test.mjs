@@ -80,3 +80,31 @@ test('M5: the card names the provider after the model, the lead\'s too; one kind
   ]);
   assert.deepEqual(partRows({ lead: { model: 'm', tokens: 1 }, parts: [], tiers: [] }), [['Lead', '1 tokens · m']], 'no provider named: as before');
 });
+
+test('Who did what: each helper with the provider it ran on; the lead\'s row names its own only when the helpers run on another', async () => {
+  const { liveRoutes } = await import('../../src/chat/live.mjs');
+  const { projectDir } = await import('../../src/sessions.mjs');
+  const conv = '11111111-2222-4333-8444-777777777777';
+  const cwd = path.join(box.root, 'who');
+  const sub = path.join(projectDir(cwd), conv, 'subagents');
+  fs.mkdirSync(sub, { recursive: true });
+  fs.writeFileSync(path.join(projectDir(cwd), `${conv}.jsonl`), line(undefined, 'w1', 'claude-opus-5-5'));
+  fs.writeFileSync(path.join(sub, 'agent-c1.jsonl'), line('hoprig-coder', 'w2', 'claude-opus-5-5'));
+  fs.writeFileSync(path.join(sub, 'agent-r1.jsonl'), line('hoprig-runner', 'w3', 'claude-sonnet-5-5'));
+  const chat = { engine: { id: 'claude' }, conversationId: conv, cwd, profile: 'max', helpers: null };
+  const { routes } = liveRoutes({ readJson: async () => ({}), HttpError: Error, onTick: () => () => {} }, { chatOr404: () => chat, bad: (m) => new Error(m), save() {}, remember() {}, choices: () => ({}), folderOf: () => box.root });
+  const url = `/api/chats/${conv}/parts`;
+  const r = routes.find(([m, re]) => m === 'GET' && re.test(url));
+  const who = async () => {
+    const o = await r[2]({}, r[1].exec(url));
+    return { lead: o.lead && o.lead.on, ...Object.fromEntries(o.parts.map((p) => [p.agent, p.on])) };
+  };
+  // Helpers on another provider: the router noted kimi for the coder and, after kimi's limit, the paid key for the runner.
+  saveRouterSessions({ [conv]: { profile: 'max', at: Date.now(), parts: { c1: 'kimi', r1: 'paid' } } });
+  chat.helpers = { provider: 'kimi' };
+  assert.deepEqual(await who(), { lead: 'Max', 'hoprig-coder': 'Kimi', 'hoprig-runner': 'Paid key' });
+  // Helpers on the chat's own provider (models chosen for them there): no route, no note, so no row names a provider.
+  saveRouterSessions({ [conv]: { profile: 'max', at: Date.now() } });
+  chat.helpers = { provider: 'max', models: { runner: 'claude-sonnet-5-5' } };
+  assert.deepEqual(await who(), { lead: undefined, 'hoprig-coder': undefined, 'hoprig-runner': undefined });
+});

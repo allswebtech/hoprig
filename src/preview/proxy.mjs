@@ -486,7 +486,15 @@ export class PreviewProxy {
 //                                                       not its own port (it reads its own address from a setting)
 //   await p.close()
 export const PROBE_HEADER = 'x-hoprig-probe';
-const LOOPBACK_TO = /^(?:https?:)?\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::(\d+))?(?:[/?#]|$)/i;
+/** The path of a request's address; one that is no parseable address (//) as it was sent, without its query. */
+const pathOf = (url) => {
+  try {
+    return new URL(url, 'http://x').pathname;
+  } catch {
+    return String(url || '').split('?')[0];
+  }
+};
+const LOOPBACK_TO =/^(?:https?:)?\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::(\d+))?(?:[/?#]|$)/i;
 
 export function openPublic({ id, port = 0, status = () => ({ state: 'ready' }), portOf, origin = null, now = Date.now }) {
   const sockets = new Set();
@@ -514,7 +522,7 @@ export function openPublic({ id, port = 0, status = () => ({ state: 'ready' }), 
       const to = typeof pres.headers.location === 'string' ? LOOPBACK_TO.exec(pres.headers.location) : null;
       if (to && Number(to[2] || 80) !== entry.port) box.hint = { to: pres.headers.location };
       const headers = responseHeaders(pres.headers, entry, { ancestors: [] });
-      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(new URL(req.url, 'http://x').pathname)) {
+      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(pathOf(req.url))) {
         const parts = [];
         let size = 0;
         pres.on('data', (c) => {

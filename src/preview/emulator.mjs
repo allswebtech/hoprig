@@ -56,7 +56,6 @@ import { withoutSecrets } from '../secretenv.mjs';
 import { endPgid } from './runner.mjs';
 import { markDir, store } from './store.mjs';
 
-export const AVD_PREFIX = 'hoprig-';
 export const OWN_AVD = 'hoprig-phone'; // the phone Hoprig makes on Set up (emusetup.mjs)
 export const BOOT_SECONDS = 240; // a cold first boot on a small computer; a snapshot start takes seconds
 export const IDLE_MINUTES = 30;
@@ -684,12 +683,3 @@ export function makeEmulator(o = {}) {
 // The one emulator of this computer, for the routes and for the screen viewer.
 let one = null;
 export const emulator = () => (one ||= makeEmulator());
-/** A test or the server hands in its own. */
-export const setEmulator = (e) => { one = e; };
-export const status = (id) => emulator().status(id);
-export const start = (id, o) => emulator().start(id, o);
-export const stop = (id) => emulator().stop(id);
-export const install = (id, apk) => emulator().install(id, apk);
-export const screen = (id) => emulator().screen(id);
-export const input = (id, event) => emulator().input(id, event);
-export const shot = (id) => emulator().shot(id);

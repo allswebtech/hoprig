@@ -23,9 +23,6 @@ export const toolOf = (c) => (c && typeof c.tool === 'string' ? c.tool : c && (c
 /** A Claude Code session in a terminal: what Auto mode, limits, retries and restoring after a restart act on. */
 export const isClaudeCard = (c) => isCodingCard(c) && toolOf(c) === 'claude';
 
-/** @deprecated the older name of isCodingCard */
-export const isClaude = isCodingCard;
-
 /** At a usage limit, by the screen or by Claude Code's own report. */
 export const atLimit = (c) => Boolean(c.limit || c.runLimit);
 
@@ -54,5 +51,3 @@ export function plainShell(c) {
   const base = String(c.command || '').split(/[\\/]/).pop().replace(/^-/, '').replace(/\.exe$/i, '').toLowerCase();
   return SHELLS.has(base);
 }
-
-export const byName = (cards) => new Map(cards.map((c) => [c.name, c]));

@@ -14,6 +14,7 @@ import path from 'node:path';
 import { projectSlug } from '../sessions.mjs';
 import { realOr } from '../server/folders.mjs';
 import { runAsUser } from './asuser.mjs';
+import { plainDirs } from './movesafe.mjs';
 
 /** How often the copy says how far it is, at most (ms). */
 export const PROGRESS_MS = 2000;
@@ -179,52 +180,67 @@ export function carryText(text, oldHome, newHome, count = { n: 0 }) {
   });
 }
 
+const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+
+/**
+ * `file` in the user's home read and written again in place through one descriptor that never follows a link: the
+ * copied files and their folders are the user's already, and a process of the user's can swap one for a link to a
+ * file of the computer's (movesafe.mjs). `change(text)` → the new text, or null to leave it. A file that is not plain
+ * (a link, a second name), larger than `max`, or under a folder that is not plain is left as it is. → written or not.
+ */
+function rewriteInPlace(home, file, max, change) {
+  let fd;
+  try {
+    plainDirs(home, path.dirname(file));
+    fd = fs.openSync(file, fs.constants.O_RDWR | NOFOLLOW);
+  } catch {
+    return false;
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1 || st.size > max) return false;
+    const out = change(fs.readFileSync(fd, 'utf8'));
+    if (out === null) return false;
+    fs.ftruncateSync(fd, 0);
+    fs.writeSync(fd, out, 0);
+    return true;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** Rewrite the noted files in place (their mode and owner stay): → { files, values }. */
 function rewrite(ctx) {
   let files = 0;
   let values = 0;
   for (const { file, json } of ctx.settings) {
-    let st;
-    try {
-      st = fs.statSync(file);
-    } catch {
-      continue;
-    }
-    if (st.size > (json ? JSON_MAX : SETTINGS_MAX)) continue;
-    const text = fs.readFileSync(file, 'utf8');
     const count = { n: 0 };
-    let out;
-    if (json) {
-      let j;
-      try {
-        j = JSON.parse(text);
-      } catch {
-        continue; // not JSON after all: left as it is
-      }
-      const k = carryJson(j, ctx.oldHome, ctx.newHome, count);
-      out = `${JSON.stringify(k, null, 2)}\n`;
-    } else out = carryText(text, ctx.oldHome, ctx.newHome, count);
-    if (!count.n) continue;
-    fs.writeFileSync(file, out);
+    const written = rewriteInPlace(ctx.newHome, file, json ? JSON_MAX : SETTINGS_MAX, (text) => {
+      let out;
+      if (json) {
+        let j;
+        try {
+          j = JSON.parse(text);
+        } catch {
+          return null; // not JSON after all: left as it is
+        }
+        out = `${JSON.stringify(carryJson(j, ctx.oldHome, ctx.newHome, count), null, 2)}\n`;
+      } else out = carryText(text, ctx.oldHome, ctx.newHome, count);
+      return count.n ? out : null;
+    });
+    if (!written) continue;
     files += 1;
     values += count.n;
   }
   let git = 0;
   for (const file of ctx.gitFiles) {
-    let text;
-    try {
-      if (!fs.lstatSync(file).isFile()) continue;
-      text = fs.readFileSync(file, 'utf8');
-    } catch {
-      continue;
-    }
     // git writes a work tree's records with real paths: the old home reached through a link is carried by both names.
     const count = { n: 0 };
-    const out = carryText(text, [ctx.oldHome, realOr(ctx.oldHome)], ctx.newHome, count);
-    if (count.n) {
-      fs.writeFileSync(file, out);
-      git += 1;
-    }
+    const written = rewriteInPlace(ctx.newHome, file, Infinity, (text) => {
+      const out = carryText(text, [ctx.oldHome, realOr(ctx.oldHome)], ctx.newHome, count);
+      return count.n ? out : null;
+    });
+    if (written) git += 1;
   }
   return { files, values, git };
 }

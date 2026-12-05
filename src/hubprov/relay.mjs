@@ -7,6 +7,7 @@
 // feature.mjs) or a relay secret the hub gave that computer. Every refusal is the HUB's: the switch, the owner's keep
 // mark, the "not his own" mark, the paths of the provider's kind, the limit per computer. The key is added here and goes
 // no further than the provider's endpoint; the answer comes back without it.
+import { priorityOf, queuedGateway } from '../addons/gatewaypriority.mjs';
 import { markLimited } from '../autoswitch.mjs';
 import { apiError, forward, unreachable } from '../gateway/forward.mjs';
 import { unsafePath, upstreamAuth } from '../gateway/index.mjs';
@@ -123,7 +124,9 @@ export function createRelay({ now = Date.now, perMinute = 300, machineOf = getMa
       }
       return writeHead(status, ...a);
     };
-    await forwardImpl(req, res, { target: up.target, auth: up.auth, idleMs, failed: unreachable(`The provider ${p.label || name} on ${hub}`) });
+    // The gateway's priority header of a linked computer's session goes on to that gateway only (its key wins over it).
+    const auth = queuedGateway(p) ? { ...priorityOf(req.headers), ...up.auth } : up.auth;
+    await forwardImpl(req, res, { target: up.target, auth, idleMs, failed: unreachable(`The provider ${p.label || name} on ${hub}`) });
     return true;
   }
 

@@ -21,6 +21,7 @@ import { askShortTitle, titleAskOf } from './shorttitle.mjs';
 import { checkWaiting, earlier, knowSize, load, markRecord, refresh, restoredMark } from './reading.mjs';
 import { ensure, start, stop, stopAndWait } from './run.mjs';
 import { LiveBlocks } from './streaming.mjs';
+import { cutWithText, keptTexts } from './restart.mjs';
 import { OWED_MS, TaskTable, countWords } from './tasks.mjs';
 import { Timeline } from './timeline.mjs';
 
@@ -51,6 +52,7 @@ export class Chat extends Timeline {
     this.conversationId = o.conversationId || o.id; // the coding tool's conversation (a clear or a rewind gives a new one)
     // The dashboard stopped while a turn ran (feature.mjs close): { at, work: [what ran] }; it goes on by itself at the next start.
     this.cut = o.cut && typeof o.cut === 'object' && Number.isFinite(o.cut.at) ? o.cut : null;
+    this.cutTexts = keptTexts(this.cut); // the text that cut kept: put back after the read (restart.mjs markRestartCut)
     // What it was doing at the last change (restart.mjs workingNow, written only when that changes): a dashboard that
     // stopped without its own stop (a crash, a kill) still knows which chats were working. handStop: the person pressed
     // Stop and has not written since. restartCarried: when Hoprig last carried it on after a restart.
@@ -652,7 +654,7 @@ export class Chat extends Timeline {
       cwd: this.cwd, profile: this.profile, model: this.model, effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
       ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}), ...(this.helpers ? { helpers: this.helpers } : {}), ...(this.helpersChosen ? { helpersChosen: true } : {}),
       title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...(this.titledFor ? { titledFor: this.titledFor } : {}), ...(this.notes.length ? { notes: [...this.notes] } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
-      ...(this.cut ? { cut: this.cut } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.signinOwed ? { signinOwed: this.signinOwed } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
+      ...(this.cut ? { cut: cutWithText(this) } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.signinOwed ? { signinOwed: this.signinOwed } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
       ...(this.hers ? { hers: true } : {}), ...(this.paidBudget ? { paidBudget: true } : {}), ...(this.handsOff ? { handsOff: this.handsOff } : {}), ...(this.handsOffStop ? { handsOffStop: this.handsOffStop } : {}),
       ...(this.handsOffRow ? { handsOffRow: this.handsOffRow } : {}), ...(this.handsOffTimes.length ? { handsOffTimes: this.handsOffTimes } : {}),
     };

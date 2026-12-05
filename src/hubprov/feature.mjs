@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import crypto from 'node:crypto';
+import { priorityOf } from '../addons/gatewaypriority.mjs';
 import { apiError, forward } from '../gateway/forward.mjs';
 import { unsafePath } from '../gateway/index.mjs';
 import { loadJoined } from '../machines/join.mjs';
@@ -53,6 +54,7 @@ const cleanRow = (r) => {
     ...(typeof r.map === 'string' && /^[A-Za-z0-9*][A-Za-z0-9._:/@+\-[\]*=,]{0,500}$/.test(r.map) ? { map: r.map } : {}),
     place: Number.isInteger(r.place) && r.place >= 0 && r.place < 100 ? r.place : null,
     limited: r.limited && Number.isFinite(r.limited.until) ? { until: r.limited.until, reason: text(r.limited.reason, 40) } : null,
+    ...(r.queued === true && kind === 'api' ? { queued: true } : {}), // the hub's gateway with a queue order (gatewaypriority.mjs)
   };
 };
 /** What B accepts from the hub as a list: only these fields, nothing else, whatever else was sent. */
@@ -313,7 +315,7 @@ export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, no
   function writeRows() {
     const p = port();
     if (!p) return;
-    const data = { port: p, rows: shown().map((r) => ({ name: r.name, hubRow: r.hubRow, label: r.label, kind: r.kind, paid: r.paid, signin: r.signin, place: r.place, ...(r.map ? { map: r.map } : {}), limited: r.limited, hubLabel: r.hubLabel, offline: isOffline(r.hubId) || !linkUp(r.hubId) })) };
+    const data = { port: p, rows: shown().map((r) => ({ name: r.name, hubRow: r.hubRow, label: r.label, kind: r.kind, paid: r.paid, signin: r.signin, place: r.place, ...(r.map ? { map: r.map } : {}), ...(r.queued ? { queued: true } : {}), limited: r.limited, hubLabel: r.hubLabel, offline: isOffline(r.hubId) || !linkUp(r.hubId) })) };
     const sig = JSON.stringify(data);
     if (sig === written) return;
     written = sig;
@@ -342,7 +344,8 @@ export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, no
     if (!c || c.state !== 'up' || isOffline(r.hubId)) return deny(502, 'api_error', `Your hub ${who} is offline: this computer has no provider of its own.`);
     await forward(req, res, {
       target: { protocol: 'http:', hostname: 'hub', port: 80, path: `/hubp/${rowName}${rest}${search}` },
-      auth: h.via === 'ssh-relay' ? { authorization: `Bearer ${h.relay.secret}` } : {},
+      // The gateway's priority header goes on for that row only (forward passes no header of its own beyond the API's).
+      auth: { ...(r.queued ? priorityOf(req.headers) : {}), ...(h.via === 'ssh-relay' ? { authorization: `Bearer ${h.relay.secret}` } : {}) },
       createConnection: () => c.hubStream() || (() => { throw Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }); })(),
       failed: () => {
         offline.set(r.hubId, now() + OFFLINE_MS);

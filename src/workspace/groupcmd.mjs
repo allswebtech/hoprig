@@ -213,8 +213,8 @@ export const GROUP_USAGE = `  hoprig workspace group add <dir> [--repo <address>
 
 const describe = (g) => `${g.dir}${g.url ? dim(`  ${g.url}`) : dim('  a folder of projects')}${g.holds ? `  holds ${g.holds.map((h) => `${h.dir}${h.parent ? ' (members come with the group)' : ''}`).join(', ')}` : ''}`;
 
-/** `hoprig workspace group …`. → exit code */
-export async function groupMain(args, { ui, write, usage }) {
+/** `hoprig workspace group …`. → exit code. `locked(fn)`: fn holding the AI brain's lock (cli-git.mjs brainLocked). */
+export async function groupMain(args, { ui, write, usage, locked = (fn) => fn() }) {
   const [sub, ...rest] = args;
   const json = (v) => (write(JSON.stringify(v, null, 2) + '\n'), 0);
   const failed = (e) => {
@@ -256,7 +256,7 @@ export async function groupMain(args, { ui, write, usage }) {
     const writeIgnore = Boolean(plan.ignore) && !plan.ignore.refused && (o.yes || ui.yes || (!o.json && ui.interactive && (await ui.confirm('Add these lines to its ignore file?', true))));
     let r;
     try {
-      r = await groupAdd(o._[0], { repo: o.repo, holds: o.holds, writeIgnore });
+      r = await locked(() => groupAdd(o._[0], { repo: o.repo, holds: o.holds, writeIgnore }));
     } catch (e) {
       return failed(e);
     }
@@ -299,7 +299,7 @@ export async function groupMain(args, { ui, write, usage }) {
     if (o.errors.length || o._.length !== 1) return usage();
     let r;
     try {
-      r = groupRemove(o._[0], { dryRun: o['dry-run'] });
+      r = o['dry-run'] ? groupRemove(o._[0], { dryRun: true }) : await locked(() => groupRemove(o._[0], {}));
     } catch (e) {
       return failed(e);
     }

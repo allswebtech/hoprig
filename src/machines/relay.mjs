@@ -8,7 +8,9 @@ import http from 'node:http';
 import https from 'node:https';
 
 // Request headers the API reads. Everything else (Cookie, Origin, Authorization, X-Forwarded-*, ...) is dropped.
-const PASS_REQ = ['content-type', 'content-length', 'x-file-name', 'accept'];
+// If-None-Match: a page's "has it changed?" (web/lib.js askChanged) reaches the other computer, whose 304 and ETag
+// come back (PASS_RES), so an unchanged answer carries no body on either leg.
+const PASS_REQ = ['content-type', 'content-length', 'x-file-name', 'accept', 'if-none-match'];
 // Set by the hub (never passed on from a browser): the request is the hub's own, from Tia's door, not a page's. The
 // other computer trusts it only with the hub's token (src/chat/feature.mjs: only her requests mark a chat hers).
 export const SELF_HEADER = 'x-hoprig-self';
@@ -175,10 +177,12 @@ export function relayHttp(req, res, ep, { machine, path, token, idleMs = 30_000,
         return;
       }
       finished = true;
-      // A file from another computer's Files is never a page of this site either: the same sandbox the computer
-      // itself puts on it (src/editor/manage.mjs sendFile), set here, since the hub does not pass on its policy.
-      const sandbox = /^\/api\/files\/raw(\?|$)/.test(path) ? { 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff' } : {};
-      res.writeHead(up.statusCode, { ...pick(up.headers, PASS_RES), ...sandbox });
+      // Nothing another computer answers is a page or a script of this site: the hub's own policy lets a script of its
+      // site run, and this answer is on its site. So every answer gets the sandbox that computer's Files puts on a file
+      // (src/editor/manage.mjs sendFile), set here, since the hub does not pass on its policy. A fetch reads it as before.
+      // So a page or an iframe view relayed from another computer gets no scripts and no styles: such a view must be
+      // served by the hub itself (as every one is now), or this header must make room for it.
+      res.writeHead(up.statusCode, { ...pick(up.headers, PASS_RES), 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff' });
       up.pipe(res);
       up.on('end', resolve);
       up.on('error', () => res.destroy());

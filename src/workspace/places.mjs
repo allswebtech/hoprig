@@ -51,5 +51,3 @@ export function setPlaces({ dir, projects } = {}, { save = saveConfig, load = lo
   else notes.push('Nothing to change: that is where it is already.');
   return { changed: changed.map((c) => ({ ...c, from: tilde(c.from), to: tilde(c.to), fromPath: c.from, toPath: c.to })), moves, notes };
 }
-
-export const placesNow = () => ({ dir: workspaceDir(), projectsDir: projectsIn(), short: tilde(workspaceDir()), projectsShort: tilde(projectsIn()), env: workspaceEnvDir() ? 'HOPRIG_WORKSPACE_DIR' : null });

@@ -48,7 +48,7 @@ import { steer_work } from './steertool.mjs';
 import { plan_acts, watch_work } from './h3seam.mjs';
 import { useTools } from './actinput.mjs';
 
-export { KEYS, SAFE_SLASH, ToolError, statusOf, toolError, typedTextRisk } from './toolkit.mjs';
+export { ToolError, statusOf, typedTextRisk } from './toolkit.mjs';
 export { SETTINGS } from './owner-tools.mjs';
 export { SCREENS } from './screens.mjs';
 
@@ -525,7 +525,7 @@ const noteFor = (t) => (t.card === 'maybe' ? ' [May need his OK: a card is then 
 export const LEVEL_WORDS = {
   ask: 'Ask me (the owner taps OK for everything typed into a session)',
   work: `Do the work (${ASSISTANT_NAME} runs jobs herself; risky things need his OK)`,
-  handsoff: 'Hands off (also the paid API providers he allowed, without asking)',
+  handsoff: 'On her own (also the paid API providers he allowed, without asking)',
 };
 
 const mcpTool = (t, description = t.description) => Object.freeze({

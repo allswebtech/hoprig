@@ -29,9 +29,11 @@ import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import path from 'node:path';
 import { gatewayOfPrerun } from './addons/gateways.mjs';
+import { PRIORITY_HEADER, queuedGateway } from './addons/gatewaypriority.mjs';
 import { exitWatched } from './exitwatch.mjs';
 import { billedOutOfOrder, clearLimited, getAutoSwitch, leftOutOfOrder, limitedProfiles, markLimited, unavailableProfiles, usableOrder } from './autoswitch.mjs';
 import { binFile, stateDir } from './paths.mjs';
+import { alive, portListener } from './procid.mjs';
 import { listProfiles } from './profiles.mjs';
 import { providerName } from './operator/detect/util.mjs';
 import { choose } from './router/choose.mjs';
@@ -42,6 +44,7 @@ import { applyStep, createMendMemory, ERROR_TEXT_MAX, mendsFor, STEPS, tooLongWo
 import { createMoveBook, tightest } from './router/moves.mjs';
 import { billedLogin, clearRefused, fileTag, handoffMessage, noteRefused, tokenTag, noteSpeed, noteWall, profileUsage, wallsNow, routerAddress, routerSessions, routerSpeed, saveProfileUsage, saveRouterSessions, saveRouterSpeed, speedVerdict, usageFromHeaders } from './routerstate.mjs';
 import { isSubscriptionToken } from './secretenv.mjs';
+import { busyText } from './providers/table.mjs';
 import { renewRouterKey } from './hubprov/rows.mjs';
 import { gatewayLast } from './defaultprovider.mjs';
 import { helperModel, helperTargets, helpersRefused, mayCarry, noteMove, notePart, parseVia, routeReader } from './router/via.mjs';
@@ -233,17 +236,25 @@ export function mapModel(model, profile) {
 
 const betaList = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
+// What Claude Code itself sends for the API: kept for every provider, even when the identity's extra headers name it.
+const OWN_PROTOCOL = new Set(['content-type', 'accept', 'accept-encoding', 'user-agent', 'anthropic-version', 'anthropic-beta', 'x-app']);
+/** The header names of extra header lines ("Name: value", one per line), lower case. */
+const headerNames = (lines) => String(lines || '').split(/\r?\n/).map((l) => l.slice(0, Math.max(0, l.indexOf(':'))).trim().toLowerCase()).filter(Boolean);
+
 /**
  * The request to send to `profile` for what Claude Code sent us: { url, headers, body } or null when the router
  * may not use this profile (a subscription that is not the session's identity: only Claude Code itself may send
- * a subscription's token, so the router never attaches one).
+ * a subscription's token, so the router never attaches one). `identityHeaders`: the identity's own extra headers
+ * (ANTHROPIC_CUSTOM_HEADERS of its file), which Claude Code sends with every request: they belong to the identity, so
+ * another provider never gets them (one may hold a key of that provider).
  */
-export function upstreamRequest(profile, { isIdentity, rest, headers, body }) {
+export function upstreamRequest(profile, { isIdentity, rest, headers, body, identityHeaders = '' }) {
   if (profile.kind === 'api' && (isSubscriptionToken(profile.env.ANTHROPIC_API_KEY) || isSubscriptionToken(profile.env.ANTHROPIC_AUTH_TOKEN))) return null; // a subscription token pasted as a key: never sent
   const base = (profile.env.ANTHROPIC_BASE_URL || anthropicBase()).replace(/\/+$/, '');
   const out = {};
   for (const [k, v] of Object.entries(headers)) if (!HOP.has(k)) out[k] = v;
   if (!isIdentity) {
+    for (const n of headerNames(identityHeaders)) if (!OWN_PROTOCOL.has(n) && !n.startsWith('x-stainless-') && !n.startsWith('x-claude-code-')) delete out[n];
     delete out.authorization;
     delete out['x-api-key'];
     let betas = betaList(out['anthropic-beta']);
@@ -491,7 +502,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
   async function handle(req, res) {
     if (!probeOnly && req.url === `${prefix}/__router`) {
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ ok: true, version, pid: process.pid, inflight }));
+      return res.end(JSON.stringify({ ok: true, version, pid: process.pid, since: STARTED_AT, inflight }));
     }
     // A newer Hoprig asks an idle router to make room (ensureRouter, design A, A6b): it stops taking connections and ends
     // once the open ones are done. Asked while a request is in flight, it refuses: the newer one asks again later.
@@ -518,6 +529,12 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const route = via && via.good ? routes.read(via.id) : null;
     if (via && (!route || !/^\/as\/[a-z0-9_-]{1,32}\//.test(via.rest))) return notFound(res, 'not found');
     if (via) rest = via.rest;
+    // "/lead/<profile>/..." is a chat on a named provider with no route (chat/run.mjs): passed on to that provider as the
+    // lead of a pinned route is, never moved. It comes here only so that a helper's request (its agent id) is told apart
+    // from the lead's: the gateway's priority header is the lead's (below).
+    const leadPin = via || probeOnly ? null : /^\/lead\/([a-z0-9_-]{1,32})(\/.*)$/.exec(rest);
+    if (leadPin) rest = `/as/${leadPin[1]}${leadPin[2]}`;
+    const pinnedLead = Boolean((route && route.pinned) || leadPin);
     // "/probe/<profile>/..." is the Providers page's read of one provider's limits (providers/readlimits.mjs): Claude
     // Code's own request, passed on to that one provider and to no other, and leaving nothing but its figures behind.
     // Only the router that the read itself serves (probeOnly, serveProbe below) knows it; the long-lived router never.
@@ -529,11 +546,11 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     // The lead of a pinned route (no agent id): passed on as it came, its body never parsed here (it ran straight to its
     // provider before helpers ran elsewhere; a long chat sends megabytes many times a minute). Only a refusal (400) it
     // needs a mend for, and a mend kept for its provider, read it.
-    const leadOnly = Boolean(route && route.pinned) && typeof req.headers['x-claude-code-agent-id'] !== 'string';
+    const leadOnly = pinnedLead && typeof req.headers['x-claude-code-agent-id'] !== 'string';
     const profiles = listProfiles();
     // A route's process runs as a provider removed meanwhile: its request carries that provider's own sign-in, so it
     // is never given to Auto's pick in its place. Nothing is sent on.
-    if (via && !(as && profiles.some((p) => p.name === as[1]))) {
+    if ((via || leadPin) && !(as && profiles.some((p) => p.name === as[1]))) {
       res.writeHead(503, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'The provider this chat runs as is not on this computer any more.' } }));
     }
@@ -570,9 +587,10 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       return res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message } }));
     }
     const helperTo = helperName ? helperTargets(route, helperName, profiles, (p) => mayCarry(p) && !billedOutOfOrder([p.name]).length) : [];
-    const pinned = Boolean(route && route.pinned) && !helperName; // the lead of a chat on a named provider: never moved here
-    const noMap = Boolean(probeAs) || Boolean(route && (helperName || route.pinned)); // the route's names are the provider's own
+    const pinned = pinnedLead && !helperName; // the lead of a chat on a named provider: never moved here
+    const noMap = Boolean(probeAs) || pinnedLead || Boolean(route && helperName); // the route's names are the provider's own
     const sentAs = (p) => (noMap ? { ...p, models: '' } : p);
+    const ownHeaders = (identity.env && identity.env.ANTHROPIC_CUSTOM_HEADERS) || ''; // the identity's own: never to another provider
     // The note of a helper that did not run on the helpers' provider: why that one was out, and until when.
     const helperMove = (to) => {
       const from = helpersOwn.name;
@@ -702,13 +720,18 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       const anthropicSide = isAnthropicAccount(profile);
       const extras = (json) => ({ profileIsAnthropic: anthropicSide, elsewhere: anthropicSide && json ? mends.elsewhere(sid, Array.isArray(json.messages) ? json.messages.length : 0) : new Set() });
       let inputs = { headers: req.headers, body: helperTarget && helperTarget.model !== helperName ? Buffer.from(JSON.stringify({ ...routeJson, model: helperTarget.model })) : body };
+      // The gateway's priority header (addons/gatewaypriority.mjs priorityEnv) is the lead's: only to such a gateway, never a helper's.
+      if (PRIORITY_HEADER in inputs.headers && (agentId || !queuedGateway(profile))) {
+        const { [PRIORITY_HEADER]: _, ...kept } = inputs.headers;
+        inputs = { ...inputs, headers: kept };
+      }
       let applied = [];
       // A mend this account needed before is applied at once, so what it is sent (and what its cache holds) stays the same.
       for (const step of mendable ? mends.get(profile.name, mkey) : []) {
         const out = stepOn(inputs, step, '', extras);
         if (out) { inputs = out; applied.push(step); }
       }
-      let request = upstreamRequest(sentAs(profile), { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body });
+      let request = upstreamRequest(sentAs(profile), { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body, identityHeaders: ownHeaders });
       if (!request) continue;
       await prerun(profile);
       let foreign = await foreignGateway(profile);
@@ -735,7 +758,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         await collect(answer.res, ERROR_BODY_MAX);
         renewRouterKey(profile.name);
         const fresh = listProfiles().find((p) => p.name === profile.name);
-        const again = fresh && upstreamRequest(sentAs(fresh), { isIdentity: false, rest, headers: inputs.headers, body: inputs.body });
+        const again = fresh && upstreamRequest(sentAs(fresh), { isIdentity: false, rest, headers: inputs.headers, body: inputs.body, identityHeaders: ownHeaders });
         if (again) {
           profile = fresh;
           request = again;
@@ -766,7 +789,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         }
         applied.push(mend.step);
         inputs = mend.inputs;
-        request = upstreamRequest(sentAs(profile), { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body });
+        request = upstreamRequest(sentAs(profile), { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body, identityHeaders: ownHeaders });
         answer = await send(request, req.method, abort.signal);
         if (abort.signal.aborted) return;
         if (answer.error) {
@@ -776,7 +799,10 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         }
       }
       const mendNote = applied.length ? `~${applied.join(',')}` : '';
-      const verdict = routed ? judge(answer.status, answer.headers) : { next: false, mark: null };
+      // A busy gateway's 429 says so in its body ("The gateway is busy", gateway_busy): another account may take this
+      // request, but none is at its limit, so nothing is marked (providers/table.mjs busyText).
+      const busyBody = routed && answer.status === 429 ? await collect(answer.res, ERROR_BODY_MAX) : null;
+      const verdict = !routed ? { next: false, mark: null } : busyBody && busyText(errorText(busyBody, answer.headers)) ? { next: true, mark: null } : judge(answer.status, answer.headers);
       if (routed) noteUsage(profile, answer.headers, Boolean(probeAs));
       // A subscription's own process sends its token itself: the one it started with. A refusal of a token that is no longer
       // the one in its file (signed in again since) is a fact about that process, not about the provider: nothing is marked.
@@ -801,7 +827,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       // other provider is asked for it (the provider is fine; only the process is behind).
       if (verdict.next && !(oldSignin && authAnswer)) {
         // Keep the refusal: if nobody else can answer, Claude Code gets the first one (the preferred account's).
-        const refused = { status: answer.status, headers: answer.headers, body: await collect(answer.res, ERROR_BODY_MAX) };
+        const refused = { status: answer.status, headers: answer.headers, body: busyBody ?? (await collect(answer.res, ERROR_BODY_MAX)) };
         held = held || refused;
         continue;
       }
@@ -891,13 +917,23 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
 
 const routerLog = () => path.join(stateDir(), 'router.log');
 
-async function ping(address, timeoutMs = 800) {
+// The /__router answer: { status, json } (json null when it is not 200 with JSON), or null when nothing answered in time.
+async function knock(address, timeoutMs = 800) {
   try {
     const r = await fetch(`${address.url}/__router`, { signal: AbortSignal.timeout(timeoutMs) });
-    return r.ok ? await r.json() : null;
+    if (!r.ok) {
+      await r.body?.cancel();
+      return { status: r.status, json: null };
+    }
+    return { status: r.status, json: await r.json().catch(() => null) };
   } catch {
     return null;
   }
+}
+
+async function ping(address, timeoutMs = 800) {
+  const k = await knock(address, timeoutMs);
+  return k ? k.json : null;
 }
 
 /**
@@ -978,6 +1014,15 @@ export function diskVersion() {
   }
 }
 
+/** The version in the package file of the Hoprig whose command is `bin` (".../bin/hoprig.mjs"), or '' when unreadable. */
+function packageVersion(bin) {
+  try {
+    return String(JSON.parse(fs.readFileSync(path.join(path.dirname(path.dirname(bin)), 'package.json'), 'utf8')).version || '');
+  } catch {
+    return '';
+  }
+}
+
 const parts = (v) => String(v).split(/[.-]/).slice(0, 3).map((x) => Number(x) || 0);
 /** > 0 when version `a` is newer than `b`. */
 function newerThan(a, b) {
@@ -996,21 +1041,114 @@ export function replaceDue(up, version) {
   return newerThan(version, up.version) > 0 && Number(up.inflight) <= 1;
 }
 
+/** The first router with /__router/close: an older one passes a POST there on to a provider as a model request. */
+const CLOSE_SINCE = '0.4.5';
+/**
+ * The first router that knows /lead/<provider> (chat/run.mjs). An older one takes it for a path of Auto's pick and
+ * passes the request on unrouted, with the chat's own sign-in, to Auto's provider: so /lead/ is used only with a router
+ * that names this version or a newer one (one left running from before an update holds the port while a request streams).
+ */
+const LEAD_SINCE = '0.4.16';
+
+/** The router at `url` (ensureRouter's answer) knows /lead/: its /__router names LEAD_SINCE or newer. */
+export async function knowsLead(url, timeoutMs = 800) {
+  try {
+    const r = await fetch(`${url}/__router`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok) {
+      await r.body?.cancel();
+      return false;
+    }
+    const v = (await r.json().catch(() => null))?.version;
+    return Boolean(v) && newerThan(String(v), LEAD_SINCE) >= 0;
+  } catch {
+    return false;
+  }
+}
+/** When this process started (the router's answer says it: doctor shows since when the router runs). */
+const STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
+
+const said = new Set();
+/**
+ * Why the router on the port was left, said once per reason in this process: into the router's log, and into the
+ * dashboard's log (its output, when that is not a terminal: a launcher shares its terminal with Claude Code's screen).
+ */
+function sayOnce(why) {
+  if (said.has(why)) return;
+  said.add(why);
+  try {
+    fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+    fs.appendFileSync(routerLog(), `${new Date().toISOString()} ${why}\n`, { mode: 0o600 });
+  } catch { /* the log cannot be written: the output still says it */ }
+  if (!process.stderr.isTTY) console.error(`hoprig: ${why}`);
+}
+
+/**
+ * Ends the router that holds `port` when it is Hoprig's own (its command line ends in "hoprig.mjs router"), of this
+ * user and with no connection open (procid.mjs portListener: read from the system, nothing started; Linux only), and
+ * waits until it is gone. → null when it ended, else why it was left. `listener`, `uid`, `kill`: for tests.
+ */
+export async function endOldRouter(port, { version = diskVersion(), listener = portListener, uid = process.getuid?.(), kill = (pid) => process.kill(pid, 'SIGTERM'), waitMs = 5000 } = {}) {
+  const l = listener(port);
+  if (!l) return `the router port ${port} is held by a program that cannot be looked at here: it is left as it is`;
+  const [file, cmd] = l.argv.slice(-2);
+  if (cmd !== 'router' || path.basename(file || '') !== 'hoprig.mjs') return `the router port ${port} is held by another program (pid ${l.pid}): it is left as it is`;
+  if (l.uid !== uid) return `the router port ${port} is held by a Hoprig router of another user (pid ${l.pid}): it is left as it is`;
+  // A newer router is never replaced by older code (replaceDue): its version is read from the package beside its file.
+  const theirs = packageVersion(path.resolve(l.cwd || '/', file));
+  if (theirs && version && newerThan(theirs, version) > 0) return `the router port ${port} is held by a newer Hoprig router (${theirs}, pid ${l.pid}): it is left as it is`;
+  if (l.open > 0) return `an older Hoprig router (pid ${l.pid}) has connections open: it is replaced when it is idle`;
+  try {
+    kill(l.pid);
+  } catch {
+    return `an older Hoprig router (pid ${l.pid}) could not be ended`;
+  }
+  for (let t = 0; t < waitMs && alive(l.pid); t += 100) await new Promise((r) => setTimeout(r, 100));
+  return alive(l.pid) ? `an older Hoprig router (pid ${l.pid}) did not end within ${waitMs / 1000} s` : null;
+}
+
+/**
+ * The router that runs now, for doctor: { version, pid, since } as it answers; { version: null, pid } for one that
+ * names no version; { running: false } when nothing answers; null when no router was ever started from this state
+ * folder (no key: nothing is knocked on, and nothing is written).
+ */
+export async function routerNow() {
+  if (!fs.existsSync(path.join(stateDir(), 'router-key.json'))) return null;
+  const address = routerAddress();
+  const k = await knock(address);
+  if (!k) return { running: false };
+  if (k.json && k.json.version) return { version: String(k.json.version), pid: k.json.pid, since: Number(k.json.since) || null };
+  return { version: null, pid: portListener(address.port)?.pid ?? null };
+}
+
 /**
  * Make sure the router runs; returns its URL for ANTHROPIC_BASE_URL. Started detached, so it outlives the
  * launcher that started it: other sessions use it too.
  */
-export async function ensureRouter({ version = diskVersion() } = {}) {
+export async function ensureRouter({ version = diskVersion(), say = sayOnce } = {}) {
   const address = routerAddress();
-  const up = await ping(address);
-  if (up && !replaceDue(up, version)) return address.url;
-  if (up) {
+  const k = await knock(address);
+  const up = k && k.json;
+  const named = up && up.version;
+  if (named && !replaceDue(up, version)) return address.url;
+  if (named && newerThan(up.version, CLOSE_SINCE) >= 0) {
     // An older router with nothing in flight (Hoprig was updated while it ran): it is asked to close, and a router of
     // this version takes the same port and key. A request in that moment sees a refused connection, which Claude Code
     // retries. A busy one is asked again at the next look.
     const r = await fetch(`${address.url}/__router/close`, { method: 'POST', signal: AbortSignal.timeout(800) }).catch(() => null);
     if (!r || r.status !== 200) return address.url;
     for (let i = 0; i < 20 && (await ping(address, 300)); i++) await new Promise((res) => setTimeout(res, 100));
+  } else if (k && version) {
+    // Something answers on the port, but not as a router this code can ask to close: one from before the close route
+    // (it would pass the request on to a provider), or one that names no version (a 404: started under another key, or
+    // by a Hoprig older than the version in its answer). Ended by its pid when it is Hoprig's own idle router.
+    const why = await endOldRouter(address.port);
+    if (why) {
+      say(why);
+      if (up) return address.url;
+      throw new Error(`the router did not start: ${why}`);
+    }
+  } else if (up) {
+    return address.url; // this Hoprig cannot read its own version: whatever answers is used, as before
   }
   fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
   const log = fs.openSync(routerLog(), 'a', 0o600);

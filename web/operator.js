@@ -5,7 +5,7 @@
 // timeline of what was done by a tap. A tap is POST /api/operator/act { item, act, seen }: the server refuses a tap
 // made on an item that changed, and then this page shows the item as it is now.
 import { icon } from './icons.js';
-import { add, ago, api, askChanged, confirmSheet, fill, h, link, toast } from './lib.js';
+import { ago, api, askChanged, confirmSheet, fill, h, link, toast } from './lib.js';
 import { navChanged, registerPage } from './registry.js';
 import { every } from './store.js';
 import { emptyState, errorBox, skeletonRows } from './shell.js';

@@ -75,3 +75,20 @@ test('LBL-10: a key the Providers page marks as a plan is not billed by use for 
   assert.deepEqual(partGate(s, 'flat', { tia: { allowed: ['flat'], level: 'handsoff', dailyCapUsd: 2 } }), { ok: true });
   assert.match(partGate(s, 'paid', { tia: { allowed: ['paid'], level: 'work' } }).card, /billed by use/, 'a key billed by use stays paid');
 });
+
+test('a main computer row with the label of a row here is told apart: each row once in both lists', async () => {
+  const { saveRows } = await import('../../src/hubprov/rows.mjs');
+  const { helperProviders } = await import('../../src/models/helpers.mjs');
+  // Port 9 refuses: nothing here reaches the main computer.
+  saveRows({ port: 9, rows: [{ name: 'hub-alpha', hubRow: 'alpha', label: 'Alpha', kind: 'api', hubLabel: 'Hub A' }, { name: 'hub-delta', hubRow: 'delta', label: 'Delta', kind: 'api', hubLabel: 'Hub A' }] });
+  try {
+    for (const list of [otherProviders('main'), helperProviders('main')]) {
+      const labels = list.map((p) => p.label);
+      assert.equal(new Set(labels).size, labels.length, labels.join(', '));
+      const by = Object.fromEntries(list.map((p) => [p.name, p.label]));
+      assert.deepEqual([by.alpha, by['hub-alpha'], by['hub-delta']], ['Alpha', 'Alpha (Hub A)', 'Delta'], 'only a label two rows share gets the name');
+    }
+  } finally {
+    saveRows({ port: 9, rows: [] });
+  }
+});

@@ -324,7 +324,7 @@ export function liveRoutes(ctx, { chatOr404, toolStillOn = () => {}, save, remem
       const notes = helperNotesOf(c.conversationId);
       const raw = partsOf(c.cwd, c.conversationId, { notes: notes.parts });
       const out = { ...raw, parts: raw.parts.map(({ provider, ...p }) => (provider ? { ...p, on: providerLabel(provider) } : p)) };
-      if (out.lead && c.helpers) out.lead = { ...out.lead, on: providerLabel(notes.lead || c.profile) };
+      if (out.lead && c.helpers && c.helpers.provider !== c.profile) out.lead = { ...out.lead, on: providerLabel(notes.lead || c.profile) };
       // Parts handed to another provider ("Use other providers"): each its own session, its model and tokens read from
       // Claude Code's records of that session, never from what a model says.
       const others = handed(c).map((p) => {

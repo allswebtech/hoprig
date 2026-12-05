@@ -41,6 +41,30 @@ test('the sheet of a task that was stopped there says so at once and loses its S
   s.stopClock?.();
 });
 
+test('Stop pressed while the sheet reads the output: the read from before the stop does not draw over the lines it ended with', async () => {
+  const task = { ...shell, taskId: 'b7', title: 'shop server' };
+  const held = [];
+  const s = Ag.agentsStrip({ stop: async () => {}, jump() {}, output: () => new Promise((r) => held.push(r)) });
+  s.paint([task]);
+  byClass(s.el, 'chat-bg-line')[0].listeners.click();
+  await settle();
+  document.body.querySelectorAll('button[aria-label="Output of shop server"]').at(-1).listeners.click();
+  await settle();
+  assert.equal(held.length, 1, 'the sheet reads the output');
+  const stop = stops().at(-1);
+  stop.listeners.click({ preventDefault() {}, stopPropagation() {}, currentTarget: stop });
+  await settle();
+  await settle();
+  assert.equal(held.length, 2, 'read again after the stop');
+  held[1]({ text: 'listening on 3000\n[killed]' });
+  await settle();
+  held[0]({ text: 'listening on 3000' }); // the read from before the stop answers last
+  await settle();
+  const pre = document.body.querySelectorAll('pre.chat-task-out').at(-1);
+  assert.match(texts(pre).join(''), /\[killed\]/, 'the lines the task ended with stay');
+  s.stopClock?.();
+});
+
 test('CHATREST-2: a running shell that has printed nothing says Nothing written yet., not an empty box', async () => {
   const quiet = { ...shell, taskId: 'b9', title: 'quiet server' };
   const s = Ag.agentsStrip({ stop: async () => {}, jump() {}, output: async () => ({ text: '', cut: false, running: true }) });

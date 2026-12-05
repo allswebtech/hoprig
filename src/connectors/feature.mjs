@@ -20,7 +20,7 @@
 // The routes of Hoprig's own list are in routes-own.mjs, the ones of what is known in routes-look.mjs; this file
 // holds the list and the start.
 import path from 'node:path';
-import { resolveRoots, within } from '../server/folders.mjs';
+import { realOr, resolveRoots, within } from '../server/folders.mjs';
 import { KIND } from './model.mjs';
 import { WAITING_LINE, folderEntries, keepTest, lastTest, maskArgs, waitingNames } from './outside.mjs';
 import { listOf, lookRoutes } from './routes-look.mjs';
@@ -94,8 +94,13 @@ export function connectorsFeature(ctx, opts = {}) {
   const projectOf = (v) => {
     if (v === undefined || v === null || v === '') return null;
     if (typeof v !== 'string' || !path.isAbsolute(v) || v.includes('\0')) throw fail(400, 'a project is an absolute folder path');
-    if (!roots().some((r) => within(v, r))) throw fail(403, 'that folder is outside the folders this dashboard may use');
-    return v;
+    // Its ".." resolved first: the check below compares the text, and "<root>/../elsewhere" starts with the root.
+    const p = path.resolve(v);
+    // …and where it is: a link inside a root may point out of it. A folder not made yet is judged by its nearest
+    // existing folder (realOr), so a new project inside a root is still one.
+    const all = roots();
+    if (!all.some((r) => within(p, r)) || !all.some((r) => within(realOr(p), r))) throw fail(403, 'that folder is outside the folders this dashboard may use');
+    return p;
   };
   // The chats that get connectors (D9): Claude Code chats of the owner's, Work's runs, schedules and parts; never a
   // chat of Tia's (hers, or her mark not read yet).

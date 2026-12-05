@@ -23,8 +23,12 @@
 //   maxMinutes   how long one job may run                                    default 240
 //   model        null (default: the account's own) or the model her engine uses, e.g. "haiku"
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { leftOutOfOrder } from '../autoswitch.mjs';
+import { loadConfig, saveConfig } from '../config.mjs';
+import { listProfiles } from '../profiles.mjs';
+import { profilesDir } from '../paths.mjs';
 import { nothingUsable } from '../router.mjs';
 import { ACCOUNT, toolName } from './toolkit.mjs';
 
@@ -54,7 +58,7 @@ export function tiaRaw(config) {
 /** Plain sentences shown under every option in Settings → Tia. */
 export const HELP = {
   enabled: `Turn ${ASSISTANT_NAME} on or off (off at first; she is experimental). Off hides her tab and stops everything she watches.`,
-  level: `How far ${ASSISTANT_NAME} may go on her own: "Ask me" — you tap OK for everything she types into a session; "Do the work" — she runs the job herself; in a Claude Code chat she started she allows by herself only looking and running the project's own tests (a short list); changing files, everything else and every OK of another coding tool come to you; in a terminal session she started she still answers its ordinary permission prompts, judged only by the text on its screen against a list of risky things (best effort), and sends you the risky ones; "Hands off" — as "Do the work", and she may also use the paid API providers you allowed without asking, within the daily limit for paid use (none at first, so each of those still asks you); only at this level, and within the same limit, do the Operator\'s limit rule and "Tia decides" move a session onto such a provider, type into a session on one, or think on one. On the Work page she always asks you first, at every level: starting a session on a task, accepting or sending back its result, dropping and removing a task. Doing any of it without your tap also needs the switch "Tia acts on what stopped" (the Operator page); with it off, each change is a card.`,
+  level: `How far ${ASSISTANT_NAME} may go on her own: "Ask me" — you tap OK for everything she types into a session; "Do the work" — she runs the job herself; in a Claude Code chat she started she allows by herself only looking and running the project's own tests (a short list); changing files, everything else and every OK of another coding tool come to you; in a terminal session she started she still answers its ordinary permission prompts, judged only by the text on its screen against a list of risky things (best effort), and sends you the risky ones; "On her own" — as "Do the work", and she may also use the paid API providers you allowed without asking, within the daily limit for paid use (none at first, so each of those still asks you); only at this level, and within the same limit, do the Operator\'s limit rule and "Tia decides" move a session onto such a provider, type into a session on one, or think on one. On the Work page she always asks you first, at every level: starting a session on a task, accepting or sending back its result, dropping and removing a task. Doing any of it without your tap also needs the switch "Tia acts on what stopped" (the Operator page); with it off, each change is a card.`,
   // One short line per level, shown above the full texts (those stay under "More").
   levelShort: {
     ask: 'She asks you before everything she types into a session.',
@@ -236,6 +240,48 @@ export function savedTiaChoice(raw, accounts) {
     // while it is ticked (TIA-5).
     runsOnSet: (r.runsOn === 'auto' && !autoIsOn(accounts)) || ((r.runsOn === 'auto' || thinks.has(r.runsOn)) && resolveTia(r, accounts).allowed.includes(r.runsOn)) ? r.runsOn : null,
   };
+}
+
+/**
+ * Her saved lists without the names `gone` picks: "Providers she may use" (accounts), her own ticks (others), and
+ * "Tia runs on" back to Automatic. Saved only when one of them named such a name; true then.
+ */
+function forgetWhere(gone, load = loadConfig, save = saveConfig) {
+  let a;
+  try {
+    a = load().assistant;
+  } catch {
+    return false; // the settings cannot be read now: the next start tries again
+  }
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return false;
+  const next = { ...a };
+  let changed = false;
+  for (const k of ['accounts', 'others']) {
+    if (Array.isArray(a[k]) && a[k].some(gone)) {
+      next[k] = a[k].filter((n) => !gone(n));
+      changed = true;
+    }
+  }
+  if (typeof a.runsOn === 'string' && gone(a.runsOn)) {
+    next.runsOn = null;
+    changed = true;
+  }
+  if (changed) save({ assistant: next });
+  return changed;
+}
+
+/** A provider was removed: it leaves every list of hers that names it, so his saved file holds no provider that is gone. */
+export const forgetProvider = (name) => forgetWhere((n) => n === name);
+
+/**
+ * At a start: a name in her lists that is no provider any more (removed by an older version, by `hoprig rm`, or with
+ * an add-on) is forgotten as forgetProvider does. Auto mode is no provider; a row of the hub (hub-…) is kept: it is
+ * missing from the list while the hub is not reached. Only a name whose profile file is gone leaves: one that this
+ * start's list misses while its file is there (it could not be read for a moment) stays.
+ */
+export function forgetRemovedProviders({ load = loadConfig, save = saveConfig, known = listProfiles, fileThere = (n) => fs.existsSync(path.join(profilesDir(), `${n}.env`)) } = {}) {
+  const names = new Set(known().map((p) => p.name));
+  return forgetWhere((n) => typeof n === 'string' && n !== 'auto' && !n.startsWith('hub-') && !names.has(n) && !fileThere(n), load, save);
 }
 
 /**

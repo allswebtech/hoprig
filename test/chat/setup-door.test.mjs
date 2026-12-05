@@ -46,7 +46,16 @@ const until = async (what, fn, ms = 15_000) => {
   }
 };
 
-async function dashboard(t, name, conf = {}) {
+// The proof of a new route (setupdoor.mjs) asks the provider once: answered here, never by the network. `answer(body)`
+// gives [status, body]; every request is kept in `asked`.
+async function dashboard(t, name, conf = {}, { answer = () => [200, { type: 'message', content: [] }] } = {}) {
+  const asked = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    asked.push({ url: String(url), body });
+    const [status, json] = answer(body);
+    return new Response(JSON.stringify(json), { status, headers: { 'content-type': 'application/json' } });
+  };
   const box = sandbox(name);
   const shop = path.join(box.root, 'work', 'shop');
   fs.mkdirSync(shop, { recursive: true });
@@ -60,7 +69,7 @@ async function dashboard(t, name, conf = {}) {
   writeProfile('gate', { label: 'Gate', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', ANTHROPIC_AUTH_TOKEN: 'sk-' + 'gate-test-0123456789' } });
   const argsFile = path.join(box.root, 'starts.args');
   const app = createServer({
-    watchTickMs: 300, dashboardFile: false,
+    watchTickMs: 300, dashboardFile: false, setup: { fetchImpl },
     chat: { command: { command: process.execPath, args: [FAKE_CLAUDE] }, resolveEnv: async (name) => { fs.appendFileSync(path.join(box.root, 'starts.providers'), `${name}\n`); return { ...process.env, FAKE_CLAUDE_ARGS: argsFile }; }, idleMs: 30_000 },
   });
   const { port } = await app.listen(0, '127.0.0.1');
@@ -80,7 +89,7 @@ async function dashboard(t, name, conf = {}) {
   const owner = (method, p, body) => request(base, method, p, { body, headers: { Cookie: cookie } });
   const starts = () => (fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter(Array.isArray) : []);
   const providers = () => (fs.existsSync(path.join(box.root, 'starts.providers')) ? fs.readFileSync(path.join(box.root, 'starts.providers'), 'utf8').trim().split('\n') : []);
-  return { box, shop, base, owner, starts, providers, app };
+  return { box, shop, base, owner, starts, providers, app, asked };
 }
 
 test('C2: with the setting off a chat starts as today; on, one more MCP file, one sentence, one allowed tool', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {
@@ -151,6 +160,11 @@ test('C2: the door takes only its own chat token, only in a turn the owner typed
   assert.deepEqual([lastOf(lines[0].id).undo, lastOf(lines[0].id).text], [false, 'Changed for this chat: model sonnet.'], 'the older line keeps its words, not its button');
   const newest = lines.find((e) => e.id !== lines[0].id);
   assert.deepEqual([lastOf(newest.id).undo, lastOf(newest.id).text], [true, 'Changed for this chat: effort high.'], 'the newest has it');
+  // The same change again changes nothing: the chat is told so in plain words, never as a failed call.
+  const same = (await setup({ scope: 'chat', lead_effort: 'high' }, tOne)).json;
+  assert.deepEqual([same.isError, same.text], [false, SAY.SAME], JSON.stringify(same));
+  const after = (await d.owner('GET', `/api/chats/${one}`)).json.events.filter((e) => e.kind === 'setup-line');
+  assert.equal(after.length, lines.length, 'no new line for a call that changed nothing');
   await d.owner('POST', `/api/chats/${one}/stop`, {});
   await until('the turn ended', async () => (await stateOf(one))?.status === 'waiting');
   // No turn runs now: nothing the model says may change it.
@@ -451,16 +465,116 @@ test('MUST-FIX 3: two changes that wait in one reply are both applied when it en
   assert.deepEqual([chatF.recordOf(id).profile, chatF.recordOf(id).lead], ['max', false]);
 });
 
-test('MUST-FIX 4: a chat opened through another computer token (a hub page) gets no tool; one of his own page does', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {
+test('MUST-FIX 4: a chat opened or written in from a main computer page (its marked token, its page mark) gets the tool; a plain token gets none', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {
   const { createToken } = await import('../../src/machines/tokens.mjs');
+  const { OWNER_PAGE_HEADER } = await import('../../src/machines/relay.mjs');
+  const { SAY } = await import('../../src/chat/setup.mjs');
   const d = await dashboard(t, 'setup-hub');
-  const { token } = createToken('hub');
-  const viaHub = await request(d.base, 'POST', '/api/chats', { body: { dir: d.shop, profile: 'max', permissionMode: 'manual', text: 'hello' }, headers: { Authorization: `Bearer ${token}` } });
-  assert.equal(viaHub.status, 200, JSON.stringify(viaHub.json));
+  const chatF = d.app.features.find((f) => f.name === 'chat');
+  const plain = createToken('script').token; // a token another program got (hoprig pair): not a main computer of his
+  const hub = createToken('hub', { hub: true }).token; // the token of a main computer that added this one
+  const open = (token, headers = {}) => request(d.base, 'POST', '/api/chats', { body: { dir: d.shop, profile: 'max', permissionMode: 'manual', text: 'sleep' }, headers: { Authorization: `Bearer ${token}`, ...headers } });
+  const tokenFile = (id) => path.join(d.box.state, 'setup-servers', `${id}.token`);
+  // A token without the main computer mark, even with the page mark: no tool, no sentence, the start of before.
+  const viaPlain = await open(plain, { [OWNER_PAGE_HEADER]: '1' });
+  assert.equal(viaPlain.status, 200, JSON.stringify(viaPlain.json));
   const first = await until('its start', () => d.starts()[0]);
-  assert.ok(!first.includes('--mcp-config') && !first.includes('--append-system-prompt'), 'no tool, no sentence: the start of today');
-  assert.ok(!fs.existsSync(path.join(d.box.state, 'setup-servers', `${viaHub.json.id}.token`)));
-  await d.owner('POST', '/api/chats', { dir: d.shop, profile: 'max', permissionMode: 'manual', text: 'hello' });
+  assert.ok(!first.includes('--mcp-config') && !first.includes('--append-system-prompt'), 'a plain token: no tool');
+  assert.ok(!fs.existsSync(tokenFile(viaPlain.json.id)));
+  // The main computer token without its page mark (a request of its own, not its signed-in page): none either.
+  const noMark = await open(hub);
+  assert.equal(noMark.status, 200, JSON.stringify(noMark.json));
   const second = await until('the second start', () => d.starts()[1]);
-  assert.ok(second.includes('--mcp-config'), 'his own page: the tool');
+  assert.ok(!second.includes('--mcp-config'), 'no page mark: no tool');
+  // Opened on the main computer page: the tool, and his message there is his own turn.
+  const viaHub = await open(hub, { [OWNER_PAGE_HEADER]: '1' });
+  assert.equal(viaHub.status, 200, JSON.stringify(viaHub.json));
+  const third = await until('the third start', () => d.starts()[2]);
+  assert.ok(third.includes('--mcp-config'), 'his page on the main computer: the tool');
+  await until('its token', () => fs.existsSync(tokenFile(viaHub.json.id)));
+  const call = async (body) => (await request(d.base, 'POST', '/api/chat-setup', { body, headers: { Authorization: `Bearer ${fs.readFileSync(tokenFile(viaHub.json.id), 'utf8').trim()}` } })).json;
+  assert.equal((await call({ scope: 'chat', lead_effort: 'high' })).text, 'Applied. Go on.');
+  assert.equal(chatF.recordOf(viaHub.json.id).effort, 'high');
+  // A message written in from that page later is his too; one sent with the plain token is not.
+  await d.owner('POST', `/api/chats/${viaHub.json.id}/stop`, {});
+  await until('the turn ended', async () => (await d.owner('GET', '/api/chats')).json.chats.find((c) => c.chatId === viaHub.json.id)?.status === 'waiting');
+  const sent = await request(d.base, 'POST', `/api/chats/${viaHub.json.id}/send`, { body: { text: 'sleep' }, headers: { Authorization: `Bearer ${plain}`, [OWNER_PAGE_HEADER]: '1' } });
+  assert.equal(sent.status, 200, JSON.stringify(sent.json));
+  await until('its turn runs', async () => (await d.owner('GET', '/api/chats')).json.chats.find((c) => c.chatId === viaHub.json.id)?.status === 'working');
+  assert.equal((await call({ scope: 'chat', lead_effort: 'low' })).text, SAY.OWNER, 'a plain token message is not his');
+  await d.owner('POST', `/api/chats/${viaHub.json.id}/stop`, {});
+  await until('the turn ended again', async () => (await d.owner('GET', '/api/chats')).json.chats.find((c) => c.chatId === viaHub.json.id)?.status === 'waiting');
+  const his = await request(d.base, 'POST', `/api/chats/${viaHub.json.id}/send`, { body: { text: 'sleep' }, headers: { Authorization: `Bearer ${hub}`, [OWNER_PAGE_HEADER]: '1' } });
+  assert.equal(his.status, 200, JSON.stringify(his.json));
+  await until('his turn runs', async () => (await d.owner('GET', '/api/chats')).json.chats.find((c) => c.chatId === viaHub.json.id)?.status === 'working');
+  assert.equal((await call({ scope: 'chat', lead_effort: 'low' })).text, 'Applied. Go on.');
+  // Undo is his tap on that page too; the plain token cannot press it.
+  const undoLine = (await d.owner('GET', `/api/chats/${viaHub.json.id}`)).json.events.filter((e) => e.kind === 'setup-line' && e.undo === true).at(-1).id;
+  const undo = (token) => request(d.base, 'POST', `/api/chat-setup/${viaHub.json.id}/undo`, { body: { line: undoLine }, headers: { Authorization: `Bearer ${token}`, [OWNER_PAGE_HEADER]: '1' } });
+  assert.equal((await undo(plain)).status, 403);
+  const back = await undo(hub);
+  assert.deepEqual([back.status, back.json.text], [200, 'Put back.'], JSON.stringify(back.json));
+  assert.equal(chatF.recordOf(viaHub.json.id).effort, 'high');
+  await d.owner('POST', `/api/chats/${viaHub.json.id}/stop`, {});
+  // His own page here: the tool, as before.
+  await d.owner('POST', '/api/chats', { dir: d.shop, profile: 'max', permissionMode: 'manual', text: 'hello' });
+  const fourth = await until('the fourth start', () => d.starts()[3]);
+  assert.ok(fourth.includes('--mcp-config'), 'his own page: the tool');
+});
+
+test('a change to a route the provider refuses changes nothing and the chat says why; one it serves is changed as today; no new route, no ask', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {
+  const { forgetModels, modelsFor } = await import('../../src/models/catalog.mjs');
+  const SAID = 'There is an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it.';
+  const refuse = (b) => (b.model === 'claude-opus-5-5' ? [400, { type: 'error', error: { type: 'invalid_request_error', message: SAID } }]
+    : b.model === 'claude-haiku-4-5' ? [400, { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens: must be at least 16' } }] : [200, { type: 'message', content: [] }]);
+  const d = await dashboard(t, 'setup-proof', {}, { answer: refuse });
+  forgetModels('gate');
+  await modelsFor('gate', { fetchImpl: async () => new Response(JSON.stringify({ data: ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-5-5'].map((id) => ({ id })) })) });
+  const chatF = d.app.features.find((f) => f.name === 'chat');
+  const tokenOf = async (id) => {
+    const f = path.join(d.box.state, 'setup-servers', `${id}.token`);
+    await until('its token', () => fs.existsSync(f));
+    return fs.readFileSync(f, 'utf8').trim();
+  };
+  const call = async (id, body) => (await request(d.base, 'POST', '/api/chat-setup', { body, headers: { Authorization: `Bearer ${await tokenOf(id)}` } })).json;
+  const lines = async (id) => (await d.owner('GET', `/api/chats/${id}`)).json.events.filter((e) => e.kind === 'setup-line');
+  const WHY = `It could not be changed: Gate refused claude-opus-5-5 (400): ${SAID}`;
+
+  const id = (await d.owner('POST', '/api/chats', { dir: d.shop, profile: 'max', model: 'opus', permissionMode: 'manual', text: 'sleep' })).json.id;
+  // Another provider: one request first (max_tokens 1), on the model the chat would send there.
+  const r = await call(id, { scope: 'chat', lead_provider: 'gate' });
+  assert.deepEqual([r.isError, r.text], [true, `${WHY} Nothing was changed.`]);
+  assert.deepEqual([chatF.recordOf(id).profile, chatF.recordOf(id).model, chatF.recordOf(id).lead], ['max', 'opus', false], 'nothing changed');
+  assert.deepEqual((await lines(id)).map((e) => [e.text, e.undo]), [[WHY, false]], 'the chat says why, in the provider own words');
+  assert.equal(d.asked.length, 1);
+  assert.equal(d.asked[0].url, 'http://127.0.0.1:9/v1/messages');
+  assert.deepEqual(d.asked[0].body, { model: 'claude-opus-5-5', max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] });
+  // A change that moves no route asks nothing.
+  assert.equal((await call(id, { scope: 'chat', lead_effort: 'high' })).text, 'Applied. Go on.');
+  assert.equal(d.asked.length, 1, 'nothing asked for an effort');
+  // Helpers on a model the provider refuses: the same.
+  const h = await call(id, { scope: 'chat', helpers_provider: 'gate', helpers_models: { runner: 'claude-opus-5-5' } });
+  assert.deepEqual([h.isError, h.text], [true, `${WHY} Nothing was changed.`]);
+  assert.deepEqual([chatF.recordOf(id).helpers ?? null, chatF.recordOf(id).lead], [null, false], 'no helpers, Lead still off');
+  assert.equal(d.asked.length, 2);
+  // A model it serves: changed as today (at the reply end), after one request.
+  assert.match((await call(id, { scope: 'chat', lead_provider: 'gate', lead_model: 'claude-sonnet-4-5' })).text, /^Saved\./);
+  assert.equal(d.asked.length, 3);
+  assert.equal(d.asked[2].body.model, 'claude-sonnet-4-5');
+  await d.owner('POST', `/api/chats/${id}/stop`, {});
+  await until('the change applied', () => chatF.recordOf(id).profile === 'gate');
+  assert.equal(chatF.recordOf(id).model, 'claude-sonnet-4-5');
+
+  // A model change that applies at once in a chat on a key provider: refused the same way, the model stays.
+  const two = (await d.owner('POST', '/api/chats', { dir: d.shop, profile: 'gate', model: 'claude-sonnet-4-5', permissionMode: 'manual', text: 'sleep' })).json.id;
+  const now = await call(two, { scope: 'chat', lead_model: 'claude-opus-5-5' });
+  assert.deepEqual([now.isError, now.text], [true, `${WHY} Nothing was changed.`]);
+  assert.equal(chatF.recordOf(two).model, 'claude-sonnet-4-5');
+  assert.deepEqual((await lines(two)).map((e) => e.text), [WHY]);
+  assert.equal(d.asked.length, 4);
+  // A 400 whose words do not name the model (a gateway that wants more than max_tokens 1) proves nothing: changed.
+  assert.equal((await call(two, { scope: 'chat', lead_model: 'claude-haiku-4-5' })).text, 'Applied. Go on.');
+  assert.equal(d.asked.length, 5);
+  await until('the model changed', () => chatF.recordOf(two).model === 'claude-haiku-4-5');
+  await d.owner('POST', `/api/chats/${two}/stop`, {});
 });

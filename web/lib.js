@@ -409,6 +409,15 @@ if (BARE) {
 /** An in-page link to a screen of computer `m` (default: the open one): "#/s/x" -> "#/m/laptop/s/x". */
 export const link = (hash, m = MACHINE) => (m ? `#/m/${m}${hash.slice(1)}` : hash);
 
+/** A part of the page's address, decoded; one with a broken percent sign (%E0%A4%A) stays as typed, so the page still draws. */
+export function decodePart(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 export class ApiError extends Error {
   // machine: the computer that answered (null: this one), so a way to a place opens it on that computer.
   constructor(message, status, data = {}, machine = null) {

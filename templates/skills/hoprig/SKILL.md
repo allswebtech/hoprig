@@ -3,7 +3,7 @@ name: hoprig
 description: "Use Hoprig on this computer: check the setup, sessions, providers and usage limits, continue a session on another provider, keep tasks, manage projects, computers and skills. Use when the user mentions Hoprig, hop, a usage limit or another provider, or a file or command names hoprig."
 license: Apache-2.0
 metadata:
-  version: "0.4.15"
+  version: "0.4.16"
   generated-by: "tools/build-skill.mjs in the Hoprig repository"
 ---
 
@@ -76,7 +76,7 @@ Skills → Learned and installs or discards; nothing is used before that, and th
 
 ## Every command and option
 
-This skill is Hoprig 0.4.15's. The commands: `hop profiles`, `hop add`, `hop rm`, `hop auto`, `hop chat`, `hop preview`, `hop opencode`, `hop setup`, `hop doctor`, `hop claude`, `hop update`, `hop tools`, `hop pc`, `hop get`, `hop project`, `hop drop`, `hop adopt`, `hop sessions`, `hop workspace`, `hop sync`, `hop tasks`, `hop ship`, `hop skills`, `hop addons`, `hop gateways`, `hop public`, `hop open`, `hop link`, `hop pair`, `hop tokens`, `hop machines`, `hop join`, `hop serve`, `hop stop`, `hop passwd`, `hop service`, `hop mcp`, `hop field`, `hop move-to-user`, `hop check`, `hop box`, `hop demo`.
+This skill is Hoprig 0.4.16's. The commands: `hop profiles`, `hop add`, `hop rm`, `hop auto`, `hop chat`, `hop preview`, `hop opencode`, `hop setup`, `hop doctor`, `hop claude`, `hop update`, `hop tools`, `hop pc`, `hop get`, `hop project`, `hop drop`, `hop adopt`, `hop sessions`, `hop workspace`, `hop sync`, `hop tasks`, `hop ship`, `hop skills`, `hop addons`, `hop gateways`, `hop public`, `hop open`, `hop link`, `hop pair`, `hop tokens`, `hop machines`, `hop join`, `hop serve`, `hop stop`, `hop passwd`, `hop service`, `hop mcp`, `hop field`, `hop move-to-user`, `hop check`, `hop box`, `hop demo`.
 Read [references/commands.md](references/commands.md) before you type a command you have not used here, when a
 command answers with "usage", or when the user asks what an option does: it is every command's own help as this
 version prints it. On this computer `hop help`, and `hop <command> --help` for each command above, print the same.

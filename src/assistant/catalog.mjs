@@ -166,6 +166,3 @@ export function keep(row, answer) {
   }
   return { data, partial };
 }
-
-/** The answer of a row now: "read", "alone", "card" or "open" (never "none" for a catalog row). */
-export const answerOfRow = (row, opts) => rowAnswer(row, opts);

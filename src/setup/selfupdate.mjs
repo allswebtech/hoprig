@@ -10,7 +10,7 @@ import { APP, appRoot, appVersion } from './checks.mjs';
 import { hoprigSource } from '../paths.mjs';
 import { forInstalls } from '../secretenv.mjs';
 import { beginUpdate, undoUpdate } from '../keeper/keep.mjs';
-import { compareVersions, npmArgv, npmMajor, npmSourceFlags, showCommand, stream } from './system.mjs';
+import { compareVersions, nodeNpm, npmArgv, npmMajor, npmSourceFlags, showCommand, stream } from './system.mjs';
 
 /** 'git' | 'npm' | 'other', from the folder hoprig runs from. */
 export function installKind(root = appRoot()) {
@@ -42,21 +42,41 @@ export function globalPrefix(root, platform = process.platform) {
  * The commands for each kind: [{ argv, cwd, ifFails? }]. `npm` is npm's major version (system.mjs: npmMajor). A
  * step with `ifFails` does not stop the update: its text is shown instead.
  */
-export function updatePlan(kind, root = appRoot(), platform = process.platform, npm = null) {
+export function updatePlan(kind, root = appRoot(), platform = process.platform, npm = null, own = platform === process.platform ? nodeNpm(platform) : null) {
+  // The npm beside the Node Hoprig runs on (nodeNpm), whatever npm comes first on PATH: npm builds the terminal module
+  // for the Node it runs on, and one built by another Node's npm (another major version) cannot be loaded by this one,
+  // the Node the service starts. Its own major version decides its flags (the one asked of PATH may be another npm's).
+  const run = own ? (args) => [...own, ...args] : (args) => npmArgv(args, platform);
+  if (own) npm = ownNpmMajor(own) ?? npm;
   if (kind === 'git') {
     return [
       { argv: ['git', '-C', root, 'pull', '--ff-only'], cwd: root },
-      { argv: npmArgv(['install', '--omit=dev', '--no-audit', '--no-fund'], platform), cwd: root },
+      { argv: run(['install', '--omit=dev', '--no-audit', '--no-fund']), cwd: root },
     ];
   }
   if (kind === 'npm') {
     const prefix = globalPrefix(root, platform);
     const from = hoprigSource().package;
-    const steps = [{ argv: npmArgv(['install', '-g', ...(prefix ? ['--prefix', prefix] : []), ...npmSourceFlags(from, npm), from], platform), cwd: undefined }];
-    if (npm >= 12) steps.push({ argv: npmArgv(['rebuild', 'node-pty'], platform), cwd: root, ifFails: `The terminal module was not built. See why and the command that fixes it: ${APP} doctor` });
+    const steps = [{ argv: run(['install', '-g', ...(prefix ? ['--prefix', prefix] : []), ...npmSourceFlags(from, npm), from]), cwd: undefined }];
+    if (npm >= 12) steps.push({ argv: run(['rebuild', 'node-pty']), cwd: root, ifFails: `The terminal module was not built. See why and the command that fixes it: ${APP} doctor` });
     return steps;
   }
   return [];
+}
+
+/**
+ * The major version of the npm nodeNpm starts, read from the package file of its own file (nodeNpm's form
+ * [node, '-e', <start>, <npm's file>]; nothing is started), or null (another form: a stand-in named by HOPRIG_NODE_NPM).
+ */
+function ownNpmMajor(own) {
+  const cli = own.length === 4 && own[1] === '-e' ? own[3] : null;
+  if (!cli) return null;
+  try {
+    const m = /^(\d+)\./.exec(String(JSON.parse(fs.readFileSync(path.join(cli, '..', '..', 'package.json'), 'utf8')).version));
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -116,6 +136,7 @@ export async function selfUpdate(args = [], { write = (s) => process.stdout.writ
     write(`Version ${latest} is available.\n`);
   }
   const plan = updatePlan(kind, root, process.platform, kind === 'npm' ? await npmMajor({ env: forInstalls(process.env) }) : null);
+  const serviceOther = !dryRun && (await serviceDiffers());
   // The running version is kept aside first (src/keeper/keep.mjs): when a step fails, or the new one does not start, it
   // is put back.
   let kept = false;
@@ -146,6 +167,30 @@ export async function selfUpdate(args = [], { write = (s) => process.stdout.writ
     write('Dry run: nothing was changed.\n');
     return 0;
   }
-  write(`Updated. If the dashboard runs in the background, restart it: ${APP} service restart\n`);
+  // The service's unit names the Node and the install it starts (written by `service install`). When it names another
+  // one, `service restart` starts that old version again: say the command that points it at this one, as doctor does.
+  if (serviceOther) write(`Updated. The background service's files differ from what this version writes: it may start another Node.js or another install of ${APP}, and a restart would start that one again. To run this version there: ${APP} service install\n`);
+  else write(`Updated. If the dashboard runs in the background, restart it: ${APP} service restart\n`);
   return 0;
+}
+
+/**
+ * Whether the background service is installed and its files differ from what this command would write (doctor's check
+ * of the service files, src/setup/doctor.mjs). Read before an update changes the files, with the modules of the version
+ * that runs. Never a failure: a file that cannot be read counts as different, an error as not installed.
+ */
+export async function serviceDiffers() {
+  try {
+    const { serviceFiles, serviceInstalled } = await import('../server/service/index.mjs');
+    if (!serviceInstalled(process.platform)) return false;
+    return serviceFiles(process.platform).some((f) => {
+      try {
+        return fs.readFileSync(f.file, 'utf8') !== f.text;
+      } catch {
+        return true;
+      }
+    });
+  } catch {
+    return false;
+  }
 }

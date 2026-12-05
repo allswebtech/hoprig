@@ -21,6 +21,16 @@ export function formatResults(results) {
   return lines.join('\n');
 }
 
+/** doctor's router line from routerNow() (src/router.mjs) and the version installed now: { status, detail }. */
+export function routerLine(r, installed) {
+  if (r.running === false) return { status: 'info', detail: 'not running (it starts with the next session on Auto or a chat)' };
+  if (!r.version) return { status: 'warn', detail: `an older Hoprig router${r.pid ? `, pid ${r.pid}` : ''}: it names no version; it is replaced at the next session when idle` };
+  const since = r.since ? `, since ${new Date(r.since).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '';
+  const line = `${r.version}, pid ${r.pid}${since}`;
+  if (installed && r.version !== installed) return { status: 'warn', detail: `${line} (this Hoprig is ${installed}; an older router is replaced at the next session when idle)` };
+  return { status: 'ok', detail: line };
+}
+
 const isHub = (sys) => {
   try {
     return loadConfig().hubOnly === true || sys.env.HOPRIG_HUB === '1';
@@ -69,6 +79,15 @@ export async function doctor(args = [], { write = (s) => process.stdout.write(s)
     }
   } catch {
     /* not installed, or not readable: nothing to say */
+  }
+  // The router that runs now: which version, which process, since when (after an update an older one keeps serving
+  // until it is replaced). No line when none was ever started here.
+  try {
+    const { diskVersion, routerNow } = await import('../router.mjs');
+    const r = await routerNow();
+    if (r) results.push({ id: 'router', group: 'Claude Code and providers', label: 'Router', ...routerLine(r, diskVersion()) });
+  } catch {
+    /* not readable: nothing to say */
   }
   reportDoctor(results, startedAt); // a field report, only when a check failed (src/field)
   const code = exitCodeFor(results);

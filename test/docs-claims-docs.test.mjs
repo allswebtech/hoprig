@@ -166,7 +166,7 @@ test('Work: Tia changes a plan at once only on his own named words and never at 
 test('Work: her Work-run OKs are hers only with the switch on (off at first), never at "Ask me", paid only at "Hands off"', () => {
   const tia = flat(part(WORK, 'Tia and Work'));
   assert.ok(tia.includes('unless you turned on **She answers the OKs of her Work runs** (Settings → Tia, under how far she may go; off at first, saved at once, so one press stops it).'));
-  assert.ok(tia.includes('never at **Ask me**, and on a provider billed by use only at **Hands off**.'));
+  assert.ok(tia.includes('never at **Ask me**, and on a provider billed by use only at **On her own**.'));
   assert.ok(tia.includes('and so do text typed into the run, "do not ask again" and a stop.'));
   assert.match(read('src/assistant/tia.mjs'), /export const DEFAULTS = Object\.freeze\(\{[^}]*answersHers: false \}\);/);
   assert.match(read('web/tia.js'), /toggle\('She answers the OKs of her Work runs', s\.answersHers === true,/);

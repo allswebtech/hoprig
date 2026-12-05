@@ -146,6 +146,63 @@ test('the focus stays in the pane after a comment is added or removed, and goes 
   changesBtn.remove();
 });
 
+test('two files pressed quickly: the pane shows the file pressed last, whichever answer comes back last', async () => {
+  const held = [];
+  const diffOf = (p) => ({ path: p, new: false, binary: false, hunks: [{ oldStart: 1, newStart: 1, lines: [' x', `+line of ${p}`] }], cut: false });
+  globalThis.fetch = async (u) => {
+    const url = String(u);
+    if (url.includes('/changes')) {
+      return { ok: true, status: 200, json: async () => ({ git: true, files: 2, added: 2, removed: 0, list: [{ path: 'a.js', added: 1, removed: 0, new: false }, { path: 'b.js', added: 1, removed: 0, new: false }] }) };
+    }
+    const p = decodeURIComponent(url.split('path=')[1]);
+    return new Promise((r) => held.push({ p, go: () => r({ ok: true, status: 200, json: async () => diffOf(p) }) }));
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const pane = D.createDiffPane({ A: '/api/chats/x', send: async () => ({}), editor() {} });
+  const opened = pane.open();
+  await flush();
+  held.shift().go();
+  await opened;
+  const press = (p) => pane.el.querySelectorAll('.dp-file').find((b) => b.getAttribute('title') === p).listeners.click({});
+  press('b.js');
+  await flush();
+  press('a.js');
+  await flush();
+  assert.deepEqual(held.map((x) => x.p), ['b.js', 'a.js']);
+  held[1].go(); // the answer for a.js, pressed last, comes first
+  await flush();
+  held[0].go(); // the older answer, for b.js, after it
+  await flush();
+  const shown = pane.el.querySelector('.dp-filebar-name').children[0].children.map((c) => c.text).join('');
+  assert.equal(pane.el.querySelector('.dp-file.on').getAttribute('title'), 'a.js');
+  assert.equal(shown, 'a.js', 'the diff shown is the file marked in the list');
+  assert.equal(pane.el.querySelector('.dp-t.dp-add').children.at(-1).text, 'line of a.js', 'the lines a comment is keyed to (by the file marked) are that file\'s');
+});
+
+test('two looks at the folder at once (a turn ends as the pane opens): the list is the last look\'s, whichever answer comes last', async () => {
+  const held = [];
+  const diffOf = (p) => ({ path: p, new: false, binary: false, hunks: [{ oldStart: 1, newStart: 1, lines: [' x', `+line of ${p}`] }], cut: false });
+  const listOf = (names) => ({ git: true, files: names.length, added: names.length, removed: 0, list: names.map((path) => ({ path, added: 1, removed: 0, new: false })) });
+  globalThis.fetch = async (u) => {
+    const url = String(u);
+    if (url.includes('/changes')) return new Promise((r) => held.push((names) => r({ ok: true, status: 200, json: async () => listOf(names) })));
+    return { ok: true, status: 200, json: async () => diffOf(decodeURIComponent(url.split('path=')[1])) };
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const pane = D.createDiffPane({ A: '/api/chats/x', send: async () => ({}), editor() {} });
+  const opened = pane.open(); // looks at the folder before the turn changed it
+  await flush();
+  const again = pane.refresh(); // the turn ended: the page looks again
+  await flush();
+  assert.equal(held.length, 2);
+  held[1](['a.js', 'b.js']); // the newer answer: the turn made b.js
+  await flush();
+  held[0](['a.js']); // the older answer comes back last
+  await Promise.all([opened, again]);
+  await flush();
+  assert.deepEqual(pane.el.querySelectorAll('.dp-file').map((b) => b.getAttribute('title')), ['a.js', 'b.js'], 'the files of the last look');
+});
+
 test('the file list never grows wider than the pane: a long name is cut, its counts stay in view', () => {
   const css = fs.readFileSync(new URL('../../web/chat/diffpane.css', import.meta.url), 'utf8');
   assert.match(css, /\.dp-files \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);

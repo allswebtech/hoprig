@@ -30,7 +30,6 @@ const PARTS_MAX = 50; // per lead session
 export const ASK_WAIT_MS = 60_000;
 export const LEAD_DID_IT = 'No one answered in time, so the lead did this part itself. Nothing was started.';
 export const LEAD_WENT_ON = 'The lead went on without it. Nothing was started.';
-export const YES_KEPT = 'Your yes is kept: the part starts when the lead asks for it. If the lead goes on without it, nothing starts.';
 const send = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));

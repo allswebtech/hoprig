@@ -216,6 +216,29 @@ test('the page is left while the microphone listens: the composer\'s destroy sto
   }
 });
 
+test('the page is left while a menu of the box is open: it closes with the page and picks nothing for the chat left', async () => {
+  globalThis.window ||= {};
+  globalThis.window.addEventListener ||= () => {};
+  globalThis.window.removeEventListener ||= () => {};
+  const M = await import('../../web/chat/menu.js');
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (u, init) => (sent.push(String(u)), { ok: true, status: 200, json: async () => ({}) });
+  try {
+    const c = createComposer({ A: '/api/chats/c13', id: 'c13', stop() {}, compact() {}, own: () => [] });
+    c.paint({ ...idle, choices: { models: [], efforts: [], modes: ['default', 'plan'] } });
+    const picked = c.chooseMode(); // the mode chip pressed (or its key): the small menu at the chip
+    assert.ok(M.menuOpen(), 'the menu is open');
+    c.destroy(); // the next session by its key, the browser's Back: the page goes
+    assert.ok(!M.menuOpen(), 'the menu goes with the page: its keys no longer take the next page\'s typing');
+    await picked;
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(sent.filter((u) => u.endsWith('/mode')), [], 'no mode is set on the chat that was left');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('"!" lines: a second one while one runs stays in the box; a slash command goes alone and the runs wait for the next message', async () => {
   const before = globalThis.fetch;
   const sends = [];

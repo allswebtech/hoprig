@@ -93,6 +93,29 @@ test('C4: a card replaced by a newer change says so; one not drawn is said as a 
   }
 });
 
+test('a conversation that starts over (a new numbering) draws its set-up lines and the answers of its cards again', async () => {
+  const tl = await timeline();
+  try {
+    const line = { kind: 'setup-line', id: 's_0123456789', text: 'Changed for this chat: provider Gate.', undo: true };
+    const first = [{ kind: 'user', text: 'run on Gate', i: 0 }, { ...line, i: 1 },
+      { kind: 'setup-ask', id: 'a_0123456789', head: 'Change the set-up?', lines: ['x'], why: ['y'], i: 2 },
+      { kind: 'part-ask', part: 'p_0123456789', label: 'Shop', partKind: 'code', i: 3 }];
+    tl.apply({ reset: true, events: first, next: 4 });
+    // The dashboard restarted, or the transcript was read again: the page gets the whole window anew.
+    tl.apply({ reset: true, events: first.slice(0, 2), next: 2 });
+    const lines = byClass(tl.el, 'chat-setup-line');
+    assert.equal(lines.length, 1, 'the set-up line is drawn again');
+    assert.match(texts(lines[0]).join(''), /^Changed for this chat: provider Gate\./);
+    // A window that starts after the cards: their answers are said as notes, not written into cards no longer drawn.
+    tl.apply({ reset: true, events: [{ kind: 'setup-ask-closed', id: 'a_0123456789', outcome: 'no', text: 'Not changed.', i: 4 }, { kind: 'part-ask-closed', part: 'p_0123456789', outcome: 'no', i: 5 }], next: 6 });
+    const said = texts(tl.el).join('|');
+    assert.match(said, /Not changed\./);
+    assert.match(said, /You said no: the lead does this part itself\./);
+  } finally {
+    tl.el.remove();
+  }
+});
+
 test('C4: a notice may carry a link of the page itself, drawn as a small button; any other address is left out', async () => {
   const tl = await timeline();
   try {

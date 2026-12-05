@@ -49,6 +49,22 @@ test('a yes written by hand or copied from another computer holds nothing', () =
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(root, 'state', 'ship', 'computer.key')).mode & 0o777, 0o600);
 });
 
+test('a yes of another length or with other letters, written by hand, holds nothing and throws nothing', () => {
+  allow(shop, 'check', check);
+  const s = loadConfig().ship;
+  // A short text, 64 letters outside ASCII (more than 64 bytes), and the same in a list: each is "not confirmed".
+  for (const v of ['yes', 'é'.repeat(64), ['é'.repeat(64)]]) {
+    saveConfig({ ship: { ...s, allowed: { [shop]: { check: v } } } });
+    assert.equal(isAllowed(shop, 'check', check), false, JSON.stringify(v).slice(0, 20));
+  }
+  setLimiter(['bash', '/opt/limit.sh']);
+  const l = loadConfig().ship.limiter;
+  saveConfig({ ship: { ...loadConfig().ship, limiter: { ...l, mac: 'é'.repeat(64) } } });
+  assert.deepEqual(limiterOf(), { run: ['bash', '/opt/limit.sh'], allowed: false });
+  setLimiter(null);
+  saveConfig({ ship: s });
+});
+
 test('the limiter prefix is confirmed like a block; one written by hand is not', () => {
   assert.deepEqual(limiterOf(), { run: null, allowed: true });
   setLimiter(['bash', '/opt/limit.sh']);

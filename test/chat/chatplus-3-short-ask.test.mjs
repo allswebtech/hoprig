@@ -35,6 +35,18 @@ test('CHATPLUS-3 where: the small model the provider names, its key or bearer; n
   assert.equal(T.titleAskOf({}, 'm'), null);
 });
 
+test('the title ask carries the provider\'s own extra headers as Claude Code does; never the gateway\'s priority, never over the key', async () => {
+  const { PRIORITY_HEADER } = await import('../../src/addons/gatewaypriority.mjs');
+  const env = { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_CUSTOM_HEADERS: `x-team: shop\n${PRIORITY_HEADER}: interactive\nAuthorization: Bearer other\nbad name: x\nx-trace:on` };
+  const a = T.titleAskOf(env, 'big-one');
+  assert.equal(a.headers['x-team'], 'shop');
+  assert.equal(a.headers['x-trace'], 'on');
+  assert.equal(a.headers[PRIORITY_HEADER], undefined, 'a title ask is no chat turn: no queue priority');
+  assert.equal(a.headers.authorization, `Bearer ${key}`, 'the provider\'s key wins');
+  assert.equal(Object.keys(a.headers).some((k) => /\s/.test(k)), false, 'a line that is no header is left out');
+  assert.equal(Object.keys(a.headers).filter((k) => k.toLowerCase() === 'authorization').length, 1);
+});
+
 test('CHATPLUS-3 answer: one line, no quotes or full stop; a refusal or no answer gives none', async () => {
   assert.equal(T.titleFrom('"Cart total rounding."\nmore'), 'Cart total rounding');
   const sent = [];

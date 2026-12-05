@@ -39,6 +39,13 @@ test('a move of those files by their literal path inside Hoprig\'s folders is he
   assert.equal(bash(`ln -sf /dev/null ${path.join(cfg, 'config.json')}`).kind, 'settings');
 });
 
+test('a path in Hoprig\'s folders written in ANSI-C quotes is held like the path itself', { skip: process.platform === 'win32' && 'a POSIX path' }, () => {
+  // `$'\x2f…'` is the same path to bash: the escape of its first slash must not hide it.
+  const spelled = `$'\\x2f${cfg.slice(1)}/config.json'`;
+  assert.equal(bash(`ln -sf /dev/null ${spelled}`)?.kind, 'settings');
+  assert.equal(bash(`cp /tmp/x ${spelled}`)?.kind, 'settings');
+});
+
 test('a file-writing tool that writes inside Hoprig\'s folders is held; one elsewhere goes through', () => {
   assert.equal(wallHeld({ tool: 'Write', input: { file_path: path.join(cfg, 'config.json'), content: '{}' }, places }).kind, 'settings');
   assert.equal(wallHeld({ tool: 'Edit', input: { file_path: path.join(runs, 'r1.json') }, places }).kind, 'settings');

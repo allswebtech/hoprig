@@ -17,8 +17,10 @@ const workspace = (args, o) => runCli((a, x) => ws.main(a, x), args, o);
 const jsonOf = (r) => JSON.parse(r.text.slice(r.text.indexOf('{')));
 const find = { find: true };
 const mapOf = (w) => JSON.parse(fs.readFileSync(path.join(w.ws, 'ai_brain', 'workspace.json'), 'utf8'));
-/** Only the map (and its folder's time, as the file is replaced) changed. */
-const onlyMap = (diff) => diff.split('\n').filter(Boolean).every((l) => /^changed home\/Workspace\/ai_brain(\/workspace\.json)?:/.test(l));
+/** Only the map (and its folder's time, as the file is replaced) changed, besides the brain's lock in Hoprig's state
+ * folder (--add and --place-it write the map holding it). */
+const onlyMap = (diff) => diff.split('\n').filter(Boolean).every((l) => /^changed home\/Workspace\/ai_brain(\/workspace\.json)?:|^(added|changed) home\/\.local\/state\/hoprig(\/repo-locks)?[: ]|^added home\/\.local\/state\/hoprig\/repo-locks$/.test(l));
+const LOCK = { lock: true };
 
 test('workspace find lists both projects with their code repositories and folders, and the misfits as "does not fit"', SHELL_STANDINS, async (tc) => {
   const w = await dryWorld(tc, 'find', find);
@@ -54,13 +56,13 @@ test('workspace find --add writes both into the map and clones nothing; --place-
   const entry = mapOf(w).projects.find((p) => p.in === 'kits/builds' && p.name === 'alpha-shop');
   assert.deepEqual(entry, { name: 'alpha-shop', in: 'kits/builds', url: 'https://github.com/alex/shop-alpha-project.git', repos: [{ dir: 'code/shop-alpha-app', url: 'https://github.com/alex/shop-alpha-app.git' }, { dir: 'code/shop-alpha-web', url: 'https://github.com/alex/shop-alpha-web.git' }] });
   // Run again: nothing new; both are "in the map already".
-  const again = await w.unchanged('workspace find --add, again', () => workspace(['find', '--in', 'kits/builds', '--add', '--json']));
+  const again = await w.unchanged('workspace find --add, again', () => workspace(['find', '--in', 'kits/builds', '--add', '--json']), LOCK);
   assert.deepEqual(jsonOf(again).added, []);
   const listed = jsonOf(await workspace(['find', '--in', 'kits/builds', '--json']));
   assert.deepEqual(listed.inMap.sort(), ['kits/builds/alpha-shop', 'kits/builds/beta-blog']);
   // A misfit, placed by the owner: in the map under that folder, never listed again; nothing cloned.
   await w.unchanged('find --place-it --dry-run', () => workspace(['find', '--in', 'kits/builds', '--place-it', 'zine-gamma', 'gamma-zine', '--dry-run']));
-  const nope = await w.unchanged('find --place-it of a repository that is not there', () => workspace(['find', '--in', 'kits/builds', '--place-it', 'zine-gamma', 'gamma-zine']));
+  const nope = await w.unchanged('find --place-it of a repository that is not there', () => workspace(['find', '--in', 'kits/builds', '--place-it', 'zine-gamma', 'gamma-zine']), LOCK);
   assert.equal(nope.code, 1);
   assert.match(nope.text, /no repository "zine-gamma"/);
   const placed = await w.changed('find --place-it', () => workspace(['find', '--in', 'kits/builds', '--place-it', 'alex/a-b-c-project', 'c-ab', '--json']));
@@ -69,7 +71,7 @@ test('workspace find --add writes both into the map and clones nothing; --place-
   assert.deepEqual(jsonOf(placed.r).entry, { name: 'c-ab', in: 'kits/builds', url: 'https://github.com/alex/a-b-c-project.git', repos: [] });
   const after = jsonOf(await workspace(['find', '--in', 'kits/builds', '--json']));
   assert.ok(!after.misfits.some((m) => m.repo === 'alex/a-b-c-project'), 'placed once: not asked about again');
-  const twice = await w.unchanged('find --place-it into a folder the map has', () => workspace(['find', '--in', 'kits/builds', '--place-it', 'shop-alpha', 'c-ab']));
+  const twice = await w.unchanged('find --place-it into a folder the map has', () => workspace(['find', '--in', 'kits/builds', '--place-it', 'shop-alpha', 'c-ab']), LOCK);
   assert.match(twice.text, /kits\/builds\/c-ab is in the map already/);
 });
 
@@ -242,7 +244,7 @@ test('one folder in a place whatever its letter case, one address once: find --a
   const w = await dryWorld(tc, 'getrule-once', find);
   await workspace(['find', '--in', 'kits/builds', '--add']);
   // The same address under a second folder: refused, naming the entry it has.
-  const again = await w.unchanged('find --place-it of an address the map has', () => workspace(['find', '--in', 'kits/builds', '--place-it', 'alex/shop-alpha-project', 'second']));
+  const again = await w.unchanged('find --place-it of an address the map has', () => workspace(['find', '--in', 'kits/builds', '--place-it', 'alex/shop-alpha-project', 'second']), LOCK);
   assert.equal(again.code, 1);
   assert.match(again.text, /alex\/shop-alpha-project is in the map already, as kits\/builds\/alpha-shop: one repository is in the map once/);
   // A folder that differs only in letter case from the map's: never a second project there.
@@ -252,7 +254,7 @@ test('one folder in a place whatever its letter case, one address once: find --a
   const g = await w.unchanged('get blog --in kits/builds (a case twin in the map)', () => get(['blog', '--in', 'kits/builds', '--json']), { reports: 1 });
   assert.equal(g.code, 1);
   assert.match(jsonOf(g).projects[0].message, /kits\/builds\/Beta-Blog is in the map already for another repository .*: beta-blog would be the same folder/);
-  const add = await w.unchanged('find --add with a case twin in the map', () => workspace(['find', '--in', 'kits/builds', '--add', '--json']));
+  const add = await w.unchanged('find --add with a case twin in the map', () => workspace(['find', '--in', 'kits/builds', '--add', '--json']), LOCK);
   assert.deepEqual(jsonOf(add).added, [], 'beta-blog counts as in the map');
 });
 
@@ -263,7 +265,7 @@ test('a repository renamed on the hosting site is not added again', SHELL_STANDI
   fs.renameSync(path.join(o, 'shop-alpha-project.git'), path.join(o, 'shop-alfa-project.git'));
   fs.symlinkSync(path.join(o, 'shop-alfa-project.git'), path.join(o, 'shop-alpha-project.git'));
   fs.writeFileSync(path.join(o, 'renamed.json'), JSON.stringify({ 'shop-alpha-project': 'shop-alfa-project' }));
-  const r = await w.unchanged('find --add after a rename', () => workspace(['find', '--in', 'kits/builds', '--add', '--json']));
+  const r = await w.unchanged('find --add after a rename', () => workspace(['find', '--in', 'kits/builds', '--add', '--json']), LOCK);
   assert.equal(r.code, 0, r.text);
   assert.deepEqual(jsonOf(r).added, []);
   assert.ok(jsonOf(await workspace(['find', '--in', 'kits/builds', '--json'])).inMap.includes('kits/builds/alpha-shop'));

@@ -62,6 +62,45 @@ test('a dry run keeps nothing aside', async () => {
   assert.equal(readUpdate(), null);
 });
 
+// The command on PATH may be another install than the one the service's unit starts (another Node.js, an older nvm
+// folder): `service restart` then starts the old version again, so the last line points at `service install` instead.
+test('after an update, a service whose unit starts another Node or install is pointed at this one, not restarted', { skip: process.platform !== 'linux' && 'the service played here is the systemd unit' }, async () => {
+  const { serviceFiles } = await import('../../src/server/service/index.mjs');
+  const before = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = path.join(s.tmp, 'xdg');
+  let n = 0;
+  const go = async () => {
+    n += 1;
+    const root = npmRoot(`service-${n}`, '0.3.5');
+    const o = out();
+    const run = async () => ({ ok: true, code: 0 });
+    const code = await selfUpdate([], { ...o, run, root, state: path.join(s.tmp, `service-state-${n}`), lookup: async () => ({ version: '99.0.0' }) });
+    assert.equal(code, 0, o.lines.join(''));
+    return o.lines.join('');
+  };
+  try {
+    assert.match(await go(), /Updated\. If the dashboard runs in the background, restart it: hoprig service restart\n$/, 'no service');
+    for (const f of serviceFiles('linux')) {
+      fs.mkdirSync(path.dirname(f.file), { recursive: true });
+      fs.writeFileSync(f.file, f.text);
+    }
+    assert.match(await go(), /restart it: hoprig service restart\n$/, 'the service starts this install');
+    const [unit] = serviceFiles('linux');
+    fs.writeFileSync(unit.file, unit.text.replace(/^ExecStart=.*$/m, 'ExecStart="/opt/older-node/bin/node" "/opt/older-node/lib/node_modules/hoprig/bin/hoprig.mjs" serve'));
+    const said = await go();
+    assert.match(said, /Updated\. The background service's files differ from what this version writes: it may start another Node\.js or another install of hoprig, and a restart would start that one again\. To run this version there: hoprig service install\n$/);
+    assert.doesNotMatch(said, /service restart/);
+  } finally {
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = before;
+  }
+});
+
+test('the install guide says which command starts the new version in the background after an update', () => {
+  const page = fs.readFileSync(new URL('../../docs/INSTALL.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.match(page, /The dashboard in the background runs the version it started with until it restarts\. `hoprig update` ends with the command for that: `hoprig service restart`, or `hoprig service install` when the service was set up for another Node\.js or another install of Hoprig, which a restart would start again\./);
+});
+
 // What the running process calls its own version (the checks module reads the product's package file).
 function appVersionOfFixture() {
   return JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;

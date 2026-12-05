@@ -296,6 +296,78 @@ export const alive = (pid) => {
   }
 };
 
+// The rows of /proc/net/tcp and tcp6 that matter here: { local, remote } (ports), the state and the socket's inode.
+function tcpRows(proc) {
+  const rows = [];
+  for (const f of ['tcp', 'tcp6']) {
+    let text = '';
+    try {
+      text = fs.readFileSync(`${proc}/net/${f}`, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const line of text.split('\n').slice(1)) {
+      const c = line.trim().split(/\s+/);
+      if (c.length >= 10) rows.push({ local: parseInt(c[1].split(':')[1], 16), remote: parseInt(c[2].split(':')[1], 16), state: c[3], inode: c[9] });
+    }
+  }
+  return rows;
+}
+
+const socketsOf = (proc, pid) => {
+  const out = new Set();
+  let fds = [];
+  try {
+    fds = fs.readdirSync(`${proc}/${pid}/fd`);
+  } catch {
+    return out; // gone, or another user's
+  }
+  for (const fd of fds) {
+    try {
+      const m = /^socket:\[(\d+)\]$/.exec(fs.readlinkSync(`${proc}/${pid}/fd/${fd}`));
+      if (m) out.add(m[1]);
+    } catch { /* closed meanwhile */ }
+  }
+  return out;
+};
+
+/**
+ * Linux: the process that listens on TCP `port`, read from /proc only (nothing is started): { pid, uid, argv, open },
+ * open = the connections it holds on that port, not counting those of process `self` (a look of ours, kept alive by
+ * fetch). null when nothing listens, when the listener is not one of this user's processes, or off Linux.
+ */
+export function portListener(port, { proc = '/proc', self = process.pid, platform = process.platform } = {}) {
+  if (platform !== 'linux' || !Number.isInteger(port)) return null;
+  const rows = tcpRows(proc);
+  const listen = rows.find((r) => r.state === '0A' && r.local === port && r.inode !== '0');
+  if (!listen) return null;
+  let pids = [];
+  try {
+    pids = fs.readdirSync(proc).filter((n) => /^\d+$/.test(n));
+  } catch {
+    return null;
+  }
+  for (const pid of pids) {
+    const socks = socketsOf(proc, pid);
+    if (!socks.has(listen.inode)) continue;
+    const mine = socketsOf(proc, self);
+    const ours = new Set(rows.filter((r) => r.remote === port && mine.has(r.inode)).map((r) => r.local));
+    const open = rows.filter((r) => r.state === '01' && r.local === port && socks.has(r.inode) && !ours.has(r.remote)).length;
+    let uid = null;
+    let argv = [];
+    let cwd = null;
+    try {
+      uid = fs.statSync(`${proc}/${pid}`).uid;
+      argv = fs.readFileSync(`${proc}/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
+      cwd = fs.readlinkSync(`${proc}/${pid}/cwd`);
+    } catch {
+      if (uid === null || !argv.length) return null;
+    }
+    return { pid: Number(pid), uid, argv, cwd, open };
+  }
+  return null;
+}
+
 /**
  * For each { run, file } (a record that names its writer's pid, and its writer's identity in `proc` when it has one):
  * whether that process still runs. Its pid must be alive; then the identities decide when both are known; when they

@@ -205,6 +205,37 @@ test('settings name the new home in the copy only: JSON values and keys, config.
   assert.equal(JSON.parse(fs.readFileSync(path.join(srv.dirs.config, 'config.json'), 'utf8')).workspaceDir, srv.dirs.workspace);
 });
 
+test('the rewrite never follows a link: a settings file the user swaps for a link after its copy leaves what it points to alone', LINUX_ONLY, async () => {
+  const srv = server('swap');
+  // Files of the computer's own that name root's home, outside both homes (as /etc/passwd does).
+  const passwd = path.join(srv.base, 'outside', 'passwd');
+  const other = path.join(srv.base, 'outside', 'other.json');
+  write(passwd, `root:x:0:0:root:${srv.root}:/bin/bash\n`);
+  write(other, JSON.stringify({ home: srv.root }));
+  const before = [fs.readFileSync(passwd, 'utf8'), fs.readFileSync(other, 'utf8')];
+  const h = hands(srv);
+  const yml = path.join(srv.home, '.local/state/hoprig/addons/fixed-link/config.yml');
+  const cfg = path.join(srv.home, '.config/hoprig/config.json');
+  const chown = h.copy.chown;
+  // A process of the user's swaps a copied file for a link once it is the user's (its folder is the user's too).
+  h.copy.chown = (p, uid) => {
+    chown(p, uid);
+    const to = p === yml ? passwd : p === cfg ? other : null;
+    if (to) {
+      fs.rmSync(p);
+      fs.symlinkSync(to, p);
+    }
+  };
+  const plan = await P.movePlan({ io: h.look });
+  assert.equal(plan.ok, true, plan.stops.join('\n'));
+  const r = await C.copyParts(plan, { io: h.copy, asUser: h.asUser });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual([fs.readFileSync(passwd, 'utf8'), fs.readFileSync(other, 'utf8')], before, 'nothing outside the user\'s home is written');
+  assert.ok(fs.lstatSync(yml).isSymbolicLink(), 'the link is left as it is');
+  // The other settings are still carried.
+  assert.match(fs.readFileSync(path.join(srv.home, '.config/hoprig/profiles/api.env'), 'utf8'), new RegExp(`node ${srv.home}/\\.local/bin/x`));
+});
+
 test("a project's conversations are listed in its new place and one is continued there with the stand-in tool", LINUX_ONLY, async () => {
   const srv = server('talk');
   const h = hands(srv);

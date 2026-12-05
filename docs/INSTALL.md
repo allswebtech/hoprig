@@ -215,6 +215,10 @@ hoprig claude update      # update Claude Code
 hoprig claude install 2.1.89   # a specific Claude Code version (or: stable, latest)
 ```
 
+The dashboard in the background runs the version it started with until it restarts. `hoprig update` ends with the
+command for that: `hoprig service restart`, or `hoprig service install` when the service was set up for another
+Node.js or another install of Hoprig, which a restart would start again.
+
 Claude Code also updates itself in the background. To stay on one version, set `DISABLE_AUTOUPDATER` to `"1"` in
 the `env` of `~/.claude/settings.json` ([Claude Code docs](https://code.claude.com/docs/en/setup)).
 

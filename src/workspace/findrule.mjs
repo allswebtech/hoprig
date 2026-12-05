@@ -17,7 +17,6 @@ import { NAME_RE } from '../pcsetup/workspace.mjs';
 export const FIND_KEYS = ['parent', 'code', 'folder', 'make', 'skip'];
 export const DEFAULT_MAKE = ['code'];
 const WORD = '[A-Za-z0-9][A-Za-z0-9._]{0,99}';
-const WORD_RE = new RegExp(`^${WORD}$`);
 // A placeholder's name: lower-case letters and digits only (the fixed safe set), never a name every object has.
 const PLACEHOLDER_RE = /^[a-z][a-z0-9]{0,19}$/;
 const OBJECT_NAMES = new Set(Object.getOwnPropertyNames(Object.prototype).map((n) => n.toLowerCase()));
@@ -265,5 +264,3 @@ export function ruleOf(map, placeId) {
   }
   return null;
 }
-
-export const WORD_PATTERN = WORD_RE;

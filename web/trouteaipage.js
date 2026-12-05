@@ -6,7 +6,7 @@
 // (/api/gatewayhost/trouteai/…); Start goes at once, Restart too while no session works through it, every other change asks first. The router (web/accounts.js) hands #/providers/trouteai to trouteaiPage.
 import { icon } from './icons.js';
 import { add, ago, api, btn, confirmSheet, copyText, fill, h, link, machine, toast } from './lib.js';
-import { errorBox, fold, okBox, skeletonRows, toggle } from './shell.js';
+import { NO_CHANGE, errorBox, fold, okBox, skeletonRows, toggle } from './shell.js';
 import { addSharedRow, sharing } from './gateways.js';
 import { busy } from './joinlink.js';
 import { accountRow, addSheet, combosPart, keysSheet, openGatewayPage, publicOffWords } from './trouteai.js';
@@ -40,22 +40,18 @@ function publicFold(p, ctx) {
   const on = p.state === 'on';
   const f = fold('trouteai-public', `Public address · ${on ? 'On' : 'Off'}`);
   const body = f.querySelector('.fold-body');
+  // A Cancel and a refusal both put the switch back (shell.js keepSwitch); a refusal is said in the box below.
   const sw = toggle(on ? 'Reach TRouteAI from anywhere' : `Reach TRouteAI from anywhere${p.hostname ? ` at https://${p.hostname}` : ''}`, on, async (want) => {
-    const input = sw.querySelector('input');
     const ok = await confirmSheet(want
       ? { title: 'Open TRouteAI to the internet?', text: `${PUBLIC_SENTENCE} TRouteAI restarts once so its own links use this address. Sessions that use it wait a moment.`, ok: 'Turn on' }
       : { title: 'Close TRouteAI to the internet?', text: 'The address stops leading to TRouteAI, and TRouteAI restarts once. Its DNS record stays in Cloudflare: delete it there if you no longer need it.', ok: 'Turn off', danger: true });
-    if (!ok) {
-      input.checked = !want;
-      return false;
-    }
+    if (!ok) throw NO_CHANGE;
     try {
       const r = await api(T('/public'), { confirm: ctx.computer, on: want });
       fill(ctx.out, okBox((r.lines || []).join('. ') || (want ? 'TRouteAI has a public address.' : 'TRouteAI is closed to the internet.')));
     } catch (e) {
-      input.checked = !want;
       fill(ctx.out, errorBox(e));
-      return false;
+      throw NO_CHANGE;
     }
     ctx.reload();
     return true;

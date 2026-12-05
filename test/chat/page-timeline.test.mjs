@@ -374,3 +374,30 @@ test('a refused sign-in uses the chat\'s word "provider" and offers what fixes i
   assert.doesNotMatch(texts(far.el).join('|'), /Sign in again/);
   assert.ok(byClass(far.el, 'btn').some((b) => b.tag === 'a' && /#\/providers\/main$/.test(b.attrs.href)));
 });
+
+test('Show earlier messages, and the conversation starts over before they come: the old ones are not drawn above it', async () => {
+  globalThis.window = globalThis.window || { addEventListener() {} };
+  globalThis.requestAnimationFrame ||= () => 0;
+  const { createTimeline } = await import('../../web/chat/timeline.js');
+  const scroll = new (document.createElement('div').constructor)('div');
+  Object.assign(scroll, { scrollHeight: 0, scrollTop: 0, clientHeight: 0 });
+  const tl = createTimeline({ scroll, A: '/x', cwd: () => '/p', canRewind: () => false, who: () => 'Claude' });
+  tl.apply({ reset: true, events: [{ kind: 'user', text: 'a later message', i: 300 }], next: 301, older: true });
+  const realFetch = globalThis.fetch;
+  let answer = null;
+  globalThis.fetch = () => new Promise((r) => { answer = r; });
+  try {
+    const more = byClass(tl.el, 'chat-more')[0];
+    more.listeners.click({ currentTarget: more });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(answer, 'the earlier messages are asked for');
+    tl.apply({ reset: true, events: [{ kind: 'user', text: 'the conversation from its start', i: 0 }], next: 1 });
+    answer({ ok: true, status: 200, json: async () => ({ events: [{ kind: 'user', text: 'a message of before', i: 299 }], base: 0, more: false }) });
+    await new Promise((r) => setTimeout(r, 10));
+    const said = texts(tl.el).join('|');
+    assert.match(said, /the conversation from its start/);
+    assert.doesNotMatch(said, /a message of before/, 'an answer asked for before the start over is not drawn');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

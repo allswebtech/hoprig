@@ -33,7 +33,7 @@ test('names only, the fall empty while Carry on is off, and /via/<id> in front o
 });
 
 test('only an API key or a gateway takes helpers; a sign-in is refused in the words the docs quote', () => {
-  assert.match(HELPERS, /export const takesHelpers = \(p\) => !!p && !p\.hub && p\.kind === 'api' && serves\(p\) && !isSubscriptionToken/);
+  assert.match(HELPERS, /export const takesHelpers = \(p\) => !!p && p\.kind === 'api' && serves\(p\) && !isSubscriptionToken/);
   assert.ok(DOC.includes('"Helpers cannot run on <provider> inside this chat: a Claude sign-in is used only by Claude Code signed in as it."'));
   assert.ok(HELPERS.includes('`Helpers cannot run on ${label} inside this chat: a Claude sign-in is used only by Claude Code signed in as it.'));
   assert.ok(README.includes('Hoprig never attaches a subscription\'s key, so a Claude sign-in cannot run helpers of another chat: it is listed with why'));

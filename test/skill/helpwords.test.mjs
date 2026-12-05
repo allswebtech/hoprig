@@ -17,8 +17,11 @@ const BIN = path.join(ROOT, 'bin/hoprig.mjs');
 /**
  * `hoprig ...args` in its own empty home: { code, out, left (what it wrote), timedOut }. `noPath`: no program can be
  * found (a command that acts anyway, such as "claude update", then cannot reach this computer's real tools).
+ * `signal`: the test's own. The wait is for the child's end, never for a time: on a loaded computer a child waited
+ * more than 20 s for a processor before it printed its usage, and was counted as one that did not end. One that does
+ * not end at all is ended when the test's limit aborts the signal, and named on stderr.
  */
-function run(args, { noPath = false } = {}) {
+function run(args, { noPath = false, signal } = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'helpwords-')));
   return new Promise((resolve) => {
     // PORT 0: a dashboard that started anyway would not take a port another test uses.
@@ -28,12 +31,14 @@ function run(args, { noPath = false } = {}) {
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
     let timedOut = false;
-    const timer = setTimeout(() => {
+    const stop = () => {
       timedOut = true;
+      process.stderr.write(`hoprig ${args.join(' ')}: did not end by the limit of its test\n`);
       child.kill('SIGKILL');
-    }, 20_000);
+    };
+    signal?.addEventListener('abort', stop, { once: true });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
       const left = fs.readdirSync(home, { recursive: true });
       fs.rmSync(home, { recursive: true, force: true });
       resolve({ code, out, left, timedOut });
@@ -62,14 +67,14 @@ test('every command of the dispatch has a help written for it, read from the dis
   assert.equal(hasHelp('brandnew'), false, 'a command added later without a help is found');
 });
 
-test('every help word after every command the skill names prints a usage and writes nothing', async () => {
+test('every help word after every command the skill names prints a usage and writes nothing', async (t) => {
   const skill = fs.readFileSync(path.join(ROOT, 'templates/skills/hoprig/SKILL.md'), 'utf8');
   const line = /^This skill is Hoprig .*?The commands: (.*?)\.$/ms.exec(skill);
   assert.ok(line, 'SKILL.md names its commands');
   const named = [...line[1].matchAll(/`hop ([a-z-]+)`/g)].map((m) => m[1]);
   assert.ok(named.length > 25 && named.includes('pair') && named.includes('auto'), named.join(' '));
   const cases = named.flatMap((c) => HELP_WORDS.map((w) => [c, w]));
-  const results = await some(cases.map(([c, w]) => () => run([c, w])));
+  const results = await some(cases.map(([c, w]) => () => run([c, w], { signal: t.signal })));
   const bad = [];
   results.forEach((r, i) => {
     const [c, w] = cases[i];
@@ -79,13 +84,13 @@ test('every help word after every command the skill names prints a usage and wri
   assert.deepEqual(bad, []);
 });
 
-test('pair and link refuse a stray word instead of making a code or a link; with a help word they only print help', async () => {
-  const r = await run(['pair', 'now']);
+test('pair and link refuse a stray word instead of making a code or a link; with a help word they only print help', async (t) => {
+  const r = await run(['pair', 'now'], { signal: t.signal });
   assert.equal(r.code, 2, `pair now: ${r.out}`);
   assert.match(r.out, /takes no word/);
   assert.deepEqual(r.left, [], 'hoprig pair now wrote nothing');
   for (const args of [['pair', '--json', 'help'], ['link', 'help', '--minutes', '5']]) {
-    const h = await run(args);
+    const h = await run(args, { signal: t.signal });
     assert.equal(h.code, 0, `${args.join(' ')}: ${h.out}`);
     assert.match(h.out, new RegExp(`^usage:\\n  hoprig ${args[0]}\\b`));
     assert.doesNotMatch(h.out, /Pairing code|Scan with|hoprig machines add/, 'only that command\'s lines');
@@ -95,7 +100,7 @@ test('pair and link refuse a stray word instead of making a code or a link; with
 
 // "claude update --help" updated Claude Code, "tools on claude --help" changed the config, "pc clone -h" made the projects
 // folder, "pc recipe save help" wrote a file named help, "skills update --help" ran the update check.
-test('a help word after a subcommand prints a usage and writes nothing', async () => {
+test('a help word after a subcommand prints a usage and writes nothing', async (t) => {
   const subs = [
     ['claude', 'status'], ['claude', 'update'], ['claude', 'install', 'latest'],
     ['tools', 'status'], ['tools', 'install', 'opencode'], ['tools', 'update', 'all'], ['tools', 'on', 'claude'], ['tools', 'off', 'claude'],
@@ -109,7 +114,7 @@ test('a help word after a subcommand prints a usage and writes nothing', async (
   const plain = ['setup', 'doctor', 'claude', 'update', 'tools', 'pc'];
   const cases = subs.flatMap((s) => ['--help', '-h', ...(plain.includes(s[0]) ? ['help'] : [])].map((w) => [...s, w]));
   cases.push(['pc', 'recipe', 'save', 'help', '--with-email'], ['tools', 'on', '-h', 'claude'], ['claude', 'update', 'now'], ['claude', 'status', 'now']);
-  const results = await some(cases.map((args) => () => run(args, { noPath: true })));
+  const results = await some(cases.map((args) => () => run(args, { noPath: true, signal: t.signal })));
   const bad = [];
   results.forEach((r, i) => {
     const usage = /usage|^hoprig \S+ — /m.test(r.out);

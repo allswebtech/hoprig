@@ -45,7 +45,7 @@ import { changeableByOthers, executable, fileSha256, insideWorkspace, localGatew
 // The version of the shipped gateway that Install puts into Hoprig's own folder (the one this Hoprig is tested with).
 // The one place that names it; Update puts this version there too, never the newest. A copy of an older version is not changed
 // by itself: the page only says that a newer one is there.
-export const GATEWAY_PIN = '1.1.6';
+export const GATEWAY_PIN = '1.1.7';
 // The first version that writes its command token file and takes --data-dir (the floors of the copies older than the pin).
 export const GATEWAY_MANAGED_FROM = '1.0.11';
 // GATEWAY_NEEDS (owncopy.mjs): the first version that the public address, the list of providers and the sign-in link need.
@@ -98,6 +98,8 @@ export const SHIPPED = [
     // The start of its own answer headers (its cache report, its next step, which account answered): the sharing path
     // passes them back to a session on another computer (gateway/forward.mjs).
     headerPrefix: 'x-trouteai-',
+    // Its queue order while a combo is busy (its README, on waiting): interactive goes ahead, background behind.
+    priorityHeader: 'x-trouteai-priority',
   },
 ];
 

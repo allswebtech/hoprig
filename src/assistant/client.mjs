@@ -2,7 +2,6 @@
 //
 //   httpClient   the real one: POST <dashboard>/api/assistant/call with the assistant's bearer token. The
 //                dashboard runs core.mjs, so every client sees the same validation, levels and cards.
-//   localClient  an in-process core (tests, and a dashboard that hosts the assistant itself).
 import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
@@ -66,15 +65,6 @@ export function httpClient({ url, token, conversation = 'direct', fetchImpl = fe
       if (res.status === 401 || res.status === 403) return { isError: true, text: 'Error: the dashboard refused the assistant token. Next: tell the owner to check Settings → Tia.' };
       if (!res.ok || !body || typeof body.text !== 'string') return { isError: true, text: `Error: the dashboard answered ${res.status}${body && body.error ? `: ${String(body.error).slice(0, 200)}` : ''}. Next: try once more, then tell the owner.` };
       return { text: body.text, isError: body.isError === true };
-    },
-  };
-}
-
-export function localClient(core, { conversation = 'direct' } = {}) {
-  return {
-    async call(tool, args) {
-      const r = await core.call(tool, args ?? {}, { conversation, actor: 'assistant' });
-      return { text: r.text, isError: r.isError };
     },
   };
 }

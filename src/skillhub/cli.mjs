@@ -38,7 +38,6 @@ function parseArgs(args) {
   return { flags, pos };
 }
 
-const ago = (iso) => (iso ? iso.slice(0, 10) : '');
 const sourceText = (s) => (!s ? '' : s.type === 'bundled' ? `bundled with Hoprig ${s.version}` : `${s.repo || s.url}${s.path ? `/${s.path}` : ''} @ ${String(s.commit).slice(0, 7)}`);
 
 async function list(flags, out) {

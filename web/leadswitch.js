@@ -135,7 +135,7 @@ export function helpersPart(o, kept) {
   const models = () => Object.entries((kept.helpers && kept.helpers.models) || {}).map(([k, m]) => `${k}=${m}`).join(',');
   function say() {
     fill(lines);
-    fall.textContent = kept.helpers ? HELPERS_FALL : '';
+    fall.textContent = kept.helpers && kept.helpers.provider !== o.provider ? HELPERS_FALL : '';
     if (!kept.helpers || !o.provider) return;
     const hp = kept.helpers.provider;
     const q = `provider=${encodeURIComponent(o.provider)}&tool=claude&helpers=${encodeURIComponent(hp)}${models() ? `&models=${encodeURIComponent(models())}` : ''}`;
@@ -161,12 +161,14 @@ export function helpersPart(o, kept) {
     const list = Array.isArray(r.helpers) ? r.helpers : [];
     const can = list.filter((p) => p.can);
     // A choice that can no longer stand (removed, a sign-in now): dropped, and the caller told, so what is sent is what is shown.
-    if (kept.helpers && !can.some((p) => p.name === kept.helpers.provider)) {
+    // The chat's own provider with models chosen for it stands (it is not in the list: it is the first option).
+    const ownChoice = !!kept.helpers && !!o.provider && kept.helpers.provider === o.provider;
+    if (kept.helpers && !ownChoice && !can.some((p) => p.name === kept.helpers.provider)) {
       kept.helpers = null;
       o.onhelpers(null);
     }
     fill(sel, h('option', { value: '' }, own), can.map((p) => h('option', { value: p.name, selected: !!kept.helpers && kept.helpers.provider === p.name }, `${p.label}${p.paid ? ' · billed by use' : ''}${p.limited ? ' · at its limit' : ''}`)));
-    sel.value = kept.helpers ? kept.helpers.provider : '';
+    sel.value = kept.helpers && !ownChoice ? kept.helpers.provider : '';
     sel.disabled = !can.length;
     fill(why, r.helpersNone ? h('span.hint', r.helpersNone) : null, list.filter((p) => !p.can).map((p) => h('span.hint', `${p.label} · ${p.why}`)));
     say();

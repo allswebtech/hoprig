@@ -31,7 +31,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mayDelete, plainDelete } from './asking.mjs';
-import { pathTexts, shellWords } from './shellwords.mjs';
+import { ansiCQuote, pathTexts, shellWords } from './shellwords.mjs';
 
 const LINE_MAX = 4000;
 const CASE_BLIND = process.platform === 'darwin' || process.platform === 'win32';
@@ -611,6 +611,8 @@ export function readCommands(line) {
     if (inDq) {
       if (c === '"') {
         inDq = false;
+      } else if (c === '\\' && line[i + 1] === '\n') {
+        i++; // a line continuation: bash takes the backslash and the line break away, the word goes on
       } else if (c === '\\' && '"\\$`'.includes(line[i + 1] || '')) {
         word += line[++i];
         started = true;
@@ -643,13 +645,28 @@ export function readCommands(line) {
       continue;
     }
     if (c === '\\') {
-      if (i + 1 < line.length && line[i + 1] !== '\n') {
+      // A backslash before a line break is a line continuation: bash takes both away and reads on in the same command
+      // (`npm \⏎publish` is `npm publish`), so the line break must not end the command here.
+      if (line[i + 1] === '\n') i++;
+      else if (i + 1 < line.length) {
         word += line[++i];
         started = true;
       }
       continue;
     }
     if (c === '`') return cannot('subst');
+    // ANSI-C quotes ($'…'): a quoted text whose escapes bash fills in (`npm $'\x70ublish'` is `npm publish`). Only a
+    // value that is certain is read so; any other (\u, \c, a NUL, a quote that never closes) is read as before.
+    if (c === '$' && line[i + 1] === "'") {
+      const q = ansiCQuote(line, i + 2);
+      if (!q.unsure) {
+        word += q.value;
+        quoted = true;
+        started = true;
+        i = q.end;
+        continue;
+      }
+    }
     if (c === '$') {
       const r = skipVar(i);
       if (r.sub) return cannot('subst');

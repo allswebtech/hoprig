@@ -23,7 +23,7 @@ import { claudeSignIn } from './claudelogin.js';
 import { icon } from './icons.js';
 import { middleModel } from './modelpicker.js';
 import {
-  add, ago, api, at, btn, speedWords, confirmSheet, fill, h, insecure, isPaid, kindLabel, link, machine, openSheet, press, profileState, promptSheet,
+  add, ago, api, at, btn, speedWords, confirmSheet, decodePart, fill, h, insecure, isPaid, kindLabel, link, machine, openSheet, press, profileState, promptSheet,
   servesClaude, clockAt, startOrder, subscriptionsNote, toast, toolsText, until,
 } from './lib.js';
 import { presetChips, presetSheet } from './addsheet.js';
@@ -389,7 +389,7 @@ const REDRAW_MS = 60_000;
 function viewAccounts({ frame, sub, query }) {
   store.viewing = null;
   if (sub === 'trouteai') return viewTrouteai({ frame, sub, query });
-  if (sub) return viewAccount(frame, decodeURIComponent(sub));
+  if (sub) return viewAccount(frame, decodePart(sub));
   const here = !machine.current;
   // An old address of the gateway's cards lands on its page.
   if (GATEWAY_PARTS.includes(partOf(query))) {

@@ -8,7 +8,7 @@ import { add, api, btn, confirmSheet, copyText, fill, h, link, openSheet, prompt
 import { workspaceFolders } from './brain.js';
 import { syncRows } from './projects.js';
 import { registerSettingsPage } from './registry.js';
-import { errorBox, fold, groupHead, okBox, panel, toggle } from './shell.js';
+import { NO_CHANGE, errorBox, fold, okBox, panel, toggle } from './shell.js';
 import { saveSheet } from './gitsetup.js';
 import { computerPanel, githubPath } from './wscomputer.js';
 import { mapExtras } from './workspacemap.js';
@@ -625,7 +625,7 @@ function autoPanel(onMap = () => {}) {
   const box = h('div', busyLine('…'));
   let w = null;
   let why = null; // "save a change of the map" never chosen: { on, github } from the brain's address
-  const save = async (patch) => {
+  const put = async (patch) => {
     try {
       await api('/api/automation/settings', { workspace: patch });
       Object.assign(w, patch);
@@ -635,6 +635,11 @@ function autoPanel(onMap = () => {}) {
       toast(`${e.message}. Nothing was changed.`, { kind: 'error', ms: 6000 });
       return false;
     }
+  };
+  // A switch's save: refused, the switch goes back (shell.js keepSwitch); the toast of put() said why.
+  const save = async (patch) => {
+    if (!(await put(patch))) throw NO_CHANGE;
+    return true;
   };
   const paint = () => {
     const hours = h('input.field', { type: 'number', min: 1, max: 168, value: String(w.everyHours || 6), style: { maxWidth: '110px' } });
@@ -646,12 +651,9 @@ function autoPanel(onMap = () => {}) {
     // other branches, how often) under a More.
     fill(box,
       toggle('Keep the map up to date', !!w.map, async (v) => {
-        const ok = await save({ map: v });
-        if (ok) {
-          paint();
-          onMap(v); // the map's own card offers "Update the map" first again, or tucks it away
-        }
-        return ok;
+        await save({ map: v });
+        paint();
+        onMap(v); // the map's own card offers "Update the map" first again, or tucks it away
       },
         { line: 'Adds what is new on this computer to the map.', more: 'Written only when something changed, and only where a map exists.' }),
       toggle('Save the AI memory by itself', !!w.memory, (v) => save({ memory: v }),
@@ -671,7 +673,7 @@ function autoPanel(onMap = () => {}) {
         h('label.fieldrow', h('span.field-label', 'Every how many hours'), h('div.inlineform', hours, btn('small secondary', { label: 'Save', onclick: async () => {
           const n = Number(hours.value);
           if (!Number.isInteger(n) || n < 1 || n > 168) return toast('A whole number of hours, 1 to 168.', { kind: 'error' });
-          if (await save({ everyHours: n })) toast('Saved');
+          if (await put({ everyHours: n })) toast('Saved');
         } })))));
   };
   api('/api/automation').then(async (st) => {

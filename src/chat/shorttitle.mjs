@@ -3,6 +3,7 @@
 // small model where its environment names one (else the session's own model), at most OUT_MAX tokens back. Only for
 // a provider reached with a key (ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, not a Claude plan's sign-in): else the
 // chat asks Claude Code itself, whose request carries its own longer instructions.
+import { PRIORITY_HEADER } from '../addons/gatewaypriority.mjs';
 import { plainText } from './events.mjs';
 import { isSubscriptionToken } from '../secretenv.mjs';
 
@@ -24,6 +25,22 @@ export function titleAskText(first, answer) {
   return `${INSTRUCTION}\n\nThe person wrote:\n${cut(first, FIRST_MAX)}${a ? `\n\nThe first answer began:\n${a}` : ''}`;
 }
 
+// The provider's own extra headers (ANTHROPIC_CUSTOM_HEADERS, one "Name: value" per line), as Claude Code sends them
+// with its own requests, so a gateway that needs one gets the ask too. Never the gateway's queue priority (a title ask
+// is no chat turn), never one in the place of the key or of the ask's own headers, never a line that is no header.
+const NOT_OWN = new Set(['authorization', 'x-api-key', 'anthropic-version', 'content-type', 'content-length', 'host', 'connection', 'transfer-encoding', PRIORITY_HEADER]);
+function extraHeaders(lines) {
+  const out = {};
+  for (const l of String(lines || '').split(/\r?\n/)) {
+    const i = l.indexOf(':');
+    const n = i > 0 ? l.slice(0, i).trim().toLowerCase() : '';
+    const v = i > 0 ? l.slice(i + 1).trim() : '';
+    if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(n) || NOT_OWN.has(n) || /[\x00-\x08\x0a-\x1f\x7f]/.test(v)) continue;
+    out[n] = v;
+  }
+  return out;
+}
+
 /** Where and how the ask goes for a session's environment `env` and model, or null (no key it may use, or no model). */
 export function titleAskOf(env, model) {
   const e = env || {};
@@ -34,7 +51,7 @@ export function titleAskOf(env, model) {
   const small = e.ANTHROPIC_DEFAULT_HAIKU_MODEL || e.ANTHROPIC_SMALL_FAST_MODEL || '';
   const m = small || model || e.ANTHROPIC_MODEL || '';
   if (!m) return null;
-  const headers = { 'anthropic-version': '2023-06-01', 'content-type': 'application/json', ...(bearer ? { authorization: `Bearer ${bearer}` } : { 'x-api-key': key }) };
+  const headers = { ...extraHeaders(e.ANTHROPIC_CUSTOM_HEADERS), 'anthropic-version': '2023-06-01', 'content-type': 'application/json', ...(bearer ? { authorization: `Bearer ${bearer}` } : { 'x-api-key': key }) };
   return { url: `${String(e.ANTHROPIC_BASE_URL || ANTHROPIC).replace(/\/+$/, '')}/v1/messages`, headers, model: m };
 }
 

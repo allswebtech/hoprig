@@ -40,8 +40,8 @@ const tia = await import('../../web/tia.js');
 const src = fs.readFileSync(path.join(WEB, 'tia.js'), 'utf8');
 
 test('the subtitle and the three asks are plain words', () => {
-  // Paid use without his tap is possible at Hands off within the daily limit: the line never promises she always asks.
-  assert.equal(tia.SUBTITLE, 'Tell Tia what you want done, in your own words. She asks you before anything risky, and before paid use unless you chose Hands off with a daily limit for it (Settings → Tia).');
+  // Paid use without his tap is possible at On her own within the daily limit: the line never promises she always asks.
+  assert.equal(tia.SUBTITLE, 'Tell Tia what you want done, in your own words. She asks you before anything risky, and before paid use unless you chose On her own with a daily limit for it (Settings → Tia).');
   assert.doesNotMatch(tia.SUBTITLE, /risky or paid/);
   assert.match(src, /intro: SUBTITLE,/);
   assert.deepEqual(tia.EXAMPLES, ['What needs me?', 'What is running?', 'Start a new project']);

@@ -161,6 +161,8 @@ export function fetchHubAuthority(ep, { timeoutMs = 8000 } = {}) {
     });
     r.setTimeout(timeoutMs, () => r.destroy());
     r.on('error', () => resolve(null));
+    // A destroy without an error (too much sent, no answer in time) emits no 'error' and no 'end': null, not a hang.
+    r.on('close', () => resolve(null));
     r.end();
   });
 }
@@ -244,6 +246,8 @@ export async function caddyRoot({ admin = `http://127.0.0.1:${CADDY_ADMIN_PORT}`
     });
     r.on('timeout', () => r.destroy());
     r.on('error', () => resolve(null));
+    // A destroy at the timeout after the answer started emits no 'error' and no 'end': null, not a hang.
+    r.on('close', () => resolve(null));
   });
   if (typeof viaApi === 'string' && toX509(viaApi)) return pemOf(viaApi);
   for (const f of files) {

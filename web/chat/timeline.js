@@ -222,6 +222,7 @@ export function createTimeline(o) {
   const tail = h('div.chat-tail');
   let main = { root: list, group: null }; // where new events go
   let first = 0; // the number of the first event drawn
+  let starts = 0; // the times the conversation started over: earlier events asked for before the last are not drawn
   let stick = true;
   let lastSaid = null; // the text of the last message that started a turn (a turn to try again)
   let retryNote = null; // the newest "trying again…" line of the turn, while the turn may still get its answer
@@ -789,8 +790,10 @@ export function createTimeline(o) {
   const paintMore = (more) => fill(moreSlot, more ? h('button.btn.small.secondary.chat-more', { type: 'button', onclick: (e) => older(e.currentTarget) }, 'Show earlier messages') : null);
   async function older(btn) {
     btn.disabled = true;
+    const at = starts;
     try {
       const r = await api(`${o.A}/older?before=${first}`);
+      if (at !== starts) return;
       const h0 = o.scroll.scrollHeight;
       if (r.events.length) {
         // Earlier events go above what is shown: a chunk of their own, first in the box.
@@ -844,7 +847,8 @@ export function createTimeline(o) {
     /** Numbered events: { reset, events, first?, older? } */
     apply(r) {
       if (r.reset) {
-        for (const m of [tools, asks, blocks, orphans]) m.clear();
+        starts++;
+        for (const m of [tools, asks, blocks, orphans, partAsks, setupAsks, setupLines]) m.clear();
         restartNote = null;
         fill(olderBox);
         fill(list);

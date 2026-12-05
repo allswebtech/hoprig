@@ -61,7 +61,7 @@ export function renewRouterKey(name) {
 const baseOf = (data, r) => `http://127.0.0.1:${data.port || 0}/hub/p/${r.hubRow}`;
 
 function toProfile(data, r) {
-  const common = { name: r.name, label: r.label, prerun: '', models: r.map || '', mapSessions: false, paid: r.paid === true, api: r.kind === 'openai' ? ['responses', 'chat'] : ['messages'], tools: [], signin: '', hub: true, hubLabel: r.hubLabel || '', hubOffline: r.offline === true, limited: r.limited || null };
+  const common = { name: r.name, label: r.label, prerun: '', models: r.map || '', mapSessions: false, paid: r.paid === true, api: r.kind === 'openai' ? ['responses', 'chat'] : ['messages'], tools: [], signin: '', hub: true, hubLabel: r.hubLabel || '', hubOffline: r.offline === true, limited: r.limited || null, ...(r.queued === true && !r.signin && r.kind !== 'openai' ? { queued: true } : {}) };
   if (r.signin) return { ...common, kind: 'login', env: {}, signinHere: true };
   return r.kind === 'openai'
     ? { ...common, kind: 'openai', env: { OPENAI_BASE_URL: `${baseOf(data, r)}/v1`, OPENAI_API_KEY: routerKey(r.hubRow) } }

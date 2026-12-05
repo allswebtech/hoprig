@@ -33,6 +33,7 @@ import { listProfiles, servesTools, validName } from './profiles.mjs';
 import { authGone, billedLogin, fileTag, profileUsage, providerFacts, refusedAll, speedVerdicts, stillRefused } from './routerstate.mjs';
 import { choose } from './router/choose.mjs';
 import { replaceFile } from './replacefile.mjs';
+import { busyText } from './providers/table.mjs';
 import { KINDS, TIERS, servedTier } from './models/tiers.mjs';
 import { lastChecks } from './router/facts.mjs';
 
@@ -160,7 +161,8 @@ export function limitedProfiles(now = Date.now()) {
   const out = {};
   for (const [name, l] of Object.entries(readLimits())) {
     // A refused sign-in's pause ends as its token is renewed: it was about the token it names (routerstate.mjs authGone).
-    if (l && Number.isFinite(l.until) && l.until > now && !(l.reason === 'auth' && authGone(name, l))) out[name] = l;
+    // A mark an older version wrote for a busy gateway's refusal is no limit (providers/table.mjs busyText): dropped.
+    if (l && Number.isFinite(l.until) && l.until > now && !(l.reason === 'auth' && authGone(name, l)) && !busyText(l.text)) out[name] = l;
   }
   return out;
 }

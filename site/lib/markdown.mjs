@@ -139,8 +139,9 @@ function linkAt(src, i) {
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+-]*)([^`]*)$/;
 const HEADING = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const HR = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
-// A line that is one HTML comment is a note for whoever edits the file (a generator's part is filled before this).
-const COMMENT = /^ {0,3}<!--.*-->\s*$/;
+// A line that is HTML comments only is a note for whoever edits the file (a generator's part is filled before this). A
+// line with words between two comments ("<!-- a --> words <!-- b -->") is no note.
+const COMMENT = /^ {0,3}(?:<!--(?:(?!-->).)*-->\s*)+$/;
 const LIST = /^( {0,3})([-*+]|\d{1,9}[.)])(\s+|$)/;
 const HTML_BLOCK = /^ {0,3}<\/?(p|div|img|table|details|summary|picture|section|figure|br|hr|h[1-6]|ul|ol|li|blockquote|pre|center|a)\b/i;
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;

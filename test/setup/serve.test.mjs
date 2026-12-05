@@ -75,8 +75,11 @@ async function serve(name, env, args = []) {
   return { child, root, output: () => out, exited, stop: async () => { child.kill('SIGTERM'); await exited; } };
 }
 
-async function waitHealthy(port, exited) {
-  for (let i = 0; i < 80; i++) {
+// Until /healthz answers 200 (→ that answer) or the dashboard has ended (→ null): a wait for one of those two events,
+// not for a time. On a loaded computer the dashboard was not up after the 8 s this once waited ("not healthy in
+// time"); `signal`, the test's own, ends the wait at the test's limit.
+async function waitHealthy(port, exited, signal) {
+  while (!signal.aborted) {
     const r = await get(port, '/healthz').catch(() => null);
     if (r && r.status === 200) return r;
     const done = await Promise.race([exited, new Promise((res) => setTimeout(() => res('wait'), 100))]);
@@ -85,12 +88,12 @@ async function waitHealthy(port, exited) {
   return null;
 }
 
-test('unattended first start: PORT from the environment, a password generated into the file, /healthz says only ok', async () => {
+test('unattended first start: PORT from the environment, a password generated into the file, /healthz says only ok', async (t) => {
   const port = await freePort();
   const pwFile = path.join(s.tmp, 'first', 'data', 'pw.txt');
   const sv = await serve('first', { PORT: String(port), HOPRIG_PASSWORD_FILE: pwFile });
   try {
-    const h = await waitHealthy(port, sv.exited);
+    const h = await waitHealthy(port, sv.exited, t.signal);
     assert.ok(h, sv.output());
     assert.equal(h.body, 'ok');
     assert.match(h.headers['content-type'], /text\/plain/);
@@ -109,12 +112,12 @@ test('unattended first start: PORT from the environment, a password generated in
   }
 });
 
-test('--port and --password-file beat PORT and HOPRIG_PASSWORD_FILE; a bad PORT stops with a clear message', async () => {
+test('--port and --password-file beat PORT and HOPRIG_PASSWORD_FILE; a bad PORT stops with a clear message', async (t) => {
   const port = await freePort();
   const envPort = await freePort();
   const sv = await serve('flags', { PORT: String(envPort), HOPRIG_PASSWORD_FILE: path.join(s.tmp, 'flags', 'env.txt') }, ['--port', String(port), '--password-file', path.join(s.tmp, 'flags', 'flag.txt')]);
   try {
-    assert.ok(await waitHealthy(port, sv.exited), sv.output());
+    assert.ok(await waitHealthy(port, sv.exited, t.signal), sv.output());
     assert.ok(fs.existsSync(path.join(s.tmp, 'flags', 'flag.txt')));
     assert.equal(fs.existsSync(path.join(s.tmp, 'flags', 'env.txt')), false);
     assert.equal(await get(envPort, '/healthz').catch(() => 'refused'), 'refused');
@@ -132,11 +135,11 @@ test('without a password and without a password file, serve still refuses', asyn
   assert.match(sv.output(), /no dashboard password is set/);
 });
 
-test('HOST from the environment', async () => {
+test('HOST from the environment', async (t) => {
   const port = await freePort();
   const sv = await serve('host', { HOST: '127.0.0.1', PORT: String(port), HOPRIG_PASSWORD_FILE: path.join(s.tmp, 'host', 'pw.txt') });
   try {
-    assert.ok(await waitHealthy(port, sv.exited), sv.output());
+    assert.ok(await waitHealthy(port, sv.exited, t.signal), sv.output());
     assert.match(sv.output(), new RegExp(`http://127\\.0\\.0\\.1:${port}/`));
   } finally {
     await sv.stop();

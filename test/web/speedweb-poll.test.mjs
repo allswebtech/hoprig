@@ -114,7 +114,7 @@ test('W2: an unchanged answer of another poll is a 304 too, and a failed one goe
   await assert.rejects(third, /down/i);
 });
 
-test('W2: Tia, the Operator and the queue badges poll through every() and askChanged(), no setInterval of their own', async () => {
+test('W2: Tia and the Operator poll through every() and askChanged(), no setInterval of their own; the queue badges poll nothing', async () => {
   const fs = await import('node:fs');
   const read = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
   const tia = read('tia.js');
@@ -125,5 +125,6 @@ test('W2: Tia, the Operator and the queue badges poll through every() and askCha
   assert.match(op, /every\(pollCount, 30_000\)/);
   assert.doesNotMatch(op, /setInterval\(pollCount/);
   assert.match(op, /askChanged\(`\$\{A\}\/attention`, held\)/);
-  assert.match(read('automation.js'), /askChanged\(at\(m, '\/api\/automation'\), c \? c\.held : null\)/);
+  // The queue badge is drawn from the session card (test/web/queue-badge.test.mjs): no ask of its own.
+  assert.doesNotMatch(read('automation.js'), /askChanged\(/);
 });

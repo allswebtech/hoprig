@@ -82,3 +82,25 @@ test('K6: Tia is refused: her token, and her door inside the server', async () =
   caller = 'page';
   await assert.rejects(call('POST', '/api/connectors/tickets/test', { project: '/elsewhere' }), { status: 403 }, 'a folder outside the dashboard\'s');
 });
+
+test('A project folder written with .. that leads out of the dashboard\'s folders is refused; one that stays inside is not', async () => {
+  const out = `${box.home}${path.sep}..${path.sep}elsewhere`;
+  await assert.rejects(call('POST', '/api/connectors/seen', { project: out }), { status: 403 });
+  await assert.rejects(list(out), { status: 403 });
+  assert.deepEqual(await call('POST', '/api/connectors/seen', { project: `${project}${path.sep}..${path.sep}acme` }), { ok: true });
+});
+
+test('A link inside the dashboard\'s folders that points out of them is refused; a folder not made yet inside them is not', { skip: process.platform === 'win32' ? 'a link needs rights of its own on Windows' : false }, async () => {
+  const elsewhere = path.join(path.dirname(box.home), 'elsewhere');
+  fs.mkdirSync(elsewhere, { recursive: true });
+  const link = path.join(box.home, 'shortcut');
+  fs.symlinkSync(elsewhere, link, 'dir');
+  try {
+    await assert.rejects(call('POST', '/api/connectors/seen', { project: link }), { status: 403 });
+    await assert.rejects(list(link), { status: 403 });
+    await assert.rejects(call('POST', '/api/connectors/seen', { project: path.join(link, 'not-made-yet') }), { status: 403 }, 'a new folder behind the link is outside too');
+    assert.deepEqual(await call('POST', '/api/connectors/seen', { project: path.join(box.home, 'new-shop', 'app') }), { ok: true }, 'a folder that does not exist yet, inside');
+  } finally {
+    fs.rmSync(link, { force: true });
+  }
+});

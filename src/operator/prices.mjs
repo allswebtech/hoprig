@@ -8,7 +8,6 @@
 // source states that price as a rule (1.25 times the input); for reads it gives only a rough share of the input, which
 // is no list price, so no figure is made from it.
 
-export const PRICES_SOURCE = 'Anthropic list prices per million tokens (Claude API reference of the claude-api skill, read 19 Nov 2026)';
 /** The day those prices were read, said beside every estimate made from them. */
 export const PRICES_READ = '2026-11-19';
 

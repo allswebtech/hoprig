@@ -19,8 +19,12 @@ import { fromHerDoor } from '../server/herdoor.mjs';
 import { fenceData } from '../assistant/fence.mjs';
 import { knownModelsFor, modelProblem } from '../models/catalog.mjs';
 import { pickTiers } from '../models/tiers.mjs';
-import { REAL } from '../models/lead.mjs';
-import { cleanHelpers, takesHelpers } from '../models/helpers.mjs';
+import { REAL, leadPlan } from '../models/lead.mjs';
+import { KIND_IDS, cleanHelpers, takesHelpers } from '../models/helpers.mjs';
+import { ALIASES, isSmall } from '../providers/names.mjs';
+import { sessionMap } from '../providers/sessionmap.mjs';
+import { askOnce, checkable } from '../providers/check.mjs';
+import { OWNER_PAGE_HEADER, SELF_HEADER } from '../machines/relay.mjs';
 import { helpersRefused } from '../router/via.mjs';
 import { replaceFile } from '../replacefile.mjs';
 import { SAY, askLines, lineOf, planSetup } from './setup.mjs';
@@ -173,6 +177,66 @@ export function setupDoor(o) {
 
   // ---- applying, through the pages' own paths ----
   const label = (n) => (n === 'auto' ? 'Auto' : (readProfile(n) || {}).label || n);
+
+  // ---- the proof of a new route: before a change of a chat's provider, lead model or helpers, one request ----
+  // (max_tokens 1, one word) through the route the chat would use, once per change: one the provider refuses changes
+  // nothing, and the chat says why in the provider's own words. A sign-in and Auto are never asked (Hoprig sends no
+  // sign-in; Auto picks at the start). Only a refused key or words that name the model count (providers/check.mjs
+  // verdict): no answer, a limit, a broken server or a 400 of other words proves nothing, and the change goes on.
+  const fetchImpl = o.fetchImpl || fetch;
+  /** The name Claude Code sends for `model` (null: its default) through provider `p`, after the provider's own names. */
+  function sentModel(p, model) {
+    const env = p.env || {};
+    let id = String(model || env.ANTHROPIC_MODEL || 'opus').replace(/\[1m\]$/i, '');
+    if (/^(haiku|sonnet|opus|fable)$/.test(id)) id = env[`ANTHROPIC_DEFAULT_${id.toUpperCase()}_MODEL`] || ALIASES[id];
+    const map = sessionMap(p);
+    return isSmall(id) ? map.haiku || id : (map.overrides && map.overrides[id]) || id;
+  }
+  /** Why provider `name` refuses `model` now (`asIs`: a helper's name, sent unmapped), or null. */
+  async function refusal(name, model, asIs = false) {
+    const p = name && name !== 'auto' ? readProfile(name) : null;
+    if (!checkable(p)) return null;
+    const sent = asIs ? model : sentModel(p, model);
+    let r;
+    try {
+      r = await askOnce(p, sent, { fetchImpl });
+    } catch {
+      return null; // an address that is not one: the start says so, as before
+    }
+    if (r.verdict !== 'refused' && r.verdict !== 'key') return null;
+    return `${label(name)} refused ${sent} (${r.status}): ${(r.said || 'it gave no reason').replace(/\.?$/, '.')}`;
+  }
+  /**
+   * Before plan `p` is applied in chat `c` (after a card's yes, never before it): the routes it changes are asked, with
+   * what already waits for this reply's end. → null, or the line written in the chat (nothing is changed then).
+   */
+  async function proveFirst(c, p) {
+    const pick = (list) => Object.fromEntries(list.filter((k) => k.startsWith('chat.')).map((k) => k.slice(5)).map((k) => [k, p.chat[k]]));
+    const mine = { ...pick(p.now), ...pick(p.later) };
+    const was = pending.get(c.id);
+    const v = { ...(was ? was.laterChat : {}), ...mine };
+    const prov = 'profile' in v ? v.profile : c.profile;
+    const model = 'model' in v ? v.model : c.model ?? null;
+    const asks = [];
+    if (('profile' in mine || 'model' in mine) && (prov !== c.profile || model !== (c.model ?? null))) asks.push([prov, model, false]);
+    const h = 'helpers' in mine ? mine.helpers : null;
+    if (h && JSON.stringify(h) !== JSON.stringify(c.helpers || null)) {
+      // A helper's model: the first one named, else the one the plan gives the first kind there (none known: not asked).
+      const named = KIND_IDS.map((k) => h.models && h.models[k]).find(Boolean);
+      const plan = named ? null : leadPlan(prov, { helpers: h });
+      const first = plan && plan.helpers && plan.agents ? Object.values(plan.agents)[0] : null;
+      const m = named || (first && first.model);
+      if (m) asks.push([h.provider, m, h.provider !== prov]);
+    }
+    for (const [n, m, asIs] of asks) {
+      const why = await refusal(n, m, asIs);
+      if (!why) continue;
+      const text = `It could not be changed: ${why}`.slice(0, 300);
+      line(c, text, false);
+      return text;
+    }
+    return null;
+  }
   async function applyChat(c, values, { later }) {
     const v = { ...values };
     if ('profile' in v) {
@@ -352,7 +416,8 @@ export function setupDoor(o) {
     if (!ownTurn(c)) return { isError: true, text: SAY.OWNER };
     const p = planSetup(b, factsOf(c));
     if (p.read) return { text: readOut(c) };
-    if (p.refused) return { isError: true, text: p.refused };
+    // A change to what is already set changes nothing: said as it is, not as a failed call.
+    if (p.refused) return { isError: p.refused !== SAY.SAME, text: p.refused };
     // One change at a time: a card still open is closed as replaced.
     for (const [k, a] of asks) {
       if (a.chat !== c.id) continue;
@@ -366,6 +431,8 @@ export function setupDoor(o) {
       c.changed();
       return { text: ANSWER.CARD };
     }
+    const no = await proveFirst(c, p);
+    if (no) return { isError: true, text: `${no} Nothing was changed.` };
     const r = await apply(c, p, { goOn: b.go_on === true });
     return { text: r === 'now' ? ANSWER.NOW : ANSWER.LATER };
   }
@@ -387,6 +454,12 @@ export function setupDoor(o) {
       c.push({ kind: 'setup-ask-closed', id, outcome: 'refused', text: `${AFTER.NO} ${p.refused || ''}`.trim() });
       c.changed();
       return { ok: true, changed: false, why: p.refused };
+    }
+    const no = await proveFirst(c, p);
+    if (no) {
+      c.push({ kind: 'setup-ask-closed', id, outcome: 'refused', text: AFTER.NO });
+      c.changed();
+      return { ok: true, changed: false, why: no };
     }
     c.push({ kind: 'setup-ask-closed', id, outcome: 'yes', text: AFTER.YES });
     await apply(c, p);
@@ -439,8 +512,26 @@ export function setupDoor(o) {
   const pageOnly = async (req, what) => {
     if (fromHerDoor(o.ctx, req)) throw fail(403, `${what} is the owner's own tap in the chat`);
     if (o.ownerPage) await o.ownerPage(req, what);
-    else if (o.ctx.caller(req) !== 'page') throw fail(403, `${what} is the owner's own tap in the chat`);
+    else if (o.ctx.caller(req) !== 'page' && !(await hubPage(req))) throw fail(403, `${what} is the owner's own tap in the chat`);
   };
+  /**
+   * The owner's own page on a main computer of his, relayed to this one (as src/workspace/whomay.mjs reads it): the
+   * token of a hub that added this computer (by SSH or a code he made: marked hub) or that this computer joined, with
+   * the mark the hub sets only for its own signed-in page. Never Tia's door (her mark), never a token without the mark.
+   */
+  async function hubPage(req) {
+    const h = req.headers || {};
+    if (h[OWNER_PAGE_HEADER] !== '1' || h[SELF_HEADER] === '1') return false;
+    const { machineBearerOf, verifyToken } = await import('../machines/tokens.mjs');
+    const t = verifyToken(machineBearerOf(req));
+    if (!t) return false;
+    if (t.hub === true) return true;
+    try {
+      return (await import('../machines/join.mjs')).loadJoined().some((x) => x.tokenId === t.id);
+    } catch {
+      return false; // none joined
+    }
+  }
 
   return {
     name: 'chat-setup',
@@ -515,12 +606,14 @@ export function setupDoor(o) {
     async handle(req, res) {
       const t = bearer(req);
       if (t && t.startsWith('hcs_')) return door(req, res, t);
-      // The owner's own page writes into a chat (or opens one with his first message): the message ids its answer
-      // names are his. Read from the answer, never from the body (the route reads that).
-      if (req.method !== 'POST' || o.ctx.caller(req) !== 'page' || fromHerDoor(o.ctx, req) || (o.ctx.authed && !o.ctx.authed(req))) return false;
+      // The owner's own page writes into a chat (or opens one with his first message), here or on a main computer of his
+      // (hubPage): the message ids its answer names are his. Read from the answer, never from the body (the route reads that).
+      if (req.method !== 'POST') return false;
       const p = String(req.url || '').split('?')[0];
       const m = SEND_RE.exec(p);
       if (!m && p !== '/api/chats') return false;
+      const ownPage = o.ctx.caller(req) === 'page' && !fromHerDoor(o.ctx, req) && !(o.ctx.authed && !o.ctx.authed(req));
+      if (!ownPage && !(await hubPage(req))) return false;
       const key = m ? m[1] : null;
       if (key) inFlight.set(key, (inFlight.get(key) || 0) + 1);
       else opening++;

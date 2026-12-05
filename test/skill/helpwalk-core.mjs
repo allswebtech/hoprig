@@ -100,8 +100,13 @@ function seedHome(root) {
   return home;
 }
 
-/** `hoprig ...args` in a seeded home of its own: { code, out, err, ran, changed, timedOut }. */
-function run(root, preload, args) {
+/**
+ * `hoprig ...args` in a seeded home of its own: { code, out, err, ran, changed, timedOut }. `signal`: the test's own.
+ * The wait is for the child's end, never for a time: on a loaded computer a help request waited more than 20 s for a
+ * processor and was counted as one that did not end. One that does not end at all is ended when the test's limit
+ * aborts the signal, and named on stderr.
+ */
+function run(root, preload, args, signal) {
   const home = seedHome(root);
   const log = path.join(path.dirname(home), `${path.basename(home)}.log`);
   const before = listing(home);
@@ -113,12 +118,14 @@ function run(root, preload, args) {
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (err += d));
     let timedOut = false;
-    const timer = setTimeout(() => {
+    const stop = () => {
       timedOut = true;
+      process.stderr.write(`hoprig ${args.join(' ')}: did not end by the limit of its test\n`);
       child.kill('SIGKILL');
-    }, 20_000);
+    };
+    signal?.addEventListener('abort', stop, { once: true });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
       const changed = diff(before, listing(home));
       const ran = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
       fs.rmSync(home, { recursive: true, force: true });
@@ -204,10 +211,10 @@ function walkRoot() {
 }
 
 /** "hoprig <cmd> --help" for each command, in homes of their own, as the walk runs it: { cmd: result }. */
-export async function bareHelps(cmds) {
+export async function bareHelps(cmds, signal) {
   const { root, preload } = walkRoot();
   try {
-    const results = await some(cmds.map((c) => () => run(root, preload, [c, '--help'])));
+    const results = await some(cmds.map((c) => () => run(root, preload, [c, '--help'], signal)));
     return Object.fromEntries(cmds.map((c, i) => [c, results[i]]));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -231,22 +238,22 @@ export function walkPart(part) {
   const subsFound = {};
   return {
     commands,
-    async top() {
-      top = (await run(root, preload, ['help'])).out;
+    async top(signal) {
+      top = (await run(root, preload, ['help'], signal)).out;
       assert.match(top, /^Hoprig — /, 'the top help');
       const all = dispatched();
       assert.ok(all.length > 40 && all.includes('service') && all.includes('hook'), all.join(' '));
       assert.ok(commands.length > 0, `part ${part} has commands`);
     },
-    async command(c) {
+    async command(c, signal) {
       assert.ok(top, 'the top help was read first');
       // The bare forms first: they are also where the subcommands are read from.
       const bare = WORDS.map((w) => [c, w]);
-      const bareResults = await some(bare.map((args) => () => run(root, preload, args)));
+      const bareResults = await some(bare.map((args) => () => run(root, preload, args, signal)));
       const cases = bare.map((args, i) => ({ args, cmd: c, r: bareResults[i] }));
       const { subs, more } = casesOf(c, bareResults[WORDS.indexOf('--help')].out);
       subsFound[c] = subs;
-      const moreResults = await some(more.map((m) => () => run(root, preload, m.args)));
+      const moreResults = await some(more.map((m) => () => run(root, preload, m.args, signal)));
       more.forEach((m, i) => cases.push({ ...m, r: moreResults[i] }));
 
       // A subcommand's help is its own where the command's help has lines for it.

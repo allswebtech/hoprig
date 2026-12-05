@@ -114,6 +114,35 @@ test('a live card that saw its preview stop still looks again: started from the 
   el.remove();
 });
 
+test('Stop pressed while the card looks again: the look that left before the press does not draw it running again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  view = VIEWS.live;
+  const el = previewEvent({ kind: 'preview-card', id: 'p_5a4b3c2d1e', at: IDS.web, name: 'shop-web' }, ctx());
+  document.body.append(el);
+  await settle();
+  assert.match(said(el), /Ready/);
+  const real = globalThis.fetch;
+  let release = null;
+  globalThis.fetch = (url, init = {}) => (String(url).startsWith('/api/preview?')
+    ? new Promise((r) => { release = () => r({ ok: true, status: 200, json: async () => VIEWS.live }); })
+    : real(url, init));
+  try {
+    t.mock.timers.tick(5000); // the card looks again; its answer is on the way
+    await settle();
+    assert.ok(release, 'a look is asked');
+    btn(el, 'Stop').listeners.click();
+    await settle();
+    assert.match(said(el), /Stopped\./);
+    release(); // the look's answer, from before the stop, comes now
+    await settle();
+    assert.match(said(el), /Stopped\./, 'the stop stays on the card');
+    assert.equal(!!btn(el, 'Open'), false, 'no Open for a preview that was stopped');
+  } finally {
+    globalThis.fetch = real;
+    el.remove();
+  }
+});
+
 test('an answered ask card loses its presses and says how it ended; a closed one without its card is a note', () => {
   const card = previewEvent({ ...ASK, id: 'p_9a8b7c6d5e' }, ctx());
   document.body.append(card);

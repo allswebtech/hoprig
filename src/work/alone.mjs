@@ -49,6 +49,8 @@ import { credsDir } from '../workspace/credlinks.mjs';
 import { fileURLToPath } from 'node:url';
 import { resolveWindowsBin, windowsSpawnPlan } from '../winspawn.mjs';
 import { endWith } from '../hubprov/localkeys.mjs';
+import { busyText } from '../providers/table.mjs';
+import { priorityEnv } from '../addons/gatewaypriority.mjs';
 
 // A mission's session that may run the project's tests in the box (src/mission/boxtool.mjs): the one tool server of the
 // product's own, by its file, started with the Node that runs Hoprig; its one tool by the name the coding tool gives it.
@@ -216,7 +218,7 @@ export function readStream(lines) {
     if (m.type === 'result') {
       const refused = Array.isArray(m.permission_denials) ? [...new Set(m.permission_denials.map((d) => (isObj(d) && typeof d.tool_name === 'string' ? d.tool_name.slice(0, 40) : 'a tool')))] : [];
       const words = typeof m.result === 'string' ? m.result : '';
-      result = { ok: m.is_error !== true && m.subtype === 'success', text: words || text, error: m.is_error === true ? words || String(m.subtype || 'error') : null, refused, limit: m.is_error === true && /usage limit|rate limit|limit reached/i.test(words), used: usedOf(m.usage, m.total_cost_usd) };
+      result = { ok: m.is_error !== true && m.subtype === 'success', text: words || text, error: m.is_error === true ? words || String(m.subtype || 'error') : null, refused, limit: m.is_error === true && /usage limit|rate limit|limit reached/i.test(words) && !busyText(words), used: usedOf(m.usage, m.total_cost_usd) };
     }
   }
   return { text: result && result.text ? result.text : text, result, session };
@@ -586,8 +588,11 @@ function endTree(pid, grace, { platform = process.platform, killTree = null, run
   signal(pid, 'SIGTERM', true);
   for (const d of below) signal(d, 'SIGTERM', false);
   setTimeout(() => {
+    // The tree is read while the tool still stands: once it is killed its children move to another parent, and one it
+    // started after the first look would no longer be found below it.
+    const late = descendants(pid);
     signal(pid, 'SIGKILL', true);
-    for (const d of [...below, ...descendants(pid)]) signal(d, 'SIGKILL', false);
+    for (const d of new Set([...below, ...late])) signal(d, 'SIGKILL', false);
   }, grace).unref?.();
 }
 
@@ -845,7 +850,7 @@ export function aloneRunner(o) {
     let env;
     try {
       env = o.resolveEnv ? await o.resolveEnv(j.provider) : (await import('../assistant/engine.mjs')).providerEnv(j.provider);
-      env = await env;
+      env = priorityEnv(await env, j.provider, 'background'); // nobody waits on it: behind a person's chat at a busy gateway
     } catch (e) {
       return { run: await settle(r, j, repos, { state: 'failed', reason: `The run did not start: ${e.message}`, answer: '', refused: [] }) };
     }

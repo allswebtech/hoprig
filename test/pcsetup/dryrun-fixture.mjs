@@ -357,7 +357,9 @@ export async function dryWorld(tc, name, opts = {}) {
   tc.after(() => w.cleanup());
   // { reports: n }: a command that is not a dry run ends with a field report (src/field): exactly n report files of
   // Hoprig's state folder are added, with the folders they need, and nothing else of the computer changes.
-  w.unchanged = async (what, fn, { reports = 0 } = {}) => {
+  // { lock: true }: a command that writes the brain takes its lock (src/work/lock.mjs) even when it then writes
+  // nothing: the lock's folder in Hoprig's state folder may be added or touched.
+  w.unchanged = async (what, fn, { reports = 0, lock = false } = {}) => {
     w.use();
     const before = snapshot(w);
     const r = await fn();
@@ -367,7 +369,8 @@ export async function dryWorld(tc, name, opts = {}) {
     const reportsDir = `${field}/reports`;
     const made = lines.filter((l) => l.startsWith(`added ${reportsDir}/`) && /-[0-9a-f]{16}\.json$/.test(l));
     const folders = new Set([`added ${field}`, `added ${reportsDir}`, `changed ${state}: size, mtime`, `changed ${reportsDir}: size, mtime`, `changed ${state}: mtime`, `changed ${reportsDir}: mtime`]);
-    const rest = lines.filter((l) => !made.includes(l) && !(made.length && folders.has(l)));
+    const locks = (l) => lock && (l.startsWith(`added ${state}/repo-locks`) || l.startsWith(`changed ${state}/repo-locks`) || l.startsWith(`changed ${state}: `));
+    const rest = lines.filter((l) => !made.includes(l) && !(made.length && folders.has(l)) && !locks(l));
     assert.equal(rest.join('\n'), '', `${what} changed the computer:\n${rest.join('\n')}`);
     assert.equal(made.length, reports, `${what}: ${made.length} field report(s) made, ${reports} expected`);
     return r;

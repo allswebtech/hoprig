@@ -49,7 +49,7 @@ import * as autoswitchModule from '../autoswitch.mjs';
 import { recentMoveLines } from '../router/moves.mjs';
 import { chooseDefault, chooseDefaultWhy, folderProviders, lastProviderIn } from '../defaultprovider.mjs';
 import { EFFORTS, MODELS, PERMISSION_MODES, cleanSessionDefaults, loadConfig, saveConfig } from '../config.mjs';
-import { ALL, BYPASS, allAllowed, bypassAllowed, gateModes, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
+import { ALL, BYPASS, allAllowed, bypassAllowed, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
 import { allError, allRefusal } from '../allguard.mjs';
 import { bypassFeature } from './bypass.mjs';
 import { moveFeature } from '../setup/moveroutes.mjs';
@@ -83,6 +83,7 @@ import { gatewayHostFeature } from '../addons/gatewayhost.mjs';
 import { gatewayManageFeature } from '../addons/gatewaymanage.mjs';
 import { confirmedCard } from '../assistant/confirmed.mjs';
 import { assistantFeature } from '../assistant/feature.mjs';
+import { forgetProvider } from '../assistant/tia.mjs';
 import { automationFeature } from '../automation/feature.mjs';
 import { addonsFeature } from '../addons/feature.mjs';
 import { reachableUrl } from '../addons/reach.mjs';
@@ -316,7 +317,8 @@ export function createServer(opts = {}) {
     if (sessions.valid(parseCookies(req.headers.cookie)[COOKIE], passwordTag(), req.headers && req.headers.host)) return false;
     let p;
     try {
-      p = new URL(req.url, 'http://x').pathname;
+      // Another computer's path through this hub (/m/<computer>/api/…) is relayed as the owner's page: the same list holds there.
+      p = new URL(req.url, 'http://x').pathname.replace(/^\/m\/[^/]+(?=\/)/, '');
     } catch {
       return false;
     }
@@ -472,7 +474,9 @@ export function createServer(opts = {}) {
       start: (o) => { const a = features.find((f) => f.name === 'automation')?.automation; if (!a) throw new HttpError(503, 'automations are not running'); return a.deck.start(o); }, // a rule reopens a session whose coding tool died: the very start a restart makes
     }, asks: asksAdapter({ chat }), rooms: () => rooms.keeper.view(), work: () => work.looks, team: () => ({ off: () => work.missionsOff() }), watches, ...opts.operator }),
     rooms, // GET /api/operator/rooms: each computer's room for new work; the switch "Look at my other computers too"
-    previewFeature(ctx, { madeShell: (id, name) => chat.madeShell(id, name), addresses: () => previewAddress.addresses, ...opts.preview }), // the Preview button: start a project's website or app in a terminal, say when it answers, stop it (docs/PREVIEW.md)
+    // `reserved`: the ports this dashboard's own process holds for previews (the proxy's, each local preview's): never a
+    // preview's port, and never freed by "Stop it" (POST /api/preview/free would end the dashboard itself).
+    previewFeature(ctx, { madeShell: (id, name) => chat.madeShell(id, name), addresses: () => previewAddress.addresses, reserved: () => [previewProxy.port(), ...(previewProxy.proxy?.byListen?.keys() || [])].filter(Number.isInteger), ...opts.preview }), // the Preview button: start a project's website or app in a terminal, say when it answers, stop it (docs/PREVIEW.md)
     checkFeature(ctx, { chat, previews: () => features.find((f) => f.name === 'preview')?.adapter, units: () => features.find((f) => f.name === 'preview')?.units, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
     shipFeature(ctx, { chat, assistant: () => features.find((f) => f.name === 'assistant'), ...opts.ship }), // Work → Go live: put finished task branches together, check them, go live on the owner's tap
     previewProxy, // Preview: the private proxy that shows a project's dev server to the signed-in owner only (its own listener, never the dashboard's)
@@ -1231,11 +1235,16 @@ export function createServer(opts = {}) {
       await readJson(req);
       const p = v.profile(decodeURIComponent(m[1]));
       if (!p) throw new HttpError(404, 'there is no such provider');
-      deleteProfile(p.name);
+      const gone = deleteProfile(p.name);
       try {
         autoswitch.clearLimited(p.name);
       } catch {
         /* nothing recorded */
+      }
+      try {
+        if (gone) forgetProvider(p.name); // Tia's lists name it no more (a hub row is no file: nothing was removed)
+      } catch {
+        /* her settings cannot be written now: the next start forgets it */
       }
       return { ok: true };
     }],
@@ -1548,6 +1557,9 @@ export function createServer(opts = {}) {
   // autoPong off: browsers never ping, and answering pings is how ws < 8.23 could be made to buffer without bound.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024, autoPong: false });
   server.on('upgrade', async (req, socket, head) => {
+    // Node takes its own error listener off a socket it hands over for an upgrade: a client that resets it (a phone off
+    // the network, or anyone) would be an uncaught error that ends the dashboard. Every path below only ends or pipes it.
+    socket.on('error', () => {});
     const reject = (code, text) => socket.end(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     try {
       for (const f of features) if (f.upgrade && (await f.upgrade(req, socket, head))) return;

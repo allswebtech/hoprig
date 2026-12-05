@@ -27,7 +27,7 @@ import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { withLock } from './lock.mjs';
 import { SINCE_MS, progress, workUnits } from './pulse.mjs';
-import { digestMessage, digestTemplate, groupMessage, oneMessage } from './tellmsg.mjs';
+import { digestMessage, digestTemplate, groupMessage } from './tellmsg.mjs';
 import { TELL_ITEMS, tellOn, tellSettings } from './tellsettings.mjs';
 
 export const TICK_MS = 30_000;
@@ -399,5 +399,3 @@ export function teller(o) {
     },
   };
 }
-
-export { oneMessage };

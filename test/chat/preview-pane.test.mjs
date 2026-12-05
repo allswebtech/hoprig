@@ -242,6 +242,59 @@ test('a preview that died says so in the pane with the sheet\'s words; Ask the c
   p.close();
 });
 
+test('Start again pressed while the pane looks again: the look that left before the press does not draw it failed again', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  serve();
+  const real = globalThis.fetch;
+  const died = { ...SITE, state: 'failed', open: null, address: null, frame: null, command: 'npm run dev', reason: 'It stopped: exit code 1.', tail: ['boom'] };
+  let release = null;
+  globalThis.fetch = (url, init = {}) => (String(url).startsWith('/api/preview?')
+    ? new Promise((r) => { release = () => r({ ok: true, status: 200, json: async () => died }); })
+    : real(url, init));
+  const p = pane();
+  try {
+    p.show(died);
+    t.mock.timers.tick(3000); // the pane looks again; its answer is on the way
+    await settle();
+    assert.ok(release, 'a look is asked');
+    btn(p.el, 'Start again').listeners.click();
+    await settle();
+    assert.match(say(p.el), /Starting…/);
+    release(); // the look's answer, from before the press, comes now
+    await settle();
+    assert.match(say(p.el), /Starting…/, 'the start stays in the pane');
+    assert.equal(!!btn(p.el, 'Start again'), false, 'no second Start for a preview that starts');
+  } finally {
+    globalThis.fetch = real;
+    p.close();
+  }
+});
+
+test('a link slower than the pane\'s pace: a look that answers after the next one was asked is still drawn', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  serve();
+  const real = globalThis.fetch;
+  const held = [];
+  globalThis.fetch = (url, init = {}) => (String(url).startsWith('/api/preview?')
+    ? new Promise((r) => held.push((s) => r({ ok: true, status: 200, json: async () => s })))
+    : real(url, init));
+  const p = pane();
+  try {
+    p.show({ ...SITE, state: 'starting', open: null, address: null });
+    t.mock.timers.tick(3000);
+    await settle();
+    t.mock.timers.tick(3000); // the next look is asked before the first answered
+    await settle();
+    assert.equal(held.length, 2);
+    held[0]({ ...SITE, state: 'failed', open: null, address: null, frame: null, reason: 'It stopped: exit code 1.', tail: [] });
+    await settle();
+    assert.match(say(p.el), /It did not start/, 'the first answer is drawn: it is newer than what the pane shows');
+  } finally {
+    globalThis.fetch = real;
+    p.close();
+  }
+});
+
 test('the pane comes back after a reload of the page while the preview runs; not after it ended', () => {
   serve();
   store.clear();

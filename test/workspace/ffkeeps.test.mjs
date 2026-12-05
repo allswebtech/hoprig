@@ -387,3 +387,16 @@ test('a dry run looks for what is in the way against the server\'s commit when i
   assert.equal(w.sh(here, 'rev-parse', 'origin/main'), stale, 'a dry run fetches nothing');
   assert.ok(fs.existsSync(path.join(acme, 'WORK.md')));
 });
+
+test('sync --with another computer: a branch here with no commit yet is never said to be in step', async () => {
+  w.bare('lone');
+  const peer = seedOf('lone', { 'README.md': 'lone\n' });
+  const here = path.join(B.projects, 'lone');
+  fs.mkdirSync(here, { recursive: true });
+  w.sh(here, 'init', '-q', '-b', 'main');
+  const { pullFrom } = await import('../../src/workspace/peer.mjs');
+  const r = await pullFrom(here, peer, 'box2', undefined, { at: { root: here, dir: B.ws, projects: B.projects } });
+  assert.deepEqual(r.did, []);
+  assert.equal(r.todo.length, 1, 'what could not be compared is said, not passed over as in step');
+  assert.match(r.todo[0].why, /could not compare main here with box2/);
+});

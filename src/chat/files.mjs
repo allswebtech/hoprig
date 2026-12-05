@@ -19,7 +19,8 @@ const cache = new Map(); // folder → { at, files }
  * them, the walk.
  */
 async function listFiles(cwd) {
-  const c = await readCommand(cwd, ['ls-files', '-co', '--exclude-standard']);
+  // quotepath off: a name with a letter outside ASCII comes as it is, not as git's quoted form that names no file.
+  const c = await readCommand(cwd, ['-c', 'core.quotepath=false', 'ls-files', '-co', '--exclude-standard']);
   return new Promise((resolve) => {
     if (c.refused) return walkFiles(cwd, resolve);
     execFile(c.argv[0], c.argv.slice(1), { cwd, env: c.env, timeout: 5000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, out) => {

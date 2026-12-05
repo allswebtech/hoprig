@@ -252,11 +252,15 @@ export function createRail(o) {
     }
   }
   // The pull request of this branch (gh, on the session's computer). An older computer without the route has none.
+  let prAsked = 0; // the last look at the pull request: an older answer that comes back after it is not drawn
   async function askPr() {
+    const n = ++prAsked;
     try {
       const r = await api(`${o.A}/pr`);
+      if (n !== prAsked) return;
       pr = r && typeof r === 'object' ? r : null;
     } catch {
+      if (n !== prAsked) return;
       pr = null;
     }
     drawChanges();

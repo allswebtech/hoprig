@@ -22,6 +22,7 @@ import { RULE_WORDS } from '../router/moves.mjs';
 import { cancelAsks } from './asks.mjs';
 import { AUTH_TEXT, LIMIT_TEXT } from './hear.mjs';
 import { noteChat } from '../movelog.mjs';
+import { busyText } from '../providers/table.mjs';
 
 const RECHECK_MS = 30_000; // background work still runs at the limit: look again this often
 const TRIES = 3; // a move that could not continue is tried again by the look this often per change of the marks
@@ -349,6 +350,8 @@ export const withEnded = (text, ended) => (ended && (ended.lost.length || ended.
 export function clearWait(c) {
   clearTimeout(c.limitTimer);
   c.limitTimer = null;
+  clearTimeout(c.busyTimer); // a carry-on after a busy gateway (busyOn) waits no more either
+  c.busyTimer = null;
   if (c.limitWait) {
     c.limitWait = null;
     c.emit?.('record');
@@ -867,3 +870,45 @@ export function backTo(c, o = {}) {
     return false;
   }
 }
+
+// ---- a busy gateway (providers/table.mjs busyText) ----
+// Its refusal is no limit: nothing moves. The turn it ended is carried on here, on the same provider, after the wait the
+// answer names, with Hoprig's own continue message (o.send, as a move sends it), at most BUSY_TRIES times until a turn
+// goes well or the person writes. Not for Tia's own chats or one spending her paid budget (as restart.mjs restartWay).
+export const BUSY_TRIES = 3;
+const BUSY_WAIT_S = 30; // when the answer names no wait
+const BUSY_WAIT_MAX_S = 600;
+
+/** The wait a busy answer names ("try again in 74 seconds"), in ms; BUSY_WAIT_S when it names none. */
+export function busyWaitMs(text) {
+  const m = /\btry again in (\d{1,5}) ?s(?:ec(?:ond)?s?)?\b/i.exec(String(text || ''));
+  return Math.min(m ? Number(m[1]) : BUSY_WAIT_S, BUSY_WAIT_MAX_S) * 1000;
+}
+
+/**
+ * After a turn of chat `c` (call it after carryOn, whose start clears what was waited for): a turn that ended on a busy
+ * gateway is sent on after its wait, with one line. o: { send(c, text) }.
+ * → true when a carry-on was set.
+ */
+export function busyOn(c, ev, o = {}) {
+  clearTimeout(c.busyTimer);
+  c.busyTimer = null;
+  if (ev && ev.ok) c.busyTries = 0;
+  if (!ev || ev.ok || c.lastEnd !== 'error' || !busyText(ev.error) || ((c.engine && c.engine.id) || 'claude') !== 'claude') return false;
+  if (c.closed || c.handStop || c.byTia || c.hers || c.paidBudget || (c.busyTries || 0) >= BUSY_TRIES) return false;
+  c.busyTries = (c.busyTries || 0) + 1;
+  const ms = Math.max(1000, busyWaitMs(ev.error));
+  // One line for a row of them: the turn ends that follow say themselves, and a turn that goes well ends the row.
+  if (c.busyTries === 1) c.push({ kind: 'notice', level: 'info', text: `The gateway is busy (many requests at once). Carrying on by itself in ${Math.round(ms / 1000)} s.` });
+  c.busyTimer = setTimeout(() => {
+    c.busyTimer = null;
+    // The person wrote, pressed Stop or the chat went on meanwhile: his step decides, nothing is sent.
+    if (c.closed || c.handStop || c.turn || c.moving || c.busy() || (c.queue && c.queue.length) || c.lastEnd !== 'error') return;
+    Promise.resolve(o.send(c, getAutoSwitch().prompt)).catch(() => {});
+  }, ms);
+  c.busyTimer.unref?.();
+  return true;
+}
+
+/** Chat `c` waits to be carried on after a busy gateway (busyOn): its timer runs and no Stop or close ended it. */
+export const busyWaiting = (c) => !!(c && c.busyTimer && !c.handStop && !c.closed);

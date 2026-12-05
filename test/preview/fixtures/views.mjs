@@ -79,4 +79,3 @@ export const ALL = Object.freeze({
     { id: AT.app, at: AT.app, name: 'shop-app', project: 'shop', rel: 'code/shop-app', label: 'Flutter app', state: 'failed', address: null, public: false, startedAt: T0 - 3_600_000, lastVisit: null, chat: 'c_made_up_2', chatTitle: 'Sign-in screen', reason: 'Nothing answered on port 7442 within 3 minutes.', tail: ['Launching lib/main.dart on Web Server in debug mode...'] },
   ],
 });
-export const ALL_NONE = Object.freeze({ list: [] });

@@ -2,6 +2,8 @@
 // stopped after a quiet while, on Stop, on a restart or when the chat closes. The conversation stays in its
 // transcript, so the next start resumes it; nothing but the process is lost.
 import { providerEnv } from '../assistant/engine.mjs';
+import { priorityEnv, queuedGateway } from '../addons/gatewaypriority.mjs';
+import { readProfile } from '../profiles.mjs';
 import { tokenTag, wallsNow } from '../routerstate.mjs';
 import { startAsHers } from '../assistant/hersignin.mjs';
 import { loadConfig } from '../config.mjs';
@@ -11,7 +13,7 @@ import { createChatRun, heldBefore, removeChatLeftovers, removeRun, updateRun } 
 import { hear, lostWork, processGone } from './hear.mjs';
 import { leadPlan, withOthers } from '../models/lead.mjs';
 import { modelsFor } from '../models/catalog.mjs';
-import { SUBAGENT_MODEL_LINE, dropRoute, fallNames, leadRouteProblem, routeFor, subagentModelSet, viaAddress } from '../models/helpers.mjs';
+import { OWN_ADDRESS_LINE, SUBAGENT_MODEL_LINE, dropRoute, fallNames, leadRouteProblem, routeFor, settingsAddressSet, subagentModelSet, viaAddress } from '../models/helpers.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -83,6 +85,8 @@ async function open(chat, gen, hold) {
     env = startAsHers(hold.file, env, { cfg: loadConfig(), credsDir: credsDir(), onProblem: (why) => chat.push({ kind: 'notice', level: 'warning', text: `Tia's git sign-in could not be used (${why}); her session signs in to git with no token until the file is fixed.` }) });
   }
   if (gen !== chat.gen || chat.closed) return null;
+  // At a busy shipped gateway the person's own chat waits ahead of runs nobody waits on; Tia's own chats do not.
+  env = priorityEnv(env, chat.profile, chat.byTia || chat.hers ? 'background' : 'interactive');
   chat.titleEnv = env; // the provider's address and key for its short-title ask (chat.mjs askTitle); never written down
   const resume = await chat.engine.exists(chat.cwd, chat.conversationId, chat.o.engineOpts); // a promise for a tool read through its server
   if (gen !== chat.gen || chat.closed) return null;
@@ -110,8 +114,11 @@ async function open(chat, gen, hold) {
     // CLAUDE_CODE_SUBAGENT_MODEL (in the environment or a settings file of Claude Code's) puts every helper on one model,
     // whatever --agents says: no route then. Nor for a lead whose key is a Claude sign-in: the router never passes it on.
     const oneModel = !!helpers && subagentModelSet(env, chat.cwd);
-    const noRoute = helpers && !oneModel ? leadRouteProblem(chat.profile) : '';
-    const plan = leadPlan(chat.profile, oneModel || noRoute ? {} : { helpers });
+    // …and an ANTHROPIC_BASE_URL in such a file wins over the route's address: no route then either, said once.
+    const ownAddress = !!helpers && !oneModel && settingsAddressSet(env, chat.cwd);
+    const noRoute = helpers && !oneModel ? (ownAddress ? OWN_ADDRESS_LINE : leadRouteProblem(chat.profile)) : '';
+    // Helpers on the chat's own provider with models chosen: those models in their kinds' places, no route.
+    const plan = leadPlan(chat.profile, oneModel || noRoute ? {} : { helpers: helpers || chat.helpers });
     // Said once per start where it cannot lead: the switch still reads on, and every part runs on the lead's own model.
     if (!plan.can) chat.push({ kind: 'notice', level: 'warning', text: `Lead model started without helpers: ${plan.why}` });
     else if (oneModel) chat.push({ kind: 'notice', level: 'warning', text: SUBAGENT_MODEL_LINE });
@@ -130,6 +137,22 @@ async function open(chat, gen, hold) {
       }
     }
     lead = withOthers(plan, chat.others, chat.o.partsConfig ? chat.o.partsConfig(chat) : null);
+  }
+  // A chat with no route on the gateway that orders its queue by a header (priorityEnv above): its helpers send from the
+  // same process with the same headers, and only the router can tell them from the lead. So its process talks to the
+  // router under /lead/<provider>, which passes every request on to that provider as it came and never moves it, but
+  // takes the header off a helper's request (router.mjs). No router, or one older than /lead/ (left running from before
+  // an update, it would pass the request on unrouted to Auto's provider): straight to the provider, as before.
+  if (!route && chat.engine.id === 'claude' && chat.profile !== 'auto' && queuedGateway(readProfile(chat.profile)) && !leadRouteProblem(chat.profile) && !settingsAddressSet(env, chat.cwd)) {
+    try {
+      const url = await (chat.o.routerUrl || (async () => (await import('../router.mjs')).ensureRouter()))();
+      if (gen !== chat.gen || chat.closed) return null;
+      const knows = url && (await (chat.o.knowsLead || (async (u) => (await import('../router.mjs')).knowsLead(u)))(url));
+      if (gen !== chat.gen || chat.closed) return null;
+      if (knows) env = { ...env, ANTHROPIC_BASE_URL: `${url}/lead/${chat.profile}` };
+    } catch {
+      /* the router could not start: the chat runs straight to its provider */
+    }
   }
   // A part's budget (feature.mjs partBudget) is asked here, after the last wait and before anything of the coding tool
   // starts: a later start with no room left throws, so its process is never spawned (the send says it could not start).

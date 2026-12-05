@@ -394,12 +394,3 @@ export function shipFeature(ctx, opts = {}) {
     running: () => [...steps.values()],
   };
 }
-
-/** The real path of a project folder for the command line and tests (the same lookup the routes make). */
-export function projectByName(name, dir) {
-  const p = listProjects(dir).find((x) => x.name === name);
-  if (!p) return null;
-  const real = fs.realpathSync(p.dir);
-  const top = repoOf(real);
-  return top ? { name: p.name, real, top, dir: path.relative(dir, real) } : null;
-}

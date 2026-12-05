@@ -2,6 +2,7 @@
 // with a name, listed and ended one by one. Over real HTTP with a stand-in backend.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from './helpers.mjs';
@@ -14,6 +15,7 @@ const { hashPassword } = await import('../../src/server/auth.mjs');
 const { createServer } = await import('../../src/server/server.mjs');
 const { createLoginLink } = await import('../../src/server/loginlink.mjs');
 const tokens = await import('../../src/machines/tokens.mjs');
+const { putMachine, removeMachine } = await import('../../src/machines/store.mjs');
 
 const backend = { list: async () => [], capture: async () => '' };
 const PW = 'right-password';
@@ -322,6 +324,46 @@ test('a device key alone, or with a dummy Cookie header, is refused on what is t
     const r = await json(await call('GET', '/api/tokens', { cookie }));
     assert.equal(r.status, 200);
   });
+});
+
+// The hub relays /m/<computer>/api/… to another computer with its own token, as the owner's page: what a device key may
+// not do here it may not do there either (turn on that computer's public link, hand out its codes).
+test('a device key is refused the same on another computer\'s path through the hub, and nothing reaches it', async () => {
+  const seen = [];
+  const other = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    req.resume();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  await new Promise((r) => other.listen(0, '127.0.0.1', r));
+  putMachine({ name: 'alpha', label: 'Alpha', via: 'url', url: `http://127.0.0.1:${other.address().port}`, token: 'hop_' + 'made-up-token', tokenId: null, added: 1 });
+  try {
+    await withServer(async ({ call, json, phone }) => {
+      const { key } = await phone();
+      const refused = [
+        ['POST', '/api/public-link'],
+        ['POST', '/api/public-link/temporary/add-service'],
+        ['POST', '/api/login/links'],
+        ['POST', '/api/pair/code'],
+        ['GET', '/api/tokens'],
+        ['POST', '/api/settings/password'],
+      ];
+      for (const [m, p] of refused) {
+        const r = await json(await call(m, `/m/alpha${p}`, { key, body: m === 'POST' ? { on: true } : undefined }));
+        assert.equal(r.status, 403, `${m} /m/alpha${p}`);
+        assert.equal(r.body && r.body.code, 'device-forbidden', p);
+      }
+      assert.deepEqual(seen, [], 'nothing of it reached the other computer');
+      // What a phone may do there still goes through.
+      assert.equal((await call('GET', '/m/alpha/api/state', { key })).status, 200);
+      assert.deepEqual(seen, ['GET /api/state']);
+    });
+  } finally {
+    removeMachine('alpha');
+    other.closeAllConnections();
+    await new Promise((r) => other.close(r));
+  }
 });
 
 // ROOTUPD-1: a browser signed in by a code (Connect a phone, the QR's address) got a plain login cookie, so Settings →

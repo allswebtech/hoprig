@@ -1,7 +1,7 @@
 // What waits for the owner, as the coding tool said it (src/askcard.mjs), and Hands-off on the page: its switch, its
 // stop, and the line for each answer it gave ("Answered by Hoprig: …, because the tool recommended it").
 import { icon } from './icons.js';
-import { ago, api, h, link, openSheet, prefs, toast } from './lib.js';
+import { ago, h, link, openSheet, prefs, toast } from './lib.js';
 
 /** Why an answer was given for him, in his words (src/handsoff.mjs BECAUSE). */
 export const BECAUSE = {

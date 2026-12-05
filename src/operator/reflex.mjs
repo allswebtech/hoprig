@@ -178,7 +178,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     // (policy.mjs), so a rule of hers does not spend that money either.
     const p = (acc?.profiles || []).find((x) => x.name === to);
     const paid = !p || p.kind === 'api' || p.paid === true;
-    if (paid && tia.level !== 'handsoff') throw refusal('paid', `${to} is paid per use, and Tia moves a session there only at "Hands off" (Settings → Tia). You decide this move yourself.`, true, [], ['tia-settings']);
+    if (paid && tia.level !== 'handsoff') throw refusal('paid', `${to} is paid per use, and Tia moves a session there only at "On her own" (Settings → Tia). You decide this move yourself.`, true, [], ['tia-settings']);
     // Every move counts, whoever made it: a rule's and his tap's (the move log), and every run of the session's
     // conversation that left `to` (runs.mjs ranBefore): the launcher's own Auto mode, his move by hand in a terminal.
     const conv = (board?.sessions || []).find((x) => x.name === session)?.conversation;
@@ -196,7 +196,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     const pt = paidTyping(it, board, acc);
     if (!pt) return null;
     const tia = resolveTia(tiaRaw(ctx.config()), acc);
-    if (tia.level !== 'handsoff') throw refusal('paid', `${pt.what} costs money by use, and Tia types into such a session only at "Hands off" (Settings → Tia): it is yours`, true, [], ['tia-settings']);
+    if (tia.level !== 'handsoff') throw refusal('paid', `${pt.what} costs money by use, and Tia types into such a session only at "On her own" (Settings → Tia): it is yours`, true, [], ['tia-settings']);
     return { what: pt.what, cap: tia.dailyCapUsd, kind: 'type' };
   }
 

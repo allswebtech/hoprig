@@ -75,17 +75,17 @@ wget -qO- https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh |
 - **Tia**, an assistant that does the work through the dashboard's own routes. With **Tia acts on what stopped** off (Operator page, the way it is installed), every change she makes is a card; with it on she does by herself only what one press of **Undo** in her Activity takes back, or her own work on sessions she started. What she asks to install, update,
   restart or power off on your computer, or to end a process there, comes to you as a card first, at every level. So
   does what costs money, except where you choose otherwise. Within a daily limit for paid use you set in Settings → Tia (none at first), she
-  may write to sessions on providers billed by use unless her level is **Ask me**, and at **Hands off** also start or move her
-  sessions there. At **Hands off**, the Operator's limit rule or **Tia decides**, once you turn them on, may also move
-  a session at a usage limit onto a provider billed by use, only within that limit, and each move counts against it. At **Hands
-  off**, the short call of **Tia decides** and a look into what nobody can explain may also run on such a provider when
+  may write to sessions on providers billed by use unless her level is **Ask me**, and at **On her own** also start or move her
+  sessions there. At **On her own**, the Operator's limit rule or **Tia decides**, once you turn them on, may also move
+  a session at a usage limit onto a provider billed by use, only within that limit, and each move counts against it. At **On her
+  own**, the short call of **Tia decides** and a look into what nobody can explain may also run on such a provider when
   every provider you allowed her is billed by use (Auto mode counts as billed by use here when its order holds such a
   provider), only within that limit too, and each counts against it. The Operator's rules, once you turn them on, restart
   a gateway or the public link that does not answer and end a test's left-over processes by themselves. **Tia
   decides** may make the same restarts, type one fixed line of Hoprig's into a stuck session to nudge it, and end a
   stuck session only in a project where you ticked **Tia may end a stuck session in this project** on the project's
   page ([docs/OPERATOR.md](docs/OPERATOR.md)).
-  Typing into a session that runs on a provider billed by use, the nudge too, is money: **Tia decides** does it only at **Hands off** and within that limit, and it counts against it. Off until you turn her on.
+  Typing into a session that runs on a provider billed by use, the nudge too, is money: **Tia decides** does it only at **On her own** and within that limit, and it counts against it. Off until you turn her on.
 - **Improve Tia** (Settings → Tia): Hoprig tries rewordings of Tia's skills, tool descriptions and instructions,
   measures each with her tests, and shows you only the ones that do measurably better. Nothing changes until you
   accept one, and every change has Undo. It starts only by your press and counts against your daily limit for paid
@@ -411,7 +411,7 @@ Hoprig checks every part itself: only a ticked provider (where Tia leads, only o
 (skipped, and said in the chat), and never more at once than "runs by themselves at once", which Work's runs count
 too. A part on a provider billed by use starts only where you allowed pay-per-use for work that goes on by itself, or
 after a card in the lead's chat that names the provider and the part: No, or no answer, and the lead does that part
-itself. Where Tia leads, a part on a provider billed by use starts by itself only at **Hands off** and only within the daily
+itself. Where Tia leads, a part on a provider billed by use starts by itself only at **On her own** and only within the daily
 limit for paid use (Settings → Tia); with no limit set, or not enough of it left today, it is that card. Parts that run at once share what is left of that limit; each holds its share while it runs. A part that starts by your yes on that card is counted in what Settings → Tia shows for today, but is never checked against the limit: it counts $0.50 until its chat reports what its turn cost, and when that turn ends without a reported cost, the $0.50 stays counted until the day ends. When the dashboard stopped while a part ran, Hoprig did not see the part end and could not measure what it cost, so the rest of its budget stays counted until the day ends. After the restart, Settings → Tia says it is counted for a part whose end Hoprig did not see, not for a part that runs now. A later start of a part (after it stopped for being idle, or after a restart) with no limit set any more, or no room left in it, starts nothing and holds nothing; when you send it a message, its chat says that Claude Code could not start, and why. No key or address is ever in what a model is given; a chat's part token and its file go when the chat ends. The switches and the ticks are kept with the chat, the
 plan and Tia's settings; a choice made for one session wins over the default.
 
@@ -445,8 +445,8 @@ is a key that is a Claude sign-in: Hoprig never passes such a key on, so that ch
 ### Say how to work, in the chat
 
 Write in a chat how it should work, and its settings follow: "use the strongest model, effort high, with Lead model"
-for this chat, or "from now on every new chat on Sonnet". Every App chat of Claude Code you open on this computer's own page gets one small tool of
-Hoprig's, `set_up`, and one sentence that says when to call it (a chat opened from another computer's page gets none). It changes the provider, the model (a name from the
+for this chat, or "from now on every new chat on Sonnet". Every App chat of Claude Code you open or write in on this computer's own page, or on the page of
+a main computer of yours, gets one small tool of Hoprig's, `set_up`, and one sentence that says when to call it. It changes the provider, the model (a name from the
 provider's own list, or fast, strong, strongest, top), the effort, Lead model, where the helpers run and on which models
 (Helpers run on: an API key or gateway provider, never a Claude sign-in; naming them turns Lead model on), Ultracode,
 a stricter permission mode (Plan, Manual or Accept edits) and Auto mode with its order. Hoprig checks every value again from its own lists: a
@@ -653,7 +653,7 @@ Good to know:
 **Open code** on a project, a repository, a chat's Files button or a session's menu opens the folder in VS Code's
 editor core (Monaco), inside the page and behind its sign-in, also for another computer's folders. **Explorer**
 (new, rename, delete), **Search** in files and **Source Control** (the changes side by side, stage, unstage,
-discard, commit, the log); **N changes** on a project goes straight there. VS Code's keys work: Ctrl+S, Ctrl+P,
+discard, commit or amend the last one, stop a merge under way, the log); **N changes** on a project goes straight there. VS Code's keys work: Ctrl+S, Ctrl+P,
 the command palette (Ctrl+Shift+P, F1), Ctrl+Shift+F and Ctrl+Shift+H (replace across files, with a preview),
 Ctrl+G, Ctrl+B, Ctrl+\` (a terminal in the opened folder), and the code editor's own. A browser tab keeps Ctrl+W,
 Ctrl+N, Ctrl+T, Ctrl+Shift+T, Ctrl+Tab and Ctrl+PageDown/PageUp for itself: there the editor uses VS Code for the
@@ -944,9 +944,9 @@ Claude Code's own search when it does not name a kind of file such as `*.js`), a
 OK of an OpenCode chat is your card. Whatever costs money, ends a session she did not start, installs or updates
 something, turns a coding tool on or off or opens the computer to the internet is a card too. Money has exceptions
 you choose. Within the **Daily limit for paid use (US $)** you set in Settings → Tia (empty at first), she may write to
-sessions and chats on the paid API providers you allowed her, unless her level is **Ask me**. At the level **Hands
-off** (the default is **Do the work**) she also starts chats and sessions there and moves the ones she started
-there, without asking, within that limit. At **Hands off**, the Operator's limit rule or **Tia decides**, once you
+sessions and chats on the paid API providers you allowed her, unless her level is **Ask me**. At the level **On her
+own** (the default is **Do the work**) she also starts chats and sessions there and moves the ones she started
+there, without asking, within that limit. At **On her own**, the Operator's limit rule or **Tia decides**, once you
 turn them on, may also move any session at a usage limit onto such a provider, only within that limit, and each move counts
 against it ([docs/OPERATOR.md](docs/OPERATOR.md)). Once you turn it on, **Tia decides** may also end a stuck session,
 whoever started it, but only in a project where you ticked **Tia may end a stuck session in this project** (the same
@@ -957,7 +957,7 @@ She answers the OKs of a chat or a terminal only when she opened it on a new con
 earlier conversation is not hers to answer.
 A Work run she started for you is yours: its OKs come to you, unless you turn on **She answers the OKs of her Work
 runs** (Settings → Tia, off at first). Then she answers its OKs by the rules above while she follows it, never at
-**Ask me** and on a provider billed by use only at **Hands off**; text typed into it, "do not ask again" and a stop
+**Ask me** and on a provider billed by use only at **On her own**; text typed into it, "do not ask again" and a stop
 stay your card, and each answer is a line in her Activity.
 She stops answering a chat's OKs as soon as you type into it, when its conversation went on in a terminal, and when it
 went on elsewhere while the dashboard was stopped (it is checked again at the start). What she reads from a chat, a
@@ -1031,7 +1031,7 @@ Her administrator rights (Off, Ask each time, Full) and the git sign-in of the s
 **Home** (every chat and session, the ones that need you first), **Code** (the chat you had open last), **Work**,
 **Workspace**, **Providers**, **Computers**, then under **More**: Operator, Skills, Connectors, AI brain, Tia and
 Settings. On a phone the bar holds Home, Code, Work and More, and More lists the other pages too. **Settings** is a short list of
-pages: New sessions (with the coding tools), Notifications, Appearance (with the code editor), Security and sign-in
+pages: New sessions (with the coding tools, quick messages and voice typing), Notifications, Appearance (with the code editor), Security and sign-in
 (with who can get in, the folders Hoprig may open and Sign out), Phones (connect your phone, and sign phones out),
 Public link, Workspace, While you are away, Tia, Version and updates
 (with the field reports) and Add-ons; Hands-off and Runs as root appear only when they apply. Work's own settings are

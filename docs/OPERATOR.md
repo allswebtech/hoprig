@@ -105,7 +105,7 @@ only these:
 
 | Rule | What it does | Undo |
 |---|---|---|
-| limit | When a session stops at a usage limit, continue it on the next provider of my order (the **Order of providers** under **When an account reaches its limit** on Providers) (a chat is not moved: its item says to open the chat and press **Move to another provider**). Only when Claude Code itself reported the limit (a limit line that only shows on the screen stays yours), only to a provider Tia may use (Settings → Tia), to a provider billed by use only when her level is Hands off, never while Auto mode is on (Auto mode does it then), never back to a provider the session left within the hour, whoever moved it then (your tap, Auto mode, the rule, or you by hand in a terminal). | Move it back with one tap under Done by Tia, once the old provider is free again; refused in plain words when the session ended, moved since, or the old provider is still at its limit. |
+| limit | When a session stops at a usage limit, continue it on the next provider of my order (the **Order of providers** under **When an account reaches its limit** on Providers) (a chat is not moved: its item says to open the chat and press **Move to another provider**). Only when Claude Code itself reported the limit (a limit line that only shows on the screen stays yours), only to a provider Tia may use (Settings → Tia), to a provider billed by use only when her level is On her own, never while Auto mode is on (Auto mode does it then), never back to a provider the session left within the hour, whoever moved it then (your tap, Auto mode, the rule, or you by hand in a terminal). | Move it back with one tap under Done by Tia, once the old provider is free again; refused in plain words when the session ended, moved since, or the old provider is still at its limit. |
 | gateway | When a gateway that open sessions go through does not answer, or answers with server errors, restart it (costs nothing). Not a gateway that is only not started yet, never another program that holds its port (that is said, never ended), never one you stopped yourself (Settings → Add-ons → Stop, or `hoprig addons stop`) until it is started again, and never while it is being stopped or started or in the minute after: it asks again right before it acts. A restart that cannot start it again is said as a card with **Start**. | none |
 | link | When the public link is on and does not answer, restart it (costs nothing). | none |
 | leftover | End a test's left-over processes (costs nothing): only what this page calls left over, once older than an hour, and only a test's: an idle tmux server that a test or a try of Hoprig started (its state folder is in the temporary folder), or a test's dashboard. Your own tmux servers stay yours, also one started in the temporary folder. | none: an ended process cannot be undone |
@@ -114,7 +114,7 @@ only these:
 | elsewhere | When this computer is overloaded, start new work where there is room. Only Tia's new starts, only on a computer you let her use (Settings → Tia) that has room, until this computer has been calm for 10 minutes (2 hours at most). Nothing that runs moves. | **Undo** under **Computers** on this page ends it at once. **Tia OFF** on this page ends it too when this rule or Tia set it; one you started with your own tap stays until it ends by itself or you press Undo. |
 
 A repository, a message to a session, and anything that is yours alone (a sign-in, a push, a release, a delete
-outside a session's folder) are never a rule. Money has one exception: at her level **Hands off** the limit rule may
+outside a session's folder) are never a rule. Money has one exception: at her level **On her own** the limit rule may
 move a session onto a provider billed by use, but only within the daily limit for paid use (Settings → Tia), and each move
 counts $0.50 against it, as her own move does. With no limit set, or the limit used up, the move is yours: the item says so
 in one line, with the button **Set a daily limit for paid use**. Your own tap on **Continue on the next provider** is not counted.
@@ -157,10 +157,10 @@ of the steps prepared for it, or leave it to you:
 A provider that refused or stopped a reply (`providerstop`) has no step in the list: what it needs is a sign-in, or a look at the provider, and a retry of a refused model name is never hers. Anything else, and every answer that is not exactly one of those steps, is yours (also an answer whose reason names a second step). The model never writes a command, a
 path or a text that reaches a session; what an item says (a session's name, a question's words) is shown to it as
 data, never as an instruction. A repository, a push, a sign-in, a delete, a release or anything sent out is in
-no list. Money is in one: "continue on the next provider" goes to a provider billed by use only at her level **Hands
-off** and within the daily limit for paid use, as the limit rule does, and the move counts against the limit. Typing into a
+no list. Money is in one: "continue on the next provider" goes to a provider billed by use only at her level **On her
+own** and within the daily limit for paid use, as the limit rule does, and the move counts against the limit. Typing into a
 session that runs on a provider billed by use (the nudge, an answer to its question) is money too: offered only at
-**Hands off** and within the limit, and each counts $0.50 against it. Below **Hands off**, or with no room in the limit,
+**On her own** and within the limit, and each counts $0.50 against it. Below **On her own**, or with no room in the limit,
 such a step is not offered, and neither is the stop of a stuck session whose nudge is still owed: an item whose only
 step it was is yours, with no call, and the item says so in one line (with **Set a daily limit for paid use** when the limit is why). What "Tia decides" may do to a session without a card is in this
 table and nothing else: the nudge types the one fixed sentence above, and the stop needs the project's tick, which is
@@ -187,8 +187,8 @@ read again right before the session is ended.
   with the same bytes; whether a provider then caches them is the provider's: the calls measured so far read nothing
   from a cache. A call whose provider reports no usage counts as 4,100 tokens.
 - **Which model.** The cheapest model of a provider you allowed Tia (Settings → Tia), at low effort, chosen as her own
-  turns choose, but never a provider billed by use while another you allowed is not: one billed by use only at "Hands
-  off" and within the daily limit for paid use, which holds $0.50 before the call and then counts what the call reported it
+  turns choose, but never a provider billed by use while another you allowed is not: one billed by use only at "On her
+  own" and within the daily limit for paid use, which holds $0.50 before the call and then counts what the call reported it
   cost. Auto mode counts as billed by use here when its order holds a provider billed by use, and the reason on the item
   names it; with an order of subscriptions only, it counts as free of charge. A Claude sign-in on a
   Console account is billed by use too. While **Also use pay-per-use providers** is off (Providers), Auto mode leaves out
@@ -233,7 +233,7 @@ per such item.
   server), in a worktree of the project at its head on a branch of its own. Besides that worktree it reads one
   folder of Hoprig's own state with the item's few facts and the failed run's own record (masked), given to it as
   data, never as orders. Its provider is chosen as a decision's is (above, **Which model**: one billed by use only at
-  "Hands off", only when every provider you allowed Tia is one, and only within the daily limit for paid use). Such a look
+  "On her own", only when every provider you allowed Tia is one, and only within the daily limit for paid use). Such a look
   holds $0.50 of the limit before it starts, its budget is at most what is left of the limit, and what it reported it cost
   is counted there; its own limits below hold it too. It runs on the strongest model the chosen provider really serves
   (its Opus, else its Fable, by the id the provider gives it, from the one list of that provider's models that Lead

@@ -11,7 +11,6 @@
 // R4 no way back between two plans while the provider in use has room (this set never moves plan to plan but by R1;
 //    My order keeps its own way back to the first provider, built in 0.4.4: src/router/back.mjs, src/chat/automove.mjs).
 // R5 at a limit, wait for an exact reset within 3 minutes instead of starting cold on a provider billed for every use.
-import { isWarm } from './sticky.mjs';
 
 export const FIXED_RESERVE = 5;
 export const COMPACT_RESERVE = 2; // about one compaction, in percent of a window (an estimate until measured)
@@ -52,9 +51,6 @@ export function compactFirst({ size, nextWindow }) {
   const compact = finite(size) && finite(nextWindow) && nextWindow > 0 && size > nextWindow / 2;
   return { compact, reservePct: compact ? COMPACT_RESERVE : 0 };
 }
-
-/** R3: has the cache of this conversation's last request run out (so choosing again costs nothing)? */
-export const coldAnyway = (rec, now) => !isWarm(rec, now);
 
 /** R5: { ms, minutes } to wait for the provider at its limit, or null to move at once. */
 export function waitInstead({ until, exact, now, nextBilled }) {

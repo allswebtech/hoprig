@@ -109,9 +109,6 @@ export function myLinkEntries() {
   }
 }
 
-/** The paths of the owner's own links (settings key "workspaceLinks"). */
-export const myLinks = () => myLinkEntries().map((e) => e.path);
-
 // `at.mylinks` (a test's or a caller's own list): entries { path, to }, or a path alone, which then counts with where it
 // points at the moment it is read.
 const ctxOf = (at = {}) => ({

@@ -222,12 +222,6 @@ export function setWorkLimits(b) {
   });
 }
 
-/** True when there is anything of this part at all: without a token nothing of it runs (hooks.mjs). */
-export const anyAccess = () => {
-  const d = read();
-  return d.tokens.length > 0;
-};
-
 /** One line in the Activity log (Automations → Activity), by "work". Never throws. */
 export function recordWork(did, outcome = 'ok') {
   try {

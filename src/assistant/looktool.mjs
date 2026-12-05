@@ -31,7 +31,6 @@ const FREQUENT = {
 function gitFact(act, { folder, root, computer: c, ...rest }) {
   return { tool: 'look_row', args: { act, args: { query: { root: folder || root, ...rest } }, ...(c ? { computer: c } : {}) } };
 }
-export const FREQUENT_FACTS = Object.freeze(Object.keys(FREQUENT));
 
 export const look = tool({
   name: 'look',
