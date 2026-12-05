@@ -118,13 +118,14 @@ body.chat-mode .toasts { top: calc(var(--chat-toast-top, calc(58px + env(safe-ar
 .chat-files .chip { min-height: 24px; padding: 0 8px; font-size: var(--fs-xs); }
 .chat-text { padding: 2px 2px; }
 .chat-text .md { font-size: var(--fs-lg); line-height: 1.6; color: var(--text); }
-/* A reply's one Copy sits under the turn (timeline.js): quiet, shown when the turn is pointed at; on a touch screen only
-   under the last reply of the conversation, once the turn has ended. */
+/* A reply's one Copy sits under the turn (timeline.js): quiet, shown when the turn is pointed at; on a touch screen under
+   the last reply of the conversation, once the turn has ended, and under the answer of a message that was tapped. */
 .chat-copyturn { display: flex; align-items: center; gap: 2px; margin-top: -4px; opacity: 0; transition: opacity var(--tick); }
 .chat-turn:hover .chat-copyturn, .chat-copyturn:focus-within { opacity: 1; }
 @media (pointer: coarse) {
   .chat-copyturn { display: none; opacity: 1; }
   .chat-copyturn.chat-copy-last { display: flex; }
+  .chat-turn:has(.chat-userrow.chat-acts-on) .chat-copyturn:not(.chat-copy-last) { display: flex; }
   .chat-turn-runs .chat-copyturn.chat-copy-last { display: none; }
   .chat-copyturn { margin-left: -10px; } /* the picture lines up with the reply's text, not with the press area */
 }

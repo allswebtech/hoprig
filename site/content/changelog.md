@@ -7,6 +7,16 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.14 (5 December 2026)
+
+This version sets up the newer gateway, TRouteAI 1.1.6, keeps a gateway you start right after a stop running, and on a phone shows when an older answer came.
+
+- **Hoprig now sets up TRouteAI 1.1.6.** On Kiro, a step between two tool calls thinks for a quarter of the length of the first one, so a long session waits less before each small command. An account that ran out of quota is used again by itself at its reset. When every account of a combo is used up, the session stops at once as a usage limit, with when the next account is usable, instead of Claude Code trying again for minutes. A round-robin step of a combo that names no account now uses every account of its provider.
+
+- **A gateway you start right after a stop keeps running.** Hoprig's own gateway rule could restart a gateway from a look made while it was still stopping, and end the one you had just started. Now the rule asks again right before it acts, and leaves the gateway alone while a stop or start of it runs and for a minute after. A stop ends only the processes it found when it began, and a second stop waits for the first. A restart waits until the port is free, tries the start once more if it does not come up, and then shows a card in Operator with **Start**, so the gateway is never left down without a word.
+
+- **On a phone, a tap on an older message of yours shows when its answer came and how long it took.** Before, only your newest message and the last answer showed the row of signs and the time under them, and an older answer had no way to show it. Now a tap on an older message shows the row under it and the row under its answer, with when the answer came and how long the turn took ("took 1 min 30 s"); a press on a time shows its full date and time, and a second tap on the message hides both rows. With a mouse nothing changes.
+
 ## 0.4.13 (5 December 2026)
 
 This version adds Connectors, one page for the tool servers your chats use; it names what runs by itself by who does the work, lets a chat put one changed file back, searches the words of your conversations, and makes a session's short title with a much smaller ask. It also makes Preview one press: it starts the right part of your project, gives it demo data of its own, and gives you a link that works on your phone, once it answers. Every preview of this computer is in one list.

@@ -117,12 +117,12 @@ else **Restart**. Update installs the tested version, never the newest, and leav
 is. Nothing restarts or updates by itself.
 
 **Which version, and what Update does.** Its page and Computer → Health → Gateways say in one line which version is
-there and which one this Hoprig sets up ("TRouteAI 1.1.2 runs. This Hoprig sets up 1.1.5: Update brings it."). When npm
+there and which one this Hoprig sets up ("TRouteAI 1.1.2 runs. This Hoprig sets up 1.1.6: Update brings it."). When npm
 has a newer TRouteAI than that, the line says it comes with a newer Hoprig, with **Update Hoprig** beside it when a newer
 Hoprig is out (it opens Settings → Updates). Update stops a gateway that runs, so while a session works through it its
 question says the same as Restart's. After a press on **Update**, **Install** or **Remove** the button shows
-what runs ("Updating to 1.1.5…") and takes no second press; the steps show right under it (Stopping, Downloading and
-installing, Starting), npm's lines are folded under **What it runs**, and the end is one sentence ("TRouteAI 1.1.5
+what runs ("Updating to 1.1.6…") and takes no second press; the steps show right under it (Stopping, Downloading and
+installing, Starting), npm's lines are folded under **What it runs**, and the end is one sentence ("TRouteAI 1.1.6
 runs.", or why it failed and what to do, with npm's last lines under **Details**). A page opened while it runs shows it
 running, and one opened within ten minutes after shows how it ended.
 

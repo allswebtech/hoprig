@@ -42,7 +42,7 @@ export const RULES = Object.freeze([
     cost: 'none',
     act: 'restart-gateway',
     sentence: 'When a gateway that open sessions go through does not answer, restart it.',
-    detail: 'Also one that answers with server errors. Not a gateway that is only not started yet (its next session starts it), never one you stopped yourself, and never another program that holds its port.',
+    detail: 'Also one that answers with server errors. Not a gateway that is only not started yet (its next session starts it), never one you stopped yourself, never another program that holds its port, and never while it is being stopped or started or in the minute after: it asks again right before it acts.',
     undo: null,
     noUndo: 'A restart cannot be undone; Stop on its page ends it.',
   },
@@ -117,7 +117,7 @@ export function ruleFor(item, { now = Date.now() } = {}) {
       // The stopped gateway, never its "not started" note (that one is information: nothing waits for it).
       // Never one the owner stopped himself (Settings → Add-ons): that stop is his act, not a crash. Never another
       // program that holds its port: such an item has no restart act at all.
-      return has('restart-gateway') && item.class === 'stopped' && typeof tg.addon === 'string' && tg.ownerStopped !== true ? byId.get('gateway') : null;
+      return has('restart-gateway') && item.class === 'stopped' && typeof tg.addon === 'string' && tg.ownerStopped !== true && tg.gaveUp !== true ? byId.get('gateway') : null;
     case 'live':
       return has('restart-link') ? byId.get('link') : null;
     case 'ended':

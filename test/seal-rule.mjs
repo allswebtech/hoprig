@@ -84,6 +84,7 @@ export function clearedEnvs(dir) {
 // HOPRIG_SEAL_REAL (a list of df, ps, ss, proc, or a program it starts by a full path) on a line that says why: `// seal: <why>`. REAL_PROGRAMS lists those
 // test files, so a new one is a choice someone made and read, never a way round the stand-ins by accident.
 export const REAL_PROGRAMS = [
+  'test/chat/turnrows-browser.test.mjs', // the browser: it lays out the rows under a turn with the page's own CSS on a touch screen, on a page of the test's own on 127.0.0.1
   'test/check/check-origin.test.mjs', // the browser: the Check drives a real one at a stand-in dev server of the test's own on this computer
   'test/check/look.test.mjs', // the browser: the Check drives a real one at a site of the test's own on 127.0.0.1
   'test/desktop/feature.test.mjs', // ps: the processes above the dashboard (the runner's) are guarded; read only

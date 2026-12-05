@@ -27,7 +27,8 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.mjs';
 import { knock } from '../knock.mjs';
 import { binFile, stateDir } from '../paths.mjs';
-import { filedProcess, startOf, statStart, system } from '../procid.mjs';
+import { filedProcess, sameProcess, startOf, statStart, system } from '../procid.mjs';
+import { clearGaveUp, pressBegin, pressEnd, waitOtherPress } from './gatewaypress.mjs';
 import { workspaceDir } from '../workspace/layout.mjs';
 import { belongsTo, groupOf, parentOf } from './proctree.mjs';
 import { capture, npmArgv, ownNodeBin, showCommand, stream, which } from '../setup/system.mjs';
@@ -682,7 +683,30 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
    * Start it in the background unless it already answers. It keeps running after this process ends. Where it
    * listens is the rule of listenRule, for every caller.
    */
-  async function start() {
+  // One stop or start of this gateway at a time: in this process (a chain), and across processes (the command, a
+  // session's PRERUN, the dashboard) through the record of gatewaypress.mjs, which also tells the Operator's rule that a
+  // stop or start runs. The record is removed when it ends.
+  let chain = Promise.resolve();
+  function exclusive(kind, fn) {
+    const run = chain.then(async () => {
+      await waitOtherPress(id);
+      const mark = pressBegin(id, kind);
+      let r = null;
+      try {
+        r = await fn();
+        if (kind === 'start' && r && r.ok) clearGaveUp(id);
+        return r;
+      } finally {
+        pressEnd(id, mark, Date.now(), { changed: !(r && r.already) });
+      }
+    });
+    chain = run.catch(() => {});
+    return run;
+  }
+  const start = () => exclusive('start', startNow);
+  const stop = () => exclusive('stop', stopNow);
+
+  async function startNow() {
     const listen = listenRule(def, { reason: reason(), shipped });
     const now = await runs();
     if (now.mine) return { ok: true, url: url(), already: true };
@@ -868,7 +892,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
    * was spawned detached: its wrapper's children are in it) and what listens on the port when that is ours (ours()).
    * "Not running" is said only when the port refuses; a port that does not answer in time is a gateway that may run.
    */
-  async function stop() {
+  async function stopNow() {
     const first = await probe();
     if (first === 'closed') return { ok: true, already: true };
     // Another user's program on the shipped gateway's port is left alone: no signal, whatever listens there.
@@ -882,17 +906,30 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
         ? { ok: false, error: `${title} runs as a service on this computer: stop it on its own page (Providers → ${title} → Manage → Stop), which stops its service`, code: 'gateway-service-own' }
         : { ok: false, error: `${title} runs as a service on this computer: stop it under Health → Gateways, which stops its service`, code: 'gateway-service' };
     }
-    // The group the spawned process leads, once that process is shown to be ours. POSIX hands a group's id out again
-    // only when no process is left in it, so it stays ours for the SIGKILL below, also after its leader has ended.
-    let group = null;
+    // The processes this stop ends are the ones it found now, each with its identity (its start time, procid.mjs): the
+    // shipped gateway's listener and the process start() spawned, or for one the owner defined only what is shown to be
+    // ours. Every later signal (the SIGKILL too) goes to such a pid only while it is still that process: a gateway
+    // started after this stop began, also on the same port, is never one of them.
+    const found = [...new Set([shipped ? was.onPort : was.listener, was.leader].filter(Boolean))].filter((p) => p !== process.pid);
+    const ids = found.length ? system.of(found, { after: (await system.refresh(found)) || 0 }) : new Map();
+    // The group the spawned process leads: signalled only while one of the processes found is still itself (POSIX
+    // hands a group's id out again only when no process is left in it).
+    const group = was.leader !== null && was.leader !== process.pid && process.platform !== 'win32' && (await groupOf(was.leader)) === was.leader ? was.leader : null;
+    const still = async () => {
+      if (!found.length) return [];
+      const now = system.of(found, { after: (await system.refresh(found)) || 0 });
+      const cur = ids.size ? null : await ours(rec);
+      return found.filter((p) => {
+        const same = sameProcess(ids.get(p), now.get(p));
+        if (same !== null) return same;
+        // No identity to compare here: only while it is still what this stop found, in the same place.
+        return cur !== null && (p === (shipped ? cur.onPort : cur.listener) || p === cur.leader);
+      });
+    };
     const signal = async (sig) => {
-      const now = await ours(rec);
-      if (group === null && now.leader !== null && now.leader !== process.pid && process.platform !== 'win32' && (await groupOf(now.leader)) === now.leader) group = now.leader;
-      if (group !== null) try { process.kill(-group, sig); } catch { /* none left in it */ }
-      // One the owner defined: what listens on the port only when it is ours.
-      for (const p of new Set([shipped ? now.onPort : now.listener, now.leader])) {
-        if (p) try { process.kill(p, sig); } catch { /* gone */ }
-      }
+      const live = await still();
+      if (group !== null && live.length) try { process.kill(-group, sig); } catch { /* none left in it */ }
+      for (const p of live) try { process.kill(p, sig); } catch { /* gone */ }
     };
     // One the owner defined whose port another program holds: that program gets no signal (a process this add-on
     // started that still runs, not the one on the port, is ended).

@@ -105,3 +105,23 @@ test('the bubble is neutral, never the accent; the actions sit under it and show
   assert.match(i, /@media \(hover: none\) and \(pointer: coarse\) \{[^@]*\.chat-newest \.chat-useracts, \.chat-acts-on \.chat-useracts \{ display: flex; \}/);
   assert.doesNotMatch(i.match(/\.chat-user \.chat-files \.chip \{[^}]*\}/)[0], /accent|255 255 255/);
 });
+
+test('TT-1 a touch screen: a tapped older message shows the answer row of its turn; a press in a row keeps them', () => {
+  const c = css('chat.css');
+  const touch = c.match(/@media \(pointer: coarse\) \{\n  \.chat-copyturn \{ display: none; opacity: 1; \}([^}]*\}){4}/)[0];
+  assert.match(touch, /\.chat-turn:has\(\.chat-userrow\.chat-acts-on\) \.chat-copyturn:not\(\.chat-copy-last\) \{ display: flex; \}/);
+  assert.match(touch, /\.chat-turn-runs \.chat-copyturn\.chat-copy-last \{ display: none; \}/, 'the running turn: as today');
+  const { tl } = draw('hello');
+  const find = (n) => (n.listeners && n.listeners.click && !n.tag.startsWith('button') && n.className.includes('chat-list') ? n : (n.children || []).map(find).find(Boolean));
+  const list = find(tl.el);
+  const row = byClass(tl.el, 'chat-userrow')[0];
+  const set = new Set(['chat-acts-on']);
+  row.classList = { add: (x) => set.add(x), remove: (x) => set.delete(x), toggle: (x) => (!set.delete(x) && set.add(x)), contains: (x) => set.has(x) };
+  list.querySelectorAll = (q) => (q.includes('chat-acts-on') && set.has('chat-acts-on') ? [row] : []);
+  const turn = { querySelector: (q) => (q.includes('chat-acts-on') && set.has('chat-acts-on') ? row : null) };
+  const inAnswerRow = { closest: (q) => (q === '.chat-turn' ? turn : q === '.chat-useracts, .chat-copyturn' ? {} : q.startsWith('button') ? {} : null) };
+  list.listeners.click({ target: inAnswerRow });
+  assert.ok(set.has('chat-acts-on'), 'a press on the time under the answer keeps the rows of the turn');
+  list.listeners.click({ target: { closest: () => null } });
+  assert.ok(!set.has('chat-acts-on'), 'a tap elsewhere hides them, as today');
+});

@@ -204,7 +204,7 @@ export function placeBeside(el, fallback) {
 
 // The press that runs now for each gateway on this page (its words), so a second press of any of its buttons does nothing.
 const running = new Map();
-/** What runs now for gateway `id` ("Updating TRouteAI to 1.1.5…"), or null. */
+/** What runs now for gateway `id` ("Updating TRouteAI to 1.1.6…"), or null. */
 export const jobBusy = (id) => running.get(id) || null;
 /** Refuses a press while another of this gateway runs: says so in a toast and answers true. */
 const refused = (g) => {
