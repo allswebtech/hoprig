@@ -287,7 +287,10 @@ export async function restartWhole(a, { pressed = false, look } = {}) {
     const why = await gatewayWait(a, look ? { look } : {});
     if (why) return { ok: false, held: true, said: `${title} was left alone: ${why}` };
   }
-  const s = await a.stop();
+  let s = await a.stop();
+  // A hung process ends only at the stop's last signal, a moment after the stop looked at its port again: asked once
+  // more, that stop finds it gone. A refusal with a reason of its own (its service runs it: `code`) is not asked again.
+  if (!s.ok && !s.code) s = await a.stop();
   if (!s.ok) return { ok: false, said: `${title} was not restarted: ${s.error || 'it did not stop'}` };
   let r = await a.start();
   if (!r.ok) r = await a.start();

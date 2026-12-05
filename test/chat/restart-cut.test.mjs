@@ -3,7 +3,8 @@
 // that waited says it was not answered.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { restartCut } from '../../src/chat/restart.mjs';
+import { cutWithText, keptTexts, restartCut } from '../../src/chat/restart.mjs';
+import { LiveBlocks } from '../../src/chat/streaming.mjs';
 import { texts } from './fakedom.mjs';
 
 globalThis.window = globalThis.window || { addEventListener() {} };
@@ -36,4 +37,22 @@ test('HANDSOFF-18: a question cut by the restart reads not answered, ended by th
   const b = toolCard({ id: 'b', name: 'Bash', toolKind: 'shell', input: { command: 'sleep 20' } }, { cwd: '/p' });
   b.result({ ok: false, stopped: true, restart: true, text: '' });
   assert.match(texts(b).join(''), /^Ransleep 20ended by the dashboard.s restart$/);
+});
+
+test('a stop keeps the open text blocks of the turn (the last 20 kB of each), not thinking, a call or a subagent', () => {
+  const live = new LiveBlocks();
+  live.add({ kind: 'text-delta', blockId: 'm1:0', text: 'a'.repeat(5) + 'b'.repeat(20_000), agent: null });
+  live.add({ kind: 'thinking-delta', blockId: 'm1:1', text: 'thinking it over', agent: null });
+  live.add({ kind: 'text-delta', blockId: 's1:0', text: 'a subagent writes', agent: 'tool-9' });
+  live.add({ kind: 'tool-start', id: 't1', name: 'Bash', title: 'ls' });
+  live.add({ kind: 'text-delta', blockId: 'm2:0', text: '   ', agent: null });
+  const c = { cut: { at: 7 }, live };
+  const rec = cutWithText(c);
+  assert.deepEqual(rec, { at: 7, texts: ['b'.repeat(20_000)] });
+  live.clear(); // the chat's end after the stop: what it took stays
+  assert.deepEqual(cutWithText(c), rec);
+  assert.deepEqual(keptTexts(rec), [{ text: 'b'.repeat(20_000), at: 7 }]);
+  assert.deepEqual(cutWithText({ cut: { at: 8 }, live: new LiveBlocks() }), { at: 8 }, 'nothing open: the cut as before');
+  assert.deepEqual(keptTexts({ at: 8 }), []);
+  assert.deepEqual(keptTexts({ at: 8, texts: [1, 'x'.repeat(30_000)] }), [{ text: 'x'.repeat(20_000), at: 8 }], 'a record is data: checked again');
 });

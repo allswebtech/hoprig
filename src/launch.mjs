@@ -14,6 +14,7 @@ import { loadConfig, sessionArgs } from './config.mjs';
 import { rememberFolderProvider } from './defaultprovider.mjs';
 import { claudeDir, hookFile, hookSettingsDir } from './paths.mjs';
 import { listProfiles, notServedLines, ownFolder, profileEnv, readProfile, servesTools } from './profiles.mjs';
+import { priorityEnv } from './addons/gatewaypriority.mjs';
 import { fileTag, loginSeen, rememberLogin, tokenTag, wallsNow } from './routerstate.mjs';
 import { createRun, noteUsage, readRun, readUsage, updateRun, usageFile } from './runs.mjs';
 import { hasConversation, isSessionId } from './sessions.mjs';
@@ -475,7 +476,7 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
   if (!hasSessionFlag(args)) rememberFolderProvider(process.cwd(), profile.name);
   // The profile's model map, for this session only (providers/sessionmap.mjs): a moved session gets the new profile's.
   const map = sessionMap(profile);
-  let env = mapEnv(profileEnv(profile), map);
+  let env = priorityEnv(mapEnv(profileEnv(profile), map), profile, isPrintMode(args) ? 'background' : 'interactive');
   env.HOPRIG_RUN_FILE = file;
   // "Allow everything" (bypassgate.mjs ALL): what the session's hook reads (hook.mjs allOn) is this variable, set here
   // from the launch file the dashboard wrote and from nothing else: a value inherited from the shell or the profile is

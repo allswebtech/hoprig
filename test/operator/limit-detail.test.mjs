@@ -14,7 +14,7 @@ const { operatorFeature } = await import('../../src/operator/feature.mjs');
 
 test('the limit rule\'s detail: paid per use only at "Hands off" and inside the daily cap, which counts the move', () => {
   const limit = RULES.find((r) => r.id === 'limit');
-  assert.match(limit.detail, /to a provider paid per use only at "Hands off" and inside her daily limit for paid use \(which counts the move\)/);
+  assert.match(limit.detail, /to a provider paid per use only at "On her own" and inside her daily limit for paid use \(which counts the move\)/);
   assert.match(limit.detail, /never while Auto mode is on, and never back to a provider the session left within the hour\.$/, 'the rest stays');
   saveConfig({ assistant: { enabled: true }, operator: { acts: false, rules: {} } });
   const ctx = { HttpError: Error, caller: () => 'page', readJson: async (req) => req.body ?? {}, config: () => loadConfig(), saveConfig, state: async () => ({}), onTick: () => () => {} };

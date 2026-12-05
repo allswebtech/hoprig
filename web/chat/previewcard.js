@@ -81,7 +81,9 @@ function liveCard(ev, ctx) {
   let s = null;
   let phone = null;
   let mine = false; // he pressed Stop on this card: "Stopped."
+  let asked = 0; // the last look or press: a look's answer that comes back after a press is not drawn over it
   const run = async (fn) => {
+    asked += 1;
     try {
       await fn();
     } catch (e) {
@@ -143,8 +145,10 @@ function liveCard(ev, ctx) {
       ticks += 1;
       if (card.isConnected) seen = true;
       else if (seen || ticks > 10) return;
+      const n = ++asked;
       try {
-        s = await api(`/api/preview?${q()}`);
+        const now = await api(`/api/preview?${q()}`);
+        if (n === asked) s = now;
       } catch { /* the next look tries again */ }
       paint();
       look();

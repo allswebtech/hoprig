@@ -7,7 +7,7 @@
 import { APP_NAME, COMMAND } from './brand.js';
 import { linkBrainNote, toolNames } from './brainlink.js';
 import { icon } from './icons.js';
-import { api, btn, confirmSheet, fill, h, link, openSheet, prefs, promptSheet, tildePath, toast } from './lib.js';
+import { api, btn, confirmSheet, decodePart, fill, h, link, openSheet, prefs, promptSheet, tildePath, toast } from './lib.js';
 import { registerPage } from './registry.js';
 import { paintLearned, waitingCount } from './skilllearned.js';
 import { paintProposals } from './skillproposals.js';
@@ -151,7 +151,7 @@ function viewSkills({ frame, sub }) {
   const [first = '', ...rest] = sub ? sub.split('/') : [];
   // "proposals" is a part without a tab: the line above the parts opens it (#/skills/proposals).
   const named = first === 'proposals' || PARTS.some(([id]) => id === first);
-  const project = decodeURIComponent(named ? rest.join('/') : sub || '');
+  const project = decodePart(named ? rest.join('/') : sub || '');
   let part = named ? first : prefs.get('skills.part', '');
   let alive = true;
   let data = null; // GET /api/skillhub

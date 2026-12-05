@@ -4,7 +4,7 @@
 // until he presses Install, and a risky draft cannot be installed at all. Installed, it is one commit in his AI
 // brain; Undo takes it back.
 import { api, btn, confirmSheet, fill, h, toast } from './lib.js';
-import { emptyState, errorBox, field, panel, savedMark, skeletonRows as skeleton, toggle } from './shell.js';
+import { NO_CHANGE, emptyState, errorBox, field, panel, savedMark, skeletonRows as skeleton, toggle } from './shell.js';
 import { icon } from './icons.js';
 import { money } from './chat/words.js';
 
@@ -230,7 +230,6 @@ function learnPanel(onSaved) {
     const model = h('select.field', { onchange: (e) => save({ model: e.target.value }) },
       v.models.map((m) => h('option', { value: m, selected: m === s.model }, m === 'haiku' ? 'haiku (the cheapest)' : m)));
     const perWeek = h('input.field', { type: 'number', min: 1, max: 20, value: String(s.perWeek), onchange: (e) => save({ perWeek: Number(e.target.value) }).catch(() => (e.target.value = String(v.settings.perWeek))) });
-    const sw = () => slot.querySelector('input.switch');
     // The last look's time and result come apart from its cost: a look that did not reach the model cost nothing.
     const ll = v.lastLook;
     const spent = s.last ? ` One look and its test requests ${s.last.billed ? 'cost' : 'used'} ${cost(s.last)} the last time one reached the model.` : '';
@@ -241,10 +240,9 @@ function learnPanel(onSaved) {
       toggle('Learn skills from my work', s.on, async (on) => {
         // A look costs usage on the provider it runs on: he chooses it, it is never guessed.
         if (on && !v.settings.provider) {
-          sw().checked = false;
           toast(providers.length ? 'Choose the provider that does the looking first.' : 'Add a provider first (Providers).', { kind: 'error' });
           provider.focus();
-          return false;
+          throw NO_CHANGE; // the switch goes back (shell.js keepSwitch)
         }
         return save({ on });
       }, 'Off until you turn it on. Only a result you send back in Work, or one you accept and mark “Learn from this”, is looked at, never every session.'),

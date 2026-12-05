@@ -169,7 +169,7 @@ changed after the card was made starts nothing. The session is yours, not hers: 
 unless you turned on **She answers the OKs of her Work runs** (Settings → Tia, under how far she may go; off at
 first, saved at once, so one press stops it). Then an OK in the session of a Work task she started is hers to answer
 while she follows it, by the same rules as in any session of hers: she allows by herself only looking inside the
-project and its own checks, never at **Ask me**, and on a provider billed by use only at **Hands off**. Every other
+project and its own checks, never at **Ask me**, and on a provider billed by use only at **On her own**. Every other
 OK stays your card (changing files, money, a sign-in, a push or merge into a main branch, a release, anything sent
 out, a delete outside the project, administrator rights), and so do text typed into the run, "do not ask again" and
 a stop. Each answer she gives is a line in her Activity ("answered an OK in …: allowed …", with why).
@@ -697,7 +697,7 @@ stopped) counts at its whole budget.
 put it in the order (a subscription is meant for a person at the keyboard). At a usage limit the task goes on with the
 next one; when none is free it waits until an hour after the first limit, says until when, and tries again. With
 **Tia decides** and its switch **Also a mission's choices** on (Operator page; both off until you turn them on), she
-chooses that step instead: the next provider of your order, or the wait; a provider billed by use only at "Hands off"
+chooses that step instead: the next provider of your order, or the wait; a provider billed by use only at "On her own"
 and inside her daily limit for paid use.
 A task sent back twice stays yours, and what she cannot choose is yours too.
 

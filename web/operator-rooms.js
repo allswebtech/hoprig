@@ -57,16 +57,11 @@ export function roomsPart(box, { onread = () => {} } = {}) {
   let lookOthers = false;
   let drawn = null;
   const refresh = btn('secondary small', { icon: 'refresh', label: 'Refresh', onclick: () => load(true).then(() => { onread(); toast('Read again'); }) });
+  // A refusal: the switch goes back and says why (shell.js keepSwitch).
   const sw = toggle(LOOK_SENTENCE, false, async (v) => {
-    try {
-      const r = await api(`${A}/settings`, { lookOthers: v });
-      lookOthers = r.lookOthers === true;
-      return true;
-    } catch (e) {
-      toast(e.message, { kind: 'error', ms: 6000 });
-      sw.querySelector('input').checked = !v;
-      return false;
-    }
+    const r = await api(`${A}/settings`, { lookOthers: v });
+    lookOthers = r.lookOthers === true;
+    return true;
   }, machine.current ? 'Change this on that computer\'s own dashboard.' : LOOK_HINT);
   const input = sw.querySelector('input');
   input.setAttribute('aria-label', LOOK_SENTENCE);

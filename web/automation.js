@@ -7,11 +7,11 @@
 //   Activity   Work → Activity (#/work/activity): what the automations did, under the runs of the tasks
 // The same file brings the session view's "Queue" button and the "3 queued" badge on Home's session cards.
 import { icon } from './icons.js';
-import { TOOL_NAMES, add, ago, api, askChanged, at, btn, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, needsYouFirst, openSheet, press, servesTool, stateOf, tildePath, toast } from './lib.js';
+import { TOOL_NAMES, add, ago, api, btn, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, needsYouFirst, openSheet, press, servesTool, stateOf, tildePath, toast } from './lib.js';
 
 import { chatTools } from './chat/start.js';
 import { registerCardBadge, registerSessionAction, registerSettingsPage } from './registry.js';
-import { emptyState, errorBox, fold, groupHead, panel, savedMark, toggle } from './shell.js';
+import { emptyState, errorBox, fold, groupHead, keepSwitch, panel, savedMark, toggle } from './shell.js';
 import { store } from './store.js';
 import { accountLabel, providerLine } from './providerword.js';
 import './addons.js';
@@ -285,18 +285,18 @@ function scheduleRow(s, reload, timeZone, computers = [], paused = false, lateHo
     }, () => {});
   }
   const away = s.computer && other && !other.here && other.reachable === false ? `${other.label} is not connected now: at its time this does not run anywhere.` : null;
-  const turn = async (e) => {
-    const on = e.target.checked;
+  // A refusal: the switch goes back (shell.js keepSwitch) and this toast says why.
+  const turn = (e) => keepSwitch(e.target, e.target.checked, async (on) => {
     try {
       const { id, nextAt, lastAt, missedAt, since, ...rest } = s; // (computer stays in rest)
       await api('/api/automation/schedules', { op: 'change', id, schedule: { ...rest, enabled: on } });
-      mark.show(on ? 'On' : 'Off');
-      setTimeout(reload, 900);
     } catch (err) {
-      e.target.checked = !on;
       toast(`${err.message}. Nothing was changed.`, { kind: 'error', ms: 6000 });
+      throw err;
     }
-  };
+    mark.show(on ? 'On' : 'Off');
+    setTimeout(reload, 900);
+  });
   const remove = async () => {
     if (!(await confirmSheet({ title: 'Remove this schedule?', text: `${s.label ? `${s.label}: ` : ''}${line.textContent} It will not run again.`, ok: 'Remove', danger: true }))) return;
     try {
@@ -671,9 +671,8 @@ function mendsRow(st) {
       await api('/api/operator/settings', { mends: v });
       st.mends = v;
     } catch (e) {
-      row.querySelector('input').checked = !v;
       toast(`${e.message}. Nothing was changed; try again.`, { kind: 'error', ms: 6000 });
-      throw e;
+      throw e; // the switch goes back (shell.js keepSwitch)
     }
   }, { line: 'Restarts a gateway or the public link that stops answering, reopens a session whose tool died, and clears its own leftovers.',
     more: 'No AI and no usage. Each mend is a line in Activity; one that did not help becomes a row in Needs you.' });
@@ -687,17 +686,13 @@ export function rulesPart(st, after) {
     after(next);
     return next;
   };
-  // A switch that says "Saved" when the change is kept, and goes back when it was not; its Last line from the log.
+  // A switch that says "Saved" when the change is kept, and goes back when it was not (shell.js keepSwitch); its Last
+  // line from the log.
   const KEY_OF = { 'Try again after a server error': 'retry', 'Reopen sessions after a restart': 'restore', 'Close idle terminals': 'shells', 'Stop an unused gateway': 'gateway' };
   const rule = (label, on, patch, hint, done = () => {}) => {
     const row = toggle(label, on, async (v) => {
-      try {
-        await set(patch(v));
-        done(v);
-      } catch (e) {
-        row.querySelector('input').checked = !v;
-        throw e;
-      }
+      await set(patch(v));
+      done(v);
     }, hint);
     return withLast(row, st.log, KEY_OF[label]);
   };
@@ -730,14 +725,7 @@ export function rulesPart(st, after) {
 
 /** The rare switch, under Advanced. `after(next)`: the status as saved. */
 function pauseRow(st, after) {
-  const row = toggle('Pause all automations', !!st.settings.paused, async (v) => {
-    try {
-      after(await saveSettings({ paused: v }));
-    } catch (e) {
-      row.querySelector('input').checked = !v;
-      throw e;
-    }
-  }, { line: 'Nothing is sent, started, closed or updated by itself while this is on.', more: 'Your schedules and queues are kept.' });
+  const row = toggle('Pause all automations', !!st.settings.paused, async (v) => after(await saveSettings({ paused: v })), { line: 'Nothing is sent, started, closed or updated by itself while this is on.', more: 'Your schedules and queues are kept.' });
   return row;
 }
 
@@ -825,52 +813,13 @@ export async function activityPart(box, isAlive) {
 // ---------- the queue: session view and Home ----------
 
 /**
- * The "3 queued" badges on Home. Home draws a card again only when the session itself changed, so each badge is
- * a live element this file fills: queue sizes are asked per computer at most every 5 seconds (on the page's own
- * poll), and every badge still on the page is painted with the answer.
+ * The "3 queued" badge on Home: the session card carries its queue's size (src/server/deck.mjs `queued`,
+ * `queuePaused`), and Home draws a card again when it changes, so the badge asks nothing of its own.
  */
-const counts = new Map(); // machine key → { at, queues }
-const badges = new Set(); // { el, key, name }
-
-function paintBadge(b) {
-  const q = ((counts.get(b.key) || {}).queues || {})[b.name];
-  b.el.classList.toggle('hidden', !(q && q.count));
-  b.el.title = q && q.paused ? 'Queue paused' : 'Sent one per finished reply';
-  fill(b.el, q && q.count ? [icon('clock', { size: 13 }), ` ${q.count} queued${q.paused ? ' · paused' : ''}`] : null);
-}
-
-function askCounts(key, m) {
-  const c = counts.get(key);
-  if (c && Date.now() - c.at < 5000) return;
-  counts.set(key, { at: Date.now(), queues: c ? c.queues : {}, held: c ? c.held : null });
-  // With the ETag of the last answer: unchanged queues cost a 304. The store's poll paces this, so a hidden tab asks less.
-  askChanged(at(m, '/api/automation'), c ? c.held : null).then(({ data: r, held }) => {
-    counts.set(key, { at: Date.now(), queues: r.queues || {}, held });
-    for (const b of badges) {
-      if (!b.el.isConnected) badges.delete(b);
-      else if (b.key === key) paintBadge(b);
-    }
-  }).catch(() => {});
-}
-
-// The poller is joined when Home draws its first badge, not at load: a page without session cards starts nothing.
-let following = false;
-function followStore() {
-  if (following) return;
-  following = true;
-  store.subscribe(() => {
-    for (const key of new Set([...badges].map((b) => b.key))) askCounts(key, key === '~' ? null : key);
-  });
-}
-
 registerCardBadge((s) => {
-  if (!isCodingCard(s)) return null;
-  followStore();
-  const b = { el: h('span.badge.soft.hidden'), key: s.machine || '~', name: s.name };
-  badges.add(b);
-  paintBadge(b);
-  askCounts(b.key, s.machine || null);
-  return b.el;
+  if (!isCodingCard(s) || !(Number(s.queued) > 0)) return null;
+  return h('span.badge.soft', { title: s.queuePaused ? 'Queue paused' : 'Sent one per finished reply' },
+    icon('clock', { size: 13 }), ` ${s.queued} queued${s.queuePaused ? ' · paused' : ''}`);
 });
 
 registerSessionAction({

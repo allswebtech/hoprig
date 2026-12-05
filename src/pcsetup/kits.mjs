@@ -123,7 +123,6 @@ export const NODE_EOL = { 16: '2023-09-11', 18: '2025-04-30', 19: '2023-06-01', 
 // https://devguide.python.org/versions/
 export const PYTHON_EOL = { '3.7': '2023-06-27', '3.8': '2024-10-07', '3.9': '2025-10-31', '3.10': '2026-10-01', '3.11': '2027-10-31', '3.12': '2028-10-31', '3.13': '2029-10-31', '3.14': '2030-10-31', '3.15': '2031-10-31' };
 
-const ALL_PM = ['apt', 'dnf', 'yum', 'pacman', 'zypper', 'apk', 'brew', 'winget'];
 const same = (pkgs, pms = ['apt', 'dnf', 'yum', 'pacman', 'zypper', 'apk', 'brew']) => Object.fromEntries(pms.map((p) => [p, pkgs]));
 
 /**
@@ -656,5 +655,3 @@ export function buildPlan(kitIds, found, sys, { extra = {}, named = [] } = {}) {
   if (brewFirst) steps.unshift({ argv: ['/bin/bash', '-c', BREW_INSTALL], admin: false, interactive: true, kit: null, items: ['brew'], why: 'Homebrew (https://brew.sh); it asks for your password itself' });
   return { steps, cannot, admin: steps.some((s) => s.admin) };
 }
-
-export { ALL_PM };

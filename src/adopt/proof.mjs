@@ -228,7 +228,6 @@ export async function fsck(dir, run = capture) {
   const r = await run(['git', ...SAFE, '-C', dir, 'fsck', '--no-progress', '--no-dangling'], { timeout: 300_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' } });
   return { ok: r.ok, text: (r.stderr || r.stdout || '').trim().split('\n').slice(0, 3).join(' ') };
 }
-export { SAFE as GIT_SAFE };
 
 /** The proof's words for folders a plan left out: counted as left out, never as missing. */
 const leftWords = (n) => (n ? `; ${n} folder${n === 1 ? '' : 's'} of installed packages or build output left out, as the plan says: not missing, made again by their command` : '');

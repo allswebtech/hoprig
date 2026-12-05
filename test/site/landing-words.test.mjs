@@ -71,12 +71,12 @@ test('the answer about the Operator and Tia says what her levels and her switche
   const tia = section('What are the Operator and Tia?');
   // The levels as Settings → Tia names them (web/tia.js levelWords) and their short lines (src/assistant/tia.mjs).
   const ui = read('web/tia.js');
-  for (const name of ['Ask me', 'Do the work', 'Hands off']) assert.ok(ui.includes(`['${name}', v.help.level`), name);
+  for (const name of ['Ask me', 'Do the work', 'On her own']) assert.ok(ui.includes(`['${name}', v.help.level`), name);
   const { HELP, DEFAULTS } = await_tia;
   assert.equal(DEFAULTS.level, 'work', 'Do the work is the level as installed');
   assert.match(HELP.levelShort.ask, /^She asks you before everything she types into a session\.$/);
   assert.match(HELP.levelShort.work, /^She does the job herself and asks you before anything risky\.$/);
-  const levels = 'She has three levels, set in Settings → Tia: **Ask me** (she asks you before everything she types into a session), **Do the work** (as installed: she does the job herself and asks you before anything risky) and **Hands off** (she may also use the paid providers you allowed, within the daily limit below).';
+  const levels = 'She has three levels, set in Settings → Tia: **Ask me** (she asks you before everything she types into a session), **Do the work** (as installed: she does the job herself and asks you before anything risky) and **On her own** (she may also use the paid providers you allowed, within the daily limit below).';
   assert.ok(tia.includes(levels), 'the three levels said first');
   // The switches on the Operator page: the limit rule (src/operator/rules.mjs), Tia decides (web/operator-decide.js
   // DECIDE_WORDS), the look (web/operator-look.js LOOK_WORDS).
@@ -86,7 +86,7 @@ test('the answer about the Operator and Tia says what her levels and her switche
   const switches = 'On the Operator page she has switches of her own, all off at first: rules such as the limit rule (a session at a usage limit goes on with the next provider of your order); **Tia decides** (for a new item that needs you, she asks a small model one short question and does the step it picks, or leaves it to you); and a look into what nobody can explain (a session that only reads the project, to find why a run failed).';
   assert.ok(tia.includes(switches), 'the switches said before their names are used');
   // Each name is explained before its first use in the answer.
-  for (const [name, said] of [['**Ask me**', levels], ['**Hands off**', levels], ['**Tia decides**', switches], ['limit rule', switches], ['nobody can explain', switches]]) {
+  for (const [name, said] of [['**Ask me**', levels], ['**On her own**', levels], ['**Tia decides**', switches], ['limit rule', switches], ['nobody can explain', switches]]) {
     assert.ok(tia.indexOf(name) >= tia.indexOf(said), `${name} is first used where it is explained`);
   }
 });

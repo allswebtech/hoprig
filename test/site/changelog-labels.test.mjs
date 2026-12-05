@@ -102,6 +102,7 @@ const EXAMPLE = {
 
 /** Quoted words that are not a label of today: what it said before, a word of a tool or a person, a value. */
 const NOT_A_LABEL = {
+  'Tell Tia what you want done, in your own words. She asks you before anything risky, and before paid use unless you chose Hands off with a daily limit for it (Settings → Tia).': 'the help line of the released 0.4.0 block; her third level is called On her own since 0.4.16, said as what it was',
   'On Workstation · in the App · with Claude Code': 'the folded line of choices of the released 0.3.3 New session, gone since 0.4.0 (a tap on a project starts, More options holds the rest), said as what it was',
   'Open in App': 'the button in the head of a terminal page of 0.4.0, said as what it was; it is the row Open in the App of the More menu again',
   'Name sessions with a short title': 'the switch of a released version; since 0.4.0 a title is always made, said as what it was',

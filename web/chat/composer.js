@@ -13,7 +13,7 @@ import { createAttachments, messageFiles, queuedLine } from './attach.js';
 import { bangOf, createShellRuns } from './bang.js';
 import { recall } from './keys.js';
 import { FIRST_PLACEHOLDER, FIRST_PLACEHOLDER_SHORT, NARROW_BOX, doneFirstChat, isFirstChat } from './firstchat.js';
-import { asSheet, closeMenu, openMenu } from './menu.js';
+import { closeMenu, openMenu } from './menu.js';
 import { LEAD_SAID, modelMenu, ultraSaid } from './modelmenu.js';
 import { createMenus, ownSlash } from './popovers.js';
 import { micButton } from '../voice.js';
@@ -653,6 +653,7 @@ export function createComposer(o) {
     /** The page is left: the microphone stops, so nothing heard later reaches this box or its saved draft. */
     destroy: () => {
       mic.dispose();
+      closeMenu(); // an open mode, model or + menu goes too: its keys would take the next page's, its pick the chat left
       if (rowSize) rowSize.disconnect();
       document.removeEventListener('chat-attach-path', attachPath);
     },

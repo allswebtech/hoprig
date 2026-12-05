@@ -420,7 +420,8 @@ const bearer = (req) => {
   const m = typeof h === 'string' ? /^Bearer\s+(\S+)\s*$/i.exec(h) : null;
   return m ? m[1] : null;
 };
-const carries = (req) => String(bearer(req) || '').startsWith(TOKEN_PREFIX) || /hbt_/.test(String(req.url || ''));
+// A token in the address is one in a token's shape: the letters "hbt_" alone (a session named hbt_shop) are no token.
+const carries = (req) => String(bearer(req) || '').startsWith(TOKEN_PREFIX) || /hbt_[A-Za-z0-9_-]{20,}/.test(String(req.url || ''));
 const send = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));

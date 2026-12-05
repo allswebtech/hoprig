@@ -181,7 +181,8 @@ export async function gate(o) {
     if (!st.ok) no('the worktree could not be read');
     else if (st.stdout.trim()) no(`files were left uncommitted: ${list(st.stdout.trim().split('\n').map((l) => l.slice(3)))}`);
   }
-  const d = await gitRead(o.top, ['diff', '--name-only', `${o.base}...refs/heads/${o.branch}`, '--'], { run });
+  // quotepath off: a name with a letter outside ASCII is the name itself (git would quote it, and no rule would match).
+  const d = await gitRead(o.top, ['-c', 'core.quotepath=false', 'diff', '--name-only', `${o.base}...refs/heads/${o.branch}`, '--'], { run });
   const changed = d.ok ? d.stdout.split('\n').filter(Boolean) : null;
   if (!changed) no('the branch could not be compared with where it began');
   else if (!changed.length) no('the branch changed nothing');

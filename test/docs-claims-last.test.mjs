@@ -146,7 +146,7 @@ test('WORK: a mission\'s money limit is its own field "Spend cap per day ($)" un
   const body = mis.slice(mis.indexOf('async function mission(item0)'), mis.indexOf('function view()'));
   assert.ok(body.includes("const held = holdCall(c, 'decide');") && body.includes("settle(Number(r.usd) || 0, 'a decision of the Operator', held.id);"), 'a mission\'s call of Tia decides is held and settled against her limit');
   assert.ok(mis.includes('return unpaid.length ? { provider: c.account } : { provider: c.account, paid: true, cap: tia.dailyCapUsd };'), 'on a paid provider the cap is her daily limit');
-  assert.ok(page.includes('a provider billed by use only at "Hands off" and inside her daily limit for paid use.'));
+  assert.ok(page.includes('a provider billed by use only at "On her own" and inside her daily limit for paid use.'));
   assert.ok(!/spend cap per day\*\*|today's spend cap/.test(page), 'the old lower-case names are gone');
   const ui = read('web/mission.js');
   assert.ok(ui.includes("num('Spend cap per day ($)', 'capUsd', s.capUsd,"), 'the field as the page draws it');
@@ -160,7 +160,7 @@ test('WORK: a mission\'s money limit is its own field "Spend cap per day ($)" un
     assert.ok(!t.includes('dailyCapUsd') && !t.includes('operator/money') && !t.includes('assistant/spend'), `${f} does not use Tia's daily limit`);
   }
   const dec = read('src/operator/decider.mjs');
-  assert.ok(dec.includes("const money = ps ? (tia.level !== 'handsoff' ? `${ps.to} is paid per use, and Tia moves a task there only at \"Hands off\" (Settings → Tia)` : room(ps.what, tia.dailyCapUsd)) : null;"), 'her paid move: Hands off and room in her limit');
+  assert.ok(dec.includes("const money = ps ? (tia.level !== 'handsoff' ? `${ps.to} is paid per use, and Tia moves a task there only at \"On her own\" (Settings → Tia)` : room(ps.what, tia.dailyCapUsd)) : null;"), 'her paid move: Hands off and room in her limit');
   assert.ok(dec.includes("hold(ps.what, tia.dailyCapUsd, `mission-"), 'the move is held against her limit');
 });
 
@@ -306,7 +306,7 @@ test('OPERATOR: one name for Tia\'s limit, and the money lines quote the labels 
   assert.match(read('web/operator.js'), /h\('a\.btn\.small\.secondary', \{ href: link\(CAP_SWITCH\) \}, 'Set a daily limit for paid use'\)/, 'the Operator card\'s button');
   assert.match(read('web/tia.js'), /h\('label\.field-label', \{ for: 'tia-daily-cap' \}, 'Daily limit for paid use \(US \$\)'\)/, 'the field the button leads to');
   assert.match(read('src/operator/item.mjs'), /switch: \{ label: 'Continue on the next provider',/, 'the step\'s button');
-  assert.match(read('web/tia.js'), /handsoff: \['Hands off', v\.help\.levelHandsoff\]/, 'her level Hands off');
+  assert.match(read('web/tia.js'), /handsoff: \['On her own', v\.help\.levelHandsoff\]/, 'her level On her own');
   assert.match(read('src/assistant/tia.mjs'), /Your own tap on "Continue on the next provider" is not counted\./, 'the field\'s help says his tap is not counted too');
 });
 
@@ -372,7 +372,7 @@ test('PROVIDERS: Auto mode and providers billed by use, the row, and the message
   // avoid and prefer only narrow the pick: with them unusable, the plain choice of the order (so "nothing left" stays the order's)
   assert.ok(read('src/launch.mjs').includes('const identity = said || (skipping && !(skipping.name in limited) ? skipping : null) || autoIdentityChosen(names, profiles, limited);'), 'a narrowed pick falls back to the order');
   assert.ok(read('src/chat/chat.mjs').includes("error: `${this.engine.label} could not start: ${e.message}`"), 'a chat says it could not start');
-  assert.ok(read('src/work/alone.mjs').includes("env = await env;\n    } catch (e) {\n      return { run: await settle(r, j, repos, { state: 'failed', reason: `The run did not start: ${e.message}`"), 'a run of Work whose provider cannot be used says it did not start');
+  assert.ok(read('src/work/alone.mjs').includes("env = priorityEnv(await env, j.provider, 'background'); // nobody waits on it: behind a person's chat at a busy gateway\n    } catch (e) {\n      return { run: await settle(r, j, repos, { state: 'failed', reason: `The run did not start: ${e.message}`"), 'a run of Work whose provider cannot be used says it did not start');
   const tia = read('src/assistant/tia.mjs');
   assert.ok(tia.includes("const allowed = autoOut ? tia.allowed.filter((n) => n !== 'auto') : tia.allowed;"), 'Tia goes on to the next provider she may use');
   assert.ok(tia.includes("return nothingUsable(left) || 'Auto mode has no providers in its order';"), 'her reason is the router\'s');
@@ -602,7 +602,7 @@ test('README: cloudflared is "the helper for the public link", as the Updates li
 
 test('README: where Tia leads, a paid part starts by itself only at Hands off and within the daily limit, else a card', () => {
   const page = flat(part('README.md', 'Lead model: one model plans, others do the parts (Claude Code)'));
-  assert.match(page, /Where Tia leads, a part on a provider billed by use starts by itself only at \*\*Hands off\*\* and only within the daily limit for paid use \(Settings → Tia\); with no limit set, or not enough of it left today, it is that card\./);
+  assert.match(page, /Where Tia leads, a part on a provider billed by use starts by itself only at \*\*On her own\*\* and only within the daily limit for paid use \(Settings → Tia\); with no limit set, or not enough of it left today, it is that card\./);
   assert.doesNotMatch(page, /Where Tia leads, a part starts by itself/);
   assert.doesNotMatch(page, /or none left today, it is that card/);
   // Only a part billed by use goes through Hands off and the limit; a limit of 0 or none is no limit, and a card.

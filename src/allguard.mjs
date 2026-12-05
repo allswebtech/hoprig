@@ -1,7 +1,7 @@
 // "Allow everything" (bypassgate.mjs ALL): who may choose it, and the sentences said when a request is refused. One
 // place, so the chat routes, the terminal start, Settings and the acknowledgement refuse the same way. It is chosen only
 // by the owner on his own dashboard page: never by Tia's door, a token of another computer, a hook or a tool.
-import { ALL, ALL_ROOT_LINE, allAllowed, bypassAllowed } from './bypassgate.mjs';
+import { ALL_ROOT_LINE, allAllowed, bypassAllowed } from './bypassgate.mjs';
 
 export const NOT_OWNER_LINE = 'Allow everything is chosen only by you, on this computer\'s own dashboard page: not by Tia, a token or another computer.';
 export const SWITCH_OFF_LINE = 'Allow everything needs Allow bypass permissions mode: turn it on in Settings > New sessions first.';
@@ -24,5 +24,3 @@ export function allRefusal({ cfg, root, page, hers = false }) {
 
 /** The refusal as the error a route throws (`HttpError` is the route context's class). */
 export const allError = (HttpError, r) => Object.assign(new HttpError(r.status, r.message), { code: r.code, details: { code: r.code } });
-
-export const isAll = (mode) => mode === ALL;

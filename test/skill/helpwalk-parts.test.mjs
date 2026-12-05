@@ -39,7 +39,7 @@ test('each part has its file, which walks that part, and no other walk file is t
 
 test('the parts together reach more than 60 subcommands and more than 500 help requests', async (t) => {
   const commands = dispatched();
-  const helps = await bareHelps(commands);
+  const helps = await bareHelps(commands, t.signal);
   let subs = 0;
   let cases = 0;
   for (const c of commands) {

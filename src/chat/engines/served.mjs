@@ -120,8 +120,6 @@ export async function modelsOf(profile, { fetchImpl } = {}) {
 }
 /** The same, from the cache only (never waits): what a view can show at once. */
 export const knownModels = (name) => (modelCache.get(name) || {}).list || [];
-/** Tests: a provider's list as if it had been asked. */
-export const rememberModels = (name, list) => modelCache.set(name, { at: Date.now(), list });
 
 /**
  * The tool's server for one chat session on `profile`: { server, prov, release }. o: stand-ins (tests): ensure,

@@ -57,6 +57,44 @@ test('a ~ after the = of a word shaped like an assignment is the home folder too
   assert.deepEqual(values('cp a --target=~/x'), ['cp', 'a', '--target=~/x']);
 });
 
+test("a word in ANSI-C quotes ($'…') is read as bash reads it", () => {
+  assert.deepEqual(values("$'a b' $'\\x2fetc/sudoers' $'it\\'s' $'\\057x' $'a\\tb' $'\\q'"), ['a b', '/etc/sudoers', "it's", '/x', 'a\tb', '\\q']);
+  for (const t of ["$'a'", "$'\\x2f'", "$'~'"]) assert.equal(words(t)[0].unsure, false, t);
+  assert.equal(words("$'~'")[0].value, '~', 'a tilde in quotes is itself');
+  assert.equal(words("$'*'")[0].glob, false, 'a quoted star is no pattern');
+  // What hangs on the locale, what bash cuts short (a NUL) and a quote that never closes cannot be told from the line.
+  for (const t of ['$"x"', "$'\\u00e9'", "$'\\xff'", "$'\\cA'", "$'a\\0b'", "$'\\x'", "$'unclosed"]) assert.equal(words(t)[0].unsure, true, t);
+  // Inside double quotes `$'` is a dollar and a quote, as bash keeps them.
+  assert.deepEqual(values(`"$'x'"`), ["$'x'"]);
+});
+
+test("a file of who may be administrator written in ANSI-C quotes is refused at every level", async () => {
+  const { adminRefusal } = await import('../src/assistant/adminrefused.mjs');
+  const at = { hoprigDirs: [], platform: 'linux', home: H, cwd: '/tmp' };
+  assert.equal(adminRefusal("sudo tee $'\\x2fetc/sudoers.d/x'", at)?.id, 'protected-path');
+  assert.equal(adminRefusal("sudo tee $'/etc/sudoers'", at)?.id, 'protected-path');
+});
+
+test("the root of the disk written in ANSI-C quotes is held even in Allow everything", { skip: process.platform === 'win32' && 'the floor reads POSIX folders only' }, async () => {
+  const { wipesWhole } = await import('../src/wall.mjs');
+  const places = { cwd: '/tmp', home: H, workspace: `${H}/Workspace`, projects: [], hoprig: [] };
+  assert.equal(wipesWhole({ command: "rm -rf $'/'", places }), 'disk');
+  assert.equal(wipesWhole({ command: "rm -rf $'\\x2f'", places }), 'disk');
+});
+
+test('a backslash before a line break is taken away with the line break, as bash does', () => {
+  assert.deepEqual(values('rm -rf \\\n~'), ['rm', '-rf', H]);
+  assert.deepEqual(values('a\\\nb "c\\\nd"'), ['ab', 'cd']);
+  assert.deepEqual(values("'e\\\nf'"), ['e\\\nf'], 'single quotes keep both');
+});
+
+test('a place after a line continuation is read for the floors', { skip: process.platform === 'win32' && 'POSIX places' }, async () => {
+  const { adminRefusal } = await import('../src/assistant/adminrefused.mjs');
+  const { wipesWhole } = await import('../src/wall.mjs');
+  assert.equal(adminRefusal('sudo tee \\\n/etc/sudoers.d/x', { hoprigDirs: [], platform: 'linux', home: H, cwd: '/tmp' })?.id, 'protected-path');
+  assert.equal(wipesWhole({ command: 'rm -rf \\\n~', places: { cwd: '/tmp', home: H, workspace: `${H}/Workspace`, projects: [], hoprig: [] } }), 'home');
+});
+
 test('operators part words', () => {
   assert.deepEqual(values('a;b|c&&d>e<f(g)'), ['a', 'b', 'c', 'd', 'e', 'f', 'g']);
 });

@@ -78,8 +78,9 @@ export function mdView(text, { code: block = null, breaks = false, rich = false,
       continue;
     }
     // A line that is only an HTML comment (a marker such as Hoprig's around the Memory section) is not shown, as in
-    // any rendered Markdown. Nothing else in the file is treated as markup.
-    if (/^\s*<!--.*-->\s*$/.test(line)) continue;
+    // any rendered Markdown. Nothing else in the file is treated as markup. One comment only: words between two comments
+    // on one line ("<!-- a --> words <!-- b -->") are shown, so nothing of a plan the owner approves is hidden.
+    if (/^\s*<!--(?:(?!-->).)*-->\s*$/.test(line)) continue;
     // A small table ("| a | b |" over "|---|---|"): every cell is text. Its header row is the first.
     if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|(\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[i + 1] || '')) {
       endPara();

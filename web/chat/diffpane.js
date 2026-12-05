@@ -114,14 +114,18 @@ export function createDiffPane(o) {
     h('button.btn.icon.ghost.dp-close', { type: 'button', title: 'Close', 'aria-label': 'Close the diff pane', onclick: () => close() }, icon('x', { size: 17 }))),
   list, body, foot);
 
+  let looked = 0; // the last look at the folder: an older answer that comes back after it is not drawn over it
   async function refresh() {
     if (!open || editing) return; // a comment box open: the next turn's end reads the folder again
+    const n = ++looked;
     let c;
     try {
       c = await api(`${o.A}/changes`);
     } catch (e) {
+      if (n !== looked) return;
       return fill(body, h('p.dp-empty', failText(e)));
     }
+    if (n !== looked) return;
     if (!c || !c.git) {
       files = [];
       fill(count);
@@ -147,15 +151,21 @@ export function createDiffPane(o) {
       queued.some((q) => q.path === f.path) ? h('span.dp-file-c', { title: 'Your comments' }, icon('comment', { size: 12 }), String(queued.filter((q) => q.path === f.path).length)) : null))),
     more ? h('li.dp-more', `${more} more: open the editor for every file`) : null);
   }
+  let asked = 0; // the last diff asked for: an older answer that comes back after it is not drawn over it
   async function load(p) {
     chosen = p;
     paintFiles(0);
+    const n = ++asked;
+    let d;
     try {
-      diff = await api(`${o.A}/diff?path=${encodeURIComponent(p)}`);
+      d = await api(`${o.A}/diff?path=${encodeURIComponent(p)}`);
     } catch (e) {
+      if (n !== asked) return;
       diff = null;
       return fill(body, h('p.dp-empty', failText(e)));
     }
+    if (n !== asked) return;
+    diff = d;
     paintDiff();
   }
 

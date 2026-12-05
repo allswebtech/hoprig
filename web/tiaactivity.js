@@ -48,7 +48,7 @@ export function sessionWords(name, sessions = []) {
 }
 
 // Tia's settings, by the labels of Settings → Tia.
-const LEVEL = { ask: 'Ask me', work: 'Do the work', handsoff: 'Hands off' };
+const LEVEL = { ask: 'Ask me', work: 'Do the work', handsoff: 'On her own' };
 function tiaSettingsWords(a, p) {
   const parts = [];
   for (const [k, v] of Object.entries(a)) {

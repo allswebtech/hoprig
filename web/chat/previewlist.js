@@ -137,6 +137,7 @@ export function homeLine() {
     fill(el, n ? h('button.pv-homeline', { type: 'button', onclick: () => allPreviews() }, runningLine(n)) : null);
   };
   const again = () => {
+    if (el.isConnected) seen = true; // on the page after its first look: a Home left within 15 s stops it too
     const t = setTimeout(() => {
       if (el.isConnected) seen = true;
       else if (seen) return;

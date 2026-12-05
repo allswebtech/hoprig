@@ -12,7 +12,7 @@
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
 import { helpParts } from './helpline.js';
-import { BARE, MACHINE_STATE, applyPageTheme, errorWords, fill, h, link, machine, prefs, press, wayLink } from './lib.js';
+import { BARE, MACHINE_STATE, applyPageTheme, errorWords, fill, h, link, machine, prefs, press, toast, wayLink } from './lib.js';
 import { barPages, morePages, navPages, pageById, registeredHeadTools } from './registry.js';
 import { store } from './store.js';
 import { cameFrom, named, startOver, wayBack, windowWay } from './trail.js';
@@ -264,14 +264,43 @@ export function savedMark() {
     el.textContent = text;
     el.classList.add('on');
     t = setTimeout(() => el.classList.remove('on'), 2200);
-    window.dispatchEvent(new Event('saved')); // e.g. the Settings list redraws its one-line summaries
+    // e.g. the Settings list redraws its one-line summaries (a page without its window, a test's, has none to tell)
+    if (typeof window.dispatchEvent === 'function') window.dispatchEvent(new Event('saved'));
   };
   return el;
 }
 
+/** Thrown by a switch's save for a Cancel, or a refusal the page shows in its own place: back, and nothing more said. */
+export const NO_CHANGE = Symbol('no change');
+// The error toasts on the page now: one that came during a save is the page saying the refusal itself.
+const errorToasts = () => new Set(typeof document !== 'undefined' && document.body && typeof document.body.querySelectorAll === 'function' ? document.body.querySelectorAll('.toast.error') : []);
+
+/**
+ * The switch rule, as the press rule is a button's (lib.js press): a switch flips at once and `save(on)` keeps it.
+ * When the save is refused (it throws), the switch goes back to what it was and the refusal is said once: the
+ * server's own words in an error toast (an error with a place to open keeps its button), a fault of the page in one
+ * plain sentence. Nothing more when the page said it itself during the save, or for a sign-in that ended (the page
+ * goes to the sign-in). Every switch and tick that saves at once goes through here. Resolves to what `save` gave, or
+ * NO_CHANGE once the switch went back.
+ */
+export async function keepSwitch(input, on, save) {
+  const shown = errorToasts();
+  try {
+    return await save(on);
+  } catch (e) {
+    input.checked = !on;
+    const refused = e && typeof e === 'object' && 'status' in e;
+    if (e === NO_CHANGE || (refused && e.status === 401) || [...errorToasts()].some((t) => !shown.has(t))) return NO_CHANGE;
+    if (!refused) console.error(e);
+    toast(refused ? e : 'That did not work. Try again, or reload the page.', { kind: 'error', ms: 6000 });
+    return NO_CHANGE;
+  }
+}
+
 /**
  * A switch with its label and one sentence. `onchange(value)` may return a Promise: "Saved" shows next to the switch
- * once it settles without an error. A switch kept only in this browser shows it at once.
+ * once it settles without an error; false: nothing is kept now (a Save button keeps it), no "Saved". When it throws,
+ * the switch goes back and the refusal is said (keepSwitch). A switch kept only in this browser shows it at once.
  */
 /**
  * `hint`: a string or nodes (one line), or { line, more }: one line and the rest under a closed "More" (helpline.js).
@@ -280,11 +309,12 @@ export function savedMark() {
 export function toggle(label, checked, onchange, hint, data) {
   const mark = savedMark();
   const input = h('input.switch', { type: 'checkbox', role: 'switch', checked, dataset: data, onchange: async (e) => {
+    const r = await keepSwitch(e.target, e.target.checked, onchange);
+    if (r === false || r === NO_CHANGE) return;
     try {
-      const r = await onchange(e.target.checked);
-      if (r !== false) mark.show();
+      mark.show();
     } catch {
-      /* the caller said why */
+      /* the save was kept: a mark that cannot show (a test's stand-in page) changes nothing */
     }
   } });
   return h('label.switchrow',

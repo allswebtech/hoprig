@@ -13,7 +13,7 @@
 // in its git repository and shows what it will commit first. Where the data lives is "Work settings" at the foot of Tasks (also in this
 // file). Rows and sheets are workitems.js.
 import { icon } from './icons.js';
-import { add as addTo, api, btn, chooseSheet, fill, h, machine, needsYou, needsYouFirst, openSheet, prefs, press, statusPill, toast } from './lib.js';
+import { add as addTo, api, btn, chooseSheet, decodePart, fill, h, machine, needsYou, needsYouFirst, openSheet, prefs, press, statusPill, toast } from './lib.js';
 import { registerPage } from './registry.js';
 import { accessPanel } from './workaccess.js';
 import { emptyState, errorBox, field, fold, groupHead, panel, radioCards, saveBar, skeletonRows, tabBar } from './shell.js';
@@ -333,7 +333,7 @@ function viewWork({ frame, sub, query }) {
     if (tab === 'team') {
       const m = /^mission\/([^/]+)$/.exec(sub);
       if (teamPart) teamPart.refresh();
-      else teamPart = m ? viewMission(content, decodeURIComponent(m[1])) : paintTeam(content, { onGoal: () => goalSheet((data && data.projects) || [], { turnOn: (step) => teamPart && teamPart.turnOn && teamPart.turnOn(step) }).then((r) => r && teamPart && teamPart.refresh()) });
+      else teamPart = m ? viewMission(content, decodePart(m[1])) : paintTeam(content, { onGoal: () => goalSheet((data && data.projects) || [], { turnOn: (step) => teamPart && teamPart.turnOn && teamPart.turnOn(step) }).then((r) => r && teamPart && teamPart.refresh()) });
       paintTop();
       paintFoot();
       return;

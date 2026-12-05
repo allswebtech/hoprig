@@ -9,7 +9,7 @@ import path from 'node:path';
 import { claudeCheck, loginCheck } from '../setup/checks.mjs';
 import { osName, showCommand } from '../setup/system.mjs';
 import { detectKits, ghAuth, gitIdentity, sshKeys } from './detect.mjs';
-import { KITS, buildPlan, kitById, kitCovered, listWords, stepLine } from './kits.mjs';
+import { KITS, buildPlan, kitCovered, listWords, stepLine } from './kits.mjs';
 import { brokenText, javaHomeText } from './java.mjs';
 import { extraSteps, optionalExtras } from './optional.mjs';
 import { leftOutText } from './suggest.mjs';
@@ -345,4 +345,3 @@ export async function pcStatus({ sys, offline = false, projects, fetchImpl } = {
 
 export const GROUPS = { system: 'System', ...Object.fromEntries(KITS.map((k) => [`kit:${k.id}`, k.title])), java: 'Java', claude: 'Claude Code', codetools: 'Coding tools', projects: 'Projects' };
 export const exitCode = (checks) => (checks.some((c) => c.status === 'fail') ? 1 : 0);
-export { kitById };

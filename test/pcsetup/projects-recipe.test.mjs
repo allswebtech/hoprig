@@ -117,9 +117,35 @@ test('the recipe validator refuses everything that is not plainly allowed', () =
   assert.equal(parseRecipeText('x'.repeat(70 * 1024)).ok, false);
 });
 
+/** A fetch answer as fetch gives it: `body` and `text()` read the same stream, `url` is where the redirects ended. */
+const answer = (url, stream) => {
+  const res = new Response(stream);
+  return { ok: true, status: 200, url, headers: new Headers(), body: res.body, text: () => res.text() };
+};
+
 test('a recipe from an address must be https; a file is read as data', async () => {
   assert.deepEqual((await loadRecipe('http://example.com/r.json')).errors, ['a recipe address must start with https://']);
-  const r = await loadRecipe('https://example.invalid/r.json', { fetchImpl: async () => ({ ok: true, headers: new Map(), text: async () => '{"hoprigRecipe":1,"kits":["node"],"repos":["o/r"]}' }) });
+  const r = await loadRecipe('https://example.invalid/r.json', { fetchImpl: async () => answer('https://example.invalid/r.json', '{"hoprigRecipe":1,"kits":["node"],"repos":["o/r"]}') });
   assert.deepEqual(r.recipe, { hoprigRecipe: 1, kits: ['node'], repos: ['https://github.com/o/r.git'] });
   assert.equal((await loadRecipe('/nonexistent/recipe.json')).ok, false);
+});
+
+test('a recipe from an address is read only up to 64 KB, also with no length given, and only from https', async () => {
+  let pulls = 0;
+  // 1.25 MB in pieces of 16 KB and no Content-Length: the read stops soon after 64 KB, it never holds it all.
+  const big = new ReadableStream({
+    pull(c) {
+      pulls += 1;
+      if (pulls > 80) c.close();
+      else c.enqueue(new Uint8Array(16 * 1024).fill(32));
+    },
+  });
+  const r = await loadRecipe('https://example.invalid/r.json', { fetchImpl: async () => answer('https://example.invalid/r.json', big) });
+  assert.deepEqual(r.errors, ['the recipe is larger than 64 KB']);
+  assert.ok(pulls <= 8, `read ${pulls} pieces of 16 KB`);
+  // A redirect that ends on plain http is refused, whatever it sent.
+  const text = '{"hoprigRecipe":1,"kits":["node"]}';
+  const down = await loadRecipe('https://example.invalid/r.json', { fetchImpl: async () => answer('http://example.invalid/r.json', text) });
+  assert.equal(down.ok, false);
+  assert.match(down.errors[0], /not https/);
 });

@@ -25,6 +25,16 @@ const WITH_ADDRESS = [...KEY_VARS, ...MODEL_VARS, 'ANTHROPIC_CUSTOM_HEADERS'];
 
 export const settingsFile = (dir = claudeDir()) => path.join(dir, 'settings.json');
 
+/**
+ * Claude Code's extra headers (ANTHROPIC_CUSTOM_HEADERS: one "Name: value" per line) with `name` set to `value`. The
+ * person's own lines are all kept, and his own line for the same name wins.
+ */
+export function withCustomHeader(lines, name, value) {
+  const own = String(lines || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (own.some((l) => l.toLowerCase().startsWith(`${name.toLowerCase()}:`))) return own.join('\n');
+  return [...own, `${name}: ${value}`].join('\n');
+}
+
 const LOOPBACK = (host) => host === 'localhost' || host === '::1' || host === '[::1]' || /^127\./.test(host);
 
 /** "127.0.0.1:20017" of an address, or null: host and port only, never a path, a user or a password. */

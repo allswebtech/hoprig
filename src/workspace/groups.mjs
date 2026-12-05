@@ -20,7 +20,6 @@ import { neverLook, pickProject, placeOf, refOf } from './mapcheck.mjs';
 
 export { placeOf, refOf };
 
-const fail = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 const folderOf = (dir, rel) => path.join(dir, ...rel.split('/'));
 
 /**
@@ -40,8 +39,6 @@ export function placesOf(map, { dir, projects }) {
 export const placeDir = (id, { dir, projects }) => (id ? folderOf(dir, id) : projects);
 /** A project's folder on this computer. */
 export const projectRoot = (p, ctx) => path.join(placeDir(placeOf(p), ctx), p.name);
-/** The group a place belongs to (null for the projects folder). */
-export const groupOf = (map, id) => (id ? ((map && map.groups) || []).find((g) => id === g.dir || id.startsWith(`${g.dir}/`)) || null : null);
 
 /**
  * The project a command names: <name>, or <place>/<name>. A bare name that is in two places is refused with both

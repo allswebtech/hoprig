@@ -21,7 +21,8 @@ export function backTarget(search, origin) {
   if (!b || !/^\/(?![/\\])[^\\\s]*$/.test(b)) return './';
   try {
     const u = new URL(b, origin);
-    return u.origin === origin ? u.pathname + u.search : './';
+    // The path as the parser leaves it: dots fold ("/.//host" becomes "//host"), and that is another site again.
+    return u.origin === origin && !/^\/[/\\]/.test(u.pathname) ? u.pathname + u.search : './';
   } catch {
     return './';
   }

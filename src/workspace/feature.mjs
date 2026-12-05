@@ -422,7 +422,9 @@ export function workspaceFeature(sctx, opts = {}) {
       ownerOnly(req);
       const b = await sctx.readJson(req);
       keys(b, ['dryRun']);
-      return updateMap({ ...places(), dryRun: bool(b.dryRun, 'dryRun') });
+      const p = places();
+      const dryRun = bool(b.dryRun, 'dryRun');
+      return dryOrLocked(dryRun, p.dir, () => updateMap({ ...p, dryRun }));
     }],
     ['POST', /^\/api\/workspace\/map\/commit$/, async (req) => {
       ownerOnly(req);
@@ -512,7 +514,8 @@ export function workspaceFeature(sctx, opts = {}) {
       ownerOnly(req);
       const b = await sctx.readJson(req);
       keys(b, ['name']);
-      return forget(b.name, places().dir);
+      const { dir } = places();
+      return brainLocked(dir, () => forget(b.name, dir));
     }],
     ['GET', /^\/api\/workspace\/git$/, async (req) => {
       ownerOnly(req);

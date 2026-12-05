@@ -849,11 +849,6 @@ export async function main(args = [], hooks = {}) {
   const ownEnv = { ...process.env };
   sweepStale();
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-demo-')));
-  fs.writeFileSync(path.join(root, 'demo.pid'), String(process.pid));
-  const home = isolate(root);
-  stored = (await import('./claudesignin.mjs')).demoStoredSignin(); // after isolate(): it reads HOPRIG_TEST_SIGNIN of the demo's own environment
-  if (o.secondary) process.env.HOPRIG_HOSTNAME = 'laptop';
-  const password = crypto.randomBytes(18).toString('base64url'); // only this process knows it
   let app = null;
   let laptop = null;
   let stopped = false;
@@ -881,6 +876,12 @@ export async function main(args = [], hooks = {}) {
   process.once('SIGINT', quit);
   process.once('SIGTERM', quit);
   process.once('exit', removeRoot);
+  // Only now: a stop that comes once another demo can see this pid ends it through quit, never by the default action.
+  fs.writeFileSync(path.join(root, 'demo.pid'), String(process.pid));
+  const home = isolate(root);
+  stored = (await import('./claudesignin.mjs')).demoStoredSignin(); // after isolate(): it reads HOPRIG_TEST_SIGNIN of the demo's own environment
+  if (o.secondary) process.env.HOPRIG_HOSTNAME = 'laptop';
+  const password = crypto.randomBytes(18).toString('base64url'); // only this process knows it
   try {
     const projects = await seed(home, { secondary: o.secondary, password });
     if (!o.secondary) demoOpenCode(root);

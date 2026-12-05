@@ -135,9 +135,3 @@ export function undoUpgrade({ dir = workspaceDir(), dryRun = false, seen } = {})
   removeKept();
   return { undone: true, version: raw.version };
 }
-
-/** For the page: { exists, version, undo } (undo: an upgrade on this computer can be undone now). Read only. */
-export function upgradeState({ dir = workspaceDir() } = {}) {
-  const cur = readMap(dir);
-  return { exists: cur.exists, version: cur.map ? cur.map.version : null, undo: undoPlan({ dir }).can };
-}

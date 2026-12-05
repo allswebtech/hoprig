@@ -50,6 +50,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
+import { cutHolds } from '../operator/decide-store.mjs';
 
 export const HOLD_USD = 0.5;
 // This process's mark on the budget holds it writes ("<pid>-<random>-<start>"): a hold of a dashboard that no longer
@@ -93,7 +94,6 @@ const runLives = (run) => {
   const now = startOf(pid);
   return !now || now === start;
 };
-export const CAP_MAX_USD = 10_000;
 // The smallest budget a part is given (Claude Code's --max-budget-usd takes any amount above 0; the figures here are
 // cents, so a cent is the least there is). A part whose share is less does not start.
 export const PART_MIN_USD = 0.01;
@@ -337,9 +337,11 @@ export class SpendLedger {
    * were for (heldList).
    */
   #sum(day, rests = null, still = null, kinds = null) {
+    // A decision call a stop of the dashboard cut (decider.mjs cutOff): its hold is said as cut, not as one still open.
+    const cut = kinds ? cutHolds(this.now()) : null;
     const kindOne = (e) => {
       if (!kinds) return;
-      const k = holdKind(e.id);
+      const k = holdKind(e.id) === 'decide' && cut.has(e.id) ? 'decide-cut' : holdKind(e.id);
       kinds.set(k, (kinds.get(k) || 0) + 1);
     };
     let spent = day.filter((e) => e.kind === 'spent').reduce((n, e) => n + (Number.isFinite(e.usd) && e.usd > 0 ? e.usd : 0), 0);
@@ -851,6 +853,7 @@ const KIND_WORDS = [
   ['msg', 'message into a session', 'messages into sessions'],
   ['mission', 'move of a task', 'moves of tasks'],
   ['decide', "decision of Tia's", "decisions of Tia's"],
+  ['decide-cut', "decision of Tia's cut by a restart of the dashboard", "decisions of Tia's cut by a restart of the dashboard"],
   ['look', "look of Tia's", "looks of Tia's"],
   ['turn', "answer of Tia's in her chat", "answers of Tia's in her chat"],
   ['digest', 'digest Tia wrote', 'digests Tia wrote'],
@@ -907,8 +910,6 @@ function tooLittle(cap, t) {
   const list = bits.length > 1 ? `${bits.slice(0, -1).join(', ')} and ${bits.at(-1)}` : bits[0];
   return `today's daily limit for paid use of ${money(cap)} has too little left for another part (${list}); raise the limit in Settings → Tia, or ${t.parts ? 'wait until a part ends' : 'wait for tomorrow'}`;
 }
-
-export const capWords = (cap) => (Number.isFinite(cap) && cap > 0 ? `${money(cap)} a day` : 'none');
 
 /**
  * One look at the chats today's paid acts went into (`cards`: this computer's session cards, as a tick has them): what

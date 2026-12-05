@@ -183,6 +183,99 @@ test('z2-6: CLAUDE_CODE_SUBAGENT_MODEL set only in Claude Code settings files ke
   assert.equal(routes().length, 0);
 });
 
+test('an ANTHROPIC_BASE_URL in a Claude Code settings file wins over the route address: no route, and the chat says the helpers stay', async () => {
+  const LINE = 'A Claude Code settings file here sets ANTHROPIC_BASE_URL, which wins over the address Hoprig starts the chat with: this chat and its helpers go where that file says, so the helpers cannot run on another provider.';
+  const own = path.join(process.env.CLAUDE_CONFIG_DIR, 'settings.json');
+  const folder = path.join(box.workspace, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(own), { recursive: true });
+  fs.writeFileSync(own, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8266', ANTHROPIC_AUTH_TOKEN: 'sk-' + 'own-test-0123456789' } }));
+  const started = [];
+  const startOf = async (o) => {
+    const s = chatOf(o);
+    started.push(s);
+    assert.equal(await start(s.chat), true);
+    return s;
+  };
+  try {
+    const a = await startOf({ chat: { helpers: { provider: 'kimi' } } });
+    assert.equal(a.opened[0].env.ANTHROPIC_BASE_URL, undefined, 'no route: the file would win over it');
+    assert.deepEqual(a.notices, [LINE]);
+    fs.rmSync(own);
+    // The folder's own .claude/settings.json: the same.
+    fs.mkdirSync(path.dirname(folder), { recursive: true });
+    fs.writeFileSync(folder, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8266' } }));
+    const b = await startOf({ chat: { helpers: { provider: 'kimi' } } });
+    assert.equal(b.opened[0].env.ANTHROPIC_BASE_URL, undefined);
+    assert.deepEqual(b.notices, [LINE]);
+    // Without helpers on another provider nothing is said: the file's address is the chat's, as before.
+    const c = await startOf();
+    assert.deepEqual(c.notices, []);
+  } finally {
+    for (const s of started) s.exit(); // a failing check leaves no route behind for the tests after it
+    fs.rmSync(own, { force: true });
+    fs.rmSync(path.dirname(folder), { recursive: true, force: true });
+  }
+  assert.equal(routes().length, 0, 'no route left behind');
+});
+
+test('a chat with no route on the gateway with a queue order talks to the router under /lead/, so its helpers are told apart; others as before', async () => {
+  const { SHIPPED, portOf } = await import('../../src/addons/gateways.mjs');
+  const port = portOf(SHIPPED.find((g) => g.priorityHeader)); // the test's own closed port (sandbox)
+  const gwEnv = { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_AUTH_TOKEN: 'sk-' + 'gw-test-0123456789' };
+  writeProfile('queue', { label: 'Queue', env: gwEnv });
+  let asked = 0;
+  const q = chatOf({ chat: { profile: 'queue' }, o: { resolveEnv: async () => ({ ...gwEnv }), routerUrl: async () => (asked++, 'http://127.0.0.1:9/key'), knowsLead: async () => true } });
+  assert.equal(await start(q.chat), true);
+  assert.equal(q.opened[0].env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:9/key/lead/queue');
+  assert.match(q.opened[0].env.ANTHROPIC_CUSTOM_HEADERS, /priority: interactive$/);
+  assert.equal(asked, 1);
+  q.exit();
+  // Another provider, and Lead model off on it: the start is today's, the router is not asked.
+  const k = chatOf({ chat: { profile: 'kimi', lead: false }, o: { resolveEnv: async () => ({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8261' }), routerUrl: async () => (asked++, 'x') } });
+  assert.equal(await start(k.chat), true);
+  assert.equal(k.opened[0].env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:8261');
+  assert.equal(asked, 1);
+  k.exit();
+  // The router cannot start: straight to the gateway, as before.
+  const down = chatOf({ chat: { profile: 'queue' }, o: { resolveEnv: async () => ({ ...gwEnv }), routerUrl: async () => { throw new Error('no router'); } } });
+  assert.equal(await start(down.chat), true);
+  assert.equal(down.opened[0].env.ANTHROPIC_BASE_URL, gwEnv.ANTHROPIC_BASE_URL);
+  down.exit();
+  assert.equal(routes().length, 0, 'no route file for it');
+});
+
+test('a router older than /lead/ (left running from before an update) is not given the chat: straight to the gateway, as before', async () => {
+  const { SHIPPED, portOf } = await import('../../src/addons/gateways.mjs');
+  const port = portOf(SHIPPED.find((g) => g.priorityHeader));
+  const gwEnv = { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_AUTH_TOKEN: 'sk-' + 'gw-test-0123456789' };
+  writeProfile('queue', { label: 'Queue', env: gwEnv });
+  const http = await import('node:http');
+  // Routers as they answer /__router: 0.4.15 (no /lead/), one that names no version, and this version.
+  const serve = (answer) => new Promise((resolve) => {
+    const s = http.createServer((req, res) => {
+      if (req.url !== '/key/__router') return res.writeHead(404).end();
+      if (answer === null) return res.writeHead(404).end('{}');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, version: answer, inflight: 2 }));
+    }).listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const servers = [];
+  try {
+    for (const [answer, lead] of [['0.4.15', false], [null, false], ['0.4.16', true], ['0.5.0', true]]) {
+      const s = await serve(answer);
+      servers.push(s);
+      const url = `http://127.0.0.1:${s.address().port}/key`;
+      const q = chatOf({ chat: { profile: 'queue' }, o: { resolveEnv: async () => ({ ...gwEnv }), routerUrl: async () => url } });
+      assert.equal(await start(q.chat), true);
+      assert.equal(q.opened[0].env.ANTHROPIC_BASE_URL, lead ? `${url}/lead/queue` : gwEnv.ANTHROPIC_BASE_URL, `a router that answers ${answer}`);
+      q.exit();
+    }
+  } finally {
+    for (const s of servers) s.close();
+  }
+  assert.equal(routes().length, 0, 'no route file for it');
+});
+
 test('Z1-1: before the start, helpers on a provider whose list was never asked say what the start will do, not that they stay', async () => {
   writeProfile('fresh', { label: 'Fresh', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8265', ANTHROPIC_AUTH_TOKEN: 'sk-' + 'fresh-test-0123456789' } });
   const before = leadPlan('max', { helpers: { provider: 'fresh' } });
@@ -193,4 +286,64 @@ test('Z1-1: before the start, helpers on a provider whose list was never asked s
   const after = leadPlan('max', { helpers: { provider: 'fresh' } });
   assert.deepEqual([after.can, after.helpersNext, after.helpers && after.helpers.provider], [true, undefined, 'fresh']);
   assert.equal(after.line.split('\n')[0], 'The lead stays on Max. Helpers run on Fresh:');
+});
+
+test('helpers on the chat own provider with models chosen: each kind starts on its model, with no route; none chosen keeps the defaults', async () => {
+  const { cleanHelpers } = await import('../../src/models/helpers.mjs');
+  const all = { provider: 'kimi', models: { runner: 'claude-opus-5-5', coder: 'claude-opus-5-5', thinker: 'claude-opus-5-5' } };
+  assert.deepEqual(cleanHelpers(all, 'kimi'), all, 'kept with its models');
+  assert.equal(cleanHelpers({ provider: 'kimi' }, 'kimi'), null, 'no model chosen: as before');
+  assert.throws(() => cleanHelpers({ provider: 'kimi', models: { runner: 'gpt-9' } }, 'kimi'), /Kimi: the provider does not serve "gpt-9"/);
+  const env = { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8261', ANTHROPIC_AUTH_TOKEN: 'sk-' + 'kimi-test-0123456789' };
+  const s = chatOf({ chat: { profile: 'kimi', helpers: cleanHelpers({ provider: 'kimi', models: { runner: 'claude-opus-5-5' } }, 'kimi') }, o: { resolveEnv: async () => ({ ...env }) } });
+  assert.equal(await start(s.chat), true);
+  assert.deepEqual(Object.entries(s.opened[0].lead.agents).map(([n, a]) => [n, a.model]), [['hoprig-runner', 'claude-opus-5-5'], ['hoprig-coder', 'opus'], ['hoprig-thinker', 'opus']]);
+  assert.match(s.opened[0].lead.words, /hoprig-runner \(claude-opus-5-5\)/);
+  assert.equal(s.opened[0].env.ANTHROPIC_BASE_URL, env.ANTHROPIC_BASE_URL, 'no route: the helpers run in the chat own process');
+  assert.deepEqual(s.notices, []);
+  s.exit();
+  // None chosen: the kinds' own defaults (Sonnet runs and records).
+  const plain = chatOf({ chat: { profile: 'kimi' }, o: { resolveEnv: async () => ({ ...env }) } });
+  assert.equal(await start(plain.chat), true);
+  assert.equal(plain.opened[0].lead.agents['hoprig-runner'].model, 'sonnet');
+  plain.exit();
+  assert.equal(routes().length, 0, 'no route left behind');
+});
+
+test('helpers on the chat own provider with models chosen: the line names each kind and its model, also when all are one model', () => {
+  const all = { provider: 'kimi', models: { runner: 'claude-opus-5-5', coder: 'claude-opus-5-5', thinker: 'claude-opus-5-5' } };
+  const plan = leadPlan('kimi', { helpers: all });
+  assert.equal(plan.can, true);
+  // One line per kind: the sheet puts the Change of that kind beside it, so a choice can be taken back there.
+  assert.deepEqual(plan.line.split('\n').map((l) => l.slice(0, l.indexOf(':'))), ['Running and recording', 'Writing and reviewing code', 'Hard thinking']);
+  assert.doesNotMatch(plan.line, /one model/);
+});
+
+test('the main computer rows: helpers run on its gateway row as a chat may lead there; its sign-in row is still refused', async () => {
+  const { saveRows } = await import('../../src/hubprov/rows.mjs');
+  const { SIGNIN_WHY, cleanHelpers, helperProviders, signinRefusal } = await import('../../src/models/helpers.mjs');
+  // Port 9 refuses: nothing here reaches the main computer.
+  saveRows({ port: 9, rows: [{ name: 'hub-api', hubRow: 'api', label: 'Main gateway', kind: 'api' }, { name: 'hub-claude', hubRow: 'claude', label: 'Main sign-in', kind: 'subscription', signin: true }] });
+  try {
+    await modelsFor('hub-api', list(['claude-sonnet-4-5', 'claude-opus-4-6']));
+    const by = Object.fromEntries(helperProviders('max').map((p) => [p.name, p]));
+    assert.deepEqual([by['hub-api'] && by['hub-api'].can, by['hub-claude'] && by['hub-claude'].can, by['hub-claude'] && by['hub-claude'].why], [true, false, SIGNIN_WHY]);
+    assert.deepEqual(cleanHelpers({ provider: 'hub-api', models: { coder: 'claude-opus-4-6' } }, 'max'), { provider: 'hub-api', models: { coder: 'claude-opus-4-6' } });
+    assert.throws(() => cleanHelpers({ provider: 'hub-claude' }, 'max'), (e) => e.message === signinRefusal('Main sign-in'));
+    const plan = leadPlan('max', { helpers: { provider: 'hub-api' } });
+    assert.deepEqual([plan.can, plan.helpers && plan.helpers.provider], [true, 'hub-api']);
+    assert.deepEqual(Object.values(plan.agents).map((a) => a.model), ['claude-sonnet-4-5', 'claude-opus-4-6', 'claude-opus-4-6']);
+    // A start: its route names the row; the router sends a helper's request there as it sends the lead's.
+    const s = chatOf({ chat: { helpers: { provider: 'hub-api' } } });
+    assert.equal(await start(s.chat), true);
+    const id = /\/via\/([0-9a-f]{32})\/as\/max$/.exec(s.opened[0].env.ANTHROPIC_BASE_URL)[1];
+    assert.equal(JSON.parse(fs.readFileSync(path.join(routesDir(), `${id}.json`), 'utf8')).helpers.provider, 'hub-api');
+    assert.deepEqual(s.notices, []);
+    s.exit();
+    // A chat that leads on the row itself keeps the models chosen for its helpers there.
+    assert.deepEqual(cleanHelpers({ provider: 'hub-api', models: { runner: 'claude-opus-4-6' } }, 'hub-api'), { provider: 'hub-api', models: { runner: 'claude-opus-4-6' } });
+  } finally {
+    saveRows({ port: 9, rows: [] });
+  }
+  assert.equal(routes().length, 0, 'no route left behind');
 });

@@ -43,5 +43,8 @@ export async function updateCheck(args = [], { items, write = (s) => process.std
   const updater = createUpdater({ items: items || realItems(), cards: async () => [], config: () => loadConfig() || {}, saveConfig });
   const v = await updater.view({ fresh: true });
   write(`Version and updates (Check now of Settings; nothing is installed):\n${checkLines(v.items).join('\n')}\n`);
+  // The rows are of the install this command runs from; the service's unit may start another one (selfupdate.mjs).
+  const { serviceDiffers } = await import('./selfupdate.mjs');
+  if (await serviceDiffers()) write(`The background service's files differ from what this version writes: the dashboard there may run another Node.js or another install of ${APP} than the one checked here. To run this version there: ${APP} service install\n`);
   return 0;
 }

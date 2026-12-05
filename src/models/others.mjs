@@ -10,15 +10,28 @@ export const OTHERS_MAX = 10;
 const serves = (p) => !!p && servesTools(p).includes('claude');
 
 /**
+ * Each label of a list of providers `ps`, by name: its own, but a main computer's row (src/hubprov/rows.mjs) whose label
+ * another one of the list has too gets that computer's name after it, so no name is shown twice in one list.
+ */
+export function labelsOf(ps) {
+  const own = (p) => p.label || p.name;
+  const n = new Map();
+  for (const p of ps) n.set(own(p), (n.get(own(p)) || 0) + 1);
+  return new Map(ps.map((p) => [p.name, p.hub && n.get(own(p)) > 1 ? `${own(p)} (${p.hubLabel || 'main computer'})` : own(p)]));
+}
+
+/**
  * The providers that can be ticked for a session on provider `own`: every other one that serves Claude Code, with its
  * coding tools, whether it is billed by use and its limit as last known. → [{ name, label, tools, paid, limited, ticked }]
  */
 export function otherProviders(own, ticks = [], { now = Date.now() } = {}) {
   const limited = limitedProfiles(now);
-  return listProfiles().filter((p) => p.name !== own && serves(p)).map((p) => {
+  const list = listProfiles().filter((p) => p.name !== own && serves(p));
+  const labels = labelsOf(list);
+  return list.map((p) => {
     const v = publicProfile(p);
     const l = limited[p.name];
-    return { name: v.name, label: v.label || v.name, kind: v.kind, tools: v.tools, paid: v.paid === true || billedLogin(p), limited: l ? { until: l.until || null } : null, ticked: ticks.includes(p.name) };
+    return { name: v.name, label: labels.get(p.name), kind: v.kind, tools: v.tools, paid: v.paid === true || billedLogin(p), limited: l ? { until: l.until || null } : null, ticked: ticks.includes(p.name) };
   });
 }
 

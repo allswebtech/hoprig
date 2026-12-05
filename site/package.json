@@ -4,7 +4,7 @@
   "description": "hoprig.com: a Next.js app exported to plain files, built from site/content, the product's docs/*.md, README sections and the code itself.",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=24.13.1"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -12,17 +12,17 @@
     "test": "node ../tools/test.mjs ../test/site/site.test.mjs"
   },
   "dependencies": {
-    "next": "16.4.6",
+    "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sharp": "file:./stubs/no-sharp",
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@types/node": "22.20.5",
-    "@types/react": "19.3.0",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   },
   "overrides": {
     "sharp": "$sharp"

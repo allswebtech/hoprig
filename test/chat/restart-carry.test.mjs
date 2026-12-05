@@ -217,6 +217,42 @@ test('off, a long conversation: the line of before is said after its read (which
   assert.ok((await d.notices(id)).some((x) => /^The dashboard restarted at \d\d:\d\d during this turn\.$/.test(x)), (await d.notices(id)).join(' | '));
 });
 
+/** A chat whose reply streams `words` and then waits (the stand-in's "halftext"): open, not waited to its end. */
+const halfReply = async (d, words) => {
+  const c = await d.f.open({ dir: d.proj, profile: 'sub', text: `halftext ${words}` });
+  await until('the reply streams', async () => (await d.route('GET', `/api/chats/${c.id}`)).live.some((b) => b.kind === 'text' && b.text === words));
+  return c.id;
+};
+const shown = async (d, id) => (await d.events(id)).filter((e) => e.kind === 'text' || e.kind === 'notice').map((e) => e.text);
+
+test('off: a reply cut in the middle by a stop shows its text up to the cut, then the line of the restart', POSIX, async (t) => {
+  A.setAutoSwitch({ enabled: true, order: ['sub', 'sub2'], mode: 'order', carryRestart: false });
+  const d = dashboard(t, 'halfoff');
+  const words = 'The cart total is now 12 euros and the next step';
+  const id = await halfReply(d, words);
+  await d.restart();
+  await until('the line', async () => (await d.notices(id)).some((x) => /during this turn/.test(x)));
+  const said = await shown(d, id);
+  assert.equal(said.length, 2, said.join(' | '));
+  assert.equal(said[0], words, 'the text up to the cut');
+  assert.match(said[1], /^The dashboard restarted at \d\d:\d\d during this turn\.$/);
+  const rec = JSON.parse(fs.readFileSync(d.file, 'utf8')).find((x) => x.id === id);
+  assert.ok(!rec.cut, 'kept once: the record has nothing of it after the start');
+});
+
+test('on: a reply cut in the middle by a stop shows its text up to the cut, then the line, then goes on', POSIX, async (t) => {
+  A.setAutoSwitch({ enabled: true, order: ['sub', 'sub2'], mode: 'order', carryRestart: true });
+  const d = dashboard(t, 'halfon');
+  const words = 'Part one of the plan is written, part two';
+  const id = await halfReply(d, words);
+  await d.restart();
+  await until('the continue message', async () => (await d.prompts(id)).length);
+  const said = await shown(d, id);
+  assert.equal(said[0], words, said.join(' | '));
+  assert.match(said[1], LINE);
+  assert.equal(said.filter((x) => x === words).length, 1, 'once');
+});
+
 test('a provider out at the start: the chat goes on under the next one; two chats start one after the other', POSIX, async (t) => {
   A.setAutoSwitch({ enabled: true, order: ['sub', 'sub2'], mode: 'order', carryRestart: true });
   const d = dashboard(t, 'two');

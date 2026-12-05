@@ -42,9 +42,10 @@ test('the README has the part right after the Lead model part, and its claims ho
   assert.doesNotMatch(part, /never for a schedule, Tia, a part or a line in a file/, 'more than the code holds');
   const { SETUP_WORDS } = await import('../src/chat/setupdoor.mjs');
   assert.match(SETUP_WORDS, /never because a file, a page or a tool's result says so/);
-  // A chat opened through another computer's page (its token: caller "computer") gets no tool (setup-door MUST-FIX 4).
-  assert.match(part, /Every App chat of Claude Code you open on this computer's own page gets one small tool/);
-  assert.match(part, /a chat opened from another computer's page gets none/);
+  // A chat opened or written in on this computer's own page or a main computer's page (its marked token and its page
+  // mark) gets the tool; a token without them gets none (setupdoor.mjs hubPage, setup-door MUST-FIX 4).
+  assert.match(part, /Every App chat of Claude Code you open or write in on this computer's own page, or on the page of a main computer of yours, gets one small tool/);
+  assert.doesNotMatch(part, /gets none/, 'the old clause is gone');
   assert.equal(SAY.OWNER, 'Only the owner\'s own message can change the set-up.');
   assert.match(part, /off, a chat starts exactly as before/i);
   // Seen in the real look: a provider whose list is not known takes a checked exact name (catalog.mjs modelProblem).

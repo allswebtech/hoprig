@@ -153,6 +153,12 @@ remove and add accounts, make and remove combos and remove the keys Hoprig made.
 Update, Remove (only its copy in Hoprig's folder; the data and the provider stay) and its own dashboard password. Until
 its next version lists its providers for Hoprig, adding a provider that its catalog should offer opens its own page.
 
+**Test** on a provider whose gateway on this computer is stopped starts that gateway first, as the provider's first session
+does, and says so when it does not start. How many accounts a gateway held when it last answered is kept in
+`<state>/gateway-accounts.json`, so a restarted dashboard says the same of a stopped gateway; a provider whose gateway is
+not installed or holds no account turned on is marked in `<state>/gateway-needs.json`, and Auto mode passes over it while
+another provider of its order works.
+
 ## The model map for sessions (off until you turn it on)
 
 A provider's `MODELS` rules rename models for Auto mode's router, as they always did. They reach a plain session or chat
@@ -354,6 +360,13 @@ route's model names goes to the helpers' provider, with that provider's own key;
 without the route (to the chat's own provider for a named one, by Auto's rules for Auto). The trust rule: only an API
 key or a gateway can take helpers. A subscription, or a key that is a subscription token, gets nothing from Hoprig:
 "Helpers cannot run on <provider> inside this chat: a Claude sign-in is used only by Claude Code signed in as it."
+
+A chat with no route on the gateway that orders its queue by a header (TRouteAI's priority header) talks to the router
+under `/lead/<provider>` instead: every request goes on to that provider as it came and is never moved, and only a
+helper's request (its agent id) loses the header, so the gateway serves the lead first. Hoprig uses `/lead/` only when
+the router that answers names version 0.4.16 or newer; with an older router still running (one left from before an
+update, holding the port while a request streams through it) or no router, the chat goes straight to its provider as
+before.
 
 ## What is left
 

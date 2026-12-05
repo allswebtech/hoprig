@@ -205,5 +205,3 @@ export function fieldRun(kind, { now = Date.now } = {}) {
     },
   };
 }
-
-export const REPORT_FILE_RE = FILE_RE;

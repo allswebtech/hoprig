@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { redact } from './assistant/secrets.mjs';
 import { configFile } from './paths.mjs';
-import { cleanLine } from './providers/table.mjs';
+import { busyText, cleanLine } from './providers/table.mjs';
 import { changeRun, watchFile } from './runfile.mjs';
 
 // The events with an answer (hook.mjs answerEvent); every other event only changes the record.
@@ -280,7 +280,8 @@ export function recordPatch(run, ev, now = Date.now(), { allowed = false, hands 
       // `own`: the session's own reply (an agent's stop is in agentStops). A failure without it was written by an
       // earlier hook, which wrote an agent's stop there too: the Operator then cannot say whose it was.
       patch.failure = { at: now, error: String(ev.error || 'unknown').slice(0, 60), text, own: true };
-      if (LIMIT_ERRORS.has(ev.error)) patch.limit = { at: now, error: ev.error, text };
+      // A busy gateway's refusal comes as `rate_limit` too: it is no limit of the provider (table.mjs busyText).
+      if (LIMIT_ERRORS.has(ev.error) && !busyText(text)) patch.limit = { at: now, error: ev.error, text };
       break;
     }
     case 'PermissionRequest':

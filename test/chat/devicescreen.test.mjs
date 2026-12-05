@@ -445,6 +445,20 @@ test('what the pane shows: the device\'s screen for a device preview; a website 
   p.close();
 });
 
+test('the chat page is left while the pane shows a device: its viewer ends, the socket is closed and does not connect again', () => {
+  withDecoder();
+  wide = true;
+  const p = createPreviewPane({ id: 'c1', put() {}, onToggle() {} });
+  assert.equal(p.show(DEVICE), true);
+  const s = last();
+  const before = FakeSocket.all.length;
+  p.stop(); // another page of Hoprig: the chat page's clean-up
+  assert.equal(s.closed, true, 'the one viewer of the device does not stay behind the page');
+  assert.equal(visibility, null, 'no listener of the page left behind');
+  s.onclose?.({ code: 1006 });
+  assert.equal(FakeSocket.all.length, before, 'no new socket after the page went');
+});
+
 test('the sheet\'s Open for a device: beside the chat on a wide screen, the whole screen with a way back on a phone', async () => {
   withDecoder();
   serve({ ...DEVICE, state: 'none', screen: { ...DEVICE.screen, id: 'pv1' } });

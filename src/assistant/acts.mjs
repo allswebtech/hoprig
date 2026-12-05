@@ -33,8 +33,6 @@ export const GROUPS = Object.freeze({
   'not-an-act': 'not an act of a person: a view of the page, a file from your device, a program\'s own door',
 });
 
-export const LEVELS = ['L0', 'L1', 'L2', 'by-argument'];
-
 // THE RULE (one function, levelFor): every row carries six facts and the class of NEVER it falls in, or none.
 //   reads   the act only reads
 //   own     it changes only Hoprig's own state on this computer
@@ -90,7 +88,6 @@ export function raiseFacts(base, found = {}) {
   return out;
 }
 export const RISKS = ['R0', 'R1', 'R2', 'R3'];
-export const CARDS = ['yes', 'maybe', 'no'];
 
 /** The commands of the command line: the cases of bin/hoprig.mjs's one switch. */
 export function commandsIn(text) {
@@ -142,7 +139,7 @@ export function handledRoutes(dir = path.join(ROOT, 'src'), method = 'POST') {
   const out = [];
   for (const e of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
     if (!e.isFile() || !e.name.endsWith('.mjs')) continue;
-    const file = path.join(e.parentPath ?? e.path, e.name);
+    const file = path.join(e.parentPath, e.name);
     const text = fs.readFileSync(file, 'utf8');
     const consts = new Map([...text.matchAll(/^(?:export )?const ([A-Z_]{3,}) = '([^']+)';/gm)].map((m) => [m[1], m[2]]));
     const patterns = new Map([...text.matchAll(/^const ([A-Z_]{3,}) = \/(.+)\/;/gm)].map((m) => [m[1], m[2]]));
@@ -308,8 +305,6 @@ export function toolActionsWithoutRow(rows, tools) {
 // Her door (door.mjs) is derived from the rows: what it lets through, and the owner's own routes it refuses by name.
 // inventory.json stays the list of her TOOLS (which tool reaches an act, at which level, with which card); a test holds the
 // two files to each other (test/assistant/acts-inventory.test.mjs).
-export const ACTS_DIR = path.join(ROOT, 'src', 'assistant');
-export const ACTS_FILE = path.join(ACTS_DIR, 'acts.json');
 /** The other acts files of this program, imported the same way as acts.json (none yet). */
 const EXTRA_ACTS = [];
 export const ANSWERS = Object.freeze(['read', 'alone', 'card', 'open']);

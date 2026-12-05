@@ -85,15 +85,6 @@ export function planFields(plan) {
   };
 }
 
-/** A computer of the hub list → a status card's fields. */
-export function computerStatus(m) {
-  return {
-    subject: { type: 'computer', computer: m.computer, id: m.computer },
-    title: shortText(m.label || m.computer, 120), state: m.online ? 'online' : 'offline',
-    step: { label: 'Open the computer', href: at(m.computer, '#/computer') },
-  };
-}
-
 /** Attention items (raw, with rev and acts) and the act catalog → a needs card's items. */
 export function needsItems(items, acts = {}) {
   return items.slice(0, 3).map((it) => {

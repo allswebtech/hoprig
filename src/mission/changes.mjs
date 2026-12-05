@@ -18,7 +18,8 @@ const reviewDir = (mid, tid) => path.join(stateDir(), 'mission-reviews', `${mid}
  */
 export async function changesOf(top, base, branch, run = capture) {
   const range = `${base}...refs/heads/${branch}`;
-  const names = await gitRead(top, ['diff', '--name-only', range], { run });
+  // quotepath off: each name as the file is called (a quoted one would slip past the check for steering files).
+  const names = await gitRead(top, ['-c', 'core.quotepath=false', 'diff', '--name-only', range], { run });
   const stat = await gitRead(top, ['diff', '--stat', range], { run });
   const diff = await gitRead(top, ['diff', range], { run });
   if (!names.ok || !stat.ok || !diff.ok) return null;

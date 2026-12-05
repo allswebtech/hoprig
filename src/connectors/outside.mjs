@@ -200,13 +200,6 @@ export function disallow(project, name) {
   delete a[allowKey(project, name)];
   writeOwn('allowed.json', a);
 }
-/**
- * D3: the project's entries the owner said yes to, for chat folder `cwd`, as Claude Code's server objects (the run
- * file's `allowed`, runfile.mjs): { name: server }. Only a yes whose hash still matches the file: a changed entry waits.
- */
-export function allowedServers(cwd, o = {}) {
-  return folderEntries(cwd, o).allowed;
-}
 
 /** The names of the .mcp.json entries a start in `cwd` sees that wait for his yes (folderEntries). */
 export function waitingNames(cwd, o = {}) {

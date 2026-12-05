@@ -14,6 +14,7 @@ import { billedLogin, routerSessions } from '../routerstate.mjs';
 import { isSubscriptionToken } from '../secretenv.mjs';
 import { NAME_RE, listProfiles, readProfile, servesTools } from '../profiles.mjs';
 import { MODEL_RE, knownModelsFor, modelProblem } from './catalog.mjs';
+import { labelsOf } from './others.mjs';
 import { KINDS, TIERS, pickTiers, servedTier } from './tiers.mjs';
 
 export const HELPERS_LABEL = 'Helpers run on';
@@ -26,47 +27,64 @@ export const signinRefusal = (label) => `Helpers cannot run on ${label} inside t
 export const NO_HELPERS_PROVIDER = 'You have no API key or gateway provider for Claude Code, so helpers run on this chat\'s provider.';
 
 const serves = (p) => !!p && servesTools(p).includes('claude');
-/** A key provider whose key Hoprig may send: an API key or a gateway, never a subscription token pasted as a key. */
-export const takesHelpers = (p) => !!p && !p.hub && p.kind === 'api' && serves(p) && !isSubscriptionToken(p.env && p.env.ANTHROPIC_API_KEY) && !isSubscriptionToken(p.env && p.env.ANTHROPIC_AUTH_TOKEN);
+/**
+ * A key provider whose key Hoprig may send: an API key or a gateway, never a subscription token pasted as a key. Also the
+ * main computer's key or gateway row (src/hubprov/rows.mjs): a chat here may lead on it, and the router already sends
+ * requests there with a key of its own for that row, so helpers on it send nothing the lead does not. Its sign-in row never.
+ */
+export const takesHelpers = (p) => !!p && p.kind === 'api' && serves(p) && !isSubscriptionToken(p.env && p.env.ANTHROPIC_API_KEY) && !isSubscriptionToken(p.env && p.env.ANTHROPIC_AUTH_TOKEN);
 const labelOf = (p) => p.label || p.name;
 
 /**
- * The providers "Helpers run on" lists for a chat on `own`: every other one that serves Claude Code (not a hub's row),
- * with `can` and, where it cannot, `why`. → [{ name, label, paid, limited, can, why }]
+ * The providers "Helpers run on" lists for a chat on `own`: every other one that serves Claude Code (the main computer's
+ * rows too), with `can` and, where it cannot, `why`. → [{ name, label, paid, limited, can, why }]
  */
 export function helperProviders(own, { now = Date.now() } = {}) {
   const limited = limitedProfiles(now);
-  return listProfiles().filter((p) => p.name !== own && !p.hub && serves(p)).map((p) => {
+  const list = listProfiles().filter((p) => p.name !== own && serves(p));
+  const labels = labelsOf(list); // a main computer's row with the label of another one gets its computer's name
+  return list.map((p) => {
     const can = takesHelpers(p);
     const l = limited[p.name];
-    return { name: p.name, label: labelOf(p), paid: p.paid === true || billedLogin(p), limited: l ? { until: l.until || null } : null, can, why: can ? null : SIGNIN_WHY };
+    return { name: p.name, label: labels.get(p.name), paid: p.paid === true || billedLogin(p), limited: l ? { until: l.until || null } : null, can, why: can ? null : SIGNIN_WHY };
   });
 }
 
 /**
- * A clean "Helpers run on" for a chat on `own` (an error in plain words for a bad one): null for none, for the chat's own
- * provider, or for absent. Each model named is in that provider's list as known now.
+ * A clean "Helpers run on" for a chat on `own` (an error in plain words for a bad one): null for none, for absent, or for
+ * the chat's own provider with no model chosen. Each model named is in that provider's list as known now. On the chat's
+ * own provider the helpers run in its own process, as the lead does: no other key is sent, so only the models chosen
+ * count (lead.mjs puts each in its kind's place).
  */
 export function cleanHelpers(v, own = null) {
   if (v === undefined || v === null) return null;
   if (typeof v !== 'object' || Array.isArray(v) || typeof v.provider !== 'string' || !NAME_RE.test(v.provider)) throw new Error('Helpers is { provider, models } with a provider name');
   for (const k of Object.keys(v)) if (k !== 'provider' && k !== 'models') throw new Error(`"${k}" is not part of helpers`);
-  if (v.provider === own) return null;
-  const p = readProfile(v.provider);
-  if (!p || p.hub || !serves(p)) throw new Error(`there is no provider "${v.provider}" that serves Claude Code`);
-  if (!takesHelpers(p)) throw new Error(signinRefusal(labelOf(p)));
-  const models = {};
-  if (v.models !== undefined && v.models !== null) {
-    if (typeof v.models !== 'object' || Array.isArray(v.models)) throw new Error('the helpers\' models are { runner, coder, thinker }');
-    for (const [k, id] of Object.entries(v.models)) {
-      if (!KIND_IDS.includes(k)) throw new Error(`"${k}" is not a kind of helper (${KIND_IDS.join(', ')})`);
-      if (id === null || id === '') continue;
-      const why = modelProblem(p, id);
-      if (why) throw new Error(`${labelOf(p)}: ${why}`);
-      models[k] = id;
-    }
+  if (v.provider === own) {
+    const p = readProfile(own);
+    const models = p ? modelsOf(p, v.models) : {};
+    return Object.keys(models).length ? { provider: p.name, models } : null;
   }
+  const p = readProfile(v.provider);
+  if (!p || !serves(p)) throw new Error(`there is no provider "${v.provider}" that serves Claude Code`);
+  if (!takesHelpers(p)) throw new Error(signinRefusal(labelOf(p)));
+  const models = modelsOf(p, v.models);
   return { provider: p.name, ...(Object.keys(models).length ? { models } : {}) };
+}
+
+/** The models named for the kinds, each checked against provider `p`'s list (an error in plain words). → { kind: id } */
+function modelsOf(p, given) {
+  const models = {};
+  if (given === undefined || given === null) return models;
+  if (typeof given !== 'object' || Array.isArray(given)) throw new Error('the helpers\' models are { runner, coder, thinker }');
+  for (const [k, id] of Object.entries(given)) {
+    if (!KIND_IDS.includes(k)) throw new Error(`"${k}" is not a kind of helper (${KIND_IDS.join(', ')})`);
+    if (id === null || id === '') continue;
+    const why = modelProblem(p, id);
+    if (why) throw new Error(`${labelOf(p)}: ${why}`);
+    models[k] = id;
+  }
+  return models;
 }
 
 /** "Helpers run on" as an old record or a hand-edited file may hold it: the shape only, never an error. */
@@ -89,20 +107,33 @@ export const SUBAGENT_MODEL_LINE = 'This computer sets CLAUDE_CODE_SUBAGENT_MODE
  * settings are not read here.
  */
 export function subagentModelSet(env, cwd) {
-  const set = (v) => typeof v === 'string' && v !== '';
-  if (env && set(env.CLAUDE_CODE_SUBAGENT_MODEL)) return true;
+  if (env && typeof env.CLAUDE_CODE_SUBAGENT_MODEL === 'string' && env.CLAUDE_CODE_SUBAGENT_MODEL !== '') return true;
+  return settingsEnvSet('CLAUDE_CODE_SUBAGENT_MODEL', env, cwd);
+}
+
+/** Is variable `name` set in the "env" of a settings file Claude Code reads for a process started with `env` in `cwd`? */
+function settingsEnvSet(name, env, cwd) {
   const files = [path.join((env && env.CLAUDE_CONFIG_DIR) || claudeDir(), 'settings.json')];
   if (typeof cwd === 'string' && cwd) files.push(path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json'));
   for (const f of files) {
     try {
       const x = JSON.parse(fs.readFileSync(f, 'utf8'));
-      if (x && x.env && typeof x.env === 'object' && set(x.env.CLAUDE_CODE_SUBAGENT_MODEL)) return true;
+      if (x && x.env && typeof x.env === 'object' && typeof x.env[name] === 'string' && x.env[name] !== '') return true;
     } catch {
       /* no such file, or not settings: nothing set there */
     }
   }
   return false;
 }
+
+export const OWN_ADDRESS_LINE = 'A Claude Code settings file here sets ANTHROPIC_BASE_URL, which wins over the address Hoprig starts the chat with: this chat and its helpers go where that file says, so the helpers cannot run on another provider.';
+
+/**
+ * Does a settings file Claude Code reads (the same files as subagentModelSet) set ANTHROPIC_BASE_URL in its "env"?
+ * Claude Code applies that env after the one Hoprig starts it with, so the route's address (the router) is never used,
+ * and a helper set on another provider would run on that address and its key with nothing said.
+ */
+export const settingsAddressSet = (env, cwd) => settingsEnvSet('ANTHROPIC_BASE_URL', env, cwd);
 
 /**
  * Why a chat on provider `name` cannot lead through the router, or '': a key provider whose key is a Claude sign-in

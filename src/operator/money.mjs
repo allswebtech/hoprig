@@ -67,7 +67,7 @@ export function hold(what, cap, id, l = ledger()) {
  */
 export function mayCall(paid, tia, l = ledger()) {
   if (!paid) return null;
-  if (tia.level !== 'handsoff') return 'she spends that only at "Hands off"';
+  if (tia.level !== 'handsoff') return 'she spends that only at "On her own"';
   const c = capOf(tia.dailyCapUsd);
   if (!c) return 'Tia has no daily limit for paid use (Settings → Tia)';
   const t = l.today();

@@ -184,10 +184,9 @@ export async function reposInside(repo, budget) {
 // The home part's walker (leavehome.mjs): one walk of a folder's sizes within the look's budget, with a hook per
 // file and per folder (the keys it hashes, the newest change of a database's data).
 export { sizeWords } from './dropfind.mjs';
-export const BUDGET = DEFAULT_BUDGET;
 
 /**
- * A walker over one look's budget: { entries, ms } (BUDGET by default), `now` for the time. walk(top, { skip, onFile,
+ * A walker over one look's budget: { entries, ms } (DEFAULT_BUDGET by default), `now` for the time. walk(top, { skip, onFile,
  * madeAgain }) → { size, files, done, unreadable, privates, opened }: `done` false when the budget ran out inside it,
  * `unreadable` the folders inside that could not be read, `opened` false when `top` itself could not be.
  * `skip`: a Set of absolute paths never entered; `onFile(abs, stat)`: each plain file; `onDir(abs, stat)`: each folder
@@ -195,8 +194,8 @@ export const BUDGET = DEFAULT_BUDGET;
  * out build output and installs.
  */
 export function makeWalker({ budget = {}, now = () => Date.now() } = {}) {
-  const maxEntries = Number.isFinite(budget.entries) ? budget.entries : BUDGET.entries;
-  const maxMs = Number.isFinite(budget.ms) ? budget.ms : BUDGET.ms;
+  const maxEntries = Number.isFinite(budget.entries) ? budget.entries : DEFAULT_BUDGET.entries;
+  const maxMs = Number.isFinite(budget.ms) ? budget.ms : DEFAULT_BUDGET.ms;
   const start = now();
   let entries = 0;
   let spent = false;

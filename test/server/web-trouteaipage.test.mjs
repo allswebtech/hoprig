@@ -107,7 +107,7 @@ test('switching the public address on or off asks first, names what becomes reac
   assert.match(f, /Open TRouteAI to the internet\?/);
   assert.match(f, /Close TRouteAI to the internet\?/);
   assert.match(f, /\$\{PUBLIC_SENTENCE\} TRouteAI restarts once/);
-  assert.equal((f.match(/input\.checked = !want/g) || []).length, 2, 'a cancel and a failure both put the switch back');
+  assert.equal((f.match(/throw NO_CHANGE/g) || []).length, 2, 'a cancel and a failure both put the switch back (shell.js keepSwitch)');
   assert.match(f, /api\(T\('\/public'\), \{ confirm: ctx\.computer, on: want \}\)/);
   assert.match(f, /Its DNS record stays in Cloudflare/);
 });

@@ -165,6 +165,16 @@ async function ask(fetchImpl, ep, model, content) {
   }
 }
 
+/**
+ * One request (max_tokens 1, one word) to key provider `p` for `model`, with the header its sessions send: the chat's
+ * set-up tool asks it before a change of route (src/chat/setupdoor.mjs). → { status (0: no answer), said (cleaned),
+ * verdict (as the check reads it: served, refused, key or untold) }
+ */
+export async function askOnce(p, model, { fetchImpl = fetch } = {}) {
+  const r = await ask(fetchImpl, endpointOf(p), model, 'Hi');
+  return { ...r, verdict: verdict(r) };
+}
+
 /** The error type of an answer's body (Claude's API: { error: { type } }), or ''. */
 function typeOf(text) {
   try {

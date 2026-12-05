@@ -82,21 +82,24 @@ export function partsCard(o) {
   el.open = prefs.get(PARTS_OPEN, false) === true;
   el.addEventListener('toggle', () => prefs.set(PARTS_OPEN, !!el.open));
   let asking = false;
-  return {
-    el,
-    async load(v) {
-      if (!v || !v.lead || asking) return void (v && !v.lead && el.classList.add('hidden'));
-      asking = true;
-      try {
-        const r = await api(`${o.A}/parts`);
-        const rows = any(r) ? partRows(r) : [];
-        el.classList.toggle('hidden', !rows.length);
-        fill(body, drawRows(rows));
-      } catch {
-        el.classList.add('hidden'); // an older computer without the route
-      } finally {
-        asking = false;
-      }
-    },
-  };
+  let again = null; // asked while a question runs (a turn ended meanwhile): asked once more after it, as the Changes card
+  async function load(v) {
+    if (!v || !v.lead) return void (v && el.classList.add('hidden'));
+    if (asking) return void (again = v);
+    asking = true;
+    try {
+      const r = await api(`${o.A}/parts`);
+      const rows = any(r) ? partRows(r) : [];
+      el.classList.toggle('hidden', !rows.length);
+      fill(body, drawRows(rows));
+    } catch {
+      el.classList.add('hidden'); // an older computer without the route
+    } finally {
+      asking = false;
+      const next = again;
+      again = null;
+      if (next) load(next);
+    }
+  }
+  return { el, load };
 }

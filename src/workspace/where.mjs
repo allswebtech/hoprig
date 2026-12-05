@@ -3,7 +3,6 @@
 // only place is the projects folder, exactly as before.
 import fs from 'node:fs';
 import path from 'node:path';
-import { NAME_RE } from '../pcsetup/workspace.mjs';
 import { placeDir, placesOf, safeFolders } from './groups.mjs';
 import { LEAVES, leaves, leavesWords, myLinkCommand } from './inside.mjs';
 import { isGitRepo, projectsIn, workspaceDir } from './layout.mjs';
@@ -83,6 +82,3 @@ export function targetPlace(typed, { dir = workspaceDir(), projects = projectsIn
   if (pl.members === 'group') throw fail(400, `the members of ${id} come with the group's repository: make the folder in the group and commit it there`);
   return { dir: placeDir(id, { dir, projects }), place: id };
 }
-
-/** Is `name` free in that place? (a folder there, empty or not, takes the name) */
-export const freeIn = (place, name) => NAME_RE.test(name) && !fs.existsSync(path.join(place.dir, name));

@@ -2,7 +2,9 @@
 
 Hoprig runs on each of your computers. One of them, the **main computer**, shows the sessions of all of them on one
 page (also on your phone) and lets you drive every one of them from there. Nothing is copied between computers:
-each keeps its own sessions, providers and settings.
+each keeps its own sessions, providers and settings. A chat on a linked computer runs there and uses that computer's own
+providers and sign-ins; a computer you marked as your own is also offered the main computer's providers, without a key
+or a sign-in copied to it ([PROVIDERS.md](PROVIDERS.md), "The main computer's providers on your other computers").
 
 Install Hoprig on every computer first (see [INSTALL.md](INSTALL.md)). Then find your case below. All of them
 are free except the server you may already rent.

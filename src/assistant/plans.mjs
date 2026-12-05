@@ -30,9 +30,6 @@ export const AT_ONCE = 3;
 export const WAIT_UNTIL = Object.freeze(['answers', 'done', 'idle', 'back']);
 export const WAIT_MINUTES = Object.freeze({ min: 1, max: 30 });
 export const POLL_MS = 15_000;
-/** The states of a step, and of a plan. */
-export const STEP_STATES = Object.freeze(['waiting', 'running', 'holding', 'done', 'failed', 'undone', 'undo-failed', 'skipped']);
-export const PLAN_STATES = Object.freeze(['staged', 'running', 'done', 'failed', 'stopped']);
 
 /** Her short words for a step: what it does and what it changes (the card shows these). */
 export function stepWords(row, step, adapter) {

@@ -412,6 +412,3 @@ export class JobStore {
     return out;
   }
 }
-
-export const JOB_STATE_WORDS = { working: 'working', waiting: 'waiting for you', done: 'done', stuck: 'stuck', stopped: 'stopped' };
-export const describeJobs = (jobs) => jobs.map((j) => `${j.id} ${JOB_STATE_WORDS[j.state]}`).join(', ') || `${ASSISTANT_NAME} has no jobs`;

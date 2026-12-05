@@ -141,7 +141,7 @@ export function decideLevel(tool, a, f, tia) {
   if (herWork) {
     if (tia.level === 'ask') return { level: 'L2', why: 'the owner set "Ask me": every OK in a Work run is his' };
     // Her answer is "yes" to the run's next call only on a provider her level lets her spend on without asking.
-    if (f.session && f.session.paid && tia.level !== 'handsoff') return { level: 'L2', why: 'this Work run is on a provider billed by use: an OK there is the owner\'s below "Hands off"' };
+    if (f.session && f.session.paid && tia.level !== 'handsoff') return { level: 'L2', why: 'this Work run is on a provider billed by use: an OK there is the owner\'s below "On her own"' };
     if (!(f.session && f.session.status === 'needs_ok' && f.session.known === true)) return { level: 'L2', why: `this OK is not one ${ASSISTANT_NAME} can judge` };
   }
   // The coding tool asks a question of its own before it starts (trust this folder, Bypass permissions mode, external

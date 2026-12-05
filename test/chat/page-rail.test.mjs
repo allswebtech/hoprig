@@ -601,6 +601,63 @@ test('the PR line: #n title and its checks, named for a screen reader; asked aft
   }
 });
 
+test('the pull request is asked twice (the rail opened, then a turn ended): the card shows the last answer, whichever comes last', async () => {
+  globalThis.window = globalThis.window || { addEventListener() {} };
+  const mm = globalThis.matchMedia;
+  const realFetch = globalThis.fetch;
+  const held = [];
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+  globalThis.fetch = (u) => {
+    if (String(u).endsWith('/pr')) return new Promise((r) => held.push((pr) => r({ status: 200, ok: true, json: async () => pr })));
+    return Promise.resolve({ status: 200, ok: true, json: async () => (String(u).endsWith('/changes') ? changed : {}) });
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 10));
+  try {
+    const R = await import('../../web/chat/rail.js');
+    const rail = R.createRail({ A: '/api/chats/x', view: () => 'normal', computer: () => 'This one', changes() {}, send() {} });
+    rail.paint({ cwd: '/w/a', status: 'waiting', engine: { id: 'claude', capabilities: {} }, usage: {} });
+    await flush();
+    rail.turnEnded(); // the turn opened a pull request; gh had not answered the first look yet
+    await flush();
+    assert.equal(held.length, 2);
+    held[1]({ remote: true, ahead: 0, gh: true, pr: { number: 12, title: 'Cart totals', url: null, checks: 'passing' } });
+    await flush();
+    held[0]({ remote: true, ahead: 1, gh: true, pr: null }); // the first look, from before the pull request, answers last
+    await flush();
+    const card = byClass(rail.el, 'chat-rcard').find((c) => texts(c).join('').startsWith('Changes'));
+    assert.equal(byClass(card, 'chat-rail-prtitle').length, 1, 'the pull request of the last answer');
+    assert.equal(byClass(card, 'chat-rail-create').length, 0, 'no Create PR for a branch that has one');
+    rail.stop();
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.matchMedia = mm;
+  }
+});
+
+test('Who did what: a turn that ends while the card asks is asked for once more after it, not lost until the next turn', async () => {
+  const realFetch = globalThis.fetch;
+  const held = [];
+  globalThis.fetch = () => new Promise((r) => held.push((parts) => r({ status: 200, ok: true, json: async () => ({ lead: null, parts, tiers: [] }) })));
+  const part = (kind) => ({ kind, tier: 'strong', model: 'm', tokens: 10 });
+  const flush = () => new Promise((r) => setTimeout(r, 10));
+  try {
+    const { partsCard } = await import('../../web/chat/parts.js');
+    const card = partsCard({ A: '/api/chats/x' });
+    card.load({ lead: true }); // the panel opens
+    await flush();
+    card.load({ lead: true }); // a turn ended meanwhile: its helper part is new
+    await flush();
+    held[0]([part('Running and recording')]); // the first answer, from before that turn
+    await flush();
+    assert.equal(held.length, 2, 'asked once more after the first answer');
+    held[1]([part('Running and recording'), part('Writing and reviewing code')]);
+    await flush();
+    assert.equal(byClass(card.el, 'chat-parts-rows')[0].children.filter((c) => c.tag === 'dt').length, 2, 'the part of the last turn is there');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('CHATDESK2-1: Who did what is the last part of the panel, folded when it opens, the fold kept in this browser', async () => {
   const kept = new Map();
   const ls = globalThis.localStorage;

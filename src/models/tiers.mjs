@@ -124,7 +124,7 @@ const modelName = (m) => Object.values(KINDS.names).find((n) => n.toLowerCase() 
  * The words said when Lead is turned on: which model does which kind of work on this provider, one short line per kind
  * (the hard-thinking line says in words when Fable is not served here), or one sentence when every tier is the same model.
  */
-export function costLine(tiers) {
+export function costLine(tiers, { chosen = false } = {}) {
   if (tiers.missing) return 'This provider\'s list names no Haiku, Sonnet or Opus model, so Lead model will not split the work on this provider.';
   // An effort the provider does not list for the model: said, with the one used instead (or none).
   const moved = KINDS.kinds.filter((k) => tiers[k.tier] && effortFor(k, tiers) !== k.effort).map((k) => {
@@ -133,7 +133,8 @@ export function costLine(tiers) {
   }).join('; ');
   const effortLine = moved ? `The provider lists ${moved}.` : null;
   const used = KINDS.kinds.map((k) => tiers[k.tier]).filter(Boolean);
-  if (used.every((m) => m === used[0])) return [`This provider has one model: every part runs on ${used[0]}, so Lead saves nothing here.`, effortLine].filter(Boolean).join('\n');
+  // Models chosen for the kinds (helpers on the chat's own provider) are said kind by kind, each with its Change.
+  if (!chosen && used.every((m) => m === used[0])) return [`This provider has one model: every part runs on ${used[0]}, so Lead saves nothing here.`, effortLine].filter(Boolean).join('\n');
   const fell = new Set(tiers.fell.map((f) => f.tier));
   // The kind first, then the model and its effort (as the README says it); a tier that fell says which family is missing.
   return [...KINDS.kinds.map((k) => {

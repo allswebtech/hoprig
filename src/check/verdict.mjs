@@ -5,8 +5,6 @@
 // lines under every verdict; "No problems found" means none of the tested rows failed, never that it looks right.
 
 export const SIZE_NAMES = { phone: 'phone', tablet: 'tablet', wide: 'wide' };
-/** The size in a sentence: "on a phone", "on a tablet", "on a wide screen". */
-export const onSize = (s) => (s === 'wide' ? 'on a wide screen' : `on a ${SIZE_NAMES[s] || s}`);
 
 export const TESTED_LINE = 'Tested: page loads, a page that stays blank, page errors, failed requests, sideways scroll. Only looked at: the pictures. Look at them yourself.';
 export const SHOW_MAX = 10;

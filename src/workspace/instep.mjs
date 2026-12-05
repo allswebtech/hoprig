@@ -29,7 +29,6 @@ import { readSettings } from '../automation/settings.mjs';
 import { isSecret } from '../editor/paths.mjs';
 import { realOr } from '../server/folders.mjs';
 
-export const LOOK_EVERY_MS = 30 * 60_000;
 export const START_FRESH_MS = 10 * 60_000;
 export const START_CAP_MS = 3000;
 const AT_ONCE = 4;
@@ -187,7 +186,10 @@ export async function lookProjects({ dir = workspaceDir(), projects = projectsIn
       return { label: t.label, fetched: false, error: e.message };
     }
   });
-  const looked = { ...kept.looked };
+  // The list as it is now, read again after the fetches: another look (the upkeep's, the page's, one before a start)
+  // may have written it meanwhile, and what it wrote of the repositories this look did not look at is kept.
+  const cur = readInstep(file);
+  const looked = { ...cur.looked };
   const mine = new Set(targets.map((t) => t.label));
   for (const r of done) {
     if (r.fetched) looked[r.label] = out.at;
@@ -196,9 +198,9 @@ export async function lookProjects({ dir = workspaceDir(), projects = projectsIn
   // The rows of the repositories looked at are replaced by this look's; the rest are kept (a look of one project),
   // but only while their repository is on this computer: a dropped project has no row.
   const here = new Set(all.filter((t) => isGitRepo(t.dir)).map((t) => t.label));
-  out.items = [...kept.items.filter((i) => !mine.has(i.label) && here.has(i.label)), ...done.filter((r) => r.row).map((r) => r.row)];
+  out.items = [...cur.items.filter((i) => !mine.has(i.label) && here.has(i.label)), ...done.filter((r) => r.row).map((r) => r.row)];
   if (cancelled()) return out;
-  writeAtomic(file, { at: only || onlyDirs ? kept.at || out.at : out.at, items: out.items, looked });
+  writeAtomic(file, { at: only || onlyDirs ? cur.at || out.at : out.at, items: out.items, looked });
   return out;
 }
 

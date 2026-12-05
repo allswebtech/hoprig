@@ -205,6 +205,16 @@ test('C6 (seen in its test): a word for a helper comes from the helpers list wit
   assert.equal(planSetup({ scope: 'chat', helpers_provider: 'gate', helpers_models: { thinker: 'top' } }, f).refused, 'Gate names no top model. It lists: g-small, g-mid, g-big.');
 });
 
+test('helpers on the chat own provider with models said keep the models; said without models they are the lead own, as before', () => {
+  const p = planSetup({ scope: 'chat', helpers_provider: 'max', helpers_models: { runner: 'opus', coder: 'opus', thinker: 'opus' } }, facts({ chat: { lead: true } }));
+  assert.deepEqual([p.refused, p.chat], [null, { helpers: { provider: 'max', models: { coder: 'opus', runner: 'opus', thinker: 'opus' } } }]);
+  assert.equal(p.words, 'Changed for this chat: helpers on Max (code: opus, running: opus, hard thinking: opus).');
+  assert.deepEqual(planSetup({ scope: 'chat', helpers_provider: 'same', helpers_models: { runner: 'strongest' } }, facts({ chat: { lead: true } })).chat, { helpers: { provider: 'max', models: { runner: 'opus' } } }, 'a word is the lead provider own model of the tier');
+  // Billed by use: the lead runs there already, so its own helpers ask nothing more.
+  assert.equal(planSetup({ scope: 'chat', helpers_provider: 'kimi', helpers_models: { runner: 'k-big' } }, facts({ chat: { profile: 'kimi', model: null, lead: true } })).card, null);
+  assert.deepEqual(planSetup({ scope: 'chat', helpers_provider: 'max' }, facts({ chat: { lead: true, helpers: { provider: 'gate' } } })).chat, { helpers: null });
+});
+
 test('MUST-FIX 2: an order that puts a provider billed by use first asks on a card, also for a chat moved to Auto', () => {
   const KIMI = 'Kimi is billed by use: every request there is paid per token.';
   // Pay-per-use on, Auto off: new chats would start on Kimi (the first usable provider of the order).

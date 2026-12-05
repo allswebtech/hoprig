@@ -71,7 +71,7 @@ import { handoffRoutes, terminals } from './handoff.mjs';
 import { liveRoutes, stateOf } from './live.mjs';
 import { RESTART_GAP_MS, carryAll, markRestartCut, noteWorking, restartWay } from './restart.mjs';
 import { noteChat } from '../movelog.mjs';
-import { carryOn, backTo, clearWait, lookOn, moveDue, noteAnswer, noteExit, resumeWait, signinFirst, wakeIfFree, withEnded, workWords } from './automove.mjs';
+import { busyOn, busyWaiting, carryOn, backTo, clearWait, lookOn, moveDue, noteAnswer, noteExit, resumeWait, signinFirst, wakeIfFree, withEnded, workWords } from './automove.mjs';
 import { limitMark, tokenRenewed } from './providerlimit.mjs';
 import { readTitles } from '../titles.mjs';
 import { ALL, ALL_ROOT_LINE, BYPASS, allAllowed, bypassAllowed, gateModes, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
@@ -265,6 +265,7 @@ export function chatFeature(ctx, o = {}) {
       noteAnswer(c, ev, carryOpts); // who really answered, said once per change (a provider billed by use too)
       noteHelpers(c); // helpers on another provider that left it: one line per change (models/helpers.mjs)
       carryOn(c, ev, { ...carryOpts, replyEnd: true }); // the owner's "Keep working at a limit"; at this reply's end also R1, the move before the wall (automove.mjs moveDue)
+      busyOn(c, ev, carryOpts); // a busy gateway ended the turn: it goes on by itself after the wait the answer names
       if (!c.busy() && !c.queue.length) backTo(c, carryOpts); // idle at a turn's end (also one a background task started): back on the first provider when free
     });
     c.on('exited', (info) => noteExit(c, info, carryOpts)); // its process ended by itself: a move may be owed (the next look carries it on)
@@ -272,6 +273,7 @@ export function chatFeature(ctx, o = {}) {
     c.on('record', save); // "allow in this chat" was given: it is kept with the chat
     c.on('closed', () => {
       clearTimeout(c.limitTimer); // no timer of a waiting chat is left behind
+      clearTimeout(c.busyTimer);
       // Its page, opened later, still names it and can continue its conversation (chatOr404): only one that has a
       // conversation to continue (a chat closed before its first message has none on disk).
       shut.delete(c.id);
@@ -437,6 +439,7 @@ export function chatFeature(ctx, o = {}) {
     if (!hers) clearWait(c); // the person wrote: whatever the chat waited for is theirs to decide
     if (!hers) c.handStop = false; // …and a Stop of his is over
     if (!hers) c.signinOwed = null; // …and his message carries on what was owed
+    if (!hers) c.busyTries = 0; // …and a busy gateway's carry-ons count again from his message
     // Its process holds an older sign-in and no turn runs (background work may): it ends first, the message starts the new one.
     const ended = signinFirst(c, carryOpts);
     const words = withEnded(text, ended);
@@ -470,6 +473,7 @@ export function chatFeature(ctx, o = {}) {
       byTia: c.byTia, // Tia started this chat: her rules let her answer its OKs (src/assistant/core.mjs facts)
       created: c.openedAt, attached: false, panes: 0, sessionId: c.conversationId, canSwitch: false,
       endedInError: c.lastEnd === 'error', // the list says the same as the line under the chips: an error end is no Finished
+      carrying: busyWaiting(c), // waits to be carried on after a busy gateway (automove.mjs busyOn): no stop item meanwhile
       lastMessage: previewText(c.lastText), // plain words: a card shows no Markdown marks
       running: !!c.session, // its process runs on the provider now (idle care keeps that provider's gateway up)
       costTotal: Number.isFinite(c.costTotal) ? c.costTotal : null, // what its coding tool reported it has cost so far (Tia's daily limit for paid use reads it)
@@ -607,6 +611,7 @@ export function chatFeature(ctx, o = {}) {
     // Chosen: given with this start, or the folder's earlier choice (its memory holds helpers only when chosen there).
     // Settings' value is not a choice of the folder's, so it is not kept for the folder (folders.mjs remember).
     let helpersChosen = false;
+    let helpersDropped = '';
     if (b.helpers !== undefined) {
       try {
         helpers = cleanHelpers(b.helpers, profile);
@@ -618,11 +623,12 @@ export function chatFeature(ctx, o = {}) {
       helpersChosen = 'helpers' in last;
       try {
         helpers = cleanHelpers(helpersChosen ? last.helpers : d.helpers, profile);
-      } catch {
+      } catch (e) {
         helpers = null;
+        helpersDropped = e.message; // said once, as the new chat's first line (openChat)
       }
     }
-    return { lead, others, ...(helpers ? { helpers } : {}), ...(helpersChosen ? { helpersChosen } : {}) };
+    return { lead, others, ...(helpers ? { helpers } : {}), ...(helpersChosen ? { helpersChosen } : {}), ...(helpersDropped ? { helpersDropped } : {}) };
   }
 
   // run: what only a caller inside the dashboard gives, never the route's body. maxBudgetUsd: the coding tool's own
@@ -675,7 +681,7 @@ export function chatFeature(ctx, o = {}) {
     if (permissionMode === ALL && b.permissionMode !== ALL && !(run.page === true && !hers && b.byTia !== true && allAllowed(cfg(), asRoot))) permissionMode = bypassAllowed(cfg(), asRoot) ? BYPASS : null;
     // Never from the folder's last chat: the chip costs thousands of tokens in every request, so a new chat has it on only when chosen.
     const ultracode = b.ultracode === true;
-    const { lead, others, helpers, helpersChosen } = leadOf({ tool, last, profile, chose, owners }, b, d);
+    const { lead, others, helpers, helpersChosen, helpersDropped } = leadOf({ tool, last, profile, chose, owners }, b, d);
     let id = crypto.randomUUID();
     let conversationId = null;
     if (b.sessionId !== undefined && b.sessionId !== null) {
@@ -721,6 +727,7 @@ export function chatFeature(ctx, o = {}) {
       ...(title ? { title, named: true } : {}), ...(withs.length ? { withs } : {}),
       ...(run.page === true && !hers && b.byTia !== true ? { owner: true } : {}), // started on his own page: the quiet skill line (skillhub/chatline.mjs)
     });
+    if (helpersDropped) c.push({ kind: 'notice', level: 'warning', text: `Helpers run on this chat's provider: ${String(helpersDropped).replace(/\.?$/, '.')}` });
     if (wt && wt.why) c.push({ kind: 'notice', level: 'warning', text: wt.why });
     else if (wt) c.push({ kind: 'notice', level: 'info', text: `This chat works on its own copy of the project, on the branch ${wt.branch}. Its changes stay there until you merge them.${wt.note ? ` ${wt.note}` : ''}` });
     // Asked for, the answer says what came of it (an older computer answers without it, and the page tells the owner).
@@ -783,7 +790,8 @@ export function chatFeature(ctx, o = {}) {
       if (!dir) throw bad(folderRefusal(q.get('dir')));
       const b = { tool: 'claude', profile: q.get('profile') || undefined };
       const base = await startBase(dir, b, true);
-      return { profile: base.profile, ...leadOf({ ...base, owners: true }, b, cfg().sessionDefaults || {}) };
+      const { helpersDropped, ...kept } = leadOf({ ...base, owners: true }, b, cfg().sessionDefaults || {}); // the chat says why, at its start
+      return { profile: base.profile, ...kept };
     }],
     ['GET', /^\/api\/chats\/archived$/, async () => ({ list: archived.list() })],
     ['GET', /^\/api\/chats\/tools$/, async () => ({ tools: chatToolList(cfg()).map((t) => (t.modes ? { ...t, modes: (t.id === 'claude' ? ownerModes : gateModes)(t.modes, cfg(), asRoot) } : t)) })],
@@ -891,6 +899,8 @@ export function chatFeature(ctx, o = {}) {
       // What is queued is taken back first (it goes back into the box): after Stop nothing starts by itself.
       const back = c.turn ? await c.takeBack() : [];
       c.handStop = true; // stopped by the person: a restart does not carry it on (restart.mjs) until he writes again
+      clearTimeout(c.busyTimer); // a carry-on after a busy gateway waits no more (automove.mjs busyOn)
+      c.busyTimer = null;
       noteWorking(c);
       save();
       return { stopped: c.interrupt(), back };

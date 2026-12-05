@@ -8,7 +8,7 @@
 import { linkBrainSheet, toolsPart } from './brainlink.js';
 import { identitySheet } from './gitsetup.js';
 import { icon } from './icons.js';
-import { ago, api, btn, bytes, fill, h, link, openSheet, press, toast } from './lib.js';
+import { ago, api, btn, bytes, decodePart, fill, h, link, openSheet, press, toast } from './lib.js';
 import { mdView } from './mdtext.js';
 import { registerPage } from './registry.js';
 import { emptyState, errorBox, fold, groupHead, okBox, panel, skeletonRows } from './shell.js';
@@ -200,7 +200,7 @@ async function showItem(pane, id) {
 
 function viewBrain({ frame, sub }) {
   store.viewing = null;
-  const id = sub ? decodeURIComponent(sub) : '';
+  const id = sub ? decodePart(sub) : '';
   const list = h('nav.split-list.brain-list', { 'aria-label': 'What the AI knows' }, skeletonRows(4));
   const pane = h('div.split-pane');
   const split = h(`div.split${id ? '.has-page' : '.no-page'}`, list, pane);

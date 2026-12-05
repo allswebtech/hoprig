@@ -8,7 +8,8 @@
 //     is a `~` right after the `=` of a word shaped like an assignment, or after a `:` in one (`of=~/x`,
 //     `DIRS=/a:~/b`): bash fills those in for an argument too;
 //   - quotes are taken off as the shell does (single quotes keep every character, double quotes keep all but `$`,
-//     a backtick and a backslash before one of `"\$` and a backtick);
+//     a backtick and a backslash before one of `"\$` and a backtick, ANSI-C quotes `$'…'` fill in their escapes:
+//     `$'\x2fetc'` is `/etc`);
 //   - every other `$…` (another variable, `${HOME:?}`, `${HOME%/}`, `$?`, a `$( … )`), a backtick, `~name` (another
 //     user's home, or `~+` / `~-`) and a brace list (`{a,b}`, `{1..3}`) make the word `unsure`: its value cannot be
 //     told from the line;
@@ -20,6 +21,8 @@
 const NAME = /[A-Za-z0-9_]/;
 const ASSIGN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const BREAKS = ' \t\r\n;|&()<>';
+// The one-letter escapes of ANSI-C quotes ($'…') and what bash puts in their place.
+const C_ESCAPES = Object.freeze({ a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' });
 
 /**
  * @param {string} text  one command's text (operators such as ; | & and a redirection only part words here)
@@ -82,6 +85,14 @@ export function shellWords(text, { home = null, platform = process.platform } = 
     else x.unsure = true;
     return j - 1;
   };
+  // ANSI-C quotes ($'…') from index s, after the quote (ansiCQuote). → the index of the closing quote.
+  const ansiC = (s) => {
+    const x = begin();
+    const q = ansiCQuote(text, s);
+    x.value += q.value;
+    if (q.unsure) x.unsure = true;
+    return q.end;
+  };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (BREAKS.includes(c)) {
@@ -105,7 +116,8 @@ export function shellWords(text, { home = null, platform = process.platform } = 
       let j = i + 1;
       for (; j < text.length && text[j] !== '"'; j++) {
         const d = text[j];
-        if (d === '\\' && '"\\$`'.includes(text[j + 1] || '')) x.value += text[++j];
+        if (d === '\\' && text[j + 1] === '\n') j++; // a line continuation: both go
+        else if (d === '\\' && '"\\$`'.includes(text[j + 1] || '')) x.value += text[++j];
         else if (d === '`') x.unsure = true;
         else if (d === '$') j = dollar(j);
         else x.value += d;
@@ -115,11 +127,21 @@ export function shellWords(text, { home = null, platform = process.platform } = 
       continue;
     }
     if (c === '\\') {
-      if (i + 1 < text.length) begin().value += text[++i];
+      // A backslash before a line break is a line continuation: bash takes both away (`rm -rf \⏎~` is `rm -rf ~`).
+      if (text[i + 1] === '\n') i++;
+      else if (i + 1 < text.length) begin().value += text[++i];
       continue;
     }
     if (c === '`') {
       begin().unsure = true;
+      continue;
+    }
+    if (c === '$' && text[i + 1] === "'") {
+      i = ansiC(i + 2);
+      continue;
+    }
+    if (c === '$' && text[i + 1] === '"') {
+      begin().unsure = true; // $"…" is translated by the locale: its value cannot be told from the line
       continue;
     }
     if (c === '$') {
@@ -164,6 +186,47 @@ export function shellWords(text, { home = null, platform = process.platform } = 
   }
   end();
   return out;
+}
+
+/**
+ * The text of ANSI-C quotes ($'…') that begins at index `s` of `text` (right after the opening quote), as bash reads
+ * it: the escapes bash fills in for certain are filled in. One whose value hangs on the locale (\u, \U, a byte past
+ * ASCII), a control letter (\c), a NUL (bash ends the word there), an \x without its digits or a quote that never closes
+ * makes it `unsure`. The one reader of this form: shellWords and the wall (wall.mjs readCommands) both take it.
+ * @returns {{ value: string, unsure: boolean, end: number }}  `end`: the index of the closing quote
+ */
+export function ansiCQuote(text, s) {
+  let value = '';
+  let unsure = false;
+  const code = (n) => {
+    if (n === 0 || n >= 0x80) unsure = true;
+    else value += String.fromCharCode(n);
+  };
+  let j = s;
+  for (; j < text.length && text[j] !== "'"; j++) {
+    if (text[j] !== '\\') {
+      value += text[j];
+      continue;
+    }
+    const e = text[++j];
+    if (e === undefined) break;
+    if (Object.hasOwn(C_ESCAPES, e)) value += C_ESCAPES[e];
+    else if (e >= '0' && e <= '7') {
+      let k = j;
+      while (k < j + 3 && /[0-7]/.test(text[k] || '')) k++;
+      code(parseInt(text.slice(j, k), 8));
+      j = k - 1;
+    } else if (e === 'x') {
+      let k = j + 1;
+      while (k < j + 3 && /[0-9A-Fa-f]/.test(text[k] || '')) k++;
+      if (k === j + 1) unsure = true;
+      else code(parseInt(text.slice(j + 1, k), 16));
+      j = k - 1;
+    } else if (e === 'u' || e === 'U' || e === 'c') unsure = true;
+    else value += `\\${e}`; // an escape bash does not know keeps its backslash
+  }
+  if (j >= text.length) unsure = true; // a quote that never closes
+  return { value, unsure, end: j };
 }
 
 /**

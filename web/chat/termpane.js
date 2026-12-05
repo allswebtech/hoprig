@@ -137,10 +137,15 @@ export function createTermPane(o) {
     }
   }
 
+  let busy = null; // the first look at the kept shells, or a first shell, under way: a show meanwhile starts no other
   async function show() {
     shown = true;
     el.classList.remove('hidden');
     o.onToggle && o.onToggle(true);
+    if (!busy) busy = fillPane().finally(() => { busy = null; });
+    return busy;
+  }
+  async function fillPane() {
     if (first) {
       first = false;
       for (const name of keptNames()) if (await alive(name)) mount(name);

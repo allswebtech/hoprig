@@ -329,6 +329,12 @@ const aliveP = (pid) => {
   }
 };
 const lastArgs = (file) => JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').pop());
+// Until `what()` holds or the test's own limit aborts `signal`: a wait for an event, not for a time (on a loaded
+// computer an ended process was still there 300 and 500 ms later). → whether it holds.
+const until = async (what, signal) => {
+  while (!what() && !signal.aborted) await new Promise((r) => setTimeout(r, 20));
+  return what();
+};
 
 test('without /proc (macOS) the processes below a run come from one ps table, read strictly', () => {
   // As macOS's `ps -A -o pid=,ppid=` prints it: right-aligned columns. 500 is the tool, 501 its child in a group of
@@ -360,7 +366,7 @@ test('without /proc the processes below a run are found with this computer\'s ps
   assert.deepEqual(descendants(tool.pid, { platform: 'darwin' }), [kid]);
 });
 
-test('the time limit ends a run whose tool ignores SIGTERM and left a process holding its output', { skip: process.platform === 'win32' && 'POSIX signals: a tool that ignores SIGTERM; Windows ends a process outright' }, async () => {
+test('the time limit ends a run whose tool ignores SIGTERM and left a process holding its output', { skip: process.platform === 'win32' && 'POSIX signals: a tool that ignores SIGTERM; Windows ends a process outright' }, async (c) => {
   const pids = path.join(t.root, 'escape-pids');
   process.env.FAKE_ALONE_PIDS = pids;
   try {
@@ -371,26 +377,45 @@ test('the time limit ends a run whose tool ignores SIGTERM and left a process ho
     assert.equal(fin.state, 'stopped');
     assert.equal(itemOf(id).status, 'open');
     const kid = Number(fs.readFileSync(pids, 'utf8').trim().split('\n').pop());
-    await new Promise((r) => setTimeout(r, 300));
-    assert.equal(aliveP(kid), false, 'what the tool started is ended too');
+    // Gone, and not by its own end after 20 s: it writes `.self` then (fixtures/fake-alone.mjs).
+    await until(() => !aliveP(kid), c.signal);
+    assert.equal(fs.existsSync(`${pids}.self`) || aliveP(kid), false, 'what the tool started is ended too');
   } finally {
     delete process.env.FAKE_ALONE_PIDS;
   }
 });
 
-test('stopping the dashboard ends a tool that ignores SIGTERM and does not hang', { skip: process.platform === 'win32' && 'POSIX signals: a tool that ignores SIGTERM; Windows ends a process outright' }, async () => {
+test('the time limit also ends a process the tool starts in a group of its own after the first look', { skip: process.platform === 'win32' && 'POSIX signals: a tool that ignores SIGTERM; Windows ends a process outright' }, async (c) => {
+  const pids = path.join(t.root, 'late-pids');
+  process.env.FAKE_ALONE_PIDS = pids;
+  try {
+    const id = await task('DO:lateescape');
+    const fin = await (await runner.startAlone(job(id, { minutes: 1 }))).done; // a minute is 300 ms, the grace 200 ms
+    assert.equal(fin.state, 'stopped');
+    await until(() => fs.existsSync(pids), c.signal); // it started its process when the SIGTERM came
+    const kid = Number(fs.readFileSync(pids, 'utf8').trim().split('\n').pop());
+    c.after(() => { try { process.kill(kid, 'SIGKILL'); } catch { /* gone */ } });
+    await until(() => !aliveP(kid) || fs.existsSync(`${pids}.self`), c.signal);
+    assert.equal(fs.existsSync(`${pids}.self`), false, 'the late process is ended, not left to end by itself after 20 s');
+  } finally {
+    delete process.env.FAKE_ALONE_PIDS;
+  }
+});
+
+test('stopping the dashboard ends a tool that ignores SIGTERM and does not hang', { skip: process.platform === 'win32' && 'POSIX signals: a tool that ignores SIGTERM; Windows ends a process outright' }, async (c) => {
   const argsFile = path.join(t.root, 'closehang-args.jsonl');
-  const r2 = aloneRunner({ config: () => cfg, command: { command: process.execPath, args: [FAKE] }, resolveEnv: async () => ({ ...process.env, FAKE_ALONE_ARGS: argsFile }), record: () => {}, settings: () => ({ atOnce: 4 }), killGraceMs: 200, defaultProvider: async () => 'sub' });
+  const said = path.join(t.root, 'closehang-said');
+  const r2 = aloneRunner({ config: () => cfg, command: { command: process.execPath, args: [FAKE] }, resolveEnv: async () => ({ ...process.env, FAKE_ALONE_ARGS: argsFile, FAKE_ALONE_SAID: said }), record: () => {}, settings: () => ({ atOnce: 4 }), killGraceMs: 200, defaultProvider: async () => 'sub' });
   const id = await task('DO:ignoreterm', 'blog');
   await r2.startAlone(job(id, { project: 'blog', minutes: 5 }));
-  await new Promise((r) => setTimeout(r, 500));
+  await until(() => fs.existsSync(said), c.signal); // the tool ignores SIGTERM from now on
   const t0 = Date.now();
   await r2.close();
   assert.ok(Date.now() - t0 < 5000, `close returned after ${Date.now() - t0} ms`);
   assert.equal(aliveP(lastArgs(argsFile).pid), false, 'the tool is ended');
 });
 
-test('after a crash of the dashboard, its next start ends the tool that was left running before it marks the run stopped', { skip: process.platform !== 'linux' && 'process groups and the /proc identity: the left tool is ended by its group, read here on Linux only' }, async () => {
+test('after a crash of the dashboard, its next start ends the tool that was left running before it marks the run stopped', { skip: process.platform !== 'linux' && 'process groups and the /proc identity: the left tool is ended by its group, read here on Linux only' }, async (c) => {
   const argsFile = path.join(t.root, 'crash-args.jsonl');
   const id = await task('DO:sleep', 'blog');
   await store().edit(id, { project: 'blog' });
@@ -401,8 +426,8 @@ test('after a crash of the dashboard, its next start ends the tool that was left
   assert.equal(aliveP(pid), true, 'the crash left the tool running');
   const r2 = aloneRunner({ config: () => cfg, record: () => {}, killGraceMs: 200 });
   await r2.begin();
-  await new Promise((r) => setTimeout(r, 500));
-  const left = aliveP(pid);
+  // The tool waits for ever (DO:sleep): only the next start ends it.
+  const left = !(await until(() => !aliveP(pid), c.signal));
   if (left) process.kill(-pid, 'SIGKILL');
   assert.equal(left, false, 'ended at the next start');
   assert.equal(listRuns(place(), { item: id })[0].state, 'stopped');

@@ -37,7 +37,7 @@ import { isDir, isGitRepo, isLinkedWorktree, projectsIn, workspaceDir } from './
 import { onePlace, refOf, sameUrl, validateMap } from './mapcheck.mjs';
 import { emptyMap, scanWorkspace } from './mapscan.mjs';
 
-export { BRANCH_RE, mapUrl, neverLook, refOf, placeOf, sameUrl, urlKey, validateMap } from './mapcheck.mjs';
+export { mapUrl, neverLook, refOf, sameUrl, urlKey, validateMap } from './mapcheck.mjs';
 export { emptyMap, scanWorkspace } from './mapscan.mjs';
 export const MAP_FILE = 'workspace.json';
 export const COMMIT_MESSAGE = 'Update the workspace map';

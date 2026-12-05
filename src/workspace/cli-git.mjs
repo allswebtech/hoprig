@@ -288,7 +288,7 @@ export async function gitMain(sub, args, { ui, write, usage }) {
     if (o['fix-case']) return (await import('./mapcase.mjs')).fixCaseMain(o, { ui, json, failed, locked: brainLocked });
     if (o.upgrade) return upgrade(o, { ui, json, failed });
     if (o.undo) return undo(o, { ui, json, failed });
-    const r = await updateMap({ dryRun: o['dry-run'] }).catch((e) => e);
+    const r = await dryOrLocked(o['dry-run'], () => updateMap({ dryRun: o['dry-run'] })).catch((e) => e);
     if (r instanceof Error) return failed(r);
     // This computer's own file beside the map (with a label only; a dry run writes nothing).
     const own = await (await import('./computer.mjs')).writeOwnFile({ dryRun: o['dry-run'] });
@@ -366,7 +366,7 @@ export async function gitMain(sub, args, { ui, write, usage }) {
     if (no !== null) return no;
     let r;
     try {
-      r = forget(o._[0]);
+      r = await brainLocked(() => forget(o._[0]));
     } catch (e) {
       return failed(e);
     }
@@ -376,8 +376,8 @@ export async function gitMain(sub, args, { ui, write, usage }) {
   }
   if (sub === 'auto') return auto(args, { ui, json, failed, usage });
   if (sub === 'label') return labelMain(args, { ui, json, failed, usage });
-  if (sub === 'group') return groupMain(args, { ui, write, usage });
-  if (sub === 'find') return findMain(args, { ui, write, usage });
+  if (sub === 'group') return groupMain(args, { ui, write, usage, locked: brainLocked });
+  if (sub === 'find') return findMain(args, { ui, write, usage, locked: brainLocked });
   if (sub === 'tool') return toolMain(args, { ui, write, usage });
   if (sub === 'git') {
     if (args.length) return usage();

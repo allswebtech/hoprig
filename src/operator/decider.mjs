@@ -316,8 +316,8 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
       // takes the nudge away, the stop goes with it, so a session is never ended where its nudge was still owed.
       const typed = it.kind === 'stuck' && steps.includes('nudge') ? [...TYPING, 'stop'] : TYPING;
       const gates = [
-        ...(ps ? [{ steps: [ps.step], what: ps.what, low: `${ps.to} is paid per use, and Tia moves a session there only at "Hands off" (Settings → Tia): it is yours`, lowWays: ['tia-settings'] }] : []),
-        ...(pt && steps.some((x) => TYPING.includes(x)) ? [{ steps: typed, what: pt.what, low: `${pt.what} costs money by use, and Tia types into such a session only at "Hands off" (Settings → Tia): it is yours`, lowWays: ['tia-settings'] }] : []),
+        ...(ps ? [{ steps: [ps.step], what: ps.what, low: `${ps.to} is paid per use, and Tia moves a session there only at "On her own" (Settings → Tia): it is yours`, lowWays: ['tia-settings'] }] : []),
+        ...(pt && steps.some((x) => TYPING.includes(x)) ? [{ steps: typed, what: pt.what, low: `${pt.what} costs money by use, and Tia types into such a session only at "On her own" (Settings → Tia): it is yours`, lowWays: ['tia-settings'] }] : []),
       ];
       const low = tia.level !== 'handsoff';
       let money = null;
@@ -503,7 +503,7 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
     const acc = (await accounts()) || { profiles: [] };
     const tia = resolveTia(tiaRaw(cfg), acc);
     const ps = paidStep(item, acc);
-    const money = ps ? (tia.level !== 'handsoff' ? `${ps.to} is paid per use, and Tia moves a task there only at "Hands off" (Settings → Tia)` : room(ps.what, tia.dailyCapUsd)) : null;
+    const money = ps ? (tia.level !== 'handsoff' ? `${ps.to} is paid per use, and Tia moves a task there only at "On her own" (Settings → Tia)` : room(ps.what, tia.dailyCapUsd)) : null;
     const moneyWays = ps && tia.level !== 'handsoff' ? ['tia-settings'] : null; // the place `money` names
     if (money) item = { ...item, steps: item.steps.filter((x) => x !== ps.step) };
     const pay = (act) => (ps && act === ps.step ? hold(ps.what, tia.dailyCapUsd, `mission-${randomBytes(4).toString('hex')}`) : null);

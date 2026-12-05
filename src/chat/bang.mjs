@@ -120,6 +120,9 @@ export function runBang(cwd, command, o = {}) {
       if (o.signal.aborted) queueMicrotask(onAbort);
       else o.signal.addEventListener('abort', onAbort);
     }
+    // Each pipe decoded as one text: a letter of several bytes that two reads split is kept whole, never two marks.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', take);
     child.stderr.on('data', take);
     child.on('error', (e) => {

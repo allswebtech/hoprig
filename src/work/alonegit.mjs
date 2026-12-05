@@ -51,6 +51,13 @@ function writeTrees(d) {
   fs.renameSync(tmp, treesFile());
 }
 const keyOf = (top, branch) => `${top}\0${branch}`;
+/** One record set (or taken away: no entry) on the file as it is now, so a run that changed its own meanwhile keeps it. */
+function putTree(key, entry) {
+  const d = readTrees();
+  if (entry) d[key] = entry;
+  else delete d[key];
+  writeTrees(d);
+}
 
 /** The top folder of the git repository at `dir` (a real path), or null when it is none. */
 export async function repoTop(dir, run = capture) {
@@ -109,9 +116,9 @@ export async function treeFor(top, branch, { run = capture } = {}) {
   fs.rmdirSync(dir); // git makes the folder itself
   const r = await gitWrite(top, [...NO_HOOKS, 'worktree', 'add', '--quiet', ...(has ? [dir, name] : ['-b', name, dir, 'HEAD'])], { run });
   if (!r.ok) throw fail(`a worktree on the branch ${name} could not be made (${lastLine(r).replace(/\/[^\s'"]+/g, '…')})`, 'worktree');
-  trees[key] = { dir: fs.realpathSync(dir), branch: name };
-  writeTrees(trees);
-  return { dir: trees[key].dir, made: true, branch: name };
+  const entry = { dir: fs.realpathSync(dir), branch: name };
+  putTree(key, entry);
+  return { dir: entry.dir, made: true, branch: name };
 }
 
 /** The kept worktree of the run branch asked for as `branch` in `top`, or null. */
@@ -161,8 +168,7 @@ export async function releaseTree(top, branch, { run = capture } = {}) {
   if (!st.ok || st.stdout.trim()) return { removed: false, why: `its worktree has files changed and not committed, so it is kept (branch ${t.branch})` };
   const r = await gitWrite(top, [...NO_HOOKS, 'worktree', 'remove', t.dir], { run });
   if (!r.ok) return { removed: false, why: 'git did not remove the worktree' };
-  trees[found[0]] = { branch: t.branch };
-  writeTrees(trees);
+  putTree(found[0], { branch: t.branch });
   return { removed: true };
 }
 
@@ -198,7 +204,6 @@ export async function dropRunBranch(top, branch, { run = capture } = {}) {
     const b = await gitWrite(top, [...NO_HOOKS, 'branch', '-D', t.branch], { run });
     if (!b.ok) return { removed: false, why: `git did not remove the branch ${t.branch}` };
   }
-  delete trees[found[0]];
-  writeTrees(trees);
+  putTree(found[0], null);
   return { removed: true };
 }

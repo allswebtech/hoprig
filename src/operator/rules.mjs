@@ -32,7 +32,7 @@ export const RULES = Object.freeze([
     cost: 'usage',
     act: 'switch',
     sentence: 'When a session stops at a usage limit, continue it on the next provider of my order.',
-    detail: 'The order is the one under Providers → Auto mode. Only to a provider Tia may use (Settings → Tia), to a provider paid per use only at "Hands off" and inside her daily limit for paid use (which counts the move), never while Auto mode is on, and never back to a provider the session left within the hour.',
+    detail: 'The order is the one under Providers → Auto mode. Only to a provider Tia may use (Settings → Tia), to a provider paid per use only at "On her own" and inside her daily limit for paid use (which counts the move), never while Auto mode is on, and never back to a provider the session left within the hour.',
     undo: 'move it back with one tap under Done by Tia, once the old provider is free again.',
     noUndo: null,
     ways: ['auto-mode', 'tia-settings'],

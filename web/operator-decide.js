@@ -2,7 +2,7 @@
 // its budgets and what today cost, the hold on new starts with its one button, and a project's standing note (on the
 // project's page). Every change is the owner's: POST /api/operator/settings and /hold answer only his own page.
 import { add, api, confirmSheet, fill, h, machine, toast } from './lib.js';
-import { toggle } from './shell.js';
+import { NO_CHANGE, keepSwitch, toggle } from './shell.js';
 
 const A = '/api/operator';
 const NOTE_MAX = 500;
@@ -138,18 +138,14 @@ export async function projectNoteBox(box, ref) {
   let mayEnd = n.mayEnd === true;
   let saved = n.text;
   const endSaid = h('p.hint', { 'aria-live': 'polite' });
+  // A refusal: the tick goes back and says why (shell.js keepSwitch); kept, it shows what the server kept.
   const tick = hasTick ? h('input', { type: 'checkbox', id: `${id}-end`, checked: mayEnd, disabled: !!machine.current, 'aria-describedby': `${id}-end-hint`, dataset: { key: 'may-end' }, onchange: async (e) => {
-    const want = e.target.checked === true;
-    try {
-      const r = await api(`${A}/settings`, { note: { project: ref, text: saved, mayEnd: want } });
-      mayEnd = r.note.mayEnd === true;
-      saved = r.note.text;
-      e.target.checked = mayEnd;
-      endSaid.textContent = mayEnd ? 'Saved: she may end a stuck session here.' : 'Saved: she never ends a session here.';
-    } catch (err) {
-      e.target.checked = mayEnd;
-      toast(err.message, { kind: 'error', ms: 6000 });
-    }
+    const r = await keepSwitch(e.target, e.target.checked === true, (want) => api(`${A}/settings`, { note: { project: ref, text: saved, mayEnd: want } }));
+    if (r === NO_CHANGE) return;
+    mayEnd = r.note.mayEnd === true;
+    saved = r.note.text;
+    e.target.checked = mayEnd;
+    endSaid.textContent = mayEnd ? 'Saved: she may end a stuck session here.' : 'Saved: she never ends a session here.';
   } }) : null;
   const save = machine.current ? null : h('button.btn.small.secondary', { type: 'button', onclick: async () => {
     try {

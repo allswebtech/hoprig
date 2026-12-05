@@ -7,7 +7,7 @@
 // and, once decided, shows what happened. Styles: page-automations.css (every class starts with "tia-").
 import { money } from './chat/words.js';
 import { icon } from './icons.js';
-import { BARE, add, api, askChanged, btn, confirmSheet, copyText, fill, h, link, prefs, toast, url } from './lib.js';
+import { BARE, add, api, askChanged, btn, confirmSheet, copyText, decodePart, fill, h, link, prefs, toast, url } from './lib.js';
 import { navChanged, registerHeadTool, registerPage, registerSessionAction, registerSettingsPage } from './registry.js';
 import { fold, saveBar, tabBar, toggle } from './shell.js';
 import { modelPicker } from './modelpicker.js';
@@ -36,9 +36,9 @@ export const EXAMPLES = [
   'What is running?',
   'Start a new project',
 ];
-// The line under her page's title, for a person who is not a programmer. Paid use asks him first except at Hands off
+// The line under her page's title, for a person who is not a programmer. Paid use asks him first except at On her own
 // within the daily limit he set (levelShort.handsoff, src/assistant/spend.mjs): the line says so, never "always asks".
-export const SUBTITLE = `Tell ${NAME} what you want done, in your own words. She asks you before anything risky, and before paid use unless you chose Hands off with a daily limit for it (Settings → ${NAME}).`;
+export const SUBTITLE = `Tell ${NAME} what you want done, in your own words. She asks you before anything risky, and before paid use unless you chose On her own with a daily limit for it (Settings → ${NAME}).`;
 /** Her **bold** words as bold, everything else as plain text (never as HTML). */
 export const boldText = (text) => String(text).split(/\*\*([^*\n]+)\*\*/).map((part, i) => (i % 2 ? h('strong', part) : part));
 const when = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -360,7 +360,7 @@ const decidedView = (d) => h(`div.tia-card.decided${d.outcome.ok ? '' : '.failed
 /** Which page the owner is looking at, made by the page itself (never typed): sent with each message. */
 function pageContext() {
   const m = /^#(?:\/m\/([a-z0-9][a-z0-9_-]{0,31}))?\/([a-z][a-z0-9-]*)?(?:\/([^?]*))?/.exec(location.hash || '#/') || [];
-  const rest = m[3] ? decodeURIComponent(m[3]).split('/') : [];
+  const rest = m[3] ? decodePart(m[3]).split('/') : [];
   // "computer/setup": a page and its part as one id; what follows (a project, an account) as the detail.
   const part = rest.length && /^[a-z0-9-]{1,30}$/.test(rest[0]) ? rest.shift() : null;
   return {
@@ -1292,7 +1292,7 @@ function tiaSettings({ isAlive }) {
         return false;
       }
     }, { line: 'When a Work task she started asks for an OK, she answers it, only to look inside the project or run its checks.', more: v.help.answersHers }, { key: 'tia-answers-hers' }) : null;
-    const levelWords = { ask: ['Ask me', v.help.levelAsk], work: ['Do the work', v.help.levelWork], handsoff: ['Hands off', v.help.levelHandsoff] };
+    const levelWords = { ask: ['Ask me', v.help.levelAsk], work: ['Do the work', v.help.levelWork], handsoff: ['On her own', v.help.levelHandsoff] };
     // What each level means in one short line; the full text of the chosen one under a closed "More".
     const short = v.help.levelShort || {};
     const levelLines = h('ul.tia-level-lines', v.levels.map((l) => h('li', h('strong', levelWords[l][0]), ` — ${short[l] || ''}`)));
@@ -1348,7 +1348,7 @@ function tiaSettings({ isAlive }) {
     }));
     drawModel();
     // Her ticks: only providers she may use (the server refuses any other), billed by use by her own rule (policy.mjs:
-    // every API provider below Hands off), said as the list above says it.
+    // every API provider below On her own), said as the list above says it.
     const leadSlot = h('div');
     const drawLead = () => {
       const allowed = st.accounts || s.allowed;
@@ -1456,7 +1456,7 @@ function tiaSettings({ isAlive }) {
  * (raise the daily limit for paid use or wait for tomorrow). Never "work under way": such an act stays counted after
  * its session ended. "Reached" only when it is.
  */
-const LEVEL_NAMES = { ask: 'Ask me', work: 'Do the work', handsoff: 'Hands off' };
+export const LEVEL_NAMES = { ask: 'Ask me', work: 'Do the work', handsoff: 'On her own' };
 /**
  * The one line under her title: what kind of work she is, how far she may go, and her paid use of today against
  * the daily limit (`ready`, GET /api/assistant: level, cap, spent). It opens Settings → Tia. Null while not ready.
@@ -1677,7 +1677,7 @@ registerSettingsPage({
   desc: `${NAME} is the assistant: she gets coding work done through sessions with your coding tools and tells you when it is done. Choose how far she may go and which providers she may use.`,
   summary: async () => {
     const v = await api(`${A}/settings`);
-    return v.settings.enabled ? `On · ${{ ask: 'asks first', work: 'does the work', handsoff: 'hands off' }[v.settings.level] || v.settings.level}` : 'Off';
+    return v.settings.enabled ? `On · ${{ ask: 'asks first', work: 'does the work', handsoff: 'on her own' }[v.settings.level] || v.settings.level}` : 'Off';
   },
   render: tiaSettings,
 });

@@ -27,7 +27,7 @@ const sizeOf = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
       if (!e.isFile()) continue;
       try {
-        n += fs.lstatSync(path.join(e.parentPath ?? e.path, e.name)).size;
+        n += fs.lstatSync(path.join(e.parentPath, e.name)).size;
       } catch {
         /* gone meanwhile */
       }

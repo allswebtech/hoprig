@@ -45,6 +45,13 @@ function computerKey({ make = false } = {}) {
 export const blockHash = (block) => crypto.createHash('sha256').update(canonical(block)).digest('hex');
 
 const mac = (key, real, kind, block) => crypto.createHmac('sha256', key).update(`${real}\0${kind}\0${canonical(block)}`).digest('hex');
+// A kept value is compared in constant time only when it has the byte length of a mac: one of another length (written
+// by hand, letters outside ASCII) is no yes, and timingSafeEqual would throw on it.
+const sameMac = (kept, want) => {
+  const a = Buffer.from(String(kept));
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
 /** How many confirmed sets of check words a project keeps (several put-togethers may each change them). */
 export const YES_KEPT = 20;
 const MANY = new Set(['check']);
@@ -65,8 +72,8 @@ export function isAllowed(real, kind, block, cfg = loadConfig()) {
   if (!key) return false;
   const kept = shipOf(cfg).allowed;
   const v = isObj(kept) && Object.hasOwn(kept, real) && isObj(kept[real]) ? kept[real][kind] : null;
-  const want = Buffer.from(mac(key, real, kind, block));
-  return listOf(v).some((x) => crypto.timingSafeEqual(Buffer.from(x), want));
+  const want = mac(key, real, kind, block);
+  return listOf(v).some((x) => sameMac(x, want));
 }
 
 /** Keep the owner's yes for `block` (his press after he saw it): beside his other check words, or in place of the go-live words before. */
@@ -97,7 +104,7 @@ export function limiterOf(cfg = loadConfig()) {
   const l = shipOf(cfg).limiter;
   if (!isObj(l) || !Array.isArray(l.run) || !l.run.length || l.run.some((w) => typeof w !== 'string' || !w)) return { run: null, allowed: true };
   const key = computerKey();
-  const ok = !!key && typeof l.mac === 'string' && l.mac.length === 64 && crypto.timingSafeEqual(Buffer.from(l.mac), Buffer.from(mac(key, '', 'limiter', l.run)));
+  const ok = !!key && typeof l.mac === 'string' && l.mac.length === 64 && sameMac(l.mac, mac(key, '', 'limiter', l.run));
   return { run: [...l.run], allowed: ok };
 }
 

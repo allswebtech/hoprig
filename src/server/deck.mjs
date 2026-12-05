@@ -53,6 +53,18 @@ import { safeSessionName, uniqueName } from './validate.mjs';
 
 // The terminals the preview names for its programs (src/preview/runner.mjs launch, apk.mjs: -2, -3 when one was taken).
 const PREVIEW_TERM = /^(?:preview|apk)-[0-9a-f]{6}(?:-\d+)?$/;
+
+// The messages queued for each session, as the automations keep them (src/automation/store.mjs: <stateDir>/automation/
+// queue.json, written at once on every change). A card carries how many, so Home's "3 queued" badge is drawn from the
+// sessions list the page polls anyway (web/automation.js), and asks nothing of its own.
+function queuedBySession() {
+  try {
+    const q = JSON.parse(fs.readFileSync(path.join(stateDir(), 'automation', 'queue.json'), 'utf8'));
+    return q && typeof q === 'object' ? q : {};
+  } catch {
+    return {};
+  }
+}
 export const promptArgs = (prompt) => (prompt ? ['--', String(prompt)] : []);
 
 export function launchArgv(launcher, { tool = 'claude', profile, mode = 'new', sessionId = null, carryArgs = [], prompt = null, flags = [], fresh = false }) {
@@ -176,6 +188,13 @@ const IDLE_GAP_MS = 20_000;
 
 // "Live status: basic": a screen that changed this recently is a tool at work.
 const BASIC_BUSY_MS = 4000;
+
+// A card's `activity` (and a basic card's state time, which is the same moment) is sent to the 10 s, never later than
+// it was: a terminal that writes all the time would otherwise change the sessions list at every poll, and its 304 would
+// never come. The pages show it as "just now" or in minutes (web/lib.js ago), so nobody sees the step. The basic status
+// itself is still worked out from the exact time.
+const ACTIVITY_STEP_MS = 10_000;
+const coarse = (ms) => (Number.isFinite(ms) && ms > 0 ? Math.floor(ms / ACTIVITY_STEP_MS) * ACTIVITY_STEP_MS : ms);
 
 // One state of a run record, and one question of it: what a note about its screen holds for (#shown, noteRefused).
 const runKey = (run) => `${run.runId}|${run.status}|${run.statusAt}`;
@@ -389,6 +408,7 @@ export class Deck {
       const since = [run.stopAt, run.failure && run.failure.at, limited[run.profile] && limited[run.profile].at].map(Number).filter(Number.isFinite);
       return !since.some((at) => at >= m.at);
     };
+    const queues = queuedBySession();
     const groups = new Map();
     for (const t of terms) groups.set(t.session, [...(groups.get(t.session) || []), t]);
     const out = [];
@@ -407,7 +427,7 @@ export class Deck {
         created: t.created,
         // The terminal's own id, which a rename keeps: Tia's status card follows the session by it (web/tiacards.js).
         ...(t.sid ? { termId: String(t.sid).slice(0, 40) } : {}),
-        activity: t.activity,
+        activity: coarse(t.activity),
         kind: run ? 'claude' : 'shell', // every coding session; `tool` says which coding tool
         command: t.command,
       };
@@ -447,6 +467,9 @@ export class Deck {
         });
         // The session is named as Claude Code names its conversation (the terminal's own name until it has one).
         if (card.title) card.display = card.title;
+        const q = Object.hasOwn(queues, name) ? queues[name] : null;
+        const queued = q && Array.isArray(q.items) ? q.items.length : 0;
+        if (queued) Object.assign(card, { queued, ...(q.paused ? { queuePaused: true } : {}) });
         if (card.tool !== 'claude') {
           // Codex and OpenCode: the run record is kept from the tool's server (src/codetools/terminal.mjs). Without it
           // ("basic") only the screen's activity is known: busy while it changes, else waiting for a message. Their
@@ -454,7 +477,7 @@ export class Deck {
           if (run.statusSource !== 'server') {
             card.liveStatus = 'basic';
             card.status = this.now() - (t.activity || 0) < BASIC_BUSY_MS ? 'working' : 'waiting';
-            card.statusAt = t.activity || run.statusAt;
+            card.statusAt = coarse(t.activity) || run.statusAt;
           }
           card.note = card.status === 'attention' ? String(run.note || '').slice(0, 300) : '';
           // Before Codex has made its thread its server tells nothing, but its screen may already ask the owner

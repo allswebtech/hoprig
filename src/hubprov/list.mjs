@@ -8,6 +8,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { queuedGateway } from '../addons/gatewaypriority.mjs';
 import { limitedProfiles, usableOrder } from '../autoswitch.mjs';
 import { configDir } from '../paths.mjs';
 import { kindOf, ownProfiles, publicProfile } from '../profiles.mjs';
@@ -125,6 +126,8 @@ export function buildList({ profiles = ownProfiles(), limited = limitedProfiles(
         limited: l ? { until: l.until, reason: l.reason } : null,
         // Where this provider stands in the hub's Auto order (null: not in it): the other computer's Auto mode follows it after its own.
         place: order.includes(p.name) ? order.indexOf(p.name) : null,
+        // The gateway that orders its queue by a header (addons/gatewaypriority.mjs): the other computer's sessions send it.
+        ...(queuedGateway(p) ? { queued: true } : {}),
       });
     }
   }

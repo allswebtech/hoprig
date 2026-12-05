@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { scratch } from './helpers.mjs';
+import { sealedPath } from '../seal.mjs';
 
 const s = scratch();
 test.after(s.cleanup);
 const U = await import('../../src/setup/selfupdate.mjs');
 const { appRoot } = await import('../../src/setup/checks.mjs');
+const { nodeNpm, showCommand } = await import('../../src/setup/system.mjs');
 
 const { hoprigSource } = await import('../../src/paths.mjs');
 const { appVersion } = await import('../../src/setup/checks.mjs');
@@ -25,23 +27,23 @@ test('how hoprig was installed, from its folder', () => {
 });
 
 test('update commands per kind and OS', () => {
-  assert.deepEqual(U.updatePlan('git', '/src/hoprig', 'linux'), [
+  assert.deepEqual(U.updatePlan('git', '/src/hoprig', 'linux', null, null), [
     { argv: ['git', '-C', '/src/hoprig', 'pull', '--ff-only'], cwd: '/src/hoprig' },
     { argv: ['npm', 'install', '--omit=dev', '--no-audit', '--no-fund'], cwd: '/src/hoprig' },
   ]);
-  assert.deepEqual(U.updatePlan('npm', '/x', 'linux'), [{ argv: ['npm', 'install', '-g', 'https://github.com/allswebtech/hoprig/archive/refs/heads/main.tar.gz'], cwd: undefined }]);
-  assert.deepEqual(U.updatePlan('npm', 'C:\\x', 'win32')[0].argv, ['cmd.exe', '/d', '/s', '/c', 'npm', 'install', '-g', 'https://github.com/allswebtech/hoprig/archive/refs/heads/main.tar.gz']);
+  assert.deepEqual(U.updatePlan('npm', '/x', 'linux', null, null), [{ argv: ['npm', 'install', '-g', 'https://github.com/allswebtech/hoprig/archive/refs/heads/main.tar.gz'], cwd: undefined }]);
+  assert.deepEqual(U.updatePlan('npm', 'C:\\x', 'win32', null, null)[0].argv, ['cmd.exe', '/d', '/s', '/c', 'npm', 'install', '-g', 'https://github.com/allswebtech/hoprig/archive/refs/heads/main.tar.gz']);
   assert.deepEqual(U.updatePlan('other'), []);
   // npm 12 and newer: the address is allowed for this one command, and the terminal module is built afterwards in
   // the installed folder (that npm does not run its install script in a global install); a failed build does not
   // undo the update, it points to doctor.
-  for (const older of [10, 11, null]) assert.equal(U.updatePlan('npm', '/x', 'linux', older).length, 1, String(older));
-  const plan = U.updatePlan('npm', '/p/lib/node_modules/hoprig', 'linux', 12);
+  for (const older of [10, 11, null]) assert.equal(U.updatePlan('npm', '/x', 'linux', older, null).length, 1, String(older));
+  const plan = U.updatePlan('npm', '/p/lib/node_modules/hoprig', 'linux', 12, null);
   assert.deepEqual(plan[0], { argv: ['npm', 'install', '-g', '--prefix', '/p', '--allow-remote=root', 'https://github.com/allswebtech/hoprig/archive/refs/heads/main.tar.gz'], cwd: undefined });
   assert.deepEqual(plan[1].argv, ['npm', 'rebuild', 'node-pty']);
   assert.equal(plan[1].cwd, '/p/lib/node_modules/hoprig');
   assert.match(plan[1].ifFails, /terminal module was not built.*hoprig doctor/);
-  assert.equal(U.updatePlan('git', '/src/hoprig', 'linux', 12).length, 2, 'a checkout needs nothing more: its package.json allows the module');
+  assert.equal(U.updatePlan('git', '/src/hoprig', 'linux', 12, null).length, 2, 'a checkout needs nothing more: its package.json allows the module');
 });
 
 test('an update goes to the global folder hoprig is in (the installer may have used ~/.local)', () => {
@@ -50,7 +52,39 @@ test('an update goes to the global folder hoprig is in (the installer may have u
   assert.equal(U.globalPrefix('C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\hoprig', 'win32'), 'C:\\Users\\u\\AppData\\Roaming\\npm');
   assert.equal(U.globalPrefix('/src/hoprig', 'linux'), null);
   assert.equal(U.globalPrefix('/x/node_modules/hoprig', 'linux'), null, 'a dependency of another project is not a global install');
-  assert.deepEqual(U.updatePlan('npm', '/home/u/.local/lib/node_modules/hoprig', 'linux', 11)[0].argv.slice(0, 5), ['npm', 'install', '-g', '--prefix', '/home/u/.local']);
+  assert.deepEqual(U.updatePlan('npm', '/home/u/.local/lib/node_modules/hoprig', 'linux', 11, null)[0].argv.slice(0, 5), ['npm', 'install', '-g', '--prefix', '/home/u/.local']);
+});
+
+test('an update installs with the npm beside the Node Hoprig runs on, not the npm of another Node found first', () => {
+  // Another Node's npm comes first (a stand-in that never runs: only plans are made here). npm builds the terminal
+  // module for its own Node, which the service's Node cannot load across a major version.
+  const other = path.join(s.tmp, 'other-node', 'bin');
+  fs.mkdirSync(other, { recursive: true });
+  for (const f of ['npm', 'npm.cmd']) fs.writeFileSync(path.join(other, f), '#!/bin/sh\nexit 99\n', { mode: 0o755 });
+  const saved = process.env.PATH;
+  process.env.PATH = sealedPath(`${other}${path.delimiter}${saved}`);
+  try {
+    const own = nodeNpm(); // in a test: the runner's npm trap (HOPRIG_NODE_NPM), never this computer's npm
+    assert.ok(own, 'the runner names the npm beside Node');
+    const [install] = U.updatePlan('npm', path.join(s.tmp, 'p', 'lib', 'node_modules', 'hoprig'));
+    assert.deepEqual(install.argv.slice(0, own.length), own);
+    assert.deepEqual(U.updatePlan('git', '/src/hoprig')[1].argv.slice(0, own.length), own, 'a checkout too');
+    // A Node laid out as its installer does (bin/node, lib/node_modules/npm) with an npm 12: that npm, with its flags.
+    const node = path.join(s.tmp, 'this-node', 'bin', 'node');
+    const npmDir = path.join(s.tmp, 'this-node', 'lib', 'node_modules', 'npm');
+    fs.mkdirSync(path.join(npmDir, 'bin'), { recursive: true });
+    fs.mkdirSync(path.dirname(node), { recursive: true });
+    fs.writeFileSync(node, '');
+    fs.writeFileSync(path.join(npmDir, 'bin', 'npm-cli.js'), '');
+    fs.writeFileSync(path.join(npmDir, 'package.json'), JSON.stringify({ name: 'npm', version: '12.1.0' }));
+    const plan = U.updatePlan('npm', '/p/lib/node_modules/hoprig', 'linux', 11, nodeNpm('linux', { node, instead: '' }));
+    assert.equal(plan[0].argv[0], node);
+    assert.ok(plan[0].argv.includes('--allow-remote=root'), 'the flags of that npm (12), not of the one asked first (11)');
+    assert.equal(plan[1].argv[0], node);
+    assert.deepEqual(plan[1].argv.slice(-2), ['rebuild', 'node-pty']);
+  } finally {
+    process.env.PATH = saved; // seal: put back as the runner set it
+  }
 });
 
 test('update --dry-run reports and runs nothing', async () => {
@@ -119,8 +153,8 @@ test('hoprig update on an npm install: newer, the same, older and unreadable', a
   const newer = await go({ version: `${a}.${b}.${c + 1}`, note: null });
   assert.equal(newer.code, 0, newer.out);
   assert.match(newer.out, new RegExp(`Version ${a}\\.${b}\\.${c + 1} is available`));
-  // Windows starts npm (npm.cmd) through cmd.exe, and the line says so.
-  const npmStart = process.platform === 'win32' ? 'cmd\\.exe /d /s /c npm' : 'npm';
+  // The npm beside this Node (in a test the runner's npm trap; on Windows its npm.cmd through cmd.exe), as the line shows it.
+  const npmStart = showCommand(nodeNpm()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   assert.match(newer.out, new RegExp(`would run: ${npmStart} install -g .*archive/refs/heads/main\\.tar\\.gz`));
   for (const v of [current, `${a}.${Math.max(b - 1, 0)}.0`, '0.0.1']) {
     const same = await go({ version: v, note: null });

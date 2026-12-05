@@ -109,23 +109,25 @@ function plan(w, f) {
     let name = cur ? cur.provider : null;
     if (has('helpers_provider')) name = w.helpers_provider === 'same' ? null : provider(w.helpers_provider).name;
     else if (!name) no(SAY.HELPERS_WHOSE);
-    if (!name || name === lead) {
-      if (has('helpers_models')) no(SAY.HELPERS_WHOSE);
-      return null;
-    }
+    // The lead's own provider: its helpers run in the chat's own process, so only models said for them change anything
+    // (helpers.mjs cleanHelpers), and a sign-in takes them as it takes the lead.
+    const own = !name || name === lead;
+    if (own && !has('helpers_models')) return null;
+    if (own) name = lead;
     if (name === AUTO) no(SAY.HELPERS_AUTO);
-    if (byName(name).signin === true) no(f.helpersRefused(label(name)));
+    if (!own && byName(name).signin === true) no(f.helpersRefused(label(name)));
     const models = cur && cur.provider === name && cur.models ? { ...cur.models } : {};
     if (has('helpers_models')) {
       const m = w.helpers_models;
       if (!m || typeof m !== 'object' || Array.isArray(m) || Object.keys(m).some((k) => !KINDS.includes(k))) no(SAY.HELPERS_KINDS);
       for (const k of KINDS) {
         if (m[k] === undefined) continue;
-        const id = modelOn(name, m[k], f.helperTiers || f.tiers);
+        const id = modelOn(name, m[k], own ? f.tiers : f.helperTiers || f.tiers);
         if (id) models[k] = id;
         else delete models[k];
       }
     }
+    if (own && !Object.keys(models).length) return null;
     return { provider: name, ...(Object.keys(models).length ? { models: Object.fromEntries(KINDS.filter((k) => models[k]).map((k) => [k, models[k]])) } : {}) };
   };
   const helpersText = (v, lead) => (v ? `helpers on ${label(v.provider)}${v.models ? ` (${KINDS.filter((k) => v.models[k]).map((k) => `${KIND_WORDS[k]}: ${v.models[k]}`).join(', ')})` : ''}` : `helpers on ${label(lead)}`);
@@ -163,7 +165,7 @@ function plan(w, f) {
     const billed = byName(prov).billed === true;
     const hp = out.chat.helpers ? out.chat.helpers.provider : null;
     const helpersBilled = !!hp && byName(hp).billed === true;
-    if (helpersBilled && !(c.helpers && c.helpers.provider === hp)) out.card.push(`${label(hp)} is billed by use: every request there is paid per token.`);
+    if (helpersBilled && hp !== prov && !(c.helpers && c.helpers.provider === hp)) out.card.push(`${label(hp)} is billed by use: every request there is paid per token.`);
     if (moved && billed) out.card.push(`${label(prov)} is billed by use: every request there is paid per token.`);
     if (out.chat.lead === true && (billed || (helpersBilled && c.helpers && c.helpers.provider === hp))) out.card.push(`Lead model costs 3 to 6 times the tokens, and ${label(billed ? prov : hp)} is billed by use.`);
     if (out.chat.ultracode === true && billed) out.card.push(`Ultracode starts many agents, and ${label(prov)} is billed by use.`);
@@ -215,7 +217,7 @@ function plan(w, f) {
       set('helpers', helpers);
       if (helpers && d.lead !== true) set('lead', true);
       const hp = helpers ? helpers.provider : null;
-      if (hp && byName(hp).billed === true && !(d.helpers && d.helpers.provider === hp)) out.card.push(`${label(hp)} is billed by use: every request there is paid per token.`);
+      if (hp && hp !== home && byName(hp).billed === true && !(d.helpers && d.helpers.provider === hp)) out.card.push(`${label(hp)} is billed by use: every request there is paid per token.`);
     }
     if (out.defaults.lead === true && byName(home).billed === true) out.card.push(`Lead model costs 3 to 6 times the tokens, and ${label(home)} is billed by use.`);
     const texts = { model: (v) => `model ${v || 'default'}`, effort: (v) => `effort ${v || 'default'}`, lead: (v) => (v ? 'Lead model on' : 'Lead model off'), helpers: (v) => helpersText(v, home), permissionMode: (v) => `permission mode ${chip(v)}` };

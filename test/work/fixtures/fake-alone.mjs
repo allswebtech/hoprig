@@ -9,7 +9,10 @@
 //   DO:movemain moves the branch main to its own HEAD (git update-ref) and says there is nothing to report
 //   DO:ignoreterm  ignores SIGTERM and waits for ever
 //   DO:escape   ignores SIGTERM, and starts a process in a group of its own that holds the output for 20 s
-// It writes its arguments and pid to $FAKE_ALONE_ARGS when that is set, and the escaped process's pid to $FAKE_ALONE_PIDS.
+//   DO:lateescape  ignores SIGTERM, and only when it gets one starts such a process (after the run's first look)
+// It writes its arguments and pid to $FAKE_ALONE_ARGS when that is set, and the escaped process's pid to $FAKE_ALONE_PIDS
+// (and to $FAKE_ALONE_PIDS.self when that process ends by itself, after its 20 s). DO:sleep and DO:ignoreterm write
+// their pid to $FAKE_ALONE_SAID once they have said their line (DO:ignoreterm ignores SIGTERM by then).
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 
@@ -52,6 +55,8 @@ if (prompt.includes('DO:commit')) {
   result({ result: 'Nothing to report.\nThe build is green.' });
 } else if (prompt.includes('DO:sleep')) {
   text('Starting the long job.');
+  // Its line is said and nothing more is written: a dashboard that dies now (alone-crash.mjs) leaves it running.
+  if (process.env.FAKE_ALONE_SAID) fs.appendFileSync(process.env.FAKE_ALONE_SAID, `${process.pid}\n`);
   setInterval(() => {}, 1 << 30);
 } else if (prompt.includes('DO:movemain')) {
   fs.writeFileSync('moved.txt', 'x\n');
@@ -64,12 +69,25 @@ if (prompt.includes('DO:commit')) {
 } else if (prompt.includes('DO:ignoreterm')) {
   process.on('SIGTERM', () => {});
   text('Starting.');
+  if (process.env.FAKE_ALONE_SAID) fs.appendFileSync(process.env.FAKE_ALONE_SAID, `${process.pid}\n`); // SIGTERM is ignored from now on
   setInterval(() => {}, 1 << 30);
 } else if (prompt.includes('DO:escape')) {
-  const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
+  // The process below writes $FAKE_ALONE_PIDS.self when its 20 s end by themselves: only then, so a test tells
+  // "ended by the run" from "left by itself" by an event, not by a time.
+  const self = "setTimeout(() => { if (process.env.FAKE_ALONE_PIDS) require('node:fs').appendFileSync(process.env.FAKE_ALONE_PIDS + '.self', process.pid + '\\n'); }, 20000)";
+  const c = spawn(process.execPath, ['-e', self], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
   if (process.env.FAKE_ALONE_PIDS) fs.appendFileSync(process.env.FAKE_ALONE_PIDS, `${c.pid}\n`);
   c.unref();
   process.on('SIGTERM', () => {});
+  text('Starting the long job.');
+  setInterval(() => {}, 1 << 30);
+} else if (prompt.includes('DO:lateescape')) {
+  process.on('SIGTERM', () => {
+    const self = "setTimeout(() => { if (process.env.FAKE_ALONE_PIDS) require('node:fs').appendFileSync(process.env.FAKE_ALONE_PIDS + '.self', process.pid + '\\n'); }, 20000)";
+    const c = spawn(process.execPath, ['-e', self], { detached: true, stdio: 'ignore' });
+    if (process.env.FAKE_ALONE_PIDS) fs.appendFileSync(process.env.FAKE_ALONE_PIDS, `${c.pid}\n`);
+    c.unref();
+  });
   text('Starting the long job.');
   setInterval(() => {}, 1 << 30);
 } else if (prompt.includes('DO:refuse')) {

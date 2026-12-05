@@ -29,6 +29,16 @@ const chat = (cwd, o = {}) => {
   return c;
 };
 const enc = encodeURIComponent;
+// sayFittingSkills says its line from a setImmediate of its own: `heard` waits for that line itself, `settled` for
+// one immediate queued after it (immediates run in the order they were queued), never for a length of time.
+const heard = (c) => new Promise((r) => {
+  const push = c.push;
+  c.push = (ev) => {
+    push(ev);
+    r(ev);
+  };
+});
+const settled = () => new Promise((r) => setImmediate(r));
 
 test('S2: one suggestion: the line names it and the catalog\'s reason, with a Review link to the Suggested page', () => {
   const dir = project({ Dockerfile: 'FROM scratch\n' });
@@ -121,17 +131,17 @@ test('S2: an unreadable project says nothing and breaks nothing', { skip: proces
 test('S2: the line is said after the event, never in it, and once per chat', async () => {
   const dir = project({ Dockerfile: 'FROM scratch\n' });
   const c = chat(dir);
+  const line = heard(c);
   sayFittingSkills(c);
   assert.equal(c.said.length, 0, 'nothing in the event itself');
-  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await line).topic, TOPIC);
   assert.equal(c.said.length, 1);
-  assert.equal(c.said[0].topic, TOPIC);
   sayFittingSkills(c);
-  await new Promise((r) => setTimeout(r, 50));
+  await settled();
   assert.equal(c.said.length, 1, 'a later turn of the same chat looks no more');
   const thrower = { ...chat(dir), push() { throw new Error('a page went away'); } };
   sayFittingSkills(thrower);
-  await new Promise((r) => setTimeout(r, 50));
+  await settled();
 });
 
 test('S2: hear() calls it when a turn has ended (W2-7: at the foot of the first answer, not before it)', () => {
@@ -173,9 +183,11 @@ test('S3: Tia\'s chat, a part and a folder outside the allowed folders get no li
   writeTree(out, { '.claude/skills/x/SKILL.md': skillMd('x'), '.claude/skills/.hoprig-skills.json': JSON.stringify({ version: 1, skills: { x: {} } }), 'code/a.txt': 'a\n' });
   assert.equal(belowLine(chat(path.join(out, 'code'))), null);
   const c = chat(code);
+  const line = heard(c);
   sayFittingSkills(c);
   sayFittingSkills(c);
-  await new Promise((r) => setTimeout(r, 50));
+  await line;
+  await settled();
   assert.deepEqual(c.said.map((e) => e.topic), [BELOW_TOPIC]);
   assert.deepEqual(skillLine({ ...chat(path.join(box.home, 'gone', 'code')) }), [], 'a folder that is gone');
 });

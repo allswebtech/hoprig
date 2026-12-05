@@ -3,7 +3,7 @@
 // Routes: #/  #/new  #/s/<session>  #/more  #/chat (Code)  #/<page>  #/<page>/<sub>  #/<page>?<query> (the code editor's deep links)
 //         #/m/<computer>/...   the same pages for another computer (Home is always every computer at once)
 // Addresses from before the pages were split keep working: ALIASES sends them to where the thing lives now.
-import { applyPageTheme, h, link, machine } from './lib.js';
+import { applyPageTheme, decodePart, h, link, machine } from './lib.js';
 import { allPages, morePages } from './registry.js';
 import { connectionBanner, endFrame, frame, listRow } from './shell.js';
 import { openSession } from './session.js';
@@ -189,7 +189,7 @@ function route(e) {
   let stop;
   if (s) {
     document.body.classList.remove('has-nav');
-    stop = openSession(app, decodeURIComponent(s[1]));
+    stop = openSession(app, decodePart(s[1]));
   } else if (path === '/new' || path === '/new/here') {
     stop = viewHome(); // New session is a popup: over Home when it is opened by its address
     newFromAddress({ query });

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { MAX_SERIES, detectPhp, newestFirst, plainVersion } from './detect.mjs';
 import { findJava } from './java.mjs';
 import { kitById, pmInstall } from './kits.mjs';
-import { phpNote, versionNumbers } from './phpver.mjs';
+import { phpNote } from './phpver.mjs';
 import { javaWanted, phpWishes, projectsLeftOut, suggestKits } from './suggest.mjs';
 
 const MAX_READ = 256 * 1024;

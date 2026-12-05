@@ -470,8 +470,8 @@ test('at a usage limit a task waits until an hour after the first limit, or Tia 
   assert.deepEqual(missionSteps('mission-limit', { to: 'gw2', waitMs: 30 * 60_000 }).map((s) => s.id), ['next-provider', 'wait']);
   assert.deepEqual(missionSteps('mission-sent-back', {}), []);
   assert.match(m, /With \*\*Tia decides\*\* and its switch \*\*Also a mission's choices\*\* on \(Operator page; both off until you turn them on\)/);
-  assert.match(m, /a provider billed by use only at "Hands off"/);
-  assert.match(read('web/tiaactivity.js'), /handsoff: 'Hands off'/);
+  assert.match(m, /a provider billed by use only at "On her own"/);
+  assert.match(read('web/tiaactivity.js'), /handsoff: 'On her own'/);
   assert.match(m, /A task sent back twice stays yours/);
 });
 

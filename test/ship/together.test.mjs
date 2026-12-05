@@ -88,6 +88,76 @@ test('a conflict is handed to one session only', async () => {
   assert.equal(readTogether(r.id).conflict.session, 'chat-1');
 });
 
+test('a conflict in a file under a folder with letters outside ASCII: its name as it is, and markers left there are refused', async () => {
+  t.branch(shop, 'work/menu-a', { 'café/menu.txt': 'tea\n' }, 'Menu with tea');
+  t.branch(shop, 'work/menu-b', { 'café/menu.txt': 'coffee\n' }, 'Menu with coffee');
+  const r = await putTogether(shop, { name: 'friday', branches: ['work/menu-a', 'work/menu-b'] });
+  assert.equal(r.conflict.branch, 'work/menu-b');
+  assert.deepEqual(r.conflict.files, ['café/menu.txt'], 'the name as the file is called, not as git quotes it');
+  assert.deepEqual(r.conflict.meets, [{ branch: 'work/menu-a', files: ['café/menu.txt'] }]);
+  // Committed with the markers still in the file: Go on must find them.
+  execFileSync('git', ['-C', r.dir, 'add', '-A']);
+  execFileSync('git', ['-C', r.dir, 'commit', '-q', '--no-edit']);
+  await assert.rejects(goOn(r.id), (e) => e.status === 409 && /markers are still in café\/menu\.txt/.test(e.message));
+  assert.equal(readTogether(r.id).finished, false);
+});
+
+// Windows allows no quote in a file name.
+test('a conflict in a file whose name has a quote: its name as it is, and markers left there are refused', { skip: process.platform === 'win32' }, async () => {
+  t.branch(shop, 'work/say-a', { 'say "hi".txt': 'hi\n' }, 'Say hi');
+  t.branch(shop, 'work/say-b', { 'say "hi".txt': 'hello\n' }, 'Say hello');
+  const r = await putTogether(shop, { name: 'sunday', branches: ['work/say-a', 'work/say-b'] });
+  assert.equal(r.conflict.branch, 'work/say-b');
+  assert.deepEqual(r.conflict.files, ['say "hi".txt'], 'the name as the file is called, not as git quotes it');
+  execFileSync('git', ['-C', r.dir, 'add', '-A']);
+  execFileSync('git', ['-C', r.dir, 'commit', '-q', '--no-edit']);
+  await assert.rejects(goOn(r.id), (e) => e.status === 409 && e.message === 'conflict markers are still in say "hi".txt');
+  assert.equal(readTogether(r.id).finished, false);
+});
+
+// Windows allows no control character in a file name.
+test('a file name in conflict with control characters is shown escaped, never raw, and markers left there are refused', { skip: process.platform === 'win32' }, async () => {
+  const odd = 'bell\u0007\u001b[2J\u009b.txt';
+  t.branch(shop, 'work/bell-a', { [odd]: 'a\n' }, 'Bell as a');
+  t.branch(shop, 'work/bell-b', { [odd]: 'b\n' }, 'Bell as b');
+  const r = await putTogether(shop, { name: 'week', branches: ['work/bell-a', 'work/bell-b'] });
+  // What the page, the command line and a session's brief show: no character that moves a terminal's cursor.
+  assert.deepEqual(r.conflict.files, ['"bell\\x07\\x1b[2J\\x9b.txt"']);
+  assert.deepEqual(r.conflict.meets, [{ branch: 'work/bell-a', files: ['"bell\\x07\\x1b[2J\\x9b.txt"'] }]);
+  execFileSync('git', ['-C', r.dir, 'add', '-A']);
+  execFileSync('git', ['-C', r.dir, 'commit', '-q', '--no-edit']);
+  await assert.rejects(goOn(r.id), (e) => e.status === 409 && e.message === 'conflict markers are still in "bell\\x07\\x1b[2J\\x9b.txt"');
+  assert.equal(readTogether(r.id).finished, false);
+});
+
+// Windows allows no ":" or "*" in a file name.
+test('a file name in conflict is a name, not a pathspec: one that reads as "exclude everything" hides no markers', { skip: process.platform === 'win32' }, async () => {
+  t.branch(shop, 'work/odd-a', { ':(exclude)*': 'a\n', 'odd.txt': 'a\n' }, 'Odd as a');
+  t.branch(shop, 'work/odd-b', { ':(exclude)*': 'b\n', 'odd.txt': 'b\n' }, 'Odd as b');
+  const r = await putTogether(shop, { name: 'monday', branches: ['work/odd-a', 'work/odd-b'] });
+  assert.deepEqual([...r.conflict.files].sort(), [':(exclude)*', 'odd.txt']);
+  execFileSync('git', ['-C', r.dir, 'add', '-A']);
+  execFileSync('git', ['-C', r.dir, 'commit', '-q', '--no-edit']);
+  await assert.rejects(goOn(r.id), (e) => e.status === 409 && /markers are still in .*odd\.txt/.test(e.message));
+  assert.equal(readTogether(r.id).finished, false);
+});
+
+test('a conflict in more files than the page lists: markers left in a file past the list are refused too', async () => {
+  const names = Array.from({ length: 51 }, (_, i) => `many/f${String(i).padStart(2, '0')}.txt`);
+  t.branch(shop, 'work/many-a', Object.fromEntries(names.map((n) => [n, 'a\n'])), 'Many as a');
+  t.branch(shop, 'work/many-b', Object.fromEntries(names.map((n) => [n, 'b\n'])), 'Many as b');
+  const r = await putTogether(shop, { name: 'saturday', branches: ['work/many-a', 'work/many-b'] });
+  assert.equal(r.conflict.branch, 'work/many-b');
+  assert.equal(r.conflict.files.length, 50);
+  assert.equal(r.conflict.more, 1);
+  // Every listed file resolved, the one past the list committed with its markers.
+  for (const n of names.slice(0, 50)) fs.writeFileSync(path.join(r.dir, n), 'a and b\n');
+  execFileSync('git', ['-C', r.dir, 'add', '-A']);
+  execFileSync('git', ['-C', r.dir, 'commit', '-q', '--no-edit']);
+  await assert.rejects(goOn(r.id), (e) => e.status === 409 && /markers are still in many\/f50\.txt/.test(e.message));
+  assert.equal(readTogether(r.id).finished, false);
+});
+
 test('Go on pressed twice at once merges once', async () => {
   t.branch(shop, 'work/one-more', { 'more.txt': 'more\n' }, 'One more');
   t.branch(shop, 'work/price-d', { 'app.js': 'const price = 5;\n' }, 'Price five');

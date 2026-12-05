@@ -46,8 +46,9 @@ test('a word of the update section is said in plain words where it first stands'
 });
 
 test('Tia\'s level "Hands off" is told apart from Hands-off, as the page names them', () => {
-  // Her three levels (web/tia.js) and the Hands-off settings page (web/handsoffsettings.js).
-  assert.match(read('web/tia.js'), /ask: \['Ask me'[^\]]*\], work: \['Do the work'[^\]]*\], handsoff: \['Hands off'/);
+  // Her three levels (web/tia.js) and the Hands-off settings page (web/handsoffsettings.js). The released block calls
+  // her third level Hands off; since 0.4.16 the page calls it On her own (its key is still handsoff).
+  assert.match(read('web/tia.js'), /ask: \['Ask me'[^\]]*\], work: \['Do the work'[^\]]*\], handsoff: \['On her own'/);
   assert.match(read('web/handsoffsettings.js'), /title: 'Hands-off'/);
   const line = update.split('\n').find((l) => l.includes('With her level at "Hands off"'));
   assert.ok(line, 'the first "Hands off" names it as her level');

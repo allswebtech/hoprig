@@ -14,6 +14,28 @@ import { routerSessions } from '../routerstate.mjs';
 export const RESTART_GAP_MS = 2000; // between two chats carried on after one restart: never all in the same second
 const AGAIN_MS = 60_000; // a second restart within this time of a carry sends nothing again
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+const CUT_TEXT_MAX = 20_000; // of each text block a stop keeps: its last part
+const CUT_TEXTS_MAX = 10;
+
+/**
+ * The cut of chat `c` (feature.mjs close) as its record keeps it: with the text the turn was writing when the
+ * dashboard stopped (its open text blocks), which the coding tool's file has not got yet. Taken once, at the first
+ * write after the cut: the chat's end that follows empties the blocks. A turn that ends normally has no cut, so
+ * nothing is kept.
+ */
+export function cutWithText(c) {
+  if (!c.cut.texts) {
+    const texts = [...c.live.values()].filter((b) => b.kind === 'text' && !b.agent && b.text.trim()).slice(-CUT_TEXTS_MAX).map((b) => b.text.slice(-CUT_TEXT_MAX));
+    c.cut = { ...c.cut, texts };
+  }
+  const { texts, ...rest } = c.cut;
+  return texts.length ? c.cut : rest;
+}
+
+/** The text a stop kept with its cut (cutWithText), as the record gives it back: put back by markRestartCut. */
+export const keptTexts = (cut) => (cut && Number.isFinite(cut.at) && Array.isArray(cut.texts)
+  ? cut.texts.filter((x) => typeof x === 'string' && x.trim()).slice(-CUT_TEXTS_MAX).map((text) => ({ text: text.slice(-CUT_TEXT_MAX), at: cut.at }))
+  : []);
 
 /**
  * The events of a conversation read back after a restart that cut its last turn: what Claude Code wrote down for that
@@ -36,11 +58,16 @@ export function restartCut(events) {
   return changed ? out : null;
 }
 
-/** Chat `c`, its conversation read back after a restart that cut its turn: the cut said as the restart's (restartCut). */
+/**
+ * Chat `c`, its conversation read back after a restart that cut its turn: the cut said as the restart's (restartCut),
+ * and the text the turn wrote up to the cut (c.cutTexts, kept by the stop) after it, before the restart's line.
+ */
 export function markRestartCut(c) {
+  const kept = (c.cutTexts || []).map((t, n) => ({ kind: 'text', blockId: `cut:${t.at}:${n}`, text: t.text, agent: null, at: t.at }));
+  c.cutTexts = null;
   const events = restartCut(c.events || []);
-  if (!events) return;
-  c.reset(events, c.base);
+  if (!events && !kept.length) return;
+  c.reset([...(events || c.events), ...kept], c.base);
   c.emit?.('change');
 }
 

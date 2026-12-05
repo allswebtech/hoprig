@@ -40,16 +40,21 @@ export function leadPlan(profile, { tool = 'claude', now, helpers = null } = {})
     if (h.next) return { ...ownPlan(p, now), helpersNext: `The lead stays on ${labelOf(p)}. Helpers run on ${h.label}: its models are asked for at the chat's next start.` };
     return { ...ownPlan(p, now), helpersWhy: `Helpers stay on this chat's provider: ${h.why}` };
   }
-  return ownPlan(p, now);
+  // On the chat's own provider with models chosen (helpers.mjs cleanHelpers): each in its kind's place, no route.
+  return ownPlan(p, now, helpers && helpers.provider === p.name ? helpers.models : null);
 }
 
-function ownPlan(p, now) {
+function ownPlan(p, now, models = null) {
   // Only a real list names a tier: the fallback's family names are not this provider's own models (a gateway may serve
   // none of them). Without a list, the model variables the profile itself sets still count (tiers.mjs).
   const view = knownModelsFor(p, now ? { now } : {});
-  const tiers = pickTiers(REAL.has(view.source) ? view : { models: [] }, p);
-  if (tiers.missing) return { can: false, why: REAL.has(view.source) ? costLine(tiers) : view.why ? `${view.why.replace(/\.?$/, '.')} ${NO_SPLIT}` : NOT_KNOWN, tiers };
-  return { can: true, tiers, line: costLine(sentAs(tiers, p)), agents: agentsFor(tiers), words: leadWords(tiers) };
+  const picked = pickTiers(REAL.has(view.source) ? view : { models: [] }, p);
+  if (picked.missing) return { can: false, why: REAL.has(view.source) ? costLine(picked) : view.why ? `${view.why.replace(/\.?$/, '.')} ${NO_SPLIT}` : NOT_KNOWN, tiers: picked };
+  const named = Object.fromEntries(KINDS.kinds.filter((k) => models && typeof models[k.id] === 'string').map((k) => [k.tier, models[k.id]]));
+  const tiers = !Object.keys(named).length ? picked : {
+    ...picked, ...named, fell: picked.fell.filter((f) => !named[f.tier]), efforts: Object.fromEntries(Object.entries(picked.efforts || {}).filter(([t]) => !named[t] || named[t] === picked[t])),
+  };
+  return { can: true, tiers, line: costLine(sentAs(tiers, p), { chosen: Object.keys(named).length > 0 }), agents: agentsFor(tiers), words: leadWords(tiers) };
 }
 
 // "Use these names for every session" (providers/sessionmap.mjs): Claude Code renames a helper's model as it sends it,

@@ -14,7 +14,7 @@
 // code/ (docs/PC-SETUP.md).
 import { chatTools, startChat } from './chat/start.js';
 import { icon } from './icons.js';
-import { add, ago, api, btn, fill, h, link, machine, needsYouFirst, openSheet, promptSheet, tildePath, toast, toolBadge } from './lib.js';
+import { add, ago, api, btn, decodePart, fill, h, link, machine, needsYouFirst, openSheet, promptSheet, tildePath, toast, toolBadge } from './lib.js';
 import { groupOf } from './home.js';
 import { instepBlock, instepList } from './instep.js';
 import { sessionRow } from './sessionitem.js';
@@ -945,7 +945,7 @@ function viewProject(frame, id) {
 function viewProjects({ frame, sub, query }) {
   store.viewing = null;
   const one = /^project\/(.+)$/.exec(sub);
-  return one ? viewProject(frame, decodeURIComponent(one[1])) : viewList(frame, query);
+  return one ? viewProject(frame, decodePart(one[1])) : viewList(frame, query);
 }
 
 // ======================= New project / Get an existing project =======================

@@ -175,3 +175,10 @@ test("GWFIT-1: a 401 from a gateway Hoprig runs, in words that do not say whose 
   const [own] = detectProviderStop({ sessions: [session({ name: 'shop', provider: 'plan-a', state: 'attention', stop })] }, { now: NOW });
   assert.equal(own.why, 'Sign in again on the Providers page, then continue the session.');
 });
+
+test('a chat in the busy wait Hoprig carries on by itself has no stop item; after the wait it has one again', () => {
+  const stop = stopOf({ at: NOW - 60_000, error: 'server_error', text: 'API Error: 429 The gateway is busy; try again in 30 seconds' });
+  const chat = (over) => session({ name: 'chat:7f3a9c21-0000-4000-8000-000000000002', chatId: '7f3a9c21-0000-4000-8000-000000000002', provider: 'relay-a', state: 'waiting', stop, ...over });
+  assert.deepEqual(detectProviderStop({ sessions: [chat({ carrying: true })] }, { now: NOW }), []);
+  assert.equal(detectProviderStop({ sessions: [chat({ carrying: false })] }, { now: NOW }).length, 1);
+});

@@ -99,6 +99,14 @@ test('a line that is an HTML comment is a note for the editor: no page shows it 
   for (const p of pages) assert.doesNotMatch(p.body, /&lt;!--/, p.url);
 });
 
+test('only a line that is one HTML comment is a note: words between two comments on a line are not hidden', async () => {
+  const { renderMarkdown } = await import('../../site/lib/markdown.mjs');
+  assert.match(renderMarkdown('<!-- a --> words <!-- b -->').html, /words/);
+  assert.equal(renderMarkdown('<!-- a note -->').html, '');
+  assert.equal(renderMarkdown('  <!-- a note -- with dashes -->  ').html, '');
+  assert.equal(renderMarkdown('<!-- a --> <!-- b -->').html, '', 'a line of notes only is still a note');
+});
+
 test('raw HTML in a doc keeps only the README\'s tags: a script or an onerror builds to text, not markup', async () => {
   // A copy of the repository whose docs hold one more file, with what a careless or hostile change could bring.
   const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'site-evil-'));

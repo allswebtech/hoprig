@@ -482,8 +482,5 @@ export async function sealParts(c, run = capture) {
 
 /** The seal as one hash (what the sheet's fingerprint holds). */
 export const sealHash = (s) => crypto.createHash('sha256').update(JSON.stringify([s.heads, s.head, s.sym, s.staged, s.files])).digest('hex');
-export const sealOf = async (c, run = capture) => sealHash(await sealParts(c, run));
 
-/** Everything a check found that exists only here, without the files git ignores. */
-export const somethingOnlyHere = (c) => c.refusals.length || c.pushes.length || c.def || c.work.length || c.memoryChanged;
 export const inside = within;

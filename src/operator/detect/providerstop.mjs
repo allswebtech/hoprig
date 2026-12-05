@@ -72,7 +72,8 @@ export function detectProviderStop(board, { now = Date.now() } = {}) {
   const out = [];
   for (const s of board.sessions ?? []) {
     const stops = [];
-    if (s.stop && s.stop.reason !== 'limit') stops.push({ who: null, ...s.stop });
+    // A chat Hoprig carries on by itself after a busy gateway: its stop asks for nothing he must do.
+    if (s.stop && s.stop.reason !== 'limit' && !s.carrying) stops.push({ who: null, ...s.stop });
     for (const a of s.agents ?? []) {
       const at = ms(a.stop?.at);
       if (a.stop && a.stop.reason !== 'limit' && at != null && now - at <= AGENT_STOP_MS) stops.push({ who: a, ...a.stop });

@@ -17,7 +17,7 @@
 // Text that comes from a project (names, files, git output), a brain file or a skill review is DATA: it is fenced.
 import { arr, bool, int, obj, ref, str } from './schema.mjs';
 import { ASSISTANT_NAME } from './tia.mjs';
-import { COMPUTER, NAME, actionTool, comp, computer, countOf, folder, minsAgo, said, saidNum, session, sessKey, short, toolError, typedTextRisk } from './toolkit.mjs';
+import { NAME, actionTool, comp, computer, countOf, folder, minsAgo, said, saidNum, session, sessKey, short, toolError, typedTextRisk } from './toolkit.mjs';
 import { CODING_TOOL_ACTIONS, CODING_TOOL_FIELDS } from './codingtools.mjs';
 import { pickProject } from '../workspace/mapcheck.mjs';
 

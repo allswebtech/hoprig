@@ -56,4 +56,3 @@ export const watch_work = tool({
     };
   },
 });
-export { watch_work as watch };

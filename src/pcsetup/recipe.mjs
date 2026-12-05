@@ -128,9 +128,19 @@ export async function loadRecipe(src, { fetchImpl = globalThis.fetch } = {}) {
     if (!/^https:\/\//i.test(s)) return { ok: false, errors: ['a recipe address must start with https://'] };
     try {
       const r = await fetchImpl(s, { redirect: 'follow', signal: AbortSignal.timeout(15_000) });
+      // fetch follows a redirect to plain http too: the address it ended on must still be https.
+      if (r.url && !/^https:\/\//i.test(r.url)) return { ok: false, errors: [`${s} sent the recipe on to ${String(r.url).slice(0, 200)}, which is not https`] };
       if (!r.ok) return { ok: false, errors: [`${s} answered ${r.status}`] };
       if (Number(r.headers.get('content-length') || 0) > MAX_BYTES) return { ok: false, errors: ['the recipe is larger than 64 KB'] };
-      return parseRecipeText(await r.text());
+      // Read up to the limit only: a server may send no Content-Length, or a false one.
+      const parts = [];
+      let bytes = 0;
+      for await (const chunk of r.body) {
+        bytes += chunk.length;
+        if (bytes > MAX_BYTES) return { ok: false, errors: ['the recipe is larger than 64 KB'] };
+        parts.push(chunk);
+      }
+      return parseRecipeText(Buffer.concat(parts).toString('utf8'));
     } catch (e) {
       return { ok: false, errors: [`could not download the recipe: ${e.message}`] };
     }

@@ -152,9 +152,6 @@ export function readAccepted(dir = acceptedDir()) {
   return { prompt, tools, entries };
 }
 
-/** The one accepted entry of a target, or null. */
-export const acceptedOf = (kind, name, dir = acceptedDir()) => readAccepted(dir).entries.find((e) => e.kind === kind && e.name === name) || null;
-
 const writeAtomic = (file, text) => {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text, { mode: 0o600 });

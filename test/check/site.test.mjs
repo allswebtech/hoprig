@@ -204,3 +204,11 @@ test('alert 177: a script whose end tag carries words after its name is still a 
   // "</scripts>" and "</script-x>" are no end tags of a script: what follows them is still script text.
   for (const other of ['</scripts>', '</script-x>']) assert.equal(site.readPage(`<script>a${other}<h1>x</h1></script><h1>b</h1>`).h1, 1, other);
 });
+
+// Code scan alert 187: comments are taken out in the same pass as scripts, as a browser reads them: a "<!--" inside a
+// script is script text (it hides nothing after the script), and a comment never closed runs to the end of the page.
+test("alert 187: a comment marker inside a script hides nothing, an open comment hides the rest", () => {
+  assert.equal(site.readPage(`<script>s="<!--"</script><h1>a</h1><script>t="-->"</script>`).h1, 1);
+  assert.equal(site.readPage("<h1>a</h1><!-- <h1>b</h1>").h1, 1);
+  assert.equal(site.readPage("<!-- <script> --><h1>a</h1>").h1, 1);
+});

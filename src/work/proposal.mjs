@@ -42,10 +42,33 @@ const as = (fn, code) => {
   }
 };
 
-/** The last fenced block of JSON in an answer: its text, or null. */
+/**
+ * The last fenced block of JSON in an answer: its text, or null. A block opens on a line of ``` or ~~~ (3 or more)
+ * with "json" and ends at the first line after it that holds the same fence alone. The lines that can close a block are
+ * listed once, so an answer of fences that never close is read in one pass (one search per fence held the server's
+ * thread for seconds).
+ */
 export function jsonBlock(answer) {
+  const text = String(answer);
+  const closes = new Map(); // fence → its closing lines in order: [the "\n" before the line, the end of its fence]
+  for (const m of text.matchAll(/\n[ \t]*(`{3,}|~{3,})[ \t]*$/gm)) (closes.get(m[1]) || closes.set(m[1], []).get(m[1])).push([m.index, m.index + m[0].length]);
+  const passed = new Map(); // fence → how many of its closing lines lie before the block looked at
   let last = null;
-  for (const m of String(answer).matchAll(/^[ \t]*(`{3,}|~{3,})[ \t]*json\b[^\n]*\n([\s\S]*?)\n[ \t]*\1[ \t]*$/gim)) last = m[2];
+  let from = 0; // a block opens after the end of the one before it
+  let nl = -1; // the first "\n" after the fence looked at last
+  for (const m of text.matchAll(/^[ \t]*(`{3,}|~{3,})[ \t]*json\b/gim)) {
+    if (m.index < from) continue;
+    const end = m.index + m[0].length;
+    if (nl < end) nl = text.indexOf('\n', end);
+    if (nl < 0) break; // no line after it: no block opens from here on
+    const list = closes.get(m[1]) || [];
+    let k = passed.get(m[1]) || 0;
+    while (k < list.length && list[k][0] <= nl) k++;
+    passed.set(m[1], k);
+    if (k === list.length) continue; // never closed
+    last = text.slice(nl + 1, list[k][0]);
+    from = list[k][1];
+  }
   return last;
 }
 

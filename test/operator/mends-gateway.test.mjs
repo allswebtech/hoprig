@@ -37,6 +37,19 @@ test('a restart of a gateway that is not there, or that does not stop, says so a
   assert.equal(a.calls.includes('start'), false);
 });
 
+test('a hung gateway that ends only at the last signal, a moment after the stop looked, is started again at once', async () => {
+  // Its first stop says it still answers (the port was looked at right after the last signal); asked again, it is gone.
+  const stops = [{ ok: false, error: 'Gateway one still answers on port 8197: the program listening there could not be stopped.' }, { ok: true, already: true }];
+  const a = addon({ stop: async () => (a.calls.push('stop'), stops.shift()) });
+  const r = await M.restartGateway({ id: 'gw1' }, { find: () => a });
+  assert.equal(r.ok, true, r.said);
+  assert.deepEqual(a.calls, ['stop', 'stop', 'start']);
+  // A stop refused for a reason of its own (its service runs it) is not asked again.
+  const svc = addon({ stop: async () => (svc.calls.push('stop'), { ok: false, error: 'its service runs it', code: 'gateway-service' }) });
+  assert.equal((await M.restartGateway({ id: 'gw1' }, { find: () => svc })).ok, false);
+  assert.deepEqual(svc.calls, ['stop']);
+});
+
 test('a stop stops it once and is noted as the owner own stop', async () => {
   const a = addon();
   const r = await M.stopGateway({ id: 'gw1' }, { find: () => a });

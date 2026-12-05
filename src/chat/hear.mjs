@@ -8,6 +8,7 @@ import { rememberTurn } from './turns.mjs';
 import { ownEndpoint, retryCause } from '../codetools/ownsettings.mjs';
 import { usageLimitText } from './providerlimit.mjs';
 import { sayFittingSkills } from '../skillhub/chatline.mjs';
+import { busyText } from '../providers/table.mjs';
 
 // Errors that mean "this provider cannot serve now" (the coding tool's error categories).
 export const LIMIT_ERRORS = new Set(['rate_limit', 'billing_error']);
@@ -56,8 +57,9 @@ export function hear(chat, ev) {
       chat.activity = ev.state || null;
       if (ev.retry) {
         const e = ev.retry.error;
-        // Claude Code's refusals only: another coding tool's "rate limit" while it tries again is a passing one.
-        if (LIMIT_ERRORS.has(e) && chat.engine.id === 'claude') chat.limit = { at: Date.now(), error: e, text: `The provider refused (${e})` };
+        // Claude Code's refusals only: another coding tool's "rate limit" while it tries again is a passing one. A retry
+        // names only the kind, and a busy gateway's refusal is a `rate_limit` too: the turn's end says which it was.
+        if (e === 'billing_error' && chat.engine.id === 'claude') chat.limit = { at: Date.now(), error: e, text: `The provider refused (${e})` };
         const plain = `The provider did not answer (${e.replace(/_/g, ' ')}); trying again…`;
         // Claude Code's own settings may send it to an address no profile chose (codetools/ownsettings.mjs): when
         // nothing answers there, that is the cause, and the notice says it instead of "unknown".
@@ -203,7 +205,8 @@ function turnEnd(chat, ev) {
   // engine says so (ev.limited): a gateway's passing "rate limit" through it is an error, and never marks the provider
   // as at its limit for hours (providerlimit.mjs).
   const signin = !ev.ok && !stopped && chat.engine.id === 'claude' && !!ev.error && AUTH_TEXT.test(ev.error) && !usageLimitText(ev.error);
-  const limited = !ev.ok && !stopped && (ev.limited === true || signin || (chat.engine.id === 'claude' && !!ev.error && (LIMIT_TEXT.test(ev.error) || usageLimitText(ev.error))));
+  // A busy gateway ("not your usage limit", "The gateway is busy") is an error that ends by itself, never a limit.
+  const limited = !ev.ok && !stopped && (ev.limited === true || signin || (chat.engine.id === 'claude' && !!ev.error && !busyText(ev.error) && (LIMIT_TEXT.test(ev.error) || usageLimitText(ev.error))));
   chat.stopping = false;
   chat.lastError = ev.ok || stopped || limited ? null : ev.error;
   chat.lastEnd = ev.ok ? 'ok' : stopped ? 'stopped' : limited ? 'limit' : 'error';

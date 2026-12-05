@@ -81,6 +81,7 @@ import { billingFor, getPreset, pickModels, publicPresets } from '../providers/p
 import { noteGatewayNeeds } from '../defaultprovider.mjs';
 import { deleteProfile, knownShapes, listProfiles, metaOf, ownFolder, readOwnProfile, readProfile, servesTools, validName, writeProfile } from '../profiles.mjs';
 import { isKept, relayable, sharing } from '../hubprov/list.mjs';
+import { forgetProvider } from '../assistant/tia.mjs';
 import { loadMachines } from '../machines/store.mjs';
 import { stateDir } from '../paths.mjs';
 import { replaceFile } from '../replacefile.mjs';
@@ -88,7 +89,7 @@ import { replaceFile } from '../replacefile.mjs';
 export const ANTHROPIC_URL = 'https://api.anthropic.com';
 export const OPENAI_URL = 'https://api.openai.com';
 // Older importers (claudelogin.mjs, tests) find these here too.
-export { explain, listModels, passing, probeShapes, scrub, shapesAfterTest, testModel } from './endpoint.mjs';
+export { explain, listModels, scrub, testModel } from './endpoint.mjs';
 
 const KEYED = ['api', 'openai']; // the kinds with an endpoint and a key
 const PROBE_TTL_MS = 15 * 60_000;
@@ -872,7 +873,7 @@ export function accountsFeature(ctx, opts = {}) {
       const gaveUp = opts.removing ? (await opts.removing(prof)) === true : false;
       const own = readOwnProfile(prof.name);
       let place = -1;
-      deleteProfile(prof.name);
+      const gone = deleteProfile(prof.name);
       try {
         const a = auto.getAutoSwitch();
         place = (a.order || []).indexOf(prof.name);
@@ -880,6 +881,11 @@ export function accountsFeature(ctx, opts = {}) {
         auto.clearLimited(prof.name);
       } catch {
         /* nothing recorded */
+      }
+      try {
+        if (gone) forgetProvider(prof.name); // Tia's lists name it no more (a hub row is no file: nothing was removed)
+      } catch {
+        /* her settings cannot be written now: the next start forgets it */
       }
       if (!own || gaveUp) return { ok: true };
       for (const [k, v] of removed) if (now() - v.at > UNDO_MS) removed.delete(k);

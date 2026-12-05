@@ -37,7 +37,7 @@ import { baseEnv } from './trouteaipublic.mjs';
 import { atLeast, dataProblem, entryProblem, ownCopyOf, packageJsonOf, packageVersion, spawnReason } from './owncopy.mjs';
 import { windowsSpawnPlan } from '../winspawn.mjs';
 import { forGateway, forInstalls } from '../secretenv.mjs';
-import { makeService, removalPlan, removeService, servicePid, servicePlan, serviceNow, serviceState } from './gatewayservice.mjs';
+import { makeService, removalPlan, removeService, servicePid, servicePlan, serviceNow } from './gatewayservice.mjs';
 import { FirstLines } from './firstlines.mjs';
 
 // The filter a gateway's output goes through when its definition names its first password's line (firstlines.mjs).

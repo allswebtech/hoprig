@@ -37,7 +37,7 @@ import { Engine, REFUSED } from './engine.mjs';
 import { createOps, runShell as realRunShell } from './ops.mjs';
 import { tiaPrompt } from './accepted.mjs';
 import { loadMachines } from '../machines/store.mjs';
-import { ASSISTANT_NAME, DEFAULTS as TIA_DEFAULTS, HELP, LEVELS, cleanTiaPatch, resolveTia, savedTiaChoice, servesTool, tiaChoices, tiaRaw, ticksHoldRunsOn } from './tia.mjs';
+import { ASSISTANT_NAME, DEFAULTS as TIA_DEFAULTS, HELP, LEVELS, cleanTiaPatch, forgetRemovedProviders, resolveTia, savedTiaChoice, servesTool, tiaChoices, tiaRaw, ticksHoldRunsOn } from './tia.mjs';
 import { KEY_NOTE, maskInput } from './secrets.mjs';
 import { keepSample } from '../work/tellwire.mjs';
 import { readUsage, recordUsage, summarizeUsage, turnUsage, usageFile } from './usage.mjs';
@@ -804,6 +804,12 @@ export function assistantFeature(ctx, o = {}) {
         endLeftCards(audit, startedAt);
       } catch {
         /* the record cannot be read: its lines stay as they are */
+      }
+      // A provider removed while her lists still named it (an older version, `hoprig rm`): forgotten now.
+      try {
+        forgetRemovedProviders({ load: ctx.config, save: ctx.saveConfig });
+      } catch {
+        /* the providers cannot be listed now: the next start tries again */
       }
       if (!address) address = ownAddress();
       unsubscribe = ctx.onTick((cards) => onTick(cards));

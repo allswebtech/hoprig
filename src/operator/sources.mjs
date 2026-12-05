@@ -12,7 +12,7 @@ import { recentMoves } from '../movelog.mjs';
 import { readOperator, ruleOn } from './rules.mjs';
 import { findAddon } from '../addons/index.mjs';
 import { gatewayAddons, providersOf } from '../addons/gateways.mjs';
-import { noteStarted, stoppedAt } from '../addons/stopmark.mjs';
+import { stoppedAt } from '../addons/stopmark.mjs';
 import { gaveUp } from '../addons/gatewaypress.mjs';
 import { knock } from '../knock.mjs';
 import { gitRead } from '../gitread.mjs';
@@ -320,15 +320,22 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
         // a limit line (a file or a log on the screen can show one too): a rule of Tia's acts only on the first.
         // `resetsAt`: only a time the tool's line or a full window names (namedReset), never a guess.
         limit: lim ? { at: iso(c.limitAt || lim.at || null), text: String(lim.text || '').slice(0, 80), resetsAt: namedReset(lim.text, usage[c.profile.name], now(), iso(c.limitAt || lim.at || null)), source: c.runLimit ? 'hook' : 'screen' } : null,
-        // A chat's question or OK is its own card's (chat/feature.mjs): the hook keeps none in a chat's record.
-        asks: chat ? (c.ask ? ['main'] : []) : Array.isArray(run.asks) ? run.asks.map(String).slice(0, 5) : [],
-        askType: chat ? (c.ask && c.ask.type) || null : run.askType || null,
-        askAt: iso(chat ? (c.ask ? c.statusAt : null) : run.askAt || c.askAt || null),
+        // A chat's question or OK is its own card's (chat/feature.mjs): the hook keeps none in a chat's record. A
+        // terminal session held at its tool's own question before it started (the deck read it from the screen:
+        // askcard.mjs noticeOnScreen) has no hook record yet: it waits for him all the same, answered in its terminal.
+        ...(!chat && !(Array.isArray(run.asks) && run.asks.length) && c.askCard && c.askCard.kind === 'notice'
+          ? { asks: ['main'], askType: 'notice', askAt: iso(c.statusAt) }
+          : {
+            asks: chat ? (c.ask ? ['main'] : []) : Array.isArray(run.asks) ? run.asks.map(String).slice(0, 5) : [],
+            askType: chat ? (c.ask && c.ask.type) || null : run.askType || null,
+            askAt: iso(chat ? (c.ask ? c.statusAt : null) : run.askAt || c.askAt || null),
+          }),
         background,
         toolNow: null, // the run record does not say which tool call runs: the stuck item says only how long it is quiet
         // How a provider stopped the session's last reply, or one of its agents (the hook's failure and agentStops,
         // named by the closed table). Claude Code's records only.
         stop: claude ? sessionStop(run.failure) : null,
+        carrying: chat && c.carrying === true, // Hoprig carries the chat on by itself after a busy gateway: that stop is no item
         agents: claude ? agentsOf(run.agentStops, now()).map((a) => (a.limit ? { ...a, limit: { ...a.limit, resetsAt: namedReset(a.limit.text, usage[c.profile.name], now(), a.limit.at) } } : a)) : [],
         canSwitch: !!c.canSwitch && (c.tool || 'claude') === 'claude' && c.profile.name !== 'auto',
         nextProvider: next,
@@ -471,8 +478,11 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
           live = ((await ctx.state()).sessions || []).filter((c) => open(c) && c.profile && names.has(c.profile.label || c.profile.name)).length;
         } catch { /* left unknown: the item stays stopped work */ }
       }
+      // A process that hangs (frozen, stuck) still holds its port, so the knock opens, but its health address never
+      // answers (httpLook 0): that gateway does not answer either.
+      const answers = knocked === true && status === 0 ? false : knocked;
       // `ownerStopped`: it is not running because the owner stopped it himself (stopmark.mjs).
-      out.push({ name: a.id, port: p, running: !!s.running, installed: !!s.installed, usedBy, users: users.slice(0, 3).map((u) => String(u).slice(0, 40)), live, answers: knocked, status, ...(foreign ? { foreign: true, heldBy } : {}), ownerStopped: !s.running && stoppedAt(a.id) != null, ...(!s.running && gaveUp(a.id) ? { gaveUp: true } : {}) });
+      out.push({ name: a.id, port: p, running: !!s.running, installed: !!s.installed, usedBy, users: users.slice(0, 3).map((u) => String(u).slice(0, 40)), live, answers, status, ...(foreign ? { foreign: true, heldBy } : {}), ownerStopped: !s.running && stoppedAt(a.id) != null, ...(!s.running && gaveUp(a.id) ? { gaveUp: true } : {}) });
     }
     return out;
   }, now);

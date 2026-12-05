@@ -26,6 +26,14 @@ const EMAIL = /(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/g;
 const CLEAN_MAX = 4000;
 export const cleanLine = (s) => redact(String(s ?? '').slice(0, CLEAN_MAX)).replace(EMAIL, '***');
 const clean = cleanLine;
+
+/**
+ * A refusal that says the gateway is busy, not that any account is at its limit: Claude Code's own words for a 429 of
+ * that kind ("Server is temporarily limiting requests (not your usage limit)"), and the shipped gateway's ("The gateway is busy:
+ * all 9 slots of combo … are in use", its error code `gateway_busy`). It ends by itself: no provider is marked for it,
+ * and nothing moves.
+ */
+export const busyText = (s) => /not your usage limit|\bthe gateway is busy\b|\bgateway_busy\b/i.test(String(s ?? '').slice(0, READ * 4));
 const GATEWAY_ACCOUNT = /connected in this gateway was refused|connection\(s\) (?:authentication expired|banned by upstream)|reconnect in the dashboard|^(?:Failed to authenticate\. )?(?:API Error: 40[13] )?\[40[13]\]: .{0,200}\(40[13]\)\]/i;
 const clip = (s) => (s.length > CUT ? `${s.slice(0, CUT - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : s);
 
@@ -74,6 +82,8 @@ export function classify(record = {}) {
   // The provider's own check refused the request: never reworded, moved or retried. Claude Code marks it with a
   // `refusal` stop reason in the transcript, and its StopFailure says `invalid_request` with the provider's words.
   if (stop === 'refusal') return name('refusal');
+  // A busy gateway's 429 outlasted the tool's own retries: no limit, it goes on by itself (named as a server's failure).
+  if (busyText(text) && error !== 'billing_error') return name('server');
   // A usage limit, or out of credit.
   if (error === 'rate_limit' || error === 'billing_error' || type === 'rate_limit_error' || status === 429) return name('limit');
   // A sign-in that is gone: Hoprig's own, or the account a gateway holds for the provider. A gateway passes the

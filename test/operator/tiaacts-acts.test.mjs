@@ -14,7 +14,7 @@ test.after(() => box.cleanup());
 const { saveConfig, loadConfig } = await import('../../src/config.mjs');
 const { operatorFeature } = await import('../../src/operator/feature.mjs');
 const { cutHolds } = await import('../../src/operator/decide-store.mjs');
-const { spendFile } = await import('../../src/assistant/spend.mjs');
+const { SpendLedger, heldList, spendFile } = await import('../../src/assistant/spend.mjs');
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -257,6 +257,10 @@ test('TIAACTS-13: the hold of a paid decision cut by a restart says so, stays co
   await until(() => lines().some((l) => l.by === 'decide' && l.cutOff));
   assert.equal(lines().find((l) => l.by === 'decide' && l.cutOff).result, 'nothing was done: it is yours for now. The $0.50 held for the call stays counted today, as it may have spent');
   assert.deepEqual([...cutHolds(r2.clock.t)], [hold.id]);
-  const after = fs.readFileSync(spendFile(), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  // Where the hold is shown (Settings → Tia, the words of the daily limit): a decision a restart cut, not one still open.
+  const kinds = new Map();
+  const shown = new SpendLedger({ file: spendFile(), now: () => r2.clock.t }).detail(null, kinds);
+  assert.equal(heldList(kinds, shown.unmeasured), "one decision of Tia's cut by a restart of the dashboard");
+  const after =fs.readFileSync(spendFile(), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(after.filter((e) => e.kind === 'spent' && e.hold === hold.id).length, 0, 'never settled as spent: it may have cost');
 });

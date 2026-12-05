@@ -9,7 +9,7 @@ import { add, api, btn, fill, h, openSheet, toast } from './lib.js';
 import { mdView } from './mdtext.js';
 import { emptyState, errorBox, fold, groupHead, skeletonRows } from './shell.js';
 import { dayName, itemRow, setPlanChooser, whoText } from './workitems.js';
-import { goalField, planWithAiSheet, proposalSections, setNoteView, takeFocusFor, viewProposal } from './workpropose.js';
+import { goalField, proposalSections, setNoteView, takeFocusFor, viewProposal } from './workpropose.js';
 
 const enc = encodeURIComponent;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -54,11 +54,20 @@ export function planPartsCard(parts) {
       (parts.tasks || []).length ? h('ul.wk-plan-models', parts.tasks.map((t) => h('li', h('strong', t.title), ` · ${taskModelsText(t)}`))) : null));
 }
 
+// An id from the address: a broken percent sign in it stays as typed (the server then says it found nothing).
+const idOf = (s) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
 export function paintPlans(content, { sub, data, ctx, reload }) {
   const m = /^plans\/([^/]+)$/.exec(sub);
   const pm = /^proposal\/([^/]+)$/.exec(sub);
-  if (pm) return viewProposal(content, decodeURIComponent(pm[1]), { data, reload });
-  if (m) return viewPlan(content, decodeURIComponent(m[1]), { data, ctx, reload });
+  if (pm) return viewProposal(content, idOf(pm[1]), { data, reload });
+  if (m) return viewPlan(content, idOf(m[1]), { data, ctx, reload });
   return viewList(content, { data, reload });
 }
 

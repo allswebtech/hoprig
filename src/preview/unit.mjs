@@ -494,10 +494,10 @@ export function makeUnits(o = {}) {
       const idle = idleMinutes();
       const visit = u.pub.box.visit();
       if (idle > 0 && visit.open === 0 && now() - visit.at > idle * 60_000) {
-        await stop(u.dir);
-        const w = units.get(u.id) || u;
-        w.stoppedWhy = idleWords(idle);
-        units.set(u.id, w);
+        // Its reason first, and the unit stays: a look while the program ends already says why it stopped.
+        u.stoppedWhy = idleWords(idle);
+        await endAddress(u);
+        await ad().stop(u.dir);
         return;
       }
       if (u.pub.tunnel && !tunnelsNow().alive(u.pub.tunnel)) return void (await renew(u));
@@ -740,4 +740,3 @@ export async function realTunnels() {
     lines: (log) => m.lastLines(log),
   };
 }
-export const tunnelLogExists = (id) => fs.existsSync(path.join(markDir(), `${id}.tunnel.log`));

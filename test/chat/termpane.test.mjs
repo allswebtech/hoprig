@@ -103,6 +103,27 @@ test('a shell on another computer goes through that computer', async () => {
   assert.match(frames(p.el)[0].attrs.src, /#\/m\/lap\/s\/w1$/);
 });
 
+test('the pane is shown, hidden and shown again while its first shell starts: one shell, not two', async () => {
+  const calls = [];
+  const held = [];
+  globalThis.fetch = (url) => {
+    calls.push(String(url));
+    const n = held.length + 1;
+    return new Promise((r) => held.push(() => r({ ok: true, status: 200, json: async () => ({ name: `w${n}` }) })));
+  };
+  const p = createTermPane({ id: 'c7', cwd: () => '/w/shop' });
+  const one = p.show();
+  await new Promise((r) => setTimeout(r, 0));
+  p.hide();
+  const two = p.show(); // Ctrl+` three times, or the Terminal button, before the computer answered
+  await new Promise((r) => setTimeout(r, 0));
+  for (const go of held) go();
+  await Promise.all([one, two]);
+  assert.deepEqual(calls.filter((u) => u.endsWith('/api/shells')), ['/api/shells'], 'one shell started on the computer');
+  assert.equal(frames(p.el).length, 1);
+  assert.equal(p.shown, true);
+});
+
 test('no terminal on the computer: the pane says why in a line', async () => {
   globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({ error: 'no shell here' }) });
   const p = createTermPane({ id: 'c3', cwd: () => '/w/a' });

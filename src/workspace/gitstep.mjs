@@ -20,7 +20,7 @@ import { parseGhAuth } from '../pcsetup/detect.mjs';
 import { createGithubRepo, githubOwners, initRepo, repoInfo } from '../pcsetup/workspace.mjs';
 import { gitIn } from './inside.mjs';
 import { capture, showCommand, stream, which } from '../setup/system.mjs';
-import { bold, dim, yours } from '../setup/ui.mjs';
+import { bold, yours } from '../setup/ui.mjs';
 import { isDir, isGitRepo, workspaceDir } from './layout.mjs';
 import { MAP_FILE, updateMap } from './map.mjs';
 import { restoreWorkspace, untouchedScaffold } from './restore.mjs';

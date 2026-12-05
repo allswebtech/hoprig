@@ -173,3 +173,35 @@ test('M2: through the routes: chosen with the chat, the folder\'s last, Settings
   const rec = JSON.parse(fs.readFileSync(path.join(box.state, 'chats.json'), 'utf8'));
   assert.ok(!JSON.stringify(rec).includes('sk-'), 'no key in the saved chats');
 });
+
+test('Settings helpers on a provider that was removed: a new chat says why in its first line, once, and its helpers stay on its own provider', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {
+  const work = path.join(box.root, 'work-gone');
+  const later = path.join(work, 'later');
+  fs.mkdirSync(later, { recursive: true });
+  const { saveConfig } = await import('../../src/config.mjs');
+  const { deleteProfile } = await import('../../src/profiles.mjs');
+  const { hashPassword } = await import('../../src/server/auth.mjs');
+  saveConfig({ launcher: [process.execPath, FAKE_SESSION], server: { backend: 'pty', roots: [work], passwordHash: await hashPassword('pw-for-tests') } });
+  writeProfile('gone', { label: 'Gone', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8253', ANTHROPIC_AUTH_TOKEN: 'sk-' + 'gone-test-0123456789' } });
+  const d = await dashboard();
+  t.after(() => d.app.close());
+  const saved = await d.owner('POST', '/api/settings', { sessionDefaults: { lead: true, helpers: { provider: 'gone' } } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  deleteProfile('gone');
+  const LINE = 'Helpers run on this chat\'s provider: there is no provider "gone" that serves Claude Code.';
+  // The sheet's question for the folder names no new field: the reason is the chat's to say.
+  const asked = (await d.owner('GET', `/api/chats/lead?dir=${encodeURIComponent(later)}&profile=max`)).json;
+  assert.deepEqual([asked.lead, asked.helpers, 'helpersDropped' in asked], [true, undefined, false]);
+  const id = (await d.owner('POST', '/api/chats', { dir: later, profile: 'max' })).json.id;
+  const v = (await d.owner('GET', `/api/chats/${id}`)).json;
+  assert.deepEqual([v.lead, v.helpers], [true, null], 'Lead on, the helpers on its own provider');
+  const notices = v.events.filter((e) => e.kind === 'notice');
+  assert.deepEqual(notices.map((e) => e.text), [LINE], 'one line, the first');
+  assert.equal(v.events.find((e) => e.kind === 'notice'), v.events.find((e) => e.kind === 'notice' || e.kind === 'user'));
+  // A choice given with the start that cannot stand is refused as before, not dropped.
+  assert.equal((await d.owner('POST', '/api/chats', { dir: later, profile: 'max', lead: true, helpers: { provider: 'gone' } })).status, 400);
+  // Settings that can stand: no line.
+  await d.owner('POST', '/api/settings', { sessionDefaults: { lead: true, helpers: { provider: 'kimi' } } });
+  const ok = (await d.owner('GET', `/api/chats/${(await d.owner('POST', '/api/chats', { dir: later, profile: 'max' })).json.id}`)).json;
+  assert.deepEqual([ok.helpers, ok.events.filter((e) => e.kind === 'notice').length], [{ provider: 'kimi' }, 0]);
+});

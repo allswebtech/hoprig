@@ -96,7 +96,7 @@ test('the limit rule below "Hands off": no move onto a paid provider, nothing in
     await r.round();
     r.close();
     assert.deepEqual(r.moves, [], `cap ${cap}`);
-    assert.match(lines().find((l) => l.refused)?.result || '', /only at "Hands off"/);
+    assert.match(lines().find((l) => l.refused)?.result || '', /only at "On her own"/);
     assert.deepEqual(entries(), []);
   }
 });
@@ -194,7 +194,7 @@ test('a decision\'s own call on a provider billed by use: only at "Hands off" an
   const only = { profiles: [{ name: 'paid-x', kind: 'api' }], autoSwitch: { enabled: false } };
   const cfg = (level, cap) => ({ assistant: { enabled: true, level, accounts: ['paid-x'], dailyCapUsd: cap } });
   fs.rmSync(spendFile(), { force: true });
-  assert.match(pickProvider(cfg('work', 5), only).error, /only at "Hands off"/);
+  assert.match(pickProvider(cfg('work', 5), only).error, /only at "On her own"/);
   assert.equal(pickProvider(cfg('handsoff', null), only).error, 'every provider Tia may use is billed by use, and Tia has no daily limit for paid use (Settings → Tia)');
   assert.equal(pickProvider(cfg('handsoff', 5), only).provider, 'paid-x');
   new SpendLedger().spent(4.8, 'turn');
@@ -231,7 +231,7 @@ test('a mission\'s next provider billed by use: the limit rule moves the task th
   const a = await w.f.decide.mission(taskAtLimit());
   w.close();
   assert.equal(a.ask, true);
-  assert.match(a.why, /paid-x is paid per use, and Tia moves a task there only at "Hands off"/);
+  assert.match(a.why, /paid-x is paid per use, and Tia moves a task there only at "On her own"/);
   assert.deepEqual(entries(), []);
   const n = rig({ cap: null, missions: true });
   const b = await n.f.decide.mission(taskAtLimit());
@@ -285,7 +285,7 @@ test('a look on a provider billed by use: only inside the cap, held before it st
   };
   const w = await run('work', 5);
   assert.deepEqual(w.started, []);
-  assert.match(w.r.why, /only at "Hands off"/);
+  assert.match(w.r.why, /only at "On her own"/);
   const n = await run('handsoff', null);
   assert.deepEqual(n.started, []);
   assert.equal(n.r.why, 'every provider Tia may use is billed by use, and Tia has no daily limit for paid use (Settings → Tia)');
@@ -324,8 +324,8 @@ test('a mission\'s choice asked again for the same picture: a stored next-provid
   const NO_CAP = 'Moving this task to paid-x costs money by use, and Tia has no daily limit for paid use: it is yours';
   const cases = [
     ['the cap cleared', { dailyCapUsd: null }, (a) => assert.deepEqual(a, { ask: true, why: NO_CAP }), 0],
-    ['the level lowered to "Ask me"', { level: 'ask' }, (a) => assert.match(a.why, /only at "Hands off"/), 0],
-    ['the level lowered to "Do the work"', { level: 'work' }, (a) => assert.match(a.why, /only at "Hands off"/), 0],
+    ['the level lowered to "Ask me"', { level: 'ask' }, (a) => assert.match(a.why, /only at "On her own"/), 0],
+    ['the level lowered to "Do the work"', { level: 'work' }, (a) => assert.match(a.why, /only at "On her own"/), 0],
     ['the cap used up', { spent: 4.6 }, (a) => assert.deepEqual(a, { ask: true, why: 'Moving this task to paid-x costs money by use, and today\'s daily limit for paid use of $5.00 is used up: it is yours' }), 0],
     ['the same settings, room left', {}, (a) => assert.equal(a.act, 'next-provider'), 1],
   ];
@@ -376,7 +376,7 @@ test('"Tia decides" below "Hands off": an item whose only step is a paid move ge
     assert.deepEqual(r.moves, [], level);
     assert.equal(r.calls.length, 0, `${level}: no call is spent on a move she may not do`);
     assert.deepEqual(entries(), []);
-    assert.deepEqual(lines().filter((l) => l.by === 'decide' && l.refused).map((l) => l.result), ['paid-x is paid per use, and Tia moves a session there only at "Hands off" (Settings → Tia): it is yours'], level);
+    assert.deepEqual(lines().filter((l) => l.by === 'decide' && l.refused).map((l) => l.result), ['paid-x is paid per use, and Tia moves a session there only at "On her own" (Settings → Tia): it is yours'], level);
     assert.notEqual(Object.values(r.f.reflex.view().his)[0].cap, true, 'the level is not the cap: no cap button');
   }
 });
@@ -475,7 +475,7 @@ test('a decision call whose hold is refused after the provider was chosen: one s
   const held = { no: capLine('A decision of Tia\'s on paid-x', 5) };
   assert.deepEqual(noProvider(held), { code: 'cap', words: 'A decision of Tia\'s on paid-x costs money by use, and today\'s daily limit for paid use of $5.00 is used up: it is yours' });
   // At "Do the work" the level is why, not the cap: no cap button.
-  assert.deepEqual(noProvider({ error: 'every provider Tia may use is billed by use, and she spends that only at "Hands off"' }), { code: 'model', words: 'Every provider Tia may use is billed by use, and she spends that only at "Hands off": it is yours' });
+  assert.deepEqual(noProvider({ error: 'every provider Tia may use is billed by use, and she spends that only at "On her own"' }), { code: 'model', words: 'Every provider Tia may use is billed by use, and she spends that only at "On her own": it is yours' });
   // Any other reason keeps its words in the wrapper.
   assert.equal(noProvider({ error: 'no provider serves Claude Code' }).words, 'Tia has no provider to decide with (no provider serves Claude Code): it is yours');
 });
@@ -490,7 +490,7 @@ test('"Tia decides" types into a session on a provider billed by use only at "Ha
     assert.deepEqual(typed(r), [], level);
     assert.equal(r.calls.length, 0, `${level}: its only step is paid typing: no call`);
     assert.deepEqual(entries(), []);
-    assert.deepEqual(lines().filter((l) => l.by === 'decide' && l.refused).map((l) => l.result), ['Typing into this session on paid-x costs money by use, and Tia types into such a session only at "Hands off" (Settings → Tia): it is yours'], level);
+    assert.deepEqual(lines().filter((l) => l.by === 'decide' && l.refused).map((l) => l.result), ['Typing into this session on paid-x costs money by use, and Tia types into such a session only at "On her own" (Settings → Tia): it is yours'], level);
   }
   const n = rig({ cap: null, way: 'decide', sessions: [stuck('paid-x')], answer: 'nudge-once\nThe usual first step.' });
   await n.decide();
@@ -521,7 +521,7 @@ test('a stuck session on a provider billed by use, the tick on, typing not allow
   const note = 'If a session still hangs after a nudge, stop it.';
   const tick = () => saveConfig({ operator: { ...loadConfig().operator, notes: { alpha: note }, mayEnd: { alpha: true } } });
   const want = {
-    work: 'Typing into this session on paid-x costs money by use, and Tia types into such a session only at "Hands off" (Settings → Tia): it is yours',
+    work: 'Typing into this session on paid-x costs money by use, and Tia types into such a session only at "On her own" (Settings → Tia): it is yours',
     handsoff: 'Typing into this session on paid-x costs money by use, and Tia has no daily limit for paid use.',
   };
   for (const [level, cap] of [['work', 5], ['handsoff', null]]) {
