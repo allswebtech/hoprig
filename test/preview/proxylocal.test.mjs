@@ -170,15 +170,23 @@ test('a port change while it starts keeps the sign-in; Stop says not running and
 });
 
 test('a dev server that listens on ::1 only (a typed command that binds "localhost") is still reached', async (t) => {
+  // The proxy's listeners are on 127.0.0.1, so the system may give ::1 the same number as one of them (the proxy
+  // then rightly refuses it): its own listener first, then a ::1 port that is none of the proxy's own.
+  const q = await proxy.local('p6-l');
+  const own = (n) => n === proxy.port || proxy.byListen.has(n);
   const v6 = http.createServer((req, res) => res.end(`v6 ${req.headers.host}`));
   try {
-    await new Promise((r, j) => { v6.once('error', j); v6.listen(0, '::1', r); });
+    for (;;) {
+      await new Promise((r, j) => { v6.once('error', j); v6.listen(0, '::1', r); });
+      if (!own(v6.address().port)) break;
+      await new Promise((r) => v6.close(r));
+    }
   } catch {
+    proxy.remove('p6-l');
     return t.skip('no IPv6 loopback here');
   }
   const port = v6.address().port;
   try {
-    const q = await proxy.local('p6-l');
     proxy.add({ id: 'p6-l', of: 'p6', local: true, port });
     const { cookie } = await signIn('p6-l', '127.0.0.1', q);
     const r = await get(q, '/', { headers: { cookie } });
