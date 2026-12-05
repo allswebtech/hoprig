@@ -190,3 +190,17 @@ test('alert 158: a script that ends with a space or in capitals is still a scrip
   assert.ok(f.includes('p: structured data that does not parse'), f.join('\n'));
   assert.ok(!f.some((x) => /h1 headings|link \/gone/.test(x)), f.join('\n'));
 });
+
+// Code scan alert 177: a browser also ends a script at an end tag with words after its name ("</script foo>", even
+// over a line break), but not at "</scripts>"; the check reads the page as it does.
+test('alert 177: a script whose end tag carries words after its name is still a script', () => {
+  const page = `<html lang="en"><head><title>a</title>
+<script type="application/ld+json">{"broken": </script foo>
+<SCRIPT>document.write("<h1>no</h1><a href='/gone'>x</a>")</script\t\n bar></head>
+<body><h1>a</h1></body></html>`;
+  const f = pageFaults(page, { page: 'p', exists: (u) => u !== '/gone' }).faults;
+  assert.ok(f.includes('p: structured data that does not parse'), f.join('\n'));
+  assert.ok(!f.some((x) => /h1 headings|link \/gone/.test(x)), f.join('\n'));
+  // "</scripts>" and "</script-x>" are no end tags of a script: what follows them is still script text.
+  for (const other of ['</scripts>', '</script-x>']) assert.equal(site.readPage(`<script>a${other}<h1>x</h1></script><h1>b</h1>`).h1, 1, other);
+});

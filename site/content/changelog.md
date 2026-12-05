@@ -7,6 +7,13 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.15 (5 December 2026)
+
+This version makes `hoprig check` read a page's scripts as a browser does in one more case, and takes a newer `ws` library that mends a memory fault.
+
+- **`hoprig check` sees the end of a script whose end tag carries more words.** A browser ends a script at an end tag such as `</script foo>`, and the site check did not: a broken block of structured data that ended that way was not reported, and the text of such a script was read as part of the page (an extra main heading, links that are not there). Now the check reads the page as a browser does.
+- **The connection between the dashboard and its pages uses the mended `ws` 8.23.1.** The `ws` library before 8.23.0 answered every ping with a pong and kept the answers waiting without a limit, so a client that sent many pings and read nothing could fill the computer's memory. Version 8.23.1 has the limit.
+
 ## 0.4.14 (5 December 2026)
 
 This version sets up the newer gateway, TRouteAI 1.1.6, keeps a gateway you start right after a stop running, and on a phone shows when an older answer came.
