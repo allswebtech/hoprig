@@ -313,7 +313,7 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
       case 'restart-link':
         return doer.restartLink(t);
       case 'restart-gateway':
-        return doer.restartGateway(t);
+        return doer.restartGateway(t, { by });
       case 'reopen':
         return doer.reopen(t);
       case 'clean':
@@ -361,7 +361,7 @@ export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, 
       try {
         result = await act(it, b.act, guard ? 'tia' : 'owner');
       } catch (e) {
-        line.add({ at: new Date(now()).toISOString(), item: it.id, kind: it.kind, subject: it.subject, act: b.act, ok: false, result: short(e.message), ...extra(false) });
+        if (!(e.refusal && e.refusal.say === false)) line.add({ at: new Date(now()).toISOString(), item: it.id, kind: it.kind, subject: it.subject, act: b.act, ok: false, result: short(e.message), ...extra(false) });
         throw e;
       } finally {
         // The slow check behind the item reads again (what was there may be gone now, also after a refusal), and the

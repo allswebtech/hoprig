@@ -113,7 +113,7 @@ export function prepared(item, board = {}, { now = Date.now(), nudged = () => fa
     }
     case 'provider':
       // A gateway that open work goes through and that stopped; never one he stopped himself, never a "not started" note.
-      return item.class === 'stopped' && has(item, 'restart-gateway') && typeof tg.addon === 'string' && tg.ownerStopped !== true ? [{ id: 'restart-gateway' }] : [];
+      return item.class === 'stopped' && has(item, 'restart-gateway') && typeof tg.addon === 'string' && tg.ownerStopped !== true && tg.gaveUp !== true ? [{ id: 'restart-gateway' }] : [];
     case 'live':
       return has(item, 'restart-link') ? [{ id: 'restart-link' }] : [];
     case 'machine':

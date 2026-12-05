@@ -115,7 +115,7 @@ test('a gateway restart is a card at every level and with the switch on or off; 
   const done = await t.core.confirm(c.card.id);
   assert.equal(done.ok, true, JSON.stringify(done));
   assert.equal(t.writes('mends.restartGateway').length, 1, 'the function ran once');
-  assert.deepEqual(t.writes('mends.restartGateway')[0].args, { id: 'gw1' });
+  assert.deepEqual(t.writes('mends.restartGateway')[0].args, { id: 'gw1', pressed: true }, 'his tap: his own press');
   assert.deepEqual(t.ops.calls.filter((x) => /gatewayhost/.test(x.path || '')), [], 'no route of a gateway was dispatched');
 });
 

@@ -240,8 +240,11 @@ export function createTimeline(o) {
       rows.forEach((r, i) => r.classList.toggle('chat-newest', i === rows.length - 1));
     });
   }
+  // A tap on an older message shows the rows of its whole turn (chat.css); a press inside one of them (its time) keeps them.
   list.addEventListener('click', (e) => {
     const t = e.target;
+    const turn = t && t.closest ? t.closest('.chat-turn') : null;
+    if (turn && t.closest('.chat-useracts, .chat-copyturn') && turn.querySelector('.chat-userrow.chat-acts-on')) return;
     const row = t && t.closest ? t.closest('.chat-userrow') : null;
     const keep = row && t.closest('.chat-user') && !t.closest('button, a, summary') ? row : null;
     for (const r of list.querySelectorAll('.chat-userrow.chat-acts-on')) if (r !== keep) r.classList.remove('chat-acts-on');

@@ -43,7 +43,10 @@ test('a stop stops it once and is noted as the owner own stop', async () => {
   assert.deepEqual(a.calls, ['stop']);
   assert.equal(r.ok, true);
   assert.ok(stoppedAt('gw1') != null, 'the Operator rule leaves it stopped');
-  await M.restartGateway({ id: 'gw1' }, { find: () => a });
+  // A restart nobody pressed leaves a gateway he stopped himself alone (GWSTOP-1); his tap on Tia's card starts it.
+  assert.match((await M.restartGateway({ id: 'gw1' }, { find: () => a })).said, /left alone: you stopped it yourself/);
+  assert.deepEqual(a.calls, ['stop']);
+  await M.restartGateway({ id: 'gw1', pressed: true }, { find: () => a });
   assert.equal(stoppedAt('gw1'), null, 'a start clears it');
 });
 

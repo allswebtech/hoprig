@@ -61,9 +61,12 @@ test('GWFIT-6: the check reads the endpoint list as the doc says, only for a nam
 });
 
 test('GWFIT-6 h7: the changelog names the pinned version and says how long Claude Code takes to stop on a refused key', () => {
-  const line = LOG.split('\n').find((l) => l.startsWith(`- **Hoprig now sets up ${GW.title} `));
-  assert.ok(line, 'the line about the version Hoprig sets up');
-  assert.ok(line.startsWith(`- **Hoprig now sets up ${GW.title} ${GATEWAY_PIN}.**`), line);
+  const first = LOG.split('\n').find((l) => l.startsWith(`- **Hoprig now sets up ${GW.title} `));
+  assert.ok(first, 'the line about the version Hoprig sets up');
+  assert.ok(first.startsWith(`- **Hoprig now sets up ${GW.title} ${GATEWAY_PIN}.**`), first);
+  // The newest line that says how a refused key ends (1.1.5 brought it; later versions keep it).
+  const line = LOG.split('\n').find((l) => l.startsWith(`- **Hoprig now sets up ${GW.title} `) && /refused key/.test(l));
+  assert.ok(line, 'a line says how a refused key ends');
   // The gateway refuses a wrong key at once; Claude Code itself tried again for 186 s by default before it stopped
   // (the fit run), so "a failed sign-in at once" was not what a person sees.
   assert.doesNotMatch(line, /as a failed sign-in at once/);

@@ -102,7 +102,8 @@ export const ACTS = {
     cardLines: (a, b) => [`Restart the gateway ${a.item}?`, `${sessionsWord(b.sessions)} on it wait a few seconds.`],
     async run(ops, a) {
       if (stoppedAt(a.item)) throw toolError(`${a.item} was stopped by the owner himself: starting it again is his`, 'tell him; open_screen "health"');
-      await mend(ops, 'restartGateway', { id: a.item });
+      // His tap on her card: his own press, never held back by a stop or start a moment ago (mends.mjs restartGateway).
+      await mend(ops, 'restartGateway', { id: a.item, pressed: true });
       return { summary: `The gateway ${a.item} was restarted.`, data: { gateway: a.item }, audit: { gateway: a.item, undo: undoOf('stop-gateway', a.item) } };
     },
   },

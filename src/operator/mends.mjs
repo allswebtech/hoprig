@@ -19,7 +19,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { knock } from '../knock.mjs';
 import { findAddon } from '../addons/index.mjs';
-import { noteStarted, noteStopped } from '../addons/stopmark.mjs';
+import { noteStarted, noteStopped, stoppedAt } from '../addons/stopmark.mjs';
+import { clearGaveUp, noteGaveUp, pressState } from '../addons/gatewaypress.mjs';
 import { readProfile } from '../profiles.mjs';
 
 const DAY = 24 * 3600_000;
@@ -256,16 +257,57 @@ const addonOf = (id, find) => {
 };
 const NONE = { ok: false, said: 'there is no such gateway on this computer' };
 
-/** Stop a gateway add-on and start it again. Sessions answered through it lose the request in flight. */
-export async function restartGateway({ id } = {}, { find = findAddon } = {}) {
+/**
+ * Why a restart that nobody pressed (the Operator's gateway rule, Tia's act) leaves gateway `a` alone now, or null. It
+ * asks again right before it acts, never from an older look: a stop or start of it runs (gatewaypress.mjs: the
+ * command's, a page's, a session's) or this dashboard ended one less than a minute ago, the owner stopped it himself
+ * (stopmark.mjs, also by the command), it answers its health address 503 (it drains after a stop), or it answers now.
+ */
+export async function gatewayWait(a, { look = httpLook } = {}) {
+  const p = pressState(a.id);
+  if (p?.running) return `a ${p.kind} of it is under way`;
+  if (p?.recent) return `it was ${p.kind === 'stop' ? 'stopped' : 'started'} less than a minute ago`;
+  if (stoppedAt(a.id) != null) return 'you stopped it yourself';
+  const port = typeof a.gateway?.port === 'function' ? a.gateway.port() : null;
+  if (!port) return null;
+  const s = await look(`http://127.0.0.1:${port}/healthz`, { timeoutMs: 3000 });
+  if (s === 503) return 'it is stopping: it finishes the requests it has first';
+  if (s >= 200 && s < 300) return 'it answers now';
+  return null;
+}
+
+/**
+ * A whole restart: the stop (which waits until its port is free), the start (which waits until it answers), and when
+ * that start does not come up one more; then it is said, and marked for the Operator's card with Start (no rule starts
+ * it again by itself). `pressed`: the owner's own tap, which gatewayWait never holds back. → { ok, said, held }.
+ */
+export async function restartWhole(a, { pressed = false, look } = {}) {
+  const title = a.title || a.id;
+  if (!pressed) {
+    const why = await gatewayWait(a, look ? { look } : {});
+    if (why) return { ok: false, held: true, said: `${title} was left alone: ${why}` };
+  }
+  const s = await a.stop();
+  if (!s.ok) return { ok: false, said: `${title} was not restarted: ${s.error || 'it did not stop'}` };
+  let r = await a.start();
+  if (!r.ok) r = await a.start();
+  if (!r.ok) {
+    noteGaveUp(a.id, r.error);
+    return { ok: false, said: `${title} did not start again (${String(r.error || 'it did not answer').slice(0, 160)}): press Start on its card in Operator` };
+  }
+  noteStarted(a.id);
+  clearGaveUp(a.id);
+  return { ok: true, said: `restarted ${a.id}` };
+}
+
+/**
+ * Stop a gateway add-on and start it again, whole (restartWhole). Sessions answered through it lose the request in flight.
+ * `pressed`: the owner tapped it (Tia's card), so a stop or start a moment ago does not hold it back.
+ */
+export async function restartGateway({ id, pressed = false } = {}, { find = findAddon, look } = {}) {
   const a = addonOf(id, find);
   if (!a) return NONE;
-  const s = await a.stop();
-  if (!s.ok) return { ok: false, said: `${a.title || id} was not restarted: ${s.error || 'it did not stop'}` };
-  const r = await a.start();
-  if (!r.ok) return { ok: false, said: r.error || 'the gateway did not start' };
-  noteStarted(a.id);
-  return { ok: true, said: `restarted ${a.id}` };
+  return restartWhole(a, { pressed, look });
 }
 
 /** Stop a gateway add-on. It is the owner's own stop (his tap): the Operator's rule leaves it stopped. */

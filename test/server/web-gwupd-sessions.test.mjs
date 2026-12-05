@@ -18,7 +18,7 @@ globalThis.fetch = async (u) => {
   return { ok: true, status: 200, json: async () => structuredClone(state) };
 };
 const { restartQuestion, updateQuestion, updateText } = await import('../../web/gatewayacts.js');
-const g = { id: 'trouteai', title: 'TRouteAI', pin: '1.1.5', version: '1.1.2', copy: 'own', running: true };
+const g = { id: 'trouteai', title: 'TRouteAI', pin: '1.1.6', version: '1.1.2', copy: 'own', running: true };
 const ctx = { g, computer: 'test-pc', via: ['api'] };
 const card = (name, status, more = {}) => ({ name: `s-${Math.random()}`, status, profile: { name }, ...more });
 

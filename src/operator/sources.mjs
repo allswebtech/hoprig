@@ -13,6 +13,7 @@ import { readOperator, ruleOn } from './rules.mjs';
 import { findAddon } from '../addons/index.mjs';
 import { gatewayAddons, providersOf } from '../addons/gateways.mjs';
 import { noteStarted, stoppedAt } from '../addons/stopmark.mjs';
+import { gaveUp } from '../addons/gatewaypress.mjs';
 import { knock } from '../knock.mjs';
 import { gitRead } from '../gitread.mjs';
 import { loadMachines } from '../machines/store.mjs';
@@ -41,7 +42,7 @@ import { resolvePlace } from '../work/place.mjs';
 import * as link from '../addons/linkswitch.mjs';
 import { passBack } from '../oneturn.mjs';
 import { stateDir } from '../paths.mjs';
-import { bytesWords, cleanOwnTemp, defaultNext, httpLook, ownTempBytes, portHolder, reopenSession, probeAddress } from './mends.mjs';
+import { bytesWords, cleanOwnTemp, defaultNext, httpLook, ownTempBytes, portHolder, reopenSession, probeAddress, restartWhole } from './mends.mjs';
 
 const MIN = 60_000;
 // The program a Work run's task came from (a Work token's name), read once per look of the board's work source.
@@ -471,7 +472,7 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
         } catch { /* left unknown: the item stays stopped work */ }
       }
       // `ownerStopped`: it is not running because the owner stopped it himself (stopmark.mjs).
-      out.push({ name: a.id, port: p, running: !!s.running, installed: !!s.installed, usedBy, users: users.slice(0, 3).map((u) => String(u).slice(0, 40)), live, answers: knocked, status, ...(foreign ? { foreign: true, heldBy } : {}), ownerStopped: !s.running && stoppedAt(a.id) != null });
+      out.push({ name: a.id, port: p, running: !!s.running, installed: !!s.installed, usedBy, users: users.slice(0, 3).map((u) => String(u).slice(0, 40)), live, answers: knocked, status, ...(foreign ? { foreign: true, heldBy } : {}), ownerStopped: !s.running && stoppedAt(a.id) != null, ...(!s.running && gaveUp(a.id) ? { gaveUp: true } : {}) });
     }
     return out;
   }, now);
@@ -893,15 +894,15 @@ export function defaultActs({ projects = () => projectsIn(), run = capture, runs
       if (!r.ok) throw Object.assign(new Error(r.why || r.error || 'the public link did not start'), { status: 409 });
       return { did: 'restarted the public link' };
     },
-    async restartGateway(t) {
+    // `by`: 'owner' for his own tap, else a rule's or a decision's act, which asks again right before it acts and leaves
+    // the gateway alone while a stop or start of it runs or just ended (mends.mjs gatewayWait): a refusal, not a failure.
+    async restartGateway(t, { by = null } = {}) {
       const a = (gateways ? gateways() : null)?.find((g) => g.id === t.addon) ?? findAddon(t.addon);
       if (!a) throw Object.assign(new Error('there is no such add-on'), { status: 404 });
+      const r = await restartWhole(a, { pressed: by === 'owner' });
+      if (r.held) throw Object.assign(new Error(r.said), { status: 409, refusal: { code: 'settling', words: r.said, say: false, keep: [] } });
       // A stop that is refused (a gateway its service runs is restarted through Health → Gateways) is said as it is.
-      const s = await a.stop();
-      if (!s.ok) throw Object.assign(new Error(`${a.title || t.addon} was not restarted: ${s.error || 'it did not stop'}`), { status: 409 });
-      const r = await a.start();
-      if (!r.ok) throw Object.assign(new Error(r.error || 'the gateway did not start'), { status: 409 });
-      noteStarted(t.addon);
+      if (!r.ok) throw Object.assign(new Error(r.said), { status: 409 });
       return { did: `restarted ${t.addon}` };
     },
   };

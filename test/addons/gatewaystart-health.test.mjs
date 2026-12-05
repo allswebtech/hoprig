@@ -243,7 +243,8 @@ test('the Operator\'s "Restart the gateway" of one its service runs says it was 
     fs.writeFileSync(mainPid, `${svc.pid}\n`);
     for (let i = 0; i < 50 && (await knock({ port, host: '127.0.0.1' })) !== 'open'; i++) await new Promise((r) => setTimeout(r, 100));
     assert.equal((await relay().status()).byService, true);
-    await assert.rejects(defaultActs().restartGateway({ addon: 'relay' }), (e) => e.status === 409 && /Relay was not restarted: Relay runs as a service/.test(e.message));
+    // His tap (a rule leaves a gateway that answers alone before it reaches the stop: test/operator/gwstop-rule.test.mjs).
+    await assert.rejects(defaultActs().restartGateway({ addon: 'relay' }, { by: 'owner' }), (e) => e.status === 409 && /Relay was not restarted: Relay runs as a service/.test(e.message));
     assert.equal(svc.exitCode, null, 'its service\'s copy still runs');
   } finally {
     if (svc) svc.kill('SIGKILL');

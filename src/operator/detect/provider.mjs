@@ -93,6 +93,22 @@ export function detectProvider(board, { now = Date.now() } = {}) {
     const erring = g.running && g.answers !== false && Number.isInteger(g.status) && g.status >= 500;
     if (!erring && (g.answers !== false || !(g.running || (g.installed && used)))) continue;
     const users = Array.isArray(g.users) && g.users.length ? g.users.map(String) : null;
+    // A restart that gave up (mends.mjs restartWhole): said, with Start for him; no rule starts it again by itself.
+    if (!g.running && g.gaveUp === true) {
+      out.push(makeItem({
+        kind: 'provider',
+        cls: 'stopped',
+        subject: `gateway ${g.name}`,
+        since: g.since ?? null,
+        state: ['gave up'],
+        facts: [`the gateway did not start again after a restart: nothing answers on port ${g.port}`,
+          g.live ? `${g.live} open session${g.live > 1 ? 's go' : ' goes'} through it and cannot work` : used ? `${used} provider${used > 1 ? 's go' : ' goes'} through it and cannot be used` : 'providers that go through it cannot be used'],
+        acts: [act('restart-gateway', { label: 'Start' }), act('open', { href: '#/settings/addons' })],
+        why: 'Start it; if it stops again, its log on its page says why.',
+        target: { addon: g.name, gaveUp: true },
+      }));
+      continue;
+    }
     if (!g.running && g.live === 0) {
       out.push(makeItem({
         kind: 'provider',
