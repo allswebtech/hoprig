@@ -55,17 +55,19 @@ function writeNonces(n) {
 }
 
 /** A new one-time nonce, for the computer `from` (a label) or for any. → { nonce, expires } */
-export function issueNonce({ from = null, now = Date.now() } = {}) {
+export function issueNonce({ from = null, now = Date.now(), kind = null, ms = NONCE_MS } = {}) {
   const n = readNonces(now);
   const nonce = crypto.randomBytes(16).toString('hex');
-  n[nonce] = { exp: now + NONCE_MS, ...(from ? { from } : {}) };
+  n[nonce] = { exp: now + ms, ...(from ? { from } : {}), ...(kind ? { kind } : {}) };
   writeNonces(n);
-  return { nonce, expires: now + NONCE_MS };
+  return { nonce, expires: now + ms };
 }
 
 /** Is this nonce good now (known, not used, not expired, for this sender)? Throws 403 when not. Uses nothing. */
-export function checkNonce(nonce, { from, now = Date.now() } = {}) {
+export function checkNonce(nonce, { from, now = Date.now(), kind = null } = {}) {
   const v = typeof nonce === 'string' && NONCE_RE.test(nonce) ? readNonces(now)[nonce] : null;
+  // A nonce made for the move of Hoprig (kind 'move') is never taken for a credentials move, and the other way round.
+  if (v && (v.kind || null) !== kind) throw fail(403, 'the one-time number of this move was made for something else: start it again', 'nonce');
   if (!v) throw fail(403, 'the one-time number of this move is used or too old: start it again', 'nonce');
   if (v.from && v.from !== from) throw fail(403, 'the one-time number of this move was made for another computer', 'nonce');
   return v;
@@ -128,7 +130,7 @@ function walk(root, rel, out, skipped) {
 }
 
 /** What a scope sends: [{ p, data }] and how many were left out (links, special files, names that are not plain). */
-async function collect({ dir, projects, scope, run }) {
+export async function collect({ dir, projects, scope, run }) {
   const creds = credsDir(dir);
   let root;
   try {

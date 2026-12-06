@@ -49,6 +49,8 @@ function loaded(chat, t, f, id) {
   // the new conversation's, while the events before the clear (and their earlier part) are still the old one's.
   chat.partial = t.partial ? { ...t.partial, id } : null;
   chat.reset(t.events, chat.partial ? EVENTS_MAX : 0);
+  // The last stop in an error is not in the transcript: it ends the events again, so the page draws the same card.
+  if (chat.lastStop) chat.push({ kind: 'turn-end', ok: false, subtype: 'error', error: chat.lastStop.error, ...(chat.lastStop.code ? { code: chat.lastStop.code } : {}) });
   chat.todos = t.todos;
   chat.todosGen++;
   // The to-do list of the earlier part: read when a page (or a message) first looks at the session, not at the start

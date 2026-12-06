@@ -26,6 +26,8 @@ const workspaceHere = () => {
  * On a Mac the system's /usr/bin/git and python3 are only stubs until the Xcode command line tools are installed
  * (running them opens Apple's install window), so `clt` is read first and those items count as missing without it.
  */
+let rootHomeSeen = null;
+
 export async function sysFacts(over = {}) {
   const env = over.env || process.env;
   const platform = over.platform || process.platform;
@@ -48,6 +50,15 @@ export async function sysFacts(over = {}) {
   let clt = over.clt;
   if (clt === undefined && platform === 'darwin') clt = (await run(['xcode-select', '-p'])).ok;
   const home = over.home || os.homedir();
+  // Root's home as the system names it (field 6 of its passwd line): Docker's script is downloaded there (kits.mjs).
+  // Linux only, where that kit runs a script; '' when it cannot be read, and the kit then uses /root.
+  let rootHome = over.rootHome;
+  // Read once per process with the real run (it does not change while Hoprig runs); a test's own run is asked each time.
+  if (rootHome === undefined && !over.run && rootHomeSeen !== null) rootHome = rootHomeSeen;
+  if (rootHome === undefined) {
+    rootHome = platform === 'linux' ? passwdHome((await run(['getent', 'passwd', 'root'])).stdout) : '';
+    if (!over.run) rootHomeSeen = rootHome;
+  }
   // `ws`: the workspace when there is one; `nvm`: where nvm is, or where a new one goes (devplaces.mjs);
   // `blockHas(line)`: the kits block of the shell start files has that line already (setup/localbin.mjs).
   const ws = over.ws !== undefined ? over.ws : workspaceHere();
@@ -61,6 +72,7 @@ export async function sysFacts(over = {}) {
     user: over.user ?? safeUser(),
     arch: over.arch || process.arch,
     home,
+    rootHome,
     tmp: over.tmp || os.tmpdir(),
     // /etc/os-release as read already (set-up hands its own), else read where it is named.
     ...(over.release ? { release: over.release } : {}),
@@ -85,6 +97,12 @@ export async function sysFacts(over = {}) {
       }
     }),
   };
+}
+
+/** The home folder of a passwd line (name:x:uid:gid:gecos:home:shell), '' when it names no absolute one. */
+export function passwdHome(line) {
+  const home = String(line || '').split('\n')[0].split(':')[5] || '';
+  return home.startsWith('/') ? home : '';
 }
 
 function safeUser() {

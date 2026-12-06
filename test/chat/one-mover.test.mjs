@@ -133,6 +133,8 @@ const KNOWN = {
   'src/workspace/link.mjs': { why: 'links Claude Code\'s memory folder of a project to the brain', not: [/fs\.copyFileSync\(p\.link, backup/, /fs\.rmSync\(''\s*p\.link\s*, \{ force: true \}\)/, /fs\.renameSync\(p\.link, backup\)/, /fs\.renameSync\(backup, p\.link\)/] }, // the memory link, never a conversation
   'src/pcsetup/workspace.mjs': { why: 'checks the memory links of the workspace', not: [/showCommand\(\['rm', link\]\)/, /fs\.renameSync\(link, backup\)/] }, // a command shown, not run; a memory link kept aside
   'src/setup/moveplan.mjs': { why: 'the look of the move to an ordinary user: counts what Claude Code\'s folder holds before it is copied (reads); the copy keeps root\'s conversations and never moves or removes one' },
+  'src/move/bundle.mjs': { why: 'the move of Hoprig lists the coding tool\'s conversations to carry them to the new computer (reads only)' },
+  'src/move/place.mjs': { why: 'says where a carried conversation folder lands on the new computer (the folder is named for its home path); it moves and removes nothing' },
   'src/pcsetup/wsrules.mjs': { why: 'writes Claude Code\'s rules file', not: [/fs\.rmSync\(tmp, \{ force: true \}\)/] }, // the rules file, replaced whole (src/replacefile.mjs)
 };
 

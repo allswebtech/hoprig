@@ -30,6 +30,8 @@
 // of handoff.mjs (from a terminal session to a chat and back: one conversation never runs in two places at once).
 // The other way round, startTerminal() is how the session start (server.mjs) opens a terminal on a conversation: never
 // a second process on it.
+import { generation as swapGeneration } from '../move/swapped.mjs';
+import { movedMode } from '../move/mode.mjs';
 import { heldError, heldUntil } from '../operator/decide-store.mjs';
 import { CLIENT_ID_RE, SendOnce } from './sendonce.mjs';
 import { ledger as keptLedger } from '../operator/money.mjs';
@@ -135,6 +137,7 @@ export function chatFeature(ctx, o = {}) {
   const endShells = (id, { keepPreviews = false } = {}) => Promise.all(shells.take(id).filter((n) => !(keepPreviews && /^preview-/.test(n))).map((n) => Promise.resolve(ctx.backend.kill(n)).catch(() => {})));
   const archived = archivedSessions({ file: () => path.join(path.dirname(file()), 'chat-archived.json'), openChatOf: (id) => openChatOf(id) });
   let loaded = false;
+  let swapSeen = swapGeneration(); // a move swapped chats.json in this process: its chats are read again (move/swapped.mjs)
   let closing = false; // the dashboard stops: what each chat was doing stays as it was last written (restart.mjs)
   let stopPurge = () => {};
   let unTick = () => {};
@@ -287,6 +290,33 @@ export function chatFeature(ctx, o = {}) {
     return c;
   }
   function load() {
+    if (loaded && swapGeneration() !== swapSeen) {
+      swapSeen = swapGeneration();
+      // The chats open here stay as they are; a record the swap brought is added.
+      let list = [];
+      try {
+        list = JSON.parse(fs.readFileSync(file(), 'utf8'));
+      } catch {
+        /* none */
+      }
+      for (const r of Array.isArray(list) ? list : []) {
+        if (r && isSessionId(r.id) && !chats.has(r.id) && typeof r.cwd === 'string' && path.isAbsolute(r.cwd) && typeof r.profile === 'string') make({ ...r, restored: true });
+      }
+      // A listed chat the swap removed goes (a click on it could only fail); one that runs here stays, and stays on disk.
+      // On a computer that handed over, every chat went with the move: one whose coding tool still runs goes too (its
+      // process ends), so nothing of them is listed or saved here (save writes nothing in moved mode).
+      const ids = new Set((Array.isArray(list) ? list : []).map((r) => r && r.id));
+      const handedOver = !!movedMode(cfg());
+      let dropped = false;
+      for (const c of [...chats.values()]) {
+        if (!handedOver && (ids.has(c.id) || c.session || c.starting || c.busy())) continue;
+        chats.delete(c.id);
+        c.close();
+        dropped = true;
+      }
+      if (dropped || chats.size !== ids.size) save();
+      return;
+    }
     if (loaded) return;
     loaded = true;
     let list = [];
@@ -352,6 +382,12 @@ export function chatFeature(ctx, o = {}) {
     else say();
   }
   function save() {
+    // The one write of chats.json. A computer that handed Hoprig over holds no chats (they are sealed in its backup, and
+    // Restore here clears the mark before it reads them again): from the mark on nothing is written, whatever saves.
+    if (movedMode(cfg())) return;
+    // A move swapped or took chats.json since the last read (move/swapped.mjs): the list is read again first (load drops
+    // what went), so a save never writes back the chats a hand-over took away.
+    if (loaded && swapGeneration() !== swapSeen) load();
     const out = [...chats.values()].map((c) => c.record());
     fs.mkdirSync(path.dirname(file()), { recursive: true, mode: 0o700 });
     const tmp = `${file()}.${process.pid}.tmp`;

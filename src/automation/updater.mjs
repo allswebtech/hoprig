@@ -111,10 +111,11 @@ export function createUpdater({ items, cards, config, saveConfig, record = () =>
     };
   }
 
-  async function view({ fresh = false, id = null } = {}) {
+  // known: only what was looked at already (the side bar's version chip), nothing asked of npm or the tools now.
+  async function view({ fresh = false, id = null, known = false } = {}) {
     const list = await cards();
     if (id) byId(id);
-    const fs = await Promise.all(items.map((it) => look(it, fresh && (!id || it.id === id))));
+    const fs = known ? items.map((it) => facts.get(it.id) || null) : await Promise.all(items.map((it) => look(it, fresh && (!id || it.id === id))));
     return { ...readUpdateSettings(config()), running: job && job.running ? job.id : null, items: items.map((it, n) => rowOf(it, fs[n], list)) };
   }
 

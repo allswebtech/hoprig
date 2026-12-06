@@ -14,6 +14,7 @@ import { allow, blockHash } from '../../src/ship/allow.mjs';
 import { cleanPreview } from '../../src/preview/manifest.mjs';
 import { makeRunner, idOf } from '../../src/preview/runner.mjs';
 import { answers } from '../../src/preview/port.mjs';
+import { ownPorts } from './ownports.mjs';
 
 const skip = (!tmuxUsable() || process.platform === 'win32') && 'no tmux 3.2 or newer here (or Windows)';
 const box = sandbox('preview-runner');
@@ -38,7 +39,7 @@ function site(files) {
   return fs.realpathSync(dir);
 }
 const NODE = process.execPath;
-const runner = (o = {}) => makeRunner({ backend, every: 150, readySeconds: 60, ...o });
+const runner = (o = {}) => makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60, ...o });
 const until = async (fn, ms = 30000) => {
   const end = Date.now() + ms;
   for (;;) {
@@ -248,7 +249,7 @@ test('the words of a project.json block are checked: a string, a bad port or a s
 test('while it starts the program is asked often, so a slow regular tick does not slow Open', { skip }, async () => {
   const dir = site({ 'project.json': { preview: { run: [NODE, 'server.js', '{port}'] } } });
   allow(dir, 'preview', cleanPreview({ run: [NODE, 'server.js', '{port}'] }).block);
-  const r = makeRunner({ backend, every: 5000, readySeconds: 60 });
+  const r = makeRunner({ backend, ...ownPorts(), every: 5000, readySeconds: 60 });
   const t0 = Date.now();
   const v = await r.start({ dir });
   await until(() => r.get(v.id).state === 'running', 4000);

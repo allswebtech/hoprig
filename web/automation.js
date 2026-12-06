@@ -777,41 +777,6 @@ registerSettingsPage({
   summary: () => (cache.get(keyOf()) && cache.get(keyOf()).settings.paused ? 'Paused' : 'Retry, restart, housekeeping'), render: automationSettings,
 });
 
-// ---------- Activity ----------
-
-export async function activityPart(box, isAlive) {
-  if (!box.querySelector('.au-activity')) fill(box, loading('Loading what the automations did…'));
-  let r;
-  try {
-    r = await api('/api/automation/log?limit=50');
-  } catch (e) {
-    if (isAlive()) fill(box, errorBox(`Could not load the activity: ${e.message}`, () => activityPart(box, isAlive)));
-    return;
-  }
-  if (!isAlive()) return;
-  const refresh = btn('secondary small', { icon: 'refresh', label: 'Refresh', onclick: () => activityPart(box, isAlive).then(() => toast('Up to date')) });
-  if (!r.entries.length) {
-    fill(box, h('div.au-activity', groupHead('What the automations did', 0), emptyState('text', 'Nothing yet. Each time an automation does something (a schedule, the queue, a restart), it shows here in one sentence.'), h('div.au-foot-row', refresh)));
-    return;
-  }
-  // A session in the App by its title while it is open; one that closed since is "a session in the App".
-  const chats = new Map(((store.data && store.data.sessions) || []).filter((x) => x.kind === 'chat').map((x) => [x.name, x.title || x.display]));
-  const sessionLabel = (n) => (n.startsWith('chat:') ? (chats.get(n) ? `the App session "${chats.get(n)}"` : 'a session in the App') : n);
-  fill(box, h('div.au-activity',
-    groupHead('What the automations did', r.entries.length),
-    h('div.rows', foldActivity(r.entries).map(({ e, n }) => {
-      const l = activityLine(e, sessionLabel);
-      return h(`div.row.static.au-act${l.problem ? '.bad' : ''}`,
-        h('span.row-icon', icon(l.problem ? 'alert' : 'check', { size: 18 })),
-        h('span.row-main',
-          h('span.au-act-title', l.title, n > 1 ? h('span.badge.soft.au-act-n', `${n} times`) : null),
-          l.problem ? h('span.au-act-problem', l.problem) : null,
-          h('span.row-sub', `${l.sub} · ${n > 1 ? 'last ' : ''}${ago(Date.parse(e.time))}`),
-          l.to ? h('a.au-act-link', { href: link(l.to.href) }, l.to.label) : null));
-    })),
-    h('div.au-foot-row', h('p.hint', 'The newest 50, kept on this computer.'), refresh)));
-}
-
 // ---------- the queue: session view and Home ----------
 
 /**

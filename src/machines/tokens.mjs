@@ -140,6 +140,12 @@ export function revokeToken(idOrName, { log = true } = {}) {
     }
     saveConfig(patch);
   }
+  afterRevoke(gone, keys, log);
+  return gone.map(publicToken);
+}
+
+/** What follows a revoke that is saved: the Activity line and the listeners, one each per token. */
+function afterRevoke(gone, keys, log) {
   for (const t of gone) {
     const ev = { id: t.id, name: t.name, keys: keys.get(t.id) || 0 };
     // In the Activity log here, by the process that revoked it (the page, `hoprig tokens revoke`, a hub's Remove),
@@ -155,7 +161,42 @@ export function revokeToken(idOrName, { log = true } = {}) {
       });
     }
   }
-  return gone.map(publicToken);
+}
+
+/**
+ * A token for the computer called `name`, made but NOT stored: { id, token, entry }. A computer that follows a new hub
+ * hands the token to that hub first and stores it only in the same write that takes the old hub's token out (swapHubToken):
+ * until then the new token opens nothing here.
+ */
+export function makeTokenEntry(name, { now = Date.now(), hub = false } = {}) {
+  const clean = tokenName(name);
+  if (!clean) throw new Error('the name must be 1 to 60 letters, digits, spaces or ._@()-');
+  const token = TOKEN_PREFIX + crypto.randomBytes(32).toString('base64url');
+  const id = crypto.randomBytes(6).toString('hex');
+  return { id, token, entry: { id, name: clean, hash: sha256(token), created: now, ...(hub ? { hub: true } : {}) } };
+}
+
+/**
+ * The switch to a new hub: `add` (an entry of makeTokenEntry) comes in and the tokens `removeIds` go out in ONE write of
+ * config.json, with `patch` (other settings that must change at the same instant). At any moment exactly one of the two
+ * hubs' tokens works here: the old one before the write, the new one after it. The gateway keys of the removed tokens end
+ * with them, as in revokeToken. → the entries removed.
+ */
+export function swapHubToken({ add, removeIds, patch = {}, log = true }) {
+  const cfg = loadConfig();
+  const list = storedTokens(cfg);
+  const ids = new Set(removeIds);
+  const gone = list.filter((t) => ids.has(t.id));
+  const keys = new Map();
+  const next = { ...patch, server: { ...(patch.server || {}), tokens: [...list.filter((t) => !ids.has(t.id)), add] } };
+  const g = cfg.gateways;
+  if (g && typeof g === 'object' && Array.isArray(g.keys)) {
+    for (const k of g.keys) if (k && ids.has(k.token)) keys.set(k.token, (keys.get(k.token) || 0) + 1);
+    next.gateways = { ...g, keys: g.keys.filter((k) => !(k && ids.has(k.token))) };
+  }
+  saveConfig(next);
+  afterRevoke(gone, keys, log);
+  return gone.map((t) => publicToken(t));
 }
 
 function readUse() {
@@ -209,4 +250,43 @@ export function bearerOf(req) {
 export function machineBearerOf(req) {
   const b = bearerOf(req);
   return b !== null && b.startsWith(DEVICE_PREFIX) ? null : b;
+}
+
+// ---- the back right: what the old hub keeps on the new hub for seven days, to ask for Hoprig back ----
+
+export const BACK_DAYS = 7;
+const BACK_MS = BACK_DAYS * 24 * 3600_000;
+
+/**
+ * At the confirm of a move, in ONE write with the new hub's own settings (`patch`): the old hub's token `id` is not revoked
+ * but made a back right: no hub mark, and `back` { label, id, until }. It reaches the four routes of the move back and
+ * nothing else (index.mjs), and only before `until`. → the new entry, or null when there is no such token.
+ */
+export function backRight({ id, label, aid, now = Date.now(), patch = {} }) {
+  const cfg = loadConfig();
+  const list = storedTokens(cfg);
+  const t = list.find((x) => x.id === id);
+  if (!t) {
+    if (Object.keys(patch).length) saveConfig(patch);
+    return null;
+  }
+  const { hub: _hub, ...rest } = t;
+  const next = { ...rest, back: { label: String(label), id: String(aid), until: now + BACK_MS } };
+  saveConfig({ ...patch, server: { ...(patch.server || {}), tokens: list.map((x) => (x.id === id ? next : x)) } });
+  return next;
+}
+
+/** The back right in the list, or null. */
+export const backRightOf = (list = storedTokens()) => list.find((t) => t.back && typeof t.back.until === 'number') || null;
+
+/** May this entry use its back right at `now`? */
+export const backOpen = (entry, now = Date.now()) => !!entry && !!entry.back && now < Number(entry.back.until);
+
+/** Delete back rights that are over (hourly) and the one a move back used (`id`). → the labels whose right ended by time. */
+export function sweepBackRights({ now = Date.now(), id = null } = {}) {
+  const list = storedTokens();
+  const gone = list.filter((t) => t.id === id || (t.back && now >= Number(t.back.until)));
+  if (!gone.length) return [];
+  for (const t of gone) revokeToken(t.id, { log: false });
+  return gone.filter((t) => t.id !== id).map((t) => t.back.label);
 }

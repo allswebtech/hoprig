@@ -66,7 +66,10 @@ export function createStore(dir) {
     return clone(next);
   }
 
-  return { dir, read, write, update };
+  /** Forget what was read: the next read comes from the disk (after a move swapped the files). */
+  const forget = (name) => (name === undefined ? cache.clear() : cache.delete(name));
+
+  return { dir, read, write, update, forget };
 }
 
 // The activity log: one JSON object per line. It is cut back to its newest half when it grows past LOG_MAX, so it

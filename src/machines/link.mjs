@@ -35,8 +35,9 @@ import { callJson, rejectUpgrade } from './relay.mjs';
 import { Mux, dashboardConnector } from './mux.mjs';
 import { duplexPair } from '../hubprov/duplex.mjs';
 import { LEG_HEADER, noteLinkSocket, upgradeEncrypted } from './legs.mjs';
-import { loadMachines, putMachine, removeMachine, saveMachines } from './store.mjs';
+import { loadMachines, movedTo, putMachine, removeMachine, saveMachines } from './store.mjs';
 import { createToken, mainTokenName, renameToken, revokeToken } from './tokens.mjs';
+import { takeGrant } from './grants.mjs';
 
 export const LINK_HEADER = 'x-hoprig-link';
 const SECRET_RE = /^ccl_[A-Za-z0-9_-]{43}$/;
@@ -102,10 +103,22 @@ class LinkHttpError extends Error {
  * The hub's side: the claim and leave routes, the WebSocket, and one local listener per live link.
  * `clientIp(req)` is the server's (it honours trustProxy behind a reverse proxy).
  */
+/**
+ * The entry a computer that follows by a grant replaces: the one with the workspace label its grant names, else the same
+ * dashboard (an id the claimer sends itself) only when that entry is labelled as no other computer, so a grant never
+ * replaces another listed computer.
+ */
+export function followedEntry(machines, label, dashId) {
+  const byLabel = machines.find((x) => x.info && x.info.workspace === label);
+  if (byLabel) return byLabel;
+  const twin = sameDashboard(dashId);
+  return twin && !(twin.info && twin.info.workspace && twin.info.workspace !== label) ? twin : null;
+}
+
 export class LinkHub {
-  constructor({ clientIp = (req) => (req.socket && req.socket.remoteAddress) || 'unknown', limiter = new RateLimiter(), pingMs = 20_000, now = Date.now, authority = caddyRoot, hubStream = null } = {}) {
+  constructor({ clientIp = (req) => (req.socket && req.socket.remoteAddress) || 'unknown', limiter = new RateLimiter(), pingMs = 20_000, now = Date.now, authority = caddyRoot, hubStream = null, onFollowed = () => {}, regrant = () => null, notOwn = () => false } = {}) {
     // hubStream(machine): a socket for a stream that computer opens to this hub (the hub-provider relay, src/hubprov), or null.
-    Object.assign(this, { clientIp, limiter, pingMs, now, authority, hubStream });
+    Object.assign(this, { clientIp, limiter, pingMs, now, authority, hubStream, onFollowed, regrantFor: regrant, notOwn });
     this.ca = { pem: null, until: 0 };
     this.sessions = new Map(); // linkId -> { ws, mux, listener, since, beat }
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
@@ -122,37 +135,49 @@ export class LinkHub {
     if (this.#limited(req)) throw new LinkHttpError(429, 'Too many tries. Wait a few minutes.', 'rate-limited');
     this.limiter.fail(ip); // counted before the check, as for the login
     const info = body.info && typeof body.info === 'object' ? body.info : {};
-    if (!codes.take(normalizeCode(body.code), cleanLabel(info.label) || 'a computer')) throw new LinkHttpError(403, 'wrong or expired code', 'bad-code');
+    // A computer that follows this hub after a move (follow.mjs) claims with the grant this hub made for it, in place of a code.
+    let followed = null;
+    if (typeof body.grant === 'string') {
+      if (movedTo()) throw new LinkHttpError(409, 'this computer is no longer your main computer', 'moved');
+      const f = body.follow && typeof body.follow === 'object' ? body.follow : {};
+      followed = takeGrant(body.grant, { label: f.label, id: f.id, now: this.now() }); // 403 with its own code when it is not good
+    } else if (!codes.take(normalizeCode(body.code), cleanLabel(info.label) || 'a computer')) throw new LinkHttpError(403, 'wrong or expired code', 'bad-code');
     this.limiter.succeed(ip);
     if (!TOKEN_RE.test(String(body.token))) throw new LinkHttpError(400, 'no token', 'bad-request');
     const machines = loadMachines();
     // The same computer joining again: proven by the link secret it holds, never by a name it claims.
-    const old = body.replaces !== undefined ? machineForSecret(body.replaces, machines) : null;
+    // A computer that follows, and is already listed here (under the label of the brain, or as the same dashboard another
+    // way), keeps its name and label: no copy and no twin refusal.
+    const old = followed ? followedEntry(machines, followed.for.label, idOf(info).id) : body.replaces !== undefined ? machineForSecret(body.replaces, machines) : null;
     // The same dashboard already under Computers another way (by SSH, by its address, joined by SSH): refused before
     // anything is kept; the computer hands its new token back itself (LBL-17).
     const twin = sameDashboard(idOf(info).id, old ? [old.name] : []);
     if (twin) throw new LinkHttpError(409, twinWords(twin), 'already-added');
-    const port = old ? old.port : await freeLinkPort(machines);
+    const port = old && old.via === 'link' ? old.port : await freeLinkPort(machines);
     const secret = 'ccl_' + crypto.randomBytes(32).toString('base64url');
     const linkId = crypto.randomBytes(6).toString('hex');
     const host = String(info.hostname || '').split('.')[0];
     const m = {
       name: old ? old.name : uniqueSlug(slug(host || info.label), machines.map((x) => x.name)),
       // The label the owner sees (perhaps renamed here) stays.
-      label: (old && old.label) || cleanLabel(info.label) || cleanLabel(host) || 'computer',
+      // A computer that follows by a grant is named by the brain label its grant carries, when no label is kept here.
+      label: (old && old.label) || (followed ? cleanLabel(followed.for.label) : null) || cleanLabel(info.label) || cleanLabel(host) || 'computer',
       via: 'link',
       port,
       linkId,
       linkHash: sha256(secret).toString('hex'),
       token: body.token,
       tokenId: ID_RE.test(String(body.tokenId)) ? body.tokenId : null,
+      // A computer he marked not his own stays not his own across a move: never made own by the way it was linked again.
+      ...(followed && ((old && old.own === false) || this.notOwn(followed.for.label)) ? { own: false } : {}),
       added: old ? old.added : this.now(),
-      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info) },
+      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info), ...(followed ? { workspace: followed.for.label } : {}) },
       // The fingerprint it pinned (public): when it stops coming, the hub can tell whether its own certificate changed.
       ...(parsePin(body.pin) ? { pin: parsePin(body.pin) } : {}),
     };
-    if (old) this.drop(old.linkId); // its socket, on the old secret, ends now
+    if (old && old.via === 'link') this.drop(old.linkId); // its socket, on the old secret, ends now
     putMachine(m); // same name: the old entry, its secret hash and its token are gone
+    if (followed) this.onFollowed(followed.for.label);
     return { hoprig: 'link', ok: true, linkId, secret, name: m.name, label: m.label, replaced: !!old, hub: { label: defaultHubLabel(), hostname: machineInfo().hostname, version: machineInfo().version } };
   }
 
@@ -166,6 +191,22 @@ export class LinkHub {
     removeMachine(m.name);
     this.drop(m.linkId);
     return { ok: true, removed: true };
+  }
+
+  /**
+   * POST /api/follow/regrant { label, id }, the link secret in the header: the old hub (a computer linked here) asks for a new
+   * grant for a computer this hub expects, whose first grant was used without the computer finishing.
+   */
+  regrant(req, body) {
+    if (this.#limited(req)) throw new LinkHttpError(429, 'Too many tries. Wait a few minutes.', 'rate-limited');
+    const asker = machineForSecret(req.headers[LINK_HEADER]);
+    if (!asker) {
+      this.limiter.fail(this.clientIp(req));
+      throw new LinkHttpError(401, 'unknown link', 'link');
+    }
+    const grant = this.regrantFor({ label: body.label, id: body.id, asker });
+    if (!grant) throw new LinkHttpError(404, 'this computer does not expect that one', 'not-expected');
+    return { grant };
   }
 
   /** The WebSocket /api/link. Resolves true (it always answers). */
@@ -191,7 +232,7 @@ export class LinkHub {
     const old = this.sessions.get(m.linkId);
     if (old) this.#end(m.linkId, old, 4001, 'replaced by a newer connection');
     const s = { ws, since: this.now(), alive: true, port: m.port, encrypted };
-    s.mux = new Mux({ role: 'hub', send: (b) => ws.readyState === ws.OPEN && ws.send(b, { binary: true }), connectRemote: this.hubStream ? () => this.hubStream(m.name) : null, onError: () => ws.close(1002, 'protocol error') });
+    s.mux = new Mux({ role: 'hub', name: m.name, send: (b) => ws.readyState === ws.OPEN && ws.send(b, { binary: true }), connectRemote: this.hubStream ? () => this.hubStream(m.name) : null, onError: () => ws.close(1002, 'protocol error') });
     ws.on('message', (d, isBinary) => (isBinary ? s.mux.receive(d) : ws.close(1003, 'binary frames only')));
     ws.on('pong', () => (s.alive = true));
     ws.on('close', () => this.#end(m.linkId, s));
@@ -276,6 +317,7 @@ export class LinkHub {
     try {
       if (p === '/api/link/claim' && req.method === 'POST') send(res, 200, await this.claim(req, await readJson(req)));
       else if (p === '/api/link/leave' && req.method === 'POST') send(res, 200, this.leave(req));
+      else if (p === '/api/follow/regrant' && req.method === 'POST') send(res, 200, this.regrant(req, await readJson(req)));
       else if (p === '/api/link/ca' && req.method === 'GET') send(res, 200, { certificate: await this.authorityPem() });
       else return false;
     } catch (e) {
@@ -469,14 +511,16 @@ const endpointOf = (base) => {
  * `onPage`: asked from the page, whose box "Connect without encryption" is the way to say yes; else the --insecure flag is named too.
  * Returns the entry for joined.json (the caller saves it and starts the link).
  */
-export async function claimLink(rawUrl, rawCode, { insecure = false, fingerprint = null, replaces = null, onPage = false, now = Date.now } = {}) {
+export async function claimLink(rawUrl, rawCode, { insecure = false, fingerprint = null, replaces = null, onPage = false, now = Date.now, grant = null, made = null, follow = null } = {}) {
   const base = dashboardUrl(String(rawUrl || ''));
   if (!base) throw new LinkError('bad-url', 'type the other dashboard\'s address, like https://main.example.com', 400);
   if (base.startsWith('http://') && !isLocalUrl(base) && !insecure) {
     throw new LinkError('insecure', `The address ${base} is not encrypted (http://): the token and everything typed into the sessions would cross the network readable by anyone on the way. Put that dashboard behind HTTPS, or, on a network you trust, ${onPage ? 'tick "Connect without encryption" above' : 'add --insecure (on the page: tick "Connect without encryption")'}.`, 400);
   }
-  const code = normalizeCode(rawCode);
-  if (!code) throw new LinkError('bad-code', 'the code has 8 letters and digits, like K7QM-4XP2', 400);
+  // A computer that follows a new hub (follow.mjs) claims with that hub's grant in place of a code, with a token it made but
+  // has not stored: it is stored only in the write that takes the old hub's token out.
+  const code = grant ? null : normalizeCode(rawCode);
+  if (!grant && !code) throw new LinkError('bad-code', 'the code has 8 letters and digits, like K7QM-4XP2', 400);
   const hasPin = fingerprint !== null && fingerprint !== undefined && fingerprint !== '';
   if (hasPin && !parsePin(fingerprint)) throw new LinkError('bad-fingerprint', `that fingerprint is not in the right form: sha256: followed by 43 letters, digits, - or _. Copy the whole line from ${onPage ? PAGE_HINT : JOIN_HINT}.`, 400);
   if (hasPin && !base.startsWith('https://')) throw new LinkError('bad-fingerprint', 'a fingerprint is for an https:// address; this one is not encrypted', 400);
@@ -495,17 +539,19 @@ export async function claimLink(rawUrl, rawCode, { insecure = false, fingerprint
     }
   }
   // The main computer's token, marked as such. Its address names it until the main computer has said its own name.
-  const { id: tokenId, token } = createToken(mainTokenName(null, host), { hub: true });
+  // A computer that follows a new hub brings the token it made (follow.mjs), stored only at its swap.
+  const { id: tokenId, token } = made || createToken(mainTokenName(null, host), { hub: true });
   const me = machineInfo();
   let r;
   try {
-    r = await callJson(endpointOf(base), { machine: host, method: 'POST', path: '/api/link/claim', body: { code, token, tokenId, info: { hostname: me.hostname, platform: me.platform, version: me.version, label: defaultHubLabel(), id: installId(), ...(me.workspace ? { workspace: me.workspace } : {}) }, ...(SECRET_RE.test(String(replaces)) ? { replaces } : {}), ...(trust.pin ? { pin: trust.pin } : {}) }, timeoutMs: 15_000, raw: true, tls: linkTrust({ url: base, ...trust }) });
+    r = await callJson(endpointOf(base), { machine: host, method: 'POST', path: '/api/link/claim', body: { ...(grant ? { grant, follow } : { code }), token, tokenId, info: { hostname: me.hostname, platform: me.platform, version: me.version, label: defaultHubLabel(), id: installId(), ...(me.workspace ? { workspace: me.workspace } : {}) }, ...(SECRET_RE.test(String(replaces)) ? { replaces } : {}), ...(trust.pin ? { pin: trust.pin } : {}) }, timeoutMs: 15_000, raw: true, tls: linkTrust({ url: base, ...trust }) });
   } catch (e) {
-    revokeToken(tokenId, { log: false }); // never in use
+    if (!made) revokeToken(tokenId, { log: false }); // never in use
     throw new LinkError(e.code || 'offline', e.message, 502);
   }
   if (r.status !== 200 || !r.json || !SECRET_RE.test(String(r.json.secret))) {
-    revokeToken(tokenId, { log: false });
+    if (!made) revokeToken(tokenId, { log: false });
+    if (grant && r.json && r.json.code) throw new LinkError(r.json.code, String(r.json.error || 'the new main computer refused the grant'), r.status === 403 ? 403 : 502);
     if (r.status === 403) throw new LinkError('bad-code', 'that code is wrong or has expired. Show a new one on the other dashboard.', 400);
     if (r.status === 429) throw new LinkError('rate-limited', 'too many tries; wait a few minutes', 429);
     if (r.status === 409 && r.json && r.json.code === 'already-added') throw new LinkError('already-added', String(r.json.error), 409);
