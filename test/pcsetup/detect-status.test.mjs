@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { detectItem, detectKits, parseGhAuth, preselect, sshKeys, sysFacts, versionOf } from '../../src/pcsetup/detect.mjs';
+import { detectItem, detectKits, parseGhAuth, passwdHome, preselect, sshKeys, sysFacts, versionOf } from '../../src/pcsetup/detect.mjs';
 import { KITS } from '../../src/pcsetup/kits.mjs';
 import { withPlatform } from '../pin-platform.mjs';
 import {
@@ -210,4 +210,19 @@ test('a PATH without Node and npm (an ssh login that skips nvm\'s lines): the on
     assert.match(c.detail, /not on this shell's PATH; the one that comes with the Node Hoprig runs on \(/);
     assert.match(c.fix, /^add the folder of .* to PATH in your shell's start file/);
   }
+});
+
+test('root\'s home is read from the system on Linux (getent passwd root, field 6), and is empty where it cannot be read', async () => {
+  const asked = [];
+  const run = async (argv) => {
+    asked.push(argv.join(' '));
+    return argv[0] === 'getent' ? { ok: true, code: 0, stdout: 'root:x:0:0:root:/var/root:/bin/sh\n', stderr: '' } : { ok: false, code: 1, stdout: '', stderr: '' };
+  };
+  const sys = await sysFacts({ platform: 'linux', pm: 'apt', has: () => false, run, exists: () => false, home: '/home/dev', root: false, user: 'dev', dnf5: false, ws: null, nvm: null });
+  assert.equal(sys.rootHome, '/var/root');
+  assert.ok(asked.includes('getent passwd root'));
+  const mac = await sysFacts({ platform: 'darwin', pm: 'brew', has: () => false, run, exists: () => false, home: '/Users/dev', root: false, user: 'dev', clt: true, ws: null, nvm: null });
+  assert.equal(mac.rootHome, '');
+  assert.equal(passwdHome(''), '');
+  assert.equal(passwdHome('root:x:0:0::relative:/bin/sh'), '');
 });

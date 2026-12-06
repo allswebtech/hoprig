@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { backendOf, fakeTunnels, get, noData, recipe, shopWeb, skip, until } from './unitkit.mjs';
+import { ownPorts } from './ownports.mjs';
 
 const box = sandbox('preview-unit-busy');
 const backend = backendOf('pvbusy');
@@ -13,7 +14,7 @@ const { makeUnits, WORDS, BUSY_WAITS_MS } = await import('../../src/preview/unit
 const { stateWords } = await import('../../src/preview/words.mjs');
 const { store } = await import('../../src/preview/store.mjs');
 const { cleanRecipe } = await import('../../src/preview/recipe.mjs');
-const runner = makeRunner({ backend, every: 150, readySeconds: 60 });
+const runner = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
 test.after(async () => {
   runner.close();
   await backend.killServer().catch(() => {});

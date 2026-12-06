@@ -65,12 +65,13 @@ import { installId } from '../server/installid.mjs';
 import { Forwards, fromThisComputer } from './forward.mjs';
 import { sshExtraOf } from './keys.mjs';
 import { createHubMove } from './movehub.mjs';
+import { NOTICE_PATH, applyNotice, cancelPending, followKeeper, followState, isHubToken, expectedNotOwn, markFollowed, regrantFor, stopFollowing } from './follow.mjs';
 import { callJson } from './relay.mjs';
 import { RAW_BODY, legEncrypted, relayLeg } from './legs.mjs';
 import { auditToken } from './tokenaudit.mjs';
 import { neverClassOf } from '../assistant/door.mjs';
 import { SHEET_STEP } from '../workspace/whomay.mjs';
-import { bearerOf, createToken, listTokens, markHub, machineBearerOf, revokeToken, touchToken, verifyToken } from './tokens.mjs';
+import { backOpen, bearerOf, createToken, listTokens, markHub, machineBearerOf, revokeToken, touchToken, verifyToken } from './tokens.mjs';
 
 const BODY_MAX = 64 * 1024;
 // Changes that can take minutes on the computer (git, and large files in Files): the hub waits longer for them.
@@ -78,7 +79,7 @@ const SLOW = /^\/api\/workspace\/drop(\/check)?$|^\/api\/code\/git\/(commit|stag
 const TOKEN = Symbol('hoprig.token');
 
 // Never reachable with a token, even where the server has the route.
-const TOKEN_FORBIDDEN = [/^\/api\/assistant(?!\/run$)(\/|$)/, /^\/api\/machine\/label$/, /^\/api\/(login|logout|me)(\/|$)/, /^\/api\/settings\/password$/, /^\/api\/herrights$/, /^\/api\/hersignin(\/|$)/, /^\/api\/pair(\/|$)/, /^\/api\/tokens(\/|$)/, /^\/api\/devices(\/|$)/, /^\/api\/machines(\/|$)/, /^\/api\/joins(\/|$)/, /^\/api\/links?(\/|$)/, /^\/api\/accounts(\/|$)/, /^\/api\/gateways\/defined(\/|$)/];
+const TOKEN_FORBIDDEN = [/^\/api\/assistant(?!\/run$)(\/|$)/, /^\/api\/machine\/label$/, /^\/api\/(login|logout|me)(\/|$)/, /^\/api\/settings\/password$/, /^\/api\/herrights$/, /^\/api\/hersignin(\/|$)/, /^\/api\/pair(\/|$)/, /^\/api\/tokens(\/|$)/, /^\/api\/devices(\/|$)/, /^\/api\/machines(\/|$)/, /^\/api\/joins(\/|$)/, /^\/api\/links?(\/|$)/, /^\/api\/accounts(\/|$)/, /^\/api\/gateways\/defined(\/|$)/, /^\/api\/hubprov(?!\/push$)(\/|$)/, /^\/api\/move(\/|$)/, /^\/api\/follow(\/|$)/];
 // The one token-list change a token may make: revoke itself (a hub that removes this computer gives its right back).
 /** The page's choice for a root login: true, or { name, noAdmin } from its sheet; anything else is no. */
 const workUserOf = (w) => (w === true ? true : w && typeof w === 'object' ? { ...(typeof w.name === 'string' ? { name: w.name } : {}), noAdmin: w.noAdmin === true } : false);
@@ -86,7 +87,18 @@ const workUserOf = (w) => (w === true ? true : w && typeof w === 'object' ? { ..
 export const SELF_REVOKE = '/api/tokens/self/revoke';
 /** The id of the machine token a request came with (after the gate let it in), or null: the owner's own login. */
 export const tokenIdOf = (req) => (req && req[TOKEN] ? req[TOKEN].id : null);
-export const tokenMayReach = (p) => p === SELF_REVOKE || (p.startsWith('/api/') && !TOKEN_FORBIDDEN.some((re) => re.test(p)));
+// The hub's push of providers (hubprov/push) is open to every token: the route itself says hub-mark-missing for a token
+// that early builds made, and the hub mends the mark. What only the present hub's token may reach although the group is closed: the follow notice, the two staging steps of a
+// move, and the three routes of Claude sign-in (a hub opens the sign-in sheet of a computer it controls; only the link and
+// the one-time code pass, the credentials file is made on that computer). Nothing else under /api/accounts.
+const HUB_ONLY = /^\/api\/(follow\/(notice|cancel)|move\/(expect|receive|peer|handedover|withdraw)|accounts\/claude-login\/(start|code|cancel))$/;
+/** May a token reach `p`? `entry`: the stored token (without it the hub-only routes stay shut). */
+// The back right (tokens.mjs backRight) reaches only these four, and only before its end; never /ws/term.
+export const BACK_ONLY = /^\/api\/move\/back\/(ask|state|part|step)$/;
+export const tokenMayReach = (p, entry = null, now = Date.now()) => {
+  if (entry && entry.back) return BACK_ONLY.test(p) && backOpen(entry, now);
+  return p === SELF_REVOKE || (p.startsWith('/api/') && ((!!entry && HUB_ONLY.test(p) && isHubToken(entry)) || !TOKEN_FORBIDDEN.some((re) => re.test(p))));
+};
 
 // The dashboard's own JSON answer (server/compress.mjs): a GET's carries its validator and is compressed from 1 kB.
 const send = (res, status, body, headers = {}) => sendJson(res.req, res, status, JSON.stringify(body), headers);
@@ -153,12 +165,15 @@ export function machinesFeature(ctx, opts = {}) {
  */
 export function createMachines({ authed, originOk, clientIp = (req) => (req.socket && req.socket.remoteAddress) || 'unknown', localState = null, fromSelf = () => false, hub: hubOpt = {}, claudeVersion = claudeVersionLookup(), pairLimiter = new RateLimiter(), relayIdleMs = 30_000, join: joinOpt = {}, certOf: certStandIn = null } = {}) {
   // Computers linked directly (link.mjs): their WebSocket, and the hub's local port for each while it is up.
-  const links = new LinkHub({ clientIp, ...(hubOpt.link || {}) });
+  const links = new LinkHub({ clientIp, onFollowed: markFollowed, regrant: regrantFor, notOwn: expectedNotOwn, ...(hubOpt.link || {}) });
   // This hub's own certificate, for the join line: Caddy's authority as the link routes hand it out.
   // `certOf` (the demo, tests): a stand-in for what this hub's certificate is, without looking at a real one.
   const certOf = certStandIn || ((base) => hubCertificate(base, { root: () => links.authorityPem() }));
   const hub = typeof hubOpt.probe === 'function' ? hubOpt : createHub({ ownCert: async () => (reachable().url ? certOf(reachable().url) : null), ...hubOpt, onRemove: (m) => m.via === 'link' && links.drop(m.linkId), linkEncrypted: (id) => links.encrypted(id), linkLive: (id) => links.live(id) });
   const joinSsh = joinOpt.ssh || hubOpt.ssh || {};
+  // The old hub's one duty after a move: the notices of the computers that have not followed (follow.mjs).
+  const follow = followKeeper({ endpointOf: (m) => hub.endpoint(m), ssh: joinSsh, ...(hubOpt.follow || {}) });
+  follow.start();
   const joins = new JoinKeeper({ ssh: joinSsh, ...joinOpt });
   // id: this install's id (src/server/installid.mjs), so a hub tells one dashboard reached two ways (hub.mjs idOf).
   const info = async () => ({ ...machineInfo(), id: installId(), claude: await claudeVersion() });
@@ -181,7 +196,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
   function gate(req, p) {
     const entry = verifyToken(bearerOf(req));
     if (!entry) return { status: 401, body: { error: 'this computer does not accept that token (unknown or revoked)', code: 'token' } };
-    if (!tokenMayReach(p) && p !== '/ws/term') return { status: 403, body: { error: 'not allowed from another dashboard', code: 'token-forbidden' } };
+    if (!tokenMayReach(p, entry) && (p !== '/ws/term' || entry.back)) return { status: 403, body: { error: 'not allowed from another dashboard', code: 'token-forbidden' } };
     // Her relay carries her mark: what her own door never gives her (sign-in, credentials, opening out, pairing, deleting work, her rights) is refused here too, whatever the other dashboard let through.
     if (req.headers && req.headers[SELF_HEADER] === '1' && !['owner', null].includes(neverClassOf(p))) {
       const sheet = /^\/api\/workspace\/(drop|group\/remove|rules)(\/|$)/.test(p);
@@ -377,6 +392,13 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       if (!t) throw new HubError(404, 'no such token');
       return { token: t };
     }],
+    // Who has not followed the new hub yet, and Stop (the owner's own page only: never Tia's door).
+    ['GET', /^\/api\/follow\/state$/, async () => followState()],
+    ['POST', /^\/api\/follow\/stop$/, async (req) => {
+      await readJson(req);
+      ownPage(req);
+      return stopFollowing();
+    }],
     ['POST', /^\/api\/pair\/code$/, async (req) => {
       await readJson(req);
       return createCode();
@@ -386,7 +408,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       return typeof s === 'string' ? { status: s } : { status: 'claimed', by: s.claimedBy };
     }],
   ];
-  const OURS = /^\/api\/(machine|machines|tokens|pair|joins|links)(\/|$)/;
+  const OURS = /^\/api\/(machine|machines|tokens|pair|joins|links|follow)(\/|$)/;
 
   async function own(req, res, url, p) {
     if (req.method !== 'GET' && req.method !== 'HEAD' && !originOk(req)) return send(res, 403, { error: 'cross-site request refused' });
@@ -442,6 +464,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
 
   return {
     hub,
+    follow,
     forwards,
     joins,
     links,
@@ -467,12 +490,28 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
             send(res, 200, await info());
             return true;
           }
+          if (p === NOTICE_PATH) {
+            // Only the present hub's token reaches this (gate); the notice itself is checked against the AI brain (follow.mjs).
+            if (req.method !== 'POST') send(res, 405, { error: 'method not allowed' });
+            else send(res, 200, await applyNotice(await readJson(req), { callerTokenId: req[TOKEN].id }));
+            return true;
+          }
+          if (p === '/api/follow/cancel' && req.method === 'POST') {
+            await readJson(req);
+            send(res, 200, cancelPending()); // only the present hub's token reaches this (gate, HUB_ONLY)
+            return true;
+          }
           if (p === SELF_REVOKE && req.method === 'POST') {
             send(res, 200, { revoked: revokeToken(req[TOKEN].id) });
             return true;
           }
           auditToken(req, res, p, req[TOKEN]); // a change it makes goes into this computer's Activity log
           return false;
+        }
+        // The follow notice is for the present hub's token alone: a cookie (the page, Tia's door), a session or a script gets 403.
+        if (p === NOTICE_PATH) {
+          send(res, 403, { error: 'only the main computer sends this', code: 'token-forbidden' });
+          return true;
         }
         // The direct link's public requests: the code (claim) and leaving, each proven by what they carry.
         if (await links.handle(req, res, p, readJson, send)) return true;
@@ -564,6 +603,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
     authedByToken: (req) => !!(req && req[TOKEN]),
 
     close() {
+      follow.stop();
       forwards.closeAll();
       hub.close();
       joins.close();

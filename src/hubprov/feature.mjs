@@ -22,6 +22,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import { priorityOf } from '../addons/gatewaypriority.mjs';
 import { apiError, forward } from '../gateway/forward.mjs';
+import { movedMode, movedWords } from '../move/mode.mjs';
 import { unsafePath } from '../gateway/index.mjs';
 import { loadJoined } from '../machines/join.mjs';
 import { tokenIdOf } from '../machines/index.mjs';
@@ -74,6 +75,9 @@ export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, no
   const relay = createRelay({ now, ...relayOpts });
   const callers = new WeakMap(); // a stream's app end -> { machine }
   const relayServer = http.createServer((req, res) => {
+    // A computer that handed Hoprig over serves no provider of its own to anyone (the move, docs/MOVE.md).
+    const m = movedMode();
+    if (m) return apiError(res, 409, 'api_error', movedWords(m));
     relay.handle(req, res, callers.get(req.socket) || null).catch(() => {
       if (!res.headersSent) apiError(res, 502, 'api_error', 'The relay could not answer.');
       else res.destroy();

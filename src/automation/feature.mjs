@@ -12,7 +12,7 @@
 //   POST /api/automation/schedules           { op: 'add', schedule } | { op: 'change', id, schedule } | { op: 'delete', id }
 //
 // Settings → Version and updates (./updater.mjs; the old /api/claude routes stay for older pages and other computers):
-//   GET  /api/updates                        { mode, notify, running, items: [row] }
+//   GET  /api/updates[?known=1]              { mode, notify, running, items: [row] } (known: only what was looked at, no look now)
 //   POST /api/updates/check                  { id? }: look again now (one item, or all)
 //   POST /api/updates/settings               { mode?: 'manual' | 'auto', notify?: bool, itemModes?: { <id>: 'manual' | 'auto' | null } }
 //   POST /api/updates/run                    { id: <item> | 'all' }: update (or install) in the background
@@ -205,7 +205,8 @@ export function automationFeature(sctx, opts = {}) {
   };
   const routes = [
     ['GET', /^\/api\/automation$/, async () => live().status()],
-    ['GET', /^\/api\/updates$/, async () => updater().view()],
+    // ?known=1: what was looked at already, without looking (the side bar asks it at every page load).
+    ['GET', /^\/api\/updates$/, async (req, m, q) => updater().view({ known: !!(q && q.get('known') === '1') })],
     ['POST', /^\/api\/updates\/check$/, async (req) => {
       const b = await readJson(req);
       only(b, ['id']);

@@ -7,6 +7,54 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.18 (6 December 2026)
+
+This version lets you move Hoprig, the main computer of your other computers, to another computer, with an undo for seven days, sets up the newer gateway, TRouteAI 1.1.9, shows the running version under the Hoprig name, and stops two previews started close together from taking one port.
+
+### Move Hoprig to another computer
+
+- **Move Hoprig to another computer.** On the old computer: Computers, Before you format this computer, Move Hoprig to another computer. Read what moves and what stays (names and counts, never a value), type the new computer's name and press Move. On the new one press Make this my hub. Providers, the gateway with its accounts, combos and keys, schedules, chats with their names and archived ones, conversations, the workspace map and the workspace credentials arrive sealed for that computer and checked before anything is written. At no moment do two computers act as your hub.
+- **Your other computers follow the new hub by themselves**, also those added by SSH: the new hub finishes them over SSH when they cannot reach it. Until all have followed, both computers' Computers page says how many still have to.
+- **Undo for seven days, also when the new computer cannot reach the old one.** Press Undo on the old computer; the new one shows Move it back, you type the old computer's name once, and Hoprig moves back with what changed there. When the new computer is lost, the old one restores its own sealed copy after you type the name. After seven days the copy and the right to ask are gone, and the page says so a day before.
+- **A move you take back is withdrawn on the new computer**, which says nothing was changed there.
+- **The computer that handed Hoprig over keeps no chats to offer**: its chats, their names and the archived ones go into its sealed copy, so each chat is listed once.
+- **The new computer keeps its own chats when it becomes the hub.** Make this my hub adds the moved chats, their names and the archived list to the ones the new computer already had, instead of replacing them. A move back carries both.
+- **The old computer keeps no turns of the chats that moved.** What each turn cost and took leaves with the chats and comes back with Restore here.
+- **The copies a move keeps of the new computer's own files are removed after seven days** (they can hold provider files), never while a cut move still needs them.
+- **A computer that follows the new hub with a grant can no longer take the place of another computer listed there.**
+- **Projects are not moved; get them in Workspace on the new computer.** A chat whose project folder is not there yet says so with a button to Workspace, also after a reload, and the new computer says how many chats wait for their project folders. Send again once the project is there.
+- **A computer added by SSH without a name you typed is named by its workspace label**, not by its host name, also when it follows a new hub.
+
+### Gateway
+
+- **Hoprig now sets up TRouteAI 1.1.9.** Its database import refuses accounts it cannot open instead of saying it worked, it can make a backup sealed with a passphrase together with the key that opens its accounts, and quick presses on an accounts card no longer undo each other.
+
+### Dashboard
+
+- **The side bar shows the running version under the Hoprig name**, such as v0.4.18, small and muted. When Hoprig already knows of a newer version, an Update chip after it opens Settings → Version and updates. On a phone the version is at the foot of More.
+
+### Safety and checks
+
+- **When Tia refuses an interpreter as administrator, the refusal now says that `sudo sed -i` is allowed** for changing a file in place, so `sudo perl -pi -e …` has a plain way round.
+
+### Setting up a computer
+
+- **The Docker kit downloads Docker's install script into root's home as the system names it** (`getent passwd root`), and uses `/root` only when the system names no home.
+
+### Previews
+
+- **Two previews started close together no longer collide on one port.**
+- **A preview start makes no npm registry call of its own.**
+
+### Known limits
+
+- **A move back carries at most about 1.28 GB** (a forward move 2 GB).
+- **After an undo, the old computer's gateway may start at boot again, but a removed service is not made again**: start it once from the TRouteAI page.
+- **Restore here while the new computer still runs gives two computers that run your schedules and use the same gateway accounts**: use it only when the new computer is lost.
+- **A proxy or password wall in front of the new computer that answers 403 is read as the move being done.**
+- **Proven on Linux** for computers linked by SSH, by direct link and joined, with the gateway part and Restore here; not yet on macOS or Windows.
+- **A phone you paired counts as your own page for a move**: it can start, confirm and undo one, as your browser can.
+
 ## 0.4.17 (6 December 2026)
 
 This version sets up the newer gateway, TRouteAI 1.1.8, closes more ways a command could slip past the checks of Hands-off and Tia, keeps the dashboard running in a few rare cases where it stopped, makes moving Hoprig to another user safer, and mends pages that showed an old or wrong answer.

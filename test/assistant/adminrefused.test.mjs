@@ -161,3 +161,10 @@ test('a Hoprig folder named by ~ or a relative path is refused as its absolute f
   }
   assert.equal((adminRefusal('sudo tee .local/state/hoprig/x', { ...ctx, cwd: '~' }) || {}).id, 'hoprig-own', 'the folder ~ is the home');
 });
+
+test('an in-place edit with perl as administrator is refused, and the refusal names sudo sed -i, which is allowed', () => {
+  const r = refuse("sudo perl -pi -e 's/a/b/' /etc/x.conf");
+  assert.equal(r && r.id, 'interpreter-text-as-admin');
+  assert.match(r.why, /sudo sed -i/);
+  assert.equal(refuse("sudo sed -i 's/a/b/' /etc/x.conf"), null);
+});

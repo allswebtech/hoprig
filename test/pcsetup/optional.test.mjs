@@ -424,9 +424,10 @@ test('what apt offers is read without root or network; another series becomes a 
     },
   });
   const s = await sys;
+  const before = calls.length; // the facts' own looks (root's home: getent) come before; phpOffers asks only apt-cache
   const offers = await phpOffers(s);
   assert.deepEqual(offers, { default: '8.5', series: [{ series: '8.3', version: '8.3.6', argv: ['sudo', 'env', 'DEBIAN_FRONTEND=noninteractive', 'apt-get', 'install', '-y', 'php8.3-cli'], run: 'php8.3', takesOverIfNewer: true }] });
-  assert.ok(calls.every((c) => c.startsWith('apt-cache ')), 'only apt-cache is asked');
+  assert.ok(calls.slice(before).every((c) => c.startsWith('apt-cache ')), 'only apt-cache is asked');
   const extra = extraSteps({ php: [{ project: 'shop', offer: offers.series[0] }, { project: 'blog', offer: offers.series[0] }] });
   assert.equal(extra.php.length, 1, 'one install for two projects that need the same series');
   const found = { php: [{ id: 'php', state: 'ok' }, { id: 'composer', state: 'ok' }, { id: 'mariadb', state: 'ok' }], basics: [{ id: 'git', state: 'missing' }] };

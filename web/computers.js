@@ -18,6 +18,7 @@ import { rootLoginBox } from './rootlogin.js';
 import { INSTALL_BRINGS_NODE, NO_MATCH, byKey, printCheck } from './sshkey.js';
 import { osName, restartDone, restartingSince } from './pc.js';
 import { partOf, showPart } from './showpart.js';
+import { moveCard } from './move.js';
 import { store } from './store.js';
 
 // The Public link's switch on its settings page, opened at the switch itself (showpart.js).
@@ -65,6 +66,19 @@ export function computerLine(s, m, update) {
   return { online, first, claude };
 }
 
+/**
+ * The one line about a move of Hoprig, only while some computer has not followed the new main computer: on the old one
+ * ("keep this computer on until they do", with Stop), on the new one (it waits for them). Nothing otherwise.
+ */
+export function followLine(f, stop) {
+  if (!f) return null;
+  const n = f.waiting.length;
+  const m = f.expecting.length;
+  if (n) return h('div.row.static.cp-follow', h('span.row-main', h('span.row-sub', `${plural(n, 'computer')} ${n === 1 ? 'has' : 'have'} not followed ${f.moved ? f.moved.label : 'the new main computer'} yet: keep this computer on until ${n === 1 ? 'it does' : 'they do'}.`)), btn('secondary small', { label: 'Stop', onclick: stop }));
+  if (m) return h('div.row.static.cp-follow', h('span.row-main', h('span.row-sub', `Waiting for ${plural(m, 'computer')} to follow this one: ${f.expecting.map((e) => e.label).join(', ')}.`)));
+  return null;
+}
+
 export function computerRow(s, m, update) {
   const l = computerLine(s, m, update);
   // The row opens the computer; "Health" beside it goes straight to its checks (two presses from the list, not three).
@@ -87,16 +101,18 @@ function viewList(frame) {
   const list = h('div.rows', [1, 2].map(() => h('div.row.static.cp-row.cp-ghost', h('span.row-icon', icon('cpu')),
     h('span.row-main', h('span.row-title', ' '), h('span.row-sub', 'Looking at your computers…'), h('span.row-sub', ' ')))));
   const after = h('div');
+  const move = moveCard(); // a card only while a move waits here, this computer handed Hoprig over, or an old hub asks
   const known = new Map(); // computer ('~' for this one) → its entry in /api/machines
   const updates = new Map(); // computer → the newer Claude Code version, when there is one
   const k = (name) => name || '~';
   let failed = null;
+  let follow = null; // who has not followed a new main computer yet (src/machines/follow.mjs); only ever shown while it is so
   frame({
     title: 'Computers',
     page: 'computers',
     intro: 'Every computer whose sessions you see here. Open one to see how it is doing, set it up or change it.',
     primary: { label: 'Add a computer', icon: 'plus', href: '#/computers/add' },
-    body: [list, after, h('div.rows', h('a.row', { href: link('#/leave') }, h('span.row-icon', icon('archive')), h('span.row-main.cp-wrap', h('span.row-title', 'Before you format this computer'), h('span.row-sub', 'What exists only on this computer, and what to do about each before it is erased.')), h('span.row-end', icon('chevronRight', { size: 18 }))))],
+    body: [move.el, list, after, h('div.rows', h('a.row', { href: link('#/leave') }, h('span.row-icon', icon('archive')), h('span.row-main.cp-wrap', h('span.row-title', 'Before you format this computer'), h('span.row-sub', 'What exists only on this computer, and what to do about each before it is erased.')), h('span.row-end', icon('chevronRight', { size: 18 }))))],
   });
   const paint = () => {
     if (!alive) return;
@@ -107,8 +123,12 @@ function viewList(frame) {
     if (!store.all.length) return;
     fill(list, store.all.map((s) => computerRow(s, known.get(k(s.machine)) || null, updates.get(k(s.machine)))));
     // Only this one: it may be the main one (add others) or not: then it is linked to the main one (which shows it,
-    // not this list), or it can be linked from here.
-    fill(after, store.all.length === 1
+    // not this list), or it can be linked from here. A move of Hoprig that others have not followed yet shows one line.
+    fill(after, followLine(follow, async () => {
+      await api('~/api/follow/stop', {});
+      follow = null;
+      paint();
+    }), store.all.length === 1
       ? [joined && joined.length ? null : emptyState('cpu', 'Only this computer so far. Add another one to see its sessions here too, and to look after it from here.'),
         joined ? mainLinkCard(joined, loadJoins) : null]
       : null);
@@ -132,6 +152,7 @@ function viewList(frame) {
       known.set('~', { platform: d.self.platform, claude: d.self.claude, version: d.self.version });
       for (const m of d.machines) known.set(k(m.name), m);
       failed = null;
+      follow = await api('~/api/follow/state').catch(() => null);
       // Which ones have a newer Claude Code: asked of each online computer, in parallel.
       for (const m of [{ name: null, state: 'online' }, ...d.machines]) {
         if (m.state !== 'online') continue;
@@ -153,6 +174,7 @@ function viewList(frame) {
   return () => {
     alive = false;
     clearTimeout(joinTimer);
+    move.stop();
     unsubscribe();
   };
 }

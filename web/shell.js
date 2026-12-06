@@ -9,10 +9,10 @@
 //   groupHead    a heading with a count over a group of rows
 //   tabBar       the parts of a page, each with its own address; scrolls sideways on a phone
 //   errorBox, okBox, steps, stepHeader, skeletonRows   a result, numbered steps, a step header, rows while loading
-import { APP_NAME } from './brand.js';
+import { APP_NAME, COMMAND } from './brand.js';
 import { icon } from './icons.js';
 import { helpParts } from './helpline.js';
-import { BARE, MACHINE_STATE, applyPageTheme, errorWords, fill, h, link, machine, prefs, press, toast, wayLink } from './lib.js';
+import { BARE, MACHINE_STATE, api, applyPageTheme, errorWords, fill, h, link, machine, prefs, press, toast, wayLink } from './lib.js';
 import { barPages, morePages, navPages, pageById, registeredHeadTools } from './registry.js';
 import { store } from './store.js';
 import { cameFrom, named, startOver, wayBack, windowWay } from './trail.js';
@@ -37,12 +37,53 @@ function navItem(p, current, cls) {
     p.count ? h('span.nav-badge', { 'aria-label': badgeLabel(p.count) }, String(p.count)) : null);
 }
 
+/**
+ * The running version under the name in the sidebar (v0.4.18), from the version this dashboard reports (/api/settings),
+ * and a small "Update" chip after it when a look already made found a newer Hoprig (/api/updates?known=1: nothing is
+ * looked up for it). Asked once per page load; the line is made once and kept, like the navigation.
+ */
+export const versionText = (v) => (v ? `v${String(v).replace(/^v/, '')}` : '');
+export function versionLine({ version, update = null }) {
+  return [
+    version ? h('span.side-ver', { title: `${APP_NAME} ${version}` }, versionText(version)) : null,
+    update ? h('a.side-ver-chip', { href: '#/settings/updates', title: `${APP_NAME} ${update} is available`, onclick: startOver }, 'Update') : null,
+  ];
+}
+let verLine = null;
+let verAsk = null;
+/** What versionLine shows, asked once per page load. */
+function versionFacts() {
+  verAsk ??= api('~/api/settings').then(async (st) => {
+    let update = null;
+    try {
+      const u = await api('~/api/updates?known=1');
+      const it = (u.items || []).find((i) => i.id === COMMAND);
+      update = it && it.updateAvailable && it.latest ? it.latest : null;
+    } catch {} // an older computer or automations off: the version alone
+    return { version: st && st.version, update };
+  }, () => ({ version: null }));
+  return verAsk;
+}
+/** The same line at the foot of More, the phone's list of the other pages. */
+export function moreVersion() {
+  const el = h('div.more-ver');
+  versionFacts().then((f) => fill(el, versionLine(f)));
+  return el;
+}
+function sideVersion() {
+  if (verLine) return verLine;
+  verLine = h('div.side-sub');
+  versionFacts().then((f) => fill(verLine, versionLine(f)));
+  return verLine;
+}
+
 function paintNav(side, bottom, pageId) {
   const current = currentItem(pageId);
   const main = [HOME, ...navPages('main')];
   const more = navPages('more');
   fill(side,
     h('a.side-brand', { href: '#/', onclick: startOver }, h('img.side-mark', { src: 'icon.svg', alt: '', width: 36, height: 36 }), h('span.side-name', APP_NAME)),
+    sideVersion(),
     h('div.side-group', main.map((p) => navItem(p, current, 'side-item'))),
     h('div.side-group', h('div.side-group-title', 'More'), more.map((p) => navItem(p, current, 'side-item'))));
   const rest = morePages();

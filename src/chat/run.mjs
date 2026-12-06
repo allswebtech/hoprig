@@ -1,6 +1,7 @@
 // The process of a chat (chat.mjs): started once for a message (or a menu, a rewind), heard through hear.mjs, and
 // stopped after a quiet while, on Stop, on a restart or when the chat closes. The conversation stays in its
 // transcript, so the next start resumes it; nothing but the process is lost.
+import fs from 'node:fs';
 import { providerEnv } from '../assistant/engine.mjs';
 import { priorityEnv, queuedGateway } from '../addons/gatewaypriority.mjs';
 import { readProfile } from '../profiles.mjs';
@@ -40,6 +41,10 @@ export function start(chat) {
     // The same conversation must not run twice: a process that is still stopping ends first.
     if (chat.ending) await chat.ending;
     if (gen !== chat.gen || chat.closed) return false;
+    // A folder that is not here (a chat that moved here without its project, or a folder removed): nothing is started, and
+    // the words say what to do; a missing coding tool keeps its own words (its start below). Claude Code starts its process in
+    // the folder; OpenCode is asked through its server.
+    if (chat.engine.id === 'claude' && !fs.existsSync(chat.cwd)) throw Object.assign(fail(409, `The project folder ${chat.cwd} is not on this computer. Get the project in Workspace, then send again.`), { code: 'no-folder' });
     await (await import('../workspace/instep.mjs')).lookBeforeStart(chat.cwd); // 3 seconds at most; never throws
     if (gen !== chat.gen || chat.closed) return false;
     // The record that this chat runs the conversation (runs.mjs createChatRun), first: a launcher in any terminal reads

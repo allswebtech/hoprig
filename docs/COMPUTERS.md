@@ -259,6 +259,28 @@ and that computer's own projects and providers are checked there. When it cannot
 slot is recorded as missed with the reason and you are told: it does not run on another computer instead. See
 [WORK.md](WORK.md), "Schedules and repeating tasks".
 
+## When your main computer changes
+
+When Hoprig is moved to another computer, the computers linked to the old main computer follow the new one by themselves.
+Nothing is typed on them. Each step is checked on the linked computer before it changes anything:
+
+- The old main computer sends a **notice** over the connection that computer already trusts. The notice names the new main
+  computer and carries its **grant**: a note that the new main computer signed for that one computer, good once and for 30
+  days. Both are signed with the transfer keys of the two computers, and the linked computer checks both against the keys
+  your AI brain holds for them (never against a key that came over the link).
+- The notice must be for that computer's own name and id and have a higher epoch than the one it knows, and it must come
+  with the token of the main computer it follows now. Anything else is refused, and the old main computer keeps working.
+- The linked computer makes a new token for the new main computer, claims at the new main computer with the grant (no code),
+  and then swaps the tokens in one write: the new one in, the old one out. At every moment exactly one main computer can
+  command it. If the claim is done but the write never happens, only the old main computer stays and the new one shows that
+  computer as waiting. The grant is then used up, so the old main computer asks the new one for a new grant.
+- A computer that cannot dial the new main computer allows its SSH key instead (the key comes inside the signed grant, with a
+  Hoprig mark in `authorized_keys`), and the new main computer finishes the swap over SSH with `hoprig machines follow`.
+- The old main computer then sends nothing to a linked computer but this notice. It keeps one duty: to tell the computers
+  that are off, as soon as it reaches them, so keep it on until they have followed. **Stop** on its Computers page ends that
+  duty; those computers keep trusting the old one, which commands nothing, and are linked to the new one again with a code.
+- Computers page, on both computers, one line while it is so: how many computers have not followed yet.
+
 ## When something does not work
 
 | You see | What to do |
