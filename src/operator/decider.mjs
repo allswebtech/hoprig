@@ -156,6 +156,15 @@ function holdCall(c, what) {
 
 export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = claudeTurn, line = null }) {
   const store = decideStore({ dir, now });
+  // A call that throws (claudeTurn makes its empty folder before the model starts: a full temporary folder throws there)
+  // is a failed call like any other: counted, told once, not asked again on every tick.
+  const callTurn = async (a) => {
+    try {
+      return await turn(a);
+    } catch (e) {
+      return { ok: false, text: '', usd: 0, tokens: 0, error: String((e && e.message) || e) };
+    }
+  };
   // The call in flight, written right before it starts and taken out when it comes back: <operator>/decide-flight.json,
   // { <item id>: { at, rev, kind, subject, pid, hold } }. One left by a process that no longer runs was cut by a stop or
   // a restart of the dashboard: cutOff() writes it (TIAACTS-13).
@@ -387,7 +396,7 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
       writeFlight({ ...readFlight(), [it.id]: { at: now(), rev: it.rev, kind: it.kind, subject: it.subject, pid: process.pid, hold: held.id || null } });
       let r;
       try {
-        r = await turn({ provider: c.provider, model: c.model, system: SYSTEM, prompt, timeoutMs: CALL_TIMEOUT_MS, effort: DECIDE_EFFORT, fixedPrefix: true });
+        r = await callTurn({ provider: c.provider, model: c.model, system: SYSTEM, prompt, timeoutMs: CALL_TIMEOUT_MS, effort: DECIDE_EFFORT, fixedPrefix: true });
       } finally {
         const f = readFlight();
         delete f[it.id];
@@ -574,7 +583,7 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
         store.write(data);
         return his(noProvider(held).words);
       }
-      const r = await turn({ provider: c.provider, model: c.model, system: SYSTEM, prompt, timeoutMs: CALL_TIMEOUT_MS, effort: DECIDE_EFFORT, fixedPrefix: true });
+      const r = await callTurn({ provider: c.provider, model: c.model, system: SYSTEM, prompt, timeoutMs: CALL_TIMEOUT_MS, effort: DECIDE_EFFORT, fixedPrefix: true });
       if (held.id && r?.ok) settle(Number(r.usd) || 0, 'a decision of the Operator', held.id);
       const tokens = Number.isFinite(r?.tokens) && r.tokens > 0 ? r.tokens : Math.max(CALL_TOKENS, Math.ceil((SYSTEM.length + prompt.length) / 3));
       const p = r?.ok ? parseDecision(r.text, steps) : { pick: ASK, why: '', fault: callFault(r) };

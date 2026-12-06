@@ -99,7 +99,7 @@ test('C5: a start asks on a card with the brief\'s lines; the model gets ASKED a
   assert.match(card.id, /^p_[0-9a-f]{10}$/);
   assert.equal(card.at, idOf(web));
   assert.equal(card.head, 'Start a preview?');
-  assert.deepEqual(card.lines, ['shop-web (Next.js) in code/shop-web', 'Hoprig will run: npm run dev -- -p {port} -H 127.0.0.1', 'It gets a temporary https address. Anyone who has this link can open it.']);
+  assert.deepEqual(card.lines, [`shop-web (Next.js) in ${path.join('code', 'shop-web')}`, 'Hoprig will run: npm run dev -- -p {port} -H 127.0.0.1', 'It gets a temporary https address. Anyone who has this link can open it.']);
   assert.equal(card.data.say, 'DATA_NONE');
   assert.deepEqual([card.tick, card.yes, card.no], ['Do not ask again for previews of this project', 'Start it', 'Not now']);
   assert.equal(events[0][0], 'c1');
@@ -182,10 +182,10 @@ test('C4: running gives LIVE and the card; status says starting, live, failed (i
   const { t, units, events } = tool();
   units.runs.set(web, { state: 'running', chat: 'c1' });
   const live = await t.call('c1', { action: 'start', which: 'shop-web' });
-  assert.equal(live.text, T.SAY.LIVE('shop-web', 'code/shop-web'));
+  assert.equal(live.text, T.SAY.LIVE('shop-web', path.join('code', 'shop-web')));
   assert.ok(!live.text.includes('trycloudflare'), 'never an address');
   assert.equal(events.at(-1)[1].kind, 'preview-card');
-  assert.equal((await t.call('c1', { action: 'status', which: 'shop-web' })).text, T.SAY.LIVE('shop-web', 'code/shop-web'));
+  assert.equal((await t.call('c1', { action: 'status', which: 'shop-web' })).text, T.SAY.LIVE('shop-web', path.join('code', 'shop-web')));
   units.runs.set(admin, { state: 'starting' });
   assert.equal((await t.call('c1', { action: 'status', which: 'shop-admin' })).text, T.SAY.GOING('shop-admin'));
   units.runs.set(admin, { state: 'failed', reason: 'The address did not answer within 90 s.', tail: Array.from({ length: 30 }, (_, i) => `line ${i} <b>`) });

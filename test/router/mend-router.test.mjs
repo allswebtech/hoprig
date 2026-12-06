@@ -47,7 +47,8 @@ test('a provider that wants reasoning for a tool call: the second step drops the
     body.messages[1].content = [{ type: 'redacted_thinking', data: 'anth-2' }, { type: 'tool_use', id: 't1', name: 'read', input: {} }];
     const out = await r.ask(body);
     assert.equal(out.status, 200);
-    assert.equal(kimi.seen.length, 3);
+    // On a failure only: every request the stand-in got (its time, answer, thinking field) and the router's own lines.
+    assert.equal(kimi.seen.length, 3, `trace: ${JSON.stringify({ seen: kimi.seen.map((e) => ({ at: e.at, status: e.status, thinking: 'thinking' in e.json })), lines: r.lines })}`);
     const last = kimi.seen[2].json;
     assert.equal('thinking' in last, false);
     assert.equal(JSON.stringify(last.messages).includes('thinking'), false);

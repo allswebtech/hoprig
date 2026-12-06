@@ -3,9 +3,11 @@
 // file written only after the copy is added. Root's idle terminal is ended by its own socket and session, and only
 // after the catch-up (the stand-in tmux writes down when it was asked).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { scratch } from './helpers.mjs';
 
 const s = scratch();
@@ -102,4 +104,21 @@ test("the catch-up never writes through a link the user's side put in its way, a
   const owned2 = [];
   X.catchUp([{ from: rootP, to: userP, name: 'p' }], { own: (q) => owned2.push(q), home: userHome });
   assert.ok(owned2.includes(path.join(userP, 'deep')) && owned2.includes(path.join(userP, 'deep/sub')), owned2.join('\n'));
+});
+
+test("a pipe the user's side put in place of a copied conversation does not hold the comparison up: it is listed as differing", { skip: process.platform === 'win32' && 'no named pipe' }, (t) => {
+  const base = path.join(s.tmp, 'pipe');
+  const rootP = path.join(base, 'root/.claude/projects/p');
+  const userP = path.join(base, 'user/.claude/projects/p');
+  write(path.join(rootP, 'a.jsonl'), '{"n":1}\n');
+  write(path.join(rootP, 'b.jsonl'), '{"n":1}\n');
+  write(path.join(userP, 'b.jsonl'), '{"n":1}\n');
+  const made = spawnSync('mkfifo', [path.join(userP, 'a.jsonl')]); // a pipe in the test's own folder
+  if (made.status !== 0) return t.skip('no mkfifo here');
+  // Its own process with a limit: a read of the pipe waits for a writer that never comes, and would hold this one too.
+  const M = pathToFileURL(path.resolve(import.meta.dirname, '../../src/setup/movecatch.mjs')).href;
+  const code = `const X = await import(${JSON.stringify(M)}); process.stdout.write(JSON.stringify(X.compareAll(${JSON.stringify([{ from: rootP, to: userP, name: 'p' }])})));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 10_000 });
+  assert.equal(r.signal, null, 'the comparison ended on its own, not at the limit');
+  assert.deepEqual(JSON.parse(r.stdout), { same: 1, total: 2, differ: ['p/a.jsonl'] });
 });

@@ -16,30 +16,74 @@ export const COPY_LINES = 8; // a block of this many significant lines (about 50
 const COPY_CHARS = 120;
 const COPY_WINDOWS_MAX = 5000;
 
+// git quotes a name with non-ASCII or control characters ("caf\303\251.js"): back to the real name.
+const ESC = { n: 10, t: 9, r: 13, a: 7, b: 8, f: 12, v: 11 };
+export const unquote = (s) => {
+  if (s.length < 2 || !s.startsWith('"') || !s.endsWith('"')) return s;
+  const body = s.slice(1, -1);
+  const bytes = [];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '\\') {
+      bytes.push(...Buffer.from(body[i]));
+      continue;
+    }
+    const c = body[++i] || '';
+    if (/[0-7]/.test(c)) {
+      let o = c;
+      while (o.length < 3 && /[0-7]/.test(body[i + 1] || '')) o += body[++i];
+      bytes.push(parseInt(o, 8) & 255);
+    } else bytes.push(ESC[c] ?? (c.charCodeAt(0) & 255));
+  }
+  return Buffer.from(bytes).toString('utf8');
+};
+
 /** The lines a unified diff adds, by file. A binary or deleted file has none. */
 export function parseDiff(text) {
   const out = [];
   let cur = null;
   let n = 0;
+  // The lines of the hunk still to come, as its header counts them: an added line "++ x" is written "+++ x" and a
+  // removed "-- x" is "--- x", so a file's header is read only after the hunk has ended.
+  let adds = 0;
+  let dels = 0;
   for (const line of String(text || '').split('\n')) {
+    if (adds > 0 || dels > 0) {
+      if (line.startsWith('+') && adds > 0) {
+        adds--;
+        if (cur) cur.lines.push({ n: n++, text: line.slice(1) });
+        continue;
+      }
+      if (line.startsWith('-') && dels > 0) {
+        dels--;
+        continue;
+      }
+      if (line.startsWith(' ')) {
+        adds--;
+        dels--;
+        n++;
+        continue;
+      }
+    }
     if (line.startsWith('diff --git ')) {
       cur = null;
       continue;
     }
     if (line.startsWith('+++ ')) {
-      let f = line.slice(4);
+      let f = line.slice(4).replace(/\t$/, ''); // git ends the line of a name with a space in it with a tab
       if (f === '/dev/null') cur = null;
       else {
-        if (f.startsWith('"') && f.endsWith('"')) f = f.slice(1, -1);
+        f = unquote(f); // by its real name, as the project's files are listed (change.mjs)
         cur = { file: f.replace(/^b\//, ''), lines: [] };
         out.push(cur);
       }
       continue;
     }
     if (line.startsWith('--- ')) continue;
-    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    const h = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (h) {
-      n = Number(h[1]);
+      n = Number(h[2]);
+      dels = h[1] === undefined ? 1 : Number(h[1]);
+      adds = h[3] === undefined ? 1 : Number(h[3]);
       continue;
     }
     if (cur && line.startsWith('+')) cur.lines.push({ n: n++, text: line.slice(1) });

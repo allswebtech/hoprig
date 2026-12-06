@@ -8,7 +8,22 @@ import { gitRepo, sandbox, skillMd } from './helpers.mjs';
 
 const box = sandbox('skills-source');
 test.after(() => box.cleanup());
-const { chooseFolder, latestCommit, fetchCommit } = await import('../../src/skillhub/source.mjs');
+const { chooseFolder, latestCommit, fetchCommit, parseSpec } = await import('../../src/skillhub/source.mjs');
+
+// A link's branch was given to git fetch as its last word: "tree/--prune/tidy" made fetch read --prune as its own
+// option and review a branch nobody named. git allows no branch or tag that begins with "-".
+test('a branch name in a link that begins with "-" is refused before git can read it as an option', () => {
+  for (const ref of ['--prune', '-x', '--upload-pack']) assert.throws(() => parseSpec(`https://github.com/shop/skills/tree/${ref}/tidy`), /bad branch or tag name/, ref);
+  assert.equal(parseSpec('https://github.com/shop/skills/tree/v1.2-x/tidy').ref, 'v1.2-x');
+  assert.equal(parseSpec('https://github.com/shop/skills/tree/main/tidy').path, 'tidy');
+});
+
+// An address in the user@host:path form that began with "-" was given to "git remote add" as an option: the review
+// said git's list of its options instead of a sentence.
+test('an address in the user@host:path form that begins with "-" is not taken for a git address', () => {
+  assert.throws(() => parseSpec('-oProxyCommand@example.invalid:shop/skills'), /is not a catalog id, owner\/repo, owner\/repo@skill or a git URL/);
+  assert.equal(parseSpec('git@example.invalid:shop/skills.git').url, 'git@example.invalid:shop/skills.git');
+});
 
 // SKILLS-5: GitHub unreachable showed git's own lines ("Git fetch: fatal: unable to access 'https://github.com/…':
 // Failed to connect to github.com port 443 …"). A plain sentence by cause now; git's lines are kept apart.

@@ -355,7 +355,13 @@ function render({ here, isAlive }) {
     try {
       for (;;) {
         const j = await api(`/api/public-link/job?from=${from}`).catch(() => null);
-        if (!j || !isAlive()) return null;
+        if (!isAlive()) return null;
+        // A miss (a network blip, a busy dashboard) is asked again: the job goes on on the server, and the page waits
+        // for its end to draw itself again.
+        if (!j) {
+          await new Promise((r) => setTimeout(r, 1000));
+          continue;
+        }
         if (j.lines.length) add(out, `${j.lines.join('\n')}\n`);
         out.hidden = !out.textContent;
         out.scrollTop = out.scrollHeight;

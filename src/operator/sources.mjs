@@ -26,7 +26,7 @@ import { isShell, onlyIdleShells } from './detect/leftover.mjs';
 import { AGENT_STOP_MS } from './detect/providerstop.mjs';
 import { mountOf } from './detect/machine.mjs';
 import { capture } from '../setup/system.mjs';
-import { listRuns } from '../runs.mjs';
+import { listRuns, ranBefore } from '../runs.mjs';
 import { classify } from '../providers/table.mjs';
 import { checkable, gapsOf, lastCheck } from '../providers/check.mjs';
 import { noteReading, noteStops } from '../providers/left.mjs';
@@ -359,9 +359,12 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
       }
       // The coding tool left its pane with no end of its own: Claude Code's SessionEnd never reached its run record
       // (a killed process, a crash). Only then can it be reopened; /exit and the like wrote their end, and such a session
-      // is the person's, as is one whose conversation is not known. Claude Code's sessions only.
+      // is the person's, as is one whose conversation is not known. Claude Code's sessions only. Every launcher removes
+      // its record when its tool ends, after /exit too: then the last line of runs-ended.jsonl for the conversation says
+      // how it ended (runs.mjs noteEnded); an older line that does not say counts as the person's.
       const rec = e.runId ? runs.get(e.runId) : null;
-      const own = !rec || (rec.status !== 'ended' && !rec.endReason);
+      const left = !rec && e.sessionId ? ranBefore(now()).filter((r) => r.conversation === e.sessionId).pop() : null;
+      const own = rec ? rec.status !== 'ended' && !rec.endReason : left?.end === 'none';
       const reopen = own && e.tool === 'claude' && e.sessionId && e.cwd && e.provider && e.provider !== 'auto' ? { cwd: e.cwd, sessionId: e.sessionId, profile: e.provider, carryArgs: e.carryArgs, tool: e.tool } : null;
       out.push({ name, state: 'ended', provider: e.provider, providerLabel: labelOf(e.provider), folder: e.cwd || null, statusAt: iso(e.at), asks: [], agents: [], ...(reopen ? { reopen } : {}) });
     }

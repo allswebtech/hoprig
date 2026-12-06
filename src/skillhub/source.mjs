@@ -73,7 +73,7 @@ export function parseSpec(spec) {
     const p = (m[4] || m[5] || '').replace(/\/+$/, '');
     return checked({ url: `https://github.com/${m[1]}/${m[2]}.git`, repo: `${m[1]}/${m[2]}`, path: p, ref: m[3] || null, skill: null });
   }
-  if (/^(https?|ssh|git|file):\/\//.test(s) || /^[\w.-]+@[\w.-]+:/.test(s)) {
+  if (/^(https?|ssh|git|file):\/\//.test(s) || /^(?!-)[\w.-]+@[\w.-]+:/.test(s)) {
     const [url, frag = ''] = s.split('#');
     return checked({ url, repo: null, path: frag.replace(/\/+$/, ''), ref: null, skill: null });
   }
@@ -86,7 +86,7 @@ export function parseSpec(spec) {
 
 function checked(src) {
   if (src.path && !safeRel(src.path)) throw new SourceError('the path inside the repository must be relative, without ".."');
-  if (src.ref && !/^[A-Za-z0-9._/-]{1,200}$/.test(src.ref)) throw new SourceError('bad branch or tag name');
+  if (src.ref && !/^(?!-)[A-Za-z0-9._/-]{1,200}$/.test(src.ref)) throw new SourceError('bad branch or tag name');
   return src;
 }
 

@@ -12,7 +12,19 @@ import { claudeSlug } from './movecopy.mjs';
 import { capture } from './system.mjs';
 import { appendIn, createIn } from './movesafe.mjs';
 
-const hash = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+/**
+ * The hash of `f`'s content, a plain file only: the user's copy is the user's after the switch, and a pipe put there
+ * would hold the read (and the move, its signals held) for ever. Opened without waiting, then looked at by its handle.
+ */
+function hash(f) {
+  const fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error(`${f} is not a plain file`);
+    return crypto.createHash('sha256').update(fs.readFileSync(fd)).digest('hex');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 /** Every file under `dir`, as paths relative to it, at any depth. */
 function files(dir) {

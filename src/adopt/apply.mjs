@@ -553,7 +553,7 @@ function privatesIn(dir) {
     for (const e of list) {
       if (!e.isDirectory()) continue;
       if (isPrivate(e.name)) return true;
-      stack.push(path.join(e.parentPath ?? e.path, e.name));
+      stack.push(path.join(e.parentPath, e.name));
     }
   }
   return false;

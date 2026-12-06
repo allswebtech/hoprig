@@ -11,7 +11,7 @@ import path from 'node:path';
 import { queuedGateway } from '../addons/gatewaypriority.mjs';
 import { limitedProfiles, usableOrder } from '../autoswitch.mjs';
 import { configDir } from '../paths.mjs';
-import { kindOf, ownProfiles, publicProfile } from '../profiles.mjs';
+import { ownProfiles, publicProfile } from '../profiles.mjs';
 import { replaceFile } from '../replacefile.mjs';
 import { isSubscriptionToken } from '../secretenv.mjs';
 
@@ -137,6 +137,3 @@ export function buildList({ profiles = ownProfiles(), limited = limitedProfiles(
   }
   return { sharing: true, providers: rows };
 }
-
-/** The kind a relay uses for a provider, from its environment. */
-export const relayKind = (p) => (p ? kindOf(p.env, {}) : '');

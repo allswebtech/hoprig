@@ -70,9 +70,17 @@ export const NO_RUNUSER = 'runuser is not on this computer (it comes with util-l
 export async function runAsUser(user, argv, { run = capture, has = (c) => !!which(c), readdir, env = process.env, timeout = 120_000 } = {}) {
   const full = asUserArgv(user, argv, { nodeBin: userNodeBin(user.home, readdir ? { readdir } : {}) });
   if (!has('runuser')) return { ok: false, code: null, stdout: '', stderr: NO_RUNUSER, error: 'ENOENT' };
-  // Root's nvm marks (NVM_DIR of its interactive shell) are not the user's: the user's install would stop at them.
-  const { NVM_DIR, NVM_BIN, NVM_INC, NVM_CD_FLAGS, ...rest } = env; // eslint-disable-line no-unused-vars
-  return run(full, { env: rest, timeout });
+  return run(full, { env: userEnv(env), timeout });
+}
+
+/**
+ * `env` without root's own folders: its nvm marks (NVM_DIR of its interactive shell; the user's install would stop at
+ * them), and its Hoprig, Claude Code and XDG folders (the user's steps find their own from its HOME; `hoprig service
+ * install` would write them into the user's service). install.sh's as_user leaves out the same names.
+ */
+export function userEnv(env) {
+  const { NVM_DIR, NVM_BIN, NVM_INC, NVM_CD_FLAGS, HOPRIG_CONFIG_DIR, HOPRIG_STATE_DIR, HOPRIG_WORKSPACE_DIR, HOPRIG_PROFILES_DIR, CLAUDE_CONFIG_DIR, XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_DATA_HOME, XDG_CACHE_HOME, ...rest } = env; // eslint-disable-line no-unused-vars
+  return rest;
 }
 
 /**

@@ -95,7 +95,7 @@ export function fileOps(f) {
           if (lost.length) toast(`${lost.length} could not be put back: ${errorText(lost[0].reason)}`, { kind: 'error', ms: 8000 });
           load();
         };
-        toast(`Moved ${r.done.length === 1 ? items[0].name : `${r.done.length} items`} to the trash.`, { ms: 8000, action: { label: 'Undo', run: undo } });
+        toast(`Moved ${r.done.length === 1 ? splitPath(r.done[0].path).name : `${r.done.length} items`} to the trash.`, { ms: 8000, action: { label: 'Undo', run: undo } });
       }
       clear();
     } catch (e) {
@@ -161,16 +161,20 @@ export function fileOps(f) {
     if (!f.cur() || !files.length) return;
     const dir = f.cur().path;
     let last = null;
+    let sent = 0; // the files that arrived: not one refused, nor one whose replace was declined
     for (const f of files) {
       try {
         const r = await uploadFile(machine, dir, f, busy);
-        if (r) last = r.name;
+        if (r) {
+          last = r.name;
+          sent += 1;
+        }
       } catch (e) {
         toast(e.status === 413 ? `${f.name} was not uploaded: ${e.message}, the upload limit. Send a larger file another way, such as scp, or raise the limit (server.uploadMaxMB in config.json).`
           : `${f.name}: ${e.message}`, { kind: 'error', ms: e.status === 413 ? 12000 : 8000 });
       }
     }
-    if (last) after(`Uploaded ${files.length === 1 ? last : `${files.length} files`}`, last);
+    if (last) after(`Uploaded ${sent === 1 ? last : `${sent} files`}`, last);
   }
 
 

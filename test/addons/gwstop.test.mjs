@@ -50,10 +50,23 @@ if (!process.env.SLOWSTOP_CHILD) {
 const program = path.join(box.root, 'slowstop');
 fs.writeFileSync(program, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
 const port = await freePort();
+// Deaf: a server that lets SIGTERM pass and only SIGKILL ends.
+const deafPids = path.join(box.root, 'deaf.log');
+const deafScript = path.join(box.root, 'deaf.mjs');
+fs.writeFileSync(deafScript, `import fs from 'node:fs';
+import http from 'node:http';
+fs.appendFileSync(${JSON.stringify(deafPids)}, process.pid + '\\n');
+process.on('SIGTERM', () => {});
+http.createServer((q, s) => s.end('ok')).listen(Number(process.argv[process.argv.indexOf('--port') + 1]), '127.0.0.1');
+`);
+const deaf = path.join(box.root, 'deaf');
+fs.writeFileSync(deaf, `#!/bin/sh\nexec "${process.execPath}" "${deafScript}" "$@"\n`, { mode: 0o755 });
+const deafPort = await freePort();
 const trap = traps(box.root);
 process.env.PATH = trap.path();
 saveConfig({ gateways: { defined: [
   { id: 'slowstop', title: 'Slow stop', bin: program, sha256: crypto.createHash('sha256').update(fs.readFileSync(program)).digest('hex'), port, args: ['--port', 'PORT'] },
+  { id: 'deaf', title: 'Deaf', bin: deaf, sha256: crypto.createHash('sha256').update(fs.readFileSync(deaf)).digest('hex'), port: deafPort, args: ['--port', 'PORT'] },
 ] } });
 const gw = () => gatewayAddons().find((a) => a.id === 'slowstop');
 const lines = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean) : []);
@@ -63,7 +76,7 @@ const signalsOf = (pid) => lines(signals).filter((l) => l.startsWith(`${pid} `))
 
 test.after(async () => {
   await gw()?.stop().catch(() => {});
-  for (const pid of lines(servers).map(Number)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+  for (const pid of [...lines(servers), ...lines(deafPids)].map(Number)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
   box.cleanup();
 });
 
@@ -145,4 +158,17 @@ test('GWSTOP-3: the same through the dashboard route: Stop, then Start as soon a
   await nap(30_000);
   assert.deepEqual(signalsOf(newest()), []);
   assert.equal(alive(newest()), true);
+});
+
+// A gateway that lets SIGTERM pass ends only by SIGKILL, and its port closes a moment after it: the system closes a
+// killed process's socket once its memory is freed. Stop looked at the port at once and said it could not be stopped.
+test('a gateway that only SIGKILL ends is said stopped once it ended, never "could not be stopped"', { skip, timeout: 60_000 }, async () => {
+  const d = () => gatewayAddons().find((a) => a.id === 'deaf');
+  assert.equal((await d().start()).ok, true);
+  const pid = Number(lines(deafPids).at(-1));
+  const stopped = await d().stop();
+  assert.equal(stopped.ok, true, stopped.error);
+  for (let i = 0; i < 50 && alive(pid); i++) await nap(100);
+  assert.equal(alive(pid), false, 'SIGKILL ended it');
+  assert.equal((await d().status()).running, false);
 });

@@ -27,6 +27,34 @@ test('ps, with secrets masked', () => {
   assert.equal(redact('/usr/bin/gnome-keyring-daemon --start'), '/usr/bin/gnome-keyring-daemon --start');
 });
 
+test('redact: a long log line made of a secret name and dashes is masked at once, and masks as before', () => {
+  // The Logs app masks each line of a log file (up to 4000 characters kept); the old pattern tried every split of
+  // "token-token-…" and took seconds for a few thousand characters, with the whole dashboard waiting.
+  const line = 'token-'.repeat(1000);
+  const t = process.hrtime.bigint();
+  redact(line, 4000);
+  const ms = Number(process.hrtime.bigint() - t) / 1e6;
+  assert.ok(ms < 1000, `masking took ${Math.round(ms)} ms`);
+  const basic = 'Basic ' + 'abcdefgh';
+  assert.equal(redact(`${basic}-token=x`, 400), 'Basic ***-token=***');
+  assert.equal(redact(`${basic}_a-token=x`, 400), 'Basic ***_a-token=***');
+  assert.equal(redact('my-api_key: v and x-secret y', 400), 'my-api_key: *** and x-secret ***');
+  assert.equal(redact('xtoken=v a.password=w', 400), 'xtoken=*** a.password=***');
+});
+
+test('redact: a long log line full of "mysql" with no password option is masked at once, and masks as before', () => {
+  // Each "mysql" used to scan to the end of its line for a "-p" and fail again: a 256 KB line took about ten seconds.
+  const line = 'mysql '.repeat(43690);
+  const t = process.hrtime.bigint();
+  redact(line, 4000);
+  const ms = Number(process.hrtime.bigint() - t) / 1e6;
+  assert.ok(ms < 1000, `masking took ${Math.round(ms)} ms`);
+  assert.equal(redact('mysql -u root -pS3cret shop', 400), 'mysql -u root -p*** shop');
+  assert.equal(redact('mysql a\nmysql -pB c', 400), 'mysql a\nmysql -p*** c');
+  assert.equal(redact('mysql a\n -pB c', 400), 'mysql a\n -pB c');
+  assert.equal(redact('mariadb-dump mysql -p x -pC', 400), 'mariadb-dump mysql -p x -p***');
+});
+
 test('ps on Linux: kernel threads (no command line, no memory) are no programs and are left out', () => {
   const p = parsePs([
     '    2     0  0.0     0 400 kthreadd        [kthreadd]',

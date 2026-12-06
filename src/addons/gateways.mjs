@@ -45,7 +45,7 @@ import { changeableByOthers, executable, fileSha256, insideWorkspace, localGatew
 // The version of the shipped gateway that Install puts into Hoprig's own folder (the one this Hoprig is tested with).
 // The one place that names it; Update puts this version there too, never the newest. A copy of an older version is not changed
 // by itself: the page only says that a newer one is there.
-export const GATEWAY_PIN = '1.1.7';
+export const GATEWAY_PIN = '1.1.8';
 // The first version that writes its command token file and takes --data-dir (the floors of the copies older than the pin).
 export const GATEWAY_MANAGED_FROM = '1.0.11';
 // GATEWAY_NEEDS (owncopy.mjs): the first version that the public address, the list of providers and the sign-in link need.
@@ -475,7 +475,7 @@ function stored(def) {
   if (def.sha256) out.sha256 = def.sha256;
   if (def.typed) out.typed = def.typed;
   if (def.args.join(' ') !== '--port PORT') out.args = def.args;
-  for (const k of ['dashboard', 'summary', 'homepage', 'profile', 'words']) if (def[k]) out[k] = def[k];
+  for (const k of ['dashboard', 'firstPassword', 'summary', 'homepage', 'profile', 'words']) if (def[k]) out[k] = def[k];
   return out;
 }
 

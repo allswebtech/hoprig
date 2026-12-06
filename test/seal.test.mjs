@@ -321,6 +321,25 @@ for (const mode of ['enviargv', 'enviargvfull', 'envpathargv', 'unsetpathargv'])
   });
 }
 
+test('the wrap sends a trapped program that env starts by its full path to the trap', { timeout: 120_000, skip: process.platform === 'win32' && 'POSIX env' }, async () => {
+  // `env /usr/bin/<name>`: env itself is allowed, and it starts the path it is handed without a search, so the traps
+  // first on the search folders never see it. A made-up trapped name: past the wrap it is not found (exit 127, no line).
+  const r = await runFixture([MADE_UP, '--version'], madeUp({ SEAL_MODE: 'envfullpath' }));
+  assert.equal(r.code, 1, r.out);
+  assert.ok(named(r.out, MADE_UP, `${MADE_UP} --version`), r.out);
+  assert.match(r.out, new RegExp(`exit ${TRAP_EXIT} `), 'the trap ran');
+});
+
+for (const w of [['timeout', '-k', '1', '5'], ['nice', '-n', '1'], ['nohup'], ['setsid'], ['stdbuf', '-o', '0'], ['timeout', '5', 'env']]) {
+  test(`the wrap sends a trapped program that ${w.join(' ')} starts by its full path to the trap`, { timeout: 120_000, skip: process.platform !== 'linux' && 'GNU programs' }, async () => {
+    // These start the command they are handed themselves, as env does: a full path there passed every trap on PATH.
+    const r = await runFixture([...w, path.join('/usr/bin', MADE_UP), '--version'], madeUp());
+    assert.equal(r.code, 1, r.out);
+    assert.ok(named(r.out, MADE_UP, `${MADE_UP} --version`), r.out);
+    assert.match(r.out, new RegExp(`exit ${TRAP_EXIT} `), 'the trap ran');
+  });
+}
+
 test('the wrap keeps the test\'s own folder first when it seals an env PATH, so a stand-in there still runs', { timeout: 120_000, skip: process.platform === 'win32' && 'POSIX env' }, async () => {
   const r = await runFixture([MADE_UP, '--version'], madeUp({ SEAL_MODE: 'envpathown' }));
   assert.equal(r.code, 0, r.out);

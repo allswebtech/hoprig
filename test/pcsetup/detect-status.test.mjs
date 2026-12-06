@@ -1,11 +1,13 @@
 // Detection and system status from realistic command output per OS (no real command runs: `run` is a fake).
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { detectItem, detectKits, parseGhAuth, preselect, sshKeys, sysFacts, versionOf } from '../../src/pcsetup/detect.mjs';
 import { KITS } from '../../src/pcsetup/kits.mjs';
 import { withPlatform } from '../pin-platform.mjs';
 import {
-  clockOffset, countLines, diskChecks, githubChecks, kitChecks, parseAptCheck, parseAptList, parseMeminfo, parseSoftwareUpdate, parseSwapusage, updatesCheck,
+  clockOffset, countLines, diskChecks, githubChecks, kitChecks, parseAptCheck, parseAptList, parseMeminfo, parseSoftwareUpdate, parseSwapusage, projectChecks, rulesCheck, updatesCheck,
 } from '../../src/pcsetup/status.mjs';
 
 const TOKEN = 'gho_' + 'A'.repeat(36);
@@ -138,6 +140,19 @@ test('disks: warn when nearly full, fail when full; one line per disk', () => {
   assert.equal(diskChecks(['/home/dev'], fs(8))[0].status, 'warn');
   assert.equal(diskChecks(['/home/dev'], fs(1))[0].status, 'fail');
   assert.equal(diskChecks(['/home/dev', '/home/dev/projects'], fs(50)).length, 1);
+});
+
+test('a folder is shown with "~" only when it is inside the home folder itself', async () => {
+  const GB = 1024 ** 3;
+  const statfs = () => ({ type: 1, blocks: 100 * GB / 4096, bsize: 4096, bavail: 50 * GB / 4096 });
+  const home = os.homedir();
+  assert.ok(diskChecks([path.join(home, 'projects')], statfs)[0].detail.endsWith(`(holds ~${path.sep}projects)`));
+  // A neighbour whose name starts with the home's name, and a folder that holds the home's path further in: as they are.
+  for (const dir of [`${home}ops${path.sep}projects`, path.join(path.sep, 'srv', home, 'x')]) {
+    assert.ok(diskChecks([dir], statfs)[0].detail.endsWith(`(holds ${dir})`), dir);
+    assert.equal((await projectChecks(dir, null))[0].detail, `${dir} does not exist yet`, dir);
+    assert.equal(rulesCheck({ installed: true, rules: path.join(dir, 'rules.md'), edited: false }).detail, path.join(dir, 'rules.md'), dir);
+  }
 });
 
 test('clock offset from a Date header', () => {

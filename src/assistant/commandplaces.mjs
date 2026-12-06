@@ -55,7 +55,8 @@ export function commandPlaces(command, folder, { platform = process.platform, ho
   const P = pathOf(platform);
   let base = typeof folder === 'string' && P.isAbsolute(folder) ? folder : null;
   let moving = false; // the word before is cd (or its kin): the next place is where the later words stand
-  if (typeof folder === 'string') out.push(win ? P.resolve(winForm(expandHome(folder, { platform, home, env }))) : folder);
+  // The folder as the run reads it (ops.mjs localPath): "~" and "~/x" are the home's, on every system.
+  if (typeof folder === 'string') out.push(win ? P.resolve(winForm(expandHome(folder, { platform, home, env }))) : expandHome(folder, { platform, home, env }));
   const add = (raw) => {
     let s = raw.replace(/^[<>]+/, '').replace(/[;|&)]+$/, '');
     if (!s) return;

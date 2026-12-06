@@ -155,10 +155,21 @@ test('a page that draws its frame first and its content later is shot once it st
 
 test('a page that never paints is a problem in plain words, and the card never says No problems found over it', { skip }, async () => {
   const { verdict } = await import('../../src/check/verdict.mjs');
+  const { launchChrome } = await import('../../src/check/browser.mjs');
+  // A counted trace of where the time went, said when the wait is not bounded (it was 38 s once, on one Windows runner).
   const t0 = Date.now();
-  const r = await look(`${base}/never`, { sizes: [...PHONE, { id: 'wide', width: 1440, height: 900 }], paintMs: 1500, dark: false });
+  const trace = [];
+  const mark = (what) => trace.push(`${what} ${Date.now() - t0}`);
+  const launch = async () => {
+    mark('launch');
+    const b = await launchChrome();
+    mark('launched');
+    const timed = (name) => async (...a) => { const out = await b[name](...a); mark(name); return out; };
+    return { ...b, viewport: timed('viewport'), goto: timed('goto'), close: timed('close') };
+  };
+  const r = await look(`${base}/never`, { sizes: [...PHONE, { id: 'wide', width: 1440, height: 900 }], paintMs: 1500, dark: false, launch });
   assert.deepEqual(r.problems.map((p) => p.text), ['The page stayed blank at phone size.', 'The page stayed blank at wide size.']);
-  assert.ok(Date.now() - t0 < 15000, 'the wait is bounded');
+  assert.ok(Date.now() - t0 < 15000, `the wait is bounded: ms from the start: ${trace.join(', ')}; the look said ${r.seconds} s`);
   const v = verdict(r);
   assert.equal(v.headline, '2 problems found.');
   assert.ok(!/No problems/.test(v.headline));

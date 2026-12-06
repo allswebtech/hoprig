@@ -708,6 +708,8 @@ export function chatFeature(ctx, o = {}) {
       if (!old) throw new HttpError(409, `${OPEN_MAX} chats are open; close one first`);
       chats.delete(old.id);
       old.close();
+      // Its pane's shells end with it, as at an archive; a preview nobody chose to stop runs on (All previews has it).
+      void endShells(old.id, { keepPreviews: true });
       old.emit('gone'); // its page shows it as not open (live.mjs)
     }
     // Worktree: a new conversation of Claude Code on a branch of its own (worktree.mjs); where git cannot, it starts as usual and says so.

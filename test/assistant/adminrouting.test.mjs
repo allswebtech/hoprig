@@ -88,7 +88,7 @@ test('ops.runAdmin runs only on this computer, only a sudo argv, only inside the
   assert.equal(got.cwd, fs.realpathSync(root), 'the folder is resolved to an allowed root');
   await assert.rejects(() => ops.runAdmin({ computer: 'box2', argv: ['sudo', 'apt-get', 'update'] }), /only on this computer/, 'another computer: the password is the owner\'s own, for this computer');
   await assert.rejects(() => ops.runAdmin({ computer: 'this', argv: ['bash', '-c', 'x'] }), /sudo argv/, 'not a sudo argv');
-  await assert.rejects(() => ops.runAdmin({ computer: 'this', argv: ['sudo', 'id'], cwd: '/etc' }), /outside the folders Hoprig may open/, 'a folder outside the roots');
+  await assert.rejects(() => ops.runAdmin({ computer: 'this', argv: ['sudo', 'id'], cwd: bin }), /outside the folders Hoprig may open/, 'a folder outside the roots');
 });
 
 test('the machine-gated route (runHere) never does an administrator run: a sudo line goes to the shell, not runAdmin', async () => {

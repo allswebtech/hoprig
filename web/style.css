@@ -323,9 +323,7 @@ article.card:hover { box-shadow: var(--shadow-2); }
      than a card's to stop left of the floating button. */
   .si-row .limitbox { margin-left: -46px; }
   body.has-fab .si-row .limitbox .limit-actions { padding-right: max(0px, calc(var(--fab-w, 150px) - 52px)); }
-  /* "Sign in with another Claude account" under a provider at its limit: in a provider's row (its chevron ends 64 px
-     from the edge) and under Home's line about the providers (the page's own 16 px). */
-  body.has-fab .row .acct-more { padding-right: max(0px, calc(var(--fab-w, 150px) - 40px)); }
+  /* "Sign in with another Claude account" under Home's line about the providers (the page's own 16 px). */
   body.has-fab .accountsline-actions { padding-right: calc(var(--fab-w, 150px) + 8px); }
   body.has-fab .accountsline-actions .btn { max-width: 100%; white-space: normal; text-align: left; line-height: 1.25; padding-top: 6px; padding-bottom: 6px; }
   /* A switch on a card is a control at the right edge too ("Also use pay-per-use providers" on Providers): it and its
@@ -372,8 +370,6 @@ article.card:hover { box-shadow: var(--shadow-2); }
 .check-rows .row-sub, .cp-acts .row-sub, .ws-link .row-sub { white-space: normal; overflow-wrap: anywhere; }
 .row-end { color: var(--muted); flex: none; }
 .num { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
-.prow.ps-limit .row-sub { color: var(--danger); }
-.prow .row-end { color: var(--accent); }
 
 /* ---------- new session ---------- */
 .stepper { list-style: none; display: flex; gap: 8px; padding: 0; margin: 4px 0 6px; }
@@ -446,7 +442,6 @@ article.card:hover { box-shadow: var(--shadow-2); }
 .ns-root { display: contents; } /* the popup's parts, one root for its start controls */
 .ns-status:empty { display: none; }
 .ns-status.ns-is-error { color: var(--danger); font-weight: 600; } /* its sticky bar sticks to the popup's scrolling body, not to this wrapper */
-.stickybar { position: sticky; top: 64px; z-index: 5; padding: 6px 0 10px; background: linear-gradient(var(--bg) 70%, transparent); }
 .toggle-line { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: var(--fs-sm); color: var(--text-2); min-height: var(--tap); }
 .toggle-line input { width: 20px; height: 20px; accent-color: var(--accent); }
 
@@ -646,8 +641,6 @@ input.switch:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); border-ra
 
 /* ---------- Auto mode and settings additions ---------- */
 .ppill.auto { background: linear-gradient(90deg, var(--accent-soft), var(--ok-soft)); }
-.prow.auto { background: linear-gradient(90deg, var(--accent-soft), transparent 70%); }
-.prow.auto .row-icon { background: var(--accent); color: var(--accent-text); }
 .more { border-radius: var(--r-lg); }
 .more-summary {
   display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer;
@@ -682,9 +675,6 @@ input.switch:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); border-ra
 .mrow { gap: 6px; min-width: 0; }  /* a grid item: without this a long host name widens the row past the card */
 .mrow-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .mrow-error { color: var(--warn); }
-.mrow-claude { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-2); }
-.mrow-claude .badge { margin: 0; }
-.mrow-claude .btn { margin-left: auto; }
 .mrow-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .ms-ok.pill { background: var(--ok-soft); color: var(--ok); }
 .ms-off.pill { background: var(--warn-soft); color: var(--warn); }
@@ -719,9 +709,7 @@ input.switch:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); border-ra
 .gw-ask-title { font-size: var(--fs-lg); font-weight: 700; margin: 0; overflow-wrap: anywhere; }
 .gw-ask-title:focus { outline: none; }
 .acct { cursor: pointer; }
-.acct-signin { flex: none; align-self: center; }
-.acct-more { display: block; margin-top: 8px; }
-.acct-more .btn, .acct-limit > .btn { max-width: 100%; white-space: normal; text-align: left; line-height: 1.25; padding-top: 6px; padding-bottom: 6px; }
+.acct-limit > .btn { max-width: 100%; white-space: normal; text-align: left; line-height: 1.25; padding-top: 6px; padding-bottom: 6px; }
 .acct-who { margin: 2px 0 10px; overflow-wrap: anywhere; }
 /* The limit banner of a provider on the stored sign-in: its button has many words, so on a narrow screen it goes under the text. */
 .acct-limit { flex-wrap: wrap; }
@@ -741,14 +729,9 @@ input.switch:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); border-ra
 .acct-test.test-ok svg { color: var(--ok); }
 .acct-test.test-bad svg { color: var(--danger); }
 /* Settings → New sessions → Coding tools */
-.ct-scope { margin: 0 0 12px; }
 .row.row-busy { cursor: progress; opacity: .85; }
 .row.row-busy .row-end svg { display: none; }
 .row.row-busy .row-end::before { content: ''; display: block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); border-top-color: transparent; animation: spin .7s linear infinite; }
-.mini-switch { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; font-size: var(--fs-xs); color: var(--muted); cursor: pointer; flex: none; }
-input.switch.small { width: 40px; height: 24px; border-radius: 12px; }
-input.switch.small::after { width: 18px; height: 18px; }
-input.switch.small:checked::after { transform: translateX(16px); }
 .wizard { display: grid; gap: 14px; }
 .wizard .fields { display: grid; gap: 10px; }
 .backlink { justify-self: start; margin-left: -8px; }
@@ -778,7 +761,6 @@ body.is-demo .page-title::after {
 }
 
 .page-intro { margin: 2px 2px 12px; color: var(--muted); font-size: var(--fs-sm); }
-.prow .row-sub { white-space: normal; }
 
 /* ---------- Home: Get started (getstarted.js) ---------- */
 .getstarted { margin: 4px 0 16px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-1); }
@@ -811,17 +793,11 @@ body.is-demo .page-title::after {
 .badge.tag { margin-left: 8px; font-size: 11px; text-transform: lowercase; vertical-align: 2px; }
 .subs-note { margin-top: 10px; }
 .addon-notes { margin: 4px 0 0; padding-left: 18px; color: var(--text-2); font-size: var(--fs-sm); display: grid; gap: 2px; }
-.addon-address { display: grid; gap: 6px; justify-items: start; font-size: var(--fs-sm); }
-.addon-address .qrbox { background: #fff; padding: 8px; border-radius: var(--r-sm); }
-/* The public link's two parts (web/publiclink.js): a fixed and a temporary address. */
-.addon-part { display: grid; gap: 8px; padding: 12px 0 4px; border-top: 1px solid var(--border); min-width: 0; }
-.addon-part-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.addon-part-title { font-size: 15px; font-weight: 650; margin: 0; }
 .addon-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .addon-form .field { flex: 1 1 180px; min-width: 0; }
 .addon-form .field.addon-port { flex: 0 0 96px; }
 .addon-svc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-sm); min-width: 0; }
-.addon-svc a, .addon-address a { overflow-wrap: anywhere; }
+.addon-svc a { overflow-wrap: anywhere; }
 /* Settings → Public link (publiclink.js): the switch, the two kinds side by side where they fit, the address */
 .pl { display: grid; gap: 16px; min-width: 0; }
 .pl-switch { border-bottom: 0; }

@@ -81,9 +81,10 @@ export function parseRepo(input) {
   };
   const named = (parts, url) => ({ url, name: parts[parts.length - 1] });
   let m = /^([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})$/.exec(s);
-  if (m && !['.', '..'].includes(m[2])) {
+  if (m) {
+    // Checked once ".git" is off: the name is the folder a clone goes into ("o/..git" would be "..").
     const repo = m[2].replace(/\.git$/, '');
-    return { url: `https://github.com/${m[1]}/${repo}.git`, name: repo };
+    return ['', '.', '..'].includes(repo) ? null : { url: `https://github.com/${m[1]}/${repo}.git`, name: repo };
   }
   m = /^https:\/\/([^/@?#]+)\/([^?#]+?)\/?$/.exec(s);
   if (m && HOST.test(m[1])) {
@@ -110,8 +111,21 @@ export function cleanRemote(url) {
   return m ? m[1] + m[2] : s;
 }
 
+/**
+ * A small file of a repository as text, '' when it is no regular file of at most 64 KB: a repository may hold a folder
+ * there, or a link to a device or a pipe (git keeps a link to /dev/zero through a clone), whose read throws or never ends.
+ */
+const smallText = (file) => {
+  try {
+    const st = fs.statSync(file);
+    return st.isFile() && st.size <= 64 * 1024 ? fs.readFileSync(file, 'utf8') : '';
+  } catch {
+    return '';
+  }
+};
+
 /** What a cloned project needs: { installs: [{ label, argv, ready, why }], node: { wants, have, ok } | null, envExample }. */
-export function projectNeeds(dir, { has = (c) => !!which(c), nodeVersion = process.versions.node, exists = (f) => fs.existsSync(path.join(dir, f)), read = (f) => fs.readFileSync(path.join(dir, f), 'utf8') } = {}) {
+export function projectNeeds(dir, { has = (c) => !!which(c), nodeVersion = process.versions.node, exists = (f) => fs.existsSync(path.join(dir, f)), read = (f) => smallText(path.join(dir, f)) } = {}) {
   const installs = [];
   const add = (label, argv, tool) => installs.push({ label, argv, ready: has(tool), why: has(tool) ? '' : `${tool} is not installed` });
   if (exists('package.json')) {

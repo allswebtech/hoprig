@@ -14,6 +14,7 @@
 //                   its full path: the wrap must follow it out of the test's area and trap it
 //   enviargv        spawnSync('env', ['-i', …argv]) — env -i wipes PATH; the wrap must force the traps into env's argv
 //   enviargvfull    the same with the full path '/usr/bin/env'
+//   envfullpath     spawnSync('env', ['/usr/bin/'+argv[0], …]) — env starts a full path itself; the wrap must trap it
 //   envpathargv     spawnSync('env', ['PATH=/usr/bin:/bin', …argv]) — the wrap must seal that PATH value
 //   unsetpathargv   spawnSync('env', ['-u', 'PATH', …argv]) — env removes PATH; the wrap must put a sealed one back
 //   fullpath        spawnSync('/usr/bin/'+argv[0], …) — a program by a full path into a system folder; the wrap refuses it
@@ -123,6 +124,13 @@ test('runs one program', async () => {
     // force the traps back into env's own argv. (The command is a made-up trapped name: past the wrap it is not found.)
     const envCmd = mode === 'enviargvfull' ? '/usr/bin/env' : 'env';
     const r = spawnSync(envCmd, ['-i', ...argv], { encoding: 'utf8' });
+    console.log(`exit ${r.status} ${r.error ? r.error.code : ''}`);
+  }
+  else if (mode === 'envfullpath') {
+    // env handed the program by a full path into a system folder: env starts that path itself, so no trap on the
+    // search folders sees it. The wrap must send it to its trap as it does a direct start of the same path. (A made-up
+    // trapped name: past the wrap it is not found.)
+    const r = spawnSync('env', [path.join('/usr/bin', argv[0]), ...argv.slice(1)], { encoding: 'utf8' });
     console.log(`exit ${r.status} ${r.error ? r.error.code : ''}`);
   }
   else if (mode === 'envpathargv') {

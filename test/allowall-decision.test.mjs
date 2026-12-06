@@ -191,6 +191,36 @@ test('the shell gate: a command without rm starts no hook, one with rm does, and
   assert.equal(wallGate('x', { offered: true, floor: false, win: true }), null);
 });
 
+test('the shell gate starts the hook for rm spelled in pieces bash joins again, as the floor reads it', POSIX, async () => {
+  const { wipesWhole } = await import('../src/wall.mjs');
+  const record = path.join(tmp, 'gate-pieces');
+  // A stand-in for the hook: it only keeps the event it was handed. No command of the list runs.
+  const gate = wallGate(`cat >> ${record}`, { offered: false, floor: true });
+  const file = newRun();
+  markAll(file);
+  for (const c of ["'rm' -rf /", "r'm' -rf /", '"r"m -rf /', 'r\\m -rf /', 'r""m -rf ~', "$'\\x72m' -rf /", "$'rm' -rf ~", "cd / && 'rm' -rf ."]) {
+    assert.ok(wipesWhole({ command: c, places: { home, cwd: proj } }), `the floor reads it: ${c}`);
+    fs.rmSync(record, { force: true });
+    spawnSync('sh', ['-c', gate], { input: JSON.stringify(pre(c)), env: { ...process.env, HOPRIG_RUN_FILE: file }, encoding: 'utf8' });
+    assert.ok(fs.existsSync(record), `the hook starts: ${c}`);
+  }
+});
+
+test('the shell gate starts the hook for rm written right before a redirection, as the floor reads it', POSIX, async () => {
+  const { wipesWhole } = await import('../src/wall.mjs');
+  const record = path.join(tmp, 'gate-redirect');
+  // A stand-in for the hook: it only keeps the event it was handed. No command of the list runs.
+  const gate = wallGate(`cat >> ${record}`, { offered: false, floor: true });
+  const file = newRun();
+  markAll(file);
+  for (const c of ['rm>out -rf /', 'rm<in -rf /', 'rm>/dev/null -rf ~', 'rm>>log -rf ~']) {
+    assert.ok(wipesWhole({ command: c, places: { home, cwd: proj } }), `the floor reads it: ${c}`);
+    fs.rmSync(record, { force: true });
+    spawnSync('sh', ['-c', gate], { input: JSON.stringify(pre(c)), env: { ...process.env, HOPRIG_RUN_FILE: file }, encoding: 'utf8' });
+    assert.ok(fs.existsSync(record), `the hook starts: ${c}`);
+  }
+});
+
 test('the settings the launcher writes carry the gate for a session started in the mode, and the chat hooks for his chats only', POSIX, () => {
   const mine = hookSettings({ offered: true, version: '2.1.328', floor: true }).hooks.PreToolUse[0].hooks[0].command;
   assert.ok(mine.includes('.all"') && mine.includes("*'rm '*"), mine);

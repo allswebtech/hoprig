@@ -210,6 +210,18 @@ test('adds at the same time (two tabs, the command and the page) keep each other
   }
 });
 
+test('an added definition keeps the line of its first password: the start keeps that line out of the log', async () => {
+  const r = await G.addDefinition({ ...RELAY, id: 'relay-pw', title: 'Relay PW', port: RELAY_PORT + 15, firstPassword: 'password' });
+  try {
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(loadConfig().gateways.defined.find((d) => d.id === 'relay-pw').firstPassword, 'password', 'written to config.json');
+    assert.equal(G.definedGateways().list.find((d) => d.id === 'relay-pw').firstPassword, 'password', 'read back');
+    assert.equal(findAddon('relay-pw').marksFirst, true, 'the start keeps that line out of the log');
+  } finally {
+    G.removeDefinition('relay-pw');
+  }
+});
+
 test('a definition that was not loaded keeps its id: a second one under it is refused, not written beside it', async () => {
   assert.equal((await G.addDefinition(RELAY)).ok, true);
   const keep = loadConfig().addons;

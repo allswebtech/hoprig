@@ -5,6 +5,7 @@
 // runs: this package's own folder is the installer's source, never the newest from the network.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { forInstalls } from '../secretenv.mjs';
 import { appRoot } from './checks.mjs';
 
 /** The installer shipped with this Hoprig. */
@@ -29,7 +30,8 @@ export const FRESH_ROOT_START = 'This is root and Hoprig is not set up here yet:
  * only a typed --yes counts.
  */
 export function workSetupCommand(args = [], env = process.env) {
-  const { HOPRIG_YES: _yes, ...rest } = env;
+  // The installer fetches nvm, Node.js, the packages and Claude Code's installer: no key or token of root's (secretenv.mjs).
+  const { HOPRIG_YES: _yes, ...rest } = forInstalls(env);
   return {
     argv: ['sh', bundledInstaller(), ...args],
     env: { ...rest, HOPRIG_SOURCE: appRoot(), HOPRIG_INSTALL_COMMAND: SETUP_COMMAND },

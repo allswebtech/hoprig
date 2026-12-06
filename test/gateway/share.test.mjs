@@ -39,7 +39,7 @@ const backend = { list: async () => [], capture: async () => '', kind: 'pty', ca
 // its first check (one round, up to 20 requests) runs through its own key while the test reads the provider's state,
 // and with a limit of 6 which came first decided whether that state said online or refused.
 const PER_KEY = 30;
-const app = createServer({ backend, watch: false, dashboardFile: false, gateway: { addons: [fakeAddon(gw.port)], perKeyPerMinute: PER_KEY, failuresPerIp: 12 }, accounts: { gateways: [] } });
+const app = createServer({ backend, watch: false, dashboardFile: false, gateway: { addons: [fakeAddon(gw.port)], perKeyPerMinute: PER_KEY, failuresPerIp: 20 }, accounts: { gateways: [] } });
 const { port } = await app.listen(0, '127.0.0.1');
 const base = `http://127.0.0.1:${port}`;
 test.after(() => app.close());
@@ -299,7 +299,8 @@ test('a removed key and a sharing that is off stop the requests', async () => {
 
 test('wrong keys are limited per address', async () => {
   let last;
-  for (let i = 0; i < 14; i++) last = await viaGateway('/gateway/trouteai/v1/messages', { authorization: `Bearer hop_gw_${String(i).padStart(43, 'x')}` });
+  // The limit counts every wrong key of this file in its window (about 12 before here): 20 tries reach it.
+  for (let i = 0; i < 20; i++) last = await viaGateway('/gateway/trouteai/v1/messages', { authorization: `Bearer hop_gw_${String(i).padStart(43, 'x')}` });
   assert.equal(last.status, 429);
   assert.match(JSON.parse(last.text).error.message, /Too many wrong gateway keys/);
 });

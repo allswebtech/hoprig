@@ -28,6 +28,13 @@ test('CHATPLUS-2 search: every word must be in one message; the newest such mess
     'Hoprig\'s note is not searched, a helper\'s own steps are not, a chat without every word is not');
 });
 
+test('CHATPLUS-2 search: a letter that is longer in lower case before the word does not move its mark', () => {
+  // 'İ' is two letters in lower case ('i' and a dot): the place found in the lower-case line is not its place in the line.
+  const chats = [chat('a', 'Trip', 1, [{ kind: 'text', text: 'İzmir and İstanbul: the cart total', at: 1 }])];
+  assert.deepEqual(S.searchChats(chats, S.searchWords('cart')).hits[0].line, { before: 'İzmir and İstanbul: the ', match: 'cart', after: ' total' });
+  assert.deepEqual(S.searchChats(chats, S.searchWords('İstanbul')).hits[0].line, { before: 'İzmir and ', match: 'İstanbul', after: ': the cart total' });
+});
+
 test('CHATPLUS-2 bound: at most HITS_MAX chats, newest first, and the answer says it was cut', () => {
   const many = Array.from({ length: S.HITS_MAX + 5 }, (_, i) => chat(`c${i}`, `Chat ${i}`, i, [{ kind: 'user', text: 'the word here', messageId: `m${i}`, at: i }]));
   const r = S.searchChats(many, S.searchWords('word'));

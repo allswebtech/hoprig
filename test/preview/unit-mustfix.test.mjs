@@ -23,7 +23,12 @@ test.after(async () => {
   await backend.killServer().catch(() => {});
   box.cleanup();
 });
-const running = (u, dir, ms = 60_000) => until(() => (u.view(dir).state === 'running' ? u.view(dir) : null), ms);
+// On a failure only: the port the start got, its exit code and the last lines it printed.
+const running = (u, dir, ms = 60_000) => until(() => (u.view(dir).state === 'running' ? u.view(dir) : null), ms).catch((e) => {
+  const v = u.view(dir);
+  throw new Error(`${e.message}
+trace: port ${v.port}, exit ${v.exit}, last lines: ${JSON.stringify((v.tail || []).slice(-12))}`);
+});
 const DEMO = 'demo 1\ndemo 2\ndemo 3\n';
 /** A data plan of a file of the preview's own, filled already (the seed is not what is tested here). */
 const ownData = () => {

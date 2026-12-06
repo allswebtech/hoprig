@@ -386,7 +386,15 @@ export class TmuxBackend {
         if (filter) send(filter(s));
         else early.push(s);
       },
-      resize: (c, r) => term.resize(c, r),
+      // The page's size may come after the client has ended (node-pty: "ioctl(2) failed, EBADF"), while terminal.mjs
+      // still asks whether the session lives: thrown there, it would end the dashboard.
+      resize: (c, r) => {
+        try {
+          term.resize(c, r);
+        } catch {
+          /* the attach client has ended */
+        }
+      },
       pause: () => term.pause(),
       resume: () => term.resume(),
       close: () => {

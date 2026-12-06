@@ -4,7 +4,7 @@
 // `hoprig demo` from a copy of this tree in a temp folder, with the demo's coding-tool stand-in wrapped by
 // tools/app-chat-standin.mjs (scenes with background tasks and a turn that keeps running), and the local Chrome.
 //
-//   TMPDIR=/tmp node tools/app-chat-drive.mjs [--port 7905] [--out <folder>] [--theme light|dark] [--width 1440]
+//   TMPDIR=/tmp node tools/app-chat-composer-drive.mjs [--port 7905] [--out <folder>] [--theme light|dark] [--width 1440]
 //
 // Sessions it makes: shop-frontend (the demo's story, waiting for an OK), api-server (a turn that runs, with four
 // background tasks, then one and two messages queued behind it), docs-site (the turn over, four tasks still running in
@@ -50,7 +50,7 @@ const stopAll = async () => {
   fs.rmSync(TREE, { recursive: true, force: true });
 };
 setTimeout(async () => {
-  console.error('app-chat-drive: still running after 6 minutes; stopping');
+  console.error('app-chat-composer-drive: still running after 6 minutes; stopping');
   await stopAll();
   process.exit(1);
 }, 6 * 60_000).unref();

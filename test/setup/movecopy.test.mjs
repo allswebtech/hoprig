@@ -236,6 +236,56 @@ test('the rewrite never follows a link: a settings file the user swaps for a lin
   assert.match(fs.readFileSync(path.join(srv.home, '.config/hoprig/profiles/api.env'), 'utf8'), new RegExp(`node ${srv.home}/\\.local/bin/x`));
 });
 
+// The user's home is his before the move: a ~/.ssh or ~/.config of his that is a link out of it would have root make
+// the git keys and the settings wherever it points, and give them to him there.
+test('nothing is copied through a link in the user\'s home that leads out of it', LINUX_ONLY, async () => {
+  for (const [n, rel] of [['sshout', '.ssh'], ['configout', '.config']]) {
+    const srv = server(n);
+    const outside = path.join(srv.base, 'outside');
+    fs.mkdirSync(outside);
+    fs.symlinkSync(outside, path.join(srv.home, rel));
+    const h = hands(srv);
+    const plan = await P.movePlan({ io: h.look });
+    assert.equal(plan.ok, true, plan.stops.join('\n'));
+    const r = await C.copyParts(plan, { io: h.copy, asUser: h.asUser });
+    assert.deepEqual(fs.readdirSync(outside), [], `${rel}: nothing is made where the link points`);
+    assert.equal(r.ok, false, `${rel}: the copy stops`);
+    assert.match(r.error, new RegExp(`${rel.replace('.', '\\.')}.*outside hoprig's home`));
+    assert.deepEqual(r.made, [], `${rel}: nothing was made before the stop`);
+  }
+});
+
+// A copied folder gets its mode and times at the end of the copy, when it is the user's already: a process of the user's
+// that swaps it for a link must not have root change the mode of what the link points to.
+test('the mode and times of a copied folder are never set through a link the user put in its place', LINUX_ONLY, async () => {
+  const srv = server('modeswap');
+  const empty = path.join(srv.dirs.workspace, 'projects', 'empty');
+  fs.mkdirSync(empty);
+  fs.chmodSync(empty, 0o755);
+  const outside = path.join(srv.base, 'outside', 'shadow');
+  write(outside, 'root:made-up-hash:20000::::::\n');
+  fs.chmodSync(outside, 0o600);
+  const before = fs.statSync(outside);
+  const h = hands(srv);
+  const dst = path.join(srv.home, 'Workspace', 'projects', 'empty');
+  const chown = h.copy.chown;
+  h.copy.chown = (p, uid) => {
+    chown(p, uid);
+    if (p === dst) {
+      fs.rmdirSync(p);
+      fs.symlinkSync(outside, p);
+    }
+  };
+  const plan = await P.movePlan({ io: h.look });
+  assert.equal(plan.ok, true, plan.stops.join('\n'));
+  const r = await C.copyParts(plan, { io: h.copy, asUser: h.asUser });
+  const after = fs.statSync(outside);
+  assert.equal((after.mode & 0o7777).toString(8), '600', 'the file the link points to keeps its mode');
+  assert.equal(after.mtimeMs, before.mtimeMs, 'and its times');
+  assert.equal(r.ok, false, 'the copy stops at what is in its way');
+  assert.ok(fs.lstatSync(dst).isSymbolicLink(), 'the link is left as it is');
+});
+
 test("a project's conversations are listed in its new place and one is continued there with the stand-in tool", LINUX_ONLY, async () => {
   const srv = server('talk');
   const h = hands(srv);

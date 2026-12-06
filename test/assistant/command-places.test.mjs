@@ -34,4 +34,7 @@ test('Linux and macOS read what they always read: a path from "/" or "~/", and n
   const P = { platform: 'linux', home: '/home/alex', env: { HOME: '/home/alex' } };
   assert.deepEqual(commandPlaces('cat /home/alex/Workspace/credentials/k ~/x relative/y "C:\\x"', '/p', P), ['/p', '/home/alex/Workspace/credentials/k', '/home/alex/x']);
   assert.deepEqual(commandPlaces('ls', undefined, P), []);
+  // The folder field takes "~/" (toolkit.mjs folder): it is the home's folder, as the run itself reads it (ops.mjs localPath).
+  assert.deepEqual(commandPlaces('ls', '~/Workspace/credentials/shop', P), ['/home/alex/Workspace/credentials/shop']);
+  assert.deepEqual(commandPlaces('ls', '~', P), ['/home/alex']);
 });

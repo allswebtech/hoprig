@@ -161,7 +161,7 @@ test('F. the Facts part says what the code says, line by line', async () => {
       assert.equal(paths.tilde(paths.configDir()), '~/.config/hoprig');
       assert.equal(paths.tilde(paths.stateDir()), '~/.local/state/hoprig');
     }
-    assert.equal(paths.tilde(paths.defaultWorkspaceDir()), process.platform === 'win32' ? paths.defaultWorkspaceDir() : '~/Workspace');
+    assert.equal(paths.tilde(paths.defaultWorkspaceDir()), path.join('~', 'Workspace'));
   } finally {
     for (const [k, v] of Object.entries(keep)) if (v !== undefined) process.env[k] = v;
   }

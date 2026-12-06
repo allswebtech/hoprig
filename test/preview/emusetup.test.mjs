@@ -3,6 +3,7 @@
 // commands run in order with exactly the missing parts; Hoprig's own phone is made; Remove takes exactly what Hoprig put
 // there, never a phone or a part that was there before.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -116,6 +117,20 @@ test('a licence that changed after it was shown is answered No, and nothing is i
   assert.match(s.view().why, /^A licence changed since it was shown \(android-sdk-preview-license\): press Set up again to read it\.$/);
   assert.deepEqual(JSON.parse(a.read('answers')), ['y', 'n']);
   assert.equal(a.calls().filter((c) => c.args.includes('--install')).length, 0);
+});
+
+test('a tool that closed its input before the answer ends its step, never the dashboard', { skip: SKIP }, async () => {
+  // Hoprig answers a (y/N) question on the tool's input. A tool that ended (or was stopped) between its question and
+  // the answer has closed it: the write's error had no listener, and it ended the process the dashboard runs in.
+  const closes = [
+    "require('fs').closeSync(0);",
+    "process.stdout.write('1 of 1 SDK package license not accepted.\\nReview licenses that have not been accepted (y/N)? ');",
+    'setTimeout(() => process.exit(1), 300);',
+  ].join(' ');
+  const { s } = make(['tools'], { spawn: (cmd, args, opts) => spawn(process.execPath, ['-e', closes], opts) });
+  const v = await s.prepare();
+  assert.equal(v.state, 'failed');
+  assert.match(v.why, /^The set-up stopped: /);
 });
 
 test('a phone that is there already is used as it is: no phone made, nothing to accept when nothing is missing', { skip: SKIP }, async () => {

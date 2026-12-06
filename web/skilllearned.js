@@ -54,13 +54,19 @@ export function paintLearned(box, kit) {
     return el;
   };
 
+  // A look runs or a draft's test requests are tried (in the last answer read).
+  const running = () => !!data && (data.looking || data.drafts.some((d) => d.state === 'trying' || d.state === 'installing'));
   async function load() {
     clearTimeout(timer);
     if (dead) return; // a refresh that was due when the part was stopped
     try {
       data = await api('/api/skills/learned');
     } catch (e) {
-      if (alive()) fill(list, errorBox(e));
+      if (!alive()) return;
+      fill(list, errorBox(e));
+      // A miss while something runs (a network blip, a restart) is asked again; the next answer replaces the error.
+      seen = '';
+      if (running()) timer = setTimeout(load, 3000);
       return;
     }
     if (!alive()) return;
@@ -68,7 +74,7 @@ export function paintLearned(box, kit) {
     if (now !== seen || notice) paint();
     seen = now;
     // While a look runs or a draft's test requests are tried, look again soon.
-    if (data.looking || data.drafts.some((d) => d.state === 'trying' || d.state === 'installing')) timer = setTimeout(load, 3000);
+    if (running()) timer = setTimeout(load, 3000);
   }
 
   // Are the brain's skills read by the coding tools (linked)? Until they are, an installed skill is saved in the brain

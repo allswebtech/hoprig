@@ -229,6 +229,16 @@ test('project names and specs', () => {
   assert.equal(W.parseProjectSpec('file:///x'), null);
 });
 
+test('the GitHub account of a spec comes only from an address on github.com itself', () => {
+  assert.equal(W.parseProjectSpec('https://github.com/team/shop.git').owner, 'team');
+  assert.equal(W.parseProjectSpec('git@github.com:team/shop.git').owner, 'team');
+  assert.equal(W.parseProjectSpec('ssh://git@github.com/team/shop.git').owner, 'team');
+  // A port is not an account, and an account never starts with "-" (it would reach gh as an option).
+  assert.equal(W.parseProjectSpec('ssh://git@github.com:2222/team/shop.git').owner, 'team');
+  // Another host whose name ends in github.com, or a path that holds it, is not GitHub: its account is not looked up there.
+  for (const s of ['https://notgithub.com/team/shop.git', 'https://git.example/group/github.com/team/shop.git', 'https://github.com/--fork/shop.git']) assert.equal(W.parseProjectSpec(s).owner, null, s);
+});
+
 test('status never looks into a private folder (no-ai, ignore, ai-ignore-dir) and takes no lock', async () => {
   const root = path.join(tmp, 'private');
   fs.mkdirSync(path.join(root, 'no-ai'), { recursive: true });
