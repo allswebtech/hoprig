@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { tempHome } from './helpers.mjs';
 
 const t = tempHome('ws-brainhistory');
@@ -87,8 +88,10 @@ test('PROJECTS-31: Put it in git gives a brain its history here, no git server n
 });
 
 test('PROJECTS-31: the address of any git server takes the brain with its map; a wrong one is refused or leaves no address', async () => {
-  const server = path.join(t.root, 'server', 'ai_brain.git');
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', server]);
+  const bare = path.join(t.root, 'server', 'ai_brain.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  // A folder is a git address by its path on Linux and macOS; a Windows folder (C:\…) is given as its file:// address.
+  const server = process.platform === 'win32' ? pathToFileURL(bare).href : bare;
   for (const url of ['', 'not an address', 'ext::sh -c touch%20x', '-oProxyCommand=x', 'ssh://-oProxyCommand=x/y', 'https://sam:secret@git.example.test/sam/ai_brain.git']) {
     const e = await refusal('/api/workspace/git/brain', { url });
     assert.equal(e.status, 400, url);
@@ -96,7 +99,7 @@ test('PROJECTS-31: the address of any git server takes the brain with its map; a
   }
   assert.equal(git(brain, 'remote'), '', 'a refused address is not kept');
   // An address where no git server answers: the job says so and keeps nothing of it.
-  assert.deepEqual(await call('POST', '/api/workspace/git/brain', { url: path.join(t.root, 'nowhere.git') }), { started: true, kind: 'brain' });
+  assert.deepEqual(await call('POST', '/api/workspace/git/brain', { url: process.platform === 'win32' ? pathToFileURL(path.join(t.root, 'nowhere.git')).href : path.join(t.root, 'nowhere.git') }), { started: true, kind: 'brain' });
   let j = await jobEnd();
   assert.equal(j.result.ok, false, j.lines.join('\n'));
   assert.match(j.lines.join('\n'), /did not take it, so nothing was kept of the address/);
@@ -106,7 +109,7 @@ test('PROJECTS-31: the address of any git server takes the brain with its map; a
   j = await jobEnd();
   assert.equal(j.result.ok, true, j.lines.join('\n'));
   assert.equal(git(brain, 'remote', 'get-url', 'origin'), server);
-  const there = git(server, 'log', '--format=%s', 'main').split('\n');
+  const there = git(bare, 'log', '--format=%s', 'main').split('\n');
   assert.ok(there.includes('Start the AI brain') && there.includes('Add the workspace map'), there.join(' | '));
   const st = await onlyGit({ dir: t.ws });
   assert.ok(st.brain.upstream, 'its branch follows the server');

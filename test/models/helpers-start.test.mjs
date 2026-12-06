@@ -56,7 +56,7 @@ test('M3: the route file: names only, 600, a new id each time; fall only with Ca
   const b = routeFor(chat, plan);
   assert.notEqual(a.id, b.id);
   assert.match(a.id, /^[0-9a-f]{32}$/);
-  assert.equal(fs.statSync(a.file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(a.file).mode & 0o777, 0o600);
   const r = JSON.parse(fs.readFileSync(a.file, 'utf8'));
   assert.deepEqual(r, { v: 1, chat: chat.id, lead: 'max', pinned: true, helpers: { provider: 'kimi', models: { 'kr/claude-sonnet-4.5': 'runner', 'claude-opus-5-5': 'thinker' } }, fall: [] }, 'Carry on is off: no fall');
   const text = fs.readFileSync(a.file, 'utf8');

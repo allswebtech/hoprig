@@ -39,7 +39,7 @@ test('hoprig preview: list, stop one, stop all, through the dashboard with its t
   f.start();
   const token = readCommandToken();
   assert.match(token, /^hpv_[0-9a-f]{64}$/);
-  assert.equal(fs.statSync(commandTokenFile()).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(commandTokenFile()).mode & 0o777, 0o600);
   const out = [];
   const o = { dashboard: { host: '127.0.0.1', port: 7433 }, token, fetchImpl: through, log: (s) => out.push(s), err: (s) => out.push(`ERR ${s}`) };
   assert.equal(await main([], o), 0);

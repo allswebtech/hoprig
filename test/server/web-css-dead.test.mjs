@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
-const WEB = new URL('../../web/', import.meta.url).pathname;
+const WEB = fileURLToPath(new URL('../../web/', import.meta.url));
 const css = fs.readFileSync(path.join(WEB, 'style.css'), 'utf8');
 const pages = fs.readdirSync(WEB, { recursive: true }).map(String).filter((f) => /\.(js|html)$/.test(f) && !f.startsWith('vendor')).map((f) => fs.readFileSync(path.join(WEB, f), 'utf8')).join('\n');
 

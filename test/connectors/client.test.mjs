@@ -63,6 +63,37 @@ process.stdin.on('data', (d) => { for (const l of String(d).split('\\n').filter(
   assert.equal(alive, false, 'what it started is ended too');
 });
 
+// Windows' answers on any system: a folder that a process still has as its own is not removed there (EPERM), and its
+// tree is ended only after the process table is read. A stand-in program that never answers: the time limit ends it.
+// Its pid is odd, so it can never be a process of Windows (their pids are multiples of 4), where the end call reads
+// the real table.
+test('K7 on Windows: the program is ended before its folder goes, and the answer comes after both', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  let cwd = null;
+  const kills = [];
+  const spawnImpl = (file, args, opts) => {
+    cwd = opts.cwd;
+    const c = Object.assign(new EventEmitter(), { pid: 999_999, exitCode: null, signalCode: null, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+    c.kill = (sig) => {
+      kills.push(fs.existsSync(cwd));
+      c.signalCode = sig;
+      setImmediate(() => c.emit('exit', null, sig));
+      return true;
+    };
+    return c;
+  };
+  const r = await C.testConnector(prog(['-e', '']), { platform: 'win32', env: { PATH: '' }, spawnImpl, limitMs: 100 });
+  assert.equal(r.error, 'no answer in 20 seconds');
+  assert.deepEqual(kills, [true], 'ended before the answer, while its folder was still there');
+  assert.equal(fs.existsSync(cwd), false, 'the folder is gone once it has ended');
+});
+
+test('K7 on Windows: a name Windows does not find is said as not found, as on the other systems', async () => {
+  const none = await C.testConnector({ name: 'x', kind: 'program', command: 'no-such-program-' + 'x9', args: [] }, { platform: 'win32', env: { PATH: '' } });
+  assert.equal(none.error, 'the program was not found: no-such-program-x9', 'never "The file argument must be of type string"');
+});
+
 test('K7: the closed list of reasons, for a program', async () => {
   assert.deepEqual(await C.testConnector({ name: 'x', kind: 'program', command: 'no-such-program-' + 'x9', args: [] }), { state: 'failed', error: 'the program was not found: no-such-program-x9', tools: null, tokens: null, names: [], note: null });
   const ends = await C.testConnector(prog(['-e', 'console.error("cannot read the config"); process.exit(3)']));
