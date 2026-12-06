@@ -86,9 +86,11 @@ test('"Run the tests here" on a cross-project task runs its own project\'s comma
     assert.equal(boxed.boxed, true);
     assert.equal(calls.length, 1, 'the box ran it');
     assert.deepEqual(calls[0].argv, BLOG_TEST, 'the task\'s own project\'s command');
-    const blogTop = t.git(blog, 'rev-parse', '--show-toplevel').trim();
-    const trees = t.git(blog, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length));
-    assert.ok(trees.includes(calls[0].opts.cwd) && calls[0].opts.cwd !== blogTop, `a worktree of the blog (${calls[0].opts.cwd})`);
+    // git writes a Windows path with forward slashes: each place is compared as the system names it.
+    const same = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : p);
+    const blogTop = same(t.git(blog, 'rev-parse', '--show-toplevel').trim());
+    const trees = t.git(blog, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => same(l.slice('worktree '.length).trim()));
+    assert.ok(trees.includes(same(calls[0].opts.cwd)) && same(calls[0].opts.cwd) !== blogTop, `a worktree of the blog (${calls[0].opts.cwd})`);
   } finally {
     BOX = null;
   }

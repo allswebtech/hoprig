@@ -132,7 +132,9 @@ test('decision 4 holds at Full: a form that could raise her rights is refused wi
   }
 });
 
-test('decision 4 holds at Full in a folder written from the home: a relative word is read from it as the run reads it', async () => {
+// The protected administrator files (/etc/sudoers.d) are POSIX files: on Windows the word climbs to a drive's \etc,
+// which is no such file, so this question is asked where those files are (adminrefused.test.mjs asks it for linux).
+test('decision 4 holds at Full in a folder written from the home: a relative word is read from it as the run reads it', { skip: process.platform === 'win32' && 'the protected files are POSIX files' }, async () => {
   for (const folder of ['~', '~/']) {
     const { ops, core } = setup({ adminPw: false });
     const r = await core.call('run_command', { command: 'sudo cp notes.txt ../../../../../../../../etc/sudoers.d/x', folder }, { conversation: 'c1' });

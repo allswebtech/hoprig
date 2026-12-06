@@ -145,7 +145,7 @@ test('Hoprig folders are a parameter: with none given, a Hoprig path is not refu
 });
 
 test('a Hoprig folder named by ~ or a relative path is refused as its absolute form is', () => {
-  const ctx = { hoprigDirs: ['/home/alex/.local/state/hoprig'], home: '/home/alex', cwd: '/home/alex/ws/shop' };
+  const ctx = { hoprigDirs: ['/home/alex/.local/state/hoprig'], home: '/home/alex', cwd: '/home/alex/ws/shop', platform: 'linux' };
   for (const line of ['sudo rm ~/.local/state/hoprig/hook-settings/r.json.tia', 'sudo rm ../../.local/state/hoprig/x', 'sudo rm /home/alex/.local/state/hoprig/x']) {
     assert.equal((adminRefusal(line, ctx) || {}).id, 'hoprig-own', line);
   }

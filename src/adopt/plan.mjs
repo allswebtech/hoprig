@@ -660,6 +660,13 @@ export function readPlan(name, { projects }) {
   };
   for (const r of p.repos) {
     if (!r || typeof r.from !== 'string' || !rules.within(r.from, p.from)) throw bad('a repository\'s "from" must be inside the scanned folder');
+    // Each folder on its way, and the repository's own, is a real folder, never a link (as for a neighbour below): apply
+    // would copy what lies behind it and retire would remove it there. One that is not there is said by apply and verify.
+    const way = path.relative(p.from, r.from).split(path.sep).filter(Boolean);
+    for (let i = 1; i <= way.length; i++) {
+      const st = fs.lstatSync(path.join(p.from, ...way.slice(0, i)), { throwIfNoEntry: false });
+      if (st && !st.isDirectory()) throw bad(`${way.slice(0, i).join('/')} is not a folder of the scanned folder`);
+    }
     if (!(p.layout ? r.to === '.' || relTo(r.to) : relTo(r.to) && r.to.startsWith('code/'))) throw bad(`a repository goes to code/<name> (not ${String(r.to).slice(0, 60)})`);
     claim(r.to);
     // A worktree's source is one the repository itself names (an edited plan may not name any other folder: apply

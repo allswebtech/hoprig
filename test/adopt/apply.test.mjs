@@ -344,6 +344,24 @@ test('a plan may not name a neighbour through a link or below a private folder',
   writePlan(p);
 });
 
+test('a plan may not name a repository through a link, nor one that is a link', async () => {
+  const p = await plan('blog');
+  repo(path.join(t.root, 'beyond', 'kept'), null, { 'k.txt': 'k\n' });
+  const via = path.join(m.dirs.blog, 'via-link');
+  fs.symlinkSync(path.join(t.root, 'beyond'), via);
+  try {
+    // apply would copy the folder behind the link, and retire would remove it there, outside the scanned folder.
+    for (const from of [path.join(via, 'kept'), via]) {
+      fs.writeFileSync(planFile('blog'), JSON.stringify({ ...p, repos: [...p.repos, { from, rel: 'via-link/kept', to: 'code/kept', worktrees: [], remote: null, visibility: null }] }));
+      assert.throws(() => readPlan('blog', { projects }), (e) => e.code === 'EPLAN' && /via-link is not a folder of the scanned folder/.test(e.message), from);
+    }
+  } finally {
+    fs.rmSync(via);
+    writePlan(p);
+  }
+  assert.equal(readPlan('blog', { projects }).repos.length, p.repos.length, 'the plan as made is taken');
+});
+
 /** A project already in the layout, with a worktree outside its folder and its own rules, brain, scripts and docs. */
 function layoutProject(name = 'store', { worktree = true } = {}) {
   const store = path.join(m.place, name);

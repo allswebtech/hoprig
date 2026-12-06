@@ -127,10 +127,20 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
     // desktop start) still builds with Android Studio's Java. One that JAVA_HOME names already is left as it is.
     const e = env();
     const add = await javaEnv(e, java);
+    if (j.state !== 'starting') return; // stopped meanwhile: nothing is made
     // No Gradle daemon and no Kotlin daemon outlives the run (apk.mjs buildEnv): Stop leaves no Java process behind.
     const lower = platform !== 'win32' && has('nice') ? NICE : [];
     const { mark, line, group } = launchLine(`emu-${j.id}`, [...lower, ...runWords(serial)], { ...buildEnv(e), ...add, ...ownTemp(`emu-${j.id}`) }, e, { group: true });
     const name = await freeName(backend, `android-${j.id.slice(0, 6)}`);
+    // Stopped while its terminal was made: what was made for this run goes again (the files are a new Open's, if any).
+    const dropped = async (tab) => {
+      if (tab) await backend.kill(tab).catch(() => {});
+      if (jobs.get(j.id) && jobs.get(j.id) !== j) return;
+      await endGroup(group);
+      fs.rmSync(mark, { force: true });
+      dropTemp(`emu-${j.id}`);
+    };
+    if (j.state !== 'starting') return dropped(null);
     let made;
     try {
       made = await backend.create({ name, dir: j.dir, argv: line, mark });
@@ -140,6 +150,7 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
       dropTemp(`emu-${j.id}`);
       return;
     }
+    if (j.state !== 'starting') return dropped(made.name || name);
     if (j.chat) madeShell(j.chat, made.name || name); // archiving the chat ends it too
     Object.assign(j, { serial, shell: made.name || name, termId: made.id, mark, group, state: 'building', built: now(), line: '' }); // the heading says Building
   }

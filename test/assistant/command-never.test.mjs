@@ -31,8 +31,11 @@ test('run_command refuses a command line or a folder inside the credentials fold
     assert.doesNotThrow(() => run_command.check({ command: 'ls', folder: home }));
     // The folder written from the home ("~/…", as the folder field allows) is the same place: refused as well, an
     // administrator line too (at Full it would run with no card).
+    // os.homedir() reads HOME, and USERPROFILE on Windows: both are this test's home.
     const realHome = process.env.HOME;
+    const realProfile = process.env.USERPROFILE;
     process.env.HOME = home;
+    process.env.USERPROFILE = home;
     try {
       for (const command of ['ls', 'sudo cat key.env']) {
         assert.throws(() => run_command.check({ command, folder: '~/credentials/shop' }), /credentials|sign-in/, `${command} in ~/credentials/shop`);
@@ -42,6 +45,8 @@ test('run_command refuses a command line or a folder inside the credentials fold
     } finally {
       if (realHome === undefined) delete process.env.HOME;
       else process.env.HOME = realHome;
+      if (realProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = realProfile;
     }
     if (process.platform === 'win32') {
       // the spellings of a Windows path: forward slashes, another case, a trailing separator, quotes with a blank, ~ and a name from the environment

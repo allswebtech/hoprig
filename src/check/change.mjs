@@ -11,7 +11,7 @@ import path from 'node:path';
 import { redact } from '../assistant/secrets.mjs';
 import { gitRead } from '../gitread.mjs';
 import { capture } from '../setup/system.mjs';
-import { copies, dependencies, leftovers, parseDiff, secrets } from './diffrows.mjs';
+import { copies, dependencies, leftovers, parseDiff, secrets, unquote } from './diffrows.mjs';
 
 export const FILE_MAX = 300_000; // a file larger than this is not read for copies
 export const FILES_MAX = 4000; // the project's text files read for copies
@@ -39,26 +39,6 @@ const readText = (file, max = FILE_MAX, miss = null) => {
   }
 };
 
-// git quotes a name with non-ASCII or control characters ("caf\303\251.js"): back to the real name.
-const ESC = { n: 10, t: 9, r: 13, a: 7, b: 8, f: 12, v: 11 };
-const unquote = (s) => {
-  if (s.length < 2 || !s.startsWith('"') || !s.endsWith('"')) return s;
-  const body = s.slice(1, -1);
-  const bytes = [];
-  for (let i = 0; i < body.length; i++) {
-    if (body[i] !== '\\') {
-      bytes.push(...Buffer.from(body[i]));
-      continue;
-    }
-    const c = body[++i] || '';
-    if (/[0-7]/.test(c)) {
-      let o = c;
-      while (o.length < 3 && /[0-7]/.test(body[i + 1] || '')) o += body[++i];
-      bytes.push(parseInt(o, 8) & 255);
-    } else bytes.push(ESC[c] ?? (c.charCodeAt(0) & 255));
-  }
-  return Buffer.from(bytes).toString('utf8');
-};
 const lines = (s) => String(s || '').split('\n').filter(Boolean).map(unquote);
 
 /**

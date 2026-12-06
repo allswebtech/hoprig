@@ -2243,8 +2243,11 @@ function placesOf(fp, cwd, platform = process.platform) {
   // On Windows read the path's spelling as the system does before `.`/`..` are resolved below (a `.. ` must become
   // `..` first, a `/c/` or `\\?\` prefix must reduce to the drive path), so the comparison lands on the real folder.
   if (platform === 'win32') fp = winReal(fp);
-  const abs = P.isAbsolute(fp) ? P.normalize(fp) : typeof cwd === 'string' && P.isAbsolute(cwd) ? P.resolve(cwd, fp) : null;
+  let abs = P.isAbsolute(fp) ? P.normalize(fp) : typeof cwd === 'string' && P.isAbsolute(cwd) ? P.resolve(cwd, fp) : null;
   if (!abs) return [fp]; // not known where it lands: compared as it was written
+  // A separator at the end (`/w/.config/`, kept by normalize) names the same folder: taken off but the root's, so the
+  // folder is compared the same whether or not the disk is asked below (it is not for another system's places).
+  if (abs.length > P.parse(abs).root.length) abs = abs.replace(platform === 'win32' ? /[\\/]+$/ : /\/+$/, '');
   const out = new Set([abs]);
   if (platform !== process.platform) return [...out];
   let anc = abs;
