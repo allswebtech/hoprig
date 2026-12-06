@@ -105,6 +105,8 @@ import { improveFeature } from '../assistant/improvefeature.mjs';
 import { WatchStore } from '../assistant/watches.mjs';
 import { workspaceFeature } from '../workspace/feature.mjs';
 import { leaveFeature } from '../workspace/leavefeature.mjs';
+import { movedGate, refuseIfMoved } from '../move/mode.mjs';
+import { hubMoveFeature } from '../move/routes.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
 import { adoptFeature } from '../adopt/feature.mjs';
 import { workFeature } from '../work/feature.mjs';
@@ -456,6 +458,7 @@ export function createServer(opts = {}) {
     connectors, // Connectors: the list, Test, Add with a review, suggested by project (src/connectors)
     onboardingFeature(ctx, opts.onboarding), // Home → Get started: the steps a new user goes through, done or not
     workspaceFeature(ctx, opts.workspace), // Workspace: the tree, its map, restore and sync, Git and GitHub, the AI brain (read-only)
+    hubMoveFeature(ctx, { places: () => ({ dir: workspaceDir(cfg()), projects: projectsIn(cfg()) }), hub: () => machines.machines.hub, follow: () => machines.machines.follow, followWire: true, ...opts.hubmove }), // Computers → Before you format → Move Hoprig to another computer: the dry run, the sealed move, Make this my hub, the way back
     leaveFeature(ctx, opts.leave), // Computers → Before you format this computer: the whole check (read only), the daily line on Home, the one press that pushes the other branches
     adoptFeature(ctx, opts.adopt), // Workspace → Projects found on this computer: look, suggest, arrange (the owner's own page only)
     learn, // Skills → Learned: drafts of skills from the owner's own work (off by default), Install, Discard, Undo
@@ -1177,6 +1180,7 @@ export function createServer(opts = {}) {
         if (b.chatSetup !== undefined && typeof b.chatSetup !== 'boolean') throw new Error('chatSetup must be true or false');
         if (b.autoSwitch !== undefined) {
           if (!b.autoSwitch || typeof b.autoSwitch !== 'object' || Array.isArray(b.autoSwitch)) throw new Error('autoSwitch must be an object');
+          refuseIfMoved(cfg()); // after a move of Hoprig this computer is no hub: no Auto switch
           autoswitch.setAutoSwitch(b.autoSwitch);
         }
       } catch (e) {
@@ -1422,6 +1426,11 @@ export function createServer(opts = {}) {
     // A phone's key never does what only the person's own browser may: it hands out no code, link, token or public address,
     // and ends no other phone. Checked before any feature, as a Cookie header alone must not open them.
     if (deviceForbidden(req)) return send(res, 403, { error: 'A phone cannot do this. Use the dashboard in a browser.', code: 'device-forbidden' });
+    // A computer that handed Hoprig over (src/move): its signed-in page may not start work or command another computer.
+    {
+      const gated = req.method !== 'GET' || req.url.startsWith('/m/') ? movedGate(req.method, req.url.split('?')[0], cfg()) : null;
+      if (gated && authed(req)) return send(res, gated.status, gated.body);
+    }
     for (const f of features) if (f.handle && (await f.handle(req, res))) return;
     // A bearer token from another dashboard is not an ambient browser credential: no cookie, no Origin check.
     const viaToken = trusted(req) || req[INTERNAL] === true;

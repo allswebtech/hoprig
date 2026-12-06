@@ -1,0 +1,7 @@
+test/follow/ssh.test.mjs
+test/move/folders-waiting.test.mjs
+test/gatewaymove/move.test.mjs
+test/move/back-pull.test.mjs
+test/move/confirm.test.mjs
+test/move/receiver-own-chats.test.mjs
+test/move/rewritehome.test.mjs

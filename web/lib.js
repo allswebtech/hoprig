@@ -459,14 +459,14 @@ const PLAIN_START = new Set((
   'expired failed field figures files fingerprint fit folder for format frame from give groups has ' +
   'headers her history holds host hostkey hours identity insecure invalid is it item its kind kits label lead ' +
   'learned learning leaving level link list log looks machine mends method milestone mode model more ' +
-  'moving name names network no not note nothing notify offline old on one only open other others ' +
-  'outside own owner pack passphrase password paste path paths paused permission pick place places port ' +
+  'moved moving name names network no not note nothing notify offline old on one only open options other others ' +
+  'outside own owner pack part passphrase password paste path paths paused permission pick place places port ' +
   'priority project projects proposals provider pushing put query quick quiet reach redirect refused ' +
   'rejected reopening repo reports request restore resume revoke rules run runs save say schedules ' +
   'scope see seen send server session sessions set sign since size skill skills something stale ' +
   'starting status stopped stopping taken takes task tasks tell that the there these this timeout to ' +
   'tokens too tools turning two type typed typing undo unknown unpack untrusted updates upload usage ' +
-  'use used values variant version watch weekly what whether who with work worktree write wrong your').split(' '));
+  'use used values variant version watch weekly what whether who with withdrawn work worktree write wrong your').split(' '));
 const sentence = (s) => {
   const w = /^([a-z]+)(?=$|[\s,;!?]|[.:](?=\s|$))/.exec(s);
   return w && PLAIN_START.has(w[1]) ? s[0].toUpperCase() + s.slice(1) : s;

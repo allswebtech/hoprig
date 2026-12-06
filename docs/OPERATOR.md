@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 451 in all (48 commands, 376 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 323 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 467 in all (48 commands, 392 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 339 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -569,7 +569,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 451 in all (48
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (107):
+**A sign-in, a password, a key or a token, and who may control this computer** (110):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
@@ -678,6 +678,9 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 451 in all (48
 - `POST /api/accounts/own-endpoint/restore`: It puts a gateway's address and key back into the coding tool's own settings file.
 - `POST /api/accounts/own-endpoint/takeover`: It reads a gateway's key from the coding tool's settings file into a provider of its own.
 - `act add-computer`: Adding or pairing a computer makes a token that lets it be controlled: she refuses in words and shows the Computers page; no card.
+- `POST /api/follow/cancel`: Pairing, joining, links and tokens decide who may control a computer.
+- `POST /api/follow/stop`: Pairing, joining, links and tokens decide who may control a computer.
+- `POST /api/follow/regrant`: Pairing, joining, links and tokens decide who may control a computer.
 
 **A push or a merge into a default branch** (5):
 
@@ -803,7 +806,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 451 in all (48
 - `POST /api/work/missions/off`: Tia OFF is your own press on the switch of her work by herself.
 - `POST /api/chat-preview/<id>/answer`: Your Start it or Not now on a preview's card in a chat is your own tap; Tia has no way to it.
 
-**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (44):
+**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (57):
 
 - `hoprig preview`: Listing and stopping the previews of this computer from the terminal is your own command; the page does the same on All previews.
 - `hoprig adopt`: Adopting is your yes to the plan per project you read; its apply copies outside any session's folder and its retire removes the originals.
@@ -849,6 +852,19 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 451 in all (48
 - `POST /api/workspace/credmove/trust`: Trusting another computer's key for moving credentials is your own press on the Workspace page.
 - `POST /api/workspace/credmove/own`: Saying that a computer is not your own, so it gets credentials one project at a time, is your own press on that computer's page.
 - `POST /api/workspace/credmove/mark`: Saying that a computer in your list is not your own is your own press on the Workspace page.
+- `POST /api/move/look`: Looking at what a move of Hoprig would carry is your own press on the page Before you format this computer: it shows names and counts, never a value.
+- `POST /api/move/start`: Moving Hoprig to another computer is your own press, with the new computer's name typed, on the page Before you format this computer.
+- `POST /api/move/undo`: Asking the new hub to move Hoprig back here, or putting the sealed backup back, is your own press on this computer's page.
+- `POST /api/move/expect`: Taking a move of Hoprig is for the hub of your computers only, with its own token: the new computer makes its one-time number only for it.
+- `POST /api/move/receive`: A part of a move of Hoprig is taken from the hub of your computers only, with its own token, and only staged: nothing is written before you press Make this my hub.
+- `POST /api/move/handedover`: The old hub says it handed over to the hub of your computers only, with its own token.
+- `POST /api/move/withdraw`: The old hub says it took a move back, to the hub of your computers only, with its own token.
+- `POST /api/move/confirm`: Make this my hub is your own press on the new computer's own page: it swaps in the providers, the gateway and the schedules of the old one.
+- `POST /api/move/discard`: Discarding a staged move of Hoprig is your own press on the new computer's own page.
+- `POST /api/move/back`: Sealing this computer's state for the old hub that asked for Hoprig back is your own press on this computer's own page, with its name typed.
+- `POST /api/move/back/refuse`: Saying Not now to the old hub that asks for Hoprig back is your own press on this computer's own page.
+- `POST /api/move/back/ask`: The old hub asks for Hoprig back with its back right only, for seven days: it only puts a card on this computer's page.
+- `POST /api/move/back/step`: The steps of a move back come from the old hub's back right only, and only after your press of Move it back here.
 
 **Work in a project's files and git, which a coding session she starts does inside its folder** (9):
 

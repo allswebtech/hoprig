@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { backendOf, fakeTunnels, get, recipe, shopWeb, skip, until , noData } from './unitkit.mjs';
+import { ownPorts } from './ownports.mjs';
 
 const box = sandbox('preview-unit-restore');
 const backend = backendOf('pvrest');
@@ -17,7 +18,7 @@ test.after(async () => {
   await backend.killServer().catch(() => {});
   box.cleanup();
 });
-const runnerOf = () => makeRunner({ backend, every: 150, readySeconds: 60 });
+const runnerOf = () => makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
 
 test('A4: the tunnel ends with the dashboard; a living unit gets a new address, said; one whose program ended is stopped', { skip }, async () => {
   const tunnels = fakeTunnels();

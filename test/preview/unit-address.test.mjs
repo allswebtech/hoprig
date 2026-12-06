@@ -10,6 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { backendOf, fakeTunnels, get, post, recipe, shopWeb, skip, until, upgrade , noData } from './unitkit.mjs';
+import { ownPorts } from './ownports.mjs';
 
 const box = sandbox('preview-unit-address');
 const backend = backendOf('pvaddr');
@@ -17,7 +18,7 @@ const { makeRunner } = await import('../../src/preview/runner.mjs');
 const { makeUnits, WORDS } = await import('../../src/preview/unit.mjs');
 const { store } = await import('../../src/preview/store.mjs');
 const { cleanRecipe } = await import('../../src/preview/recipe.mjs');
-const runner = makeRunner({ backend, every: 150, readySeconds: 60 });
+const runner = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
 test.after(async () => {
   runner.close();
   await backend.killServer().catch(() => {});

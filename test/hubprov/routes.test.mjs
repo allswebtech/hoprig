@@ -115,3 +115,19 @@ test('her door refuses each route of provider sharing, also through a linked com
     }
   }
 });
+
+test('a computer that handed Hoprig over refuses the switch and the keep mark, and serves no provider to a computer', async () => {
+  const { movedGate } = await import('../../src/move/mode.mjs');
+  saveConfig({ movedTo: { label: 'nova', id: 'a'.repeat(32), at: Date.now(), epoch: 1 } });
+  try {
+    let r = await send('POST', '/api/hubprov/switch', { headers: owner, body: { on: false } });
+    assert.equal(r.status, 409, r.text);
+    assert.match(r.text, /moved/);
+    r = await send('POST', '/api/hubprov/mykey/keep', { headers: owner, body: { on: true } });
+    assert.equal(r.status, 409, r.text);
+    assert.equal(movedGate('POST', '/api/hubprov/switch').status, 409);
+    assert.equal(movedGate('POST', '/api/hubprov/push'), null, 'the pushed list is the other direction: a follower takes it');
+  } finally {
+    saveConfig({ movedTo: undefined });
+  }
+});

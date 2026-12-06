@@ -823,6 +823,10 @@ body.is-demo .page-title::after {
   .pl .btn, .pl a.btn, .pl-details summary { min-height: 44px; }
 }
 
+/* More on a phone ends with the running version, as the sidebar shows it under the name on a desktop. */
+.more-ver { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+.more-ver .side-ver { color: var(--muted); font-size: 12px; text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.more-ver .side-ver-chip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; font-weight: 600; }
 /* ---------- shell (shell.js): sidebar, page head, computer pill, bottom bar ----------
    Each page's own styles live in its page-*.css with class names that start with the page's prefix; shared parts
    are only here. */
@@ -906,6 +910,14 @@ body.is-demo .page-title::after { display: inline-block; }
   .side-brand { display: flex; align-items: center; gap: 12px; padding: 4px 10px 22px; color: var(--text); }
   .side-mark { width: 36px; height: 36px; border-radius: 10px; flex: none; }
   .side-name { font-size: 19px; font-weight: 700; letter-spacing: -.01em; line-height: 1; white-space: nowrap; }
+  /* The running version under the name: a fact to look up, muted and small, never uppercased (a version is not a
+     word); the Update chip after it in the same row, which wraps instead of running past the sidebar. */
+  .side-brand:has(+ .side-sub:not(:empty)) { padding-bottom: 2px; }
+  .side-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-block: 0 18px; padding-inline: 58px 10px; }
+  .side-sub:empty { display: none; }
+  .side-ver { color: var(--muted); font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  .side-ver-chip { display: inline-flex; align-items: center; min-height: 20px; padding: 0 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+  .side-ver-chip:hover { filter: brightness(1.05); }
   .side-group { display: flex; flex-direction: column; gap: 2px; }
   .side-group + .side-group { margin-top: 20px; }
   .side-group-title { padding: 0 12px; margin-bottom: 6px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }

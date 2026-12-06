@@ -41,6 +41,8 @@ import * as queue from './queue.mjs';
 import * as restore from './restore.mjs';
 import * as retry from './retry.mjs';
 import * as schedules from './schedules.mjs';
+import { movedMode } from '../move/mode.mjs';
+import { generation as swapGeneration } from '../move/swapped.mjs';
 import * as itemRuns from './itemruns.mjs';
 import { brainDir, remoteOf } from '../workspace/layout.mjs';
 import { SCHEDULES_MAX, cleanSchedule, cleanSettingsPatch, commitMapState, effectiveSettings, newId, readSettings, restoreOn } from './settings.mjs';
@@ -73,6 +75,7 @@ export function createAutomation(ctx) {
   const now = ctx.now || Date.now;
   const base = ctx.stateDir || realStateDir();
   const store = createStore(path.join(base, 'automation'));
+  let swapSeen = swapGeneration();
   const activity = createActivityLog(path.join(base, 'automation.log'), { now });
   const saveConfig = ctx.saveConfig || realSaveConfig;
   const log = ctx.log || (() => {});
@@ -204,6 +207,12 @@ export function createAutomation(ctx) {
         }
       }
       const plan = [];
+      // After a move of Hoprig: this computer starts nothing by itself (its scheduler is off), and a swap made here is read again.
+      const moved = movedMode() !== null;
+      if (swapGeneration() !== swapSeen) {
+        swapSeen = swapGeneration();
+        store.forget();
+      }
 
       const restoreEnabled = restoreOn(s, ctx.backend);
       // The terminals "Continue here" took a conversation from (./taken.mjs): read fresh, written by the chat's take().
@@ -223,14 +232,14 @@ export function createAutomation(ctx) {
         store.write('retry', d.data);
         plan.push(['retry', d.actions]);
       }
-      if (s.schedules.enabled) {
+      if (s.schedules.enabled && !moved) {
         const d = schedules.decide({ schedules: s.schedules.list, lateHours: s.schedules.lateHours, data: store.read('schedules', {}), now: t });
         store.write('schedules', d.data);
         plan.push(['schedules', d.actions]);
       }
       // Items of Work with a run time ("run by AI at 07:30") that name THIS computer (./itemruns.mjs); the repeating
       // items whose day came round move on first. Under the schedules switch, the master switch of what starts by itself.
-      if (s.schedules.enabled && ctx.work) {
+      if (s.schedules.enabled && ctx.work && !moved) {
         let w = null;
         try {
           w = await ctx.work.itemRuns();

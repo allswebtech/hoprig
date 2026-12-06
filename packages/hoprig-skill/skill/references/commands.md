@@ -619,6 +619,7 @@ usage:
   hoprig machines leave <ADDRESS>     the same as hoprig join --leave <ADDRESS>
   hoprig machines accept              the main computer's side of hoprig join over SSH: the joining computer runs it
                                          there (it reads one request on its input); not typed by hand
+  hoprig machines follow --json       the new main computer's side of a computer that follows it over SSH; not typed by hand
 ```
 
 ## hoprig join

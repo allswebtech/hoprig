@@ -11,6 +11,7 @@ import { BY_HAND, hubCertificate, joinCommand, pinOf, toX509 } from './hubcert.m
 import { joinLine, parseJoinLine } from './joinline.mjs';
 import { reachableUrl } from '../addons/reach.mjs';
 import { createLinkCode } from './link.mjs';
+import { acceptBySsh } from './follow.mjs';
 import { tokenName } from './names.mjs';
 import { CODE_TTL_MS, cancelCode, codeStatus, createCode, dashboardAddress, listening, pairInfo, rawDashboardAddress as dashboardAddressRaw } from './pairing.mjs';
 import { loadMachines, publicMachine } from './store.mjs';
@@ -70,6 +71,7 @@ export const USAGE = `usage:
   hoprig machines leave <ADDRESS>     the same as hoprig join --leave <ADDRESS>
   hoprig machines accept              the main computer's side of hoprig join over SSH: the joining computer runs it
                                          there (it reads one request on its input); not typed by hand
+  hoprig machines follow --json       the new main computer's side of a computer that follows it over SSH; not typed by hand
 `;
 
 /** --flag value / --flag=value options, the rest positional. Unknown flags are an error. */
@@ -317,6 +319,11 @@ async function machines(args) {
     return 0;
   }
   if (args[0] === 'fingerprint') return fingerprint(args.slice(1));
+  if (args[0] === 'follow') {
+    // The new hub's side of a computer's follow over SSH (follow.mjs acceptBySsh): the swap here, the answer is the token it made.
+    console.log(JSON.stringify(acceptBySsh({ dashboard: dashboardAddress() })));
+    return 0;
+  }
   if (args[0] === 'accept') {
     // The hub's side of `hoprig join`, run over SSH by the joining computer. Request and answer are one JSON each.
     console.log(JSON.stringify(await accept(await readStdin())));

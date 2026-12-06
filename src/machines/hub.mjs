@@ -31,6 +31,7 @@ import { legEncrypted } from './legs.mjs';
 import { dropKey, knownHostsFile, moveKey, sshExtraOf } from './keys.mjs';
 import { acceptKnownKey, hostKeyRefused, keptAgainst, keptHostKey, knownHost, knownKeys, sshView } from './hostkeys.mjs';
 import { hostName } from '../paths.mjs';
+import { thisComputer } from '../workspace/computer.mjs';
 import { pickHealth } from './health.mjs';
 
 export class HubError extends Error {
@@ -42,13 +43,20 @@ export class HubError extends Error {
 }
 
 /** How this computer names itself to the others (the name shown in their "Who may control this computer"). */
-/** How this computer is labelled next to the others: server.machineLabel, else its host name. */
+/** How this computer is labelled next to the others: server.machineLabel, else its workspace label, else its host name. */
 export function defaultHubLabel() {
   let l = null;
   try {
     l = cleanLabel(loadConfig().server.machineLabel);
   } catch {
     /* unreadable config: the host name */
+  }
+  if (!l) {
+    try {
+      l = cleanLabel(thisComputer().label);
+    } catch {
+      /* no workspace label: the host name */
+    }
   }
   return l || hostName().split('.')[0] || 'This computer';
 }
@@ -303,9 +311,11 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
       throw new HubError(r.code === 'timeout' ? 504 : 422, message, extra);
     }
     const info = r.info;
+    // No label typed: the workspace label it said (beta) before its host name, so two computers on one host differ.
+    const ws = cleanLabel(label) ? null : workspaceOf(info).workspace || null;
     const m = {
-      name: chooseName(name, info.hostname || sshHost(target), existing),
-      label: cleanLabel(label) || (existing && existing.label) || freeLabel([String(info.hostname || '').split('.')[0], sshHost(target)], existing) || sshHost(target),
+      name: chooseName(name, ws || info.hostname || sshHost(target), existing),
+      label: cleanLabel(label) || (existing && existing.label) || freeLabel([ws, String(info.hostname || '').split('.')[0], sshHost(target)], existing) || sshHost(target),
       via: 'ssh',
       target,
       remoteHost: String(info.host || '127.0.0.1'),

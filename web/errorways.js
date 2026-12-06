@@ -45,6 +45,8 @@ export const WAYS = {
   // Work's place (src/work/place.mjs): a project that is gone (Work → Tasks → Work settings), or no AI brain yet (its page sets it up).
   'work-place-gone': { label: 'Work settings', button: "Open Work's settings", href: '#/work/tasks?show=work-place' },
   'no-workspace': { label: 'AI brain', href: '#/brain' },
+  // A chat whose project folder is not on this computer (src/chat/run.mjs): Get brings the project.
+  'no-folder': { label: 'Workspace', href: '#/workspace' },
   // An Accept of a plan that was interrupted and waits (src/work/planstore.mjs): Work's own page shows its record and Drop.
   'interrupted': { label: 'Work', href: '#/work' },
   // A planning tool's file that does not use his id yet (src/work/model.mjs): the field in Work → Tasks → Work settings.

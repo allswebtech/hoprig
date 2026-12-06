@@ -7,3 +7,10 @@
 .leave-cmd { display: flex; align-items: center; gap: 8px; margin-top: 6px; background: var(--surface-2); border-radius: var(--r); padding: 6px 8px; min-width: 0; }
 .leave-cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: pre; font-size: var(--fs-sm); color: var(--text); }
 .leave-last { margin: 12px 0 4px; color: var(--text); }
+
+/* The sheet of the move (web/move.js): rows of names and counts, small; the card on Computers is a plain panel. */
+.move-sheet { min-width: 0; overflow-wrap: anywhere; }
+.move-group { margin: 6px 0 10px; }
+.move-row { padding: 2px 0; font-size: var(--fs-sm); color: var(--text); }
+.move-card:empty { display: none; }
+.move-card > * + * { margin-top: 8px; }

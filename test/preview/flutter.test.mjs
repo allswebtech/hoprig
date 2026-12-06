@@ -10,6 +10,7 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
+import { ownPorts } from './ownports.mjs';
 
 const box = sandbox('preview-flutter');
 // The made-up flutter: `run -d web-server … --web-port P` serves on P and counts the R keys it reads; `build apk
@@ -128,7 +129,7 @@ const getJson = (port, p = '/') => new Promise((res, rej) => http.get({ host: '1
 
 test('the Web look: the design\'s web-server command on the picked port, Reload is R to the app, Stop frees the port', { skip }, async () => {
   const dir = app();
-  const r = makeRunner({ backend, every: 150, readySeconds: 60 });
+  const r = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
   const ad = previewAdapter(r);
   await assert.rejects(() => ad.reload(dir), (e) => e.status === 409, 'nothing runs: nothing to reload');
   const v = await r.start({ dir });
@@ -165,7 +166,7 @@ test('the Web look: the design\'s web-server command on the picked port, Reload 
 test('every run has a temp folder of its own under Hoprig: Stop removes it; a dead preview\'s leftover goes at start-up', { skip }, async () => {
   const dir = app();
   fs.writeFileSync(path.join(dir, 'BUILD_MS'), '300');
-  const r = makeRunner({ backend, every: 150, readySeconds: 60 });
+  const r = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
   const v = await r.start({ dir });
   await until(() => r.get(v.id).state === 'running', 20000);
   const seen = await getJson(v.port);
@@ -188,7 +189,7 @@ test('every run has a temp folder of its own under Hoprig: Stop removes it; a de
   fs.writeFileSync(path.join(dir2, 'BUILD_MS'), '300');
   const v2 = await r.start({ dir: dir2 });
   await until(() => r.get(v2.id).state === 'running', 20000);
-  const again = makeRunner({ backend, every: 150, readySeconds: 60 });
+  const again = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
   await again.restore();
   assert.equal(fs.existsSync(dead), false, 'the dead preview\'s folder is gone at start-up');
   assert.equal(fs.existsSync(tempDir(v2.id)), true, 'the running one keeps its folder');
@@ -205,7 +206,7 @@ test('every run has a temp folder of its own under Hoprig: Stop removes it; a de
 test('Ready means drawn: while the app builds its port answers, yet it stays Starting; the time to the true Ready is measured', { skip }, async () => {
   const dir = app();
   fs.writeFileSync(path.join(dir, 'BUILD_MS'), '2500');
-  const r = makeRunner({ backend, every: 150, readySeconds: 60 });
+  const r = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
   const ad = previewAdapter(r);
   const v = await r.start({ dir });
   await until(() => answers(v.port), 15000);
@@ -225,7 +226,7 @@ test('Ready means drawn: while the app builds its port answers, yet it stays Sta
 test('a page loaded while it built makes the tool end on Reload: the preview is started again once, never ended', { skip }, async () => {
   const dir = app();
   fs.writeFileSync(path.join(dir, 'BUILD_MS'), '1200');
-  const r = makeRunner({ backend, every: 150, readySeconds: 60 });
+  const r = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
   const ad = previewAdapter(r);
   const endedViews = [];
   r.onEnd((x) => endedViews.push(x));
@@ -258,7 +259,7 @@ test('Reload pressed, then Stop before the tool answers: the press says stopped,
   const dir = app();
   fs.writeFileSync(path.join(dir, 'BUILD_MS'), '300');
   fs.writeFileSync(path.join(dir, 'SLOW_R'), '4000');
-  const r = makeRunner({ backend, every: 150, readySeconds: 60 });
+  const r = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
   const v = await r.start({ dir });
   await until(() => r.get(v.id).state === 'running', 20000);
   await getJson(v.port, '/connect');
@@ -278,7 +279,7 @@ test('Reload pressed, then Stop before the tool answers: the press says stopped,
 test('a remembered Reload that no page of the app takes up in time says so plainly, never Restarted', { skip }, async () => {
   const dir = app();
   fs.writeFileSync(path.join(dir, 'BUILD_MS'), '300');
-  const r = makeRunner({ backend, every: 150, readySeconds: 60, pendingMs: 900 });
+  const r = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60, pendingMs: 900 });
   const v = await r.start({ dir });
   await until(() => r.get(v.id).state === 'running', 20000);
   const out = await r.reload(v.id);
@@ -303,7 +304,7 @@ test('Reload is refused for a website: a website reloads in the browser', { skip
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'server.js'), "require('node:http').createServer((q, r) => r.end('ok')).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('Local: http://localhost:' + process.env.PORT + '/'));\n");
   store.setCommand(fs.realpathSync(dir), { run: [process.execPath, 'server.js'], port: 'auto' });
-  const r = makeRunner({ backend, every: 150, readySeconds: 60 });
+  const r = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
   const v = await r.start({ dir: fs.realpathSync(dir) });
   await until(() => r.get(v.id).state === 'running');
   await assert.rejects(() => r.reload(v.id), (e) => e.status === 409 && e.details.code === 'not-flutter');

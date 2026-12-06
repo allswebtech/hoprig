@@ -187,3 +187,13 @@ test('end of life from the projects\' schedules', () => {
   assert.equal(pastEol('2020-01-01', Date.parse('2026-11-14')), true);
   assert.equal(pastEol(undefined), false);
 });
+
+test('Docker on Linux: the script goes into root\'s home as the system names it, /root when it names none', () => {
+  const sys = linux('apt', { rootHome: '/var/root' });
+  assert.deepEqual(argvs(buildPlan(['docker'], allMissing(sys, ['docker']), sys)).slice(0, 2), [
+    ['sudo', 'curl', '-fsSL', 'https://get.docker.com', '-o', '/var/root/get-docker.sh'],
+    ['sudo', 'sh', '/var/root/get-docker.sh'],
+  ]);
+  const none = linux('apt', { rootHome: '' });
+  assert.equal(argvs(buildPlan(['docker'], allMissing(none, ['docker']), none))[1][2], '/root/get-docker.sh');
+});

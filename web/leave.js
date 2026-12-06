@@ -4,6 +4,7 @@
 import { icon } from './icons.js';
 import { api, btn, bytes, copyText, fill, h, prefs, toast } from './lib.js';
 import { registerPage } from './registry.js';
+import { moveSheet } from './move.js';
 import { emptyState, errorBox, groupHead, okBox, panel } from './shell.js';
 
 export const TITLE = 'Before you format this computer';
@@ -49,6 +50,8 @@ function viewLeave({ frame }) {
   const hint = h('div');
   const lookBox = h('div');
   const pushBox = h('div');
+  const moveBox = h('div');
+  let sheet = null;
   let report = null;
   let looking = false;
 
@@ -158,13 +161,21 @@ function viewLeave({ frame }) {
       h('div.savebar.start', press), res));
   }
 
+  // One more button of this page: the sheet of the move opens here, and is gone when it is closed.
+  function openMove() {
+    if (sheet) return;
+    sheet = moveSheet({ done: () => { sheet = null; fill(moveBox, null); } });
+    fill(moveBox, panel({ icon: 'swap', title: 'Move Hoprig to another computer' }, sheet.el));
+  }
+
   frame({
     title: TITLE,
     page: 'leave',
     back: '#/computers',
     intro: 'This page looks at the whole computer for what exists only here: work on no git server, folders in no git, keys, databases and settings. It only reads: it never uploads, moves or deletes anything.',
     primary: { label: 'Look now', icon: 'search', onclick: look },
-    body: [hint, lookBox, pushBox],
+    actions: [btn('secondary', { label: 'Move Hoprig to another computer', onclick: openMove })],
+    body: [hint, moveBox, lookBox, pushBox],
   });
   paintHint();
   paintReport();
@@ -172,6 +183,7 @@ function viewLeave({ frame }) {
   return () => {
     alive = false;
     clearTimeout(timer);
+    if (sheet) sheet.close();
   };
 }
 
