@@ -78,6 +78,14 @@ test('MACHINESREST-2: a main computer\'s option without --hub names the options 
   assert.equal(said([]), null);
 });
 
+// Exit 2 is a refused option: it is refused before any step runs, as a wrong option is (parseSetupArgs).
+test('a main computer option without --hub is refused before Claude Code, the terminal or the command is looked at', async () => {
+  const { ui: u, rec } = ui({ yes: true });
+  assert.equal(await SU.setup(['--domain', 'hub.example.com', '--yes'], { ui: u, sys: sys(), parts: NOPARTS, firstRun: false }), 2, rec.text);
+  assert.match(rec.text, /--domain is for a main computer: hoprig setup --hub --domain hub\.example\.com/);
+  assert.doesNotMatch(rec.text, /Claude Code|Terminal:|The hoprig command|wrote |to PATH/);
+});
+
 test('what the official installer needs first (docs: Alpine needs bash and curl)', () => {
   const has = (...names) => ({ platform: 'linux', has: (c) => names.includes(c) });
   assert.deepEqual(SU.installerNeeds(has('bash', 'curl')), []);

@@ -359,3 +359,43 @@ test('GOLIVE-7: a check this dashboard runs has Stop the check on its card, whic
     slot.remove();
   }
 });
+
+// The first project's page is slow to come (a big repository); he picks another one at the top meanwhile. The slow
+// answer came last and was drawn over the one he picked: its branches and put-togethers under the other name, and a
+// press there sent them to the project he picked.
+test('a project left while its page was on the way is not drawn over the project picked after it', async () => {
+  const ok = (body) => ({ status: 200, ok: true, json: async () => body });
+  const shop = view({ step: null });
+  const alpha = view({ project: 'alpha', folder: '~/Workspace/projects/alpha', step: null, togethers: [], branches: [{ name: 'work/blog', title: null, commits: 1, subject: 'Blog' }] });
+  let release;
+  const late = new Promise((r) => (release = r));
+  const was = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    if (u === '/api/ship') return ok({ projects: ['shop', 'alpha'] });
+    if (u === '/api/ship/p/shop') return late.then(() => ok(shop));
+    if (u === '/api/ship/p/alpha') return ok(alpha);
+    return was(u, o);
+  };
+  const slot = document.createElement('div');
+  document.body.append(slot);
+  const ui = paintShip(slot);
+  try {
+    for (let i = 0; i < 50 && !slot.querySelector('select'); i++) await settle();
+    const sel = slot.querySelector('select');
+    assert.ok(sel, 'the project list is at the top');
+    sel.value = 'alpha';
+    sel.listeners.change();
+    for (let i = 0; i < 50 && !sp(slot, 'pick:work/blog'); i++) await settle();
+    assert.ok(sp(slot, 'pick:work/blog'), 'alpha is drawn');
+    release();
+    await settle();
+    await settle();
+    assert.ok(sp(slot, 'pick:work/blog'), 'alpha stays drawn');
+    assert.equal(sp(slot, 'pick:work/cart'), null, 'nothing of shop under alpha');
+  } finally {
+    release();
+    globalThis.fetch = was;
+    ui.stop();
+    slot.remove();
+  }
+});

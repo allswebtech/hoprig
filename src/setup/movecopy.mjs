@@ -29,9 +29,12 @@ export const defaultCopyIo = () => ({
   mkdir: (p, mode) => fs.mkdirSync(p, { mode }),
   copyFile: (a, b) => fs.copyFileSync(a, b, fs.constants.COPYFILE_EXCL),
   readlink: fs.readlinkSync,
+  realpath: fs.realpathSync,
   symlink: (t, p) => fs.symlinkSync(t, p),
-  chmod: fs.chmodSync,
-  utimes: fs.utimesSync,
+  // Never through a link: a copied folder gets its mode and times at the end of the copy, when it and its parent are
+  // the user's already, and a process of the user's may have swapped it for a link to a file of the computer's.
+  chmod: (p, mode) => noFollow(p, (fd) => fs.fchmodSync(fd, mode)),
+  utimes: (p, atime, mtime) => noFollow(p, (fd) => fs.futimesSync(fd, atime, mtime)),
   chown: (p, uid, gid) => fs.lchownSync(p, uid, gid),
   exists: (p) => {
     try {
@@ -43,6 +46,16 @@ export const defaultCopyIo = () => ({
   },
   now: Date.now,
 });
+
+/** `fn(fd)` on `p` itself, opened without following a link: a link there is refused (ELOOP), and the copy stops. */
+function noFollow(p, fn) {
+  const fd = fs.openSync(p, fs.constants.O_RDONLY | NOFOLLOW);
+  try {
+    fn(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 const inside = (p, base) => p === base || p.startsWith(`${base}/`);
 /** `p` under the old home → the same place under the new one; anything else as it is. */
@@ -285,6 +298,14 @@ export async function copyParts(plan, { io: given = {}, onProgress, asUser } = {
   const runUser = asUser || ((argv, o) => runAsUser(plan.user, argv, o));
   try {
     for (const p of plan.parts) if (p.id !== 'ssh' && io.exists(p.to)) throw new Error(`${p.to} is already in ${plan.user.name}'s home: nothing is written over it`);
+    // The user's home is his before the move: a link of his in it that leads out of it (~/.ssh, ~/.config) would have
+    // root make the part and give it to him wherever the link points. A link that stays in his home (dotfiles) is fine.
+    const homeReal = io.realpath(ctx.newHome);
+    for (const p of plan.parts) {
+      let d = p.id === 'ssh' ? p.to : path.posix.dirname(p.to);
+      while (inside(d, ctx.newHome) && d !== ctx.newHome && !io.exists(d)) d = path.posix.dirname(d);
+      if (!inside(io.realpath(d), homeReal)) throw new Error(`${d} leads outside ${plan.user.name}'s home through a link: nothing is copied through it`);
+    }
     let placed = [];
     for (const p of plan.parts) {
       parents(ctx, p.to);

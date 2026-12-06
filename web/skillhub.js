@@ -23,7 +23,15 @@ const seenWords = (stacks) => [...new Set(Object.keys(stacks || {}).map((k) => (
 
 const tag = (sev, text = sev) => h('span.badge.sk-sev', { style: { background: SEV[sev][0], color: SEV[sev][1] } }, text);
 /** A source address for a page: a local file:// folder as a path with the home as ~ (no full path of this computer). */
-const place = (u, home) => (/^file:\/\//.test(String(u || '')) ? tildePath(decodeURI(String(u).replace(/^file:\/\//, '')), home || undefined) : u);
+const place = (u, home) => (/^file:\/\//.test(String(u || '')) ? tildePath(fileDecoded(String(u).replace(/^file:\/\//, '')), home || undefined) : u);
+// A broken percent sign (%E0%A4%A) leaves the address as stored: the list that shows it still draws.
+function fileDecoded(p) {
+  try {
+    return decodeURI(p);
+  } catch {
+    return p;
+  }
+}
 const short = (s, home) => (!s ? '' : s.type === 'bundled' ? `bundled with ${APP_NAME} ${s.version}` : `${s.repo || place(s.url, home)}${s.path ? `/${s.path}` : ''} @ ${String(s.commit).slice(0, 7)}`);
 const oneLine = (t, n = 160) => {
   const s = String(t || '').replace(/\s+/g, ' ').trim();
@@ -391,6 +399,8 @@ function viewSkills({ frame, sub }) {
   // ---------- Find ----------
   let findWords = '';
   let found = null;
+  // The Find part on the page now: a search answered after Find was drawn again shows its answer there.
+  let paintFoundShown = () => {};
   function paintFind() {
     const out = h('div.sk-found', { 'aria-live': 'polite' });
     const query = h('input.field', { type: 'search', value: findWords, placeholder: 'e.g. nextjs, flutter, postgres, owner/repo', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Find a skill' });
@@ -417,6 +427,7 @@ function viewSkills({ frame, sub }) {
           : r.online.length ? h('div.rows', r.online.map((o) => item(o.name, null, `${o.source} · ${o.installs.toLocaleString()} installs${o.license ? ` · ${o.license}` : ''}`, o.add || undefined))) : h('p.hint', 'Nothing found there.'),
         h('p.hint', 'Anything from skills.sh is shown in full before it is installed.'));
     };
+    paintFoundShown = paintFound;
     const form = h('form.inlineform', { onsubmit: async (e) => {
       e.preventDefault();
       const q = query.value.trim();
@@ -430,7 +441,7 @@ function viewSkills({ frame, sub }) {
       } catch (er) {
         found = { error: er.message };
       }
-      if (alive && part === 'find') paintFound();
+      if (alive && part === 'find') paintFoundShown();
     } }, query, btn('primary', { icon: 'search', label: 'Find', type: 'submit' }));
     fill(partBox, h('p.hint', 'Search the reviewed catalog and skills.sh by a word, or give a skill\'s address (owner/repo).'), form, out);
     paintFound();

@@ -333,11 +333,15 @@ test('"Commit project.json?" answered yes: the written file is added and committ
 
 test('an address whose repository name makes no plain folder name is refused before anything is cloned', async () => {
   const dir = fresh();
-  for (const spec of ['alex/.x', 'alex/-rf', 'alex/.git', 'https://github.com/alex/no-ai.git']) {
+  for (const spec of ['alex/.x', 'alex/-rf', 'https://github.com/alex/no-ai.git']) {
     const r = await run(spec, dir);
     assert.equal(r.result, 'refused', spec);
     assert.match(r.message, /does not make a folder name/, spec);
   }
+  // An owner/name whose name is empty once ".git" is off is no Git address at all (parseRepo): refused as one.
+  const empty = await run('alex/.git', dir);
+  assert.equal(empty.result, 'refused');
+  assert.match(empty.message, /is not a project name, owner\/name or a Git address/);
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 

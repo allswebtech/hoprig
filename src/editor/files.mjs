@@ -107,7 +107,7 @@ export function eolOf(text) {
 export const VERSIONS_MAX = 100;
 /**
  * The versions of open files, to tell which changed on disk: { versions: { path: version | null } } (null: the file is
- * gone). Paths the editor may not open are left out.
+ * gone). Paths the editor may not open, and a file too large to open, are left out.
  */
 export function versions(root, list, roots) {
   rootOf(root, roots);
@@ -117,7 +117,8 @@ export function versions(root, list, roots) {
     try {
       const at = resolveIn(root, rel, roots);
       const st = fs.statSync(at.abs);
-      out[rel] = st.isFile() && st.size <= MAX_BYTES ? versionOf(fs.readFileSync(at.abs)) : null;
+      if (st.isFile() && st.size > MAX_BYTES) continue; // there, only too large to read here: not gone
+      out[rel] = st.isFile() ? versionOf(fs.readFileSync(at.abs)) : null;
     } catch (e) {
       if (e.status === 404 || e.code === 'ENOENT') out[rel] = null;
     }

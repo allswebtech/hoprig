@@ -105,7 +105,15 @@ export function realGatewaySys(plan, { run = capture, has, chown = fs.lchownSync
     startAsRoot: (id) => run([process.execPath, binFile(), 'addons', 'start', id], { timeout: 60_000 }),
     userHoprig: async () => {
       try {
-        return wrapperTarget(fs.readFileSync(path.posix.join(user.home, '.local/bin/hoprig'), 'utf8'));
+        // Opened without waiting and read only as a plain file: a pipe the user's side put there would hold the move,
+        // its signals held (moverun.mjs). npm's own command there is a link, followed as before.
+        const fd = fs.openSync(path.posix.join(user.home, '.local/bin/hoprig'), fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+        try {
+          if (!fs.fstatSync(fd).isFile()) throw new Error('not a plain file');
+          return wrapperTarget(fs.readFileSync(fd, 'utf8'));
+        } finally {
+          fs.closeSync(fd);
+        }
       } catch {
         return { node: null, bin: path.posix.join(user.home, '.local/bin/hoprig') };
       }

@@ -79,6 +79,10 @@ test('the installer is this Hoprig\'s own, its source this Hoprig\'s folder (the
   assert.equal(c.env.HOPRIG_SOURCE, K.appRoot());
   assert.equal(c.env.HOPRIG_INSTALL_COMMAND, 'hoprig setup');
   assert.equal('HOPRIG_YES' in c.env, false);
+  // The installer fetches nvm, Node.js, the packages and Claude Code's installer: no key or token of root's reaches it
+  // (secretenv.mjs forInstalls), the rest of set-up's environment does.
+  const k = W.workSetupCommand([], { PATH: '/x', LANG: 'C.UTF-8', ANTHROPIC_API_KEY: 'sk-' + 'test-value', GH_TOKEN: 'ghp_' + 'made-up-value' }); // seal: a value no program is started with
+  assert.deepEqual(['PATH', 'LANG', 'ANTHROPIC_API_KEY', 'GH_TOKEN'].filter((n) => n in k.env), ['PATH', 'LANG']);
   // Never started but by the real root.
   assert.equal(await W.runWorkSetup(['--yes'], { uid: 1000 }), 1);
 });

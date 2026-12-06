@@ -86,6 +86,66 @@ test('the install for the user: the same build root runs, packed from this Hopri
   assert.equal(fs.existsSync(path.join(user.home, '.cache/hoprig-move')), false, 'the hand-over folder is taken away');
 });
 
+// Root writes the installer and the packed build into the user's home: the hand-over folder is made fresh, so a link
+// the user left in one of the same name is never written through (movesafe.mjs: no write of root's follows a link).
+test('the install for the user never writes through a link left in the hand-over folder', { skip: LINUX_ONLY.skip || (process.getuid() === 0 && 'the runner is uid 0: the user would be root') }, async () => {
+  const user = { name: 'hoprig', uid: process.getuid(), gid: process.getgid(), home: path.join(s.tmp, 'linked-home') };
+  const hand = path.join(user.home, '.cache/hoprig-move');
+  fs.mkdirSync(hand, { recursive: true });
+  const outside = path.join(s.tmp, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'shaped-like-passwd'), 'root:x:0:0:root:/root:/bin/sh\n');
+  fs.writeFileSync(path.join(outside, 'other'), 'kept\n');
+  fs.symlinkSync(path.join(outside, 'shaped-like-passwd'), path.join(hand, 'install.sh'));
+  fs.symlinkSync(path.join(outside, 'other'), path.join(hand, 'hoprig.tgz'));
+  // The stand-in tar writes its archive the way tar does: by the path, following a link there.
+  const run = async (argv) => {
+    if (argv[0] === 'tar') fs.writeFileSync(argv[2], 'packed');
+    return { ok: true, stdout: '', stderr: '' };
+  };
+  const r = await SW.realSwitchSys(user, { run, env: {} }).installUser({});
+  assert.equal(r.ok, true, r.stderr);
+  assert.equal(fs.readFileSync(path.join(outside, 'shaped-like-passwd'), 'utf8'), 'root:x:0:0:root:/root:/bin/sh\n');
+  assert.equal(fs.readFileSync(path.join(outside, 'other'), 'utf8'), 'kept\n');
+  assert.equal(fs.existsSync(hand), false, 'the hand-over folder is taken away');
+});
+
+// The user's install fetches nvm, Node.js, the packages and Claude Code's installer from the internet: like every
+// install Hoprig runs (secretenv.mjs forInstalls), it gets no provider key and no GitHub token of the move's own.
+test('the install for the user gets no key or token of the environment the move runs in', { skip: LINUX_ONLY.skip || (process.getuid() === 0 && 'the runner is uid 0: the user would be root') }, async () => {
+  const user = { name: 'hoprig', uid: process.getuid(), gid: process.getgid(), home: path.join(s.tmp, 'keys-home') };
+  fs.mkdirSync(user.home, { recursive: true });
+  const asked = [];
+  const run = async (argv, o = {}) => {
+    asked.push({ argv, env: o.env });
+    if (argv[0] === 'tar') fs.writeFileSync(argv[2], 'packed');
+    return { ok: true, stdout: '', stderr: '' };
+  };
+  const env = { LANG: 'C.UTF-8', ANTHROPIC_API_KEY: 'sk-' + 'test-value', GH_TOKEN: 'ghp_' + 'made-up-value', OPENAI_API_KEY: 'sk-' + 'other-value' };
+  const r = await SW.realSwitchSys(user, { run, env, has: () => true }).installUser({});
+  assert.equal(r.ok, true, r.stderr);
+  const inst = asked.find((a) => a.argv[0] === 'runuser');
+  assert.ok(inst, 'the install ran as the user');
+  assert.deepEqual(Object.keys(inst.env).filter((k) => k in env).sort(), ['LANG']);
+});
+
+// Root makes the hand-over folder (and ~/.cache when there was none) and gives them to the user only after the pack:
+// a pack that fails must not leave folders of root's in the user's home, which the user could not take away.
+test('a pack that fails leaves nothing of the hand-over in the user home: no folder, and no ~/.cache made for it', { skip: LINUX_ONLY.skip || (process.getuid() === 0 && 'the runner is uid 0: the user would be root') }, async () => {
+  const user = { name: 'hoprig', uid: process.getuid(), gid: process.getgid(), home: path.join(s.tmp, 'pack-fails-home') };
+  fs.mkdirSync(user.home, { recursive: true });
+  const run = async (argv) => (argv[0] === 'tar' ? { ok: false, code: 2, stdout: '', stderr: 'tar: no space left on device\n' } : { ok: true, stdout: '', stderr: '' });
+  const r = await SW.realSwitchSys(user, { run, env: {}, has: () => true }).installUser({});
+  assert.equal(r.ok, false);
+  assert.match(r.stderr, /could not be packed for hoprig \(tar: no space left on device\)/);
+  assert.equal(fs.existsSync(path.join(user.home, '.cache/hoprig-move')), false, 'the hand-over folder is taken away');
+  assert.equal(fs.existsSync(path.join(user.home, '.cache')), false, 'and the ~/.cache made for it');
+  // A ~/.cache that was there before stays, with what is in it.
+  fs.mkdirSync(path.join(user.home, '.cache/npm'), { recursive: true });
+  await SW.realSwitchSys(user, { run, env: {}, has: () => true }).installUser({});
+  assert.deepEqual(fs.readdirSync(path.join(user.home, '.cache')), ['npm']);
+});
+
 test('no user Hoprig made: the move makes it first through the installer (--user-only), then copies to its real home', LINUX_ONLY, async () => {
   const calls = [];
   const madeHome = path.join(s.tmp, 'made', 'hoprig');

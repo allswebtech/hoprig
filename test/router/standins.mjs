@@ -186,7 +186,7 @@ export function standIn(kind, { maxChars = 4000, home = 'anthropic', refuseTtl =
       const raw = Buffer.concat(chunks).toString('utf8');
       let json = {};
       try { json = JSON.parse(raw); } catch { /* not JSON */ }
-      const entry = { method: req.method, url: req.url, headers: req.headers, json, raw };
+      const entry = { method: req.method, url: req.url, headers: req.headers, json, raw, at: Date.now() };
       seen.push(entry);
       const a = serve(json, req.headers);
       entry.status = a.status;

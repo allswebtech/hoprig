@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { tilde } from '../paths.mjs';
 import { claudeCheck, loginCheck } from '../setup/checks.mjs';
 import { osName, showCommand } from '../setup/system.mjs';
 import { detectKits, ghAuth, gitIdentity, sshKeys } from './detect.mjs';
@@ -121,7 +122,7 @@ export function diskChecks(dirs, statfs = (p) => fs.statfsSync(p)) {
   return [...seen.values()].map(({ dir, size, free }, i) => {
     const frac = size ? free / size : 1;
     const status = free < 2 * GB || frac < 0.03 ? 'fail' : free < 10 * GB || frac < 0.1 ? 'warn' : 'ok';
-    return r('system', `disk-${i}`, 'Disk', status, `${gb(free)} free of ${gb(size)} (holds ${dir.replace(os.homedir(), '~')})`, status === 'ok' ? '' : 'Free some space: old downloads, caches (npm cache clean --force), unused Docker images (docker system prune).');
+    return r('system', `disk-${i}`, 'Disk', status, `${gb(free)} free of ${gb(size)} (holds ${tilde(dir)})`, status === 'ok' ? '' : 'Free some space: old downloads, caches (npm cache clean --force), unused Docker images (docker system prune).');
   });
 }
 
@@ -292,15 +293,15 @@ export async function codingToolChecks(tools = null) {
 /** The opt-in working rules (rules.mjs): information when not added; a warning while an earlier version's import
  * line is still in CLAUDE.md (it points at a file that moved). */
 export function rulesCheck(state = rulesState()) {
-  if (state.oldBlock) return r('claude', 'rules', 'Working rules', 'warn', `an old import line in ${state.claudeMd.replace(os.homedir(), '~')} is no longer needed`, state.symlinked ? `remove the Hoprig block from ${state.claudeMd}` : 'hoprig pc setup --rules', state.symlinked ? {} : { action: 'rules' });
-  if (state.installed) return r('claude', 'rules', 'Working rules', 'ok', `${state.rules.replace(os.homedir(), '~')}${state.edited ? ' (your edited copy)' : ''}`);
+  if (state.oldBlock) return r('claude', 'rules', 'Working rules', 'warn', `an old import line in ${tilde(state.claudeMd)} is no longer needed`, state.symlinked ? `remove the Hoprig block from ${state.claudeMd}` : 'hoprig pc setup --rules', state.symlinked ? {} : { action: 'rules' });
+  if (state.installed) return r('claude', 'rules', 'Working rules', 'ok', `${tilde(state.rules)}${state.edited ? ' (your edited copy)' : ''}`);
   return r('claude', 'rules', 'Working rules', 'info', 'not added (optional: a good set of rules for Claude, yours to edit)', 'hoprig pc setup --rules', { action: 'rules' });
 }
 
 export async function projectChecks(dir, run) {
-  if (!fs.existsSync(dir)) return [r('projects', 'projects', 'Projects folder', 'info', `${dir.replace(os.homedir(), '~')} does not exist yet`, 'hoprig pc setup   (it asks where your projects live)')];
+  if (!fs.existsSync(dir)) return [r('projects', 'projects', 'Projects folder', 'info', `${tilde(dir)} does not exist yet`, 'hoprig pc setup   (it asks where your projects live)')];
   const repos = listRepos(dir);
-  const out = [r('projects', 'projects', 'Projects folder', 'ok', `${dir.replace(os.homedir(), '~')} · ${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'}`)];
+  const out = [r('projects', 'projects', 'Projects folder', 'ok', `${tilde(dir)} · ${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'}`)];
   const states = await Promise.all(repos.map((d) => repoState(d, run)));
   for (const s of states) {
     out.push(repoLine(s));

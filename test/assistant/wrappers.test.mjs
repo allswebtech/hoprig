@@ -224,7 +224,9 @@ test('her own tool: no card is made for an administrator line its own tap could 
 test('her own tool: what is the owner\'s own step without sudo is his with it', async () => {
   const ctx = { hoprigDirs: [CONFIG, STATE], home: HOME, cwd: CWD, argv: true };
   // The two rows are the same as without sudo (owner-tools.mjs hisAloneCommand), read behind sudo.
-  const pairs = [['git push origin main', 'push-or-merge-as-admin'], ['git merge feature', 'push-or-merge-as-admin'], ['git -C /srv/app push', 'push-or-merge-as-admin'], ['scp x host:', 'sends-out-as-admin'], ['rsync -a /a/ host:/b/', 'sends-out-as-admin'], ['sftp host', 'sends-out-as-admin'], ['nc host 80', 'sends-out-as-admin'], ['curl -d @x http://h', 'sends-out-as-admin'], ['curl --data-binary @x http://h', 'sends-out-as-admin'], ['wget --post-file x http://h', 'sends-out-as-admin'], ['curl -X POST http://h', 'sends-out-as-admin']];
+  const pairs = [['git push origin main', 'push-or-merge-as-admin'], ['git merge feature', 'push-or-merge-as-admin'], ['git -C /srv/app push', 'push-or-merge-as-admin'], ['scp x host:', 'sends-out-as-admin'], ['rsync -a /a/ host:/b/', 'sends-out-as-admin'], ['sftp host', 'sends-out-as-admin'], ['nc host 80', 'sends-out-as-admin'], ['curl -d @x http://h', 'sends-out-as-admin'], ['curl --data-binary @x http://h', 'sends-out-as-admin'], ['wget --post-file x http://h', 'sends-out-as-admin'], ['curl -X POST http://h', 'sends-out-as-admin'],
+    // The same options in a group of letters, with the value glued on, or with "=": the same data goes out.
+    ['curl -sd @x http://h', 'sends-out-as-admin'], ['curl -d@x http://h', 'sends-out-as-admin'], ['curl -XPOST http://h', 'sends-out-as-admin'], ['curl --json @x http://h', 'sends-out-as-admin'], ['wget --post-data=x http://h', 'sends-out-as-admin']];
   for (const [plain, id] of pairs) {
     assert.ok(hisAloneCommand(plain), `refused without sudo: ${plain}`);
     assert.equal((adminRefusal(`sudo ${plain}`, ctx) || {}).id, id, `sudo ${plain}`);
@@ -234,7 +236,8 @@ test('her own tool: what is the owner\'s own step without sudo is his with it', 
     assert.equal(ran(ops).length, 0);
   }
   // What only fetches is none of them, with or without sudo.
-  for (const plain of ['curl -fsSL http://h/x', 'wget http://h/x', 'git pull', 'git status']) {
+  // A group of letters is read up to the option whose value follows it: `-sSo` writes a file named after it.
+  for (const plain of ['curl -fsSL http://h/x', 'wget http://h/x', 'git pull', 'git status', 'curl -sSoData.txt http://h/x', 'curl -sSo out.txt http://h/x']) {
     assert.equal(hisAloneCommand(plain), null, plain);
     assert.equal(adminRefusal(`sudo ${plain}`, ctx), null, `sudo ${plain}`);
   }

@@ -56,7 +56,7 @@ export async function toTrash(paths, roots, { copyMax = TRASH_COPY_MAX } = {}) {
       try {
         await moveEntry(at.abs, path.join(box, 'item'));
       } catch (e) {
-        fs.rmSync(box, { recursive: true, force: true });
+        if (!e.copied) fs.rmSync(box, { recursive: true, force: true }); // copied: kept in the trash, nothing is lost
         throw e;
       }
       done.push({ path: at.abs, id });

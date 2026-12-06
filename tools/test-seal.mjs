@@ -55,10 +55,15 @@
 //    cannot rewrite a shell string, so only the rule holds that form (clearedEnvs for env -i and -u PATH, unsealedPaths for a
 //    PATH=). An `env` ARGV that clears or resets PATH (`['-i', …]`, `['-u', 'PATH', …]`, `['PATH=…', …]`, a full
 //    path to env, options before -i) IS held by construction: the wrap forces the sealed PATH and the runner's
-//    variables into env's own arguments (sealEnvArgv below), so the program it runs still finds the traps first. The
+//    variables into env's own arguments (sealEnvArgv in tools/test-seal.cjs), so the program it runs still finds the traps first. The
 //    one argv form left to the rule is `-S`/`--split-string`, whose string holds the whole command. A command built in
 //    a variable and handed to exec/execSync (`const c = 'env -i sudo…'; execSync(c)`) is caught by neither: a shell
 //    string the wrap cannot read and a line the rule cannot see. Said in AGENTS.md.
+//  - A command handed to a program that starts it itself is sealed for env and for GNU timeout, nice, nohup, stdbuf
+//    and util-linux setsid (a full path to a trapped name goes to its trap, test/seal.test.mjs). Not for the others of
+//    that kind (xargs, flock, script, unshare, chrt, taskset, ionice, an option those five do not know): such a
+//    program started with a full path to the real one runs it. Nothing in test/ does it today; a rule would have to
+//    name it.
 //  - A connection from a program that is not Node (curl in a shell string, a stand-in written in sh) to a default port
 //    is not refused: only Node's sockets are wrapped. Nothing in test/ does it today; a rule would have to name it.
 //  - The df/ps/ss stand-ins and the /proc narrowing hold for a call by name and for fs.readdirSync('/proc'). NOT

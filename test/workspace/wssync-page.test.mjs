@@ -271,6 +271,20 @@ test('PROJECTS-46: Get it in Not in step says in one toast what was done', async
   assert.equal(pressWords('shop', { data: { repos: [{ did: [], todo: [{ kind: 'pull-blocked' }] }] } }), 'shop: nothing was brought in: open the project to see why.');
 });
 
+test('Cancel in the Upload question of Not in step leaves the Upload button usable', async () => {
+  const { instepBlock } = await import('../../web/instep.js');
+  reset({});
+  const el = instepBlock({ items: [{ id: 'acme-web', label: 'acme-web', project: 'acme-web', state: 'unpushed', why: '2 commits only here', button: 'Upload', dir: '/w/acme-web', branch: 'main', ahead: 2 }] });
+  const up = button('Upload', el);
+  const pressed = up.listeners.click({ currentTarget: up, preventDefault() {} });
+  await settle();
+  assert.match(said(), /Upload acme-web\?/, 'it asks first');
+  await press(button('Cancel'));
+  await pressed;
+  assert.equal(posts.length, 0, 'nothing was sent');
+  assert.notEqual(up.disabled, true, 'Upload can be pressed again');
+});
+
 // ---------------------------------------------------------------- the Settings list
 
 test('SETTINGS-5: the Settings list says the workspace folder in its short form', async () => {

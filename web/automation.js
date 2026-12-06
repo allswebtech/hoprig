@@ -766,8 +766,10 @@ function automationSettings() {
   if (seen) paint(seen);
   // The mends switch is the operator's setting: read beside the automation settings (an older computer without it: on).
   // The log's newest 500 lines (its route's most) give each switch its Last line; not read: no line at all.
-  Promise.all([api('/api/automation'), api('/api/operator/settings').then((o) => o.mends, () => undefined), api('/api/automation/log?limit=500').then((r) => (Array.isArray(r.entries) ? r.entries : null), () => null)])
-    .then(([st, mends, log]) => paint({ ...st, mends, log }), (e) => fill(box, errorBox(`Could not load the automations: ${e.message}`, () => automationSettings())));
+  // Try again loads into this same box: the page holds it (a new box would never be shown).
+  const load = () => Promise.all([api('/api/automation'), api('/api/operator/settings').then((o) => o.mends, () => undefined), api('/api/automation/log?limit=500').then((r) => (Array.isArray(r.entries) ? r.entries : null), () => null)])
+    .then(([st, mends, log]) => paint({ ...st, mends, log }), (e) => fill(box, errorBox(`Could not load the automations: ${e.message}`, load)));
+  load();
   return box;
 }
 registerSettingsPage({

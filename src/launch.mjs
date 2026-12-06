@@ -306,7 +306,11 @@ export function wallGate(command, { offered = false, floor = false, win = proces
   if (win) return floor ? command : null;
   const hands = `[ -e "$f/handsoff-active" ]`;
   if (!floor) return offered ? `if [ -e "\${HOPRIG_RUN_FILE%/runs/*}/handsoff-active" ]; then ${command}; fi` : null;
-  const rm = `i=$(cat); case "$i" in *'rm '*|*'rm\\'*|*'rm"'*) printf '%s' "$i" | ${command};; esac`;
+  // The event's JSON text, as the coding tool hands it. A command can spell rm in pieces bash joins again ('rm', r'm,
+  // "r"m, r\m, $'\x72m'), each read by the floor (wall.mjs wipesWhole): the test also starts the hook for rm before a
+  // single quote or a redirection (`rm>out -rf /`), an r before a quote or a backslash (a double quote is \" in the
+  // JSON), and any ANSI-C quote ($').
+  const rm = `i=$(cat); case "$i" in *'rm '*|*'rm\\'*|*'rm"'*|*"rm'"*|*'rm<'*|*'rm>'*|*"r'"*|*'r\\'*|*"\\$'"*) printf '%s' "$i" | ${command};; esac`;
   const mark = `[ -e "$f/hook-settings/\${HOPRIG_RUN_FILE##*/}.all" ]`;
   return `f="\${HOPRIG_RUN_FILE%/runs/*}"; if ${mark}; then if ${hands}; then ${command}; else ${rm}; fi; ${offered ? `elif ${hands}; then ${command}; ` : ''}fi`;
 }

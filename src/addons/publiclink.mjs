@@ -290,6 +290,8 @@ async function stopIt(sv) {
   try { process.kill(sv.pid, 'SIGTERM'); } catch { /* gone */ }
   for (let i = 0; i < 20 && alive(sv.pid); i++) await new Promise((r) => setTimeout(r, 250));
   if (alive(sv.pid) && (await mineNow(sv)) === true) try { process.kill(sv.pid, 'SIGKILL'); } catch { /* gone */ }
+  // A killed process is gone a moment later (the system frees it, its parent collects it): looked at for two seconds.
+  for (let i = 0; i < 20 && alive(sv.pid); i++) await new Promise((r) => setTimeout(r, 100));
   const ok = mine(sv) !== true;
   if (ok) fs.rmSync(serviceFile(), { force: true });
   return { ok, stopped: ok };

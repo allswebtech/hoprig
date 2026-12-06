@@ -425,3 +425,45 @@ test('SKILLS-25: a long Installed list has a filter field that narrows it and sa
     ROUTES['/api/skillhub'] = before;
   }
 });
+
+// A local source whose address has a broken percent sign (parseSpec takes any file:// address without spaces): its
+// origin line says the address as stored, so the Installed list still draws.
+test('a local source with a broken percent sign is said as stored, not thrown', async () => {
+  const { origin } = await import('../../web/skillhub.js');
+  assert.equal(origin({ managed: true, source: { type: 'git', url: 'file:///h/repos/bad%E0%A4%A' } }, '/h'), 'From ~/repos/bad%E0%A4%A');
+  assert.equal(origin({ managed: true, source: { type: 'git', url: 'file:///h/repos/good%20skill' } }, '/h'), 'From ~/repos/good skill');
+});
+
+// A search still on its way when Find was drawn again (Installed and back, or the list of projects that came in): its
+// answer went to the Find part drawn before, no longer on the page, and the one shown kept its loading rows until the
+// next search.
+test('a search answered after Find was drawn again shows its answer on the Find part shown', async () => {
+  let answer;
+  const late = new Promise((r) => (answer = r));
+  const none = { query: '', catalog: [], online: [], error: null, hubs: [] };
+  ROUTES['/api/skillhub/find'] = () => late;
+  try {
+    const { body } = await openPage();
+    const tab = (name) => byClass(body[0], 'tabs-item').find((t) => texts(t).join('') === name);
+    tab('Find').listeners.click({ preventDefault() {} });
+    await tick(10);
+    const part = body.at(-2);
+    const form = part.querySelector('form');
+    form.querySelector('input').value = 'design';
+    const searching = form.listeners.submit({ preventDefault() {}, submitter: null });
+    await tick(10);
+    assert.ok(part.querySelector('[aria-busy="true"]'), 'the search shows its loading rows');
+    tab('Installed').listeners.click({ preventDefault() {} });
+    await tick(10);
+    tab('Find').listeners.click({ preventDefault() {} });
+    await tick(10);
+    answer({ ...none, query: 'design', catalog: [{ id: 'frontend-design', name: 'frontend-design', for: 'Design pages.', license: 'Apache-2.0', source: 'anthropics/skills/skills/frontend-design', add: 'frontend-design' }] });
+    await searching;
+    await tick(10);
+    assert.equal(Boolean(part.querySelector('[aria-busy="true"]')), false, 'no loading rows are left');
+    assert.ok(byClass(part, 'sk-row').some((r) => texts(r)[0] === 'frontend-design'), 'the answer is on the Find part shown');
+  } finally {
+    answer(none);
+    delete ROUTES['/api/skillhub/find'];
+  }
+});

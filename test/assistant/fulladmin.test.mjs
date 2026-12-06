@@ -5,6 +5,9 @@
 // seal) is proven end to end in adminrouting.test.mjs; here the LEVEL is proven. The forms that could
 // raise her rights are refused with no card at Full too. No real sudo is reached: FakeOps stands in for the administrator run.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { AuditLog } from '../../src/assistant/audit.mjs';
 import { CardStore } from '../../src/assistant/cards.mjs';
@@ -96,12 +99,45 @@ test('the hour\'s limit counts by time, not a fixed line window: a busy log cann
   assert.match(over.text, new RegExp(`${FULL_ADMIN_PER_HOUR} administrator commands`), 'the card says the hour\'s limit was reached');
 });
 
+test('the hour\'s limit holds across the audit file\'s rotation: the hour\'s runs in the rotated file still count', async (t) => {
+  // The audit file is rotated once to .1 when it passes 5 MiB. The hour's administrator runs written before the rotation
+  // are in .1: counting only the new file would start the hour's limit again from nought.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fulladmin-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'assistant-audit.jsonl');
+  const ops = new FakeOps(baseState());
+  ops.s.settings.server.herRights = { level: 'full', version: hoprigVersion(), at: 1 };
+  ops.adminPw = false;
+  const now = Date.now;
+  const audit = new AuditLog({ file, now });
+  const core = createAssistantCore({ ops, now, cards: new CardStore({ now }), audit, jobs: new JobStore({ dir: null, now }), skills: new Skills({ dirs: [{ dir: '/nonexistent-owner', source: 'owner' }] }) });
+  for (let i = 0; i < FULL_ADMIN_PER_HOUR; i++) audit.append({ actor: 'assistant', tool: 'run_command', level: 'L1', input: { command: CMD }, outcome: 'done' });
+  // An old line that brings the file past its size: the next line written rotates it.
+  fs.appendFileSync(file, `${JSON.stringify({ at: 1, actor: 'owner', tool: 'x', level: 'L1', input: { pad: 'x'.repeat(5 * 1024 * 1024) }, outcome: 'done' })}\n`);
+  const first = await core.call('run_command', { command: CMD }, { conversation: 'c1' });
+  assert.ok(first.card, 'at the hour\'s limit: a card');
+  assert.ok(fs.existsSync(`${file}.1`), 'the file was rotated by the card\'s own line');
+  const second = await core.call('run_command', { command: CMD }, { conversation: 'c1' });
+  assert.ok(second.card, 'after the rotation the hour\'s runs still count: a card again');
+  assert.ok(!ops.calls.some((c) => c.op === 'runAdmin'), 'nothing ran cardless beyond the limit');
+});
+
 test('decision 4 holds at Full: a form that could raise her rights is refused with no card', async () => {
-  for (const command of ['sudo -i', 'sudo bash', 'su', 'sudo visudo', 'sudo passwd root', 'sudo -u bob id']) {
+  for (const command of ['sudo -i', 'sudo bash', 'su', 'sudo visudo', 'sudo passwd root', 'sudo -u bob id', 'sudo python3 -c "open(\'/etc/sudoers.d/x\', \'w\')"', 'sudo perl -e "system(1)"', 'sudo node -e x', 'sudo tar -cf a.tar x --checkpoint=1 --checkpoint-action=exec=sh']) {
     const { ops, call } = setup({ adminPw: false });
     const r = await call(command);
     assert.ok(r.isError && !r.card, `${command} must be refused with no card`);
     assert.match(r.text, /at every level/, command);
     assert.ok(!ops.calls.some((c) => c.op === 'runAdmin' || c.op === 'runCommand'), `${command} ran nothing`);
+  }
+});
+
+test('decision 4 holds at Full in a folder written from the home: a relative word is read from it as the run reads it', async () => {
+  for (const folder of ['~', '~/']) {
+    const { ops, core } = setup({ adminPw: false });
+    const r = await core.call('run_command', { command: 'sudo cp notes.txt ../../../../../../../../etc/sudoers.d/x', folder }, { conversation: 'c1' });
+    assert.ok(r.isError && !r.card, `refused with no card in ${folder}`);
+    assert.match(r.text, /at every level/, folder);
+    assert.ok(!ops.calls.some((c) => c.op === 'runAdmin' || c.op === 'runCommand'), `ran nothing in ${folder}`);
   }
 });

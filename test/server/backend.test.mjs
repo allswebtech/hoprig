@@ -349,6 +349,18 @@ test('tmux attach: a tmux slow to name its prefix does not hold the keys: they g
   await new Promise((r) => stream.onExit(r));
 });
 
+test('tmux attach: a resize that comes after the attach client has ended throws nothing', { skip: process.platform === 'win32' && 'POSIX pseudo-terminal' }, async () => {
+  // The page's resize can arrive between the client's end and the socket's close (terminal.mjs asks tmux first whether
+  // the session lives). Thrown there, it is an uncaught error in the socket's message handler, which ends the dashboard.
+  const bin = path.join(box.root, 'tmux-ends');
+  fs.writeFileSync(bin, `#!${process.execPath}\nprocess.exit(0);\n`, { mode: 0o755 });
+  const stream = new TmuxBackend({ bin, socket: 'ends' }).attach('proj', { cols: 80, rows: 24 });
+  stream.onData(() => {});
+  await new Promise((r) => stream.onExit(r));
+  assert.doesNotThrow(() => stream.resize(100, 40));
+  stream.close();
+});
+
 test('tmux attach: a Ctrl+B typed in the browser reaches the program, and the key after it is not a tmux command', { skip: (!tmuxUsable() || process.platform === 'win32') && 'no tmux 3.2 or newer here' }, async (t) => {
   // The program in the pane asks for bracketed paste (as Claude Code does) and records every byte it reads; tmux runs
   // with an empty config (its default prefix, Ctrl+B).

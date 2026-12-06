@@ -183,7 +183,8 @@ async function recipeDownload() {
       h('button.btn.primary', { type: 'button', onclick: () => close('yes') }, 'With e-mail')),
   ]);
   if (!email) return;
-  const r = await api(`/api/pcsetup/recipe${email === 'yes' ? '?email=1' : ''}`).catch((e) => toast(e, { kind: 'error' }));
+  // A refusal is said, and no file is saved (toast returns its element, which is no recipe).
+  const r = await api(`/api/pcsetup/recipe${email === 'yes' ? '?email=1' : ''}`).catch((e) => void toast(e, { kind: 'error' }));
   if (!r) return;
   const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(r, null, 2) + '\n'], { type: 'application/json' })), download: `${COMMAND}-recipe.json` });
   a.click();

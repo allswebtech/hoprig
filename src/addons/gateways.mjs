@@ -475,7 +475,7 @@ function stored(def) {
   if (def.sha256) out.sha256 = def.sha256;
   if (def.typed) out.typed = def.typed;
   if (def.args.join(' ') !== '--port PORT') out.args = def.args;
-  for (const k of ['dashboard', 'summary', 'homepage', 'profile', 'words']) if (def[k]) out[k] = def[k];
+  for (const k of ['dashboard', 'firstPassword', 'summary', 'homepage', 'profile', 'words']) if (def[k]) out[k] = def[k];
   return out;
 }
 

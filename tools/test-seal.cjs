@@ -136,15 +136,18 @@ function trapPath(cmd, cwd, args = []) {
  * cannot search the system's folders past the traps. `env`
  * reads OPTIONS, then NAME=VALUE assignments, then the COMMAND: a PATH among the assignments is sealed in place (the
  * test's own folders kept first, the traps after them), and when `-i` cleared the environment (or `-u PATH` removed
- * it) the sealed PATH, and for `-i` the runner's variables, are added just before the command. An `env` that leaves PATH alone is left as it is
- * (its child inherits the already-sealed environment). `-S`/`--split-string`, whose string holds the whole command,
+ * it) the sealed PATH, and for `-i` the runner's variables, are added just before the command. A command given by a
+ * full path goes where trapPath sends a direct start of it (env starts such a path itself, past the traps). An `env`
+ * that leaves PATH alone and names its command by a bare name is left as it is (its child inherits the already-sealed
+ * environment). `-S`/`--split-string`, whose string holds the whole command,
  * and any option this does not know, are left to the grep rule and said as not covered at the head of this file.
  */
-function sealEnvArgv(argv) {
+function sealEnvArgv(argv, cwd) {
   if (!process.env.HOPRIG_TEST_TRAPS) return argv;
   let i = 0;
   let cleared = false;   // -i / --ignore-environment / a lone '-': the whole environment is thrown away
   let unsetPath = false; // -u PATH / --unset=PATH / -uPATH: PATH alone is removed, so a sealed one must go back
+  let chdir = null;      // -C DIR / --chdir=DIR: env starts the command from there, so a relative path is read from it
   for (; i < argv.length; i++) {
     const a = String(argv[i]);
     if (a === '--') { i++; break; } // end of options; what follows is assignments then the command
@@ -159,7 +162,8 @@ function sealEnvArgv(argv) {
         if ((eq >= 0 ? a.slice(eq + 1) : String(argv[++i] ?? '')) === 'PATH') unsetPath = true;
         continue;
       }
-      if (['chdir', 'argv0', 'default-signal', 'block-signal', 'ignore-signal'].includes(name)) { if (eq < 0) i++; continue; } // takes a value
+      if (name === 'chdir') { chdir = eq >= 0 ? a.slice(eq + 1) : String(argv[++i] ?? ''); continue; }
+      if (['argv0', 'default-signal', 'block-signal', 'ignore-signal'].includes(name)) { if (eq < 0) i++; continue; } // takes a value
       if (['null', 'debug', 'version', 'help'].includes(name)) continue;
       return argv; // a long option this does not know
     }
@@ -174,6 +178,7 @@ function sealEnvArgv(argv) {
       else if ('uCa'.includes(c)) {
         const value = j + 1 < a.length ? a.slice(j + 1) : String(argv[++i] ?? ''); // attached rest, else next argument
         if (c === 'u' && value === 'PATH') unsetPath = true;
+        if (c === 'C') chdir = value;
         took = true; // the value ends the cluster
       } else return argv; // an unknown short flag
     }
@@ -187,11 +192,58 @@ function sealEnvArgv(argv) {
     if (/^PATH=/.test(a)) { hadPath = true; assigns.push(`PATH=${sealedPath(a.slice('PATH='.length))}`); }
     else assigns.push(a);
   }
-  if (!cleared && !unsetPath && !hadPath) return argv; // nothing cleared or reset: the sealed environment already stands
+  // The command env starts: env starts a full path itself, past every trap on the search folders, so a full path goes
+  // where a direct start of it would go (its trap, or a refusal), as trapPath decides.
+  const tail = sealCommand(argv.slice(i), chdir ? path.resolve(cwd || process.cwd(), chdir) : cwd);
+  if (!cleared && !unsetPath && !hadPath) return [...argv.slice(0, i), ...tail]; // nothing cleared or reset: the sealed environment already stands
   const inject = [];
   if (!hadPath) inject.push(`PATH=${sealedPath(undefined)}`); // -i or -u PATH wiped PATH: the traps, then the system's folders
   if (cleared) for (const k of SEAL_VARS) if (process.env[k] !== undefined) inject.push(`${k}=${process.env[k]}`);
-  return [...opts, ...assigns, ...inject, ...argv.slice(i)];
+  return [...opts, ...assigns, ...inject, ...tail];
+}
+
+/**
+ * Where the command starts in the argv of a program that starts the command it is handed, as env does (GNU timeout,
+ * nice, nohup, stdbuf; util-linux setsid): its own options come first, each read as that program reads them (they stop
+ * at the first word that is not an option), then for timeout the DURATION. -1 for another program, for an option this
+ * does not know, or for no command at all: then the argv is left as it is.
+ */
+function runnerCommandAt(name, argv) {
+  const at = (k) => String(argv[k] ?? '');
+  if (name === 'nohup') return at(0) === '--' ? 1 : 0; // nohup has no options of its own but --help and --version
+  if (!['timeout', 'nice', 'setsid', 'stdbuf'].includes(name)) return -1;
+  let i = 0;
+  for (; i < argv.length; i++) {
+    const a = at(i);
+    if (a === '--') { i++; break; }
+    if (!a.startsWith('-') || a === '-') break;
+    const takes = { timeout: /^(-[ks]|--kill-after|--signal)$/, nice: /^(-n|--adjustment)$/, stdbuf: /^(-[ioe]|--input|--output|--error)$/ }[name];
+    const whole = { timeout: /^(-[ks].+|--(kill-after|signal)=.*|-v|--verbose|--preserve-status|--foreground)$/, nice: /^(-n.+|--adjustment=.*|-[-+]?\d+)$/, setsid: /^(-[cfw]+|--ctty|--fork|--wait)$/, stdbuf: /^(-[ioe].+|--(input|output|error)=.*)$/ }[name];
+    if (takes && takes.test(a)) { i++; continue; } // the option's value is the next word
+    if (whole.test(a)) continue;
+    return -1;
+  }
+  if (name === 'timeout') i++; // the DURATION
+  return i < argv.length ? i : -1;
+}
+
+/** The argv handed to `prog` with the command it starts sealed: env's (sealEnvArgv), or a runner's (runnerCommandAt). */
+function sealRunArgv(prog, argv, cwd) {
+  const name = trapName(String(prog));
+  if (name === 'env') return sealEnvArgv(argv, cwd);
+  const at = runnerCommandAt(name, argv);
+  return at < 0 ? argv : [...argv.slice(0, at), ...sealCommand(argv.slice(at), cwd)];
+}
+
+/**
+ * A command (its program, then its arguments) that env or a runner starts: a full path goes where trapPath sends a
+ * direct start of it (such a program starts a full path itself, past every trap on PATH), and a command that is itself
+ * env or a runner is sealed the same way (`timeout 5 env -i …`).
+ */
+function sealCommand(cmd, cwd) {
+  if (typeof cmd[0] !== 'string') return cmd;
+  const program = trapPath(cmd[0], cwd, cmd.slice(1).map(String));
+  return [program, ...sealRunArgv(program, cmd.slice(1), cwd)];
 }
 
 /**
@@ -414,8 +466,9 @@ function wrap(orig, program) {
     const shell = at >= 0 && args[at].shell;
     if (program && !shell && typeof args[0] === 'string') {
       args[0] = trapPath(args[0], at >= 0 ? args[at].cwd : undefined, Array.isArray(args[1]) ? args[1] : []);
-      // An `env` that clears or resets PATH is sealed in its own argv (a shell string is not reached: the grep rule).
-      if (trapName(args[0]) === 'env' && Array.isArray(args[1])) args[1] = sealEnvArgv(args[1]);
+      // An `env` that clears or resets PATH is sealed in its own argv, and the command env or a runner (timeout, nice,
+      // nohup, setsid, stdbuf) starts goes to its trap when it is a full path (a shell string is not reached: the grep rule).
+      if (Array.isArray(args[1])) args[1] = sealRunArgv(args[0], args[1], at >= 0 ? args[at].cwd : undefined);
     }
     if (at >= 0) args[at] = sealOptions(args[at]);
     else {

@@ -29,6 +29,20 @@ test('run_command refuses a command line or a folder inside the credentials fold
     assert.throws(() => run_command.check({ command: `cat ${path.join(cred, 'shop', 'key.env')}`, folder: home }), /credentials|sign-in/);
     assert.throws(() => run_command.check({ command: `sudo cat ${path.join(cred, 'shop', 'key.env')}`, folder: home }), /credentials|sign-in/, 'an administrator line is read first for the credentials folder');
     assert.doesNotThrow(() => run_command.check({ command: 'ls', folder: home }));
+    // The folder written from the home ("~/…", as the folder field allows) is the same place: refused as well, an
+    // administrator line too (at Full it would run with no card).
+    const realHome = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      for (const command of ['ls', 'sudo cat key.env']) {
+        assert.throws(() => run_command.check({ command, folder: '~/credentials/shop' }), /credentials|sign-in/, `${command} in ~/credentials/shop`);
+        assert.throws(() => run_command.check({ command, folder: '~/credentials' }), /credentials|sign-in/, `${command} in ~/credentials`);
+      }
+      assert.doesNotThrow(() => run_command.check({ command: 'ls', folder: '~' }));
+    } finally {
+      if (realHome === undefined) delete process.env.HOME;
+      else process.env.HOME = realHome;
+    }
     if (process.platform === 'win32') {
       // the spellings of a Windows path: forward slashes, another case, a trailing separator, quotes with a blank, ~ and a name from the environment
       const key = path.join(cred, 'shop', 'key.env');

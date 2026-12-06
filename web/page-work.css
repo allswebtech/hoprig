@@ -335,7 +335,8 @@ textarea.wk-goal-line { min-height: 0; resize: none; overflow: hidden; font: var
 /* Work's parts on a phone: one row, labels only and closer together, with the first four parts and More at its end
    (work.js workTabs opens the other three), so every tab in the row is whole and in sight (WORKREST-1). It still
    scrolls sideways on a screen narrower than the row, never in rows of a grid. More is drawn on a phone only. */
-button.wk-more { display: none; background: none; border: 0; border-bottom: 2px solid transparent; font-family: inherit; line-height: inherit; cursor: pointer; }
+/* Only the tab strip's More: a run's Show all (workdo.js answerBox) carries .wk-more too, and stays in sight. */
+:where(.wk-tabs) button.wk-more { display: none; background: none; border: 0; border-bottom: 2px solid transparent; font-family: inherit; line-height: inherit; cursor: pointer; }
 @media (max-width: 600px) {
   .wk-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
   .wk-tabs .tabs-item { flex: none; padding: 0 10px; gap: 0; }

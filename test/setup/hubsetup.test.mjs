@@ -196,6 +196,39 @@ test('a configuration Caddy refuses: the Caddyfile is put back', { skip: process
   assert.equal(fs.readFileSync(path.join(caddyDir, 'Caddyfile'), 'utf8'), 'example.org {\n\trespond "hi"\n}\n');
 });
 
+// A later run for a new address changes only our site file (the Caddyfile imports it already): when Caddy refuses it,
+// the site file is put back too, else the next reload or start of Caddy would fail on what this run left.
+test('a site Caddy refuses on a later run: our site file is back as this run found it', { skip: process.platform === 'win32' && 'the HTTPS step of a Linux hub (Caddy, apt, /bin/cp in its stand-ins)' }, async () => {
+  const caddyDir = path.join(s.tmp, 'etc-caddy-site');
+  fs.mkdirSync(caddyDir, { recursive: true });
+  const caddyfile = 'example.org {\n\trespond "hi"\n}\n\nimport hoprig.caddy\n';
+  fs.writeFileSync(path.join(caddyDir, 'Caddyfile'), caddyfile);
+  const before = (await import('../../src/setup/https.mjs')).caddySite({ address: 'old.example.com', port: 7433 });
+  fs.writeFileSync(path.join(caddyDir, 'hoprig.caddy'), before);
+  const programs = { install: '/bin/mkdir -p "$(/usr/bin/dirname "$5")" && /bin/cp "$4" "$5"', cp: '/bin/cp "$@"', caddy: 'echo "Error: adapting config using caddyfile: bad" >&2; exit 1' };
+  const { ui: u, rec } = ui({ yes: true });
+  assert.equal(await HS.stepHttps(u, sys('caddysite', programs), { domain: 'hub.example.com' }, {}, { resolver: resolver([IP]), detect: web('caddy'), caddyDir }), false);
+  assert.match(rec.text, /Caddy does not accept the configuration/);
+  assert.equal(fs.readFileSync(path.join(caddyDir, 'hoprig.caddy'), 'utf8'), before, 'the site of the address that worked is kept');
+  assert.equal(fs.readFileSync(path.join(caddyDir, 'Caddyfile'), 'utf8'), caddyfile);
+});
+
+// The backup is made once, by the first run: a later run that Caddy refuses puts back what that run found, never the
+// first run's text over what the owner wrote since.
+test('a configuration Caddy refuses on a later run: the Caddyfile is back as this run found it', { skip: process.platform === 'win32' && 'the HTTPS step of a Linux hub (Caddy, apt, /bin/cp in its stand-ins)' }, async () => {
+  const caddyDir = path.join(s.tmp, 'etc-caddy-later');
+  fs.mkdirSync(caddyDir, { recursive: true });
+  const now = 'example.org {\n\trespond "hi"\n}\n\nshop.example {\n\trespond "shop"\n}\n';
+  fs.writeFileSync(path.join(caddyDir, 'Caddyfile'), now);
+  fs.writeFileSync(path.join(caddyDir, 'Caddyfile.before-hoprig'), 'example.org {\n\trespond "hi"\n}\n');
+  const programs = { install: '/bin/mkdir -p "$(/usr/bin/dirname "$5")" && /bin/cp "$4" "$5"', cp: '/bin/cp "$@"', caddy: 'echo "Error: adapting config using caddyfile: bad" >&2; exit 1' };
+  const { ui: u, rec } = ui({ yes: true });
+  assert.equal(await HS.stepHttps(u, sys('caddylater', programs), { domain: 'hub.example.com' }, {}, { resolver: resolver([IP]), detect: web('caddy'), caddyDir }), false);
+  assert.match(rec.text, /Caddy does not accept the configuration/);
+  assert.equal(fs.readFileSync(path.join(caddyDir, 'Caddyfile'), 'utf8'), now, 'the site the owner added since the first run is kept');
+  assert.match(rec.text, /Caddyfile is back as it was\./);
+});
+
 test('without a terminal and without --yes nothing is installed or written', async () => {
   const caddyDir = path.join(s.tmp, 'etc-caddy-noask');
   const { ui: u } = ui();

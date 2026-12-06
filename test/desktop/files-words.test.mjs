@@ -275,3 +275,28 @@ test('MACHINESREST-6: the folder Files reaches is written under ~ (that computer
   const css = read('web/desktop/desktop.css');
   assert.match(css, /@media \(max-width: 599px\) \{\n\s*\.dfiles-foot \{ flex-wrap: wrap; white-space: normal; \}\n\s*\.dfiles-reach \{ flex: 1 1 100%; flex-wrap: wrap; \}\n\s*\.dfiles-reach-text \{ overflow: visible; overflow-wrap: anywhere; \}\n\}/);
 });
+
+test('the trash names what went there: of two chosen, the first refused, the toast names the one that was moved', async () => {
+  answer = (u, b) => (u.endsWith('/api/files/trash') ? [200, { done: [{ id: '1', path: b.paths[1] }], failed: [{ path: b.paths[0], error: 'that folder holds a private folder' }] }] : listAnswer(u));
+  await ops({ chosen: () => [{ name: 'kept.txt', path: `${HOME}/kept.txt`, kind: 'file' }, { name: 'gone.txt', path: `${HOME}/gone.txt`, kind: 'file' }] }).trashIt();
+  assert.ok(toasts().some((t) => /^Moved gone\.txt to the trash\./.test(t)), toasts().join(' | '));
+  assert.ok(!toasts().some((t) => /^Moved kept\.txt/.test(t)), 'the refused one is not said to be in the trash');
+});
+
+test('an upload of several files counts only the ones that were uploaded', async () => {
+  globalThis.XMLHttpRequest = class {
+    upload = {};
+    open(m, u) {
+      this.u = u;
+    }
+    setRequestHeader() {}
+    send() {
+      const big = this.u.includes('name=big.bin');
+      Object.assign(this, big ? { status: 413, responseText: JSON.stringify({ error: 'the file is larger than 25 MB' }) } : { status: 200, responseText: JSON.stringify({ name: 'small.txt' }) });
+      setTimeout(() => this.onload(), 0);
+    }
+  };
+  const words = [];
+  await ops({ after: async (msg) => words.push(msg) }).uploadAll([{ name: 'small.txt', size: 5 }, { name: 'big.bin', size: 60e6 }]);
+  assert.deepEqual(words, ['Uploaded small.txt']);
+});

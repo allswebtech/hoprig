@@ -735,6 +735,13 @@ export async function setup(args = [], { ui: givenUi, sys = sysInfo(), parts: pa
   if (sys.workUser !== undefined) state.workUser = sys.workUser;
   else if (sys.root === true && sys.platform !== 'win32') state.workUser = await findWorkUser().catch(() => null);
   if (!first) ui.out(`${bold(`${APP} setup`)} ${dim(`${appVersion() || ''} · ${osName(sys.platform, sys.release)}${opts.dryRun ? ' · dry run' : ''}`)}`);
+  // A main computer's option without --hub (and not on a main computer) is a wrong option: refused, with exit 2, before
+  // any step installs or writes anything, as parseSetupArgs refuses one.
+  const hubOnly = hubOnlyRefusal(opts);
+  if (hubOnly && loadConfig().hubOnly !== true) {
+    ui.line('fail', hubOnly);
+    return 2;
+  }
   // A locale the terminal sent that this computer lacks: said once, and every program of set-up (and the service it
   // writes) runs with one that is there.
   {
@@ -807,11 +814,6 @@ export async function setup(args = [], { ui: givenUi, sys = sysInfo(), parts: pa
     else if (claudeOk) await stepLogin(ui, sys);
     termOk = await stepTerminal(ui, sys);
     await stepProfile(ui);
-  }
-  const hubOnly = hub ? null : hubOnlyRefusal(opts);
-  if (hubOnly) {
-    ui.line('fail', hubOnly);
-    return 2;
   }
   if (doBase) {
     pwOk = await stepPassword(ui, opts, state);

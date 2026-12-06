@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
@@ -25,6 +26,13 @@ const { localGateway } = await import('../../src/addons/localgateway.mjs');
 const { traps } = await import('../machines/traps.mjs');
 const { knock } = await import('../../src/knock.mjs');
 
+// A stand-in ended by SIGKILL holds its port until it has really exited: the next test waits for that.
+const gone = async (c) => {
+  if (c.exitCode !== null || c.signalCode !== null) return;
+  const end = once(c, 'exit');
+  c.kill('SIGKILL');
+  await end;
+};
 const freePort = () => new Promise((r) => {
   const s = net.createServer().listen(0, '127.0.0.1', () => {
     const p = s.address().port;
@@ -154,7 +162,7 @@ test('a gateway of the owner\'s own run by its service is shown running, is not 
     fs.writeFileSync(mainPid, '0\n');
     assert.deepEqual([(await relay().status()).running, (await relay().status()).foreign], [false, true]);
   } finally {
-    if (svc) svc.kill('SIGKILL');
+    if (svc) await gone(svc); // its port is free before the next test starts
     await route('POST', '/api/gatewayhost/relay/service')({ on: false, confirm: 'box2' });
     trap.check();
   }
@@ -247,7 +255,7 @@ test('the Operator\'s "Restart the gateway" of one its service runs says it was 
     await assert.rejects(defaultActs().restartGateway({ addon: 'relay' }, { by: 'owner' }), (e) => e.status === 409 && /Relay was not restarted: Relay runs as a service/.test(e.message));
     assert.equal(svc.exitCode, null, 'its service\'s copy still runs');
   } finally {
-    if (svc) svc.kill('SIGKILL');
+    if (svc) await gone(svc); // its port is free before the next test starts
     fs.writeFileSync(mainPid, '0\n');
     await route('POST', '/api/gatewayhost/relay/service')({ on: false, confirm: 'box2' });
     trap.check();

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { FakeElement } from '../chat/fakedom.mjs';
+import { FakeElement, texts } from '../chat/fakedom.mjs';
 
 globalThis.location ||= { hash: '', search: '', pathname: '/', replace() {} };
 globalThis.history ||= { replaceState() {} };
@@ -50,4 +50,52 @@ test('the panel of the gateways on your computers has Use here; the gateway page
   assert.match(gateways, /panel\(\{ id: 'gateways', icon: 'swap', title: 'Gateways on your computers'/);
   assert.match(gateways, /label: 'Use here'/);
   assert.doesNotMatch(read('trouteaipage.js'), /otherComputers|Gateways on your computers/);
+});
+
+test('Install of a gateway in Add provider asks in the sheet itself, so its next step shows there', async () => {
+  FakeElement.prototype.showModal ||= function () {
+    this.open = true;
+  };
+  FakeElement.prototype.close ||= function () {
+    this.open = false;
+    this.listeners.close?.();
+  };
+  const relay = (st) => ({ id: 'relay', title: 'Relay', words: { choice: 'A made-up gateway.', what: 'Relay is a made-up gateway.' }, installable: true, setup: false, ...st });
+  let installed = false;
+  const posts = [];
+  const was = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    const p = String(u).split('?')[0];
+    if (o.method === 'POST') posts.push(p);
+    const answer = {
+      '/api/accounts': () => ({ accounts: [], gateways: [relay({ installed, running: false })] }),
+      '/api/settings': () => ({ autoSwitch: { order: [] } }),
+      '/api/addons': () => ({ computer: 'alpha' }),
+      '/api/addons/relay/install': () => ((installed = true), { ok: true }),
+      '/api/addons/relay/job': () => ({ lines: ['added 1 package'], next: 1, running: false, result: { ok: true } }),
+    }[p];
+    return answer ? { ok: true, status: 200, json: async () => answer() } : { ok: false, status: 404, json: async () => ({}) };
+  };
+  const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+  const sheet = () => document.body.querySelector('dialog');
+  const said = () => texts(sheet()).join(' ');
+  const button = (ok) => sheet().querySelectorAll('button').find((b) => ok(texts(b).join('').trim()));
+  const click = (b) => b.listeners.click({ currentTarget: b, preventDefault() {}, stopPropagation() {} });
+  const stop = pageById('providers').render({ frame() {}, sub: '', query: new URLSearchParams('show=add') });
+  try {
+    await settle();
+    click(button((t) => t.startsWith('Other providers through Relay')));
+    await settle();
+    click(button((t) => t === 'Install Relay'));
+    await settle();
+    assert.match(said(), /Install Relay on alpha\?/, 'it asks first, naming the computer');
+    click(button((t) => t === 'Install on alpha'));
+    await settle(1300);
+    assert.deepEqual(posts, ['/api/addons/relay/install']);
+    assert.equal(sheet().open, true, 'the Add provider sheet is still open');
+    assert.ok(button((t) => t === 'Start Relay'), 'the next step is in the sheet');
+  } finally {
+    stop();
+    globalThis.fetch = was;
+  }
 });

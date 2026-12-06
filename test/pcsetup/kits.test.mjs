@@ -91,16 +91,30 @@ test('pacman, zypper, apk: their own package names; apk installs Node from the d
 test('Docker on Linux: Docker\'s own script, then the docker group for the user (not for root)', () => {
   const sys = linux('apt');
   assert.deepEqual(argvs(buildPlan(['docker'], allMissing(sys, ['docker']), sys)), [
-    ['curl', '-fsSL', 'https://get.docker.com', '-o', '/tmp/get-docker.sh'],
-    ['sudo', 'sh', '/tmp/get-docker.sh'],
+    ['sudo', 'curl', '-fsSL', 'https://get.docker.com', '-o', '/root/get-docker.sh'],
+    ['sudo', 'sh', '/root/get-docker.sh'],
     ['sudo', 'usermod', '-aG', 'docker', 'dev'],
   ]);
   const root = linux('apt', { root: true });
   assert.deepEqual(argvs(buildPlan(['docker'], allMissing(root, ['docker']), root)), [
-    ['curl', '-fsSL', 'https://get.docker.com', '-o', '/tmp/get-docker.sh'],
-    ['sh', '/tmp/get-docker.sh'],
+    ['curl', '-fsSL', 'https://get.docker.com', '-o', '/root/get-docker.sh'],
+    ['sh', '/root/get-docker.sh'],
   ]);
   assert.equal(KITS.find((k) => k.id === 'docker').defaultOn, false);
+});
+
+test('Docker on Linux: the script that runs as root is downloaded by root into its own folder, never a shared one', () => {
+  // A fixed name in the shared temporary folder: another account could make that file first, keep it writable for
+  // itself, and change it after the download, before sudo runs it.
+  for (const pm of ['apt', 'dnf', 'yum']) {
+    const sys = linux(pm);
+    const steps = argvs(buildPlan(['docker'], allMissing(sys, ['docker']), sys));
+    const get = steps.find((a) => a.includes('https://get.docker.com'));
+    const file = get[get.indexOf('-o') + 1];
+    assert.ok(file.startsWith('/root/') && !file.startsWith(`${sys.tmp}/`), `${pm}: ${file}`);
+    assert.equal(get[0], 'sudo', `${pm}: root downloads it`);
+    assert.ok(steps.some((a) => a.join(' ') === `sudo sh ${file}`), `${pm}: the file root downloaded is the one that runs`);
+  }
 });
 
 test('macOS: Homebrew first when it is missing, then brew; build tools through xcode-select', () => {
@@ -115,6 +129,18 @@ test('macOS: Homebrew first when it is missing, then brew; build tools through x
   ]);
   const brew = { ...mac, pm: 'brew' };
   assert.deepEqual(argvs(buildPlan(['node', 'github'], allMissing(brew), brew)), [...NVM, ['brew', 'install', 'gh']]);
+});
+
+test('macOS: a kit whose own step is a brew command alone (Docker) also gets Homebrew first when it is missing', () => {
+  const mac = { platform: 'darwin', pm: null, root: false, arch: 'arm64', tmp: '/tmp' };
+  // Docker Desktop comes from its cask: without Homebrew that step could only fail with "brew: command not found".
+  assert.deepEqual(argvs(buildPlan(['docker'], allMissing(mac, ['docker']), mac)), [
+    ['/bin/bash', '-c', '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'],
+    ['brew', 'install', '--cask', 'docker-desktop'],
+  ]);
+  // With Homebrew here, nothing is put first.
+  const brew = { ...mac, pm: 'brew' };
+  assert.deepEqual(argvs(buildPlan(['docker'], allMissing(brew, ['docker']), brew)), [['brew', 'install', '--cask', 'docker-desktop']]);
 });
 
 test('Windows: winget ids (each once), the Python install manager, the VS C++ workload; no tmux/unzip/curl items', () => {

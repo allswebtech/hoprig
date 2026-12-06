@@ -6,6 +6,7 @@ import { anyJson, arr, bool, int, obj, str } from './schema.mjs';
 import { isCodingCard } from '../automation/cards.mjs';
 import { ASSISTANT_NAME } from './tia.mjs';
 import { sudoArgv } from './adminrun.mjs';
+import { sendsData } from './adminrefused.mjs';
 import { hoprigOwnDirs } from '../paths.mjs';
 import { wallKind } from '../wall.mjs';
 import { isSecretFolder } from '../server/folders.mjs';
@@ -216,7 +217,7 @@ export function hisAloneCommand(line) {
       }
     }
     if (/^(npm|pnpm|yarn|bun)$/.test(prog) && w.some((x) => /^(-g|--global)$/.test(x))) return 'installing or removing programs for the whole computer';
-    if (/^(curl|wget)$/.test(prog) && w.some((x) => /^(-d|--data.*|-F|--form.*|-T|--upload-file|--post-data|--post-file|-X|--request)$/.test(x))) return 'sending data out of the computer';
+    if (/^(curl|wget)$/.test(prog) && w.some((x) => sendsData(prog, x))) return 'sending data out of the computer';
   }
   return null;
 }

@@ -32,6 +32,26 @@ function repoWith(name, files) {
   return { top, tree: top, base, branch: 'main' };
 }
 
+test('a file left changed and uncommitted is named whole in the gate\'s words, also when it is the first line', async () => {
+  const r = repoWith('left', { 'lib/app.js': 'export const a = 1;\n' });
+  fs.writeFileSync(path.join(r.top, 'lib/app.js'), 'export const a = 2;\n'); // " M lib/app.js": a line that starts with a space
+  const g = await gate({ check: 'diff', ...r, brief: 'Files: lib/app.js' });
+  assert.equal(g.ok, false);
+  assert.ok(g.words.includes('files were left uncommitted: lib/app.js'), g.words.join('; '));
+});
+
+test('a tracked file the tests changed is named whole in the gate\'s words', async () => {
+  const r = repoWith('wrote', { 'lib/app.js': 'export const a = 1;\n' });
+  // A stand-in box: its "tests" change a tracked file of the worktree, and pass.
+  const box = { check: async () => ({ ok: true }), run: async (argv, opts) => {
+    fs.writeFileSync(path.join(opts.cwd, 'lib/app.js'), 'export const a = 3;\n');
+    return { ok: true, code: 0, out: '', timedOut: false };
+  } };
+  const g = await gate({ check: 'tests', ...r, brief: 'Files: lib/app.js', test: [process.execPath, '-e', '0'], box });
+  assert.equal(g.ok, false);
+  assert.ok(g.words.includes('the tests left files in the worktree: lib/app.js'), g.words.join('; '));
+});
+
 test('a document with an accented name passes the file gate, with no file named and inside a named folder', async () => {
   const r = repoWith('accent', { 'docs/café.md': '# notes\n' });
   const none = await gate({ check: 'file', ...r, brief: 'write the docs' });

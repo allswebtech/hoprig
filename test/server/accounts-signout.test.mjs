@@ -39,6 +39,26 @@ test('sign out removes the key line only, keeps the order and the other lines', 
   assert.ok(list.inAuto, 'its place in the order is kept');
 });
 
+test('the list of providers still answers when one provider file holds an address the page would refuse', async () => {
+  // `hoprig add` takes any http(s) address (src/menu.mjs), a query or a name:password in it too; the page's own check
+  // refuses those. One such file made GET /api/accounts answer 400 and the whole Providers list stayed empty.
+  who = 'page';
+  for (const [name, url] of [['q1', 'http://localhost:8080/v1?beta=true'], ['u1', 'http://me:pw@localhost:8081']]) {
+    P.writeProfile(name, { label: name, env: { ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: 'made-up-' + name } });
+  }
+  try {
+    const { accounts } = await route('GET', '/api/accounts')();
+    assert.deepEqual(['k1', 'q1', 's2', 'u1'].filter((n) => accounts.some((a) => a.name === n)), ['k1', 'q1', 's2', 'u1']);
+    assert.equal(accounts.find((a) => a.name === 'q1').kind, 'api');
+    assert.equal(accounts.find((a) => a.name === 'u1').host, 'localhost:8081', 'the host only: no name or password of the address');
+    // A check of that provider still refuses the address, with the reason.
+    await assert.rejects(() => route('POST', '/api/accounts/probe')({ account: 'q1' }), (e) => e.status === 400 && /\?/.test(e.message));
+  } finally {
+    P.deleteProfile('q1');
+    P.deleteProfile('u1');
+  }
+});
+
 test('an API key is not signed out, and only the page may press it', async () => {
   await assert.rejects(() => route('POST', '/api/accounts/k1/signout')({}), (e) => e.status === 400);
   who = 'token';

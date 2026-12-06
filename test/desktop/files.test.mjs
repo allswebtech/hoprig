@@ -650,3 +650,31 @@ test('delete for good: asked for, with the same refusals as the trash; the trash
     fs.rmSync(disk, { recursive: true, force: true });
   }
 });
+
+test('the trash from another disk: when the original cannot be removed whole, its copy in the trash is kept', async () => {
+  const { toTrash, trashDir } = await import('../../src/editor/trash.mjs');
+  const item = path.join(home, 'half');
+  put('half/a-locked/keep.txt', 'locked\n');
+  put('half/b-note.txt', 'only copy\n');
+  const { rename, rm } = fs.promises;
+  // The trash on another disk: every rename across is refused as the system refuses it, so the item is copied, then
+  // removed; the removal takes one file and is then refused (a folder it may not change), as rm stops part-way.
+  fs.promises.rename = async () => {
+    throw Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' });
+  };
+  fs.promises.rm = async (p, o) => {
+    if (p !== item) return rm(p, o);
+    fs.rmSync(path.join(item, 'b-note.txt'));
+    throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+  };
+  let t;
+  try {
+    t = await toTrash([item], [home]);
+  } finally {
+    fs.promises.rename = rename;
+    fs.promises.rm = rm;
+  }
+  assert.equal(t.failed.length, 1, JSON.stringify(t));
+  const kept = fs.readdirSync(trashDir()).some((id) => fs.existsSync(path.join(trashDir(), id, 'item', 'b-note.txt')));
+  assert.ok(fs.existsSync(path.join(item, 'b-note.txt')) || kept, 'b-note.txt is still somewhere: in its place or in the trash');
+});

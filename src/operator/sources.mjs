@@ -359,9 +359,10 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
       }
       // The coding tool left its pane with no end of its own: Claude Code's SessionEnd never reached its run record
       // (a killed process, a crash). Only then can it be reopened; /exit and the like wrote their end, and such a session
-      // is the person's, as is one whose conversation is not known. Claude Code's sessions only.
+      // is the person's, as is one whose conversation is not known. Claude Code's sessions only. A record that is gone
+      // says nothing of how it ended: every launcher removes its record when its tool ends, after /exit too.
       const rec = e.runId ? runs.get(e.runId) : null;
-      const own = !rec || (rec.status !== 'ended' && !rec.endReason);
+      const own = !!rec && rec.status !== 'ended' && !rec.endReason;
       const reopen = own && e.tool === 'claude' && e.sessionId && e.cwd && e.provider && e.provider !== 'auto' ? { cwd: e.cwd, sessionId: e.sessionId, profile: e.provider, carryArgs: e.carryArgs, tool: e.tool } : null;
       out.push({ name, state: 'ended', provider: e.provider, providerLabel: labelOf(e.provider), folder: e.cwd || null, statusAt: iso(e.at), asks: [], agents: [], ...(reopen ? { reopen } : {}) });
     }
