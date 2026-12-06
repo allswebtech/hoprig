@@ -27,3 +27,15 @@ test('a gateway program that cannot be started is a plain refusal, not an unhand
   assert.match(r.reason, /not installed on this computer/);
   assert.match(r.reason, /set it up here/i);
 });
+
+test("on Windows a .cmd gateway program is started through cmd.exe with its verbatim option", async () => {
+  const seen = [];
+  const spawnImpl = (command, args, options) => (seen.push({ command, args, options }), missingProgram()());
+  const cmdAddon = { ...addon, command: () => ["C:\\npm\\trouteai.cmd", "--port", "1"] };
+  const gw = realGateway({ addon: () => cmdAddon, spawnImpl, waitMs: 2000, platform: "win32" });
+  await gw.check("/tmp/made-up-gateway-copy");
+  assert.equal(seen.length, 1);
+  assert.match(seen[0].command, /cmd\.exe$/i);
+  assert.deepEqual(seen[0].args.slice(0, 3), ["/d", "/s", "/c"]);
+  assert.equal(seen[0].options.windowsVerbatimArguments, true, "the plan options reach the start");
+});

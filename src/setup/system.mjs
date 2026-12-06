@@ -290,12 +290,13 @@ export const isRoot = () => typeof process.getuid === 'function' && process.getu
  * `error` is set when the program could not start at all (for example it is not installed).
  */
 // `input` (a Buffer or text): written to the command's input, which is then closed (git hash-object --stdin).
-export function capture(argv, { env = process.env, timeout = 20_000, cwd, input = null } = {}) {
+// `windowsVerbatimArguments`: from a start plan (src/winspawn.mjs), a .cmd through cmd.exe whose line is quoted already.
+export function capture(argv, { env = process.env, timeout = 20_000, cwd, input = null, windowsVerbatimArguments = false } = {}) {
   return new Promise((resolve, reject) => {
     // One start per turn of the server's thread (oneturn.mjs startInTurn): set-up's look at the tools, started side by
     // side at Home's first open with fifty open sessions, was 132 ms of a 157 ms stretch.
     startInTurn(() => {
-      const child = execFile(argv[0], argv.slice(1), { env, timeout, cwd, windowsHide: true, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
+      const child = execFile(argv[0], argv.slice(1), { env, timeout, cwd, windowsHide: true, maxBuffer: 8 << 20, ...(windowsVerbatimArguments ? { windowsVerbatimArguments } : {}) }, (err, stdout, stderr) => {
         const code = err ? (typeof err.code === 'number' ? err.code : null) : 0;
         resolve({
           ok: !err,

@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { PROGRAM, fakeAddon, makeFolder } from './folder.mjs';
@@ -294,4 +295,24 @@ test('stopForMove without a service stops it through its add-on', async () => {
 test('the fake of the seam has the same shape as the real one', () => {
   const real = Object.keys(M.makeGatewayMove(fakeAddon(), { folder: dir('f') })).sort();
   assert.deepEqual(Object.keys(M.fake()).sort(), real);
+});
+
+test("check: on Windows a .cmd gateway program is started through cmd.exe with its verbatim option", async () => {
+  const s = await staged();
+  let seen = null;
+  const spawnSpy = (command, args, options) => {
+    seen = { command, args, options };
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    setImmediate(() => child.emit("exit", 1));
+    return child;
+  };
+  const r = await M.check({ addon: fakeAddon(), staged: s.to, deps: { program: ["C:\\npm\\trouteai.cmd"], spawn: spawnSpy, platform: "win32", waitMs: 2000, pollMs: 50 } });
+  assert.equal(r.ok, false);
+  assert.match(seen.command, /cmd\.exe$/i);
+  assert.deepEqual(seen.args.slice(0, 3), ["/d", "/s", "/c"]);
+  assert.match(seen.args[3], /trouteai\.cmd/);
+  assert.equal(seen.options.windowsVerbatimArguments, true, "the plan options reach the start");
 });

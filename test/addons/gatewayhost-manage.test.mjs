@@ -170,3 +170,25 @@ test('PROVIDERS-19 and 20: a failed set-up keeps its sentence once (in the resul
   assert.deepEqual(j.result, { ok: false, error: 'This computer could not reach npm to download TRouteAI.', tail: ['npm error code ECONNREFUSED'] });
   assert.ok(Number.isFinite(j.endedAt) && j.endedAt <= Date.now(), 'when it ended, for a page opened later');
 });
+
+test("on Windows a new password for a .cmd program goes through cmd.exe with its verbatim option", async () => {
+  const winInputs = [];
+  const cmdAddon = mk({ command: () => ["C:\\npm\\trouteai.cmd", "--port", "20999"] });
+  const win = gatewayHostFeature({ HttpError, readJson: async (req) => req.body, caller: (req) => req.caller || "page" }, {
+    addons: () => [cmdAddon],
+    computer: () => "box2",
+    plan: () => ({ kind: "none", sentence: "no service here" }),
+    run: async () => ({ ok: true, stdout: "", stderr: "" }),
+    base: { dataFolder: () => FOLDER },
+    logFile: () => LOG,
+    platform: "win32",
+    runInput: async (argv, text, options) => (winInputs.push({ argv, text, options }), { ok: true, stdout: "", stderr: "" }),
+  });
+  const [, , go] = win.routes.find(([m, re]) => m === "POST" && re.test("/api/gatewayhost/trouteai/password"));
+  const r = await go({ body: { confirm: "box2", password: "new-password-123" }, caller: "page" }, /^\/api\/gatewayhost\/([a-z][a-z0-9-]{0,30})\/password$/.exec("/api/gatewayhost/trouteai/password"));
+  assert.equal(r.ok, true);
+  assert.equal(winInputs.length, 1);
+  assert.match(winInputs[0].argv[0], /cmd\.exe$/i);
+  assert.deepEqual(winInputs[0].argv.slice(1, 4), ["/d", "/s", "/c"]);
+  assert.equal(winInputs[0].options && winInputs[0].options.windowsVerbatimArguments, true, "the plan options reach the run");
+});

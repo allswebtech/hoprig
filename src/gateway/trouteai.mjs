@@ -50,13 +50,13 @@ export function programWords(addon) {
  * A command of the gateway's own program (`key create`, `reset-password`) as the one start line names the program: for an
  * own copy node and its entry file, for a global copy its program. The data folder goes on it (`--data-dir`), the folder
  * the start line and the management client use, so a start, a key and a password always use one folder (the commands
- * themselves are of the gateway's version that has the option). → { command, args } for spawn, or null when the program
- * is not found.
+ * themselves are of the gateway's version that has the option). → { command, args, options } for spawn (on Windows a
+ * .cmd goes through cmd.exe and its options must reach the start), or null when the program is not found.
  */
-export function ownProgramCommand(addon, tail, folder) {
+export function ownProgramCommand(addon, tail, folder, platform = process.platform) {
   const words = programWords(addon);
   if (!words.length) return null;
-  return startPlan(words[0], [...words.slice(1), ...tail, '--data-dir', folder]);
+  return startPlan(words[0], [...words.slice(1), ...tail, '--data-dir', folder], platform);
 }
 
 /**
@@ -91,7 +91,7 @@ export function installFailure(addon, r = {}) {
 
 export async function setupShippedGateway({ addon, onLine = () => {}, computer, deps = {} } = {}) {
   const fetchImpl = deps.fetchImpl || fetch;
-  const run = deps.run || ((argv) => capture(argv, { timeout: 45_000 }));
+  const run = deps.run || ((argv, options = {}) => capture(argv, { timeout: 45_000, ...options }));
   const waitMs = deps.waitMs ?? 60_000;
   const pollMs = deps.pollMs ?? 500;
   const title = addon.title;
@@ -192,9 +192,9 @@ export async function setupShippedGateway({ addon, onLine = () => {}, computer, 
   }
   if (same.length) say(`Removed the old key "${name}", so keys do not pile up.`);
   say(`Making the key "${name}"…`);
-  const plan = ownProgramCommand(addon, ['key', 'create', name, '--port', String(port)], folder);
+  const plan = ownProgramCommand(addon, ['key', 'create', name, '--port', String(port)], folder, deps.platform);
   if (!plan) return no(`${title}'s program was not found. Next step: install it with Set up again, or run hoprig addons install ${addon.id}.`);
-  const made = await run([plan.command, ...plan.args]);
+  const made = await run([plan.command, ...plan.args], plan.options);
   const key = String(made.stdout || '').trim();
   if (!made.ok || !/^[\x21-\x7e]{8,400}$/.test(key)) return no(`${title} could not make the key${made.stderr ? ` (${scrub(String(made.stderr).trim().split('\n').pop())})` : ''}. Next step: press Set up again; if it repeats, make a key in ${title}'s own page and paste it under Claude API key.`);
 

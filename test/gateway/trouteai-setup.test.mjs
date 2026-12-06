@@ -300,3 +300,20 @@ test('PROVIDERS-19: a failed install says its cause first, once; npm\'s lines co
     await gw.close();
   }
 });
+
+test("on Windows the key command of a .cmd program goes through cmd.exe with its verbatim option", async () => {
+  reset();
+  const gw = await fakeGateway({ managed: { token: TOKEN } });
+  try {
+    const calls = [];
+    const run = async (argv, options) => (calls.push({ argv, options }), { ok: false, stdout: "", stderr: "stand-in\n" });
+    const { r } = await setup(gw, addonOf(gw, { command: () => ["C:\\npm\\trouteai.cmd", "--port", String(gw.port)] }), { run, platform: "win32" });
+    assert.equal(r.ok, false);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].argv[0], /cmd\.exe$/i);
+    assert.deepEqual(calls[0].argv.slice(1, 4), ["/d", "/s", "/c"]);
+    assert.equal(calls[0].options && calls[0].options.windowsVerbatimArguments, true, "the plan options reach the run");
+  } finally {
+    await gw.close();
+  }
+});
