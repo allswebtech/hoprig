@@ -209,6 +209,9 @@ export const JOB_CONTROL_RE = /^(?:-?[a-z]*sh: )?(?:cannot set terminal process 
 
 /** https URL without characters a shell would act on inside double quotes. */
 const SAFE_URL_RE = /^https:\/\/[A-Za-z0-9._~:/?#%+=&@-]+$/;
+// The shell that runs the line acts on ? # and & (a query's & would start curl in the background with half the
+// address, and sh would get nothing): such an address goes in single quotes (SAFE_URL_RE lets no quote through).
+const urlArg = (u) => (/^[A-Za-z0-9._~:/%+=@-]+$/.test(u) ? u : `'${u}'`);
 
 /**
  * Where the installer comes from: an https URL (fetched there with curl) or a file on this computer (sent over
@@ -223,7 +226,7 @@ export function installSource(v) {
 
 /** The one line to install hoprig by hand on that computer (a command only: the page offers to copy it). */
 export const installHint = (src) =>
-  `curl -fsSL ${src && src.kind === 'url' ? src.value : INSTALL_SCRIPT_URL} | sh`;
+  `curl -fsSL ${urlArg(src && src.kind === 'url' ? src.value : INSTALL_SCRIPT_URL)} | sh`;
 
 /**
  * Run the installer there, through the user's login shell so it sees their usual PATH (an nvm Node included).
@@ -257,7 +260,7 @@ export function mainName() {
 export function installLine(src, flags, name) {
   const n = plainMainName(name);
   const sh = `${n ? `HOPRIG_FROM_MAIN='${n}' ` : ''}sh -s -- ${flags}`;
-  return src.kind === 'url' ? `curl -fsSL --proto =https ${src.value} | ${sh}` : sh;
+  return src.kind === 'url' ? `curl -fsSL --proto =https ${urlArg(src.value)} | ${sh}` : sh;
 }
 
 export function installOverSsh(target, src, { onLine, timeoutMs = 20 * 60_000, stayRoot = false, workUser = false, fromMain, ...opts } = {}) {

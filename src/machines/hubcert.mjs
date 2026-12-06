@@ -327,7 +327,7 @@ export const forgetHubCertificate = () => cache.clear();
  */
 export function joinCommand(base, code, cert, app = 'hoprig') {
   const url = String(base).replace(/\/+$/, '');
-  const plain = cert && cert.kind === 'plain' && !/^http:\/\/(127\.|localhost[:/]|\[::1\])/.test(`${url}/`);
+  const plain = cert && cert.kind === 'plain' && !/^http:\/\/(127\.[\d.]+|localhost|\[::1\])[:/]/.test(`${url}/`);
   const line = `${app} join ${url} ${code}${cert && cert.kind === 'own' ? ` --fingerprint ${cert.pin}` : ''}${plain ? ' --insecure' : ''}`;
   let note = null;
   if (cert && cert.kind === 'own') note = 'The fingerprint is that of this main computer\'s own certificate authority: with it, that computer checks it really talks to this main computer. It stays the same when the certificate renews.';

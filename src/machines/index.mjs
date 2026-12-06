@@ -157,7 +157,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
   // This hub's own certificate, for the join line: Caddy's authority as the link routes hand it out.
   // `certOf` (the demo, tests): a stand-in for what this hub's certificate is, without looking at a real one.
   const certOf = certStandIn || ((base) => hubCertificate(base, { root: () => links.authorityPem() }));
-  const hub = typeof hubOpt.probe === 'function' ? hubOpt : createHub({ ownCert: async () => (reachable().url ? certOf(reachable().url) : null), ...hubOpt, onRemove: (m) => m.via === 'link' && links.drop(m.linkId), linkEncrypted: (id) => links.encrypted(id) });
+  const hub = typeof hubOpt.probe === 'function' ? hubOpt : createHub({ ownCert: async () => (reachable().url ? certOf(reachable().url) : null), ...hubOpt, onRemove: (m) => m.via === 'link' && links.drop(m.linkId), linkEncrypted: (id) => links.encrypted(id), linkLive: (id) => links.live(id) });
   const joinSsh = joinOpt.ssh || hubOpt.ssh || {};
   const joins = new JoinKeeper({ ssh: joinSsh, ...joinOpt });
   // id: this install's id (src/server/installid.mjs), so a hub tells one dashboard reached two ways (hub.mjs idOf).

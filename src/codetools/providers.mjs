@@ -165,6 +165,27 @@ export function modelEfforts(m) {
   return [];
 }
 
+// A provider's answer is outside Hoprig's control: its list is read up to LIST_MAX only, as the model picker reads it
+// (models/catalog.mjs), and a longer one is not used at all (null).
+const LIST_MAX = 2 * 1024 * 1024;
+async function listText(r) {
+  if (!r.body) return typeof r.text === 'function' ? r.text() : '';
+  const reader = r.body.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > LIST_MAX) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(Buffer.from(value));
+  }
+  return Buffer.concat(parts).toString('utf8');
+}
+
 /** The same as providerModels with what each model says of itself: [{ id, efforts }]. */
 export async function providerModelList(profile, { fetchImpl = globalThis.fetch } = {}) {
   const ep = endpointOf(profile);
@@ -178,7 +199,9 @@ export async function providerModelList(profile, { fetchImpl = globalThis.fetch 
       });
       if (r.status === 401 || r.status === 403) continue;
       if (r.status !== 200) return [];
-      const j = JSON.parse(await r.text());
+      const text = await listText(r);
+      if (text === null) return [];
+      const j = JSON.parse(text);
       const list = Array.isArray(j && j.data) ? j.data : Array.isArray(j) ? j : [];
       return list.map((m) => (m && typeof m.id === 'string' ? { id: m.id, efforts: modelEfforts(m) } : typeof m === 'string' ? { id: m, efforts: [] } : null)).filter((m) => m && MODEL_RE.test(m.id)).slice(0, 200);
     } catch {

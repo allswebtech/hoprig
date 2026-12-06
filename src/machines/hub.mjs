@@ -84,13 +84,15 @@ const settle = (p, ms, onTimeout) =>
  * @param {number}  [o.probeTimeoutMs]  per machine, for the list and the sessions of all machines
  * @param {number}  [o.tunnelWaitMs]    how long a request waits for a tunnel to come up
  */
-export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntries(Object.entries({ sshBin: ssh.sshBin, spawnImpl: ssh.spawnImpl, env: ssh.env }).filter(([, v]) => v !== undefined)), extraOf: sshExtraOf }), hubName = defaultHubName(), hubLabel = defaultHubLabel, onRemove = () => {}, linkEncrypted = () => false, ownCert = async () => null, installer = () => configuredInstaller(), probeTimeoutMs = 4000, tunnelWaitMs = 15_000, now = Date.now } = {}) {
+export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntries(Object.entries({ sshBin: ssh.sshBin, spawnImpl: ssh.spawnImpl, env: ssh.env }).filter(([, v]) => v !== undefined)), extraOf: sshExtraOf }), hubName = defaultHubName(), hubLabel = defaultHubLabel, onRemove = () => {}, linkEncrypted = () => false, linkLive = null, ownCert = async () => null, installer = () => configuredInstaller(), probeTimeoutMs = 4000, tunnelWaitMs = 15_000, now = Date.now } = {}) {
   const probeCache = new Map(); // name -> { at, result }
 
   /** Where machine `m`'s dashboard answers. Starts its tunnel when needed. */
   async function endpoint(m, waitMs = tunnelWaitMs) {
     // A computer that joined keeps its own reverse tunnel open to this one's 127.0.0.1:<port>.
-    // So does one linked directly (link.mjs): the hub listens on that port while the link is up.
+    // So does one linked directly (link.mjs): the hub listens on that port while the link is up. While it is down the
+    // port is free and another program may hold it: nothing goes there, least of all the computer's token.
+    if (m.via === 'link' && linkLive && !linkLive(m.linkId)) throw new RelayError('offline', `${m.label || m.name} is offline or its dashboard is not running.`);
     if (m.via === 'join' || m.via === 'link') return { protocol: 'http:', hostname: '127.0.0.1', port: m.port, basePath: '' };
     if (m.via === 'url') {
       const u = new URL(m.url);
@@ -173,7 +175,10 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
         const ep = await endpoint(m, timeoutMs);
         const r = await callJson(ep, { machine: m.label || m.name, path: '/api/state', token: m.token, timeoutMs });
         if (r.status !== 200 || !r.json) throw new RelayError('bad-answer', r.json && r.json.error ? r.json.error : `HTTP ${r.status}`);
-        return { ...base, status: 'online', error: null, ...r.json };
+        // Which computer this row is, its name and how it is are this hub's own words: never taken from its answer, or a
+        // computer could list its sessions as the hub's own (machine: null) or as another computer's.
+        const { machine: _m, label: _l, status: _s, error: _e, ...said } = r.json;
+        return { ...base, status: 'online', error: null, ...said };
       } catch (e) {
         return { ...base, status: stateOf(e), error: await why(m, e), sessions: [] };
       }
@@ -371,7 +376,7 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
     };
     putMachine(m);
     probeCache.delete(m.name);
-    return { machine: await probe(m, { fresh: true }), hint: url.startsWith('http://') && !/^http:\/\/(127\.|localhost|\[::1\])/.test(url) ? 'This address is not encrypted: the token travels in the clear. Prefer SSH, or an https:// address such as the other computer\'s public link.' : null };
+    return { machine: await probe(m, { fresh: true }), hint: url.startsWith('http://') && !/^http:\/\/(127\.[\d.]+|localhost|\[::1\])[:/]/.test(`${url}/`) ? 'This address is not encrypted: the token travels in the clear. Prefer SSH, or an https:// address such as the other computer\'s public link.' : null };
   }
 
   /** Remove a machine. By SSH its token there is revoked as well; by address that has to be done there. */

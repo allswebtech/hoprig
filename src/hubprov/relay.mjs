@@ -14,10 +14,49 @@ import { unsafePath, upstreamAuth } from '../gateway/index.mjs';
 import { defaultHubLabel } from '../machines/hub.mjs';
 import { getMachine } from '../machines/store.mjs';
 import { readOwnProfile, validName } from '../profiles.mjs';
-import { judge } from '../router.mjs';
+import { busyText } from '../providers/table.mjs';
+import { errorText, judge } from '../router.mjs';
 import { buildList, isKept, pathAllowed, relayable, sharing } from './list.mjs';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+const WORDS_MAX = 64 * 1024; // what is kept of a refusal's words: a busy gateway's are a few hundred bytes
+
+/**
+ * `marked()` once the answer's words have passed, unless they say a busy gateway: that is no limit (providers/table.mjs
+ * busyText), and the router marks nothing for it either. Decided before the answer's last bytes go out.
+ */
+function markUnlessBusy(res, headers, marked) {
+  const parts = [];
+  let n = 0;
+  let done = false;
+  const keep = (c) => {
+    if (c == null || typeof c === 'function' || n >= WORDS_MAX) return;
+    const b = Buffer.isBuffer(c) ? c : Buffer.from(c);
+    parts.push(b);
+    n += b.length;
+  };
+  const decide = () => {
+    if (done) return;
+    done = true;
+    try {
+      if (!busyText(errorText(Buffer.concat(parts), headers))) marked();
+    } catch {
+      /* a mark that cannot be kept must not break the answer */
+    }
+  };
+  const write = res.write.bind(res);
+  const end = res.end.bind(res);
+  res.write = (c, ...r) => {
+    keep(c);
+    return write(c, ...r);
+  };
+  res.end = (c, ...r) => {
+    keep(c);
+    decide();
+    return end(c, ...r);
+  };
+  res.once('close', decide);
+}
 const NAME_RE = /^\/hubp\/([a-z0-9][a-z0-9_-]{0,31})(\/v1\/[A-Za-z0-9_./-]*)$/;
 
 /** Where a provider's request goes and how it is signed: { target, auth } or null (not relayable). */
@@ -113,12 +152,15 @@ export function createRelay({ now = Date.now, perMinute = 300, machineOf = getMa
     const up = upstreamOf(p, rest, search);
     if (!up) return deny(404, 'not_found_error', 'There is no such provider on the hub.');
     count(caller.machine);
-    // What the answer says about this provider's limit is kept here too, so every computer sees one mark.
+    // What the answer says about this provider's limit is kept here too, so every computer sees one mark. A 429 is
+    // marked only when its words are not a busy gateway's.
     const writeHead = res.writeHead.bind(res);
     res.writeHead = (status, ...a) => {
       try {
-        const j = judge(status, Object.fromEntries(Object.entries(a.find((x) => x && typeof x === 'object') || {}).map(([k, v]) => [k.toLowerCase(), v])), now());
-        if (j.mark) mark(name, j.mark, now());
+        const headers = Object.fromEntries(Object.entries(a.find((x) => x && typeof x === 'object') || {}).map(([k, v]) => [k.toLowerCase(), v]));
+        const j = judge(status, headers, now());
+        if (j.mark && status === 429) markUnlessBusy(res, headers, () => mark(name, j.mark, now()));
+        else if (j.mark) mark(name, j.mark, now());
       } catch {
         /* a mark that cannot be kept must not break the answer */
       }

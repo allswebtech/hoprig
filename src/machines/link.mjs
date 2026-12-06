@@ -287,7 +287,8 @@ export class LinkHub {
 
 // ======================= the linked computer's side =======================
 
-const isLocalUrl = (u) => /^(127\.|localhost$|\[?::1\]?$)/.test(new URL(u).hostname);
+// A loopback address only (the URL parser writes 127.1 as 127.0.0.1): a name that starts with "127." is a name in the DNS.
+const isLocalUrl = (u) => /^(127\.\d+\.\d+\.\d+|localhost|\[::1\])$/.test(new URL(u).hostname);
 
 /** The link WebSocket's address for a hub at `base` (http -> ws, https -> wss, a path prefix kept). */
 export const linkSocketUrl = (base) => `${base.replace(/^http/, 'ws')}/api/link`;

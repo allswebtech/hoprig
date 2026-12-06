@@ -224,3 +224,31 @@ test('the models a provider lists, with the efforts each says it takes (a chat\'
   assert.equal(topEffort(['low', 'xhigh']), 'xhigh');
   assert.equal(topEffort([]), 'max', 'none listed: the highest the chat offers');
 });
+
+test('a model list far over 2 MiB is not read whole, and not used: the model picker drops it the same way', async () => {
+  const { providerModelList } = await import('../../src/codetools/providers.mjs');
+  const gw = { name: 'gw', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', ANTHROPIC_AUTH_TOKEN: 't' } };
+  const CHUNK = 64 * 1024;
+  const TOTAL = 64 * 1024 * 1024; // a provider's answer is outside Hoprig's control
+  let pulled = 0;
+  const head = Buffer.from('{"data":[{"id":"claude-sonnet-5-5"}],"pad":"');
+  const body = new ReadableStream({
+    pull(c) {
+      if (pulled === 0) {
+        pulled += head.length;
+        return c.enqueue(head);
+      }
+      if (pulled >= TOTAL) {
+        c.enqueue(Buffer.from('"}'));
+        return c.close();
+      }
+      pulled += CHUNK;
+      c.enqueue(new Uint8Array(CHUNK).fill(0x20));
+    },
+  });
+  const list = await providerModelList(gw, { fetchImpl: async () => new Response(body, { status: 200 }) });
+  assert.ok(pulled <= 2 * 1024 * 1024 + 4 * CHUNK, `read ${pulled} bytes of a list of ${TOTAL}`);
+  assert.deepEqual(list, [], 'a list cut short is not read at all');
+  const small = await providerModelList(gw, { fetchImpl: async () => new Response(JSON.stringify({ data: [{ id: 'claude-sonnet-5-5' }] }), { status: 200 }) });
+  assert.deepEqual(small, [{ id: 'claude-sonnet-5-5', efforts: [] }], 'a list of normal size is still read');
+});

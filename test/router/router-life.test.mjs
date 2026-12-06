@@ -24,6 +24,7 @@ function endpoint() {
     req.on('end', () => {
       seen.push({ headers: req.headers, body: b });
       const a = script(seen.length);
+      if (a.drop) return req.socket.destroy(); // the line breaks before any answer
       res.writeHead(a.status, { 'content-type': 'application/json', ...(a.headers || {}) });
       res.end(JSON.stringify(a.body || { type: 'message' }));
     });
@@ -145,4 +146,42 @@ test('the router renews a hub row key once on its 401 and sends again', async ()
   assert.notEqual(b.seen[1].headers.authorization, `Bearer ${before}`, 'sent again with the new key');
   b.set(() => ({ status: 200 }));
   a.set(() => ({ status: 200 }));
+});
+
+test('a hub row that cannot be reached when sent again with its new key: Claude Code hears that, not "no provider can be used"', async () => {
+  A.setAutoSwitch({ order: ['plana', 'hub-x'] });
+  A.markLimited('plana', { until: Date.now() + 3600_000 }); // the only other account is at its limit
+  try {
+    b.seen.length = 0;
+    b.set((n) => (n === 1 ? { status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'key expired' } } } : { drop: true }));
+    const r = await ask('plana');
+    assert.equal(b.seen.length, 2, 'sent again once with the new key');
+    assert.equal(r.status, 502);
+    assert.match(r.text, /Plan H cannot be reached/);
+  } finally {
+    A.clearLimited('plana');
+    b.set(() => ({ status: 200 }));
+  }
+});
+
+test('a hub row that is gone by the time its key is renewed: its 401 reaches Claude Code with its words, not empty', async () => {
+  const H = await import('../../src/hubprov/rows.mjs');
+  const row = { port: bPort, rows: [{ name: 'hub-x', hubRow: 'x', label: 'Plan H', kind: 'api' }] };
+  A.setAutoSwitch({ order: ['plana', 'hub-x'] });
+  A.markLimited('plana', { until: Date.now() + 3600_000 });
+  try {
+    b.seen.length = 0;
+    b.set(() => {
+      H.saveRows({ port: bPort, rows: [] }); // the hub dropped the row while the request was on its way
+      return { status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'key expired' } } };
+    });
+    const r = await ask('plana');
+    assert.equal(b.seen.length, 1, 'not sent again: the row is gone');
+    assert.equal(r.status, 401);
+    assert.match(r.text, /key expired/);
+  } finally {
+    H.saveRows(row);
+    A.clearLimited('plana');
+    b.set(() => ({ status: 200 }));
+  }
 });

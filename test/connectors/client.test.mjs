@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { sealedPath } from '../seal.mjs';
 import { sandbox } from '../server/helpers.mjs';
 
 const box = sandbox('connectors-client');
@@ -83,14 +84,14 @@ test('K7 on Windows: the program is ended before its folder goes, and the answer
     };
     return c;
   };
-  const r = await C.testConnector(prog(['-e', '']), { platform: 'win32', env: { PATH: '' }, spawnImpl, limitMs: 100 });
+  const r = await C.testConnector(prog(['-e', '']), { platform: 'win32', env: { PATH: sealedPath('') }, spawnImpl, limitMs: 100 });
   assert.equal(r.error, 'no answer in 20 seconds');
   assert.deepEqual(kills, [true], 'ended before the answer, while its folder was still there');
   assert.equal(fs.existsSync(cwd), false, 'the folder is gone once it has ended');
 });
 
 test('K7 on Windows: a name Windows does not find is said as not found, as on the other systems', async () => {
-  const none = await C.testConnector({ name: 'x', kind: 'program', command: 'no-such-program-' + 'x9', args: [] }, { platform: 'win32', env: { PATH: '' } });
+  const none = await C.testConnector({ name: 'x', kind: 'program', command: 'no-such-program-' + 'x9', args: [] }, { platform: 'win32', env: { PATH: sealedPath('') } });
   assert.equal(none.error, 'the program was not found: no-such-program-x9', 'never "The file argument must be of type string"');
 });
 

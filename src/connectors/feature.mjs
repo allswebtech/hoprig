@@ -21,7 +21,6 @@
 // holds the list and the start.
 import path from 'node:path';
 import { realOr, resolveRoots, within } from '../server/folders.mjs';
-import { KIND } from './model.mjs';
 import { WAITING_LINE, folderEntries, keepTest, lastTest, maskArgs, waitingNames } from './outside.mjs';
 import { listOf, lookRoutes } from './routes-look.mjs';
 import { ownRoutes } from './routes-own.mjs';
@@ -189,5 +188,4 @@ export function connectorsFeature(ctx, opts = {}) {
   };
 }
 
-export { KIND };
 export { WAITING_LINE, waitingNames };
