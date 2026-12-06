@@ -91,7 +91,10 @@ function noteEnded(run, at = Date.now()) {
     // A run that ended at a usage limit says so (TIAACTS-14): a restart ends the dashboard's terminals and their records,
     // and the record of the run that reopens the conversation on that provider takes the limit over (createRun).
     const limit = limitOf(run.limit);
-    fs.appendFileSync(endedFile(), `${JSON.stringify({ conversation, tool: run.tool || 'claude', profile: run.profile, until: at, ...(limit ? { limit } : {}) })}\n`, { mode: 0o600 });
+    // How it ended: 'tool' when the coding tool wrote its own end (SessionEnd: /exit and the like), 'none' when it left
+    // without one (a crash, a kill). The Operator offers Reopen only for 'none'; an older line without it, for neither.
+    const end = run.status === 'ended' || run.endReason ? 'tool' : 'none';
+    fs.appendFileSync(endedFile(), `${JSON.stringify({ conversation, tool: run.tool || 'claude', profile: run.profile, until: at, end, ...(limit ? { limit } : {}) })}\n`, { mode: 0o600 });
     if (fs.statSync(endedFile()).size > ENDED_MAX_BYTES) {
       const keep = ranBefore(at).map((r) => JSON.stringify(r)).join('\n');
       const tmp = `${endedFile()}.${process.pid}.tmp`;
@@ -103,7 +106,7 @@ function noteEnded(run, at = Date.now()) {
   }
 }
 
-/** The runs of the last day that left their provider: [{ conversation, tool, profile, until }] (a time later than `now` counts as now). */
+/** The runs of the last day that left their provider: [{ conversation, tool, profile, until, end? }] (a time later than `now` counts as now). */
 export function ranBefore(now = Date.now()) {
   let text = '';
   try {
@@ -119,7 +122,8 @@ export function ranBefore(now = Date.now()) {
       if (!r || typeof r.conversation !== 'string' || typeof r.profile !== 'string' || !Number.isFinite(r.until)) continue;
       const until = Math.min(r.until, now);
       const limit = limitOf(r.limit);
-      if (now - until < ENDED_DAY) out.push({ conversation: r.conversation, tool: typeof r.tool === 'string' ? r.tool : 'claude', profile: r.profile, until, ...(limit ? { limit } : {}) });
+      const end = r.end === 'tool' || r.end === 'none' ? r.end : null;
+      if (now - until < ENDED_DAY) out.push({ conversation: r.conversation, tool: typeof r.tool === 'string' ? r.tool : 'claude', profile: r.profile, until, ...(end ? { end } : {}), ...(limit ? { limit } : {}) });
     } catch {
       /* a line cut off: skipped */
     }

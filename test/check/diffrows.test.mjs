@@ -22,6 +22,37 @@ test('parseDiff reads the added lines with their numbers and leaves the rest', (
   assert.deepEqual(p, [{ file: 'a.js', lines: [{ n: 5, text: 'one' }, { n: 6, text: 'two' }] }]);
 });
 
+test('parseDiff: an added line that begins with "++ " is a line of its own file, never a new file', () => {
+  // In a hunk, git writes the added line "++ package-lock.json" as "+++ package-lock.json": taken for a file's header,
+  // it moved every line after it to a lock file, which the secrets row does not read, and to a document.
+  const key = 'sk-' + 'q9w8e7r6t5y4u3i2o1p0';
+  for (const head of ['++ package-lock.json', '++ notes.md']) {
+    const p = parseDiff(diffOf('src/a.js', [head, `const k = "${key}";`, DBG + ';']));
+    assert.deepEqual(p.map((f) => f.file), ['src/a.js'], head);
+    assert.deepEqual(secrets(p).map((x) => `${x.file}:${x.line}`), ['src/a.js:2'], head);
+    assert.deepEqual(leftovers(p).map((x) => `${x.file}:${x.line}`), ['src/a.js:3'], head);
+  }
+});
+
+test('parseDiff: a file whose name has a space is named without the tab git writes after it', () => {
+  // git ends the ---/+++ line of such a name with a tab: kept, the name had no ending, so a script's debugger line was
+  // not seen and a document's lines were read as code.
+  const spaced = (file, lines) => `diff --git a/${file} b/${file}\n--- a/${file}\t\n+++ b/${file}\t\n@@ -1,0 +2,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}\n`;
+  const p = parseDiff(spaced('src/a b.js', [DBG + ';']));
+  assert.deepEqual(p.map((f) => f.file), ['src/a b.js']);
+  assert.deepEqual(leftovers(p).map((x) => `${x.file}:${x.line}`), ['src/a b.js:2']);
+  assert.deepEqual(leftovers(parseDiff(spaced('my notes.md', [`${LOG}(1)`]))), [], 'a debug line in a document is only text');
+});
+
+test('parseDiff: a name git quotes (not ASCII) is the real name, so a block is never a copy of itself', () => {
+  // git writes café.js as "b/caf\303\251.js"; the project's files are listed by their real names (change.mjs).
+  const b = block('zeta');
+  const quoted = `diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n--- "a/caf\\303\\251.js"\n+++ "b/caf\\303\\251.js"\n@@ -0,0 +1,${b.length} @@\n${b.map((l) => `+${l}`).join('\n')}\n`;
+  const p = parseDiff(quoted);
+  assert.deepEqual(p.map((f) => f.file), ['café.js']);
+  assert.deepEqual(copies(p, [{ file: 'café.js', text: b.join('\n') }]), [], 'its own place is not a copy');
+});
+
 test('leftovers: to-do marks, debug lines, a focused or skipped test fail, with the place', () => {
   const p = parseDiff(diffOf('src/a.js', ['const a = 1;', `// ${MARK} later`, `${LOG}(a);`, DBG + ';', `it${ONLY}'x', () => {});`, 'it.' + "skip('y', () => {});"]));
   const r = leftovers(p);

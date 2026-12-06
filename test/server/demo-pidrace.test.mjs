@@ -21,7 +21,7 @@ fs.writeFileSync = function (p, ...rest) {
 };
 `;
 
-test('a SIGTERM right after demo.pid is written ends the demo by its handler and removes its folder', { timeout: 90_000 }, async (t) => {
+test('a SIGTERM right after demo.pid is written ends the demo by its handler and removes its folder', { timeout: 90_000, skip: process.platform === 'win32' && 'SIGTERM is a POSIX signal: Windows ends a process only at once, with no handler' }, async (t) => {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'demorace-')));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const preload = path.join(tmp, 'hold.cjs');

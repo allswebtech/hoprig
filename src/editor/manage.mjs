@@ -307,7 +307,11 @@ export async function moveEntry(from, to) {
   } catch (e) {
     if (e.code !== 'EXDEV') throw e;
     await copyEntry(from, to);
-    await fs.promises.rm(from, { recursive: true, force: true });
+    try {
+      await fs.promises.rm(from, { recursive: true, force: true });
+    } catch (r) {
+      throw Object.assign(r, { copied: true }); // part of the original may be gone: the copy is all there is of it
+    }
   }
 }
 

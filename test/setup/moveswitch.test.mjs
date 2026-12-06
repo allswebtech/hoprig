@@ -120,6 +120,16 @@ test("root's service is stopped, never disabled, until the user's answered: a fa
   assert.deepEqual(run, ['systemctl --user stop hoprig.service', 'systemctl --user disable hoprig.service']);
 });
 
+test("the trial dashboard as the user gets none of root's own Hoprig, Claude Code and XDG folders: its key goes where the move reads it", LINUX_ONLY, () => {
+  const seen = [];
+  const env = { HOPRIG_STATE_DIR: path.join(oldHome, '.local/state/hoprig'), XDG_STATE_HOME: path.join(oldHome, '.local/state'), CLAUDE_CONFIG_DIR: path.join(oldHome, '.claude'), LANG: 'C' };
+  const real = W.realSwitchSys(user, { env, spawn: (cmd, args, o) => (seen.push({ cmd, args, env: o.env }), { kill: () => {} }) });
+  real.startTrial(8441);
+  assert.equal(seen[0].cmd, 'runuser');
+  assert.deepEqual(seen[0].args.slice(-5), ['hoprig', 'serve', '--trial', '--port', '8441']);
+  assert.deepEqual(seen[0].env, { LANG: 'C' });
+});
+
 test('a hang-up, Ctrl-C or SIGTERM in the switch window does not end the move: held back, said, and the switch goes through', LINUX_ONLY, async () => {
   const { EventEmitter } = await import('node:events');
   const proc = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });

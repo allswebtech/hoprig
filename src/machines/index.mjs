@@ -157,7 +157,7 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
   // This hub's own certificate, for the join line: Caddy's authority as the link routes hand it out.
   // `certOf` (the demo, tests): a stand-in for what this hub's certificate is, without looking at a real one.
   const certOf = certStandIn || ((base) => hubCertificate(base, { root: () => links.authorityPem() }));
-  const hub = typeof hubOpt.probe === 'function' ? hubOpt : createHub({ ownCert: async () => (reachable().url ? certOf(reachable().url) : null), ...hubOpt, onRemove: (m) => m.via === 'link' && links.drop(m.linkId), linkEncrypted: (id) => links.encrypted(id) });
+  const hub = typeof hubOpt.probe === 'function' ? hubOpt : createHub({ ownCert: async () => (reachable().url ? certOf(reachable().url) : null), ...hubOpt, onRemove: (m) => m.via === 'link' && links.drop(m.linkId), linkEncrypted: (id) => links.encrypted(id), linkLive: (id) => links.live(id) });
   const joinSsh = joinOpt.ssh || hubOpt.ssh || {};
   const joins = new JoinKeeper({ ssh: joinSsh, ...joinOpt });
   // id: this install's id (src/server/installid.mjs), so a hub tells one dashboard reached two ways (hub.mjs idOf).
@@ -282,7 +282,8 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       confirmed(b, m[1]);
       const r = await keys.replaceHostKey(m[1], b);
       hub.tunnels.close(m[1]); // the next request connects anew, with the key now kept
-      return { ...r, machine: await hub.probe(getMachine(m[1]), { fresh: true }) };
+      // A new tunnel starts here: it gets the wait an add gives one, not the short limit of a list.
+      return { ...r, machine: await hub.probe(getMachine(m[1]), { fresh: true, timeoutMs: hub.tunnelWaitMs }) };
     }],
     ['POST', /^\/api\/machines\/ssh\/key\/install$/, async (req) => {
       ownPage(req);

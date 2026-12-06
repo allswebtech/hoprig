@@ -407,16 +407,29 @@ export function accountsFeature(ctx, opts = {}) {
     return p;
   };
 
-  /** Where an account's key is and what it is pinned to — server side only. */
-  function stored(profile) {
+  /**
+   * Where an account's key is and what it is pinned to — server side only. `loose`: the list of providers. A file
+   * `hoprig add` wrote may hold an address the page refuses (a query, a name:password, over 300 characters): its row is
+   * still listed with that address; a check, test or model change of it says why the address is refused.
+   */
+  function stored(profile, { loose = false } = {}) {
     const env = profile.env || {};
+    const base = (v, dflt) => {
+      if (!v) return dflt;
+      try {
+        return cleanBaseUrl(v);
+      } catch (e) {
+        if (loose) return String(v);
+        throw e;
+      }
+    };
     if (profile.kind === 'openai') {
-      return { baseUrl: env.OPENAI_BASE_URL ? cleanBaseUrl(env.OPENAI_BASE_URL) : OPENAI_URL, key: isSubscriptionToken(env.OPENAI_API_KEY) ? '' : env.OPENAI_API_KEY || '', auth: 'bearer', model: (/^\*=(.+)$/.exec(profile.models || '') || [])[1] || '', smallModel: '' };
+      return { baseUrl: base(env.OPENAI_BASE_URL, OPENAI_URL), key: isSubscriptionToken(env.OPENAI_API_KEY) ? '' : env.OPENAI_API_KEY || '', auth: 'bearer', model: (/^\*=(.+)$/.exec(profile.models || '') || [])[1] || '', smallModel: '' };
     }
     const kept = env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || '';
     const key = isSubscriptionToken(kept) ? '' : kept; // a provider file written before the refusal: no key, nothing is sent
     return {
-      baseUrl: env.ANTHROPIC_BASE_URL ? cleanBaseUrl(env.ANTHROPIC_BASE_URL) : ANTHROPIC_URL,
+      baseUrl: base(env.ANTHROPIC_BASE_URL, ANTHROPIC_URL),
       key,
       auth: env.ANTHROPIC_AUTH_TOKEN ? 'bearer' : env.ANTHROPIC_API_KEY ? 'x' : null,
       model: env.ANTHROPIC_MODEL || (/^\*=(.+)$/.exec(profile.models || '') || [])[1] || '',
@@ -569,7 +582,7 @@ export function accountsFeature(ctx, opts = {}) {
     const codexIn = codexOffered() && all.some((p) => p.kind === 'chatgpt') ? await (opts.codexSignedIn || codexSignedIn)().catch(() => null) : null;
     return all.map((p) => {
       const s = st.profiles.find((x) => x.name === p.name) || {};
-      const k = stored(p);
+      const k = stored(p, { loose: true });
       const tools = offered(servesTools(p));
       let host = '';
       try {

@@ -3,9 +3,11 @@
 // socket's pid, its data copied, it starts as the user on this computer only, the provider's PRERUN names the user's
 // Hoprig; when the user's does not come up, root's is started again.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { scratch } from './helpers.mjs';
 
 const s = scratch();
@@ -88,6 +90,62 @@ test("a provider file the user's side made a link is not rewritten through it", 
   await G.moveGateways({ user, oldHome }, [gw], { sys, say: (l) => lines.push(l) });
   assert.match(fs.readFileSync(path.join(outside, 'target.env'), 'utf8'), /^PRERUN="\/usr\/bin\/node /, 'the file outside is as it was');
   fs.rmSync(path.join(profiles, 'linked.env'), { force: true });
+});
+
+test("a provider file the user's side made a link is not read through it: nothing of the file it points to comes into the user's home", { skip: process.platform === 'win32' && 'the move to a user of its own is Linux only' }, async () => {
+  const outside = path.join(s.tmp, 'gw-outside-read');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, 'other.env'), 'PRERUN="/usr/bin/node /usr/lib/node_modules/hoprig/bin/hoprig.mjs addons start madeupgw"\nNOTE=not-the-users\n', { mode: 0o600 });
+  for (const n of fs.readdirSync(profiles)) fs.rmSync(path.join(profiles, n));
+  fs.symlinkSync(path.join(outside, 'other.env'), path.join(profiles, 'linked.env'));
+  const { sys } = standIn();
+  const lines = [];
+  const r = await G.moveGateways({ user, oldHome }, [gw], { sys, say: (l) => lines.push(l) });
+  assert.equal(r.moved[0].ok, true);
+  assert.ok(fs.lstatSync(path.join(profiles, 'linked.env')).isSymbolicLink(), 'left as the link it is, not a file of the text it points to');
+  assert.match(lines.join('\n'), /linked\.env was not read/);
+  fs.rmSync(path.join(profiles, 'linked.env'), { force: true });
+});
+
+test("a pipe the user's side put among the provider files does not hold the move up: it is said, and the gateway runs as the user", { skip: process.platform === 'win32' && 'no named pipe' }, (t) => {
+  const home = path.join(s.tmp, 'pipe-user');
+  const dir = path.join(home, '.config/hoprig/profiles');
+  fs.mkdirSync(dir, { recursive: true });
+  const made = spawnSync('mkfifo', [path.join(dir, 'pipe.env')]); // a pipe in the test's own folder
+  if (made.status !== 0) return t.skip('no mkfifo here');
+  // Its own process with a limit: a read of the pipe waits for a writer that never comes, and would hold this one too.
+  const M = pathToFileURL(path.resolve(import.meta.dirname, '../../src/setup/movegateway.mjs')).href;
+  const code = `const G = await import(${JSON.stringify(M)});
+let holder = { pid: 4711, uid: 0, addr: '0.0.0.0:29999' };
+const sys = {
+  listener: async () => holder, stop: async () => { holder = null; }, copyData: async () => ({ ok: true, entries: [1, 1] }),
+  startAsUser: async () => { holder = { pid: 5000, uid: 1001, addr: '127.0.0.1:29999' }; }, startAsRoot: async () => {},
+  userHoprig: async () => ({ node: '/n', bin: '/b' }), profilesDir: ${JSON.stringify(dir)}, sleep: async () => {},
+};
+const lines = [];
+const r = await G.moveGateways({ user: { name: 'hoprig', uid: 1001, home: ${JSON.stringify(home)} }, oldHome: ${JSON.stringify(oldHome)} }, [${JSON.stringify(gw)}], { sys, say: (l) => lines.push(l) });
+process.stdout.write(JSON.stringify({ ok: r.moved[0].ok, lines }));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 10_000 });
+  assert.equal(r.signal, null, 'the step ended on its own, not at the limit');
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.ok, true);
+  assert.match(out.lines.join('\n'), /pipe\.env was not read/);
+});
+
+test("a pipe the user's side put at the user's hoprig command does not hold the move up: the step takes the command's own name", { skip: process.platform === 'win32' && 'no named pipe' }, (t) => {
+  const home = path.join(s.tmp, 'pipe-wrapper');
+  fs.mkdirSync(path.join(home, '.local/bin'), { recursive: true });
+  const made = spawnSync('mkfifo', [path.join(home, '.local/bin/hoprig')]); // a pipe in the test's own folder
+  if (made.status !== 0) return t.skip('no mkfifo here');
+  // Its own process with a limit: a read of the pipe waits for a writer that never comes, and would hold this one too.
+  const M = pathToFileURL(path.resolve(import.meta.dirname, '../../src/setup/movegatewaysys.mjs')).href;
+  const plan = { user: { name: 'hoprig', uid: 1001, home }, oldHome, dirs: { config: path.join(oldHome, '.config/hoprig') } };
+  const code = `const { realGatewaySys } = await import(${JSON.stringify(M)});
+const sys = realGatewaySys(${JSON.stringify(plan)}, { run: async () => ({ ok: true, stdout: '' }), has: () => true });
+process.stdout.write(JSON.stringify(await sys.userHoprig()));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 10_000 });
+  assert.equal(r.signal, null, 'the step ended on its own, not at the limit');
+  assert.deepEqual(JSON.parse(r.stdout), { node: null, bin: path.join(home, '.local/bin/hoprig') });
 });
 
 // The user is the runner's own id, so the copy's chown works without root.

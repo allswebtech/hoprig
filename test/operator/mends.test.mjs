@@ -190,6 +190,30 @@ test('own temp: only Hoprig\'s own old logs and prefixed temporary folders go; a
   assert.equal(mends.bytesWords(5), '1 KB');
 });
 
+// A demo writes its demo.pid and its folders when it starts, then nothing more at its top (demo/index.mjs): the top
+// folder's time stays at its start for as long as it runs, which may be days.
+test('own temp: the folder of a demo that still runs stays, however old its top folder is; one whose demo is gone goes', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(box.root, 'tmp-demo-'));
+  const days = (p, n) => { const t = new Date(NOW - n * 24 * HOUR); fs.utimesSync(p, t, t); };
+  const demo = (name, pid) => {
+    const d = path.join(tmp, name);
+    fs.mkdirSync(path.join(d, 'state'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'state', 'x'), Buffer.alloc(700, 1));
+    fs.writeFileSync(path.join(d, 'demo.pid'), String(pid));
+    days(d, 3);
+    return d;
+  };
+  const live = demo('hoprig-demo-live', process.pid);
+  const ended = spawnSync(process.execPath, ['-e', '0']).pid; // a process that has ended
+  const gone = demo('hoprig-demo-gone', ended);
+  const o = { tmp, now: NOW };
+  assert.deepEqual(mends.ownTemp(o).map((f) => f.path), [gone], 'only the folder of the demo that ended');
+  mends.cleanOwnTemp(o);
+  assert.ok(fs.existsSync(path.join(live, 'state', 'x')), 'the running demo keeps its files');
+  assert.ok(!fs.existsSync(gone));
+});
+
 test('reopenSession: the same conversation with resume, under its name, with nothing sent; a missing conversation or one that runs is refused', async () => {
   const started = [];
   const t = { session: 'orders', cwd: '/w/alpha', profile: 'plan-a', sessionId: SID, carryArgs: ['--model', 'opus'], tool: 'claude' };

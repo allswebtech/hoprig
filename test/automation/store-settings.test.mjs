@@ -1,9 +1,11 @@
 // The store's atomic writes, settings validation, the global pause, and the routes.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { createAutomation } from '../../src/automation/index.mjs';
 import { automationFeature } from '../../src/automation/feature.mjs';
 import { DEFAULTS, cleanSettingsPatch, readSettings } from '../../src/automation/settings.mjs';
@@ -201,4 +203,21 @@ test('routes: settings, queue and schedules through the plug-in, with refusals a
   } finally {
     t.cleanup();
   }
+});
+
+test('a settings name every object has (__proto__, constructor, toString) is refused and changes nothing of the process', () => {
+  // Its own process: a change to Object here would break the rest of this file's run, and the runner with it.
+  const M = pathToFileURL(path.resolve(import.meta.dirname, '../../src/automation/settings.mjs')).href;
+  const code = `const S = await import(${JSON.stringify(M)});
+const out = [];
+for (const body of ['{"__proto__":{"toString":{}}}', '{"constructor":{"assign":{}}}', '{"queue":{"constructor":true}}', '{"toString":{"call":{}}}']) {
+  try { S.cleanSettingsPatch(JSON.parse(body)); out.push('taken: ' + body); } catch (e) { out.push(e.message); }
+}
+out.push(typeof Object.prototype.toString, typeof Object.assign, typeof Object.prototype.toString.call);
+process.stdout.write(JSON.stringify(out));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.slice(-3), ['function', 'function', 'function'], 'nothing of Object was changed');
+  assert.deepEqual(out.slice(0, 4), ['"__proto__" is not an automation setting', '"constructor" is not an automation setting', '"queue.constructor" is not an automation setting', '"toString" is not an automation setting']);
 });

@@ -20,8 +20,9 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { stateKey } from '../server/dashboardfile.mjs';
+import { forInstalls } from '../secretenv.mjs';
 import { capture, which } from './system.mjs';
-import { NO_RUNUSER, asUserArgv, runAsUser, userNodeBin, waitForBus } from './asuser.mjs';
+import { NO_RUNUSER, asUserArgv, runAsUser, userEnv, userNodeBin, waitForBus } from './asuser.mjs';
 import { appRoot } from './checks.mjs';
 import { moved } from './movecopy.mjs';
 
@@ -93,15 +94,36 @@ export function realSwitchSys(user, { run = capture, env = process.env, has = (c
       for (const p of [path.posix.join(user.home, '.cache'), dir]) {
         if (fs.existsSync(p) && fs.lstatSync(p).isSymbolicLink()) return { ok: false, code: null, stdout: '', stderr: `hoprig installer: ${p} is a link, so nothing is handed to ${user.name} through it` };
       }
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const madeCache = !fs.existsSync(path.posix.dirname(dir));
+      fs.mkdirSync(path.posix.dirname(dir), { recursive: true, mode: 0o700 });
+      // Made new by root: a folder of that name left in the user's home may hold a link where the installer or the
+      // packed build goes, and root's copy and tar would write through it (movesafe.mjs). Until it is handed over
+      // below, nothing of the user's is in it.
+      fs.rmSync(dir, { recursive: true, force: true });
+      try {
+        fs.mkdirSync(dir, { mode: 0o700 });
+      } catch (e) {
+        return { ok: false, code: null, stdout: '', stderr: `hoprig installer: ${dir} could not be made new for ${user.name} (${e.code || e.message})` };
+      }
       const file = path.posix.join(dir, 'install.sh');
       const tgz = path.posix.join(dir, 'hoprig.tgz');
       fs.copyFileSync(path.join(appRoot(), 'install.sh'), file);
       const app = appRoot();
       const packed = await run(['tar', '-czf', tgz, '-C', path.dirname(app), '--exclude=node_modules', '--exclude=.git', path.basename(app)], { timeout: 120_000 });
-      if (!packed.ok) return { ok: false, code: packed.code, stdout: '', stderr: `hoprig installer: this Hoprig could not be packed for ${user.name} (${(packed.stderr || '').trim().split('\n')[0]})` };
+      if (!packed.ok) {
+        // Nothing of root's is left in the user's home (not handed over yet: the user could not take it away), nor the
+        // ~/.cache made for it, which the user's own programs could not write into.
+        fs.rmSync(dir, { recursive: true, force: true });
+        if (madeCache) {
+          try {
+            fs.rmdirSync(path.posix.dirname(dir));
+          } catch { /* something else is in it now: left */ }
+        }
+        return { ok: false, code: packed.code, stdout: '', stderr: `hoprig installer: this Hoprig could not be packed for ${user.name} (${(packed.stderr || '').trim().split('\n')[0]})` };
+      }
       for (const p of [path.posix.join(user.home, '.cache'), dir, file, tgz]) chown(p, user.uid, user.gid ?? user.uid);
-      const r = await asUser(['env', `HOPRIG_SOURCE=${tgz}`, 'sh', file, '--yes', '--no-dashboard'], { timeout: 15 * 60_000 });
+      // It fetches nvm, Node.js, the packages and Claude Code's installer: no key or token of root's (secretenv.mjs).
+      const r = await asUser(['env', `HOPRIG_SOURCE=${tgz}`, 'sh', file, '--yes', '--no-dashboard'], { env: forInstalls(env), timeout: 15 * 60_000 });
       if (logDir) {
         try {
           fs.writeFileSync(path.join(logDir, INSTALL_LOG), `${r.stdout || ''}${r.stderr || ''}`, { mode: 0o600 });
@@ -112,7 +134,8 @@ export function realSwitchSys(user, { run = capture, env = process.env, has = (c
     },
     startTrial: (port) => {
       const argv = asUserArgv(user, ['hoprig', 'serve', '--trial', '--port', String(port)], { nodeBin: userNodeBin(user.home) });
-      const child = start(argv[0], argv.slice(1), { stdio: 'ignore', env });
+      // Without root's own folders, as every step as the user (asuser.mjs): its key goes to the user's state, read below.
+      const child = start(argv[0], argv.slice(1), { stdio: 'ignore', env: userEnv(env) });
       return { stop: async () => { try { child.kill('SIGTERM'); } catch { /* gone */ } await nap(1000); } };
     },
     facts: (port) => localFacts(stateOf, port, { fetch: ask }),

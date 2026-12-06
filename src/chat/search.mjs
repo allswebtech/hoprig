@@ -20,10 +20,23 @@ export function searchWords(q) {
 /** One line around the first word: { before, match, after }, each plain text on one line. */
 function lineAround(text, word) {
   const flat = text.replace(/\s+/g, ' ').trim();
-  const i = flat.toLowerCase().indexOf(word);
+  const low = flat.toLowerCase();
+  // A letter can be longer in lower case ('İ' is 'i' and a dot): the place of a lower-case letter in the line itself.
+  const own = (n) => {
+    if (low.length === flat.length) return n;
+    let k = 0;
+    for (let seen = 0; k < flat.length; k++) {
+      seen += flat[k].toLowerCase().length;
+      if (seen > n) break;
+    }
+    return k;
+  };
+  const at = low.indexOf(word);
+  const i = own(at);
+  const end = own(at + word.length - 1) + 1;
   const from = Math.max(0, i - BEFORE);
-  const to = Math.min(flat.length, i + word.length + AFTER);
-  return { before: `${from > 0 ? '…' : ''}${flat.slice(from, i)}`, match: flat.slice(i, i + word.length), after: `${flat.slice(i + word.length, to)}${to < flat.length ? '…' : ''}` };
+  const to = Math.min(flat.length, end + AFTER);
+  return { before: `${from > 0 ? '…' : ''}${flat.slice(from, i)}`, match: flat.slice(i, end), after: `${flat.slice(end, to)}${to < flat.length ? '…' : ''}` };
 }
 
 /**

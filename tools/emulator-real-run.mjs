@@ -57,7 +57,8 @@ if (!facts.computer.virt || !facts.have.emulator || !facts.have.adb || !avd) {
 const { detectAndroidSdk } = await import('../src/pcsetup/devplaces.mjs');
 const sdk = (await detectAndroidSdk(await sysFacts())).sdk;
 const measured = [];
-const e = makeEmulator({ sdk: () => sdk, measure: (m) => measured.push(m) });
+// Its own record of the emulator's group: the state folder's one is the dashboard's, and a start ends what it names.
+const e = makeEmulator({ sdk: () => sdk, measure: (m) => measured.push(m), group: () => path.join(out, 'emulator.pgid') });
 const stopTimed = async () => {
   const t1 = Date.now();
   await e.stop('real');

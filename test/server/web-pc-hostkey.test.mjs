@@ -112,3 +112,60 @@ test('COMPUTERS-35: Push my other branches names the command above only when the
   assert.match(pushWords({ items: [plain] }), /It never pushes a default branch \(such as main\): that stays your own step\.$/);
   assert.match(pushWords(null), /that stays your own step\.$/, 'before a look nothing is shown above');
 });
+
+// Save as recipe: a recipe the server could not make is said, and no file is saved. The error's toast is an element,
+// which is truthy: taken for the recipe, it was saved as a file of "{}" with "Saved as …" beside the error.
+test('Save as recipe: a recipe that could not be read is said, and no file is saved', async () => {
+  const setup = await import('../../web/pcsetup.js');
+  const { FakeElement, byClass } = await import('../chat/fakedom.mjs');
+  const proto = FakeElement.prototype;
+  proto.showModal ??= function showModal() {
+    this.open = true;
+  };
+  proto.close ??= function close() {
+    this.open = false;
+    this.listeners.close?.();
+  };
+  // A browser's element is "{}" to JSON.stringify (its fields are on its prototype); the stand-in's knows its parent.
+  proto.toJSON ??= function toJSON() {
+    return {};
+  };
+  const saved = [];
+  proto.click ??= function click() {
+    saved.push(this.attrs.download);
+  };
+  const urls = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  URL.createObjectURL = () => 'blob:recipe';
+  URL.revokeObjectURL = () => {};
+  let recipe = { status: 200, body: { hoprigRecipe: 1, kits: ['node'] } };
+  globalThis.fetch = async (u) => {
+    if (String(u).split('?')[0] === '/api/pcsetup/recipe') return { ok: recipe.status === 200, status: recipe.status, json: async () => recipe.body };
+    return new Promise(() => {}); // the rest of Setup waits
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const tap = (b) => b.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
+  const named = (n, words) => byClass(n, 'btn').find((x) => texts(x).join('').trim() === words);
+  const el = setup.setupSection();
+  const press = async () => {
+    tap(named(el, 'Save as recipe'));
+    await tick();
+    tap(named(document.body.children.find((n) => n.tag === 'dialog'), 'Without e-mail'));
+    for (let i = 0; i < 5; i++) await tick();
+  };
+  const said = () => texts(document.body).join(' ');
+  try {
+    await press();
+    assert.deepEqual(saved, ['hoprig-recipe.json'], 'a recipe that was read is saved');
+    const savedLines = said().split('Saved as hoprig-recipe.json').length;
+    assert.ok(savedLines > 1, 'and said so');
+    recipe = { status: 500, body: { error: 'The recipe could not be made' } };
+    await press();
+    assert.match(said(), /The recipe could not be made/);
+    assert.deepEqual(saved, ['hoprig-recipe.json'], 'nothing more is saved');
+    assert.equal(said().split('Saved as hoprig-recipe.json').length, savedLines, 'no second "Saved as"');
+  } finally {
+    URL.createObjectURL = urls.create;
+    URL.revokeObjectURL = urls.revoke;
+    globalThis.fetch = () => new Promise(() => {});
+  }
+});

@@ -60,9 +60,17 @@ export class AuditLog {
   since(ms) {
     const keep = (e) => e && typeof e.at === 'number' && e.at >= ms;
     if (!this.file) return this.memory.filter(keep);
-    try {
-      const out = [];
-      for (const l of fs.readFileSync(this.file, 'utf8').trim().split('\n')) {
+    const out = [];
+    // The file rotated once to .1 (append) holds the entries before the rotation, oldest first: a window that began
+    // before it reads them too, so a rotation does not start an hour's count again from nought.
+    for (const file of [`${this.file}.1`, this.file]) {
+      let text;
+      try {
+        text = fs.readFileSync(file, 'utf8');
+      } catch {
+        continue; // no such file (yet)
+      }
+      for (const l of text.trim().split('\n')) {
         try {
           const e = JSON.parse(l);
           if (keep(e)) out.push(e);
@@ -70,10 +78,8 @@ export class AuditLog {
           /* a half-written line */
         }
       }
-      return out;
-    } catch {
-      return [];
     }
+    return out;
   }
 
   /** The newest `n` entries (from the file when there is one, so they survive a restart). */

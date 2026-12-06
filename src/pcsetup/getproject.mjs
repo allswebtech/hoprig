@@ -27,7 +27,7 @@ import { groupPlan } from './finish.mjs';
 import { cleanRemote, cloneRepo, listRepos, parseRepo, projectsDir, rememberDir, wouldRemember } from './projects.mjs';
 import { sayLeftover, sayLock, takeLock, tempNameFor, useLeftover } from './leftovers.mjs';
 import { brokenClone, gitIn, leaves, leavesWords, mkdirIn, removeIn, renameIn, rmdirIn } from '../workspace/inside.mjs';
-import { MANIFEST, NAME_RE, childCandidates, githubOwners, parseProjectSpec, readManifest, stamp, writeManifest } from './workspace.mjs';
+import { MANIFEST, NAME_RE, childCandidates, githubOwner, githubOwners, parseProjectSpec, readManifest, stamp, writeManifest } from './workspace.mjs';
 
 const SUFFIX = '-workspace';
 
@@ -176,7 +176,7 @@ async function resolve(spec, { ui, gh, map, ask }) {
   if (byRule && (byRule.in || spec.startsWith(`${PROJECTS_PLACE}/`))) {
     const known = byRule;
     if (!known.url && !known.in) return { error: `${known.name} is in the workspace map but has no address yet: copy it from the computer that has it` };
-    const owner = known.url ? (/github\.com[/:]([A-Za-z0-9-]+)\//.exec(known.url) || [])[1] || null : null;
+    const owner = known.url ? githubOwner(known.url) : null;
     return { url: known.url, owner, repo: known.url ? repoNameOf(known.url) : known.name, mapName: known.name, mapIn: known.in };
   }
   const p = parseProjectSpec(spec);
@@ -188,7 +188,7 @@ async function resolve(spec, { ui, gh, map, ask }) {
   const known = mapProjectFor(map, { name: p.name });
   if (known) {
     if (!known.url) return { error: `${known.name} is in the workspace map but has no address yet: copy it from the computer that has it` };
-    const owner = (/github\.com[/:]([A-Za-z0-9-]+)\//.exec(known.url) || [])[1] || null;
+    const owner = githubOwner(known.url);
     return { url: known.url, owner, repo: repoNameOf(known.url), mapName: known.name, ...(known.in ? { mapIn: known.in } : {}) };
   }
   return findOnGithub(p.name, { ui, gh, ask });

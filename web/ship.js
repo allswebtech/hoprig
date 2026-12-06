@@ -174,14 +174,17 @@ export function paintShip(slot) {
   }
 
   async function load() {
+    // A project picked at the top while this one was on the way is drawn by its own look: this answer is dropped.
+    const asked = project;
     try {
       const next = await api(`/api/ship/p/${enc(project)}`);
-      if (!alive) return;
+      if (!alive || asked !== project) return;
       // A step that ended while the page looked: focus goes to its outcome, as after a press.
       if (v && v.step && !next.step) moveFocus = 'last';
       v = next;
       paint();
     } catch (e) {
+      if (asked !== project) return;
       if (alive) fill(body, errorBox(`Could not load ${project}: ${e.message}`, load));
     }
     clearTimeout(timer);

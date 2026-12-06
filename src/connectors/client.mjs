@@ -82,7 +82,7 @@ export function testProgram(def, o = {}) {
   let args = def.args || [];
   let extra = {};
   if (platform === 'win32') {
-    const plan = windowsSpawnPlan(resolveWindowsBin(file, env), args, env);
+    const plan = windowsSpawnPlan(resolveWindowsBin(file, env) || file, args, env);
     [file, args, extra] = [plan.command, plan.args, plan.options];
   }
   return new Promise((resolve) => {
@@ -98,14 +98,20 @@ export function testProgram(def, o = {}) {
       over = true;
       clearTimeout(timer);
       for (const w of waiting.values()) w(null);
-      if (child && child.pid && child.exitCode === null && child.signalCode === null) {
-        if (platform === 'win32') endTree({ pid: child.pid, alive: () => child.exitCode === null && child.signalCode === null, killRoot: (s) => child.kill(s) }, 'SIGKILL', { platform });
-        else {
-          try {
-            process.kill(-child.pid, 'SIGKILL');
-          } catch {
-            child.kill('SIGKILL');
-          }
+      const running = child && child.pid && child.exitCode === null && child.signalCode === null;
+      if (platform === 'win32') {
+        // Windows removes no folder that a process still has as its own (EPERM), and it ends the tree only after the
+        // process table is read: the folder goes, and the answer comes, once the tree has ended. A folder it still
+        // refuses then stays in the temporary folder; the answer is not lost over it.
+        const ended = running ? endTree({ pid: child.pid, alive: () => child.exitCode === null && child.signalCode === null, killRoot: (s) => child.kill(s) }, 'SIGKILL', { platform }).whole : Promise.resolve();
+        ended.then(() => tmp && fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })).catch(() => {}).then(() => resolve(r));
+        return;
+      }
+      if (running) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
         }
       }
       if (tmp) fs.rmSync(tmp, { recursive: true, force: true });

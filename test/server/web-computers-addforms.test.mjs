@@ -91,6 +91,20 @@ const reset = (a = {}) => {
   for (const c of [...document.body.children]) if (c.tag === 'dialog' && c.open) c.close();
 };
 
+test('a pairing by its address that worked says the computer is added, not an error', async () => {
+  reset({ 'POST /api/machines/url': { machine: { name: 'alpha', label: 'alpha' }, hint: null } });
+  const { root, stop } = openAdd('url');
+  const inputs = all(root).filter((e) => e.tag === 'input');
+  inputs.find((e) => e.attrs.type === 'url').value = 'http://alpha.example:8080';
+  inputs.find((e) => e.attrs.placeholder === 'K7QM-4XP2').value = 'K7QM-4XP2';
+  submit(all(root).find((e) => e.tag === 'form'));
+  await settle();
+  assert.equal(posts('/api/machines/url').length, 1, 'it asked to pair once');
+  assert.match(text(root), /alpha is added/);
+  assert.doesNotMatch(text(root), /not defined/);
+  stop();
+});
+
 test('COMPUTERS-32: Install it there for me asks first, naming the computer, and only Install on it runs it', async () => {
   reset({ 'POST /api/machines/ssh': NOT_INSTALLED, 'POST /api/machines/install': { ok: true }, 'GET /api/machines/install': { running: false, lines: [], next: 0, result: { ok: false, code: 3 } } });
   const { root, stop } = await addBySsh('nohop');

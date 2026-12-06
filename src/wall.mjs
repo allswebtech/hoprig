@@ -85,10 +85,10 @@ const PS_VERB = /^-v(?:e(?:r(?:b)?)?)?(?::(.*))?$/i;
 // scheduler, affinity, namespace or sandbox wrapper runs its argument as a command the same way (`chrt 1 sudo su`,
 // `flock /tmp/l sudo su`): a program behind one was invisible, so an administrator command hid what it does. The
 // shell's own words that stand before a command (`if sudo …`, `while sudo …`, `! sudo …`) pass it on as well.
-const PASSERS = new Set(['env', 'time', 'nice', 'nohup', 'timeout', 'command', 'builtin', 'exec', 'xargs', 'ionice', 'stdbuf', 'setsid', 'eatmydata', 'fakeroot', 'busybox', 'chrt', 'taskset', 'numactl', 'firejail', 'unshare', 'nsenter', 'setpriv', 'flock', 'chroot', 'then', 'do', 'if', 'elif', 'else', 'while', 'until', '!']);
+const PASSERS = new Set(['env', 'time', 'nice', 'nohup', 'timeout', 'command', 'builtin', 'exec', 'xargs', 'ionice', 'stdbuf', 'setsid', 'eatmydata', 'fakeroot', 'busybox', 'chrt', 'taskset', 'numactl', 'firejail', 'unshare', 'nsenter', 'setpriv', 'flock', 'chroot', 'then', 'do', 'if', 'elif', 'else', 'while', 'until', '!', 'coproc']);
 // Programs whose string argument is another command line, read one level deeper (sh -c "…", eval "…", ssh host "…").
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash']);
-const TAKES_COMMAND = new Set(['eval', 'ssh', 'env', 'xargs', 'watch', 'timeout', 'nice', 'ionice', 'nohup', 'time', 'stdbuf', 'setsid', 'flock', 'script', 'parallel', 'tmux', 'screen', 'concurrently', 'nodemon', 'watchexec']);
+const TAKES_COMMAND = new Set(['eval', 'trap', 'ssh', 'env', 'xargs', 'watch', 'timeout', 'nice', 'ionice', 'nohup', 'time', 'stdbuf', 'setsid', 'flock', 'script', 'parallel', 'tmux', 'screen', 'concurrently', 'nodemon', 'watchexec']);
 // More programs that run their own words as a command, whose own options this reader does not step (a tracer, a
 // group or user switch, a control group, the service manager's runner, a fake clock, a proxy and the like).
 const MORE_RUNNERS = new Set(['sg', 'runuser', 'cgexec', 'systemd-run', 'machinectl', 'strace', 'ltrace', 'valgrind', 'perf', 'unbuffer', 'faketime', 'setarch', 'linux32', 'linux64', 'prlimit', 'runcon', 'dbus-run-session', 'xvfb-run', 'torsocks', 'proxychains', 'proxychains4', 'systemd-inhibit', 'caffeinate', 'entr', 'daemonize', 'start-stop-daemon', 'cpulimit', 'rlwrap', 'sshpass', 'sem', 'at', 'batch']);
@@ -500,7 +500,11 @@ const cannot = (how) => {
  * A top-level ; && || | newline or & ends a command. Returns null for anything the reader cannot read with
  * certainty: a quote that never closes, or a command substitution $( … ) or backtick (its value is any program).
  */
-export function readCommands(line) {
+// `inWord`: the wall's own reading (walk), where a `{` or `}` that is part of a longer word (`repos/{owner}/x`, `{}`,
+// `stash@{0}`) is a letter of that word, as bash reads it, and only one standing alone opens or closes a group. Without
+// it every brace ends a command, the reading the floor of her own tool takes (adminrefused.mjs): there a word such as
+// `/etc/sudoers.d/{a,b}` is split into words it can place, so it is refused, not run as one word with no shell.
+export function readCommands(line, { inWord = false } = {}) {
   readHow = typeof line === 'string' && line.length > LINE_MAX ? 'long' : null;
   if (typeof line !== 'string' || line.length > LINE_MAX) return null;
   line = neutralizeSafeSubst(line);
@@ -519,6 +523,9 @@ export function readCommands(line) {
   let glue = false;
   let chainHead = -1;
   let redirectNext = false; // the next word that starts is a redirection's target (a file name), not a program word
+  // With `inWord`: how far this word is a brace list of the shell's own (unquoted `{`, then `,` or `..`, then `}`: bash
+  // makes other words of it, `{sudo,true}` is `sudo true`): 0 none, 1 after `{`, 2 after its `,` or `..`, 3 a list.
+  let brace = 0;
   const endWord = () => {
     // The word right after a redirection operator (`> file`, `< file`) is that redirection's target, not a program
     // and not a command head: it is marked `redirect` and read past by headOf and lead, so a program that stands
@@ -542,6 +549,7 @@ export function readCommands(line) {
     if (started && !partOfBefore) {
       const t = varEnd >= 0 ? { word, quoted, vars: true, varFirst: varStart, varLast: varEnd } : { word, quoted };
       if (varProg) t.varProg = true;
+      if (brace === 3 && !redirTarget) t.braceList = true;
       if (glue) {
         t.glued = true;
         // The shell word this token goes on began with text and a bare variable (`x$PROG…`): its first token
@@ -566,6 +574,7 @@ export function readCommands(line) {
     varStart = -1;
     glue = false;
     chainHead = -1;
+    brace = 0;
   };
   // Where each command stands in the line (`spans`, beside `commands`): the card shows the one that was held. A
   // variable standing as a command's head is carried on its own token (`varProg`), kept with the command, so headOf
@@ -587,6 +596,9 @@ export function readCommands(line) {
     if (n === '(') return { sub: true };
     if (n === '{') {
       const e = line.indexOf('}', i + 2);
+      // A default or a pattern inside the braces may hold a command substitution (`${X:-$(cmd)}`), which bash runs:
+      // held as any other substitution is.
+      if (/\$\(|`/.test(line.slice(i + 2, e < 0 ? line.length : e))) return { sub: true };
       return { next: e < 0 ? line.length - 1 : e };
     }
     let j = i + 1;
@@ -596,10 +608,12 @@ export function readCommands(line) {
   };
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
+    // A brace that opens or closes a group (see `inWord` above): with `inWord` only one that stands alone as a word.
+    const group = (c === '{' || c === '}') && (!inWord || (!inSq && !inDq && !started && (i + 1 >= line.length || ' \t\n;&|<>()'.includes(line[i + 1]))));
     // A leading redirection operator (`> out`, `2> err`, `< in`) belongs to the command it feeds: its `<`/`>` start
     // the command's span, so a command that begins with a redirection (`> $LOG npm test`) is shown and re-read with
     // its operator, and its target is read as a target, not taken for a program when the span is walked on its own.
-    if (cmdStart < 0 && !inSq && !inDq && !' \t;\n|&(){}'.includes(c)) cmdStart = i;
+    if (cmdStart < 0 && !inSq && !inDq && !' \t;\n|&()'.includes(c) && !group) cmdStart = i;
     if (inSq) {
       if (c === "'") inSq = false;
       else {
@@ -750,10 +764,18 @@ export function readCommands(line) {
       redirectNext = true;
       continue;
     }
-    if ('(){}'.includes(c)) {
+    if (c === '(' || c === ')' || group) {
+      // A process substitution (`<(cmd)`, `>(cmd)`): the `(` right after the operator opens a command bash runs, not a
+      // file name, so its first word is no redirection's target (`cat <(sudo true)` runs sudo).
+      if (c === '(' && redirectNext && !started) redirectNext = false;
       // A subshell or a group: end the command here.
       endCommand(i);
       continue;
+    }
+    if (inWord && brace < 3) {
+      if (c === '{') brace = brace || 1;
+      else if (brace === 1 && (c === ',' || (c === '.' && line[i + 1] === '.'))) brace = 2;
+      else if (c === '}') brace = brace === 2 ? 3 : 0;
     }
     word += c;
     started = true;
@@ -792,9 +814,12 @@ function headOf(cmd, platform = process.platform) {
   // `headVar`: the command's head (after lead stepped assignments, redirections, env, command and the passers) is a
   // word whose program name is a variable, so which program it would run cannot be read — walk holds it.
   const headVar = k < cmd.length && !!cmd[k].varProg;
+  // `headBrace`: the program's word is a brace list (`{sudo,true}`, `s{udo,} true`): bash makes other words of it, so
+  // which program would run is not the word as written — walk holds it.
+  const headBrace = k < cmd.length && !!cmd[k].braceList;
   // `argTokens`: the words after the program as the reader made them (with where a variable stood), for the one
   // reader that needs to know which WORD held a variable (a gh or glab api call's address).
-  return { platform, admin, head, headIndex: k, headVar, positionals, nested, rest: rest.map((t) => t.word), chdir, repoVar, texts, first, firstIndex, asksOnly, fed, ran, runner, hasVars, varTexts, redirects, argTokens: args };
+  return { platform, admin, head, headIndex: k, headVar, headBrace, positionals, nested, rest: rest.map((t) => t.word), chdir, repoVar, texts, first, firstIndex, asksOnly, fed, ran, runner, hasVars, varTexts, redirects, argTokens: args };
 }
 
 // The ONE stepping of what stands before the program a command runs: leading assignments, the administrator programs
@@ -1179,9 +1204,14 @@ function apiSendsField(rest) {
     return false;
   });
 }
+// npm runs any start of its own command's name that no other of its commands shares (`npm pub` is `npm publish`, npm's
+// lib/utils/cmd-list.js deref): each name with its shortest such start.
+const NPM_SHORT = [['publish', 2], ['unpublish', 3], ['deprecate', 3], ['undeprecate', 3]];
+const npmCommand = (w) => (typeof w === 'string' && NPM_SHORT.find(([name, n]) => w.length >= n && name.startsWith(w))?.[0]) || w;
 function releaseKind(head, rest, argTokens = null) {
   const s = toolWords(rest);
   const [a, b] = s;
+  if (head === 'npm' && ['publish', 'unpublish', 'deprecate', 'undeprecate'].includes(npmCommand(a))) return 'release';
   if (head === 'gh' && a === 'release' && ['upload', 'edit', 'delete', 'delete-asset'].includes(b)) return 'release';
   if (head === 'glab' && a === 'release' && ['create', 'upload', 'update', 'delete'].includes(b)) return 'release';
   if (head === 'npm' && (['unpublish', 'deprecate', 'undeprecate'].includes(a) || (['dist-tag', 'dist-tags'].includes(a) && ['add', 'rm'].includes(b)))) return 'release';
@@ -1295,7 +1325,7 @@ function findExecCmds(cmd) {
 // top-level command the result came from (`part`), for the card; a nested hit names the command it is nested in.
 // `net` is true where the command was not reached by stepping a passer's own words but found by the net (below).
 function walk(line, visit, depth = 0, found = null, platform = process.platform) {
-  const commands = readCommands(line);
+  const commands = readCommands(line, { inWord: true });
   if (commands === null) {
     if (found) found.part = line;
     lastHow = readHow;
@@ -1432,6 +1462,11 @@ function walk(line, visit, depth = 0, found = null, platform = process.platform)
     if (info.headVar) { // the head is a variable: which program would run cannot be read, so held
       at(j);
       lastHow = 'var';
+      return UNREADABLE;
+    }
+    if (info.headBrace) { // the program's word is a brace list: the program bash would run is not that word, so held
+      at(j);
+      lastHow = null;
       return UNREADABLE;
     }
     if (depth >= 4) continue; // a nesting deeper than any real command line: do not recurse for ever
@@ -2208,8 +2243,11 @@ function placesOf(fp, cwd, platform = process.platform) {
   // On Windows read the path's spelling as the system does before `.`/`..` are resolved below (a `.. ` must become
   // `..` first, a `/c/` or `\\?\` prefix must reduce to the drive path), so the comparison lands on the real folder.
   if (platform === 'win32') fp = winReal(fp);
-  const abs = P.isAbsolute(fp) ? P.normalize(fp) : typeof cwd === 'string' && P.isAbsolute(cwd) ? P.resolve(cwd, fp) : null;
+  let abs = P.isAbsolute(fp) ? P.normalize(fp) : typeof cwd === 'string' && P.isAbsolute(cwd) ? P.resolve(cwd, fp) : null;
   if (!abs) return [fp]; // not known where it lands: compared as it was written
+  // A separator at the end (`/w/.config/`, kept by normalize) names the same folder: taken off but the root's, so the
+  // folder is compared the same whether or not the disk is asked below (it is not for another system's places).
+  if (abs.length > P.parse(abs).root.length) abs = abs.replace(platform === 'win32' ? /[\\/]+$/ : /\/+$/, '');
   const out = new Set([abs]);
   if (platform !== process.platform) return [...out];
   let anc = abs;

@@ -1117,7 +1117,15 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
           if (action === 'install' || action === 'update') {
             // It changes what is installed on this computer: asked first, naming it; the server checks the name.
             const computer = (await api('~/api/addons')).computer || 'this computer';
-            if (!(await confirmSheet({ title: `Install ${g.title} on ${computer}?`, text: `${g.title} is installed with npm on ${computer}. Its lines show here as they come.`, ok: `Install on ${computer}` }))) {
+            // Asked here, in this sheet: a second sheet would take this one (and the lines and the next step) away.
+            const yes = await new Promise((resolve) => {
+              const answer = (v) => { ask.remove(); resolve(v); };
+              const ask = h('div',
+                h('p.sheet-text', h('strong', `Install ${g.title} on ${computer}?`), ` ${g.title} is installed with npm on ${computer}. Its lines show here as they come.`),
+                h('div.sheet-actions', btn('secondary', { label: 'Cancel', onclick: () => answer(false) }), btn('primary', { label: `Install on ${computer}`, onclick: () => answer(true) })));
+              job.parentNode.insertBefore(ask, job);
+            });
+            if (!yes) {
               job.classList.add('hidden');
               return then && then();
             }

@@ -85,7 +85,7 @@ async function press(row, reload) {
       text: `Sync sends the saved changes of ${row.project} to its git server (${commitsWords(row.ahead)} on ${row.branch} of ${row.label}) and brings in what is new there. When a site or a server follows ${row.branch}, this upload is a release.`,
       ok: 'Upload',
     });
-    if (!yes) return;
+    if (!yes) return false; // nothing was done: the button is usable again
   }
   if (row.action === 'credentials') {
     const r = await api('/api/workspace/instep/credentials', {});
@@ -120,7 +120,7 @@ export function instepBlock(list, { reload = async () => {} } = {}) {
           const b = e.currentTarget; // kept: after an await the event no longer has it
           b.disabled = true;
           try {
-            await press(r, reload);
+            if ((await press(r, reload)) === false) b.disabled = false;
           } catch (err) {
             toast(err.message);
             b.disabled = false;

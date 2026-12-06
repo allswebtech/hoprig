@@ -132,10 +132,12 @@ export function createTerminal(wb) {
     }
   }
 
+  let starting = null; // the shell on its way: shown again meanwhile, the panel waits for it, it never starts a second
   async function show() {
     shown = true;
     el.classList.remove('hidden');
-    const n = await start();
+    if (!starting) starting = start().finally(() => (starting = null));
+    const n = await starting;
     if (!shown) return;
     if (n) mount(n);
     else fill(box);

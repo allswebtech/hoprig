@@ -202,6 +202,19 @@ test('the versions of open files: which changed on disk, which are gone', async 
   fs.rmSync(path.join(proj, 'v.txt'));
 });
 
+test('the versions of open files: a file grown past the size limit is still there, so it is not answered as gone', async () => {
+  const p = path.join(proj, 'grown.log');
+  fs.writeFileSync(p, Buffer.alloc(5 * 1024 * 1024 + 1, 0x61));
+  try {
+    const r = await get('/api/code/versions', { root: proj, paths: 'grown.log\ngone.txt' });
+    assert.equal(r.status, 200);
+    assert.notEqual(r.json.versions['grown.log'], null, 'null would close its tab, or mark it deleted');
+    assert.deepEqual(r.json.versions, { 'gone.txt': null }, 'too large to read here: left out, as a path the editor may not open');
+  } finally {
+    fs.rmSync(p);
+  }
+});
+
 test('only a save takes a large body; the editor\'s files are cached privately (they need the login)', async () => {
   const r = await post('/api/code/create', { root: proj, path: 'x'.repeat(70 * 1024), kind: 'file' });
   assert.equal(r.status, 413);

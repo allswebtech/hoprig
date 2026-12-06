@@ -35,7 +35,7 @@ test('C1: a session in the project lists its previewable repositories, one not p
   assert.equal(c.show, true);
   assert.deepEqual(c.list.map((x) => x.name), ['shop-web', 'shop-admin', 'shop-app']);
   const web = c.list[0];
-  assert.deepEqual(web, { id: idOf(real(path.join(shop, 'code/shop-web'))), dir: real(path.join(shop, 'code/shop-web')), rel: 'code/shop-web', name: 'shop-web', kind: 'next', label: 'Next.js', mobile: false });
+  assert.deepEqual(web, { id: idOf(real(path.join(shop, 'code/shop-web'))), dir: real(path.join(shop, 'code/shop-web')), rel: path.join('code', 'shop-web'), name: 'shop-web', kind: 'next', label: 'Next.js', mobile: false });
   assert.equal(c.list[1].label, 'Vite');
   assert.deepEqual([c.list[2].kind, c.list[2].label, c.list[2].mobile], ['flutter', 'Flutter app', true]);
   for (const x of c.list) assert.ok(!Object.hasOwn(x, 'state'), 'pure: no state here');
@@ -44,7 +44,7 @@ test('C1: a session in the project lists its previewable repositories, one not p
 test('C1: a session inside code/shop-web lists itself first and the other repositories of its project', () => {
   const c = candidates(path.join(shop, 'code/shop-web'));
   assert.equal(c.project, real(shop));
-  assert.deepEqual(c.list.map((x) => x.rel), ['code/shop-web', 'code/shop-admin', 'code/shop-app']);
+  assert.deepEqual(c.list.map((x) => x.rel), ['shop-web', 'shop-admin', 'shop-app'].map((n) => path.join('code', n)));
 });
 
 test('C1: a folder that is no project is its own only candidate, or none', () => {

@@ -37,12 +37,58 @@ const WIN_ESCALATORS = new Set(['gsudo']);
 // not match the wall's, and a root shell behind `sudo chrt 1` ran at Full.
 // find is one of them when it is told to run a program for what it finds (`sudo find / -exec bash ;`).
 const findRuns = (prog, args) => prog === 'find' && args.some((a) => /^-(?:exec|execdir|ok|okdir)$/.test(a));
+// tar is one of them when it is given a program to run: a checkpoint action that executes, a command per file, a
+// compress program, a volume or remote-shell script, also by a start of the long name (tar takes an unambiguous one),
+// in a group of letters (`-cIf`, the old form `cIf`) or carried by TAR_OPTIONS. In a group with a dash the letters
+// after one whose value follows it are that value (`-cfIx.tar` names the archive "Ix.tar").
+const TAR_RUNS = ['to-command', 'use-compress-program', 'info-script', 'new-volume-script', 'rsh-command', 'rmt-command'];
+const TAR_VALUE_LETTERS = 'bCfgHKLNTVX';
+function tarRuns(prog, args, after) {
+  if (prog !== 'tar' && prog !== 'gtar' && prog !== 'bsdtar') return false;
+  if (after.some((w) => /^TAR_OPTIONS=/.test(w))) return true;
+  for (const [i, a] of args.entries()) {
+    if (a === '--') break;
+    const long = /^--([a-z-]+)(=.*)?$/.exec(a);
+    if (long) {
+      const n = long[1];
+      if (n === 'checkpoint' || n === 'to-stdout') continue;
+      if (TAR_RUNS.some((o) => o.startsWith(n))) return true;
+      if (n.length > 'checkpoint'.length && 'checkpoint-action'.startsWith(n) && /exec/.test(long[2] ?? args[i + 1] ?? '')) return true;
+      continue;
+    }
+    const dashed = /^-[A-Za-z]/.test(a);
+    if (!dashed && !(i === 0 && /^[A-Za-z]+$/.test(a))) continue;
+    for (const ch of dashed ? a.slice(1) : a) {
+      if (ch === 'I' || ch === 'F') return true;
+      if (dashed && TAR_VALUE_LETTERS.includes(ch)) break;
+    }
+  }
+  return false;
+}
 // What stays the owner's own step with or without sudo in her own tool, the same two rows as owner-tools.mjs
 // HIS_ALONE (a test holds the two in step): a push or a merge, and data sent to another computer.
 const SENDERS = new Set(['ssh', 'scp', 'sftp', 'rsync', 'nc', 'ncat', 'telnet', 'ftp']);
 const SENDS_DATA = /^(-d|--data.*|-F|--form.*|-T|--upload-file|--post-data|--post-file|-X|--request)$/;
+// The same long options with their value after "=", and curl's --json and wget's body and method options.
+const SENDS_MORE = /^--(?:json|body-data|body-file|method)$|^--(?:upload-file|post-data|post-file|request|json|body-data|body-file|method)=/;
+// curl's one-letter options whose value follows them and that send nothing: in a group of letters (`-sSo out.txt`) the
+// letters after one of them are its value, not options.
+const CURL_VALUE_LETTERS = 'AbcCDeEhHKmoPQrtuUwxyYz';
+/**
+ * Does `a`, one word of a curl or wget command, send data out? Its sending options as written alone, with "=", and for
+ * curl also in a group of letters or with the value glued on (`-sd @x`, `-d@x`, `-XPOST`), as curl reads them.
+ */
+export function sendsData(prog, a) {
+  if (SENDS_DATA.test(a) || SENDS_MORE.test(a)) return true;
+  if (prog !== 'curl' || !/^-[^-]/.test(a)) return false;
+  for (const ch of a.slice(1)) {
+    if ('dFTX'.includes(ch)) return true;
+    if (CURL_VALUE_LETTERS.includes(ch)) return false;
+  }
+  return false;
+}
 const pushesOrMerges = (prog, args) => prog === 'git' && args.some((a) => a === 'push' || a === 'merge');
-const sendsOut = (prog, args) => SENDERS.has(prog) || ((prog === 'curl' || prog === 'wget') && args.some((a) => SENDS_DATA.test(a)));
+const sendsOut = (prog, args) => SENDERS.has(prog) || ((prog === 'curl' || prog === 'wget') && args.some((a) => sendsData(prog, a)));
 
 // sudo's own options. The valueless flags here do not change which program runs, so they are stepped over; `-i`/`-s`
 // open a login or a shell (refused below); any other option (one that takes a value such as `-u`/`--user`, a bundled
@@ -65,6 +111,64 @@ const EDITORS = new Set(['vi', 'vim', 'nvim', 'nano', 'emacs', 'emacsclient', 'e
 // Commands that change who may be administrator or a password (the sudoers rules, the administrator groups, the
 // passwords, PAM) as a program rather than as a file.
 const ACCOUNT_TOOLS = new Set(['visudo', 'passwd', 'chpasswd', 'usermod', 'useradd', 'adduser', 'userdel', 'deluser', 'groupadd', 'addgroup', 'groupdel', 'delgroup', 'gpasswd', 'newusers', 'vipw', 'vigr', 'chage', 'pam-auth-update', 'pam_tally2', 'setcap', 'setfacl']);
+
+// An interpreter given its program as text on the line (`python3 -c`, `perl -e`, `node -e`, `ruby -e`, `php -r`) or
+// reading it from its input (no script named, or `-`) runs any program as root, as `sudo sh -c` does, and the text hides
+// what it touches (a sudo rules file named inside it is no word of the line). Only the interpreter's own options are
+// read, the words before the script or module it names: what follows is the script's. A script file or a python module
+// (`sudo python3 -m pip install …`) runs as before. Fail closed: a group of letters is read whole, so a value glued to an
+// option that holds such a letter (`-Wonce`) is refused too, and so is a value word that is itself such an option. Per
+// interpreter: `letters` the one-letter options of program text or of a prompt (`-i`), `long` its long ones, `values`
+// the options whose value is the next word, `module` python's `-m`, `runs` node's options that name what it runs,
+// `subs` the subcommands that take text or a prompt, `say` the options that only print its version or help. (bun is a
+// runner of the wall's list, refused above as passer-as-admin.)
+const PROGRAM_TEXT = [
+  { re: /^python(?:\d+(?:\.\d+)*)?$/, letters: 'ci', module: 'm', values: ['-W', '-X', '--check-hash-based-pycs'], say: ['-V', '--version', '-h', '--help'] },
+  // -M/-m load a module, and the text after it is perl code (`-M'strict;system(…)'`).
+  { re: /^perl(?:\d+(?:\.\d+)*)?$/, letters: 'eEMm', values: ['-I'], say: ['-v', '-V', '-h'] },
+  { re: /^ruby$/, letters: 'e', values: ['-r', '-I', '-C', '-E', '--encoding'], say: ['-v', '--version', '-h', '--help'] },
+  // A module of `--import` or `--loader` may be a data: address, which is program text too.
+  { re: /^(?:node|nodejs)$/, letters: 'epi', long: ['--eval', '--print', '--interactive'], data: true, runs: ['--test', '--run'], values: ['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--input-type', '--title'], say: ['-v', '--version', '-h', '--help'] },
+  { re: /^(?:tsx|ts-node)$/, letters: 'epi', long: ['--eval', '--print', '--interactive'], data: true, values: ['-r', '--require', '--import', '--tsconfig', '-P', '--project', '-C', '--compiler', '-O', '--compiler-options', '--cwd'], say: ['-v', '--version', '-h', '--help'] },
+  { re: /^php(?:\d+(?:\.\d+)*)?$/, letters: 'rRBEa', values: ['-c', '-d', '-z'], say: ['-v', '--version', '-h', '--help', '-m', '-i'] },
+  // deno's text and prompt are subcommands (`deno eval …`, `deno repl`); deno alone is a prompt.
+  { re: /^deno$/, letters: '', subs: ['eval', 'repl'], values: [], say: ['-V', '--version', '-h', '--help'] },
+];
+function programText(prog, args) {
+  const spec = PROGRAM_TEXT.find((x) => x.re.test(prog));
+  if (!spec) return false;
+  // One option word: 'text', 'module', or null.
+  const kind = (a) => {
+    if ((spec.long || []).some((o) => a === o || a.startsWith(`${o}=`))) return 'text';
+    if (spec.data === true && /(?:^|=)data:/i.test(a)) return 'text';
+    if (!/^-[A-Za-z]+$/.test(a)) return null;
+    for (const ch of a.slice(1)) {
+      if (spec.letters.includes(ch)) return 'text';
+      if (spec.module === ch) return 'module';
+    }
+    return null;
+  };
+  let named = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i];
+    if (a === '-' || !a.startsWith('-')) {
+      named = a;
+      break;
+    }
+    const k = kind(a);
+    if (k === 'text') return true;
+    if (k === 'module') return false; // the module runs as its own program, with its own words
+    // node's own test runner and a package script (`node --test`, `node --run build`): no program from its input.
+    if ((spec.runs || []).some((o) => a === o || a.startsWith(`${o}=`))) return false;
+    if (spec.values.includes(a)) {
+      if (i + 1 < args.length && kind(args[i + 1]) === 'text') return true;
+      i += 1;
+    }
+  }
+  // No script named: the interpreter reads its program from its input, unless it only prints its version or help.
+  if (named === null) return !(args.length && args.every((a) => spec.say.includes(a)));
+  return named === '-' || (spec.subs || []).includes(named);
+}
 
 // Files and folders that decide who may use sudo or become another user (sudoers, the administrator groups, the
 // passwords, PAM, polkit). A command that names any of these paths is refused, read or write alike. Matched on a path
@@ -271,7 +375,7 @@ function adminForm(cmd, platform) {
     effArgs = wrapUnread || j >= after.length ? [] : after.slice(j + 1);
   }
   // (A privilege or namespace tool runs its words too, and keeps its own entry and reason: PRIV_TOOLS.)
-  const viaPasser = wrapUnread || (!PRIV_TOOLS.has(effProg) && (runsItsWords(effProg) || findRuns(effProg, effArgs)));
+  const viaPasser = wrapUnread || (!PRIV_TOOLS.has(effProg) && (runsItsWords(effProg) || findRuns(effProg, effArgs) || tarRuns(effProg, effArgs, after)));
   return { esc, after, wrapped, loginShell, editOpt, optUnread, prog, progRaw, args, hasProg, effProg, effArgs, viaPasser };
 }
 
@@ -290,6 +394,7 @@ export const ADMIN_REFUSED = [
   { id: 'passer-as-admin', why: 'it runs the program through another program that hides which program would run as administrator (nice, timeout, chrt, flock, watch, find with -exec and the like, or env carrying an option), so it is refused rather than run', match: (c) => c.esc === 'sudo' && c.viaPasser },
   { id: 'privilege-tool-as-admin', why: 'it runs a privilege or namespace tool (setpriv, capsh, unshare, nsenter, chroot) as administrator, which can hand a shell or any program the full rights of root', match: (c) => c.esc === 'sudo' && PRIV_TOOLS.has(c.effProg) },
   { id: 'shell-as-admin', why: 'it runs a shell as administrator, which could run anything', match: (c, ctx) => c.esc === 'sudo' && (SHELLS.has(c.effProg) || (ctx.platform === 'win32' && WIN_SHELLS.has(c.effProg))) },
+  { id: 'interpreter-text-as-admin', why: 'it runs an interpreter as administrator with its program written on the line or read from its input (python -c, perl -e, node -e and the like), which could run anything, as a shell could', match: (c) => c.esc === 'sudo' && programText(c.effProg, c.effArgs) },
   { id: 'editor-as-admin', why: 'it runs an editor as administrator, which the owner approves himself at the keyboard', match: (c) => c.esc === 'sudo' && EDITORS.has(c.effProg) },
   { id: 'account-or-auth', why: 'it changes who may be administrator or a password (sudoers, the administrator groups, PAM)', match: (c) => c.esc === 'sudo' && ACCOUNT_TOOLS.has(c.effProg) },
   { id: 'setuid', why: 'it sets a set-user-id bit, which makes a program run as its owner for anyone', match: (c) => c.esc === 'sudo' && ((c.effProg === 'chmod' && c.effArgs.some((a) => SETUID.test(a))) || (c.effProg === 'install' && setsSetuidMode(installMode(c.effArgs)))) },
@@ -328,6 +433,8 @@ export function adminRefusal(line, ctx = {}) {
     cwd: typeof ctx.cwd === 'string' ? ctx.cwd : null,
     platform: typeof ctx.platform === 'string' && ctx.platform ? ctx.platform : process.platform,
   };
+  // The folder as the run reads it (ops.mjs localPath): "~" and "~/x" are the home's, so a relative word is read from there.
+  if (where.cwd && where.home && (where.cwd === '~' || where.cwd.startsWith('~/'))) where.cwd = (where.platform === 'win32' ? path.win32 : path.posix).join(where.home, where.cwd.slice(2));
   const cmds = readCommands(line);
   if (cmds === null) return { id: 'unreadable', why: 'this command cannot be read with certainty, so it is refused rather than run' };
   for (const [j, cmd] of cmds.entries()) {

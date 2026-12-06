@@ -52,7 +52,7 @@ test('K3: a terminal session gets the run file of its folder, gone at its end; e
 
   const got = start(PROJ);
   assert.ok(got.there, 'the run file is there while Claude Code runs');
-  assert.equal(got.mode, 0o600);
+  if (process.platform !== 'win32') assert.equal(got.mode, 0o600);
   assert.deepEqual(got.servers, { tickets: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { Authorization: `Bearer ${KEY}` } } });
   assert.deepEqual(plain(got.args.filter((a) => a !== '--mcp-config' && a !== got.run)), plain(today.args), 'only the run file is added');
   assert.ok(!got.args.join(' ').includes(KEY), 'no key in an argument');

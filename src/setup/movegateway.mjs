@@ -16,6 +16,20 @@ import path from 'node:path';
 import { prerunAddonId } from '../addons/gateways.mjs';
 import { dataFolder } from '../gateway/trouteaibase.mjs';
 
+/**
+ * The text of the plain file `f` of the user's copy, opened without following a link (root would read what it points
+ * to into the user's home) and without waiting (a pipe would hold the move, its signals held): anything else throws.
+ */
+function plainText(f) {
+  const fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new Error('not a plain file');
+    return fs.readFileSync(fd, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** "every address (0.0.0.0), open to the network" or "this computer only (127.0.0.1)", from a listening address. */
 export function whereListens(addr) {
   const host = String(addr || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
@@ -101,7 +115,14 @@ export async function moveGateways(plan, gateways, { sys, say = () => {} } = {})
     }
     for (const n of names) {
       const f = path.join(sys.profilesDir, n);
-      const r = pointPrerun(fs.readFileSync(f, 'utf8'), g.id, userPrerun(hop.node, hop.bin, g.id));
+      let text;
+      try {
+        text = plainText(f);
+      } catch (e) {
+        say(`! ${f} was not read (${e.code || e.message}): point its PRERUN at ${user.name}'s Hoprig by hand.`);
+        continue;
+      }
+      const r = pointPrerun(text, g.id, userPrerun(hop.node, hop.bin, g.id));
       if (r.changed) {
         try {
           // The user's home, while the user's dashboard runs: never written through a link (movesafe.mjs).

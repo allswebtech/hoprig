@@ -545,9 +545,11 @@ function dockerSteps(sys) {
   if (sys.platform === 'darwin') return [{ argv: ['brew', 'install', '--cask', 'docker-desktop'], admin: false, why: 'Docker Desktop; open it once to finish' }];
   if (sys.platform === 'win32') return null; // winget id
   if (!['apt', 'dnf', 'yum'].includes(sys.pm)) return null; // distro packages
-  const file = `${sys.tmp}/get-docker.sh`;
+  // Root downloads the script it runs, into its own home: a fixed name in the shared temporary folder could be made
+  // first by another account, kept writable for itself, and changed after the download, before sudo runs it.
+  const file = '/root/get-docker.sh';
   const out = [
-    { argv: ['curl', '-fsSL', 'https://get.docker.com', '-o', file], admin: false, why: 'Docker\'s own install script' },
+    { argv: su(sys, ['curl', '-fsSL', 'https://get.docker.com', '-o', file]), admin: !sys.root, why: 'Docker\'s own install script' },
     { argv: su(sys, ['sh', file]), admin: !sys.root },
   ];
   if (!sys.root && sys.user) out.push({ argv: ['sudo', 'usermod', '-aG', 'docker', sys.user], admin: true, why: 'use Docker without sudo (after you log in again)' });
@@ -643,7 +645,10 @@ export function buildPlan(kitIds, found, sys, { extra = {}, named = [] } = {}) {
       steps.push(...more, ...devSteps(id, found[id], { steps: more }, sys, named, cannot));
       continue;
     }
-    if (sys.platform === 'darwin' && sys.pm !== 'brew' && missing.some((i) => !i.kind && i.packages && i.packages.brew && !(i.steps && i.steps(sys)))) brewFirst = true;
+    // Homebrew first on a Mac without it: for an item brew installs from its packages, or whose own step is a brew
+    // command (Docker Desktop's cask).
+    const byBrew = (i) => !i.kind && ((i.packages && i.packages.brew && !(i.steps && i.steps(sys))) || (i.steps && (i.steps(sys) || []).some((s) => s.argv && s.argv[0] === 'brew')));
+    if (sys.platform === 'darwin' && sys.pm !== 'brew' && missing.some(byBrew)) brewFirst = true;
     const plan = kitSteps(kit, missing, { ...sys, pm: sys.platform === 'darwin' && brewFirst ? 'brew' : sys.pm });
     const own = plan.steps.map((s) => ({ ...s, kit: id }));
     steps.push(...own, ...more, ...devSteps(id, found[id], { steps: own }, sys, named, cannot));

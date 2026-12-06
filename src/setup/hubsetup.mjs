@@ -240,9 +240,13 @@ export async function stepHttps(ui, sys, opts, state, { detect = detectWebServer
     const valid = await capture(su(sys, [caddy, 'validate', '--config', paths.caddyfile]), { env: sys.env, timeout: 60_000 });
     if (!valid.ok) {
       ui.line('fail', `Caddy does not accept the configuration: ${(valid.stderr || valid.stdout).trim().split('\n').slice(-3).join(' ')}`);
-      if (next !== null && fs.existsSync(backup)) {
-        await quiet(ui, sys, su(sys, ['cp', '-p', backup, paths.caddyfile]));
+      // Back to what this run found: the backup is the first run's, and what the owner wrote since must stay.
+      if (next !== null && caddyfile && (await putFile(ui, sys, caddyfile, paths.caddyfile))) {
         ui.note(`${paths.caddyfile} is back as it was.`);
+      }
+      // Our site file too: the Caddyfile imports it, and Caddy's next reload or start would fail on the refused one.
+      if (current !== null && current !== site && (await putFile(ui, sys, current, paths.site))) {
+        ui.note(`${paths.site} is back as it was.`);
       }
       return false;
     }

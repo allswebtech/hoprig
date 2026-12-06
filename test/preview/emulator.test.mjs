@@ -520,6 +520,12 @@ test('E1: the real-run tool waits up to 8 s for the stream\'s first byte, then r
   assert.match(tool, /first byte after \$\{/);
 });
 
+test('the real-run tool keeps the record of its emulator in its own folder, so a dashboard emulator is never ended', () => {
+  const tool = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'tools', 'emulator-real-run.mjs'), 'utf8');
+  // Without its own record the start reads and ends the one of the state folder (a dashboard emulator of that phone).
+  assert.match(tool, /makeEmulator\(\{[^\n]*group: \(\) => path\.join\(out, 'emulator\.pgid'\)/);
+});
+
 test('F3, F5: the real-run tool: a refused start is one line and exit 1; no temporary folder with --out; Stop says what the product reported', () => {
   const tool = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'tools', 'emulator-real-run.mjs'), 'utf8');
   assert.doesNotMatch(tool, /arg\('--out', fs\.mkdtempSync/, 'the default folder is made only when --out is not given');

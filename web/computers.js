@@ -332,7 +332,7 @@ function byAddress() {
     try {
       const r = await api('~/api/machines/url', { url: urlInput.value.trim(), code: codeInput.value.trim() });
       urlInput.value = codeInput.value = '';
-      fill(msg, added(r.machine, r.hint, job));
+      fill(msg, added(r.machine, r.hint));
     } catch (e) {
       fill(msg, errorBox(e), h('p.hint', 'Next: check that the address opens in a browser on this computer, and that the code is fresh (it works once, for 10 minutes). Then press Pair again.'));
     }

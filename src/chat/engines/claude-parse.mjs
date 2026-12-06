@@ -213,8 +213,9 @@ export class ClaudeParser {
     for (const c of Array.isArray(content) ? content : []) {
       if (!c || c.type !== 'tool_result' || this.taskTool.get(id) !== String(c.tool_use_id || '')) continue;
       const text = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((x) => (x && x.type === 'text' ? x.text : '')).join('\n') : '';
-      const m = /Output is being written to: (\/[^\n]{1,1000}?\.output)(?:\.|\s|$)/.exec(text);
-      if (m && m[1].endsWith(`/${id}.output`)) return [{ kind: 'task', taskId: id, outputFile: m[1] }];
+      // A path from "/", or a Windows one from a drive (`C:\...\tasks\<id>.output`).
+      const m = /Output is being written to: ((?:\/|[A-Za-z]:[\\/])[^\n]{1,1000}?\.output)(?:\.|\s|$)/.exec(text);
+      if (m && (m[1].endsWith(`/${id}.output`) || m[1].endsWith(`\\${id}.output`))) return [{ kind: 'task', taskId: id, outputFile: m[1] }];
     }
     return [];
   }

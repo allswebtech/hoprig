@@ -16,6 +16,7 @@ const { readSecrets } = await import('../../src/connectors/secrets.mjs');
 const { runFileOf } = await import('../../src/connectors/runfile.mjs');
 const { startArgs } = await import('../../src/models/lead.mjs');
 const { joinMore } = await import('../../src/connectors/more.mjs');
+const { resolveWindowsBin, windowsSpawnPlan } = await import('../../src/winspawn.mjs');
 
 const KEY = 'standin-' + 'conn-key-9f8e7d';
 const PROJ = path.join(box.home, 'acme');
@@ -42,7 +43,7 @@ const call = (method, url, body, headers = {}) => {
   return r[2]({ headers, body }, r[1].exec(u.pathname), u.searchParams);
 };
 const files = () => fs.readdirSync(box.root, { recursive: true }).map((n) => path.join(box.root, n)).filter((p) => fs.statSync(p).isFile());
-const holding = (k) => files().filter((p) => fs.readFileSync(p, 'latin1').includes(k)).map((p) => path.relative(box.root, p));
+const holding = (k) => files().filter((p) => fs.readFileSync(p, 'latin1').includes(k)).map((p) => path.relative(box.root, p).split(path.sep).join('/'));
 
 test('K2: add takes a review\'s id and card and adds exactly what was shown, the key kept apart, mode 600', async () => {
   const review = keepReview([address]);
@@ -52,7 +53,7 @@ test('K2: add takes a review\'s id and card and adds exactly what was shown, the
   const list = JSON.parse(fs.readFileSync(path.join(box.config, 'connectors.json'), 'utf8')).list;
   assert.deepEqual(list.map((d) => [d.name, d.kind, d.url, d.command]), [['tickets', 'address', 'https://mcp.example.com/mcp', undefined]], 'what the body added beside the card is not taken');
   assert.deepEqual(readSecrets('tickets'), { TICKETS_KEY: KEY });
-  assert.equal(fs.statSync(path.join(box.config, 'connectors', 'tickets.env')).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(box.config, 'connectors', 'tickets.env')).mode & 0o777, 0o600);
   assert.deepEqual(holding(KEY), ['config/connectors/tickets.env'], 'the key is only in its own file');
   const shown = await call('GET', `/api/connectors?project=${encodeURIComponent(PROJ)}`);
   // FOLLOWS ON PURPOSE (builder B, K7): Hoprig's own tool servers are listed too, in their folded group (D11).
@@ -83,7 +84,7 @@ test('K2: a chat in the folder gets one run file with the key as its header; its
   assert.deepEqual(more, { words: [], mcp: [runFileOf('c-acme')], allowed: [] });
   const run = JSON.parse(fs.readFileSync(more.mcp[0], 'utf8'));
   assert.deepEqual(run, { mcpServers: { tickets: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { Authorization: `Bearer ${KEY}` } } } });
-  assert.equal(fs.statSync(more.mcp[0]).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(more.mcp[0]).mode & 0o777, 0o600);
   const args = startArgs(null, joinMore([null, more]));
   assert.deepEqual(args, ['--mcp-config', runFileOf('c-acme')]);
   assert.ok(!args.join(' ').includes(KEY), 'no key in an argument');
@@ -142,7 +143,9 @@ test('K2: a definition without its key is "Needs its key" and goes into no run f
   await call('POST', '/api/connectors/tickets-cli/secret', { secrets: { TICKETS_KEY: KEY } });
   const run2 = JSON.parse(fs.readFileSync(f.startMore(chatOf('c-k3', PROJ)).mcp[0], 'utf8'));
   assert.deepEqual(Object.keys(run2.mcpServers), ['tickets', 'tickets-cli']);
-  assert.deepEqual(run2.mcpServers['tickets-cli'], { type: 'stdio', command: 'npx', args: ['-y', '@example/tickets-mcp@1.4.2'], env: { TICKETS_KEY: KEY } }, 'a program gets its key as its own variable');
+  // On Windows npx is a .cmd and runs through cmd.exe there, as Hoprig starts its own programs (runfile.mjs serverOf).
+  const runs = process.platform === 'win32' ? windowsSpawnPlan(resolveWindowsBin('npx', process.env) || 'npx', ['-y', '@example/tickets-mcp@1.4.2'], process.env) : { command: 'npx', args: ['-y', '@example/tickets-mcp@1.4.2'] };
+  assert.deepEqual(run2.mcpServers['tickets-cli'], { type: 'stdio', command: runs.command, args: runs.args, env: { TICKETS_KEY: KEY } }, 'a program gets its key as its own variable');
 });
 
 test('K2: a key the card marks optional and that was not typed is not asked for later', async () => {

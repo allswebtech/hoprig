@@ -405,14 +405,6 @@ export function linkMemories(root, memories, opts = {}) {
 }
 
 /**
- * The same for folders given as absolute paths: [{ launch, memory, label? }] (a group's members share the group's
- * memory, groups.mjs). `fix` is the command that makes the link again. → [{ launch: label or launch, link, memory, done }]
- */
-export function linkMemoryPairs(pairs, opts = {}) {
-  return planMemoryPairs(pairs, opts).map((p) => linkMemory(p, opts));
-}
-
-/**
  * What linkMemories would do for each entry, read only (a dry run, and a project that was already here, say it from
  * this): [{ launch, launchAbs, link, memory, action: already | link | merge | conflict, detail?, fix? }]. merge: a
  * real folder is there, its files go into the repository's folder and it is kept as a dated backup. `ref`: how
@@ -424,7 +416,10 @@ export function planMemories(root, memories, opts = {}) {
   return planMemoryPairs(pairs, { ...opts, fix: `hoprig project link ${opts.ref || path.basename(root)}` });
 }
 
-/** planMemories for pairs of absolute paths (linkMemoryPairs). */
+/**
+ * planMemories for folders given as absolute paths: [{ launch, memory, label? }] (a group's members share the group's
+ * memory, groups.mjs). `fix` is the command that makes the link again.
+ */
 export function planMemoryPairs(pairs, { base = claudeDir(), fix = 'hoprig project link <name>', at = {}, platform = process.platform } = {}) {
   return pairs.map(({ launch: launchAbs, memory: repoMem, label, root }) => {
     const launch = label || launchAbs;
@@ -920,12 +915,18 @@ export async function childCandidates(owner, project, run = capture, { parent = 
   return list.filter((x) => x && typeof x.name === 'string' && NAME_RE.test(x.name) && fits(x.name)).map((x) => ({ name: x.name, url: `https://github.com/${owner}/${x.name}.git` }));
 }
 
+// The account of an address on GitHub itself (https, ssh:// with or without a port, git@github.com:), as a GitHub login
+// is written: never another host whose name ends in github.com or holds it in its path, never a port, never a "-" first.
+const GITHUB_OWNER = /^(?:https:\/\/(?:www\.)?github\.com\/|ssh:\/\/(?:[A-Za-z0-9_.-]+@)?github\.com(?::\d{1,5})?\/|[A-Za-z0-9_.-]+@github\.com:)([A-Za-z0-9][A-Za-z0-9-]{0,38})\//;
+
+/** The GitHub account an address names, or null when it is not an address on github.com. */
+export const githubOwner = (url) => (GITHUB_OWNER.exec(String(url || '')) || [])[1] || null;
+
 /** "name", "owner/name" or a Git address → { url?, owner?, name } (a bare name needs an owner chosen). */
 export function parseProjectSpec(spec) {
   const s = String(spec || '').trim();
   if (NAME_RE.test(s) && !s.includes('/')) return { name: s.replace(/\.git$/, '') };
   const r = parseRepo(s);
   if (!r) return null;
-  const owner = (/github\.com[/:]([A-Za-z0-9-]+)\//.exec(r.url) || [])[1] || null;
-  return { url: r.url, owner, name: r.name.replace(/\.git$/, '') };
+  return { url: r.url, owner: githubOwner(r.url), name: r.name.replace(/\.git$/, '') };
 }

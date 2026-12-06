@@ -67,14 +67,16 @@ export const isAnthropicAccount = (p) => {
   return !base || base === anthropicBase();
 };
 
-// The words of a refusal, for reading only (some providers compress even an error).
-function errorText(raw, headers) {
+// The words of a refusal, for reading only (some providers compress even an error). Unpacked only up to ERROR_BODY_MAX:
+// a body of a few bytes can unpack to gigabytes, and the router serves every chat.
+export function errorText(raw, headers) {
   let buf = raw;
   try {
     const enc = String(headers['content-encoding'] || '').toLowerCase();
-    if (enc === 'gzip') buf = zlib.gunzipSync(raw);
-    else if (enc === 'br') buf = zlib.brotliDecompressSync(raw);
-    else if (enc === 'deflate') buf = zlib.inflateSync(raw);
+    const bound = { maxOutputLength: ERROR_BODY_MAX };
+    if (enc === 'gzip') buf = zlib.gunzipSync(raw, bound);
+    else if (enc === 'br') buf = zlib.brotliDecompressSync(raw, bound);
+    else if (enc === 'deflate') buf = zlib.inflateSync(raw, bound);
   } catch {
     /* read it as it is */
   }
@@ -329,6 +331,13 @@ function send({ url, headers, body }, method, signal) {
     up.on('error', (error) => resolve({ error }));
     up.end(body);
   });
+}
+
+/** An answer whose body was read here (`buf`, cut at what collect keeps) goes on with the length it really has now. */
+function readAnswer(answer, buf) {
+  const headers = { ...answer.headers, 'content-length': String(buf.length) };
+  delete headers['transfer-encoding'];
+  return { ...answer, headers, res: Readable.from([buf]) };
 }
 
 async function collect(res, max) {
@@ -755,7 +764,8 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       // A hub row's own key that ran out (or was dropped by the hub): a new one, and the same request once more.
       if (answer.status === 401 && profile.hub && profile.name !== identity.name && !renewed.has(profile.name)) {
         renewed.add(profile.name);
-        await collect(answer.res, ERROR_BODY_MAX);
+        const refusal = await collect(answer.res, ERROR_BODY_MAX);
+        answer = readAnswer(answer, refusal); // its words, if it is not sent again
         renewRouterKey(profile.name);
         const fresh = listProfiles().find((p) => p.name === profile.name);
         const again = fresh && upstreamRequest(sentAs(fresh), { isIdentity: false, rest, headers: inputs.headers, body: inputs.body, identityHeaders: ownHeaders });
@@ -766,6 +776,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
           if (abort.signal.aborted) return;
           if (answer.error) {
             tried.push(`${profile.name}:${answer.error.code || 'error'}`);
+            held = held || { status: 502, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ type: 'error', error: { type: 'api_error', message: `hoprig router: ${providerName(profile.name, profile.label)} cannot be reached (${answer.error.code || answer.error.message})` } })) };
             continue;
           }
         }
@@ -784,7 +795,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
             continue routing; // the next account of the order, or Anthropic's words for "too long" when none is left
           }
           if (applied.length) mends.forget(profile.name, mkey); // what was kept did not help any more
-          answer = { ...answer, res: Readable.from([raw]) };
+          answer = readAnswer(answer, raw);
           break;
         }
         applied.push(mend.step);

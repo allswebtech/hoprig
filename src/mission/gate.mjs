@@ -179,10 +179,12 @@ export async function gate(o) {
     }
     const st = await gitRead(o.tree, ['status', '--porcelain', '--untracked-files=all'], { run });
     if (!st.ok) no('the worktree could not be read');
-    else if (st.stdout.trim()) no(`files were left uncommitted: ${list(st.stdout.trim().split('\n').map((l) => l.slice(3)))}`);
+    else if (st.stdout.trim()) no(`files were left uncommitted: ${list(st.stdout.trimEnd().split('\n').map((l) => l.slice(3)))}`);
   }
   // quotepath off: a name with a letter outside ASCII is the name itself (git would quote it, and no rule would match).
-  const d = await gitRead(o.top, ['-c', 'core.quotepath=false', 'diff', '--name-only', `${o.base}...refs/heads/${o.branch}`, '--'], { run });
+  // No renames: a file the branch moved is both its names (git would list the new one alone, and the name it left,
+  // changed too, would pass every rule here).
+  const d = await gitRead(o.top, ['-c', 'core.quotepath=false', 'diff', '--no-renames', '--name-only', `${o.base}...refs/heads/${o.branch}`, '--'], { run });
   const changed = d.ok ? d.stdout.split('\n').filter(Boolean) : null;
   if (!changed) no('the branch could not be compared with where it began');
   else if (!changed.length) no('the branch changed nothing');
@@ -259,7 +261,7 @@ export async function gate(o) {
       // none of them tells a coding tool what to do, engine.mjs.)
       const after = await gitRead(o.tree, ['status', '--porcelain', '--untracked-files=all'], { run });
       if (!after.ok) no('the worktree could not be read after the tests ran');
-      else if (after.stdout.trim()) no(`the tests left files in the worktree: ${list(after.stdout.trim().split('\n').map((l) => l.slice(3)))}`);
+      else if (after.stdout.trim()) no(`the tests left files in the worktree: ${list(after.stdout.trimEnd().split('\n').map((l) => l.slice(3)))}`);
       printed = printedTail(r.out, { tree: o.tree, top: o.top });
       if (printed && r.dropped) printed = `(The tests printed more than the box keeps: these are the last lines it kept.)\n${printed}`;
     }

@@ -24,6 +24,12 @@ test('parseRepo refuses options, passwords, local paths and other transports', (
   ]) assert.equal(parseRepo(bad), null, bad);
 });
 
+test('parseRepo refuses an owner/name whose name is empty, "." or ".." once ".git" is taken off', () => {
+  // The name is the folder the clone goes into: "" is the projects folder itself, ".." the folder above it.
+  for (const bad of ['octo/.git', 'octo/..git', 'octo/...git']) assert.equal(parseRepo(bad), null, bad);
+  assert.deepEqual(parseRepo('octo/.dotfiles.git'), { url: 'https://github.com/octo/.dotfiles.git', name: '.dotfiles' });
+});
+
 test('remotes lose any user name or password before they go into a recipe', () => {
   assert.equal(cleanRemote('https://x-access-token:ghs_abc@github.com/o/r.git'), 'https://github.com/o/r.git');
   assert.equal(cleanRemote('git@github.com:o/r.git'), 'git@github.com:o/r.git');
@@ -38,6 +44,29 @@ test('projects folder: "~/x" and absolute only; it becomes the first folder-pick
   assert.deepEqual(saved, { projectsDir: '/home/dev/projects', server: { roots: ['/home/dev/projects', '/home/dev'] } });
   rememberDir('/w', { load: () => ({ server: { roots: ['/a', '/w'] } }), save: (p) => (saved = p) });
   assert.deepEqual(saved.server.roots, ['/w', '/a']);
+});
+
+test('what a project needs reads its version files only as regular files: a folder or a device there is no version', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pcsetup-needread-'));
+  try {
+    // A repository can hold a folder named .nvmrc: it was a read that threw, and the whole projects list failed with it.
+    fs.mkdirSync(path.join(dir, '.nvmrc'));
+    assert.equal(projectNeeds(dir, { has: () => true }).node, null);
+    fs.rmSync(path.join(dir, '.nvmrc'), { recursive: true });
+    // A link to a file of the repository is read as before.
+    fs.mkdirSync(path.join(dir, 'versions'));
+    fs.writeFileSync(path.join(dir, 'versions', 'node.txt'), '22\n');
+    fs.symlinkSync(path.join('versions', 'node.txt'), path.join(dir, '.nvmrc'));
+    assert.equal(projectNeeds(dir, { has: () => true, nodeVersion: '22.3.0' }).node.wants, '22');
+    if (process.platform !== 'win32') {
+      // git keeps a link to /dev/zero through a clone: a read of it never ends, and it held the dashboard's thread.
+      fs.rmSync(path.join(dir, '.nvmrc'));
+      fs.symlinkSync('/dev/zero', path.join(dir, '.nvmrc'));
+      assert.equal(projectNeeds(dir, { has: () => true }).node, null);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('what a project needs: the lockfile decides the install; .nvmrc / engines; .env.example is copied', async () => {

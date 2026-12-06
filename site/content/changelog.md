@@ -7,6 +7,73 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.17 (6 December 2026)
+
+This version sets up the newer gateway, TRouteAI 1.1.8, closes more ways a command could slip past the checks of Hands-off and Tia, keeps the dashboard running in a few rare cases where it stopped, makes moving Hoprig to another user safer, and mends pages that showed an old or wrong answer.
+
+### Safety and checks
+
+- **Hands-off holds more ways of writing a command.** A command hidden in a variable's default (`${X:-$(...)}`), behind `coproc`, in the text a `trap` runs, inside `<(...)` or `>(...)`, or written as a brace list in place of the program is held like the plain command.
+- **Hands-off holds the short words npm reads as publish or unpublish**, such as `npm pub`, as it holds `npm publish`.
+- **In Allow everything, a delete of your whole home, workspace or disk is held also when `rm` is written in quotes or pieces**, or right before a redirection.
+- **Tia never runs, as administrator, a program written on the command line for an interpreter** (`python -c`, `perl -e`, `node -e` and the like), at any level. Scripts and modules run as before.
+- **Tia never runs `tar` as administrator when it is told to run a program.** Making or unpacking an archive works as before.
+- **A command of Tia's in a folder written from the home (`~/…`) is checked like that folder written in full.** A command in the credentials folder is refused, and so is an administrator command that names a protected file by a relative path.
+- **Sending data out with curl's short options written together (`curl -sd`, `-XPOST`, `--json`) is your own step**, as `curl -d` always was.
+- **The hourly limit on Tia's administrator commands at Full keeps counting after the activity log starts a new file.**
+- **A task's check sees a file its branch moved.** Moving a file onto one the brief named, or moving code to a `.md` name in a writing task, fails the check. The check also names a changed file in full; before, it cut its first letter.
+- **`hoprig check` and the Work gate read an added line that begins with `++` as a line of its file**, so a key or a debug line after it is no longer missed. A file with a space or a letter outside ASCII in its name is read by its real name.
+- **Adopt refuses an edited plan that names a repository through a link, or one that is a link.**
+- **A skill link whose branch begins with `-`, or an address such as `-x@host:path`, is refused** with a plain sentence. Before, git read it as one of its own options.
+- **Automation settings refuse a name that every object has**, so a crafted request can no longer change how the dashboard works.
+- **Linking by plain http to a host name that only starts with `127.` (such as `127.example.com`) needs Connect without encryption**, like any other network address, and Add a computer shows that the token travels in the clear.
+- **A linked computer whose link is down shows as offline, and nothing is sent to its port meanwhile**, so another program on this computer never gets its token.
+- **The sessions of every computer show under the name and state this computer gives it**: another computer can no longer present its sessions as this computer's own or as a third one's.
+
+### Gateways, providers and helpers
+
+- **Hoprig now sets up TRouteAI 1.1.8.** It keeps your provider keys, sign-in tokens and passwords out of its answers and error texts, asks for your password before sign-in settings change, and no longer sends a stored key to an address a request names. Round-robin combos and many providers work again where they failed or kept going after you stopped a chat.
+- **A gateway added with its first password's line keeps that line out of its log.** Before, the setting was lost when the gateway was saved. A gateway added earlier keeps it once you add it again or put `firstPassword` in its entry in `config.json`.
+- **Stop on a gateway, or on a second temporary address, that ends only when it is killed says it stopped**, instead of "could not be stopped".
+- **A busy gateway on the main computer is no longer marked at its limit for every linked computer.**
+- **A provider's compressed error that unpacks to a huge size, or an error over 1 MiB, no longer fills the router's memory or leaves Claude Code waiting.** The error still reaches Claude Code.
+- **A provider with a huge model list no longer fills memory** when Codex, OpenCode or a chat's model chip asks for it. A list over 2 MiB is not used.
+- **When the main computer's provider cannot be reached after its key was renewed, the message says so** instead of "no provider in the Auto order can be used", and a provider removed meanwhile passes on its own words.
+- **Installing a gateway from Add provider asks its question inside that sheet** instead of closing it.
+- **The Providers page lists every provider even when one was added under an address the page would not accept**; that provider's check says what is wrong with its address.
+- **When one of Tia's decisions cannot start, it is counted once and left to you.** Before, it was tried again every few seconds and counted against the daily limit each time.
+
+### Chat and dashboard
+
+- **The dashboard keeps running when the browser window is resized just after a terminal's tmux connection closed**, and when a tool of the Android emulator's set-up ends just before Hoprig answers it.
+- **Opening a log with a very long line no longer freezes the dashboard** while secrets in it are masked.
+- **When more than 50 chats are open and Hoprig closes the oldest idle one, the terminals you opened under it close too**, as they do when you archive it. A preview it started keeps running.
+- **The chat search highlights the word you searched for**, also after a capital dotted İ in the message.
+- **A Stop of the app on the Android emulator in its first seconds no longer leaves its terminal tab running.**
+- **A session you ended yourself (/exit) no longer offers Reopen and is not reopened by itself**; one whose coding tool crashed or was killed still is.
+- **A long answer of a Work run has its Show all button again.**
+- **Run the tests here, on a task of another project than its mission, runs that project's own tests** in its own worktree, instead of saying the worktree was gone.
+- **Go live no longer shows the first project's branches under the name of one you picked while it was loading.**
+- **Skills: Find shows a search that finished while you were on another tab**, Learned keeps updating a draft after a short network miss, and Installed keeps showing your skills when one came from a local folder whose address has a broken percent sign.
+- **The Public link page follows Stop, Add or Remove to its end after a short network miss**, and its buttons work again.
+- **Save as recipe says when the recipe could not be made**, and saves no empty file.
+- **Pairing a computer by its address says it was added**, instead of "job is not defined".
+- **Try again on While you are away shows the switches in their place again.**
+- **Cancel in the Upload question of Not in step leaves the Upload button usable.**
+- **Files: putting something from another disk in the Trash no longer loses files** when the computer refuses to remove part of the original; the full copy stays in the Trash. Its messages name the item that went there and count only the files that arrived.
+- **The code editor no longer shows a file that grew past 5 MB as deleted**, and opening its terminal panel again while the shell starts no longer starts a second shell.
+
+### Computers, workspace and work runs
+
+- **Moving Hoprig to another user's home is safer.** The move copies nothing through a link in that home that leads out of it, reads its files only as plain files so a pipe cannot hold it up, runs the install without the keys and tokens of its own environment and without root's Hoprig, Claude Code and XDG folders, and a failed step leaves no folder of root behind.
+- **A fresh set-up as root starts the installer without the keys and tokens it was given.**
+- **A Caddy setting that Caddy refuses is put back as the run found it**, so the next Caddy reload does not fail on it.
+- **`hoprig setup` refuses an option of a main computer without `--hub` before any step runs.**
+- **Install it there for me, with an installer address that has a query, fetches the whole address.**
+- **Set up this computer:** root downloads the Docker install script into its own home, not the shared temporary folder; a Mac without Homebrew gets it first for the Docker kit too; a project's version files (such as `.nvmrc`) are read only as small plain files; a repository given as owner/name is refused when its name is empty or dots; the GitHub account of an address is read only from an address on github.com; a folder is shown with `~` only when it is inside the home folder.
+- **The mend that cleans Hoprig's old files no longer removes the folder of a demo that is still running.**
+- **On Windows, Test on a connector that is a program no longer fails with "EPERM"** on its temporary folder, a program Windows cannot find is said as "the program was not found", and the output of a chat's background command is found again.
+
 ## 0.4.16 (6 December 2026)
 
 This version closes several ways a command could slip past Hoprig's checks, no longer takes a busy gateway for a usage limit, keeps the dashboard running when a connection drops, and reads file names with accented letters correctly.

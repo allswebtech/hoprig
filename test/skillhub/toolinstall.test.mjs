@@ -161,7 +161,7 @@ test('SKILLS-16: a failed download says it in one plain sentence; npm lines show
   const j = await call('GET', '/api/skillhub/tools/job');
   assert.equal(j.error, 'npm could not download rea (the server answered 500). Try again later.');
   assert.ok(!j.lines.join('\n').includes(os.homedir()), 'no full home folder in npm lines');
-  assert.match(j.lines.at(-1), /found in: ~\/\.npm\/_logs\/x-debug-0\.log$/);
+  assert.match(j.lines.at(-1), /found in: ~\/\.npm[\\/]_logs[\\/]x-debug-0\.log$/);
 });
 
 // SKILLS-17: each opening of the Advanced fold waited seconds on "Looking…": the route ran npm view and npm prefix -g

@@ -1214,3 +1214,41 @@ test('two loops never act on one thing: a limit of a mission\'s session, every s
   await mine.ticker.fn();
   assert.deepEqual(mine.calls, [['move', 'alpha', 'plan-b']]);
 });
+
+// ---------- a call that throws ----------
+// claudeTurn makes its empty folder before it starts the model (learnlook.mjs): on a full or unwritable temporary folder
+// that throws. Such a call is a failed call like any other: counted, told once, not asked again on every tick.
+const throwing = () => {
+  const calls = [];
+  return { calls, turn: async (a) => {
+    calls.push(a);
+    throw Object.assign(new Error('ENOSPC: no space left on device, mkdtemp'), { code: 'ENOSPC' });
+  } };
+};
+
+test('a decision call that throws is one failed call: the same item is not asked again on every tick', async () => {
+  const m = throwing();
+  const r = rig({ m, world: { sessions: [limited()] } });
+  await r.ticker.fn();
+  r.clock.t += SETTLE_MS;
+  await r.ticker.fn();
+  assert.equal(m.calls.length, 1, 'one call');
+  for (let i = 0; i < 3; i++) {
+    r.clock.t += 1000;
+    await r.ticker.fn();
+  }
+  assert.equal(m.calls.length, 1, 'no second call while the item stays the same');
+  assert.deepEqual(r.calls, [], 'nothing was done');
+  assert.ok(lines().some((l) => l.by === 'decide' && /could not decide \(the call failed\)/.test(l.result || '')), 'one line says it is his');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(opDir, 'decisions.json'), 'utf8')).calls.length, 1, 'it counts in her record of today');
+});
+
+test('a mission\'s choice whose call throws is his, and the same picture is not asked again', async () => {
+  const m = throwing();
+  const r = rig({ decide: { on: true, missions: true }, m });
+  const d = await r.f.decide.mission(choice());
+  assert.equal(d.ask, true);
+  assert.match(d.why, /could not decide \(the call failed\)/);
+  await r.f.decide.mission(choice());
+  assert.equal(m.calls.length, 1, 'one call for one picture of it');
+});

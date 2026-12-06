@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import zlib from 'node:zlib';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { call, machineEntry, madeUpKey, upstream, until } from './helpers.mjs';
@@ -151,6 +152,19 @@ test('a 429 answer is kept on the hub as the provider\'s limit mark and shows in
   const row = JSON.parse((await call(base, '/hubp/list')).body).providers.find((p) => p.name === 'mylimit');
   assert.ok(row.limited && row.limited.until > Date.now());
   await lim.close();
+});
+
+test('a busy gateway behind the hub: its 429 goes back as it is, and the provider is not marked at its limit', async () => {
+  const words = JSON.stringify({ error: { message: 'The gateway is busy: all 9 slots of combo are in use and 3 requests are waiting; try again in 30 seconds', type: 'rate_limit_error', code: 'gateway_busy' } });
+  for (const [enc, reply] of [['', words], ['gzip', zlib.gzipSync(words)]]) {
+    const busy = await upstream({ status: 429, headers: { 'retry-after': '30', ...(enc ? { 'content-encoding': enc } : {}) }, reply });
+    writeProfile('mybusy', { label: 'Busy', env: { ANTHROPIC_AUTH_TOKEN: madeUpKey('busy'), ANTHROPIC_BASE_URL: `http://127.0.0.1:${busy.port}` } });
+    const r = await post('/hubp/mybusy/v1/messages');
+    assert.equal(r.status, 429, 'the answer goes back as it is');
+    assert.equal(r.headers['retry-after'], '30');
+    assert.equal(limitedProfiles().mybusy, undefined, `${enc || 'plain'}: a busy gateway is not at its limit`);
+    await busy.close();
+  }
 });
 
 test('each computer gets 300 requests a minute, counted per computer', async () => {

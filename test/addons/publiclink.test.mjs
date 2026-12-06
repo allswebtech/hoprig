@@ -214,3 +214,28 @@ test('a temporary address for another local service: asked first when it has no 
   assert.equal(stop.ok, true, stop.error);
   assert.equal((await a.status()).service, null);
 });
+
+// cloudflared lets SIGTERM wait while requests are open (its grace period), so Stop ends it with SIGKILL, and then
+// looked at it in the same moment, before the system had taken the ended process away: Stop said it failed.
+test('a second temporary address whose cloudflared only SIGKILL ends is said stopped', { skip: process.platform === 'win32' && 'a shell stand-in' }, async () => {
+  fs.writeFileSync(path.join(bin, 'cloudflared'), `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "cloudflared version 2026.10.1 (built 2026-10-15-1724 UTC)"; exit 0; fi
+trap '' TERM
+echo $$ >> "${tmp}/deaf-pids.txt"
+echo "2026-11-14T04:52:43Z INF |  https://stem-wonder-lucky-hung.trycloudflare.com                                          |" >&2
+echo "2026-11-14T04:52:45Z INF Registered tunnel connection connIndex=0 connection=0000aaaa event=0 ip=198.51.100.7 location=example01 protocol=quic" >&2
+exec sleep 600
+`, { mode: 0o755 });
+  const a = findAddon('public-link');
+  const login = async () => ({ status: 401, headers: new Headers(), text: async () => '' });
+  try {
+    const r = await a.actions['quick-service-start']({ port: 20027 }, { notify: async () => ({ sent: true }), fetchImpl: login, waitMs: 10_000 });
+    assert.equal(r.ok, true, r.error);
+    const stop = await a.actions['quick-service-stop']();
+    assert.equal(stop.ok, true, JSON.stringify(stop));
+    assert.equal((await a.status()).service, null);
+  } finally {
+    const pids = path.join(tmp, 'deaf-pids.txt');
+    for (const p of (fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8') : '').split('\n').filter(Boolean)) try { process.kill(Number(p), 'SIGKILL'); } catch { /* gone */ }
+  }
+});

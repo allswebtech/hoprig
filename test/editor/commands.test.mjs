@@ -411,3 +411,32 @@ test('the tab menu\'s Reveal in Explorer View names no key: VS Code\'s Ctrl+K R 
   const line = src.split('\n').find((l) => l.includes("label: 'Reveal in Explorer View'"));
   assert.ok(line && !/keys:/.test(line), line);
 });
+
+test('the terminal panel shown again while its shell is still starting waits for that shell: it never starts a second', async () => {
+  const { createTerminal } = await import('../../web/editor/terminal.js');
+  globalThis.innerWidth ??= 1200;
+  globalThis.location ??= { hash: '', pathname: '/', origin: 'http://localhost' };
+  FakeElement.prototype.getBoundingClientRect ??= () => ({ width: 0, height: 0 }); // no size yet: the default size
+  const made = [];
+  let open;
+  const gate = new Promise((r) => (open = r));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    if (o.method !== 'POST' || u !== '/api/shells') return { ok: false, status: 404, json: async () => ({ error: 'not here' }) };
+    made.push(`shell-${made.length + 1}`);
+    const name = made.at(-1);
+    await gate; // the shell takes a moment to start
+    return { ok: true, status: 200, json: async () => ({ name }) };
+  };
+  try {
+    const t = createTerminal({ root: '/home/dev/app', machine: null, onHide() {} });
+    const first = t.show();
+    t.hide(); // Ctrl+` twice while it starts: hidden, then shown again
+    const second = t.show();
+    open();
+    await Promise.all([first, second]);
+    assert.deepEqual(made, ['shell-1'], 'a second shell would keep running, and the bin button ends only the last one');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

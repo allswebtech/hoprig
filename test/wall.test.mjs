@@ -81,6 +81,23 @@ test(`held because it cannot be read with certainty (${UNREADABLE.length})`, () 
   assert.equal(wallKind('grep x <<< "some text"'), null);
 });
 
+test('a substitution inside ${…} runs as any other does, so it is held', () => {
+  for (const c of ['echo ${X:-$(sudo true)}', 'echo "${X:-$(npm publish)}"', 'echo ${X:-`sudo true`}', 'x=${X:=$(sudo true)}', 'echo ${X/$(gh pr create)/y}']) {
+    assert.equal(wallKind(c), 'unreadable', c);
+  }
+  // A variable in braces with no substitution in it reads as before.
+  for (const c of ['echo ${X:-default}', 'cat "${LOG}/out.txt"', 'echo ${#PATH}']) assert.equal(wallKind(c), null, c);
+});
+
+test('coproc runs the command behind it, and trap runs its text: both are read', () => {
+  assert.equal(wallKind('coproc sudo true'), 'admin');
+  assert.equal(wallKind('coproc npm publish'), 'release');
+  assert.equal(wallKind("trap 'sudo true' EXIT"), 'admin');
+  assert.equal(wallKind("trap -- 'npm publish' EXIT; true"), 'release');
+  // A trap that only cleans up, and a coproc of an ordinary command, go through.
+  for (const c of ["trap 'rm -f out.tmp' EXIT", 'trap - EXIT', 'coproc cat', 'trap -l']) assert.equal(wallKind(c), null, c);
+});
+
 test('readCommands: quotes taken off, names joined, substitutions held', () => {
   assert.deepEqual(readCommands('"sudo" true')[0].map((t) => t.word), ['sudo', 'true']);
   assert.deepEqual(readCommands('su""do true')[0].map((t) => t.word), ['sudo', 'true']);
@@ -148,6 +165,57 @@ test('a bare variable that is the program (the head) is held; a variable in an a
   // A redirection to a variable path is ordinary, not a variable head; sudo heading a variable stays administrator.
   assert.equal(wallKind('echo done > $LOG'), null);
   assert.equal(wallKind('sudo $x'), 'admin');
+});
+
+test('a brace inside a word is a letter of it; only a brace standing alone opens or closes a group', async () => {
+  // gh's own placeholders (`{owner}`, `{repo}`) are part of the address, so the rest of the call is read.
+  assert.equal(wallKind('gh api repos/{owner}/{repo}/releases -X POST -f tag_name=v1'), 'api-write');
+  assert.equal(wallKind('gh api repos/{owner}/{repo}/pulls -f title=x -f head=a -f base=main'), 'api-write');
+  assert.equal(wallKind('gh api repos/{owner}/{repo}/pulls'), null);
+  // A refspec with a reflog mark is one word: where it goes is read.
+  const git = (cwd, args) => {
+    const a = args.join(' ');
+    if (/^symbolic-ref --short refs\/remotes\/[^/]+\/HEAD$/.test(a)) return 'origin/main';
+    if (a === 'symbolic-ref --short HEAD') return 'feature';
+    return null;
+  };
+  const push = (c) => { const h = wallHeld({ tool: 'Bash', input: { command: c }, cwd: '/w/shop', git }); return h ? h.why : null; };
+  assert.equal(push('git push origin HEAD@{1}:main'), 'push');
+  assert.equal(push('git push origin HEAD@{1}:feature'), null);
+  // A group and a function body are read as before; a find's `{}` is its word.
+  for (const c of ['{ npm test; }', 'f() { npm test; }; f', 'f(){ npm test;}', 'find . -exec ls {} +', 'mkdir -p src/{a,b}']) assert.equal(wallKind(c), null, c);
+  for (const c of ['{ sudo true; }', '{ sudo true;}', 'f() { npm publish; }; f', 'true && { gh pr create; }']) assert.notEqual(wallKind(c), null, c);
+  // The floor of her own tool keeps its own reading: a brace still parts the words it places, so it refuses these.
+  const { adminRefusal } = await import('../src/assistant/adminrefused.mjs');
+  const ctx = { hoprigDirs: ['/w/.config/hoprig'], home: '/w', cwd: '/w/shop', platform: 'linux' };
+  assert.equal(adminRefusal('sudo tee /etc/sudoers.d/{a,b}', ctx)?.id, 'protected-path');
+  assert.equal(adminRefusal('sudo cp x /w/.config/{hoprig,y}/c', ctx)?.id, 'hoprig-own');
+});
+
+test('a process substitution runs the command inside it: its first word is a program, not a file name', () => {
+  assert.equal(wallKind('cat <(sudo true)'), 'admin');
+  assert.equal(wallKind('echo >(npm publish)'), 'release');
+  assert.equal(wallKind('diff <(ls) <(gh pr create)'), 'pr');
+  // A redirection to a file still reads its target as a file name.
+  for (const c of ['diff <(ls a) <(ls b)', 'cat < sudo', 'echo x > npm', 'npm test > out.txt 2>&1']) assert.equal(wallKind(c), null, c);
+});
+
+test('npm runs a short start of its command name as that command: npm pub publishes, and is held', () => {
+  for (const c of ['npm pub', 'npm pu', 'npm publ', 'npm --tag beta pub', 'npm unp pkg@1', 'npm dep pkg@1 old', 'npm und pkg@1']) {
+    assert.equal(wallKind(c), 'release', c);
+  }
+  // A start that is no command of npm's, or one shared with another command, publishes nothing.
+  for (const c of ['npm p', 'npm pa', 'npm d', 'npm un pkg', 'npm pr', 'npm publishx', 'npm run pub']) assert.equal(wallKind(c), null, c);
+});
+
+test('a brace list where the program stands makes other words of it, so the program cannot be read: held', () => {
+  for (const c of ['{sudo,true}', 's{udo,} true', '{npm,publish}', 'x=1 {sudo,true}', 'env {sudo,true}', 'timeout 5 {npm,publish}', 'true; {gh,pr,create}', '{s,}udo{,} true']) {
+    assert.equal(wallKind(c), 'unreadable', c);
+  }
+  // A brace list in an argument, a quoted or escaped brace, and a brace that opens no list read as before.
+  for (const c of ['mkdir -p src/{a,b}', 'cp file{,.bak}', 'echo {1..3}', "'{sudo,true}' x", '\\{sudo,true}', 'git show stash@{0}', '{ npm test; }']) {
+    assert.equal(wallKind(c), null, c);
+  }
 });
 
 test('asking where a program is is not using it: locators go through; command NAME still runs it', () => {

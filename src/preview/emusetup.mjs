@@ -173,6 +173,7 @@ export function makeEmuSetup(o = {}) {
     };
     c.stdout.on('data', take);
     c.stderr.on('data', take);
+    c.stdin.on('error', () => {}); // a tool that ended before the answer: its end says why, never the dashboard's
     c.on('error', (e) => { out += `\n${e.message}`; });
     c.on('close', (code) => {
       c.ended = true;

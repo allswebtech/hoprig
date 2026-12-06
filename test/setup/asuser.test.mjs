@@ -110,3 +110,18 @@ test("root's nvm marks do not reach the user's command", async () => {
   await A.runAsUser(user, ['id'], { has: () => true, readdir: () => [], run: async (a, o) => (seen.push(o.env), { ok: true }), env: { NVM_DIR: '/root/.nvm', NVM_BIN: '/root/.nvm/b', LANG: 'C', HOME: '/root' } });
   assert.deepEqual(seen[0], { LANG: 'C', HOME: '/root' });
 });
+
+test("root's own Hoprig, Claude Code and XDG folders do not reach the user's command, as in the installer's as_user", async () => {
+  const own = {
+    HOPRIG_CONFIG_DIR: '/root/.config/hoprig', HOPRIG_STATE_DIR: '/root/.local/state/hoprig', HOPRIG_WORKSPACE_DIR: '/root/Workspace',
+    HOPRIG_PROFILES_DIR: '/root/.config/hoprig/profiles', CLAUDE_CONFIG_DIR: '/root/.claude', XDG_CONFIG_HOME: '/root/.config',
+    XDG_STATE_HOME: '/root/.local/state', XDG_DATA_HOME: '/root/.local/share', XDG_CACHE_HOME: '/root/.cache',
+  };
+  const seen = [];
+  await A.runAsUser(user, ['hoprig', 'service', 'install'], { has: () => true, readdir: () => [], run: async (a, o) => (seen.push(o.env), { ok: true }), env: { ...own, LANG: 'C' } });
+  assert.deepEqual(seen[0], { LANG: 'C' });
+  // The same names the installer's as_user leaves out (keep the two alike).
+  const sh = fs.readFileSync(path.join(import.meta.dirname, '../../install.sh'), 'utf8');
+  const unset = sh.match(/^as_user\(\) \{[\s\S]*?\(unset ([A-Z_ ]+)$/m)[1].trim().split(/\s+/);
+  assert.deepEqual(unset.filter((n) => n !== 'NVM_DIR').sort(), Object.keys(own).sort());
+});

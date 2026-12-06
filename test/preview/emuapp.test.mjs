@@ -161,6 +161,31 @@ test('item 3: Stop ends the tab and asks the emulator to end side by side: the s
   assert.deepEqual([v.state, v.emulator.state], ['none', 'stopping']);
 });
 
+test('Stop while the app\'s terminal is being made: no tab is left behind', { skip: SKIP }, async (t) => {
+  // The run is made after a few waits (the Java, a free name, the terminal itself): a Stop in one of them found no tab
+  // to end, and the tab made after it ran flutter run on an emulator asked to end, with no view left to stop it from.
+  for (const at of ['java', 'terminal']) {
+    const f = fakes();
+    let reached = false;
+    let go;
+    const gate = new Promise((r) => { go = r; });
+    const held = async () => { reached = true; await gate; };
+    const create = f.backend.create;
+    if (at === 'terminal') f.backend.create = async (o) => { await held(); return create(o); };
+    const java = at === 'java' ? async () => { await held(); return null; } : async () => null;
+    const a = makeEmuApp({ java, backend: f.backend, emulator: f.emulator, every: 10 });
+    t.after(() => a.close());
+    await a.open(dir);
+    f.em.state = 'ready';
+    assert.ok(await wait(() => reached), at);
+    assert.equal((await a.stop(dir)).state, 'none', at);
+    go();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(f.t.made.filter((m) => !f.t.killed.includes(m.name)).map((m) => m.name), [], `${at}: no tab is left running`);
+    assert.equal(a.view(dir).state, 'none', at);
+  }
+});
+
 test('item 4: Open while the last run still saves answers at once; it starts after; a refused start says its line', { skip: SKIP }, async (t) => {
   const f = fakes();
   let release;

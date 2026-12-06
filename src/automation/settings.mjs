@@ -144,12 +144,14 @@ export function cleanSettingsPatch(patch, current = DEFAULTS) {
       next.paused = bool('"pause all automations"')(value);
       continue;
     }
-    const checks = SECTIONS[section];
+    // Own names only: a name every object has (__proto__, constructor, toString) looked up as a setting reached
+    // Object's own, and the write below changed it for the whole dashboard process.
+    const checks = Object.hasOwn(SECTIONS, section) ? SECTIONS[section] : null;
     if (!checks) throw new Error(`"${section}" is not an automation setting`);
     if (!isObj(value)) throw new Error(`the ${section} settings must be an object`);
     for (const [k, v] of Object.entries(value)) {
       if (section === 'schedules' && k === 'list') throw new Error('schedules are added, changed and deleted one at a time, not here');
-      if (!checks[k]) throw new Error(`"${section}.${k}" is not an automation setting`);
+      if (!Object.hasOwn(checks, k)) throw new Error(`"${section}.${k}" is not an automation setting`);
       next[section][k] = checks[k](v);
     }
   }

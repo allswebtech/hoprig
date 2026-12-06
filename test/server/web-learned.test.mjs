@@ -358,3 +358,39 @@ test('SKILLS-1: nothing is installed is said once, the off line is plain, and a 
   assert.ok(text(box).indexOf('Waiting for you') < text(box).indexOf('Skills from your own work'), 'the waiting draft comes before the panel');
   part.stop();
 });
+
+// A look at the drafts that failed once while a draft's test requests were tried (a network blip, the dashboard
+// restarting for an update): the part said the error and looked no more, so the draft stayed "Trying the test
+// requests…" with Install greyed out until the page was opened again.
+test('a refresh that fails once while a draft is tried looks again, and the draft becomes ready', async () => {
+  const d = draft('g1', { state: 'trying', tests: [{ prompt: 'Fix it', without: null, with: null }] });
+  const trying = { on: true, looking: false, drafts: [d], recent: [] };
+  let answer = trying;
+  answers['/api/skills/learned'] = () => answer;
+  timers.length = 0;
+  const box = new FakeElement('div');
+  const part = L.paintLearned(box, kit);
+  try {
+    await tick();
+    assert.equal(timers.length, 1, 'it looks again while the draft is tried');
+    answer = { __status: 503, error: 'Busy' };
+    timers.shift()();
+    await tick();
+    assert.match(text(box), /Busy/, 'the miss is said');
+    assert.equal(timers.length, 1, 'after a miss it looks again');
+    answer = trying;
+    timers.shift()();
+    await tick();
+    assert.doesNotMatch(text(box), /Busy/, 'the same answer as before the miss is drawn again');
+    assert.equal(timers.length, 1, 'it goes on looking while the draft is tried');
+    answer = { ...trying, drafts: [{ ...d, state: 'ready', tests: [{ prompt: 'Fix it', without: 'a', with: 'b' }] }] };
+    timers.shift()();
+    await tick();
+    const install = button(box, 'Install');
+    assert.ok(install, text(box));
+    assert.equal('disabled' in install.attrs, false, 'Install can be pressed once the draft is ready');
+  } finally {
+    part.stop();
+    timers.length = 0;
+  }
+});

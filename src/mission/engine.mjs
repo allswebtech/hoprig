@@ -1229,9 +1229,16 @@ export function missionEngine(o) {
     if (t0.state !== 'review') throw fail(409, 'the tests can be run here only on a task waiting in your review');
     if (!(t0.gate && t0.gate.testsNotRun)) throw fail(409, 'this task\'s tests are not waiting to be run here');
     const s = settings();
-    const test = (s.projects[m0.project] || {}).test;
+    // A cross-project task works in, and is checked with, its OWN project, as its gate after the session read it.
+    let project = m0.project;
+    try {
+      project = findItem(readDoc(p.file).doc, tid).project || m0.project;
+    } catch {
+      /* gone from the list: the mission's project */
+    }
+    const test = (s.projects[project] || {}).test;
     if (!Array.isArray(test) || !test.length) throw fail(409, 'no test command is set for this project (Work \u2192 Team)');
-    const dir = projectDir(m0.project);
+    const dir = projectDir(project);
     const top = dir ? await repoTop(folderOf(dir, '.'), run) : null;
     const tree = top ? keptTree(top, branchOf(tid)) : null;
     if (!tree) throw fail(409, 'the task\'s worktree is gone (accepted or removed): there is nothing to run the tests in');

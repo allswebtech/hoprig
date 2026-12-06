@@ -80,3 +80,16 @@ test('CHATREST-3: a running shell names its output file in its first result, so 
   const other = parseLines([{ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu2', content: said }] }, tool_use_result: { backgroundTaskId: 'bq2' } }]);
   assert.ok(!other.some((e) => e.kind === 'task' && e.outputFile));
 });
+
+test('CHATREST-3 on Windows: the output file named with a drive and back slashes is taken too', () => {
+  const file = 'C:\\Users\\alex\\AppData\\Local\\Temp\\claude\\tasks\\bq1.output';
+  const said = `Command running in background with ID: bq1. Output is being written to: ${file}. You will be notified when it completes.`;
+  const run = (taskId) => parseLines([
+    { type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'serve', run_in_background: true } }] } },
+    { type: 'system', subtype: 'task_started', task_id: 'bq1', tool_use_id: 'tu1', task_type: 'local_bash', description: 'dev server' },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: said }] }, tool_use_result: { stdout: '', stderr: '', backgroundTaskId: taskId } },
+  ]);
+  assert.equal(run('bq1').find((e) => e.kind === 'task' && e.outputFile)?.outputFile, file);
+  // A file named after another task is not taken, with either slash.
+  assert.ok(!run('bq2').some((e) => e.kind === 'task' && e.outputFile));
+});

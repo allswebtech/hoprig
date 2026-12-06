@@ -1,6 +1,6 @@
 // Dev-only (not in the published package): the layout guard of tools/app-chat-drive.mjs. The page side (COLLECT) writes
 // down where each part of the chat lies; judge() decides, from those boxes alone, what is wrong. judge() is a plain
-// function so that test/tools/app-chat-guard.test.mjs can feed it made-up boxes.
+// function so that test/chat/layout-guard.test.mjs can feed it made-up boxes.
 //
 // A box: { part, x, y, w, h (the rectangle), cx, cw (the same, cut to what clipping containers show; default x, w), up: [indices of the boxes that contain this one in the page],
 //          scroller (it scrolls sideways on purpose: a code block), overlay (a menu, a toast: floats over the page),

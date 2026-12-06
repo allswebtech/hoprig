@@ -948,7 +948,12 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       }
     }
     await signal('SIGKILL');
-    const now = await probe();
+    // A killed process's port closes a moment after it ends (its memory is freed first): looked at for two seconds.
+    let now = await probe();
+    for (let i = 0; i < 10 && now === 'open'; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      now = await probe();
+    }
     if (now === 'closed') {
       fs.rmSync(pidFile(), { force: true });
       return { ok: true };

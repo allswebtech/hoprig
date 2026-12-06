@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 globalThis.location ||= { hash: '', search: '', pathname: '/', origin: 'http://localhost:7433', href: 'http://localhost:7433/' };
 let answer = { status: 400, body: {} };
@@ -61,7 +62,7 @@ const NAMES = new Set(['approx', 'cloudflared', 'cpu', 'do', 'git', 'github', 'h
 test('COMPUTERS-23: every plain word the server starts an error with still gets its capital', async () => {
   const files = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.mjs')) files.push(p); } };
-  walk(new URL('../../src', import.meta.url).pathname);
+  walk(fileURLToPath(new URL('../../src', import.meta.url)));
   // Also a fallback (e.message || 'server error') and an error made with its sentence first (new Error('…')).
   const lead = /(?:error: |Error\(\s*(?:\d+|'[a-z-]+'),\s*|\bbad\(|\bfail\(\d+,\s*|new [A-Za-z]*Error\(\s*|(?:message|error) \|\| )['`]([a-z]+)[ ,:'`]/g;
   const words = new Set(files.flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(lead)].map((m) => m[1])));

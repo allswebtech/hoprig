@@ -74,14 +74,14 @@ test('sameUserListener on macOS reads lsof, and silence while something answers 
 });
 
 test('GWFIT-5: a "~" at the start of DATA_DIR is the home folder, as the gateway reads it', () => {
-  const home = tmp();
+  const home = process.platform === 'win32' ? '/home/alex' : tmp(); // the Linux rule, with a home in Linux form
   assert.equal(dataFolder({ DATA_DIR: '~' }, home, 'linux'), home);
   assert.equal(dataFolder({ DATA_DIR: '~/gw data' }, home, 'linux'), path.posix.join(home, 'gw data'));
   assert.equal(dataFolder({ DATA_DIR: ' ~/gwx ' }, home, 'linux'), path.posix.join(home, 'gwx'));
   assert.equal(dataFolder({ DATA_DIR: '~\\gwx' }, 'C:\\Users\\a', 'win32'), 'C:\\Users\\a\\gwx');
   // Only a "~" that stands alone or before a separator: another user's "~name" is not read as this home.
   assert.equal(dataFolder({ DATA_DIR: '/srv/~gw' }, home, 'linux'), '/srv/~gw');
-  assert.equal(dataFolder({ XDG_CONFIG_HOME: '~/cfg' }, home, 'linux'), path.posix.join(path.resolve('~/cfg'), 'trouteai'), 'the gateway expands DATA_DIR only');
+  assert.equal(dataFolder({ XDG_CONFIG_HOME: '~/cfg' }, home, 'linux'), path.posix.join(path.posix.resolve('~/cfg'), 'trouteai'), 'the gateway expands DATA_DIR only');
 });
 
 // The installed gateway's own rule, where a copy is named (HOPRIG_TEST_GATEWAY_COPY: its package folder). Its `key create`

@@ -201,8 +201,29 @@ export function ownTemp({ state, tmp = os.tmpdir(), now = Date.now(), prefixes =
   try {
     list = fs.readdirSync(tmp);
   } catch { /* no temporary folder to read */ }
-  for (const n of list) if (prefixes.some((p) => n.startsWith(p))) add(path.join(tmp, n), TEMP_KEEP_MS);
+  for (const n of list) if (prefixes.some((p) => n.startsWith(p)) && !demoRuns(path.join(tmp, n))) add(path.join(tmp, n), TEMP_KEEP_MS);
   return out;
+}
+
+/**
+ * A demo's folder whose demo still runs (its demo.pid names a live process, as demo/index.mjs sweepStale reads it): a
+ * demo writes nothing more at its top after its start, so the folder's time says nothing of whether it still runs.
+ */
+function demoRuns(dir) {
+  if (!path.basename(dir).startsWith('hoprig-demo-')) return false;
+  let pid;
+  try {
+    pid = Number(fs.readFileSync(path.join(dir, 'demo.pid'), 'utf8'));
+  } catch {
+    return false;
+  }
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
 }
 
 /** The bytes `ownTemp` would free. */

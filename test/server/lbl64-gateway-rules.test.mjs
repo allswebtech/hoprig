@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import '../chat/fakedom.mjs';
 import { sandbox } from './helpers.mjs';
 
@@ -23,7 +24,7 @@ test('LBL-64: the form and the server take the rules from one module, and keep n
     assert.doesNotMatch(src, /'up to 40 letters|'lower-case letters, digits and -, starting/, `${f} keeps no words of its own`);
   }
   const { resolveStatic } = await import('../../src/server/static.mjs');
-  assert.equal(resolveStatic('/src/addons/gatewayrules.mjs'), new URL('../../src/addons/gatewayrules.mjs', import.meta.url).pathname, 'the page can load it');
+  assert.equal(resolveStatic('/src/addons/gatewayrules.mjs'), fileURLToPath(new URL('../../src/addons/gatewayrules.mjs', import.meta.url)), 'the page can load it');
   assert.equal(resolveStatic('/src/addons/gateways.mjs'), null, 'and nothing else of the folder');
   assert.ok(R.ID_RE && R.TITLE_RE && R.ID_HINT && R.TITLE_HINT);
 });

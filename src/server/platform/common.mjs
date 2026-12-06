@@ -96,10 +96,15 @@ export function runSync(cmd, args, { timeout = 5000 } = {}) {
 //   passwords given as options       mysql -pSECRET, curl -u user:SECRET, sshpass -p SECRET
 const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{1,20}:\/\/[^\s:@/'"]*:)[^\s@/'"]+@/gi;
 const SHAPES = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})|\bsk-[A-Za-z0-9_-]{8,}|\bhbt_[A-Za-z0-9_-]{20,}/g;
-const SECRET_RE = /(\b[\w-]*(?:token|api[-_]?key|secret|passw(?:or)?d)[\w-]*(?:=|:\s*|\s+)|\bBearer\s+)\S+|\b(Basic\s+)[A-Za-z0-9+/]{8,}={0,2}/gi;
+// A name starts only where a run of letters, digits, _ and - starts (or at a dash right after a Basic value, where
+// the old \b form started too): tried at every \b inside "token-token-…", the run was split every way and one log
+// line of a few thousand characters held the dashboard for seconds. The masked text is the same as before.
+const SECRET_RE = /((?:(?<![\w-])|(?=-)(?<=\bBasic\s+[A-Za-z0-9+/]{8,}(?:_\w*)?))(?=[\w-]*?(?:token|api[-_]?key|secret|passw(?:or)?d))[\w-]+(?:=|:\s*|\s+)|\bBearer\s+)\S+|\b(Basic\s+)[A-Za-z0-9+/]{8,}={0,2}/gi;
 const OPTION_PASSWORDS = [
-  // mysql, mariadb and their tools take the password glued to -p
-  [/(\b(?:mysql\w*|mariadb\w*)\b.*?\s-p)(?!\s)\S+/gi, '$1***'],
+  // mysql, mariadb and their tools take the password glued to -p. A mysql word with no such -p after it on its line
+  // takes the rest of the line unchanged (second branch): else each later "mysql" of a long line scanned to the end
+  // again and failed again (256 KB took about ten seconds). The masked text is the same as before.
+  [/(\b(?:mysql\w*|mariadb\w*)\b.*?\s-p)(?!\s)\S+|\b(?:mysql\w*|mariadb\w*)\b.*/gi, (m, keep) => (keep ? `${keep}***` : m)],
   // curl and others: -u / --user name:password
   [/(\s(?:-u|--user)(?:\s+|=)[^\s:]+:)\S+/g, '$1***'],
   // sshpass -p password
