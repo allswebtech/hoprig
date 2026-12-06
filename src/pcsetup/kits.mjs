@@ -547,7 +547,8 @@ function dockerSteps(sys) {
   if (!['apt', 'dnf', 'yum'].includes(sys.pm)) return null; // distro packages
   // Root downloads the script it runs, into its own home: a fixed name in the shared temporary folder could be made
   // first by another account, kept writable for itself, and changed after the download, before sudo runs it.
-  const file = '/root/get-docker.sh';
+  // Root's home is read from the system (detect.mjs sysFacts), /root when it could not be.
+  const file = `${(sys.rootHome || '/root').replace(/\/+$/, '') || '/root'}/get-docker.sh`;
   const out = [
     { argv: su(sys, ['curl', '-fsSL', 'https://get.docker.com', '-o', file]), admin: !sys.root, why: 'Docker\'s own install script' },
     { argv: su(sys, ['sh', file]), admin: !sys.root },

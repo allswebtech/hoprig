@@ -5,7 +5,7 @@
 // view stays at the bottom unless the owner scrolled up. A screen reader hears only what is new and whole (a reply,
 // a card), never the list as it streams.
 import { icon } from '../icons.js';
-import { add, ago, api, copyText, dayWords, fill, fullTime, h, link, timeTip, tipWords, toast } from '../lib.js';
+import { add, ago, api, copyText, dayWords, fill, fullTime, h, link, timeTip, tipWords, toast, wayLink } from '../lib.js';
 import { mdView } from '../mdtext.js';
 import { messageFiles } from './attach.js';
 import { OUTCOME, askCard } from './asks.js';
@@ -526,6 +526,8 @@ export function createTimeline(o) {
             again: lastSaid !== null ? () => api(`${o.A}/send`, { text: 'Try again.' }) : null,
           });
           waysBox = box.querySelector('.chat-banner-actions');
+          const way = ev.code ? wayLink({ code: ev.code }) : null; // a start that names a place (no-folder: Workspace)
+          if (way) add(box, way);
           add(g, box);
         }
         errNote = null;

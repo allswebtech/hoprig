@@ -210,6 +210,7 @@ function turnEnd(chat, ev) {
   chat.stopping = false;
   chat.lastError = ev.ok || stopped || limited ? null : ev.error;
   chat.lastEnd = ev.ok ? 'ok' : stopped ? 'stopped' : limited ? 'limit' : 'error';
+  chat.lastStop = chat.lastEnd === 'error' && ev.error ? { error: String(ev.error).slice(0, 2000), ...(typeof ev.code === 'string' ? { code: ev.code } : {}) } : null; // kept in the record (chat.mjs)
   chat.limit = limited ? { at: Date.now(), error: signin ? 'auth' : 'rate_limit', text: ev.error.slice(0, 300) } : ev.ok ? null : chat.limit;
   cancelAsks(chat, { turnEnd: true });
   chat.live.turnEnded();

@@ -6,6 +6,7 @@
 // basePath } (basePath: '' or a reverse proxy's prefix).
 import http from 'node:http';
 import https from 'node:https';
+import { movedTo } from './store.mjs';
 
 // Request headers the API reads. Everything else (Cookie, Origin, Authorization, X-Forwarded-*, ...) is dropped.
 // If-None-Match: a page's "has it changed?" (web/lib.js askChanged) reaches the other computer, whose 304 and ETag
@@ -42,10 +43,22 @@ export class RelayError extends Error {
   }
 }
 
+/**
+ * After Hoprig moved to another computer this one is no longer the hub: it sends a linked computer NOTHING with its bearer
+ * token but the follow notice (follow.mjs). A call with no token (this computer joining the new hub, leaving it) is not a
+ * command and passes. Throws the RelayError that every relay call below answers with.
+ */
+export function movedGuard(path, token) {
+  const m = token ? movedTo() : null;
+  // The notice, and the two calls of the move itself (A asks N what it waits for and says it handed over): A is moved by then.
+  // The move back (A asks the new hub and pulls, its back right), and the withdrawal of a move A took back.
+  if (m && !/^\/api\/(follow\/notice|move\/(peer|handedover|withdraw|back\/(ask|state|part|step)))$/.test(String(path).split('?')[0])) throw new RelayError('moved', `Hoprig moved to ${m.label}. This computer is no longer your main computer.`, 409);
+}
+
 /** The codes of "no longer lets this dashboard in": the old build's and this one's. */
 export const NOT_ALLOWED = new Set(['computer-not-allowed', 'not-authorised']);
 
-const STATUS = { offline: 502, timeout: 504, 'computer-not-allowed': 403, 'too-old': 502, 'bad-answer': 502, hostkey: 502 };
+const STATUS = { offline: 502, timeout: 504, 'computer-not-allowed': 403, 'too-old': 502, 'bad-answer': 502, hostkey: 502, moved: 409 };
 
 /** The error a page gets: never 401 (that would mean "your login on the hub expired"). */
 export function errorBody(machine, e) {
@@ -93,6 +106,11 @@ export function classifyRefusal(machine, status, json) {
 // `tls`: extra TLS options for an https endpoint (a pinned hub's authority and check: hubcert.mjs trustOptions).
 export function callJson(ep, { machine, method = 'GET', path, body, token, headers: extra = {}, timeoutMs = 5000, raw = false, tls: tlsOpts = {} }) {
   return new Promise((resolve, reject) => {
+    try {
+      movedGuard(path, token);
+    } catch (e) {
+      return reject(e);
+    }
     const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
     const headers = { Accept: 'application/json', ...extra };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -139,6 +157,15 @@ export function callJson(ep, { machine, method = 'GET', path, body, token, heade
 export function relayHttp(req, res, ep, { machine, path, token, idleMs = 30_000, headers: extra = {} }) {
   return new Promise((resolve) => {
     let finished = false;
+    try {
+      movedGuard(path, token);
+    } catch (e) {
+      const { status, body } = errorBody(machine, e);
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(body));
+      req.resume();
+      return resolve();
+    }
     const fail = (e) => {
       if (finished) return;
       finished = true;
@@ -209,6 +236,13 @@ export function rejectUpgrade(socket, status, text, body = '') {
  */
 export function relayUpgrade(req, socket, head, ep, { machine, path, token, timeoutMs = 15_000 }) {
   return new Promise((resolve) => {
+    try {
+      movedGuard(path, token);
+    } catch (e) {
+      const { status, body } = errorBody(machine, e);
+      rejectUpgrade(socket, status, 'Conflict', JSON.stringify(body));
+      return resolve(false);
+    }
     const headers = pick(req.headers, PASS_WS_REQ);
     // Only the hub's own signed-in page opens a terminal here (index.mjs checks its login and Origin first), so the
     // relayed upgrade carries the page's mark: a session that holds a line for the owner takes keys only with it.

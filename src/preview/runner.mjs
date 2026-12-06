@@ -77,6 +77,9 @@ done
 c=$?
 echo "[preview ended: exit $c]"
 `;
+// npm's update check and its funding line off for a preview's program: an `npm run dev` makes no registry call of its
+// own on every start (one GET to the registry per start was seen).
+const NPM_QUIET = Object.freeze({ npm_config_update_notifier: 'false', npm_config_fund: 'false' });
 const SETUP_DONE = /\[preview set-up done\]/;
 const SETUP_FAILED = /\[preview set-up failed: exit (\d+)\]/;
 export const SETUP_SECONDS = 900;
@@ -285,6 +288,7 @@ const withPort = (run, port) => run.map((w) => w.split(PORT_WORD).join(String(po
  */
 export function makeRunner({ backend, madeShell = () => {}, reserved = () => [], dashboardPort = () => null, env = () => process.env, every = 1000, readySeconds = READY_SECONDS, restartWaitMs = RESTART_WAIT_MS, pendingMs = PENDING_MS, platform = process.platform, find = detect, probe = answers, built = flutterBuilt, owner = ownerOfPort, taken = listening, free = freePort, project = readPreview, ports = () => null, listen = listeners, facts = processFacts, ident = identity } = {}) {
   const live = new Map(); // id → record (the one the views are made from)
+  const picking = new Set(); // ports picked by a start not yet in `live`
   const timers = new Map(); // id → timer
   const ends = new Set();
 
@@ -397,7 +401,7 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
     const e = env();
     const extra = r.launch.extra || {};
     const steps = r.launch.setup || [];
-    const { mark, line: plainLine, group } = launchLine(r.id, r.launch.argv, { ...r.launch.env, HOPRIG_PREVIEW: r.id, ...ownTemp(r.id) }, e, { group: true });
+    const { mark, line: plainLine, group } = launchLine(r.id, r.launch.argv, { ...r.launch.env, ...NPM_QUIET, HOPRIG_PREVIEW: r.id, ...ownTemp(r.id) }, e, { group: true });
     // The values of its own settings never stand on the line: a file the wrapper reads and removes. The set-up steps run
     // before the line's `env -u`, so the file also takes the dashboard's secrets out for them.
     const files = [];
@@ -679,23 +683,31 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
       wanted = Number(port);
       if (!Number.isInteger(wanted)) throw fail(400, 'The port is a number from 1 to 65535.');
     }
-    const pick = wanted ?? (await free([...reserved(), ...(dashboardPort() ? [dashboardPort()] : [])], ports()));
-    const pl = plan(dir, pick, wanted !== null);
-    if (pl.ask) return { ask: pl.ask };
-    if (wanted !== null || pl.number !== null) await refuse(pl.port);
-    const p = pl.port;
-    const head = gitHead(dir);
-    const r = { id, dir, port: p, kind: pl.kind, text: pl.text, source: pl.source, state: 'starting', why: null, chat, tail: [], readPort: pl.readPort, timed: true, branch: head.branch, commit: head.commit, envKeys: Object.keys(extra), launch: { argv: pl.argv, env: { ...pl.env, PORT: String(p) }, extra, setup } }; // timed: started here, not taken up after a restart
+    // A port picked for a preview that is still starting is not listened on yet: never handed out again (the range
+    // gives the first port nothing listens on, so two starts got one port and the second ended on EADDRINUSE).
+    const inUse = [...[...live.values()].filter((x) => x.state === 'starting' || x.state === 'running').map((x) => x.port), ...picking];
+    const pick = wanted ?? (await free([...reserved(), ...(dashboardPort() ? [dashboardPort()] : []), ...inUse], ports()));
+    if (wanted === null) picking.add(pick);
     try {
-      await launch(r);
-    } catch (e) {
-      throw fail(500, `The terminal could not be made: ${String(e.message).slice(0, 200)}`);
+      const pl = plan(dir, pick, wanted !== null);
+      if (pl.ask) return { ask: pl.ask };
+      if (wanted !== null || pl.number !== null) await refuse(pl.port);
+      const p = pl.port;
+      const head = gitHead(dir);
+      const r = { id, dir, port: p, kind: pl.kind, text: pl.text, source: pl.source, state: 'starting', why: null, chat, tail: [], readPort: pl.readPort, timed: true, branch: head.branch, commit: head.commit, envKeys: Object.keys(extra), launch: { argv: pl.argv, env: { ...pl.env, PORT: String(p) }, extra, setup } }; // timed: started here, not taken up after a restart
+      try {
+        await launch(r);
+      } catch (e) {
+        throw fail(500, `The terminal could not be made: ${String(e.message).slice(0, 200)}`);
+      }
+      r.startedAt = Date.now();
+      live.set(id, r);
+      save(r);
+      watch(r);
+      return view(r);
+    } finally {
+      picking.delete(pick);
     }
-    r.startedAt = Date.now();
-    live.set(id, r);
-    save(r);
-    watch(r);
-    return view(r);
   }
 
   async function stop(id) {

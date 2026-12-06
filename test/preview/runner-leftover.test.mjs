@@ -15,6 +15,7 @@ import { allow } from '../../src/ship/allow.mjs';
 import { cleanPreview } from '../../src/preview/manifest.mjs';
 import { makeRunner, idOf } from '../../src/preview/runner.mjs';
 import { store } from '../../src/preview/store.mjs';
+import { ownPorts } from './ownports.mjs';
 
 const skip = (!tmuxUsable() || process.platform !== 'linux') && 'needs tmux 3.2 or newer and Linux';
 const box = sandbox('preview-leftover');
@@ -46,7 +47,7 @@ function site(files = {}) {
   fs.writeFileSync(path.join(real, 'project.json'), JSON.stringify({ preview: { run: [NODE, 'server.js', '{port}'] } }));
   return real;
 }
-const runner = () => makeRunner({ backend, every: 150, readySeconds: 60 });
+const runner = () => makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
 const until = async (fn, ms = 30000) => {
   for (const end = Date.now() + ms; ;) {
     const v = await fn();

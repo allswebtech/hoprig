@@ -146,6 +146,13 @@ export class Chat extends Timeline {
     this.lastText = '';
     this.lastError = null;
     this.lastEnd = null; // how the last turn ended: ok | stopped | limit | error
+    // The words and code of the last turn that ended in an error, kept in the record: the transcript read after a restart
+    // does not hold them, so the same card is drawn again (reading.mjs). It goes when the next turn begins.
+    this.lastStop = o.lastStop && typeof o.lastStop.error === 'string' ? { error: o.lastStop.error.slice(0, 2000), ...(typeof o.lastStop.code === 'string' ? { code: o.lastStop.code } : {}) } : null;
+    if (this.lastStop) {
+      this.lastError = this.lastStop.error;
+      this.lastEnd = 'error';
+    }
     this.limit = null;
     this.restart = false; // a setting the process cannot change live changed: start again once it is idle
     this.knownSize = -1;
@@ -289,7 +296,11 @@ export class Chat extends Timeline {
     try {
       if (!(await start(this))) return { id: msg.id, queued: false }; // stopped (or closed) while it got ready
     } catch (e) {
-      this.push({ kind: 'turn-end', ok: false, subtype: 'start', error: `${this.engine.label} could not start: ${e.message}` });
+      // A missing project folder says its own words, with the way to Workspace (its code); anything else could not start.
+      const end = e.code === 'no-folder' ? { kind: 'turn-end', ok: false, subtype: 'start', error: e.message, code: 'no-folder' } : { kind: 'turn-end', ok: false, subtype: 'start', error: `${this.engine.label} could not start: ${e.message}` };
+      this.push(end);
+      this.lastStop = { error: end.error, ...(end.code ? { code: end.code } : {}) };
+      this.emit('record');
       this.lastError = e.message;
       this.lastEnd = 'error';
       this.endMessages(null);
@@ -307,6 +318,7 @@ export class Chat extends Timeline {
 
   #begin(msg) {
     this.turn = { messageId: msg.id, auto: false, at: Date.now() };
+    this.lastStop = null; // a new turn: the stop before it is not the last any more
     this.shown.add(msg.id);
     this.push({ kind: 'user', text: msg.text, attachments: msg.attachments, messageId: msg.id, ...(msg.clientId ? { clientId: msg.clientId } : {}), ...(msg.by ? { by: msg.by } : {}) });
     this.changed();
@@ -656,7 +668,7 @@ export class Chat extends Timeline {
       title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...(this.titledFor ? { titledFor: this.titledFor } : {}), ...(this.notes.length ? { notes: [...this.notes] } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
       ...(this.cut ? { cut: cutWithText(this) } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.signinOwed ? { signinOwed: this.signinOwed } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),
       ...(this.hers ? { hers: true } : {}), ...(this.paidBudget ? { paidBudget: true } : {}), ...(this.handsOff ? { handsOff: this.handsOff } : {}), ...(this.handsOffStop ? { handsOffStop: this.handsOffStop } : {}),
-      ...(this.handsOffRow ? { handsOffRow: this.handsOffRow } : {}), ...(this.handsOffTimes.length ? { handsOffTimes: this.handsOffTimes } : {}),
+      ...(this.handsOffRow ? { handsOffRow: this.handsOffRow } : {}), ...(this.lastStop ? { lastStop: this.lastStop } : {}), ...(this.handsOffTimes.length ? { handsOffTimes: this.handsOffTimes } : {}),
     };
   }
 }

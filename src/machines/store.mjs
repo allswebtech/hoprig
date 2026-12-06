@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { configDir } from '../paths.mjs';
+import { loadConfig } from '../config.mjs';
 import { dashboardUrl, label as cleanLabel, machineName, sshTarget } from './names.mjs';
 import { replaceFile } from '../replacefile.mjs';
 
@@ -111,3 +112,17 @@ export const publicMachine = (m) => ({
   own: m.own !== false, // false: the owner said this computer is not his own (setOwn)
   key: m.key === true, // added with a key file this dashboard keeps (keys.mjs); never the key itself
 });
+
+/**
+ * Where this computer's hub went, when it moved: { label, id, at, epoch } from config.json (`movedTo`, written by the move
+ * of Hoprig to another computer), or null. While it is set this computer is no longer the hub: relay.mjs sends nothing to
+ * a linked computer but the notice that tells it to follow the new hub (follow.mjs).
+ */
+export function movedTo() {
+  try {
+    const m = loadConfig().movedTo;
+    return m && typeof m === 'object' && typeof m.label === 'string' && Number.isFinite(m.epoch) ? { label: m.label, id: String(m.id || ''), at: m.at || null, epoch: m.epoch } : null;
+  } catch {
+    return null;
+  }
+}

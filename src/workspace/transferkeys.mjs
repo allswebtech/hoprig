@@ -22,8 +22,11 @@ import { computersHere } from './computer.mjs';
 // `details`: what the server puts in its answer besides the message, so a page can tell a changed key from a stale list.
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { code, details: { code } } : {}) });
 const b64 = (b) => Buffer.from(b).toString('base64');
-const DOMAIN = Buffer.from('hoprig credmove v1 signature\0');
+// The purpose names what a sealed message is for; it is in the key's context, in the signature and in the header, so a
+// message made for one purpose never opens as another. Credentials: PURPOSE; the move of Hoprig: MOVE_PURPOSE.
+const domain = (purpose) => Buffer.from(`${purpose} signature\0`);
 export const PURPOSE = 'hoprig credmove v1';
+export const MOVE_PURPOSE = 'hoprig move v1';
 /** How old a sealed message may be when it is opened. */
 export const MAX_AGE_MS = 15 * 60 * 1000;
 
@@ -153,31 +156,31 @@ export function trustPeer({ label, dir }) {
 
 // ---- the sealed message ----
 
-const info = (h) => Buffer.from(`${PURPOSE}|from ${h.from} ${h.fromId}|to ${h.to} ${h.toId}`);
+const info = (h) => Buffer.from(`${h.purpose}|from ${h.from} ${h.fromId}|to ${h.to} ${h.toId}`);
 const sealKey = (shared, salt, h) => Buffer.from(crypto.hkdfSync('sha256', shared, salt, info(h), 32));
-const signed = (hb, c, t) => Buffer.concat([DOMAIN, ...[hb, c, t].map((x) => Buffer.concat([Buffer.from(String(x.length).padStart(10, '0')), x]))]);
+const signed = (purpose, hb, c, t) => Buffer.concat([domain(purpose), ...[hb, c, t].map((x) => Buffer.concat([Buffer.from(String(x.length).padStart(10, '0')), x]))]);
 
 /**
  * Seal `plain` for the computer `to` ({ label, id, x25519 key object }) from this computer `me` ({ label, id }). `nonce`:
  * the receiver's one-time nonce, `scope`: what it holds (a small plain object, in the header). → the sealed bytes.
  */
-export function seal({ me, to, nonce, scope, plain, now = Date.now() }) {
+export function seal({ me, to, nonce, scope, plain, now = Date.now(), purpose = PURPOSE }) {
   const eph = crypto.generateKeyPairSync('x25519');
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
-  const header = { v: 1, purpose: PURPOSE, from: me.label, fromId: me.id, to: to.label, toId: to.id, nonce, scope, at: now, eph: b64(eph.publicKey.export({ format: 'der', type: 'spki' })), salt: b64(salt), iv: b64(iv) };
+  const header = { v: 1, purpose, from: me.label, fromId: me.id, to: to.label, toId: to.id, nonce, scope, at: now, eph: b64(eph.publicKey.export({ format: 'der', type: 'spki' })), salt: b64(salt), iv: b64(iv) };
   const hb = Buffer.from(JSON.stringify(header));
   const key = sealKey(crypto.diffieHellman({ privateKey: eph.privateKey, publicKey: to.x25519 }), salt, header);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(hb);
   const c = Buffer.concat([cipher.update(plain), cipher.final()]);
   const t = cipher.getAuthTag();
-  const s = crypto.sign(null, signed(hb, c, t), privateKey('ed25519'));
+  const s = crypto.sign(null, signed(purpose, hb, c, t), privateKey('ed25519'));
   return Buffer.from(JSON.stringify({ v: 1, h: b64(hb), c: b64(c), t: b64(t), s: b64(s) }));
 }
 
 /** The header of a sealed message, read and shape-checked, NOT yet trusted. → { header, parts } */
-function parts(sealed) {
+function parts(sealed, purpose = PURPOSE) {
   let m;
   try {
     m = JSON.parse(Buffer.from(sealed).toString('utf8'));
@@ -192,7 +195,7 @@ function parts(sealed) {
   } catch {
     throw fail(400, 'the header of the sealed message cannot be read');
   }
-  const ok = h && typeof h === 'object' && h.v === 1 && h.purpose === PURPOSE && ['from', 'fromId', 'to', 'toId', 'nonce', 'eph', 'salt', 'iv'].every((k) => typeof h[k] === 'string') && Number.isFinite(h.at) && t.length === 16 && s.length === 64;
+  const ok = h && typeof h === 'object' && h.v === 1 && h.purpose === purpose && ['from', 'fromId', 'to', 'toId', 'nonce', 'eph', 'salt', 'iv'].every((k) => typeof h[k] === 'string') && Number.isFinite(h.at) && t.length === 16 && s.length === 64;
   if (!ok) throw fail(400, 'the header of the sealed message is not right');
   return { header: h, hb, c, t, s };
 }
@@ -202,12 +205,12 @@ function parts(sealed) {
  * peerKeys: a changed key throws there). Checks, in this order: the receiver, the sender's signature over the whole
  * message, the age; then decrypts. → { header, plain }. Nothing is trusted before the signature is checked.
  */
-export function open(sealed, { me, peerOf, now = Date.now() }) {
-  const { header: h, hb, c, t, s } = parts(sealed);
+export function open(sealed, { me, peerOf, now = Date.now(), purpose = PURPOSE, maxAge = MAX_AGE_MS }) {
+  const { header: h, hb, c, t, s } = parts(sealed, purpose);
   if (h.to !== me.label || h.toId !== me.id) throw fail(403, 'this message is not for this computer');
   const senderKey = peerOf(h.from, h.fromId);
-  if (!crypto.verify(null, signed(hb, c, t), senderKey, s)) throw fail(403, 'the signature is not the sender\'s: the message was changed or is not from that computer');
-  if (now - h.at > MAX_AGE_MS || h.at - now > MAX_AGE_MS) throw fail(403, 'this message is too old or from another time: make it again');
+  if (!crypto.verify(null, signed(purpose, hb, c, t), senderKey, s)) throw fail(403, 'the signature is not the sender\'s: the message was changed or is not from that computer');
+  if (now - h.at > maxAge || h.at - now > MAX_AGE_MS) throw fail(403, 'this message is too old or from another time: make it again');
   const ephKey = parsePublic('x25519', h.eph);
   if (!ephKey) throw fail(400, 'the header of the sealed message is not right');
   try {
@@ -223,4 +226,23 @@ export function open(sealed, { me, peerOf, now = Date.now() }) {
 }
 
 /** The header of a sealed message, only to read who it is from (before it is opened); never trusted by itself. */
-export const headerOf = (sealed) => parts(sealed).header;
+export const headerOf = (sealed, purpose = PURPOSE) => parts(sealed, purpose).header;
+
+// ---- a plain signature (the follow notice and its grant, src/machines/follow.mjs) ----
+
+const signDomain = (domain) => Buffer.from(`hoprig ${domain} signature\0`);
+
+/** This computer's Ed25519 signature (base64) over `text`, under a domain of its own (so one signed text is never read as another). */
+export function signText(domain, text) {
+  return b64(crypto.sign(null, Buffer.concat([signDomain(domain), Buffer.from(String(text))]), privateKey('ed25519')));
+}
+
+/** Is `sig` the signature of the computer that owns `key` (an Ed25519 key object from peerKeys / parsePublic) over `text`? */
+export function verifyText(domain, text, sig, key) {
+  try {
+    const s = Buffer.from(String(sig), 'base64');
+    return s.length === 64 && crypto.verify(null, Buffer.concat([signDomain(domain), Buffer.from(String(text))]), key, s);
+  } catch {
+    return false;
+  }
+}

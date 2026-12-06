@@ -5,7 +5,7 @@
 // Addresses from before the pages were split keep working: ALIASES sends them to where the thing lives now.
 import { applyPageTheme, decodePart, h, link, machine } from './lib.js';
 import { allPages, morePages } from './registry.js';
-import { connectionBanner, endFrame, frame, listRow } from './shell.js';
+import { connectionBanner, endFrame, frame, listRow, moreVersion } from './shell.js';
 import { openSession } from './session.js';
 import { arrive } from './trail.js';
 import { viewHome } from './home.js';
@@ -123,7 +123,7 @@ function viewMore() {
     title: 'More',
     page: 'more',
     intro: 'Everything else: your projects, providers, computers and their desktop, then the Operator, skills, connectors, the AI brain, the assistant and the settings.',
-    body: [h('div.rows', morePages().map((p) => listRow({ href: p.perComputer ? link(`#/${p.id}`) : `#/${p.id}`, icon: p.icon, title: p.title, sub: p.sub || null, end: p.count ? h('span.badge', String(p.count)) : null })))],
+    body: [h('div.rows', morePages().map((p) => listRow({ href: p.perComputer ? link(`#/${p.id}`) : `#/${p.id}`, icon: p.icon, title: p.title, sub: p.sub || null, end: p.count ? h('span.badge', String(p.count)) : null }))), moreVersion()],
   });
 }
 

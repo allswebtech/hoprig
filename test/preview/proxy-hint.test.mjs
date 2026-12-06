@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { backendOf, fakeTunnels, post, recipe, shopWeb, skip, until , noData } from './unitkit.mjs';
+import { ownPorts } from './ownports.mjs';
 
 const box = sandbox('preview-proxy-hint');
 const backend = backendOf('pvhint');
@@ -12,7 +13,7 @@ const { makeRunner } = await import('../../src/preview/runner.mjs');
 const { makeUnits } = await import('../../src/preview/unit.mjs');
 const { store } = await import('../../src/preview/store.mjs');
 const { cleanRecipe } = await import('../../src/preview/recipe.mjs');
-const runner = makeRunner({ backend, every: 150, readySeconds: 60 });
+const runner = makeRunner({ backend, ...ownPorts(), every: 150, readySeconds: 60 });
 test.after(async () => {
   runner.close();
   await backend.killServer().catch(() => {});

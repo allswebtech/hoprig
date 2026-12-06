@@ -1,4 +1,4 @@
-# Hoprig 0.4.17: every command
+# Hoprig 0.4.18: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -619,6 +619,7 @@ usage:
   hoprig machines leave <ADDRESS>     the same as hoprig join --leave <ADDRESS>
   hoprig machines accept              the main computer's side of hoprig join over SSH: the joining computer runs it
                                          there (it reads one request on its input); not typed by hand
+  hoprig machines follow --json       the new main computer's side of a computer that follows it over SSH; not typed by hand
 ```
 
 ## hoprig join
