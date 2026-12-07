@@ -1,8 +1,12 @@
-// The ports a test runner starts its previews on: twenty of the test process's own, below the system's ephemeral range,
-// as the product's range (PORTS, port.mjs) is. A port asked of the system (port 0) is picked before the program binds it
-// (after its set-up steps, if any), and under a loaded suite another program took it in between: the stand-in ended on
-// EADDRINUSE and the wait for "running" timed out. The range is chosen by the process id, so files side by side try
-// other ports first.
+// The ports a test runner starts its previews on: nineteen of the test process's own, below the system's ephemeral
+// range, as the product's range (PORTS, port.mjs) is. A port asked of the system (port 0) is picked before the
+// program binds it (after its set-up steps, if any), and under a loaded suite another program took it in between: the
+// stand-in ended on EADDRINUSE and the wait for "running" timed out. The range is a block of twenty chosen by the
+// process id, so files side by side try other ports first, and the block is this process's own while it runs: it
+// listens on the block's first port (the kernel frees it when the process ends) and passes over a block whose first
+// port another process holds. Two files whose process ids fell on one block (pid % 600; two suites side by side make
+// that likely) shared it: one started its program on a port the other had just picked, that program ended on
+// EADDRINUSE, and the wait for "running" timed out (runner-leftover A2, 6 Dec 2026).
 //
 //   makeRunner({ backend, ...ownPorts(), every: 150 })
 //
@@ -13,8 +17,27 @@ import fs from 'node:fs';
 import net from 'node:net';
 import { freePort } from '../../src/preview/port.mjs';
 
-const FROM = 20000 + (process.pid % 600) * 20; // 20000 to 31999: under 32768, where the ephemeral range starts
-export const ownRange = () => [FROM, FROM + 19];
+const BLOCKS = 600; // 20000 to 31999: under 32768, where the ephemeral range starts
+let held = null; // the listener that keeps the block this process's own
+const hold = (port) => new Promise((resolve) => {
+  const s = net.createServer();
+  s.once('error', () => resolve(null));
+  s.listen(port, '127.0.0.1', () => {
+    s.unref();
+    resolve(s);
+  });
+});
+async function claim() {
+  const first = process.pid % BLOCKS;
+  for (let i = 0; i < BLOCKS; i += 1) {
+    const at = 20000 + ((first + i) % BLOCKS) * 20;
+    held = await hold(at);
+    if (held) return at + 1;
+  }
+  throw new Error('no block of test ports from 20000 to 31999 is free');
+}
+const FROM = await claim();
+export const ownRange = () => [FROM, FROM + 18];
 
 const EPHEMERAL = (() => {
   try {

@@ -23,6 +23,7 @@ import { commandToken, sameUserListener } from './trouteaibase.mjs';
 import { listKeys } from './keys.mjs';
 import { plain } from './trouteaimanage.mjs';
 import { programWords } from './trouteai.mjs';
+import { startPlan } from '../addons/localgateway.mjs';
 
 export class MoveError extends Error {
   constructor(message, code = 'refused') {
@@ -294,7 +295,9 @@ const freePort = () => new Promise((resolve, reject) => {
 /** The gateway's program started on `folder` at `port`, on loopback only: { stop(), output() }. */
 function startOn(argv, folder, port, deps) {
   const env = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: process.env.HOME || folder, DATA_DIR: folder, HOST: '127.0.0.1', PORT: String(port), ...(deps.env || {}) };
-  const child = (deps.spawn || spawn)(argv[0], [...argv.slice(1), '--port', String(port), '--host', '127.0.0.1', '--data-dir', folder], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+  // On Windows a global copy is trouteai.cmd: it starts through cmd.exe with the plan's options (src/winspawn.mjs).
+  const plan = startPlan(argv[0], [...argv.slice(1), '--port', String(port), '--host', '127.0.0.1', '--data-dir', folder], deps.platform || process.platform, env);
+  const child = (deps.spawn || spawn)(plan.command, plan.args, { env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', ...plan.options });
   let out = '';
   const take = (c) => {
     out = (out + c.toString('utf8')).slice(-20_000);

@@ -49,7 +49,7 @@ export async function countsOn(port, folder) {
 /** The reason line of the gateway's own output (the last plain line), never a stack tail. */
 const reasonOf = (text) => String(text || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^\s*at /.test(l)).pop() || '';
 
-export function realGateway({ addon = () => findAddon('trouteai'), spawnImpl = spawn, waitMs = 30_000, onUnit = null } = {}) {
+export function realGateway({ addon = () => findAddon('trouteai'), spawnImpl = spawn, waitMs = 30_000, onUnit = null, platform = process.platform } = {}) {
   const a = () => {
     const x = addon();
     if (!x) throw new Error('the gateway is not set up on this computer');
@@ -97,10 +97,10 @@ export function realGateway({ addon = () => findAddon('trouteai'), spawnImpl = s
     async check(folder) {
       const { ownProgramCommand } = await import('../gateway/trouteai.mjs');
       const port = await freePort();
-      const plan = ownProgramCommand(a(), ['--port', String(port)], folder);
+      const plan = ownProgramCommand(a(), ['--port', String(port)], folder, platform);
       if (!plan) return { ok: false, reason: 'the gateway program was not found on this computer' };
       let out = '';
-      const child = spawnImpl(plan.command, plan.args, { env: { ...process.env, DATA_DIR: folder, HOST, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawnImpl(plan.command, plan.args, { env: { ...process.env, DATA_DIR: folder, HOST, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'], ...plan.options });
       child.stdout.on('data', (b) => (out = (out + b).slice(-2000)));
       child.stderr.on('data', (b) => (out = (out + b).slice(-2000)));
       let dead = null;

@@ -7,6 +7,15 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.19 (7 December 2026)
+
+This version mends the gateway's steps on Windows when TRouteAI is installed for the whole computer with npm, instead of as Hoprig's own copy.
+
+### Gateway
+
+- **On Windows, with TRouteAI installed for the whole computer by npm, Set up makes its key again and a new password for its page is taken.** Before, Windows got a broken command and the step failed. Hoprig's own copy of TRouteAI was never affected.
+- **On Windows, a move to another computer starts and checks the moved gateway also when TRouteAI is installed for the whole computer by npm.** Before, that check could not start it.
+
 ## 0.4.18 (7 December 2026)
 
 This version lets you move Hoprig, the main computer of your other computers, to another computer, with an undo for seven days, sets up the newer gateway, TRouteAI 1.1.9, shows the running version under the Hoprig name, and stops two previews started close together from taking one port.

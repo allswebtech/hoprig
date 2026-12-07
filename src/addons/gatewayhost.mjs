@@ -91,7 +91,7 @@ export function gatewayHostFeature(ctx, opts = {}) {
   const planOf = opts.plan || ((a) => servicePlan(a));
   const setup = opts.setup || setupShippedGateway;
   const baseOf = async () => opts.base || (await import('../gateway/trouteaibase.mjs'));
-  const input = opts.runInput || ((argv, text) => capture(argv, { timeout: 30_000, input: text }));
+  const input = opts.runInput || ((argv, text, options = {}) => capture(argv, { timeout: 30_000, input: text, ...options }));
   const logOf = opts.logFile || logFileOf;
   const jobs = new Map(); // gateway id → { running, lines, result } of its Set up
   // The newest version npm has of a gateway Hoprig sets up itself (its `pin` and `npmName`): only said on the page, never
@@ -373,9 +373,9 @@ export function gatewayHostFeature(ctx, opts = {}) {
         const a = shippedOnly(addonOf(m[1]));
         const pw = b.password;
         if (typeof pw !== 'string' || pw.length < 12 || pw.length > 200 || /[\r\n]/.test(pw)) throw fail(400, 'The new password has 12 to 200 characters on one line.');
-        const plan = ownProgramCommand(a, ['reset-password', '--password-stdin'], (await baseOf()).dataFolder());
+        const plan = ownProgramCommand(a, ['reset-password', '--password-stdin'], (await baseOf()).dataFolder(), opts.platform);
         if (!plan) throw fail(409, `${a.title}'s program was not found: set it up first.`);
-        const r = await onePress(a.id, () => input([plan.command, ...plan.args], pw), busy(a));
+        const r = await onePress(a.id, () => input([plan.command, ...plan.args], pw, plan.options), busy(a));
         if (!r.ok) throw fail(409, `${a.title} did not take the new password${r.stderr ? ` (${scrub(String(r.stderr).split('\n').filter(Boolean).pop())})` : ''}. Next step: stop ${a.title}'s page, start it again from Hoprig, then try again.`);
         // The first password in its file is no longer the password: the file goes, so nothing still says it is.
         fs.rmSync(path.join((await baseOf()).dataFolder(), 'initial-admin-password.txt'), { force: true });
