@@ -8,7 +8,7 @@
 // starts with a dot), so that it can prove every file it meant to run sent all its results, and that no file it did
 // not mean to run added to the totals.
 
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync, statfsSync } from 'node:fs';
 import path from 'node:path';
 
 /** The command line Windows allows is 32,767 characters; this much is left for the files and patterns. */
@@ -153,4 +153,46 @@ export function longTemp(env, { platform = process.platform, realpath } = {}) {
 export function unlisted(files, seen) {
   const meant = new Set(files);
   return seen.filter((f) => !meant.has(f));
+}
+
+/**
+ * Whether `text` (an npm log) names the folder `dir` as a path of its own: the match starts where no path goes on
+ * before it and ends at a separator or where the path ends. A plain includes() took `/home/x/tmp` for the temp folder
+ * `/tmp` (and every log of the person for one of this run).
+ */
+export function namesFolder(text, dir) {
+  if (!dir) return false;
+  const pathChar = /[\w.~\-/\\]/;
+  for (let i = text.indexOf(dir); i !== -1; i = text.indexOf(dir, i + 1)) {
+    const before = i === 0 ? '' : text[i - 1];
+    const after = text[i + dir.length] ?? '';
+    if ((before === '' || !pathChar.test(before)) && (after === '' || after === '/' || after === '\\' || !pathChar.test(after))) return true;
+  }
+  return false;
+}
+
+const TMPFS = 0x01021994;
+/** Whether `dir` lies in memory (a tmpfs on Linux). */
+export function inRam(dir) {
+  // A folder not made yet lies where its nearest existing parent lies.
+  for (let d = path.resolve(dir); ; d = path.dirname(d)) {
+    try {
+      return statfsSync(d).type === TMPFS;
+    } catch {
+      if (path.dirname(d) === d) return false;
+    }
+  }
+}
+
+/**
+ * The folder on disk a run takes as its temporary folder when the system's lies in memory (a tmpfs /tmp): a full
+ * run writes its homes, copies and caches there, and in memory they take RAM and push the computer into swap.
+ * `$XDG_CACHE_HOME/hoprig/tmp`, else `~/.cache/hoprig/tmp`; null where nothing is gained (Windows, a temporary folder
+ * on disk, a cache folder that is in memory too) and in a nested run, which keeps the outer run's folder.
+ */
+export function diskTemp(env, { platform = process.platform, tmp, isRam = inRam } = {}) {
+  if (platform === 'win32' || env.HOPRIG_TEST_TRAPS || !env.HOME || !isRam(tmp)) return null;
+  const cache = env.XDG_CACHE_HOME || path.join(env.HOME, '.cache');
+  if (isRam(cache)) return null;
+  return path.join(cache, 'hoprig', 'tmp');
 }

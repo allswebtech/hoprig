@@ -110,3 +110,14 @@ test('from an older install of SKILL.md alone, the change to SKILL.md and the ow
   assert.match(diff, /… \d+ more lines of references\/commands\.md/);
   assert.equal(fs.readFileSync(path.join(installed, 'SKILL.md'), 'utf8'), before, 'a "no" changes nothing');
 });
+
+test('a copy equal to this version\'s bundled skill is current and not edited, whatever older version the record names', async () => {
+  // The record of an older Hoprig (other hashes), while the folder already holds this version's bundled files (a brain
+  // folder brought from another computer).
+  makeOlder();
+  fs.rmSync(installed, { recursive: true, force: true });
+  fs.cpSync(path.join(PACKAGE_ROOT, 'templates/skills/hoprig'), installed, { recursive: true });
+  const [c] = await hub.checkUpdates({}, { only: 'hoprig' });
+  assert.equal(c.state, 'current');
+  assert.deepEqual(c.edited, []);
+});

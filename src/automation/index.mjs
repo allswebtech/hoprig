@@ -35,6 +35,7 @@
 import path from 'node:path';
 import { saveConfig as realSaveConfig } from '../config.mjs';
 import { stateDir as realStateDir } from '../paths.mjs';
+import { ranBefore } from '../runs.mjs';
 import { sessionsIn } from '../sessions.mjs';
 import * as idleCare from './idle.mjs';
 import * as queue from './queue.mjs';
@@ -54,6 +55,7 @@ import { serviceInstalled } from '../server/service/index.mjs';
 import { spawnServiceRestart } from '../server/selfrestart.mjs';
 import * as updates from './updates.mjs';
 import * as workspaceRule from './workspacesync.mjs';
+import { keepBrainDue } from '../workspace/brainkeep.mjs';
 
 export const FAST_TICK_MS = 5_000; // while a queue or a retry waits for its moment
 export const SLOW_TICK_MS = 20_000;
@@ -80,11 +82,13 @@ export function createAutomation(ctx) {
   const saveConfig = ctx.saveConfig || realSaveConfig;
   const log = ctx.log || (() => {});
   const conversationExists = ctx.conversationExists || realConversationExists;
+  const endedRuns = ctx.endedRuns || ((at) => ranBefore(at));
 
   let booted = false;
   // tmux seen gone while this dashboard runs (an out-of-memory kill, `tmux kill-server`): the restore then runs as at a
   // start, once per 10 minutes. `tmuxUp`: the last look found its server; a session the owner closed himself (the
-  // backend's `closedAt`) is not a death: a tmux server ends by itself when its last session is closed.
+  // backend's `closedAt`) is not a death: a tmux server ends by itself when its last session is closed. A session
+  // the person ended by /exit before its tmux went is never reopened, whoever closed the tmux (restore.mjs `ended`).
   let tmuxUp = false;
   let tmuxRestoredAt = -Infinity;
   const TMUX_RESTORE_GAP_MS = 10 * 60_000;
@@ -217,7 +221,9 @@ export function createAutomation(ctx) {
       const restoreEnabled = restoreOn(s, ctx.backend);
       // The terminals "Continue here" took a conversation from (./taken.mjs): read fresh, written by the chat's take().
       const takenNow = readTaken(takenFile(base));
-      const r = restore.decide({ cards, data: store.read('restore', null), now: t, boot, enabled: restoreEnabled, taken: takenNow });
+      // The conversations the person ended himself (/exit): never reopened, also when tmux goes right after (../runs.mjs ranBefore).
+      const ended = restoreEnabled ? endedRuns(t).filter((e) => e.self) : [];
+      const r = restore.decide({ cards, data: store.read('restore', null), now: t, boot, enabled: restoreEnabled, taken: takenNow, ended });
       store.write('restore', r.data);
       if (r.taken.length !== takenNow.length) writeTaken(r.taken, takenFile(base));
       plan.push(['restore', r.actions]);
@@ -298,6 +304,13 @@ export function createAutomation(ctx) {
         } catch (e) {
           record({ automation: name, did: 'stopped with an unexpected error', outcome: `failed: ${e.message}` });
         }
+      }
+      // Hoprig's own files in the brain (Work, the skills it installed): committed and pushed once the writes settle.
+      try {
+        const k = await (ctx.keepBrain || keepBrainDue)({ now: t });
+        if (k.committed || k.pushed) record({ automation: 'workspace', did: 'kept the files Hoprig wrote in the AI brain on its git server', outcome: 'done' });
+      } catch (e) {
+        log(`automation: the brain's own files: ${e.message}`);
       }
       return { plan: Object.fromEntries(plan) };
     })();

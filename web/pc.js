@@ -452,6 +452,15 @@ function advanced(ctx) {
       fill(manageMsg, errorBox(e));
     }
   });
+  const level = act('copy', 'Make like this computer', 'Its session defaults, Auto mode, bypass switch and rules become this computer\'s', async () => {
+    if (!(await confirmSheet({ title: `Make ${ctx.label()} like this computer?`, text: `${ctx.label()} gets this computer's session defaults, Auto mode and its order, the bypass switch and the working rules (its old rules are kept beside them). Nothing else there changes.`, ok: 'Make it like this one' }))) return;
+    try {
+      const r = await api(`~/api/machines/${name}/level`, {});
+      fill(manageMsg, okBox(`${ctx.label()} is set like this computer.${r.left.length ? ` Not on ${ctx.label()}, left out: ${r.left.join(', ')}.` : ''}`));
+    } catch (e) {
+      fill(manageMsg, errorBox(e));
+    }
+  });
   const remove = act('trash', 'Remove from this list', 'Its sessions are no longer shown here; nothing on it is stopped', async () => {
     if (!(await confirmSheet({ title: `Remove ${ctx.label()}?`, text: `${ctx.label()} and its sessions are no longer shown here. Nothing on that computer is stopped or deleted; this page only gives up its right to control it.`, ok: `Remove ${ctx.label()}`, danger: true }))) return;
     try {
@@ -515,7 +524,7 @@ function advanced(ctx) {
   return h('div.cp-part',
     section('Programs running', undefined, h('div.cp-bar', h('p.hint', 'The busiest and the largest. Only programs of your own user can be stopped.'), sortBar), procs),
     section('Listening ports', undefined, ports),
-    section('This computer', undefined, h('div.rows.cp-acts', rename, name ? test : null, hostKeyRow, name ? remove : null), manageMsg, hostMsg),
+    section('This computer', undefined, h('div.rows.cp-acts', rename, name ? test : null, name ? level : null, hostKeyRow, name ? remove : null), manageMsg, hostMsg),
     acts);
 }
 

@@ -32,6 +32,7 @@
 // branch of origin are pushed: one that follows another remote is said, never pushed (that remote's default branch is
 // not known here).
 import { gitRead } from '../gitread.mjs';
+import { isOwnCheckout } from '../pcsetup/projects.mjs';
 import { capture, showCommand } from '../setup/system.mjs';
 import { gitIn } from './inside.mjs';
 import { isGitRepo, isLinkedWorktree, projectsIn, workspaceDir } from './layout.mjs';
@@ -91,6 +92,8 @@ export async function pushBranches({ dir = workspaceDir(), projects = projectsIn
     const plan = [];
     for (const b of bs) {
       if (b.name === def) continue;
+      // The checkout this Hoprig runs from: its branch with no upstream is the line it is kept on, never pushed.
+      if (!b.upstream && isOwnCheckout(t.dir)) continue;
       // Its upstream is another branch here (its remote "."): not the upkeep's, a push would move the owner's branch.
       if (b.upstream && (b.remote === '.' || !b.remote)) continue;
       // Its branch on the server was removed (merged, deleted on purpose) and a fetch here pruned it: never put back.

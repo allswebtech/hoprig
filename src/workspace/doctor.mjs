@@ -7,6 +7,7 @@ import { repoInfo } from '../pcsetup/workspace.mjs';
 import { capture } from '../setup/system.mjs';
 import { isGitRepo, workspaceLine, workspaceStatus } from './layout.mjs';
 import { mapStatus } from './map.mjs';
+import { problemOf } from './brainkeep.mjs';
 
 const check = (id, label, status, detail, fix = '') => ({ id, label, status, detail, fix });
 
@@ -23,6 +24,9 @@ export async function workspaceChecks({ run = capture } = {}) {
     const parts = s.ok ? [s.ahead ? `${s.ahead} to push` : '', s.behind ? `${s.behind} to pull` : '', s.changes ? `${s.changes} not committed` : '', s.upstream ? '' : 'no upstream'].filter(Boolean) : [s.error];
     out.push(check('workspace-brain', 'AI brain', parts.length ? 'warn' : 'ok', `on a git server${parts.length ? `: ${parts.join(', ')}` : ', in step (as of the last fetch)'}`, parts.length ? 'hoprig workspace sync' : ''));
   }
+  // Hoprig's own files there that the last round could not keep on the git server: one line until a round gets through.
+  const kept = problemOf();
+  if (kept) out.push(check('workspace-brain-keep', 'Hoprig files in the AI brain', 'warn', `not on the git server yet: ${kept.why}`, 'the files stay here; Hoprig tries again by itself'));
   const ms = await mapStatus({ dir: st.dir, projects: st.projectsDir, run });
   if (ms.errors) out.push(check('workspace-map', 'Workspace map', 'fail', `refused: ${ms.errors[0]}`, 'fix ai_brain/workspace.json, or: hoprig workspace map'));
   else if (!ms.exists) out.push(check('workspace-map', 'Workspace map', 'info', 'none yet: a new computer could not get your repositories from it', 'hoprig workspace map'));

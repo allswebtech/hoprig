@@ -313,3 +313,27 @@ test('only the owner\'s own page may press: another computer\'s token and Tia ar
   assert.ok(O.ownEndpoint(box.claude), 'the file is as it was');
   assert.deepEqual(listProfiles().map((p) => p.name), before);
 });
+
+test('a press from the page of a main computer of the owner, relayed with its page mark, is his own press', async () => {
+  const { OWNER_PAGE_HEADER, SELF_HEADER } = await import('../../src/machines/relay.mjs');
+  const { createToken } = await import('../../src/machines/tokens.mjs');
+  const hub = createToken('made-up-hub', { hub: true });
+  const script = createToken('made-up-script');
+  fs.writeFileSync(FILE, settings({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8274', ANTHROPIC_AUTH_TOKEN: KEY }));
+  const press = async (tokenId, headers) => {
+    const { stamp } = O.ownEndpoint(box.claude);
+    const f = accountsFeature({ caller: () => 'computer', readJson: async () => ({ stamp }), clientIp: () => '127.0.0.1' }, { gateways: [], tokenId: () => tokenId });
+    const route = f.routes.find(([m, re]) => m === 'POST' && re.test('/api/accounts/own-endpoint/remove'));
+    return route[2]({ headers }, []);
+  };
+  for (const [id, h, why] of [[hub.id, {}, 'no page mark'], [hub.id, { [OWNER_PAGE_HEADER]: '1', [SELF_HEADER]: '1' }, 'Tia through the hub'], [script.id, { [OWNER_PAGE_HEADER]: '1' }, 'a token that is no hub'], [null, { [OWNER_PAGE_HEADER]: '1' }, 'no token id']]) {
+    await assert.rejects(press(id, h), (e) => e.status === 403, why);
+    assert.ok(O.ownEndpoint(box.claude), `${why}: the file is as it was`);
+  }
+  await assert.rejects(press(hub.id, { authorization: 'Bearer tia_x', [OWNER_PAGE_HEADER]: '1' }), (e) => e.status === 403, 'a Tia key');
+  const r = await press(hub.id, { [OWNER_PAGE_HEADER]: '1' });
+  assert.equal(r.ok, true);
+  assert.equal(O.ownEndpoint(box.claude), null, 'the lines are out');
+  for (const n of fs.readdirSync(box.claude)) if (n.includes('hoprig-')) fs.rmSync(path.join(box.claude, n));
+  fs.writeFileSync(FILE, settings({}));
+});

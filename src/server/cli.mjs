@@ -45,6 +45,10 @@ async function afterStart() {
       const reload = process.platform === 'linux' ? () => service('reload') : null;
       const written = await keeper.refreshFiles({ files: () => serviceFiles(process.platform), reload });
       if (written.length) keeper.logLine(state, `wrote the service files again at a start (${written.length} of them differed)`);
+      // The `hoprig` command in ~/.local/bin starts the copy the service runs now (an install on another Node.js moves
+      // it): ours is written again, a file there that is not ours stays (localbin.mjs). Never the shell start files here.
+      const { refreshWrapper } = await import('../setup/localbin.mjs');
+      if (refreshWrapper().length) keeper.logLine(state, 'wrote the hoprig command again for this copy');
     }
     keeper.announceNote({ state, activity: createActivityLog(path.join(state, 'automation.log')).add });
     // The version this process loaded, not the one on disk now (an update may be replacing the files under it).

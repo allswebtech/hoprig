@@ -117,3 +117,20 @@ test('B4: Edit how it starts opens the form with what the preview has now', asyn
   assert.equal(field('pv-env').value, 'SITE_URL');
   closeAll();
 });
+
+test('a chat on another computer sends every preview call to that computer (/m/<name>/...)', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    calls.push(u);
+    const tail = u.replace(/^\/m\/bee/, '');
+    const data = tail.startsWith('/api/preview/candidates') ? { show: true, list: [] } : tail.startsWith('/api/preview/devices') ? { mobile: false } : tail.startsWith('/api/preview?') ? VIEWS.none : {};
+    return { ok: true, status: 200, json: async () => data };
+  };
+  await createPreview({ id: 'f2', put() {}, machine: 'bee' }).open();
+  await settle();
+  const pv = calls.filter((u) => u.includes('/api/preview'));
+  assert.ok(pv.length >= 2, pv.join(' '));
+  for (const u of pv) assert.match(u, /^\/m\/bee\/api\/preview/, u);
+  closeAll();
+});

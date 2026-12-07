@@ -206,8 +206,8 @@ test('a PATH without Node and npm (an ssh login that skips nvm\'s lines): the on
   assert.ok(calls.some((a) => a[0] !== 'npm'), 'npm was asked the way set-up asks it (npmArgv), not by its name');
   const lines = kitChecks({ node: [node, npm] }, sys).filter((c) => c.group === 'kit:node');
   for (const c of lines) {
-    assert.equal(c.status, 'warn', c.detail);
-    assert.match(c.detail, /not on this shell's PATH; the one that comes with the Node Hoprig runs on \(/);
+    assert.equal(c.status, 'info', c.detail);
+    assert.match(c.detail, /not on this shell's PATH \(a shell that is not interactive skips nvm's lines\); the dashboard and the sessions it starts use the Node Hoprig runs on \(/);
     assert.match(c.fix, /^add the folder of .* to PATH in your shell's start file/);
   }
 });

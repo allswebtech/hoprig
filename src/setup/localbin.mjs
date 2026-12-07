@@ -104,8 +104,37 @@ export function ensureCommand({ home = os.homedir(), shell = process.env.SHELL |
   return { did, kept };
 }
 
-/** For the doctor: { status, detail, fix }. */
-export function commandCheck({ home = os.homedir(), platform = process.platform } = {}) {
+/**
+ * Write our `hoprig` and `hop` wrappers again for this Node.js and this copy, where they are ours and start something
+ * else (the service moved to another Node.js's install). A missing wrapper, a file that is not ours and the shell
+ * start files are left alone: those are set-up's (ensureCommand). → the files written.
+ */
+export function refreshWrapper({ home = os.homedir(), platform = process.platform, node = process.execPath, script = binFile() } = {}) {
+  if (platform === 'win32') return [];
+  const want = wrapperText(node, script);
+  const out = [];
+  for (const name of ['hoprig', 'hop']) {
+    const f = path.join(home, '.local', 'bin', name);
+    try {
+      if (fs.lstatSync(f).isSymbolicLink()) continue;
+      const cur = read(f);
+      if (cur === null || !cur.includes(WRAP_MARK) || cur === want) continue;
+      fs.writeFileSync(f, want, { mode: 0o755 });
+      fs.chmodSync(f, 0o755);
+      out.push(f);
+    } catch {
+      /* not there, or not writable: the doctor names it */
+    }
+  }
+  return out;
+}
+
+/**
+ * For the doctor: { status, detail, fix }. `service`: the Hoprig main file the background service starts (service/index.mjs
+ * serviceStarts), when one is installed: a wrapper of ours that starts another copy (an older install of another Node.js)
+ * is named, as an ssh shell's `hoprig` would then be another version than the dashboard.
+ */
+export function commandCheck({ home = os.homedir(), platform = process.platform, service = null } = {}) {
   if (platform === 'win32') return { status: 'ok', detail: 'npm puts the command on PATH', fix: '' };
   const f = path.join(home, '.local', 'bin', 'hoprig');
   const text = read(f);
@@ -114,6 +143,7 @@ export function commandCheck({ home = os.homedir(), platform = process.platform 
   const parts = [...text.matchAll(/'((?:[^']|'\\'')*)'/g)].map((m) => m[1].replace(/'\\''/g, "'"));
   const gone = parts.filter((p) => !fs.existsSync(p));
   if (gone.length) return { status: 'warn', detail: `${f} points to a Node.js or Hoprig that is gone`, fix: 'hoprig setup' };
+  if (service && parts.length >= 2 && !sameFile(parts[1], service)) return { status: 'warn', detail: `${f} starts another Hoprig than the background service does`, fix: 'hoprig setup --only base' };
   return { status: 'ok', detail: 'in every shell (~/.local/bin)', fix: '' };
 }
 

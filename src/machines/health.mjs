@@ -34,7 +34,7 @@ const answerDisk = (d) => (d && typeof d === 'object' ? { mount: String(d.mount 
 const ASKED = { identity: 'Setup → Git and GitHub', signin: 'Setup → Git and GitHub' };
 // Checks a part of the page does with a press (Health links there instead of showing a command to type): by id, or for
 // a family of ids by its prefix. The page knows each place's address (web/health.js PLACES).
-const DONE_ON = { root: 'Settings → Runs as root', profiles: 'Providers', 'skill:': 'Skills', 'skill-update:': 'Skills' };
+const DONE_ON = { root: 'Settings → Runs as root', profiles: 'Providers', 'skill:': 'Skills', 'skill-update:': 'Skills', 'idle:': 'Home' };
 const PLACES = [...new Set([...Object.values(ASKED), ...Object.values(DONE_ON)])];
 const placeOf = (id) => ASKED[id] || DONE_ON[id] || Object.entries(DONE_ON).find(([k]) => k.endsWith(':') && String(id).startsWith(k))?.[1] || null;
 
@@ -183,5 +183,10 @@ export function pickHealth(j) {
 export function healthFeature(ctx, opts = {}) {
   // POST /api/health/line: one check's line, rebuilt here from this computer's own checks (./healthline.mjs).
   const line = healthLineRoute(ctx, { checks: () => localChecks(opts), name: defaultHubLabel, tokenId: opts.tokenId || null });
-  return { name: 'health', routes: [['GET', /^\/api\/health$/, () => localHealth(opts)], line] };
+  // ?units=1: only the names of its failed background jobs (a hub reads them every 30 minutes: setup/userunits.mjs).
+  const units = async () => {
+    const [{ failedUnits }, { capture }] = await Promise.all([import('../setup/userunits.mjs'), import('../setup/system.mjs')]);
+    return { hoprig: 'health', units: (await failedUnits({ run: (argv) => capture(argv, { timeout: 5000 }) }).catch(() => [])).map((u) => u.unit) };
+  };
+  return { name: 'health', routes: [['GET', /^\/api\/health$/, (req, m, q) => (q && q.get && q.get('units') === '1' ? (opts.units || units)() : localHealth(opts))], line] };
 }

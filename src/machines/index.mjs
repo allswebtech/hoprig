@@ -90,8 +90,9 @@ export const tokenIdOf = (req) => (req && req[TOKEN] ? req[TOKEN].id : null);
 // The hub's push of providers (hubprov/push) is open to every token: the route itself says hub-mark-missing for a token
 // that early builds made, and the hub mends the mark. What only the present hub's token may reach although the group is closed: the follow notice, the two staging steps of a
 // move, and the three routes of Claude sign-in (a hub opens the sign-in sheet of a computer it controls; only the link and
-// the one-time code pass, the credentials file is made on that computer). Nothing else under /api/accounts.
-const HUB_ONLY = /^\/api\/(follow\/(notice|cancel)|move\/(expect|receive|peer|handedover|withdraw)|accounts\/claude-login\/(start|code|cancel))$/;
+// the one-time code pass, the credentials file is made on that computer), and Take the address out with its way back
+// (accounts.mjs ownerPress: only with the hub's page mark). Nothing else under /api/accounts.
+const HUB_ONLY = /^\/api\/(follow\/(notice|cancel)|move\/(expect|receive|peer|handedover|withdraw)|accounts\/claude-login\/(start|code|cancel)|accounts\/own-endpoint\/(remove|restore))$/;
 /** May a token reach `p`? `entry`: the stored token (without it the hub-only routes stay shut). */
 // The back right (tokens.mjs backRight) reaches only these four, and only before its end; never /ws/term.
 export const BACK_ONLY = /^\/api\/move\/back\/(ask|state|part|step)$/;
@@ -148,7 +149,7 @@ function claudeVersionLookup() {
  * the server a request came with a valid bearer token.
  */
 export function machinesFeature(ctx, opts = {}) {
-  const m = createMachines({ authed: ctx.authed, originOk: ctx.originOk, clientIp: ctx.clientIp, localState: ctx.state, fromSelf: (req) => ctx.caller?.(req) === 'self', ...opts });
+  const m = createMachines({ levelConfig: () => (ctx.config ? ctx.config() : {}), authed: ctx.authed, originOk: ctx.originOk, clientIp: ctx.clientIp, localState: ctx.state, fromSelf: (req) => ctx.caller?.(req) === 'self', ...opts });
   // start: the reverse tunnels of the hubs this computer joined, kept by the service (they survive reboots).
   return { name: 'machines', handle: m.handle, upgrade: m.upgrade, trusted: m.authedByToken, start: () => m.joins.start(), close: m.close, machines: m };
 }
@@ -163,7 +164,7 @@ export function machinesFeature(ctx, opts = {}) {
  * @param {() => Promise<string|null>} [o.claudeVersion]
  * @param {number} [o.relayIdleMs]        how long a relayed request may sit with nothing moving
  */
-export function createMachines({ authed, originOk, clientIp = (req) => (req.socket && req.socket.remoteAddress) || 'unknown', localState = null, fromSelf = () => false, hub: hubOpt = {}, claudeVersion = claudeVersionLookup(), pairLimiter = new RateLimiter(), relayIdleMs = 30_000, join: joinOpt = {}, certOf: certStandIn = null } = {}) {
+export function createMachines({ levelConfig = () => ({}), levelBody = null, authed, originOk, clientIp = (req) => (req.socket && req.socket.remoteAddress) || 'unknown', localState = null, fromSelf = () => false, hub: hubOpt = {}, claudeVersion = claudeVersionLookup(), pairLimiter = new RateLimiter(), relayIdleMs = 30_000, join: joinOpt = {}, certOf: certStandIn = null } = {}) {
   // Computers linked directly (link.mjs): their WebSocket, and the hub's local port for each while it is up.
   const links = new LinkHub({ clientIp, onFollowed: markFollowed, regrant: regrantFor, notOwn: expectedNotOwn, ...(hubOpt.link || {}) });
   // This hub's own certificate, for the join line: Caddy's authority as the link routes hand it out.
@@ -330,6 +331,20 @@ export function createMachines({ authed, originOk, clientIp = (req) => (req.sock
       confirmed(await readJson(req), m[1]);
       forwards.stop(m[1]);
       return hub.remove(m[1]);
+    }],
+    // "Make like this computer": this hub's session defaults, Auto mode, bypass switch and rules text go to that computer
+    // (level.mjs), over its token with the page mark. The owner's own page only, never Tia's door.
+    ['POST', /^\/api\/machines\/([^/]+)\/level$/, async (req, m) => {
+      if (fromSelf(req)) throw new HubError(403, 'Making a computer like this one is the owner\'s own step, on this computer\'s page', { code: 'owner-only' });
+      await readJson(req);
+      const mm = getMachine(m[1]);
+      if (!mm) throw new HubError(404, 'no such computer');
+      const { levelPayload, LEVEL_PATH } = await import('./level.mjs');
+      const ep = await hub.endpoint(mm);
+      const r = await callJson(ep, { machine: mm.label || mm.name, method: 'POST', path: LEVEL_PATH, body: levelBody ? levelBody() : levelPayload(levelConfig()), token: mm.token, headers: { [OWNER_PAGE_HEADER]: '1' }, timeoutMs: 15_000 });
+      if (r.status === 404) throw new HubError(409, `${mm.label || mm.name} runs a Hoprig too old for this step. Update it there: hoprig update`);
+      if (r.status !== 200 || !r.json) throw new HubError(r.status >= 400 && r.status < 500 ? r.status : 502, (r.json && r.json.error) || `${mm.label || mm.name} did not take the settings (HTTP ${r.status}).`);
+      return { ok: true, left: r.json.left || [], said: r.json.said || [] };
     }],
     ['POST', /^\/api\/machines\/([^/]+)\/test$/, async (req, m) => {
       await readJson(req);

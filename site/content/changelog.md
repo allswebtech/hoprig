@@ -7,6 +7,42 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.22 (8 December 2026)
+
+This version makes every computer you add to your main computer work like it, tells you when a background job fails on any of your computers, keeps a session you ended with `/exit` ended, and saves the files Hoprig writes into your AI brain to git by itself.
+
+### Computers
+
+- **A computer you add to your main computer now gets its session defaults, Auto mode, bypass switch and working rules by itself.** For a computer added before, its Advanced page has **Make like this computer**. Helpers on that computer use your main computer's providers, with no key file copied by hand.
+- **Preview and Take the address out now work from your main computer's page for its other computers.** Before, both were refused there.
+- **A session started with New Session can now be previewed, and a preview opened from another computer's chat runs on that computer.**
+- **After Hoprig installs Claude Code, its first-run screen no longer stops the first session started from the dashboard.**
+
+### Health
+
+- **Health now shows a background job (a systemd user service or timer) that failed, with its exit code and any missing program, and the Operator tells you once a day while it keeps failing.** A failed job on one of your other computers reaches you the same day too, even when the dashboard does not look at those computers by itself.
+- **A terminal session that has waited with no turn for more than two days is named in Health, with the way to end it.**
+- **`hoprig doctor` no longer reports a missing Claude login as a failure when your providers sign in themselves.** It no longer calls an unchanged skill edited when a newer version of it is available, it says when the `hoprig` command starts another install than the background service (the service points the command at itself when it starts), and it says plainly why Node.js is missing from a shell that is not interactive.
+- **A dashboard that runs from its own source checkout no longer counts that checkout's local branch as commits to push.**
+
+### Sessions and work
+
+- **A session you end with `/exit` stays ended, also when you close its terminal right after and that ends tmux.** Before, restore could reopen it a few seconds later.
+- **Hoprig now saves the files it writes into your AI brain (your tasks, the skills it installs) to the brain's git server by itself, and only those files.** A commit of your own that is not on the git server yet is never uploaded or rewritten by it: Hoprig's files then wait until you push yours. If saving cannot be done, the files stay where they are and Health says why once.
+
+### Connectors
+
+- **On Windows, connectors started through npx or another .cmd file now start in Claude Code sessions.** Before, Claude Code quoted their command line a second time and they never started. A .cmd connector with a double quote in one of its arguments is left out there, because Windows cannot pass that argument through intact. Checked on a real Windows runner with Claude Code 2.1.337.
+
+### Gateway
+
+- **Hoprig now sets up TRouteAI 1.1.10.** It runs on Next.js 16.5.1 with the latest patch fixes of three libraries; nothing changes in how it works.
+- **Moving Hoprig to another computer now gives a plain reason when the gateway copy cannot be started at all.**
+
+### Safety and checks
+
+- **The test runner keeps its temporary files on disk when the system's temporary folder lives in memory**, and the test of linked computers can no longer reach your real home folder.
+
 ## 0.4.21 (7 December 2026)
 
 This version sends the notification of a run that ends while the dashboard stops before the stop, makes Search in files of the code editor answer sooner in a folder without git, and makes Hoprig's own test runs give a true answer every time.

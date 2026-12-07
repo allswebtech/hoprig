@@ -34,9 +34,14 @@ const TMP_FACT = 'tests and builds fail when it fills up';
 
 export function detectMachine(board, opts = {}) {
   const computers = detectComputer(board, opts);
+  // A background job that failed, here or on a linked computer (setup/userunits.mjs): one row each, while it fails.
+  const health = act('open', { href: '#/computer/health', label: 'Open Health' });
+  const jobs = [];
+  for (const u of board.machine?.units ?? []) jobs.push(makeItem({ kind: 'machine', cls: 'machine', subject: `job ${u.unit}`, since: u.since ?? null, state: ['unit', u.code], facts: [`background job ${u.unit} failed${u.code != null ? ` with exit code ${u.code}` : ''}`, u.missing ? 'a program it runs is missing' : null], acts: [health], why: 'Fix it or remove it; Health says how.' }));
+  for (const c of board.computers ?? []) for (const n of (c.failed ?? []).slice(0, 5)) jobs.push(makeItem({ kind: 'machine', cls: 'machine', subject: `job ${n} on ${c.name}`, state: ['unit'], facts: [`background job ${n} failed on computer ${c.name}`], acts: [act('open', { href: '#/computers', label: 'Open Computers' })], why: 'Open its Health: it says how to fix it.', target: { computer: c.name } }));
   const m = board.machine;
-  if (!m) return computers;
-  const out = [...computers];
+  if (!m) return [...computers, ...jobs];
+  const out = [...computers, ...jobs];
   // The keeper (src/keeper/keep.mjs) went back to an older version or gave up: one row, in its own words.
   if (m.keeper && typeof m.keeper.text === 'string') {
     out.push(makeItem({ kind: 'machine', cls: 'machine', subject: 'Hoprig start', state: m.keeper.kind, facts: [m.keeper.text], acts: [m.keeper.kind === 'rollback' ? act('open', { href: '#/settings/updates', label: 'Open Updates' }) : act('open', { href: '#/computer/health', label: 'Open Health' })], why: m.keeper.kind === 'rollback' ? 'Update again when you are ready.' : 'See what was tried, then restart.' }));

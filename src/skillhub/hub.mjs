@@ -220,6 +220,15 @@ export async function checkOne(scope, name, rec) {
     const entry = catalogEntry(s.catalogId);
     if (!entry) return { ...base, state: 'unknown', note: 'no longer in this Hoprig' };
     const fresh = hashFolder(bundledDir(entry));
+    // The copy here is this version's bundled skill already (a brain folder brought it from another computer while
+    // this computer's record names an older version): nothing to update, nothing edited.
+    let disk = null;
+    try {
+      disk = hashFolder(skillPath(scope, name));
+    } catch {
+      /* missing: counted above */
+    }
+    if (disk && !localEdits(fresh, disk).length) return { ...base, edited: [], state: 'current', latest: packageVersion() };
     const same = Object.keys(fresh).length === Object.keys(rec.files || {}).length && Object.entries(fresh).every(([p, h]) => rec.files[p] === h);
     return { ...base, state: same ? 'current' : 'update', latest: packageVersion() };
   }

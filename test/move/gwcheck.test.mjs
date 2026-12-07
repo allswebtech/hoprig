@@ -39,3 +39,13 @@ test("on Windows a .cmd gateway program is started through cmd.exe with its verb
   assert.deepEqual(seen[0].args.slice(0, 3), ["/d", "/s", "/c"]);
   assert.equal(seen[0].options.windowsVerbatimArguments, true, "the plan options reach the start");
 });
+
+test('a gateway start that throws at once is a plain refusal, not a rejected promise', async () => {
+  const spawnImpl = () => {
+    throw Object.assign(new Error('spawn EINVAL'), { code: 'EINVAL' });
+  };
+  const gw = realGateway({ addon: () => addon, spawnImpl, waitMs: 2000 });
+  const r = await gw.check('/tmp/made-up-gateway-copy');
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /could not be started: spawn EINVAL/);
+});

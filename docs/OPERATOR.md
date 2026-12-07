@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 467 in all (48 commands, 392 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 339 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 469 in all (48 commands, 394 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 341 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -759,7 +759,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 467 in all (48
 - `POST /api/machines/<id>/move`: Moving Hoprig from root to an ordinary user on another computer stops its dashboard and changes the main computer's login there.
 - `hoprig stop`: Stopping the dashboard stops her too, and the service manager and the keeper leave it stopped until you start it.
 
-**Switching a safety rule off (permission modes, Hands-off, bypass, what installs by itself)** (10):
+**Switching a safety rule off (permission modes, Hands-off, bypass, what installs by itself)** (12):
 
 - `POST /api/settings/bypass`: Allowing the mode that skips every permission prompt switches a safety rule off.
 - `POST /api/settings/bypass/seen`: Allowing the mode that skips every permission prompt switches a safety rule off.
@@ -770,6 +770,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 467 in all (48
 - `POST /api/chats/<id>/handsoff`: Hands-off lets a chat go on without asking you, which switches a safety rule off.
 - `POST /api/chats/<id>/mode`: A chat's permission mode, model and effort are your choice in its page.
 - `POST /api/chats/<id>/settings`: A chat's permission mode, model and effort are your choice in its page.
+- `POST /api/machine/level`: A main computer of the owner sets this computer's session defaults, Auto mode, bypass switch and rules: it can switch a safety rule on.
+- `POST /api/machines/<id>/level`: It gives another computer this computer's session defaults, Auto mode, bypass switch and rules: it can switch a safety rule on there.
 - `POST /api/settings/bypass/everything`: Accepting the mode that allows every permission, also what Hoprig would hold, switches a safety rule off.
 
 **Raising her own rights (her settings, her cards, her jobs, a shell without a card)** (31):

@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeDir } from '../paths.mjs';
+import { noteBrainWrite } from '../workspace/brainkeep.mjs';
 
 export const TEMPLATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'templates', 'working-rules.md');
 export const RULES_FILE = 'hoprig-working-rules.md';
@@ -91,10 +92,12 @@ export function addRules({ base = claudeDir(), template = TEMPLATE } = {}) {
     if (old !== null && old !== read(template)) {
       // The user edited the earlier copy: their version moves to the new place.
       fs.renameSync(st.oldRules, st.rules);
+      noteBrainWrite(st.rules);
       removeDirIfEmpty(path.dirname(st.oldRules));
       said.push(`moved your edited rules to ${st.rules}`);
     } else {
       fs.copyFileSync(template, st.rules, fs.constants.COPYFILE_EXCL);
+      noteBrainWrite(st.rules); // the rules folder is often a link into the brain
       said.push(`wrote ${st.rules}`);
     }
   } else if (st.edited) said.push(`kept your edited ${st.rules} (compare: diff -u "${template}" "${st.rules}")`);

@@ -107,6 +107,7 @@ const ALLOWED = {
   'src/workspace/grouptool.mjs': [6, 'the launcher in Hoprig\'s own command folder (~/.local/bin), outside the workspace'],
   'src/workspace/link.mjs': [11, 'the coding tools\' own files and links (~/.claude, ~/.config/opencode), outside the workspace; what is written into the brain (the Memory section, merged and adopted files) goes through inside.mjs, and a link is made only to a place of the brain leaves() finds inside it'],
   'src/workspace/credmove.mjs': [17, 'the one-time numbers and the log in Hoprig\'s own state folder (mode 600), and what a move writes in the credentials folder: the real folder is read once, every folder on the way is checked by lstat (never a link, never a file in the way), the files are written new (wx) in a temporary folder made inside it and renamed into place, files 600 in folders 700'],
+  'src/workspace/brainkeep.mjs': [3, 'the list of the brain\'s paths Hoprig wrote, in Hoprig\'s own state folder (replaced whole), outside the workspace; every act in the brain goes through inside.mjs'],
   'src/workspace/transferkeys.mjs': [4, 'this computer\'s own keys and the pins of the other computers\' keys in Hoprig\'s state folder (mode 600, replaced whole), outside the workspace'],
   'src/workspace/restore.mjs': [3, 'the temporary folder of a dry run, made by mkdtemp and removed after'],
   'src/workspace/instep.mjs': [1, 'on Windows only: the empty folder in the system temporary folder that stands for no hooks during the look (git takes no null device there); nothing of the workspace'],

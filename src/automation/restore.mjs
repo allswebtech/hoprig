@@ -13,7 +13,11 @@
 // closed (by the owner, or by Claude exiting) and is forgotten. Only a session that was still there at the last
 // tick, or vanished within GONE_WINDOW_MS before it (the shutdown that took tmux down with it), is reopened.
 //
-// Stored: { lastTickAt, sessions: { [name]: { name, tool?, cwd, profile, sessionId, carryArgs, goneAt, shellSince } } }
+// A session the person ended himself (/exit: its run's end line says `self`, ../runs.mjs ranBefore) after it was last
+// seen running is never reopened, also when its tmux session, or the tmux server with it, goes before a tick saw the
+// shell: closing the last tmux session ends the tmux server, which then reads like a death of tmux.
+//
+// Stored: { lastTickAt, sessions: { [name]: { name, tool?, cwd, profile, sessionId, carryArgs, seenAt, goneAt, shellSince } } }
 //
 // Claude Code's and OpenCode's terminal sessions. OpenCode's comes back on its own conversation id (`opencode
 // --resume <id>` through the launcher); one whose run record holds no id OpenCode's store would know is not
@@ -33,10 +37,11 @@ const emptyData = () => ({ lastTickAt: 0, sessions: {} });
 
 /**
  * state: { cards, data, now, boot (first tick since the service started), enabled, taken ([{ tool, conversation,
- * runId }]: the terminals "Continue here" took a conversation from, ./taken.mjs) }. Returns { actions, data, taken }.
+ * runId }]: the terminals "Continue here" took a conversation from, ./taken.mjs), ended ([{ conversation, tool, until }]:
+ * the runs the person ended himself) }. Returns { actions, data, taken }.
  * Actions: { type: 'reopen', session: { name, cwd, profile, sessionId, carryArgs } } | { type: 'skip', session, why }.
  */
-export function decide({ cards, data, now, boot, enabled, taken = [] }) {
+export function decide({ cards, data, now, boot, enabled, taken = [], ended = [] }) {
   if (!enabled) return { actions: [], data: emptyData(), taken };
   // A take-over is matched by the run id the restore remembers for the session: that run lost its conversation to a
   // chat, so a start reopens it on nothing (the record is written before the terminal is ended, so no tick has to
@@ -48,6 +53,8 @@ export function decide({ cards, data, now, boot, enabled, taken = [] }) {
     if (i >= 0) used.add(i);
     return i >= 0;
   };
+  // Ended by the person after the restore last saw it run (an entry of an older version has no seenAt: not matched).
+  const endedBySelf = (s) => Boolean(s.sessionId) && ended.some((e) => e.conversation === s.sessionId && (e.tool || 'claude') === (s.tool || 'claude') && e.until >= (s.seenAt ?? Infinity));
   const prev = { ...emptyData(), ...(data || {}) };
   const sessions = {};
   const actions = [];
@@ -65,6 +72,7 @@ export function decide({ cards, data, now, boot, enabled, taken = [] }) {
         actions.push({ type: 'skip', session: { name, tool: s.tool }, why: 'it has no conversation id OpenCode knows, so it is not reopened on another conversation' });
         continue;
       }
+      if (lostAtStop && endedBySelf(s)) continue;
       if (lostAtStop && s.sessionId && !(s.shellSince && toChat(s)) && !takenFrom(s)) {
         actions.push({ type: 'reopen', session: { name, ...(s.tool === 'opencode' ? { tool: s.tool } : {}), cwd: s.cwd, profile: s.profile, sessionId: s.sessionId, carryArgs: s.carryArgs || [], ...(s.hers === true ? { hers: true } : {}), ...(s.all === true ? { all: true } : {}) } });
         sessions[name] = { ...s, goneAt: null, shellSince: null };
@@ -97,7 +105,7 @@ export function decide({ cards, data, now, boot, enabled, taken = [] }) {
     const carryArgs = Array.isArray(c.carryArgs) ? c.carryArgs.filter((a) => typeof a === 'string') : [];
     // A session of Tia's comes back as hers (the mark of its old run went with that run): `hers` is what the adapter
     // read from the mark the dashboard wrote, never from the card's own record.
-    sessions[c.name] = { name: c.name, ...(tool === 'opencode' ? { tool } : {}), cwd: c.cwd, profile: c.profile.name, sessionId: c.sessionId || null, ...(typeof c.runId === 'string' && c.runId ? { runId: c.runId } : {}), carryArgs, ...(c.hers === true ? { hers: true } : {}), ...(c.all === true ? { all: true } : {}), goneAt: null, shellSince: null };
+    sessions[c.name] = { name: c.name, ...(tool === 'opencode' ? { tool } : {}), cwd: c.cwd, profile: c.profile.name, sessionId: c.sessionId || null, ...(typeof c.runId === 'string' && c.runId ? { runId: c.runId } : {}), carryArgs, ...(c.hers === true ? { hers: true } : {}), ...(c.all === true ? { all: true } : {}), seenAt: now, goneAt: null, shellSince: null };
   }
   const again = (e) => cards.some((c) => restorable(c) && toolOf(c) === e.tool && c.sessionId === e.conversation && c.runId && c.runId !== e.runId);
   return { actions, data: { lastTickAt: now, sessions }, taken: taken.filter((e, i) => !used.has(i) && !again(e)) };

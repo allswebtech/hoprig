@@ -14,7 +14,7 @@ import { claudeLoginButton } from './claudelogin.js';
 
 const MARK = { ok: 'check', fail: 'x', warn: 'alert', info: 'info' };
 // The parts of the page a check names as the place it is done (src/machines/health.mjs ASKED and DONE_ON).
-const PLACES = { 'Setup → Git and GitHub': '#/computer/setup', 'Settings → Runs as root': '#/settings/root', Providers: '#/providers', Skills: '#/skills' };
+const PLACES = { 'Setup → Git and GitHub': '#/computer/setup', 'Settings → Runs as root': '#/settings/root', Providers: '#/providers', Skills: '#/skills', Home: '#/' };
 // Why a line with administrator rights is his to type: the page never takes the computer's password.
 export const ADMIN_WHY = 'It needs administrator rights, so the computer asks for your password, which only you type.';
 export const ENTER_HINT = 'Press Enter in the terminal to run it.';

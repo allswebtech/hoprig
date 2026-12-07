@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { closedGateways } from '../seal.mjs';
 import { scratch } from './helpers.mjs';
 
 const s = scratch();
@@ -49,6 +50,36 @@ function get(port, p, method = 'GET') {
   });
 }
 
+/** Signs in with `password` and returns the session cookie. */
+function login(port, password) {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify({ password });
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/login', method: 'POST', headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}`, 'content-length': Buffer.byteLength(body) } }, (res) => {
+      res.resume();
+      res.on('end', () => (res.statusCode === 200 ? resolve(String(res.headers['set-cookie'] || '').split(';')[0]) : reject(new Error(`login: ${res.statusCode}`))));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+// Until the Operator's first look at the gateways is on its board (a second or more after the start): that look asks
+// each gateway's port. Waited for, so a slow computer and a fast one stop the dashboard after the same steps.
+async function gatewaysLooked(port, cookie, signal) {
+  while (!signal.aborted) {
+    const r = await new Promise((resolve) => {
+      http.get({ host: '127.0.0.1', port, path: '/api/operator/board', headers: { cookie } }, (res) => {
+        let b = '';
+        res.on('data', (c) => (b += c));
+        res.on('end', () => resolve(res.statusCode === 200 ? JSON.parse(b) : null));
+      }).on('error', () => resolve(null));
+    });
+    if (r?.watched?.some((w) => w.source === 'gateways' && w.ok)) return true;
+    await new Promise((res) => setTimeout(res, 500));
+  }
+  return false;
+}
+
 async function freePort() {
   const srv = http.createServer().listen(0, '127.0.0.1');
   await new Promise((r) => srv.once('listening', r));
@@ -60,6 +91,10 @@ async function freePort() {
 /** Start `serve` with `env` and `args` in its own scratch home; resolves when /healthz answers. */
 async function serve(name, env, args = []) {
   const root = path.join(s.tmp, name);
+  // Settings of its own: each shipped gateway on a closed port (the Operator's minute look asks it) and a Claude Code
+  // that is not there (the sign-in check 5 s after the start would run the one on PATH).
+  fs.mkdirSync(path.join(root, 'config'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'config', 'config.json'), JSON.stringify({ claudeBin: 'claude-not-installed', addons: closedGateways() }));
   const child = spawn(process.execPath, [BIN, 'serve', ...args], {
     env: {
       ...process.env, HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), APPDATA: path.join(root, 'home', 'AppData', 'Roaming'),
@@ -107,6 +142,8 @@ test('unattended first start: PORT from the environment, a password generated in
     assert.match(cfg.server.passwordHash, /^scrypt\$/);
     assert.doesNotMatch(sv.output(), new RegExp(fs.readFileSync(pwFile, 'utf8').trim()), 'the password is never printed');
     assert.match(sv.output(), /This computer is a main computer/);
+    // The gateways are asked on the settings' own ports, never the default where this computer's own gateway listens.
+    assert.ok(await gatewaysLooked(port, await login(port, fs.readFileSync(pwFile, 'utf8').trim()), t.signal), sv.output());
   } finally {
     await sv.stop();
   }

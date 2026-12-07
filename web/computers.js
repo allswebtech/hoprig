@@ -242,10 +242,17 @@ export function todoOf(lines) {
 function added(m, hint, job = null) {
   store.refresh();
   toast(`${m.label} added`);
+  // The step of the add: the new computer takes this one's session defaults, Auto mode, bypass switch and rules.
+  const level = h('p', { role: 'status' });
+  api(`~/api/machines/${m.name}/level`, {}).then(
+    (r) => fill(level, h('span.banner.info', icon('info', { size: 18 }), h('span', `${m.label} has this computer's session defaults, Auto mode and rules.${r.left.length ? ` Left out (not there): ${r.left.join(', ')}.` : ''}`))),
+    (e) => fill(level, h('span.banner.warn', icon('alert', { size: 18 }), h('span', `${m.label} did not take this computer's settings: ${e.message}. Its Advanced page has Make like this computer.`))),
+  );
   const out = job && job.lines.length ? job.out : null;
   const todo = out ? todoOf(job.lines) : [];
   return [
     okBox(`${m.label} is added. Its sessions show on Home and in the list of computers.`),
+    level,
     hint ? h('p.banner.info', icon('info', { size: 18 }), h('span', hint)) : null,
     todo.length ? h('div.hint', h('p', h('b', `Still yours to do on ${m.label}:`)), h('ul.cp-todo', todo.map((t) => h('li', t)))) : null,
     todo.includes('Sign in to Claude Code')

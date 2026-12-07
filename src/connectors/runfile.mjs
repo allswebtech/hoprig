@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { replaceFile } from '../replacefile.mjs';
-import { windowsSpawnPlan, resolveWindowsBin } from '../winspawn.mjs';
+import { resolveWindowsBin } from '../winspawn.mjs';
 import { readSecrets } from './secrets.mjs';
 import { forFolder, listDefs, offFor, offInChat } from './store.mjs';
 
@@ -27,15 +27,13 @@ export function serverOf(d, { platform = process.platform, env = process.env } =
     return { type: d.transport === 'sse' ? 'sse' : 'http', url: d.url, ...(Object.keys(headers).length ? { headers } : {}) };
   }
   const vars = { ...(d.vars || {}), ...Object.fromEntries(d.secrets.filter((s) => s.env).map((s) => [s.env, keys[s.name]])) }; // the shown variables, then its keys
-  let command = d.command;
-  let args = d.args;
-  if (platform === 'win32') {
-    // A .cmd or .bat (npx.cmd) runs through cmd.exe, as Hoprig starts its own programs there.
-    const plan = windowsSpawnPlan(resolveWindowsBin(command, env) || command, args, env);
-    command = plan.command;
-    args = plan.args;
-  }
-  return { type: 'stdio', command, args, ...(Object.keys(vars).length ? { env: vars } : {}) };
+  // On Windows the file a name stands for (npx -> npx.cmd) with its arguments as they are: Claude Code wraps a .cmd
+  // in cmd.exe and escapes each argument itself. A cmd.exe line built here is quoted by it once more and never starts
+  // (measured on a real Windows run, 7 Dec 2026, Claude Code 2.1.337). An argument holding a double quote is the
+  // one it does not carry whole through a .cmd: after it a "&" would end the line, so such a connector is left out.
+  const command = platform === 'win32' ? resolveWindowsBin(d.command, env) || d.command : d.command;
+  if (platform === 'win32' && /\.(cmd|bat)$/i.test(command) && d.args.some((a) => String(a).includes('"'))) return null;
+  return { type: 'stdio', command, args: d.args, ...(Object.keys(vars).length ? { env: vars } : {}) };
 }
 
 /** The connectors chat `c` gets: { name: server object }, sorted by name. `allowed(cwd)`: D3's yes, { name: server }. */

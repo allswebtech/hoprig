@@ -94,7 +94,10 @@ function noteEnded(run, at = Date.now()) {
     // How it ended: 'tool' when the coding tool wrote its own end (SessionEnd: /exit and the like), 'none' when it left
     // without one (a crash, a kill). The Operator offers Reopen only for 'none'; an older line without it, for neither.
     const end = run.status === 'ended' || run.endReason ? 'tool' : 'none';
-    fs.appendFileSync(endedFile(), `${JSON.stringify({ conversation, tool: run.tool || 'claude', profile: run.profile, until: at, end, ...(limit ? { limit } : {}) })}\n`, { mode: 0o600 });
+    // `self`: the person ended it (/exit, the exit keys: Claude Code's reason "prompt_input_exit"), not a signal at a
+    // reboot or a kill: restore never reopens it (automation/restore.mjs).
+    const self = run.endReason === 'prompt_input_exit';
+    fs.appendFileSync(endedFile(), `${JSON.stringify({ conversation, tool: run.tool || 'claude', profile: run.profile, until: at, end, ...(self ? { self } : {}), ...(limit ? { limit } : {}) })}\n`, { mode: 0o600 });
     if (fs.statSync(endedFile()).size > ENDED_MAX_BYTES) {
       const keep = ranBefore(at).map((r) => JSON.stringify(r)).join('\n');
       const tmp = `${endedFile()}.${process.pid}.tmp`;
@@ -106,7 +109,7 @@ function noteEnded(run, at = Date.now()) {
   }
 }
 
-/** The runs of the last day that left their provider: [{ conversation, tool, profile, until, end? }] (a time later than `now` counts as now). */
+/** The runs of the last day that left their provider: [{ conversation, tool, profile, until, end?, self? }] (a time later than `now` counts as now). */
 export function ranBefore(now = Date.now()) {
   let text = '';
   try {
@@ -123,7 +126,7 @@ export function ranBefore(now = Date.now()) {
       const until = Math.min(r.until, now);
       const limit = limitOf(r.limit);
       const end = r.end === 'tool' || r.end === 'none' ? r.end : null;
-      if (now - until < ENDED_DAY) out.push({ conversation: r.conversation, tool: typeof r.tool === 'string' ? r.tool : 'claude', profile: r.profile, until, ...(end ? { end } : {}), ...(limit ? { limit } : {}) });
+      if (now - until < ENDED_DAY) out.push({ conversation: r.conversation, tool: typeof r.tool === 'string' ? r.tool : 'claude', profile: r.profile, until, ...(end ? { end } : {}), ...(r.self === true ? { self: true } : {}), ...(limit ? { limit } : {}) });
     } catch {
       /* a line cut off: skipped */
     }

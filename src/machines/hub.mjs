@@ -523,7 +523,22 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
     }
   }
 
+  /**
+   * The names of one computer's failed background jobs, one light request with a 5 s limit: an array, or null when it
+   * is not online (no answer) or did not say (an older Hoprig there answers its full health: no names).
+   */
+  async function units(name, { timeoutMs = 5000 } = {}) {
+    const m = getMachine(name);
+    if (!m) return null;
+    try {
+      const r = await callJson(await endpoint(m, timeoutMs), { machine: m.label || m.name, path: '/api/health?units=1', token: m.token, timeoutMs });
+      return r.status === 200 && r.json && Array.isArray(r.json.units) ? r.json.units : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** A computer added by SSH on an early build holds this dashboard's token without the hub mark: brought up to date over the same ssh. */
   const markHubOverSshOf = (m) => (m && m.via === 'ssh' && m.token ? markHubOverSsh(m.target, m.token, { ...ssh, sshExtra: sshExtraOf(m) }) : Promise.resolve({ ok: false, code: 'failed', message: 'not added by SSH' }));
-  return { tunnels, tunnelWaitMs, hubName, hubLabel, endpoint, probe, health, list, sessions, stateOfMachine, addBySsh, addByUrl, markHubOverSsh: markHubOverSshOf, remove, rename, install, installStatus, close: () => tunnels.closeAll() };
+  return { tunnels, tunnelWaitMs, hubName, hubLabel, endpoint, probe, health, units, list, sessions, stateOfMachine, addBySsh, addByUrl, markHubOverSsh: markHubOverSshOf, remove, rename, install, installStatus, close: () => tunnels.closeAll() };
 }

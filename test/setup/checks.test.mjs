@@ -40,7 +40,7 @@ test('login check: needed only when a profile uses the stored login (or none exi
   assert.equal(K.loginCheck({ loggedIn: true, method: 'claude.ai' }, login).status, 'ok');
   assert.equal(K.loginCheck({ loggedIn: false }, login).status, 'fail');
   assert.equal(K.loginCheck({ loggedIn: false }, []).status, 'fail');
-  assert.equal(K.loginCheck({ loggedIn: false }, api).status, 'warn');
+  assert.equal(K.loginCheck({ loggedIn: false }, api).status, 'info', 'every provider brings its own sign-in');
   assert.equal(K.loginCheck({ loggedIn: null, reason: 'old' }, login).status, 'warn');
   assert.match(K.loginCheck({ loggedIn: false }, login).fix, /claude auth login/);
   assert.equal(K.loginCheck({ loggedIn: false }, login).action, 'claude-login', 'the page signs in from the row');

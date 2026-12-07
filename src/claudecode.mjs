@@ -34,6 +34,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from './config.mjs';
 import { claudeDir } from './paths.mjs';
+import { replaceFile } from './replacefile.mjs';
 import { clearLimited, limitedProfiles } from './autoswitch.mjs';
 import { listProfiles, ownFolder } from './profiles.mjs';
 import { forInstalls, withoutSecrets } from './secretenv.mjs';
@@ -341,6 +342,44 @@ export async function downloadInstaller({ platform = process.platform, fetchImpl
   return file;
 }
 
+/**
+ * Claude Code's first-run onboarding (theme, "Press Enter to continue") marked done the way the tool records it after
+ * its own first run: `hasCompletedOnboarding: true` in its settings file (CLAUDE_CONFIG_DIR/.claude.json, or
+ * ~/.claude.json). Without it a session the dashboard starts on a computer where Hoprig installed the tool stands at
+ * that screen with nobody to see it. Nothing else of the file changes; the file as it was is kept beside it first
+ * (`.claude.json.hoprig-backup-<time>`); a file that is not a JSON object, or one marked already, is left as it is.
+ * Only after an install Hoprig ran. → true when it was written.
+ */
+export function markOnboarded({ env = process.env, now = Date.now() } = {}) {
+  const file = env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(env.HOME || os.homedir(), '.claude.json');
+  try {
+    let data = {};
+    let mode = 0o600;
+    let had = false;
+    try {
+      data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      mode = fs.statSync(file).mode & 0o777;
+      had = true;
+    } catch (e) {
+      if (e.code !== 'ENOENT') return false;
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data) || data.hasCompletedOnboarding === true) return false;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (had) {
+      const backup = `${file}.hoprig-backup-${new Date(now).toISOString().replace(/[:.]/g, '-')}`;
+      fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
+      fs.chmodSync(backup, mode);
+    }
+    data.hasCompletedOnboarding = true;
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode });
+    replaceFile(tmp, file);
+    return true;
+  } catch {
+    return false; // the onboarding then shows as before; the install stays done
+  }
+}
+
 async function runInstaller(target, { onLine = () => {}, env = process.env, platform = process.platform, fetchImpl } = {}) {
   let file;
   const lines = [];
@@ -360,6 +399,7 @@ async function runInstaller(target, { onLine = () => {}, env = process.env, plat
     clearLatestCache();
     const found = resolveClaude({ env, platform });
     const version = found ? await installedVersion(found.path, cleanEnv(env)) : null;
+    if (r.ok && version) markOnboarded({ env });
     return { ok: r.ok && !!version, version, output: lines.join('\n') };
   } finally {
     fs.rmSync(path.dirname(file), { recursive: true, force: true });
@@ -397,6 +437,7 @@ export async function claudeInstallVersion(version, { onLine = () => {} } = {}) 
   const r = await stream(plan.argv, { env: forInstalls(process.env), onLine });
   clearLatestCache();
   const now = await installedVersion(found.path, cleanEnv(process.env));
+  if (r.ok && now) markOnboarded();
   return { ok: r.ok, version: now, output: r.output };
 }
 

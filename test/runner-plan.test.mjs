@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WINDOWS_LINE, findTests, longTemp, partOfPlan, psCachePlan, psModuleCache, psWarmCall, testArgs, unlisted } from '../tools/test-plan.mjs';
+import { WINDOWS_LINE, diskTemp, findTests, longTemp, namesFolder, partOfPlan, psCachePlan, psModuleCache, psWarmCall, testArgs, unlisted } from '../tools/test-plan.mjs';
 import { SEAL_VARS } from './seal.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -182,4 +182,25 @@ test('a real run of a folder through the pattern: the files it meant to run, all
   } finally {
     fs.rmSync(copy, { recursive: true, force: true });
   }
+});
+
+test('an npm log names a folder of this run only at a path boundary, not inside a longer path', () => {
+  assert.equal(namesFolder('cwd /tmp\n', '/tmp'), true);
+  assert.equal(namesFolder('verbose cwd "/tmp/hoprig-tests-x/a"', '/tmp'), true);
+  assert.equal(namesFolder('C:\\T\\npm', 'C:\\T'), true);
+  assert.equal(namesFolder('cwd /home/someone/tmp/project', '/tmp'), false, 'a tmp folder of the home is not the temp folder');
+  assert.equal(namesFolder('cwd /tmpfiles/x', '/tmp'), false);
+  assert.equal(namesFolder('cwd /var/tmp/x', '/tmp'), false);
+  assert.equal(namesFolder('anything', ''), false);
+});
+
+test('a temporary folder in memory: the run takes a folder on disk under the cache instead; else it keeps its own', () => {
+  const ram = (d) => d === '/tmp';
+  const env = { TMPDIR: '/tmp', HOME: '/h' };
+  assert.equal(diskTemp(env, { platform: 'linux', tmp: '/tmp', isRam: ram }), path.join('/h', '.cache', 'hoprig', 'tmp'));
+  assert.equal(diskTemp({ ...env, XDG_CACHE_HOME: '/c' }, { platform: 'linux', tmp: '/tmp', isRam: ram }), path.join('/c', 'hoprig', 'tmp'));
+  assert.equal(diskTemp(env, { platform: 'linux', tmp: '/var/tmp', isRam: ram }), null, 'a temporary folder on disk stays');
+  assert.equal(diskTemp({ TMPDIR: '/tmp', HOME: '/tmp/h' }, { platform: 'linux', tmp: '/tmp', isRam: (d) => d.replaceAll('\\', '/').startsWith('/tmp') }), null, 'a cache in memory too: nothing gained');
+  assert.equal(diskTemp({ ...env, HOPRIG_TEST_TRAPS: '/x' }, { platform: 'linux', tmp: '/tmp', isRam: ram }), null, 'a nested run keeps the outer one');
+  assert.equal(diskTemp(env, { platform: 'win32', tmp: '/tmp', isRam: ram }), null);
 });

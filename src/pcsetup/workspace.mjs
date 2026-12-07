@@ -23,7 +23,7 @@ import { claudeDir } from '../paths.mjs';
 import { withoutSecrets } from '../secretenv.mjs';
 import { projectSlug } from '../sessions.mjs';
 import { capture, showCommand, showCommands, showLinkRemoveCommand, showThen, stream } from '../setup/system.mjs';
-import { FOLD, PRIVATE_DIRS, STATUS_ARGS, STATUS_EXCLUDES, cleanRemote, parseRepo, parseStatus } from './projects.mjs';
+import { FOLD, PRIVATE_DIRS, STATUS_ARGS, STATUS_EXCLUDES, cleanRemote, isOwnCheckout, parseRepo, parseStatus } from './projects.mjs';
 import { WORKTREE_LEFT, isLinkedWorktree } from '../workspace/layout.mjs';
 import { inTheWay, inTheWayWords } from './intheway.mjs';
 import { copyIn, gitIn, kindAt, leaves, leavesThrough, leavesWords, linkIn, mkdirIn, myLinkCommand, readIn, removeIn, startIn, writeIn } from '../workspace/inside.mjs';
@@ -712,7 +712,7 @@ export async function syncRepo(dir, rel, run = capture, { push = true, dryRun = 
     if (!s.ok) return { rel, did, todo: [...todo, { why: s.error, command: '' }] };
   }
   if (!s.upstream) {
-    if (s.ahead === 0 && s.behind === 0) todo.push({ why: `${s.branch} has no upstream`, command: showCommand(['git', '-C', dir, 'push', '-u', 'origin', s.branch]) });
+    if (s.ahead === 0 && s.behind === 0 && !isOwnCheckout(dir)) todo.push({ why: `${s.branch} has no upstream`, command: showCommand(['git', '-C', dir, 'push', '-u', 'origin', s.branch]) });
     return { rel, did, todo, state: s };
   }
   if (s.ahead && s.behind) {

@@ -133,11 +133,15 @@ export function claudeCheck(info, { onPath = true } = {}) {
  * subscription-token and API profiles bring their own credentials.
  */
 export function loginCheck(status, profiles) {
-  const needsLogin = !profiles.length || profiles.some((p) => p.kind === 'login');
+  // A hub's row that offers its sign-in here (hub: true) is no profile of this computer: it needs no login until used.
+  const own = profiles.filter((p) => !p.hub);
+  const needsLogin = !own.length || own.some((p) => p.kind === 'login');
   if (status.loggedIn === true) return result('login', 'Claude login', 'ok', `logged in (${status.method || 'account'})`);
   const fix = 'claude   (then type /login; or: claude auth login)';
+  // Every session runs on a provider with its own key or token: the missing login is a quiet note, not a problem.
+  if (status.loggedIn === false && !needsLogin) return { ...result('login', 'Claude login', 'info', 'not logged in (not needed: your providers sign in themselves)', fix), action: 'claude-login' };
   // `action`: the page signs in from the row itself (src/server/claudelogin.mjs); the fix stays for the terminal.
-  if (status.loggedIn === false) return { ...result('login', 'Claude login', needsLogin ? 'fail' : 'warn', 'not logged in', fix), action: 'claude-login' };
+  if (status.loggedIn === false) return { ...result('login', 'Claude login', 'fail', 'not logged in', fix), action: 'claude-login' };
   return result('login', 'Claude login', needsLogin ? 'warn' : 'info', `unknown: ${status.reason || 'no answer'}`, status.reason === 'Claude Code is not installed' ? '' : fix);
 }
 
@@ -468,7 +472,8 @@ export async function allChecks({ sys = sysInfo(), offline = false } = {}) {
   const rules = sharedRulesCheck({ tools: enabledToolIds(cfg) });
   if (rules) list.push(rules);
   // The command in every shell, also `ssh <computer> hoprig …` (localbin.mjs).
-  const cmd = (await import('./localbin.mjs')).commandCheck({ home: sys.env.HOME || undefined, platform: sys.platform });
+  const started = (await import('../server/service/index.mjs')).serviceStarts(sys.platform, { env: sys.env });
+  const cmd = (await import('./localbin.mjs')).commandCheck({ home: sys.env.HOME || undefined, platform: sys.platform, service: started });
   list.push(result('command', 'The hoprig command', cmd.status, cmd.detail, cmd.fix || undefined));
   return list;
 }
