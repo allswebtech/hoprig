@@ -308,7 +308,10 @@ for (const kind of kinds) {
     const s = await d.session('answers');
     const { term } = await d.app.deck.find(s.name);
     const show = async (lines, mark) => {
-      fs.writeFileSync(path.join(s.dir, 'SHOW'), lines.join('\n'));
+      // Written whole, then renamed into place: the stand-in looks for SHOW every 30 ms and deletes what it read, so a
+      // plain write it caught between the truncate and the write drew an empty screen and lost the question for good.
+      fs.writeFileSync(path.join(s.dir, 'SHOW.part'), lines.join('\n'));
+      fs.renameSync(path.join(s.dir, 'SHOW.part'), path.join(s.dir, 'SHOW'));
       // At the bottom: the screen before (or tmux's history of it) may hold the same words further up.
       await until(`the screen shows ${mark}`, async () => (await d.app.backend.capture(term.id, 40)).trimEnd().endsWith(lines[lines.length - 1].trim()));
     };

@@ -370,12 +370,18 @@ test('the time limit ends a run whose tool ignores SIGTERM and left a process ho
   const pids = path.join(t.root, 'escape-pids');
   process.env.FAKE_ALONE_PIDS = pids;
   try {
-    const id = await task('DO:escape');
-    const t0 = Date.now();
-    const fin = await (await runner.startAlone(job(id, { minutes: 1 }))).done; // a minute is 300 ms, the grace 200 ms
-    assert.ok(Date.now() - t0 < 8000, `settled after ${Date.now() - t0} ms, not when the 20 s process left`);
-    assert.equal(fin.state, 'stopped');
-    assert.equal(itemOf(id).status, 'open');
+    // As in the next test: on a busy computer the limit (a minute is 300 ms) can come before the stand-in started its
+    // process and set its SIGTERM handler; that run did not try this case and is not counted, the next gets twice the time.
+    let minutes = 1;
+    for (let i = 0; i < 6 && !fs.existsSync(pids); i++, minutes *= 2) {
+      const id = await task('DO:escape');
+      const t0 = Date.now();
+      const fin = await (await runner.startAlone(job(id, { minutes }))).done; // the grace 200 ms
+      assert.ok(Date.now() - t0 < 8000 + minutes * 300, `settled after ${Date.now() - t0} ms, not when the 20 s process left`);
+      assert.equal(fin.state, 'stopped');
+      assert.equal(itemOf(id).status, 'open');
+    }
+    assert.ok(fs.existsSync(pids), 'the tool made its process in a group of its own before its time limit came');
     const kid = Number(fs.readFileSync(pids, 'utf8').trim().split('\n').pop());
     // Gone, and not by its own end after 20 s: it writes `.self` then (fixtures/fake-alone.mjs).
     await until(() => !aliveP(kid), c.signal);
@@ -389,10 +395,18 @@ test('the time limit also ends a process the tool starts in a group of its own a
   const pids = path.join(t.root, 'late-pids');
   process.env.FAKE_ALONE_PIDS = pids;
   try {
-    const id = await task('DO:lateescape');
-    const fin = await (await runner.startAlone(job(id, { minutes: 1 }))).done; // a minute is 300 ms, the grace 200 ms
-    assert.equal(fin.state, 'stopped');
-    await until(() => fs.existsSync(pids), c.signal); // it started its process when the SIGTERM came
+    // The stand-in makes its process in its SIGTERM handler. On a busy computer Node can take longer than the limit
+    // (a minute is 300 ms) to start the tool and set that handler: the SIGTERM then ends the tool at once, as it should,
+    // but no late process was made and this case was not tried. Such a run is not counted; the next one gets twice
+    // the time, until the tool made its process. The tool is gone when `done` settles, so the pids file is there or
+    // never comes.
+    let minutes = 1;
+    for (let i = 0; i < 6 && !fs.existsSync(pids); i++, minutes *= 2) {
+      const id = await task('DO:lateescape');
+      const fin = await (await runner.startAlone(job(id, { minutes }))).done; // the grace 200 ms
+      assert.equal(fin.state, 'stopped');
+    }
+    assert.ok(fs.existsSync(pids), 'the tool made its process in a group of its own when its time limit came');
     const kid = Number(fs.readFileSync(pids, 'utf8').trim().split('\n').pop());
     c.after(() => { try { process.kill(kid, 'SIGKILL'); } catch { /* gone */ } });
     await until(() => !aliveP(kid) || fs.existsSync(`${pids}.self`), c.signal);

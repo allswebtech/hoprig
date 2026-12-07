@@ -354,6 +354,22 @@ function started(log) {
   });
 }
 
+/** Waits until the process `pid` has ended (gone, or a zombie: its exit is done). Throws after 20 s: a line left running. */
+async function sandboxGone(pid) {
+  const end = Date.now() + 20_000;
+  for (;;) {
+    let st = null;
+    try {
+      st = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').pop()[0];
+    } catch {
+      return;
+    }
+    if (st === 'Z') return;
+    if (Date.now() > end) throw new Error(`the sandbox of a line (pid ${pid}) still runs 20 s after its end`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 test('bash with the real programs is the judge: of the plain-sight generator\'s lines, none that started a deleter is missed', { timeout: 900_000 }, async (t) => {
   const bwrap = spawnSync('bash', ['-c', 'command -v bwrap']).stdout.toString().trim();
   if (process.platform !== 'linux' || !bwrap || spawnSync(bwrap, ['--ro-bind', '/', '/', '--unshare-all', 'true']).status !== 0) {
@@ -392,15 +408,24 @@ test('bash with the real programs is the judge: of the plain-sight generator\'s 
     binds.push('--ro-bind', extra, '/mnt/extra');
     const all = plainSightLines(2000, 20261118);
     const distinct = [...new Set(all)];
-    const runOne = (line, k) => new Promise((resolve) => {
+    const runOne = (line, k) => new Promise((resolve, reject) => {
       const run = path.join(base, `w${k}`);
       fs.rmSync(run, { recursive: true, force: true });
       fs.mkdirSync(path.join(run, 'log'), { recursive: true });
       fs.cpSync(tpl, path.join(run, 'w'), { recursive: true });
       fs.writeFileSync(path.join(run, 'log', 'log'), '');
-      const args = [...binds, '--bind', path.join(run, 'w'), '/mnt/w', '--bind', path.join(run, 'log'), '/mnt/log', '--chdir', '/mnt/w', '/usr/bin/bash', '-c', line];
-      const p = spawn('timeout', ['-k', '1', '4', bwrap, ...args], { stdio: ['ignore', 'ignore', process.env.HARNESS_DEBUG ? 'inherit' : 'ignore'], env: { PATH: '/mnt/extra:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', HOME: '/mnt/w/home', SHELL: '/usr/bin/bash', GIT_CONFIG_NOSYSTEM: '1', TERM: 'dumb', LANG: 'C.UTF-8' } }); // seal: a sandbox with a root of its own, its sudo and su bound to stand-ins
-      p.on('close', () => resolve(fs.readFileSync(path.join(run, 'log', 'log'), 'utf8')));
+      // --json-status-fd: the sandbox's own init (its pid here). bwrap ends before what it started: the kernel kills the
+      // sandbox's processes after its init is gone, so at the close of timeout they can still write into this folder
+      // while the next line's rmSync clears it (ENOTEMPTY). The line is over once that init is gone: its end waits for
+      // every process of its namespace, so nothing of the line is left running when the folder is cleared.
+      const args = ['--json-status-fd', '3', ...binds, '--bind', path.join(run, 'w'), '/mnt/w', '--bind', path.join(run, 'log'), '/mnt/log', '--chdir', '/mnt/w', '/usr/bin/bash', '-c', line];
+      const p = spawn('timeout', ['-k', '1', '4', bwrap, ...args], { stdio: ['ignore', 'ignore', process.env.HARNESS_DEBUG ? 'inherit' : 'ignore', 'pipe'], env: { PATH: '/mnt/extra:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', HOME: '/mnt/w/home', SHELL: '/usr/bin/bash', GIT_CONFIG_NOSYSTEM: '1', TERM: 'dumb', LANG: 'C.UTF-8' } }); // seal: a sandbox with a root of its own, its sudo and su bound to stand-ins
+      let status = '';
+      p.stdio[3].on('data', (d) => (status += d));
+      p.on('close', () => {
+        const m = /"child-pid": *(\d+)/.exec(status);
+        (m ? sandboxGone(Number(m[1])) : Promise.resolve()).then(() => resolve(fs.readFileSync(path.join(run, 'log', 'log'), 'utf8')), reject);
+      });
     });
     let next = 0;
     let startedN = 0;

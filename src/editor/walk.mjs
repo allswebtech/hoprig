@@ -26,6 +26,9 @@ export function globRe(g) {
   return new RegExp(g.includes('/') ? `^${s}(/.*)?$` : `(^|/)${s}(/.*)?$`);
 }
 
+/** How many workers walk() has started: a test holds a walk search to one. */
+export const starts = { count: 0 };
+
 /**
  * Walk `root` in a worker. o: { mode: 'search' | 'files', skip (names never entered), fold, re: { source, flags },
  * inc, exc, perFile, fileBytes, ms }. `onItems(items)` gets each file's hits ([path, line, col, text]) or a batch of
@@ -33,6 +36,7 @@ export function globRe(g) {
  * Resolves { timedOut, stopped }.
  */
 export function walk(root, o, onItems, onLarge = () => {}) {
+  starts.count++;
   return new Promise((resolve) => {
     const w = new Worker(new URL(import.meta.url), { workerData: { root, ...o } });
     let done = false;

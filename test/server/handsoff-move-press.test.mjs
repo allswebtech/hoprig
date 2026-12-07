@@ -71,15 +71,34 @@ test('a switch pressed while the move is still in flight reaches the NEW run, ne
 test('with no move in flight the press writes the current run at once (no wait, no regression)', OFFERED, async () => {
   saveConfig({ handsOff: { offered: true, sessions: {} } });
   writeRecord(NEW);
+  let finds = 0;
   const deck = {
-    find: async (name) => (name === 'shop' ? { term: { id: 'T1' }, run: { runId: NEW } } : null),
+    find: async (name) => {
+      finds += 1;
+      return name === 'shop' ? { term: { id: 'T1' }, run: { runId: NEW } } : null;
+    },
     movingTerm: () => false,
     forwardOf: () => undefined,
     handedOver: () => false,
   };
-  const t0 = Date.now();
-  const r = await sessionRoute(deck)({});
+  const route = sessionRoute(deck);
+  // "No wait" is what the route does, not how long a loaded computer takes over its file work: a wall-clock bound of
+  // 120 ms failed on a busy macOS runner (167 ms). The settle loop waits on a timer and looks the session up again, so
+  // with nothing moving no timer is set and the session is looked up once.
+  const timers = [];
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    timers.push(ms);
+    return real(fn, ms, ...rest);
+  };
+  let r;
+  try {
+    r = await route({});
+  } finally {
+    globalThis.setTimeout = real;
+  }
   assert.deepEqual(r, { on: false });
-  assert.ok(Date.now() - t0 < 120, 'no wait when nothing is moving');
+  assert.deepEqual(timers, [], 'no wait when nothing is moving');
+  assert.equal(finds, 1, 'the session is looked up once: no settle loop');
   assert.equal(sessionsNow()[NEW].on, false);
 });
