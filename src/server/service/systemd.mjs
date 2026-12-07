@@ -20,7 +20,7 @@ export const unitDir = (env = process.env) =>
 
 // systemd treats "%" as a specifier and "$" as a variable in ExecStart; both are doubled. Inside double quotes,
 // backslash and the quote itself are escaped.
-const sdQuote = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%').replace(/\$/g, '$$$$')}"`;
+export const sdQuote = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%').replace(/\$/g, '$$$$')}"`;
 const envQuote = (k, val) => `"${k}=${String(val).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
 
 /** The unit file text. Pure, so it can be tested. */

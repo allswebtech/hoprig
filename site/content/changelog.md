@@ -7,6 +7,14 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.20 (7 December 2026)
+
+This version keeps the dashboard's background service on the Hoprig it was installed from.
+
+### Dashboard
+
+- **A dashboard started by hand from another copy of Hoprig (a checkout, a test run) no longer points your background service at that copy.** Before, the service was rewritten to start that copy, and once the copy was removed the dashboard could not start after its next restart. Only `hoprig service install` moves the service; the copy the service runs still brings its files up to date at each start.
+
 ## 0.4.19 (7 December 2026)
 
 This version mends the gateway's steps on Windows when TRouteAI is installed for the whole computer with npm, instead of as Hoprig's own copy.

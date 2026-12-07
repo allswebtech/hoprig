@@ -39,8 +39,9 @@ async function afterStart() {
     const { createActivityLog } = await import('../automation/store.mjs');
     const state = stateDir();
     keeper.confirmStart({ state });
-    const { serviceFiles, serviceInstalled } = await import('./service/index.mjs');
-    if (serviceInstalled(process.platform)) {
+    const { serviceFiles, serviceRunsThis } = await import('./service/index.mjs');
+    // Only the copy the service starts: a dashboard started by hand from another copy leaves the service as it is.
+    if (serviceRunsThis(process.platform)) {
       const reload = process.platform === 'linux' ? () => service('reload') : null;
       const written = await keeper.refreshFiles({ files: () => serviceFiles(process.platform), reload });
       if (written.length) keeper.logLine(state, `wrote the service files again at a start (${written.length} of them differed)`);

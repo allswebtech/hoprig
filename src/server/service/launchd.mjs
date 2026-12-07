@@ -20,7 +20,7 @@ export const plistFile = (home = os.homedir()) => path.join(agentDir(home), `${L
 export const logFile = () => path.join(stateDir(), 'dashboard.log');
 
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const str = (s) => `<string>${xml(s)}</string>`;
+export const str = (s) => `<string>${xml(s)}</string>`;
 
 /** The plist text. Pure, so it can be tested. */
 export function plistText({ node = process.execPath, bin = binFile(), env = process.env, home = os.homedir(), log = logFile() } = {}) {
