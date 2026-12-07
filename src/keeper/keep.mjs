@@ -425,7 +425,7 @@ export async function main(args = [], deps = {}) {
     console.error('usage: hoprig keep [--failed]');
     return 2;
   }
-  const { serviceFiles, serviceInstalled, service } = await import('../server/service/index.mjs');
+  const { serviceFiles, serviceRunsThis, service } = await import('../server/service/index.mjs');
   const quiet = async (sub) => {
     const { log: out, error } = console;
     console.log = console.error = () => {};
@@ -436,8 +436,8 @@ export async function main(args = [], deps = {}) {
     }
   };
   const r = await keep({
-    // A keeper never makes a service the owner does not have.
-    files: () => (serviceInstalled(process.platform) ? serviceFiles(process.platform) : []),
+    // A keeper never makes a service the owner does not have, nor points his service at another copy of the product.
+    files: () => (serviceRunsThis(process.platform) ? serviceFiles(process.platform) : []),
     reload: () => quiet('reload'),
     start: () => quiet('start'),
     failed: args.includes('--failed'),

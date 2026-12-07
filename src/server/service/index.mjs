@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { clearStopped, markStopped } from '../../keeper/keep.mjs';
-import { stateDir } from '../../paths.mjs';
-import { files as launchdFiles, service as launchd, plistFile } from './launchd.mjs';
-import { files as systemdFiles, service as systemd, UNIT, unitDir } from './systemd.mjs';
-import { files as windowsFiles, service as windows, scriptFile } from './windows.mjs';
+import { binFile, stateDir } from '../../paths.mjs';
+import { files as launchdFiles, service as launchd, plistFile, str } from './launchd.mjs';
+import { files as systemdFiles, service as systemd, sdQuote, UNIT, unitDir } from './systemd.mjs';
+import { files as windowsFiles, service as windows, psQuote, scriptFile } from './windows.mjs';
 
 const MANAGERS = { linux: systemd, darwin: launchd, win32: windows };
 
@@ -63,4 +63,21 @@ export function serviceInstalled(platform = process.platform, { existsSync = fs.
     /* a path that cannot be built: treat as not installed */
   }
   return false;
+}
+
+/**
+ * Whether the installed service starts this very copy of the product: its main file names `bin` (default: this copy's
+ * bin/hoprig.mjs), quoted as install wrote it. A dashboard or keeper started by hand from another copy (a checkout, a
+ * test) is not the service's: the files it would write at its start would point the owner's service at that copy, which
+ * may be removed later (then the service cannot start). Only `service install`, the owner's own word, moves it.
+ */
+export function serviceRunsThis(platform = process.platform, { bin = binFile(), env, readFileSync = fs.readFileSync } = {}) {
+  try {
+    const at = { linux: () => [path.join(unitDir(env), UNIT), sdQuote], darwin: () => [plistFile(), str], win32: () => [scriptFile(), psQuote] }[platform];
+    if (!at) return false;
+    const [file, quote] = at();
+    return readFileSync(file, 'utf8').includes(quote(bin));
+  } catch {
+    return false; // not installed, or not readable
+  }
 }
