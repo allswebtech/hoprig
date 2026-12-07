@@ -28,7 +28,7 @@ This version makes every computer you add to your main computer work like it, te
 ### Sessions and work
 
 - **A session you end with `/exit` stays ended, also when you close its terminal right after and that ends tmux.** Before, restore could reopen it a few seconds later.
-- **Hoprig now saves the files it writes into your AI brain (your tasks, the skills it installs) to the brain's git server by itself, and only those files.** If that cannot be done, the files stay where they are and Health says why once.
+- **Hoprig now saves the files it writes into your AI brain (your tasks, the skills it installs) to the brain's git server by itself, and only those files.** A commit of your own that is not on the git server yet is never uploaded or rewritten by it: Hoprig's files then wait until you push yours. If saving cannot be done, the files stay where they are and Health says why once.
 
 ### Connectors
 

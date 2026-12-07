@@ -142,3 +142,48 @@ test('the checkout Hoprig runs from is known by its own folder, and only it', ()
   assert.equal(isOwnCheckout(brain), false);
   assert.equal(isOwnCheckout(path.join(w.root, 'nowhere')), false);
 });
+
+test('a commit of the owner the server lacks is never pushed or rebased: Hoprig commits its file, waits and says so', async () => {
+  const f = path.join(brain, 'work', 'tasks.json');
+  const server = serverHead();
+  w.commit(brain, 'private.md', 'kept here on purpose\n', 'My private note');
+  const his = w.sh(brain, 'rev-parse', 'HEAD');
+  writeText(f, '{"items":[{"id":"three"}]}\n');
+  const r = await K.keepBrainDue({ now: later() });
+  assert.equal(r.done, false, JSON.stringify(r));
+  assert.match(r.why, /a commit of yours \("My private note"\)/);
+  assert.match(r.why, /uploads nothing/);
+  assert.equal(serverHead(), server, 'nothing went up');
+  assert.equal(log(brain, '-1'), K.KEEP_MESSAGE, 'its own file is committed here');
+  assert.equal(w.sh(brain, 'rev-parse', 'HEAD~1'), his, 'his commit is as it was');
+  assert.match(K.problemOf().why, /of yours/);
+  // The server moves too: still no rebase over his commit.
+  w.commit(other, 'elsewhere2.md', 'from another computer\n');
+  w.sh(other, 'push', '-q');
+  const r2 = await K.keepBrainDue({ now: Date.now() + K.RETRY_MS + K.DEBOUNCE_MS });
+  assert.equal(r2.done, false);
+  assert.match(r2.why, /moves nothing/);
+  assert.equal(w.sh(brain, 'rev-parse', 'HEAD~1'), his, 'not rewritten');
+  assert.equal(fs.existsSync(path.join(brain, '.git', 'rebase-merge')), false);
+  // He brings it in step and pushes himself: the next round finds nothing of his ahead, and the line goes.
+  w.sh(brain, 'pull', '-q', '--rebase');
+  w.sh(brain, 'push', '-q');
+  const r3 = await K.keepBrainDue({ now: Date.now() + 2 * K.RETRY_MS + K.DEBOUNCE_MS });
+  assert.equal(r3.done, true, JSON.stringify(r3));
+  assert.equal(K.problemOf(), null);
+  assert.equal(w.sh(brain, 'rev-parse', 'HEAD'), serverHead());
+});
+
+test('the map own commit beside Hoprig own file goes up with it; one that changes another file is the owner', async () => {
+  const { COMMIT_MESSAGE, MAP_FILE } = await import('../../src/workspace/map.mjs');
+  w.commit(brain, MAP_FILE, '{"version":1}\n', COMMIT_MESSAGE);
+  writeText(path.join(brain, 'work', 'tasks.json'), '{"items":[{"id":"four"}]}\n');
+  const r = await K.keepBrainDue({ now: Date.now() + 3 * K.RETRY_MS + K.DEBOUNCE_MS });
+  assert.equal(r.done, true, JSON.stringify(r));
+  assert.equal(r.pushed, true);
+  assert.equal(w.sh(brain, 'rev-parse', 'HEAD'), serverHead());
+  w.commit(brain, 'notes2.md', 'not the map\n', COMMIT_MESSAGE);
+  assert.match(await K.notOwnCommits(brain), /a commit of yours/);
+  w.sh(brain, 'reset', '-q', '--hard', 'HEAD~1');
+  assert.equal(await K.notOwnCommits(brain), '');
+});

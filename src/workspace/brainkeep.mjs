@@ -11,6 +11,9 @@
 //   - fetches; when the server moved, `git pull --rebase` (never with an automatic stash: a working tree with other
 //     changes refuses it, untouched); a rebase that stops on a conflict is aborted, which puts everything back;
 //   - pushes the branch to its upstream with a plain push (never forced).
+// Only Hoprig's own commits are ever rebased or pushed by it: its saves of these files and the map's own commits. A
+// commit of the owner's that the git server lacks stops both (the owner's own push, or the workspace's "push" switch,
+// takes it up); Hoprig's commit then waits here and the one line says so.
 // A refusal (git busy in the brain, no branch, a conflict, a refused push, no git name) leaves every file as it is,
 // keeps what is still to do, and is shown as one line in Health and `hoprig doctor` (problemOf) until a later round
 // gets through; a failed round is tried again after RETRY_MS. A brain that is not a git repository, or has no remote,
@@ -23,7 +26,9 @@ import { replaceFile } from '../replacefile.mjs';
 import { capture, showCommand } from '../setup/system.mjs';
 import { tryRepoLock } from '../work/lock.mjs';
 import { gitIn } from './inside.mjs';
+import { COMPUTERS } from './computer.mjs';
 import { brainDir, isGitRepo, remoteOf } from './layout.mjs';
+import { COMMIT_MESSAGE, MAP_FILE } from './map.mjs';
 
 export const DEBOUNCE_MS = 30_000;
 export const RETRY_MS = 10 * 60_000;
@@ -97,6 +102,30 @@ export const problemOf = () => readState().problem;
 const lastLine = (r) => String(r.stderr || r.stdout || '').trim().split('\n').filter(Boolean).pop() || 'git failed';
 
 /**
+ * The commits here that the git server lacks (@{u}..HEAD), when one of them is not Hoprig's own: → the words for the
+ * line, or '' when all are Hoprig's (its saves of these files, the map's own commits of the map and the computers'
+ * files). A merge commit, or a history that cannot be read, is not Hoprig's.
+ */
+export async function notOwnCommits(brain, run = capture) {
+  const merges = await gitRead(brain, ['rev-list', '--merges', '@{u}..HEAD'], { run });
+  if (!merges.ok) return `the brain's history could not be read (${lastLine(merges)})`;
+  if (merges.stdout.trim()) return 'a merge commit';
+  // -z: "\x01<subject>" then "\n" and its files, each ended by NUL, and one more NUL; a NUL alone when it has none.
+  const r = await gitRead(brain, ['log', '-z', '--no-renames', '--name-only', '--format=format:%x01%s', '@{u}..HEAD'], { run });
+  if (!r.ok) return `the brain's history could not be read (${lastLine(r)})`;
+  const list = [];
+  for (const part of r.stdout.split('\0')) {
+    if (part.startsWith('\x01')) {
+      const nl = part.indexOf('\n');
+      list.push({ subject: nl < 0 ? part.slice(1) : part.slice(1, nl), files: nl < 0 ? [] : [part.slice(nl + 1)] });
+    } else if (part && list.length) list[list.length - 1].files.push(part);
+  }
+  const mapFile = (f) => f === MAP_FILE || f.startsWith(`${COMPUTERS}/`);
+  const theirs = list.filter((c) => !(c.subject === KEEP_MESSAGE || (c.subject === COMMIT_MESSAGE && c.files.length && c.files.every(mapFile))));
+  return theirs.length ? `${theirs.length === 1 ? 'a commit' : `${theirs.length} commits`} of yours ("${theirs[0].subject.slice(0, 60)}")` : '';
+}
+
+/**
  * Run a round when something waits and the writes have settled (the automation's tick). → the round's answer, or
  * { waiting } / { nothing }.
  */
@@ -146,13 +175,20 @@ export async function keepBrain({ brain = brainDir(), now = Date.now(), run = ca
     };
     let ab = await count();
     if (!ab) return fail(`the brain's branch has no upstream: ${showCommand(['git', '-C', brain, 'push', '-u', 'origin', 'HEAD'])}`);
+    const theirs = async (step) => {
+      const n = await notOwnCommits(brain, run);
+      return n ? fail(`the brain holds ${n} that its git server does not have, so Hoprig ${step} nothing by itself and its own files wait here: push yours (${showCommand(['git', '-C', brain, 'push'])}), then Hoprig's go up in its next round`, true) : null;
+    };
     const both = (r) => fail(`the brain here and on its git server both changed and could not be put in line by itself (${lastLine(r)}): ${showCommand(['git', '-C', brain, 'pull', '--rebase'])}`);
     if (ab[1] && !ab[0]) {
       const m = await g(['merge', '--quiet', '--ff-only', '@{u}']);
       if (!m.ok) return both(m);
     } else if (ab[1]) {
       // Moved on both sides (a push refused after the fetch): a rebase, which git itself refuses over other changes in
-      // the working tree; one that stops on a conflict is taken back, so the brain is as it was.
+      // the working tree; one that stops on a conflict is taken back, so the brain is as it was. Never over a commit of
+      // the owner's: a rebase would rewrite it.
+      const stop = await theirs('moves');
+      if (stop) return stop;
       const p = await g(['-c', 'rebase.autoStash=false', 'rebase', '--quiet', '@{u}']);
       if (!p.ok) {
         if (fs.existsSync(path.join(gd.stdout.trim(), 'rebase-merge')) || fs.existsSync(path.join(gd.stdout.trim(), 'rebase-apply'))) await g(['rebase', '--abort']);
@@ -179,6 +215,8 @@ export async function keepBrain({ brain = brainDir(), now = Date.now(), run = ca
     ab = await count();
     const ahead = ab ? ab[0] : 0;
     if (ahead) {
+      const stop = await theirs('uploads');
+      if (stop) return stop;
       const p = await g(['push', '--quiet'], { env: { ...process.env, ...NET } });
       if (!p.ok) return fail(`the brain's git server refused the push: ${lastLine(p)}`, true);
     }
