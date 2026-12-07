@@ -7,6 +7,23 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.21 (7 December 2026)
+
+This version sends the notification of a run that ends while the dashboard stops before the stop, makes Search in files of the code editor answer sooner in a folder without git, and makes Hoprig's own test runs give a true answer every time.
+
+### Work
+
+- **A run that ends just as the dashboard stops or updates now sends its notification before the stop.** Before, it could be sent late, with the settings of what started next, or not at all.
+
+### The code editor
+
+- **Search in files answers sooner in a folder without git or ripgrep, most of all on a busy computer.** It starts its search once instead of twice.
+
+### Safety and checks
+
+- **The test runner never ends a test by a process number that an earlier test had.** On macOS a new test could take over such a number and was stopped at its start, which turned a clean run red.
+- **A test run that goes past its time limit now names the files that had not finished and leaves none of their processes running**, instead of being cancelled without a word.
+
 ## 0.4.20 (7 December 2026)
 
 This version keeps the dashboard's background service on the Hoprig it was installed from.

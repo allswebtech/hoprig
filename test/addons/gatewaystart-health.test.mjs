@@ -5,7 +5,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import path from 'node:path';
@@ -33,12 +32,25 @@ const gone = async (c) => {
   c.kill('SIGKILL');
   await end;
 };
-const freePort = () => new Promise((r) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => r(p));
-  });
-});
+// The gateways' ports are of this test process's own range, below the system's ephemeral one (ownports.mjs). A port
+// asked of the system (port 0) and let go was taken by another program of a loaded suite before a stand-in bound it:
+// the stand-in ended on EADDRINUSE while the knock said open, and the gateway was shown as another program's.
+const { ownRange } = await import('../preview/ownports.mjs');
+const { freePort: freeOwn } = await import('../../src/preview/port.mjs');
+const handed = [];
+const freePort = async () => {
+  const p = await freeOwn(handed, ownRange());
+  handed.push(p);
+  return p;
+};
+// What systemd would run, as the stand-in of a service does: the process spawned itself listens on `port` (its own
+// mark, never only a knock: another program may answer there) and still runs. Ends at once when it exits.
+const serviceRuns = async (svc) => {
+  const mark = path.join(box.root, `listening-${svc.pid}`);
+  for (let i = 0; i < 150 && svc.exitCode === null && svc.signalCode === null && !fs.existsSync(mark); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual([fs.existsSync(mark), svc.exitCode, svc.signalCode], [true, null, null], 'the stand-in of its service listens on its port');
+  assert.equal(await knock({ port, host: '127.0.0.1' }), 'open');
+};
 const seen = path.join(box.root, 'seen.json');
 const script = path.join(box.root, 'relay.mjs');
 fs.writeFileSync(script, `import fs from 'node:fs';
@@ -50,7 +62,8 @@ if (process.env.RELAY_FAIL || fs.existsSync(${JSON.stringify(path.join(box.root,
   console.error('Relay: cannot open its database');
   process.exit(3);
 }
-http.createServer((q, s) => s.end('relay')).listen(port, '127.0.0.1');
+// It says it listens, with its own pid (the program execs node): a knock alone would also be answered by another program.
+http.createServer((q, s) => s.end('relay')).listen(port, '127.0.0.1', () => fs.writeFileSync(${JSON.stringify(path.join(box.root, 'listening'))} + '-' + process.pid, ''));
 `);
 const program = path.join(box.root, 'relay');
 fs.writeFileSync(program, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
@@ -148,7 +161,7 @@ test('a gateway of the owner\'s own run by its service is shown running, is not 
     // What systemd does with the unit: it runs the program written into it. The stand-in cannot, so the test does.
     svc = spawn(program, ['--port', String(port)], { stdio: 'ignore', env: { ...process.env, HOST: '127.0.0.1' } });
     fs.writeFileSync(mainPid, `${svc.pid}\n`);
-    for (let i = 0; i < 50 && (await knock({ port, host: '127.0.0.1' })) !== 'open'; i++) await new Promise((r) => setTimeout(r, 100));
+    await serviceRuns(svc);
     const g = await row();
     assert.deepEqual([g.running, g.service.made, g.service.active], [true, true, true], 'Health shows it running, so Open its page is offered and a forward is allowed');
     assert.equal((await relay().status()).foreign, undefined);
@@ -249,7 +262,7 @@ test('the Operator\'s "Restart the gateway" of one its service runs says it was 
     assert.equal((await route('POST', '/api/gatewayhost/relay/service')({ on: true, confirm: 'box2' })).ok, true);
     svc = spawn(program, ['--port', String(port)], { stdio: 'ignore', env: { ...process.env, HOST: '127.0.0.1' } });
     fs.writeFileSync(mainPid, `${svc.pid}\n`);
-    for (let i = 0; i < 50 && (await knock({ port, host: '127.0.0.1' })) !== 'open'; i++) await new Promise((r) => setTimeout(r, 100));
+    await serviceRuns(svc);
     assert.equal((await relay().status()).byService, true);
     // His tap (a rule leaves a gateway that answers alone before it reaches the stop: test/operator/gwstop-rule.test.mjs).
     await assert.rejects(defaultActs().restartGateway({ addon: 'relay' }, { by: 'owner' }), (e) => e.status === 409 && /Relay was not restarted: Relay runs as a service/.test(e.message));

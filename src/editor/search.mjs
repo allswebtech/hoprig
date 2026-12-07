@@ -90,8 +90,10 @@ export async function search(rootArg, { q, regex = false, caseSensitive = false,
   const exc = globs(exclude);
   const started = Date.now();
   const re = { source: patternSource({ q, regex, word }), flags: caseSensitive ? 'u' : 'iu' };
-  // Plain text is escaped and always compiles; a regular expression is checked in the worker.
-  const invalid = regex ? await patternError(re, LIMITS.ms) : null;
+  let pick = engine || (which('rg', env) ? 'rg' : (await repoOf(root, roots)).top ? 'git' : 'walk');
+  // Plain text is escaped and always compiles; a regular expression is checked in the worker. The walk's own worker
+  // checks it before it walks (res.invalid below): a second worker start only for that cost ~700 ms on a busy computer.
+  const invalid = regex && pick !== 'walk' ? await patternError(re, LIMITS.ms) : null;
   if (invalid) throw fail(400, `that is not a valid regular expression (${invalid.replace(/^.*: /, '').toLowerCase()})`);
   const matches = [];
   const cache = new Map();
@@ -121,7 +123,6 @@ export async function search(rootArg, { q, regex = false, caseSensitive = false,
   const noteLarge = (p, size) => {
     if (showable(root, p, cache)) large.push({ path: p, size });
   };
-  let pick = engine || (which('rg', env) ? 'rg' : (await repoOf(root, roots)).top ? 'git' : 'walk');
   let res = { timedOut: false };
   if (pick === 'rg') [res] = await Promise.all([viaRg(root, { q, regex, caseSensitive, word, inc, exc }, env, add), rgLarge(root, { inc, exc }, env, noteLarge)]);
   else if (pick === 'git') res = await viaGit(root, { q, regex, caseSensitive, word, inc, exc }, env, add);

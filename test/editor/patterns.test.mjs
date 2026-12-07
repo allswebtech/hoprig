@@ -24,31 +24,33 @@ for (const d of [repo, plain]) fs.mkdirSync(d, { recursive: true });
 execFileSync('git', ['init', '-q'], { cwd: repo });
 const engines = [...(which('rg') ? [['rg', repo]] : []), ['git', repo], ['walk', plain]];
 
-/** The longest time the event loop was held while `fn` ran (a 5 ms ticker). */
+/**
+ * The longest time the event loop was held while `fn` ran: between two ticks of a 5 ms ticker, the time this thread
+ * itself ran (its CPU time), never more than the gap. A ticker alone measures the wall clock, so on a busy computer it
+ * also counts the time the system ran other programs instead of this one (a spawn that waited 46 ms for a CPU was
+ * once 92 ms over the bar); a pattern evaluated on this thread is CPU time of this thread and is counted whole.
+ * A wait on this thread uses none of its CPU: the test before this one rules such waits out by construction.
+ */
 async function held(fn) {
   let last = performance.now();
+  let cpu = process.threadCpuUsage();
   let most = 0;
-  const tick = setInterval(() => {
+  const gap = () => {
     const now = performance.now();
-    most = Math.max(most, now - last - 5);
+    const c = process.threadCpuUsage();
+    most = Math.max(most, Math.min(now - last - 5, (c.user - cpu.user + c.system - cpu.system) / 1000));
     last = now;
-  }, 5);
+    cpu = c;
+  };
+  const tick = setInterval(gap, 5);
   try {
     const t0 = performance.now();
     const out = await fn().then((r) => ({ r }), (e) => ({ e }));
-    return { ...out, ms: performance.now() - t0, most: Math.max(most, performance.now() - last - 5) };
+    gap();
+    return { ...out, ms: performance.now() - t0, most };
   } finally {
     clearInterval(tick);
   }
-}
-
-// A hold of the server is a property of the code and shows every time; one long gap on a busy shared computer is
-// not. So a run that was over the limit is measured once more, and the smaller hold counts.
-async function heldTwice(fn) {
-  const first = await held(fn);
-  if (first.most < 50) return first;
-  const second = await held(fn);
-  return second.most < first.most ? second : first;
 }
 
 /** Short limits for these tests (each case waits for one at most). */
@@ -93,6 +95,31 @@ test('by construction: outside walk.mjs no module of the editor\'s server builds
   }
 });
 
+test('by construction: a search never waits on this thread for a program or for the worker', () => {
+  // A wait uses none of this thread's CPU, so held() below does not see it: no module a search loads (search.mjs and
+  // what it imports, read here) waits here for a program, a worker or a timeout. A line named here is checked by hand.
+  // replacefile.mjs: the retry of a write on Windows (a search writes nothing).
+  const KNOWN = new Set(['replacefile.mjs: Atomics.wait(nap, 0, 0, 5 + Math.floor(Math.random() * 10));']);
+  const top = new URL('../', SRC).href;
+  const seen = new Set();
+  const todo = [new URL('search.mjs', SRC).href];
+  const wrong = [];
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const text = fs.readFileSync(new URL(f), 'utf8');
+    for (const m of text.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*['"](\.\.?\/[^'"]+)['"]/gm)) todo.push(new URL(m[1], f).href);
+    for (const line of text.split('\n')) {
+      const code = line.replace(/^\s*(\/\/|\*|\/\*).*$/, '');
+      const id = `${f.slice(top.length)}: ${line.trim()}`;
+      if (/\b(spawnSync|execSync|execFileSync)\s*\(|\bAtomics\.wait\s*\(/.test(code) && !KNOWN.has(id)) wrong.push(id);
+    }
+  }
+  assert.ok(seen.size > 10, `the imports were read (${seen.size} modules)`);
+  assert.deepEqual(wrong, []);
+});
+
 test('while a search runs, no RegExp is built on this thread from what was typed (any engine)', async () => {
   fs.writeFileSync(path.join(repo, 'long.txt'), `price ${'x'.repeat(600)} price\n`);
   fs.writeFileSync(path.join(plain, 'long.txt'), `price ${'x'.repeat(600)} price\n`);
@@ -122,7 +149,7 @@ for (const n of [29, 40]) {
     try {
       await withLimits({ ms: 3000, countMs: 800 }, async () => {
         for (const [engine, dir] of engines) {
-          const h = await heldTwice(() => search(dir, { q: '(x+x+)+y', regex: true }, roots, { engine }));
+          const h = await held(() => search(dir, { q: '(x+x+)+y', regex: true }, roots, { engine }));
           assert.equal(h.e, undefined, `${engine}: ${h.e && h.e.message}`);
           assert.deepEqual(h.r.matches.map((m) => `${m.path}:${m.line}:${m.col}`), ['redos.txt:1:1'], engine);
           // ripgrep counts the line's matches itself; elsewhere the worker gives up at its limit and the line has none.
@@ -148,7 +175,7 @@ test('three more patterns that backtrack, each over a line of 100,000 characters
       for (const [, dir] of engines) fs.writeFileSync(path.join(dir, 'big.txt'), text);
       try {
         for (const [engine, dir] of engines) {
-          const h = await heldTwice(() => search(dir, { q, regex: true }, roots, { engine }));
+          const h = await held(() => search(dir, { q, regex: true }, roots, { engine }));
           // An answer: nothing found, stopped at the time limit, or "too long" from git's own PCRE limit (a 400).
           if (h.e) assert.equal(h.e.status, 400, `${engine} ${q}: ${h.e.message}`);
           else assert.deepEqual(h.r.matches, [], `${engine} ${q}`);
@@ -165,6 +192,22 @@ test('three more patterns that backtrack, each over a line of 100,000 characters
 test('a bad regular expression is still a 400 with the reason, now found in the worker', async () => {
   for (const [engine, dir] of engines) {
     await assert.rejects(search(dir, { q: 'a(b', regex: true }, roots, { engine }), (e) => e.status === 400 && /not a valid regular expression/.test(e.message), engine);
+  }
+});
+
+test('a walk search starts one worker: it checks the pattern and then walks (a second start cost ~700 ms when busy)', async () => {
+  const { starts } = await import('../../src/editor/walk.mjs');
+  fs.writeFileSync(path.join(plain, 'one.txt'), 'price\n');
+  try {
+    for (const [o, bad] of [[{ q: 'pr[i]ce', regex: true }, false], [{ q: 'a(b', regex: true }, true], [{ q: 'price' }, false]]) {
+      const before = starts.count;
+      const out = await search(plain, o, roots, { engine: 'walk' }).then((r) => ({ r }), (e) => ({ e }));
+      if (bad) assert.ok(out.e && out.e.status === 400 && /not a valid regular expression \(/.test(out.e.message), `${o.q}: ${out.e && out.e.message}`);
+      else assert.deepEqual(out.r.matches.map((m) => m.path), ['one.txt'], o.q);
+      assert.equal(starts.count - before, 1, `${o.q}: workers started`);
+    }
+  } finally {
+    fs.rmSync(path.join(plain, 'one.txt'), { force: true });
   }
 });
 

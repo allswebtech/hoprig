@@ -38,12 +38,22 @@ const live = cleanLive({
 }).live;
 const hex = (c) => c.repeat(40);
 const { system } = await import('../../src/procid.mjs');
+// The system's identity of a process of this test. On a busy macOS runner its ps now and then answers only after the
+// 5 s limit of one question (procid.mjs), and of() says "not known" then, as it must. This test needs the identity it
+// compares claims with, so it asks again, a fresh question each time, three times at most.
+const identityOf = (pid) => {
+  for (let i = 0; i < 3; i += 1) {
+    const proc = system.of([pid], { after: Date.now() }).get(pid);
+    if (proc) return proc;
+  }
+  return null;
+};
 // A process that is gone, with its identity read while it ran (pid plus start), as a dashboard's claim carries it: a
 // pid alone says nothing once the system has given it to another process, which Windows does at once.
 const [deadPid, deadProc] = await new Promise((res) => {
   const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
   c.once('spawn', () => {
-    const proc = system.of([c.pid]).get(c.pid);
+    const proc = identityOf(c.pid);
     c.on('exit', () => res([c.pid, proc]));
     c.kill();
   });
@@ -108,7 +118,7 @@ test('a claim left by a dashboard that is gone holds nothing: the helper still t
   const living = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
   try {
     await new Promise((res) => living.once('spawn', res));
-    assert.ok(system.of([living.pid]).get(living.pid), 'this system tells when a process of this test started');
+    assert.ok(identityOf(living.pid), 'this system tells when a process of this test started');
     const reused = path.join(gitDir, 'hoprig-ship-4545454545454545.claim');
     fs.writeFileSync(reused, JSON.stringify({ who: 'dashboard', pid: living.pid, proc: deadProc, at: new Date().toISOString() }));
     assert.equal(claimHeld(gitDir, '4545454545454545'), false, 'a living process that has its pid now holds nothing of it');

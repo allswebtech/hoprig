@@ -619,6 +619,9 @@ export function aloneRunner(o) {
   const projectsDir = () => places().projects || projectsIn(cfg());
   const me = () => writerId();
   const live = new Map(); // run id → { child, project, timer }
+  // The settles of runs whose tool has ended (off `live` by then): the dashboard's stop waits for them too, so a run's
+  // final record and its notification are this dashboard's, never sent after its stop under what starts next.
+  const settles = new Set();
   // Runs being started: checked and claimed in one step with no await between (startAlone), counted with the running
   // ones, so runs started at the same moment cannot all pass the limits before any of them has written its record.
   const claims = new Map(); // claim → { project, branch } (the branch asked for)
@@ -1076,7 +1079,13 @@ export function aloneRunner(o) {
           });
         }
         live.delete(r.id);
-        resolve(await settle(r, j, repos, end));
+        const settled = settle(r, j, repos, end);
+        settles.add(settled);
+        try {
+          resolve(await settled);
+        } finally {
+          settles.delete(settled);
+        }
         drain();
       };
       child.once('close', () => (childClosed = true));
@@ -1353,7 +1362,7 @@ export function aloneRunner(o) {
       }
       let timer;
       const limit = new Promise((resolve) => (timer = setTimeout(resolve, o.closeWaitMs ?? CLOSE_WAIT_MS)));
-      await Promise.race([Promise.all(ending.map((e) => e.done)), limit]);
+      await Promise.race([Promise.all([...ending.map((e) => e.done), ...[...settles].map((x) => x.catch(() => {}))]), limit]);
       clearTimeout(timer);
     },
     // what the tests read

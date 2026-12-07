@@ -39,7 +39,10 @@ node bin/hoprig.mjs demo   # the dashboard with sample data, no coding tool need
   (6 minutes on Linux, 20 elsewhere) with every process it started, and the run fails with a line that starts
   "✖ FILE PAST ITS LIMIT:". A file whose process hangs in Node's own exit after its tests (Node 26 may, nodejs/node#67596)
   is ended within seconds; when every result of it came and none failed, the run does not fail for it, said in a line
-  that starts "⚠ ENDED IN NODE'S OWN EXIT, ITS RESULTS WHOLE:".
+  that starts "⚠ ENDED IN NODE'S OWN EXIT, ITS RESULTS WHOLE:". A whole run still going after 52 minutes is ended
+  with every process of it, and fails with a line that starts "✖ RUN PAST ITS LIMIT:" and names the files it waited
+  for. A file whose process was ended by a signal or a code before its summary came fails the run even when it passes
+  by itself afterwards ("✖ LOST FILE PASSED ONLY ON ITS SECOND RUN:").
 - Agree to the [contributor licence agreement](CLA.md): keep the line "I have read the CLA and agree to it" with
   your name in the pull request (the template has it). Without it a pull request is not merged.
 - Say what you ran, on which system, and what you could not run.
