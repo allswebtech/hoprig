@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import { extraTraps, makeTraps, reached, UNKNOWN_FILE } from './test-traps.mjs';
 import { MIN_NODE_TEXT, belowFloor } from '../src/nodefloor.mjs';
 import { longTemp, partOfPlan, psCachePlan, psWarmCall, testArgs, unlisted } from './test-plan.mjs';
-import { endAll, fileTree, processTable } from './test-overtime.mjs';
+import { endAll, fileTree, processTable, sameProcess } from './test-overtime.mjs';
 
 // Below the lowest Node.js Hoprig supports the suite proves nothing that counts (and its proof that every result
 // arrived needs each file's own summary, which Node sends from 22.10): one plain line, and no test is started.
@@ -90,6 +90,12 @@ if (!flags.includes('--test-force-exit')) limit.push('--test-force-exit');
 // is still named by Node first, and a file of many slow tests has room. HOPRIG_TEST_FILE_LIMIT_MS sets it
 // (test/runner.test.mjs).
 const FILE_LIMIT_MS = Number(process.env.HOPRIG_TEST_FILE_LIMIT_MS) || 2 * LIMIT_MS;
+// The limit of the whole run: the limit of a file ends a file whose processes the runner can find, but not `node --test`
+// itself when it waits for something no record names (a pipe held by a process without the file's mark, or Node stuck
+// after its files). A run still going this long after it started is ended, with the files not yet reported named, and
+// it fails; never a silent cancel by the CI job (60 minutes, of which setup takes a few; the slowest part takes about 45
+// minutes, on Windows). HOPRIG_TEST_RUN_LIMIT_MS sets it (test/runner.test.mjs).
+const RUN_LIMIT_MS = Number(process.env.HOPRIG_TEST_RUN_LIMIT_MS) || 52 * 60_000;
 
 // Every test runs in a home of its own: HOME, the settings, state and Claude folders and the workspace point into a
 // fresh temporary folder, and git has a test identity. A test that forgets to set up its own folders then still never
@@ -265,6 +271,47 @@ if (live) {
   live.timer = setInterval(copyReport, 250);
 }
 const watcher = setInterval(watchFiles, 5_000);
+const runStart = Date.now();
+let runOver = null; // what the limit of the whole run ended: { s, waiting, last, pids }
+const runTimer = setTimeout(endRun, RUN_LIMIT_MS);
+
+/**
+ * The limit of the whole run (RUN_LIMIT_MS): says the files not yet reported (their records) and the last file that
+ * was, then ends `node --test` with every process under it and every process of those files.
+ */
+function endRun() {
+  const reported = (existsSync(doneList) ? readFileSync(doneList, 'utf8') : '').split('\n').filter(Boolean);
+  const done = new Set(reported.map((f) => resolve(root, f)));
+  const records = [];
+  for (const n of listNames(watchDir).filter((x) => x.endsWith('.json'))) {
+    try {
+      const r = JSON.parse(readFileSync(join(watchDir, n), 'utf8'));
+      if (!done.has(resolve(root, String(r.file)))) records.push(r);
+    } catch {
+      /* gone, or written at this moment */
+    }
+  }
+  const nameOf = (file) => (file.startsWith(root + sep) ? relative(root, file) : file);
+  const table = processTable();
+  const pids = new Set();
+  if (table) {
+    const kids = new Map();
+    for (const [p, pp] of table.parent) (kids.get(pp) || kids.set(pp, []).get(pp)).push(p);
+    for (const todo = [child.pid]; todo.length;) {
+      const p = todo.pop();
+      if (pids.has(p) || p === process.pid) continue;
+      pids.add(p);
+      todo.push(...(kids.get(p) || []));
+    }
+    for (const r of records) for (const p of fileTree(table, r, child.pid, [process.pid])) pids.add(p);
+  }
+  const s = Math.round((Date.now() - runStart) / 1000);
+  const waiting = records.sort((a, b) => a.at - b.at).map((r) => `${nameOf(resolve(root, String(r.file)))} (started ${Math.round((Date.now() - r.at) / 1000)} s ago${r.exit ? `, its process began to exit with code ${r.exit.code}` : ''})`);
+  const last = reported.length ? nameOf(resolve(root, reported[reported.length - 1])) : null;
+  runOver = { s, waiting, last, pids: [...pids] };
+  console.error(`\n✖ RUN PAST ITS LIMIT: the run still went on ${s} s after it started (the limit of the whole run is ${Math.round(RUN_LIMIT_MS / 1000)} s). Not reported yet: ${waiting.length ? waiting.join('; ') : 'no file has a record left'}. The last file reported: ${last || 'none'}. Ended with ${pids.size || 'the tree of'} process(es).`);
+  endAll([...pids], { root: child.pid });
+}
 
 // The files the runner ended at the limit of a file: { file, name, s, pids }.
 const overtime = [];
@@ -314,8 +361,10 @@ function watchFiles() {
   const nameOf = (file) => (file.startsWith(root + sep) ? relative(root, file) : file);
   for (const r of exiting) {
     const file = resolve(root, String(r.file));
-    // Still the child of `node --test` that wrote the record (a pid handed out again is never ended).
-    if (!table || table.parent.get(r.pid) !== child.pid) continue;
+    // Still the process that wrote the record: a child of `node --test` that started before it began to exit. A pid the
+    // system gave to a new test file is never ended for the old one (sameProcess): that once ended fresh files on macOS
+    // within 50 ms of their start, each then a "LOST FILE" with no output.
+    if (!sameProcess(table, r, child.pid)) continue;
     endAll([r.pid], { root: r.pid });
     r.ended = true; // its record stays: a child it left with the pipe open is still ended at the limit of a file
     const s = Math.round((now - r.exit.at) / 1000);
@@ -323,11 +372,23 @@ function watchFiles() {
     console.error(`\n⚠ A TEST FILE HUNG IN NODE'S OWN EXIT: ${nameOf(file)}: its process began to exit with code ${r.exit.code} after its tests and still ran ${s} s later (nodejs/node#67596); it was ended.`);
   }
   let ended = false;
-  for (const r of due.filter((x) => !x.ended).sort((a, b) => a.at - b.at)) {
+  const queue = due.filter((x) => !x.ended).sort((a, b) => a.at - b.at);
+  for (const r of queue) {
     const file = resolve(root, String(r.file));
     const pids = table ? fileTree(table, r, child.pid, [process.pid, child.pid]) : !r.exit && alive(r.pid) ? [r.pid] : [];
     if (!pids.length) {
+      // Its process is gone and nothing of it is left to end, yet Node has not reported it: Node waits for its output
+      // pipe, held by a process the runner cannot tell as the file's (one without its mark). Said by name, and the run
+      // fails for it; the limit of the whole run ends the wait.
       rmSync(r.path, { force: true });
+      // Only the oldest file not reported can hold the report (Node reports the files in order; the files after it wait
+      // behind it, their processes long gone), and only while no file was ended at its limit: once.
+      if (r === queue[0] && !overtime.length) {
+        const name = nameOf(file);
+        const s = Math.round((now - r.at) / 1000);
+        overtime.push({ file, name, s, pids: [] });
+        console.error(`\n✖ FILE PAST ITS LIMIT: ${name}: not reported ${s} s after its process started (the limit of a file is ${Math.round(FILE_LIMIT_MS / 1000)} s); its process ended${r.exit ? ` with code ${r.exit.code}` : ''}, and no process of it is left to end: something without its mark holds its output open.`);
+      }
       continue;
     }
     if (ended) continue;
@@ -385,6 +446,7 @@ function copyReport() {
 
 child.on('exit', (code, signal) => {
   clearInterval(watcher);
+  clearTimeout(runTimer);
   if (live) {
     clearInterval(live.timer);
     copyReport();
@@ -393,9 +455,10 @@ child.on('exit', (code, signal) => {
   // The count first, and the second run of each file whose own summary never came (lostAgain), before the traps' log,
   // the real home and the repository root are read: what that second run does is checked as the first run is.
   const counted = ownReporters ? [] : incomplete();
-  const second = summaryNeverCame.length ? lostAgain(summaryNeverCame) : { text: '', rescued: [] };
+  // A run ended at its own limit runs no file again: there is no time left for it.
+  const second = summaryNeverCame.length && !runOver ? lostAgain(summaryNeverCame) : { text: '', rescued: [] };
   // --again: each file with a failing test runs once more by itself (failedAgain), before the seal's marks are read too.
-  const again = againOn && !ownReporters ? failedAgain() : null;
+  const again = againOn && !ownReporters && !runOver ? failedAgain() : null;
   // A file whose own summary never came and whose second run by itself passed whole is not a lost result: its counts
   // are that run's, said in one line of its own (lostAgain). Every other line stays lost and fails the run.
   const rescuedLines = new Set(second.rescued.map((x) => lostLine.get(x.file)));
@@ -441,6 +504,7 @@ child.on('exit', (code, signal) => {
     }
     if (said) for (const b of said.blocks) console.error(`\n${b}`);
     for (const x of second.rescued) console.error(`\n${x.line}`);
+    if (runOver) console.error(`\n✖ RUN PAST ITS LIMIT: ended after ${runOver.s} s; not reported then: ${runOver.waiting.length ? runOver.waiting.join('; ') : 'no file had a record left'}; the last file reported: ${runOver.last || 'none'}. The run fails for it.`);
     if (overtime.length) console.error(`\n✖ FILES PAST THEIR LIMIT: ${overtime.length} test file(s) were not reported ${Math.round(FILE_LIMIT_MS / 1000)} s after they started and were ended with every process they started; the run fails for them:\n${overtime.map((o) => `  ${o.name}: ended after ${o.s} s with ${o.pids.length} process(es)`).join('\n')}`);
     if (lost.length) {
       console.error(`\n✖ RESULTS LOST: ${lost.length} test file(s) did not report all they ran, so the totals above miss tests (failing ones may be among them):\n${lost.map((l) => `  ${l}`).join('\n')}`);
@@ -465,7 +529,7 @@ child.on('exit', (code, signal) => {
   // Node's exit code 1 was then its signal alone.
   const red = files.filter((f) => counts()[f]?.red > 0);
   const explained = red.length > 0 && red.every((f) => endedInExit(f) || said?.rescued.has(f));
-  process.exitCode = signal || overtime.length || asked.length || lost.length || touched.length || strayRoot.length || npmLogs.length ? 1 : explained && code === 1 ? 0 : (code ?? 1);
+  process.exitCode = signal || runOver || overtime.length || asked.length || lost.length || touched.length || strayRoot.length || npmLogs.length ? 1 : explained && code === 1 ? 0 : (code ?? 1);
 });
 
 /**
@@ -542,7 +606,12 @@ function lostAgain(list) {
     const first = firstRun.get(file);
     if (passedWhole(x) && !(first && first.failed > 0)) {
       const after = first && typeof first.asFileMs === 'number' ? `after ${Math.round(first.asFileMs)} ms` : 'at a time not told';
-      rescued.push({ file, line: `⚠ LOST FILE PASSED ON ITS SECOND RUN: ${name}: its first process ended without its own summary ${after} (${first ? first.results : 0} result(s) came, none failing); run again by itself it passed whole in ${ms} ms: tests ${sum.tests}, pass ${sum.pass}, fail 0, skipped ${sum.skipped}, todo ${sum.todo}. Its results are counted from that run, and the run does not fail for it.` });
+      // Node counted the end of its first process as a failure of the file (it ended by a signal or with a code): a file
+      // that passes only on its second run is a defect, and the run fails for it, as the exit code then says.
+      const red = !!(first && first.red > 0);
+      const how = red ? `its first process ended without its own summary ${after}, and Node counted that end as a failure of the file (${first.results} result(s) came)` : `its first process ended without its own summary ${after} (${first ? first.results : 0} result(s) came, none failing)`;
+      const verdict = red ? 'Its results are counted from that run, and the run fails for it: a file that passes only on its second run is a defect to look at, not a pass.' : 'Its results are counted from that run, and the run does not fail for it.';
+      rescued.push({ file, line: `${red ? '✖ LOST FILE PASSED ONLY ON ITS SECOND RUN' : '⚠ LOST FILE PASSED ON ITS SECOND RUN'}: ${name}: ${how}; run again by itself it passed whole in ${ms} ms: tests ${sum.tests}, pass ${sum.pass}, fail 0, skipped ${sum.skipped}, todo ${sum.todo}. ${verdict}` });
       continue;
     }
     blocks.push([

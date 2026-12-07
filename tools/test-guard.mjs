@@ -11,9 +11,11 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const slow = Number(process.env.HOPRIG_TEST_SLOW_READER) || 0;
-// Each file that Node's runner finished (its line for the whole file: the file's process ended and its output pipe
-// closed; its own summary may come before that), one line each, as it comes: tools/test.mjs ends no such file at the
-// limit of a file.
+// Each file that Node's runner finished, one line each, as it comes: tools/test.mjs ends no such file at the limit of a
+// file, and drops its record. Written at the file's own test:complete, which Node sends for every file once its
+// process ended and its output pipe closed. Not at its line for the whole file (test:pass or test:fail): Node sends
+// that only for a file without results of its own, so the record of every passing file stayed, and once the system
+// gave its pid to a new test file the runner took the new one for the old one and ended it (a "LOST FILE" of 50 ms).
 const doneList = process.env.HOPRIG_TEST_DONE || '';
 
 /**
@@ -49,21 +51,22 @@ export default async function* count(source) {
     }
     const d = event.data || {};
     if (typeof d.file !== 'string') continue;
+    const wholeFile = d.nesting === 0 && (d.name === d.file || resolve(String(d.name)) === resolve(d.file));
     if (event.type === 'test:summary') of(d.file).summary = d.counts;
+    else if (event.type === 'test:complete' && wholeFile && doneList) {
+      try {
+        appendFileSync(doneList, `${d.file}\n`);
+      } catch {
+        /* the runner then judges the file by its processes alone */
+      }
+    }
     else if (event.type === 'test:pass' || event.type === 'test:fail') {
       if (event.type === 'test:fail') failing(of(d.file), d);
       // The runner's own line for a whole file (a file that ended without results of its own is one such line).
       // (Its name is the file as the runner was given it, relative where it was given so: the same file.)
-      if (d.nesting === 0 && (d.name === d.file || resolve(String(d.name)) === resolve(d.file))) {
+      if (wholeFile) {
         of(d.file).asFile = event.type === 'test:pass' ? 'pass' : 'fail';
         of(d.file).asFileMs = typeof d.details?.duration_ms === 'number' ? d.details.duration_ms : null; // how long its process ran
-        if (doneList) {
-          try {
-            appendFileSync(doneList, `${d.file}\n`);
-          } catch {
-            /* the runner then judges the file by its processes alone */
-          }
-        }
       } else if (d.details?.type === 'suite') of(d.file).suites++;
       else {
         of(d.file).results++;

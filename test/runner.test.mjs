@@ -178,6 +178,13 @@ test('a lost file whose second run by itself passes whole is counted from that r
   assert.match(r.out, /ℹ every result arrived: 2 file\(s\), each with its own summary \(1 of them from a second run by itself, said above\)/);
 });
 
+test('a lost file killed in its first run that passes by itself: counted from that run, and the run fails for it, as it says', { timeout: 120_000, skip: process.platform === 'win32' && 'no signals on Windows' }, async () => {
+  const r = await runner([fixture('lost-killed-then-passes.mjs'), fixture('holds.mjs')]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, new RegExp(`✖ LOST FILE PASSED ONLY ON ITS SECOND RUN: ${esc(fixture('lost-killed-then-passes.mjs'))}: its first process ended without its own summary (after \\d+ ms|at a time not told), and Node counted that end as a failure of the file \\(0 result\\(s\\) came\\); run again by itself it passed whole in \\d+ ms: tests 2, pass 2, fail 0, skipped 0, todo 0\\. Its results are counted from that run, and the run fails for it: a file that passes only on its second run is a defect to look at, not a pass\\.`));
+  assert.doesNotMatch(r.out, /the run does not fail for it/);
+});
+
 test('a lost file whose second run fails stays a lost result: the run fails, with its block', { timeout: 120_000 }, async () => {
   const r = await runner([fixture('lost-then-fails.mjs')]);
   assert.equal(r.code, 1, r.out);

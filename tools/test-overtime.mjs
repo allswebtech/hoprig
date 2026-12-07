@@ -8,7 +8,7 @@
 // with every process it started, found by the mark and by the tree under the file's process, so the pipe closes, Node
 // reports the file as failed, and the run goes on and fails by its name.
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -18,15 +18,28 @@ const { procTable } = require('./seal-core.cjs');
  * Every process table this needs, once per look: Map pid -> ppid, and for a mark the pids whose environment carries it.
  * Linux reads /proc; macOS and the BSDs ask ps (the computer's own: a runner started inside a test finds the suite's ps
  * stand-in first on PATH, which answers only for the outer test's tree, so it is asked for the real one). Windows has
- * no table here (null): a file there is ended through taskkill's own tree.
+ * no table here (null): a file there is ended through taskkill's own tree. `startedAt(pid)`: when that process started
+ * (ms since 1970, null when not known; Linux to 10 ms, macOS to the second).
  */
-export function processTable({ platform = process.platform, ps = spawnSync, readdir = readdirSync } = {}) {
+export function processTable({ platform = process.platform, ps = spawnSync, readdir = readdirSync, read = readFileSync } = {}) {
   if (platform === 'win32') return null;
   if (platform === 'linux') {
     const { parent } = procTable('/proc', null, readdir);
-    return { parent, marked: (mark) => procTable('/proc', `HOPRIG_TEST_MARK=${mark}`, readdir).marked };
+    const startedAt = (pid) => {
+      try {
+        // Field 22 of the stat line: clock ticks since boot (Linux hands every program 100 a second); the uptime to
+        // the hundredth of a second turns it into a time of day.
+        const st = read(`/proc/${pid}/stat`, 'utf8');
+        const ticks = Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[19]);
+        const up = Number(read('/proc/uptime', 'utf8').split(' ')[0]);
+        return Number.isFinite(ticks) && Number.isFinite(up) ? Date.now() - (up * 1000 - ticks * 10) : null;
+      } catch {
+        return null;
+      }
+    };
+    return { parent, startedAt, marked: (mark) => procTable('/proc', `HOPRIG_TEST_MARK=${mark}`, readdir).marked };
   }
-  const env = { ...process.env, HOPRIG_SEAL_REAL: 'ps' };
+  const env = { ...process.env, HOPRIG_SEAL_REAL: 'ps', LC_ALL: 'C' };
   const ask = (args) => String(ps('ps', args, { encoding: 'utf8', env, maxBuffer: 256 << 20 }).stdout || '');
   const parent = new Map();
   for (const l of ask(['-axo', 'pid=,ppid=']).split('\n')) {
@@ -34,8 +47,15 @@ export function processTable({ platform = process.platform, ps = spawnSync, read
     if (p) parent.set(p, pp);
   }
   let envs = null;
+  const MONTHS = 'JanFebMarAprMayJunJulAugSepOctNovDec';
   return {
     parent,
+    startedAt: (pid) => {
+      // "Mon Dec  7 01:02:03 2026", in local time.
+      const m = /^\w+\s+(\w{3})\s+(\d+)\s+(\d+):(\d+):(\d+)\s+(\d+)$/.exec(ask(['-o', 'lstart=', '-p', String(pid)]).trim());
+      const mon = m ? MONTHS.indexOf(m[1]) : -1;
+      return mon >= 0 && mon % 3 === 0 ? new Date(+m[6], mon / 3, +m[2], +m[3], +m[4], +m[5]).getTime() : null;
+    },
     marked: (mark) => {
       envs ??= ask(['-axE', '-o', 'pid=,command=']).split('\n');
       const word = `HOPRIG_TEST_MARK=${mark}`;
@@ -45,17 +65,32 @@ export function processTable({ platform = process.platform, ps = spawnSync, read
 }
 
 /**
- * The processes of one test file in `table`: its own process when it is still a child of `runnerPid` (the `node
- * --test` process; a pid given to another process meanwhile is not taken), every process that carries its mark, and
- * all their descendants. `skip` (the runner's own processes) are never in it.
+ * Whether `pid` in `table` is still the process of the test file whose record is `{ at, exit }`: a child of `runnerPid`
+ * (the `node --test` process) that started before it wrote the record. Another test file the system gave the same pid
+ * later is a child of `node --test` too, but it started after that file began to exit (or, before that, after the
+ * record was written): it is not taken. A second of room, as macOS tells the start to the second. A start that cannot
+ * be read leaves the parent alone to decide.
  */
-export function fileTree(table, { pid, mark }, runnerPid, skip = []) {
+export function sameProcess(table, { pid, at, exit }, runnerPid) {
+  if (!table || table.parent.get(pid) !== runnerPid) return false;
+  const since = typeof exit?.at === 'number' ? exit.at : at;
+  const started = typeof since === 'number' && table.startedAt ? table.startedAt(pid) : null;
+  return !(typeof started === 'number' && started > since + 1000);
+}
+
+/**
+ * The processes of one test file in `table`: its own process when it is still that file's (sameProcess: a pid given to
+ * another process meanwhile is not taken), every process that carries its mark, and all their descendants. `skip` (the
+ * runner's own processes) are never in it.
+ */
+export function fileTree(table, record, runnerPid, skip = []) {
+  const { pid, mark } = record;
   const kids = new Map();
   for (const [p, pp] of table.parent) {
     if (!kids.has(pp)) kids.set(pp, []);
     kids.get(pp).push(p);
   }
-  const roots = [...(table.parent.get(pid) === runnerPid ? [pid] : []), ...(mark ? table.marked(mark) : [])];
+  const roots = [...(sameProcess(table, record, runnerPid) ? [pid] : []), ...(mark ? table.marked(mark) : [])];
   const out = new Set();
   for (const todo = roots.filter((p) => table.parent.has(p)); todo.length;) {
     const p = todo.pop();
