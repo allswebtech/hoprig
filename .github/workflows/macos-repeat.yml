@@ -35,3 +35,37 @@ jobs:
           done
           kill $(jobs -p) 2>/dev/null || true
           echo "REPEAT RESULT node ${{ matrix.node }} shard ${{ matrix.shard }}: green $green red $red"
+
+  trap:
+    name: macos slow-ps trap · node ${{ matrix.node }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - shell: bash
+        run: |
+          git fetch -q --depth 1 https://github.com/allswebtech/hoprig.git ca1e12d893d8d26b9f82fa9aa2217dd5201377d2
+          git show FETCH_HEAD:test/ship/helper.test.mjs > test/ship/helperold.test.mjs
+          T="$RUNNER_TEMP/pstrap"; mkdir -p "$T"
+          # The first lstart question of a run answers after the 5 s limit, as a slow ps does; every other call is the real ps.
+          printf '#!/bin/bash\ncase "$*" in *lstart*) if mkdir "%s/first" 2>/dev/null; then sleep 7; fi;; esac\nexec /bin/ps "$@"\n' "$T" > "$T/ps"
+          chmod +x "$T/ps"
+          for f in helperold helper; do
+            for i in 1 2 3; do
+              rm -rf "$T/first"
+              if PATH="$T:$PATH" node tools/test.mjs test/ship/$f.test.mjs > out.txt 2>&1; then r=green; else r=red; fi
+              echo "TRAP RESULT $f run $i: $r; trap fired: $([ -d "$T/first" ] && echo yes || echo no)"
+              grep -a -E '^(✖|ℹ (pass|fail))' out.txt | head -4
+            done
+          done
+          rm -f test/ship/helperold.test.mjs
