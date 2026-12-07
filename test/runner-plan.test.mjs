@@ -200,7 +200,7 @@ test('a temporary folder in memory: the run takes a folder on disk under the cac
   assert.equal(diskTemp(env, { platform: 'linux', tmp: '/tmp', isRam: ram }), path.join('/h', '.cache', 'hoprig', 'tmp'));
   assert.equal(diskTemp({ ...env, XDG_CACHE_HOME: '/c' }, { platform: 'linux', tmp: '/tmp', isRam: ram }), path.join('/c', 'hoprig', 'tmp'));
   assert.equal(diskTemp(env, { platform: 'linux', tmp: '/var/tmp', isRam: ram }), null, 'a temporary folder on disk stays');
-  assert.equal(diskTemp({ TMPDIR: '/tmp', HOME: '/tmp/h' }, { platform: 'linux', tmp: '/tmp', isRam: (d) => d.startsWith('/tmp') }), null, 'a cache in memory too: nothing gained');
+  assert.equal(diskTemp({ TMPDIR: '/tmp', HOME: '/tmp/h' }, { platform: 'linux', tmp: '/tmp', isRam: (d) => d.replaceAll('\\', '/').startsWith('/tmp') }), null, 'a cache in memory too: nothing gained');
   assert.equal(diskTemp({ ...env, HOPRIG_TEST_TRAPS: '/x' }, { platform: 'linux', tmp: '/tmp', isRam: ram }), null, 'a nested run keeps the outer one');
   assert.equal(diskTemp(env, { platform: 'win32', tmp: '/tmp', isRam: ram }), null);
 });

@@ -29,7 +29,7 @@ test('after an install the onboarding is marked done, with the file as it was ke
   assert.equal(markOnboarded({ env, now: Date.UTC(2026, 0, 2, 3, 4, 5, 6) }), true);
   const now = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(now, { projects: { '/w/a': { x: 1 } }, theme: 'dark', hasCompletedOnboarding: true }, 'nothing else changes');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   const backups = fs.readdirSync(dir).filter((f) => f.startsWith('.claude.json.hoprig-backup-'));
   assert.deepEqual(backups, ['.claude.json.hoprig-backup-2026-01-02T03-04-05-006Z']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, backups[0]), 'utf8')).hasCompletedOnboarding, undefined);
