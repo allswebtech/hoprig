@@ -26,6 +26,7 @@ import { isShell, onlyIdleShells } from './detect/leftover.mjs';
 import { AGENT_STOP_MS } from './detect/providerstop.mjs';
 import { mountOf } from './detect/machine.mjs';
 import { capture } from '../setup/system.mjs';
+import { failedUnits } from '../setup/userunits.mjs';
 import { listRuns, ranBefore } from '../runs.mjs';
 import { classify } from '../providers/table.mjs';
 import { checkable, gapsOf, lastCheck } from '../providers/check.mjs';
@@ -254,6 +255,27 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
   const liveSince = { local: null, link: null };
   const liveLast = { local: null, link: null };
   const offlineSince = {}; // linked computer → when it was first found not answering
+  // A failed background job is pushed once per job and day (not on every tick): key → the day it was told.
+  const toldJobs = new Map();
+  // Failed jobs change at most daily: read every 30 minutes, the first time 5 minutes after the start, so a start
+  // (and its first ticks) runs no system program.
+  let bornAt = null; // the first look, not the build: a clock read here would throw out of defaultSources itself
+  let units = { at: null, list: [] };
+  const readUnits = async () => {
+    const t = now();
+    bornAt ??= t;
+    if (t - bornAt < 5 * MIN || (units.at != null && t - units.at >= 0 && t - units.at < 30 * MIN)) return units.list;
+    units = { at: t, list: await failedUnits({ run: (argv) => capture(argv, { timeout: 5000 }) }).catch(() => []) };
+    tellJobs(units.list.map((x) => x.unit));
+    return units.list;
+  };
+  const tellJobs = (names) => {
+    const day = new Date(now()).toISOString().slice(0, 10);
+    const fresh = names.filter((n) => toldJobs.get(n) !== day);
+    for (const n of fresh) toldJobs.set(n, day);
+    if (toldJobs.size > 200) toldJobs.delete(toldJobs.keys().next().value);
+    if (fresh.length && ctx.notify) Promise.resolve().then(() => ctx.notify({ force: true, status: 'automation', session: '', title: `Background job failed: ${fresh.length}`, message: `${fresh.slice(0, 5).join(', ')}. Health says how to fix it.` })).catch(() => {});
+  };
   // The coding tool's own records, for sessions Hoprig did not start (providers/transcripts.mjs): read only, a bounded
   // part per look.
   const outside = transcriptReader({ now });
@@ -582,6 +604,7 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
       disks,
       tmp,
       keeper: readNote(),
+      units: await readUnits(),
     };
   }, now);
 
@@ -615,7 +638,7 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
       live: () => liveCheck.read(),
       // `rooms`: what the room keeper holds (src/operator/rooms.mjs view): read from memory, never asked here.
       computers: () => {
-        const list = rooms ? rooms().computers.filter((c) => !c.here).map((c) => ({ name: c.name, online: c.reached ? true : c.seenAt ? false : null, room: c.room, why: c.why, cpus: c.cpus, load1: c.load1, memFreePct: c.memFreePct, seenAt: c.seenAt || null })) : loadMachines().map((m) => ({ name: m.name, online: null }));
+        const list = rooms ? rooms().computers.filter((c) => !c.here).map((c) => ({ name: c.name, online: c.reached ? true : c.seenAt ? false : null, failed: Array.isArray(c.failed) ? c.failed : [], room: c.room, why: c.why, cpus: c.cpus, load1: c.load1, memFreePct: c.memFreePct, seenAt: c.seenAt || null })) : loadMachines().map((m) => ({ name: m.name, online: null }));
         // How long a linked computer has been silent: from the last time it answered, else from the first look that missed it.
         for (const n of Object.keys(offlineSince)) if (!list.some((c) => c.name === n && c.online === false)) delete offlineSince[n];
         return list.map((c) => {

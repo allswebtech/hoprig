@@ -62,6 +62,48 @@ test('every route is the owner\'s page only: the assistant\'s door and a compute
   }
 });
 
+test('the page of a main computer of the owner, relayed with its page mark, may list and start; a token alone is refused', async () => {
+  const { OWNER_PAGE_HEADER, SELF_HEADER } = await import('../../src/machines/relay.mjs');
+  const { createToken } = await import('../../src/machines/tokens.mjs');
+  const hub = createToken('made-up-hub', { hub: true });
+  const script = createToken('made-up-script');
+  const via = (tokenId, headers) => {
+    const f = checkFeature(ctxOf('computer'), { chat, previews: fakePreviews(), dir: () => path.join(box.state, 'checks'), tokenId: () => tokenId });
+    return (method, url, body) => {
+      const r = route(f, method, url);
+      return r[2]({ url, headers: { host: 'localhost:7433', ...headers }, body }, r[1].exec(url.split('?')[0]));
+    };
+  };
+  for (const [id, h, why] of [[hub.id, {}, 'the hub token without its page mark'], [hub.id, { [OWNER_PAGE_HEADER]: '1', [SELF_HEADER]: '1' }, 'Tia through the hub'], [script.id, { [OWNER_PAGE_HEADER]: '1' }, 'a token that is no hub'], [null, { [OWNER_PAGE_HEADER]: '1' }, 'no token']]) {
+    const c = via(id, h);
+    await assert.rejects(() => c('GET', '/api/preview?chat=c1'), (e) => e.status === 403, `list: ${why}`);
+    await assert.rejects(() => c('POST', '/api/preview/start', { chat: 'c1' }), (e) => e.status === 403, `start: ${why}`);
+  }
+  const c = via(hub.id, { [OWNER_PAGE_HEADER]: '1' });
+  assert.ok(await c('GET', '/api/preview?chat=c1'), 'the list answers');
+  // Past the owner gate: the start then asks for the project's command (the feature's own step), never a 403.
+  await c('POST', '/api/preview/start', { chat: 'c1' }).then((r) => assert.ok(r), (e) => assert.notEqual(e.status, 403, e.message));
+});
+
+test('a terminal session (no chat record) is previewed from its own folder, also through a hub; a token alone is refused', async () => {
+  const { OWNER_PAGE_HEADER } = await import('../../src/machines/relay.mjs');
+  const { createToken } = await import('../../src/machines/tokens.mjs');
+  const hub = createToken('made-up-hub3', { hub: true });
+  const asked = [];
+  const sessionCwd = async (name) => { asked.push(name); return name === 'shop-1' ? project : null; };
+  const via = (headers) => {
+    const f = checkFeature(ctxOf('computer'), { chat, sessionCwd, previews: fakePreviews(), dir: () => path.join(box.state, 'checks'), tokenId: () => hub.id });
+    return (method, url, body) => { const r = route(f, method, url); return r[2]({ url, headers: { host: 'localhost:7433', ...headers }, body }, r[1].exec(url.split('?')[0])); };
+  };
+  await assert.rejects(() => via({})('GET', '/api/preview/candidates?chat=shop-1'), (e) => e.status === 403, 'the hub token without its page mark');
+  assert.deepEqual(asked, [], 'refused before the session is looked at');
+  const c = via({ [OWNER_PAGE_HEADER]: '1' });
+  assert.ok(await c('GET', '/api/preview/candidates?chat=shop-1'), 'its candidates');
+  await c('POST', '/api/preview/start', { chat: 'shop-1' }).then((r) => assert.ok(r), (e) => assert.notEqual(e.status, 403, e.message));
+  assert.ok(asked.includes('shop-1'));
+  await assert.rejects(() => c('GET', '/api/preview/candidates?chat=nobody'), (e) => e.status === 404, 'no such session');
+});
+
 test('the default address kind follows how the dashboard page was opened', () => {
   assert.equal(defaultKind('localhost:7433'), 'computer');
   assert.equal(defaultKind('127.0.0.1:7433'), 'computer');

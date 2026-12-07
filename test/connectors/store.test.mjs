@@ -16,7 +16,7 @@ const { readSecrets } = await import('../../src/connectors/secrets.mjs');
 const { runFileOf } = await import('../../src/connectors/runfile.mjs');
 const { startArgs } = await import('../../src/models/lead.mjs');
 const { joinMore } = await import('../../src/connectors/more.mjs');
-const { resolveWindowsBin, windowsSpawnPlan } = await import('../../src/winspawn.mjs');
+const { resolveWindowsBin } = await import('../../src/winspawn.mjs');
 
 const KEY = 'standin-' + 'conn-key-9f8e7d';
 const PROJ = path.join(box.home, 'acme');
@@ -143,8 +143,8 @@ test('K2: a definition without its key is "Needs its key" and goes into no run f
   await call('POST', '/api/connectors/tickets-cli/secret', { secrets: { TICKETS_KEY: KEY } });
   const run2 = JSON.parse(fs.readFileSync(f.startMore(chatOf('c-k3', PROJ)).mcp[0], 'utf8'));
   assert.deepEqual(Object.keys(run2.mcpServers), ['tickets', 'tickets-cli']);
-  // On Windows npx is a .cmd and runs through cmd.exe there, as Hoprig starts its own programs (runfile.mjs serverOf).
-  const runs = process.platform === 'win32' ? windowsSpawnPlan(resolveWindowsBin('npx', process.env) || 'npx', ['-y', '@example/tickets-mcp@1.4.2'], process.env) : { command: 'npx', args: ['-y', '@example/tickets-mcp@1.4.2'] };
+  // On Windows npx is the npx.cmd it stands for, its arguments as they are: Claude Code wraps it (runfile.mjs serverOf).
+  const runs = { command: process.platform === 'win32' ? resolveWindowsBin('npx', process.env) || 'npx' : 'npx', args: ['-y', '@example/tickets-mcp@1.4.2'] };
   assert.deepEqual(run2.mcpServers['tickets-cli'], { type: 'stdio', command: runs.command, args: runs.args, env: { TICKETS_KEY: KEY } }, 'a program gets its key as its own variable');
 });
 

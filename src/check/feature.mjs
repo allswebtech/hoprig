@@ -73,6 +73,7 @@ import { loadMachines } from '../machines/store.mjs';
 import { bearerOf, machineBearerOf } from '../machines/tokens.mjs';
 import { otherLoopback } from '../machines/forward.mjs';
 import { stateDir } from '../paths.mjs';
+import { ownerPageOnly } from '../workspace/whomay.mjs';
 import { qrRows } from '../server/loginlink.mjs';
 import { disposition } from '../editor/manage.mjs';
 import { look as realLook } from './look.mjs';
@@ -196,19 +197,32 @@ export function checkFeature(ctx, o = {}) {
   const look = o.look || realLook;
   const root = () => (o.dir ? o.dir() : path.join(stateDir(), 'checks'));
   const now = o.now || Date.now;
-  const ownerOnly = (req) => {
-    if (bearerOf(req) !== null || (ctx.caller && ctx.caller(req) !== 'page')) throw fail(403, 'Preview is the owner\'s own page only');
+  // The owner's own page here, or the page of a main computer of his relayed with its page mark (workspace/whomay.mjs):
+  // never Tia's door, never another computer's token alone.
+  const ownerOnly = async (req) => {
+    const by = ctx.caller ? ctx.caller(req) : 'page';
+    if (by === 'page' && bearerOf(req) === null) return;
+    if (by !== 'computer') throw fail(403, 'Preview is the owner\'s own page only');
+    try {
+      const tokenId = o.tokenId || (await import('../machines/index.mjs')).tokenIdOf;
+      await ownerPageOnly({ ...req, headers: req.headers || {} }, ctx, 'Preview', { tokenId });
+    } catch {
+      throw fail(403, 'Preview is the owner\'s own page only');
+    }
   };
-  const cwdOf = (id) => {
+  // `id`: a chat's id, else the name of a terminal session (one New Session started): its folder then comes from the
+  // session itself (o.sessionCwd: its run record, else its terminal). A path is never taken from the browser.
+  const cwdOf = async (id) => {
     if (typeof id !== 'string' || !/^[0-9a-zA-Z_-]{1,80}$/.test(id)) throw fail(400, 'that is not a chat');
     const rec = o.chat && o.chat.recordOf ? o.chat.recordOf(id) : null;
-    if (!rec || typeof rec.cwd !== 'string') throw fail(404, 'there is no such chat');
-    return fs.realpathSync(rec.cwd);
+    const cwd = rec && typeof rec.cwd === 'string' ? rec.cwd : o.sessionCwd ? await o.sessionCwd(id) : null;
+    if (typeof cwd !== 'string' || !cwd) throw fail(404, 'there is no such chat');
+    return fs.realpathSync(cwd);
   };
   /** The folder a route of chat `id` is about: `at` (a candidate of that chat's own list), else its pick, else its
    *  only candidate, else its own folder. A path is never taken from the browser. */
-  const folderOf = (id, at) => {
-    const cwd = cwdOf(id);
+  const folderOf = async (id, at) => {
+    const cwd = await cwdOf(id);
     const c = candidatesOf(cwd);
     if (at !== undefined && at !== null) {
       if (typeof at !== 'string' || !AT_RE.test(at)) throw fail(400, 'that is not something to preview');
@@ -317,10 +331,10 @@ export function checkFeature(ctx, o = {}) {
     }
     return hit.wait;
   };
-  const chatOf = (req, query, body) => {
-    if (body) return folderOf(body.chat, body.at);
+  const chatOf = async (req, query, body) => {
+    if (body) return await folderOf(body.chat, body.at);
     const q = new URL(req.url, 'http://x').searchParams;
-    return folderOf(q.get('chat'), q.has('at') ? q.get('at') : undefined);
+    return await folderOf(q.get('chat'), q.has('at') ? q.get('at') : undefined);
   };
 
   // The device probe, kept a minute per folder (the sheet opens again and again); his pick and the measured starts are
@@ -417,8 +431,8 @@ export function checkFeature(ctx, o = {}) {
   };
 
   /** GET /api/preview/candidates: what chat `id` can preview, each with its state. */
-  const candidatesView = (id) => {
-    const c = candidatesOf(cwdOf(id));
+  const candidatesView = async (id) => {
+    const c = candidatesOf(await cwdOf(id));
     const pick = previewStore.pickOf(id);
     return {
       show: c.show, project: path.basename(c.project), picked: c.list.some((x) => x.id === pick) ? pick : null, standing: !!previewStore.standing(c.project),
@@ -430,13 +444,13 @@ export function checkFeature(ctx, o = {}) {
   };
   const routes = [
     ['GET', /^\/api\/preview\/emulator$/, async (req) => {
-      ownerOnly(req);
-      return emuView(chatOf(req));
+      await ownerOnly(req);
+      return emuView(await chatOf(req));
     }],
     ['POST', /^\/api\/preview\/emulator\/open$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at']);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       const { row, facts } = await emulatorRow(dir);
       // This project's own emulator runs or starts already: Open joins it (the row's memory test counts its own use).
       const own = emu().emulator && emu().emulator.status ? emu().emulator.status(idOf(dir)) : null;
@@ -447,23 +461,23 @@ export function checkFeature(ctx, o = {}) {
       return emuView(dir);
     }],
     ['POST', /^\/api\/preview\/emulator\/reload$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at', 'how']);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       const r = await emu().app.reload(dir, b.how);
       return { ...emuView(dir), reloaded: r.reloaded };
     }],
     ['POST', /^\/api\/preview\/emulator\/stop$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at']);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       await emu().app.stop(dir);
       return emuView(dir);
     }],
     ['POST', /^\/api\/preview\/emulator\/setup$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at', 'seen']);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       if (b.seen === undefined) {
         const { row } = await emulatorRow(dir);
         if (!row || row.state !== 'setup' || !row.press) throw fail(409, 'There is nothing to set up for the Android emulator here.', 'not-offered');
@@ -475,23 +489,23 @@ export function checkFeature(ctx, o = {}) {
       return emuView(dir);
     }],
     ['POST', /^\/api\/preview\/emulator\/setup\/stop$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at']);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       await emu().setup.cancel();
       return emuView(dir);
     }],
     ['POST', /^\/api\/preview\/emulator\/remove$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at']);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       await emu().setup.remove();
       probed.delete(dir);
       return emuView(dir);
     }],
     ['GET', /^\/api\/preview$/, async (req) => {
-      ownerOnly(req);
-      const dir = chatOf(req);
+      await ownerOnly(req);
+      const dir = await chatOf(req);
       const st = state(req, dir);
       // A device preview: its screen's state (src/preview/screenfeature.mjs); a website's answer has none.
       // Its id is the project's (runner.mjs idOf), the one the emulator was started with: a web look need not run.
@@ -499,16 +513,16 @@ export function checkFeature(ctx, o = {}) {
       return { ...st, frame: await frameOf(req, dir, st), ...(screen ? { screen } : {}) };
     }],
     ['GET', /^\/api\/preview\/devices$/, async (req) => {
-      ownerOnly(req);
-      return devicesOf(chatOf(req));
+      await ownerOnly(req);
+      return devicesOf(await chatOf(req));
     }],
     ['POST', /^\/api\/preview\/device$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
       for (const k of Object.keys(b)) if (k !== 'chat' && k !== 'at' && k !== 'device') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
       if (!DEVICES.includes(b.device)) throw fail(400, 'that is not a device');
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       const d = await devicesOf(dir);
       const row = d.mobile ? d.rows.find((r) => r.id === b.device) : null;
       if (!row || !row.press) throw fail(409, 'That device cannot open this app on this computer.', 'not-offered');
@@ -516,10 +530,10 @@ export function checkFeature(ctx, o = {}) {
       return devicesOf(dir);
     }],
     ['POST', /^\/api\/preview\/reload$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       const r = await previews.reload(dir);
       // reloaded: 'restart' (the tool said it restarted), 'waiting' (no page of the app had connected: remembered, sent
       // when one connects; state.restart says how it goes), 'failed' (no answer in time), 'again' (the tool ended on it:
@@ -527,43 +541,43 @@ export function checkFeature(ctx, o = {}) {
       return { ...state(req, dir), reloaded: (r && r.reloaded) || 'failed' };
     }],
     ['GET', /^\/api\/preview\/apk$/, async (req) => {
-      ownerOnly(req);
-      return apkView(req, chatOf(req));
+      await ownerOnly(req);
+      return apkView(req, await chatOf(req));
     }],
     ['POST', /^\/api\/preview\/apk$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
       for (const k of Object.keys(b)) if (k !== 'chat' && k !== 'at') throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       await apkJobs().start(dir, { chat: b.chat });
       return apkView(req, dir);
     }],
     ['POST', /^\/api\/preview\/apk\/stop$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       await apkJobs().stop(dir);
       return apkView(req, dir);
     }],
     ['POST', /^\/api\/preview\/start$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
       for (const k of Object.keys(b)) if (!['chat', 'at', 'command', 'ok'].includes(k)) throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
       if (b.ok !== undefined && (!Array.isArray(b.ok) || b.ok.some((x) => !['setup', 'data', 'stray', 'small'].includes(x)))) throw fail(400, 'Say ok as a list of setup, data, stray, small');
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       // The chat goes with it: the runner records the preview's terminal for that chat, and archiving the chat ends it.
       await units().start(dir, { chat: b.chat, ok: b.ok || [], host: req.headers && req.headers.host, ...(b.command === undefined ? {} : { command: b.command }) });
       return state(req, dir);
     }],
     ['POST', /^\/api\/preview\/address$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
       if (!['setup-domain', 'random', 'install-tunnel', 'local'].includes(b.action)) throw fail(400, 'that is not something this takes');
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       const ad = addressesNow();
       if (!ad) throw fail(501, 'Preview addresses are not available here');
       const host = req.headers && req.headers.host;
@@ -573,36 +587,36 @@ export function checkFeature(ctx, o = {}) {
       return { ...state(req, dir), done: r.ok, ...(r.ok ? {} : { why: r.error || null }) };
     }],
     ['POST', /^\/api\/preview\/stop$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       await units().stop(dir);
       return state(req, dir);
     }],
     ['GET', /^\/api\/preview\/candidates$/, async (req) => {
-      ownerOnly(req);
-      return candidatesView(new URL(req.url, 'http://x').searchParams.get('chat'));
+      await ownerOnly(req);
+      return await candidatesView(new URL(req.url, 'http://x').searchParams.get('chat'));
     }],
     ['POST', /^\/api\/preview\/pick$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at']);
       if (b.at === undefined) throw fail(400, 'say which one (at)');
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       previewStore.setPickOf(b.chat, idOf(dir));
-      return candidatesView(b.chat);
+      return await candidatesView(b.chat);
     }],
     ['POST', /^\/api\/preview\/restart$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at']);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       await units().restart(dir, { chat: b.chat });
       return state(req, dir);
     }],
     ['POST', /^\/api\/preview\/recipe$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at', 'recipe']);
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       if (b.recipe === undefined) throw fail(400, 'say the recipe, or null to detect again');
       if (b.recipe === null) previewStore.setRecipe(dir, null);
       else {
@@ -613,26 +627,26 @@ export function checkFeature(ctx, o = {}) {
       return { recipe: recipeOf(dir) };
     }],
     ['POST', /^\/api\/preview\/phone$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'at']);
-      const p = await units().phone(folderOf(b.chat, b.at), req.headers && req.headers.host);
+      const p = await units().phone(await folderOf(b.chat, b.at), req.headers && req.headers.host);
       // The rows of its QR code, for an address a phone can reach (https); none for one of this computer.
       return { ...p, qr: p && /^https:\/\//.test(String(p.url)) ? qrRows(p.url) : null };
     }],
     ['POST', /^\/api\/preview\/standing$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['chat', 'on']);
       if (b.on !== false) throw fail(400, 'a standing yes is given on a card in the chat; here it only ends (on: false)');
-      const c = candidatesOf(cwdOf(b.chat));
+      const c = candidatesOf(await cwdOf(b.chat));
       previewStore.setStanding(c.project, false);
-      return candidatesView(b.chat);
+      return await candidatesView(b.chat);
     }],
     ['GET', /^\/api\/previews$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       return { list: units().list() };
     }],
     ['POST', /^\/api\/previews\/stop$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await body(req, ['at']);
       if (typeof b.at !== 'string' || !AT_RE.test(b.at)) throw fail(400, 'say which one (at)');
       const u = units().list().find((x) => x.id === b.at);
@@ -641,16 +655,16 @@ export function checkFeature(ctx, o = {}) {
       return { list: units().list() };
     }],
     ['POST', /^\/api\/previews\/stop-all$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       await body(req, []);
       const r = await units().stopAll();
       return { stopped: r.stopped, list: units().list() };
     }],
     ['POST', /^\/api\/preview\/check$/, async (req) => {
-      ownerOnly(req);
+      await ownerOnly(req);
       const b = await ctx.readJson(req);
       if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
-      const dir = folderOf(b.chat, b.at);
+      const dir = await folderOf(b.chat, b.at);
       return oneAtATime(async () => {
         const port = previews.portOf ? previews.portOf(dir) : null;
         const key = keyOf(dir);
@@ -689,8 +703,8 @@ export function checkFeature(ctx, o = {}) {
       });
     }],
     ['GET', /^\/api\/preview\/check$/, async (req) => {
-      ownerOnly(req);
-      const dir = chatOf(req);
+      await ownerOnly(req);
+      const dir = await chatOf(req);
       const last = lastOf(dir);
       return last ? shown(last, keyOf(dir)) : null;
     }],
@@ -739,7 +753,7 @@ export function checkFeature(ctx, o = {}) {
   // The emulator's screen as one picture, for the sheet until the live screen shows it: the owner's page only.
   const sendShot = async (req, res) => {
     try {
-      ownerOnly(req);
+      await ownerOnly(req);
     } catch {
       res.writeHead(403).end();
       return true;
@@ -747,7 +761,7 @@ export function checkFeature(ctx, o = {}) {
     if (!ctx.authed || !ctx.authed(req)) return false; // the login gate answers
     let png = null;
     try {
-      const dir = chatOf(req);
+      const dir = await chatOf(req);
       png = await emu().emulator.shot(idOf(dir));
     } catch (e) {
       res.writeHead(e && e.status ? e.status : 500, { 'content-type': 'text/plain; charset=utf-8' }).end(String((e && e.message) || 'no picture'));
@@ -765,7 +779,7 @@ export function checkFeature(ctx, o = {}) {
     const m = /^\/api\/preview\/check\/([0-9a-f]{22})\/([a-z]+-[a-z]+\.(?:webp|png))$/.exec((req.url || '').split('?')[0]);
     if (!m || req.method !== 'GET') return false;
     try {
-      ownerOnly(req);
+      await ownerOnly(req);
     } catch {
       res.writeHead(403).end();
       return true;

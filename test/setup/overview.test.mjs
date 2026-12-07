@@ -78,3 +78,10 @@ test('doctor: the Claude sign-in names the dashboard\'s own way beside the termi
   assert.match(text, /or:.*Home → Get started → Sign in to Claude/, 'and the page way is named');
   assert.doesNotMatch(D.formatResults([K.loginCheck({ loggedIn: true }, [])]), /Get started/, 'nothing when signed in');
 });
+
+test('a skill update with nothing changed here does not call the copy edited', () => {
+  const st = { user: { installed: [], suggested: [] }, checked: true, updates: [{ name: 'hoprig', edited: [] }, { name: 'pdf', edited: ['changed SKILL.md'] }] };
+  const by = Object.fromEntries(O.skillChecks(st).map((c) => [c.id, c]));
+  assert.equal(by['skill-update:hoprig'].detail, 'a newer version of this skill is available');
+  assert.match(by['skill-update:pdf'].detail, /differs from the one Hoprig put there/);
+});

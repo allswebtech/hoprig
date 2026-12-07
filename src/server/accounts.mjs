@@ -83,6 +83,7 @@ import { deleteProfile, knownShapes, listProfiles, metaOf, ownFolder, readOwnPro
 import { isKept, relayable, sharing } from '../hubprov/list.mjs';
 import { forgetProvider } from '../assistant/tia.mjs';
 import { loadMachines } from '../machines/store.mjs';
+import { ownerPageOnly } from '../workspace/whomay.mjs';
 import { stateDir } from '../paths.mjs';
 import { replaceFile } from '../replacefile.mjs';
 
@@ -481,9 +482,19 @@ export function accountsFeature(ctx, opts = {}) {
     return o ? { words: ownEndpointWords(o), where: o.where, local: o.local, file: o.file, lines: o.lines, stamp: o.stamp, hasKey: o.hasKey } : null;
   }
 
-  /** Only the owner, on this dashboard's own page, may change a file of the coding tool's. */
-  function ownerPress(req) {
-    if (ctx.caller && ctx.caller(req) !== 'page') throw fail(403, "Only you, on this computer's own dashboard page, may change the coding tool's settings file");
+  /**
+   * Only the owner may change a file of the coding tool's: on this dashboard's own page, or on the page of a main
+   * computer of his (one this computer joined or that added it), relayed with its page mark (workspace/whomay.mjs).
+   * Never Tia's door, never a token without the mark.
+   */
+  async function ownerPress(req) {
+    if (!ctx.caller || ctx.caller(req) === 'page') return;
+    try {
+      const tokenId = opts.tokenId || (await import('../machines/index.mjs')).tokenIdOf;
+      await ownerPageOnly({ ...req, headers: req.headers || {} }, ctx, "A change of the coding tool's settings file", { tokenId });
+    } catch (e) {
+      throw fail(403, e.message || "Only you, on your own dashboard page, may change the coding tool's settings file");
+    }
   }
 
   function pageOnly(req) {
@@ -666,7 +677,7 @@ export function accountsFeature(ctx, opts = {}) {
     // The owner's press, on this dashboard's own page only (not another computer's token, not Tia): take the shown
     // lines out of Claude Code's settings file, a backup beside it first.
     ['POST', /^\/api\/accounts\/own-endpoint\/remove$/, async (req) => {
-      ownerPress(req);
+      await ownerPress(req);
       const b = await ctx.readJson(req);
       const r = removeOwnEndpoint({ stamp: typeof b.stamp === 'string' ? b.stamp : '' });
       if (!r.ok) throw fail(409, r.why);
@@ -674,7 +685,7 @@ export function accountsFeature(ctx, opts = {}) {
     }],
     // The way back after a press: the backup becomes the settings file again (the file as it is now kept beside it).
     ['POST', /^\/api\/accounts\/own-endpoint\/restore$/, async (req) => {
-      ownerPress(req);
+      await ownerPress(req);
       const b = await ctx.readJson(req);
       const r = restoreBackup({ name: typeof b.name === 'string' ? b.name : '', stamp: typeof b.stamp === 'string' ? b.stamp : '' });
       if (!r.ok) throw fail(409, r.why);
@@ -683,7 +694,7 @@ export function accountsFeature(ctx, opts = {}) {
     // "Take it over": that gateway becomes a provider of its own (its key read here, from that file, into a profile
     // file as every key is kept), then the lines go out of the file as above. The key is never in the answer.
     ['POST', /^\/api\/accounts\/own-endpoint\/takeover$/, async (req) => {
-      ownerPress(req);
+      await ownerPress(req);
       const b = await ctx.readJson(req);
       const o = ownEndpoint();
       if (!o || o.stamp !== b.stamp) throw fail(409, 'The settings file changed since it was shown. Look at it again, then press once more.');

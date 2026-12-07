@@ -77,6 +77,7 @@ import { alwaysOption, dialogShows, menuOpen, permissionDialog, permissionQuesti
 const SCREEN_LINES = 80;
 import { killProcess, power, snapshot } from './platform.mjs';
 import { machinesFeature } from '../machines/index.mjs';
+import { levelFeature } from '../machines/level.mjs';
 import { healthFeature } from '../machines/health.mjs';
 import { ownLinePage } from '../machines/healthline.mjs';
 import { gatewayHostFeature } from '../addons/gatewayhost.mjs';
@@ -442,6 +443,7 @@ export function createServer(opts = {}) {
     hubprov, // the hub's providers on the owner's other computers: /hubp (the relay) and /hub/p (a session's address), before the machines gate for the same reason
     machines, // other computers: relay, pairing, bearer tokens
     devicesFeature(ctx), // Settings → Phones: the phones signed in with a device key, one sign-out each (the sign-in itself is public, in handle())
+    levelFeature(ctx, { bypassChanged: () => chat?.bypassChanged?.(), ...opts.level }), // POST /api/machine/level: a hub of the owner's makes this computer like it (machines/level.mjs)
     healthFeature(ctx, { own: () => rooms.own(), ...opts.health }), // GET /api/health: this computer's checks, versions, service, load, memory and disks (a hub reads it with its token)
     editorFeature(ctx, opts.editor), // the code editor's files and git under /api/code/ (another computer's token too); removes VS Code Server's leftovers once
     automationFeature(ctx, { tick: opts.watch !== false, chat, work: () => work.sched, ...opts.automation }), // queue, schedules (also of chats and runs that end by themselves), restore, retry, updates, idle care
@@ -480,7 +482,7 @@ export function createServer(opts = {}) {
     // `reserved`: the ports this dashboard's own process holds for previews (the proxy's, each local preview's): never a
     // preview's port, and never freed by "Stop it" (POST /api/preview/free would end the dashboard itself).
     previewFeature(ctx, { madeShell: (id, name) => chat.madeShell(id, name), addresses: () => previewAddress.addresses, reserved: () => [previewProxy.port(), ...(previewProxy.proxy?.byListen?.keys() || [])].filter(Number.isInteger), ...opts.preview }), // the Preview button: start a project's website or app in a terminal, say when it answers, stop it (docs/PREVIEW.md)
-    checkFeature(ctx, { chat, previews: () => features.find((f) => f.name === 'preview')?.adapter, units: () => features.find((f) => f.name === 'preview')?.units, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
+    checkFeature(ctx, { chat, sessionCwd: async (name) => { const f = await deck.find(name); return f ? (f.run && f.run.cwd) || f.term.cwd || null : null; }, previews: () => features.find((f) => f.name === 'preview')?.adapter, units: () => features.find((f) => f.name === 'preview')?.units, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
     shipFeature(ctx, { chat, assistant: () => features.find((f) => f.name === 'assistant'), ...opts.ship }), // Work → Go live: put finished task branches together, check them, go live on the owner's tap
     previewProxy, // Preview: the private proxy that shows a project's dev server to the signed-in owner only (its own listener, never the dashboard's)
     previewAddress, // Preview: the address of a preview follows how the owner opened Hoprig (this computer, his own domain, a random address): the rest goes through the private proxy

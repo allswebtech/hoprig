@@ -2,7 +2,8 @@
 // the page). The dashboard's own checks come from checks.mjs, the computer's from src/pcsetup (pcStatus), the skills
 // from src/skillhub. `hoprig pc status` stays the detailed view of the computer alone.
 import { allChecks, sysInfo } from './checks.mjs';
-import { forThisUser } from './system.mjs';
+import { capture, forThisUser } from './system.mjs';
+import { failedUnits, idleChecks, idleSessions, unitChecks } from './userunits.mjs';
 
 export const GROUPS = ['This computer', 'Claude Code and providers', 'Dashboard', 'Coding tools', 'Projects', 'Skills'];
 
@@ -27,7 +28,7 @@ export function skillChecks(st) {
   const n = st.user.installed.length;
   out.push({ id: 'skills', label: 'Skills for you', status: n ? 'ok' : 'info', detail: n ? `${n} installed: ${st.user.installed.slice(0, 5).map((s) => s.name).join(', ')}${n > 5 ? ', …' : ''}` : 'none yet', fix: '' });
   for (const s of st.user.suggested) out.push({ id: `skill:${s.id}`, label: s.name, status: 'warn', detail: `not installed (${s.why[0]})`, fix: s.command });
-  for (const u of st.updates) out.push({ id: `skill-update:${u.name}`, label: u.name, status: 'warn', detail: `a newer version is available${u.edited ? ' (you edited it here)' : ''}`, fix: `hoprig skills update ${u.name}` });
+  for (const u of st.updates) out.push({ id: `skill-update:${u.name}`, label: `Skill ${u.name}`, status: 'warn', detail: `a newer version of this skill is available${Array.isArray(u.edited) && u.edited.length ? ' (the copy here differs from the one Hoprig put there)' : ''}`, fix: `hoprig skills update ${u.name}` });
   if (!st.checked) out.push({ id: 'skills-updates', label: 'Skill updates', status: 'info', detail: 'not checked (offline)', fix: '' });
   return out;
 }
@@ -43,7 +44,9 @@ export async function overview({ sys, offline = false, hub = false, parts = {} }
   const who = sys || sysInfo();
   const phrased = (list) => list.map((c) => (c.fix ? { ...c, fix: forThisUser(c.fix, who) } : c));
   const own = (await allChecks({ sys, offline })).map((c) => ({ ...c, group: OWN[c.id] || (c.id.startsWith('gateway-') ? 'Claude Code and providers' : 'This computer') }));
-  if (hub) return phrased(own);
+  // Failed background jobs and long-idle sessions: lines only while there are any (userunits.mjs).
+  const quiet = await quietChecks(who, parts).catch(() => []);
+  if (hub) return phrased([...own, ...quiet]);
   const pc = parts.pc || (async () => (await import('../pcsetup/index.mjs')).pcStatus({ offline }));
   const skills = parts.skills || (async () => (await import('../skillhub/hub.mjs')).skillsStatus({ check: !offline }));
   // The workspace first in Projects: the tree, the brain's git server, the map (src/workspace/doctor.mjs; no fetch).
@@ -60,10 +63,17 @@ export async function overview({ sys, offline = false, hub = false, parts = {} }
   const fromSkills = sk.error
     ? [{ id: 'skills', label: 'Skills', status: 'warn', detail: `could not be checked: ${sk.error}`, fix: 'hoprig skills list', group: 'Skills' }]
     : skillChecks(sk).map((c) => ({ ...c, group: 'Skills' }));
-  return phrased([...own, ...[].concat(wsLine).map((c) => ({ ...c, group: 'Projects' })), ...fromPc, ...fromSkills]);
+  return phrased([...own, ...quiet, ...[].concat(wsLine).map((c) => ({ ...c, group: 'Projects' })), ...fromPc, ...fromSkills]);
 }
 
 /** The checks in display order, grouped: [{ title, checks }]. */
 export function grouped(list) {
   return GROUPS.map((title) => ({ title, checks: list.filter((c) => c.group === title) })).filter((g) => g.checks.length);
+}
+
+/** `parts.units()` / `parts.runs()` in tests: a stand-in for systemctl and the run records. */
+async function quietChecks(sys, parts = {}) {
+  const units = await (parts.units || (() => failedUnits({ platform: sys.platform, env: sys.env, run: (argv) => capture(argv, { env: sys.env, timeout: 5000 }) })))().catch(() => []);
+  const runs = await (parts.runs || (async () => (await import('../runs.mjs')).listRuns({ usage: false })))().catch(() => []);
+  return [...unitChecks(units), ...idleChecks(idleSessions(runs))].map((c) => ({ ...c, group: 'This computer' }));
 }

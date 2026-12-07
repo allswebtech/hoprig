@@ -35,6 +35,46 @@ const SHARE_MS = 5000;
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString() : null);
 
+const JOB = /^[A-Za-z0-9@._:\\-]{1,200}$/;
+export const JOBS_EVERY_MS = 30 * 60_000;
+
+/**
+ * A failed background job on a linked computer is a fault report, not a look around: read every 30 minutes from each
+ * computer that is online, whatever "Look at my other computers too" says, and pushed once per job and computer a
+ * day. `units(name)` → names | null (hub.units); `notify(ev)`: the push.
+ */
+export function jobsWatch({ units, notify = () => {}, machines = loadMachines, now = Date.now, everyMs = JOBS_EVERY_MS } = {}) {
+  const failed = new Map(); // name → [unit]
+  const told = new Map(); // "unit on name" → the day it was pushed
+  // The first read 5 minutes after the start: a start (and its first ticks) asks no computer.
+  let nextAt = null; // set by the first tick, never at the build
+  let going = null;
+  const tick = () => {
+    const t = now();
+    nextAt ??= t + 5 * 60_000;
+    if (going || (t >= nextAt - everyMs && t < nextAt)) return going;
+    nextAt = t + everyMs;
+    going = (async () => {
+      let list = [];
+      try {
+        list = machines().map((m) => m.name);
+      } catch { /* no store: nobody */ }
+      for (const k of failed.keys()) if (!list.includes(k)) failed.delete(k);
+      await Promise.all(list.map(async (n) => {
+        const got = await Promise.resolve().then(() => units(n)).catch(() => null);
+        if (Array.isArray(got)) failed.set(n, got.filter((u) => typeof u === 'string' && JOB.test(u)).slice(0, 10));
+      }));
+      const day = new Date(now()).toISOString().slice(0, 10);
+      const fresh = [...failed].flatMap(([n, us]) => us.map((u) => `${u} on ${n}`)).filter((k) => told.get(k) !== day);
+      for (const k of fresh) told.set(k, day);
+      if (told.size > 200) told.delete(told.keys().next().value);
+      if (fresh.length) await Promise.resolve().then(() => notify({ force: true, status: 'automation', session: '', title: `Background job failed: ${fresh.length}`, message: `${fresh.slice(0, 5).join(', ')}. Its Health says how to fix it.` })).catch(() => {});
+    })().finally(() => { going = null; });
+    return going;
+  };
+  return { tick, failed: (name) => failed.get(name) || [] };
+}
+
 /** Whether the switch "Look at my other computers too" is on (absent, broken: off). */
 export const lookOthersOn = (cfg) => isObj(cfg?.operator) && cfg.operator.lookOthers === true;
 
@@ -55,7 +95,7 @@ export function ownFacts({ sessions = [], running = 0, atOnce = 1, heldUntil = n
 /** The room facts of an `own` (pickHealth's, typed), at receipt time `at`: what roomOf takes. */
 const ownOf = (o, at) => (o ? { working: o.working ?? undefined, runs: o.runs || undefined, hold: o.holdLeftMs ? { until: at + o.holdLeftMs } : null } : {});
 
-function viewOf({ name, label, here = false, entry, now }) {
+function viewOf({ name, label, here = false, entry, now, jobs = [] }) {
   const reached = !!(entry && entry.health && readable(readingOfHealth(entry.health, entry.workspace || null)));
   const reading = reached ? readingOfHealth(entry.health, entry.workspace || null) : null;
   const r = roomOf({ reading, at: reached ? entry.at : null, now, own: reached ? ownOf(entry.health.own, entry.at) : {} });
@@ -69,6 +109,8 @@ function viewOf({ name, label, here = false, entry, now }) {
     cpus: ok ? reading.cpus : null,
     load1: ok ? reading.load1 : null,
     memFreePct: ok ? Math.round((reading.memAvailable / reading.memTotal) * 100) : null,
+    // Its failed background jobs (setup/userunits.mjs unitChecks): the unit names only, each checked.
+    failed: [...new Set([...jobs, ...(reached && Array.isArray(entry.health.checks) ? entry.health.checks.filter((c) => c && c.status !== 'ok' && /^unit:[A-Za-z0-9@._:\\-]{1,200}$/.test(c.id)).slice(0, 10).map((c) => c.id.slice(5)) : [])])],
   };
 }
 
@@ -77,7 +119,7 @@ function viewOf({ name, label, here = false, entry, now }) {
  * `local()`: this computer → { health (localHealth's shape: load, cpus, memory, disks, own), workspace } or null;
  * `on()`: the switch. Tests hand in all three and the clock.
  */
-export function roomKeeper({ ask, local = null, machines = loadMachines, now = Date.now, on = () => false, timeoutMs = ASK_TIMEOUT_MS } = {}) {
+export function roomKeeper({ ask, local = null, machines = loadMachines, now = Date.now, on = () => false, timeoutMs = ASK_TIMEOUT_MS, jobs = () => [] } = {}) {
   const last = new Map(); // name → { at, okAt, health, every, nextAt, failed }
   const going = new Map(); // name → the read in flight
   let asked = 0; // requests sent, for the tests and the report
@@ -203,7 +245,7 @@ export function roomKeeper({ ask, local = null, machines = loadMachines, now = D
       const t = now();
       const list = names();
       const out = here ? [viewOf({ name: 'this', label: 'This computer', here: true, entry: here, now: t })] : [];
-      for (const m of list) out.push(viewOf({ name: m.name, label: m.label, entry: last.get(m.name) || null, now: t }));
+      for (const m of list) out.push(viewOf({ name: m.name, label: m.label, entry: last.get(m.name) || null, now: t, jobs: jobs(m.name) }));
       return { at: iso(t), lookOthers: on(), computers: out };
     },
     asked: () => asked,
@@ -220,7 +262,7 @@ export function roomKeeper({ ask, local = null, machines = loadMachines, now = D
  * Tests pass `ask`, `local` and `now`. `snapshot()`: this computer's load, processors, memory and disks (platform.mjs
  * snapshot's shape); the demo hands in its made-up computer's, so its pages never show the real computer's figures.
  */
-export function roomsFeature(ctx, { hub = null, running = () => 0, ask = null, local = null, snapshot = null, now = Date.now, machine = null, changed = () => {}, undone = async () => {}, workspace = () => workspaceDir(ctx.config()) } = {}) {
+export function roomsFeature(ctx, { hub = null, running = () => 0, ask = null, units = null, local = null, snapshot = null, now = Date.now, machine = null, changed = () => {}, undone = async () => {}, workspace = () => workspaceDir(ctx.config()) } = {}) {
   const fail = (status, message) => new ctx.HttpError(status, message);
   const own = async () => {
     const st = await ctx.state();
@@ -230,9 +272,11 @@ export function roomsFeature(ctx, { hub = null, running = () => 0, ask = null, l
     const s = await (snapshot || (await import('../server/platform.mjs')).snapshot)();
     return { health: { load: s.load, cpus: s.cpus, memory: s.mem ? { total: s.mem.total, available: s.mem.available } : null, disks: s.disks || [], own: await own() }, workspace: workspace() };
   });
+  // Failed jobs on the linked computers: read every 30 minutes, whatever lookOthers says (jobsWatch above).
+  const watch = jobsWatch({ units: units || ((n) => (hub && hub.units ? hub.units(n) : null)), notify: (ev) => (ctx.notify ? ctx.notify(ev) : null), now });
   const keeper = roomKeeper({
     ask: ask || ((name) => (hub ? hub.health(name, { timeoutMs: ASK_TIMEOUT_MS, waitMs: ASK_TIMEOUT_MS, keep: false }) : { reached: false })),
-    local: localNow, now, on: () => lookOthersOn(ctx.config()),
+    local: localNow, now, on: () => lookOthersOn(ctx.config()), jobs: (n) => watch.failed(n),
   });
   const line = timeline();
   // A hold on a computer he took out of Settings → Tia has lost its reason: read with his list, it is ended.
@@ -263,7 +307,7 @@ export function roomsFeature(ctx, { hub = null, running = () => 0, ask = null, l
     if (!noteCalm(r.room === 'free', now())) line.add({ at: new Date(now()).toISOString(), item: null, kind: 'machine', subject: 'new work', act: 'elsewhere-end', ok: true, by: 'elsewhere', result: 'this computer has been calm: Tia\'s new work starts here again' });
   };
   // Not awaited: a slow computer never holds the dashboard's tick (each read has its own 5 s limit).
-  const unsubscribe = ctx.onTick ? ctx.onTick(() => { keeper.tick().catch(() => {}); try { checkCalm(); } catch { /* the next tick */ } }) : null;
+  const unsubscribe = ctx.onTick ? ctx.onTick(() => { keeper.tick().catch(() => {}); Promise.resolve(watch.tick()).catch(() => {}); try { checkCalm(); } catch { /* the next tick */ } }) : null;
   return {
     name: 'rooms',
     keeper,

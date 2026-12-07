@@ -2,6 +2,12 @@
 // worker thread: a regular expression typed in the page can take exponential time on one line (a typo is enough), and
 // a large folder takes long to read; on the server's own thread either would stop every terminal and page. The
 // worker is ended at the time limit, wherever it is (also inside a regular expression).
+// The walk does not yield between batches, on purpose: it runs in its worker, so a yield there frees nothing on the
+// server's thread. What the server's thread spends is taking the worker's messages (one per file with hits, 500 names a
+// batch in quick open). Measured on 7 Dec 2026 (16 processors, 4000 files, 2000 hits): the route's thread ran 90 to 180
+// ms of a 140 to 260 ms search, at load 4 and under 16 busy loops (load 10 to 23) alike; the walk alone held the
+// server's thread at most 1.3 ms at a time (once 9.9 ms, its first run), and a backtracking pattern 1 %. Its share of
+// a busy thread is many short turns, never one long one: terminals and pages are answered in between.
 // This is the ONLY module of the editor's server that compiles or runs a pattern that came from a request, and only in
 // its worker: the search's own check of the pattern and its count of a long line's matches run here too
 // (patternError, countIn). test/editor/patterns.test.mjs holds the rule.

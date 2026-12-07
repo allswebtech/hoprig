@@ -21,7 +21,7 @@ import { changes, guardOn, realPlaces, snapshot, writtenDuring } from './home-gu
 import { createRequire } from 'node:module';
 import { extraTraps, makeTraps, reached, UNKNOWN_FILE } from './test-traps.mjs';
 import { MIN_NODE_TEXT, belowFloor } from '../src/nodefloor.mjs';
-import { longTemp, partOfPlan, psCachePlan, psWarmCall, testArgs, unlisted } from './test-plan.mjs';
+import { diskTemp, longTemp, namesFolder, partOfPlan, psCachePlan, psWarmCall, testArgs, unlisted } from './test-plan.mjs';
 import { endAll, endUntilNone, fileTree, hold, processTable, sameProcess } from './test-overtime.mjs';
 
 // Below the lowest Node.js Hoprig supports the suite proves nothing that counts (and its proof that every result
@@ -104,6 +104,19 @@ const RUN_LIMIT_MS = Number(process.env.HOPRIG_TEST_RUN_LIMIT_MS) || 52 * 60_000
 // Windows: the temporary folder by its long name first (tools/test-plan.mjs longTemp), so the sandbox, every test and
 // every child name it as git and the system's real path do.
 Object.assign(process.env, longTemp(process.env, { realpath: realpathSync.native }) || {});
+// A temporary folder in memory (a tmpfs /tmp): the run, every test and its children use a folder on disk instead
+// (tools/test-plan.mjs diskTemp); a run's folder left there by a run that was killed goes after two days.
+const onDisk = diskTemp(process.env, { tmp: tmpdir() });
+if (onDisk) {
+  mkdirSync(onDisk, { recursive: true, mode: 0o700 });
+  for (const n of readdirSync(onDisk)) {
+    const p = join(onDisk, n);
+    try {
+      if (n.startsWith('hoprig-tests-') && Date.now() - statSync(p).mtimeMs > 2 * 86_400_000) rmSync(p, { recursive: true, force: true });
+    } catch { /* gone already */ }
+  }
+  Object.assign(process.env, { TMPDIR: onDisk, TMP: onDisk, TEMP: onDisk });
+}
 const sandbox = mkdtempSync(join(tmpdir(), 'hoprig-tests-'));
 const home = join(sandbox, 'home');
 mkdirSync(home);
@@ -588,7 +601,7 @@ function namesThisRun(file) {
   } catch {
     return false;
   }
-  return [tmpdir(), sandbox, root].some((d) => text.includes(d));
+  return [tmpdir(), sandbox, root].some((d) => namesFolder(text, d));
 }
 
 // The files whose own summary never came (incomplete fills it): run once more by lostAgain. With each, its line of the

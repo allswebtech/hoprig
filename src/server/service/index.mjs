@@ -81,3 +81,23 @@ export function serviceRunsThis(platform = process.platform, { bin = binFile(), 
     return false; // not installed, or not readable
   }
 }
+
+/**
+ * The Hoprig main file the installed service starts (systemd's ExecStart, launchd's ProgramArguments), or null: not
+ * installed, not readable, or a system without such a file. The doctor compares the `hoprig` command with it.
+ */
+export function serviceStarts(platform = process.platform, { env, readFileSync = fs.readFileSync } = {}) {
+  try {
+    if (platform === 'linux') {
+      const m = /^ExecStart="((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)" serve$/m.exec(readFileSync(path.join(unitDir(env), UNIT), 'utf8'));
+      return m ? m[2].replace(/\$\$/g, '$').replace(/%%/g, '%').replace(/\\(.)/g, '$1') : null;
+    }
+    if (platform === 'darwin') {
+      const m = /<key>ProgramArguments<\/key>\s*<array>\s*<string>[^<]*<\/string>\s*<string>([^<]*)<\/string>/.exec(readFileSync(plistFile(), 'utf8'));
+      return m ? m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : null;
+    }
+  } catch {
+    /* not installed, or not readable */
+  }
+  return null;
+}

@@ -11,7 +11,7 @@
 // A device preview (an emulator: `screen` in the state) opens the device's screen (devicescreen.js): beside the chat
 // on a wide screen, the whole screen on a phone.
 import { icon } from '../icons.js';
-import { add, api, copyText, fill, h, openSheet, qrSvg, toast } from '../lib.js';
+import { add, api, at as atOf, copyText, fill, h, machine, openSheet, qrSvg, toast } from '../lib.js';
 import { paneFits } from './previewpane.js';
 import { EMU_AGAIN, EMU_PICTURE, EMU_RELOAD, EMU_REMOVE, EMU_RESTART, EMU_SETUP_GO, EMU_SETUP_OPEN, EMU_SETUP_STOP, EMU_SETUP_YES, EMU_STOP, EMU_WEB, emuFailedMessage, emuSetupWords, emuWords, paneShows, reloadWords } from './previewwords.js';
 import { createDeviceScreen } from './devicescreen.js';
@@ -39,6 +39,10 @@ export function createPreview(o) {
   const el = h('button.btn.ghost.chat-pvbtn', { type: 'button', title: 'Preview', 'aria-label': 'Preview', onclick: () => open() }, icon('play', { size: 16 }), word, dot);
   // Built hidden: shown once GET /api/preview/candidates says there is something to preview (docs/PREVIEW.md).
   el.hidden = true;
+  // The computer this chat is on, kept from its opening: every preview call goes there, also when another screen is
+  // opened meanwhile (lib.js at; null: this computer).
+  const home = o.machine !== undefined ? o.machine : machine.current ?? null;
+  const papi = (p, ...rest) => api(atOf(home, p), ...rest);
   keepPut(o.id, o.put); // the card in the chat puts "Ask the chat to fix it" into this chat's box
   let cands = null; // the chat's candidates as last read: { show, project, picked, standing, list }
   const q = `chat=${encodeURIComponent(o.id)}`;
@@ -63,7 +67,7 @@ export function createPreview(o) {
   };
   const read = async () => {
     const was = now;
-    now = await api(`/api/preview?${qs()}`);
+    now = await papi(`/api/preview?${qs()}`);
     news(was, now);
     paintButton();
     if (pane) {
@@ -83,7 +87,7 @@ export function createPreview(o) {
   const unpicked = () => listOf(cands).length > 1 && !at && !listOf(cands).some((x) => x.id === cands.picked);
   const refresh = async () => {
     try {
-      cands = await readCandidates(o.id);
+      cands = await readCandidates(o.id, home);
     } catch {
       cands = null; // a dashboard without the route: the button of before, always there
     }
@@ -150,13 +154,13 @@ export function createPreview(o) {
     };
     const start = (command, ok) => run(async () => {
       asking = false;
-      now = await api('/api/preview/start', { ...who(), ...(command ? { command } : {}), ...(ok ? { ok } : {}) });
+      now = await papi('/api/preview/start', { ...who(), ...(command ? { command } : {}), ...(ok ? { ok } : {}) });
       held = null;
       paintButton();
     });
     // Stop it: the program of his own that holds the port ends (POST /api/preview/free), then the preview starts.
     const freeAndStart = () => run(async () => {
-      await api('/api/preview/free', { port: held.port });
+      await papi('/api/preview/free', { port: held.port });
       await start();
     });
     let working = false; // the one press of a missing address is under way
@@ -166,7 +170,7 @@ export function createPreview(o) {
       paint();
       run(async () => {
         try {
-          const r = await api('/api/preview/address', { chat: o.id, action: addressAction(s.need.kind) });
+          const r = await papi('/api/preview/address', { chat: o.id, action: addressAction(s.need.kind) });
           now = r;
           paintButton();
           if (r.done === false && r.why) toast(r.why, { kind: 'error' });
@@ -182,7 +186,7 @@ export function createPreview(o) {
       paint();
       run(async () => {
         try {
-          result = await api('/api/preview/check', { ...who() });
+          result = await papi('/api/preview/check', { ...who() });
         } finally {
           checking = false;
         }
@@ -190,14 +194,14 @@ export function createPreview(o) {
       });
     };
     const showLast = () => run(async () => {
-      result = await api(`/api/preview/check?${qs()}`);
+      result = await papi(`/api/preview/check?${qs()}`);
     });
     const ask = (text) => {
       o.put(text);
       close(null);
     };
     const readDevices = async () => {
-      devices = await api(`/api/preview/devices?${qs()}`).catch(() => ({ mobile: false })); // a computer without the route: a website's sheet
+      devices = await papi(`/api/preview/devices?${qs()}`).catch(() => ({ mobile: false })); // a computer without the route: a website's sheet
     };
     const mobile = () => !!devices && devices.mobile === true;
     const apkHere = () => mobile() && devices.rows.some((r) => r.id === 'phone' && r.press);
@@ -211,23 +215,23 @@ export function createPreview(o) {
       }
     };
     const readApk = async () => {
-      if (apkHere()) setApk(await api(`/api/preview/apk?${qs()}`).catch(() => null));
+      if (apkHere()) setApk(await papi(`/api/preview/apk?${qs()}`).catch(() => null));
     };
     const makeApk = () => run(async () => {
-      setApk(await api('/api/preview/apk', { ...who() }));
+      setApk(await papi('/api/preview/apk', { ...who() }));
     });
     const stopApk = () => run(async () => {
-      setApk(await api('/api/preview/apk/stop', { ...who() }));
+      setApk(await papi('/api/preview/apk/stop', { ...who() }));
     });
     // The Android emulator: read for every mobile project (an emulator that runs shows with its Stop even when its row
     // is not offered now, as when it uses the memory itself), or when something of it runs.
     // The sheet stays open the whole way (starting, building, running or failed) and says each step; the device's
     // screen opens on his press of Open, never by itself over the words of a build that still runs.
     const readEmu = async () => {
-      if (mobile() || (emu && emu.app && emu.app.state !== 'none')) emu = await api(`/api/preview/emulator?${qs()}`).catch(() => emu);
+      if (mobile() || (emu && emu.app && emu.app.state !== 'none')) emu = await papi(`/api/preview/emulator?${qs()}`).catch(() => emu);
     };
     const emuPost = (what, extra = {}) => run(async () => {
-      emu = await api(`/api/preview/emulator/${what}`, { ...who(), ...extra });
+      emu = await papi(`/api/preview/emulator/${what}`, { ...who(), ...extra });
       if (what === 'setup' || what === 'remove') await readDevices(); // the row changes with what is set up
       if (what === 'stop' && !(now && now.state === 'running')) pane?.close(); // its screen beside the chat ends with it
       // After Stop the device list shows again (its rows read anew), so the next Open is one press, not Start first.
@@ -239,7 +243,7 @@ export function createPreview(o) {
     });
     const emuOpen = () => run(async () => {
       choosing = false;
-      emu = await api('/api/preview/emulator/open', { ...who() });
+      emu = await papi('/api/preview/emulator/open', { ...who() });
       await readEmu();
     });
     // His press on a row: the device is remembered for this project, then the Web look starts as a preview does, or
@@ -252,13 +256,13 @@ export function createPreview(o) {
       return pickWeb(r);
     };
     const pickWeb = (r) => run(async () => {
-      devices = await api('/api/preview/device', { ...who(), device: r.id });
+      devices = await papi('/api/preview/device', { ...who(), device: r.id });
       choosing = false;
       if (r.id === 'web' && now.state !== 'running' && now.state !== 'starting') {
-        now = await api('/api/preview/start', { ...who() });
+        now = await papi('/api/preview/start', { ...who() });
         paintButton();
       }
-      if (r.id === 'phone' && !(apk && apk.state === 'building')) setApk(await api('/api/preview/apk', { ...who() }));
+      if (r.id === 'phone' && !(apk && apk.state === 'building')) setApk(await papi('/api/preview/apk', { ...who() }));
     });
     const chooser = (d) => {
       const row = (r) => {
@@ -385,7 +389,7 @@ export function createPreview(o) {
     // and sent when one connects (the page beside the chat is loaded again so that it does; "Restarting…" until the
     // tool's line); or no answer in time (the change is not in); or it ended on it and is started again.
     const reload = () => run(async () => {
-      now = await api('/api/preview/reload', { ...who() });
+      now = await papi('/api/preview/reload', { ...who() });
       if (now.reloaded === 'waiting') pane?.reloadPage();
       toast(reloadToast(now), { kind: now.reloaded === 'failed' ? 'error' : 'info' });
       paint();
@@ -400,10 +404,10 @@ export function createPreview(o) {
       const v = createDeviceScreen({ id: sc.id, name: screenName(dev), full: true, reload: reloadQuiet });
       add(document.body, v.el);
     };
-    const reloadQuiet = () => api('/api/preview/emulator/reload', { ...who(), how: 'reload' }).then((r) => toast(reloadWords(r.app && r.app.reload) || emuWords(r.app).line, { kind: r.reloaded === 'done' ? 'info' : 'error' }), (e) => toast(failText(e), { from: e, kind: 'error' }));
+    const reloadQuiet = () => papi('/api/preview/emulator/reload', { ...who(), how: 'reload' }).then((r) => toast(reloadWords(r.app && r.app.reload) || emuWords(r.app).line, { kind: r.reloaded === 'done' ? 'info' : 'error' }), (e) => toast(failText(e), { from: e, kind: 'error' }));
     const startAgain = () => run(async () => {
-      await api('/api/preview/stop', { ...who() });
-      now = await api('/api/preview/start', { ...who() });
+      await papi('/api/preview/stop', { ...who() });
+      now = await papi('/api/preview/start', { ...who() });
       paintButton();
     });
 
@@ -441,7 +445,7 @@ export function createPreview(o) {
         if (val(health).trim()) recipe.health = val(health).trim();
         if (val(signin).trim() !== (s.signin || '')) recipe.signin = val(signin).trim() || null;
         if (dataPick === 'real') recipe.data = 'real';
-        if (Object.keys(recipe).length > 1) await api('/api/preview/recipe', { ...who(), recipe });
+        if (Object.keys(recipe).length > 1) await papi('/api/preview/recipe', { ...who(), recipe });
         await start(words);
       });
       const press = h('button.btn.primary', { type: 'button', onclick: go }, FORM.save);
@@ -468,7 +472,7 @@ export function createPreview(o) {
         label(FORM.signin), signin, h('p.pv-note', FORM.signinNote),
         named ? [label(FORM.data), radio('own', FORM.dataOwn), radio('real', FORM.dataReal), realNote] : null,
         h('div.pv-actions', press, h('button.btn.secondary', { type: 'button', onclick: () => run(async () => {
-          await api('/api/preview/recipe', { ...who(), recipe: null });
+          await papi('/api/preview/recipe', { ...who(), recipe: null });
           asking = false;
           await read();
         }) }, FORM.forget)),
@@ -480,13 +484,13 @@ export function createPreview(o) {
       h('code.pv-url', a.text),
       h('p.pv-note', portUseWords(a)), // the port it will use, before his yes
       h('div.pv-actions', h('button.btn.primary', { type: 'button', onclick: () => run(async () => {
-        await api('/api/preview/command', { dir: a.dir, seen: a.seen });
+        await papi('/api/preview/command', { dir: a.dir, seen: a.seen });
         await start();
       }) }, 'Allow and start')),
     ];
     // Several candidates: the list, a press picks one for this chat (POST /api/preview/pick) and opens its sheet.
     const pick = (x) => run(async () => {
-      cands = await api('/api/preview/pick', { chat: o.id, at: x.id });
+      cands = await papi('/api/preview/pick', { chat: o.id, at: x.id });
       at = x.id;
       listing = false;
       now = null;
@@ -495,7 +499,7 @@ export function createPreview(o) {
     });
     const toList = () => run(async () => {
       listing = true;
-      cands = await readCandidates(o.id);
+      cands = await readCandidates(o.id, home);
     });
     const head = () => {
       const rows = listOf(cands);
@@ -504,11 +508,11 @@ export function createPreview(o) {
     };
     // The last entry of every Preview sheet: all previews of this computer (allPreviews), with their count.
     let allN = 0;
-    const entry = () => (allN > 0 ? h('button.btn.ghost.pv-allentry', { type: 'button', onclick: () => allPreviews() }, allEntry(allN)) : null);
+    const entry = () => (allN > 0 ? h('button.btn.ghost.pv-allentry', { type: 'button', onclick: () => allPreviews(home) }, allEntry(allN)) : null);
     const put = (...k) => fill(body, head(), ...k, entry());
     // On my phone: a QR code of what the phone opens (the link itself on a temporary address; a code once, else).
     const phoneCode = () => run(async () => {
-      phone = await api('/api/preview/phone', { ...who() });
+      phone = await papi('/api/preview/phone', { ...who() });
       await read();
     });
     const phoneBlock = (p) => h('div.pv-apk.pv-phone',
@@ -529,12 +533,12 @@ export function createPreview(o) {
       if (s.branch) kids.push(h('p.pv-note', [s.branch, s.commit].filter(Boolean).join(' · ')));
       if (s.command) kids.push(h('div.pv-addr', h('code.pv-url', Array.isArray(s.command) ? joinWords(s.command) : String(s.command))));
       kids.push(h('div.pv-actions',
-        h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/restart', { ...who() }); paintButton(); }) }, RESTART_PRESS),
+        h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { now = await papi('/api/preview/restart', { ...who() }); paintButton(); }) }, RESTART_PRESS),
         h('button.btn.secondary', { type: 'button', onclick: () => { asking = true; paint(); } }, EDIT_PRESS),
         s.data && s.data.kind === 'server' ? h('button.btn.secondary', { type: 'button', onclick: () => { dataAgain = true; paint(); } }, DATA_AGAIN_PRESS) : null));
       if (s.standing) {
         kids.push(h('p.pv-note', STANDING_ON), h('div.pv-actions', h('button.btn.secondary', { type: 'button', onclick: () => run(async () => {
-          cands = await api('/api/preview/standing', { chat: o.id, on: false });
+          cands = await papi('/api/preview/standing', { chat: o.id, on: false });
           await read();
         }) }, ASK_AGAIN)));
       }
@@ -550,8 +554,8 @@ export function createPreview(o) {
         if (p.act === 'ask') return ask(askDemo(s.name || s.project));
         if (p.act === 'close') return close(null);
         return run(async () => {
-          const other = ((await readAll()).list || []).find((x) => x.name === p.other && (x.state === 'running' || x.state === 'starting'));
-          if (other) await api('/api/previews/stop', { at: other.id });
+          const other = ((await readAll(home)).list || []).find((x) => x.name === p.other && (x.state === 'running' || x.state === 'starting'));
+          if (other) await papi('/api/previews/stop', { at: other.id });
           await start(undefined, kinds);
         });
       } }, p.label);
@@ -610,9 +614,9 @@ export function createPreview(o) {
         if (flutter()) actions.push(h('button.btn.secondary', { type: 'button', title: 'Hot restart of the app', onclick: reload }, RELOAD_PRESS));
         if (notIn) actions.push(h('button.btn.secondary', { type: 'button', onclick: startAgain }, RESTART_AGAIN_PRESS));
         if (mobile()) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => { choosing = true; paint(); } }, DEVICE_ITEM));
-        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/stop', { ...who() }); result = null; paintButton(); pane?.close(); }) }, 'Stop'));
+        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await papi('/api/preview/stop', { ...who() }); result = null; paintButton(); pane?.close(); }) }, 'Stop'));
       } else if (s.state === 'starting') {
-        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await api('/api/preview/stop', { ...who() }); paintButton(); pane?.close(); }) }, 'Stop'));
+        actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { now = await papi('/api/preview/stop', { ...who() }); paintButton(); pane?.close(); }) }, 'Stop'));
       } else if (s.state === 'failed' && s.retry) {
         // The address service stayed busy: nothing of the project is at fault, so no log and nothing to fix.
         actions.push(h('button.btn.primary', { type: 'button', onclick: () => start() }, 'Try again'));
@@ -666,11 +670,11 @@ export function createPreview(o) {
       }
     };
     run(async () => {
-      readAll().then((r) => {
+      readAll(home).then((r) => {
         allN = Array.isArray(r && r.list) ? r.list.length : 0;
         paint();
       }, () => {});
-      cands = await readCandidates(o.id).catch(() => cands);
+      cands = await readCandidates(o.id, home).catch(() => cands);
       const rows = listOf(cands);
       if (!how.setUp && rows.length > 1) {
         const picked = rows.find((x) => x.id === (at || cands.picked));

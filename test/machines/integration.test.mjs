@@ -48,10 +48,15 @@ const until = async (what, fn, ms = 20_000) => {
 async function machine(root, name, extraEnv = {}) {
   const dir = path.join(root, name);
   // A workspace of its own too: a dashboard looks after its workspace's map a second after it starts.
-  const d = { config: path.join(dir, 'config'), state: path.join(dir, 'state'), profiles: path.join(dir, 'profiles'), claude: path.join(dir, 'claude'), work: path.join(dir, 'work'), workspace: path.join(dir, 'workspace') };
+  const d = { config: path.join(dir, 'config'), state: path.join(dir, 'state'), profiles: path.join(dir, 'profiles'), claude: path.join(dir, 'claude'), work: path.join(dir, 'work'), workspace: path.join(dir, 'workspace'), home: path.join(dir, 'home') };
   for (const x of Object.values(d)) fs.mkdirSync(x, { recursive: true });
   const port = await freePort();
-  const env = { ...process.env, HOPRIG_CONFIG_DIR: d.config, HOPRIG_STATE_DIR: d.state, HOPRIG_PROFILES_DIR: d.profiles, CLAUDE_CONFIG_DIR: d.claude, HOPRIG_WORKSPACE_DIR: d.workspace, ...extraEnv };
+  // A home of its own, with its XDG folders and no user bus: a bare `node --test` once started a real serve here that
+  // rewrote the person's own service unit (~/.config/systemd/user).
+  const h = d.home;
+  const own = { HOME: h, USERPROFILE: h, XDG_CONFIG_HOME: path.join(h, '.config'), XDG_DATA_HOME: path.join(h, '.local', 'share'), XDG_STATE_HOME: path.join(h, '.local', 'state'), XDG_CACHE_HOME: path.join(h, '.cache'), GH_CONFIG_DIR: path.join(h, '.config', 'gh') };
+  const env = { ...process.env, ...own, HOPRIG_CONFIG_DIR: d.config, HOPRIG_STATE_DIR: d.state, HOPRIG_PROFILES_DIR: d.profiles, CLAUDE_CONFIG_DIR: d.claude, HOPRIG_WORKSPACE_DIR: d.workspace, ...extraEnv };
+  for (const k of ['XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'HOPRIG_RUN_FILE', 'HOPRIG_TERM_ID', 'GH_TOKEN', 'GITHUB_TOKEN']) delete env[k];
   // A claude stand-in first on PATH (after any sealed PATH extraEnv brought): the dashboard checks Claude Code's
   // version and sign-in (resolveClaude -> which claude), so the owner's real Claude Code is never read.
   const cbin = path.join(dir, 'cbin');
@@ -69,6 +74,20 @@ async function machine(root, name, extraEnv = {}) {
   const cli = (...args) => execFileSync(process.execPath, [BIN, ...args], { env, encoding: 'utf8' });
   return { name, dir, port, env, base: `http://127.0.0.1:${port}`, work: d.work, cli, ...d };
 }
+
+test('each machine has a home of its own: a bare run never reaches the real home, its service units or its user bus', { skip }, async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hop-home-')));
+  try {
+    const m = await machine(root, 'h');
+    const inside = (p) => typeof p === 'string' && path.resolve(p).startsWith(root + path.sep);
+    for (const k of ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'GH_CONFIG_DIR']) assert.ok(inside(m.env[k]), `${k} is inside the test folder`);
+    assert.notEqual(m.env.HOME, os.homedir());
+    assert.equal(m.env.XDG_RUNTIME_DIR, undefined, 'no user bus of the person running the tests');
+    assert.equal(m.env.DBUS_SESSION_BUS_ADDRESS, undefined);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
 
 function serve(m) {
   const child = spawn(process.execPath, [BIN, 'serve'], { env: m.env, stdio: ['ignore', 'pipe', 'pipe'] });

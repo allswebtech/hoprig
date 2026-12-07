@@ -100,6 +100,7 @@ export function fakeCtx({ deck, automation = {}, persistent = false, now, stateD
     now,
     stateDir,
     conversationExists: () => true,
+    endedRuns: () => [], // the runs-ended lines: never the real state's
     updateItems: [fakeItem('claude')],
     addons: [],
     autoOrder: () => [],

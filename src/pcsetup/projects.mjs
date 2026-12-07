@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig, saveConfig } from '../config.mjs';
 import { gitRead } from '../gitread.mjs';
 import { capture, compareVersions, stream, which } from '../setup/system.mjs';
@@ -204,6 +205,26 @@ export const STATUS_EXCLUDES = excludes([...PRIVATE_DIRS, 'node_modules']);
  * editor's Source Control, so "N changes" is the same number there.
  */
 export const STATUS_ARGS = ['status', '--porcelain=v1', '-b', '--untracked-files=all', '--', '.', ...STATUS_EXCLUDES];
+
+/**
+ * The git checkout this Hoprig runs from (a dashboard started from a clone of its source). Its local branch with no
+ * upstream is the line that checkout is kept on, never work waiting to be pushed: it is not counted or offered for a
+ * push. Any other branch of it, and every other repository, is counted as usual.
+ */
+const OWN_ROOT = (() => {
+  try {
+    return fs.realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
+  } catch {
+    return null;
+  }
+})();
+export function isOwnCheckout(dir) {
+  try {
+    return Boolean(OWN_ROOT) && fs.realpathSync(dir) === OWN_ROOT;
+  } catch {
+    return false;
+  }
+}
 
 /** "## main...origin/main [ahead 1, behind 2]" + porcelain lines → { branch, upstream, ahead, behind, changes }. */
 export function parseStatus(text) {

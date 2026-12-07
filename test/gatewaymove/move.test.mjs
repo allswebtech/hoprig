@@ -1,12 +1,10 @@
 // The gateway in a move of Hoprig to another computer (src/gateway/trouteaimove.mjs): collected only while it is stopped,
-// whole or refused, without its address, checked on a copy before anything of the receiver's own is touched, swapped in
-// with the old folder set aside, its autostart off on the old computer. The gateway is a made-up program (standin.mjs).
+// whole or refused, without its address, swapped in with the old folder set aside, its autostart off on the old computer. The gateway is a made-up program (standin.mjs).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { PROGRAM, fakeAddon, makeFolder } from './folder.mjs';
@@ -113,68 +111,6 @@ test('writeStaged refuses a name that leaves the folder', () => {
   assert.throws(() => M.writeStaged(to, [{ rel: '../escape', data: Buffer.from('x') }], {}), /not allowed/);
   assert.throws(() => M.writeStaged(to, [{ rel: 'logs/../../x', data: Buffer.from('x') }], {}), /not allowed/);
   assert.equal(fs.existsSync(path.join(path.dirname(to), 'escape')), false);
-});
-
-test('check: the gateway on a copy reads the same accounts, combos and keys; the staged folder is untouched', async () => {
-  const s = await staged();
-  const before = hashAll(s.to);
-  const r = await M.check({ addon: fakeAddon(), staged: s.to, deps: { program: PROGRAM, waitMs: 20_000, pollMs: 100 } });
-  assert.equal(r.ok, true, JSON.stringify(r));
-  assert.deepEqual(r.counts, EXPECT);
-  assert.deepEqual(hashAll(s.to), before, 'the staged folder is as it was');
-  assert.equal(fs.existsSync(`${s.to}.check`), false, 'the copy is removed');
-});
-
-test('check: it starts on loopback with its own address, never the old one', async () => {
-  const s = await staged();
-  let seen = null;
-  const spawnSpy = (cmd, args, opts) => {
-    seen = { args, env: opts.env };
-    return spawn(cmd, args, opts);
-  };
-  const r = await M.check({ addon: fakeAddon(), staged: s.to, deps: { program: PROGRAM, spawn: spawnSpy, waitMs: 20_000, pollMs: 100 } });
-  assert.equal(r.ok, true);
-  assert.equal(seen.env.HOST, '127.0.0.1');
-  assert.ok(seen.args.includes('--host') && seen.args[seen.args.indexOf('--host') + 1] === '127.0.0.1');
-  assert.notEqual(seen.args[seen.args.indexOf('--port') + 1], '20123', 'a free port, not the gateway default');
-});
-
-test('check: lower counts than the dry run means no swap and the receiver folder untouched', async () => {
-  // The database was made with another key than the server.env that came: the accounts cannot be opened.
-  const s = await staged();
-  fs.writeFileSync(path.join(s.to, 'server.env'), 'KEY_ID=other-key\n');
-  const m = JSON.parse(fs.readFileSync(path.join(s.to, 'manifest.json'), 'utf8'));
-  const f = m.files.find((x) => x.rel === 'server.env');
-  const buf = fs.readFileSync(path.join(s.to, 'server.env'));
-  f.size = buf.length;
-  f.sha256 = (await import('node:crypto')).createHash('sha256').update(buf).digest('hex');
-  fs.writeFileSync(path.join(s.to, 'manifest.json'), JSON.stringify(m));
-  const target = makeFolder(dir('n-own'), { keyId: 'n-own-key' });
-  const mine = hashAll(target);
-  const addon = fakeAddon();
-  const r = await M.check({ addon, staged: s.to, deps: { program: PROGRAM, waitMs: 20_000, pollMs: 100 } });
-  assert.equal(r.ok, false);
-  assert.match(r.reason, /reads 1 of 3 accounts/);
-  assert.deepEqual(hashAll(target), mine, 'the receiver own folder is as it was');
-  assert.deepEqual(addon.calls, [], 'nothing was started or stopped on the receiver');
-});
-
-test('check: a gateway that does not start gives its own reason line, not a stack', async () => {
-  const s = await staged();
-  fs.rmSync(path.join(s.to, 'server.env'));
-  // a copy whose list still names server.env is refused before any start, with its own sentence
-  const r1 = await M.check({ addon: fakeAddon(), staged: s.to, deps: { program: PROGRAM } });
-  assert.equal(r1.ok, false);
-  assert.match(r1.reason, /no server\.env/);
-  // a program that fails with a stack in its output
-  const bad = dir('bad');
-  fs.mkdirSync(bad);
-  fs.writeFileSync(path.join(bad, 'p.mjs'), 'console.error("Error: Unable to inspect existing database at /x: file is not a database\\n    at open (/x/y.js:1:1)\\n    at node:internal/main:1:1"); process.exit(1);\n');
-  const s2 = await staged();
-  const r2 = await M.check({ addon: fakeAddon(), staged: s2.to, deps: { program: [process.execPath, path.join(bad, 'p.mjs')], waitMs: 5000, pollMs: 100 } });
-  assert.equal(r2.ok, false);
-  assert.match(r2.reason, /Unable to inspect existing database/);
-  assert.doesNotMatch(r2.reason, /\bat\b.*\.js|node:internal|\n/);
 });
 
 test('reasonOf keeps the line that says what is wrong and cuts anything that looks like a key', () => {
@@ -295,24 +231,4 @@ test('stopForMove without a service stops it through its add-on', async () => {
 test('the fake of the seam has the same shape as the real one', () => {
   const real = Object.keys(M.makeGatewayMove(fakeAddon(), { folder: dir('f') })).sort();
   assert.deepEqual(Object.keys(M.fake()).sort(), real);
-});
-
-test("check: on Windows a .cmd gateway program is started through cmd.exe with its verbatim option", async () => {
-  const s = await staged();
-  let seen = null;
-  const spawnSpy = (command, args, options) => {
-    seen = { command, args, options };
-    const child = new EventEmitter();
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    child.kill = () => {};
-    setImmediate(() => child.emit("exit", 1));
-    return child;
-  };
-  const r = await M.check({ addon: fakeAddon(), staged: s.to, deps: { program: ["C:\\npm\\trouteai.cmd"], spawn: spawnSpy, platform: "win32", waitMs: 2000, pollMs: 50 } });
-  assert.equal(r.ok, false);
-  assert.match(seen.command, /cmd\.exe$/i);
-  assert.deepEqual(seen.args.slice(0, 3), ["/d", "/s", "/c"]);
-  assert.match(seen.args[3], /trouteai\.cmd/);
-  assert.equal(seen.options.windowsVerbatimArguments, true, "the plan options reach the start");
 });

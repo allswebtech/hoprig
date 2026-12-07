@@ -13,6 +13,7 @@ import path from 'node:path';
 import { alterText, bytesShown, checkLimits, decodeBytes, limitText, lineDiff, readTree, wouldAlter } from './jsontext.mjs';
 import { readJournal } from './journal.mjs';
 import { withLock } from './lock.mjs';
+import { noteBrainWrite } from '../workspace/brainkeep.mjs';
 import { CLOSED, addItem, fromOf, hiddenIn, insertItem, setKey, doubledIds, editItem, findItem, fixIds, likelyOwnerId, needsOwnerId, placedItems, plannerShape, removeItem, setStatus, statusOf, todayIn, viewItem } from './model.mjs';
 import { dayAtOrBefore, nextDay } from '../automation/schedules.mjs';
 import { checkRepeat, checkRunAt, nextOccurrence, rollRepeats, ruleOf, setRepeat, setRunAt, takeBackNext } from './repeat.mjs';
@@ -142,6 +143,7 @@ export function writeText(file, text) {
   try {
     fs.writeFileSync(tmp, text, { mode });
     fs.renameSync(tmp, file);
+    noteBrainWrite(file); // a Work file in the brain goes to its git server by itself (brainkeep.mjs)
   } catch (e) {
     fs.rmSync(tmp, { force: true });
     // The system's words name the temporary file's full path: they go to the server's log (`detail`), not the page.

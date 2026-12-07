@@ -10,6 +10,7 @@ import { claudeDir, stateDir } from '../paths.mjs';
 import { parseFrontMatter } from './frontmatter.mjs';
 import { safeRel } from './scan.mjs';
 import { replaceFile } from '../replacefile.mjs';
+import { noteBrainWrite } from '../workspace/brainkeep.mjs';
 
 export const MANIFEST = '.hoprig-skills.json';
 export const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
@@ -327,6 +328,7 @@ export function placeSkill(scope, name, srcRoot, files, record) {
     } else fs.renameSync(fresh, target);
     m.skills[name] = rec;
     writeManifest(scope.dir, m);
+    noteBrainWrite(target); // a skill in the brain's skills folder goes to its git server by itself
     return rec;
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
@@ -350,6 +352,7 @@ export function removeSkill(scope, name) {
   else keepPrevious(scope, name, target, m.skills[name] || null);
   delete m.skills[name];
   writeManifest(scope.dir, m);
+  noteBrainWrite(target);
 }
 
 /** Swap a skill with its kept version (so undo twice is redo). */
@@ -371,6 +374,7 @@ export function undoSkill(scope, name) {
     writeManifest(scope.dir, m);
     fs.rmSync(prevRoot, { recursive: true, force: true });
     if (current) keepPrevious(scope, name, current, currentRecord);
+    noteBrainWrite(target);
     return prev.record;
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });

@@ -81,8 +81,8 @@ test('the gate: hubprov, move and follow are closed to a token; the present hub 
     assert.equal(tokenMayReach(p), false, `${p} without a token entry`);
     assert.equal(tokenMayReach(p, plain), false, `${p} for a plain token`);
   }
-  for (const p of ['/api/follow/notice', '/api/move/expect', '/api/move/receive', '/api/accounts/claude-login/start', '/api/accounts/claude-login/code', '/api/accounts/claude-login/cancel']) assert.equal(tokenMayReach(p, hub), true, `${p} for the hub`);
-  for (const p of ['/api/hubprov/switch', '/api/move/look', '/api/move/start', '/api/follow/state', '/api/follow/stop', '/api/follow/regrant', '/api/accounts/claude-login/logout', '/api/accounts/claude-login/account', '/api/accounts/claude-login', '/api/accounts/claude-login/start/x', '/api/accounts/other', '/api/accounts', '/api/tokens', '/api/machines']) assert.equal(tokenMayReach(p, hub), false, `${p} stays closed to the hub token`);
+  for (const p of ['/api/follow/notice', '/api/move/expect', '/api/move/receive', '/api/accounts/claude-login/start', '/api/accounts/claude-login/code', '/api/accounts/claude-login/cancel', '/api/accounts/own-endpoint/remove', '/api/accounts/own-endpoint/restore']) assert.equal(tokenMayReach(p, hub), true, `${p} for the hub`);
+  for (const p of ['/api/hubprov/switch', '/api/move/look', '/api/move/start', '/api/follow/state', '/api/follow/stop', '/api/follow/regrant', '/api/accounts/claude-login/logout', '/api/accounts/claude-login/account', '/api/accounts/claude-login', '/api/accounts/claude-login/start/x', '/api/accounts/other', '/api/accounts/own-endpoint/takeover', '/api/accounts', '/api/tokens', '/api/machines']) assert.equal(tokenMayReach(p, hub), false, `${p} stays closed to the hub token`);
   // Ordinary paths keep working for both.
   assert.equal(tokenMayReach('/api/state', plain), true);
   assert.equal(tokenMayReach('/api/state'), true);

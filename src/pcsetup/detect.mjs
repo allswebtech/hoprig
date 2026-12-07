@@ -175,7 +175,7 @@ export async function detectItem(item, sys) {
   if (lacking.length && (item.id === 'node' || item.id === 'npm') && sys.platform === process.platform) {
     // Only named (the seal: nothing here is started by a path beside process.execPath; npm goes through npmArgv).
     const node = process.execPath;
-    const offPath = { ...base, state: 'offpath', detail: `not on this shell's PATH; the one that comes with the Node Hoprig runs on (${node})`, fix: `add the folder of ${node} to PATH in your shell's start file (~/.profile or ~/.bashrc)` };
+    const offPath = { ...base, state: 'offpath', detail: `not on this shell's PATH (a shell that is not interactive skips nvm's lines); the dashboard and the sessions it starts use the Node Hoprig runs on (${node})`, fix: `add the folder of ${node} to PATH in your shell's start file (~/.profile or ~/.bashrc)` };
     if (item.id === 'node') return { ...offPath, version: process.versions.node };
     const argv = npmArgv(['--version'], sys.platform, sys.env);
     if (argv[0] !== 'npm' && argv[0] !== 'cmd.exe') {

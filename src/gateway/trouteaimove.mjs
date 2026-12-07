@@ -1,29 +1,25 @@
 // The gateway (TRouteAI) inside a move of Hoprig to another computer. The move's bundle (src/move/bundle.mjs) calls this
-// file through ONE seam, makeGatewayMove(addon): look, stopForMove, collect, writeStaged, check, swapIn, restoreKept,
-// usersByAddress. Nothing here talks to the network except loopback (the gateway on this computer, or the check copy), and
+// file through ONE seam, makeGatewayMove(addon): look, stopForMove, collect, writeStaged, swapIn, restoreKept,
+// usersByAddress. Nothing here talks to the network except loopback (the gateway on this computer), and
 // nothing here prints, logs or returns a key, a token or the content of a file: names, counts and sizes only.
 //
 //   A (old):  look() for the dry run (counts while it still runs) -> stopForMove() (stop through the add-on or its service,
 //             autostart off) -> collect() (refuses while it runs) -> the bundle seals the entries.
-//   N (new):  writeStaged() puts the opened entries in a temporary folder -> check() starts the gateway on a COPY of it at a
-//             free loopback port and counts what it can read -> swapIn() sets N's own folder aside and puts the copy in.
+//   N (new):  writeStaged() puts the opened entries in a temporary folder -> the move's own check (src/move/gw.mjs) starts
+//             the gateway on it and counts what it can read -> swapIn() sets N's own folder aside and puts the copy in.
 //
 // Why a copy of the whole data folder, stopped: storage.sqlite alone loses what is still in its -wal, and without server.env
 // the accounts in it cannot be opened (the key that opens them lives there); both were measured. The gateway's own address
 // (HOST, base and public address, its port, its data folder) is never carried: the old address must not answer for N.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { capture } from '../setup/system.mjs';
 import { noteStopped } from '../addons/stopmark.mjs';
 import { removeService, servicePlan, serviceNow, serviceState } from '../addons/gatewayservice.mjs';
 import { commandToken, sameUserListener } from './trouteaibase.mjs';
 import { listKeys } from './keys.mjs';
 import { plain } from './trouteaimanage.mjs';
-import { programWords } from './trouteai.mjs';
-import { startPlan } from '../addons/localgateway.mjs';
 
 export class MoveError extends Error {
   constructor(message, code = 'refused') {
@@ -246,7 +242,7 @@ export async function collect({ addon, folder, expect = null, extras = [], deps 
   return { entries, manifest };
 }
 
-// ---------- N: staging, the check, the swap ----------
+// ---------- N: staging and the swap ----------
 
 /**
  * Put opened entries ([{ rel, data }]) and the manifest in a new folder `dir` (mode 700, files 600). Refuses a name the
@@ -281,95 +277,6 @@ export function verifyStaged(dir) {
     if (sizeOf(abs) !== f.size || fileSha256(abs) !== f.sha256) throw new MoveError(`${plain(String(f.rel), 60)} in the gateway copy is not what was sent: it is not used.`, 'incomplete');
   }
   return manifest;
-}
-
-const freePort = () => new Promise((resolve, reject) => {
-  const s = net.createServer();
-  s.once('error', reject);
-  s.listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => resolve(p));
-  });
-});
-
-/** The gateway's program started on `folder` at `port`, on loopback only: { stop(), output() }. */
-function startOn(argv, folder, port, deps) {
-  const env = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: process.env.HOME || folder, DATA_DIR: folder, HOST: '127.0.0.1', PORT: String(port), ...(deps.env || {}) };
-  // On Windows a global copy is trouteai.cmd: it starts through cmd.exe with the plan's options (src/winspawn.mjs).
-  const plan = startPlan(argv[0], [...argv.slice(1), '--port', String(port), '--host', '127.0.0.1', '--data-dir', folder], deps.platform || process.platform, env);
-  const child = (deps.spawn || spawn)(plan.command, plan.args, { env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', ...plan.options });
-  let out = '';
-  const take = (c) => {
-    out = (out + c.toString('utf8')).slice(-20_000);
-  };
-  child.stdout?.on('data', take);
-  child.stderr?.on('data', take);
-  let exited = null;
-  child.on('exit', (code) => {
-    exited = code ?? -1;
-  });
-  child.on('error', (e) => {
-    exited = -1;
-    out += `\nError: ${e.message}`;
-  });
-  return {
-    exited: () => exited,
-    output: () => out,
-    async stop() {
-      for (const sig of ['SIGTERM', 'SIGKILL']) {
-        if (exited !== null) break;
-        try {
-          if (process.platform !== 'win32') process.kill(-child.pid, sig);
-          else child.kill(sig);
-        } catch {
-          /* gone */
-        }
-        for (let i = 0; i < 20 && exited === null; i++) await new Promise((r) => setTimeout(r, 100));
-      }
-    },
-  };
-}
-
-/**
- * The check, before anything of N's own is touched: the staged folder is whole (verifyStaged), then the gateway is started
- * on a COPY of it at a free loopback port and must read as many accounts (hasKey), combos and keys as the dry run said. No
- * request is made to a provider, so no token is spent. The copy is removed. → { ok: true, counts } or { ok: false, reason }
- * (one plain line: the gateway's own reason, never a stack tail).
- */
-export async function check({ addon, staged, expect = null, deps = {} }) {
-  let manifest;
-  try {
-    manifest = verifyStaged(staged);
-  } catch (e) {
-    return { ok: false, reason: e.message };
-  }
-  const want = expect || manifest.expect;
-  const argv = deps.program || programWords(addon);
-  if (!argv?.length) return { ok: false, reason: 'TRouteAI is not installed on this computer: install it first (Providers, TRouteAI), then try again.' };
-  const copy = `${staged}.check`;
-  fs.rmSync(copy, { recursive: true, force: true });
-  fs.cpSync(staged, copy, { recursive: true });
-  for (const n of ['manifest.json']) fs.rmSync(path.join(copy, n), { force: true });
-  let gw = null;
-  try {
-    const port = await (deps.freePort || freePort)();
-    gw = startOn(argv, copy, port, deps);
-    const until = Date.now() + (deps.waitMs || 60_000);
-    let counts = null;
-    while (Date.now() < until && gw.exited() === null) {
-      await new Promise((r) => setTimeout(r, deps.pollMs || 400));
-      counts = await countsOf(port, copy, deps);
-      if (counts) break;
-    }
-    if (!counts) return { ok: false, reason: `The gateway did not start on the copy. ${reasonOf(gw.output())}` };
-    if (want && (counts.readable < want.readable || counts.accounts < want.accounts || counts.combos < want.combos || counts.keys < want.keys)) {
-      return { ok: false, counts, reason: `The gateway on the copy reads ${counts.readable} of ${want.readable} accounts, ${counts.combos} of ${want.combos} combos and ${counts.keys} of ${want.keys} keys. Nothing was changed on this computer.` };
-    }
-    return { ok: true, counts };
-  } finally {
-    if (gw) await gw.stop();
-    fs.rmSync(copy, { recursive: true, force: true });
-  }
 }
 
 const stamp = (now = new Date()) => now.toISOString().slice(0, 10).replaceAll('-', '');
@@ -436,7 +343,6 @@ export function makeGatewayMove(addon, { folder, deps = {} } = {}) {
     collect: (o = {}) => collect({ addon, folder, deps, ...o }),
     writeStaged,
     verifyStaged,
-    check: (o) => check({ addon, deps, ...o }),
     swapIn: (o) => swapIn({ addon, target: folder, deps, ...o }),
     restoreKept: (o) => restoreKept({ addon, target: folder, ...o }),
   };
@@ -452,7 +358,6 @@ export function fake({ counts = { accounts: 2, readable: 2, combos: 1, keys: 1 }
     collect: async () => ({ entries, manifest }),
     writeStaged: () => ({ ok: true }),
     verifyStaged: () => manifest,
-    check: async () => (fail === 'check' ? { ok: false, reason: 'The gateway on the copy reads 0 of 2 accounts.' } : { ok: true, counts }),
     swapIn: async () => (fail === 'swap' ? { ok: false, error: 'The copy could not be put in.' } : { ok: true, kept: null }),
     restoreKept: async () => ({ ok: true }),
   };

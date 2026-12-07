@@ -100,7 +100,13 @@ export function realGateway({ addon = () => findAddon('trouteai'), spawnImpl = s
       const plan = ownProgramCommand(a(), ['--port', String(port)], folder, platform);
       if (!plan) return { ok: false, reason: 'the gateway program was not found on this computer' };
       let out = '';
-      const child = spawnImpl(plan.command, plan.args, { env: { ...process.env, DATA_DIR: folder, HOST, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'], ...plan.options });
+      let child;
+      try {
+        child = spawnImpl(plan.command, plan.args, { env: { ...process.env, DATA_DIR: folder, HOST, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'], ...plan.options });
+      } catch (e) {
+        // A start that throws at once (bad options, a name the system refuses) is a refusal too, never a rejected check.
+        return { ok: false, reason: `the gateway copy could not be started: ${String((e && e.message) || e).slice(0, 200)}` };
+      }
       child.stdout.on('data', (b) => (out = (out + b).slice(-2000)));
       child.stderr.on('data', (b) => (out = (out + b).slice(-2000)));
       let dead = null;

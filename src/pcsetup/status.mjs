@@ -14,7 +14,7 @@ import { KITS, buildPlan, kitCovered, listWords, stepLine } from './kits.mjs';
 import { brokenText, javaHomeText } from './java.mjs';
 import { extraSteps, optionalExtras } from './optional.mjs';
 import { leftOutText } from './suggest.mjs';
-import { listRepos, repoState } from './projects.mjs';
+import { isOwnCheckout, listRepos, repoState } from './projects.mjs';
 import { rulesState } from './rules.mjs';
 import { discoverChildren } from './workspace.mjs';
 
@@ -187,7 +187,7 @@ export async function clockCheck(sys, { offline = false, fetchImpl = globalThis.
 
 // ---------- kits, GitHub, Claude Code, projects ----------
 
-const STATE_MARK = { ok: 'ok', missing: 'fail', old: 'warn', na: 'info', offpath: 'warn' };
+const STATE_MARK = { ok: 'ok', missing: 'fail', old: 'warn', na: 'info', offpath: 'info' }; // off this shell's PATH only: nothing that Hoprig starts lacks it
 
 export function kitChecks(found, sys, extras = null) {
   const out = [];
@@ -318,7 +318,7 @@ export function repoLine(s, group = 'projects', name = path.basename(s.dir)) {
   if (s.changes) parts.push(`${s.changes} uncommitted change${s.changes > 1 ? 's' : ''}`);
   if (s.ahead) parts.push(`${s.ahead} to push`);
   if (s.behind) parts.push(`${s.behind} to pull`);
-  if (!s.upstream) parts.push('no upstream');
+  if (!s.upstream) parts.push(isOwnCheckout(s.dir) ? 'the local branch this Hoprig runs from' : 'no upstream');
   return r(group, `repo:${name}`, name, 'info', parts.join(' · '), '', { repo: { branch: s.branch, changes: s.changes, ahead: s.ahead, behind: s.behind, upstream: Boolean(s.upstream) } });
 }
 

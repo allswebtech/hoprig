@@ -3,14 +3,14 @@
 // With several candidates and none picked the sheet is this list: per row "<name> · <label>", its state and branch, and
 // Start or Open, which picks it for this chat and opens its sheet (preview.js).
 import { icon } from '../icons.js';
-import { ago, api, copyText, fill, h, link, openSheet, qrSvg, toast } from '../lib.js';
+import { ago, api, at, copyText, fill, h, link, machine, openSheet, qrSvg, toast } from '../lib.js';
 import { ALL_TITLE, CLOSE_ASK, CLOSE_KEEP, CLOSE_STOP, DELETED_STOPPED, LIST_HEAD, NO_CHAT, NONE_RUNS, PHONE_SCAN, WHO_PRIVATE, WHO_PUBLIC, candidateName, idleWords, localAddress, rowState, runningLine, stopAllAsk } from './previewwords.js';
 import { failText } from './words.js';
 
 /** The chat's candidates: { show, project, picked, standing, list }. */
-export const readCandidates = (chat) => api(`/api/preview/candidates?chat=${encodeURIComponent(chat)}`);
+export const readCandidates = (chat, m = machine.current ?? null) => api(at(m, `/api/preview/candidates?chat=${encodeURIComponent(chat)}`));
 /** Every preview of this computer: { list }. */
-export const readAll = () => api('/api/previews');
+export const readAll = (m = machine.current ?? null) => api(at(m, '/api/previews'));
 /** The rows of the candidates `c` ([] for an answer without them, as from an older dashboard). */
 export const listOf = (c) => (c && Array.isArray(c.list) ? c.list : []);
 
@@ -38,7 +38,7 @@ export const previewSetUp = (chat) => setUps.get(chat) || null;
 // each (also one whose chat is gone, and one that failed). Per row: Open, Copy link, QR, Restart, Stop; Stop all while
 // two or more run, asked once. Restart and QR go through the chat that started it (the routes of one chat).
 const LIVE = new Set(['running', 'starting']);
-export function allPreviews() {
+export function allPreviews(m = machine.current ?? null) {
   const body = h('div.pv.pv-allsheet');
   let rows = null;
   let asking = false; // Stop all asks once
@@ -52,7 +52,7 @@ export function allPreviews() {
     paint();
   };
   const reread = async () => {
-    rows = (await readAll()).list || [];
+    rows = (await readAll(m)).list || [];
   };
   const row = (x) => {
     const live = x.state === 'running' && !!x.address;
@@ -75,12 +75,12 @@ export function allPreviews() {
     if (live) {
       actions.push(h('a.btn.primary', { href: x.address, target: '_blank', rel: 'noopener' }, icon('external', { size: 15 }), 'Open'));
       actions.push(h('button.btn.secondary', { type: 'button', onclick: async () => toast(await copyText(x.address) ? 'Copied' : 'The browser did not let the page copy', { kind: 'info' }) }, 'Copy link'));
-      if (x.chat) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { qrOf = { id: x.id, ...(await api('/api/preview/phone', { chat: x.chat, at: x.at })) }; }) }, 'QR'));
+      if (x.chat) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { qrOf = { id: x.id, ...(await api(at(m, '/api/preview/phone'), { chat: x.chat, at: x.at })) }; }) }, 'QR'));
     }
-    if (x.chat && x.state !== 'starting') actions.push(h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { await api('/api/preview/restart', { chat: x.chat, at: x.at }); await reread(); }) }, 'Restart'));
-    if (LIVE.has(x.state)) actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { rows = (await api('/api/previews/stop', { at: x.id })).list || []; }) }, 'Stop'));
+    if (x.chat && x.state !== 'starting') actions.push(h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { await api(at(m, '/api/preview/restart'), { chat: x.chat, at: x.at }); await reread(); }) }, 'Restart'));
+    if (LIVE.has(x.state)) actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => run(async () => { rows = (await api(at(m, '/api/previews/stop'), { at: x.id })).list || []; }) }, 'Stop'));
     // A failed one has nothing running any more (its program and tunnel ended): Remove takes its row away.
-    else if (x.state === 'failed') actions.push(h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { rows = (await api('/api/previews/stop', { at: x.id })).list || []; }) }, 'Remove'));
+    else if (x.state === 'failed') actions.push(h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { rows = (await api(at(m, '/api/previews/stop'), { at: x.id })).list || []; }) }, 'Remove'));
     kids.push(h('div.pv-actions', actions));
     if (qrOf && qrOf.id === x.id && qrOf.qr) kids.push(h('div.pv-qr', h('div.qrbox', qrSvg(qrOf.qr, 180))), h('p.pv-note', PHONE_SCAN));
     return h('div.pv-allrow', { dataset: { state: x.state } }, kids);
@@ -93,7 +93,7 @@ export function allPreviews() {
     if (n >= 2 && !asking) top.push(h('div.pv-actions', h('button.btn.ghost.danger-text', { type: 'button', onclick: () => { asking = true; paint(); } }, 'Stop all')));
     if (n >= 2 && asking) {
       top.push(h('p.pv-line', { role: 'status' }, stopAllAsk(n)), h('div.pv-actions',
-        h('button.btn.danger', { type: 'button', onclick: () => run(async () => { asking = false; rows = (await api('/api/previews/stop-all', {})).list || []; }) }, 'Stop all'),
+        h('button.btn.danger', { type: 'button', onclick: () => run(async () => { asking = false; rows = (await api(at(m, '/api/previews/stop-all'), {})).list || []; }) }, 'Stop all'),
         h('button.btn.secondary', { type: 'button', onclick: () => { asking = false; paint(); } }, 'Cancel')));
     }
     fill(body, ...top, ...rows.map(row));

@@ -6,7 +6,7 @@
 // per chat in this browser); Stop and its close end it. On a phone nothing of this is drawn: Open goes to the preview's
 // own tab, as the sheet does. A device preview (an emulator) shows the device's screen here instead (devicescreen.js).
 import { icon } from '../icons.js';
-import { api, fill, h, prefs, toast } from '../lib.js';
+import { api, at as atOf, fill, h, machine, prefs, toast } from '../lib.js';
 import { FRAME_REFUSED, FRAME_TEMPORARY, OPEN_NEW_TAB, PANE_MIN_WIDTH, PANE_RELOAD, PANE_WIDTHS, failedMessage, fitFrame, paneShows, reloadToast, reloadWords, screenName, stateWords, webBuildWords, widthOffered } from './previewwords.js';
 import { createDeviceScreen } from './devicescreen.js';
 import { failText } from './words.js';
@@ -21,6 +21,8 @@ const PAGE_POLL_MS = 3000; // while open, the pane asks how the preview stands: 
  * → { el, show(s), sync(s), close(), isOpen(), listen(fn) (each state the pane reads itself: the bar button's dot), stop() }
  */
 export function createPreviewPane(o) {
+  const home = o.machine !== undefined ? o.machine : machine.current ?? null; // the chat's computer (lib.js at)
+  const papi = (p, ...rest) => api(atOf(home, p), ...rest);
   const key = `chat.preview.${o.id}`;
   const q = `chat=${encodeURIComponent(o.id)}`;
   let open = false;
@@ -106,7 +108,7 @@ export function createPreviewPane(o) {
     fill(stage, v.el);
   }
   const reloadApp = () => run(async () => {
-    const r = await api('/api/preview/emulator/reload', { chat: o.id, how: 'reload' });
+    const r = await papi('/api/preview/emulator/reload', { chat: o.id, how: 'reload' });
     toast(reloadWords(r.app && r.app.reload) || 'Reloaded.', { kind: r.reloaded === 'done' ? 'info' : 'error' });
   });
 
@@ -130,7 +132,7 @@ export function createPreviewPane(o) {
     fill(stage, h('div.pvp-words', ...kids));
   };
   const start = () => run(async () => {
-    const s = await api('/api/preview/start', { chat: o.id });
+    const s = await papi('/api/preview/start', { chat: o.id });
     heard(s);
     paint(s);
   });
@@ -186,7 +188,7 @@ export function createPreviewPane(o) {
     if (!now || paneShows(now) !== 'frame') return;
     if (now.appKind === 'flutter') {
       return run(async () => {
-        const s = await api('/api/preview/reload', { chat: o.id });
+        const s = await papi('/api/preview/reload', { chat: o.id });
         if (s.reloaded === 'waiting' && paneShows(s) === 'frame') load(s.open);
         toast(reloadToast(s), { kind: s.reloaded === 'failed' ? 'error' : 'info' });
         heard(s);
@@ -202,7 +204,7 @@ export function createPreviewPane(o) {
   async function poll() {
     const at = pressed;
     try {
-      const s = await api(`/api/preview?${q}`);
+      const s = await papi(`/api/preview?${q}`);
       if (!open || at !== pressed) return;
       heard(s);
       paint(s);
