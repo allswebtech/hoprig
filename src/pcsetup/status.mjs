@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { tilde } from '../paths.mjs';
+import { stateDir, tilde } from '../paths.mjs';
+import { PRESSURE_FILE, pressureHigh } from '../server/memwatch.mjs';
 import { claudeCheck, loginCheck } from '../setup/checks.mjs';
 import { osName, showCommand } from '../setup/system.mjs';
 import { detectKits, ghAuth, gitIdentity, sshKeys } from './detect.mjs';
@@ -157,8 +158,20 @@ export async function memoryChecks(sys) {
     const full = m.swapTotal > 0 && used / m.swapTotal > 0.9;
     out.push(r('system', 'swap', 'Swap', full ? 'warn' : 'info', m.swapTotal ? `${gb(used)} used of ${gb(m.swapTotal)}` : 'none', full ? 'Swap is nearly full: the computer slows down. Close large programs.' : ''));
   }
+  // The dashboard keeps one memory pressure sample a minute (server/memwatch.mjs): a line only when it was high.
+  const high = sys.platform === 'linux' ? pressureHigh(readOr(pressureFile(sys)), Date.now()) : null;
+  if (high) out.push(r('system', 'pressure', 'Memory pressure', 'warn', `programs waited for memory ${Math.round(high.some)} % of the minute at ${new Date(high.at).toTimeString().slice(0, 5)}: the computer was slow then`, 'Run large builds, dev servers and browsers one at a time, or on another computer (hoprig pc shows the largest).'));
   return out;
 }
+
+const pressureFile = (sys) => (sys.pressureFile !== undefined ? sys.pressureFile : `${stateDir()}/${PRESSURE_FILE}`);
+const readOr = (f) => {
+  try {
+    return f ? fs.readFileSync(f, 'utf8') : '';
+  } catch {
+    return '';
+  }
+};
 
 // ---------- clock ----------
 

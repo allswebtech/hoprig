@@ -77,6 +77,9 @@ const SHELL_FORMAT = '#{pane_dead} #{pane_pid}';
 export const XTVERSION_ASK = '\x1b[>q';
 export const XTVERSION_REPLY = '\x1bP>|xterm.js\x1b\\';
 
+// tmux commands that only read: they keep a listing of the panes (list) usable.
+const READS = new Set(['list-panes', 'display-message', 'capture-pane', 'list-clients', 'list-keys', 'list-sessions', 'show-options']);
+
 export class TmuxBackend {
   /**
    * @param {object} o
@@ -98,6 +101,11 @@ export class TmuxBackend {
     this.kind = 'tmux';
     // tmux owns the screen and its history (the page scrolls it through scroll()), and its sessions outlive us.
     this.capabilities = { nativeScrollback: false, persistent: true };
+    // How long one listing of the panes is used again (ms): the dashboard sets it (server.mjs), short while a page
+    // looks, long while nobody does. Any tmux command that changes something drops the listing (run below).
+    this.reuseMs = () => 0;
+    this.listed = null; // { at, gen, panes }
+    this.gen = 0;
   }
 
   /** The server is stopping: tmux sessions keep running on their own, by design. */
@@ -134,6 +142,7 @@ export class TmuxBackend {
   // `now`: start at once, not in the queue. Typing (sendText, sendKey) and its checks (#live, #inFront, #screenIs) use
   // it: the owner waits for the keys, which must go right after the check's answer, and never behind a tick's starts.
   run(args, { input, now = false } = {}) {
+    if (!READS.has(args[0])) this.gen++; // a change: the next list() asks tmux again
     // One program start per turn of the server's thread (oneturn.mjs startInTurn), in the order asked.
     const start = now ? (fn) => Promise.resolve().then(fn) : startInTurn;
     return new Promise((resolve, reject) => start(() => {
@@ -154,13 +163,20 @@ export class TmuxBackend {
     }).catch(reject));
   }
 
-  async list() {
+  // `fresh`: tmux is asked now (whether a session just ended by itself, which no command of ours changed).
+  async list({ fresh = false } = {}) {
+    const l = this.listed;
+    if (!fresh && l && l.gen === this.gen && Date.now() - l.at < this.reuseMs()) return l.panes.map((p) => ({ ...p }));
+    const gen = this.gen;
+    let panes;
     try {
-      return parsePanes(await this.run(['list-panes', '-a', '-F', PANE_FORMAT]));
+      panes = parsePanes(await this.run(['list-panes', '-a', '-F', PANE_FORMAT]));
     } catch (e) {
-      if (e.noServer) return [];
-      throw e;
+      if (!e.noServer) throw e;
+      panes = [];
     }
+    this.listed = { at: Date.now(), gen, panes };
+    return panes.map((p) => ({ ...p }));
   }
 
   async create({ name, dir, argv = null, mark = null }) {

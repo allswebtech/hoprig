@@ -79,24 +79,24 @@ async function twiceSentBack(goal, by) {
   return { m, x: m.tasks[0], sessions: calls.map((c) => ({ review: c.review, model: arg(c, '--model'), effort: arg(c, '--effort') })) };
 }
 
-test('a coder role: fix 1 on its own model, fix 2 one kind up (the thinker at high), and the task line says so', async () => {
+test('a coder role: fix 1 on its own model, fix 2 one kind up (the thinker at xhigh), and the task line says so', async () => {
   const { x, sessions } = await twiceSentBack('Add the price helper', 'developer');
   assert.equal(x.state, 'review', x.why);
   assert.deepEqual(x.runs.map((r) => r.kind), ['work', 'review', 'fix', 'review', 'fix', 'review']);
   const own = sessions.filter((s) => !s.review);
   assert.deepEqual(own, [
-    { review: false, model: 'opus', effort: 'medium' },
-    { review: false, model: 'opus', effort: 'medium' },
     { review: false, model: 'opus', effort: 'high' },
+    { review: false, model: 'opus', effort: 'high' },
+    { review: false, model: 'opus', effort: 'xhigh' },
   ], 'work and fix 1 on the coder of the table, fix 2 on the thinker (Opus here: no provider list names Fable)');
-  assert.ok(sessions.filter((s) => s.review).every((s) => s.model === 'opus' && s.effort === 'medium'), 'the reviewer stays on its own kind');
+  assert.ok(sessions.filter((s) => s.review).every((s) => s.model === 'opus' && s.effort === 'high'), 'the reviewer stays on its own kind');
   const m = readMission(place(), (await import('../../src/mission/file.mjs')).listMissions(place()).missions.find((y) => y.tasks[0].id === x.id).id);
   const line = m.line.filter((l) => l.task === x.id).map((l) => l.words);
-  assert.ok(line.includes('Fix 2 runs on Opus at high: fix 1 did not pass'), line.join('\n'));
-  assert.deepEqual(x.lastFix, { model: 'opus', effort: 'high' }, 'the last fix\'s choice is kept: a later fix steps from it');
-  assert.ok(line.some((w) => /^Fix started: developer on work\/.*, key, opus at high effort$/.test(w)), 'the start line names the model actually used');
+  assert.ok(line.includes('Fix 2 runs on Opus at xhigh: fix 1 did not pass'), line.join('\n'));
+  assert.deepEqual(x.lastFix, { model: 'opus', effort: 'xhigh' }, 'the last fix\'s choice is kept: a later fix steps from it');
+  assert.ok(line.some((w) => /^Fix started: developer on work\/.*, key, opus at xhigh effort$/.test(w)), 'the start line names the model actually used');
   assert.equal(line.filter((w) => /^Fix \d runs on/.test(w)).length, 1, 'fix 1 says no step');
-  assert.ok(line.includes('Fable is not served here: this runs on Opus at high'), `the fall is said: ${line.join('\n')}`);
+  assert.ok(line.includes('Fable is not served here: this runs on Opus at xhigh'), `the fall is said: ${line.join('\n')}`);
   assert.equal(line.filter((w) => /is not served here/.test(w)).length, 1, 'only the stepped fix runs below its kind');
 });
 
@@ -105,10 +105,10 @@ test('a provider that serves Fable: fix 2 of a coder role reaches it, on the pro
   try {
     const { x, sessions } = await twiceSentBack('Add the tax helper', 'developer');
     assert.equal(x.state, 'review', x.why);
-    assert.deepEqual(sessions.filter((s) => !s.review).map((s) => `${s.model}/${s.effort}`), ['claude-opus-5-5/medium', 'claude-opus-5-5/medium', 'claude-fable-5/high']);
+    assert.deepEqual(sessions.filter((s) => !s.review).map((s) => `${s.model}/${s.effort}`), ['claude-opus-5-5/high', 'claude-opus-5-5/high', 'claude-fable-5/xhigh']);
     const m = readMission(place(), (await import('../../src/mission/file.mjs')).listMissions(place()).missions.find((y) => y.tasks[0].id === x.id).id);
     const line = m.line.filter((l) => l.task === x.id).map((l) => l.words);
-    assert.ok(line.includes('Fix 2 runs on claude-fable-5 at high: fix 1 did not pass'), line.join('\n'));
+    assert.ok(line.includes('Fix 2 runs on claude-fable-5 at xhigh: fix 1 did not pass'), line.join('\n'));
     assert.ok(!line.some((w) => /is not served here/.test(w)), line.join('\n'));
   } finally {
     served = ['opus', 'sonnet', 'haiku'];
@@ -122,7 +122,7 @@ test('his own model in the settings wins on a provider that serves Fable: no ste
   try {
     const { x, sessions } = await twiceSentBack('Add the fee helper', 'developer');
     assert.equal(x.state, 'review', x.why);
-    assert.deepEqual(sessions.filter((s) => !s.review).map((s) => `${s.model}/${s.effort}`), ['sonnet/medium', 'sonnet/medium', 'sonnet/high']);
+    assert.deepEqual(sessions.filter((s) => !s.review).map((s) => `${s.model}/${s.effort}`), ['sonnet/high', 'sonnet/high', 'sonnet/xhigh']);
     const m = readMission(place(), (await import('../../src/mission/file.mjs')).listMissions(place()).missions.find((y) => y.tasks[0].id === x.id).id);
     assert.ok(!m.line.some((l) => l.task === x.id && /is not served here/.test(l.words)));
   } finally {
@@ -139,7 +139,7 @@ test('a provider whose map sends every Claude name to another company: the run g
   try {
     const { x, sessions } = await twiceSentBack('Add the rate helper', 'developer');
     assert.equal(x.state, 'review', x.why);
-    assert.deepEqual(sessions.filter((s) => !s.review).map((s) => `${s.model}/${s.effort}`), ['opus/medium', 'opus/medium', 'opus/high'], 'the runs go on as before');
+    assert.deepEqual(sessions.filter((s) => !s.review).map((s) => `${s.model}/${s.effort}`), ['opus/high', 'opus/high', 'opus/xhigh'], 'the runs go on as before');
     const m = readMission(place(), (await import('../../src/mission/file.mjs')).listMissions(place()).missions.find((y) => y.tasks[0].id === x.id).id);
     const line = m.line.filter((l) => l.task === x.id).map((l) => l.words);
     // Every start (work, the reviews, fix 1, fix 2) on that provider has the line once, just before its start line.
@@ -150,7 +150,7 @@ test('a provider whose map sends every Claude name to another company: the run g
       const effort = / at (\w+) effort$/.exec(w)[1];
       assert.equal(line[i - 1], `No Claude model is served here: this runs on other-model-9 at ${effort}`, `before "${w}"`);
     }
-    assert.ok(starts.some(([w]) => / at high effort$/.test(w)), 'the stepped fix says its own effort');
+    assert.ok(starts.some(([w]) => / at xhigh effort$/.test(w)), 'the stepped fix says its own effort');
     assert.ok(!line.some((w) => /is not served here: this runs on Opus/.test(w)), 'no Claude fall is claimed where no Claude model is served');
   } finally {
     deleteProfile('key');
@@ -160,7 +160,7 @@ test('a provider whose map sends every Claude name to another company: the run g
 
 test('a runner role: fix 2 runs on the coder of the table', async () => {
   const { sessions } = await twiceSentBack('Write the about page', 'writer');
-  assert.deepEqual(sessions.filter((s) => !s.review).map((s) => `${s.model}/${s.effort}`), ['sonnet/low', 'sonnet/low', 'opus/medium']);
+  assert.deepEqual(sessions.filter((s) => !s.review).map((s) => `${s.model}/${s.effort}`), ['sonnet/low', 'sonnet/low', 'opus/high']);
 });
 
 test('fix 3 and later step up from the fix before it, never below it; "again" only at the same level', () => {
@@ -168,11 +168,11 @@ test('fix 3 and later step up from the fix before it, never below it; "again" on
   const first = choiceOf(dev);
   assert.equal(fixChoice(dev, first, null, 1), null, 'fix 1: the role\'s own choice');
   const f2 = fixChoice(dev, first, first, 2);
-  assert.deepEqual(f2, { model: 'opus', effort: 'high', stepped: 'kind', kind: 'thinker' });
+  assert.deepEqual(f2, { model: 'opus', effort: 'xhigh', stepped: 'kind', kind: 'thinker' });
   const f3 = fixChoice(dev, first, { model: f2.model, effort: f2.effort }, 3);
-  assert.deepEqual(f3, { model: 'opus', effort: 'xhigh', stepped: 'effort' }, 'one step above fix 2, not fix 2 again said as a step');
+  assert.deepEqual(f3, { model: 'opus', effort: 'max', stepped: 'effort' }, 'one step above fix 2, not fix 2 again said as a step');
   const f4 = fixChoice(dev, first, { model: f3.model, effort: f3.effort }, 4);
-  assert.deepEqual(f4, { model: 'opus', effort: 'max', stepped: 'effort' });
+  assert.deepEqual(f4, { model: 'opus', effort: 'max', stepped: null });
   assert.deepEqual(fixChoice(dev, first, { model: 'opus', effort: 'max' }, 5), { model: 'opus', effort: 'max', stepped: null }, 'the same level: said "again"');
   // A last fix below the role's own choice (the settings changed since): from the role's choice, never lower.
   assert.deepEqual(fixChoice(dev, first, { model: 'haiku', effort: 'low' }, 3), f2);
@@ -187,7 +187,7 @@ test('a fix sent to another provider by a limit steps from the fix before by fam
   const tiers = pickTiers({ models: ['opus', 'sonnet', 'haiku'].map((id) => ({ id })) });
   const first = choiceOf(dev, tiers);
   // Fable on the provider before; this one has none: from its own choice, so the fall is said, never the other id.
-  assert.deepEqual(fixChoice(dev, first, { model: 'claude-fable-5-2', effort: 'xhigh' }, 3, { tiers }), { model: 'opus', effort: 'high', stepped: 'kind', kind: 'thinker' });
+  assert.deepEqual(fixChoice(dev, first, { model: 'claude-fable-5-2', effort: 'xhigh' }, 3, { tiers }), { model: 'opus', effort: 'xhigh', stepped: 'kind', kind: 'thinker' });
   // The same family under another id: never below the fix before.
   assert.deepEqual(fixChoice(dev, first, { model: 'claude-opus-5-5', effort: 'xhigh' }, 4, { tiers }), { model: 'opus', effort: 'max', stepped: 'effort' });
 });
@@ -220,10 +220,10 @@ test('stepUp: one kind up for every product role, the effort up at the top, neve
     assert.ok(notLower(from, up, true), `${name}: ${JSON.stringify(from)} → ${JSON.stringify(up)}`);
   }
   const thinkerRole = { ...roles.get('developer'), work: 'unknown' };
-  assert.deepEqual(stepUp(thinkerRole, choiceOf(thinkerRole)), { model: 'opus', effort: 'xhigh', stepped: 'effort' }, 'the thinker: its model one effort higher');
+  assert.deepEqual(stepUp(thinkerRole, choiceOf(thinkerRole)), { model: 'opus', effort: 'max', stepped: 'effort' }, 'the thinker: its model one effort higher');
   // A provider whose list names Fable: the coder's fix 2 runs on it.
   const tiers = { fast: 'haiku', strong: 'sonnet', strongest: 'opus', top: 'fable', fell: [], efforts: {} };
-  assert.deepEqual(stepUp(roles.get('developer'), choiceOf(roles.get('developer'), tiers), { tiers }), { model: 'fable', effort: 'high', stepped: 'kind', kind: 'thinker' });
+  assert.deepEqual(stepUp(roles.get('developer'), choiceOf(roles.get('developer'), tiers), { tiers }), { model: 'fable', effort: 'xhigh', stepped: 'kind', kind: 'thinker' });
   // A role file's own override that is above its kind: never down to the table, its effort goes up instead.
   const high = parseRole(fs.readFileSync(new URL('../../roles/developer/ROLE.md', import.meta.url), 'utf8').replace(/^work: code$/m, 'work: code\nmodel-code: fable/high'), 'developer');
   assert.deepEqual(choiceOf(high), { model: 'fable', effort: 'high' });

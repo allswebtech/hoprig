@@ -3,10 +3,10 @@
 // network (a home), it starts as before, so a page he opens from another device stays open after an update.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { ownPort } from '../preview/ownports.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-gwhost-'));
 process.env.HOPRIG_CONFIG_DIR = path.join(tmp, 'config');
@@ -22,7 +22,7 @@ const i = process.argv.indexOf('--port');
 require('node:http').createServer((q, s) => s.end('ok')).listen(Number(process.argv[i + 1]), '127.0.0.1');
 `, { mode: 0o755 });
 process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
-const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const port = await ownPort();
 
 const { saveConfig, loadConfig } = await import('../../src/config.mjs');
 const { SHIPPED } = await import('../../src/addons/gateways.mjs');

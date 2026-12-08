@@ -2,11 +2,11 @@
 // --yes is no answer); the whole path on the command line: together, allow, check, live, status --json, back.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { tempShip } from './helpers.mjs';
 import { DEPLOY, SERVER, manifest } from './fixtures/shop.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const t = tempShip('ship-cli');
 const shop = path.join(t.projects, 'shop');
@@ -19,12 +19,7 @@ test.after(() => {
   t.cleanup();
 });
 const { main } = await import('../../src/ship/cli.mjs');
-const port = await new Promise((res) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => res(p));
-  });
-});
+const port = await ownPort();
 t.repo(shop, { 'server.mjs': SERVER, 'deploy.mjs': DEPLOY, 'port.txt': String(port), 'project.json': manifest(port), '.gitignore': 'run/\ndata/\n' });
 t.branch(shop, 'work/menu', { 'menu.txt': 'menu\n' }, 'A menu');
 

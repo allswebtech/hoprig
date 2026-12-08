@@ -20,7 +20,7 @@ const args = process.argv.slice(2);
 if (process.env.FAKE_ALONE_ARGS) fs.appendFileSync(process.env.FAKE_ALONE_ARGS, `${JSON.stringify({ args, cwd: process.cwd(), pid: process.pid })}\n`);
 // As Claude Code's parser does: an argument that starts with "-" and is no option it knows is refused. The prompt is
 // the argument after -p when there is one, else what comes on stdin.
-const VALUED = ['--output-format', '--permission-mode', '--model', '--effort'];
+const VALUED = ['--output-format', '--permission-mode', '--model', '--effort', '--settings'];
 const FLAGS = ['-p', '--verbose', '--allow-dangerously-skip-permissions'];
 let given = null;
 for (let i = 0; i < args.length; i++) {

@@ -176,3 +176,11 @@ test('audit log file: one masked JSON line per write, mode 600, read back after 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a turn of the dashboard assistant is recorded with the provider it ran on, beside its tokens', () => {
+  const e = turnUsage({ costUsd: 0, usage: { input_tokens: 7, output_tokens: 3 } }, { conversation: 'a', provider: 'api', now: 1 });
+  assert.equal(e.provider, 'api');
+  assert.equal(e.input, 7);
+  assert.equal(e.output, 3);
+  assert.equal('provider' in turnUsage({ usage: {} }, { conversation: 'a', now: 1 }), false, 'no provider known: no field');
+});

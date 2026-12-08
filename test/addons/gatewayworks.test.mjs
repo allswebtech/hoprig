@@ -6,10 +6,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const box = sandbox('gateway-works');
 const { saveConfig } = await import('../../src/config.mjs');
@@ -17,12 +17,7 @@ const { localGateway } = await import('../../src/addons/localgateway.mjs');
 const { SHIPPED, GATEWAY_PIN } = await import('../../src/addons/gateways.mjs');
 const { toolsDir, stateDir } = await import('../../src/paths.mjs');
 
-const freePort = () => new Promise((r) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => r(p));
-  });
-});
+const freePort = ownPort;
 const port = await freePort();
 saveConfig({ addons: { trouteai: { port } } });
 process.env.DATA_DIR = path.join(box.root, 'gw-data');
@@ -179,7 +174,7 @@ test('Update installs the tested version (the pin), never the newest', async () 
 });
 
 test('Update leaves a copy at or above the pin alone and says so', async () => {
-  for (const v of [GATEWAY_PIN, '1.1.11']) {
+  for (const v of [GATEWAY_PIN, '1.1.12']) {
     const { g, npm } = await make(v);
     const lines = [];
     const r = await g.update({ onLine: (l) => lines.push(l) });

@@ -402,7 +402,7 @@ export function assistantFeature(ctx, o = {}) {
           console.error(`${ASSISTANT_NAME}: the cost of a turn could not be written into the spending record (${e && e.message ? e.message : e}); the turn stays counted at its hold`);
         }
         try {
-          recordUsage(turnUsage(d, { conversation: c.id }));
+          recordUsage(turnUsage(d, { conversation: c.id, provider: ready.runsOn }));
         } catch {
           /* the usage list is a nice-to-have */
         }

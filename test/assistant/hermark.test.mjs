@@ -71,3 +71,16 @@ test('removeSettingsLeftovers sweeps an orphaned mark but keeps one whose run re
   assert.ok(!fs.existsSync(herMarkFile(runFile('gone'))), 'orphaned mark swept');
   assert.ok(fs.existsSync(herMarkFile(runFile('live'))), 'mark of a live run kept');
 });
+
+test('removeSettingsLeftovers also sweeps a status line script whose run record is gone, and keeps a live one', () => {
+  fs.mkdirSync(runsDir(), { recursive: true });
+  fs.mkdirSync(hookSettingsDir(), { recursive: true });
+  const old = path.join(hookSettingsDir(), 'old-run.statusline.sh');
+  const live = path.join(hookSettingsDir(), 'live2.statusline.sh');
+  fs.writeFileSync(old, '#!/bin/sh\n');
+  fs.writeFileSync(runFile('live2'), JSON.stringify({ runId: 'live2' }));
+  fs.writeFileSync(live, '#!/bin/sh\n');
+  removeSettingsLeftovers();
+  assert.ok(!fs.existsSync(old), 'a leftover status line script goes');
+  assert.ok(fs.existsSync(live), 'the script of a live run stays');
+});

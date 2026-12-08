@@ -475,6 +475,7 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
     }));
   }
 
+  const gatewayBadSince = new Map(); // gateway → when its looks began to fail: the rule waits until that lasts
   const gatewaysCheck = slow(MIN, async () => {
     const out = [];
     for (const a of gateways()) {
@@ -506,8 +507,13 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
       // A process that hangs (frozen, stuck) still holds its port, so the knock opens, but its health address never
       // answers (httpLook 0): that gateway does not answer either.
       const answers = knocked === true && status === 0 ? false : knocked;
+      if (answers === false || (Number.isInteger(status) && status >= 500)) {
+        // A start later than now (the clock was set back) begins again now: else it would never last.
+        if (!(gatewayBadSince.get(a.id) <= now())) gatewayBadSince.set(a.id, now());
+      } else gatewayBadSince.delete(a.id);
+      const since = gatewayBadSince.has(a.id) ? iso(gatewayBadSince.get(a.id)) : null;
       // `ownerStopped`: it is not running because the owner stopped it himself (stopmark.mjs).
-      out.push({ name: a.id, port: p, running: !!s.running, installed: !!s.installed, usedBy, users: users.slice(0, 3).map((u) => String(u).slice(0, 40)), live, answers, status, ...(foreign ? { foreign: true, heldBy } : {}), ownerStopped: !s.running && stoppedAt(a.id) != null, ...(!s.running && gaveUp(a.id) ? { gaveUp: true } : {}) });
+      out.push({ name: a.id, port: p, ...(since ? { since } : {}), running: !!s.running, installed: !!s.installed, usedBy, users: users.slice(0, 3).map((u) => String(u).slice(0, 40)), live, answers, status, ...(foreign ? { foreign: true, heldBy } : {}), ownerStopped: !s.running && stoppedAt(a.id) != null, ...(!s.running && gaveUp(a.id) ? { gaveUp: true } : {}) });
     }
     return out;
   }, now);
@@ -531,8 +537,12 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
     const s = link.status({ why: false });
     const linkOn = !!s.on || s.state === 'on';
     const linkStatus = linkOn && s.url ? await status(loginAddress(s.url)) : linkOn ? 0 : null;
+    // `since`: since when it answers like this. Bad answers count as one (no answer, then 502, then none again is one
+    // stretch of failing, which the link rule waits on); a healthy answer starts it again.
+    const bad = (v) => v != null && v !== 200;
     for (const [k, v] of [['local', local], ['link', linkStatus]]) {
-      if (v !== liveLast[k]) liveSince[k] = now();
+      const same = v === liveLast[k] || (bad(v) && bad(liveLast[k]));
+      if (!same || !(liveSince[k] <= now())) liveSince[k] = now();
       liveLast[k] = v;
     }
     out.local = { status: local, since: iso(liveSince.local), checkedAt: iso(now()) };
@@ -540,6 +550,8 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
     return out;
   }, now);
 
+  // Each repository is read with git status every round (5 minutes): an edited file changes nothing inside .git, and a
+  // linked worktree keeps its git files elsewhere, so no file time can say that a repository is still the same.
   const reposCheck = slow(5 * MIN, async () => {
     const out = [];
     const root = projectsIn(ctx.config());

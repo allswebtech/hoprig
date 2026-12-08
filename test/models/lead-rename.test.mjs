@@ -24,7 +24,7 @@ await modelsFor('helps', list(['claude-sonnet-4-5', 'claude-opus-5-5', 'claude-f
 
 test('Z1-2: Lead on a provider whose names are used for every session: the line names the model each part is sent as', () => {
   assert.equal(leadPlan('all').line, 'This provider has one model: every part runs on claude-opus-5-5, so Lead saves nothing here.');
-  assert.match(leadPlan('one').line, /^Running and recording: claude-sonnet-4-6, low effort\nWriting and reviewing code: claude-opus-5-5, medium effort/);
+  assert.match(leadPlan('one').line, /^Running and recording: claude-sonnet-4-6, low effort\nWriting and reviewing code: claude-opus-5-5, high effort/);
   // The switch off: a session is not renamed, so the line is the list's own.
   assert.match(leadPlan('off').line, /^Running and recording: claude-sonnet-4-5, low effort/);
 });
@@ -33,5 +33,5 @@ test('Z1-3: helpers on another provider are offered its own list, whatever its r
   const plan = leadPlan('max', { helpers: { provider: 'helps' } });
   assert.equal(plan.can, true);
   assert.equal(plan.agents['hoprig-thinker'].model, 'claude-fable-5-2');
-  assert.match(plan.line, /Hard thinking: claude-fable-5-2, high effort$/m);
+  assert.match(plan.line, /Hard thinking: claude-fable-5-2, xhigh effort$/m);
 });

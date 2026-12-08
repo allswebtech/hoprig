@@ -375,7 +375,9 @@ test('money, the stop and Auto mode: a rule and Tia decides spend on a paid prov
   assert.deepEqual(['gateway', 'link', 'leftover'].map(actOf), ['restart-gateway', 'restart-link', 'end']);
   const item = (kind, acts, extra = {}) => ({ kind, class: 'stopped', acts: acts.map((id) => ({ id })), target: {}, ...extra });
   assert.deepEqual(prepared(item('provider', ['restart-gateway'], { target: { addon: 'gw' } })).map((x) => x.id), ['restart-gateway']);
-  assert.deepEqual(prepared(item('live', ['restart-link'])).map((x) => x.id), ['restart-link']);
+  // A door that still runs is offered a restart once its failure has lasted (detect/util.mjs LASTING_MS).
+  assert.deepEqual(prepared(item('live', ['restart-link'], { since: new Date(Date.now() - 120_000).toISOString() })).map((x) => x.id), ['restart-link']);
+  assert.deepEqual(prepared(item('live', ['restart-link'], { since: new Date().toISOString() })).map((x) => x.id), [], 'one failed look is not yet lasting');
   // Stop is offered only with his tick "Tia may end a stuck session in this project"; a note, whatever it says, never
   // offers it by itself.
   assert.deepEqual(offeredSteps({ steps: ['nudge', 'stop'] }, false), ['nudge'], 'stop is offered only with the tick');

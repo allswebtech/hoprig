@@ -35,8 +35,10 @@ async function startOf(t, rec, name) {
 }
 
 /** Run the hook command a settings file names, as Claude Code does, with one event on its input. */
-function fire(command, ev) {
-  const r = spawnSync('sh', ['-c', command], { input: JSON.stringify(ev), env: { ...process.env, HOPRIG_RUN_FILE: path.join(box.root, 'no-record.json') }, encoding: 'utf8' });
+function fire(hook, ev) {
+  const o = { input: JSON.stringify(ev), env: { ...process.env, HOPRIG_RUN_FILE: path.join(box.root, 'no-record.json') }, encoding: 'utf8' };
+  // An entry in exec form (command and args: what Windows gets) starts with no shell, as Claude Code starts it.
+  const r = hook.args ? spawnSync(hook.command, hook.args, o) : spawnSync('sh', ['-c', hook.command], o);
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim() ? JSON.parse(r.stdout.trim()) : null;
 }
@@ -49,7 +51,7 @@ test('Lead on: the start\'s settings hold the hook, and the real hook program ta
   const entry = on.settings && on.settings.hooks && on.settings.hooks.PreToolUse;
   assert.ok(Array.isArray(entry) && entry.length === 1, `a PreToolUse hook: ${JSON.stringify(on.settings)}`);
   assert.equal(entry[0].matcher, 'Agent|Task', 'only Claude Code\'s agent tool');
-  const command = entry[0].hooks[0].command;
+  const command = entry[0].hooks[0];
   // The lead names another model and the highest effort for a helper: the call runs without them.
   const out = fire(command, call({ subagent_type: 'hoprig-runner', description: 'search', prompt: 'find the TODOs', model: 'opus', effort: 'max' }));
   assert.deepEqual(out, { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { subagent_type: 'hoprig-runner', description: 'search', prompt: 'find the TODOs' } } });

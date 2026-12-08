@@ -33,7 +33,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from './config.mjs';
-import { claudeDir } from './paths.mjs';
+import { claudeDir, stateDir } from './paths.mjs';
 import { replaceFile } from './replacefile.mjs';
 import { clearLimited, limitedProfiles } from './autoswitch.mjs';
 import { listProfiles, ownFolder } from './profiles.mjs';
@@ -134,6 +134,72 @@ export function claudeVersionQuick({ bin = configuredBin(), env = process.env } 
     return null;
   }
 }
+
+// The version of a Claude Code whose place does not tell it (often on Windows: the native installer copies the program
+// out of its versions folder), asked of `claude --version` once per installed program and kept in the state folder
+// with the program's size and time, so a changed program is asked again. Nobody waits for the answer: a start that
+// finds none asks in the background and goes on without it (null); the next start reads what was kept.
+const VERSION_FILE = () => path.join(stateDir(), 'claude-version.json');
+const versionAsked = new Set();
+/** The installed Claude Code's version: claudeVersionQuick's, else the one kept from an earlier ask, else null (and asked now, in the background). */
+export function claudeVersionKnown({ bin = configuredBin(), env = process.env, platform = process.platform, exists, ask = askVersion } = {}) {
+  const quick = claudeVersionQuick({ bin, env });
+  if (quick) return quick;
+  let file = null;
+  try {
+    if (platform === 'win32') file = resolveWindowsBin(bin || 'claude', env || {}, exists);
+    if (!file) {
+      const found = resolveClaude({ bin, env, platform });
+      if (found) file = fs.realpathSync(found.path);
+    }
+  } catch {
+    file = null;
+  }
+  if (!file) return null;
+  let st;
+  try {
+    st = fs.statSync(file);
+  } catch {
+    return null;
+  }
+  const mark = { path: file, size: st.size, mtimeMs: st.mtimeMs };
+  let kept = null;
+  try {
+    kept = JSON.parse(fs.readFileSync(VERSION_FILE(), 'utf8'));
+  } catch {
+    kept = null;
+  }
+  if (kept && kept.path === mark.path && kept.size === mark.size && kept.mtimeMs === mark.mtimeMs && typeof kept.version === 'string' && VERSION_RE.test(kept.version)) return kept.version;
+  const key = `${mark.path}|${mark.size}|${mark.mtimeMs}`;
+  if (!versionAsked.has(key)) {
+    versionAsked.add(key);
+    const plan = platform === 'win32' ? windowsSpawnPlan(file, ['--version'], env || {}) : { command: file, args: ['--version'], options: {} };
+    ask(plan, { env }, (text) => {
+      const version = parseClaudeVersion(text);
+      if (!version) return void versionAsked.delete(key); // asked again at the next start
+      try {
+        fs.mkdirSync(stateDir(), { recursive: true });
+        const tmp = `${VERSION_FILE()}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, `${JSON.stringify({ ...mark, version })}\n`);
+        replaceFile(tmp, VERSION_FILE());
+      } catch {
+        /* asked again in a new process */
+      }
+    });
+  }
+  return null;
+}
+// One `--version` in the background: `done(text)` with what it printed ('' when it failed). It never holds the process open.
+function askVersion(plan, { env }, done) {
+  try {
+    const child = execFile(plan.command, plan.args, { env, timeout: 20_000, windowsHide: true, maxBuffer: 1 << 20, ...plan.options }, (err, stdout, stderr) => done(err ? '' : `${stdout || ''}\n${stderr || ''}`));
+    child.unref();
+  } catch {
+    done('');
+  }
+}
+/** For tests: forget what was asked in this process. */
+export const forgetVersionAsked = () => versionAsked.clear();
 
 // Whether the installed Claude Code knows its restricted mode (`--restricted`: no tool that runs a command or reaches
 // the network, the file tools kept to the working folder). Asked of its own help, once per installed program; a help

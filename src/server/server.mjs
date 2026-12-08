@@ -118,7 +118,7 @@ import { previewTool } from '../preview/chattool.mjs';
 import { candidates as previewCandidates } from '../preview/candidates.mjs';
 import { modelProblem } from '../models/catalog.mjs';
 import { editorFeature } from '../editor/feature.mjs';
-import { chatFeature } from '../chat/feature.mjs';
+import { cardName, chatFeature } from '../chat/feature.mjs';
 import { onboardingFeature } from '../setup/onboarding.mjs';
 import { forwardLine, reasonWords, serverReason, serverWays } from '../setup/server.mjs';
 import { findWorkUser, rootFacts, rootView, STAY_ROOT_KEY, stayRootChoice } from '../setup/rootfacts.mjs';
@@ -146,6 +146,7 @@ import { codetoolsFeature } from '../codetools/feature.mjs';
 import { operatorFeature } from '../operator/feature.mjs';
 import { roomsFeature } from '../operator/rooms.mjs';
 import { memoryWatch } from './memwatch.mjs';
+import { chatOfCgroup } from './service/scopes.mjs';
 import { providersFeature } from '../providers/feature.mjs';
 import { heldError, heldUntil } from '../operator/decide-store.mjs';
 import { asksAdapter } from '../operator/decide-asks.mjs';
@@ -161,6 +162,8 @@ import { enabledToolIds } from '../codetools/index.mjs';
 import { chatToolList } from '../chat/tools.mjs';
 import { assertHerToolBound, assertToolReady, toolFlags, toolFromRequest } from '../codetools/start.mjs';
 import { isToolSessionId, toolSessions } from '../codetools/stores.mjs';
+
+const PAGE_LOOKS_MS = 30_000; // a page that asked for the state this recently is open (tmux reuse below)
 
 /**
  * { server: { why, ways } } when this computer is a server, else {}. Asked at each answer: the service has no ssh session,
@@ -247,6 +250,10 @@ export function createServer(opts = {}) {
   if (asRoot && opts.workUser === undefined) findWorkUser().then((u) => (workUser = u), () => {});
   const first = cfg().server;
   const backend = opts.backend || createBackend({ kind: first.backend || 'auto', socket: opts.tmuxSocket ?? first.tmuxSocket ?? '', configFile: opts.tmuxConfigFile || '' });
+  // tmux is asked for its panes at most every 2 s while a page looks (GET /api/state in the last 30 s), every 10 s while
+  // nobody does; a change made through the dashboard is seen at once (backends/tmux.mjs list).
+  let pageAt = 0;
+  if ('reuseMs' in backend) backend.reuseMs = () => (Date.now() - pageAt < PAGE_LOOKS_MS ? 2000 : 10_000);
   const deck = new Deck({ backend, config: cfg, profiles: listProfiles, saveConfig, root: asRoot });
   const sessions = new SessionStore(path.join(stateDir(), 'web-sessions.json'));
   const devices = new DeviceStore(path.join(stateDir(), 'devices.json')); // the phones signed in with a device key (devices.mjs)
@@ -405,7 +412,12 @@ export function createServer(opts = {}) {
     ...(await backend.list()).filter((t) => Number.isInteger(t.pid) && t.pid > 0).map((t) => ({ name: t.session, pid: t.pid })),
     ...(typeof chat.processes === 'function' ? chat.processes() : []),
   ];
-  const memory = typeof opts.memory === 'function' ? opts.memory(memSessions) : memoryWatch({ sessions: memSessions });
+  // A chat's coding tool in a scope of its own (service/scopes.mjs): the kernel's line names the chat by its scope.
+  const scopeOwner = (cgroup) => {
+    const id = chatOfCgroup(cgroup);
+    return id ? cardName(id) : null;
+  };
+  const memory = typeof opts.memory === 'function' ? opts.memory(memSessions) : memoryWatch({ sessions: memSessions, ownerOf: scopeOwner });
   // The owner's watches: ONE store, Tia's watch_work writes it and the operator's attention loop evaluates it and tells him.
   const watches = (opts.operator && opts.operator.watches) || new WatchStore({ notify: (text) => ctx.notify({ force: true, status: 'waiting', session: 'tia', title: 'Hoprig', message: text }) });
   // "Use other providers": a Lead chat's one tool. Work's runs and these parts share the computer's slots.
@@ -741,6 +753,7 @@ export function createServer(opts = {}) {
 
   const routes = [
     ['GET', /^\/api\/state$/, async () => {
+      pageAt = Date.now();
       watcher.poke();
       return state();
     }],

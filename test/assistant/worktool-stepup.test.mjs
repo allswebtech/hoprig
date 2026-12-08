@@ -43,17 +43,17 @@ test('a sent-back run of Sonnet: the start runs on Opus, and the card says so be
   const r = await call({ ...START, kind: 'mechanical' });
   assert.equal(r.isError, false, r.text);
   const lines = card(core).lines.join('\n');
-  assert.ok(lines.includes('model: claude-opus-5-5; effort: medium'), lines);
+  assert.ok(lines.includes('model: claude-opus-5-5; effort: high'), lines);
   assert.ok(lines.includes('Last time Sonnet\'s run was sent back; this one runs on Opus'), lines);
   // The page's own words of the card (web/tiaactivity.js) carry the same sentence.
   const words = workCardWords(card(core).view, { action: 'start', account: 'sub' }, { provider: (n) => n, on: '' });
   assert.ok(words.notes.includes('Last time Sonnet\'s run was sent back; this one runs on Opus.'), words.notes.join('\n'));
 });
 
-test('a sent-back run of Opus at medium: Fable where the list has it, else Opus at high', async () => {
+test('a sent-back run of Opus at medium: Fable where the list has it, else Opus at xhigh', async () => {
   for (const [models, want, said] of [
-    [[...FULL, 'claude-fable-5'], 'model: claude-fable-5; effort: high', 'this one runs on Fable'],
-    [FULL, 'model: claude-opus-5-5; effort: high', 'this one runs on Opus at high'],
+    [[...FULL, 'claude-fable-5'], 'model: claude-fable-5; effort: xhigh', 'this one runs on Fable'],
+    [FULL, 'model: claude-opus-5-5; effort: xhigh', 'this one runs on Opus at xhigh'],
   ]) {
     const { call, core } = setup({ models, last: { model: 'claude-opus-5-5', effort: 'medium' } });
     await call({ action: 'list' });
@@ -69,7 +69,7 @@ test('never below the kind she names, and the owner\'s own model wins', async ()
   const a = setup({ models: [...FULL, 'claude-fable-5'], last: { model: 'claude-haiku-5-5', effort: 'low' } });
   await a.call({ action: 'list' });
   await a.call({ ...START, kind: 'unknown_cause' });
-  assert.ok(card(a.core).lines.join('\n').includes('model: claude-fable-5; effort: high'));
+  assert.ok(card(a.core).lines.join('\n').includes('model: claude-fable-5; effort: xhigh'));
   // He named the model: no step, no line.
   const b = setup();
   await b.call({ action: 'list' });
@@ -101,9 +101,9 @@ test('a provider with nothing as high as the kind: the card says the lower model
   const r = await call({ ...START, kind: 'code' });
   assert.equal(r.isError, false, r.text);
   const lines = card(core).lines.join('\n');
-  assert.ok(lines.includes('model: claude-sonnet-5-5; effort: medium') && lines.includes('Opus is not served here: this runs on Sonnet at medium'), lines);
+  assert.ok(lines.includes('model: claude-sonnet-5-5; effort: high') && lines.includes('Opus is not served here: this runs on Sonnet at high'), lines);
   const words = workCardWords(card(core).view, { action: 'start', account: 'sub' }, { provider: (n) => n, on: '' });
-  assert.ok(words.notes.includes('Opus is not served here: this runs on Sonnet at medium.'), words.notes.join('\n'));
+  assert.ok(words.notes.includes('Opus is not served here: this runs on Sonnet at high.'), words.notes.join('\n'));
 });
 
 test('a run sent back on a model this provider does not serve: the card says the lower one', () => {

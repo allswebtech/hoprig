@@ -608,11 +608,9 @@ test('the runner builds the environment from a list of names let in, so a token 
 
 // No test connects to a default port of the product (tools/seal-net.mjs). The proof never touches a real default
 // port: the runner refuses a port named in HOPRIG_SEAL_EXTRA_PORTS the same way, and the fixture listens on one of
-// its own, one the system hands out.
-const freePort = async () => {
-  const net = await import('node:net');
-  return new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
-};
+// its own, of this process's own block (ownports.mjs). Loaded here, not at the top: the block is held by a listener of
+// this process, which the ss test above would count as one of its own.
+const freePort = async () => (await import('./preview/ownports.mjs')).ownPort();
 for (const how of ['net', 'http', 'fetch']) {
   test(`a test that connects to a refused port by ${how} sees a closed port, and the run fails by name`, { timeout: 120_000 }, async () => {
     const port = await freePort();

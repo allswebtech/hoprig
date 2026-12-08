@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { pickTiers } from '../../src/models/tiers.mjs';
+import { KINDS, pickTiers } from '../../src/models/tiers.mjs';
 import { clock } from '../router/standins.mjs';
 import { CAP_RUN, CAP_TASK, choiceFor, loadTasks, report, runBench, runTask, verdict } from './bench.mjs';
 import { agentArgs, checkArgs, costByCap, providerVars } from './run.mjs';
@@ -78,9 +78,10 @@ const dry = (opts = {}) => {
 };
 
 test('A runs each kind on its tier and effort, B everything on the strongest model at high, C everything on the fast model', () => {
-  assert.deepEqual(choiceFor('A', 'runner', tiers), { model: 'claude-sonnet-4-6', effort: 'low' });
-  assert.deepEqual(choiceFor('A', 'coder', tiers), { model: 'claude-opus-5-5', effort: 'medium' });
-  assert.deepEqual(choiceFor('A', 'thinker', tiers), { model: 'claude-fable-5', effort: 'high' });
+  // A is the table as it is: each kind's tier and effort come from src/models/kinds.json, not from a copy here.
+  const A = { runner: 'claude-sonnet-4-6', coder: 'claude-opus-5-5', thinker: 'claude-fable-5' };
+  for (const k of KINDS.kinds) assert.deepEqual(choiceFor('A', k.id, tiers), { model: A[k.id], effort: k.effort }, k.id);
+  assert.deepEqual(KINDS.kinds.map((k) => k.id).sort(), Object.keys(A).sort());
   for (const k of ['runner', 'coder', 'thinker']) {
     assert.deepEqual(choiceFor('B', k, tiers), { model: 'claude-opus-5-5', effort: 'high' });
     assert.equal(choiceFor('C', k, tiers).model, 'claude-sonnet-4-6');

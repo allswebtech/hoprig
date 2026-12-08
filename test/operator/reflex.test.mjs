@@ -648,8 +648,8 @@ test('a record that cannot be read (a folder, no permission) is set aside as a b
 test('a clock set back frees nothing: an act stamped later than now counts as now', async () => {
   const r = rig({ rules: { gateway: true }, world: { gateways: [deadGateway] } });
   await r.round();
-  r.world.gateways = [deadGateway];
   r.clock.t = NOW - 2 * 3600_000;
+  r.world.gateways = [{ ...deadGateway, since: new Date(r.clock.t - 5 * MIN).toISOString() }];
   await r.round();
   assert.equal(r.calls.length, 1, 'the wait still holds');
   const d = JSON.parse(fs.readFileSync(recFile, 'utf8'));
@@ -828,4 +828,37 @@ test('a mixed reason with long provider names: the card and its line end whole, 
 test('the head sentence with a rule on names the small jobs on Hoprig itself, each with Undo', () => {
   const r = rig({ rules: { leftover: true } });
   assert.equal(r.view().said, 'Tia does by herself only what the rules that are on say, within their limits, and small jobs on Hoprig itself, each with Undo.');
+});
+
+// gwmend: on a computer short of memory one look at a gateway or the public link may be slow; a restart then ends
+// every request it still serves. A rule acts only once the failure has lasted 90 seconds.
+test('gwmend: a gateway that runs is restarted by its rule only after 90 s of failing looks', async () => {
+  const r = rig({ rules: { gateway: true }, world: { gateways: [{ ...deadGateway, since: ago(0.5) }] } });
+  await r.round();
+  assert.deepEqual(r.calls, [], '30 s of failing looks: left alone');
+  const r2 = rig({ rules: { gateway: true }, world: { gateways: [{ ...deadGateway, since: ago(1.6) }] } });
+  await r2.round();
+  assert.deepEqual(r2.calls, [['restart-gateway', 'gate']], 'after 96 s it is restarted');
+  const r3 = rig({ rules: { gateway: true }, world: { gateways: [{ ...deadGateway, since: null }] } });
+  await r3.round();
+  assert.deepEqual(r3.calls, [], 'no known start of the failure: not a lasting one');
+  const crashed = rig({ rules: { gateway: true }, world: { gateways: [{ ...deadGateway, running: false, since: ago(0.2) }] } });
+  await crashed.round();
+  assert.deepEqual(crashed.calls, [['restart-gateway', 'gate']], 'one whose process is gone is started again at once');
+});
+
+test('gwmend: the public link is restarted by its rule only after 90 s of failing looks', async () => {
+  const r = rig({ rules: { link: true }, world: { live: { link: { on: true, status: 0, since: ago(0.5), checkedAt: ago(0) } } } });
+  await r.round();
+  assert.deepEqual(r.calls, []);
+  const r2 = rig({ rules: { link: true }, world: { live: { link: { on: true, status: 0, since: ago(1.6), checkedAt: ago(0) } } } });
+  await r2.round();
+  assert.deepEqual(r2.calls, [['restart-link']]);
+});
+
+test('gwmend: the owner own tap restarts a gateway that failed only once', async () => {
+  const r = rig({ rules: { gateway: true }, world: { gateways: [{ ...deadGateway, since: ago(0.2) }] } });
+  const it = (await r.call('GET', '/api/operator/attention')).items.find((i) => i.subject === 'gateway gate');
+  await r.call('POST', '/api/operator/act', { item: it.id, act: 'restart-gateway', seen: it.rev });
+  assert.deepEqual(r.calls, [['restart-gateway', 'gate']]);
 });

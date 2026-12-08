@@ -277,12 +277,15 @@ const addonOf = (id, find) => {
   return a && a.gateway ? a : null;
 };
 const NONE = { ok: false, said: 'there is no such gateway on this computer' };
+/** How long the last look before a rule restarts a gateway waits for its answer. */
+export const RULE_LOOK_MS = 10_000;
 
 /**
  * Why a restart that nobody pressed (the Operator's gateway rule, Tia's act) leaves gateway `a` alone now, or null. It
  * asks again right before it acts, never from an older look: a stop or start of it runs (gatewaypress.mjs: the
  * command's, a page's, a session's) or this dashboard ended one less than a minute ago, the owner stopped it himself
- * (stopmark.mjs, also by the command), it answers its health address 503 (it drains after a stop), or it answers now.
+ * (stopmark.mjs, also by the command), it answers its health address 503 (it drains after a stop), or it answers now
+ * (any status below 500 within RULE_LOOK_MS: it serves requests, and a stop would end those in flight).
  */
 export async function gatewayWait(a, { look = httpLook } = {}) {
   const p = pressState(a.id);
@@ -291,9 +294,10 @@ export async function gatewayWait(a, { look = httpLook } = {}) {
   if (stoppedAt(a.id) != null) return 'you stopped it yourself';
   const port = typeof a.gateway?.port === 'function' ? a.gateway.port() : null;
   if (!port) return null;
-  const s = await look(`http://127.0.0.1:${port}/healthz`, { timeoutMs: 3000 });
+  // Patient: on a computer short of memory an answer may take seconds, and a restart would end the requests it serves.
+  const s = await look(`http://127.0.0.1:${port}/healthz`, { timeoutMs: RULE_LOOK_MS });
   if (s === 503) return 'it is stopping: it finishes the requests it has first';
-  if (s >= 200 && s < 300) return 'it answers now';
+  if (s > 0 && s < 500) return 'it answers now';
   return null;
 }
 

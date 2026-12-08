@@ -43,7 +43,7 @@ test('a gateway that runs but does not answer its port: restart it', () => {
   assert.equal(items.length, 1);
   assert.equal(items[0].subject, 'gateway gate');
   assert.equal(items[0].recommended, 'restart-gateway');
-  assert.deepEqual(items[0].target, { addon: 'gate', ownerStopped: false }, 'not stopped by the owner');
+  assert.deepEqual(items[0].target, { addon: 'gate', ownerStopped: false, running: true }, 'not stopped by the owner; its process runs');
 });
 
 test('a gateway that stopped while providers go through it: restart it; one that nothing uses may be off', () => {

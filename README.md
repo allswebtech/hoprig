@@ -386,8 +386,8 @@ before it starts. **All previews** lists every preview of this computer, with St
 **Lead model** (off by default; in the chat's model menu under Effort, Plan with AI, Settings → New sessions and
 Settings → Tia) makes the model you chose the lead: it plans the task and hands each part to a helper by its kind of
 work. Running and recording (tests, builds, searches, logs, mechanical edits) goes to Sonnet at
-low effort, writing and reviewing code to Opus at medium, an unknown cause, a design decision or the last check to
-Fable at high effort (to Opus where the provider has no Fable). The same table decides for Work missions and for the
+low effort, writing and reviewing code to Opus at high, an unknown cause, a design decision or the last check to
+Fable at xhigh effort (to Opus where the provider has no Fable). The same table decides for Work missions and for the
 tasks Tia starts. The models are picked from the chosen provider's own list, never another provider's; a
 tier it lacks falls to the next it has, and one line under the switch says which models it will use before anything
 starts. The helpers are Claude Code's own (given at the start), so no other process runs them, and a helper's model
@@ -639,6 +639,12 @@ Good to know:
 
 - The first request after a move re-reads the whole conversation on the new provider. On an API key that is paid
   at full price; `/compact` first keeps it small.
+- By default Hoprig writes no compact window: every model keeps its own. `compactWindow` in Hoprig's `config.json`
+  sets one for sessions it starts on Claude Code 2.1.330 or newer, so each step re-reads less: a number (at least
+  100000) for the providers of the built-in gateway, or a window per provider, such as
+  `{ "gateway": 300000, "sub": 200000 }`. A provider you do not name keeps its model's window. A window you set
+  yourself (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `autoCompactWindow` in your Claude Code settings, `/autocompact`,
+  `--autocompact`) always wins; Hoprig never writes your Claude Code settings.
 - When the next provider in the order is another subscription, Claude Code is restarted as that subscription (a
   few seconds) instead. See [Is this allowed?](#is-this-allowed)
 - Claude Code's own Remote Control does not work through a router or with an API key; the Hoprig dashboard is the

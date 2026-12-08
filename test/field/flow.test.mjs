@@ -422,7 +422,7 @@ test('a way round is a draft in Skills → Learned, installed only by the owner\
   assert.match(md, /- Worked: signing in again/);
   assert.match(t.git(t.brain, 'log', '-1', '--format=%s'), /Learned skill: hoprig-fixes/);
   // A second way round changes the same skill.
-  const d2 = makeWayRound('the dashboard did not start: its port was taken', 'hoprig serve --port 7533', { brain: t.brain });
+  const d2 = makeWayRound('the dashboard did not start: its port was taken', 'hoprig serve --port 7633', { brain: t.brain });
   assert.equal(d2.kind, 'patch');
   await install(d2.id, { brain: t.brain });
   const md2 = fs.readFileSync(path.join(t.brain, 'skills', 'hoprig-fixes', 'SKILL.md'), 'utf8');

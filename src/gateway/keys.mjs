@@ -12,14 +12,13 @@ import { loadConfig, saveConfig } from '../config.mjs';
 import { tokenName } from '../machines/names.mjs';
 import { storedTokens } from '../machines/tokens.mjs';
 import { validName } from '../profiles.mjs';
+import { KEY_PREFIX, looksLikeKey } from './remoteuse.mjs';
 
-export const KEY_PREFIX = 'hop_gw_';
-const KEY_RE = /^hop_gw_[A-Za-z0-9_-]{43}$/;
 const ID_RE = /^[0-9a-f]{12}$/;
 export const GATEWAY_ID_RE = /^[a-z][a-z0-9-]{0,30}$/;
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-export const looksLikeKey = (k) => typeof k === 'string' && KEY_RE.test(k);
+export { KEY_PREFIX, looksLikeKey };
 
 function raw() {
   const g = loadConfig().gateways;

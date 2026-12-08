@@ -17,7 +17,7 @@ export const KNOWN = Object.freeze({
   'not-found': { words: 'a file, folder or program it needed was not there', help: '"hoprig doctor" lists what is missing and the command that brings each back.', command: 'hoprig doctor' },
   permission: { words: 'it was not allowed to read or write a file or folder', help: '"hoprig doctor" checks Hoprig\'s own folders; a folder of yours needs its owner set back to your account.', command: 'hoprig doctor' },
   'disk-full': { words: 'the disk was full', help: 'Make room on the disk (old builds, caches, downloads), then run it again.', command: null },
-  'port-in-use': { words: 'the dashboard\'s port was taken by another program', help: 'Stop the other program, or start the dashboard on another port: hoprig serve --port 7533.', command: 'hoprig doctor' },
+  'port-in-use': { words: 'the dashboard\'s port was taken by another program', help: 'Stop the other program, or start the dashboard on another port: hoprig serve --port 7633.', command: 'hoprig doctor' },
   'missing-program': { words: 'a program it needed is not installed', help: '"hoprig setup" installs what is missing, step by step.', command: 'hoprig setup' },
   'program-failed': { words: 'a program it ran ended with an error', help: 'Run "hoprig doctor": it names what is broken and how to fix it.', command: 'hoprig doctor' },
   'install-failed': { words: 'an install did not finish', help: '"hoprig pc setup" tries the missing parts again and shows each step.', command: 'hoprig pc setup' },

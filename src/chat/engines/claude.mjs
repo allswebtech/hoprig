@@ -14,6 +14,7 @@ import { startArgs } from '../../models/lead.mjs';
 import { hookSettingsDir } from '../../paths.mjs';
 import { readProfile } from '../../profiles.mjs';
 import { mapEnv, mapSettings, sessionMap } from '../../providers/sessionmap.mjs';
+import { compactSettings, helperAgents, startProvider } from '../../compactwindow.mjs';
 import { withExtras } from '../../workspace/needs.mjs';
 import { projectDir, sessionsIn } from '../../sessions.mjs';
 import { CHAT_ENV, allowLine, chatArgs, controlLine, denyLine, elicitLine, grantSettings, sdkMode, userLine } from './claude-lines.mjs';
@@ -22,6 +23,7 @@ import { endPoint, forkPoint, readTranscript } from './claude-transcript.mjs';
 import { WHOLE_MAX, readEarlier, readTail, todosBefore } from './claude-pieces.mjs';
 import { folderHistory } from '../history.mjs';
 import { endWith } from '../../hubprov/localkeys.mjs';
+import { inScope, startInScope } from '../../server/service/scopes.mjs';
 
 const TERM_MS = 3000; // after its input ends, how long a process gets to exit before SIGTERM
 const KILL_MS = 8000; // … and before SIGKILL
@@ -30,6 +32,15 @@ const DRAIN_MS = 2000; // after it exits, how long its output may take to arrive
 const CONTROL_MS = 15_000; // how long an answer to a control request may take
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+
+// Lead's plan with its helpers' definitions carrying the window of the provider their requests go to (a plan that sends
+// them to another provider: plan.helpers; compactwindow.mjs helperAgents). Helpers on the lead's own provider inherit
+// the session's window and get nothing more. `w`: compactSettings' arguments of this start.
+const helpersWindowed = (plan, w) => {
+  if (!plan || !plan.can || !plan.helpers || !plan.helpers.provider || !plan.agents) return plan;
+  const agents = helperAgents(plan.agents, { ...w, provider: startProvider(plan.helpers.provider) });
+  return agents === plan.agents ? plan : { ...plan, agents };
+};
 
 // What each control request does, in the owner's words: an older Claude Code that does not know one says so in its
 // protocol's words ("Unsupported control request subtype: rewind_files"), which the page must not show.
@@ -83,6 +94,12 @@ class ClaudeSession {
     // folders), or as the settings argument when there is no file (a record but a Claude Code too old for the hook).
     const mapped = mapSettings(map, version);
     if (Object.keys(mapped).length) settings = JSON.stringify({ ...(settings ? JSON.parse(settings) : {}), ...mapped });
+    // The auto-compact window of the provider the chat starts on (compactwindow.mjs; Auto: the account of its /as/
+    // address), as a terminal session gets it: only where the owner named none himself. A stand-in program is not asked.
+    const cfgNow = loadConfig();
+    const compactWith = { cfg: cfgNow, version, env, cwd: o.cwd, ...(o.command ? { knownVersion: () => null } : {}) };
+    const compact = compactSettings({ ...compactWith, provider: startProvider(o.profile, o.env) });
+    if (Object.keys(compact).length) settings = JSON.stringify({ ...(settings ? JSON.parse(settings) : {}), ...compact });
     // What other parts add to the settings (src/connectors: a folder's .mcp.json entries that wait for a yes, disabled).
     const more = o.more && o.more.settings && typeof o.more.settings === 'object' ? o.more.settings : null;
     if (more && Object.keys(more).length) settings = JSON.stringify({ ...(settings ? JSON.parse(settings) : {}), ...more });
@@ -93,7 +110,7 @@ class ClaudeSession {
     // Both may name the same event (the wall's hold and the lead's hook are both before a tool runs): the lists are
     // joined, never one put in the other's place.
     const joined = (x, y) => Object.fromEntries([...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])].map((k) => [k, [...((x || {})[k] || []), ...((y || {})[k] || [])]]));
-    const hooks = chatOwnHooks || leads ? joined(chatOwnHooks, leads ? leadHook() : null) : null;
+    const hooks = chatOwnHooks || leads ? joined(chatOwnHooks, leads ? leadHook(version) : null) : null;
     this.settingsFile = null;
     // The chat's extra folders (workspace/needs.mjs: its project's needs, "Also open"): additional directories with
     // their deny rules, in the same file, so the hook finds them too (hook.mjs extraDirs).
@@ -111,10 +128,42 @@ class ClaudeSession {
     // step may go a little past it. A function is asked at this start, so each new process gets what is left now.
     const usd = typeof o.maxBudgetUsd === 'function' ? o.maxBudgetUsd() : o.maxBudgetUsd;
     const budget = Number.isFinite(usd) && usd > 0 ? ['--max-budget-usd', String(usd)] : [];
-    const args = [...chatArgs({ sessionId: o.sessionId, resume: o.resume, fork: o.fork || null, permissionMode: o.mode, effort: o.effort, model, settings, allowBypass: o.allowBypass !== false, lead: startArgs(o.lead, o.more), noWorkflow: !o.ultracode }), ...budget];
+    const args = [...chatArgs({ sessionId: o.sessionId, resume: o.resume, fork: o.fork || null, permissionMode: o.mode, effort: o.effort, model, settings, allowBypass: o.allowBypass !== false, lead: startArgs(helpersWindowed(o.lead, compactWith), o.more), noWorkflow: !o.ultracode }), ...budget];
     this.noWorkflow = !o.ultracode; // the process has no Workflow tool: switching the chip on needs a new start (controls.mjs)
-    const plan = o.command ? { command: o.command.command, args: [...o.command.args, ...args], options: {} } : claudeCommand(args, env);
-    const child = (o.spawnImpl || spawn)(plan.command, plan.args, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...plan.options });
+    // In a scope of this chat's own where the dashboard uses them (scopes.mjs): its memory limit, its kill said here.
+    // Such a start is told apart from its program (startInScope): until it reached the program, what is written waits
+    // here, and a start that could not use its scope runs once more without it.
+    const plan = inScope(o.command ? { command: o.command.command, args: [...o.command.args, ...args], options: {} } : claudeCommand(args, env), { chat: o.scope || null, env });
+    const spawnIt = (p, more = []) => (o.spawnImpl || spawn)(p.command, p.args, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe', ...more], windowsHide: true, ...p.options });
+    let endedResolve;
+    this.ended = new Promise((r) => (endedResolve = r));
+    this.child = null;
+    this.held = []; // lines written before the program runs
+    if (plan.plain) {
+      startInScope(plan, spawnIt).then((child) => this.#attach(child, env, endedResolve), (e) => this.#attach(null, env, endedResolve, e));
+    } else this.#attach(spawnIt(plan), env, endedResolve);
+    // First of all: with perTaskStopAffordance a Stop ends the turn and spares background agents; with
+    // agentProgressSummaries a running subagent says what it does. The answer lists the commands and skills.
+    this.ready = this.#control({ subtype: 'initialize', hooks: {}, agentProgressSummaries: true, perTaskStopAffordance: true, promptSuggestions: false })
+      .then((r) => (this.info = r || {}))
+      .catch(() => (this.info = {}));
+  }
+
+  /** The child that runs the program (null: it could not be started, `failed`): heard from now on. */
+  #attach(child, env, endedResolve, failed = null) {
+    const o = this.o;
+    if (!child) {
+      this.alive = false;
+      if (this.settingsFile) fs.rmSync(this.settingsFile, { force: true });
+      endedResolve();
+      for (const [, w] of this.waiting) {
+        clearTimeout(w.timer);
+        w.reject(fail(409, 'Claude Code stopped'));
+      }
+      this.waiting.clear();
+      o.emit({ kind: 'exit', code: 127, why: String(failed && failed.message || 'Claude Code could not be started').slice(0, 300) });
+      return;
+    }
     endWith(child, env); // a hub provider's session key ends with this process (src/hubprov/localkeys.mjs)
     this.child = child;
     let buf = '';
@@ -138,8 +187,6 @@ class ClaudeSession {
     // it left running) cannot hold that up for more than DRAIN_MS.
     let finished = false;
     let drain = null;
-    let endedResolve;
-    this.ended = new Promise((r) => (endedResolve = r));
     const gone = (code) => {
       if (finished) return;
       finished = true;
@@ -172,11 +219,13 @@ class ClaudeSession {
       gone(127);
     });
     child.stdin.on('error', () => {}); // a process that died early must not take the dashboard with it
-    // First of all: with perTaskStopAffordance a Stop ends the turn and spares background agents; with
-    // agentProgressSummaries a running subagent says what it does. The answer lists the commands and skills.
-    this.ready = this.#control({ subtype: 'initialize', hooks: {}, agentProgressSummaries: true, perTaskStopAffordance: true, promptSuggestions: false })
-      .then((r) => (this.info = r || {}))
-      .catch(() => (this.info = {}));
+    for (const line of this.held.splice(0)) child.stdin.write(line);
+    if (this.after) {
+      const after = this.after;
+      this.after = null;
+      if (after === 'kill') this.kill();
+      else this.close(after);
+    }
   }
 
   #on(ev) {
@@ -194,7 +243,8 @@ class ClaudeSession {
 
   #write(line) {
     if (!this.alive) throw fail(409, 'Claude Code is not running in this chat');
-    this.child.stdin.write(line);
+    if (!this.child) this.held.push(line);
+    else this.child.stdin.write(line);
   }
 
   #control(request, ms = CONTROL_MS) {
@@ -285,6 +335,10 @@ class ClaudeSession {
    */
   close({ now = false, tasks = [] } = {}) {
     const child = this.child;
+    if (!child) {
+      if (this.after !== 'kill') this.after = { now, tasks }; // done once it runs (a start in a scope takes a moment)
+      return this.ended;
+    }
     if (now && this.alive) {
       for (const req of [{ subtype: 'interrupt' }, ...tasks.map((id) => ({ subtype: 'stop_task', task_id: id }))]) this.#control(req).catch(() => {});
     }
@@ -313,6 +367,10 @@ class ClaudeSession {
     return this.ended;
   }
   kill() {
+    if (!this.child) {
+      this.after = 'kill';
+      return;
+    }
     try {
       this.child.kill('SIGKILL');
     } catch {

@@ -445,6 +445,71 @@ test('repositories: a clone behind its bare repository shows, is brought up to d
   assert.equal(l.items.find((i) => i.kind === 'repo'), undefined);
 });
 
+test('an edited file and a commit in a linked worktree show by the next round of the repository check (5 minutes)', async () => {
+  const bare = path.join(box.root, 'tools.git');
+  git(box.root, 'init', '--quiet', '--bare', '-b', 'main', bare);
+  const tools = path.join(projects, 'tools');
+  git(box.root, 'clone', '--quiet', bare, tools);
+  fs.writeFileSync(path.join(tools, 'a.txt'), 'one\n');
+  git(tools, 'add', 'a.txt');
+  git(tools, 'commit', '--quiet', '-m', 'one');
+  git(tools, 'push', '--quiet', '-u', 'origin', 'main');
+  // A linked worktree of it in the project's code/ folder: its .git is a file.
+  fs.mkdirSync(path.join(tools, 'code'));
+  const wt = path.join(tools, 'code', 'side');
+  git(tools, 'worktree', 'add', '--quiet', '-b', 'side', wt);
+  git(wt, 'push', '--quiet', '-u', 'origin', 'side');
+  fs.writeFileSync(path.join(tools, '.git', 'info', 'exclude'), 'code/\n');
+  let offset = 0;
+  const src = defaultSources(ctx, { port: () => null, now: () => Date.now() + offset });
+  const mine = (l) => l.items.filter((i) => i.kind === 'repo' && /^repository tools/.test(i.subject)).map((i) => [i.subject, i.facts.filter((f) => /changed file|not on the git server|commit/.test(f))]);
+  assert.deepEqual(mine(await look(src)), [], 'both in step and clean');
+  fs.writeFileSync(path.join(tools, 'a.txt'), 'edited\n'); // nothing inside .git changes
+  fs.writeFileSync(path.join(wt, 'b.txt'), 'side\n');
+  git(wt, 'add', 'b.txt');
+  git(wt, 'commit', '--quiet', '-m', 'side');
+  offset += 5 * 60_000 + 1000;
+  const after = mine(await look(src));
+  const main = after.find(([s]) => s === 'repository tools');
+  const side = after.find(([s]) => s === 'repository tools/code/side');
+  assert.ok(main && main[1].some((f) => /1 changed file not committed/.test(f)), JSON.stringify(after));
+  assert.ok(side && side[1].length, `the worktree's new commit shows: ${JSON.stringify(after)}`);
+  git(tools, 'worktree', 'remove', '--force', wt);
+  fs.rmSync(tools, { recursive: true, force: true });
+});
+
+test('the login page that flips between two bad answers stays failing since the first one; a 200 clears it', async () => {
+  let mode = 502;
+  const srv = http.createServer((req, res) => {
+    if (mode === 0) return req.socket.destroy(); // no answer at all
+    res.writeHead(mode);
+    res.end();
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    let offset = 0;
+    const t0 = Date.now();
+    const src = defaultSources(ctx, { port: () => srv.address().port, now: () => t0 + offset });
+    const step = async (m) => {
+      mode = m;
+      offset += 60_000 + 1000;
+      await src.tick().catch(() => {});
+      return src.sources.live().local;
+    };
+    const first = await step(502);
+    assert.equal(first.status, 502);
+    const since = first.since;
+    assert.equal((await step(0)).since, since, 'no answer after a 502: still the same stretch of failing');
+    assert.equal((await step(502)).since, since, 'a 502 again: still since the first bad answer');
+    const ok = await step(200);
+    assert.equal(ok.status, 200);
+    assert.notEqual(ok.since, since, 'one healthy answer starts it again');
+    assert.ok(Date.parse((await step(502)).since) > Date.parse(since), 'a new failure is a new stretch');
+  } finally {
+    srv.close();
+  }
+});
+
 test('restartGateway acts on the gateways list it is given, not the computer\'s own add-ons', async () => {
   // When a look checks a list of its own (the demo's pretend gateway), the act for a stopped-gateway item must use
   // the SAME list, or it would stop and start whatever the computer has under that id. The id here is made up, so

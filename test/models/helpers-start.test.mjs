@@ -36,7 +36,7 @@ test('M3: the helpers\' models come from their provider\'s list, never a bare fa
   assert.deepEqual(Object.entries(plan.agents).map(([n, a]) => [n, a.model]), [['hoprig-runner', 'kr/claude-sonnet-4.5'], ['hoprig-coder', 'claude-opus-5-5'], ['hoprig-thinker', 'claude-opus-5-5']]);
   assert.deepEqual(plan.helpers, { provider: 'kimi', label: 'Kimi', paid: false });
   assert.equal(plan.line.split('\n')[0], 'The lead stays on Max. Helpers run on Kimi:');
-  assert.match(plan.line, /Writing and reviewing code: claude-opus-5-5, medium effort/);
+  assert.match(plan.line, /Writing and reviewing code: claude-opus-5-5, high effort/);
   // A kind's model the person named stands in its place, and only there.
   const named = leadPlan('max', { helpers: { provider: 'kimi', models: { runner: 'glm-4.6' } } });
   assert.deepEqual(Object.values(named.agents).map((a) => a.model), ['glm-4.6', 'claude-opus-5-5', 'claude-opus-5-5']);

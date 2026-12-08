@@ -339,7 +339,8 @@ export function removeSettingsLeftovers() {
   for (const n of names) {
     // A handed settings file (<runId>.json) or the Tia mark beside it (<runId>.json.tia, hermark.mjs); both go when
     // their run record is gone.
-    const record = n.endsWith('.tia') || n.endsWith('.all') ? n.slice(0, -4) : n;
+    // The status line script beside it (<runId>.statusline.sh, launch.mjs) goes the same way.
+    const record = n.endsWith('.statusline.sh') ? `${n.slice(0, -'.statusline.sh'.length)}.json` : n.endsWith('.tia') || n.endsWith('.all') ? n.slice(0, -4) : n;
     if (!/^[A-Za-z0-9-]+\.json$/.test(record) || fs.existsSync(path.join(runsDir(), record))) continue;
     try {
       fs.unlinkSync(path.join(hookSettingsDir(), n));

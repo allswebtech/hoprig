@@ -15,7 +15,7 @@
 // so it is left alone.
 import fs from 'node:fs';
 import net from 'node:net';
-import { freePort } from '../../src/preview/port.mjs';
+import { freePort, portIn } from '../../src/preview/port.mjs';
 
 const BLOCKS = 600; // 20000 to 31999: under 32768, where the ephemeral range starts
 let held = null; // the listener that keeps the block this process's own
@@ -59,3 +59,17 @@ export async function raced(not, range) {
 
 /** The runner options of a test: its own range, and the forced race when HOPRIG_TEST_PORT_RACE=1. */
 export const ownPorts = () => ({ ports: ownRange, ...(process.env.HOPRIG_TEST_PORT_RACE === '1' ? { free: raced } : {}) });
+
+// A port of this process's own block for a program a test starts later (a dashboard, a gateway, a stand-in server),
+// where a port asked of the system and let go was taken by another program's outgoing connection before it was bound.
+// One at a time, never one given out already in this process, and never a port the product names as its own (the
+// shipped gateway's 20017 lies in the first block).
+const PRODUCT = [20017];
+const given = [...PRODUCT];
+let giving = Promise.resolve();
+export const ownPort = () =>
+  (giving = giving.then(async () => {
+    const p = await portIn(ownRange(), given);
+    given.push(p);
+    return p;
+  }));

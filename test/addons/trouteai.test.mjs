@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { ownPort } from '../preview/ownports.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-addon-'));
 process.env.HOPRIG_CONFIG_DIR = path.join(tmp, 'config');
@@ -18,7 +18,7 @@ test.after(() => {
 });
 
 // A free port, and a fake `trouteai` on PATH that listens on the port it is given.
-const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const port = await ownPort();
 const bin = path.join(tmp, 'bin');
 fs.mkdirSync(bin);
 // Laid out as npm -g lays a package out: its version is read from its package.json, no program is asked for it.

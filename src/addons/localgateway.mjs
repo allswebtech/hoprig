@@ -36,6 +36,8 @@ import { dataFolder, sameUserListener } from '../gateway/trouteaibase.mjs';
 import { baseEnv } from './trouteaipublic.mjs';
 import { atLeast, dataProblem, entryProblem, ownCopyOf, packageJsonOf, packageVersion, spawnReason } from './owncopy.mjs';
 import { windowsSpawnPlan } from '../winspawn.mjs';
+import { keepOwnScore } from '../server/service/oomscore.mjs';
+import { inScope, startInScope } from '../server/service/scopes.mjs';
 import { forGateway, forInstalls } from '../secretenv.mjs';
 import { makeService, removalPlan, removeService, servicePid, servicePlan, serviceNow } from './gatewayservice.mjs';
 import { FirstLines } from './firstlines.mjs';
@@ -755,13 +757,14 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     // out of the log and hands the first lines here, kept in memory for its page only. Else the log is as it prints.
     const marker = typeof def.firstPassword === 'string' && def.firstPassword && !viaShell ? def.firstPassword : null;
     const said = [];
-    const child = marker
-      ? spawn(process.execPath, [FILTER, logFile(), marker, ...argv], { detached: true, stdio: ['ignore', 'pipe', log], windowsHide: true, env })
-      : (() => {
-        // No shell (startPlan): on Windows an npm .cmd shim goes to cmd.exe with every argument escaped.
-        const plan = startPlan(argv[0], argv.slice(1), process.platform, env);
-        return spawn(plan.command, plan.args, { ...plan.options, detached: true, stdio: ['ignore', log, log], windowsHide: true, env });
-      })();
+    // At the dashboard's own out-of-memory score, not the one of the other programs it starts (oomscore.mjs keepOwnScore),
+    // and in a scope of its own where the dashboard uses them (scopes.mjs): no session's limit or kill reaches it.
+    // No shell (startPlan): on Windows an npm .cmd shim goes to cmd.exe with every argument escaped.
+    const plan = inScope(marker ? { command: process.execPath, args: [FILTER, logFile(), marker, ...argv], options: {} } : startPlan(argv[0], argv.slice(1), process.platform, env), { gateway: id, env });
+    // A start in a scope that cannot reach its program runs once more without it (startInScope): the log stays open till then.
+    const child = await startInScope(plan, (p, more = []) => keepOwnScore(() => (marker
+      ? spawn(p.command, p.args, { detached: true, stdio: ['ignore', 'pipe', log, ...more], windowsHide: true, env })
+      : spawn(p.command, p.args, { ...p.options, detached: true, stdio: ['ignore', log, log, ...more], windowsHide: true, env }))));
     if (marker) {
       let rest = '';
       child.stdout.on('data', (c) => {

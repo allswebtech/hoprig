@@ -13,6 +13,7 @@ import { firstPassword, passwordFileFrom, publicUrlSettings, resolveListen } fro
 import { APP_NAME } from './brand.mjs';
 import { service, serviceInstalled } from './service/index.mjs';
 import { keepChildrenAbove } from './service/oomscore.mjs';
+import { probeScopes } from './service/scopes.mjs';
 import { listenTakingOver } from './takeover.mjs';
 
 const A = APP_NAME;
@@ -232,6 +233,9 @@ async function serve(args) {
   }
   // Under systemd the dashboard is the last program the out-of-memory killer picks; what it starts is not (oomscore.mjs).
   keepChildrenAbove();
+  // …and, run as the unit of a user manager, the gateway and each App chat in a scope of their own (scopes.mjs). Asked in
+  // the background: what starts before the answer starts as before.
+  if (!o.trial) probeScopes().catch(() => {});
   // A trial (--trial) starts nothing of its own, and asks no sign-in check either.
   const app = o.trial ? createServer({ host, port, watch: false, startFeatures: false }) : createServer({ host, port, loginCheck: true });
   try {

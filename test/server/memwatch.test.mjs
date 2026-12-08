@@ -2,8 +2,11 @@
 // and while memory is short Home names the largest program of the sessions. Stand-ins for every reading: nothing here
 // reads the real kernel log or the real processes, and nothing is ever stopped.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { ENDED_SHOWN_MS, memoryWatch, ownersOf, parseKills, parseProcs } from '../../src/server/memwatch.mjs';
+import { ENDED_SHOWN_MS, PRESSURE_EVERY_MS, PRESSURE_KEEP, keepPressure, memoryWatch, ownersOf, parseKills, parsePressure, parseProcs, pressureHigh } from '../../src/server/memwatch.mjs';
 
 const GB = 1024 ** 3;
 const KILL = 'kernel: Memory cgroup out of memory: Killed process 4321 (java) total-vm:9948916kB, anon-rss:5600000kB, file-rss:39088kB, shmem-rss:0kB, UID:1000 pgtables:1616kB oom_score_adj:200';
@@ -51,6 +54,8 @@ const watchOn = (o = {}) => {
       throw new Error(`no ${cmd} here`);
     },
     sessions: async () => [{ name: 'build', pid: 20 }, { name: 'chat:a', pid: 31 }],
+    ownerOf: s.ownerOf || (() => null),
+    pressureFile: null, // never the real state folder
   });
   return { s, w };
 };
@@ -121,4 +126,75 @@ test('oomkeep 3: with plenty of memory the processes are not read at all; not on
   const other = memoryWatch({ platform: 'darwin', readFile: () => assert.fail('no read'), run: async () => assert.fail('no run'), sessions: async () => [] });
   await other.tick();
   assert.equal(other.view(), null);
+});
+
+// A chat in its own scope (scopes.mjs): the kernel's oom-kill line names the cgroup; the kill is that chat's even when
+// the computer has plenty of memory and no process was read, and it says whose limit was reached.
+const SCOPE = '/user.slice/user-1000.slice/user@1000.service/hoprig.slice/hoprig-chats.slice/hoprig-chat-0f1e2d3c-4b5a-4968-8776-655443322110-mf3k2a01.scope';
+const OOM = (memcg) => `kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0,oom_memcg=${memcg},task_memcg=${SCOPE},task=java,pid=4321,uid=1000`;
+
+test('a kill in a chat scope: its cgroup, and whether that chat or all chats reached the limit', () => {
+  const own = parseKills(`${OOM(SCOPE)}\n${KILL}\n`);
+  assert.deepEqual(own, [{ pid: 4321, name: 'java', size: (5600000 + 39088) * 1024, at: null, cgroup: SCOPE, own: 'own' }]);
+  assert.equal(parseKills(`${OOM('/user.slice/user-1000.slice/user@1000.service/hoprig.slice/hoprig-chats.slice')}\n${KILL}\n`)[0].own, 'above');
+  const global = parseKills(`kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=${SCOPE},task=java,pid=4321,uid=1000\n${KILL}\n`);
+  assert.equal(global[0].cgroup, SCOPE, 'the computer ran out: still that chat');
+  assert.equal(global[0].own, null, 'no limit of its own reached');
+  assert.equal(parseKills(`${OOM(SCOPE).replace('pid=4321', 'pid=5')}\n${KILL}\n`)[0].cgroup, undefined, 'another pid');
+});
+
+test('a kill in a chat scope with plenty of memory: said in that chat, with the limit', async () => {
+  const chat = (cg) => (cg === SCOPE ? 'chat:0f1e2d3c-4b5a-4968-8776-655443322110' : null);
+  const { s, w } = watchOn({ avail: 40 * GB, ownerOf: chat });
+  await w.tick();
+  s.kills = 4;
+  s.log = `${Math.floor(s.now / 1000)}.5 host ${OOM(SCOPE)}\n${Math.floor(s.now / 1000)}.5 host ${KILL}\n`;
+  s.now += 10_000;
+  await w.tick();
+  assert.deepEqual(w.notice('chat:0f1e2d3c-4b5a-4968-8776-655443322110'), { name: 'java', size: (5600000 + 39088) * 1024, at: s.now - 10_000 + 500, limit: 'session' });
+  assert.equal(w.view().ended[0].session, 'chat:0f1e2d3c-4b5a-4968-8776-655443322110');
+});
+
+const PSI = (some, full = 1) => `some avg10=${some + 5}.00 avg60=${some}.50 avg300=1.00 total=123\nfull avg10=0.00 avg60=${full}.25 avg300=0.00 total=45\n`;
+
+test('memory pressure: the last minute read, high only at 10 % or more within the last hour', () => {
+  assert.deepEqual(parsePressure(PSI(12, 3)), { some: 12.5, full: 3.25 });
+  assert.equal(parsePressure(''), null);
+  assert.equal(parsePressure(null), null);
+  assert.deepEqual(parsePressure('some avg10=0.00 avg60=4.00 avg300=0.00 total=1\n'), { some: 4, full: 0 });
+  const now = 1_800_000_000_000;
+  const lines = [{ at: now - 7200_000, some: 90 }, { at: now - 600_000, some: 22 }, { at: now - 300_000, some: 31, full: 2 }, { at: now - 60_000, some: 9.9 }, { at: now + 60_000, some: 99 }]
+    .map((x) => JSON.stringify(x)).join('\n');
+  assert.deepEqual(pressureHigh(`${lines}\nnot json\n`, now), { some: 31, at: now - 300_000 });
+  assert.equal(pressureHigh(JSON.stringify({ at: now - 60_000, some: 9.9 }), now), null);
+  assert.equal(pressureHigh('', now), null);
+});
+
+test('memory pressure: one sample a minute into the state file, kept bounded', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'psi-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'state', 'memory-pressure.jsonl');
+  let now = 1_800_000_000_000;
+  const w = memoryWatch({ platform: 'linux', now: () => now, readFile: (f) => (f === '/proc/pressure/memory' ? PSI(12, 3) : null), run: async () => ({ ok: false, stdout: '' }), pressureFile: file });
+  await w.tick();
+  now += 10_000;
+  await w.tick();
+  now += PRESSURE_EVERY_MS;
+  await w.tick();
+  const kept = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(kept, [{ at: 1_800_000_000_000, some: 12.5, full: 3.25 }, { at: 1_800_000_000_000 + 10_000 + PRESSURE_EVERY_MS, some: 12.5, full: 3.25 }]);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  // A file a day over the bound: cut back to the newest PRESSURE_KEEP.
+  const big = path.join(dir, 'big.jsonl');
+  const line = (i) => JSON.stringify({ at: 1_800_000_000_000 + i * 60_000, some: 1.25, full: 0.5 });
+  fs.writeFileSync(big, `${Array.from({ length: PRESSURE_KEEP + 1440 }, (_, i) => line(i)).join('\n')}\n`);
+  keepPressure(big, JSON.parse(line(PRESSURE_KEEP + 1440)));
+  const after = fs.readFileSync(big, 'utf8').trim().split('\n');
+  assert.equal(after.length, PRESSURE_KEEP);
+  assert.equal(after.at(-1), line(PRESSURE_KEEP + 1440));
+  assert.equal(after[0], line(1441));
+  // A state folder that cannot be written: the watch goes on.
+  const stuck = memoryWatch({ platform: 'linux', now: () => now, readFile: (f) => (f === '/proc/pressure/memory' ? PSI(1) : null), run: async () => ({ ok: false, stdout: '' }), pressureFile: path.join(big, 'x', 'y.jsonl') });
+  await stuck.tick();
+  assert.equal(stuck.view(), null);
 });

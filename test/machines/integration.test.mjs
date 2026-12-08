@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import WebSocket from 'ws';
+import { portIn } from '../../src/preview/port.mjs';
+import { ownRange } from '../preview/ownports.mjs';
 import { closedGateways, sealedPath } from '../seal.mjs';
 import { REPO, fakeRemote } from './harness.mjs';
 
@@ -21,13 +22,17 @@ const BIN = path.join(REPO, 'bin', 'hoprig.mjs');
 const FAKE_LAUNCHER = path.join(REPO, 'test', 'server', 'fixtures', 'fake-launcher.mjs');
 const PASSWORD = 'test-password-1';
 
+// A dashboard's port is of this process's own block below the system's ephemeral range (ownports.mjs): a port asked
+// of the system and let go was taken under a loaded suite by another program's outgoing connection before `serve`
+// bound it, and B ended at once on EADDRINUSE. One at a time, and never one given out already in this file.
+const given = [];
+let giving = Promise.resolve();
 const freePort = () =>
-  new Promise((resolve) => {
-    const s = net.createServer().listen(0, '127.0.0.1', () => {
-      const p = s.address().port;
-      s.close(() => resolve(p));
-    });
-  });
+  (giving = giving.then(async () => {
+    const p = await portIn(ownRange(), given);
+    given.push(p);
+    return p;
+  }));
 
 const until = async (what, fn, ms = 20_000) => {
   const end = Date.now() + ms;
@@ -96,7 +101,10 @@ function serve(m) {
   child.stderr.on('data', (c) => (out += c));
   m.child = child;
   m.output = () => out;
-  return until(`${m.name} to listen`, async () => (await fetch(`${m.base}/login`)).status === 200);
+  // A dashboard that ended before it listened is said at once with what it printed, not after the whole wait.
+  return until(`${m.name} to listen`, async () => (child.exitCode !== null || child.signalCode !== null ? 'ended' : (await fetch(`${m.base}/login`)).status === 200)).then((r) => {
+    if (r === 'ended') throw new Error(`${m.name} ended before it listened (${child.exitCode ?? child.signalCode}): ${out.trim()}`);
+  });
 }
 
 /**

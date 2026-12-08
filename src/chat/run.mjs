@@ -169,7 +169,7 @@ async function open(chat, gen, hold) {
     session = chat.engine.open({
       extras,
       cwd: chat.cwd, env, profile: chat.profile, sessionId: chat.conversationId, resume, fork, model: chat.model, effort: chat.effort, ultracode: chat.ultracode,
-      mode: chat.permissionMode, grants: [...chat.grants], runFile: hold.file, emit: (ev) => heard(chat, session, ev),
+      mode: chat.permissionMode, grants: [...chat.grants], runFile: hold.file, emit: (ev) => heard(chat, session, ev), scope: chat.id,
       hers: !!(chat.byTia || chat.hers || chat.restoredMark), // the wall's hook with no Hands-off gate (launch.mjs chatHooks)
       ...(lead ? { lead } : {}),
       more: chat.o.startMore ? chat.o.startMore(chat) : null, // what other parts add to the start (lead.mjs startArgs)

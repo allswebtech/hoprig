@@ -119,7 +119,7 @@ export function attachTerminal(ws, { backend, name, cols, rows }) {
   // it ended.
   stream.onExit(async () => {
     clearInterval(timer);
-    const lives = await Promise.resolve().then(() => backend.list()).then((ts) => ts.some((t) => t.session === name), () => false);
+    const lives = await Promise.resolve().then(() => backend.list({ fresh: true })).then((ts) => ts.some((t) => t.session === name), () => false);
     if (ws.readyState === ws.OPEN) ws.close(lives ? 4001 : 4000, lives ? 'detached' : 'session ended');
   });
 

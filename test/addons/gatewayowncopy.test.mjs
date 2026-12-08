@@ -10,6 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { traps } from '../machines/traps.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const skip = process.platform === 'win32' && 'POSIX scripts';
 const box = sandbox('gateway-owncopy');
@@ -20,12 +21,7 @@ const { servicePlan, unitName } = await import('../../src/addons/gatewayservice.
 const { toolsDir, stateDir } = await import('../../src/paths.mjs');
 const { spawnReason } = await import('../../src/addons/owncopy.mjs');
 
-const freePort = () => new Promise((r) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => r(p));
-  });
-});
+const freePort = ownPort;
 const port = await freePort();
 saveConfig({ addons: { trouteai: { port } } });
 const DATA = path.join(box.root, 'gw-data');
@@ -107,7 +103,7 @@ test.after(async () => {
 
 test('the shipped gateway names the version Install puts into Hoprig\'s own folder, and no defined one can', () => {
   assert.equal(SHIPPED[0].own.pin, GATEWAY_PIN);
-  assert.equal(GATEWAY_PIN, '1.1.10');
+  assert.equal(GATEWAY_PIN, '1.1.11');
 });
 
 test('an own copy older than the pin is not changed by itself: status says a newer one is there, and nothing is run', { skip }, async () => {

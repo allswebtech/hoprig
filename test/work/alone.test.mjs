@@ -649,3 +649,19 @@ test('WORKREST-5: a schedule\'s run that has to wait writes no line of its own: 
   await runner.stop(first.run.id, 'the test is over');
   await first.done;
 });
+
+test('a run gets the compact window of the provider it runs on, and a provider without one gets none', async () => {
+  const { writeProfile } = await import('../../src/profiles.mjs');
+  writeProfile('gw-run', { env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/gateway/m/laptop/trouteai', ANTHROPIC_AUTH_TOKEN: `hop_gw_${'a'.repeat(43)}` } });
+  const argsFile = path.join(t.root, 'compact-args.jsonl');
+  const r2 = aloneRunner({ config: () => ({ ...cfg, compactWindow: 300000 }), version: '2.1.339', command: { command: process.execPath, args: [FAKE] }, resolveEnv: async () => ({ ...process.env, FAKE_ALONE_ARGS: argsFile }), record: () => {}, settings: () => ({ atOnce: 4 }), killGraceMs: 200 });
+  try {
+    const settingsOf = (a) => (a.includes('--settings') ? JSON.parse(a[a.indexOf('--settings') + 1]) : {});
+    await (await r2.startAlone(job(await task('DO:nothing', 'blog'), { project: 'blog', provider: 'gw-run' }))).done;
+    assert.equal(settingsOf(lastArgs(argsFile).args).autoCompactWindow, 300000, 'the built-in gateway');
+    await (await r2.startAlone(job(await task('DO:nothing', 'blog'), { project: 'blog', provider: 'sub' }))).done;
+    assert.equal(settingsOf(lastArgs(argsFile).args).autoCompactWindow, undefined, 'another provider: none');
+  } finally {
+    await r2.close();
+  }
+});

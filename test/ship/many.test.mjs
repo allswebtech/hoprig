@@ -2,12 +2,12 @@
 // go-live commands, as its branch has them, with its own yes; a yes for one never takes back the yes of another.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { oneCall } from '../onecall.mjs';
 import { tempShip, write } from './helpers.mjs';
 import { DEPLOY, SERVER, manifest } from './fixtures/shop.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const t = tempShip('ship-many');
 // tempShip gives this dashboard a workspace of its own (HOPRIG_WORKSPACE_DIR in its root): never the real one.
@@ -24,12 +24,7 @@ test.after(() => {
 const { saveConfig } = await import('../../src/config.mjs');
 const { hashPassword } = await import('../../src/server/auth.mjs');
 const { createServer } = await import('../../src/server/server.mjs');
-const port = await new Promise((res) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => res(p));
-  });
-});
+const port = await ownPort();
 // Each task branch has a check of its own words.
 const withCheck = (code) => JSON.stringify({ ...JSON.parse(manifest(port)), check: [{ run: ['node', '-e', code], minutes: 1 }] }, null, 2);
 t.repo(shop, { 'server.mjs': SERVER, 'deploy.mjs': DEPLOY, 'port.txt': String(port), 'project.json': manifest(port), '.gitignore': 'run/\ndata/\n' });

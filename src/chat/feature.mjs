@@ -49,6 +49,7 @@ import { autoMove } from '../router/back.mjs';
 import { rememberFolderProvider } from '../defaultprovider.mjs';
 import { stateDir, tilde } from '../paths.mjs';
 import { archivedSessions } from './archived.mjs';
+import { endScopes } from '../server/service/scopes.mjs';
 import { chatShells } from './chatshells.mjs';
 import { cleanOthers, ticksOf } from '../models/others.mjs';
 import { deleteRoutes, folderRefusal } from './deletes.mjs';
@@ -743,7 +744,8 @@ export function chatFeature(ctx, o = {}) {
       const old = [...chats.values()].filter((c) => !c.session).sort((a, b2) => a.statusAt - b2.statusAt)[0];
       if (!old) throw new HttpError(409, `${OPEN_MAX} chats are open; close one first`);
       chats.delete(old.id);
-      old.close();
+      // What its coding tool left running ends once the tool has ended (scopes.mjs); a preview runs in a terminal of its own.
+      old.close().then(() => endScopes(old.id)).catch(() => {});
       // Its pane's shells end with it, as at an archive; a preview nobody chose to stop runs on (All previews has it).
       void endShells(old.id, { keepPreviews: true });
       old.emit('gone'); // its page shows it as not open (live.mjs)
@@ -1009,7 +1011,7 @@ export function chatFeature(ctx, o = {}) {
       const keepPreviews = !!(b && typeof b === 'object' && b.keepPreviews === true); // "Keep it running" at the archive
       chats.delete(c.id);
       save();
-      const ended = c.close();
+      const ended = c.close().then(() => endScopes(c.id)); // what its coding tool left running ends with it (scopes.mjs)
       const shellsEnded = endShells(c.id, { keepPreviews });
       c.emit('gone'); // closed for good: its page shows it as not open, without asking again (live.mjs)
       await Promise.all([ended, shellsEnded]);
@@ -1039,7 +1041,7 @@ export function chatFeature(ctx, o = {}) {
   const closeChat = async (c) => {
     chats.delete(c.id);
     save();
-    const ended = Promise.all([c.close(), endShells(c.id)]);
+    const ended = Promise.all([c.close().then(() => endScopes(c.id)), endShells(c.id)]);
     // Its page learns it was deleted (in the trash), and offers no Continue of a conversation that is not there.
     const kept = shut.get(c.id);
     if (kept) Object.assign(kept, { conversationId: null, deleted: true });

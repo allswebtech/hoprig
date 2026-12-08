@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sealedPath } from '../seal.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const root = path.resolve(process.argv[2] || '.');
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gw-compat-')));
@@ -25,7 +26,7 @@ const dirs = Object.fromEntries(['config', 'state', 'profiles', 'claude', 'works
 for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true });
 const ID = 'trouteai'; // today's gateway, by its id: the one this home was set up with
 
-const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const freePort = ownPort;
 const PORT = await freePort();
 const KEY = 'gw-key-0123456789';
 

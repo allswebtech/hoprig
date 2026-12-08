@@ -23,7 +23,7 @@ test('the six roles ship as files and read strictly; each says what it is for, m
     assert.deepEqual(roles.get(n).allow, [...FILE_TOOLS], n);
     assert.match(roles.get(n).text, /the dashboard itself commits what you changed/, `${n} is told who commits`);
   }
-  assert.deepEqual(choiceOf(roles.get('developer')), { model: 'opus', effort: 'medium' }, 'the coder of the table writes code');
+  assert.deepEqual(choiceOf(roles.get('developer')), { model: 'opus', effort: 'high' }, 'the coder of the table writes code');
   assert.deepEqual(choiceOf(roles.get('writer')), { model: 'sonnet', effort: 'low' }, 'the runner of the table runs and records');
   assert.deepEqual(takeOf('tester'), { role: 'tester' });
   assert.deepEqual(takeOf('ai'), { role: 'developer' });
@@ -99,7 +99,7 @@ test('the model of a role comes from the table; a role file may still override i
     const k = KINDS_.find((x) => x.id === (r.work === 'run' ? 'runner' : 'coder'));
     assert.equal(choiceOf(r).effort, k.effort, r.name);
   }
-  assert.deepEqual(choiceOf(roles.get('developer'), { strongest: 'claude-opus-5-5' }), { model: 'claude-opus-5-5', effort: 'medium' }, 'a provider\'s own id where its tiers are known');
+  assert.deepEqual(choiceOf(roles.get('developer'), { strongest: 'claude-opus-5-5' }), { model: 'claude-opus-5-5', effort: 'high' }, 'a provider\'s own id where its tiers are known');
   const good = fs.readFileSync(`${ROLES_DIR}/developer/ROLE.md`, 'utf8');
   const over = parseRole(good.replace('readonly: no', 'readonly: no\nmodel-code: fable/high'), 'developer');
   assert.deepEqual(choiceOf(over, { strongest: 'x-1' }), { model: 'fable', effort: 'high' }, 'an override wins');

@@ -67,6 +67,7 @@ export function childScore({ platform = process.platform, child = CHILD_SCORE, r
 }
 
 let current = null;
+let ownScore = 0; // starts inside keepOwnScore: kept at the dashboard's own score
 
 /** Starts of node:child_process and of the terminal module from now on get `child`. → the childScore, or null. */
 export function keepChildrenAbove({ env = process.env, child = Number(env[CHILD_SCORE_VAR]), ...rest } = {}) {
@@ -76,6 +77,7 @@ export function keepChildrenAbove({ env = process.env, child = Number(env[CHILD_
   current = s;
   // Told synchronously, before the program is made; the score goes back once the code that started it is done.
   diagnostics.subscribe('child_process', () => {
+    if (ownScore) return;
     s.raise();
     queueMicrotask(s.lower);
   });
@@ -84,3 +86,16 @@ export function keepChildrenAbove({ env = process.env, child = Number(env[CHILD_
 
 /** fn() with the child score in place, when keepChildrenAbove is on (the terminal module, which child_process does not see). */
 export const aroundStart = (fn) => (current ? current.around(fn) : fn());
+
+/**
+ * fn() whose starts keep the dashboard's own score: the gateway, which every session goes through, is picked by the
+ * out-of-memory killer after the builds and dev servers, never before them. Lower than the dashboard needs rights.
+ */
+export const keepOwnScore = (fn) => {
+  ownScore++;
+  try {
+    return fn();
+  } finally {
+    ownScore--;
+  }
+};

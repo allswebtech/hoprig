@@ -31,7 +31,7 @@ const cardLines = (core) => core.cards.pending().at(-1).lines.join('\n');
 test('a list of full ids: the kind still starts, on the id of its table tier', async () => {
   const { call, core } = setup(FULL);
   await call({ action: 'list' });
-  for (const [kind, want] of [['mechanical', 'model: claude-sonnet-5-5; effort: low'], ['code', 'model: claude-opus-5-5; effort: medium'], ['unknown_cause', 'model: claude-opus-5-5; effort: high']]) {
+  for (const [kind, want] of [['mechanical', 'model: claude-sonnet-5-5; effort: low'], ['code', 'model: claude-opus-5-5; effort: high'], ['unknown_cause', 'model: claude-opus-5-5; effort: xhigh']]) {
     const r = await call({ ...START, kind });
     assert.equal(r.isError, false, `${kind}: ${r.text}`);
     assert.ok(cardLines(core).includes(want), `${kind}: ${cardLines(core)}`);
@@ -42,7 +42,7 @@ test('hard thinking runs on Fable where the list has it', async () => {
   const { call, core } = setup([...FULL, 'claude-fable-5']);
   await call({ action: 'list' });
   await call({ ...START, kind: 'unknown_cause' });
-  assert.ok(cardLines(core).includes('model: claude-fable-5; effort: high'), cardLines(core));
+  assert.ok(cardLines(core).includes('model: claude-fable-5; effort: xhigh'), cardLines(core));
 });
 
 test('a bare family name the owner names is the provider\'s when the list has an id of that family', async () => {

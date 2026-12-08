@@ -147,6 +147,7 @@ test('with the panel never opened and Tia off, the Operator\'s checks run on the
   // model, never connect away from this computer.
   assert.equal(rounds.length, 3);
   for (const r of rounds) {
+    // Each round five minutes apart: git status reads each repository again (an edited file changes nothing in .git).
     assert.ok(r.programs.some((p) => /^git /.test(p)), `git reads the repositories: ${r.programs}`);
     const bases = r.programs.map((p) => p.split(' ')[0]);
     // The machine check reads the platform's own programs: macOS has netstat and lsof where Linux has ss.

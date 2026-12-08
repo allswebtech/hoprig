@@ -7,7 +7,11 @@ import { bytes, fill, h, link } from './lib.js';
 const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** The notice on a session (its card's `oom`: { name, size, at }). */
-export const noticeWords = (n) => `A program of this session was ended by the computer: it ran out of memory. ${n.name}, ${bytes(n.size)}, at ${at(n.at)}.`;
+const WHY = {
+  session: 'this session used all the memory Hoprig lets one session use, so that the others keep theirs',
+  all: 'the sessions together used all the memory Hoprig gives them, so that the dashboard and the gateway keep theirs',
+};
+export const noticeWords = (n) => `A program of this session was ended${WHY[n.limit] ? `: ${WHY[n.limit]}` : ' by the computer: it ran out of memory'}. ${n.name}, ${bytes(n.size)}, at ${at(n.at)}.`;
 
 /** The notice as a banner, or null. `cls`: the page's own banner class. */
 export function oomNotice(s, cls = 'div.banner.warn.oom-notice') {

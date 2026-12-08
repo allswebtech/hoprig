@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const skip = process.platform === 'win32' && 'POSIX process groups and scripts';
 const box = sandbox('gwstop');
@@ -16,12 +16,7 @@ const { saveConfig } = await import('../../src/config.mjs');
 const { gatewayAddons } = await import('../../src/addons/gateways.mjs');
 const { traps } = await import('../machines/traps.mjs');
 
-const freePort = () => new Promise((r) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => r(p));
-  });
-});
+const freePort = ownPort;
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const signals = path.join(box.root, 'signals.log');
 const servers = path.join(box.root, 'servers.log');
