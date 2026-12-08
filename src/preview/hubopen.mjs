@@ -23,6 +23,13 @@ const NO_LINK = { address: null, open: null, need: null, note: null, making: fal
 // No press: the line says why, and the state is read again by itself (a forward that failed is tried at the next read).
 export const NOT_SSH = 'This computer is not linked by SSH, so its preview opens only on its own dashboard. You can still Check it.';
 const awayOf = (words) => ({ ...NO_LINK, need: { kind: 'away', words, press: null } });
+// The first read that sees a preview running starts its forward and its proxy entry: that same read waits for the entry
+// (at most this long), so its answer carries Open at once instead of only the next read (which came seconds later).
+export const ENTRY_WAIT_MS = 3000;
+const within = (p, ms) => {
+  let t;
+  return Promise.race([p, new Promise((r) => { t = setTimeout(r, ms); t.unref?.(); })]).finally(() => clearTimeout(t));
+};
 
 export function hubOpen({ proxy, fixed, tunnels, make = makeAddresses } = {}) {
   const per = new Map(); // computer name → its addresses (the names on his domain are per project and computer)
@@ -85,7 +92,12 @@ export function hubOpen({ proxy, fixed, tunnels, make = makeAddresses } = {}) {
     if (!who) return st;
     const ad = adOf(o.computer);
     ad.kick(who);
-    return { ...st, ...ad.view(who), kinds: [] };
+    let v = ad.view(who);
+    if (v.making) {
+      await within(ad.idle(), ENTRY_WAIT_MS);
+      v = ad.view(who);
+    }
+    return { ...st, ...v, kinds: [] };
   }
 
   async function act(o) {

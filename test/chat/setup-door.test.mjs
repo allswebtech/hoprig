@@ -5,10 +5,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { sandbox } from '../server/helpers.mjs';
+import { recorded, sandbox } from '../server/helpers.mjs';
 import { SHELL_STANDINS } from '../seal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,9 @@ const until = async (what, fn, ms = 15_000) => {
     await new Promise((r) => setTimeout(r, 100));
   }
 };
+
+// The stand-in's record of its starts (fake-claude.mjs $FAKE_CLAUDE_ARGS, one line per start), read while it may write.
+const startsIn = (file) => recorded(file).filter(Array.isArray);
 
 // The proof of a new route (setupdoor.mjs) asks the provider once: answered here, never by the network. `answer(body)`
 // gives [status, body]; every request is kept in `asked`.
@@ -87,7 +91,7 @@ async function dashboard(t, name, conf = {}, { answer = () => [200, { type: 'mes
     req.end(JSON.stringify({ password: 'pw-for-tests' }));
   });
   const owner = (method, p, body) => request(base, method, p, { body, headers: { Cookie: cookie } });
-  const starts = () => (fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter(Array.isArray) : []);
+  const starts = () => startsIn(argsFile);
   const providers = () => (fs.existsSync(path.join(box.root, 'starts.providers')) ? fs.readFileSync(path.join(box.root, 'starts.providers'), 'utf8').trim().split('\n') : []);
   return { box, shop, base, owner, starts, providers, app, asked };
 }
@@ -126,6 +130,34 @@ test('C2: with the setting off a chat starts as today; on, one more MCP file, on
   assert.match(token, /^hcs_[0-9a-f]{48}$/);
   if (process.platform !== 'win32') assert.equal((fs.statSync(tokenFile).mode & 0o777).toString(8), '600');
   assert.ok(!JSON.stringify(given).includes(token) && !JSON.stringify(conf).includes(token), 'the token is in its own file only');
+});
+
+test('C2: the record of the starts is read as the stand-in writes it: made empty first, then a line in parts on a busy computer', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'setup-door-record-'));
+  try {
+    const file = path.join(dir, 'starts.args');
+    assert.deepEqual(startsIn(file), [], 'no file yet');
+    const line = `${JSON.stringify(['--session-id', 'abc'])}\n`;
+    const fd = fs.openSync(file, 'a'); // what appendFileSync does first: the file is there, still empty
+    try {
+      assert.deepEqual(startsIn(file), [], 'made, nothing written yet');
+      fs.writeSync(fd, line.slice(0, 1));
+      assert.deepEqual(startsIn(file), [], 'half a line');
+      fs.writeSync(fd, line.slice(1, 14));
+      assert.deepEqual(startsIn(file), [], 'more of it');
+      fs.writeSync(fd, line.slice(14));
+      assert.deepEqual(startsIn(file), [['--session-id', 'abc']], 'the whole line');
+      const next = `${JSON.stringify({ control: { subtype: 'initialize' } })}\n${JSON.stringify(['--resume', 'abc'])}\n`;
+      fs.writeSync(fd, next.slice(0, next.length - 5));
+      assert.deepEqual(startsIn(file), [['--session-id', 'abc']], 'a control line counts as no start, a second start only when whole');
+      fs.writeSync(fd, next.slice(next.length - 5));
+      assert.deepEqual(startsIn(file), [['--session-id', 'abc'], ['--resume', 'abc']]);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('C2: the door takes only its own chat token, only in a turn the owner typed; another chat token changes nothing here', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {

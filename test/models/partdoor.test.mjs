@@ -9,7 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { sandbox } from '../server/helpers.mjs';
+import { recorded, sandbox } from '../server/helpers.mjs';
 import { SHELL_STANDINS } from '../seal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -111,7 +111,7 @@ test('a part reaches only a ticked provider, through the one door, checked by th
   await until('the lead started with its tool', () => fs.existsSync(tokenFile));
   const token = fs.readFileSync(tokenFile, 'utf8').trim();
   if (process.platform !== 'win32') assert.equal((fs.statSync(tokenFile).mode & 0o777).toString(8), '600');
-  const start = (await until('the start recorded', () => fs.existsSync(argsFile) && fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter(Array.isArray)[0]));
+  const start = (await until('the start recorded', () => recorded(argsFile).filter(Array.isArray)[0]));
   assert.ok(start.includes('--agents') && start.includes('--mcp-config'), 'the helpers and the one tool');
   const said = start[start.indexOf('--append-system-prompt') + 1];
   assert.match(said, /alpha, beta, paid/);

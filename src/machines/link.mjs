@@ -38,6 +38,7 @@ import { LEG_HEADER, noteLinkSocket, upgradeEncrypted } from './legs.mjs';
 import { loadMachines, movedTo, putMachine, removeMachine, saveMachines } from './store.mjs';
 import { createToken, mainTokenName, renameToken, revokeToken } from './tokens.mjs';
 import { takeGrant } from './grants.mjs';
+import { OWN_PORTS, portIn } from '../preview/port.mjs';
 
 export const LINK_HEADER = 'x-hoprig-link';
 const SECRET_RE = /^ccl_[A-Za-z0-9_-]{43}$/;
@@ -62,21 +63,17 @@ export function linkCodeStatus(id) {
   return typeof s === 'string' ? s : { by: s.usedBy };
 }
 
-/** A free port on 127.0.0.1 that no other joined or linked computer has. */
+/**
+ * A free port on 127.0.0.1 that no other joined or linked computer has. It is kept for the computer and listened on
+ * whenever its link is up: one of the linked computers' own range (OWN_PORTS), never a port the system hands out.
+ */
 export async function freeLinkPort(machines = loadMachines()) {
-  const used = new Set(machines.filter((m) => m.via === 'join' || m.via === 'link').map((m) => m.port));
-  for (let i = 0; i < 20; i++) {
-    const port = await new Promise((resolve, reject) => {
-      const s = net.createServer();
-      s.once('error', reject);
-      s.listen(0, '127.0.0.1', () => {
-        const p = s.address().port;
-        s.close(() => resolve(p));
-      });
-    });
-    if (!used.has(port)) return port;
+  const used = machines.filter((m) => m.via === 'join' || m.via === 'link').map((m) => m.port);
+  try {
+    return await portIn(OWN_PORTS.link, used);
+  } catch {
+    throw new Error('no free port');
   }
-  throw new Error('no free port');
 }
 
 /** The linked machine a presented secret belongs to, compared in constant time against every stored hash. */

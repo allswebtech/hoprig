@@ -10,22 +10,17 @@
 // Written against the gateway's own management routes (/api/providers, /api/combos, /api/keys) with its command token; a
 // run against the real gateway is the replay's job (it is said in the hand-in when that was not done).
 import { spawn } from 'node:child_process';
-import net from 'node:net';
 import { findAddon } from '../addons/index.mjs';
 import { dataFolder, commandToken } from '../gateway/trouteaibase.mjs';
 import { settle, stopForMove } from '../gateway/trouteaimove.mjs';
+import { OWN_PORTS, portIn } from '../preview/port.mjs';
 
 const HOST = '127.0.0.1';
 const TOKEN_HEADER = 'x-trouteai-cli-token';
 
-const freePort = () => new Promise((resolve, reject) => {
-  const s = net.createServer();
-  s.once('error', reject);
-  s.listen(0, HOST, () => {
-    const { port } = s.address();
-    s.close(() => resolve(port));
-  });
-});
+// The copy binds its port only when its program has started: one of its own range (OWN_PORTS), never a port the
+// system hands out, which another program could take in between.
+const freePort = () => portIn(OWN_PORTS.gatewayTrial);
 
 async function get(port, path, token) {
   const r = await fetch(`http://${HOST}:${port}${path}`, { headers: token ? { [TOKEN_HEADER]: token } : {}, redirect: 'manual', signal: AbortSignal.timeout(8000) });

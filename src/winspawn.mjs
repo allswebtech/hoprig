@@ -58,3 +58,38 @@ export function windowsSpawnPlan(file, args, env = process.env) {
     options: { windowsVerbatimArguments: true },
   };
 }
+
+// cross-spawn's own test for an npm shim it escapes twice (it knows such a file passes its arguments on).
+const NPM_BIN_SHIM = /node_modules[\\/].bin[\\/][^\\/]+\.cmd$/i;
+// What cmd.exe acts on outside quotes; the double quote is followed instead of escaped.
+const SHIM_META = /[()\][%!^`<>&|;, *?]/;
+
+/**
+ * The arguments to hand Claude Code for a stdio connector that is a .cmd or .bat (npx.cmd), so the program gets
+ * `args` exactly and nothing in them is read as a command. Claude Code starts such a file through cross-spawn: each
+ * argument quoted (MSVC rules) and the line caret-escaped once, which cmd.exe /c takes off. The .cmd then passes the
+ * arguments on with %*, and cmd.exe reads that text once more, following its quotes: a double quote in an argument
+ * (written there as \") turns that reading's quoting around, so after it a bare "&" would end the line. Here each
+ * character that this second reading sees outside quotes gets one caret, which that reading takes off again. A file
+ * cross-spawn escapes twice itself (node_modules\.bin\*.cmd) gets the arguments as they are. No escape keeps a line
+ * break inside a cmd.exe line, and cross-spawn doubles only the last of two or more backslashes right before a double
+ * quote or at the end of an argument (its regex is lazy), so the program would read that quote as a closing one and
+ * merge the argument with the next: such arguments get null (the connector is left out).
+ */
+export function cmdShimArgs(file, args) {
+  const all = args.map(String);
+  if (all.some((a) => /[\r\n]/.test(a) || /\\{2,}("|$)/.test(a))) return null;
+  if (NPM_BIN_SHIM.test(file)) return all;
+  let inside = false; // the second reading's quoting, carried across the arguments
+  return all.map((a) => {
+    inside = !inside; // the quote cross-spawn opens the argument with
+    let out = '';
+    for (const ch of a) {
+      if (ch === '"') inside = !inside;
+      else if (!inside && SHIM_META.test(ch)) out += '^';
+      out += ch;
+    }
+    inside = !inside; // and the one it closes it with
+    return out;
+  });
+}

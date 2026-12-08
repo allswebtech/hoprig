@@ -184,6 +184,8 @@ test('one server per tool: started by a helper (nobody\'s child), reused, refuse
   process.env.HOPRIG_TEST_WANT = KEY;
   const r = await S.ensureServer('codex', { need: 'gw' });
   assert.equal(r.ok, true, r.why);
+  const { OWN_PORTS } = await import('../../src/preview/port.mjs');
+  assert.ok(r.server.port >= OWN_PORTS.codex[0] && r.server.port <= OWN_PORTS.codex[1], `a port of its own range, never one the system let go: ${r.server.port}`);
   const seen = JSON.parse(fs.readFileSync(process.env.HOPRIG_TEST_SEEN, 'utf8'));
   assert.equal(seen.keyOk, true, 'the server has the provider\'s key');
   assert.notEqual(seen.ppid, process.pid, 'the server is not a child of whoever asked for it');
@@ -436,6 +438,8 @@ test('a new session on a provider the running server lacks: when nobody else use
   const quiet = { fetchImpl: async (url, o) => (String(url).includes('/v1/models') ? new Response('{"data":[]}') : fetch(url, o)) };
   const first = await S.ensureServer('opencode', { need: 'gw', ...quiet });
   assert.equal(first.ok, true, first.why);
+  const { OWN_PORTS } = await import('../../src/preview/port.mjs');
+  assert.ok(first.server.port >= OWN_PORTS.opencode[0] && first.server.port <= OWN_PORTS.opencode[1], `a port of its own range: ${first.server.port}`);
   P.writeProfile('late2', { api: ['messages'], env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', ANTHROPIC_AUTH_TOKEN: 'late2-key-000000000', ANTHROPIC_MODEL: 'm' } });
   const said = [];
   const err = console.error;

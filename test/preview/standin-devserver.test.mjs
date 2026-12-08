@@ -7,11 +7,12 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sandbox } from '../server/helpers.mjs';
+import { freePort as portIn } from '../../src/preview/port.mjs';
+import { ownRange } from './ownports.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.join(HERE, '..', 'standin', 'devserver.mjs');
@@ -23,12 +24,9 @@ test.after(() => {
   box.cleanup();
 });
 
-const freePort = () => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => resolve(port));
-  });
-});
+// A port of the file's own block (ownports.mjs), never one the system hands out: a port asked of the system and let go
+// is bound by the stand-in only after it starts, and under a loaded suite another program can take it in between.
+const freePort = () => portIn([], ownRange());
 const app = (name) => {
   const dir = path.join(box.root, name);
   fs.mkdirSync(dir, { recursive: true });

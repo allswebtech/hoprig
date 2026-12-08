@@ -334,11 +334,15 @@ async function workspaceRulesStep(ui) {
 /** The opt-in working rules for Claude Code (rules.mjs). */
 async function rulesStep(ui, want) {
   const st = rulesState();
-  if (st.installed && !st.oldBlock) return false;
+  if (st.installed && !st.oldBlock && !st.older) return false;
   if (want === false) return false;
-  const yes = want === true || (ui.interactive && !ui.yes && await ui.confirm('Give Claude a good set of working rules? (model and effort per task, order of work, done means proven; yours to edit)', false));
+  // An earlier unedited Hoprig text is there already: the question is about bringing it up to date, not adding it.
+  const question = st.older
+    ? `Your working rules for Claude are an earlier Hoprig text you have not edited. Bring them up to the current text? (${st.rules})`
+    : 'Give Claude a good set of working rules? (model and effort per task, order of work, done means proven; yours to edit)';
+  const yes = want === true || (ui.interactive && !ui.yes && await ui.confirm(question, false));
   if (ui.dryRun) {
-    if (want) ui.note(`(dry run) would add the working rules to ${st.rules}`);
+    if (want) ui.note(`(dry run) would ${st.older ? 'bring up to date' : 'add'} the working rules in ${st.rules}`);
     return false;
   }
   if (!yes) return false;
@@ -383,7 +387,7 @@ export async function runPcSetup({ ui, yes = false, dryRun = false, kits = null,
   // Inside `hoprig setup` at a terminal the commit name and the GitHub sign-in are the Git part's (asked once there).
   const later = signInLater && ui.interactive && !ui.dryRun && !ui.yes;
   const asks = !later && chosen.includes('github') && (found.github || []).some((i) => ['identity', 'signin'].includes(i.id) && i.state === 'missing');
-  const rulesDue = rules === true || (rules === null && ui.interactive && !ui.yes && !(rulesState().installed && !rulesState().oldBlock));
+  const rulesDue = rules === true || (rules === null && ui.interactive && !ui.yes && !(rulesState().installed && !rulesState().oldBlock && !rulesState().older));
   const repos = recipe && ((recipe.repos && recipe.repos.length) || (recipe.workspaces && recipe.workspaces.length));
   const ct = tools || (await import('../codetools/index.mjs'));
   const toolsDue = ((recipe && recipe.codingTools) || []).map(ct.findTool).filter((t) => t && !t.installedVersion());
