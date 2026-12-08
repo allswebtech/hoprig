@@ -150,8 +150,16 @@ test('Windows: a real .cmd started as Claude Code starts it prints the arguments
     const args = hard;
     // cross-spawn: the file caret-escaped, each argument crossSpawnArgument(a, false), all through cmd.exe /d /s /c.
     const line = [file.replace(CS_META, '^$1'), ...cmdShimArgs(file, args).map((a) => crossSpawnArgument(a, false))].join(' ');
-    const r = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true, encoding: 'utf8', cwd: dir });
-    assert.equal(r.status, 0, r.stderr);
+    const was = process.env.HOPRIG_SEAL_REAL; // seal: kept, to be put back after this one start
+    process.env.HOPRIG_SEAL_REAL = [was, 'cmd'].filter(Boolean).join(','); // seal: only the real cmd.exe reads the line twice as a .cmd start does; it runs the test's own .cmd and Node only
+    let r;
+    try {
+      r = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true, encoding: 'utf8', cwd: dir });
+    } finally {
+      if (was === undefined) delete process.env.HOPRIG_SEAL_REAL; // seal: the system cmd for this one start only
+      else process.env.HOPRIG_SEAL_REAL = was; // seal: the value before this start
+    }
+    assert.equal(r.status, 0, `${r.error ? r.error.code : ''} ${r.stderr}`);
     assert.deepEqual(JSON.parse(r.stdout), args);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
