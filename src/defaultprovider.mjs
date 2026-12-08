@@ -154,7 +154,10 @@ export function chooseDefaultWhy({ profiles = [], auto = {}, autoName = 'auto', 
   // A hub provider while its hub cannot be reached does not work either (src/hubprov: hubOffline), nor one whose gateway
   // cannot answer it (its row on Providers says it needs an account in that gateway).
   const works = (p) => free(p) && p.signedIn !== false && !p.hubOffline && !gatewayCannot(p);
-  const pick = shown.find((p) => works(p) && (auto.payPerUse || !p.paid)) || shown.find(works) || shown.find((p) => free(p) && (auto.payPerUse || !p.paid)) || shown.find(free) || shown[0];
+  // A provider billed by use is never chosen by itself while pay-per-use is off: one free of charge comes first even at
+  // its limit (the chat then says the limit, nothing is spent); a billed one only when no other provider exists at all.
+  const allowed = (p) => auto.payPerUse || !p.paid;
+  const pick = shown.find((p) => works(p) && allowed(p)) || shown.find((p) => free(p) && allowed(p)) || shown.find(allowed) || shown[0];
   const expected = shown[0];
   const why = expected && pick && expected.name !== pick.name ? whyNot(expected) : null;
   return { name: pick ? pick.name : null, passedOver: why ? [{ name: expected.name, why }] : [] };

@@ -11,23 +11,23 @@ const { modelsFor } = await import('../../src/models/catalog.mjs');
 
 test('the table of kinds is data: three kinds on the tiers above the fast one, the running one at low effort, the hard one at high', () => {
   assert.deepEqual(TIERS, ['fast', 'strong', 'strongest', 'top']);
-  assert.deepEqual(KINDS.kinds.map((k) => [k.id, k.tier, k.effort]), [['runner', 'strong', 'low'], ['coder', 'strongest', 'medium'], ['thinker', 'top', 'high']]);
+  assert.deepEqual(KINDS.kinds.map((k) => [k.id, k.tier, k.effort]), [['runner', 'strong', 'low'], ['coder', 'strongest', 'high'], ['thinker', 'top', 'xhigh']]);
   assert.ok(!KINDS.kinds.some((k) => k.effort === 'max'), 'the highest effort is no kind\'s default');
 });
 
 test('a subscription: sonnet runs, opus codes, fable thinks', async () => {
   const t = pickTiers(await modelsFor({ name: 'team', kind: 'subscription', env: {} }));
   assert.deepEqual([t.fast, t.strong, t.strongest, t.top, t.fell], ['haiku', 'sonnet', 'opus', 'fable', []]);
-  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Fable, high effort');
+  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, high effort\nHard thinking: Fable, xhigh effort');
 });
 
 test('CHATREST-6: the line names the kind first, then the model and its effort, never a tier word', () => {
   const t = pickTiers({ models: [{ id: 'haiku', label: '' }, { id: 'sonnet', label: '' }, { id: 'opus', label: '' }, { id: 'fable', label: '' }] });
-  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Fable, high effort');
+  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, high effort\nHard thinking: Fable, xhigh effort');
   const relay = costLine(pickTiers({ models: [{ id: 'relay-sonnet-2' }, { id: 'relay-opus-3' }] }));
-  assert.equal(relay, 'Running and recording: relay-sonnet-2, low effort\nWriting and reviewing code: relay-opus-3, medium effort\nHard thinking: relay-opus-3, high effort (Fable is not served here)', 'a gateway id is shown as it is');
+  assert.equal(relay, 'Running and recording: relay-sonnet-2, low effort\nWriting and reviewing code: relay-opus-3, high effort\nHard thinking: relay-opus-3, xhigh effort (Fable is not served here)', 'a gateway id is shown as it is');
   const noOpus = costLine(pickTiers({ models: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-fable-5' }] }));
-  assert.match(noOpus, /^Writing and reviewing code: claude-fable-5, medium effort \(it has no Opus model\)$/m, 'a fall names the family, not the tier');
+  assert.match(noOpus, /^Writing and reviewing code: claude-fable-5, high effort \(it has no Opus model\)$/m, 'a fall names the family, not the tier');
   for (const line of [costLine(t), relay, noOpus]) assert.doesNotMatch(line, /\b(Fast|Strong|Strongest|Top),|\b(fast|strong|strongest|top) model/, line);
 });
 
@@ -45,7 +45,7 @@ test('a tier the provider lacks falls to the next it has, and the line says so b
   assert.deepEqual([t.fast, t.strong, t.strongest, t.top], ['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5']);
   assert.deepEqual(t.fell, [{ tier: 'fast', to: 'strong' }, { tier: 'strongest', to: 'strong' }, { tier: 'top', to: 'strong' }]);
   assert.equal(costLine(t), 'This provider has one model: every part runs on claude-sonnet-5-5, so Lead saves nothing here.', 'one model: one sentence, not the same id three times');
-  assert.equal(costLine(pickTiers({ models: [{ id: 'relay-sonnet-2' }, { id: 'relay-opus-3' }] })), 'Running and recording: relay-sonnet-2, low effort\nWriting and reviewing code: relay-opus-3, medium effort\nHard thinking: relay-opus-3, high effort (Fable is not served here)', 'one short line per kind');
+  assert.equal(costLine(pickTiers({ models: [{ id: 'relay-sonnet-2' }, { id: 'relay-opus-3' }] })), 'Running and recording: relay-sonnet-2, low effort\nWriting and reviewing code: relay-opus-3, high effort\nHard thinking: relay-opus-3, xhigh effort (Fable is not served here)', 'one short line per kind');
   const none = pickTiers({ models: [{ id: 'relay-1', label: 'relay-1' }] });
   assert.equal(none.missing, true);
   assert.match(costLine(none), /names no Haiku, Sonnet or Opus model, so Lead model will not split the work on this provider/);
@@ -56,7 +56,7 @@ test('the helpers: one agent definition per kind with its model and effort, no k
   const t = pickTiers({ models: [{ id: 'haiku', label: '' }, { id: 'sonnet', label: '' }, { id: 'opus', label: '' }] });
   const a = agentsFor(t);
   assert.deepEqual(Object.keys(a), ['hoprig-runner', 'hoprig-coder', 'hoprig-thinker']);
-  assert.deepEqual(Object.values(a).map((x) => [x.model, x.effort]), [['sonnet', 'low'], ['opus', 'medium'], ['opus', 'high']], 'Fable is not in this list: hard thinking is Opus');
+  assert.deepEqual(Object.values(a).map((x) => [x.model, x.effort]), [['sonnet', 'low'], ['opus', 'high'], ['opus', 'xhigh']], 'Fable is not in this list: hard thinking is Opus');
   for (const x of Object.values(a)) assert.deepEqual(Object.keys(x).sort(), ['description', 'effort', 'model', 'prompt']);
   assert.ok(!/key|token|http|password/i.test(JSON.stringify(a)), 'nothing secret or an address');
   assert.match(leadWords(t), /hoprig-runner/);
@@ -112,14 +112,14 @@ test('a helper\'s effort keeps to the efforts the provider lists for its model, 
   const t = pickTiers(view);
   const a = agentsFor(t);
   assert.deepEqual(Object.values(a).map((x) => [x.model, x.effort]), [['gw-sonnet-1', 'low'], ['gw-opus-1', 'low'], ['gw-opus-1', 'low']]);
-  assert.match(costLine(t), /The provider lists no medium effort for gw-opus-1, so writing and reviewing code runs at low; no high effort for gw-opus-1, so hard thinking runs at low\./);
+  assert.match(costLine(t), /The provider lists no high effort for gw-opus-1, so writing and reviewing code runs at low; no xhigh effort for gw-opus-1, so hard thinking runs at low\./);
   // Efforts Claude Code does not take: none is given, and the line says the default is used.
   const odd = pickTiers({ models: [{ id: 'gw-opus-1', efforts: ['turbo'] }] });
   assert.equal(agentsFor(odd)['hoprig-thinker'].effort, undefined);
   assert.match(costLine(odd), /runs at its default effort/);
   // Listed efforts that hold the kind's own: unchanged, nothing said.
-  const ok = pickTiers({ models: [{ id: 'gw-opus-1', efforts: ['low', 'medium', 'high'] }] }); // every kind falls to it
-  assert.equal(agentsFor(ok)['hoprig-thinker'].effort, 'high');
+  const ok = pickTiers({ models: [{ id: 'gw-opus-1', efforts: ['low', 'medium', 'high', 'xhigh'] }] }); // every kind falls to it
+  assert.equal(agentsFor(ok)['hoprig-thinker'].effort, 'xhigh');
   assert.ok(!/lists no/.test(costLine(ok)));
   assert.ok(!/effort/.test(costLine(pickTiers({ models: [{ id: 'gw-opus-1' }] }))), 'no efforts listed: nothing said');
 });

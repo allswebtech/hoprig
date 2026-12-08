@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { PROGRAM, fakeAddon, makeFolder } from './folder.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const box = sandbox('gatewaymove-gw');
 test.after(() => box.cleanup());
@@ -167,12 +167,7 @@ test('swapIn refuses an incomplete copy before it touches anything, and a runnin
 
 test('look counts what a running gateway reads and names what stays; nothing of a value is in it', async () => {
   const from = makeFolder(dir('a'));
-  const free = await new Promise((r) => {
-    const s = net.createServer().listen(0, '127.0.0.1', () => {
-      const p = s.address().port;
-      s.close(() => r(p));
-    });
-  });
+  const free = await ownPort();
   const child = spawn(PROGRAM[0], [PROGRAM[1], '--port', String(free), '--data-dir', from], { stdio: 'ignore' });
   try {
     for (let i = 0; i < 50 && !fs.existsSync(path.join(from, 'standin-started.txt')); i++) await new Promise((r) => setTimeout(r, 100));

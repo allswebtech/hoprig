@@ -3,21 +3,16 @@
 // PATH it starts with (its program starts with `env node`). One the owner defined and pinned never looks there.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const skip = process.platform === 'win32' && 'POSIX scripts';
 const box = sandbox('gateway-nodedir');
 const { localGateway } = await import('../../src/addons/localgateway.mjs');
 
-const freePort = () => new Promise((r) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => r(p));
-  });
-});
+const freePort = ownPort;
 const nodeDir = path.join(box.root, 'own-node-bin');
 fs.mkdirSync(nodeDir);
 const seen = path.join(box.root, 'path.txt');

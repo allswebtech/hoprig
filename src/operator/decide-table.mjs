@@ -9,7 +9,7 @@
 // Only node: imports and the detectors' helpers: item.mjs reads PREPARED_ACTS from here.
 
 import { createHash } from 'node:crypto';
-import { ms } from './detect/util.mjs';
+import { lasted, ms } from './detect/util.mjs';
 
 export const ASK = 'ask_owner';
 export const TABLE_KINDS = Object.freeze(['limit', 'stuck', 'asks', 'provider', 'live', 'machine']);
@@ -113,9 +113,10 @@ export function prepared(item, board = {}, { now = Date.now(), nudged = () => fa
     }
     case 'provider':
       // A gateway that open work goes through and that stopped; never one he stopped himself, never a "not started" note.
-      return item.class === 'stopped' && has(item, 'restart-gateway') && typeof tg.addon === 'string' && tg.ownerStopped !== true && tg.gaveUp !== true ? [{ id: 'restart-gateway' }] : [];
+      // One whose process runs only after it failed for a while, as the gateway rule (rules.mjs).
+      return item.class === 'stopped' && has(item, 'restart-gateway') && typeof tg.addon === 'string' && tg.ownerStopped !== true && tg.gaveUp !== true && (tg.running !== true || lasted(item, now)) ? [{ id: 'restart-gateway' }] : [];
     case 'live':
-      return has(item, 'restart-link') ? [{ id: 'restart-link' }] : [];
+      return has(item, 'restart-link') && lasted(item, now) ? [{ id: 'restart-link' }] : [];
     case 'machine':
       return item.subject === 'load' || item.subject === 'memory' ? [{ id: 'hold' }] : [];
     default:

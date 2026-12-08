@@ -23,6 +23,9 @@ import { cancelAsks } from './asks.mjs';
 import { AUTH_TEXT, LIMIT_TEXT } from './hear.mjs';
 import { noteChat } from '../movelog.mjs';
 import { busyText } from '../providers/table.mjs';
+import { knownModelsFor } from '../models/catalog.mjs';
+import { KINDS, familyOf, modelWords, pickTiers, servedTier } from '../models/tiers.mjs';
+import { lastChecks } from '../router/facts.mjs';
 
 const RECHECK_MS = 30_000; // background work still runs at the limit: look again this often
 const TRIES = 3; // a move that could not continue is tried again by the look this often per change of the marks
@@ -106,6 +109,40 @@ const SHELLS = ['The new start ended', 'Ended by the new start'];
 // replyEnd rule 'B') the true reason: the plan has room again and the one left is billed by use (it has no window).
 // A move with a compact before it says ONE line: the move's words, then the compact's (E8), in one sentence.
 export const withCompact = (line, compact) => (compact ? `${line.replace(/\.$/, '')}; ${compact[0].toLowerCase()}${compact.slice(1)}` : line);
+
+// The top model a provider serves for work meant for Fable: from its own list where one is known, else by its map.
+function topServed(name) {
+  try {
+    const p = readProfile(name);
+    if (!p) return null;
+    const v = knownModelsFor(p);
+    if (['endpoint', 'subscription', 'auto'].includes(v.source)) {
+      const t = pickTiers(v, p);
+      return t.missing ? null : t.top;
+    }
+    const s = servedTier(KINDS.names.top.toLowerCase(), p, { check: lastChecks()[name] });
+    return s ? s.model : null;
+  } catch {
+    return null;
+  }
+}
+const dayClock = (ms) => `${new Date(ms).toDateString() === new Date().toDateString() ? '' : `${new Date(ms).toLocaleDateString('en-US', { weekday: 'short' })} `}${clock(ms)}`;
+/**
+ * Q1: a move from a provider that serves Fable to one that does not replaces the model of the Fable roles (a lead on
+ * Fable, hard thinking). Said once, with the move's own line: ' Max 2 has no Fable: work meant for Fable runs on X until
+ * Max is free again at Thu 04:30.', or '' when nothing is replaced.
+ */
+export function replacedLine(o, from, to, limited = unavailableProfiles()) {
+  if (!from || !to || from === to) return '';
+  const had = topServed(from);
+  const has = topServed(to);
+  if (!had || familyOf({ id: had }) !== 'fable' || !has || familyOf({ id: has }) === 'fable') return '';
+  // "Free again" only after a limit: a provider left for its sign-in is back when it is signed in, not at a time.
+  const l = limited[from];
+  const atLimit = !!l && l.reason !== 'auth';
+  const until = atLimit && Number.isFinite(l.until) ? ` at ${dayClock(l.until)}` : '';
+  return ` ${o.label(to)} has no ${KINDS.names.top}: work meant for ${KINDS.names.top} runs on ${modelWords(has)}${atLimit ? ` until ${o.label(from)} is free again${until}` : ''}.`;
+}
 
 const leftWords = (o, from, reason, why) => (why === 'billed' ? `it has room again, and ${from ? o.label(from) : 'the provider'} ${reason}` : `${from ? o.label(from) : 'The provider'} ${reason}`);
 
@@ -473,7 +510,7 @@ export function noteAnswer(c, ev, o = {}) {
     else return false; // the first answer seen: nothing changed
     // The provider this line moved the chat to: the look that ends the old process next says nothing again (one line per move).
     c.saidMove = /^Moved to /.test(line) ? who : null;
-    c.push({ kind: 'notice', level: 'info', text: withCompact(line, pend && pend.compact) });
+    c.push({ kind: 'notice', level: 'info', text: `${withCompact(line, pend && pend.compact)}${/^Moved to /.test(line) ? replacedLine(o, from, who, limited) : ''}` });
     c.emit?.('record');
     return true;
   } catch {
@@ -697,7 +734,7 @@ export async function carryOn(c, ev, o = {}) {
         c.carried = { from: was };
         c.emit?.('state');
       }
-      if (!told) c.push({ kind: 'notice', level: 'info', text: withCompact(againLine || `The next reply goes to ${o.label(to)}: ${leftWords(o, from, reason, due && due.why)}.`, compactLine) });
+      if (!told) c.push({ kind: 'notice', level: 'info', text: `${withCompact(againLine || `The next reply goes to ${o.label(to)}: ${leftWords(o, from, reason, due && due.why)}.`, compactLine)}${again ? '' : replacedLine(o, from, to, limited)}` });
       c.emit?.('record');
       if (!again) noteMoved(c, from || null, to, cause, false); // a new sign-in at rest only ends the process: no move
       return true;
@@ -747,7 +784,7 @@ export async function carryOn(c, ev, o = {}) {
       c.emit?.('state');
     }
     if (!later) {
-      c.push({ kind: 'notice', level: 'info', text: withCompact(line, compactLine) });
+      c.push({ kind: 'notice', level: 'info', text: `${withCompact(line, compactLine)}${again || o.timed ? '' : replacedLine(o, from, took, limited)}` });
       if (auto) c.lastAnswer = took;
     }
     c.emit?.('record');

@@ -327,8 +327,8 @@ function send({ url, headers, body }, method, signal) {
   return new Promise((resolve) => {
     const lib = url.protocol === 'https:' ? https : http;
     const sentAt = Date.now();
-    const up = lib.request(url, { method, headers, signal }, (res) => resolve({ status: res.statusCode, headers: res.headers, res, sentAt }));
-    up.on('error', (error) => resolve({ error }));
+    const up = lib.request(url, { method, headers, signal }, (res) => resolve({ status: res.statusCode, headers: res.headers, res, sentAt, ms: Date.now() - sentAt }));
+    up.on('error', (error) => resolve({ error, ms: Date.now() - sentAt }));
     up.end(body);
   });
 }
@@ -509,6 +509,16 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
   }
 
   async function handle(req, res) {
+    // The log's two times (ms): the provider's (each request sent, until its answer's headers came) and the router's own
+    // (the rest, from the request's arrival until the answer starts back to Claude Code).
+    const arrived = Date.now();
+    let providerMs = 0;
+    const timedSend = async (...a) => {
+      const r = await send(...a);
+      providerMs += r.ms || 0;
+      return r;
+    };
+    const times = () => `router=${Math.max(0, Date.now() - arrived - providerMs)}ms provider=${providerMs}ms`;
     if (!probeOnly && req.url === `${prefix}/__router`) {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ ok: true, version, pid: process.pid, since: STARTED_AT, inflight }));
@@ -744,11 +754,11 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       if (!request) continue;
       await prerun(profile);
       let foreign = await foreignGateway(profile);
-      let answer = foreign ? null : await send(request, req.method, abort.signal);
+      let answer = foreign ? null : await timedSend(request, req.method, abort.signal);
       if (answer?.error && answer.error.code === 'ECONNREFUSED' && profile.prerun) {
         await prerun(profile, true); // its proxy was stopped meanwhile: start it again and try once more
         foreign = await foreignGateway(profile, true);
-        if (!foreign) answer = await send(request, req.method, abort.signal);
+        if (!foreign) answer = await timedSend(request, req.method, abort.signal);
       }
       if (abort.signal.aborted) return;
       if (foreign) {
@@ -772,7 +782,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         if (again) {
           profile = fresh;
           request = again;
-          answer = await send(request, req.method, abort.signal);
+          answer = await timedSend(request, req.method, abort.signal);
           if (abort.signal.aborted) return;
           if (answer.error) {
             tried.push(`${profile.name}:${answer.error.code || 'error'}`);
@@ -801,7 +811,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         applied.push(mend.step);
         inputs = mend.inputs;
         request = upstreamRequest(sentAs(profile), { isIdentity: profile.name === identity.name, rest, headers: inputs.headers, body: inputs.body, identityHeaders: ownHeaders });
-        answer = await send(request, req.method, abort.signal);
+        answer = await timedSend(request, req.method, abort.signal);
         if (abort.signal.aborted) return;
         if (answer.error) {
           tried.push(`${profile.name}:${answer.error.code || 'error'}`);
@@ -855,7 +865,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       // What a move costs and how much of a window one reply takes (moves.mjs): main thread, answered, numbers only.
       const measured = live && timed && isMain && !agent && answer.status >= 200 && answer.status < 300 ? measureAnswer(sid, known, profile, profiles, answer, turn.turnStart, ruleOfMove, usageAtStart) : null;
       if (live && timed && mayWrite) convs.note(recordKey, recordOf({ provider: profile.name, model: turn.model, startedAt, lifeMs: turn.lifeMs }));
-      if (routed && !probeAs) log(`${new Date().toISOString()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ')}${moveReason ? ` (${moveReason})` : ''}`);
+      if (routed && !probeAs) log(`${new Date().toISOString()} ${times()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ')}${moveReason ? ` (${moveReason})` : ''}`);
       const headers = { ...answer.headers };
       delete headers.connection;
       delete headers['keep-alive'];
@@ -871,7 +881,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       if (timed && streamed && answer.status < 400) answer.res.once('data', () => noteAnswer(profile, { ms: Date.now() - answer.sentAt }));
       return;
     }
-    if (routed && !probeAs) log(`${new Date().toISOString()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ') || '-'} (${handoff ? `continue as ${handoff}` : 'no account could answer'})`);
+    if (routed && !probeAs) log(`${new Date().toISOString()} ${times()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ') || '-'} (${handoff ? `continue as ${handoff}` : 'no account could answer'})`);
     if (helperName) noteHelper(sid, agentId, helpersOwn.name, helperMove(null), identity.name);
     if (routed && !probeAs && handoff && sid) {
       // An App chat has no launcher to restart it as the next subscription: it reads this (handoffSince) at its turn end.

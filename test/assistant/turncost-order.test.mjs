@@ -9,11 +9,11 @@ const src = fs.readFileSync(new URL('../../src/assistant/feature.mjs', import.me
 
 test('a turn\'s cost is recorded before the usage list, each in a try of its own, and a failed record is logged', () => {
   const cost = src.indexOf("spend.spent(d.costUsd, 'her own turn', hold);");
-  const usage = src.indexOf('recordUsage(turnUsage(d, { conversation: c.id }));');
+  const usage = src.indexOf('recordUsage(turnUsage(d, { conversation: c.id, provider: ready.runsOn }));');
   assert.ok(cost > 0 && usage > 0, 'both writes are there');
   assert.ok(cost < usage, 'the cost first');
   const between = src.slice(cost, usage);
   assert.match(between, /\} catch \(e\) \{\n\s*console\.error\(`\$\{ASSISTANT_NAME\}: the cost of a turn could not be written into the spending record/, 'a failed record is said in the log');
   assert.match(between, /\}\n\s*try \{\n\s*$/, 'the usage list has a try of its own');
-  assert.doesNotMatch(src, /recordUsage\(turnUsage\(d, \{ conversation: c\.id \}\)\);\n\s*if \(ready\.paid/, 'never the cost behind the usage list in one try');
+  assert.doesNotMatch(src, /recordUsage\(turnUsage\(d, \{ conversation: c\.id, provider: ready\.runsOn \}\)\);\n\s*if \(ready\.paid/, 'never the cost behind the usage list in one try');
 });

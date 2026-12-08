@@ -17,6 +17,8 @@
 // A rule of cost 'usage' needs "Tia acts by herself" and Tia on; a rule of cost 'none' needs only the mends switch.
 // Missing or broken: the mends switch is on and the rules of cost 'none' are on; everything of cost 'usage' is off.
 
+import { lasted } from './detect/util.mjs';
+
 const HOUR = 3600_000;
 export const LEFTOVER_AGE_MS = HOUR;
 // The kinds a mission's engine owns for its own sessions; seam.mjs OWNER_OF says the same and a test holds the two equal.
@@ -42,7 +44,7 @@ export const RULES = Object.freeze([
     cost: 'none',
     act: 'restart-gateway',
     sentence: 'When a gateway that open sessions go through does not answer, restart it.',
-    detail: 'Also one that answers with server errors. Not a gateway that is only not started yet (its next session starts it), never one you stopped yourself, never another program that holds its port, and never while it is being stopped or started or in the minute after: it asks again right before it acts.',
+    detail: 'Also one that answers with server errors. One that still runs only after 90 seconds of failing looks, and never while it answers. Not a gateway that is only not started yet (its next session starts it), never one you stopped yourself, never another program that holds its port, and never while it is being stopped or started or in the minute after: it asks again right before it acts.',
     undo: null,
     noUndo: 'A restart cannot be undone; Stop on its page ends it.',
   },
@@ -51,7 +53,7 @@ export const RULES = Object.freeze([
     cost: 'none',
     act: 'restart-link',
     sentence: 'When the public link is on and does not answer, restart it.',
-    detail: 'Only while you have the public link on.',
+    detail: 'Only while you have the public link on, and only after it failed for 90 seconds.',
     undo: null,
     noUndo: 'A restart cannot be undone.',
   },
@@ -117,9 +119,11 @@ export function ruleFor(item, { now = Date.now() } = {}) {
       // The stopped gateway, never its "not started" note (that one is information: nothing waits for it).
       // Never one the owner stopped himself (Settings → Add-ons): that stop is his act, not a crash. Never another
       // program that holds its port: such an item has no restart act at all.
-      return has('restart-gateway') && item.class === 'stopped' && typeof tg.addon === 'string' && tg.ownerStopped !== true && tg.gaveUp !== true ? byId.get('gateway') : null;
+      // One whose process runs (tg.running) is restarted only after it failed for a while (detect/util.mjs lasted): a
+      // restart ends the requests it still serves, and on a computer short of memory one look may just be slow.
+      return has('restart-gateway') && item.class === 'stopped' && typeof tg.addon === 'string' && tg.ownerStopped !== true && tg.gaveUp !== true && (tg.running !== true || lasted(item, now)) ? byId.get('gateway') : null;
     case 'live':
-      return has('restart-link') ? byId.get('link') : null;
+      return has('restart-link') && lasted(item, now) ? byId.get('link') : null;
     case 'ended':
       // Only a session whose own run record never said it ended (no SessionEnd): the tool died, nobody ended it.
       return has('reopen') && typeof tg.session === 'string' && tg.reopen === true ? byId.get('reopen') : null;

@@ -32,7 +32,8 @@ import { MODEL_RE } from '../server/endpoint.mjs';
 import { stateDir } from '../paths.mjs';
 import { SAME_WITHIN, sameProcess, system as procIdent } from '../procid.mjs';
 import { capture } from '../setup/system.mjs';
-import { restrictedKnown } from '../claudecode.mjs';
+import { claudeVersionQuick, restrictedKnown } from '../claudecode.mjs';
+import { compactSettings, startProvider } from '../compactwindow.mjs';
 import { folderEntries } from '../connectors/outside.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
 import { dirtyOf, folderOf, headsOf, leftIn, projectsByName } from './folders.mjs';
@@ -165,7 +166,7 @@ export function toolPlan(bin, args, { platform = process.platform, env = process
  * never read as an option): stream-json out (the answer so far is kept when
  * the time limit ends it), the permission mode ("manual" is Claude Code's default: a step that needs an OK is refused).
  */
-export function aloneArgs({ mode = 'manual', model = null, effort = null, allowed = null, denied = null, budget = null, restricted = null, dirs = null, tool = null, disabled = null } = {}) {
+export function aloneArgs({ mode = 'manual', model = null, effort = null, allowed = null, denied = null, budget = null, restricted = null, dirs = null, tool = null, disabled = null, compact = null } = {}) {
   // allowed / denied: the tools a mission's role may use without an OK, and those it may never use (its ROLE.md).
   const tools = (flag, list) => (Array.isArray(list) && list.length ? [flag, list.join(',')] : []);
   const closed = Array.isArray(restricted) && restricted.length ? restricted : null;
@@ -193,7 +194,8 @@ export function aloneArgs({ mode = 'manual', model = null, effort = null, allowe
     ...(budget ? ['--max-budget-usd', String(budget)] : []),
     // disabled: the folder's .mcp.json entries the person did not approve (src/connectors/outside.mjs folderEntries):
     // never started by a run without a person either.
-    ...(Array.isArray(disabled) && disabled.length ? ['--settings', JSON.stringify({ disabledMcpjsonServers: disabled })] : []),
+    // compact: the auto-compact window (src/compactwindow.mjs), in the same settings argument.
+    ...((Array.isArray(disabled) && disabled.length) || (compact && Object.keys(compact).length) ? ['--settings', JSON.stringify({ ...(Array.isArray(disabled) && disabled.length ? { disabledMcpjsonServers: disabled } : {}), ...(compact || {}) })] : []),
   ];
 }
 
@@ -879,7 +881,12 @@ export function aloneRunner(o) {
         disabled = [];
       }
     }
-    const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool, disabled });
+    // The auto-compact window of the run's provider (compactwindow.mjs), as a terminal session and a chat get it: only
+    // where the owner named none himself. A stand-in program (o.command) is not asked its version: o.version says it.
+    const bin = cfg().claudeBin ? { bin: cfg().claudeBin } : {};
+    const version = o.command ? o.version || null : claudeVersionQuick({ ...bin, env });
+    const compact = compactSettings({ cfg: cfg(), version, env, cwd: inTree, provider: startProvider(j.provider, env), ...(o.command ? { knownVersion: () => null } : bin) });
+    const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool, disabled, compact });
     // A look answers with its finding only (src/operator/look.mjs parses it strictly): no report is asked of it.
     const prompt = j.by === 'look' ? j.prompt : `${j.prompt}\n\n${ALONE_ASK}`;
     const plan = o.command ? { command: o.command.command, args: [...o.command.args, ...args], options: {} } : toolPlan(cfg().claudeBin || 'claude', args, { env, platform, exists: o.exists });

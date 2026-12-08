@@ -7,12 +7,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { tempShip, write } from './helpers.mjs';
 import { DEPLOY, SERVER, manifest } from './fixtures/shop.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'golive-child.mjs');
 const t = tempShip('ship-live');
@@ -35,12 +35,7 @@ const { readCheck, readLive } = await import('../../src/ship/project.mjs');
 const { goLive, takeBack, finishCut, readJournal, planLive, activity } = await import('../../src/ship/live.mjs');
 const { gitFolder } = await import('../../src/ship/lock.mjs');
 
-const port = await new Promise((res) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => res(p));
-  });
-});
+const port = await ownPort();
 t.repo(shop, { 'server.mjs': SERVER, 'deploy.mjs': DEPLOY, 'port.txt': String(port), 'project.json': manifest(port), '.gitignore': 'run/\ndata/\nnotes.txt\n' });
 write(shop, { 'data/db.json': '{"orders":3}\n', 'notes.txt': 'the owner\'s own\n' });
 const idle = () => ({ over: false, why: null });

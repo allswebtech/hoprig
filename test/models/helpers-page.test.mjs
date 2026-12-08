@@ -43,11 +43,11 @@ test('M6: the others route also lists Helpers run on: a key or gateway can, a si
 test('M6: the lead route with helpers= says the line for helpers there; a sign-in is refused in M7\'s words', async () => {
   const r = await lead(null, null, q('provider=max&tool=claude&helpers=kimi'));
   assert.equal(r.can, true);
-  assert.deepEqual(r.line.split('\n'), ['The lead stays on Max. Helpers run on Kimi:', 'Running and recording: kr/claude-sonnet-4.5, low effort', 'Writing and reviewing code: claude-opus-5-5, medium effort', 'Hard thinking: claude-opus-5-5, high effort (Fable is not served here)']);
+  assert.deepEqual(r.line.split('\n'), ['The lead stays on Max. Helpers run on Kimi:', 'Running and recording: kr/claude-sonnet-4.5, low effort', 'Writing and reviewing code: claude-opus-5-5, high effort', 'Hard thinking: claude-opus-5-5, xhigh effort (Fable is not served here)']);
   const paid = await lead(null, null, q('provider=max&tool=claude&helpers=paid'));
   assert.equal(paid.line.split('\n').at(-1), 'Every part the lead hands out is paid per token on Paid key.');
   const named = await lead(null, null, q('provider=max&tool=claude&helpers=kimi&models=coder%3Dkr%2Fclaude-sonnet-4.5'));
-  assert.match(named.line, /Writing and reviewing code: kr\/claude-sonnet-4\.5, medium effort/, 'a kind\'s model named in its place');
+  assert.match(named.line, /Writing and reviewing code: kr\/claude-sonnet-4\.5, high effort/, 'a kind\'s model named in its place');
   assert.match(named.line, /Hard thinking: claude-opus-5-5/, 'and only there');
   await assert.rejects(lead(null, null, q('provider=max&tool=claude&helpers=max2')), (e) => e.status === 400 && e.message === 'Helpers cannot run on Max two inside this chat: a Claude sign-in is used only by Claude Code signed in as it. Tick Max two under Use other providers: a part then runs there as a session of its own.');
   await assert.rejects(lead(null, null, q('provider=max&tool=claude&helpers=kimi&models=runner%3Dgpt-9')), (e) => e.status === 400 && /does not serve "gpt-9"/.test(e.message));
@@ -77,7 +77,7 @@ test('M6: the page: Helpers run on above Use other providers while Lead is on; a
     asked.push(String(u));
     const body = /\/api\/models\/others/.test(String(u))
       ? { providers: [{ name: 'kimi', label: 'Kimi', tools: ['claude'], paid: false, limited: null }], helpers: [{ name: 'kimi', label: 'Kimi', paid: false, limited: null, can: true, why: null }, { name: 'paid', label: 'Paid key', paid: true, limited: { until: null }, can: true, why: null }, { name: 'max2', label: 'Max two', paid: false, limited: null, can: false, why: SIGNIN_WHY }] }
-      : /helpers=kimi/.test(String(u)) ? { can: true, line: 'The lead stays on Max. Helpers run on Kimi:\nWriting and reviewing code: claude-opus-5-5, medium effort' } : { can: true, line: 'Writing and reviewing code: Opus, medium effort' };
+      : /helpers=kimi/.test(String(u)) ? { can: true, line: 'The lead stays on Max. Helpers run on Kimi:\nWriting and reviewing code: claude-opus-5-5, high effort' } : { can: true, line: 'Writing and reviewing code: Opus, high effort' };
     return { ok: true, status: 200, json: async () => body };
   };
   const { HELPERS_LABEL, HELPERS_OWN, OTHERS_LABEL, leadSwitch } = await import('../../web/leadswitch.js');
@@ -96,7 +96,7 @@ test('M6: the page: Helpers run on above Use other providers while Lead is on; a
   assert.deepEqual(told, [{ provider: 'kimi' }]);
   assert.match(asked.at(-1), /\/api\/models\/lead\?provider=max&tool=claude&helpers=kimi$/);
   const line = texts(byClass(n, 'lead-helpers-line')[0]).join('');
-  assert.match(line, /^The lead stays on Max\. Helpers run on Kimi:Writing and reviewing code: claude-opus-5-5, medium effort Change$/);
+  assert.match(line, /^The lead stays on Max\. Helpers run on Kimi:Writing and reviewing code: claude-opus-5-5, high effort Change$/);
   assert.ok(n.querySelector('button[data-key="lead-helpers-coder"]'), 'Change beside the kind\'s line');
   // Settings → New sessions says it of the session to come.
   const { HELPERS_OWN_SETTINGS } = await import('../../web/leadswitch.js');

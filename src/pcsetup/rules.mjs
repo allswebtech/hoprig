@@ -34,6 +34,7 @@ export const EARLIER = Object.freeze([
   'fd3030f171bbe2ec25386472ac0e4b0b4cf0cffac2c367854a3a1a3e8033f1f1', // shortened to about 300 tokens
   '06d0232971789a80d801a0a789307bdf102a1ee544d63815e9c1cc04a798fb7f', // one model table
   'a4c651006362ab7a3a430878c92398960483a2290b8270f1a824c4993632e033', // 600 bytes with the check line
+  '7d6cc753f2d43c06de3a896ac9459501b06c6f4a74c7eefd99071ee56d8a731a', // before the efforts by role
 ]);
 const isEarlier = (text) => text !== null && EARLIER.includes(crypto.createHash('sha256').update(text).digest('hex'));
 // Unedited: today's text or one an earlier Hoprig shipped.

@@ -47,14 +47,13 @@ import { RateLimiter } from '../server/auth.mjs';
 import { apiError, forward, unreachable } from './forward.mjs';
 import { firstCheck } from '../providers/check.mjs';
 import { GATEWAY_ID_RE, createKey, listKeys, looksLikeKey, removeKey, setShared, sharedProvider, verifyKey } from './keys.mjs';
+import { DIRECT_RE, gatewayKeyOf, remoteUse } from './remoteuse.mjs';
 import { isSubscriptionToken } from '../secretenv.mjs';
 
 const fail = (status, message, code = null) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest();
 const sameSecret = (a, b) => crypto.timingSafeEqual(sha256(a), sha256(b));
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-const VIA_RE = /\/gateway\/m\/([a-z0-9][a-z0-9_-]{0,31})\/([a-z][a-z0-9-]{0,30})$/;
-const DIRECT_RE = /^(.*)\/gateway\/([a-z][a-z0-9-]{0,30})$/;
 const MODELS_RE = /^\*=[A-Za-z0-9._:/@+\-[\]]{1,120}$/;
 
 /**
@@ -88,31 +87,8 @@ export function presentedKey(req) {
   return typeof x === 'string' && x ? x.trim() : null;
 }
 
-/** The gateway key a provider here holds (written as ANTHROPIC_AUTH_TOKEN; "Change model" may keep it as an API key). */
-export const gatewayKeyOf = (profile) => {
-  const env = (profile && profile.env) || {};
-  return env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || '';
-};
-
-/**
- * Whether a provider uses another computer's gateway, from its address and key: { kind: 'linked', machine, gateway }
- * (through this dashboard) or { kind: 'address', url, gateway } (straight to that dashboard), else null.
- */
-export function remoteUse(profile) {
-  const env = (profile && profile.env) || {};
-  if (!env.ANTHROPIC_BASE_URL || !looksLikeKey(gatewayKeyOf(profile))) return null;
-  let u;
-  try {
-    u = new URL(env.ANTHROPIC_BASE_URL);
-  } catch {
-    return null;
-  }
-  const p = u.pathname.replace(/\/+$/, '');
-  let m = VIA_RE.exec(p);
-  if (m) return { kind: 'linked', machine: m[1], gateway: m[2] };
-  m = DIRECT_RE.exec(p);
-  return m ? { kind: 'address', url: `${u.origin}${m[1]}`, gateway: m[2] } : null;
-}
+// Read from a provider's address and key alone (remoteuse.mjs, which a session's start also asks).
+export { gatewayKeyOf, remoteUse };
 
 /**
  * The credential headers a gateway's provider file holds, for passing a request on to that gateway on `port` — or

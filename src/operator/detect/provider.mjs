@@ -134,7 +134,8 @@ export function detectProvider(board, { now = Date.now() } = {}) {
       acts: ['restart-gateway', act('open', { href: '#/settings/addons' })],
       why: 'A restart brings a gateway back when its process hangs.',
       // `ownerStopped`: he stopped it himself; no rule of Tia's starts it again.
-      target: { addon: g.name, ownerStopped: g.ownerStopped === true },
+      // `running`: its process runs, so a rule restarts it only once it has failed for a while (rules.mjs).
+      target: { addon: g.name, ownerStopped: g.ownerStopped === true, ...(g.running ? { running: true } : {}) },
     }));
   }
   return out;

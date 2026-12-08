@@ -52,3 +52,10 @@ test('oomkeep 2 and 3: Home, a terminal session and a chat each show it', () => 
   assert.match(read('web/session.js'), /oomNotice\(s\)/);
   assert.match(read('web/chat/page.js'), /oomNotice\(/);
 });
+
+test('a kill at a limit of Hoprig: the session says whose limit it was', () => {
+  const n = { name: 'java', size: 5.4 * GB, at: AT };
+  assert.equal(noticeWords({ ...n, limit: 'session' }), `A program of this session was ended: this session used all the memory Hoprig lets one session use, so that the others keep theirs. java, 5.4 GB, at ${time}.`);
+  assert.equal(noticeWords({ ...n, limit: 'all' }), `A program of this session was ended: the sessions together used all the memory Hoprig gives them, so that the dashboard and the gateway keep theirs. java, 5.4 GB, at ${time}.`);
+  assert.equal(noticeWords({ ...n, limit: 'other' }), noticeWords(n));
+});

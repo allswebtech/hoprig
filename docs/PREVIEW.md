@@ -208,7 +208,7 @@ A project's dev server listens on this computer only. For every address, this co
 door in front of it:
 
 - It is a listener of its own on this computer's loopback (port 7435 unless the settings say another:
-  `"preview": { "port": 7500 }` in the config file). It is never the dashboard's listener, and the dashboard never
+  `"preview": { "port": 7600 }` in the config file). It is never the dashboard's listener, and the dashboard never
   serves a preview.
 - Nothing listens until the first preview is opened, unless previews on your own domain are on: then Hoprig holds the
   port from its start, so that no other program can sit behind the wildcard rule.

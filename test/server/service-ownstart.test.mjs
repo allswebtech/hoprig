@@ -5,11 +5,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { sandbox } from "./helpers.mjs";
 import { traps } from "../machines/traps.mjs";
+import { ownPort } from '../preview/ownports.mjs';
 
 const skip = process.platform !== "linux" && "systemd units";
 const box = sandbox("service-ownstart");
@@ -18,7 +18,7 @@ const BIN = path.resolve(import.meta.dirname, "../../bin/hoprig.mjs");
 const unitDir = path.join(box.home, ".config", "systemd", "user");
 const unitFile = path.join(unitDir, "hoprig.service");
 
-const freePort = () => new Promise((r) => { const s = http.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+const freePort = ownPort;
 
 /** `serve` in the box with `first` on PATH before the traps; resolves once its start is over (the address is printed). */
 async function serve(name, first = []) {

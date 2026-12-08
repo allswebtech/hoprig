@@ -8,9 +8,16 @@ import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const box = sandbox('gateways');
-const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+// A port another program binds later: of this process's own block (ownports.mjs), never one of the relay's block below.
+const freePort = async () => {
+  for (;;) {
+    const p = await ownPort();
+    if (p < RELAY_PORT || p >= RELAY_PORT + 25) return p;
+  }
+};
 // The tests use RELAY_PORT and some ports after it (+1 to +21), and the product refuses a port on which something
 // answers. A port the system hands out is followed by the ports it hands to the next askers (macOS gives them out one
 // after another), and another test file's server then answers on RELAY_PORT + 11. So the block is taken BELOW the

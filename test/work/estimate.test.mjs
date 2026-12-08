@@ -52,8 +52,9 @@ test('a running one: "done by about" in local time from its start; past the long
 test('the kind of a run: its schedule, else its project and the kind of work its model says (the model table)', () => {
   assert.equal(workKind('opus', 'medium'), 'code');
   assert.equal(workKind('sonnet', 'low'), 'mechanical');
-  assert.equal(workKind('fable', 'high'), 'unknown_cause');
-  assert.equal(workKind('opus', 'high'), 'unknown_cause', 'Opus at high is the hard thinking of a provider without Fable');
+  assert.equal(workKind('fable', 'xhigh'), 'unknown_cause');
+  assert.equal(workKind('opus', 'xhigh'), 'unknown_cause', 'Opus at xhigh is the hard thinking of a provider without Fable');
+  assert.equal(workKind('opus', 'high'), 'code', 'Opus at high is the coder of the table');
   assert.equal(workKind('claude-opus-5-5', 'xhigh'), 'unknown_cause');
   assert.equal(workKind('claude-opus-5-5', 'medium'), 'code', 'a full id is read by its family');
   assert.equal(workKind('haiku', 'low'), 'mechanical', 'a tier below every kind: the lowest kind above it');
@@ -99,12 +100,12 @@ test('one kind table: an estimate of each kind of the table and of a stepped fix
   }
   // Tia's own choice per kind of work (the table's bare aliases) reads back as that kind.
   for (const [w, c] of Object.entries(KIND_CHOICE)) assert.equal(workKind(c.model, c.effort), w, w);
-  // A stepped fix: a coder's fix 2 steps to the thinker kind, on Opus at high without Fable, on Fable with it: both
+  // A stepped fix: a coder's fix 2 steps to the thinker kind, on Opus at xhigh without Fable, on Fable with it: both
   // are counted as that kind, whatever the provider serves.
   const dev = loadRoles().get('developer');
   const noFable = pickTiers({ models: LISTS.all.slice(0, 3).map((id) => ({ id, label: '' })) });
   const up = stepUp(dev, choiceOf(dev, noFable), { tiers: noFable });
-  assert.deepEqual([up.model, up.effort, up.kind], ['claude-opus-5-5', 'high', 'thinker']);
+  assert.deepEqual([up.model, up.effort, up.kind], ['claude-opus-5-5', 'xhigh', 'thinker']);
   assert.equal(runKind({ schedule: null, project: 'shop', model: up.model, effort: up.effort }), 'project:shop:unknown_cause');
   const all = pickTiers({ models: LISTS.all.map((id) => ({ id, label: '' })) });
   const top = stepUp(dev, choiceOf(dev, all), { tiers: all });

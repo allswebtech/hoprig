@@ -11,9 +11,9 @@ const { KINDS, TIERS, agentsFor, costLine, kindUp, leadWords, pickTiers } = awai
 
 const list = (...ids) => ({ models: ids.map((id) => ({ id, label: '' })) });
 
-test('the table: runner on Sonnet at low, coder on Opus at medium, thinker on Fable at high; no dead setting', () => {
+test('the table: runner on Sonnet at low, coder on Opus at high, thinker on Fable at xhigh; no dead setting', () => {
   assert.deepEqual(TIERS, ['fast', 'strong', 'strongest', 'top']);
-  assert.deepEqual(KINDS.kinds.map((k) => [k.id, k.tier, k.effort]), [['runner', 'strong', 'low'], ['coder', 'strongest', 'medium'], ['thinker', 'top', 'high']]);
+  assert.deepEqual(KINDS.kinds.map((k) => [k.id, k.tier, k.effort]), [['runner', 'strong', 'low'], ['coder', 'strongest', 'high'], ['thinker', 'top', 'xhigh']]);
   assert.deepEqual(KINDS.names, { fast: 'Haiku', strong: 'Sonnet', strongest: 'Opus', top: 'Fable' });
   assert.ok(!('highest' in KINDS), 'nothing reads the highest effort: it is gone from the table');
 });
@@ -22,14 +22,14 @@ test('Fable is picked as the top tier where the list has it, and Opus stays the 
   const t = pickTiers(list('claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5'));
   assert.deepEqual([t.fast, t.strong, t.strongest, t.top, t.fell], ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5', []]);
   const a = agentsFor(t);
-  assert.deepEqual(Object.values(a).map((x) => [x.model, x.effort]), [['claude-sonnet-5-5', 'low'], ['claude-opus-5-5', 'medium'], ['claude-fable-5', 'high']]);
+  assert.deepEqual(Object.values(a).map((x) => [x.model, x.effort]), [['claude-sonnet-5-5', 'low'], ['claude-opus-5-5', 'high'], ['claude-fable-5', 'xhigh']]);
 });
 
 test('where the list has no Fable, top is the strongest model and the line says so in words', () => {
   const t = pickTiers(list('haiku', 'sonnet', 'opus'));
   assert.equal(t.top, 'opus');
   assert.deepEqual(t.fell, [{ tier: 'top', to: 'strongest' }]);
-  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Opus, high effort (Fable is not served here)');
+  assert.equal(costLine(t), 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, high effort\nHard thinking: Opus, xhigh effort (Fable is not served here)');
 });
 
 test('where the profile maps Fable to another model, top is that model even when Fable is listed', () => {
@@ -61,15 +61,15 @@ test('the lead words: the three rules, no work text twice, no dead line, under 1
 
 test('kindUp: one kind up, never down; at the top the same model one effort higher', () => {
   const t = pickTiers(list('claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5'));
-  assert.deepEqual(kindUp('runner', t), { id: 'coder', tier: 'strongest', model: 'claude-opus-5-5', effort: 'medium', stepped: 'kind' });
-  assert.deepEqual(kindUp('coder', t), { id: 'thinker', tier: 'top', model: 'claude-fable-5', effort: 'high', stepped: 'kind' });
-  assert.deepEqual(kindUp('thinker', t), { id: 'thinker', tier: 'top', model: 'claude-fable-5', effort: 'xhigh', stepped: 'effort' });
-  assert.equal(kindUp('thinker', t, 'xhigh').effort, 'max');
+  assert.deepEqual(kindUp('runner', t), { id: 'coder', tier: 'strongest', model: 'claude-opus-5-5', effort: 'high', stepped: 'kind' });
+  assert.deepEqual(kindUp('coder', t), { id: 'thinker', tier: 'top', model: 'claude-fable-5', effort: 'xhigh', stepped: 'kind' });
+  assert.deepEqual(kindUp('thinker', t), { id: 'thinker', tier: 'top', model: 'claude-fable-5', effort: 'max', stepped: 'effort' });
+  assert.equal(kindUp('thinker', t, 'max').effort, 'max');
   assert.equal(kindUp('thinker', t, 'max').stepped, null, 'nothing is higher: it says so');
   const noFable = pickTiers(list('sonnet', 'opus'));
-  assert.deepEqual(kindUp('coder', noFable), { id: 'thinker', tier: 'top', model: 'opus', effort: 'high', stepped: 'kind' }, 'Opus at high is the next step where Fable is not served');
+  assert.deepEqual(kindUp('coder', noFable), { id: 'thinker', tier: 'top', model: 'opus', effort: 'xhigh', stepped: 'kind' }, 'Opus at xhigh is the next step where Fable is not served');
   const one = pickTiers(list('sonnet'));
-  assert.deepEqual(kindUp('runner', one), { id: 'coder', tier: 'strongest', model: 'sonnet', effort: 'medium', stepped: 'kind' }, 'a one-model provider: the same model, the next kind\'s higher effort');
+  assert.deepEqual(kindUp('runner', one), { id: 'coder', tier: 'strongest', model: 'sonnet', effort: 'high', stepped: 'kind' }, 'a one-model provider: the same model, the next kind\'s higher effort');
   assert.deepEqual(kindUp('thinker', one, 'max'), { id: 'thinker', tier: 'top', model: 'sonnet', effort: 'max', stepped: null });
   assert.equal(kindUp('nothing', t), null);
 });

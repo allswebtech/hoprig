@@ -3,10 +3,10 @@
 // and a start refuses once the file's contents differ from the fingerprint kept with the definition.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const box = sandbox('gatewaypin');
 // What cannot be shown on Windows: a symbolic link needs a right there (an administrator or developer mode); a file has
@@ -14,7 +14,7 @@ const box = sandbox('gatewaypin');
 const LINKS = { skip: process.platform === 'win32' && 'a symbolic link: Windows makes one only with the right to (an administrator or developer mode)' };
 const MODES = { skip: process.platform === 'win32' && 'who may change or run a file is told by mode bits, which Windows files do not have' };
 const NPM = { skip: process.platform === 'win32' && 'a gateway defined by its npm package is refused on Windows (gateways.mjs)' };
-const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const freePort = ownPort;
 const marker = path.join(box.root, 'ran.txt');
 // A stand-in gateway that says which file it is, then answers on its port.
 const standIn = (file, name) => fs.writeFileSync(file, `#!/usr/bin/env node

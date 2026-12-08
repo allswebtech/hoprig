@@ -27,6 +27,7 @@ import { RULE_WORDS } from './router/moves.mjs';
 export { autoMove };
 import { providerName } from './operator/detect/util.mjs';
 import { mapEnv, mapSettings, sessionMap } from './providers/sessionmap.mjs';
+import { compactSettings, startProvider } from './compactwindow.mjs';
 import { resolveWindowsBin, windowsSpawnPlan } from './winspawn.mjs';
 import { withExtras } from './workspace/needs.mjs';
 import { carryOf, takeAll, takeHand, takeHers } from './launchfile.mjs';
@@ -287,8 +288,16 @@ const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'Stop', 'StopFailure', 
 const EXACT_EVENTS = ['PermissionRequest', 'PostToolBatch', 'SubagentStop'];
 export const EXACT_SINCE = '2.1.319';
 const knowsExactEvents = (version) => !!version && compareVersions(version, EXACT_SINCE) >= 0;
-const hookCommand = () => `${shq(process.execPath)} ${shq(hookFile())}`;
-const hookEntry = (cmd, matcher = null, timeout = 5, extra = null) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd, timeout, ...extra }] }];
+// Windows: Claude Code runs a hook's line in Git Bash, or in PowerShell where it finds no Git Bash (it starts without
+// one), and PowerShell starts no program for a line of quoted paths: every hook failed there, and a hold blocked every
+// call. So on Windows the entry names the program and its argument (exec form, `args`), which Claude Code starts with no
+// shell, Git Bash or not (read in the programs of 2.1.330 and 2.1.337; its changelog adds `args` in 2.1.139). A version
+// known to be older keeps the line. An unknown one gets the exec form: Windows seldom tells the version (the native
+// installer copies the program out of its versions folder) and the line runs in no PowerShell. Linux and macOS keep the line.
+export const EXEC_SINCE = '2.1.139';
+const execForm = (version) => process.platform === 'win32' && !(version && compareVersions(version, EXEC_SINCE) < 0);
+const hookCommand = (version = null) => (execForm(version) ? { command: process.execPath, args: [hookFile()] } : `${shq(process.execPath)} ${shq(hookFile())}`);
+const hookEntry = (cmd, matcher = null, timeout = 5, extra = null) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', ...(typeof cmd === 'string' ? { command: cmd } : cmd), timeout, ...extra }] }];
 // The tools the wall reads: the shell, and the file-writing tools (so a write that changes the rules Hoprig runs the
 // session under is seen too). A matcher keeps the hook from starting for a read, a search or a question.
 const WALL_TOOLS = WALL_MATCHER;
@@ -323,9 +332,10 @@ export function wallGate(command, { offered = false, floor = false, win = proces
   if (!floor) return offered ? `if [ -e "\${HOPRIG_RUN_FILE%/runs/*}/handsoff-active" ]; then ${command}; fi` : null;
   // The event's JSON text, as the coding tool hands it. A command can spell rm in pieces bash joins again ('rm', r'm,
   // "r"m, r\m, $'\x72m'), each read by the floor (wall.mjs wipesWhole): the test also starts the hook for rm before a
-  // single quote or a redirection (`rm>out -rf /`), an r before a quote or a backslash (a double quote is \" in the
-  // JSON), and any ANSI-C quote ($').
-  const rm = `i=$(cat); case "$i" in *'rm '*|*'rm\\'*|*'rm"'*|*"rm'"*|*'rm<'*|*'rm>'*|*"r'"*|*'r\\'*|*"\\$'"*) printf '%s' "$i" | ${command};; esac`;
+  // single quote or a redirection (`rm>out -rf /`), an r before a quote or a backslash (in the JSON a
+  // backslash is two backslashes and a double quote is backslash-quote; a bare \n after an r is a line break of plain
+  // text, never rm), and any ANSI-C quote ($').
+  const rm = `i=$(cat); case "$i" in *'rm '*|*'rm\\'*|*'rm"'*|*"rm'"*|*'rm<'*|*'rm>'*|*"r'"*|*'r\\\\'*|*'r\\"'*|*"\\$'"*) printf '%s' "$i" | ${command};; esac`;
   const mark = `[ -e "$f/hook-settings/\${HOPRIG_RUN_FILE##*/}.all" ]`;
   return `f="\${HOPRIG_RUN_FILE%/runs/*}"; if ${mark}; then if ${hands}; then ${command}; else ${rm}; fi; ${offered ? `elif ${hands}; then ${command}; ` : ''}fi`;
 }
@@ -336,7 +346,7 @@ export function wallGate(command, { offered = false, floor = false, win = proces
  * (hook.mjs hookAnswer). `version`: the Claude Code that will read it; null for one that does not surely know the
  * event (it would stop at a settings error), and then the chat answers as before.
  */
-export const permissionHook = (version) => (knowsExactEvents(version) ? { PermissionRequest: hookEntry(hookCommand()) } : null);
+export const permissionHook = (version) => (knowsExactEvents(version) ? { PermissionRequest: hookEntry(hookCommand(version)) } : null);
 
 /**
  * A coding chat's hooks: PermissionRequest (above), and the events that say how a provider stopped the chat or an agent
@@ -347,15 +357,15 @@ export const permissionHook = (version) => (knowsExactEvents(version) ? { Permis
  * The hook of a "Lead model" session: Claude Code's agent tool (Agent; Task in older versions) goes through the same
  * program, which takes a model or effort the lead named out of the call (hook.mjs leadAnswer).
  */
-export const leadHook = () => ({ PreToolUse: [{ matcher: 'Agent|Task', hooks: [{ type: 'command', command: hookCommand(), timeout: 5 }] }] });
+export const leadHook = (version = null) => ({ PreToolUse: hookEntry(hookCommand(version), 'Agent|Task') });
 
 export function chatHooks(version, offered = false, hers = false, floor = false) {
   const p = permissionHook(version);
-  const gate = !hers && wallGate(hookCommand(), { offered, floor });
+  const gate = !hers && wallGate(hookCommand(version), { offered, floor });
   // A chat of Tia's holds below Full on every version: PreToolUse is older than the exact events, as a terminal of
   // hers carries it (hookSettings). It gets that hold alone, so nothing answers its OKs by hook.
-  if (!p) return hers ? { PreToolUse: holdEntry(hookCommand(), version) } : null;
-  const e = hookEntry(hookCommand());
+  if (!p) return hers ? { PreToolUse: holdEntry(hookCommand(version), version) } : null;
+  const e = hookEntry(hookCommand(version));
   const hooks = { ...p, SessionStart: e, UserPromptSubmit: e, Stop: e, StopFailure: e };
   // The wall of Hands-off for a coding chat: the same PreToolUse hold a terminal gets (hookSettings), gated by the
   // same cheap state-folder marker, so a chat holds a command that is the owner's alone in bypass mode too. The hook
@@ -365,7 +375,7 @@ export function chatHooks(version, offered = false, hers = false, floor = false)
   if (gate) hooks.PreToolUse = holdEntry(gate, version);
   // A chat of Tia's holds what is the owner's alone below Full whatever Hands-off says (hook.mjs sessionHold), as her
   // terminal does (hookSettings): its hook runs for every call the wall reads, with no gate a switch decides.
-  if (hers) hooks.PreToolUse = holdEntry(hookCommand(), version);
+  if (hers) hooks.PreToolUse = holdEntry(hookCommand(version), version);
   return hooks;
 }
 
@@ -375,7 +385,7 @@ export function chatHooks(version, offered = false, hers = false, floor = false)
  * the Claude Code that will read them (null when not known).
  */
 export function hookSettings({ statusScript = null, padding = 0, version = null, offered = false, hers = false, floor = false } = {}) {
-  const command = hookCommand();
+  const command = hookCommand(version);
   const hooks = {};
   for (const e of HOOK_EVENTS) hooks[e] = hookEntry(command);
   if (knowsExactEvents(version)) {
@@ -563,7 +573,10 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
       saidWaiting = true;
       console.error(`hoprig: ${WAITING_LINE(mcpFiles.waiting.length)} see Connectors on the dashboard.`);
     }
-    fs.writeFileSync(settingsFile, JSON.stringify(withExtras({ ...hookSettings({ ...status, version, offered: handsOffOffered(cfg), hers, floor: everything && !hers }), ...mapSettings(map, version), ...(mcpFiles.disabled.length ? { disabledMcpjsonServers: mcpFiles.disabled } : {}) }, extras && extras.settings)) + '\n', { mode: 0o600 });
+    // The auto-compact window of the provider this start is on (compactwindow.mjs; Auto mode: the account it runs as,
+    // so a move gets the next one's): only where the owner named none himself.
+    const compact = compactSettings({ cfg, version, env, cwd: process.cwd(), args: given, provider: startProvider(profile), bin: cfg.claudeBin });
+    fs.writeFileSync(settingsFile, JSON.stringify(withExtras({ ...hookSettings({ ...status, version, offered: handsOffOffered(cfg), hers, floor: everything && !hers }), ...mapSettings(map, version), ...compact, ...(mcpFiles.disabled.length ? { disabledMcpjsonServers: mcpFiles.disabled } : {}) }, extras && extras.settings)) + '\n', { mode: 0o600 });
   }
   const addDirs = settingsFile && extras ? extras.dirs : [];
   // Connectors of Hoprig's list for this folder (src/connectors/runfile.mjs): one run file of this run's own, never

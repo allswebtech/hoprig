@@ -19,6 +19,17 @@ export function ms(t) {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * How long a door that still runs (a gateway whose process runs, the public link) must fail before a rule restarts it:
+ * one slow look on a computer short of memory is no failure. With a look every minute this is at least two looks.
+ */
+export const LASTING_MS = 90_000;
+/** The item has failed for LASTING_MS or longer: its `since` is known and that old. */
+export const lasted = (item, now = Date.now()) => {
+  const t = ms(item?.since);
+  return t != null && now - t >= LASTING_MS;
+};
+
 /** A clock time for a fact line, in UTC so a test reads the same everywhere ("14:05 UTC", or a date when older). */
 export function clock(t, now) {
   const n = ms(t);

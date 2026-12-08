@@ -94,7 +94,7 @@ test('a request goes to the preferred account untouched, and its usage and sessi
   assert.deepEqual(S.profileUsage().sub, { at: S.profileUsage().sub.at, fiveHour: { pct: 42, resetsAt: 1800000000000 }, week: { pct: 10, resetsAt: null }, status: 'allowed' });
   await new Promise((r2) => setTimeout(r2, 2200)); // the session map is written every two seconds
   assert.equal(S.routerSessions()[SID].profile, 'sub');
-  assert.match(lines[0], /11111111 sub:200$/);
+  assert.match(lines[0], /^\S+ router=\d+ms provider=\d+ms 11111111 sub:200$/, 'the router log carries its own time and the provider time');
 });
 
 test('at a limit with an API account next, the same request goes there; Claude Code only sees the good answer', async () => {

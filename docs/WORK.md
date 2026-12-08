@@ -160,8 +160,8 @@ page's own route, so the dashboard checks her as it checks the page:
 **"Do the cart fix in the shop project"**, typed or spoken: she finds the project (asking only when two fit, and
 never guessing one that is not in the workspace), finds or adds the task, writes the brief (what to do, where, what
 done means, what the session must not do) and picks the model and effort by the kind of work, as the working rules
-say (one table, the same one Lead and missions read): mechanical work on Sonnet at low effort, code on Opus at medium,
-a defect whose cause is not known on Fable at high (Opus where the provider has no Fable); the card names a model the
+say (one table, the same one Lead and missions read): mechanical work on Sonnet at low effort, code on Opus at high,
+a defect whose cause is not known on Fable at xhigh (Opus where the provider has no Fable); the card names a model the
 provider has. The provider is one she may use (Settings → Tia), as for any session she starts.
 One card shows the task, the project and folder, the brief as it will be sent, the provider, the model and the
 effort; your yes starts exactly that (the "Do it" start above, with that brief kept on the task), and a task that
@@ -565,7 +565,7 @@ project's default branch (your checkout must stand on it), in the mode that asks
   never a session's: it is in the mission as yours, and the mission waits for it.
   A plan's task for the reviewer is not a session either: every task of a mission is reviewed after its work; it
   is yours to close. A role is a file of the product (`roles/<name>/ROLE.md`): what it is for, what it may touch, the model
-  and effort for its kind of work (from the one model table unless the file names its own: writing and checking code on Opus at medium effort; running
+  and effort for its kind of work (from the one model table unless the file names its own: writing and checking code on Opus at high effort; running
   and recording on Sonnet at low effort), the tools its session has, and how its result is
   checked.
   **A session of hers has the file tools only**: Read, Glob and Grep to look, Edit and Write to change (a reviewer

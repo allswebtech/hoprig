@@ -4,14 +4,14 @@
 // sharing and other computers' keys stay. A definition from before that was kept says so and takes --program.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const box = sandbox('gatewaymove');
 const LINKS = { skip: process.platform === 'win32' && 'a symbolic link to a versioned folder: Windows makes one only with the right to (an administrator or developer mode)' };
-const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const freePort = ownPort;
 const marker = path.join(box.root, 'ran.txt');
 // A stand-in gateway that says which version it is, then answers on its port.
 function version(file, name) {

@@ -14,11 +14,12 @@ import { JobStore } from '../../src/assistant/jobs.mjs';
 import { Skills } from '../../src/assistant/skills.mjs';
 import { sandbox } from '../server/helpers.mjs';
 import { FakeOps, baseState } from './fake-dashboard.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const POSIX = { skip: process.platform === 'win32' && 'a gateway program is ended as one process group, which Windows does not have' };
 const box = sandbox('realmends');
 const BUILTIN = fileURLToPath(new URL('../../skills', import.meta.url));
-const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const freePort = ownPort;
 const closed = (port) => new Promise((r) => { const c = net.connect(port, '127.0.0.1', () => { c.destroy(); r(false); }); c.on('error', () => r(true)); });
 const pidsFile = path.join(box.root, 'server-pids.txt');
 const server = path.join(box.root, 'server.mjs');

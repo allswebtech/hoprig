@@ -35,6 +35,7 @@ import { Tunnel } from './tunnels.mjs';
 import { LinkClient, claimLink, leaveLink } from './link.mjs';
 import { parsePin, pinMatches } from './hubcert.mjs';
 import { replaceFile } from '../replacefile.mjs';
+import { lockRun } from '../runfile.mjs';
 import { OWN_PORTS, portIn } from '../preview/port.mjs';
 
 const ID_RE = /^[0-9a-f]{12}$/;
@@ -61,6 +62,28 @@ const readJson = (file, dflt) => {
 const reservationsFile = () => path.join(stateDir(), 'join-reservations.json');
 const loadReservations = (now) => (readJson(reservationsFile(), { list: [] }).list || []).filter((r) => r && ID_RE.test(r.id) && r.expires > now);
 const saveReservations = (list) => writeJson(reservationsFile(), { list });
+
+// Each request is a process of its own (sshd starts `hoprig machines accept` for it), so two joins at one moment are
+// two processes: a change of the reservations (load, pick, save) is made under the file's lock (runfile.mjs lockRun,
+// across processes), else both load the same list, may pick the same port, and the later save drops the other's entry.
+// In one process (tests, a caller that awaits two at once) the changes also go one after the other: lockRun waits
+// without letting this process run, so a second change here would only wait out its own process's lock.
+let changing = Promise.resolve();
+function changeReservations(fn) {
+  const run = changing.then(async () => {
+    fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+    const release = lockRun(reservationsFile());
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  });
+  changing = run.catch(() => {});
+  return run;
+}
+/** Forget one reservation, the list read again under the lock (a confirm waits seconds; reserves come meanwhile). */
+const dropReservation = (id, now) => changeReservations(() => saveReservations(loadReservations(now).filter((x) => x.id !== id)));
 
 /**
  * A port on 127.0.0.1 that is free now and not promised to another joined computer. The hub's sshd binds it
@@ -104,17 +127,20 @@ const fail = (code, message) => ({ hoprig: 'accept', ok: false, code, message })
 export async function acceptReserve(b, { now = Date.now() } = {}) {
   const name = tokenName(b.name) || 'computer';
   const lbl = cleanLabel(b.label) || name;
-  const machines = loadMachines();
-  const list = loadReservations(now);
-  const before = ID_RE.test(String(b.joinId)) ? machines.find((m) => m.via === 'join' && m.joinId === b.joinId) : null;
-  const used = new Set([...machines.filter((m) => m.via === 'join').map((m) => m.port), ...list.map((r) => r.port)]);
-  const id = before ? before.joinId : crypto.randomBytes(6).toString('hex');
-  const port = before ? before.port : await pickPort(used);
-  // A new reserve from the same computer (same name and label, not joined before) replaces one still open: two
-  // Connects at once must not leave two entries here, one of them dead.
-  const same = (r) => !before && r.name === name && r.label === lbl;
-  saveReservations([...list.filter((r) => r.id !== id && !same(r)), { id, port, name, label: lbl, expires: now + RESERVE_MS }]);
-  return { hoprig: 'accept', ok: true, step: 'reserve', id, port, hub: { label: defaultHubLabel(), hostname: hostName(), version: machineInfo().version } };
+  return changeReservations(async () => {
+    const machines = loadMachines();
+    const list = loadReservations(now);
+    const before = ID_RE.test(String(b.joinId)) ? machines.find((m) => m.via === 'join' && m.joinId === b.joinId) : null;
+    // A port promised and not yet confirmed or expired is in `list`: never handed out again.
+    const used = new Set([...machines.filter((m) => m.via === 'join').map((m) => m.port), ...list.map((r) => r.port)]);
+    const id = before ? before.joinId : crypto.randomBytes(6).toString('hex');
+    const port = before ? before.port : await pickPort(used);
+    // A new reserve from the same computer (same name and label, not joined before) replaces one still open: two
+    // Connects at once must not leave two entries here, one of them dead.
+    const same = (r) => !before && r.name === name && r.label === lbl;
+    saveReservations([...list.filter((r) => r.id !== id && !same(r)), { id, port, name, label: lbl, expires: now + RESERVE_MS }]);
+    return { hoprig: 'accept', ok: true, step: 'reserve', id, port, hub: { label: defaultHubLabel(), hostname: hostName(), version: machineInfo().version } };
+  });
 }
 
 /**
@@ -148,13 +174,13 @@ export async function acceptConfirm(b, { now = Date.now, waitMs = 15_000, expose
   if (!info) return fail('not-reachable', `The connection did not arrive on port ${port} of this computer (${last || 'no answer'}).`);
   const open = await exposed(port);
   if (open) {
-    saveReservations(list.filter((x) => x.id !== b.id));
+    await dropReservation(b.id, now());
     return fail('exposed', `sshd here opens forwarded ports to the network (port ${port} answers on ${open}). Set "GatewayPorts no" (the default) or "clientspecified" in sshd_config, restart sshd, then join again.`);
   }
   // The same dashboard already under Computers another way: refused; the joining computer revokes its token (LBL-18).
   const twin = sameDashboard(idOf(info).id, before ? [before.name] : []);
   if (twin) {
-    saveReservations(list.filter((x) => x.id !== b.id));
+    await dropReservation(b.id, now());
     return fail('already-added', twinWords(twin));
   }
   const taken = loadMachines().filter((m) => !before || m.name !== before.name).map((m) => m.name);
@@ -170,16 +196,16 @@ export async function acceptConfirm(b, { now = Date.now, waitMs = 15_000, expose
     info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info) },
   };
   putMachine(m);
-  saveReservations(list.filter((x) => x.id !== b.id));
+  await dropReservation(b.id, now());
   return { hoprig: 'accept', ok: true, step: 'confirm', name: m.name, label: m.label };
 }
 
 /** Leaving: forget the machine and its port. */
-export function acceptLeave(b, { now = Date.now() } = {}) {
+export async function acceptLeave(b, { now = Date.now() } = {}) {
   if (!ID_RE.test(String(b.id))) return fail('bad-request', 'no registration id');
   const m = loadMachines().find((x) => x.via === 'join' && x.joinId === b.id);
   if (m) removeMachine(m.name);
-  saveReservations(loadReservations(now).filter((x) => x.id !== b.id));
+  await dropReservation(b.id, now);
   return { hoprig: 'accept', ok: true, step: 'leave', removed: !!m };
 }
 

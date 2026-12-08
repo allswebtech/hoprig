@@ -185,7 +185,9 @@ function ask(id, name, input, more = {}) {
     if (process.env.FAKE_CLAUDE_ARGS) fs.appendFileSync(process.env.FAKE_CLAUDE_ARGS, JSON.stringify({ hook: ev }) + '\n');
     // $FAKE_CLAUDE_HOOK_DELAY_MS: the hook answers that much later (a slow computer).
     const delay = Number(process.env.FAKE_CLAUDE_HOOK_DELAY_MS) || 0;
-    const p = spawn('sh', ['-c', delay ? `sleep ${delay / 1000}; ${h.command}` : h.command], { stdio: ['pipe', 'pipe', 'ignore'] });
+    // An entry in exec form (command and args: what Windows gets) is started with no shell, as Claude Code starts it.
+    const line = h.args ? [h.command, ...h.args].map((x) => `'${String(x).replace(/'/g, `'\\''`)}'`).join(' ') : h.command;
+    const p = h.args && !delay ? spawn(h.command, h.args, { stdio: ['pipe', 'pipe', 'ignore'] }) : spawn('sh', ['-c', delay ? `sleep ${delay / 1000}; ${line}` : line], { stdio: ['pipe', 'pipe', 'ignore'] });
     let said = '';
     p.stdout.on('data', (d) => (said += d));
     p.on('close', () => {

@@ -157,12 +157,12 @@ test('start: one card with every value; nothing starts before the yes; the yes s
   assert.deepEqual(writes(ops), [], 'nothing started');
   const card = core.cards.pending()[0];
   const lines = card.lines.join('\n');
-  for (const want of ['Fix the cart total', 'fix-the-cart-total', 'the project shop, its own folder (its code repositories: code/web)', 'Claude Code', 'provider: Main (sub)', 'model: opus', 'effort: medium', '(code work)', `Brief: ${START.brief}`, 'nothing is pushed or merged']) assert.ok(lines.includes(want), `the card shows ${want}:\n${lines}`);
+  for (const want of ['Fix the cart total', 'fix-the-cart-total', 'the project shop, its own folder (its code repositories: code/web)', 'Claude Code', 'provider: Main (sub)', 'model: opus', 'effort: high', '(code work)', `Brief: ${START.brief}`, 'nothing is pushed or merged']) assert.ok(lines.includes(want), `the card shows ${want}:\n${lines}`);
   assert.match(lines, /Provider Main \(sub\): picked by Tia/, 'why this provider');
   const out = await core.confirm(card.id);
   assert.equal(out.ok, true, JSON.stringify(out));
   const s = ops.calls.find((c) => c.op === 'workStart');
-  assert.deepEqual(s.args, { computer: 'this', id: 'fix-the-cart-total', at: 1, choices: { brief: START.brief, project: 'shop', folder: '.', tool: 'claude', provider: 'sub', model: 'opus', effort: 'medium' } }, 'exactly what the card showed');
+  assert.deepEqual(s.args, { computer: 'this', id: 'fix-the-cart-total', at: 1, choices: { brief: START.brief, project: 'shop', folder: '.', tool: 'claude', provider: 'sub', model: 'opus', effort: 'high' } }, 'exactly what the card showed');
   const jobs = core.jobs.list();
   assert.equal(jobs.length, 1);
   assert.deepEqual(jobs[0].work, { task: 'fix-the-cart-total', run: '20261118-090001-00000001', computer: 'this' });
@@ -236,10 +236,10 @@ test('a task without a project, a folder that is not the project\'s, a model thi
 });
 
 test('the kind of work picks the model and the effort as the working rules say; a named one wins', async () => {
-  assert.deepEqual(KIND_CHOICE, { mechanical: { model: 'sonnet', effort: 'low' }, code: { model: 'opus', effort: 'medium' }, unknown_cause: { model: 'fable', effort: 'high' } });
+  assert.deepEqual(KIND_CHOICE, { mechanical: { model: 'sonnet', effort: 'low' }, code: { model: 'opus', effort: 'high' }, unknown_cause: { model: 'fable', effort: 'xhigh' } });
   const { call, core } = setup();
   await call({ action: 'list' });
-  for (const [kind, want] of [['mechanical', 'model: sonnet; effort: low'], ['unknown_cause', 'model: opus; effort: high']]) {
+  for (const [kind, want] of [['mechanical', 'model: sonnet; effort: low'], ['unknown_cause', 'model: opus; effort: xhigh']]) {
     await call({ ...START, kind });
     assert.ok(core.cards.pending().at(-1).lines.join('\n').includes(want), kind);
   }

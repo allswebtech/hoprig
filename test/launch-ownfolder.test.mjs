@@ -22,10 +22,10 @@ test('a reply on a provider with a folder of its own leaves the default folder\'
   // The stand-in Claude Code runs Hoprig's real hook program: it starts, one reply ends (Stop), it exits.
   const fake = path.join(tmp, 'fake-claude-reply'); // no extension: started through Node on Windows too
   fs.writeFileSync(fake, `#!/usr/bin/env node
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
 const s = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--settings') + 1], 'utf8'));
-const fire = (ev) => execSync(s.hooks[ev.hook_event_name][0].hooks[0].command, { input: JSON.stringify({ session_id: '7e570000-0000-4000-8000-00000000f001', ...ev }) });
+const fire = (ev) => ((h, o) => (h.args ? execFileSync(h.command, h.args, o) : execSync(h.command, o)))(s.hooks[ev.hook_event_name][0].hooks[0], { input: JSON.stringify({ session_id: '7e570000-0000-4000-8000-00000000f001', ...ev }) });
 fire({ hook_event_name: 'SessionStart', source: 'startup' });
 fire({ hook_event_name: 'Stop', last_assistant_message: 'done' });
 process.exit(0);

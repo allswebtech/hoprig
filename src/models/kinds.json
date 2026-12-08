@@ -13,14 +13,14 @@
     {
       "id": "coder",
       "tier": "strongest",
-      "effort": "medium",
+      "effort": "high",
       "label": "Writing and reviewing code",
       "work": "writing or changing code with its test, finishing a piece of work, reviewing a change"
     },
     {
       "id": "thinker",
       "tier": "top",
-      "effort": "high",
+      "effort": "xhigh",
       "label": "Hard thinking",
       "work": "a defect whose cause is not known, a design decision, the last check before the work is called done"
     }

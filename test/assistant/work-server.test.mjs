@@ -119,7 +119,7 @@ test('Tia and Work in the real dashboard: her door, an act and its undo, the sta
   const card = (x) => /card (c_[0-9a-f]{12})/.exec(x.text)[1];
   const cards = (await owner('GET', '/api/assistant/cards')).json.cards;
   const shown = cards.find((c) => c.id === card(a)).lines.join('\n');
-  for (const want of ['"Fix the cart total" (fix-the-cart-total)', 'the project shop, its own folder', 'provider: Main (sub)', 'model: opus; effort: medium', `Brief: ${start.brief}`]) assert.ok(shown.includes(want), `the card shows ${want}:\n${shown}`);
+  for (const want of ['"Fix the cart total" (fix-the-cart-total)', 'the project shop, its own folder', 'provider: Main (sub)', 'model: opus; effort: high', `Brief: ${start.brief}`]) assert.ok(shown.includes(want), `the card shows ${want}:\n${shown}`);
   const yes = await Promise.all([card(a), card(b)].map((id) => owner('POST', `/api/assistant/cards/${id}/confirm`, {})));
   assert.equal(runFiles().length, 1, 'one run');
   const said = (x) => (x.json.card && x.json.card.outcome ? x.json.card.outcome.summary : '');
@@ -129,7 +129,7 @@ test('Tia and Work in the real dashboard: her door, an act and its undo, the sta
   assert.equal((await owner('GET', '/api/assistant/jobs')).json.jobs.filter((j) => j.work).length, 1, 'one job follows the run');
   const run = JSON.parse(fs.readFileSync(path.join(runsDir, runFiles()[0]), 'utf8'));
   assert.equal(run.brief, start.brief, 'the brief the card showed');
-  assert.deepEqual([run.project, run.folder, run.provider, run.model, run.effort], ['shop', '.', 'sub', 'opus', 'medium']);
+  assert.deepEqual([run.project, run.folder, run.provider, run.model, run.effort], ['shop', '.', 'sub', 'opus', 'high']);
 
   // The stand-in coding tool answers and ends its turn: the run settles, the task waits for review, and the job wakes
   // her (the stand-in engine) to read the run and report in two lines. Nobody accepted it.

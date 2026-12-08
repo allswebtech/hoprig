@@ -3,12 +3,12 @@
 // put together → confirm → check → tap → live, then a take-back; no full path in any answer.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { oneCall } from '../onecall.mjs';
 import { tempShip, write } from './helpers.mjs';
 import { DEPLOY, SERVER, manifest } from './fixtures/shop.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 
 const t = tempShip('ship-feature');
 const shop = path.join(t.projects, 'shop');
@@ -25,12 +25,7 @@ const { hashPassword } = await import('../../src/server/auth.mjs');
 const { createServer } = await import('../../src/server/server.mjs');
 // tempShip gives this dashboard a workspace of its own (HOPRIG_WORKSPACE_DIR in its root): never the real one.
 assert.ok(process.env.HOPRIG_WORKSPACE_DIR.startsWith(t.root));
-const port = await new Promise((res) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const p = s.address().port;
-    s.close(() => res(p));
-  });
-});
+const port = await ownPort();
 t.repo(shop, { 'server.mjs': SERVER, 'deploy.mjs': DEPLOY, 'port.txt': String(port), 'project.json': manifest(port), '.gitignore': 'run/\ndata/\n' });
 write(shop, { 'data/db.json': '{"orders":1}\n' });
 t.branch(shop, 'work/banner', { 'banner.txt': 'sale\n' }, 'A banner');

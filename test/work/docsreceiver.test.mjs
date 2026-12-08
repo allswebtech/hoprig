@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { ownPort } from '../preview/ownports.mjs';
 
 const DOC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'WORK.md');
 const SECRET = 'a'.repeat(64);
@@ -23,12 +24,7 @@ function receiverSource() {
   assert.ok(m, 'docs/WORK.md has the receiver');
   return m[1];
 }
-const freePort = () => new Promise((r) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => r(port));
-  });
-});
+const freePort = ownPort;
 /** A stand-in dashboard: answers the read of a task with [status, body]. */
 async function dashboard(status, body) {
   const srv = http.createServer((req, res) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body)));

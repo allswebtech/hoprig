@@ -11,11 +11,13 @@ const DAY = 86_400_000;
 const num = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
 
 /** A turn's figures from a parsed "done" event (engine.mjs parseEvents). */
-export function turnUsage(done, { conversation, now = Date.now() } = {}) {
+// `provider`: the provider the turn ran on (a profile name, or "auto": the router log then names the one that answered).
+export function turnUsage(done, { conversation, provider = null, now = Date.now() } = {}) {
   const u = done.usage || {};
   return {
     at: now,
     conversation,
+    ...(typeof provider === 'string' && provider ? { provider } : {}),
     costUsd: num(done.costUsd),
     input: num(u.input_tokens),
     output: num(u.output_tokens),

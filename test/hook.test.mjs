@@ -652,7 +652,8 @@ test('hook settings: the exact events only for a Claude Code that surely knows t
     assert.equal(entry.length, 1, name);
     assert.deepEqual(Object.keys(entry[0]), ['hooks'], `${name}: no matcher, every occurrence`);
     assert.deepEqual([entry[0].hooks[0].type, entry[0].hooks[0].timeout], ['command', 5], name);
-    assert.ok(entry[0].hooks[0].command.includes(hookFile()), name);
+    const h = entry[0].hooks[0];
+    assert.ok([h.command, ...(h.args || [])].join(' ').includes(hookFile()), name);
   }
 });
 

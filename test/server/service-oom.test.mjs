@@ -123,3 +123,32 @@ test('oomkeep 1: for real, a child of spawn() and of the terminal module starts 
   if (r.viaPty !== null) assert.equal(r.viaPty, r.own + 1, 'the built-in terminals (node-pty)');
   assert.equal(r.after, r.own, 'the dashboard is back at its own score');
 });
+
+// gwmend: the gateway every session goes through keeps the dashboard's own score; builds and dev servers are picked first.
+test('gwmend: for real, a start inside keepOwnScore keeps the dashboard score, the next one is raised again', { skip: realOom }, async () => {
+  const mod = JSON.stringify(new URL('../../src/server/service/oomscore.mjs', import.meta.url).href);
+  const out = await run(`
+    import fs from 'node:fs';
+    import { spawn } from 'node:child_process';
+    const { keepChildrenAbove, keepOwnScore } = await import(${mod});
+    const own = Number(fs.readFileSync('/proc/self/oom_score_adj', 'utf8'));
+    if (own >= 1000) { console.log(JSON.stringify({ skip: true })); process.exit(0); }
+    keepChildrenAbove({ child: own + 1 });
+    const read = "process.stdout.write(require('fs').readFileSync('/proc/self/oom_score_adj','utf8').trim())";
+    const score = (c) => new Promise((r) => { let o = ''; c.stdout.on('data', (d) => (o += d)); c.on('close', () => r(Number(o))); });
+    const kept = await score(keepOwnScore(() => spawn(process.execPath, ['-e', read])));
+    const raised = await score(spawn(process.execPath, ['-e', read]));
+    console.log(JSON.stringify({ own, kept, raised }));
+  `);
+  const r = JSON.parse(out.trim().split('\n').pop());
+  if (r.skip) return;
+  assert.equal(r.kept, r.own, 'the gateway: as the dashboard');
+  assert.equal(r.raised, r.own + 1, 'any other program: raised as before');
+});
+
+test('gwmend: the gateway add-on starts its program inside keepOwnScore', () => {
+  const src = fs.readFileSync(new URL('../../src/addons/localgateway.mjs', import.meta.url), 'utf8');
+  assert.match(src, /import \{ keepOwnScore \} from '\.\.\/server\/service\/oomscore\.mjs'/);
+  // Also the start once more without a scope (scopes.mjs startInScope): it goes through the same function.
+  assert.match(src, /const child = await startInScope\(plan, \(p, more = \[\]\) => keepOwnScore\(\(\) => \(marker\s*\? spawn\(/, 'both ways of its start are inside');
+});

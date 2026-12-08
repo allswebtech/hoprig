@@ -62,7 +62,7 @@ test('a start card says in sight what starts: the task by its title, the project
   assert.equal(p.question, 'Have a session do "Fix the cart total" in shop?');
   assert.equal(p.quote, BRIEF, 'the brief, whole');
   assert.match(p.quoteBy, /brief/);
-  assert.match(p.notes.join(' '), /Claude Code works in the project's own folder \(its code repositories: code\/web\) on Main: model opus, effort medium \(code work\)\./);
+  assert.match(p.notes.join(' '), /Claude Code works in the project's own folder \(its code repositories: code\/web\) on Main: model opus, effort high \(code work\)\./);
   assert.match(p.notes.join(' '), /Nothing is pushed or merged/);
   assert.ok(!words(p).includes('fix-the-cart-total'), 'the task by its title, not its id');
   assert.ok(!p.details.some((l) => l.startsWith('Brief: ')), 'the brief is not said twice');

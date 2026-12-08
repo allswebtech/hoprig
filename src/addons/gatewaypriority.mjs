@@ -7,6 +7,8 @@ import { SHIPPED, portOf, prerunAddonId } from './gateways.mjs';
 // The shipped gateway that orders its queue by a header of its own, and that header's name (in its SHIPPED entry).
 const QUEUED = SHIPPED.find((g) => g.priorityHeader);
 export const PRIORITY_HEADER = QUEUED.priorityHeader;
+// Its id, as another computer's dashboard names it in a shared gateway's address (gateway/remoteuse.mjs).
+export const QUEUED_ID = QUEUED.id;
 
 /**
  * Provider `p` is the shipped gateway with a queue order that Hoprig sets up: its PRERUN starts it, or its address is

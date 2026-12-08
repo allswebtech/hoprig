@@ -34,10 +34,10 @@ test('Lead on, a subscription: sonnet runs, opus codes, fable thinks, given as C
   assert.equal(plan.can, true);
   const a = chatArgs({ sessionId: 'S1', model: 'sonnet', lead: leadArgs(plan) });
   const agents = JSON.parse(a[a.indexOf('--agents') + 1]);
-  assert.deepEqual(Object.entries(agents).map(([n, x]) => [n, x.model, x.effort]), [['hoprig-runner', 'sonnet', 'low'], ['hoprig-coder', 'opus', 'medium'], ['hoprig-thinker', 'fable', 'high']]);
+  assert.deepEqual(Object.entries(agents).map(([n, x]) => [n, x.model, x.effort]), [['hoprig-runner', 'sonnet', 'low'], ['hoprig-coder', 'opus', 'high'], ['hoprig-thinker', 'fable', 'xhigh']]);
   assert.match(a[a.indexOf('--append-system-prompt') + 1], /You lead this task/);
   assert.deepEqual(a.slice(-2), ['--session-id', 'S1'], 'the conversation still comes last');
-  assert.equal(plan.line, 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, medium effort\nHard thinking: Fable, high effort');
+  assert.equal(plan.line, 'Running and recording: Sonnet, low effort\nWriting and reviewing code: Opus, high effort\nHard thinking: Fable, xhigh effort');
 });
 
 test('Lead on a gateway: only its own models, never another provider\'s; nothing asked to decide', async () => {
@@ -50,7 +50,7 @@ test('Lead on a gateway: only its own models, never another provider\'s; nothing
   assert.equal(plan.can, true);
   assert.deepEqual([plan.tiers.fast, plan.tiers.strong, plan.tiers.strongest], ['relay-sonnet-2', 'relay-sonnet-2', 'relay-opus-3']);
   assert.match(plan.line, /^Running and recording: relay-sonnet-2, low effort$/m);
-  assert.match(plan.line, /^Hard thinking: relay-opus-3, high effort \(Fable is not served here\)$/m);
+  assert.match(plan.line, /^Hard thinking: relay-opus-3, xhigh effort \(Fable is not served here\)$/m);
   const all = JSON.stringify(leadArgs(plan));
   assert.ok(!all.includes('sk-relay') && !all.includes('127.0.0.1'), 'no key or address in what the model is given');
   assert.ok(!/haiku|"opus"|"sonnet"/.test(all), 'no model of another provider');

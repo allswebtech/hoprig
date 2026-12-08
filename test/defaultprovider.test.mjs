@@ -36,7 +36,8 @@ test('a pay-per-use key used last in the folder is not the default while it is n
   assert.equal(D.chooseDefault({ profiles, auto: { enabled: false, order: ['sub'] }, last: 'key' }), 'sub');
   assert.equal(D.chooseDefault({ profiles, auto: { enabled: false, order: ['sub'], payPerUse: true }, last: 'key' }), 'key', 'allowed: the folder\'s own');
   const onlyKey = profiles.map((p) => (p.paid ? p : { ...p, limited: { until: null } }));
-  assert.equal(D.chooseDefault({ profiles: onlyKey, auto: { enabled: false, order: ['sub'] }, last: 'key' }), 'key', 'nothing else can work');
+  assert.equal(D.chooseDefault({ profiles: onlyKey, auto: { enabled: false, order: ['sub'] }, last: 'key' }), 'sub', 'the others at their limit: still never the billed key by itself');
+  assert.equal(D.chooseDefault({ profiles: [P('key', { kind: 'api', paid: true })], auto: { enabled: false, order: [] }, last: 'key' }), 'key', 'the only provider there is');
   // Everything at its limit: the folder's own one is shown first.
   assert.equal(D.chooseDefault({ profiles: profiles.map((p) => ({ ...p, limited: {} })), auto: { enabled: false, order: ['gw'] }, last: 'team' }), 'team');
 });
@@ -52,9 +53,10 @@ test('Auto mode off, nothing used in the folder (or it is gone, or at its limit)
   // A paid key placed first in the order is passed over unless the owner allows pay-per-use keys.
   assert.equal(D.chooseDefault({ profiles, auto: { enabled: false, order: ['key', 'gw'] } }), 'gw');
   assert.equal(D.chooseDefault({ profiles, auto: { enabled: false, order: ['key', 'gw'], payPerUse: true } }), 'key');
-  // Only a paid key can work: it is the default. Everything at its limit: the first shown.
+  // Only a paid key can work: still not chosen by itself while pay-per-use is off. Everything at its limit: the first shown.
   const onlyKey = profiles.map((p) => (p.paid ? p : { ...p, limited: { until: null } }));
-  assert.equal(D.chooseDefault({ profiles: onlyKey, auto: { enabled: false, order: [] } }), 'key');
+  assert.equal(D.chooseDefault({ profiles: onlyKey, auto: { enabled: false, order: [] } }), 'sub');
+  assert.equal(D.chooseDefault({ profiles: onlyKey, auto: { enabled: false, order: [], payPerUse: true } }), 'key', 'allowed: the one that works');
   assert.equal(D.chooseDefault({ profiles: profiles.map((p) => ({ ...p, limited: {} })), auto: { enabled: false, order: ['gw'] } }), 'gw');
   assert.equal(D.chooseDefault({ profiles: [], auto: { enabled: false } }), null);
   assert.equal(D.chooseDefault({ profiles: [{ name: 'auto', virtual: true }, P('sub')], auto: { enabled: false } }), 'sub', 'never the virtual one');
@@ -170,8 +172,10 @@ test('a folder keeps its provider per coding tool: one tool\'s start never chang
 test('a provider that is signed out is passed over while another one works', () => {
   const auto = { enabled: false, order: ['sub'] };
   const out = [P('sub', { signedIn: false }), P('key', { kind: 'api', paid: true })];
-  assert.equal(D.chooseDefault({ profiles: out, auto }), 'key', 'a working key beats a signed-out sign-in');
-  assert.equal(D.chooseDefault({ profiles: out, auto, last: 'sub' }), 'key', 'also the folder own one');
+  // Pay-per-use off: a new chat never lands on the billed key by itself; the signed-out one stays (the page says sign in).
+  assert.equal(D.chooseDefault({ profiles: out, auto }), 'sub', 'never the billed key by itself');
+  assert.equal(D.chooseDefault({ profiles: out, auto: { ...auto, payPerUse: true } }), 'key', 'allowed: a working key beats a signed-out sign-in');
+  assert.equal(D.chooseDefault({ profiles: out, auto: { ...auto, payPerUse: true }, last: 'sub' }), 'key', 'also the folder own one');
   // Signed-in, or not known: the order as before.
   assert.equal(D.chooseDefault({ profiles: [P('sub', { signedIn: null }), P('key', { kind: 'api', paid: true })], auto }), 'sub');
   assert.equal(D.chooseDefault({ profiles: [P('sub', { signedIn: true }), P('key', { kind: 'api', paid: true })], auto }), 'sub');

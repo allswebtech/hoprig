@@ -157,7 +157,8 @@ test('hook settings call the small hook program for the six events; the status l
   assert.deepEqual(Object.keys(s.hooks).sort(), ['Notification', 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit']);
   assert.equal('statusLine' in s, false);
   assert.deepEqual(L.hookSettings({ statusScript: '/x/y.sh', padding: 1 }).statusLine, { type: 'command', command: process.platform === 'win32' ? 'sh "/x/y.sh"' : "sh '/x/y.sh'", padding: 1 });
-  const cmd = s.hooks.Stop[0].hooks[0].command;
+  const stop = s.hooks.Stop[0].hooks[0];
+  const cmd = [stop.command, ...(stop.args || [])].join(' ');
   assert.ok(cmd.includes(process.execPath) && cmd.includes(hookFile()), cmd);
   assert.ok(fs.existsSync(hookFile()), 'the program the settings name is there');
 });
@@ -781,10 +782,10 @@ test('a session the person ended (/exit, the exit keys) just ends; a limit, a si
   // The stand-in Claude Code runs Hoprig's real hook program for each event, as Claude Code does, then exits.
   const fake = path.join(tmp, 'fake-claude-end'); // no extension: started through Node on Windows too
   fs.writeFileSync(fake, `#!/usr/bin/env node
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
 const s = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--settings') + 1], 'utf8'));
-const fire = (ev) => execSync(s.hooks[ev.hook_event_name][0].hooks[0].command, { input: JSON.stringify({ session_id: process.env.FAKE_ID, ...ev }) });
+const fire = (ev) => ((h, o) => (h.args ? execFileSync(h.command, h.args, o) : execSync(h.command, o)))(s.hooks[ev.hook_event_name][0].hooks[0], { input: JSON.stringify({ session_id: process.env.FAKE_ID, ...ev }) });
 fire({ hook_event_name: 'SessionStart', source: 'startup' });
 for (const ev of JSON.parse(process.env.FAKE_EVENTS)) fire(ev);
 process.exit(Number(process.env.FAKE_CODE));
@@ -874,10 +875,10 @@ test('the launcher\'s own menu move carries Hands-off\'s stops and reuses the ru
   // stand-in seeds the stops on the first provider only; the second run gets them only via the hand-over in launch().
   const fake = path.join(tmp, 'fake-claude-carry.mjs');
   fs.writeFileSync(fake, `#!/usr/bin/env node
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
 const s = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--settings') + 1], 'utf8'));
-const fire = (ev) => { try { execSync(s.hooks[ev.hook_event_name][0].hooks[0].command, { input: JSON.stringify({ session_id: process.env.FAKE_ID, ...ev }) }); } catch {} };
+const fire = (ev) => { try { ((h, o) => (h.args ? execFileSync(h.command, h.args, o) : execSync(h.command, o)))(s.hooks[ev.hook_event_name][0].hooks[0], { input: JSON.stringify({ session_id: process.env.FAKE_ID, ...ev }) }); } catch {} };
 fire({ hook_event_name: 'SessionStart', source: 'startup' });
 const file = process.env.HOPRIG_RUN_FILE;
 const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -928,10 +929,10 @@ test('the launcher\'s own menu move keeps the run id of a run with no stops whil
   // to carry, but a new id would leave the session on the project's switch, which may be On.
   const fake = path.join(tmp, 'fake-claude-nostops.mjs');
   fs.writeFileSync(fake, `#!/usr/bin/env node
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
 const s = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--settings') + 1], 'utf8'));
-const fire = (ev) => { try { execSync(s.hooks[ev.hook_event_name][0].hooks[0].command, { input: JSON.stringify({ session_id: process.env.FAKE_ID, ...ev }) }); } catch {} };
+const fire = (ev) => { try { ((h, o) => (h.args ? execFileSync(h.command, h.args, o) : execSync(h.command, o)))(s.hooks[ev.hook_event_name][0].hooks[0], { input: JSON.stringify({ session_id: process.env.FAKE_ID, ...ev }) }); } catch {} };
 fire({ hook_event_name: 'SessionStart', source: 'startup' });
 const rec = JSON.parse(fs.readFileSync(process.env.HOPRIG_RUN_FILE, 'utf8'));
 fs.appendFileSync(process.env.FAKE_SEEN, JSON.stringify({ profile: rec.profile, runId: rec.runId, stop: rec.handsOffStop ?? null, row: rec.handsOffRow ?? null }) + '\\n');

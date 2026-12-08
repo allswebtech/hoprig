@@ -106,3 +106,30 @@ test('GWSTOP-1: the record of a stop or start is on disk only while it runs; a s
   assert.deepEqual(a.calls, []);
   noteStarted('gw1');
 });
+
+// gwmend: a gateway that answers slowly (a computer short of memory) or with 404 at its health address serves
+// requests: a rule's restart would end those in flight, so it is left alone; the owner own tap still restarts it.
+test('gwmend: a slow answer within 10 s, or a 404, holds the rule back; the owner tap still restarts', async () => {
+  const slow = http.createServer((q, s) => setTimeout(() => { s.statusCode = 200; s.end(); }, 4000));
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  try {
+    fresh();
+    const a = { ...gateway(), gateway: { port: () => slow.address().port } };
+    const calls = [];
+    a.stop = async () => (calls.push('stop'), { ok: true });
+    a.start = async () => (calls.push('start'), { ok: true });
+    const r = await M.restartGateway({ id: 'gw1' }, { find: () => a });
+    assert.equal(r.held, true, r.said);
+    assert.deepEqual(calls, [], 'nothing stopped');
+    code = 404;
+    const b = gateway();
+    assert.equal((await M.restartGateway({ id: 'gw1' }, { find: () => b })).held, true);
+    assert.deepEqual(b.calls, []);
+    assert.equal((await M.restartGateway({ id: 'gw1', pressed: true }, { find: () => b })).ok, true);
+    assert.deepEqual(b.calls, ['stop', 'start']);
+  } finally {
+    slow.closeAllConnections();
+    slow.close();
+    fresh();
+  }
+});

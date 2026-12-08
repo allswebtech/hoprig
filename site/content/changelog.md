@@ -7,6 +7,20 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.25 (9 December 2026)
+
+- **A gateway or public link that is slow is no longer restarted by mistake.** While the computer is short of memory one look can take seconds; the Operator now restarts a gateway that still runs, or the public link, only after it failed for 90 seconds, and never a gateway that still answers, so the answers your sessions are waiting for are not cut off. A gateway whose program has stopped is still started again at once.
+- **The gateway is picked last when memory runs out:** the gateway Hoprig starts keeps the dashboard's own out-of-memory score, so the system ends a build or a dev server before it ends the gateway every session goes through.
+- **Windows without Git Bash:** Hoprig's hooks now run there too, so sessions in Allow everything and Tia's sessions can use Bash, Write and Edit again, and their status and permission answers work.
+- **Two computers joining at the same moment** no longer get the same port, so neither join has to be tried again.
+- **A compact window can now be set per provider** in Hoprig's config.json (`compactWindow`), for a provider without a cache or to save a subscription's week. Without it, each model keeps its own window.
+- **Helpers wait for their own runs and report once, with the runs as proof**, and the lead session no longer asks a helper how far it is. Helpers that write code run at high effort, helpers for hard thinking at xhigh.
+- **When a chat moves to a provider without Fable because of a limit**, its move line says once which model the Fable work runs on and when the first provider is free again.
+- **On Linux, a chat that uses too much memory no longer takes the rest down.** When Hoprig runs as its own service, the gateway and each App chat run in a space of their own with memory limits sized by the computer: a chat that eats memory is slowed, then ended on its own, without taking the dashboard, the gateway or the other chats with it, and the chat says why. What an ended chat left running ends with it, and Health warns when programs had to wait for memory in the last hour.
+- **The dashboard does far less work while no page is open:** it asks tmux again only when something changed, and fewer tool calls start the safety check.
+- **The router log shows the router's own time and the provider's time for each request**, and a new chat never picks a provider billed by use by itself unless you allowed pay-per-use.
+- **Hoprig now sets up TRouteAI 1.1.11.** Long Kiro sessions with a lot of thinking are no longer refused as too long before they reach the model, a "prompt is too long" answer from Kiro ends the turn after one try instead of trying every account (measured: 104 seconds), and the step after a large message is served from Kiro's cache (measured on the second step of a session: 10 to 20 seconds sooner at about 400,000 tokens). Kiro turns that carry a tool result keep the full thinking length of the chosen effort (the shorter length gave a wrong answer in a measured run and can still be turned on), several large conversations starting at once are spread over your accounts, and Kiro answers report their reasoning tokens.
+
 ## 0.4.24 (8 December 2026)
 
 - **Open** for a preview that runs on another computer of yours shows on your main computer's page as soon as the preview runs (it took a few seconds before), and on a wide screen the preview opens beside the chat again.
