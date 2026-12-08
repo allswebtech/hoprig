@@ -10,7 +10,7 @@ import test from 'node:test';
 import { refreshFiles } from '../../src/keeper/keep.mjs';
 import { serviceFiles } from '../../src/server/service/index.mjs';
 import * as systemd from '../../src/server/service/systemd.mjs';
-import { CHILD_SCORE, DASHBOARD_SCORE, childScore } from '../../src/server/service/oomscore.mjs';
+import { CHILD_SCORE, DASHBOARD_SCORE, atScore, childScore } from '../../src/server/service/oomscore.mjs';
 
 const made = [];
 test.after(() => made.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
@@ -148,7 +148,47 @@ test('gwmend: for real, a start inside keepOwnScore keeps the dashboard score, t
 
 test('gwmend: the gateway add-on starts its program inside keepOwnScore', () => {
   const src = fs.readFileSync(new URL('../../src/addons/localgateway.mjs', import.meta.url), 'utf8');
-  assert.match(src, /import \{ keepOwnScore \} from '\.\.\/server\/service\/oomscore\.mjs'/);
+  assert.match(src, /import \{[^}]*\bkeepOwnScore\b[^}]*\} from '\.\.\/server\/service\/oomscore\.mjs'/);
   // Also the start once more without a scope (scopes.mjs startInScope): it goes through the same function.
-  assert.match(src, /const child = await startInScope\(plan, \(p, more = \[\]\) => keepOwnScore\(\(\) => \(marker\s*\? spawn\(/, 'both ways of its start are inside');
+  assert.match(src, /const spawnOne = \(p, more\) => \(marker\s*\? spawn\([^\n]*\n\s*: spawn\(/, 'one function for both kinds of start');
+  assert.match(src, /const child = await startInScope\(plan, \(p, more = \[\]\) => keepOwnScore\(\(\) => \(chat && p\.plain \? atScore\(DASHBOARD_SCORE, \(\) => spawnOne\(p, more\)\) : spawnOne\(p, more\)\)\)\);/, 'both ways of its start are inside');
+});
+
+test('cliscope: atScore lowers the own score for the start and goes back; nothing where it is not above, or not Linux', () => {
+  const writes = [];
+  assert.equal(atScore(DASHBOARD_SCORE, () => (writes.push('spawn'), 7), { platform: 'linux', read: () => '200\n', write: (v) => writes.push(Number(v)) }), 7);
+  assert.deepEqual(writes, [100, 'spawn', 200]);
+  writes.length = 0;
+  assert.throws(() => atScore(DASHBOARD_SCORE, () => { throw new Error('no such program'); }, { platform: 'linux', read: () => '200', write: (v) => writes.push(Number(v)) }));
+  assert.deepEqual(writes, [100, 200], 'also when the start fails');
+  for (const [platform, own] of [['linux', '100'], ['linux', '0'], ['darwin', '200'], ['win32', '200']]) {
+    let ran = 0;
+    atScore(DASHBOARD_SCORE, () => ran++, { platform, read: () => own, write: () => assert.fail(`no write: ${platform} ${own}`) });
+    assert.equal(ran, 1);
+  }
+  let ran = 0;
+  atScore(DASHBOARD_SCORE, () => ran++, { platform: 'linux', read: () => { throw new Error('EACCES'); }, write: () => assert.fail('no write') });
+  atScore(DASHBOARD_SCORE, () => ran++, { platform: 'linux', read: () => '200', write: () => { throw new Error('EACCES'); } });
+  assert.equal(ran, 2, 'a score that cannot be read or lowered: the start as it is');
+});
+
+// The case of a chat: its programs run at CHILD_SCORE above the unit's score and may go back down to it.
+test('cliscope: for real, a process raised above its score starts a child at the lower score and stays where it was', { skip: realOom }, async () => {
+  const mod = JSON.stringify(new URL('../../src/server/service/oomscore.mjs', import.meta.url).href);
+  const out = await run(`
+    import fs from 'node:fs';
+    import { spawn } from 'node:child_process';
+    const { atScore } = await import(${mod});
+    const own = Number(fs.readFileSync('/proc/self/oom_score_adj', 'utf8'));
+    if (own >= 1000) { console.log(JSON.stringify({ skip: true })); process.exit(0); }
+    fs.writeFileSync('/proc/self/oom_score_adj', String(own + 1));
+    const read = "process.stdout.write(require('fs').readFileSync('/proc/self/oom_score_adj','utf8').trim())";
+    const score = (c) => new Promise((r) => { let o = ''; c.stdout.on('data', (d) => (o += d)); c.on('close', () => r(Number(o))); });
+    const lowered = await score(atScore(own, () => spawn(process.execPath, ['-e', read])));
+    console.log(JSON.stringify({ own, lowered, after: Number(fs.readFileSync('/proc/self/oom_score_adj', 'utf8')) }));
+  `);
+  const r = JSON.parse(out.trim().split('\n').pop());
+  if (r.skip) return;
+  assert.equal(r.lowered, r.own, 'the child: at the lower score');
+  assert.equal(r.after, r.own + 1, 'the process itself: back where it was');
 });

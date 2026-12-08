@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { chatOfCgroup, endScopes, inScope, memoryLimits, probeScopes, resetScopes, scopesOn, SLICE, startInScope, unitCgroup } from '../../src/server/service/scopes.mjs';
+import { chatCgroup, chatOfCgroup, endScopes, inScope, memoryLimits, probeScopes, resetScopes, scopesForChat, scopesOn, SLICE, startInScope, unitCgroup } from '../../src/server/service/scopes.mjs';
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -289,4 +289,62 @@ test('the start without a scope throws at once (ENOMEM and the like): the promis
   } finally {
     process.off('uncaughtException', caught);
   }
+});
+
+// cliscope: the CLI run by a chat's coding tool (inside that chat's scope) starts the gateway in a scope of its own.
+const CHAT_CG = `0::${BASE}/hoprig.slice/${SLICE}/hoprig-chat-${ID}-mf0x1a00.scope\n`;
+const fromHere = (cgroup, o = {}) => scopesForChat({
+  platform: 'linux', env: ENV, total: 16 * GiB, readFile: files({ '/proc/self/cgroup': cgroup }),
+  find: (c) => `/usr/bin/${c}`, exists: () => true, readDir: () => [], ...o,
+});
+
+test('cliscope: the chat of this process is read from an App chat scope of a user manager only', () => {
+  assert.deepEqual(chatCgroup(CHAT_CG), { base: BASE, chat: ID });
+  for (const text of [OWN, `0::${BASE}/session.slice/hoprig-chat-${ID}.service\n`, `0::/user.slice/user-1000.slice/session-4.scope\n`, `0::/hoprig.slice/${SLICE}/hoprig-chat-${ID}-a1.scope\n`, '', null]) {
+    assert.equal(chatCgroup(text), null, String(text));
+  }
+});
+
+test('cliscope: inside a chat the gateway gets the same scope as from the dashboard, and the chats slice is not set again', async () => {
+  const { calls, run } = standIn();
+  assert.equal(await fromHere(CHAT_CG, { run }), ID);
+  assert.equal(scopesOn(), true);
+  assert.equal(calls.filter(([c]) => c.endsWith('systemctl')).length, 0, 'the slice: the dashboard set it');
+  const plan = inScope({ command: '/opt/gw/bin/trouteai', args: ['--port', '20117'], options: {} }, { gateway: 'trouteai', env: {} });
+  assert.equal(plan.command, '/usr/bin/systemd-run');
+  assert.deepEqual(plan.args.slice(0, 5), ['--user', '--scope', '--quiet', '--collect', '--expand-environment=no']);
+  assert.match(plan.args[5], /^--unit=hoprig-gateway-trouteai-[0-9a-z]+$/);
+  assert.equal(plan.args.some((a) => a.startsWith('--slice=')), false, 'beside the dashboard, not in the chats slice');
+  assert.deepEqual(plan.args.slice(6, 8), ['-p', 'TimeoutStopSec=10']);
+  assert.deepEqual(plan.plain.args, ['--port', '20117']);
+  // Asked once per process: a second start reads nothing and runs no probe.
+  const n = calls.length;
+  assert.equal(await scopesForChat({ readFile: () => assert.fail('read again'), run: () => assert.fail('probed again') }), ID);
+  assert.equal(calls.length, n);
+});
+
+test('cliscope: inside a chat where systemd-run cannot make the scope, the chat is still known and the plan stays plain', async () => {
+  const { run } = standIn({ refuse: true });
+  assert.equal(await fromHere(CHAT_CG, { run }), ID);
+  assert.equal(scopesOn(), false);
+  const plan = { command: '/opt/gw/bin/trouteai', args: [], options: {} };
+  assert.equal(inScope(plan, { gateway: 'trouteai', env: {} }), plan);
+  resetScopes();
+  assert.equal(await fromHere(CHAT_CG, { run, find: () => null }), ID, 'no systemd-run at all');
+  assert.equal(scopesOn(), false);
+});
+
+test('cliscope: outside a chat, without the score of the dashboard, or where the dashboard asked: nothing changes', async () => {
+  for (const [why, cg, o] of [['a terminal', `0::/user.slice/user-1000.slice/session-4.scope\n`, {}], ['the dashboard unit', OWN, {}], ['no score set', CHAT_CG, { env: {} }], ['macOS', CHAT_CG, { platform: 'darwin' }]]) {
+    resetScopes();
+    const { calls, run } = standIn();
+    assert.equal(await fromHere(cg, { run, ...o }), null, why);
+    assert.equal(scopesOn(), false, why);
+    assert.equal(calls.length, 0, `${why}: no systemd-run`);
+  }
+  // The dashboard's own probe (hoprig serve) holds: the CLI rule never replaces it.
+  resetScopes();
+  assert.equal(await probe(standIn()), true);
+  assert.equal(await scopesForChat({ readFile: files({ '/proc/self/cgroup': CHAT_CG }), run: () => assert.fail('no probe') }), null);
+  assert.equal(scopesOn(), true);
 });

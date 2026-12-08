@@ -7,6 +7,10 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.26 (9 December 2026)
+
+- **A gateway started from inside a chat no longer ends with that chat** (a fault of 0.4.25 on Linux). When a session in a chat starts or updates the gateway itself with `hoprig addons start` or `update`, the gateway now runs beside the dashboard in a space of its own, as when the dashboard starts it, so archiving or deleting that chat no longer stops the gateway and cuts the sessions that use it. Where that space cannot be made, Hoprig says so in one line.
+
 ## 0.4.25 (9 December 2026)
 
 - **A gateway or public link that is slow is no longer restarted by mistake.** While the computer is short of memory one look can take seconds; the Operator now restarts a gateway that still runs, or the public link, only after it failed for 90 seconds, and never a gateway that still answers, so the answers your sessions are waiting for are not cut off. A gateway whose program has stopped is still started again at once.

@@ -36,8 +36,8 @@ import { dataFolder, sameUserListener } from '../gateway/trouteaibase.mjs';
 import { baseEnv } from './trouteaipublic.mjs';
 import { atLeast, dataProblem, entryProblem, ownCopyOf, packageJsonOf, packageVersion, spawnReason } from './owncopy.mjs';
 import { windowsSpawnPlan } from '../winspawn.mjs';
-import { keepOwnScore } from '../server/service/oomscore.mjs';
-import { inScope, startInScope } from '../server/service/scopes.mjs';
+import { DASHBOARD_SCORE, atScore, keepOwnScore } from '../server/service/oomscore.mjs';
+import { inScope, scopesForChat, scopesOn, startInScope } from '../server/service/scopes.mjs';
 import { forGateway, forInstalls } from '../secretenv.mjs';
 import { makeService, removalPlan, removeService, servicePid, servicePlan, serviceNow } from './gatewayservice.mjs';
 import { FirstLines } from './firstlines.mjs';
@@ -741,6 +741,9 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     const badData = dataArg.length ? dataProblem(dataArg[1], title) : null;
     if (badData) return { ok: false, url: url(), error: `${title} did not start: ${badData}` };
     const argv = found.kind === 'own' ? lineOf(found, listen.args) : [bin, ...startArgs(def, port(), [...listen.args, ...dataArg])];
+    // Started by the CLI from inside an App chat's scope (scopesForChat): it would end with that chat. Then a scope of
+    // its own as well, at the dashboard's score, not the chat's; one that cannot be made is said in one line below.
+    const chat = await scopesForChat();
     fs.mkdirSync(path.dirname(logFile()), { recursive: true, mode: 0o700 });
     const log = fs.openSync(logFile(), 'a', 0o600);
     fs.chmodSync(logFile(), 0o600); // also a log an older version left wider: only this user reads what a gateway prints
@@ -762,9 +765,11 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     // No shell (startPlan): on Windows an npm .cmd shim goes to cmd.exe with every argument escaped.
     const plan = inScope(marker ? { command: process.execPath, args: [FILTER, logFile(), marker, ...argv], options: {} } : startPlan(argv[0], argv.slice(1), process.platform, env), { gateway: id, env });
     // A start in a scope that cannot reach its program runs once more without it (startInScope): the log stays open till then.
-    const child = await startInScope(plan, (p, more = []) => keepOwnScore(() => (marker
+    const spawnOne = (p, more) => (marker
       ? spawn(p.command, p.args, { detached: true, stdio: ['ignore', 'pipe', log, ...more], windowsHide: true, env })
-      : spawn(p.command, p.args, { ...p.options, detached: true, stdio: ['ignore', log, log, ...more], windowsHide: true, env }))));
+      : spawn(p.command, p.args, { ...p.options, detached: true, stdio: ['ignore', log, log, ...more], windowsHide: true, env }));
+    const child = await startInScope(plan, (p, more = []) => keepOwnScore(() => (chat && p.plain ? atScore(DASHBOARD_SCORE, () => spawnOne(p, more)) : spawnOne(p, more))));
+    if (chat && !scopesOn()) console.error(`${title} runs inside this chat's scope and ends with this chat (archived, deleted or put aside): a scope of its own could not be made here.`);
     if (marker) {
       let rest = '';
       child.stdout.on('data', (c) => {

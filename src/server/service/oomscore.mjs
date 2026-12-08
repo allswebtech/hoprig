@@ -88,6 +88,37 @@ export function keepChildrenAbove({ env = process.env, child = Number(env[CHILD_
 export const aroundStart = (fn) => (current ? current.around(fn) : fn());
 
 /**
+ * fn() with this process's own score at `score` for the moment of the start, then back: a process of the dashboard's
+ * unit (a chat's program at CHILD_SCORE too) may go down to the unit's score (the kernel's floor is the last value a
+ * privileged writer set, systemd's OOMScoreAdjust) and back up. Not Linux, already at it or below, or refused: fn() as is.
+ */
+export function atScore(score, fn, { platform = process.platform, read = () => fs.readFileSync(FILE, 'utf8'), write = (v) => fs.writeFileSync(FILE, String(v)) } = {}) {
+  let own = null;
+  if (platform === 'linux') {
+    try {
+      own = Number(String(read()).trim());
+    } catch {
+      own = null;
+    }
+  }
+  if (!Number.isInteger(own) || own <= score) return fn();
+  try {
+    write(score);
+  } catch {
+    return fn();
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      write(own);
+    } catch {
+      /* raising one's own score is always allowed */
+    }
+  }
+}
+
+/**
  * fn() whose starts keep the dashboard's own score: the gateway, which every session goes through, is picked by the
  * out-of-memory killer after the builds and dev servers, never before them. Lower than the dashboard needs rights.
  */

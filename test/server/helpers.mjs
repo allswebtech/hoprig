@@ -30,8 +30,9 @@ export function sandbox(name = 'dash') {
   // GitHub's command reads its sign-in from here (else from the real config folder, shown on a test's Setup).
   process.env.GH_CONFIG_DIR = dirs.gh;
   // What a session of the person running the tests carries: a test dashboard is never part of that session (its
-  // hooks would write the real session's run record).
-  for (const k of ['HOPRIG_RUN_FILE', 'HOPRIG_TERM_ID', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete process.env[k];
+  // hooks would write the real session's run record), and a gateway a test starts never asks the real systemd-run
+  // for a scope of its own (scopes.mjs scopesForChat, when the tests run inside a chat).
+  for (const k of ['HOPRIG_RUN_FILE', 'HOPRIG_TERM_ID', 'HOPRIG_CHILD_OOM_SCORE', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete process.env[k];
   // Each shipped gateway on a port of the test's own, never its default (test/seal.mjs closedGateways).
   fs.writeFileSync(path.join(dirs.config, 'config.json'), `${JSON.stringify({ addons: closedGateways() }, null, 2)}\n`, { mode: 0o600 });
   // A stand-in for the shipped gateway's program (trouteai), laid out like an npm global install so the product's
