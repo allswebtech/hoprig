@@ -271,6 +271,29 @@ The project needs no change for the address it is shown under.
 An app that writes an absolute `http://localhost:3000` into its pages or into an OAuth callback must use the address
 it is shown under there.
 
+## A preview on another computer
+
+From your main computer's page, a preview that runs on another computer of yours opens like one of the main computer's
+own: **Open** signs you in, the address follows how you opened the main computer's page (this computer itself, your own
+domain, or a temporary address), and anyone else sees the private page.
+
+How: the other computer's answer names its own proxy and its own loopback, which your browser cannot reach. So the main
+computer shows the preview through its **own** private proxy, with its own one-time ticket, cookie and pages, exactly
+as above. The proxy reaches the program through an SSH forward on the main computer's 127.0.0.1 to that computer's
+127.0.0.1 at the program's port (the same kind of forward as **Open its page** of a gateway). The program still sees
+its own `localhost:<port>` as Host and Origin. Nothing else of that computer is reached, and the forward's port is
+shown nowhere. The forward closes after 15 minutes without traffic (the next look opens it again), when the preview
+stops, when the computer is removed and when the dashboard stops. On your own domain the name is
+`<project>-<that computer>-preview.<domain>`.
+
+Why this way: it reuses the one door that already has every protection (tickets, cookies, the private page, a preview
+origin never an allowed origin of the dashboard) and the SSH link the main computer already has. Opening the other
+computer's proxy to the network, or relaying a preview's pages through the dashboard's own address, would each give
+up one of those protections.
+
+A computer that is not linked by SSH (it joined by itself, or was added by an address): its sheet says "This computer is
+not linked by SSH, so its preview opens only on its own dashboard. You can still Check it." and shows no dead link.
+
 ## Previews on your own domain
 
 Needs the **Custom** address of the public link, made with Hoprig (Settings, Public link). The addresses below use

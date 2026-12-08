@@ -154,7 +154,9 @@ export function callJson(ep, { machine, method = 'GET', path, body, token, heade
  * query on the machine ("/api/state?x=1"). `idleMs` is how long the connection may sit with nothing moving.
  */
 // `headers`: extra headers from the hub itself (legs.mjs: the leg is encrypted), never the browser's.
-export function relayHttp(req, res, ep, { machine, path, token, idleMs = 30_000, headers: extra = {} }) {
+// `rewrite(json)`: an answer that this dashboard changes before the page gets it (a preview's state: src/preview/hubopen.mjs).
+// Only a 200 JSON answer of at most 4 MB; its validator is dropped (the body is not the other computer's any more).
+export function relayHttp(req, res, ep, { machine, path, token, idleMs = 30_000, headers: extra = {}, rewrite = null }) {
   return new Promise((resolve) => {
     let finished = false;
     try {
@@ -204,6 +206,30 @@ export function relayHttp(req, res, ep, { machine, path, token, idleMs = 30_000,
         return;
       }
       finished = true;
+      if (rewrite && up.statusCode === 200 && /^application\/json\b/i.test(String(up.headers['content-type'] || ''))) {
+        const chunks = [];
+        let size = 0;
+        up.on('data', (c) => {
+          size += c.length;
+          if (size > 4 * 1024 * 1024) up.destroy();
+          else chunks.push(c);
+        });
+        up.on('error', () => res.destroy());
+        up.on('end', async () => {
+          let json;
+          try {
+            json = await rewrite(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          } catch {
+            json = null;
+          }
+          if (res.headersSent) return resolve();
+          const body = Buffer.from(json === null ? JSON.stringify({ error: `${machine} sent an answer this dashboard could not read.` }) : JSON.stringify(json));
+          res.writeHead(json === null ? 502 : 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': body.length, 'Content-Security-Policy': "sandbox; default-src 'none'", 'X-Content-Type-Options': 'nosniff' });
+          res.end(body);
+          resolve();
+        });
+        return;
+      }
       // Nothing another computer answers is a page or a script of this site: the hub's own policy lets a script of its
       // site run, and this answer is on its site. So every answer gets the sandbox that computer's Files puts on a file
       // (src/editor/manage.mjs sendFile), set here, since the hub does not pass on its policy. A fetch reads it as before.

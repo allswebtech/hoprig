@@ -7,6 +7,10 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.23 (8 December 2026)
+
+- **Open** now works for a preview that runs on another computer of yours: from your main computer's page it opens that computer's site signed in, through your main computer's private proxy, on this computer, your own domain or a temporary address.
+
 ## 0.4.22 (8 December 2026)
 
 This version makes every computer you add to your main computer work like it, tells you when a background job fails on any of your computers, keeps a session you ended with `/exit` ended, and saves the files Hoprig writes into your AI brain to git by itself.

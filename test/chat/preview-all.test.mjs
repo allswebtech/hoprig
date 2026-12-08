@@ -95,6 +95,27 @@ test('Previews: the last entry of a Preview sheet is All previews (N), which ope
   closeAll();
 });
 
+test('a private row of another computer: Open is its sign-in link; with none, its one line and no Open', async () => {
+  const was = all;
+  all = { list: [
+    { id: 'aaaaaaaaaaaa', at: 'aaaaaaaaaaaa', name: 'far-site', project: 'far', state: 'running', address: 'http://localhost:40001/', open: '/preview/go/box-aaaaaaaaaaaa-l', public: false, chat: 'c1' },
+    { id: 'bbbbbbbbbbbb', at: 'bbbbbbbbbbbb', name: 'away-site', project: 'away', state: 'running', address: null, open: null, need: { kind: 'away', words: 'This computer is not linked by SSH, so its preview opens only on its own dashboard. You can still Check it.', press: null }, public: false, chat: 'c2' },
+  ] };
+  try {
+    allPreviews();
+    await settle();
+    const open = btns(rowOf('far-site'), 'Open');
+    assert.equal(open.length, 1);
+    assert.equal(open[0].attrs.href, '/preview/go/box-aaaaaaaaaaaa-l', 'the sign-in link, not the bare address');
+    const away = rowOf('away-site');
+    assert.equal(btns(away, 'Open').length, 0, 'no dead link');
+    assert.match(texts(away).join(' | '), /not linked by SSH, so its preview opens only on its own dashboard/);
+    closeAll();
+  } finally {
+    all = was;
+  }
+});
+
 test('a failed row has Remove, which clears it (its program and tunnel ended already)', async () => {
   all = { list: [{ ...ALL.list[2] }] };
   void allPreviews(); // the sheet stays open

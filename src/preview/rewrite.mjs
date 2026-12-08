@@ -15,7 +15,10 @@ const HOP = new Set(['connection', 'keep-alive', 'proxy-authorization', 'proxy-a
 // Who forwarded the request: a tunnel or a proxy in front of Hoprig. The program is told nothing of it.
 const FORWARDING = new Set(['forwarded', 'via', 'x-real-ip', 'true-client-ip', 'cdn-loop', 'x-client-ip', 'x-original-forwarded-for']);
 
-const localOrigin = (entry) => `http://localhost:${entry.port}`;
+// The program's own port: `appPort` when the proxy reaches it through a forward (a preview of another computer, opened
+// from the main computer: src/preview/hubopen.mjs), else the port it connects to. The program sees only its own.
+export const appPortOf = (entry) => (Number.isInteger(entry.appPort) ? entry.appPort : entry.port);
+const localOrigin = (entry) => `http://localhost:${appPortOf(entry)}`;
 const hostOf = (origin) => {
   try {
     return new URL(origin).host.toLowerCase();
@@ -52,7 +55,7 @@ export function requestHeaders(headers, entry, { upgrade = false } = {}) {
     out.connection = 'Upgrade';
     out.upgrade = 'websocket';
   }
-  out.host = `localhost:${entry.port}`;
+  out.host = `localhost:${appPortOf(entry)}`;
   const jar = stripOurCookies(Array.isArray(headers.cookie) ? headers.cookie.join('; ') : headers.cookie);
   if (jar) out.cookie = jar;
   if (isOwn(out.origin, entry)) out.origin = localOrigin(entry);
@@ -71,7 +74,7 @@ export function requestHeaders(headers, entry, { upgrade = false } = {}) {
 export function rewriteLocation(value, entry) {
   if (typeof value !== 'string') return value;
   const m = /^(?:https?:)?\/\/(\[[0-9a-f:]+\]|[^/:?#]+):(\d+)(.*)$/is.exec(value) || /^(?:https?:)?\/\/(\[[0-9a-f:]+\]|[^/:?#]+)()(.*)$/is.exec(value);
-  if (!m || !LOCAL_NAMES.includes(m[1].toLowerCase()) || Number(m[2]) !== entry.port) return value;
+  if (!m || !LOCAL_NAMES.includes(m[1].toLowerCase()) || Number(m[2]) !== appPortOf(entry)) return value;
   const rest = m[3] || '';
   return `${entry.origin}${rest.startsWith('/') || !rest ? rest || '/' : `/${rest}`}`;
 }
@@ -87,7 +90,7 @@ export const DEBUG_LINK_MAX = 8 * 1024 * 1024;
 export const mayCarryDebugLink = (pathname) => String(pathname).endsWith('.bootstrap.js');
 /** The script with the debug client's address made the page's own; anything else as it is. */
 export function debugLinkHere(js, entry) {
-  return String(js).replace(DWDS_LINK, (all, set, scheme, port, rest) => (Number(port) !== entry.port ? all : `${set}(location.protocol === "https:" ? "${scheme}s:" : "${scheme}:") + "//" + location.host + ${JSON.stringify(rest)}`));
+  return String(js).replace(DWDS_LINK, (all, set, scheme, port, rest) => (Number(port) !== appPortOf(entry) ? all : `${set}(location.protocol === "https:" ? "${scheme}s:" : "${scheme}:") + "//" + location.host + ${JSON.stringify(rest)}`));
 }
 
 const cookieName = (c) => c.slice(0, c.indexOf('=') < 0 ? c.length : c.indexOf('=')).trim();
@@ -106,7 +109,7 @@ export function responseHeaders(headers, entry, { ancestors = [] } = {}) {
   }
   if (out.location !== undefined) out.location = rewriteLocation(out.location, entry);
   const cors = out['access-control-allow-origin'];
-  if (typeof cors === 'string' && [`http://localhost:${entry.port}`, `http://127.0.0.1:${entry.port}`].includes(cors.toLowerCase())) out['access-control-allow-origin'] = entry.origin;
+  if (typeof cors === 'string' && [`http://localhost:${appPortOf(entry)}`, `http://127.0.0.1:${appPortOf(entry)}`].includes(cors.toLowerCase())) out['access-control-allow-origin'] = entry.origin;
   if (out['set-cookie'] !== undefined) {
     const list = (Array.isArray(out['set-cookie']) ? out['set-cookie'] : [out['set-cookie']]).filter((c) => !OURS(cookieName(c))).map(withoutDomain);
     if (list.length) out['set-cookie'] = list;
