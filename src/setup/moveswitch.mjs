@@ -25,6 +25,7 @@ import { capture, which } from './system.mjs';
 import { NO_RUNUSER, asUserArgv, runAsUser, userEnv, userNodeBin, waitForBus } from './asuser.mjs';
 import { appRoot } from './checks.mjs';
 import { moved } from './movecopy.mjs';
+import { OWN_PORTS, portIn } from '../preview/port.mjs';
 
 export const UNIT = 'hoprig.service';
 export const MOVED_FILE = 'HOPRIG-MOVED.txt';
@@ -186,16 +187,9 @@ function portFree(port) {
   });
 }
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
-  });
-}
+// The trial dashboard binds its port after its start as the user: one of its own range (OWN_PORTS), never a port the
+// system hands out, which another program could take in between.
+const freePort = () => portIn(OWN_PORTS.dashboardTrial);
 
 /** The signals that would end the move in the switch window: a hang-up, Ctrl-C, and the SIGTERM of a time limit. */
 export const HELD_SIGNALS = ['SIGHUP', 'SIGINT', 'SIGTERM'];

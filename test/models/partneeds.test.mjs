@@ -8,6 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { recorded } from '../server/helpers.mjs';
 import { SHELL_STANDINS, closedGateways } from '../seal.mjs';
 import { acceptAll, needsWorld } from '../workspace/needsfix.mjs';
 
@@ -87,7 +88,7 @@ test('a part in a project with needs gets the same read-only extra folders and d
   app.features.find((f) => f.name === 'parts').setAddress(base);
   const cookie = (await request(base, 'POST', '/api/login', { body: { password: 'pw-for-tests' } })).headers['set-cookie'][0].split(';')[0];
   const owner = (method, p, body) => request(base, method, p, { body, headers: { Cookie: cookie } });
-  const starts = () => (fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter(Array.isArray) : []);
+  const starts = () => recorded(argsFile).filter(Array.isArray);
 
   // The lead in shop (its need kits/parts), with "Also open" blog for this chat only.
   const open = await owner('POST', '/api/chats', { dir: w.shop, profile: 'sub', lead: true, others: ['alpha'], with: ['blog'], permissionMode: 'manual', text: 'hello' });

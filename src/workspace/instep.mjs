@@ -11,6 +11,12 @@
 //   diverged  both sides have new commits
 //   unpushed  commits only on this computer
 // Nothing in step has a row: the list is empty and the page shows nothing.
+//
+// The AI brain follows its git server in the same look (followBrain), whatever the workspace's "sync" switch says: a
+// linked computer gets the skills and Work its main computer's brain keeper uploaded. Only git's fast-forward, only
+// when the brain is purely behind (a commit here, of the owner's or Hoprig's, keeps it as it is), on its branch, with
+// nothing under way, no session open in it, no cut-off map round waiting and the brain's lock free. It stops with the
+// look: all places off, or the automations paused. It has no row: the doctor says a brain that is behind.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,8 +25,10 @@ import { FAST_FORWARD, repoInfo } from '../pcsetup/workspace.mjs';
 import { stateDir } from '../paths.mjs';
 import { capture } from '../setup/system.mjs';
 import { mapTargets } from './groups.mjs';
-import { gitIn, leaves } from './inside.mjs';
-import { isGitRepo, isLinkedWorktree, projectsIn, workspaceDir } from './layout.mjs';
+import { gitIn, kindAt, leaves } from './inside.mjs';
+import { brainDir, isGitRepo, isLinkedWorktree, projectsIn, workspaceDir } from './layout.mjs';
+import { pendingFile } from './mapkeep.mjs';
+import { tryRepoLock } from '../work/lock.mjs';
 import { readMap } from './map.mjs';
 import { PROJECTS_PLACE } from './mapcheck.mjs';
 import { gitRead } from '../gitread.mjs';
@@ -147,6 +155,34 @@ async function lookOne(t, { dir, projects, move, busy, run, fetchMs, cancelled }
   return { ...out, row: row(s.changes ? 'dirty' : 'behind', s.changes ? '' : 'it could not be moved') };
 }
 
+/**
+ * The brain, fast-forwarded when it is only behind its git server and nothing of the owner's is in the way (see the top
+ * of this file). Never throws, never a row. → { moved?: n }
+ */
+export async function followBrain({ dir = workspaceDir(), run = capture, busy = () => false, fetchMs = FETCH_MS, cancelled = () => false } = {}) {
+  const brain = brainDir(dir);
+  const at = { root: brain, dir };
+  try {
+    if (!isGitRepo(brain) || isLinkedWorktree(brain) || leaves(brain, brain, at)) return {};
+    // The upkeep, a save of Work or the brain keeper holds the brain: this look leaves it to them.
+    const release = await tryRepoLock(brain, { who: 'upkeep' });
+    if (!release) return {};
+    try {
+      const f = await gitIn(at, brain, [...noHooks(), 'fetch', '--quiet'], run, { env: ENV(), timeout: fetchMs });
+      if (!f.ok) return {};
+      const s = await repoInfo(brain, run);
+      if (!s.ok || !s.upstream || s.branch === '(detached)' || s.ahead || !s.behind || cancelled()) return {};
+      if (kindAt(pendingFile(brain)) !== 'none' || (await underWay(brain, run)) || (await busy(brain, brain))) return {};
+      const p = await gitIn(at, brain, [...noHooks(), ...FAST_FORWARD('@{u}')], run, { env: ENV(), timeout: 60_000 });
+      return p.ok ? { moved: s.behind } : {};
+    } finally {
+      release();
+    }
+  } catch {
+    return {};
+  }
+}
+
 async function pool(list, k, fn) {
   const out = new Array(list.length);
   let i = 0;
@@ -179,13 +215,19 @@ export async function lookProjects({ dir = workspaceDir(), projects = projectsIn
     if (isSecret(realOr(t.dir))) return false;
     return isGitRepo(t.dir) && !isLinkedWorktree(t.dir) && !leaves(t.root, t.dir, { dir, projects });
   });
-  const done = await pool(targets, AT_ONCE, async (t) => {
-    try {
-      return await lookOne(t, { dir, projects, move: ff[placeKey(t.place)] === true, busy: isBusy, run, fetchMs, cancelled });
-    } catch (e) {
-      return { label: t.label, fetched: false, error: e.message };
-    }
-  });
+  // The brain goes with a whole look that moves something (never a look of one project or one before a start).
+  const follow = !only && !onlyDirs && Object.values(ff || {}).some((v) => v === true);
+  const [done, brain] = await Promise.all([
+    pool(targets, AT_ONCE, async (t) => {
+      try {
+        return await lookOne(t, { dir, projects, move: ff[placeKey(t.place)] === true, busy: isBusy, run, fetchMs, cancelled });
+      } catch (e) {
+        return { label: t.label, fetched: false, error: e.message };
+      }
+    }),
+    follow ? followBrain({ dir, run, busy: isBusy, fetchMs, cancelled }) : {},
+  ]);
+  if (brain.moved) out.moved.push({ label: 'ai_brain', n: brain.moved });
   // The list as it is now, read again after the fetches: another look (the upkeep's, the page's, one before a start)
   // may have written it meanwhile, and what it wrote of the repositories this look did not look at is kept.
   const cur = readInstep(file);

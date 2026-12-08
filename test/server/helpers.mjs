@@ -103,6 +103,21 @@ export function boxProcesses(root) {
   return found;
 }
 
+/**
+ * What a stand-in appended to `file`, one JSON value per line (fake-claude.mjs $FAKE_CLAUDE_ARGS): only the lines
+ * written whole. Its append makes the file before it writes the line, so a read in between finds it empty, and on a busy
+ * computer a read can find half a line: that part is left for the next read. No file yet: nothing.
+ */
+export function recorded(file) {
+  let t = '';
+  try {
+    t = fs.readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  return t.slice(0, t.lastIndexOf('\n') + 1).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+}
+
 /** A minimal stand-in for an http.IncomingMessage with headers and a socket. */
 export function fakeReq(headers = {}, socket = { remoteAddress: '10.0.0.5' }) {
   return { headers, socket };

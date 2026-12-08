@@ -130,7 +130,7 @@ export const addressWords = (c) => `${c.label}: the folder here has another addr
 /** An entry left out of the map (leaveOutNew), as the upkeep says it every round. */
 export const leftWords = (l) => `${l.ref} is not put into the map: ${l.why}; rename or move one of the folders`;
 
-const pendingFile = (brain) => path.join(brain, '.git', PENDING);
+export const pendingFile = (brain) => path.join(brain, '.git', PENDING);
 
 /** Two maps that write the same file (in their written order, after the write rules). */
 const sameMap = (a, b) => {

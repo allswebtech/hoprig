@@ -9,7 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { sandbox } from '../server/helpers.mjs';
+import { recorded, sandbox } from '../server/helpers.mjs';
 import { SHELL_STANDINS } from '../seal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -101,7 +101,7 @@ test('a part opens in the lead chat\'s own mode and settings, and never in bypas
     req.end(JSON.stringify({ password: 'pw-for-tests' }));
   });
   const owner = (method, p, body) => request(base, method, p, { body, headers: { Cookie: cookie } });
-  const starts = () => (fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter(Array.isArray) : []);
+  const starts = () => recorded(argsFile).filter(Array.isArray);
 
   // The lead: in bypass (allowed now), alpha ticked.
   const open = await owner('POST', '/api/chats', { dir: shop, profile: 'sub', lead: true, others: ['alpha'], permissionMode: 'bypassPermissions', text: 'hello' });

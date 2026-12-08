@@ -237,6 +237,34 @@ test('a preview back on another port (a restart): the main computer keeps the pr
   assert.equal(e.appPort, 5002, 'the program sees its own new port, not the forward\'s');
   await h.close();
 });
+test('the first read that sees the preview running already carries Open (its entry is waited for, bounded)', async () => {
+  const { hubOpen } = await import('../../src/preview/hubopen.mjs');
+  // The proxy's local listener takes a moment to come up, as a real one does.
+  const stub = { open: (e) => new Promise((r) => setTimeout(() => r({ listen: 40100 }), 50)), ready: async () => 7999, proxy: { stop() {}, remove() {}, ticket: () => 't', has: () => true } };
+  const h = hubOpen({ proxy: stub, fixed, tunnels });
+  const o = { computer: 'box', ssh: true, host: 'localhost:7433', forward: async () => 41500, unforward: () => {} };
+  const v = await h.view({ ...o, st: { id: ID, project: 'shop', state: 'running', port: 5001 } });
+  assert.equal(v.open, `/preview/go/box-${ID}-l`, 'Open in the first running answer, not only in the next read');
+  assert.equal(v.making, false);
+  await h.close();
+});
+test('an entry that does not come in time: the read still answers within the bound, Open on a later read', async () => {
+  const { hubOpen, ENTRY_WAIT_MS } = await import('../../src/preview/hubopen.mjs');
+  let release;
+  const stub = { open: () => new Promise((r) => { release = () => r({ listen: 40200 }); }), ready: async () => 7999, proxy: { stop() {}, remove() {}, ticket: () => 't', has: () => true } };
+  const h = hubOpen({ proxy: stub, fixed, tunnels });
+  const o = { computer: 'box', ssh: true, host: 'localhost:7433', forward: async () => 41600, unforward: () => {} };
+  const st = { id: ID, project: 'shop', state: 'running', port: 5002 };
+  const t0 = Date.now();
+  const v = await h.view({ ...o, st });
+  assert.ok(Date.now() - t0 < ENTRY_WAIT_MS + 1000, 'bounded');
+  assert.equal(v.open, null);
+  assert.equal(v.making, true, 'the page keeps reading quickly');
+  release();
+  await h.idle();
+  assert.equal((await h.view({ ...o, st })).open, `/preview/go/box-${ID}-l`);
+  await h.close();
+});
 function theirsRunning() {
   return { id: ID, project: 'shop', state: 'running', port: devPort, open: `/preview/go/${ID}-l`, address: 'http://localhost:46003/' };
 }

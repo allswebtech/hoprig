@@ -117,7 +117,14 @@ export function fakeTunnels({ late = 0, refuse = 0, deaf = 0, flaky = 0 } = {}) 
         refused += 1;
         return { ok: false, error: 'cloudflared gave no address', lines: ['INF Requesting new quick Tunnel on trycloudflare.com...', REFUSED] };
       }
+      // The relay holds its port from here on: until `late` has passed (and always for a deaf one) it drops every
+      // connection at once, as an address just made does. It used to let the port go and listen on it `late` ms later:
+      // under a loaded suite another program got that port from the system in between, and the relay's listen threw
+      // EADDRINUSE (unit-ready A3, 8 Dec 2026).
+      const one = { relay: null, port: null, up: true, pid: ++pid, url: null, log, deaf: made.length < deaf, at: Date.now() + late };
+      const open = () => one.up && !one.deaf && Date.now() >= one.at;
       const relay = flaky ? http.createServer((q, r) => {
+        if (!open()) return q.socket.destroy();
         if (!q.headers[PROBE_HEADER] && bad < flaky) {
           bad += 1;
           return r.writeHead(530).end('error code: 1033');
@@ -126,16 +133,17 @@ export function fakeTunnels({ late = 0, refuse = 0, deaf = 0, flaky = 0 } = {}) 
         up.on('error', () => r.destroy());
         q.pipe(up);
       }) : net.createServer((c) => {
+        if (!open()) return c.destroy();
         const up = net.connect({ host: '127.0.0.1', port }, () => { c.pipe(up); up.pipe(c); });
         up.on('error', () => c.destroy());
         c.on('error', () => up.destroy());
       });
-      const free = await new Promise((resolve) => {
-        const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+      await new Promise((resolve, reject) => {
+        relay.once('error', reject);
+        relay.listen(0, '127.0.0.1', () => { relay.off('error', reject); resolve(); });
       });
-      // deaf: the first `deaf` tunnels are made but never answer (a quick tunnel that never comes through)
-      const one = { relay, port: free, up: true, pid: ++pid, url: `http://localhost:${free}`, log, deaf: made.length < deaf };
-      setTimeout(() => one.up && !one.deaf && relay.listen(free, '127.0.0.1'), late).unref();
+      Object.assign(one, { relay, port: relay.address().port });
+      one.url = `http://localhost:${one.port}`;
       fs.mkdirSync(path.dirname(log), { recursive: true });
       fs.writeFileSync(log, `INF |  ${one.url}  |\nINF Registered tunnel connection connIndex=0\n`);
       made.push(one);

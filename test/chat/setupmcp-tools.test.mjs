@@ -8,7 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { sandbox } from '../server/helpers.mjs';
+import { recorded, sandbox } from '../server/helpers.mjs';
 import { SHELL_STANDINS } from '../seal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -120,7 +120,7 @@ async function dashboard(t, name) {
     req.end(JSON.stringify({ password: 'pw-for-tests' }));
   });
   const owner = (method, p, body) => request(base, method, p, { body, headers: { Cookie: cookie } });
-  const starts = () => (fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter(Array.isArray) : []);
+  const starts = () => recorded(argsFile).filter(Array.isArray);
   return { box, shop: fs.realpathSync(shop), bare, base, owner, starts, started, app };
 }
 

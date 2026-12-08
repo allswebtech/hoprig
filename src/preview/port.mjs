@@ -14,15 +14,44 @@ const bindable = (port) => new Promise((resolve) => {
 });
 
 /**
+ * The ports of Hoprig's own programs that are chosen here and bound later by the program it starts (a free port asked
+ * of the system and let go could be taken in between by any program's outgoing connection). Each range is its own and
+ * lies below 7433 (the dashboard), 7434 (the router), 7435 (the preview proxy), the preview apps' 7440 to 7499, the test
+ * suite's blocks 20000 to 31999, 20017 (the gateway) and every system's ephemeral range (Linux 32768 to 60999 by
+ * default, macOS and Windows from 49152): the system hands out the ports of outgoing connections and of listen(0)
+ * there, so it never gives away a port of these ranges. Codex and OpenCode each have their own (their starts are not
+ * under one lock), and so do joined and linked computers (a joined computer's port is promised before anything binds it).
+ */
+export const OWN_PORTS = Object.freeze({
+  codex: Object.freeze([7360, 7379]),
+  opencode: Object.freeze([7380, 7399]),
+  gatewayTrial: Object.freeze([7410, 7419]),
+  dashboardTrial: Object.freeze([7420, 7429]),
+  join: Object.freeze([7500, 7549]),
+  link: Object.freeze([7550, 7599]),
+});
+
+/**
+ * A free port of `range` ([from, to]) not in `not`, the search begun at `start` (default: a random port of the range,
+ * so two choosers at once rarely try the same one first) and wrapped round. A full range says so.
+ */
+export async function portIn(range, not = [], start = null) {
+  const [from, to] = range;
+  const size = to - from + 1;
+  const first = Number.isInteger(start) ? start - from : Math.floor(Math.random() * size);
+  for (let i = 0; i < size; i += 1) {
+    const p = from + ((first + i) % size);
+    if (!not.includes(p) && (await bindable(p))) return p;
+  }
+  throw new Error(`no free port from ${from} to ${to}`);
+}
+
+/**
  * A port nothing listens on (not in `not`): with `range` ([from, to]) the first free one of it, else one asked of the
  * system. The window between this and the start is short.
  */
 export async function freePort(not = [], range = null) {
-  if (Array.isArray(range) && range.length === 2 && Number.isInteger(range[0]) && Number.isInteger(range[1])) {
-    const [from, to] = range;
-    for (let p = from; p <= to; p += 1) if (!not.includes(p) && (await bindable(p))) return p;
-    throw new Error(`no free port from ${from} to ${to}`);
-  }
+  if (Array.isArray(range) && range.length === 2 && Number.isInteger(range[0]) && Number.isInteger(range[1])) return portIn(range, not, range[0]);
   for (let i = 0; i < 20; i += 1) {
     const port = await new Promise((resolve, reject) => {
       const s = net.createServer();

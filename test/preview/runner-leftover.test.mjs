@@ -5,7 +5,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
@@ -15,7 +14,8 @@ import { allow } from '../../src/ship/allow.mjs';
 import { cleanPreview } from '../../src/preview/manifest.mjs';
 import { makeRunner, idOf } from '../../src/preview/runner.mjs';
 import { store } from '../../src/preview/store.mjs';
-import { ownPorts } from './ownports.mjs';
+import { freePort as portIn } from '../../src/preview/port.mjs';
+import { ownPorts, ownRange } from './ownports.mjs';
 
 const skip = (!tmuxUsable() || process.platform !== 'linux') && 'needs tmux 3.2 or newer and Linux';
 const box = sandbox('preview-leftover');
@@ -60,9 +60,9 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 const withPreview = (id) => fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p)).filter((p) => {
   try { return fs.readFileSync(`/proc/${p}/environ`, 'utf8').split('\0').includes(`HOPRIG_PREVIEW=${id}`); } catch { return false; }
 }).map(Number);
-const freePort = () => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
-});
+// A port of the file's own block (ownports.mjs), never one the system hands out: a port asked of the system and let go
+// is bound by the program only after it starts, and under a loaded suite another program can take it in between.
+const freePort = () => portIn([], ownRange());
 
 test('A2: a start after kill -9 of the wrapper ends the earlier group first: one unit', { skip }, async () => {
   const dir = site();

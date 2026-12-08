@@ -35,6 +35,7 @@ import { Tunnel } from './tunnels.mjs';
 import { LinkClient, claimLink, leaveLink } from './link.mjs';
 import { parsePin, pinMatches } from './hubcert.mjs';
 import { replaceFile } from '../replacefile.mjs';
+import { OWN_PORTS, portIn } from '../preview/port.mjs';
 
 const ID_RE = /^[0-9a-f]{12}$/;
 const TOKEN_RE = /^hop_[A-Za-z0-9_-]{43}$/;
@@ -61,20 +62,17 @@ const reservationsFile = () => path.join(stateDir(), 'join-reservations.json');
 const loadReservations = (now) => (readJson(reservationsFile(), { list: [] }).list || []).filter((r) => r && ID_RE.test(r.id) && r.expires > now);
 const saveReservations = (list) => writeJson(reservationsFile(), { list });
 
-/** A port on 127.0.0.1 that is free now and not promised to another joined computer. */
+/**
+ * A port on 127.0.0.1 that is free now and not promised to another joined computer. The hub's sshd binds it
+ * only when the computer's tunnel comes (up to RESERVE_MS later) and keeps it for that computer: one of the joined computers'
+ * own range (OWN_PORTS), never a port the system hands out, which another program could take in between.
+ */
 async function pickPort(used) {
-  for (let i = 0; i < 20; i++) {
-    const port = await new Promise((resolve, reject) => {
-      const s = net.createServer();
-      s.once('error', reject);
-      s.listen(0, '127.0.0.1', () => {
-        const p = s.address().port;
-        s.close(() => resolve(p));
-      });
-    });
-    if (!used.has(port)) return port;
+  try {
+    return await portIn(OWN_PORTS.join, [...used]);
+  } catch {
+    throw new Error('no free port');
   }
-  throw new Error('no free port');
 }
 
 /** This computer's addresses other than loopback (link-local IPv6 needs a scope and is skipped). */

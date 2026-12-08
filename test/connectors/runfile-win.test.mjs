@@ -1,5 +1,6 @@
 // The server object a program connector gets on Windows (src/connectors/runfile.mjs serverOf): the .cmd a name stands
-// for with its arguments as they are, since Claude Code wraps a .cmd in cmd.exe and escapes each argument itself.
+// for with its arguments as they are, since Claude Code wraps a .cmd in cmd.exe and escapes each argument itself;
+// what the .cmd reads a second time gets its carets (test/connectors/cmdshim.test.mjs).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,8 +26,12 @@ test('on Windows: the .cmd a name stands for and the arguments exactly as given,
   assert.deepEqual(serverOf(def(hard), { platform: 'win32', env }), { type: 'stdio', command: `${npx}.cmd`, args: hard, env: { A: '1' } });
 });
 
-test('on Windows: a .cmd with a double quote in an argument is left out, never started with a broken line', () => {
-  assert.equal(serverOf(def(['q"uote', 'x&y']), { platform: 'win32', env }), null);
+test('on Windows: a .cmd with a double quote in an argument runs, with the carets the .cmd reading takes off', () => {
+  assert.deepEqual(serverOf(def(['q"uote', 'x&y']), { platform: 'win32', env }).args, ['q"uote', 'x^&y']);
+});
+
+test('on Windows: a .cmd with a line break in an argument is left out, never started with a broken line', () => {
+  assert.equal(serverOf(def(['two\nlines']), { platform: 'win32', env }), null);
 });
 
 test('elsewhere, and for a name Windows cannot find: the command as given', () => {

@@ -121,7 +121,7 @@ const ALLOWED = {
   'src/pcsetup/getproject.mjs': [4, 'signInProbe: the GIT_ASKPASS stand-in in a temporary folder made by mkdtemp (and removed after), and git ls-remote run outside any folder'],
   'src/pcsetup/leftovers.mjs': [15, 'the locks of hoprig get in Hoprig\'s state folder, and the trace file a test names (HOPRIG_LOCK_TRACE); what is in a place goes through inside.mjs'],
   'src/pcsetup/project.mjs': [4, 'a template cloned into a temporary folder made by mkdtemp (and removed after), and git asked for the name outside any folder'],
-  'src/pcsetup/rules.mjs': [7, 'the working rules in Claude Code\'s own folder, outside the workspace (as the released version)'],
+  'src/pcsetup/rules.mjs': [8, 'the working rules in Claude Code\'s own folder, outside the workspace (as the released version; an unedited earlier text brought up to date there)'],
   'src/pcsetup/setup.mjs': [1, 'the projects folder the owner chose (a base)'],
   'src/pcsetup/workspace.mjs': [4, 'the memory link in Claude Code\'s own folder (its target is checked by inside.mjs), and git ls-remote run outside any folder'],
   'src/pcsetup/wsrules.mjs': [4, 'the workspace rules file in Claude Code\'s own folder, never through a link (lstat first)'],

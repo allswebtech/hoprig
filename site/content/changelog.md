@@ -7,6 +7,15 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.24 (8 December 2026)
+
+- **Open** for a preview that runs on another computer of yours shows on your main computer's page as soon as the preview runs (it took a few seconds before), and on a wide screen the preview opens beside the chat again.
+- **Your other computers keep their AI brain up to date by themselves**, even with workspace sync off: the skills and Work your main computer saved reach them. Their brain is only moved forward when nothing of yours is in the way (no commit or change of yours is touched), and nothing is ever uploaded from them. Turning off every place of the projects look stops it.
+- **Working rules:** rules that an earlier Hoprig wrote and you never edited are brought up to the current, shorter text when you add the rules again (`hoprig pc setup --rules`, or the fix doctor offers while a file is an earlier text). A rules file you edited is never changed.
+- **Hands-off, Allow everything and Tia's sessions hold safely on a busy computer:** the check Hoprig makes before a tool call now waits up to 60 seconds (it was 5), and on Claude Code 2.1.330 and later a check that times out or fails refuses the call instead of letting it run unchecked.
+- **On a busy computer** the OpenCode and Codex servers, the gateway check of Make this my hub, the trial dashboard of the move away from root, and a newly joined or linked computer no longer fail now and then because another program took their port just before they started.
+- **Windows:** a connector started through a `.cmd` file such as `npx` now runs when one of its arguments holds a double quote; characters such as `&` or `%` in it arrive exactly and run nothing. A connector is still left out when an argument holds a line break, or two or more backslashes right before a double quote or at its end, because the way Claude Code starts such files cannot pass those on exactly.
+
 ## 0.4.23 (8 December 2026)
 
 - **Open** now works for a preview that runs on another computer of yours: from your main computer's page it opens that computer's site signed in, through your main computer's private proxy, on this computer, your own domain or a temporary address.

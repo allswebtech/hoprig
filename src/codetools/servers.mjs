@@ -20,7 +20,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { stateDir, tilde } from '../paths.mjs';
 import { listProfiles, servesTools } from '../profiles.mjs';
@@ -32,6 +31,7 @@ import { takeLock } from './lock.mjs';
 import { KEY_VAR, endpointOf, providerModels, tomlString } from './providers.mjs';
 import { askHolders, serverUsers } from './holds.mjs';
 import { replaceFile } from '../replacefile.mjs';
+import { OWN_PORTS, portIn } from '../preview/port.mjs';
 
 export { holdServer, serverUsers } from './holds.mjs';
 
@@ -188,17 +188,6 @@ export async function healthy(tool, s, { fetchImpl = globalThis.fetch } = {}) {
   }
 }
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Run `fn` while holding the tool's server lock (./lock.mjs). */
@@ -325,7 +314,9 @@ function writeState(tool, s) {
 }
 
 async function start(tool, provs, { bin, base, fetchImpl, spawnImpl }) {
-  const port = await freePort();
+  // Of the tool's own range (OWN_PORTS): the server binds it seconds later (after the model lists), and a port the
+  // system handed out could be another program's by then.
+  const port = await portIn(OWN_PORTS[tool]);
   const secret = crypto.randomBytes(24).toString('hex');
   fs.writeFileSync(secretFile(tool), secret, { mode: 0o600 });
   const env = serverEnv(tool, provs, base);

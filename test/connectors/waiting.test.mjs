@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { sandbox } from '../server/helpers.mjs';
+import { recorded, sandbox } from '../server/helpers.mjs';
 import { SHELL_STANDINS } from '../seal.mjs';
 
 const box = sandbox('connectors-waiting');
@@ -94,7 +94,7 @@ test('waiting: a real chat start carries them in its settings; another folder ha
   t.after(() => chat.close());
   const conn = connectorsFeature({ config: cfg, readJson: async () => ({}) }, { chat });
   chat.setStartMore((c) => joinMore([null, conn.startMore(c)]));
-  const argv = () => (fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter(Array.isArray) : []);
+  const argv = () => recorded(argsFile).filter(Array.isArray);
   const settingsOf = (args) => {
     const v = args[args.indexOf('--settings') + 1];
     if (args.indexOf('--settings') < 0) return {};

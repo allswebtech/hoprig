@@ -288,10 +288,25 @@ const EXACT_EVENTS = ['PermissionRequest', 'PostToolBatch', 'SubagentStop'];
 export const EXACT_SINCE = '2.1.319';
 const knowsExactEvents = (version) => !!version && compareVersions(version, EXACT_SINCE) >= 0;
 const hookCommand = () => `${shq(process.execPath)} ${shq(hookFile())}`;
-const hookEntry = (cmd, matcher = null) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd, timeout: 5 }] }];
+const hookEntry = (cmd, matcher = null, timeout = 5, extra = null) => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: cmd, timeout, ...extra }] }];
 // The tools the wall reads: the shell, and the file-writing tools (so a write that changes the rules Hoprig runs the
 // session under is seen too). A matcher keeps the hook from starting for a read, a search or a question.
 const WALL_TOOLS = WALL_MATCHER;
+// A hold's entry (the wall, the floor, a chat or terminal of Tia's) waits longer than a record does: Claude Code runs the
+// call WITHOUT a hook's answer once its timeout is past, so a hold cut at 5 s on a loaded computer let the call through.
+// 60 s, well below Claude Code's own default for a command hook (10 minutes). Every other entry keeps 5 s: a lost record
+// or permission answer only means Claude Code asks as usual.
+export const HOLD_TIMEOUT = 60;
+// A hold also fails CLOSED where Claude Code surely knows how: with onFailure block a command hook that times out,
+// exits with a code other than 0 or 2, or cannot start blocks the call instead of letting it run (the hook's result
+// becomes a blocking error). Read in the programs of 2.1.330, 2.1.332, 2.1.333, 2.1.336, 2.1.337 and 2.1.339; the
+// key is added only from the oldest of them, so an older or unknown version never meets a key it may not know and
+// keeps the plain 60 s entry. The gate's shell test exits 0 when it starts nothing, so an ordinary call is not held,
+// and an event it leaves unread is no failure: Claude Code settles its write of the event before the hook ends and
+// drops a later broken pipe.
+export const FAIL_CLOSED_SINCE = '2.1.330';
+const failsClosed = (version) => !!version && compareVersions(version, FAIL_CLOSED_SINCE) >= 0;
+const holdEntry = (cmd, version) => hookEntry(cmd, WALL_TOOLS, HOLD_TIMEOUT, failsClosed(version) ? { onFailure: 'block' } : null);
 
 /**
  * The PreToolUse command of the wall and of the floor of "Allow everything", gated by cheap shell tests so that an
@@ -339,7 +354,7 @@ export function chatHooks(version, offered = false, hers = false, floor = false)
   const gate = !hers && wallGate(hookCommand(), { offered, floor });
   // A chat of Tia's holds below Full on every version: PreToolUse is older than the exact events, as a terminal of
   // hers carries it (hookSettings). It gets that hold alone, so nothing answers its OKs by hook.
-  if (!p) return hers ? { PreToolUse: hookEntry(hookCommand(), WALL_TOOLS) } : null;
+  if (!p) return hers ? { PreToolUse: holdEntry(hookCommand(), version) } : null;
   const e = hookEntry(hookCommand());
   const hooks = { ...p, SessionStart: e, UserPromptSubmit: e, Stop: e, StopFailure: e };
   // The wall of Hands-off for a coding chat: the same PreToolUse hold a terminal gets (hookSettings), gated by the
@@ -347,10 +362,10 @@ export function chatHooks(version, offered = false, hers = false, floor = false)
   // program reads the switch itself and judges by the chat's folder (hook.mjs sessionFacts). Installed only while
   // offered; a chat of his on a Claude Code too old for the exact events has no hooks at all (p is null).
   // A chat of his may also be in "Allow everything" (the mark, wallGate): the same entry then also pre-checks the floor.
-  if (gate) hooks.PreToolUse = hookEntry(gate, WALL_TOOLS);
+  if (gate) hooks.PreToolUse = holdEntry(gate, version);
   // A chat of Tia's holds what is the owner's alone below Full whatever Hands-off says (hook.mjs sessionHold), as her
   // terminal does (hookSettings): its hook runs for every call the wall reads, with no gate a switch decides.
-  if (hers) hooks.PreToolUse = hookEntry(hookCommand(), WALL_TOOLS);
+  if (hers) hooks.PreToolUse = holdEntry(hookCommand(), version);
   return hooks;
 }
 
@@ -383,10 +398,10 @@ export function hookSettings({ statusScript = null, padding = 0, version = null,
   // excluded by the matcher. Installed only while Hands-off is offered.
   // A session in "Allow everything" also pre-checks its floor there (wallGate).
   const gate = !hers && wallGate(command, { offered, floor });
-  if (gate) hooks.PreToolUse = hookEntry(gate, WALL_TOOLS);
+  if (gate) hooks.PreToolUse = holdEntry(gate, version);
   // A session Tia started holds what is the owner's alone below Full whatever Hands-off says, and whether or not it is
   // offered (hook.mjs sessionHold): its hook runs for every call the wall reads, with no gate that a switch decides.
-  if (hers) hooks.PreToolUse = hookEntry(command, WALL_TOOLS);
+  if (hers) hooks.PreToolUse = holdEntry(command, version);
   const settings = { hooks };
   if (statusScript) settings.statusLine = { type: 'command', command: `sh ${shq(statusScript)}`, padding };
   return settings;

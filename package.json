@@ -1,6 +1,6 @@
 {
   "name": "hoprig",
-  "version": "0.4.23",
+  "version": "0.4.24",
   "description": "Hoprig sets up a computer for Claude Code and OpenCode, puts every session on one dashboard, also on a phone, and moves it to another provider at a usage limit.",
   "keywords": [
     "claude-code",

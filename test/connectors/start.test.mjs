@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { sandbox } from '../server/helpers.mjs';
+import { recorded, sandbox } from '../server/helpers.mjs';
 import { SHELL_STANDINS } from '../seal.mjs';
 
 const box = sandbox('connectors-start');
@@ -46,7 +46,7 @@ test('K2: a real chat start gets one --mcp-config with its run file, gone when t
   await add[2]({ headers: {}, body: { review: keepReview([card]), card: 0, name: 'tickets', scope: { project: proj }, secrets: { TICKETS_KEY: KEY } } }, null, new URLSearchParams());
 
   const runFile = path.join(box.state, 'connectors', 'run', `${a}.json`);
-  const argvOf = () => (fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => Array.isArray(x)) : []); // its control lines go into the same file
+  const argvOf = () => recorded(argsFile).filter(Array.isArray); // its control lines go into the same file
   const wait = async (pred, ms = 10_000) => {
     for (const end = Date.now() + ms; Date.now() < end && !pred();) await new Promise((r) => setTimeout(r, 50));
     return pred();

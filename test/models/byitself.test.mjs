@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
+import { recorded } from '../server/helpers.mjs';
 import { SHELL_STANDINS, closedGateways } from '../seal.mjs';
 import { tempWork } from '../work/helpers.mjs';
 
@@ -120,7 +121,7 @@ test('a start with both switches off asks no endpoint; a real Lead start asks it
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'pw-for-tests' }) });
   const cookie = login.headers.get('set-cookie').split(';')[0];
   const post = (p, b) => fetch(base + p, { method: 'POST', headers: { Origin: base, Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
-  const starts = () => (fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter(Array.isArray) : []);
+  const starts = () => recorded(argsFile).filter(Array.isArray);
   const until = async (fn) => {
     for (let i = 0; i < 150 && !fn(); i++) await new Promise((r) => setTimeout(r, 100));
     return fn();

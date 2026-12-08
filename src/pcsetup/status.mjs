@@ -291,9 +291,10 @@ export async function codingToolChecks(tools = null) {
 }
 
 /** The opt-in working rules (rules.mjs): information when not added; a warning while an earlier version's import
- * line is still in CLAUDE.md (it points at a file that moved). */
+ * line is still in CLAUDE.md (it points at a file that moved), or while the file is an earlier Hoprig text. */
 export function rulesCheck(state = rulesState()) {
   if (state.oldBlock) return r('claude', 'rules', 'Working rules', 'warn', `an old import line in ${tilde(state.claudeMd)} is no longer needed`, state.symlinked ? `remove the Hoprig block from ${state.claudeMd}` : 'hoprig pc setup --rules', state.symlinked ? {} : { action: 'rules' });
+  if (state.older) return r('claude', 'rules', 'Working rules', 'warn', `${tilde(state.rules)} is an earlier Hoprig text (not edited)`, 'hoprig pc setup --rules', { action: 'rules' });
   if (state.installed) return r('claude', 'rules', 'Working rules', 'ok', `${tilde(state.rules)}${state.edited ? ' (your edited copy)' : ''}`);
   return r('claude', 'rules', 'Working rules', 'info', 'not added (optional: a good set of rules for Claude, yours to edit)', 'hoprig pc setup --rules', { action: 'rules' });
 }
