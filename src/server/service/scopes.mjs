@@ -139,7 +139,7 @@ export const resetScopes = () => {
 
 /**
  * Before a start of the gateway outside the dashboard (the CLI): a process inside an App chat's scope (the chat's
- * coding tool ran `hoprig addons update trouteai`) would leave the gateway there, under that chat's limits and ended
+ * coding tool ran `hoprig addons update` for it) would leave the gateway there, under that chat's limits and ended
  * with it, which cuts every session that uses it. Only Hoprig's own chat scope counts: it is the one Hoprig itself ends
  * (endScopes) and limits; any other (a terminal's session, a service of the owner's) is where the owner chose to run it,
  * as before. Asked once per process, by probeScopes as the dashboard does, its words of a later fallback kept quiet (the
