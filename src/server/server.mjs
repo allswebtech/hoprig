@@ -395,7 +395,7 @@ export function createServer(opts = {}) {
     HttpError,
   };
   // ---- the features: one line each ----
-  const machines = machinesFeature(ctx, opts.machines);
+  const machines = machinesFeature(ctx, { preview: () => previewAddress.hub, ...opts.machines }); // previewAddress: below (a preview of another computer opened here)
   const gateway = gatewayFeature(ctx, { hub: machines.machines.hub, ...opts.gateway });
   const hubprov = hubprovFeature(ctx, { machines: machines.machines, ...opts.hubprov });
   const chat = chatFeature(ctx, opts.chat);

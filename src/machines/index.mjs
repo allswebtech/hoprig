@@ -77,6 +77,10 @@ const BODY_MAX = 64 * 1024;
 // Changes that can take minutes on the computer (git, and large files in Files): the hub waits longer for them.
 const SLOW = /^\/api\/workspace\/drop(\/check)?$|^\/api\/code\/git\/(commit|stage|unstage|discard)$|^\/api\/files\/(copy|move|trash|delete|pack|unpack)$/;
 const TOKEN = Symbol('hoprig.token');
+// The preview routes that answer a preview's state (src/check/feature.mjs): relayed with this dashboard's address in it.
+const PREVIEW_STATE = /^\/api\/preview(\/(start|stop|restart|reload|pick|recipe))?$/;
+// The All previews list and its Stop and Stop all: each row with this dashboard's address in it, too.
+const PREVIEW_LIST = /^\/api\/previews(\/(stop|stop-all))?$/;
 
 // Never reachable with a token, even where the server has the route.
 const TOKEN_FORBIDDEN = [/^\/api\/assistant(?!\/run$)(\/|$)/, /^\/api\/machine\/label$/, /^\/api\/(login|logout|me)(\/|$)/, /^\/api\/settings\/password$/, /^\/api\/herrights$/, /^\/api\/hersignin(\/|$)/, /^\/api\/pair(\/|$)/, /^\/api\/tokens(\/|$)/, /^\/api\/devices(\/|$)/, /^\/api\/machines(\/|$)/, /^\/api\/joins(\/|$)/, /^\/api\/links?(\/|$)/, /^\/api\/accounts(\/|$)/, /^\/api\/gateways\/defined(\/|$)/, /^\/api\/hubprov(?!\/push$)(\/|$)/, /^\/api\/move(\/|$)/, /^\/api\/follow(\/|$)/];
@@ -164,7 +168,7 @@ export function machinesFeature(ctx, opts = {}) {
  * @param {() => Promise<string|null>} [o.claudeVersion]
  * @param {number} [o.relayIdleMs]        how long a relayed request may sit with nothing moving
  */
-export function createMachines({ levelConfig = () => ({}), levelBody = null, authed, originOk, clientIp = (req) => (req.socket && req.socket.remoteAddress) || 'unknown', localState = null, fromSelf = () => false, hub: hubOpt = {}, claudeVersion = claudeVersionLookup(), pairLimiter = new RateLimiter(), relayIdleMs = 30_000, join: joinOpt = {}, certOf: certStandIn = null } = {}) {
+export function createMachines({ levelConfig = () => ({}), levelBody = null, authed, originOk, clientIp = (req) => (req.socket && req.socket.remoteAddress) || 'unknown', localState = null, fromSelf = () => false, hub: hubOpt = {}, claudeVersion = claudeVersionLookup(), pairLimiter = new RateLimiter(), relayIdleMs = 30_000, join: joinOpt = {}, certOf: certStandIn = null, preview = null } = {}) {
   // Computers linked directly (link.mjs): their WebSocket, and the hub's local port for each while it is up.
   const links = new LinkHub({ clientIp, onFollowed: markFollowed, regrant: regrantFor, notOwn: expectedNotOwn, ...(hubOpt.link || {}) });
   // This hub's own certificate, for the join line: Caddy's authority as the link routes hand it out.
@@ -181,6 +185,20 @@ export function createMachines({ levelConfig = () => ({}), levelBody = null, aut
   // "Open its page" of a gateway on another computer: a forward on this computer's 127.0.0.1 (forward.mjs).
   const sshOf = hubOpt.ssh || {};
   const forwards = hubOpt.forwards || new Forwards({ ssh: Object.fromEntries(Object.entries({ sshBin: sshOf.sshBin, spawnImpl: sshOf.spawnImpl, env: sshOf.env }).filter(([, v]) => v !== undefined)), extraOf: sshExtraOf });
+  // A preview that runs on a computer reached by SSH, opened from this dashboard's page: this dashboard's own private
+  // proxy shows it through a forward on this computer's 127.0.0.1 to the program's port there (src/preview/hubopen.mjs).
+  // One forward per preview (its name: <computer>-<preview id>); the same kind of forward as a gateway's above.
+  const previewForwards = hubOpt.previewForwards || new Forwards({ ssh: Object.fromEntries(Object.entries({ sshBin: sshOf.sshBin, spawnImpl: sshOf.spawnImpl, env: sshOf.env }).filter(([, v]) => v !== undefined)), extraOf: (x) => sshExtraOf(x.of), onStop: (sid) => previewOf()?.dropped(sid) });
+  const previewOf = () => (typeof preview === 'function' ? preview() : preview) || null;
+  const previewWays = (m) => ({
+    computer: m.name,
+    ssh: m.via === 'ssh',
+    forward: async (sid, port) => (await previewForwards.open({ name: sid, target: m.target, of: m }, 'preview', port, { pageHost: '[::1]' })).port,
+    unforward: (sid) => previewForwards.stop(sid),
+  });
+  const stopPreviewForwards = (name) => {
+    for (const sid of [...previewForwards.map.keys()]) if (sid.startsWith(`${name}-`)) previewForwards.stop(sid);
+  };
   // The move to an ordinary user on a computer this hub reaches by SSH (movehub.mjs).
   const hubMove = hubOpt.move || createHubMove({ ssh: { env: sshOf.env, spawnImpl: sshOf.spawnImpl, sshBin: sshOf.sshBin }, extraOf: sshExtraOf, onSwitched: (name) => hub.tunnels?.close?.(name) });
   const keys = keyAdder({ addBySsh: (o) => hub.addBySsh(o), ssh: { env: (hubOpt.ssh || {}).env, spawnImpl: (hubOpt.ssh || {}).spawnImpl, sshBin: (hubOpt.ssh || {}).sshBin, keyscanBin: (hubOpt.ssh || {}).keyscanBin } });
@@ -330,6 +348,7 @@ export function createMachines({ levelConfig = () => ({}), levelBody = null, aut
     ['POST', /^\/api\/machines\/([^/]+)\/remove$/, async (req, m) => {
       confirmed(await readJson(req), m[1]);
       forwards.stop(m[1]);
+      stopPreviewForwards(m[1]);
       return hub.remove(m[1]);
     }],
     // "Make like this computer": this hub's session defaults, Auto mode, bypass switch and rules text go to that computer
@@ -473,7 +492,26 @@ export function createMachines({ levelConfig = () => ({}), levelBody = null, aut
     // A request of this dashboard's own (Tia's door) says so to the other computer: a browser's never can (relay.mjs).
     // The owner's own page (signed in, this site's origin for a change: checked above) says so too; Tia's never does.
     const headers = fromSelf(req) ? { ...leg.headers, [SELF_HEADER]: '1' } : { ...leg.headers, [OWNER_PAGE_HEADER]: '1' };
-    await relayHttp(leg.req, res, ep, { machine: m.label || name, path: rest + url.search, token: m.token, headers, idleMs: RAW_BODY.test(rest) || SLOW.test(rest) ? Math.max(150_000, relayIdleMs) : relayIdleMs });
+    // A preview's state names that computer's own address and Open link, which this browser cannot reach: this
+    // dashboard puts its own in (src/preview/hubopen.mjs), and a missing address's one press is made here.
+    const pv = previewOf();
+    const host = req.headers.host;
+    if (pv && rest === '/api/preview/address' && req.method === 'POST') {
+      if (fromSelf(req)) throw new HubError(403, 'Preview is the owner\'s own page only');
+      const b = await readJson(leg.req);
+      if (!['setup-domain', 'random', 'install-tunnel', 'local'].includes(b.action)) throw new HubError(400, 'that is not something this takes');
+      if (typeof b.chat !== 'string' || (b.at !== undefined && typeof b.at !== 'string')) throw new HubError(400, 'say which chat');
+      const q = new URLSearchParams({ chat: b.chat, ...(b.at ? { at: b.at } : {}) });
+      const r = await callJson(ep, { machine: m.label || name, path: `/api/preview?${q}`, token: m.token, headers, timeoutMs: 15_000 });
+      if (r.status !== 200 || !r.json) return send(res, r.status || 502, r.json || { error: 'no answer' });
+      if (r.json.state !== 'running') return send(res, 409, { error: 'The preview is not running.' });
+      const done = await pv.act({ ...previewWays(m), host, st: r.json, action: b.action }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      return send(res, 200, { ...(await pv.view({ ...previewWays(m), host, st: r.json })), done: !!done.ok, ...(done.ok ? {} : { why: done.error || null }) }, { 'Cache-Control': 'no-store' });
+    }
+    const route = rest.split('?')[0];
+    const rewrite = !pv ? null : PREVIEW_STATE.test(route) ? (st) => pv.view({ ...previewWays(m), host, st })
+      : PREVIEW_LIST.test(route) ? async (j) => (j && Array.isArray(j.list) ? { ...j, list: await pv.rows({ ...previewWays(m), host, list: j.list }) } : j) : null;
+    await relayHttp(leg.req, res, ep, { machine: m.label || name, path: rest + url.search, token: m.token, headers, rewrite, idleMs: RAW_BODY.test(rest) || SLOW.test(rest) ? Math.max(150_000, relayIdleMs) : relayIdleMs });
     return true;
   }
 
@@ -620,6 +658,7 @@ export function createMachines({ levelConfig = () => ({}), levelBody = null, aut
     close() {
       follow.stop();
       forwards.closeAll();
+      previewForwards.closeAll();
       hub.close();
       joins.close();
       links.close();

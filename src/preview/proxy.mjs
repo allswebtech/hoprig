@@ -36,6 +36,13 @@ import { STATE_PATH, notAnsweringPage, notFoundPage, notRunningPage, pageHeaders
 import { DEBUG_LINK_MAX, debugLinkHere, mayCarryDebugLink, requestHeaders, responseHeaders } from './rewrite.mjs';
 
 export const COOKIE = 'hoprig_pv';
+// An entry reached through a forward (a preview of another computer): `appPort` is the program's own port there, which
+// it sees in Host and Origin (rewrite.mjs appPortOf); `port` is where the proxy connects (the forward on this loopback).
+const appPort = (e) => {
+  if (e.appPort === undefined) return { appPort: undefined };
+  if (!Number.isInteger(e.appPort) || e.appPort < 1 || e.appPort > 65535) throw new Error('the program\'s own port is a number from 1 to 65535');
+  return { appPort: e.appPort };
+};
 export const ENTER = '/__hoprig/enter';
 
 const originHost = (origin) => {
@@ -150,13 +157,13 @@ export class PreviewProxy {
     if (held && held.id !== e.id) throw new Error(`${host} is already another preview's`);
     const old = this.byId.get(e.id);
     // The same run on the same address (its port read from the output while it starts): the sign-in stays.
-    if (old && old.running && !old.local && old.origin === u.origin) return Object.assign(old, { port: e.port, target: e.target || '127.0.0.1', pinned: e.target !== undefined });
+    if (old && old.running && !old.local && old.origin === u.origin) return Object.assign(old, { port: e.port, ...appPort(e), target: e.target || '127.0.0.1', pinned: e.target !== undefined });
     if (old) {
       this.byHost.delete(old.host);
       this.gate.end(e.id);
     }
     // of: the preview this address is of (a temporary address has an id of its own), for its state
-    const entry = { id: e.id, of: typeof e.of === 'string' && e.of ? e.of : e.id, origin: u.origin, host, port: e.port, target: e.target || '127.0.0.1', pinned: e.target !== undefined, ancestors: [...(e.ancestors || [])], running: true };
+    const entry = { id: e.id, of: typeof e.of === 'string' && e.of ? e.of : e.id, origin: u.origin, host, port: e.port, ...appPort(e), target: e.target || '127.0.0.1', pinned: e.target !== undefined, ancestors: [...(e.ancestors || [])], running: true };
     this.byHost.set(host, entry);
     this.byId.set(e.id, entry);
     return entry;
@@ -169,9 +176,9 @@ export class PreviewProxy {
     if (e.port === this.port || this.byListen.has(e.port)) throw new Error('that is one of the preview proxy\'s own ports');
     if (e.target !== undefined && !['127.0.0.1', '::1'].includes(e.target)) throw new Error('the target is 127.0.0.1 or ::1');
     const old = this.byId.get(e.id);
-    if (old && old.running) return Object.assign(old, { port: e.port, target: e.target || '127.0.0.1', pinned: e.target !== undefined }); // the same run: the sign-in stays
+    if (old && old.running) return Object.assign(old, { port: e.port, ...appPort(e), target: e.target || '127.0.0.1', pinned: e.target !== undefined }); // the same run: the sign-in stays
     if (old) this.gate.end(e.id);
-    const entry = { id: e.id, of: typeof e.of === 'string' && e.of ? e.of : e.id, local: true, listen: box.port, origin: null, host: null, port: e.port, target: e.target || '127.0.0.1', pinned: e.target !== undefined, ancestors: [...(e.ancestors || [])], running: true };
+    const entry = { id: e.id, of: typeof e.of === 'string' && e.of ? e.of : e.id, local: true, listen: box.port, origin: null, host: null, port: e.port, ...appPort(e), target: e.target || '127.0.0.1', pinned: e.target !== undefined, ancestors: [...(e.ancestors || [])], running: true };
     this.byId.set(e.id, entry);
     return entry;
   }

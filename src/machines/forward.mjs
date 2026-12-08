@@ -46,8 +46,9 @@ function close(f) {
 }
 
 export class Forwards {
-  constructor({ ssh = {}, extraOf = () => [], idleMs = IDLE_MS, checkEveryMs = 30_000, now = Date.now } = {}) {
-    Object.assign(this, { ssh, extraOf, idleMs, checkEveryMs, now });
+  // onStop(name): a forward closed (Stop, idle, removed): what was shown through it ends too (a preview's proxy entry).
+  constructor({ ssh = {}, extraOf = () => [], idleMs = IDLE_MS, checkEveryMs = 30_000, now = Date.now, onStop = () => {} } = {}) {
+    Object.assign(this, { ssh, extraOf, idleMs, checkEveryMs, now, onStop });
     this.map = new Map(); // computer name -> { gateway, gwPort, host, port, server, tunnel, sockets, lastAt, timer }
     this.opening = new Map(); // computer name -> the open that runs now: a second one waits for it, never beside it
   }
@@ -140,6 +141,9 @@ export class Forwards {
     if (!f) return false;
     this.map.delete(name);
     close(f);
+    try {
+      this.onStop(name);
+    } catch { /* its owner's trouble, not the forward's */ }
     return true;
   }
 

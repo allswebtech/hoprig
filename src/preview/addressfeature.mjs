@@ -12,6 +12,7 @@ import { restartCustom } from '../addons/linkswitch.mjs';
 import { install, tunnelArgv, tunnelState } from '../addons/publiclink.mjs';
 import { system as identity, sameProcess } from '../procid.mjs';
 import { makeAddresses } from './address.mjs';
+import { hubOpen } from './hubopen.mjs';
 import { markDir } from './store.mjs';
 
 // A quick tunnel of a preview gets a home of its own (a default ~/.cloudflared/config.yml of his, which names a tunnel
@@ -153,10 +154,13 @@ export const fixedSide = {
 export function previewAddressFeature(ctx, o = {}, { proxy, runner }) {
   const computer = o.computer || hostName().split('.')[0];
   const addresses = makeAddresses({ proxy, fixed: o.fixed || fixedSide, tunnels: o.tunnels || tunnels, computer });
+  // A preview of another computer, opened from this dashboard's page: shown through this dashboard's proxy (hubopen.mjs).
+  const hub = hubOpen({ proxy, fixed: o.fixed || fixedSide, tunnels: o.tunnels || tunnels });
   let off = () => {};
   return {
     name: 'preview-address',
     addresses,
+    hub,
     start() {
       const r = runner();
       if (r && r.onEnd) off = r.onEnd((v) => void addresses.end(v.id).catch(() => {})); // Stop, archive, a program that ended: its address ends too
@@ -164,6 +168,7 @@ export function previewAddressFeature(ctx, o = {}, { proxy, runner }) {
     async close() {
       off();
       await addresses.close();
+      await hub.close();
     },
   };
 }

@@ -609,7 +609,7 @@ export function createPreview(o) {
         if (s.open && s.address) actions.push(h('a.btn.primary', { href: s.open, target: '_blank', rel: 'noopener', ...(flutter() ? { onclick: openPhoneSize } : {}) }, icon('external', { size: 15 }), flutter() && !onPhone ? OPEN_PHONE_SIZE : 'Open'));
         if (s.address) actions.push(h('button.btn.secondary', { type: 'button', onclick: phoneCode }, PHONE_PRESS));
         if (s.open && s.address && pane && paneFits()) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => pane.show(now) && close(null) }, SHOW_BESIDE));
-        else if (s.need && !s.public) actions.push(h('button.btn.primary', { type: 'button', disabled: working, onclick: () => setAddress(s) }, working ? 'Working…' : s.need.press));
+        else if (s.need && s.need.press && !s.public) actions.push(h('button.btn.primary', { type: 'button', disabled: working, onclick: () => setAddress(s) }, working ? 'Working…' : s.need.press));
         actions.push(h('button.btn.secondary', { type: 'button', disabled: checking, onclick: runCheck }, 'Check'));
         if (flutter()) actions.push(h('button.btn.secondary', { type: 'button', title: 'Hot restart of the app', onclick: reload }, RELOAD_PRESS));
         if (notIn) actions.push(h('button.btn.secondary', { type: 'button', onclick: startAgain }, RESTART_AGAIN_PRESS));

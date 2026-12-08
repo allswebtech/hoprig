@@ -62,6 +62,8 @@ export function allPreviews(m = machine.current ?? null) {
       h('p.pv-line', { dataset: { tone: x.state === 'failed' ? 'bad' : '' } }, rowState(x)),
     ];
     if (x.state === 'failed' && x.reason) kids.push(h('p.pv-line', x.reason));
+    // A preview of another computer that cannot be opened from here (not linked by SSH): its one line, no link.
+    if (x.state === 'running' && !x.address && x.need && x.need.words) kids.push(h('p.pv-line', x.need.words));
     if (x.state === 'failed' && x.tail && x.tail.length) kids.push(h('pre.pv-tail', x.tail.slice(-12).join('\n')));
     if (live) {
       kids.push(h('div.pv-addr', h('code.pv-url', x.address)), h('p.pv-note', x.public ? WHO_PUBLIC : WHO_PRIVATE));
@@ -73,7 +75,8 @@ export function allPreviews(m = machine.current ?? null) {
     kids.push(x.chat ? h('a.pv-allchat', { href: link(`#/chat/${encodeURIComponent(x.chat)}`) }, x.chatTitle || 'Open its chat') : h('p.pv-note', NO_CHAT));
     const actions = [];
     if (live) {
-      actions.push(h('a.btn.primary', { href: x.address, target: '_blank', rel: 'noopener' }, icon('external', { size: 15 }), 'Open'));
+      // A private one opens by its sign-in link (/preview/go/…); a public one at its address.
+      actions.push(h('a.btn.primary', { href: x.open || x.address, target: '_blank', rel: 'noopener' }, icon('external', { size: 15 }), 'Open'));
       actions.push(h('button.btn.secondary', { type: 'button', onclick: async () => toast(await copyText(x.address) ? 'Copied' : 'The browser did not let the page copy', { kind: 'info' }) }, 'Copy link'));
       if (x.chat) actions.push(h('button.btn.secondary', { type: 'button', onclick: () => run(async () => { qrOf = { id: x.id, ...(await api(at(m, '/api/preview/phone'), { chat: x.chat, at: x.at })) }; }) }, 'QR'));
     }
