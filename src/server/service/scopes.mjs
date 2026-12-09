@@ -5,7 +5,8 @@
 //
 //   the gateway   hoprig-gateway-<id>-<tag>.scope, beside the dashboard (app.slice): a limit or a kill among the
 //                 sessions never touches it, and a restart of the dashboard's unit leaves it running as before (its
-//                 pid file and port find it again), no longer as a "left-over process" of that unit.
+//                 pid file and port find it again), no longer as a "left-over process" of that unit. Started by the
+//                 CLI from inside a chat's scope, the same (scopesForChat), at the dashboard's score.
 //   each App chat hoprig-chat-<chat id>-<tag>.scope (one per start of its coding tool) in hoprig-chats.slice: the
 //                 coding tool and everything it starts (dev servers, browsers, builds). A kill is said in that chat
 //                 (memwatch.mjs reads the scope in the kernel's line). When the chat ends (archive, delete, a chat
@@ -60,6 +61,7 @@ export function memoryLimits(total) {
 let state = null; // { bin, flags, limits, base } while scopes are used
 let asked = null; // the options of the last probe, for the probe after a start that could not use its scope
 let again = null; // the timer of that probe
+let chatSeen = null; // a probe from inside an App chat's scope (fromChat): that chat's id
 
 const runQuiet = (cmd, args, { env, timeout = 3000 } = {}) => new Promise((resolve) => {
   execFile(cmd, args, { env, timeout, encoding: 'utf8', windowsHide: true }, (err, stdout) => resolve({ ok: !err, stdout: String(stdout || '') }));
@@ -79,6 +81,14 @@ export function unitCgroup(text) {
   return m ? { base: m[1] } : null;
 }
 
+/** This process's cgroup when it is an App chat's scope of a user manager: { base, chat (its id) } or null. */
+export function chatCgroup(text) {
+  const line = String(String(text || '').split('\n').find((l) => l.startsWith('0::')) || '').trim();
+  const m = /^0::(\/.*\/user@\d+\.service)\//.exec(line);
+  const chat = m && chatOfCgroup(line);
+  return chat ? { base: m[1], chat } : null;
+}
+
 const chatProps = (l) => ['-p', `MemoryHigh=${l.chat.high}`, '-p', `MemoryMax=${l.chat.max}`, '-p', 'OOMPolicy=continue', '-p', `TimeoutStopSec=${STOP_S}`];
 const head = (s, unit) => [`--user`, '--scope', '--quiet', '--collect', ...s.flags, `--unit=${unit}`];
 
@@ -87,18 +97,22 @@ const head = (s, unit) => [`--user`, '--scope', '--quiet', '--collect', ...s.fla
  * `find(cmd, env)`, `exists(file)`, `log(line)`, `startMs`, `reprobeMs`: stand-ins in tests. → true when they are used.
  */
 export async function probeScopes(opts = {}) {
-  const { platform = process.platform, env = process.env, total = os.totalmem(), run = runQuiet, readFile = readOrNull, readDir = (d) => fs.readdirSync(d), find = (c, e = env) => which(c, e), exists = (f) => fs.existsSync(f), log = (l) => console.error(l), startMs = START_MS, reprobeMs = REPROBE_MS } = opts;
+  const { platform = process.platform, env = process.env, total = os.totalmem(), run = runQuiet, readFile = readOrNull, readDir = (d) => fs.readdirSync(d), find = (c, e = env) => which(c, e), exists = (f) => fs.existsSync(f), log = (l) => console.error(l), startMs = START_MS, reprobeMs = REPROBE_MS, fromChat = false } = opts;
   state = null;
   asked = opts;
+  chatSeen = null;
   clearTimeout(again);
+  // The score's name is in the environment of the dashboard's unit and of everything it starts (a chat too).
   if (platform !== 'linux' || !env[CHILD_SCORE_VAR]) return false;
-  const own = unitCgroup(readFile('/proc/self/cgroup'));
+  const text = readFile('/proc/self/cgroup');
+  const own = fromChat ? chatCgroup(text) : unitCgroup(text);
+  if (fromChat && own) chatSeen = own.chat;
   const limits = memoryLimits(total);
   const bin = own && limits ? find('systemd-run') : null;
   if (!bin) return false;
-  // All chats together. Refused: each chat's own limit still holds.
+  // All chats together (the dashboard's own probe sets it). Refused: each chat's own limit still holds.
   const ctl = find('systemctl');
-  if (ctl) await run(ctl, ['--user', 'set-property', '--runtime', SLICE, `MemoryHigh=${limits.all.high}`, `MemoryMax=${limits.all.max}`], { env }).catch(() => null);
+  if (ctl && !fromChat) await run(ctl, ['--user', 'set-property', '--runtime', SLICE, `MemoryHigh=${limits.all.high}`, `MemoryMax=${limits.all.max}`], { env }).catch(() => null);
   // systemd 254 and later put the environment's $NAME into the command's words unless told not to; one that does not
   // know the option does not do it either. The probe's word must come back as it was, from inside its own scope.
   for (const flags of [['--expand-environment=no'], []]) {
@@ -119,8 +133,23 @@ export const scopesOn = () => !!state;
 export const resetScopes = () => {
   state = null;
   asked = null;
+  chatSeen = null;
   clearTimeout(again);
 };
+
+/**
+ * Before a start of the gateway outside the dashboard (the CLI): a process inside an App chat's scope (the chat's
+ * coding tool ran `hoprig addons update` for it) would leave the gateway there, under that chat's limits and ended
+ * with it, which cuts every session that uses it. Only Hoprig's own chat scope counts: it is the one Hoprig itself ends
+ * (endScopes) and limits; any other (a terminal's session, a service of the owner's) is where the owner chose to run it,
+ * as before. Asked once per process, by probeScopes as the dashboard does, its words of a later fallback kept quiet (the
+ * start says one line itself). → the chat's id (inScope then makes the gateway's scope when systemd-run can), or null:
+ * not inside a chat, or the dashboard's own probe holds in this process.
+ */
+export async function scopesForChat(opts = {}) {
+  if (!asked) await probeScopes({ log: () => {}, ...opts, fromChat: true });
+  return asked && asked.fromChat ? chatSeen : null;
+}
 
 /** A wrapped start could not reach its program: no scopes from now on, said once, and a probe again later. */
 function scopesFailed(why) {
