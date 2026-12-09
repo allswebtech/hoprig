@@ -881,8 +881,8 @@ export function aloneRunner(o) {
         disabled = [];
       }
     }
-    // The auto-compact window of the run's provider (compactwindow.mjs), as a terminal session and a chat get it: only
-    // where the owner named none himself. A stand-in program (o.command) is not asked its version: o.version says it.
+    // The auto-compact window of the run's provider (compactwindow.mjs), as a terminal session and a chat get it: his
+    // word for that provider in Hoprig's config, else nothing. A stand-in program (o.command) is not asked its version: o.version says it.
     const bin = cfg().claudeBin ? { bin: cfg().claudeBin } : {};
     const version = o.command ? o.version || null : claudeVersionQuick({ ...bin, env });
     const compact = compactSettings({ cfg: cfg(), version, env, cwd: inTree, provider: startProvider(j.provider, env), ...(o.command ? { knownVersion: () => null } : bin) });

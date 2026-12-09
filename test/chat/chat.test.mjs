@@ -75,6 +75,22 @@ test('a turn: the message, Claude\'s answer, and what the turn cost', async (t) 
   assert.ok(logged(c).some((x) => x.control && x.control.subtype === 'initialize' && x.control.perTaskStopAffordance === true), 'Stop spares background tasks');
 });
 
+test("helpers' progress summaries only where Anthropic itself answers: through any other address each is a full new request", async (t) => {
+  // The rule (claude-lines.mjs progressSummaries), then what a chat really sends in its first control request.
+  assert.equal(P.progressSummaries({}), true, 'a subscription sign-in or Claude Code\'s own login');
+  assert.equal(P.progressSummaries({ ANTHROPIC_BASE_URL: 'https://api.anthropic.com' }), true, 'a key to Anthropic\'s own API');
+  for (const base of ['http://127.0.0.1:9/relay', 'https://gateway.example.invalid', 'not an address']) assert.equal(P.progressSummaries({ ANTHROPIC_BASE_URL: base }), false, base);
+  for (const [env, want] of [[{}, true], [{ ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/relay' }, false]]) {
+    const c = newChat({ resolveEnv: async () => { const e = { ...process.env, ...env }; if (!env.ANTHROPIC_BASE_URL) delete e.ANTHROPIC_BASE_URL; return { ...e, FAKE_CLAUDE_ARGS: c.argsFile }; } });
+    t.after(() => c.stopAndWait());
+    const done = turnEnd(c);
+    await c.send('hello there');
+    await done;
+    const init = logged(c).find((x) => x.control && x.control.subtype === 'initialize');
+    assert.equal(init.control.agentProgressSummaries, want, JSON.stringify(env));
+  }
+});
+
 test('a tool call: folded into its input and result', async (t) => {
   const c = newChat();
   t.after(() => c.stopAndWait());
@@ -245,6 +261,71 @@ test('a provider that names its own model gets no --model; one that cannot start
   assert.equal(d.kind, 'turn-end');
   assert.match(d.error, /could not start: the provider's start command failed/);
   assert.equal(broken.status(), 'waiting');
+});
+
+// modelpick: what the owner picked for a chat runs on every start on that provider, also where its profile names a
+// model of its own; a model the chat only took (Settings, the folder's last chat, an older record) does not.
+const ownModel = (c) => {
+  c.o.resolveEnv = async () => ({ ...process.env, ANTHROPIC_MODEL: 'their-model', FAKE_CLAUDE_ARGS: c.argsFile });
+  return c;
+};
+const modelOf = (args) => (args.includes('--model') ? args[args.indexOf('--model') + 1] : null);
+
+test('modelpick: a model picked in the running chat holds at the next start, on a provider that names its own', async (t) => {
+  const c = ownModel(newChat({ model: 'opus' }));
+  t.after(() => c.stopAndWait());
+  let done = turnEnd(c);
+  await c.send('one');
+  await done;
+  assert.equal(c.modelPicked(), false, 'a model taken at the open is no pick');
+  await c.setSettings({ model: 'sonnet' });
+  assert.equal(c.modelPicked(), true);
+  assert.equal(c.record().modelPickedOn, 'p');
+  await c.stopAndWait();
+  done = turnEnd(c);
+  await c.send('two');
+  await done;
+  const [s0, s1] = starts(c);
+  assert.equal(modelOf(s0), null, 'before the pick: the provider names its own');
+  assert.equal(modelOf(s1), 'sonnet', 'after it: the pick, also at a restart');
+  assert.ok(s1.includes('--resume'));
+});
+
+test('modelpick: picking the value the chat already showed counts too, and Auto drops the pick', async (t) => {
+  const c = ownModel(newChat({ model: 'opus' }));
+  t.after(() => c.stopAndWait());
+  await c.setSettings({ model: 'opus' });
+  assert.equal(c.modelPicked(), true, 'the same value, picked');
+  let done = turnEnd(c);
+  await c.send('one');
+  await done;
+  assert.equal(modelOf(starts(c)[0]), 'opus');
+  await c.setSettings({ model: null });
+  assert.equal(c.modelPicked(), false);
+  assert.equal('modelPickedOn' in c.record(), false);
+});
+
+test('modelpick: a record from before (no pick named) and a pick on another provider start as they did', async (t) => {
+  const old = ownModel(newChat({ model: 'opus' }));
+  const moved = ownModel(newChat({ model: 'sonnet', modelPickedOn: 'other' }));
+  const kept = ownModel(newChat({ model: 'sonnet', modelPickedOn: 'p' }));
+  for (const c of [old, moved, kept]) t.after(() => c.stopAndWait());
+  for (const c of [old, moved, kept]) {
+    const done = turnEnd(c);
+    await c.send('hi');
+    await done;
+  }
+  assert.equal(modelOf(starts(old)[0]), null, 'an older record: as before');
+  assert.equal(modelOf(starts(moved)[0]), null, 'picked on another provider: this one names its own');
+  assert.equal(modelOf(starts(kept)[0]), 'sonnet', 'picked on this provider: the pick');
+  assert.equal(new Chat({ ...kept.record(), command: kept.o.command }).modelPicked(), true, 'the record keeps it');
+  // A provider that names no model of its own: the chat's model as always, picked or not.
+  const plain = newChat({ model: 'haiku' });
+  t.after(() => plain.stopAndWait());
+  const done = turnEnd(plain);
+  await plain.send('hi');
+  await done;
+  assert.equal(modelOf(starts(plain)[0]), 'haiku');
 });
 
 test('protocol: arguments, answers and lines', () => {

@@ -94,7 +94,20 @@ export function mapPreview(profile, { own = ownOverrides(configDirOf(profile)) }
   for (const n of names) if (!(n in own)) rules.push({ from: n, to: ours[n], by: 'profile' });
   for (const [n, to] of Object.entries(own)) rules.push({ from: n, to, by: 'yours' });
   if (haiku) rules.push({ from: 'the small model', to: haiku, by: 'small' });
-  return { overrides: { ...ours, ...own }, haiku, rules };
+  return { overrides: { ...selfFirst({ ...ours, ...own }), ...ours, ...own }, haiku, rules };
+}
+
+// Claude Code reads modelOverrides both ways: a name a session asks for goes out as its value, and the model a request
+// goes out as is looked up among the values, the FIRST entry that names it saying which model the session is (its
+// output room, its betas, its system prompt). Read on 2.1.339: with the older names all sent to claude-opus-5-5, a
+// session on claude-opus-5-5 was taken for claude-opus-5 (max_tokens 64,000 instead of 128,000, one beta fewer, a
+// system prompt 3 KB longer); with an entry that names claude-opus-5-5 as itself put first, it sent what a session
+// without the map sends, and the older names were still renamed. So each value that is a name of the tool's own data
+// gets that entry, first (an entry that renames the same name, later in the object, still wins). An endpoint's own
+// name (not in the data) is no model the tool knows, so there is nothing to keep.
+function selfFirst(overrides) {
+  const known = new Set(toolNames());
+  return Object.fromEntries([...new Set(Object.values(overrides))].filter((v) => known.has(v) && !isSmall(v)).map((v) => [v, v]));
 }
 
 /** The settings to add to a session's settings file: { modelOverrides } for a Claude Code that surely reads it, else {}. */

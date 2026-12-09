@@ -355,7 +355,7 @@ export const permissionHook = (version) => (knowsExactEvents(version) ? { Permis
  */
 /**
  * The hook of a "Lead model" session: Claude Code's agent tool (Agent; Task in older versions) goes through the same
- * program, which takes a model or effort the lead named out of the call (hook.mjs leadAnswer).
+ * program, which takes a model or effort the lead named out of a call of Hoprig's own helpers (hook.mjs leadAnswer).
  */
 export const leadHook = (version = null) => ({ PreToolUse: hookEntry(hookCommand(version), 'Agent|Task') });
 
@@ -574,7 +574,7 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
       console.error(`hoprig: ${WAITING_LINE(mcpFiles.waiting.length)} see Connectors on the dashboard.`);
     }
     // The auto-compact window of the provider this start is on (compactwindow.mjs; Auto mode: the account it runs as,
-    // so a move gets the next one's): only where the owner named none himself.
+    // so a move gets the next one's): his word for that provider in Hoprig's config, else nothing.
     const compact = compactSettings({ cfg, version, env, cwd: process.cwd(), args: given, provider: startProvider(profile), bin: cfg.claudeBin });
     fs.writeFileSync(settingsFile, JSON.stringify(withExtras({ ...hookSettings({ ...status, version, offered: handsOffOffered(cfg), hers, floor: everything && !hers }), ...mapSettings(map, version), ...compact, ...(mcpFiles.disabled.length ? { disabledMcpjsonServers: mcpFiles.disabled } : {}) }, extras && extras.settings)) + '\n', { mode: 0o600 });
   }

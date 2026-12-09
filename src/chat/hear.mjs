@@ -3,7 +3,7 @@
 // and the turn. The Chat class (chat.mjs) calls hear() for the events of its current process only.
 import { allToolSeen, askArrived, askCancelled, cancelAsks } from './asks.mjs';
 import { workSeen } from './handsoff.mjs';
-import { mergeLimit, noteUsage } from './controls.mjs';
+import { forgetCompact, mergeLimit, noteUsage } from './controls.mjs';
 import { rememberTurn } from './turns.mjs';
 import { ownEndpoint, retryCause } from '../codetools/ownsettings.mjs';
 import { usageLimitText } from './providerlimit.mjs';
@@ -139,7 +139,17 @@ export function hear(chat, ev) {
         delete chat.usage.contextOver;
         delete chat.usage.contextCategories;
       }
-      for (const k of ['contextUsed', 'contextWindow', 'costTotal']) if (ev[k] !== undefined && ev[k] !== null && !(k === 'contextWindow' && chat.usage.contextRaw)) chat.usage[k] = ev[k];
+      // The window is the model's, which a result names (claude-parse.mjs), as Claude Code gives it to a status line script.
+      for (const k of ['contextUsed', 'contextWindow', 'costTotal']) if (ev[k] !== undefined && ev[k] !== null) chat.usage[k] = ev[k];
+      // Kept in the record with the model setting and the provider it is of (chat.mjs knownWindow).
+      if (Number.isSafeInteger(ev.contextWindow) && ev.contextWindow > 0) {
+        const w = { window: ev.contextWindow, model: chat.model || null, profile: chat.profile };
+        const old = chat.modelWindow;
+        if (!old || old.window !== w.window || old.model !== w.model || old.profile !== w.profile) {
+          chat.modelWindow = w;
+          chat.emit('record');
+        }
+      }
       if (ev.contextUsed !== undefined || ev.contextWindow !== undefined) noteUsage(chat, { source: ev.contextUsed !== undefined ? 'message' : 'result', used: ev.contextUsed ?? null, window: ev.contextWindow ?? null, rawMax: null, percent: null });
       chat.emit('state');
       return;
@@ -244,7 +254,7 @@ function exited(chat, { code, why }) {
   chat.session = null;
   chat.startTag = '';
   chat.autoAs = null;
-  delete chat.usage.contextRaw; // a new process, a new answer
+  forgetCompact(chat.usage); // a new process, a new answer
   processGone(chat, !!chat.turn);
   clearTimeout(chat.stopTimer);
   if (chat.turn || chat.pending.size) {

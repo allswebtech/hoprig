@@ -639,12 +639,17 @@ Good to know:
 
 - The first request after a move re-reads the whole conversation on the new provider. On an API key that is paid
   at full price; `/compact` first keeps it small.
-- By default Hoprig writes no compact window: every model keeps its own. `compactWindow` in Hoprig's `config.json`
-  sets one for sessions it starts on Claude Code 2.1.330 or newer, so each step re-reads less: a number (at least
-  100000) for the providers of the built-in gateway, or a window per provider, such as
-  `{ "gateway": 300000, "sub": 200000 }`. A provider you do not name keeps its model's window. A window you set
-  yourself (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `autoCompactWindow` in your Claude Code settings, `/autocompact`,
-  `--autocompact`) always wins; Hoprig never writes your Claude Code settings.
+- Hoprig chooses no compact window by itself. Claude Code compacts at a window you set in your own Claude Code
+  settings (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `autoCompactWindow`, `/autocompact`), else at its own default: since
+  Claude Code 2.1.336 about 400,000 tokens for the current models, also for a 1M model such as `opus[1m]`.
+  `compactWindow` in Hoprig's `config.json` sets one per provider for sessions it starts on Claude Code 2.1.330 or
+  newer: a number (at least 100000) for the providers of the built-in gateway, or a value per provider, such as
+  `{ "gateway": 300000, "sub": "off" }`, where `"off"` means Claude Code's own default and `"others"` names every
+  provider not named otherwise. A provider you name gets that value even over a general
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` line in your Claude Code settings; a provider you do not name keeps your line, else
+  Claude Code's default. `--autocompact` on a start wins over the value for a provider you name; for a provider you do
+  not name, Claude Code's own order holds, as in a plain terminal: a set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` stands above
+  `--autocompact`. Hoprig never writes your Claude Code settings.
 - When the next provider in the order is another subscription, Claude Code is restarted as that subscription (a
   few seconds) instead. See [Is this allowed?](#is-this-allowed)
 - Claude Code's own Remote Control does not work through a router or with an API key; the Hoprig dashboard is the

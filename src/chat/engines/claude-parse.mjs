@@ -478,7 +478,9 @@ export class ClaudeParser {
     const out = [];
     const mu = m.modelUsage && typeof m.modelUsage === 'object' ? m.modelUsage : null;
     if (mu || Number.isFinite(m.total_cost_usd)) {
-      // The window of the model that leads the conversation: a helper on a bigger model must not widen it.
+      // The window of the model that leads the conversation: a helper on a bigger model must not widen it. Claude Code
+      // fills it with the model's window, the one it gives a status line script (context_window_size); its /context and
+      // footer measure against the auto-compact window instead (read in 2.1.337).
       const main = mu && this.mainModel && mu[this.mainModel] && mu[this.mainModel].contextWindow;
       const windows = mu ? Object.values(mu).map((x) => x && x.contextWindow).filter(Number.isFinite) : [];
       out.push({ kind: 'usage', costTotal: num(m.total_cost_usd), ...(Number.isFinite(main) ? { contextWindow: main } : windows.length ? { contextWindow: Math.max(...windows) } : {}) });

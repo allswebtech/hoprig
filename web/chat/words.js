@@ -592,6 +592,21 @@ export function contextPercent(u) {
 }
 
 export const CONTEXT_FULL = 'Full: Claude compacts by itself next';
+
+/**
+ * Where Claude Code compacts, in the words of its own /context row "Auto-compact window" (read in 2.1.337): shown, as
+ * there, unless the window is the model's own ("auto"). u: the chat's usage (compactWindow, compactSource,
+ * compactRaise from src/chat/controls.mjs). → 'Auto-compact window: auto (400k tokens)' or null.
+ */
+export function compactAtWords(u) {
+  if (!u || !Number.isFinite(u.compactWindow) || u.compactWindow <= 0 || u.compactSource === 'auto') return null;
+  const r = u.compactRaise;
+  const n = kilo(u.compactWindow);
+  const v = r && Number.isFinite(r.from) && Number.isFinite(r.to) ? `raised from ${kilo(r.from)} to ${kilo(r.to)} tokens in this conversation, to fit what loads with every request`
+    : u.compactSource === 'experiment' || u.compactSource === 'clientdata' ? `auto (${n} tokens)`
+      : u.compactSource === 'unknown-model' ? `${n} tokens (default for an unrecognized model)` : `${n} tokens`;
+  return `Auto-compact window: ${v}`;
+}
 /** The exit code a shell's result names ("Exit code 2"), or null. */
 export const exitCode = (text) => {
   const m = /(?:^|\n)\s*(?:Exit code|exit code:?|exited with code)\s+(-?\d+)/i.exec(String(text || ''));

@@ -24,9 +24,17 @@ export async function applySettings(chat, { model, effort, ultracode, mode, lead
     }
   };
   let restart = false;
+  // A model sent here is the owner's pick on this chat's provider (chat.mjs modelPickedOn); one of the same value that
+  // was no pick yet goes to the running process too, which may run the provider's own model.
+  const pickOnly = model !== undefined && model !== null && model === chat.model && !chat.modelPicked();
+  if (model !== undefined) chat.modelPickedOn = model ? chat.profile : null;
+  if (pickOnly) {
+    if (chat.usage) forgetCompact(chat.usage); // the provider's own model gives way to the pick: another auto-compact window
+    if (!(await tryLive(caps.liveModel, (s) => s.setModel(model)))) restart = true;
+  }
   if (model !== undefined && model !== chat.model) {
     chat.model = model;
-    if (chat.usage) delete chat.usage.contextRaw; // another model, another window
+    if (chat.usage) forgetCompact(chat.usage); // another model, another auto-compact window: the next /context answer says it
     chat.autoSeen = false; // auto mode needs a model that has it: learned again from the process's next report
     if (!(await tryLive(caps.liveModel, (s) => s.setModel(model)))) restart = true;
   }
@@ -98,6 +106,12 @@ export function mergeLimit(limits, window, { status, percent, resetsAt }) {
   limits[window] = { ...old, ...Object.fromEntries(Object.entries(now).filter(([, x]) => x !== null)), at: Date.now() };
 }
 
+/** What a /context answer said of the auto-compact window (usageNow): of one process and one model, forgotten when either changes. */
+export const COMPACT_KEYS = ['contextRaw', 'compactWindow', 'compactSource', 'compactRaise', 'compactOn'];
+export function forgetCompact(usage) {
+  for (const k of COMPACT_KEYS) delete usage[k];
+}
+
 const RING_MAX = 20;
 /** A small record of the last figures of a chat's context and where each came from (to find which window gave a percent). */
 export function noteUsage(chat, e) {
@@ -106,32 +120,53 @@ export function noteUsage(chat, e) {
   if (ring.length > RING_MAX) ring.shift();
 }
 
+// A /context row of the auto-compact window's own: free space up to it, or the buffer kept for compaction. Claude Code
+// says what a row is in `kind` ("classify on this, never on the English name"); an older one by its `id`, else its name.
+function freeOrBuffer(x) {
+  if (typeof x.kind === 'string') return x.kind === 'free' || x.kind === 'buffer';
+  if (typeof x.id === 'string') return x.id === 'free_space' || x.id === 'autocompact_buffer' || x.id === 'compact_buffer';
+  return /^(free space|autocompact buffer|compact buffer)$/i.test(x.name);
+}
+
 /** Context and plan usage, asked of `chat`'s running process (null when it does not run). */
 export async function usageNow(chat) {
   if (!chat.session || !chat.engine.capabilities.usage) return null;
   const [context, usage] = await Promise.all([chat.session.contextUsage().catch(() => null), chat.session.usage().catch(() => null)]);
   if (context && Number.isFinite(context.totalTokens)) {
-    // The window the percent is measured against (raw: the compaction window, which may be smaller than the model's),
-    // so the used part, the window and the percent come from one answer and agree.
-    const win = Number.isFinite(context.rawMaxTokens) && context.rawMaxTokens > 0 ? context.rawMaxTokens : context.maxTokens;
-    Object.assign(chat.usage, { contextUsed: context.totalTokens, contextWindow: win, contextPercent: context.percentage });
-    // The raw window stays this process's window: a later result's model window does not replace it (hear.mjs), so the figure never flips.
-    if (win === context.rawMaxTokens) chat.usage.contextRaw = win;
-    else delete chat.usage.contextRaw;
+    // The used part against the MODEL's window, which a result names (modelUsage contextWindow, claude-parse.mjs; 1M for
+    // a 1M model; kept in the chat's record, chat.mjs knownWindow). Read in 2.1.337: the model's window is what Claude
+    // Code gives a status line script (context_window_size) and a result's modelUsage; the terminal's /context and its
+    // footer ("N% until auto-compact") measure against the auto-compact window instead. This answer's maxTokens and
+    // rawMaxTokens are that auto-compact window (its percentage and its rows "Free space" and "Autocompact buffer" are of
+    // it too): kept apart, and said as /context's own row "Auto-compact window" says it (words.js compactAtWords).
+    chat.usage.contextUsed = context.totalTokens;
+    delete chat.usage.contextPercent;
+    delete chat.usage.contextRaw; // the compaction window a record of an older Hoprig kept as the context's
+    const at = Number.isFinite(context.rawMaxTokens) && context.rawMaxTokens > 0 ? context.rawMaxTokens : null;
+    if (at) chat.usage.compactWindow = at;
+    else delete chat.usage.compactWindow;
+    if (at && typeof context.autocompactSource === 'string') chat.usage.compactSource = context.autocompactSource.slice(0, 40);
+    else delete chat.usage.compactSource;
+    const raise = context.loadRaise;
+    if (at && raise && Number.isFinite(raise.fromWindow) && Number.isFinite(raise.toWindow)) chat.usage.compactRaise = { from: raise.fromWindow, to: raise.toWindow };
+    else delete chat.usage.compactRaise;
+    if (typeof context.isAutoCompactEnabled === 'boolean') chat.usage.compactOn = context.isAutoCompactEnabled;
+    else delete chat.usage.compactOn;
     const over = context.overLimit || context.over_limit;
     if (over && typeof over.kind === 'string') chat.usage.contextOver = over.kind.slice(0, 40);
     else delete chat.usage.contextOver;
     noteUsage(chat, { source: 'context', used: context.totalTokens, window: context.maxTokens, rawMax: context.rawMaxTokens ?? null, percent: context.percentage });
-    // What fills it, as Claude Code's /context counts it (the session rail's Context card, when opened).
+    // What fills it, as Claude Code's /context counts it (the session rail's Context card, when opened): what is in the
+    // window. Free space and the compaction buffer are parts of the auto-compact window, not of the model's: left out.
     const cats = Array.isArray(context.categories) ? context.categories : [];
-    chat.usage.contextCategories = cats.filter((x) => x && typeof x.name === 'string' && Number.isFinite(x.tokens) && x.tokens > 0)
+    chat.usage.contextCategories = cats.filter((x) => x && typeof x.name === 'string' && Number.isFinite(x.tokens) && x.tokens > 0 && !freeOrBuffer(x))
       .slice(0, 20).map((x) => ({ name: x.name.slice(0, 60), tokens: Math.round(x.tokens) }));
   }
   if (usage && usage.rate_limits && typeof usage.rate_limits === 'object') {
     for (const [w, r] of Object.entries(usage.rate_limits)) if (r && typeof r === 'object') mergeLimit(chat.limits, w, { status: r.status, percent: r.utilization, resetsAt: r.resets_at ?? r.resetsAt });
   }
   chat.emit('state');
-  return { usage: chat.usage, limits: chat.limits, subscription: usage ? usage.subscription_type || null : null, limitsKnown: !!(usage && usage.rate_limits_available) };
+  return { usage: chat.usageView ? chat.usageView() : chat.usage, limits: chat.limits, subscription: usage ? usage.subscription_type || null : null, limitsKnown: !!(usage && usage.rate_limits_available) };
 }
 
 /**

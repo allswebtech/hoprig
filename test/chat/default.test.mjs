@@ -110,6 +110,14 @@ test('the chat is the default: the folder\'s last settings, Home\'s card, the re
   // what is chosen wins; null is "Auto"
   const chosen = await view((await owner('POST', '/api/chats', { dir: shop, profile: 'sub', model: null })).json.id);
   assert.deepEqual([chosen.profile.name, chosen.model, chosen.effort], ['sub', null, 'high']);
+  // modelpick: a model the owner picks is a pick; one a chat only takes (the folder's last, Settings) is not.
+  assert.equal((await view(first.json.id)).modelPicked, true, 'picked in the running chat');
+  assert.equal(v2.modelPicked, false, 'taken from the folder\'s last chat');
+  assert.equal((await view((await owner('POST', '/api/chats', { dir: shop, model: 'haiku' })).json.id)).modelPicked, true, 'named at the open, another than it would take');
+  assert.equal((await view((await owner('POST', '/api/chats', { dir: shop, model: 'haiku' })).json.id)).modelPicked, false, 'the value it would take anyway');
+  assert.equal((await view((await owner('POST', '/api/chats', { dir: shop, model: 'haiku', modelPicked: true })).json.id)).modelPicked, true, 'a copy of a picked chat');
+  assert.equal((await view((await owner('POST', '/api/chats', { dir: shop, model: 'opus', modelPicked: false })).json.id)).modelPicked, false, 'a copy of a chat without one');
+  assert.equal((await owner('POST', '/api/chats', { dir: shop, modelPicked: 'yes' })).status, 400);
   // another folder has its own: nothing yet there
   const other = await view((await owner('POST', '/api/chats', { dir: blog })).json.id);
   assert.deepEqual([other.profile.name, other.permissionMode, other.model, other.ultracode], [recommended, 'manual', null, false]);

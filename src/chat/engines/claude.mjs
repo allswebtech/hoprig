@@ -17,7 +17,7 @@ import { mapEnv, mapSettings, sessionMap } from '../../providers/sessionmap.mjs'
 import { compactSettings, helperAgents, startProvider } from '../../compactwindow.mjs';
 import { withExtras } from '../../workspace/needs.mjs';
 import { projectDir, sessionsIn } from '../../sessions.mjs';
-import { CHAT_ENV, allowLine, chatArgs, controlLine, denyLine, elicitLine, grantSettings, sdkMode, userLine } from './claude-lines.mjs';
+import { CHAT_ENV, allowLine, chatArgs, controlLine, denyLine, elicitLine, grantSettings, progressSummaries, sdkMode, userLine } from './claude-lines.mjs';
 import { ClaudeParser } from './claude-parse.mjs';
 import { endPoint, forkPoint, readTranscript } from './claude-transcript.mjs';
 import { WHOLE_MAX, readEarlier, readTail, todosBefore } from './claude-pieces.mjs';
@@ -68,9 +68,10 @@ class ClaudeSession {
     this.rid = 0;
     this.alive = true;
     this.info = null; // the answer to initialize: { commands, models, … }
-    // A provider that names its own model (ANTHROPIC_MODEL) says what its endpoint can serve: no --model then.
+    // A provider that names its own model (ANTHROPIC_MODEL) says what its endpoint can serve: no --model then, unless
+    // the owner picked the chat's model on this provider (o.modelPicked, chat.mjs modelPickedOn): his pick runs.
     // A resume otherwise starts on the model named in the transcript, which another provider may not know.
-    const own = !!(o.env && o.env.ANTHROPIC_MODEL);
+    const own = !!(o.env && o.env.ANTHROPIC_MODEL) && !(o.modelPicked && o.model);
     let model = own ? null : o.model;
     if (!model && !own && (o.resume || o.fork)) model = modelArgs({ env: {} }, ['--resume', o.fork ? o.fork.from : o.sessionId])[1] || null;
     // The chat's provider's model map (providers/sessionmap.mjs), as a terminal session of it gets: its small model
@@ -95,7 +96,7 @@ class ClaudeSession {
     const mapped = mapSettings(map, version);
     if (Object.keys(mapped).length) settings = JSON.stringify({ ...(settings ? JSON.parse(settings) : {}), ...mapped });
     // The auto-compact window of the provider the chat starts on (compactwindow.mjs; Auto: the account of its /as/
-    // address), as a terminal session gets it: only where the owner named none himself. A stand-in program is not asked.
+    // address), as a terminal session gets it, as compactSettings rules it. A stand-in program is not asked.
     const cfgNow = loadConfig();
     const compactWith = { cfg: cfgNow, version, env, cwd: o.cwd, ...(o.command ? { knownVersion: () => null } : {}) };
     const compact = compactSettings({ ...compactWith, provider: startProvider(o.profile, o.env) });
@@ -143,8 +144,9 @@ class ClaudeSession {
       startInScope(plan, spawnIt).then((child) => this.#attach(child, env, endedResolve), (e) => this.#attach(null, env, endedResolve, e));
     } else this.#attach(spawnIt(plan), env, endedResolve);
     // First of all: with perTaskStopAffordance a Stop ends the turn and spares background agents; with
-    // agentProgressSummaries a running subagent says what it does. The answer lists the commands and skills.
-    this.ready = this.#control({ subtype: 'initialize', hooks: {}, agentProgressSummaries: true, perTaskStopAffordance: true, promptSuggestions: false })
+    // agentProgressSummaries a running subagent says what it does, only where that costs no full new request
+    // (claude-lines.mjs progressSummaries). The answer lists the commands and skills.
+    this.ready = this.#control({ subtype: 'initialize', hooks: {}, agentProgressSummaries: progressSummaries(env), perTaskStopAffordance: true, promptSuggestions: false })
       .then((r) => (this.info = r || {}))
       .catch(() => (this.info = {}));
   }

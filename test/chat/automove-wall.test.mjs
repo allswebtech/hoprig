@@ -147,6 +147,8 @@ test('E8: a big conversation is compacted on Max first, its end waited for, then
     if (text === '/compact') setTimeout(() => x.emit('turn', { ok: true, usage: { output: 5 } }), 20);
   };
   assert.equal(M.moveDue(c, opts(sent, { replyEnd: true })).compact, true);
+  // The model's window as the page shows it (1M) and the auto-compact window apart (controls.mjs): weighed against the latter, as before.
+  assert.equal(M.moveDue(chat('sub', { usage: { contextUsed: 150_000, contextWindow: 1_000_000, compactWindow: 200_000 } }), opts([], { replyEnd: true })).compact, true);
   assert.equal(await M.carryOn(c, END, opts(sent, { replyEnd: true, send })), true);
   assert.deepEqual(order, ['send /compact stops=0 by hoprig'], 'the compact ran on the old process, before the stop, sent as Hoprig\'s');
   assert.equal(c.stops, 1);

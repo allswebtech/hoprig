@@ -5,7 +5,7 @@
 //   GET  /api/chats                           the open chats, as cards
 //   GET  /api/chats/tools                     the coding tools a chat can run here: [{ id, name }] (on and installed)
 //   GET  /api/chats/search?q=                 the conversations whose words hold every word of q (search.mjs)
-//   POST /api/chats                           { dir, tool?, profile?, model?, effort?, permissionMode?, ultracode?, lead?, worktree?, sessionId?, text? }
+//   POST /api/chats                           { dir, tool?, profile?, model?, modelPicked?, effort?, permissionMode?, ultracode?, lead?, worktree?, sessionId?, text? }
 //                                             → { id, worktree? }   (worktree: { branch } or { why }, when it was asked for)
 //                                             what is left out: as the last chat in that folder ran
 //                                             (folders.mjs), else the folder's default provider for that coding tool
@@ -707,6 +707,11 @@ export function chatFeature(ctx, o = {}) {
     // words: another tool takes what it has of them).
     const kept = (k, chosen, fallback) => (chosen !== undefined ? chosen : k in last ? last[k] : fallback);
     const model = kept('model', pickModel(b.model, tool, ch), tool === 'claude' ? d.model || null : null);
+    // A model the start names is the owner's pick (chat.mjs modelPickedOn), unless it says it is not (a page's copy of a
+    // chat that had none: modelPicked false) or it is only the value the start would take anyway (Settings, the folder's last).
+    if (b.modelPicked !== undefined && typeof b.modelPicked !== 'boolean') throw bad('modelPicked is true or false');
+    const fallbackModel = 'model' in last ? last.model : tool === 'claude' ? d.model || null : null;
+    const picked = !!model && b.model !== undefined && b.model !== null && (b.modelPicked === true || (b.modelPicked === undefined && b.model !== fallbackModel));
     const effort = kept('effort', pick(b.effort, ch.efforts, 'effort'), d.effort || null);
     // As root, a chat nobody chooses for at this moment (a schedule, Work, Tia) that would run in bypass does not
     // open: the answer says why. A person who opens one gets the mode that asks (the page says why).
@@ -757,7 +762,7 @@ export function chatFeature(ctx, o = {}) {
       ...(budget ? { maxBudgetUsd: budget, paidBudget: true } : {}),
       id, ...(conversationId && conversationId !== id ? { conversationId } : {}), engine: tool, cwd: wt && wt.dir ? wt.dir : dir, profile,
       // a model the computer stopped offering is not forced on a new chat
-      model: model && modelOk(tool, model, ch) ? model : null, effort: ch.efforts.includes(effort) ? effort : null,
+      model: model && modelOk(tool, model, ch) ? model : null, ...(picked && modelOk(tool, model, ch) ? { modelPickedOn: profile } : {}), effort: ch.efforts.includes(effort) ? effort : null,
       // A chat on an existing conversation is never hers, whoever asks: its history holds the owner's own instructions
       // (or her own earlier ones, which the safe side treats the same), so its OKs stay his.
       permissionMode: ch.modes.includes(permissionMode) ? modeFor(tool, permissionMode) : null, ultracode, ...(lead ? { lead } : {}), ...(others.length ? { others } : {}), ...(helpers ? { helpers } : {}), ...(helpersChosen ? { helpersChosen: true } : {}), byTia: b.byTia === true && !conversationId,
@@ -994,7 +999,7 @@ export function chatFeature(ctx, o = {}) {
       if (chats.size >= OPEN_MAX) throw new HttpError(409, `${OPEN_MAX} chats are open; close one first`);
       const title = c.title ? `Fork of ${c.title}`.slice(0, 80) : '';
       const n = make({
-        id: crypto.randomUUID(), engine: c.engine.id, cwd: c.cwd, profile: c.profile, model: c.model, effort: c.effort,
+        id: crypto.randomUUID(), engine: c.engine.id, cwd: c.cwd, profile: c.profile, model: c.model, ...(c.modelPickedOn ? { modelPickedOn: c.modelPickedOn } : {}), ...(c.modelWindow ? { modelWindow: c.modelWindow } : {}), effort: c.effort,
         permissionMode: c.permissionMode, ultracode: c.ultracode, ...(c.lead ? { lead: true } : {}), ...(c.others.length ? { others: [...c.others] } : {}), ...(c.helpers ? { helpers: c.helpers } : {}), fork,
         // A fork through her door is hers for her safety (the mark, her git sign-in), as a chat she opens (POST /api/chats);
         // never byTia: the copy holds the owner's conversation, so its OKs stay his.

@@ -58,7 +58,7 @@ export async function historySheet({ A, v, q = '', at = -1 }) {
     return;
   }
   try {
-    const r = await api('/api/chats', { dir: v.cwd, ...(tool !== 'claude' ? { tool } : {}), profile: v.profile.name, sessionId: pick.id, model: v.model, effort: v.effort, permissionMode: v.permissionMode });
+    const r = await api('/api/chats', { dir: v.cwd, ...(tool !== 'claude' ? { tool } : {}), profile: v.profile.name, sessionId: pick.id, model: v.model, modelPicked: v.modelPicked === true, effort: v.effort, permissionMode: v.permissionMode });
     store.refresh();
     location.hash = link(`#/chat/${r.id}`);
   } catch (e) {

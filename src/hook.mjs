@@ -414,26 +414,32 @@ function workspaceDir(env, cfg) {
 }
 
 /**
+ * "Lead model": a helper's model and effort are its kind's (src/models/kinds.json, given at the start with --agents),
+ * never the lead's choice. In a Lead session (launch.mjs leadHook) every call of Claude Code's agent tool comes here
+ * first; one for Hoprig's own helper (a subagent_type of HELPER_PREFIX) that names a model or an effort is answered
+ * with the same call without them, so the helper's own definition decides. Any other agent (Claude Code's own, such as
+ * Explore or general-purpose, one the owner defined, or a call that names none, which Claude Code starts as its
+ * general-purpose agent) has no definition of Hoprig's: the lead's choice is all it has, and without it the agent runs
+ * on the lead's own model and provider, so it is left as the lead wrote it. No permission decision is given: what asks
+ * still asks. → the answer, or null (nothing to change).
+ */
+export const LEAD_TOOLS = new Set(['Agent', 'Task']);
+export const HELPER_PREFIX = 'hoprig-';
+export function leadAnswer(ev) {
+  if (!ev || typeof ev !== 'object' || ev.hook_event_name !== 'PreToolUse' || !LEAD_TOOLS.has(ev.tool_name)) return null;
+  const input = ev.tool_input;
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !('model' in input || 'effort' in input)) return null;
+  if (typeof input.subagent_type !== 'string' || !input.subagent_type.startsWith(HELPER_PREFIX)) return null;
+  const { model, effort, ...rest } = input;
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: rest } };
+}
+
+/**
  * What the hook answers Claude Code for `ev`, or null (nothing: Claude Code goes on as it would, and asks the owner).
  * In bypass mode a permission is allowed here when the one rule allows it (asking.mjs bypassAllows); `facts` says
  * what that rule needs to know about the session (sessionFacts). This is the output a PermissionRequest hook allows
  * with, checked on Claude Code 2.1.326: its question is not drawn and the tool runs ("Allowed by PermissionRequest hook").
  */
-/**
- * "Lead model": a helper's model and effort are its kind's (src/models/kinds.json, given at the start with --agents),
- * never the lead's choice. In a Lead session (launch.mjs leadHook) every call of Claude Code's agent tool comes here
- * first; one that names a model or an effort is answered with the same call without them, so the helper's own
- * definition decides. No permission decision is given: what asks still asks. → the answer, or null (nothing to change).
- */
-export const LEAD_TOOLS = new Set(['Agent', 'Task']);
-export function leadAnswer(ev) {
-  if (!ev || typeof ev !== 'object' || ev.hook_event_name !== 'PreToolUse' || !LEAD_TOOLS.has(ev.tool_name)) return null;
-  const input = ev.tool_input;
-  if (!input || typeof input !== 'object' || Array.isArray(input) || !('model' in input || 'effort' in input)) return null;
-  const { model, effort, ...rest } = input;
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: rest } };
-}
-
 export function hookAnswer(ev, facts = sessionFacts(ev), wall = wallHeld) {
   if (!ev || typeof ev !== 'object' || ev.hook_event_name !== 'PermissionRequest' || ev.permission_mode !== BYPASS) return null;
   if (facts.allOn && facts.allOn()) {

@@ -1,10 +1,13 @@
-// What fills a chat's context, drawn in the panel when its Context row is opened: "28% used" and "195k / 700k", one
-// bar cut into a coloured part per category the coding tool reports, and a row per category (a coloured square, the
-// name, the tokens, the percent of the window). The categories are the coding tool's own, as it reports them
-// (src/chat/controls.mjs usageNow keeps their names and tokens); free space, the buffer kept for compaction and what is
-// deferred (not in the window) are grey and come last. Nothing is added that the coding tool did not say.
+// What fills a chat's context, drawn in the panel when its Context row is opened: "20% used" and "195k / 1.0M" (the
+// model's window, as Claude Code gives it to a status line script and in a result's modelUsage; its terminal /context
+// measures against the auto-compact window instead), one bar cut into a coloured part per
+// category the coding tool reports, a row per category (a coloured square, the name, the tokens, the percent of the
+// window), and where Claude Code compacts in the words of its own /context row (words.js compactAtWords). The
+// categories are the coding tool's own, as it reports them (src/chat/controls.mjs usageNow keeps their names and
+// tokens, without the free space and buffer of the auto-compact window); what is deferred (not in the window) is grey
+// and comes last. Nothing is added that the coding tool did not say.
 import { h } from '../lib.js';
-import { CONTEXT_FULL, contextPercent, kilo } from './words.js';
+import { CONTEXT_FULL, compactAtWords, contextPercent, kilo } from './words.js';
 
 // The colours of the categories the coding tool names most, from the theme (light and dark); any other in grey.
 const COLOR = { messages: '--accent', 'system tools': '--warm', 'mcp tools': '--ok', 'memory files': '--info', 'custom agents': '--warn' };
@@ -50,6 +53,7 @@ export function contextBody(u, o = {}) {
     f.parts.length ? h('ul.chat-ctx-rows', f.parts.map((p, i) => h(`li${p.quiet ? '.is-quiet' : ''}${p.quiet && !(f.parts[i - 1] || {}).quiet ? '.is-first-quiet' : ''}`,
       h('span.chat-ctx-sq', { 'aria-hidden': 'true', style: { background: p.color } }), h('span.chat-ctx-name', p.name), h('span.chat-ctx-n', kilo(p.tokens)), h('span.chat-ctx-pc', p.percent === null ? '—' : `${p.percent}%`))))
       : o.hint ? h('p.chat-hint', o.hint) : null,
+    compactAtWords(u) ? h('p.chat-hint', `${compactAtWords(u)}.`) : null,
     o.compact ? h('button.btn.small.secondary.chat-ctx-compact', { type: 'button', 'data-keep-focus': 'ctx-compact', title: 'Goes on from a summary of the conversation, as it does by itself when the context is nearly full', onclick: () => o.compact() }, 'Compact now') : null,
   ];
 }

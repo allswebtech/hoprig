@@ -659,8 +659,10 @@ test('a run gets the compact window of the provider it runs on, and a provider w
     const settingsOf = (a) => (a.includes('--settings') ? JSON.parse(a[a.indexOf('--settings') + 1]) : {});
     await (await r2.startAlone(job(await task('DO:nothing', 'blog'), { project: 'blog', provider: 'gw-run' }))).done;
     assert.equal(settingsOf(lastArgs(argsFile).args).autoCompactWindow, 300000, 'the built-in gateway');
+    assert.deepEqual(settingsOf(lastArgs(argsFile).args).env, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '' }, 'with the variable emptied, so it holds');
     await (await r2.startAlone(job(await task('DO:nothing', 'blog'), { project: 'blog', provider: 'sub' }))).done;
     assert.equal(settingsOf(lastArgs(argsFile).args).autoCompactWindow, undefined, 'another provider: none');
+    assert.equal(settingsOf(lastArgs(argsFile).args).env, undefined, 'and no variable');
   } finally {
     await r2.close();
   }

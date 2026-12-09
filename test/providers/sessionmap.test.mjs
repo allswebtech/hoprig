@@ -40,10 +40,32 @@ test('a key paid per use with a chosen model sends its other names under their o
   assert.deepEqual(mapEnv({}, m), {});
   // An explicit name rule of his still maps there.
   const named = sessionMap({ ...direct, models: '*=claude-opus-5-5,claude-opus-5=claude-opus-5-5' }, { own: {} });
-  assert.deepEqual(named.overrides, { 'claude-opus-5': 'claude-opus-5-5' });
+  assert.deepEqual(named.overrides, { 'claude-opus-5-5': 'claude-opus-5-5', 'claude-opus-5': 'claude-opus-5-5' });
   // Through a gateway the bare rule maps as Auto mode's router does.
   const gw = sessionMap({ ...direct, models: '*=relay-large', env: { ...direct.env, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/relay' } }, { own: {} });
   assert.equal(gw.overrides['claude-sonnet-5-5'], 'relay-large');
+});
+
+test('a map that sends older names to a model of the tool names that model as itself, first, so the session stays that model', () => {
+  // Every name to one model (what Providers -> save writes through a gateway): Claude Code takes the session for the
+  // FIRST entry whose value is the model it sends, so the model's own entry leads and the older names still go there.
+  const m = sessionMap(relay('*=claude-opus-5-5', { ANTHROPIC_MODEL: 'claude-opus-5-5' }), { own: {} });
+  const keys = Object.keys(m.overrides);
+  assert.equal(keys[0], 'claude-opus-5-5');
+  assert.equal(m.overrides['claude-opus-5-5'], 'claude-opus-5-5');
+  for (const n of ['claude-opus-5', 'claude-opus-4-8', 'claude-sonnet-5-5', 'claude-fable-5-2']) assert.equal(m.overrides[n], 'claude-opus-5-5', `${n} is still renamed`);
+  assert.equal(keys.filter((k) => m.overrides[k] === k).length, 1, 'one such entry for one model');
+  assert.ok(!m.rules.some((r) => r.from === r.to), 'the page lists no rename of a model to itself');
+  assert.deepEqual(mapSettings(m, '2.1.339').modelOverrides, m.overrides);
+  // Two models of the tool as values: each gets its own entry, both ahead of every rename.
+  const two = sessionMap(relay('claude-opus-*=claude-opus-5-5,claude-sonnet-*=claude-sonnet-5-5'), { own: {} });
+  assert.deepEqual(Object.keys(two.overrides).slice(0, 2).sort(), ['claude-opus-5-5', 'claude-sonnet-5-5']);
+  // An endpoint's own name is no model of the tool: nothing is added.
+  const own = sessionMap(relay('claude-opus-*=relay-large'), { own: {} });
+  assert.ok(!Object.values(own.overrides).some((v, i) => Object.keys(own.overrides)[i] === v));
+  // A rename of that very name (the owner's entry) still wins over the entry that keeps it.
+  const his = sessionMap(relay('*=claude-opus-5-5'), { own: { 'claude-opus-5-5': 'owner-large' } });
+  assert.equal(his.overrides['claude-opus-5-5'], 'owner-large');
 });
 
 test("the owner's own entries are copied in, and his entry wins for a name both map", () => {
