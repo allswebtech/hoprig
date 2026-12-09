@@ -70,12 +70,12 @@ export function stateOf(c) {
     status: c.status(), running: !!c.session, working: c.busy(), turn: !!c.turn, turnAt: c.turn && Number.isFinite(c.turn.at) ? c.turn.at : null, activity: c.activity, pending: [...c.pending.keys()], now: Date.now(),
     asking: c.pending.size ? [...c.pending.values()][0].type : null, // permission | question | plan: the status line's words
     todos: c.todos, tasks: c.tasks.forPage(), queue: c.queue.list(),
-    live: [...c.live.values()], liveAt: c.live.lastAt ?? null, usage: c.usage, limits: c.limits, limit: c.limit, lastError: c.lastError, lastEnd: c.lastEnd, hasMessage: c.events.some((e) => e.kind === 'user'), title: c.currentTitle(),
+    live: [...c.live.values()], liveAt: c.live.lastAt ?? null, usage: c.usageView ? c.usageView() : c.usage, limits: c.limits, limit: c.limit, lastError: c.lastError, lastEnd: c.lastEnd, hasMessage: c.events.some((e) => e.kind === 'user'), title: c.currentTitle(),
     engine: { id: c.engine.id, label: c.engine.label, capabilities: c.engine.capabilities, version: c.info.version || null },
     ...(Array.isArray(c.info.mcp) ? { connectors: c.info.mcp } : {}), // the MCP servers the coding tool named at its start (the panel's Connectors)
     // lead: the switch; leadLine: which models it uses on this provider (or why it cannot), said before the next start.
     lead: c.lead, leadLine: c.lead ? leadLineOf(c) : null, others: c.others, helpers: c.helpers,
-    model: c.model, effort: c.effort, ultracode: c.ultracode, permissionMode: c.permissionMode, liveModel: c.liveModel, liveMode: c.liveMode, modeLater: c.modeLater || null,
+    model: c.model, modelPicked: c.modelPicked(), effort: c.effort, ultracode: c.ultracode, permissionMode: c.permissionMode, liveModel: c.liveModel, liveMode: c.liveMode, modeLater: c.modeLater || null,
     autoMode: c.autoSeen === true, // auto mode shown to be there (a plan's first answer, words.js planModes)
     costTotal: c.costTotal,
     // Hands-off's state only where it is offered on this computer; otherwise the field is absent and the page shows

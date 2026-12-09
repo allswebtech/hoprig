@@ -238,8 +238,8 @@ test('"Allow in this chat" for a command: the same kind is not asked again, for 
 test('"Allow in this chat" holds when the process starts again, and is kept with the chat', async (t) => {
   const c = newChat({ permissionMode: 'manual' });
   t.after(() => c.stopAndWait());
-  let saved = 0;
-  c.on('record', () => saved++);
+  const saved = []; // the grants each save of the record held (a save also comes with the model's window, chat.mjs)
+  c.on('record', () => saved.push(c.record().grants.join(' ')));
   let done = turnEnd(c);
   await c.send('run npm view left-pad');
   c.answer((await card(c)).request, { allow: true, always: true });
@@ -248,7 +248,7 @@ test('"Allow in this chat" holds when the process starts again, and is kept with
   await c.send('write e1.txt');
   c.answer((await card(c, 2)).request, { allow: true, always: true });
   await done;
-  assert.equal(saved, 2, 'the list of open chats is saved with each one');
+  assert.ok(saved.includes('rule:Bash:npm view *') && saved.includes('rule:Bash:npm view * mode:acceptEdits'), `the list of open chats is saved with each one: ${JSON.stringify(saved)}`);
   assert.deepEqual(c.record().grants, ['rule:Bash:npm view *', 'mode:acceptEdits']);
 
   // Another effort: a new process (--resume). It gets the rule with its start, so the command is not even asked;

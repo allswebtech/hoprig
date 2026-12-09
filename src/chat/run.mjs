@@ -10,11 +10,16 @@ import { startAsHers } from '../assistant/hersignin.mjs';
 import { loadConfig } from '../config.mjs';
 import { credsDir } from '../workspace/credlinks.mjs';
 import { cancelAsks, syncAllMark } from './asks.mjs';
+import { forgetCompact } from './controls.mjs';
 import { createChatRun, heldBefore, removeChatLeftovers, removeRun, updateRun } from '../runs.mjs';
 import { hear, lostWork, processGone } from './hear.mjs';
 import { leadPlan, withOthers } from '../models/lead.mjs';
 import { modelsFor } from '../models/catalog.mjs';
 import { OWN_ADDRESS_LINE, SUBAGENT_MODEL_LINE, dropRoute, fallNames, leadRouteProblem, routeFor, settingsAddressSet, subagentModelSet, viaAddress } from '../models/helpers.mjs';
+
+// The chat's model is the owner's pick on the provider it starts on (chat.mjs modelPickedOn); read from the fields, so a
+// record-shaped chat works too.
+const pickedHere = (chat) => !!chat.model && chat.modelPickedOn === chat.profile;
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -168,7 +173,7 @@ async function open(chat, gen, hold) {
     syncAllMark(chat, hold.file); // "Allow everything": the floor's pre-check reads it (asks.mjs syncAllMark)
     session = chat.engine.open({
       extras,
-      cwd: chat.cwd, env, profile: chat.profile, sessionId: chat.conversationId, resume, fork, model: chat.model, effort: chat.effort, ultracode: chat.ultracode,
+      cwd: chat.cwd, env, profile: chat.profile, sessionId: chat.conversationId, resume, fork, model: chat.model, modelPicked: pickedHere(chat), effort: chat.effort, ultracode: chat.ultracode,
       mode: chat.permissionMode, grants: [...chat.grants], runFile: hold.file, emit: (ev) => heard(chat, session, ev), scope: chat.id,
       hers: !!(chat.byTia || chat.hers || chat.restoredMark), // the wall's hook with no Hands-off gate (launch.mjs chatHooks)
       ...(lead ? { lead } : {}),
@@ -277,7 +282,8 @@ export function stop(chat, { now = false } = {}) {
   chat.session = null;
   chat.startTag = '';
   chat.autoAs = null; // heard() ignores the ended process, so its exit would never clear the chip
-  delete chat.usage.contextRaw;
+  // The auto-compact window was this process's (its provider's settings file, compactwindow.mjs): the next one says its own.
+  forgetCompact(chat.usage);
   // Not its agents and workflows: Claude Code keeps one stopped that way as cancelled for good, so the next provider could
   // never resume it (F26). They end with the process, which SIGTERM ends at once.
   const tasks = now && chat.tasks && chat.tasks.work ? chat.tasks.work().filter((w) => w.type !== 'agent' && w.type !== 'workflow').map((w) => String(w.taskId || '')).filter(Boolean) : [];

@@ -93,6 +93,12 @@ test('a Claude subscription: Claude Code\'s own models for it, read for one vers
   for (const id of ['fable', 'opus', 'opus[1m]', 'sonnet', 'haiku']) assert.ok(ids.includes(id), id);
   assert.ok(ids.length > 3, 'more than the three family names');
   assert.equal(v.models.find((m) => m.id === 'opus[1m]').window1m, true);
+  // subs340: read from Claude Code 2.1.340. Its menu offers no [1m] form of Fable (plain Fable is 1M by itself): none is
+  // shown; typed, fable[1m] is still taken (the alias table).
+  assert.equal(SUBSCRIPTION_READ.version, '2.1.340');
+  assert.equal(v.models.find((m) => m.id === 'fable[1m]'), undefined);
+  for (const m of v.models.filter((x) => x.window1m)) assert.ok(ids.includes(m.id.replace(/\[1m\]$/, '')), `${m.id}: its model is offered too`);
+  assert.equal(new Set(ids).size, ids.length, 'each model once');
   const login = await modelsFor({ name: 'mine', kind: 'login', env: {} }, { fetchImpl: e.fetchImpl });
   assert.equal(login.source, 'subscription');
 });
@@ -155,6 +161,7 @@ test('a model\'s name is checked against what is known, never by asking', async 
   assert.equal(modelProblem(relay, 'haiku', never), null, 'an old family name keeps working');
   assert.match(modelProblem(sub, 'claude-unknown-1'), /not one of the models Claude Code offers/);
   assert.equal(modelProblem(sub, 'opus[1m]'), null);
+  for (const id of ['fable[1m]', 'claude-mythos-5-2', 'claude-fable-5-2[1m]', 'claude-sonnet-4-5-20250929']) assert.equal(modelProblem(sub, id), null, `${id}: Claude Code 2.1.340 takes it`);
   // A saved model the list left: shown as it is, after the list.
   assert.deepEqual(idsWith(knownModelsFor(relay, never), ['relay-99']).slice(-1), ['relay-99']);
   assert.equal(knownModelsFor({ ...relay, name: 'never-asked' }).source, 'unknown');

@@ -271,7 +271,8 @@ test('the / menu, usage and plan limits, a title, compacting and a new conversat
   await turn(c, 'limits');
   assert.deepEqual(c.limits.five_hour, { status: 'allowed_warning', percent: 81, resetsAt: 1900000000000, at: c.limits.five_hour.at });
   const u = await c.usageNow();
-  assert.equal(u.usage.contextPercent, 10.5);
+  // The used part against the model's window from the turn's result; /context's percent is of the auto-compact window.
+  assert.deepEqual([u.usage.contextUsed, u.usage.contextWindow, u.usage.contextPercent], [21000, 200000, undefined]);
   // What fills the context, as Claude Code's /context counts it (the session rail's Context card); nothing empty.
   assert.deepEqual(u.usage.contextCategories, [{ name: 'System prompt', tokens: 3100 }, { name: 'System tools', tokens: 11900 }, { name: 'Messages', tokens: 6000 }]);
   assert.deepEqual([u.limits.five_hour.status, u.limits.five_hour.percent, u.limits.five_hour.resetsAt], ['allowed_warning', 42, Date.parse('2030-03-17T17:46:40Z')], 'the status the live line said stays');

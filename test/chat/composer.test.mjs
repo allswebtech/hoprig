@@ -783,6 +783,23 @@ test('the pill opens the sheet This session: rows of Permission mode, Model, Eff
   }
 });
 
+test('the Context sheet: the used part of the model\'s window, and where Claude Code compacts as its own /context says it', async () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  // A 1M model on a gateway (no plan to ask): his line of 700000, nothing set, auto-compact off.
+  const at = { ...claudeChat, profile: { kind: 'api' }, running: false, usage: { contextUsed: 195300, contextWindow: 1000000, compactWindow: 700000, compactSource: 'env', compactOn: true } };
+  const words = async (v) => {
+    const c = createComposer({ A: '/api/chats/f5', id: 'f5', stop() {}, compact() {}, own: () => [] });
+    c.paint(v);
+    byClass(c.el, 'chat-ring')[0].fire('click');
+    await tick();
+    return byClass(byClass(document.body, 'sheet').at(-1), 'sheet-text').map((n) => saidOf(n).join(''));
+  };
+  assert.deepEqual(await words(at), ['20% used · 195k of 1.0M tokens.', 'Auto-compact window: 700k tokens. When the context nears the auto-compact window, Claude compacts by itself: it goes on from a summary of the conversation. Compact now to do that at a moment you choose.']);
+  assert.equal((await words({ ...at, usage: { ...at.usage, compactWindow: 400000, compactSource: 'experiment' } }))[1].split('. ')[0], 'Auto-compact window: auto (400k tokens)');
+  assert.deepEqual(await words({ ...at, usage: { ...at.usage, compactOn: false } }), ['20% used · 195k of 1.0M tokens.', 'Auto-compact window: 700k tokens. Auto-compact is off. Compact now to go on from a summary of the conversation.']);
+  assert.equal((await words({ ...at, usage: { contextUsed: 195300, contextWindow: 1000000 } }))[1], 'When the context nears the auto-compact window, Claude compacts by itself: it goes on from a summary of the conversation. Compact now to do that at a moment you choose.', 'not asked yet: no row');
+});
+
 test('a phone: /effort opens the model sheet at its Effort step, with Back, the note, the levels and the switches; Back shows the models and the row Effort', async () => {
   const before = globalThis.fetch;
   const calls = [];

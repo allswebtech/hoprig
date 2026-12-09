@@ -51,6 +51,26 @@ import { LEAVE_OUT } from '../../models/leaveout.mjs';
 export const CHAT_ENV = { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: '1' };
 
 /**
+ * Whether a chat asks for helpers' progress summaries (initialize's agentProgressSummaries), from the environment its
+ * Claude Code runs with. With them on, Claude Code sends a running helper's whole context again, about once a step, for
+ * a one-line status (measured on 2.1.339: 5 such requests for a 3.7-minute helper, +84 % of its input; none with them
+ * off, none for a plain terminal's helper). Only Anthropic itself keeps a prompt cache for that context: a session
+ * with no address (a subscription sign-in, Claude Code's own login) or with Anthropic's own API. Through any other
+ * address (the built-in gateway, another gateway, Auto mode's router, a hub's provider) each is a full new request on
+ * the same accounts, so there they stay off. Without them a running helper's line on the page reads "Running" and its
+ * task, with its tool count, tokens and time; only the phrase Claude Code writes about what it does now is missing.
+ */
+export function progressSummaries(env = {}) {
+  const base = env.ANTHROPIC_BASE_URL;
+  if (!base) return true;
+  try {
+    return new URL(base).hostname === 'api.anthropic.com';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Claude Code's arguments for one coding chat. Its normal tools, CLAUDE.md, settings, MCP servers and skills stay.
  * Text streams as it is written (partial messages), each message of the owner is echoed with its id when Claude Code
  * takes it (replay), and the switch into bypassPermissions stays possible while it runs, but only where the owner

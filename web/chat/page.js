@@ -95,7 +95,7 @@ function viewChat(ctx) {
     async clear({ title = '' } = {}) {
       if (!(await confirmSheet({ title: 'Clear: start a new session?', text: `A new session${title ? ` named “${title.slice(0, 80)}”` : ''} starts in this folder with the same coding tool, provider, mode, model, effort and ultracode. This conversation is kept: you can continue it later.`, ok: 'New session' }))) return;
       try {
-        const r = await api('/api/chats', { dir: v.cwd, tool: v.engine ? v.engine.id : undefined, profile: v.profile.name, model: v.model, effort: v.effort, permissionMode: v.permissionMode });
+        const r = await api('/api/chats', { dir: v.cwd, tool: v.engine ? v.engine.id : undefined, profile: v.profile.name, model: v.model, modelPicked: v.modelPicked === true, effort: v.effort, permissionMode: v.permissionMode });
         if (v.ultracode) await api(`/api/chats/${r.id}/settings`, { ultracode: true });
         if (title) await api(`/api/chats/${r.id}/title`, { title: title.slice(0, 80) }).catch(() => {});
         if (!v.working && !v.pending.length) await api(`${A}/close`, {}).catch(() => {});

@@ -38,6 +38,13 @@ const busyWords = (chat) => `${chat.engine.id === 'claude' ? 'Claude' : chat.eng
 
 const NOTES_MAX = 20; // files put back before the next message: the note names the last ones
 
+/** A kept model window ({ window, model, profile }) as a record holds it, or null for none or a bad one. */
+export function windowRecord(w) {
+  if (!w || typeof w !== 'object' || !Number.isSafeInteger(w.window) || w.window <= 0) return null;
+  if (!(w.model === null || typeof w.model === 'string') || typeof w.profile !== 'string') return null;
+  return { window: w.window, model: w.model, profile: w.profile };
+}
+
 export class Chat extends Timeline {
   /**
    * o: { id, conversationId, engine, cwd, profile, model, effort, ultracode, permissionMode, title, openedAt,
@@ -73,6 +80,13 @@ export class Chat extends Timeline {
     this.cwd = o.cwd;
     this.profile = o.profile;
     this.model = o.model || null; // null: Auto (the coding tool's own choice)
+    // The provider the owner picked this model on (picked in the running chat, or named when it opened; a value taken
+    // from Settings or the folder's last chat is no pick): on that provider the pick runs even where the provider's
+    // profile names a model of its own (ANTHROPIC_MODEL). Absent in older records: those start as they did.
+    this.modelPickedOn = this.model && typeof o.modelPickedOn === 'string' ? o.modelPickedOn : null;
+    // The model's context window as the last result named it, with the model setting and the provider it was named for
+    // (hear.mjs): the page uses it while both are unchanged, so after a restart a chat shows its window at once.
+    this.modelWindow = windowRecord(o.modelWindow);
     this.effort = o.effort || null;
     this.ultracode = o.ultracode === true;
     // "Lead model" (src/models/lead.mjs): off unless chosen; an old record without it reads as off.
@@ -651,6 +665,29 @@ export class Chat extends Timeline {
     return ended;
   }
 
+  /** The model's window the last result named, while the chat's model and provider are the ones it was named for; else null. */
+  knownWindow() {
+    const w = this.modelWindow;
+    return w && w.model === (this.model || null) && w.profile === this.profile ? w.window : null;
+  }
+
+  /**
+   * The usage as the page gets it: the model's window only where it is known for the model and provider the chat has
+   * now (knownWindow), else none ("Not known yet" until the next answer), never one of another model.
+   */
+  usageView() {
+    const win = this.knownWindow();
+    if (win) return { ...this.usage, contextWindow: win };
+    if (!this.modelWindow) return this.usage;
+    const { contextWindow, ...rest } = this.usage;
+    return rest;
+  }
+
+  /** The model is the owner's pick on the provider the chat runs on now (modelPickedOn). */
+  modelPicked() {
+    return !!this.model && this.modelPickedOn === this.profile;
+  }
+
   /** Tia's mark goes for good (also one still waiting for its check after a restart). Did it have one? */
   dropMark() {
     const had = this.byTia || !!this.restoredMark;
@@ -663,7 +700,7 @@ export class Chat extends Timeline {
   record() {
     return {
       id: this.id, ...(this.conversationId !== this.id ? { conversationId: this.conversationId } : {}), engine: this.engine.id,
-      cwd: this.cwd, profile: this.profile, model: this.model, effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
+      cwd: this.cwd, profile: this.profile, model: this.model, ...(this.modelPickedOn ? { modelPickedOn: this.modelPickedOn } : {}), ...(this.modelWindow ? { modelWindow: this.modelWindow } : {}), effort: this.effort, ultracode: this.ultracode, permissionMode: this.permissionMode,
       ...(this.lead ? { lead: true } : {}), ...(this.others.length ? { others: [...this.others] } : {}), ...(this.helpers ? { helpers: this.helpers } : {}), ...(this.helpersChosen ? { helpersChosen: true } : {}),
       title: this.currentTitle(), ...(this.named ? { named: true } : {}), ...(this.titledFor ? { titledFor: this.titledFor } : {}), ...(this.notes.length ? { notes: [...this.notes] } : {}), ...markRecord(this), openedAt: this.openedAt, costTotal: this.costTotal, grants: [...this.grants],
       ...(this.cut ? { cut: cutWithText(this) } : {}), ...(this.working ? { working: this.working } : {}), ...(this.handStop ? { handStop: true } : {}), ...(this.restartCarried ? { restartCarried: this.restartCarried } : {}), ...(this.limitWait ? { limitWait: this.limitWait } : {}), ...(this.signinOwed ? { signinOwed: this.signinOwed } : {}), ...(this.swing ? { swing: this.swing } : {}), ...(this.fork ? { fork: this.fork } : {}), ...(this.withs.length ? { withs: [...this.withs] } : {}), ...(this.ownStat ? { own: this.ownStat } : {}),

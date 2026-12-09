@@ -207,7 +207,7 @@ function wallDue(c, as, o) {
   if (!('wall' in o)) {
     o.wall = null;
     if (c.handStop || (c.queue && c.queue.length)) return null;
-    const r = replyEndFor(as, c.conversationId, { model: c.model || '', size: finiteOr(c.usage && c.usage.contextUsed), window: finiteOr(c.usage && c.usage.contextWindow) });
+    const r = replyEndFor(as, c.conversationId, { model: c.model || '', size: finiteOr(c.usage && c.usage.contextUsed), window: finiteOr(windowOf(c.usage)) });
     if (r && r.to && r.to !== as && !swingHeld(c, r.to)) {
       const m = / (had \d+% of its .+ limit left)\.$/.exec(String(r.why || ''));
       // R2 (rule 'B'): back to a plan because the one in use is billed by use: no wall, no limit of it is said.
@@ -219,11 +219,14 @@ function wallDue(c, as, o) {
   return o.wall;
 }
 const finiteOr = (n) => (Number.isFinite(n) ? n : null);
+// The window a move weighs the conversation against: the auto-compact window where a /context answer said it (what the
+// conversation is held to), else the model's (controls.mjs usageNow keeps them apart; the page shows the model's).
+const windowOf = (u) => (u && Number.isFinite(u.compactWindow) ? u.compactWindow : u && u.contextWindow);
 
 // E8: does the conversation want a compact before it goes to \`to\`? Its size against the context window known.
 function compactWanted(c) {
   const u = c.usage || {};
-  return compactFirst({ size: u.contextUsed, nextWindow: u.contextWindow }).compact;
+  return compactFirst({ size: u.contextUsed, nextWindow: windowOf(u) }).compact;
 }
 
 // E8 before a move off a provider that still serves (R1): the tool's own /compact on the old provider, sent as Hoprig's

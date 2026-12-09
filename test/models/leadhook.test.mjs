@@ -1,7 +1,8 @@
 // "Lead model": a helper's model and effort are the product's, by construction. A Lead session's settings file holds a
 // PreToolUse hook on Claude Code's agent tool; the real hook program (bin/hoprig-hook.mjs, started by the command the
-// settings file names) answers a call that names a model or an effort with the same call without them, so the helper's
-// own definition (its kind's model and effort) decides. A session without Lead gets no such hook.
+// settings file names) answers a call of Hoprig's own helper (hoprig-…) that names a model or an effort with the same
+// call without them, so the helper's own definition (its kind's model and effort) decides; any other agent keeps what
+// the lead named. A session without Lead gets no such hook.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -58,6 +59,8 @@ test('Lead on: the start\'s settings hold the hook, and the real hook program ta
   assert.equal(out.hookSpecificOutput.permissionDecision, undefined, 'no permission decision: what asks still asks');
   // A call that names neither: nothing to change, no answer.
   assert.equal(fire(command, call({ subagent_type: 'hoprig-coder', description: 'code', prompt: 'add it' })), null);
+  // Claude Code's own agent with the lead's model: kept, so it does not run on the lead's model and provider.
+  assert.equal(fire(command, call({ subagent_type: 'Explore', description: 'look', prompt: 'find it', model: 'haiku' })), null);
   // Another tool is never touched, whatever its input holds.
   assert.equal(fire(command, { ...call({ model: 'opus' }), tool_name: 'Bash' }), null);
 });
@@ -70,7 +73,38 @@ test('Lead off, and an old record without the switch: no such hook in the start\
 
 test('the rule itself: only the agent tool, only model and effort, the rest of the call as it was', () => {
   assert.equal(leadAnswer(null), null);
-  assert.equal(leadAnswer({ hook_event_name: 'PermissionRequest', tool_name: 'Agent', tool_input: { model: 'opus' } }), null);
-  assert.deepEqual(leadAnswer({ hook_event_name: 'PreToolUse', tool_name: 'Task', tool_input: { prompt: 'p', effort: 'high' } }).hookSpecificOutput.updatedInput, { prompt: 'p' });
+  assert.equal(leadAnswer({ hook_event_name: 'PermissionRequest', tool_name: 'Agent', tool_input: { subagent_type: 'hoprig-coder', model: 'opus' } }), null);
+  assert.deepEqual(leadAnswer({ hook_event_name: 'PreToolUse', tool_name: 'Task', tool_input: { subagent_type: 'hoprig-coder', prompt: 'p', effort: 'high' } }).hookSpecificOutput.updatedInput, { subagent_type: 'hoprig-coder', prompt: 'p' });
   assert.equal(leadAnswer({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: ['model'] }), null);
+});
+
+// leadkeep: only Hoprig's own helpers have a model and effort of Hoprig's; any other agent keeps the lead's choice.
+test('leadkeep: a call of a hoprig- helper loses the model and effort the lead named, as before', () => {
+  for (const tool of ['Agent', 'Task']) {
+    const out = leadAnswer({ ...call({ subagent_type: 'hoprig-thinker', description: 'd', prompt: 'p', model: 'opus', effort: 'max' }), tool_name: tool });
+    assert.deepEqual(out, { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { subagent_type: 'hoprig-thinker', description: 'd', prompt: 'p' } } }, tool);
+  }
+  assert.deepEqual(leadAnswer(call({ subagent_type: 'hoprig-runner', prompt: 'p', effort: 'low' })).hookSpecificOutput.updatedInput, { subagent_type: 'hoprig-runner', prompt: 'p' });
+});
+
+test('leadkeep: a built-in or owner-defined agent keeps the model and the effort the lead named', () => {
+  for (const type of ['Explore', 'general-purpose', 'Plan', 'my-reviewer', 'fork', 'Hoprig-coder', 'xhoprig-coder']) {
+    assert.equal(leadAnswer(call({ subagent_type: type, prompt: 'p', model: 'haiku' })), null, `${type}: model kept`);
+    assert.equal(leadAnswer(call({ subagent_type: type, prompt: 'p', effort: 'low' })), null, `${type}: effort kept`);
+    assert.equal(leadAnswer(call({ subagent_type: type, prompt: 'p', model: 'sonnet', effort: 'medium' })), null, `${type}: both kept`);
+  }
+});
+
+test('leadkeep: a call that names no agent (Claude Code starts its general-purpose agent) keeps the lead choice', () => {
+  assert.equal(leadAnswer(call({ description: 'd', prompt: 'p', model: 'haiku', effort: 'low' })), null);
+  for (const odd of [null, 7, ['hoprig-coder'], { name: 'hoprig-coder' }, '']) {
+    assert.equal(leadAnswer(call({ subagent_type: odd, prompt: 'p', model: 'haiku' })), null, JSON.stringify(odd));
+  }
+});
+
+test('leadkeep: any other tool or event is never touched, also with a helper name in its input', () => {
+  for (const tool_name of ['Bash', 'Read', 'Skill', 'SendMessage', 'Workflow']) {
+    assert.equal(leadAnswer({ ...call({ subagent_type: 'hoprig-coder', model: 'opus', effort: 'max' }), tool_name }), null, tool_name);
+  }
+  assert.equal(leadAnswer({ ...call({ subagent_type: 'hoprig-coder', model: 'opus' }), hook_event_name: 'PostToolUse' }), null);
 });

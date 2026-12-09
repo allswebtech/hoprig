@@ -20,7 +20,7 @@ import { micButton } from '../voice.js';
 import { askOnce } from '../allowall.js';
 import { previewSetUp } from './previewlist.js';
 import { helpersPart, othersPart } from '../leadswitch.js';
-import { CONTEXT_FULL, MODE, backWords, boxWords, canCompact, modeMenu, caps, contextPercent, effortName, failText, hasPlan, kilo, modeChip, modeInfo, modeOf, modelName, modelWords, nextMode, planLine, planModel, planWindows, ringOf, toolWord, touchScreen, turnRuns } from './words.js';
+import { CONTEXT_FULL, MODE, compactAtWords, backWords, boxWords, canCompact, modeMenu, caps, contextPercent, effortName, failText, hasPlan, kilo, modeChip, modeInfo, modeOf, modelName, modelWords, nextMode, planLine, planModel, planWindows, ringOf, toolWord, touchScreen, turnRuns } from './words.js';
 
 // Enter sends unless the screen is touched (a phone's Enter makes a new line; its Send button sends).
 const finePointer = () => !touchScreen();
@@ -517,6 +517,7 @@ export function createComposer(o) {
     };
     const planBox = h('div.chat-plan-box', { 'aria-live': 'polite' });
     const contextLine = h('p.sheet-text');
+    const compactLine = h('p.sheet-text');
     const paintUsage = (waiting) => {
       const plan = planNow();
       fill(planBox, plan.length ? h('ul.chat-plan', plan.map((w) => h('li', h('strong', w.name), ` ${w.percent}% used${Number.isFinite(w.resetsAt) ? ` · starts again ${until(w.resetsAt)}` : ''}`)))
@@ -525,6 +526,10 @@ export function createComposer(o) {
       const u = v.usage || {};
       const p = contextPercent(u);
       fill(contextLine, p === null ? `Not known yet: it comes with ${who}'s next answer.` : `${p >= 100 ? CONTEXT_FULL : `${p}% used`}${Number.isFinite(u.contextUsed) ? ` · ${kilo(u.contextUsed)} of ${kilo(u.contextWindow || 0)} tokens` : ''}.`);
+      // Where Claude Code compacts, as its own /context says it: a row of its own, never the context's window.
+      const at = compactAtWords(u);
+      if (compact) fill(compactLine, u.compactOn === false ? `${at ? `${at}. ` : ''}Auto-compact is off. Compact now to go on from a summary of the conversation.`
+        : `${at ? `${at}. ` : ''}When the context nears the auto-compact window, Claude compacts by itself: it goes on from a summary of the conversation. Compact now to do that at a moment you choose.`);
     };
     const withPlan = ask || planNow().length > 0;
     paintUsage(ask);
@@ -532,7 +537,7 @@ export function createComposer(o) {
       withPlan ? planBox : null,
       withPlan ? h('h3.chat-help-h', 'Context') : null,
       contextLine,
-      compact ? h('p.sheet-text', 'When it is nearly full Claude compacts by itself: it goes on from a summary of the conversation. Compact now to do that at a moment you choose.') : null,
+      compact ? compactLine : null,
       h('div.sheet-actions',
         h(`button.btn.${compact ? 'secondary' : 'primary'}`, { type: 'button', onclick: () => close() }, 'Close'),
         compact ? h('button.btn.primary', { type: 'button', onclick: () => {
