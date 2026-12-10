@@ -190,16 +190,20 @@ test('nothing a command printed reaches a report', () => {
 
 test('a dry run makes no report, in either spelling: update -n and setup -n as --dry-run', async () => {
   const cli = await import('../../src/setup/cli.mjs');
+  const { fakeItem } = await import('../automation/helpers.mjs');
   const count = () => (fs.existsSync(reportsDir()) ? fs.readdirSync(reportsDir()).length : 0);
   const before = count();
   const write = process.stdout.write;
   process.stdout.write = () => true; // the update's plan is printed; a dry run runs none of it
+  // The update looks at stand-in items: a dry run looks at every item it would update, and the real ones ask this
+  // computer's programs and their servers.
+  const items = [fakeItem('claude', { info: { installed: '2.1.0', latest: '2.2.0', updateAvailable: true, canUpdate: true }, update: () => assert.fail('a dry run updates nothing') })];
   try {
-    for (const a of [['-n'], ['--dry-run']]) await cli.main('update', a);
+    for (const a of [['-n'], ['--dry-run'], ['--last']]) await cli.main('update', a, { update: { items, jobFile: path.join(os.tmpdir(), `wire-no-job-${process.pid}.json`) } });
   } finally {
     process.stdout.write = write;
   }
-  assert.equal(count(), before, 'no report from a dry run of update');
+  assert.equal(count(), before, 'no report from a dry run of update, nor from a look at the last one');
   for (const a of [['-n'], ['--dry-run'], ['--yes', '-n']]) assert.equal(cli.isDryRun('setup', a), true, a.join(' '));
   for (const a of [['-n'], ['--dry-run']]) assert.equal(cli.isDryRun('go-live', a), true, a.join(' '));
   assert.equal(cli.isDryRun('setup', ['--yes']), false);

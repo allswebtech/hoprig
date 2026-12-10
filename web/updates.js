@@ -1,22 +1,43 @@
-// Settings → Version and updates (#/settings/updates): one mode for everything, one Check now and one Update all, and
-// one card each for Hoprig, the coding tools and the tunnel helper with the installed and the newest version, Update
-// now (or Install) and what an update does to what is running. The field reports (Hoprig's developers) are a fold at
-// the foot, on this computer's own settings only. The server side is src/automation/updater.mjs (routes /api/updates…).
+// Settings → Version and updates (#/settings/updates): which version this is, the switch "Update by itself at quiet
+// moments", beside it "Fix by itself at quiet moments" (the doctor's by-itself fixes after the dashboard's own looks:
+// src/server/doctorroutes.mjs; on unless turned off, `fixes: false`) and one line about the last run. "Each part" (a fold) holds Check now, Update all and one card each for
+// the gateway, Hoprig, the coding tools and the tunnel helper with the installed and the newest version, Update now
+// (or Install) and what an update does to what is running. Health's card has the first-screen Update. The field
+// reports (Hoprig's developers) are a fold at the foot, on this computer's own settings only. The server side is
+// src/automation/updater.mjs (routes /api/updates…).
 //
-//   Manual (the default)  Hoprig looks when this page opens or Check now is pressed, and never installs by itself
-//   Automatic             it also looks every 6 hours and installs the coding tools and the link helper at a safe
-//                         moment (said per card); a new Hoprig only gets told, the owner presses Update now
+//   on (the default)  Hoprig looks every 6 hours and installs what is new in the plan's order, each step at its quiet
+//                     moment; Hoprig, the gateway and Claude Code wait a day after this computer first saw a newer version, then take the newest (src/automation/updates.mjs)
+//   off               nothing is installed by itself; Notifications can tell about new versions
 import { api, ago, btn, fill, h, link, toast } from './lib.js';
 import { kindBadge } from './kinds.js';
 import { icon } from './icons.js';
 import { registerSettingsPage } from './registry.js';
 import { fieldReports } from './field.js';
-import { fold, panel, radioCards, savedMark } from './shell.js';
+import { fold, panel, savedMark, toggle } from './shell.js';
 
-const MODES = [
-  { value: 'manual', title: 'Manual', sub: 'Hoprig looks when you open this page or press Check now, and shows what is new. Nothing is installed until you press Update now.' },
-  { value: 'auto', title: 'Automatic', sub: 'Hoprig looks every 6 hours and installs updates of the coding tools and the link helper at a safe moment. For a new Hoprig it only tells you: you press Update now, then Restart.' },
-];
+/** The switch's one sentence: what "on" does (src/automation/updates.mjs, auto). */
+export const AUTO_SENTENCE = 'Hoprig looks every 6 hours and installs what is new when no work uses it; a new Hoprig, gateway or Claude Code waits a day first.';
+/** The fix switch's one sentence: what "on" does (src/server/doctorroutes.mjs). */
+export const FIX_SENTENCE = 'Hoprig checks after each start and every 6 hours and fixes what it may fix by itself; a restart waits until no work uses it.';
+
+/**
+ * The one line about the last update run (GET /api/updates/log): what it did, or that it runs now. `title(id)`: the
+ * name of a part. Null while nothing could be read.
+ */
+export function lastRunLine(j, title = (id) => id) {
+  if (!j) return null;
+  if (j.running) return `An update runs now${j.waiting ? `: it waits for a quiet moment (${j.waiting})` : ''}.`;
+  const res = Object.entries(j.results || {}).filter(([, r]) => r && !r.skipped && Number.isFinite(r.at));
+  if (!res.length) return 'No update has run here yet.';
+  const at = Math.max(...res.map(([, r]) => r.at));
+  const said = res.map(([id, r]) => {
+    if (r.ok) return r.unchanged ? `${title(id)} stayed as it was` : `${title(id)} ${r.version || r.to || ''} installed`.replace(/\s+installed$/, ' installed');
+    if (r.waited) return `${title(id)} waits for a quiet moment`;
+    return `${title(id)} did not update${r.rolledBack ? ', the version before is back' : ''}`;
+  });
+  return `Last run ${ago(at)}: ${said.join(', ')}.`;
+}
 
 /** The state word of one item, for its card's tag and the Settings list. */
 export function stateOf(it) {
@@ -42,10 +63,28 @@ function keepFocus(root, redraw) {
   if (at >= 0) all()[at]?.focus();
 }
 
-/** The one line in the Settings list: the mode and how many updates wait. */
+/** The newest version of a row of GET /api/updates. */
+export const newestOf = (i) => i.latest;
+
+/**
+ * The updates that wait, from that computer's Settings → Version and updates (GET /api/updates): the same rows its
+ * update plan takes (src/automation/updater.mjs pendingUpdates): used, an update, newer, part of a plan.
+ */
+export function pendingOf(v) {
+  return (v && Array.isArray(v.items) ? v.items : []).filter((i) => i.used !== false && i.action === 'update' && i.updateAvailable && !i.notInAll && !i.blocked);
+}
+
+/** "Hoprig 0.4.28 · Claude Code 2.1.342 at the next quiet moment": the Update line; the moment only when they come by themselves. */
+export function updateLine(v, list = pendingOf(v)) {
+  if (!list.length) return null;
+  const auto = list.every((i) => i.auto && ((v.itemModes || {})[i.id] || v.mode) === 'auto');
+  return `${list.map((i) => `${i.title} ${newestOf(i)}`).join(' · ')}${auto ? ' at the next quiet moment' : ''}`;
+}
+
+/** The one line in the Settings list: whether updates come by themselves, and how many wait. */
 export function summaryOf(v) {
   const n = v.items.filter((i) => i.updateAvailable).length;
-  return `${v.mode === 'auto' ? 'Automatic' : 'Manual'} · ${n ? `${n} update${n === 1 ? '' : 's'} available` : 'nothing new'}`;
+  return `${v.mode === 'auto' ? 'By itself' : 'Only when you press Update'} · ${n ? `${n} update${n === 1 ? '' : 's'} available` : 'nothing new'}`;
 }
 
 function itemCard(it, act, own, platform) {
@@ -93,6 +132,7 @@ const info = (label, value) => h('div.inforow', h('div.inforow-top', h('span', l
 
 function updatesPage({ isAlive, here, settings }) {
   const top = h('div');
+  const last = h('p.hint', { role: 'status' });
   const list = h('div', h('div.empty', h('div.spinner', { 'aria-hidden': 'true' }), h('p', 'Looking at what is installed and what is new…')));
   let view = null;
   let outs = new Map();
@@ -187,16 +227,21 @@ function updatesPage({ isAlive, here, settings }) {
       fill(list, h('div.empty', h('div.spinner', { 'aria-hidden': 'true' }), h('p', 'Looking for new versions…')));
       await act.check(null);
     } });
+    const own = v.items.find((i) => i.id === 'hoprig');
     function drawTop() {
       fill(top,
-        panel({ icon: 'download', title: ['How updates happen', kindBadge('rule')], desc: 'One choice for everything below.' },
-          radioCards('upd-mode', MODES, view.mode, (m) => set({ mode: m })),
-          h('p.hint', 'Notifications tells you about new versions: ', h('a', { href: link('#/settings/notifications') }, 'Open Notifications'), '.'),
-          h('div.savebar', mark,
-            checkAll,
-            btn(waiting ? 'primary' : 'secondary', { icon: 'download', label: 'Update all', disabled: !waiting || act.busy(), title: waiting ? '' : 'Nothing to update', onclick: () => act.run('all') }))));
+        panel({ icon: 'download', title: ['How updates happen', kindBadge('rule')], desc: own && own.installed ? `This is Hoprig ${own.installed}.` : null },
+          toggle('Update by itself at quiet moments', view.mode === 'auto', (on) => set({ mode: on ? 'auto' : 'manual' }), AUTO_SENTENCE, { key: 'upd-auto' }),
+          toggle('Fix by itself at quiet moments', view.fixes !== false, (on) => set({ fixes: on }), FIX_SENTENCE, { key: 'upd-fixes' }),
+          last));
+      fill(parts,
+        h('p.hint', 'Notifications tells you about new versions: ', h('a', { href: link('#/settings/notifications') }, 'Open Notifications'), '.'),
+        h('div.savebar', mark,
+          checkAll,
+          btn(waiting ? 'primary' : 'secondary', { icon: 'download', label: 'Update all', disabled: !waiting || act.busy(), title: waiting ? '' : 'Nothing to update', onclick: () => act.run('all') })));
     }
     drawTop();
+    lastRun();
     paintList(v);
     if (v.running && !following) follow(0);
   }
@@ -210,6 +255,17 @@ function updatesPage({ isAlive, here, settings }) {
     }));
   }
 
+  const parts = h('div');
+  // The last run's line under the switch (the update's own log: what ran last, or what runs now).
+  async function lastRun() {
+    try {
+      const title = (id) => (view && view.items.find((i) => i.id === id)?.title) || id;
+      fill(last, lastRunLine(await api('/api/updates/log?from=0'), title) || '');
+    } catch {
+      fill(last);
+    }
+  }
+
   async function load() {
     try {
       draw(await api('/api/updates'));
@@ -218,8 +274,8 @@ function updatesPage({ isAlive, here, settings }) {
     }
   }
   load();
-  return [top, list,
-    fold('settings-updates', 'Advanced', h('p.hint', 'The same from the command line: hoprig tools (the coding tools), hoprig claude update, hoprig update (Hoprig itself).')),
+  return [top,
+    fold('settings-updates-parts', 'Each part', parts, list, h('p.hint', 'The same from the command line: hoprig update (everything, in order), hoprig update --check (only look), hoprig doctor.')),
     here ? fold('settings-field', 'Reports to Hoprig\'s developers', ...fieldReports()) : null];
 }
 

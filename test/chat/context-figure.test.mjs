@@ -116,3 +116,39 @@ test('another model or another process: what the last /context answer said of th
   const fs = await import('node:fs');
   for (const f of ['../../src/chat/hear.mjs', '../../src/chat/run.mjs']) assert.match(fs.readFileSync(new URL(f, import.meta.url), 'utf8'), /forgetCompact\(chat\.usage\)/, f);
 });
+
+// The same model picked again where the provider's own model ran (the chat's model was no pick on this provider): the
+// window a result named was that model's. Where that model is another one, the page shows no window for the pick until
+// the next result names its own, also from the kept record after a restart, never the other model's.
+test('a re-pick of the same model: the provider\'s own model\'s window is not shown for the pick, at once and after a restart', async () => {
+  const { applySettings } = await import('../../src/chat/controls.mjs');
+  const { Chat } = await import('../../src/chat/chat.mjs');
+  const W = await import('../../web/chat/words.js');
+  const records = [];
+  const chat = {
+    engine: { capabilities: { liveModel: true } }, session: { alive: true, setModel: async () => {} }, knowSize() {}, busy: () => false, stop() {},
+    model: 'sonnet', profile: 'api', modelPickedOn: null, modelPicked() { return !!this.model && this.modelPickedOn === this.profile; }, providerModel: () => 'opus',
+    usage: { contextUsed: 30000, contextWindow: 1000000 }, modelWindow: { window: 1000000, model: 'sonnet', profile: 'api' },
+    emit(e) { records.push(e); }, knownWindow: Chat.prototype.knownWindow, usageView: Chat.prototype.usageView,
+  };
+  assert.equal(W.ringOf({ usage: chat.usageView() }).text, 'Context 3%', 'before: the provider\'s own model\'s window');
+  await applySettings(chat, { model: 'sonnet' });
+  assert.equal(chat.modelPicked(), true);
+  assert.equal(chat.usageView().contextWindow, undefined, 'the pick: no window of another model');
+  assert.equal(W.ringOf({ usage: chat.usageView() }), null, 'the page: not known until the next result');
+  assert.equal(chat.modelWindow, null, 'the kept record forgets it too, so a restart does not bring it back');
+  assert.ok(records.includes('record'), 'the record is saved');
+  // The next result names the pick's window: shown again.
+  const { hear: feed } = await import('../../src/chat/hear.mjs');
+  feed(chat, { kind: 'usage', contextWindow: 200000 });
+  assert.equal(W.ringOf({ usage: chat.usageView() }).text, 'Context 15%');
+  assert.deepEqual(chat.modelWindow, { window: 200000, model: 'sonnet', profile: 'api' });
+  // A pick of what was already picked changes nothing.
+  await applySettings(chat, { model: 'sonnet' });
+  assert.equal(chat.usageView().contextWindow, 200000, 'no re-pick: the window stays');
+  // The provider's own model is the one picked (it ran already): its window is the pick's, shown at once.
+  const same = { ...chat, usage: { contextUsed: 30000, contextWindow: 1000000 }, modelPickedOn: null, modelWindow: { window: 1000000, model: 'sonnet', profile: 'api' }, providerModel: () => 'sonnet' };
+  await applySettings(same, { model: 'sonnet' });
+  assert.equal(W.ringOf({ usage: same.usageView() }).text, 'Context 3%', 'the same model ran: its window stays');
+  assert.deepEqual(same.modelWindow, { window: 1000000, model: 'sonnet', profile: 'api' });
+});

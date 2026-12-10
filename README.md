@@ -884,10 +884,13 @@ automations**, **Run schedules**, **Tia OFF**).
 installed and the newest version, **Check now** and **Update now**, and one sentence on what an update does to
 what is running. One choice for all:
 
-- **Manual** (the default): it looks and shows what is new; nothing is installed until you press **Update now**.
-- **Automatic**: it also installs each update by itself, at a safe moment: Claude Code when none of its sessions
-  is working, OpenCode when none of its sessions is open, the helper for the public link when the link is off. Hoprig
-  itself is never updated by itself; Automatic tells you, and you choose the moment.
+- **Automatic** (the default, unless you chose before): it installs each update by itself, in order and each at a
+  safe moment: the gateway first (only where a provider uses it, and only to the version the next Hoprig is tested
+  with), then Hoprig when no session or chat is working and no built-in terminal is open, then Claude Code (only when
+  its own updater is off) when none of its sessions is working, OpenCode when none of its sessions is open, the helper
+  for the public link when the link is off. A new Hoprig or gateway version waits until it has been out for 24 hours.
+  A git checkout of Hoprig is never updated by itself.
+- **Manual**: it looks and shows what is new; nothing is installed until you press **Update now**.
 
 Hoprig's newest version is read from where it is installed from: the version in `package.json` on the main branch
 of this repository (a git checkout asks its own remote). When it cannot be read, the row says why in one sentence.
@@ -1327,8 +1330,8 @@ choice on the Providers page, can move the session for you.
 ### How do I update Hoprig?
 
 Open **Settings → Version and updates** in Hoprig and press **Update now**, or run `hop update` in a terminal. The
-same page updates Claude Code, OpenCode and the helper for the public link; it is Manual at first, and Hoprig itself
-is never updated by itself.
+same page updates the gateway, Claude Code, OpenCode and the helper for the public link; it is Automatic at first, and
+Hoprig then updates itself at a quiet moment and puts the old version back when the new one does not start.
 
 ### How do I remove Hoprig?
 

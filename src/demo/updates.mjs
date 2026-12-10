@@ -23,7 +23,7 @@ const item = (id, title, whenRunning, info, o = {}) => ({
 export function demoUpdateItems() {
   const shown = (i) => !ALL_TOOLS.some((t) => t.id === i.id) || TOOL_IDS.includes(i.id);
   return [
-    item('hoprig', 'Hoprig', 'The new version is used after the dashboard restarts: sessions kept by tmux (a program that keeps terminals running) go on through the restart, sessions in the built-in terminals end then (their conversations can be continued). Hoprig never updates itself: Automatic tells you, and you choose the moment.',
+    item('hoprig', 'Hoprig', 'The new version is installed beside the running one and switched in while the dashboard restarts, when no session or chat is working and no built-in terminal is open. Sessions kept by tmux (a program that keeps terminals running) go on through the restart. If the new version does not start within a minute, the old one is put back.',
       row({ installed: HOPRIG, latest: HOPRIG }, 'npm')),
     item('claude', 'Claude Code', 'Running sessions keep the version they started with and use the new one when they start again. Automatic updates wait until no Claude Code session is working.',
       row(TOOLS.claude, 'official installer')),

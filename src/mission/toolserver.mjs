@@ -18,8 +18,10 @@ const MAX_LINE = 64 * 1024;
 const PATHS_MAX = 20;
 const PATH_CHARS = 400;
 const NAME_CHARS = 50;
-// One run may take ten minutes in the box; the answer is waited for a little longer than that.
-const CALL_MS = 11 * 60_000;
+// The dashboard may first wait for the box's own check (CHECK_MS in gate.mjs, 2 minutes), then run for as long as the
+// gate does (GATE_MS there, 10 minutes): the answer is waited for one minute longer than both. Kept a plain number
+// so this relay loads nothing of the dashboard; test/mission/toolserver-wait.test.mjs holds it to those two.
+const CALL_MS = 13 * 60_000;
 const ALL = Object.freeze({
   tests: {
     route: '/api/mission-tool/run-tests', field: 'paths',

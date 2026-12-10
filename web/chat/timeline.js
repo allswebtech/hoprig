@@ -116,17 +116,22 @@ function userBubble(text, files) {
   };
   if (lines > FOLD_LINES) need();
   else if (String(text).length > 120 && typeof requestAnimationFrame === 'function') {
-    // Lines that wrap: measured once the bubble is on the page, again when its width changes.
+    // Lines that wrap: measured once the bubble is on the page, again when its width changes. The watch ends once the
+    // bubble folds or leaves the page, as the other observers of the chat end theirs.
     let width = -1;
+    let watch = null;
     const measure = () => {
-      if (more || !body.clientWidth || body.clientWidth === width) return;
+      if (more || (width >= 0 && !body.isConnected)) return watch?.disconnect();
+      if (!body.clientWidth || body.clientWidth === width) return;
       width = body.clientWidth;
       body.dataset.fold = 'closed';
-      if (body.scrollHeight > body.clientHeight + 1) need();
-      else delete body.dataset.fold;
+      if (body.scrollHeight > body.clientHeight + 1) {
+        need();
+        watch?.disconnect();
+      } else delete body.dataset.fold;
     };
     requestAnimationFrame(measure);
-    if (typeof ResizeObserver === 'function') new ResizeObserver(measure).observe(body);
+    if (typeof ResizeObserver === 'function') (watch = new ResizeObserver(measure)).observe(body);
   }
   if (files) add(bubble, files);
   return bubble;

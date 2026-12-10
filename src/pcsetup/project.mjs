@@ -374,9 +374,24 @@ export async function cloneProject(spec, { onDone = () => {}, ...opts } = {}) {
   return r.ok ? 0 : 1;
 }
 
-/** Keep the workspace map in step after a project changed (only when there is an AI brain to keep it in). */
+/**
+ * Keep the workspace map in step after a project changed (only when there is an AI brain to keep it in). The write
+ * holds the AI brain's lock (cli-git.mjs brainLocked), as the dashboard's upkeep and every other workspace command
+ * that writes the map do, so a change of theirs (a Forget, a label, a group) is never written over. Only the map's
+ * own step holds it, never the clone or the install before it. A brain in use longer than the wait: the map is left
+ * for later, and that is said. A dry run takes no lock.
+ */
 export async function mapNote(ui, what) {
-  const note = await (await import('../workspace/map.mjs')).refreshMapAfter(what, { dryRun: Boolean(ui.dryRun) });
+  const { refreshMapAfter } = await import('../workspace/map.mjs');
+  const { workspaceDir } = await import('../workspace/layout.mjs');
+  const dryRun = Boolean(ui.dryRun);
+  const refresh = () => refreshMapAfter(what, { dryRun });
+  let note;
+  if (dryRun || !fs.existsSync(path.join(workspaceDir(), 'ai_brain'))) note = await refresh();
+  else {
+    const { brainLocked } = await import('../workspace/cli-git.mjs');
+    note = await brainLocked(refresh).catch((e) => (e.status === 409 ? `the workspace map was not updated now (${e.message.replace(/: try again in a moment$/, '')}): hoprig workspace map brings it up to date` : `the workspace map was not updated: ${e.message}`));
+  }
   if (note) ui.note(note);
 }
 

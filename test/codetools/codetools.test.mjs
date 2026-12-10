@@ -203,6 +203,20 @@ test('a tool starts from the file its package names: Node for a JavaScript entry
   assert.deepEqual(codex.argv([]), [codex.binPath()], 'an entry outside the tool\'s folder is not followed');
 });
 
+test('a lock folder without its pid file (the process ended before it wrote it) goes stale with its age', async () => {
+  const { takeLock } = await import('../../src/codetools/lock.mjs');
+  const lockDir = path.join(toolsDir(), '.nopid.lock');
+  fs.mkdirSync(lockDir, { recursive: true });
+  const hourAgo = new Date(Date.now() - 3600_000);
+  fs.utimesSync(lockDir, hourAgo, hourAgo);
+  const release = await takeLock(lockDir, { staleMs: 30 * 60_000 });
+  assert.equal(typeof release, 'function', 'an hour old, no pid: taken');
+  release();
+  fs.mkdirSync(lockDir);
+  assert.equal(await takeLock(lockDir, { staleMs: 30 * 60_000 }), null, 'just made, its pid not written yet: still held');
+  fs.rmSync(lockDir, { recursive: true, force: true });
+});
+
 test('one install or update of a tool at a time, also across processes; a lock left by a process that died is free', async () => {
   const { takeLock } = await import('../../src/codetools/lock.mjs');
   const lockDir = path.join(toolsDir(), '.codex.lock');

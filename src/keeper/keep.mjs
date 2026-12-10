@@ -4,7 +4,8 @@
 //   launchd   a watcher job every minute      Windows   a task every minute
 // What it does, each at most once for one stretch of being down (an "episode": it ends when the dashboard answers):
 //   1. rewrites the service files from the installed product when they differ, then starts again
-//   2. when an update less than a day old never passed its start check: goes back to the kept previous version
+//   2. when an update less than a day old never passed its start check: goes back to the kept previous version (the
+//      folder the staged switch renamed aside, or the copy an older update kept)
 //   3. when nothing was tried yet: one plain start
 //   then it stops, says so in the keeper log, sends one push when a push address is set, and leaves a note.
 // Never while the owner stopped Hoprig himself (`hoprig stop`: the marker file). Only Hoprig's own files and state.
@@ -87,9 +88,118 @@ export async function dashboardAnswers({ state = stateDir(), fetchImpl = globalT
   }
 }
 
+/**
+ * The version the dashboard of this state folder says it runs (GET /api/local/facts, with the key of its dashboard.json
+ * that only this user can read), or null.
+ */
+export async function dashboardVersion({ state = stateDir(), fetchImpl = globalThis.fetch, ms = 3000 } = {}) {
+  const rec = readJson(path.join(state, 'dashboard.json'));
+  if (!rec || !Number.isInteger(rec.port) || typeof rec.key !== 'string') return null;
+  try {
+    const r = await fetchImpl(`http://127.0.0.1:${rec.port}/api/local/facts`, { headers: { 'x-hoprig-local-key': rec.key }, signal: AbortSignal.timeout(ms) });
+    if (!r.ok) return null;
+    const v = (await r.json()).version;
+    return typeof v === 'string' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 // ---------- the kept previous version ----------
 
 const previousDir = (state) => file(state, 'previous');
+
+/**
+ * Where a staged update of the npm install `root` (…/node_modules/hoprig) lives, beside it on the same disk so the switch
+ * is two renames: `prefix` is what `npm install -g --prefix` is given, `staged` the folder npm makes there (POSIX:
+ * <prefix>/lib/node_modules/hoprig; Windows: <prefix>\node_modules\hoprig), `prev` the running version renamed aside,
+ * `failed` a new version that did not start. Dot names: npm passes over them in its global folder.
+ */
+export function stagePaths(root, platform = process.platform) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const modules = p.dirname(root);
+  const prefix = p.join(modules, '.hoprig-stage');
+  return {
+    prefix,
+    staged: platform === 'win32' ? p.join(prefix, 'node_modules', 'hoprig') : p.join(prefix, 'lib', 'node_modules', 'hoprig'),
+    prev: p.join(modules, '.hoprig-prev'),
+    failed: p.join(modules, '.hoprig-failed'),
+  };
+}
+
+// A file still held a moment (an antivirus, Windows' indexer, a process that ends): a rename is tried again for a while.
+const HELD = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY']);
+export const RENAME_TRIES_MS = 10_000;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** fs.renameSync, tried again for up to `ms` while a file in it is held. `rename` and `wait` are handed in by tests. */
+export function renameHeld(from, to, { rename = fs.renameSync, wait = pause, ms = RENAME_TRIES_MS, step = 250 } = {}) {
+  for (let spent = 0; ; spent += step) {
+    try {
+      rename(from, to);
+      return;
+    } catch (e) {
+      if (!HELD.has(e && e.code) || spent >= ms) throw e;
+      wait(step);
+    }
+  }
+}
+
+/**
+ * The start of a staged update: the new version was installed beside the running one (`staged`, stagePaths). Only the
+ * record is written; nothing is copied, because the switch renames the running folder aside and that is the kept copy.
+ */
+export function beginStaged({ root, staged, version, to, state = stateDir(), now = Date.now, platform = process.platform } = {}) {
+  const sp = stagePaths(root, platform);
+  try {
+    fs.rmSync(previousDir(state), { recursive: true, force: true });
+    writeAtomic(file(state, 'update.json'), { from: version, to, root, staged, prev: sp.prev, stage: sp.prefix, at: now(), pid: process.pid, verified: false, rolledBack: false, switched: false });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e).slice(0, 200) };
+  }
+}
+
+/**
+ * A staged update that is given up before its switch: the staging folder goes, and the record says nothing changed
+ * (`dropped`, and `notSwitched`: why). `rolledBack` keeps every later restart and start check from using it; readers
+ * that tell the owner what happened read `dropped` first, since nothing was put back.
+ */
+export function dropStaged({ state = stateDir(), why = 'it was given up before its switch' } = {}) {
+  const u = readUpdate(state);
+  if (!u || !u.staged || u.switched) return false;
+  if (u.stage) fs.rmSync(u.stage, { recursive: true, force: true });
+  writeAtomic(file(state, 'update.json'), { ...u, rolledBack: true, dropped: true, notSwitched: String(why).slice(0, 200) });
+  return true;
+}
+
+/**
+ * The switch, while no dashboard runs: the running folder is renamed aside (`prev`) and the staged one renamed in. When
+ * the second rename fails, the first is undone. → { ok, error? }. Only for an update begun with beginStaged.
+ */
+export function switchStaged({ state = stateDir(), now = Date.now, ...held } = {}) {
+  const u = readUpdate(state);
+  if (!u || !u.staged || u.switched || u.rolledBack) return { ok: false, error: 'no staged version to switch to' };
+  if (readJson(path.join(u.staged, 'package.json'), {}).version !== u.to) return { ok: false, error: `the staged folder does not hold ${u.to}` };
+  try {
+    fs.rmSync(u.prev, { recursive: true, force: true });
+    renameHeld(u.root, u.prev, held);
+  } catch (e) {
+    return { ok: false, error: `could not set the running version aside: ${String(e?.message || e).slice(0, 120)}` };
+  }
+  try {
+    renameHeld(u.staged, u.root, held);
+  } catch (e) {
+    try {
+      renameHeld(u.prev, u.root, held);
+    } catch {
+      /* said below: the folder is left as it is for the keeper */
+    }
+    return { ok: false, error: `could not put the new version in place: ${String(e?.message || e).slice(0, 120)}` };
+  }
+  writeAtomic(file(state, 'update.json'), { ...u, switched: true, switchedAt: now() });
+  return { ok: true };
+}
 
 /**
  * Before an update replaces the installed folder `root`: keep a copy of it (the last one only) and write the record of
@@ -140,6 +250,8 @@ export function markVerified({ state = stateDir() } = {}) {
   if (!u || u.verified) return false;
   writeAtomic(file(state, 'update.json'), { ...u, verified: true });
   fs.rmSync(previousDir(state), { recursive: true, force: true });
+  // A staged update: the version renamed aside and what npm left in the staging folder are no longer needed.
+  for (const d of [u.prev, u.stage]) if (d) fs.rmSync(d, { recursive: true, force: true });
   const n = readNote(state, { all: true });
   if (n && n.kind === 'rollback') clearNote(state);
   return true;
@@ -148,18 +260,42 @@ export function markVerified({ state = stateDir() } = {}) {
 /** Whether a rollback is possible now: an update under a day old, never verified, not put back yet, a copy kept. */
 export function canRollBack({ state = stateDir(), now = Date.now } = {}) {
   const u = readUpdate(state);
-  return !!u && !u.verified && !u.rolledBack && now() - u.at < DAY && fs.existsSync(path.join(previousDir(state), 'tree'));
+  if (!u || u.verified || u.rolledBack || now() - u.at >= DAY) return false;
+  return u.prev ? !!u.switched && fs.existsSync(u.prev) : fs.existsSync(path.join(previousDir(state), 'tree'));
 }
 
 /**
  * Put the kept version back in the folder of the update. The failed folder is set aside first and removed only when the
  * old one is in place; when the copy fails it is set back. → { ok, from, to } or { ok: false, error }.
  */
-export function rollBack({ state = stateDir(), now = Date.now } = {}) {
+export function rollBack({ state = stateDir(), now = Date.now, ...held } = {}) {
   if (!canRollBack({ state, now })) return { ok: false, error: 'no kept version to go back to' };
   const u = readUpdate(state);
   const root = u.root;
   const failed = readJson(path.join(root, 'package.json'), {}).version || u.to || 'the new version';
+  if (u.prev) {
+    // The staged switch: two renames back, the failed version set aside first and removed when the old one is in place.
+    const aside = stagePaths(root).failed;
+    try {
+      fs.rmSync(aside, { recursive: true, force: true });
+      if (fs.existsSync(root)) renameHeld(root, aside, held);
+    } catch (e) {
+      return { ok: false, error: `could not set the failed version aside: ${String(e?.message || e).slice(0, 120)}` };
+    }
+    try {
+      renameHeld(u.prev, root, held);
+    } catch (e) {
+      try {
+        renameHeld(aside, root, held);
+      } catch {
+        /* left as it is: said below */
+      }
+      return { ok: false, error: `could not put the kept version back: ${String(e?.message || e).slice(0, 120)}` };
+    }
+    for (const d of [aside, u.stage]) if (d) fs.rmSync(d, { recursive: true, force: true });
+    writeAtomic(file(state, 'update.json'), { ...u, rolledBack: true });
+    return { ok: true, from: failed, to: u.from };
+  }
   const aside = `${root}.failed`;
   try {
     fs.rmSync(aside, { recursive: true, force: true });
@@ -253,23 +389,36 @@ export function confirmStart({ state = stateDir(), version, verify = false } = {
  */
 export async function startCheck({
   state = stateDir(), now = Date.now, sleep = defaultSleep, restart = async () => {}, answers = () => dashboardAnswers({ state }),
-  push = defaultPush, waitMs = START_CHECK_MS, step = 1000,
+  runs = () => dashboardVersion({ state }), push = defaultPush, waitMs = START_CHECK_MS, step = 1000,
 } = {}) {
   if (!canRollBack({ state, now })) return { did: 'none' };
+  // A staged update proves more than an answer: the dashboard that answers must be the version it switched to.
+  const u = readUpdate(state);
+  const want = u && u.staged ? u.to : null;
+  let seen = null;
   const waitUp = async () => {
     for (let spent = 0; spent <= waitMs; spent += step) {
-      if (await answers()) return true;
+      if (await answers()) {
+        if (!want) return true;
+        seen = await runs();
+        if (seen === want) return true;
+      }
       await sleep(step);
     }
     return false;
   };
-  if (await waitUp()) return { did: 'ok' };
+  if (await waitUp()) {
+    // The proof of a staged switch, for the update that goes on in the new dashboard (updater.mjs resume). The kept
+    // folder stays until the dashboard has stayed up a minute (confirmStart): a crash after this still goes back.
+    if (want) writeAtomic(file(state, 'update.json'), { ...readUpdate(state), checked: true, checkedAt: now() });
+    return { did: 'ok' };
+  }
   const rb = rollBack({ state, now });
   if (!rb.ok) {
     logLine(state, `the new version did not answer in time and could not be put back: ${rb.error}`, now);
     return { did: 'failed', text: rb.error };
   }
-  logLine(state, `went back to ${rb.to}: ${rb.from} did not answer within ${Math.round(waitMs / 1000)} seconds`, now);
+  logLine(state, `went back to ${rb.to}: ${rb.from} did not answer within ${Math.round(waitMs / 1000)} seconds${seen ? ` (the dashboard said ${seen})` : ''}`, now);
   const text = `Hoprig went back to ${rb.to} because ${rb.from} did not start.`;
   writeNote({ kind: 'rollback', text, state, now }); // before the restart: the new dashboard reads it as it comes up
   await restart();

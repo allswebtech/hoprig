@@ -95,3 +95,16 @@ test('CHATPLUS-3 chat: after the first reply, one small ask to the provider; the
   const again = new Chat({ ...c.record(), command: c.o.command, resolveEnv: async () => env, titles: () => true });
   assert.equal(again.titledFor, c.conversationId, 'kept over a restart');
 });
+
+test('a settings file that sets the address (Claude Code applies it after the start env): Claude Code asks the title itself', () => {
+  const env = { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', ANTHROPIC_AUTH_TOKEN: key, CLAUDE_CONFIG_DIR: path.join(box.root, 'cc-own') };
+  const cwd = path.join(box.root, 'proj-own');
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
+  fs.mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  assert.equal(T.titleAskFor(env, 'm', cwd).url, 'http://127.0.0.1:9/v1/messages', 'no settings address: the provider is asked');
+  for (const f of [path.join(env.CLAUDE_CONFIG_DIR, 'settings.json'), path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json')]) {
+    fs.writeFileSync(f, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8' } }));
+    assert.equal(T.titleAskFor(env, 'm', cwd), null, f);
+    fs.rmSync(f);
+  }
+});

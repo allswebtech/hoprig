@@ -1,16 +1,22 @@
-// One computer's Health part (#/computer/health, #/m/<computer>/computer/health): its checks (the doctor's) with a Fix
-// on each line that has one, Hoprig's and the coding tools' versions, its service, where it listens, load, memory and
-// disks, and its gateways: install, start, stop, run as a service, open its page. Read when the part opens or Refresh
-// is pressed, never on a timer. Another computer's health comes through this dashboard's own link to it
-// (~/api/machines/<name>/health); one that does not answer says since when, never that it is fine.
+// One computer's Health part (#/computer/health, #/m/<computer>/computer/health). It opens with one card: a status line
+// ("Everything works", "2 need your yes", "1 only you can do"), at most three problem rows with the class of their fix,
+// and at most two buttons: Fix (the doctor's *by itself* fixes, then one sheet for the *asks once* ones: POST
+// /api/doctor/fix, src/server/doctorroutes.mjs) and Update (that computer's update plan: POST /api/updates/run, and
+// "Do not wait"). Under it three folds: All checks (every line of the doctor, each with its Fix or line to type), the
+// gateways (install, start, stop, run as a service, open its page), and
+// load, memory and disks. An older Hoprig there, whose answer carries no `repair`, gets the rows it always got. Read
+// when the part opens or Refresh is pressed, never on a timer (a running update is followed until it ends). Another
+// computer's health comes through this dashboard's own link to it (~/api/machines/<name>/health); one that does not
+// answer says since when, never that it is fine.
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
 import { MACHINE_STATE, add, ago, api, btn, bytes, confirmSheet, fill, h, link, machine, openSheet, promptSheet, toast, wayLink } from './lib.js';
-import { errorBox, groupHead, okBox } from './shell.js';
+import { errorBox, fold, groupHead, listRow, okBox, panel } from './shell.js';
 import { startSetup } from './setupjob.js';
 import { busy, cmdLine } from './joinlink.js';
 import { addonJob as gatewayJob, jobPart, placeBeside, updateQuestion, versionWords } from './gatewayacts.js';
 import { claudeLoginButton } from './claudelogin.js';
+import { newestOf, pendingOf, updateLine } from './updates.js';
 
 const MARK = { ok: 'check', fail: 'x', warn: 'alert', info: 'info' };
 // The parts of the page a check names as the place it is done (src/machines/health.mjs ASKED and DONE_ON).
@@ -112,6 +118,48 @@ export function restartWords(st, where) {
   return `${sessions} A reply an App session is writing at that moment is cut off. This page loses ${where} for a few seconds.`;
 }
 
+// ---------- the first screen: one card (src/machines/health.mjs `plan`, the doctor's classes) ----------
+
+/** The word on a problem row: the doctor's class of its fix (src/setup/fixes.mjs). */
+export const CLASS_WORD = { self: 'By itself', ask: 'Needs your yes', owner: 'Only you' };
+export const TOP_ROWS = 3;
+
+/** The card's status line from the number of fixes of each class. */
+export function statusLine({ self = 0, ask = 0, owner = 0 }) {
+  const parts = [ask ? `${ask} need${ask === 1 ? 's' : ''} your yes` : null, owner ? `${owner} only you can do` : null].filter(Boolean);
+  if (parts.length) return parts.join(' · ');
+  return self ? `${self} to fix` : 'Everything works';
+}
+
+/**
+ * What the card shows, from that computer's answer: { status, rows: [{ c, cls }] (at most TOP_ROWS), more, self, ask,
+ * owner, fix }. Null when the answer has no plan: an older Hoprig there, whose rows are shown as before.
+ */
+export function healthTop(hl) {
+  const p = hl && hl.plan;
+  if (!p || !Array.isArray(p.self) || !Array.isArray(p.ask) || !Array.isArray(p.owner)) return null;
+  const byId = new Map((hl.checks || []).map((c) => [c.id, c]));
+  const pick = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
+  const [self, ask, owner] = [pick(p.self), pick(p.ask), pick(p.owner)];
+  const all = [...ask.map((c) => ({ c, cls: 'ask' })), ...owner.map((c) => ({ c, cls: 'owner' })), ...self.map((c) => ({ c, cls: 'self' }))];
+  return {
+    status: statusLine({ self: self.length, ask: ask.length, owner: owner.length }),
+    rows: all.slice(0, TOP_ROWS),
+    more: Math.max(0, all.length - TOP_ROWS),
+    self, ask, owner,
+    fix: !!(self.length + ask.length),
+  };
+}
+
+/** One line of what a Fix did (POST /api/doctor/fix results). */
+export function fixResultLine(r) {
+  const said = String(r.said || '').replace(/\.$/, '');
+  if (r.ok) return `Fixed: ${r.label}${said ? `: ${said}` : ''}.`;
+  if (r.waits) return `Not done yet: ${r.label}: it ${said}. Press Fix again when that work ends.`;
+  if (r.skipped && said === 'nothing asks for it now') return `Fine now: ${r.label}.`;
+  return `Not fixed: ${r.label}${said ? `: ${said}` : ''}.`;
+}
+
 export function healthSection(ctx) {
   const name = machine.current;
   const top = h('div', { role: 'status' }, busy('Asking for its health…'));
@@ -124,6 +172,20 @@ export function healthSection(ctx) {
   // Shown once that computer said it runs as a background service: only then can it restart itself.
   const restart = btn('secondary small hidden', { icon: 'power', label: 'Restart the dashboard', onclick: () => restartDashboard() });
   let computerName = null; // the name that computer gives itself (its health answer): a Fix's confirmation sends it
+  // The first screen (an answer with a plan): one card with Fix and Update, then three folds. The bar with Refresh and
+  // Restart is for an older Hoprig's rows only; the card's own Refresh and Restart are in "All checks".
+  let folded = false;
+  const bar = h('div.savebar.start', refresh, restart);
+  const gwSlot = h('div'); // the gateways of an older Hoprig's rows; with the card they are in their fold
+  const refresh2 = btn('secondary small', { icon: 'refresh', label: 'Refresh', onclick: () => load() });
+  const restart2 = btn('secondary small', { icon: 'power', label: 'Restart the dashboard', onclick: () => restartDashboard() });
+  let shown = null; // the card's facts as drawn last (healthTop)
+  const fixBtn = btn('primary hidden', { icon: 'check', label: 'Fix', onclick: () => shown && fixAll(shown) });
+  const updBtn = btn('secondary hidden', { icon: 'download', label: 'Update', onclick: () => updateAll() });
+  const waitBtn = btn('secondary small hidden', { label: 'Do not wait', onclick: () => doNotWait() });
+  const updLine = h('p.hint.hidden', { role: 'status' });
+  const cardMsg = h('div', { role: 'status' });
+  const upd = { view: null, gen: 0 };
   let signedIn = []; // the loopback names the owner is signed in under here (GET /api/gatewayhost)
 
   // Health's "Open a terminal with this line": only the check's id goes; that computer types its own line, no Enter.
@@ -237,33 +299,247 @@ export function healthSection(ctx) {
       // The hub's label for it, also while it is off; then the hub's reason, which says what to do for a computer that is
       // too old, no longer allows this one or has another host key. "On and online" is the advice only when it is off.
       const w = unreachedWords(r, r.label || ctx.label());
+      // Its Refresh is wanted now ("press Refresh"): the bar comes back if the card had hidden it.
+      if (folded) {
+        bar.classList.toggle('hidden', false);
+        folded = false;
+      }
       fill(top, errorBox(w.head), r.error ? h('p.hint', r.error) : null, h('p.hint', w.hint), w.way ? h('div.savebar.start', w.way) : null);
       fill(gwBox);
-      return;
+      return null;
     }
     const hl = r.health;
     computerName = hl.computer || null;
-    restart.classList.toggle('hidden', !(hl.service && hl.service.status === 'ok'));
-    const v = hl.versions;
-    fill(top,
-      h('p.hint', `As it said ${ago(r.seenAt)}.`),
-      h('div.rows',
-        row('cpu', 'Versions', [`${APP_NAME} ${v.hoprig || '?'}`, v.claude ? `Claude Code ${v.claude}` : 'Claude Code not installed', v.opencode ? `OpenCode ${v.opencode}` : null].filter(Boolean).join(' · ')),
-        row(hl.service && hl.service.status === 'ok' ? 'check' : 'alert', 'Runs as a service', hl.service ? hl.service.detail : 'unknown'),
-        hl.listens ? row('lock', 'Listens on', `${hl.listens.host}:${hl.listens.port}${hl.listens.host === '127.0.0.1' ? ' (this computer only)' : ''}`) : null,
-        ...figures(hl).map(([k, val]) => row('monitor', k, val))),
-      ...checks(hl.checks, hl.line === true));
+    const t = healthTop(hl);
+    folded = !!t;
+    // An older Hoprig there (no `repair` in its answer): its rows as they always were.
+    if (!t) {
+      bar.classList.toggle('hidden', false);
+      add(gwSlot, gwBox);
+      restart.classList.toggle('hidden', !(hl.service && hl.service.status === 'ok'));
+      const v = hl.versions;
+      fill(top,
+        h('p.hint', `As it said ${ago(r.seenAt)}.`),
+        h('div.rows',
+          row('cpu', 'Versions', [`${APP_NAME} ${v.hoprig || '?'}`, v.claude ? `Claude Code ${v.claude}` : 'Claude Code not installed', v.opencode ? `OpenCode ${v.opencode}` : null].filter(Boolean).join(' · ')),
+          row(hl.service && hl.service.status === 'ok' ? 'check' : 'alert', 'Runs as a service', hl.service ? hl.service.detail : 'unknown'),
+          hl.listens ? row('lock', 'Listens on', `${hl.listens.host}:${hl.listens.port}${hl.listens.host === '127.0.0.1' ? ' (this computer only)' : ''}`) : null,
+          ...figures(hl).map(([k, val]) => row('monitor', k, val))),
+        ...checks(hl.checks, hl.line === true));
+      gateways();
+      return hl;
+    }
+    bar.classList.toggle('hidden', true);
+    fill(top, card(hl, t, r.seenAt), ...folds(hl, t));
     gateways();
+    updatesPart();
+    return hl;
+  }
+
+  // ---------- the card: status, at most three problem rows, Fix and Update ----------
+
+  function card(hl, t, seenAt) {
+    const v = hl.versions || {};
+    const versions = [`${APP_NAME} ${v.hoprig || '?'}`, v.claude ? `Claude Code ${v.claude}` : null, v.opencode ? `OpenCode ${v.opencode}` : null].filter(Boolean).join(' · ');
+    shown = t;
+    fixBtn.classList.toggle('hidden', !t.fix);
+    return panel({ icon: t.rows.length ? 'alert' : 'check', title: t.status, desc: `${versions} · as it said ${ago(seenAt)}` },
+      // A row is its name and the class of its fix; what it says in full is in its sheet (a path can take 4 lines at 390 px).
+      t.rows.length ? h('div.rows', t.rows.map(({ c, cls }) => listRow({ onclick: () => rowSheet(c, cls, hl.line === true), icon: MARK[c.status] || 'info', title: c.label, sub: CLASS_WORD[cls] }))) : null,
+      t.more ? h('p.hint', `${t.more} more under All checks.`) : null,
+      updLine,
+      h('div.savebar.start', fixBtn, updBtn, waitBtn),
+      cardMsg);
+  }
+
+  /** The three folds under the card: every check, the gateways, and the computer's figures. */
+  function folds(hl, t) {
+    const list = hl.checks || [];
+    const bad = list.filter((c) => c.status === 'fail' || c.status === 'warn');
+    const fine = list.filter((c) => !(c.status === 'fail' || c.status === 'warn'));
+    const svcOk = hl.service && hl.service.status === 'ok';
+    const all = fold('health-all', `All checks (${list.length})`,
+      h('div.rows.check-rows', [...bad.map((c) => row(MARK[c.status], c.label, c.detail, fixOf(c, hl.line === true))), ...fine.map((c) => row(MARK[c.status], c.label, c.detail))]),
+      h('div.savebar.start', refresh2, svcOk ? restart2 : null),
+      restartMsg);
+    // As the owner left it. A gateway's problem is a row of the card already; opened by itself, its fold put the
+    // gateway's seven buttons on the first screen (seen at 1280 px).
+    const gw = fold('health-gateways', 'Gateways', gwBox);
+    const figs = fold('health-load', 'Load, memory and disks', h('div.rows',
+      hl.listens ? row('lock', 'Listens on', `${hl.listens.host}:${hl.listens.port}${hl.listens.host === '127.0.0.1' ? ' (this computer only)' : ''}`) : null,
+      ...figures(hl).map(([k, val]) => row('monitor', k, val))));
+    return [all, gw, figs];
+  }
+
+  // A problem row opens its sheet: what it is, its class, and for what only he can do, his step.
+  function rowSheet(c, cls, line) {
+    const where = ctx.label();
+    const step = cls === 'owner' ? fixOf(c, line) : null;
+    openSheet({ title: `${c.label} on ${where}` }, (close) => [
+      h('p.sheet-text', c.detail),
+      h('p.hint', cls === 'self' ? 'Fix does this by itself.' : cls === 'ask' ? 'Fix asks you once for this, together with the others.' : 'Only you can do this.'),
+      step,
+      h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Close')),
+    ]);
+  }
+
+  const fixIds = (list) => [...new Set(list.map((c) => c.repair && c.repair.id).filter(Boolean))];
+
+  // Fix: the *by itself* fixes after one question that names the computer, then one sheet for the *asks once* ones.
+  async function fixAll(t) {
+    const where = ctx.label();
+    fill(cardMsg);
+    if (t.self.length) {
+      const n = fixIds(t.self).length;
+      if (!(await confirmSheet({ title: `Fix on ${where}?`, text: `Hoprig fixes ${n === 1 ? 'this' : `these ${n}`} by itself on ${where}: ${t.self.map((c) => c.label).join(', ')}. A fix that restarts something running waits until no work uses it; one for something that is stopped or broken already is done at once.`, ok: `Fix on ${where}` }))) return;
+      const r = await sendFix(fixIds(t.self));
+      if (!r) return;
+      t = await afterFix(r);
+      if (!t) return;
+    }
+    if (!t.ask.length) return;
+    const ids = fixIds(t.ask);
+    const yes = await openSheet({ title: `Fix on ${where}?`, subtitle: 'These need your yes. Nothing else is changed.' }, (close) => [
+      h('div.rows.check-rows', t.ask.map((c) => row(MARK[c.status] || 'alert', c.label, c.detail))), // whole: which file it names
+      h('div.sheet-actions',
+        h('button.btn.secondary', { type: 'button', autofocus: true, onclick: () => close(false) }, 'Not now'),
+        h('button.btn.primary', { type: 'button', onclick: () => close(true) }, ids.length === 1 ? 'Fix it' : `Fix these ${ids.length}`)),
+    ]);
+    if (yes !== true) return;
+    const r = await sendFix(ids);
+    if (r) await afterFix(r);
+  }
+
+  async function sendFix(ids) {
+    const where = ctx.label();
+    fill(cardMsg, busy(`Fixing on ${where}…`));
+    try {
+      return await api('/api/doctor/fix', { ids, confirm: computerName });
+    } catch (e) {
+      // It did not answer: a fix restarted its dashboard before the answer came. Read again once it answers.
+      if (e.status === 0) {
+        fill(cardMsg, busy(`The dashboard of ${where} restarts. This page reads it again once it answers.`));
+        if (await answersAgain()) {
+          await load();
+          fill(cardMsg, okBox(`${where} is back. The card shows what is true now.`));
+        }
+        return null;
+      }
+      fill(cardMsg, errorBox(e.status === 404 ? `The ${APP_NAME} on ${where} is too old to fix from here. Update it there.` : e));
+      return null;
+    }
+  }
+
+  /** What the fixes did, then Health read again (after the restart one of them asked for). → the new card's facts */
+  async function afterFix(r) {
+    const where = ctx.label();
+    const lines = (r.results || []).map(fixResultLine).join(' ');
+    const bad = (r.results || []).some((x) => !x.ok && !x.skipped);
+    const said = () => (bad ? errorBox(lines) : okBox(lines));
+    if (r.restarting) {
+      fill(cardMsg, said(), busy(`The dashboard of ${where} restarts to finish. This page reads it again once it answers.`));
+      if (!(await answersAgain())) return null;
+    }
+    const hl = await load();
+    fill(cardMsg, said());
+    return hl ? healthTop(hl) : null;
+  }
+
+  // ---------- Update: that computer's own update plan (Settings → Version and updates) ----------
+
+  async function updatesPart() {
+    let v;
+    try {
+      v = await api('/api/updates');
+    } catch {
+      return; // its updates cannot be read now: no Update is offered, nothing is said that is not known
+    }
+    upd.view = v;
+    if (v.running) return follow();
+    const line = updateLine(v);
+    fill(updLine, line || '');
+    updLine.classList.toggle('hidden', !line);
+    updBtn.classList.toggle('hidden', !line);
+  }
+
+  async function updateAll() {
+    const where = ctx.label();
+    const list = pendingOf(upd.view);
+    if (!list.length) return;
+    const restarts = list.some((i) => i.id === 'hoprig');
+    const text = `${list.map((i) => `${i.title} ${i.installed} → ${newestOf(i)}`).join(' · ')}. Each one waits for a quiet moment${restarts ? `, and the dashboard of ${where} restarts once` : ''}.`;
+    if (!(await confirmSheet({ title: `Update ${where}?`, text, ok: `Update ${where}` }))) return;
+    try {
+      const r = await api('/api/updates/run', { id: 'all' });
+      if (!r.started) return fill(cardMsg, errorBox(r.skipped && r.skipped.length ? `Nothing could start now: ${r.skipped.map((x) => x.why).join('; ')}.` : 'Nothing to update now.'));
+      follow();
+    } catch (e) {
+      fill(cardMsg, errorBox(e));
+    }
+  }
+
+  // "Do not wait": what it would cut first, in one question that names the computer, then it goes.
+  async function doNotWait() {
+    const where = ctx.label();
+    let p;
+    try {
+      p = await api('/api/doctor/update-now', { confirm: computerName });
+    } catch (e) {
+      return fill(cardMsg, errorBox(e));
+    }
+    const text = [p.waiting ? `Now: ${p.waiting}.` : null, p.cuts || 'Nothing that works now is cut.'].filter(Boolean).join(' ');
+    if (!(await confirmSheet({ title: `Update ${where} without waiting?`, text, ok: 'Update now' }))) return;
+    upd.gen++; // the follow that waits ends; the update starts again and is followed from its start
+    try {
+      await api('/api/doctor/update-now', { confirm: computerName, go: true });
+    } catch (e) {
+      fill(cardMsg, errorBox(e));
+    }
+    follow();
+  }
+
+  /** Follow the update that runs there, one look every 2 s, until it ends; then the card is read again. */
+  async function follow() {
+    const where = ctx.label();
+    const gen = ++upd.gen;
+    updBtn.classList.toggle('hidden', true);
+    updLine.classList.toggle('hidden', false);
+    let j = null;
+    for (;;) {
+      try {
+        j = await api('/api/updates/log?from=0');
+      } catch {
+        // Hoprig's own step restarts its dashboard: read again once it answers.
+        fill(updLine, `The dashboard of ${where} restarts to switch to the new version…`);
+        waitBtn.classList.toggle('hidden', true);
+        if (await answersAgain()) load();
+        return;
+      }
+      if (gen !== upd.gen) return;
+      if (!j.running) break;
+      const last = [...(j.lines || [])].reverse().find((l) => l && !/^---/.test(l)) || 'Updating…';
+      fill(updLine, j.waiting ? `Waiting for a quiet moment: ${j.waiting}.` : last.slice(0, 200));
+      waitBtn.classList.toggle('hidden', !j.waiting);
+      await new Promise((res) => setTimeout(res, 2000));
+      if (gen !== upd.gen) return;
+    }
+    waitBtn.classList.toggle('hidden', true);
+    const res = Object.entries((j && j.results) || {}).filter(([, x]) => x && !x.skipped);
+    const title = (id) => (upd.view && upd.view.items || []).find((i) => i.id === id)?.title || id;
+    const bad = res.filter(([, x]) => !x.ok);
+    if (res.length) fill(cardMsg, bad.length ? errorBox(bad.map(([id, x]) => `${title(id)} did not update: ${x.error || 'see Settings → Version and updates'}.${x.rolledBack ? ' The version before is back.' : ''}`).join(' ')) : okBox(`Updated: ${res.map(([id, x]) => `${title(id)} ${x.version || ''}`.trim()).join(', ')}.`));
+    load();
   }
 
   async function gateways() {
-    fill(gwBox, groupHead('Gateways'), busy('Looking at its gateways…'));
+    const head = (n) => (folded ? null : groupHead('Gateways', n));
+    fill(gwBox, head(), busy('Looking at its gateways…'));
     let d;
     try {
       d = await api('/api/gatewayhost');
       signedIn = Array.isArray(d.signedIn) ? d.signedIn : [];
     } catch (e) {
-      return fill(gwBox, groupHead('Gateways'), errorBox(e.status === 404 ? `The ${APP_NAME} on ${ctx.label()} is too old to show its gateways here. Update it there.` : e.message));
+      return fill(gwBox, head(), errorBox(e.status === 404 ? `The ${APP_NAME} on ${ctx.label()} is too old to show its gateways here. Update it there.` : e.message));
     }
     // `ask: false`: it goes at once (Start, as on the gateway's own page: web/gatewayacts.js startIt); the computer's
     // name is still sent as confirm.
@@ -300,7 +576,7 @@ export function healthSection(ctx) {
       } })) : null;
     // An Install, Update or Remove of a gateway that runs (pressed before a reload) or ended a moment ago, under its row.
     const jobs = await Promise.all(d.gateways.map((g) => (g.manage ? api(`/api/addons/${g.id}/job?from=0`).catch(() => null) : null)));
-    fill(gwBox, groupHead('Gateways', d.gateways.length), lingerBox,
+    fill(gwBox, head(d.gateways.length), lingerBox,
       d.gateways.length ? h('div.rows', d.gateways.map((g, i) => [gatewayRow(g, d, press, msg), jobPart(g, jobs[i], gateways)])) : h('p.hint', 'No gateway is known on this computer.'),
       msg);
   }
@@ -441,6 +717,7 @@ export function healthSection(ctx) {
     }
   }
 
+  add(gwSlot, gwBox);
   load();
-  return h('div.cp-health', h('div.savebar.start', refresh, restart), restartMsg, top, gwBox);
+  return h('div.cp-health', bar, restartMsg, top, gwSlot);
 }

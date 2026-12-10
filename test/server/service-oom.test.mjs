@@ -151,7 +151,9 @@ test('gwmend: the gateway add-on starts its program inside keepOwnScore', () => 
   assert.match(src, /import \{[^}]*\bkeepOwnScore\b[^}]*\} from '\.\.\/server\/service\/oomscore\.mjs'/);
   // Also the start once more without a scope (scopes.mjs startInScope): it goes through the same function.
   assert.match(src, /const spawnOne = \(p, more\) => \(marker\s*\? spawn\([^\n]*\n\s*: spawn\(/, 'one function for both kinds of start');
-  assert.match(src, /const child = await startInScope\(plan, \(p, more = \[\]\) => keepOwnScore\(\(\) => \(chat && p\.plain \? atScore\(DASHBOARD_SCORE, \(\) => spawnOne\(p, more\)\) : spawnOne\(p, more\)\)\)\);/, 'both ways of its start are inside');
+  // `lower`: started from a chat's scope or from inside the dashboard's own unit (scopes.mjs fromDashboardUnit).
+  assert.match(src, /const lower = Boolean\(chat\) \|\| fromDashboardUnit\(\);/);
+  assert.match(src, /const child = await startInScope\(plan, \(p, more = \[\]\) => keepOwnScore\(\(\) => \(lower && p\.plain \? atScore\(DASHBOARD_SCORE, \(\) => spawnOne\(p, more\)\) : spawnOne\(p, more\)\)\)\);/, 'both ways of its start are inside');
 });
 
 test('cliscope: atScore lowers the own score for the start and goes back; nothing where it is not above, or not Linux', () => {

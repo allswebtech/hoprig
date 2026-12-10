@@ -6,6 +6,14 @@
 // one ended is known in memory by the process that did it; another process sees the owner's stop mark (stopmark.mjs)
 // and the gateway's own answer instead. A start that found it running, or a stop that found it stopped, changed nothing.
 //
+// And the mark of an update (gatewayupdate.mjs updateGateway): <state>/addons/<id>.update.json { pid, at, port }, written
+// before the update stops the gateway and removed after the new version's proof (or after the way back). Every stop
+// and start of another process waits for it, up to HOLD_MS, instead of starting a copy of its own (the 10 Dec race: a
+// session's start ran the old files while npm replaced them); so do the router's PRERUN and the gateway's forward for
+// other computers. A file of its own, not a kind of the press record: an older Hoprig that reads the press record
+// would take an unknown kind for one of a process that died and remove it. Stale after UPDATE_STALE_MS, or when the
+// process that wrote it has ended.
+//
 // And the mark of a restart that gave up (operator/mends.mjs restartWhole): <state>/addons/<id>.down.json { at, why },
 // until a start brings it up. The Operator shows it as a card with Start; no rule acts on it again by itself.
 import fs from 'node:fs';
@@ -62,23 +70,109 @@ export function pressEnd(id, d, now = Date.now(), { changed = true } = {}) {
   if (changed) ended.set(id, { kind: d.kind, at: now });
 }
 
-/** { kind, running, recent } or null: `running` while one is under way (any process), `recent` within SETTLE_MS after one this process ended. */
-export function pressState(id, now = Date.now()) {
+/** The stop or start under way (any process), or null; a record of a process that ended in the middle of it goes. */
+function pressRunning(id, now = Date.now()) {
   const p = readPress(id);
   if (p && (p.kind === 'stop' || p.kind === 'start') && Number.isFinite(p.at)) {
-    if (now - p.at < STALE_MS && (p.pid === process.pid || alive(p.pid))) return { kind: p.kind, running: true, recent: false };
-    if (p.pid !== process.pid) writeOf(id, 'press', null); // of a process that ended in the middle of it
+    if (now - p.at < STALE_MS && (p.pid === process.pid || alive(p.pid))) return p;
+    if (p.pid !== process.pid) writeOf(id, 'press', null);
   }
+  return null;
+}
+
+/**
+ * { kind, running, recent } or null: `running` while one is under way (any process; kind 'update' while an update holds
+ * its mark), `recent` within SETTLE_MS after one this process ended.
+ */
+export function pressState(id, now = Date.now()) {
+  if (updateMark(id, now)) return { kind: 'update', running: true, recent: false };
+  const p = pressRunning(id, now);
+  if (p) return { kind: p.kind, running: true, recent: false };
   const e = ended.get(id);
   if (e && now >= e.at && now - e.at < SETTLE_MS) return { kind: e.kind, running: false, recent: true };
   return null;
 }
 
+/** How long a start or stop of another process waits for an update to end. */
+export const HOLD_MS = 120_000;
+/** An update mark older than this is of an update that never ended. */
+export const UPDATE_STALE_MS = 15 * 60_000;
+
+/** The update mark of gateway `id` when an update of it runs now (any process), else null (a stale one is removed). */
+export function updateMark(id, now = Date.now()) {
+  const d = readOf(id, 'update');
+  if (!d || !Number.isInteger(d.pid) || !Number.isFinite(d.at)) return null;
+  if (now - d.at < UPDATE_STALE_MS && (d.pid === process.pid || alive(d.pid))) return d;
+  if (d.pid !== process.pid) writeOf(id, 'update', null);
+  return null;
+}
+/** The update begins: the mark is written. → the mark, for updateEnd; null when another update holds one, or it could not be written. */
+export function updateBegin(id, { port = null, now = Date.now() } = {}) {
+  if (updateMark(id, now)) return null;
+  const d = { pid: process.pid, at: now, ...(Number.isInteger(port) ? { port } : {}) };
+  writeOf(id, 'update', d);
+  const back = readOf(id, 'update');
+  return back && back.pid === d.pid && back.at === d.at ? d : null;
+}
+/** The update ended: its mark goes (only its own). */
+export function updateEnd(id, d) {
+  const cur = readOf(id, 'update');
+  if (cur && cur.at === d.at && cur.pid === d.pid) writeOf(id, 'update', null);
+}
+/** Is an update of `id` held by another process right now? */
+export const updateHeld = (id) => {
+  const m = updateMark(id);
+  return Boolean(m && m.pid !== process.pid);
+};
+
+/**
+ * Wait while another process updates gateway `id` (`any`: this process too: the forward and the router hold a request
+ * whoever updates), `maxMs` at most. → { waited, still }: `waited` when there was an update to wait for, `still` when
+ * it has not ended within `maxMs` (the caller then starts nothing).
+ */
+export async function waitUpdate(id, { maxMs = HOLD_MS, any = false, nap = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+  const on = () => (any ? Boolean(updateMark(id)) : updateHeld(id));
+  if (!on()) return { waited: false, still: false };
+  const until = now() + maxMs;
+  while (now() < until) {
+    await nap(250);
+    if (!on()) return { waited: true, still: false };
+  }
+  return { waited: true, still: on() };
+}
+
+/** The gateway whose update mark names `port` (a mark of any process, this one too), or null: for the forward's hold. */
+export function updatingPort(port) {
+  let names = [];
+  try {
+    names = fs.readdirSync(path.join(stateDir(), 'addons')).filter((n) => n.endsWith('.update.json'));
+  } catch {
+    return null;
+  }
+  for (const n of names) {
+    const id = n.slice(0, -'.update.json'.length);
+    const m = updateMark(id);
+    if (m && m.port === port) return id;
+  }
+  return null;
+}
+
+/**
+ * The forward's hold: when an update of a gateway on `port` holds its mark, wait until it ends (HOLD_MS at most). → true
+ * when it waited and the update ended (the request may go again), false when there was none or it did not end.
+ */
+export async function holdForUpdate(port, opts = {}) {
+  const id = updatingPort(port);
+  if (!id) return false;
+  const w = await waitUpdate(id, { ...opts, any: true });
+  return !w.still;
+}
+
 /** Wait while another process stops or starts this gateway (30 seconds at most). */
 export async function waitOtherPress(id, { maxMs = 30_000, nap = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   for (let t = 0; t < maxMs; t += 250) {
-    const p = readPress(id);
-    if (!p || p.pid === process.pid || !pressState(id)?.running) return;
+    const p = pressRunning(id);
+    if (!p || p.pid === process.pid) return;
     await nap(250);
   }
 }

@@ -7,12 +7,13 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { claudeInfo, claudeLoginStatus } from '../claudecode.mjs';
+import { VERSION_TIMEOUT_MS, claudeInfo, claudeLoginStatus } from '../claudecode.mjs';
+import { claudeUpdatesItself } from './claudedoctor.mjs';
 import { ownEndpoint, ownEndpointWords, unreadSettings } from '../codetools/ownsettings.mjs';
 import { loadConfig } from '../config.mjs';
 import { binFile, configDir, configFile, profilesDir, stateDir, tilde } from '../paths.mjs';
 import { anyTool, enabledToolIds } from '../codetools/index.mjs';
-import { hiddenProfiles, listProfiles } from '../profiles.mjs';
+import { hiddenProfiles } from '../profiles.mjs';
 import { ensureSpawnHelper } from '../server/backends/pty-helper.mjs';
 import { tmuxNewEnough } from '../server/backends/tmuxversion.mjs';
 import { MIN_NODE, MIN_NODE_TEXT, installLine } from '../nodefloor.mjs';
@@ -74,7 +75,7 @@ export function nodeCheck(version = process.versions.node) {
 }
 
 export function appCheck() {
-  return result('app', APP, 'ok', `${appVersion() || '?'} (${tilde(appRoot())})`);
+  return { ...result('app', APP, 'ok', `${appVersion() || '?'} (${tilde(appRoot())})`), version: appVersion() };
 }
 
 export function configCheck() {
@@ -111,10 +112,17 @@ export function dirsCheck(platform = process.platform) {
   return out;
 }
 
-/** Claude Code installed? Which version, how, and is there a newer one? `info` is from claudeInfo(). */
-export function claudeCheck(info, { onPath = true } = {}) {
+/**
+ * Claude Code installed? Which version, how, and is there a newer one? `info` is from claudeInfo(). `updatesItself`:
+ * Claude Code's own updater is on here (claudedoctor.mjs claudeUpdatesItself).
+ */
+export function claudeCheck(info, { onPath = true, updatesItself = false } = {}) {
   if (!info.installed) {
-    if (info.path) return result('claude', 'Claude Code', 'fail', `${tilde(info.path)} does not run`, `${APP} claude install latest`);
+    // Slow is not broken: said, never fixed by itself.
+    if (info.path && info.slow) return result('claude', 'Claude Code', 'info', `${tilde(info.path)} did not answer claude --version within ${VERSION_TIMEOUT_MS / 1000} s`);
+    // Failed twice in a row: installed again at the version it had (fixes.mjs: by itself only with that version, and
+    // never beside Claude Code's own updater, which may be in the middle of replacing it).
+    if (info.path) return result('claude', 'Claude Code', 'fail', `${tilde(info.path)} does not run${updatesItself ? ' (Claude Code updates itself here)' : ''}`, `${APP} claude install ${info.was || 'latest'}`);
     return result('claude', 'Claude Code', 'fail', 'not installed', `${APP} setup   (or: ${APP} claude install latest)`);
   }
   // "unknown" is neither the official installer nor npm: a package manager, or a copy put there by hand.
@@ -406,8 +414,13 @@ export function accessCheck(cfg, ts, server = null, sys = {}, running = null, li
   return result('access', 'Who can reach it', 'info', parts.join('; '), ts.running && !tsOrigin ? `${APP} setup` : '');
 }
 
-/** Run every check. `opts.offline` skips the newest-version lookup. Returns the list of results. */
-export async function allChecks({ sys = sysInfo(), offline = false } = {}) {
+/**
+ * Run every check. `opts.offline` skips the newest-version lookup. `used`: what this computer uses (uses.mjs): a
+ * gateway nothing here uses is not looked at, and Claude Code turned off here is information only. `readOnly`: the
+ * sign-in's answer is not kept for later (the doctor's look changes nothing). `fresh`: the look after fixes (the
+ * terminal module is tried in a new process). Returns the list of results.
+ */
+export async function allChecks({ sys = sysInfo(), offline = false, used = null, readOnly = false, fresh = false } = {}) {
   const list = [nodeCheck(), appCheck(), configCheck()];
   let cfg;
   try {
@@ -424,19 +437,24 @@ export async function allChecks({ sys = sysInfo(), offline = false } = {}) {
   // On a hub (it only shows and relays other computers) Claude Code, an account and a terminal are not needed:
   // whatever those checks find is information there, never a problem.
   const hub = cfg.hubOnly === true || sys.env.HOPRIG_HUB === '1';
-  const forHub = (r) => (hub && r.status !== 'ok' ? { ...r, status: 'info', detail: `${r.detail} (not needed on a main computer)`, fix: undefined, action: undefined } : r);
-  list.push(forHub(claudeCheck(info, { onPath })));
+  // Claude Code turned off here (another coding tool only): the same, in its own words.
+  const off = !hub && used && used.claude === false;
+  const forHub = (r) => ((hub || off) && r.status !== 'ok' ? { ...r, status: 'info', detail: `${r.detail} (${hub ? 'not needed on a main computer' : 'Claude Code is turned off here'})`, fix: undefined, action: undefined } : r);
+  const updatesItself = !!info.path && !info.installed && claudeUpdatesItself({ env: sys.env });
+  list.push({ ...forHub(claudeCheck(info, { onPath, updatesItself })), version: info.installed || null });
   let profiles = [];
   try {
-    profiles = listProfiles();
+    // Without making a key for a hub's rows (uses.mjs profilesSeen): the look changes nothing.
+    profiles = await (await import('./uses.mjs')).profilesSeen();
   } catch {
     /* reported by the folder check */
   }
-  list.push(forHub(loginCheck(await claudeLoginStatus({ env: sys.env }), profiles)), forHub(profilesCheck(profiles, hiddenProfiles())));
+  list.push(forHub(loginCheck(await claudeLoginStatus({ env: sys.env, remember: !readOnly }), profiles)), forHub(profilesCheck(profiles, hiddenProfiles())));
   const own = ownEndpointCheck();
   if (own) list.push(forHub(own));
   const term = await terminalCheck(sys);
-  list.push(term, forHub(await ptyCheck(sys, { tmux: !term.detail.startsWith('built-in') })), await passwordCheck(), await serviceCheck(sys));
+  // fresh: after a fix built the terminal module, this process still holds its first answer: a new process is asked.
+  list.push(term, forHub(await ptyCheck(sys, { tmux: !term.detail.startsWith('built-in') }, fresh ? ptyWorksNow : ptyWorks)), await passwordCheck(), await serviceCheck(sys));
   // The port the dashboard would really listen on, by the same resolution the server uses (serveopts.mjs
   // resolveListen: the environment's PORT, then the settings', then the default). A test that sets a port of its own
   // then never probes 7433, where a contributor's own dashboard listens. A PORT the server would itself refuse is
@@ -463,9 +481,19 @@ export async function allChecks({ sys = sysInfo(), offline = false } = {}) {
   // On a server: a gateway Hoprig started that listens beyond this computer (gatewaycheck.mjs).
   try {
     const [{ gatewayChecks, ownGatewayChecks }, { gatewayAddons }] = await Promise.all([import('./gatewaycheck.mjs'), import('../addons/gateways.mjs')]);
-    list.push(...gatewayChecks(gatewayAddons(), { reason: serverReason(sys), platform: sys.platform, net: sys.net ?? null }));
+    // Only the gateways this computer uses are looked at (nothing is knocked on for the others). One that is not used
+    // but still has its copy on disk gets one line of information.
+    const all = sys.gateways || gatewayAddons(); // sys.gateways: a test's stand-ins
+    const gateways = used ? all.filter((g) => used.gateways.includes(g.id)) : all;
+    if (used && sys.ownGateways !== false) {
+      for (const g of all.filter((x) => !used.gateways.includes(x.id) && typeof x.copyInfo === 'function')) {
+        const info = g.copyInfo();
+        if (info && info.copy === 'own') list.push(result(`gateway-${g.id}-unused`, `${g.title}: its program`, 'info', `${info.version || 'a version'} is on disk, and nothing on this computer uses it: it is not checked or updated`, `hoprig addons remove ${g.id}`));
+      }
+    }
+    list.push(...gatewayChecks(gateways, { reason: serverReason(sys), platform: sys.platform, net: sys.net ?? null }));
     // A gateway with a copy of its own in Hoprig's folder: which copy, its folders, its health route (gatewaycheck.mjs).
-    list.push(...(sys.ownGateways === false ? [] : await ownGatewayChecks(gatewayAddons())));
+    list.push(...(sys.ownGateways === false ? [] : await ownGatewayChecks(gateways)));
   } catch {
     /* the add-ons could not load: doctor's own add-on line says so */
   }
@@ -489,8 +517,9 @@ export function ownEndpointCheck(dir) {
     return u ? result('ownendpoint', "Claude Code's own settings", 'warn', `${u.file} names ANTHROPIC_BASE_URL but could not be read as JSON (a comment or a trailing comma?)`,
       `Look for ANTHROPIC_BASE_URL in that file yourself: if it is set there, every session goes to that address, whichever provider you pick`) : null;
   }
-  return result('ownendpoint', "Claude Code's own settings", 'warn', ownEndpointWords(o),
-    `On the dashboard's Providers page, press "Take the address out" (a copy of the file is kept). Or by hand: remove ANTHROPIC_BASE_URL from "env" in ${shownPath(o.file)}`);
+  // stamp: a hash of the file as it was looked at, which the doctor's fix hands back (a file changed since is left alone).
+  return { ...result('ownendpoint', "Claude Code's own settings", 'warn', ownEndpointWords(o),
+    `On the dashboard's Providers page, press "Take the address out" (a copy of the file is kept). Or by hand: remove ANTHROPIC_BASE_URL from "env" in ${shownPath(o.file)}`), stamp: o.stamp };
 }
 
 /** A path as a person opens it: on Windows %USERPROFILE%\… (Explorer and PowerShell's cmd open that, not ~\…). */

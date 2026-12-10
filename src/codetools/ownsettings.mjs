@@ -177,6 +177,38 @@ function readSmall(file) {
   }
 }
 
+/**
+ * The string values of the variables `names` in the "env" of Claude Code's own settings file in `dir` ({} when there
+ * is none, it does not parse, or names none of them). Claude Code applies that env after the one it is started with.
+ * Kept by the file's size, time and inode: the router asks at every request and reads the file again only when it changed.
+ */
+const seen = new Map();
+export function ownSettingsEnv(names, dir = claudeDir()) {
+  const file = settingsFile(dir);
+  let env = {};
+  try {
+    const st = fs.statSync(file);
+    const was = seen.get(file);
+    if (was && was.size === st.size && was.mtimeMs === st.mtimeMs && was.ino === st.ino) env = was.env;
+    else {
+      const bytes = st.size > MAX_BYTES ? null : fs.readFileSync(file);
+      try {
+        const s = bytes ? JSON.parse(bytes.toString('utf8').replace(/^\ufeff/, '')) : null;
+        env = s && typeof s.env === 'object' && s.env && !Array.isArray(s.env) ? s.env : {};
+      } catch {
+        env = {};
+      }
+      if (seen.size > 16) seen.clear();
+      seen.set(file, { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino, env });
+    }
+  } catch {
+    return {};
+  }
+  const out = {};
+  for (const n of names) if (typeof env[n] === 'string' && env[n] !== '') out[n] = env[n];
+  return out;
+}
+
 export function ownEndpoint(dir = claudeDir()) {
   const file = settingsFile(dir);
   const bytes = readSmall(file);

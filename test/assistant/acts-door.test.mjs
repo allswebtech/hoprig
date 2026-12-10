@@ -34,7 +34,12 @@ test('the door lets through exactly what the door before it let through, route b
     const key = (x) => `${x[0]} ${x[1]} card${x[2]} ${x[3]}`;
     const was = new Set(BASE.passes.map(key));
     const is = new Set(now.passes.map(key));
-    assert.deepEqual([...is].filter((x) => !was.has(x)), [], 'the door lets something through that it did not let through at the base');
+    // What is new since the base, said here by name: each passes only as the act of its own card, and its route refuses her
+    // even then (the owner's own page only: test/server/doctorroutes.test.mjs).
+    const NEW = [/^POST (\/m\/alpha)?\/api\/doctor\/(fix|update-now) carda-doctor\.(fix|update-now) /];
+    const added = [...is].filter((x) => !was.has(x));
+    assert.ok(added.filter((x) => NEW.some((re) => re.test(x))).every((x) => x.split(' ')[1].endsWith(x.split(' ')[2].replace('carda-doctor.', '/'))), 'a new route passes only as its own card');
+    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x))), [], 'the door lets something through that it did not let through at the base');
     assert.deepEqual([...was].filter((x) => !is.has(x)), [], 'the door refuses something that it let through at the base');
     // The class of the owner's own routes: the same, or a class where the base had none (stricter).
     const classOf = new Map(now.classes);

@@ -34,7 +34,8 @@ function CHANGED(old) {
   // alone: this home's copy (the stand-in, 9.8.7) is above it, so Update runs no npm and does not restart the gateway.
   old.disk.npm = old.disk.npm.filter((l) => !l.endsWith('@latest')).map(() => `${own} trouteai@${GATEWAY_PIN}`);
   // The command's usage names the new `remove`.
-  for (const c of old.commands) if (c.stderr.includes('hoprig addons install|update|start|stop|status <id>\n')) c.stderr = c.stderr.replace('hoprig addons install|update|start|stop|status <id>\n', `hoprig addons install|update|start|stop|status <id>\n       hoprig addons remove <id>         take its copy out of Hoprig's folder (its data is kept)\n`);
+  // And the owner's own version past the pin (update --version, 10 Dec 2026).
+  for (const c of old.commands) if (c.stderr.includes('hoprig addons install|update|start|stop|status <id>\n')) c.stderr = c.stderr.replace('hoprig addons install|update|start|stop|status <id>\n', `hoprig addons install|update|start|stop|status <id>\n       hoprig addons update <id> --version <x> [--yes]\n                                         another version than the one this Hoprig was tested with (asks first)\n       hoprig addons remove <id>         take its copy out of Hoprig's folder (its data is kept)\n`);
   // A gateway Hoprig starts listens no wider than the dashboard: this home's dashboard is on this computer only (its
   // default), so each start by Hoprig also passes the definition's --host 127.0.0.1. The first and the fifth start are
   // the home's own (compat-home.mjs starts the program itself: one running before, one as 0.2.6 started it).

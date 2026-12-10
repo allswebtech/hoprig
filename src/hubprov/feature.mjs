@@ -32,7 +32,7 @@ import { storedTokens } from '../machines/tokens.mjs';
 import { tcpProbe } from '../machines/tunnels.mjs';
 import { ownProfiles } from '../profiles.mjs';
 import { duplexPair } from './duplex.mjs';
-import { RELAY_SECRET_RE, SUBSCRIPTION_ROW, buildList, issueRelaySecret, keptNames, machineOfSecret, revokeRelaySecret, setKept, setSharing, sharing } from './list.mjs';
+import { RELAY_SECRET_RE, SUBSCRIPTION_ROW, accountOf, buildList, issueRelaySecret, keptNames, machineOfSecret, revokeRelaySecret, setKept, setSharing, sharing } from './list.mjs';
 import { fromLoopback, keyRow, presentedKey } from './localkeys.mjs';
 import { createRelay } from './relay.mjs';
 import { hubRowName, rowsFile, saveRows } from './rows.mjs';
@@ -56,6 +56,7 @@ const cleanRow = (r) => {
     place: Number.isInteger(r.place) && r.place >= 0 && r.place < 100 ? r.place : null,
     limited: r.limited && Number.isFinite(r.limited.until) ? { until: r.limited.until, reason: text(r.limited.reason, 40) } : null,
     ...(r.queued === true && kind === 'api' ? { queued: true } : {}), // the hub's gateway with a queue order (gatewaypriority.mjs)
+    ...(typeof r.account === 'string' && /^[a-f0-9]{32}$/.test(r.account) ? { account: r.account } : {}), // list.mjs accountOf
   };
 };
 /** What B accepts from the hub as a list: only these fields, nothing else, whatever else was sent. */
@@ -65,7 +66,7 @@ export const cleanList = (j) => ({
   providers: (Array.isArray(j && j.providers) ? j.providers : []).map(cleanRow).filter(Boolean).slice(0, 40),
 });
 
-export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, now = Date.now, joined = loadJoined, joinsOf = null, pushMs = 5000 } = {}) {
+export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, now = Date.now, joined = loadJoined, joinsOf = null, pushMs = 5000, ownList = ownProfiles } = {}) {
   const fail = (status, message) => new ctx.HttpError(status, message);
   const page = (req, what) => {
     if (ctx.caller(req) !== 'page') throw fail(403, `${what} is the owner's own step, on this computer's page`);
@@ -289,16 +290,23 @@ export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, no
     for (const id of [...rows.keys()]) if (!live.has(id)) rows.delete(id);
   }
 
-  const own = () => new Set(ownProfiles().map((p) => p.name));
+  // ownList: this computer's own providers (a test whose hub and computer share one folder gives the computer none).
+  const own = () => new Map(ownList().map((p) => [p.name, p]));
   const shown = () => {
-    const ownNames = own();
+    const mine = own();
     const out = [];
     for (const h of hubs()) {
       const entry = rows.get(h.id);
       if (!entry || entry.sharing === false) continue;
       for (const r of entry.providers) {
         const name = hubRowName(r.signin ? SUBSCRIPTION_ROW : r.name);
-        if (ownNames.has(name) || out.some((o) => o.name === name) || !ROW_RE.test(name)) continue;
+        if (mine.has(name) || out.some((o) => o.name === name) || !ROW_RE.test(name)) continue;
+        // A provider this computer has itself, by the same name, label, kind and account (a copy of the hub's file, as a
+        // move of the providers or a restore from the owner's own folder makes it): one entry, this computer's own,
+        // which reaches it without going through the hub. Else every list showed the same name twice. Another account
+        // (another key or address), or a hub that does not say which account, stays listed.
+        const same = !r.signin && mine.get(r.name);
+        if (same && same.label === r.label && same.kind === r.kind && r.account && r.account === accountOf(same)) continue;
         out.push({ ...r, name, hubRow: r.name, hubId: h.id, hubLabel: entry.hub || entry.hubName });
       }
     }

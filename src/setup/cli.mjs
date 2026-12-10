@@ -7,11 +7,14 @@ import { parseSetupArgs, setup } from './setup.mjs';
 
 export const USAGE = `usage:
   ${APP} setup [--yes] [--dry-run] [--password-file FILE]   set everything up, step by step (safe to re-run)
-  ${APP} doctor [--offline] [--json]                       check everything, change nothing
+  ${APP} doctor [--check | --fix [--yes [ids]]] [--all] [--json] [--offline]
+                                                          check Hoprig, its gateway (where used) and Claude Code; in a
+                                                          terminal also fix what is safe and ask once for the rest
   ${APP} claude status | update | install <version|stable|latest>
                                                           the Claude Code installation
-  ${APP} update [--dry-run | --check]                      update ${APP} itself; --check: only say what is new
-                                                          (Hoprig, the coding tools), as Check now of Settings
+  ${APP} update [item] [--now] [--check] [--last]         everything this computer uses, in order (item: the gateway,
+                                                          hoprig, claude, opencode, cloudflared); --check: only look;
+                                                          --now: do not wait for a quiet moment; --last: the last log
 `;
 
 async function claude(args) {
@@ -93,8 +96,8 @@ async function withReport(kind, args, run) {
   return code;
 }
 
-/** Entry point from the bin script: `command` is setup | doctor | claude | update. */
-export async function main(command, args = []) {
+/** Entry point from the bin script: `command` is setup | doctor | claude | update. `o.update`: stand-ins for the update (tests). */
+export async function main(command, args = [], o = {}) {
   switch (command) {
     case 'setup':
       return withReport('setup', args, (summary) => setup(args, { summary }));
@@ -105,7 +108,7 @@ export async function main(command, args = []) {
     case 'update':
       // --check only looks (Check now): no update runs, so no report of one.
       if (args.includes('--check')) return (await import('./updatecheck.mjs')).updateCheck(args.filter((a) => a !== '--check'));
-      return withReport('go-live', args, () => selfUpdate(args));
+      return withReport('go-live', args, () => selfUpdate(args, o.update || {}));
     default:
       process.stderr.write(USAGE);
       return 2;

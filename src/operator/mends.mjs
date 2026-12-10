@@ -282,14 +282,15 @@ export const RULE_LOOK_MS = 10_000;
 
 /**
  * Why a restart that nobody pressed (the Operator's gateway rule, Tia's act) leaves gateway `a` alone now, or null. It
- * asks again right before it acts, never from an older look: a stop or start of it runs (gatewaypress.mjs: the
+ * asks again right before it acts, never from an older look: a stop, start or update of it runs (gatewaypress.mjs: the
  * command's, a page's, a session's) or this dashboard ended one less than a minute ago, the owner stopped it himself
  * (stopmark.mjs, also by the command), it answers its health address 503 (it drains after a stop), or it answers now
  * (any status below 500 within RULE_LOOK_MS: it serves requests, and a stop would end those in flight).
  */
 export async function gatewayWait(a, { look = httpLook } = {}) {
   const p = pressState(a.id);
-  if (p?.running) return `a ${p.kind} of it is under way`;
+  // An update holds its mark from its stop to its proof (gatewayupdate.mjs): it starts the gateway itself.
+  if (p?.running) return p.kind === 'update' ? 'an update of it is under way' : `a ${p.kind} of it is under way`;
   if (p?.recent) return `it was ${p.kind === 'stop' ? 'stopped' : 'started'} less than a minute ago`;
   if (stoppedAt(a.id) != null) return 'you stopped it yourself';
   const port = typeof a.gateway?.port === 'function' ? a.gateway.port() : null;

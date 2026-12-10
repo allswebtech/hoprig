@@ -53,6 +53,8 @@ async function run(t, kind) {
     usage: false,
     server: { backend: kind, roots: [box.root], passwordHash: await hashPassword('test-password-1') },
     automation: { retry: { enabled: true }, restore: { enabled: true } },
+    // Automatic updates are the default: this test is about the other automations, so nothing looks for new versions.
+    updates: { mode: 'manual', notify: false },
   });
   // A subscription: the retry rule never sends again on a provider paid per use.
   writeProfile('work', { label: 'Work', env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-test-not-real' } });

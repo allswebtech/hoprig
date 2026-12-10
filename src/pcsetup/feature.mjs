@@ -319,6 +319,8 @@ export function pcsetupFeature(sctx, opts = {}) {
     ['POST', /^\/api\/pcsetup\/recipe$/, async (req) => {
       const b = await sctx.readJson(req);
       let v;
+      // From the page only an https address: a file of this computer stays the command's choice (its owner types it).
+      if (typeof b.url === 'string' && b.url && !/^https:\/\//i.test(b.url)) throw fail(400, 'a recipe address must start with https:// (a file on this computer: hoprig pc setup --recipe <file>)');
       if (typeof b.url === 'string' && b.url) v = await loadRecipe(b.url);
       else if (typeof b.text === 'string') v = parseRecipeText(b.text);
       else v = validateRecipe(b.recipe);

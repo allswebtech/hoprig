@@ -100,6 +100,25 @@ test('clone shop-workspace by address, by owner/name and by bare name: the folde
   }
 });
 
+test('a bare name: the parent "<name>-workspace" of an organisation over a product "<name>" of the own account, else the plain one; the folder is <name>', SHELL_STANDINS, async () => {
+  remote('alex/crm'); // the product, in the signed-in account
+  remote('team/crm-workspace', parent('crm', { repos: [{ dir: 'code/crm', url: 'https://github.com/alex/crm.git' }] }));
+  remote('alex/notes'); // no parent of that name anywhere
+  for (const [spec, url, folder] of [
+    ['crm', 'https://github.com/team/crm-workspace.git', 'crm'],
+    ['crm-workspace', 'https://github.com/team/crm-workspace.git', 'crm'],
+    ['team/crm-workspace', 'https://github.com/team/crm-workspace.git', 'crm'],
+    ['notes', 'https://github.com/alex/notes.git', 'notes'],
+  ]) {
+    const dir = fresh();
+    const r = await run(spec, dir);
+    assert.equal(r.result, 'cloned', `${spec}: ${r.message}`);
+    assert.equal(r.url, url, spec);
+    assert.equal(r.folder, folder, spec);
+    assert.deepEqual(fs.readdirSync(dir), [folder], spec);
+  }
+});
+
 test('rule 3 alone: a parent without project.json lands without "-workspace", and is not offered as its own code repository', async () => {
   const dir = fresh();
   const r = await run('alex/tools-workspace', dir);

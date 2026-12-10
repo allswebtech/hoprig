@@ -83,3 +83,27 @@ test('a helper on another provider gets no extra header of the chat\'s provider;
   assert.equal(other.seen[0]['x-shop-key'], undefined);
   assert.equal(other.seen[0].authorization, 'Bearer other-token');
 });
+
+test('extra headers of Claude Code\'s own settings file stay with the identity too; a change of the file counts at once', async () => {
+  shop.seen.length = 0;
+  other.seen.length = 0;
+  const dir = process.env.CLAUDE_CONFIG_DIR;
+  fs.mkdirSync(dir, { recursive: true });
+  const OWN = 'ov-' + 'made-up-value';
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_CUSTOM_HEADERS: `x-own-key: ${OWN}\nx-two: 2` } }));
+  A.setAutoSwitch({ enabled: true, order: ['shop', 'other'] });
+  shop.answer(529);
+  await ask('/as/shop', 'claude-opus-5-5', { 'x-own-key': OWN, 'x-two': '2' });
+  assert.equal(shop.seen[0]['x-own-key'], OWN, 'the identity gets the headers Claude Code sent');
+  assert.equal(other.seen.length, 1);
+  assert.equal(other.seen[0]['x-own-key'], undefined, 'the next provider gets none of the settings file\'s');
+  assert.equal(other.seen[0]['x-two'], undefined);
+  assert.equal(other.seen[0]['x-trace'], 'on');
+  // The file without those headers: the header is no settings header any more, so it is passed on as before.
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ env: {} }));
+  other.seen.length = 0;
+  await ask('/as/shop', 'claude-opus-5-5', { 'x-own-key': OWN });
+  assert.equal(other.seen[0]['x-own-key'], OWN);
+  shop.answer(200);
+  fs.rmSync(path.join(dir, 'settings.json'));
+});

@@ -499,16 +499,18 @@ export function createComposer(o) {
     }
   }
   /**
-   * The ring's sheet: the plan's usage where the ring shows it (each window, when it starts again), and the context. On a
-   * subscription the running coding tool is asked (GET /usage, no model request): the ring shows Context until the
-   * plan's usage is known, and the press is what makes it known (a phone has no rail to ask it). The sheet opens at
-   * once with what is known and says it asks; the answer (the tool may take up to 15 s) fills it in. Every press opens
-   * the sheet at once, also one after the sheet was closed while the ask ran: there is one ask at a time (usageAsk), and
-   * its answer fills the newest sheet.
+   * The ring's sheet: the plan's usage where the ring shows it (each window, when it starts again), and the context. The
+   * running coding tool is asked (GET /usage, no model request), as the panel's Context row asks it when opened: so
+   * both show the same lines (the auto-compact window among them, which only that answer gives), also after a restart,
+   * whichever is opened first. On a subscription the ring shows Context until the plan's usage is known, and the press
+   * is what makes it known (a phone has no rail to ask it). The sheet opens at once with what is known and says it
+   * asks; the answer (the tool may take up to 15 s) fills it in. Every press opens the sheet at once, also one after
+   * the sheet was closed while the ask ran: there is one ask at a time (usageAsk), and its answer fills the newest sheet.
    */
   let usageAsk = null;
   async function usageSheet() {
-    const ask = hasPlan(v) && caps(v).usage && v.running;
+    const ask = !!(caps(v).usage && v.running);
+    const askPlan = ask && hasPlan(v);
     const who = toolWord(v);
     const compact = canCompact(v); // Compact is Claude Code's: another coding tool's chat only says how full the context is
     const planNow = () => {
@@ -522,7 +524,7 @@ export function createComposer(o) {
       const plan = planNow();
       fill(planBox, plan.length ? h('ul.chat-plan', plan.map((w) => h('li', h('strong', w.name), ` ${w.percent}% used${Number.isFinite(w.resetsAt) ? ` · starts again ${until(w.resetsAt)}` : ''}`)))
         : waiting ? h('p.sheet-text', `Asking ${who} how much of your plan is used…`)
-          : ask ? h('p.sheet-text', `${who} did not say how much of your plan is used.`) : null);
+          : askPlan ? h('p.sheet-text', `${who} did not say how much of your plan is used.`) : null);
       const u = v.usage || {};
       const p = contextPercent(u);
       fill(contextLine, p === null ? `Not known yet: it comes with ${who}'s next answer.` : `${p >= 100 ? CONTEXT_FULL : `${p}% used`}${Number.isFinite(u.contextUsed) ? ` · ${kilo(u.contextUsed)} of ${kilo(u.contextWindow || 0)} tokens` : ''}.`);
@@ -531,8 +533,8 @@ export function createComposer(o) {
       if (compact) fill(compactLine, u.compactOn === false ? `${at ? `${at}. ` : ''}Auto-compact is off. Compact now to go on from a summary of the conversation.`
         : `${at ? `${at}. ` : ''}When the context nears the auto-compact window, Claude compacts by itself: it goes on from a summary of the conversation. Compact now to do that at a moment you choose.`);
     };
-    const withPlan = ask || planNow().length > 0;
-    paintUsage(ask);
+    const withPlan = askPlan || planNow().length > 0;
+    paintUsage(askPlan);
     const shown = openSheet(withPlan ? { title: 'Plan usage', subtitle: 'Your plan\'s limits, shared by every Claude Code session of this account.' } : { title: 'Context', subtitle: `How much of what ${who} can keep in mind this conversation fills.` }, (close) => [
       withPlan ? planBox : null,
       withPlan ? h('h3.chat-help-h', 'Context') : null,

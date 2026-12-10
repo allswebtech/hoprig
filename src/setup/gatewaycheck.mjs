@@ -4,10 +4,22 @@
 // keys behind it. Only a gateway Hoprig started is looked at (its pid file in Hoprig's state folder): a program the
 // owner runs himself is his own. Where it listens is read from the kernel's table of sockets (/proc/net/tcp and tcp6,
 // Linux): no connection is made and no program is started.
+//
+// Each line that has a fix carries `repair: { id, class, when }` (DESIGN-doctor-update section 4): `id` names the fix in
+// addons/gatewayupdate.mjs GATEWAY_REPAIRS (run by the doctor, setup/fixes.mjs), `class` is 'self' (by itself), 'ask'
+// (asks once) or 'owner' (only he can: a password, sudo, a sign-in), `when` is 'now' (it is broken anyway) or 'quiet'
+// (it restarts what running work uses: at a quiet moment). Its `gateway` (and `unit`) say what the fix acts on. The
+// `fix` text stays as it was, for an older page.
 import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
-import { filedProcess, freshAfter } from '../procid.mjs';
+import { filedProcess, freshAfter, statStart, system } from '../procid.mjs';
+import { compareVersions } from './system.mjs';
+import { otherStarters, placeOf, readyOf, runsFrom, runsInside } from '../addons/gatewaystage.mjs';
+import { lingerOf, serviceFileCurrent, servicePlan, unitName } from '../addons/gatewayservice.mjs';
+
+/** A repair field (see the head of this file). */
+const repairOf = (id, cls, when, more = {}) => ({ id, class: cls, when: when || null, ...more });
 
 /** The listening sockets in /proc/net/tcp text: [{ port, wide }], wide when the address is not a loopback one. */
 export function listeners(text) {
@@ -68,7 +80,8 @@ export function gatewayChecks(gateways, { reason, platform = process.platform, n
     const fix = kept === false
       ? `add "localOnly": ["--host", "127.0.0.1"] (the words its program takes) to its definition in config.json, then: hoprig addons stop ${g.id} && hoprig addons start ${g.id}`
       : `hoprig addons stop ${g.id} && hoprig addons start ${g.id}   (started again, it listens on this computer only)`;
-    out.push({ id: `gateway-${g.id}`, label: g.title, status: 'fail', detail: `listens on port ${port} beyond this computer, and this computer is a server: anyone who reaches it can use your providers through it (plain http)`, fix });
+    const repair = kept === false ? repairOf('gateway-definition', 'owner', null, { gateway: g.id }) : repairOf('gateway-restart-quiet', 'self', 'quiet', { gateway: g.id });
+    out.push({ id: `gateway-${g.id}`, label: g.title, status: 'fail', detail: `listens on port ${port} beyond this computer, and this computer is a server: anyone who reaches it can use your providers through it (plain http)`, fix, repair });
   }
   return out;
 }
@@ -81,7 +94,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
  * answers its health route when it runs, each with its next step. Nothing is said for one that is not installed and
  * not running. A folder of root's is named as root's. `uid`, `owner` (stat → a name or null): for tests.
  */
-export async function ownGatewayChecks(gateways, { uid = process.getuid?.(), owner = null } = {}) {
+export async function ownGatewayChecks(gateways, { uid = process.getuid?.(), owner = null, ...look } = {}) {
   const out = [];
   const who = (st) => owner?.(st) || (st.uid === 0 ? 'root' : `another user (user id ${st.uid})`);
   const theirs = (st) => uid !== undefined && st.uid !== uid;
@@ -94,9 +107,9 @@ export async function ownGatewayChecks(gateways, { uid = process.getuid?.(), own
     const st = { ...info, running: run.mine, foreign: run.up && !run.mine, note: run.otherUser ? `its port is held by a program of another user: ${g.title} leaves it alone and sends it no key` : null };
     const { copy, data, global } = g.folders();
     const id = `gateway-${g.id}`;
-    const add = (part, label, status, detail, fix = '') => out.push({ id: `${id}-${part}`, label: `${g.title}: ${label}`, status, detail, fix });
+    const add = (part, label, status, detail, fix = '', repair = null) => out.push({ id: `${id}-${part}`, label: `${g.title}: ${label}`, status, detail, fix, ...(repair ? { repair: { ...repair, gateway: g.id } } : {}) });
     // Which copy, and may this user change it.
-    if (st.problem) add('copy', 'its program', 'fail', st.problem, `hoprig addons install ${g.id}`);
+    if (st.problem) add('copy', 'its program', 'fail', st.problem, `hoprig addons install ${g.id}`, repairOf('gateway-install-pin', 'self', st.running ? 'quiet' : 'now'));
     else if (st.copy === 'own') {
       let s1 = null;
       try {
@@ -106,7 +119,7 @@ export async function ownGatewayChecks(gateways, { uid = process.getuid?.(), own
         /* judged below */
       }
       if (s1 && !theirs(s1)) add('copy', 'its program', 'ok', `${st.version || 'a version'} is installed in Hoprig's own folder (${copy})`);
-      else add('copy', 'its program', 'fail', `its copy in ${copy} ${s1 && theirs(s1) ? `belongs to ${who(s1)}` : 'cannot be changed by this user'}, so it cannot be updated or removed from here`, `sudo chown -R "$USER" ${copy}   (or: hoprig addons remove ${g.id} as its owner, then hoprig addons install ${g.id} as this user)`);
+      else add('copy', 'its program', 'fail', `its copy in ${copy} ${s1 && theirs(s1) ? `belongs to ${who(s1)}` : 'cannot be changed by this user'}, so it cannot be updated or removed from here`, `sudo chown -R "$USER" ${copy}   (or: hoprig addons remove ${g.id} as its owner, then hoprig addons install ${g.id} as this user)`, repairOf('gateway-chown-copy', 'owner'));
     } else if (st.copy === 'global') {
       let rootOwned = false;
       try {
@@ -117,25 +130,113 @@ export async function ownGatewayChecks(gateways, { uid = process.getuid?.(), own
       }
       add('copy', 'its program', rootOwned ? 'warn' : 'ok',
         `it runs from a global copy${st.version ? ` (${st.version})` : ''} that npm installed${rootOwned ? ', which belongs to root' : ''}: it is used until you press Install, which puts a copy of its own into Hoprig's folder`,
-        `hoprig addons install ${g.id}`);
+        `hoprig addons install ${g.id}`, repairOf('gateway-own-copy', 'ask', 'quiet'));
     }
+    // Older than the version this Hoprig was tested with: the update brings it (not a doctor fix).
+    if (st.copy === 'own' && st.version && g.pin && compareVersions(st.version, g.pin) < 0) add('version', 'its version', 'info', `${st.version} is older than ${g.pin}, the version this Hoprig was tested with`, `hoprig addons update ${g.id}`, repairOf(`update-${g.id}`, 'update', 'quiet'));
     // Its data folder and the files in it.
     try {
       const d = fs.statSync(data);
       const entries = fs.readdirSync(data).map((n) => fs.lstatSync(path.join(data, n))).filter(theirs);
       if (theirs(d) || entries.length) {
         const first = theirs(d) ? d : entries[0];
-        add('data', 'its data folder', 'fail', `${data} ${theirs(d) ? 'belongs' : `holds ${plural(entries.length, 'file', 'files')} that belong`} to ${who(first)}: ${g.title} cannot write them when it runs as this user`, `sudo chown -R "$USER" ${data}`);
+        add('data', 'its data folder', 'fail', `${data} ${theirs(d) ? 'belongs' : `holds ${plural(entries.length, 'file', 'files')} that belong`} to ${who(first)}: ${g.title} cannot write them when it runs as this user`, `sudo chown -R "$USER" ${data}`, repairOf('gateway-chown-data', 'owner'));
       } else add('data', 'its data folder', 'ok', `${data} belongs to this user`);
     } catch {
       /* none yet: it is made at the first start */
     }
     // Is it up, when it runs.
-    if (st.foreign) add('health', 'its port', 'warn', st.note || 'another program answers on its port', `give ${g.title} another port (addons.${g.id}.port in config.json), or stop that program as its own user`);
+    if (st.foreign) add('health', 'its port', 'warn', st.note || 'another program answers on its port', `give ${g.title} another port (addons.${g.id}.port in config.json), or stop that program as its own user`, repairOf('gateway-port-held', 'owner'));
     else if (st.running) {
+      const restart = `hoprig addons stop ${g.id} && hoprig addons start ${g.id}`;
       if (typeof g.ready !== 'function' || (await g.ready())) add('health', 'its health route', 'ok', 'answers its health route');
-      else add('health', 'its health route', 'warn', 'its port answers but its health route does not say it is ready', `wait a moment, or: hoprig addons stop ${g.id} && hoprig addons start ${g.id}`);
+      else add('health', 'its health route', 'warn', 'its port answers but its health route does not say it is ready', `wait a moment, or: ${restart}`, repairOf('gateway-restart', 'self', 'now'));
+      await runningChecks(g, { add, restart, info, ...look });
     }
+    serviceChecks(g, { add, ...look });
+    await bootChecks(g, { add, ...look });
   }
   return out;
+}
+
+/** The process's start time (ms since 1970) on Linux, from /proc; 0 where it cannot be read. */
+function startedAt(pid, read = (f) => fs.readFileSync(f, 'utf8')) {
+  try {
+    const ticks = statStart(read(`/proc/${pid}/stat`));
+    return ticks ? system.bootAt() + Number(ticks) * 10 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * The lines about a gateway that runs, from what can be read about its process and its ready route: still starting or
+ * without its database for over a minute, no usable account, files replaced under it, and a place that is not its own
+ * (the dashboard's service, a chat's scope). Each is pushed through `add` (it returns nothing itself).
+ */
+async function runningChecks(g, { add, restart, info, ready = readyOf, facts = null, now = Date.now(), started = startedAt }) {
+  const port = Number(g.gateway?.port?.());
+  const r = port ? await ready(port) : null;
+  const f = facts ? await facts(g) : typeof g.runFacts === 'function' ? await g.runFacts() : null;
+  const age = f?.pid ? now - (started(f.pid) || now) : 0;
+  const reason = r?.body?.reason;
+  if (r && r.status !== 200 && (reason === 'database' || reason === 'starting')) {
+    if (age > 60_000) add('ready', 'its ready route', 'fail', `its ready route says "${reason}" and it started ${Math.round(age / 1000)} s ago: ${reason === 'database' ? 'its database does not answer' : 'it does not finish starting'}`, restart, repairOf('gateway-restart', 'self', 'now'));
+    else add('ready', 'its ready route', 'info', `it is still starting (its ready route says "${reason}")`);
+  } else if (r && r.status !== 200 && (reason === 'no-accounts' || reason === 'all-accounts-unavailable')) {
+    add('accounts', 'its accounts', 'warn', reason === 'no-accounts' ? 'it has no account of a provider yet, so it cannot answer a model request' : 'none of its accounts can be used now (signed out, out of credits, or waiting out a limit)', `add or sign in an account on ${g.title}'s page`, repairOf('gateway-accounts', 'owner'));
+  }
+  if (!f) return; // Windows, or nothing to read: a running program's files cannot be replaced there
+  const current = typeof g.currentFolder === 'function' ? g.currentFolder() : null;
+  const own = info?.copy === 'own';
+  let why = null;
+  if (f.deleted) why = 'it runs from files that were replaced or deleted after it started';
+  else if (own && current && runsInside(f, current) === false) why = `it runs from ${runsFrom(f)}, not from its current version's folder ${current}`;
+  else if (own && f.pid) {
+    const pj = current ? path.join(current, 'node_modules', g.npmName || g.id, 'package.json') : null;
+    const t = started(f.pid);
+    try {
+      if (pj && t && fs.statSync(pj).mtimeMs > t + 1000) why = 'its files were changed after it started';
+    } catch {
+      /* no such file */
+    }
+  }
+  if (why) add('files', 'what it runs', 'fail', `${why}: requests can fail with "Failed to load chunk" until it is started again`, restart, repairOf('gateway-restart-quiet', 'self', 'quiet'));
+  const place = placeOf(f.cgroup);
+  if (place === 'dashboard' || place === 'chat') {
+    add('place', 'where it runs', 'warn', place === 'chat' ? "it runs inside an App chat's scope: it ends with that chat and lives under its memory limit" : "it runs inside the dashboard's own service, at the score of the programs the dashboard starts: a full memory ends it before the sessions, and its stop is the dashboard's", restart, repairOf('gateway-restart-quiet', 'self', 'quiet'));
+  }
+}
+
+/** Its service (Linux, macOS): written by an older version, or made while linger is off (Linux). Pushed through `add`. */
+function serviceChecks(g, { add, plan = null }) {
+  if (typeof g.command !== 'function') return;
+  let p;
+  try {
+    p = plan ? plan(g) : servicePlan(g);
+  } catch {
+    return;
+  }
+  if (serviceFileCurrent(p) === false) add('service', 'its service file', 'warn', `${p.file} is not what this version of Hoprig writes (an older version wrote it, or it names a folder that does not run)`, `Health → Gateways → Run as a service, or: hoprig doctor --fix`, repairOf('gateway-service-rewrite', 'self', 'quiet'));
+}
+
+/**
+ * Another program's unit that starts it at login or boot (one made by hand before Hoprig managed it can start an older
+ * version onto a database a newer one changed), and linger off while its own service is made. Pushed through `add`.
+ */
+async function bootChecks(g, { add, starters = otherStarters, linger = lingerOf, plan = null, platform = process.platform }) {
+  for (const u of starters(g.id, { platform, own: [unitName(g.id)] })) {
+    if (!u.enabled) continue;
+    const undo = platform === 'darwin' ? `launchctl enable gui/$(id -u)/${u.unit}` : `systemctl --user enable --now ${u.unit}`;
+    add(`other-${u.unit}`, 'another start at login', 'fail', `${u.file} starts ${g.title} too, beside Hoprig's own start: it may start another version onto the same database`, `${platform === 'darwin' ? `launchctl disable gui/$(id -u)/${u.unit}` : `systemctl --user disable --now ${u.unit}`}   (undo: ${undo})`, repairOf('gateway-disable-other', 'ask', 'now', { unit: u.unit }));
+  }
+  if (platform !== 'linux' || typeof g.command !== 'function') return;
+  let p;
+  try {
+    p = plan ? plan(g) : servicePlan(g);
+  } catch {
+    return;
+  }
+  if (p.kind !== 'systemd' || !fs.existsSync(p.file)) return;
+  if ((await linger().catch(() => null)) === 'off') add('linger', 'its start after a restart', 'warn', `its service is made, but this user's services start only after a login (linger is off), so after a restart of the computer ${g.title} waits for a login`, 'sudo loginctl enable-linger "$USER"', repairOf('gateway-linger', 'owner'));
 }

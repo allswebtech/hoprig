@@ -48,20 +48,44 @@ test('the page has one Check now and one Update all, and no old page ids are reg
   assert.ok(!/Tell me about new versions/.test(flat(nodes)), 'that switch lives on Notifications');
 });
 
-test('the Automatic sentence says what the automatic rule does', async () => {
+test('the switch\'s sentence says what the automatic rule does', async () => {
   const nodes = await render(true);
   const t = flat(nodes);
-  assert.match(t, /every 6 hours and installs updates of the coding tools and the link helper/);
-  assert.match(t, /For a new Hoprig it only tells you/);
-  assert.ok(!/installs each update by itself/.test(t));
-  // The code: Hoprig itself is never installed by the rule (it only tells), a tool is.
+  assert.match(t, /Update by itself at quiet moments/);
+  assert.match(t, /Hoprig looks every 6 hours and installs what is new when no work uses it; a new Hoprig, gateway or Claude Code waits a day first\./);
+  assert.ok(!/For a new Hoprig it only tells you/.test(t), 'a new Hoprig installed with npm comes by itself now (updateitems.mjs autoOk)');
+  assert.equal(hoprigItem({}).autoOk({ installed: '1', method: 'npm' }), true);
+  // The code: a Hoprig that is no npm install (a git checkout) is never installed by the rule (it only tells), a tool is.
   assert.equal(hoprigItem({}).autoOk({ installed: '1' }), false);
   const rows = [
     { id: 'hoprig', title: 'Hoprig', installed: '1', latest: '2', updateAvailable: true, canUpdate: true, auto: false },
     { id: 'claude', title: 'Claude Code', installed: '1', latest: '2', updateAvailable: true, canUpdate: true, auto: true },
   ];
   const { actions } = afterCheck({ rows, settings: { mode: 'auto', notify: false, itemModes: {} }, data: {} });
-  assert.deepEqual(actions.map((a) => `${a.type}:${a.id}`).sort(), ['tell:hoprig', 'update:claude']);
+  assert.deepEqual(actions.map((a) => `${a.type}:${a.id}`).sort(), ['hold:claude', 'tell:hoprig'], 'a new Claude Code waits a day first');
+});
+
+test('beside it the switch of the fixes by itself: on unless turned off, its one sentence, and it saves only fixes', async () => {
+  const sw = (nodes, key) => nodes.flatMap((n) => all(n, (x) => x.tag === 'input' && x.dataset.key === key))[0];
+  const isOn = (x) => x.checked ?? 'checked' in x.attrs; // the stand-in DOM keeps a switch drawn on as an attribute
+  let nodes = await render(true);
+  const t = flat(nodes);
+  assert.match(t, /Update by itself at quiet moments[^]*Fix by itself at quiet moments/, 'right under the updates switch');
+  assert.match(t, /Hoprig checks after each start and every 6 hours and fixes what it may fix by itself; a restart waits until no work uses it\./);
+  const on = sw(nodes, 'upd-fixes');
+  assert.equal(isOn(on), true, 'never chosen: on');
+  on.checked = false;
+  await on.listeners.change({ target: on });
+  await settle();
+  assert.deepEqual(asked.at(-1), { u: '/api/updates/settings', body: { fixes: false } });
+  updates.fixes = false;
+  try {
+    nodes = await render(true);
+    assert.equal(isOn(sw(nodes, 'upd-fixes')), false, 'a choice made is shown as it is');
+    assert.equal(isOn(sw(nodes, 'upd-auto')), false, 'the updates switch keeps its own (manual here)');
+  } finally {
+    delete updates.fixes;
+  }
 });
 
 test('the reports fold shows for this computer only, with its address and folder still saved', async () => {

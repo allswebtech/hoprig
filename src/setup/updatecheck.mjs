@@ -12,8 +12,8 @@ export function stateWord(it) {
   return 'Up to date';
 }
 
-/** The command that updates a row's item from a terminal, or null (the tunnel helper comes with a Hoprig update). */
-const updateCommand = (it) => (it.id === 'hoprig' ? `${APP} update` : it.id === 'cloudflared' ? null : `${APP} tools update ${it.id}`);
+/** The command that updates a row's item from a terminal: `hoprig update <id>` (`hoprig update` alone does all of them). */
+const updateCommand = (it) => `${APP} update ${it.id}`;
 
 /** The lines of a check, from the updater's rows. */
 export function checkLines(rows) {
@@ -27,14 +27,17 @@ export function checkLines(rows) {
     lines.push(line);
   }
   const n = rows.filter((i) => i.updateAvailable).length;
-  lines.push(`${n ? `${n} update${n === 1 ? '' : 's'} available` : 'Nothing new'}. On the dashboard: Settings, Version and updates.`);
+  lines.push(`${n ? `${n} update${n === 1 ? '' : 's'} available (${APP} update brings everything up to date, in order)` : 'Nothing new'}. On the dashboard: Settings, Version and updates.`);
   return lines;
 }
 
-/** `hoprig update --check` (the --check already taken out of `args`). o: { items (stand-ins), write } → exit code. */
+/** `hoprig update [item] --check` (the --check already taken out of `args`). o: { items (stand-ins), write } → exit code. */
 export async function updateCheck(args = [], { items, write = (s) => process.stdout.write(s) } = {}) {
-  if (args.length) {
-    write(`usage: ${APP} update [--dry-run | --check]\n`);
+  const { GATEWAY_ID } = await import('../automation/updates.mjs');
+  const ids = [GATEWAY_ID, 'hoprig', 'claude', 'opencode', 'codex', 'cloudflared'];
+  const only = args.length === 1 && ids.includes(args[0]) ? args[0] : null;
+  if (args.length && !only) {
+    write(`usage: ${APP} update [${ids.join(' | ')}] --check\n`);
     return 2;
   }
   const [{ createUpdater }, { realItems }, { loadConfig, saveConfig }] = await Promise.all([
@@ -42,7 +45,12 @@ export async function updateCheck(args = [], { items, write = (s) => process.std
   ]);
   const updater = createUpdater({ items: items || realItems(), cards: async () => [], config: () => loadConfig() || {}, saveConfig });
   const v = await updater.view({ fresh: true });
-  write(`Version and updates (Check now of Settings; nothing is installed):\n${checkLines(v.items).join('\n')}\n`);
+  const rows = only ? v.items.filter((r) => r.id === only) : v.items;
+  if (only && !rows.length) {
+    write(`${only} is not used on this computer.\n`);
+    return 0;
+  }
+  write(`Version and updates (Check now of Settings; nothing is installed):\n${checkLines(rows).join('\n')}\n`);
   // The rows are of the install this command runs from; the service's unit may start another one (selfupdate.mjs).
   const { serviceDiffers } = await import('./selfupdate.mjs');
   if (await serviceDiffers()) write(`The background service's files differ from what this version writes: the dashboard there may run another Node.js or another install of ${APP} than the one checked here. To run this version there: ${APP} service install\n`);

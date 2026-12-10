@@ -208,19 +208,29 @@ hoprig add                        # add another provider: a Claude account, an A
 ### Update
 
 ```sh
-hoprig update --check     # only look: what is new for Hoprig and the coding tools, as Check now of Settings; installs nothing
-hoprig update             # Hoprig itself (from where it was installed: the repository's main branch, or git pull + npm install in a git checkout)
+hoprig update --check     # only look: what is new, as Check now of Settings; installs nothing
+hoprig update             # everything this computer uses, in order: TRouteAI (when used), Hoprig, Claude Code (when Hoprig updates it), OpenCode
+hoprig update hoprig      # one of them: trouteai, hoprig, claude, opencode, cloudflared
+hoprig update --now       # do not wait for a quiet moment (it asks first when that cuts a working chat turn)
+hoprig update --last      # the log of the last update
 hoprig claude status      # Claude Code: installed version, newest version, login
-hoprig claude update      # update Claude Code
 hoprig claude install 2.1.89   # a specific Claude Code version (or: stable, latest)
 ```
 
-The dashboard in the background runs the version it started with until it restarts. `hoprig update` ends with the
-command for that: `hoprig service restart`, or `hoprig service install` when the service was set up for another
-Node.js or another install of Hoprig, which a restart would start again.
+Each step waits until nothing it would cut is working, checks that the new version runs, and goes back to the old one
+when it does not; a step that fails stops the rest. Hoprig itself is installed beside the running copy and switched in
+while the dashboard restarts; if the new version does not answer within a minute, the old one is put back. When the
+dashboard runs, `hoprig update` hands the update to it and shows its progress, so the restart does not end it. A git
+checkout is updated only when you name it (`hoprig update hoprig`). When the background service was set up for another
+Node.js or another install of Hoprig, `hoprig update` says to run `hoprig service install`.
 
-Claude Code also updates itself in the background. To stay on one version, set `DISABLE_AUTOUPDATER` to `"1"` in
-the `env` of `~/.claude/settings.json` ([Claude Code docs](https://code.claude.com/docs/en/setup)).
+Unless you chose otherwise in Settings → Version and updates, Hoprig updates by itself at quiet moments; Hoprig,
+TRouteAI and Claude Code (when Hoprig installs it) wait until a version newer than the installed one has been known on
+this computer for 24 hours, and then the newest version known at that moment is installed.
+
+Claude Code also updates itself in the background, and Hoprig then leaves it alone. To have Hoprig update it instead,
+set `DISABLE_AUTOUPDATER` to `"1"` in the `env` of `~/.claude/settings.json`
+([Claude Code docs](https://code.claude.com/docs/en/setup)).
 
 ### Uninstall
 
@@ -242,8 +252,9 @@ button where one press can fix a problem (it shows what it runs and asks first).
 hoprig doctor
 ```
 
-It shows what is there and what is missing, for everything, and changes nothing. It is grouped: This computer ·
-Claude Code and providers · Dashboard · Coding tools · Projects · Skills. Each line is `✓` (fine), `!` (works, could
+It shows the problems of what this computer uses; in a terminal it also fixes what is safe and asks once for the
+rest, and with `--check` it only looks ([Doctor and updates](DOCTOR.md)). `--all` shows every check, grouped: This
+computer · Claude Code and providers · Dashboard · Coding tools · Projects · Skills. Each line is `✓` (fine), `!` (works, could
 be better) or `✗` (needs fixing), and under each problem is the one command that fixes it. Only a `✗` makes its
 exit code non-zero; missing coding tools are suggestions (`!`). `hoprig pc status` is the detailed view of
 the computer alone. Common ones:

@@ -47,13 +47,18 @@ test('gap 5.6: hoprig update --check asks every item afresh, says what is new an
   for (const it of items) assert.deepEqual(it.asked, [{ fresh: true }], `${it.id}: asked once, afresh`);
   const lines = out.trimEnd().split('\n');
   assert.equal(lines[0], 'Version and updates (Check now of Settings; nothing is installed):');
-  assert.match(out, /^ {2}Hoprig: Update available, 0\.4\.10 → 0\.4\.11 {2}\(hoprig update\)$/m);
+  assert.match(out, /^ {2}Hoprig: Update available, 0\.4\.10 → 0\.4\.11 {2}\(hoprig update hoprig\)$/m);
   assert.match(out, /^ {2}Claude Code: Up to date, 2\.1\.1$/m);
   assert.match(out, /^ {2}opencode: Not installed$/m);
   assert.match(out, /^ {2}cloudflared: Could not look \(no answer\)$/m);
-  assert.equal(lines.at(-1), '1 update available. On the dashboard: Settings, Version and updates.');
+  assert.equal(lines.at(-1), '1 update available (hoprig update brings everything up to date, in order). On the dashboard: Settings, Version and updates.');
   assert.deepEqual(checkLines([{ id: 'claude', title: 'Claude Code', installed: '2.1.1', latest: '2.1.1' }]).at(-1), 'Nothing new. On the dashboard: Settings, Version and updates.');
-  assert.match(checkLines([{ id: 'claude', title: 'Claude Code', installed: '2.1.1', latest: '2.1.2', updateAvailable: true }]).join('\n'), /\(hoprig tools update claude\)/);
+  assert.match(checkLines([{ id: 'claude', title: 'Claude Code', installed: '2.1.1', latest: '2.1.2', updateAvailable: true }]).join('\n'), /\(hoprig update claude\)/);
+  // One item: only its line.
+  out = '';
+  assert.equal(await updateCheck(['claude'], { items, write: (s) => { out += s; } }), 0);
+  assert.match(out, /Claude Code: Up to date/);
+  assert.doesNotMatch(out, /Hoprig:/);
 });
 
 // The check reads the version of the install it runs from. The service's unit may start another Node.js or another
@@ -92,10 +97,10 @@ test('gap 5.6: the command takes --check, its help says so, a stray word is refu
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'updatecheck-')));
   try {
     const hop = (...a) => spawnSync(process.execPath, [path.join(import.meta.dirname, '..', '..', 'bin', 'hoprig.mjs'), ...a], { env: sealed({ ...probeEnv(home), PORT: '0' }), cwd: home, encoding: 'utf8', timeout: 30_000 });
-    assert.match(hop('help', 'update').stdout, /hoprig update \[--dry-run \| --check\]/);
+    assert.match(hop('help', 'update').stdout, /hoprig update \[item\] \[--now\] \[--check\] \[--last\]/);
     const r = hop('update', '--check', 'now');
     assert.equal(r.status, 2, r.stdout + r.stderr);
-    assert.match(r.stdout + r.stderr, /usage: hoprig update \[--dry-run \| --check\]/);
+    assert.match(r.stdout + r.stderr, /usage: hoprig update \[trouteai \| hoprig \| claude \| opencode \| codex \| cloudflared\] --check/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

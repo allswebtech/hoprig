@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { APP_NAME } from '../server/brand.mjs';
 import { capture, showCommand, which } from '../setup/system.mjs';
+import { replaceFile } from '../replacefile.mjs';
 import { serverReason } from '../setup/server.mjs';
 // A cycle (localgateway.mjs imports servicePid from here): only functions, called after both are loaded.
 import { keepsLocal } from './localgateway.mjs';
@@ -52,6 +53,18 @@ export function removalPlan(id, title = id, { platform = process.platform, env =
   return null;
 }
 
+/**
+ * The command of the unit's ExecCondition: this Node knocks on the gateway's port and ends with 1 (skip the start)
+ * when something answers there, 0 when nothing does (or nothing answers within 3 seconds). Null without a port.
+ */
+export function portFreeCheck(addon, node = process.execPath) {
+  const p = addon.gateway?.port;
+  const port = Number(typeof p === 'function' ? p() : p);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  const js = `const s=require('net').connect(${port},'127.0.0.1');s.on('connect',()=>process.exit(1));s.on('error',()=>process.exit(0));setTimeout(()=>process.exit(0),3000)`;
+  return [node, '-e', js];
+}
+
 /** The gateway's program and arguments as the service runs it, or null when its program is not on this computer. */
 export function programOf(addon, lookup = which) {
   const [bin, ...args] = addon.command();
@@ -75,6 +88,7 @@ export function servicePlan(addon, { platform = process.platform, env = process.
   if (!argv) return { kind: 'missing', sentence: `${addon.title} is not installed on this computer: install it first.` };
   const vars = { PATH: env.PATH || '/usr/bin:/bin', ...listenHere(addon).env };
   const logFile = logOf(addon);
+  const portFree = portFreeCheck(addon);
   if (platform === 'linux') {
     const unit = unitName(addon.id);
     const file = unitFile(addon.id, env, home);
@@ -87,6 +101,9 @@ export function servicePlan(addon, { platform = process.platform, env = process.
       '',
       '[Service]',
       'Type=simple',
+      // Its start at boot (or a restart after a failure) is skipped while something answers on its port: a copy that
+      // runs already is left alone, so the service never restarts every few seconds against the port it holds.
+      ...(portFree ? [`ExecCondition=${portFree.map(sdQuote).join(' ')}`] : []),
       `ExecStart=${argv.map(sdQuote).join(' ')}`,
       ...Object.entries(vars).map(([k, v]) => envLine(k, v)),
       ...(logFile
@@ -216,6 +233,42 @@ export async function makeService(plan, { run = capture } = {}) {
     if (!r.ok) return { ok: false, lines };
   }
   return { ok: true, lines };
+}
+
+/**
+ * Write the service's file again as `plan` says, without starting or stopping anything (the update's switch, the
+ * doctor's mend of a file an older version wrote): systemd reads it again (daemon-reload); launchd reads its file at
+ * the next bootstrap (serviceNow start). → { ok, changed, lines }.
+ */
+export async function rewriteService(plan, { run = capture } = {}) {
+  if (plan.kind !== 'systemd' && plan.kind !== 'launchd') return { ok: false, changed: false, lines: [plan.sentence] };
+  let same = false;
+  try {
+    same = fs.readFileSync(plan.file, 'utf8') === plan.text;
+  } catch {
+    return { ok: false, changed: false, lines: [`${plan.file} is not there: the service is not made`] };
+  }
+  if (same) return { ok: true, changed: false, lines: [`${plan.file} is as this version writes it.`] };
+  const tmp = `${plan.file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, plan.text, { mode: 0o644 });
+  replaceFile(tmp, plan.file);
+  const lines = [`Wrote ${plan.file}`];
+  if (plan.kind === 'systemd') {
+    const r = await run(['systemctl', '--user', 'daemon-reload']);
+    lines.push(`systemctl --user daemon-reload: ${r?.ok ? 'done' : ((r && (r.stderr || r.stdout)) || 'failed').trim().split('\n').pop()}`);
+    if (!r?.ok) return { ok: false, changed: true, lines };
+  }
+  return { ok: true, changed: true, lines };
+}
+
+/** Is the service's file the one this version writes? null where no service is made. */
+export function serviceFileCurrent(plan) {
+  if (plan.kind !== 'systemd' && plan.kind !== 'launchd') return null;
+  try {
+    return fs.readFileSync(plan.file, 'utf8') === plan.text;
+  } catch {
+    return null;
+  }
 }
 
 /** Stop it, run the undo commands and remove the file. */

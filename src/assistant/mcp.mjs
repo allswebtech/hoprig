@@ -71,11 +71,13 @@ export async function handleMessage(msg, client, given = HOPRIG) {
 
 /** Serve on a pair of streams until the input ends. Resolves when done. */
 // own: the dashboard's own Tia: her system text holds the same rule as the server note, so she is not sent it (bytes of every first request).
-export function serveMcp({ input = process.stdin, output = process.stdout, client, catalog: given = HOPRIG, toolsJson = null, own = false }) {
+// inFlight: the set of calls not yet answered.
+export function serveMcp({ input = process.stdin, output = process.stdout, client, catalog: given = HOPRIG, toolsJson = null, own = false, inFlight = new Set() }) {
   const catalog = { ...given, ...(toolsJson ? { toolsJson } : {}), ...(own ? { instructions: '' } : {}) };
   return new Promise((resolve) => {
     let buf = '';
-    let pending = Promise.resolve();
+    // The calls not yet answered (`inFlight`): each leaves the set when answered, so nothing grows with the messages of
+    // a session.
     const write = (obj) => obj && output.write(JSON.stringify(obj) + '\n');
     const onLine = (line) => {
       if (!line.trim()) return;
@@ -87,7 +89,10 @@ export function serveMcp({ input = process.stdin, output = process.stdout, clien
         return;
       }
       // Calls are answered as they finish; a slow tool does not hold up ping or tools/list.
-      pending = Promise.all([pending, handleMessage(msg, client, catalog).then(write, (e) => write(rpcError(msg.id, -32603, e.message)))]);
+      const p = handleMessage(msg, client, catalog).then(write, (e) => write(rpcError(msg.id, -32603, e.message)));
+      const done = () => inFlight.delete(p);
+      inFlight.add(p);
+      p.then(done, done);
     };
     input.setEncoding('utf8');
     input.on('data', (chunk) => {
@@ -105,7 +110,7 @@ export function serveMcp({ input = process.stdin, output = process.stdout, clien
     });
     input.on('end', () => {
       if (buf.trim()) onLine(buf);
-      pending.then(() => resolve());
+      Promise.allSettled([...inFlight]).then(() => resolve());
     });
   });
 }

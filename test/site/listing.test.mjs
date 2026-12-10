@@ -107,12 +107,13 @@ test('C. every answer says what the code does: the install lines, the floor, the
   // Field reports: nothing is sent while the address is empty, and it is empty after an install.
   assert.match(read('src/field/settings.mjs'), /const blank = \(\) => \(\{ sendTo: '',/);
   assert.match(qs['Does Hoprig send my data anywhere?'], /no report to its developers while the address for reports is empty/);
-  // Updates: Manual at first, and Hoprig is never installed by the automatic updates.
+  // Updates: Automatic at first, and Hoprig puts the old version back when the new one does not start.
   const { readUpdateSettings } = await import('../../src/automation/updates.mjs');
-  assert.equal(readUpdateSettings({}).mode, 'manual');
+  assert.equal(readUpdateSettings({}).mode, 'auto');
   const { hoprigItem } = await import('../../src/automation/updateitems.mjs');
   assert.equal(hoprigItem().installable, false);
-  assert.match(qs['How do I update Hoprig?'], /it is Manual at first, and Hoprig itself is never updated by itself/);
+  assert.match(qs['How do I update Hoprig?'], /it is Automatic at first, and Hoprig then updates itself at a quiet moment and puts the old version back when the new one does not start/);
+  assert.equal(hoprigItem().autoOk({ method: 'git checkout' }), false, 'a git checkout never by itself');
   for (const line of ['hoprig service uninstall', 'npm uninstall -g hoprig']) {
     assert.ok(qs['How do I remove Hoprig?'].includes(`\`${line}\``), line);
     assert.ok(read('docs/INSTALL.md').includes(`\n${line}\n`), `docs/INSTALL.md has ${line}`);

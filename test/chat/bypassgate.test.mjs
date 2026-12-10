@@ -16,6 +16,7 @@ const box = sandbox('bypassgate');
 test.after(() => box.cleanup());
 const G = await import('../../src/bypassgate.mjs');
 const { bypassFeature } = await import('../../src/server/bypass.mjs');
+const { NOT_OWNER_LINE } = await import('../../src/allguard.mjs');
 const { loadConfig, saveConfig } = await import('../../src/config.mjs');
 const { chatArgs, sessionGrant } = await import('../../src/chat/engines/claude-lines.mjs');
 const { Chat } = await import('../../src/chat/chat.mjs');
@@ -29,9 +30,9 @@ class HttpError extends Error {
     this.status = status;
   }
 }
-function feature(o = {}) {
+function feature(o = {}, by = () => 'page') {
   const bodies = [];
-  const ctx = { config: loadConfig, saveConfig, HttpError, readJson: async () => bodies.shift() || {}, poke() {} };
+  const ctx = { config: loadConfig, saveConfig, HttpError, readJson: async () => bodies.shift() || {}, poke() {}, caller: by };
   // Each feature is a dashboard of its own: its own marker of the one-time step.
   const f = bypassFeature(ctx, { chatsFile: path.join(box.state, 'chats.json'), runs: () => [], marker: path.join(box.state, `first-look-${crypto.randomUUID()}.json`), ...o });
   const route = (method, p) => f.routes.find(([m, re]) => m === method && re.test(p))[2];
@@ -214,4 +215,18 @@ test('as root, Home is never told bypass permissions mode "stays allowed": the o
   const view = await f.routes.find(([m, re]) => m === 'GET' && re.test('/api/settings/bypass'))[2]();
   assert.equal(view.allow, false);
   assert.equal(view.kept, null, 'no note on Home');
+});
+
+test('the switch is the owner\'s own page only: Tia\'s door and another computer\'s token are refused, nothing saved', async () => {
+  writeCfg({ allowBypass: false });
+  const before = fs.readFileSync(cfgFile(), 'utf8');
+  for (const by of ['self', 'computer']) {
+    const { call } = feature({}, () => by);
+    for (const body of [{ allow: true, confirm: true }, { allow: false }]) {
+      await assert.rejects(call('POST', '/api/settings/bypass', body), (e) => e.status === 403 && e.message === NOT_OWNER_LINE, by);
+    }
+  }
+  assert.equal(fs.readFileSync(cfgFile(), 'utf8'), before, 'the config file is untouched');
+  const { call } = feature();
+  assert.equal((await call('POST', '/api/settings/bypass', { allow: true, confirm: true })).allow, true, 'his page turns it on');
 });

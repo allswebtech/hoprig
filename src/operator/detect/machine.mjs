@@ -3,6 +3,8 @@
 //
 // Reads board.machine: { cpus, load1, memTotal, memAvailable, disks: [{ mount, usedPct }], tmp: { usedPct, mount } }
 // (tmp.mount: the disk of the list it lies on, when known).
+// Also board.machine.doctor (src/machines/doctornote.mjs): { ask: [label], owner: [label], failed: [{ label, said }],
+// undone } for Health's one row.
 
 import { act, makeItem } from '../item.mjs';
 import { num } from './util.mjs';
@@ -45,6 +47,25 @@ export function detectMachine(board, opts = {}) {
   // The keeper (src/keeper/keep.mjs) went back to an older version or gave up: one row, in its own words.
   if (m.keeper && typeof m.keeper.text === 'string') {
     out.push(makeItem({ kind: 'machine', cls: 'machine', subject: 'Hoprig start', state: m.keeper.kind, facts: [m.keeper.text], acts: [m.keeper.kind === 'rollback' ? act('open', { href: '#/settings/updates', label: 'Open Updates' }) : act('open', { href: '#/computer/health', label: 'Open Health' })], why: m.keeper.kind === 'rollback' ? 'Update again when you are ready.' : 'See what was tried, then restart.' }));
+  }
+  // Health's one row (src/machines/doctornote.mjs): fixes that wait for his yes, what only he can do, a fix Hoprig gave
+  // up making by itself (it failed twice in a row: one fact each, with what it said), an update that was undone. Fixes
+  // Hoprig makes by itself and updates that wait for a quiet moment are never a row.
+  const d = m.doctor;
+  const undone = d && d.undone && !(d.undone.id === 'hoprig' && m.keeper?.kind === 'rollback') ? d.undone : null; // the keeper's row says it
+  if (d && (d.ask?.length || d.owner?.length || d.failed?.length || undone)) {
+    const n = (k) => d[k]?.length || 0;
+    out.push(makeItem({
+      kind: 'machine', cls: 'machine', subject: 'Health', key: 'doctor', since: undone ? undone.at : null, state: ['doctor', n('ask'), n('owner'), (d.failed || []).map((f) => f.label).join('|'), undone?.id ?? null],
+      facts: [
+        n('ask') ? `${n('ask')} need${n('ask') === 1 ? 's' : ''} your yes: ${d.ask.join(', ')}` : null,
+        n('owner') ? `${n('owner')} only you can do: ${d.owner.join(', ')}` : null,
+        ...(d.failed || []).slice(0, 3).map((f) => `could not fix ${f.label} by itself${f.said ? `: ${f.said}` : ''}`),
+        undone ? `the update of ${undone.title}${undone.to ? ` to ${undone.to}` : ''} was undone${undone.from ? `: ${undone.from} is back` : ''}` : null,
+      ],
+      acts: [health],
+      why: n('ask') ? 'Fix on Health asks once for all of them.' : undone ? 'Update again on Health when you are ready.' : n('failed') && !n('owner') ? 'Fix on Health tries it again; Hoprig tries again by itself after the next start.' : 'Health shows the exact step for each.',
+    }));
   }
   const tasks = act('open', { href: '#/desktop/tasks', label: 'Open Tasks' });
   // A full disk: the Task manager on its Disks part (where the room of each disk is), never the list of processes.

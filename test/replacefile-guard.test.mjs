@@ -29,7 +29,7 @@ export function renameLines(text) {
 
 // file → [how many renames, why each is a move and not a replace]
 const MOVES = {
-  'src/keeper/keep.mjs': [2, 'the failed version of an update set aside and put back (a folder move, not a replaced file); the kept one is copied in'],
+  'src/keeper/keep.mjs': [3, 'the failed version of an update set aside and put back, and the staged switch (renameHeld: the running install folder aside, the staged one in, and back; folders, not files); the copy an older update kept is copied in'],
   'src/gateway/trouteaimove.mjs': [3, 'the gateway data folder of a move: the receiver own folder set aside as kept-DATE, put back when the copy fails or on Discard (folders, not files)'],
   'src/runfile.mjs': [1, 'a stale lock taken over under its takeover lock: a refusal is "not taken", and the wait loop tries again until its end'],
   'src/operator/look.mjs': [3, 'its lock: a stale one renamed aside and a fresh one put back (a refusal is "another holds it"); a broken record set aside'],
@@ -37,6 +37,7 @@ const MOVES = {
   'src/operator/decide-store.mjs': [3, 'its lock: a stale one renamed aside and a fresh one put back (a refusal is "another holds it"); a broken record set aside'],
   'src/skillhub/store.mjs': [6, 'skill folders: moved into place, the old one aside into a staging folder, and back on undo (moveDir: rename, else a copy)'],
   'src/machines/keys.mjs': [1, 'a computer that got a new name: its key and host keys move with it'],
+  'src/setup/fixes.mjs': [1, 'a provider file named like a command renamed to <name>-provider, on the owner\'s yes (the undo line is shown); never over a file that is there'],
   'src/field/settings.mjs': [1, 'a broken record of sent reports set aside as .broken before a fresh one is written'],
   'src/setup/movemark.mjs': [1, 'a part of the move that changed since is set aside beside it (handed in by the tests)'],
   'src/assistant/audit.mjs': [1, 'the audit log turned over to .1 when it is too big'],

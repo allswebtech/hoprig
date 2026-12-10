@@ -53,7 +53,7 @@ const bBox = { addr: null };
 const entry = { id: crypto.randomBytes(6).toString('hex'), via: 'link', url: `http://127.0.0.1:${aServer.address().port}`, secret, tokenId: crypto.randomBytes(6).toString('hex'), hubLabel: 'Hub A' };
 const client = new LinkClient({ entry, local: () => ({ host: '127.0.0.1', port: 1 }), minDelayMs: 100, pingMs: 500 });
 const keeper = { map: new Map([[entry.id, { tunnel: client }]]) };
-const hubB = hubprovFeature(ctxOf(bBox), { machines: null, joinsOf: () => keeper, joined: () => [entry], pushMs: 100000 });
+const hubB = hubprovFeature(ctxOf(bBox), { machines: null, joinsOf: () => keeper, joined: () => [entry], pushMs: 100000, ownList: () => [] });
 const bServer = http.createServer(async (req, res) => {
   if (!(await hubB.handle(req, res))) { res.writeHead(404); res.end('{"error":"none"}'); }
 });

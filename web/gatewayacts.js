@@ -251,7 +251,8 @@ function endOf(result, action, g, lines) {
 export async function followJob({ g, action, out, button = null, from = 0, lines = [], reload = () => {}, wait = () => new Promise((r) => setTimeout(r, 1000)) }) {
   const doing = jobWords(action, g);
   running.set(g.id, doing);
-  const label = button ? button.querySelector('span') : null;
+  // The words of the button: a row's title (a row of Manage: its first span is the icon's box), else its one span.
+  const label = button ? button.querySelector('.row-title') || button.querySelector('span') : null;
   const was = label ? [...(label.childNodes || label.children || [])] : [];
   if (button) {
     button.disabled = true;

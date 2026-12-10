@@ -1,7 +1,8 @@
 // One computer's health in one answer (Computers → Health): GET /api/health on every computer, which a hub that
 // controls it reads with its own token over its own link. Only what this list names leaves the computer:
 //
-//   { hoprig: 'health', at, checks: [{ group, id, label, status, detail, fix, fixId, where, action, admin, commands }], line,
+//   { hoprig: 'health', at, checks: [{ group, id, label, status, detail, fix, fixId, where, action, admin, commands,
+//     product, repair }], plan: { self, ask, owner } | null, line,
 //     versions: { hoprig, claude, opencode }, service: { status, detail }, listens: { host, port },
 //     load: [1, 5, 15], cpus, memory: { total, available }, disks: [{ mount, size, used, avail }],
 //     own: { working, runs: { running, atOnce }, holdLeftMs, mount } | null }
@@ -13,10 +14,16 @@
 // checks are the doctor's (`hoprig doctor --json` there). fixId: a check Setup's Fix can run there (POST
 // /api/pcsetup/fix { id }); commands: what that Fix runs (its kit's plan), admin: whether they need administrator
 // rights, so the page shows them and asks first. Read when the owner opens the view or presses Refresh, never on a tick.
+//
+// product and repair: the doctor's (src/setup/fixes.mjs): which product a check is of, and its fix's class (by itself,
+// asks once, only you) and when it may run. plan: the check ids of the fixes by class, as Health's card shows them
+// (web/health.js). An older Hoprig sends no `repair`: its plan is null, and the page shows the rows it always showed.
 import { defaultHubLabel } from './hub.mjs';
 import { dashboardAddress, VERSION } from './pairing.mjs';
 import { mountHolding } from '../operator/room.mjs';
 import { healthLineRoute } from './healthline.mjs';
+import { writeDoctorNote } from './doctornote.mjs';
+import { CLASSES, PRODUCTS, fixPlan, folded, withRepairs } from '../setup/fixes.mjs';
 
 const pickDisk = (d) => ({ mount: String(d.mount || ''), size: Number(d.size) || 0, used: Number(d.used) || 0, avail: Number(d.avail) || 0 });
 /** A number another computer sent, kept only when it is one: null, '', true, [] or '8' become null, never 0 or 8. */
@@ -40,6 +47,27 @@ const placeOf = (id) => ASKED[id] || DONE_ON[id] || Object.entries(DONE_ON).find
 
 // The page parts a check may name as its press (src/setup/checks.mjs `action`).
 const ACTIONS = ['claude-login'];
+// A repair id as the doctor takes it (src/setup/doctor.mjs ID_RE): a kind, or a kind and its object after a colon.
+const REPAIR_ID = /^[a-z][a-z0-9-]{0,40}(:[A-Za-z0-9@._:-]{1,200})?$/;
+
+/** A check's repair as it may be shown and sent back: { id, class, when } of known words, else null. */
+export function cleanRepair(r) {
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !REPAIR_ID.test(r.id) || !CLASSES.includes(r.class)) return null;
+  return { id: r.id, class: r.class, when: r.when === 'now' || r.when === 'quiet' ? r.when : null };
+}
+
+/**
+ * The fixes of the checks by class, as check ids: { self, ask, owner } (the doctor's fixPlan: one per fix, folded
+ * groups only when they fail). A check that fails with nothing the doctor can do is the owner's. Null when the checks
+ * carry no `repair` at all: they came from an older Hoprig.
+ */
+export function doctorPlan(list) {
+  if (!(list || []).some((c) => c && 'repair' in c)) return null;
+  const p = fixPlan(list);
+  const owner = [...p.owner];
+  for (const c of list) if (c.status === 'fail' && !folded(c) && (!c.repair || c.repair.class === 'info') && !owner.includes(c)) owner.push(c);
+  return { self: p.self.map((c) => c.id), ask: p.ask.map((c) => c.id), owner: owner.map((c) => c.id) };
+}
 
 export function healthChecks(results, plans = {}) {
   return (results || []).map((c) => {
@@ -59,6 +87,8 @@ export function healthChecks(results, plans = {}) {
       action: bad && !where && !plan && ACTIONS.includes(c.action) ? c.action : null,
       admin: bad && (plan ? plan.admin === true : /(^|\s|&&\s*)sudo\s/.test(String(c.fix || ''))),
       commands: plan && Array.isArray(plan.commands) ? plan.commands.map(String) : [],
+      ...(typeof c.product === 'string' && PRODUCTS[c.product] ? { product: c.product } : {}),
+      ...('repair' in c ? { repair: bad ? cleanRepair(c.repair) : null } : {}),
     };
   });
 }
@@ -78,20 +108,16 @@ async function fixPlans(results) {
   }));
 }
 
-/** The doctor's checks of this computer (`parts.checks` in tests and the demo). */
-const doctorChecks = (parts) => parts.checks || (async () => {
+/**
+ * The doctor's checks of this computer, each with its product and repair (`parts.checks` in tests and the demo: their
+ * lines get the doctor's repair here too).
+ */
+const doctorChecks = (parts) => (parts.checks ? async () => withRepairs(await parts.checks()) : async () => {
   const { sysInfo } = await import('../setup/checks.mjs');
-  const { overview } = await import('../setup/overview.mjs');
-  const { loadConfig } = await import('../config.mjs');
-  const sys = sysInfo();
-  let hub = false;
-  try {
-    hub = loadConfig().hubOnly === true || sys.env.HOPRIG_HUB === '1';
-  } catch {
-    /* unreadable config: not a hub */
-  }
-  // The doctor's own checks, offline: no lookup on the network, so a slow registry never holds the view.
-  return overview({ sys, hub, offline: true });
+  const { look } = await import('../setup/doctor.mjs');
+  // The doctor's own look (also the service's files and the router), offline: no lookup on the network, so a slow
+  // registry never holds the view.
+  return (await look({ sys: sysInfo(), offline: true })).results;
 });
 
 /** This computer's checks as Health lists them (healthChecks), without the rest of its health. */
@@ -118,6 +144,13 @@ export async function localHealth({ parts = {}, now = Date.now, own = null } = {
   const plans = await (parts.plans || fixPlans)(results).catch(() => ({}));
   const ownNow = own ? await Promise.resolve().then(own).catch(() => null) : null; // server.mjs: rooms.mjs ownFacts
   const list = healthChecks(results, plans);
+  const plan = doctorPlan(list);
+  // What Home → Needs you says, from this look (./doctornote.mjs); a note that cannot be written never holds Health.
+  try {
+    writeDoctorNote({ plan, checks: list, now });
+  } catch {
+    /* said by the next look */
+  }
   const svc = list.find((c) => c.id === 'service');
   const addr = listens();
   return {
@@ -125,6 +158,7 @@ export async function localHealth({ parts = {}, now = Date.now, own = null } = {
     at: now(),
     computer: defaultHubLabel(), // the name its Fix's confirmation sends back (src/server/ownerpress.mjs)
     checks: list,
+    plan,
     line: true, // it answers POST /api/health/line: Health offers "Open a terminal with this line" for it
     versions: { hoprig: v.hoprig || null, claude: v.claude || null, opencode: v.opencode || null },
     service: svc ? { status: svc.status, detail: svc.detail } : { status: 'info', detail: 'unknown' },
@@ -155,16 +189,19 @@ const str = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : null);
 /** Another computer's answer, cut down to exactly the fields above (whatever else it sent stays out). */
 export function pickHealth(j) {
   const v = j.versions || {};
+  // A check's administrator rights and commands as that computer said them (from its own plan), cut to size. Its plan
+  // is made again here from its checks, never taken as it was sent.
+  const checks = (Array.isArray(j.checks) ? j.checks.slice(0, 200) : []).map((c) => {
+    const kit = c && c.fixId ? `#${String(c.fixId)}` : undefined;
+    const plan = kit ? { [kit]: { admin: c.admin === true, commands: Array.isArray(c.commands) ? c.commands.slice(0, 30).map((x) => String(x).slice(0, 500)) : [] } } : {};
+    return healthChecks([{ ...c, fixKit: kit }], plan).map((x) => ({ ...x, fixId: x.fixId, group: str(x.group, 60), label: x.label.slice(0, 120), detail: x.detail.slice(0, 500), fix: x.fix.slice(0, 500) }))[0];
+  });
   return {
     hoprig: 'health',
     at: num(j.at),
     computer: str(j.computer, 40),
-    // A check's administrator rights and commands as that computer said them (from its own plan), cut to size.
-    checks: (Array.isArray(j.checks) ? j.checks.slice(0, 200) : []).map((c) => {
-      const kit = c && c.fixId ? `#${String(c.fixId)}` : undefined;
-      const plan = kit ? { [kit]: { admin: c.admin === true, commands: Array.isArray(c.commands) ? c.commands.slice(0, 30).map((x) => String(x).slice(0, 500)) : [] } } : {};
-      return healthChecks([{ ...c, fixKit: kit }], plan).map((x) => ({ ...x, fixId: x.fixId, group: str(x.group, 60), label: x.label.slice(0, 120), detail: x.detail.slice(0, 500), fix: x.fix.slice(0, 500) }))[0];
-    }),
+    checks,
+    plan: doctorPlan(checks),
     line: j.line === true, // an older Hoprig there has no such route: no press is shown for it
     versions: { hoprig: str(v.hoprig, 40), claude: str(v.claude, 40), opencode: str(v.opencode, 40) },
     service: j.service ? { status: str(j.service.status, 10), detail: str(j.service.detail, 300) } : null,

@@ -1,4 +1,4 @@
-# Hoprig 0.4.27: every command
+# Hoprig 0.4.28: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -21,8 +21,8 @@ Every day
   hoprig auto status          your providers: which can work, which is at a limit and until when
   hoprig get <name>           get a project, with its code and its AI memory, onto this computer
   hoprig doctor               Health: check that everything works
-  hoprig update               update Hoprig (the dashboard: Settings, Version and updates);
-                              hoprig update --check only says what is new, as Check now there
+  hoprig update               bring the gateway, Hoprig and Claude Code up to date, in order, at a quiet
+                              moment (Settings, Version and updates); hoprig update --check only looks
 
 Providers
   hoprig add [name]           add a provider: another Claude account, an API key, or a gateway
@@ -140,7 +140,9 @@ usage: hoprig setup [--yes] [--dry-run] [--only base|pc|git|workspace|project|sk
 
 ```text
 usage:
-  hoprig doctor [--offline] [--json]                       check everything, change nothing
+  hoprig doctor [--check | --fix [--yes [ids]]] [--all] [--json] [--offline]
+                                                          check Hoprig, its gateway (where used) and Claude Code; in a
+                                                          terminal also fix what is safe and ask once for the rest
 ```
 
 ## hoprig claude
@@ -159,8 +161,9 @@ usage:
 
 ```text
 usage:
-  hoprig update [--dry-run | --check]                      update hoprig itself; --check: only say what is new
-                                                          (Hoprig, the coding tools), as Check now of Settings
+  hoprig update [item] [--now] [--check] [--last]         everything this computer uses, in order (item: the gateway,
+                                                          hoprig, claude, opencode, cloudflared); --check: only look;
+                                                          --now: do not wait for a quiet moment; --last: the last log
 ```
 
 ## hoprig tools
@@ -513,6 +516,8 @@ hoprig skills — Claude Code skills: see, find, suggest, review, add, update
 usage: hoprig addons                     list the add-ons and their state
        hoprig addons setup <id>          install it, start it and make a profile for it
        hoprig addons install|update|start|stop|status <id>
+       hoprig addons update <id> --version <x> [--yes]
+                                         another version than the one this Hoprig was tested with (asks first)
        hoprig addons remove <id>         take its copy out of Hoprig's folder (its data is kept)
 add-ons: trouteai, public-link
 ```

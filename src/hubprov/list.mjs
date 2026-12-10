@@ -4,7 +4,8 @@
 // use this computer's providers") and the names the owner keeps to this computer. A relay secret's hash per computer
 // (for the computers reached over SSH) is kept there too; the secret itself is shown once, when it is made.
 //
-// The list holds names, labels, kinds, tools, model names and limit marks. Never a key, a token or an address.
+// The list holds names, labels, kinds, tools, model names and limit marks. Never a key, a token or an address: what
+// account a provider is reaches the other computer only as a hash of its address and key (accountOf).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,6 +61,19 @@ export function setKept(name, on) {
 }
 
 const sha256hex = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+
+/**
+ * What makes a provider one account, as a hash that tells nothing of it: its kind, its address and its key (a key or
+ * gateway of Claude's API, or OpenAI's). Two computers' providers with the same hash are the same account. Null for
+ * a provider without a key (a sign-in is one row of its own).
+ */
+export function accountOf(p) {
+  const e = (p && p.env) || {};
+  const key = p && p.kind === 'openai' ? e.OPENAI_API_KEY : e.ANTHROPIC_AUTH_TOKEN || e.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  const base = (p.kind === 'openai' ? e.OPENAI_BASE_URL : e.ANTHROPIC_BASE_URL) || '';
+  return sha256hex(`hoprig provider account\0${p.kind}\0${String(base).replace(/\/+$/, '')}\0${key}`).slice(0, 32);
+}
 /** A relay secret for computer `machine`, shown once; only its hash is kept. A new one replaces the old. */
 export function issueRelaySecret(machine) {
   const secret = 'hpr_' + crypto.randomBytes(32).toString('base64url');
@@ -121,7 +135,7 @@ export function buildList({ profiles = ownProfiles(), limited = limitedProfiles(
     if (relayable(p)) {
       const l = limited[p.name];
       rows.push({
-        name: p.name, label: p.label, kind: p.kind, paid: p.paid === true,
+        name: p.name, label: p.label, kind: p.kind, paid: p.paid === true, account: accountOf(p),
         tools: publicProfile(p).tools, models: cleanModels(p), ...(MAP_RE.test(p.models || '') && p.models ? { map: p.models } : {}),
         limited: l ? { until: l.until, reason: l.reason } : null,
         // Where this provider stands in the hub's Auto order (null: not in it): the other computer's Auto mode follows it after its own.

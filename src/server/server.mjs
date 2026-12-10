@@ -79,6 +79,7 @@ import { killProcess, power, snapshot } from './platform.mjs';
 import { machinesFeature } from '../machines/index.mjs';
 import { levelFeature } from '../machines/level.mjs';
 import { healthFeature } from '../machines/health.mjs';
+import { doctorFeature, testDashboard } from './doctorroutes.mjs';
 import { ownLinePage } from '../machines/healthline.mjs';
 import { gatewayHostFeature } from '../addons/gatewayhost.mjs';
 import { gatewayManageFeature } from '../addons/gatewaymanage.mjs';
@@ -205,6 +206,9 @@ const bad = (msg = 'bad request') => new HttpError(400, msg);
 /** An error as the page gets it: its message, plus the facts a deliberate refusal carries (e.g. a newer version). */
 // At most this many folders in one ask for their earlier conversations (GET /api/folders/sessions/all).
 const FOLDERS_MAX = 100;
+/** The status of a failed request: its own, 400 for an address that does not decode (URIError), else 500. One rule for
+ * the page's requests and for Tia's in-process ones (dispatch). */
+export const statusOf = (e) => (Number.isInteger(e && e.status) ? e.status : e instanceof URIError ? 400 : 500);
 const errorBody = (e) => ({ ...(Number.isInteger(e.status) && e.details && typeof e.details === 'object' ? e.details : {}), error: e.message || 'server error' });
 
 function readJson(req) {
@@ -457,6 +461,7 @@ export function createServer(opts = {}) {
     devicesFeature(ctx), // Settings → Phones: the phones signed in with a device key, one sign-out each (the sign-in itself is public, in handle())
     levelFeature(ctx, { bypassChanged: () => chat?.bypassChanged?.(), ...opts.level }), // POST /api/machine/level: a hub of the owner's makes this computer like it (machines/level.mjs)
     healthFeature(ctx, { own: () => rooms.own(), ...opts.health }), // GET /api/health: this computer's checks, versions, service, load, memory and disks (a hub reads it with its token)
+    doctorFeature(ctx, { tick: opts.watch !== false && !testDashboard(), restart: () => features.find((f) => f.name === 'automation')?.automation?.updater.restart(), updater: () => features.find((f) => f.name === 'automation')?.automation?.updater || null, ...opts.doctor }), // Health → Fix and Do not wait, and the doctor's look for Needs you (src/server/doctorroutes.mjs)
     editorFeature(ctx, opts.editor), // the code editor's files and git under /api/code/ (another computer's token too); removes VS Code Server's leftovers once
     automationFeature(ctx, { tick: opts.watch !== false, chat, work: () => work.sched, ...opts.automation }), // queue, schedules (also of chats and runs that end by themselves), restore, retry, updates, idle care
     addonsFeature(ctx, opts.addons), // Settings → Add-ons: install, start, stop, update, set up as an account
@@ -1462,7 +1467,16 @@ export function createServer(opts = {}) {
     if (p === '/api/devices/signin' && method === 'POST') return deviceSignin(req, res);
     // A device key is a header a page of another site cannot set, as a computer's token: no Origin check for it.
     const viaDevice = method !== 'GET' && method !== 'HEAD' && deviceOf(req) !== null;
-    if (method !== 'GET' && method !== 'HEAD' && !viaToken && !viaDevice && !originOk(req, proxyOpts())) return send(res, 403, { error: 'cross-site request refused' });
+    // The key of the dashboard file (GET /api/local/facts, `hoprig update`): only this user on this computer can read it.
+    // Bytes, not characters, are compared: a header of the right length in letters but not in bytes (é) is a wrong key.
+    const localOk = () => {
+      const k = req.headers['x-hoprig-local-key'];
+      const got = typeof k === 'string' ? Buffer.from(k) : null;
+      return sameComputer(req) && got && got.length === Buffer.byteLength(localKey()) && crypto.timingSafeEqual(got, Buffer.from(localKey()));
+    };
+    // A header a page of another site cannot set, as a computer's token: a command with the key needs no Origin.
+    const viaLocal = p.startsWith('/api/local/') && localOk();
+    if (method !== 'GET' && method !== 'HEAD' && !viaToken && !viaDevice && !viaLocal && !originOk(req, proxyOpts())) return send(res, 403, { error: 'cross-site request refused' });
 
     if (p === '/api/login' && method === 'POST') return login(req, res);
     if (p === '/api/login/link' && method === 'POST') return loginByLink(req, res);
@@ -1474,14 +1488,22 @@ export function createServer(opts = {}) {
     // built-in terminals (they end with it; tmux sessions do not). Only from this computer, with the key of the
     // dashboard file only this user can read; anything else is told nothing.
     if (p === '/api/local/facts' && method === 'GET') {
-      const k = req.headers['x-hoprig-local-key'];
-      // Bytes, not characters, are compared: a header of the right length in letters but not in bytes (é) is a wrong key.
-      const got = typeof k === 'string' ? Buffer.from(k) : null;
-      const ok = sameComputer(req) && got && got.length === Buffer.byteLength(localKey()) && crypto.timingSafeEqual(got, Buffer.from(localKey()));
-      if (!ok) return send(res, 404, { error: 'not found' });
+      if (!localOk()) return send(res, 404, { error: 'not found' });
       const a = server.address();
       const terms = backend.kind === 'pty' ? (await backend.list()).map((t) => t.session).filter(Boolean) : [];
       return send(res, 200, { version: VERSION, pid: process.pid, state: stateKey(), host: a && typeof a === 'object' ? a.address : null, port: a && typeof a === 'object' ? a.port : null, backend: backend.kind, terminals: terms });
+    }
+
+    // A command of this user on this computer (`hoprig update` hands its plan to this dashboard's updater): the routes a
+    // feature names as `localRoutes`, with the same key as the facts above; anything else is told nothing.
+    if (p.startsWith('/api/local/')) {
+      if (!viaLocal) return send(res, 404, { error: 'not found' });
+      for (const f of features) {
+        for (const [m, re, fn] of f.localRoutes || []) {
+          if (m === method && re.test(p)) return send(res, 200, await fn(req, re.exec(p), url.searchParams, res));
+        }
+      }
+      return send(res, 404, { error: 'not found' });
     }
 
     if (p.startsWith('/api/')) {
@@ -1557,7 +1579,7 @@ export function createServer(opts = {}) {
         return res;
       };
       handle(req, res).catch((e) => {
-        status = Number.isInteger(e.status) ? e.status : 500;
+        status = statusOf(e);
         chunks.length = 0;
         chunks.push(Buffer.from(JSON.stringify(errorBody(e))));
         finish();
@@ -1567,7 +1589,7 @@ export function createServer(opts = {}) {
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => {
-      const status = Number.isInteger(e.status) ? e.status : e instanceof URIError ? 400 : 500;
+      const status = statusOf(e);
       // Log the failure, never the request body or headers.
       if (status === 500) console.error(`${req.method} ${req.url.split('?')[0]}: ${e.message}`);
       if (!res.headersSent) send(res, status, errorBody(e));

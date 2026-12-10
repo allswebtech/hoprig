@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { chatCgroup, chatOfCgroup, endScopes, inScope, memoryLimits, probeScopes, resetScopes, scopesForChat, scopesOn, SLICE, startInScope, unitCgroup } from '../../src/server/service/scopes.mjs';
+import { chatCgroup, chatOfCgroup, endScopes, fromDashboardUnit, inScope, memoryLimits, probeScopes, resetScopes, scopesForChat, scopesOn, SLICE, startInScope, unitCgroup } from '../../src/server/service/scopes.mjs';
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -334,8 +334,19 @@ test('cliscope: inside a chat where systemd-run cannot make the scope, the chat 
   assert.equal(scopesOn(), false);
 });
 
+test('cliscope: the command inside the dashboard\'s own unit (the router\'s PRERUN) gets scopes for the gateway, and is no chat', async () => {
+  const { calls, run } = standIn();
+  assert.equal(await fromHere(OWN, { run }), null, 'not a chat');
+  assert.equal(scopesOn(), true, 'the gateway it starts gets a scope of its own');
+  assert.equal(fromDashboardUnit(), true);
+  assert.ok(calls.some(([cmd]) => cmd.endsWith('systemd-run')), 'the probe asked systemd-run');
+  assert.ok(!calls.some(([cmd, args]) => cmd.endsWith('systemctl') && args.includes('set-property')), 'the chats\' slice is the dashboard\'s to set');
+  resetScopes();
+  assert.equal(fromDashboardUnit(), false);
+});
+
 test('cliscope: outside a chat, without the score of the dashboard, or where the dashboard asked: nothing changes', async () => {
-  for (const [why, cg, o] of [['a terminal', `0::/user.slice/user-1000.slice/session-4.scope\n`, {}], ['the dashboard unit', OWN, {}], ['no score set', CHAT_CG, { env: {} }], ['macOS', CHAT_CG, { platform: 'darwin' }]]) {
+  for (const [why, cg, o] of [['a terminal', `0::/user.slice/user-1000.slice/session-4.scope\n`, {}], ['no score set', CHAT_CG, { env: {} }], ['macOS', CHAT_CG, { platform: 'darwin' }]]) {
     resetScopes();
     const { calls, run } = standIn();
     assert.equal(await fromHere(cg, { run, ...o }), null, why);

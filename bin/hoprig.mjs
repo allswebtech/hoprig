@@ -34,8 +34,8 @@ Every day
   hoprig auto status          your providers: which can work, which is at a limit and until when
   hoprig get <name>           get a project, with its code and its AI memory, onto this computer
   hoprig doctor               Health: check that everything works
-  hoprig update               update Hoprig (the dashboard: Settings, Version and updates);
-                              hoprig update --check only says what is new, as Check now there
+  hoprig update               bring the gateway, Hoprig and Claude Code up to date, in order, at a quiet
+                              moment (Settings, Version and updates); hoprig update --check only looks
 
 Providers
   hoprig add [name]           add a provider: another Claude account, an API key, or a gateway
@@ -199,6 +199,8 @@ async function main(words) {
       const no = await needsYes({ yes, command: 'hoprig rm', act: `Deleting the profile "${name}"`, question: `Delete the profile "${name}"? Its sign-in or key goes with it.`, done: 'deleted' });
       if (no !== null) return no;
       const ok = deleteProfile(name);
+      // Tia's lists name it no more, as the page's Remove does.
+      if (ok) (await import('../src/assistant/tia.mjs')).forgetProvider(name);
       console.log(ok ? `Deleted the profile "${name}".` : `There is no profile "${name}".`);
       return ok ? 0 : 1;
     }

@@ -35,7 +35,7 @@ jobs:
     name: tag, changelog and tests
     if: github.repository == 'allswebtech/hoprig'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - name: The run is the tag's own (its provenance names the tag's commit)
         run: |

@@ -48,7 +48,7 @@ const noSsh = () => {
   setImmediate(() => child.emit('exit', 255, null));
   return child;
 };
-const app = createServer({ backend, watch: false, machines: { hub: { ssh: { spawnImpl: noSsh } } } });
+const app = createServer({ backend, watch: false, machines: { hub: { ssh: { spawnImpl: noSsh } } }, hubprov: { ownList: () => [] } }); // its own providers are the hub's files here
 const { port } = await app.listen(0, '127.0.0.1');
 bPort = port;
 const base = `http://127.0.0.1:${port}`;

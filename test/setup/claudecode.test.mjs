@@ -134,6 +134,35 @@ test('claudeInfo with a fake Claude Code: version, method, newest, update availa
   assert.equal(none.path, null);
 });
 
+test('claudeInfo: one failure of claude --version is asked again; two are "does not run" with the version its place tells; a slow one is slow', SHELL_STANDINS, async () => {
+  C.clearLatestCache();
+  const look = (dir, o = {}) => C.claudeInfo({ env: { ...process.env, PATH: pathWith(s.tmp, dir) }, fetchImpl: fakeFetch({}), ...o });
+  const flaky = path.join(s.tmp, 'bin-flaky');
+  fakeBin(flaky, { claude: `if [ ! -e "${flaky}/once" ]; then : > "${flaky}/once"; exit 1; fi\necho "2.1.340 (Claude Code)"` });
+  const once = await look(flaky);
+  assert.deepEqual([once.installed, once.slow, once.was], ['2.1.340', undefined, undefined], 'one failure, then it answers: it runs');
+  const broken = path.join(s.tmp, 'bin-broken');
+  fakeBin(broken, { claude: `echo x >> "${broken}/tries"; exit 1` });
+  const two = await look(broken);
+  assert.deepEqual([two.installed, two.slow, two.was], [null, false, null]);
+  assert.equal(fs.readFileSync(path.join(broken, 'tries'), 'utf8'), 'x\nx\n', 'asked twice in a row');
+  const slowDir = path.join(s.tmp, 'bin-slow');
+  fakeBin(slowDir, { claude: `echo x >> "${slowDir}/tries"; while :; do :; done` });
+  const slow = await look(slowDir, { versionTimeoutMs: 400 });
+  assert.deepEqual([slow.installed, slow.slow], [null, true]);
+  assert.equal(fs.readFileSync(path.join(slowDir, 'tries'), 'utf8'), 'x\n', 'a slow one is not asked again');
+  if (process.platform !== 'win32') {
+    // A native install names its version by its place: that is the version it is installed again at.
+    const versions = path.join(s.tmp, 'home-was', '.local', 'share', 'claude', 'versions');
+    fakeBin(versions, { '2.1.340': 'exit 1' });
+    const bin = path.join(s.tmp, 'bin-was');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.symlinkSync(path.join(versions, '2.1.340'), path.join(bin, 'claude'));
+    const was = await look(bin);
+    assert.deepEqual([was.installed, was.method, was.was], [null, 'native', '2.1.340']);
+  }
+});
+
 test('login status runs without the profile auth variables', SHELL_STANDINS, async () => {
   const bin = fakeBin(path.join(s.tmp, 'bin-auth'), {
     // Logged in only when no API key leaks into its environment.

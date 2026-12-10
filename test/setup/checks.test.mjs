@@ -34,6 +34,23 @@ test('claude check: missing, broken, off PATH, update available, current, unknow
   assert.match(K.claudeCheck(info({ latest: null })).detail, /unknown/);
 });
 
+test('claude that does not run: by itself only at the version it had and never beside its own updater; slow is only said', async () => {
+  const { withRepairs } = await import('../../src/setup/fixes.mjs');
+  const repairOf = (c) => withRepairs([c])[0].repair;
+  const broken = K.claudeCheck(info({ installed: null, was: '2.1.340' }));
+  assert.deepEqual([broken.status, broken.fix], ['fail', 'hoprig claude install 2.1.340']);
+  assert.deepEqual(repairOf(broken), { id: 'claude-reinstall:2.1.340', class: 'self', when: 'now' }, 'the version it had, not latest');
+  const own = K.claudeCheck(info({ installed: null, was: '2.1.340' }), { updatesItself: true });
+  assert.match(own.detail, /does not run \(Claude Code updates itself here\)$/);
+  assert.equal(repairOf(own).class, 'owner', 'never by itself beside its own updater');
+  const unknown = K.claudeCheck(info({ installed: null, was: null }));
+  assert.equal(unknown.fix, 'hoprig claude install latest');
+  assert.equal(repairOf(unknown).class, 'owner', 'its version unknown: not by itself');
+  const slow = K.claudeCheck(info({ installed: null, slow: true, was: '2.1.340' }));
+  assert.deepEqual([slow.status, slow.detail], ['info', '/x/claude did not answer claude --version within 15 s']);
+  assert.equal(repairOf(slow), null, 'slow is an information line, no fix');
+});
+
 test('login check: needed only when a profile uses the stored login (or none exists)', () => {
   const login = [{ name: 'sub', kind: 'login' }];
   const api = [{ name: 'api', kind: 'api' }];

@@ -316,7 +316,7 @@ test('the workflows of every push, of Windows and of a release run the tests wit
   }
   assert.deepEqual(runs('release.yml'), ['npm test -- --again'], 'a release runs the tests as the test workflow does');
   const rel = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
-  assert.match(rel, /name: tag, changelog and tests\n[^]*?timeout-minutes: 40\n/, 'the whole suite takes 15 to 19 minutes on a runner');
+  assert.match(rel, /name: tag, changelog and tests\n[^]*?timeout-minutes: 55\n/, 'the release job of 0.4.27 took 26 min 14 s of its 40: room for a slower runner and a larger suite');
   const page = fs.readFileSync(path.join(root, 'CONTRIBUTING.md'), 'utf8').replace(/\n\s*/g, ' ');
   assert.match(page, /The workflows run the tests with `--again`/);
   assert.ok(page.includes('"⚠ PASSED ONLY ON ITS SECOND RUN:"'), 'the marker the runner prints');

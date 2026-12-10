@@ -67,7 +67,7 @@ test('doctor: nothing set up -> exit 1, with a fix for each problem', async () =
 
 test('doctor: everything needed in place -> exit 0', async () => {
   const env = await home('good', { password: true, programs: { claude: fakeClaude({ loggedIn: true }), tmux: "console.log('tmux 3.4')" } });
-  const r = doctor(env);
+  const r = doctor(env, ['--offline', '--all']); // --all: the lines that are fine too
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /✓ Claude Code\s+2\.1\.300/);
   assert.match(r.out, /✓ Claude login\s+logged in \(claude\.ai\)/);
@@ -90,7 +90,7 @@ test('doctor: an API profile does not need the login -> exit 0; --json; bad opti
   const env = await home('api', { password: true, programs: { claude: fakeClaude({ loggedIn: false }), tmux: "console.log('tmux 3.4')" } });
   fs.mkdirSync(path.join(env.HOPRIG_CONFIG_DIR, 'profiles'), { mode: 0o700 });
   fs.writeFileSync(path.join(env.HOPRIG_CONFIG_DIR, 'profiles', 'api.env'), 'ANTHROPIC_API_KEY=sk-ant-secret-value\n', { mode: 0o600 });
-  const r = doctor(env);
+  const r = doctor(env, ['--offline', '--all']);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /✓ Profiles\s+api \(api\)/);
   assert.doesNotMatch(r.out, /sk-ant-secret-value/);

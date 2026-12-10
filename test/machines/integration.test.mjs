@@ -94,6 +94,29 @@ test('each machine has a home of its own: a bare run never reaches the real home
   }
 });
 
+test('a dashboard the tests start never starts the doctor look, and reaches no systemctl', { skip }, async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hop-doc-')));
+  const m = await machine(root, 'd');
+  // A systemctl of the test's own first on PATH that writes down every call.
+  const sbin = path.join(m.dir, 'sbin');
+  const calls = path.join(m.dir, 'systemctl-calls');
+  fs.mkdirSync(sbin, { recursive: true });
+  fs.writeFileSync(path.join(sbin, 'systemctl'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(calls)}\nexit 1\n`, { mode: 0o755 });
+  m.env.PATH = sealedPath([sbin, m.env.PATH]);
+  // What the doctor own restart carries: a doctor whose look starts reads and removes it at its start.
+  const carry = path.join(m.state, 'doctor', 'fixes-carry.json');
+  fs.mkdirSync(path.dirname(carry), { recursive: true });
+  fs.writeFileSync(carry, JSON.stringify({ at: Date.now(), restarted: ['dashboard-listen'], tries: {}, gaveUp: {} }));
+  try {
+    await serve(m);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.ok(fs.existsSync(carry), `the doctor look started (it took the carry at its start): ${m.output().slice(-300)}`);
+    assert.equal(fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '', '', 'no systemctl was asked');
+  } finally {
+    await stopAll([m], root);
+  }
+});
+
 function serve(m) {
   const child = spawn(process.execPath, [BIN, 'serve'], { env: m.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
