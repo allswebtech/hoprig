@@ -17,7 +17,12 @@ const { which } = await import('../../src/setup/system.mjs');
 
 const bin = fakeBin(path.join(s.tmp, 'bin'), { claude: fakeClaude({ loggedIn: true }), tmux: 'echo "tmux 3.4"' });
 const env = { ...process.env, PATH: pathWith(s.tmp, bin) };
-const sys = K.sysInfo({ env, has: (c) => c !== 'systemctl' && !!which(c, env, process.platform), pm: null, root: false, run: windowsFacts(env), probe: async () => 200, running: async () => null, ownGateways: false });
+// Windows: winget is there and starts, as on a usual computer (its line when it does not start:
+// test/pcsetup/winget-start.test.mjs). Linux and macOS never look for it.
+const facts = windowsFacts(env);
+const winget = (c) => process.platform === 'win32' && /^winget(\.exe)?$/i.test(String(c));
+const run = async (argv, o) => (winget(argv[0]) ? { ok: true, code: 0, stdout: 'v1.12.350\r\n', stderr: '' } : facts(argv, o));
+const sys = K.sysInfo({ env, has: (c) => winget(c) || (c !== 'systemctl' && !!which(c, env, process.platform)), pm: null, root: false, run, probe: async () => 200, running: async () => null, ownGateways: false });
 const NONE = { trouteai: null, remoteGateways: [], claude: true, tools: [], link: false, dashboard: true, gateways: [] };
 const parts = (used = NONE, pc = []) => ({
   pc: async () => pc,

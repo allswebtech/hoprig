@@ -96,8 +96,12 @@ async function plant() {
   w('state/addons/trouteai.pid', JSON.stringify({ pid: 2147480000, proc: null }));
   w('state/runs/ended.json', JSON.stringify({ runId: 'ended', pid: 2147480001, status: 'idle', cwd: path.join(root, 'workspace', 'x'), startedAt: 1, statusAt: 1 }));
   w('home/.bashrc', '# the owner\'s own\n', 0o644);
+  // The background service's own file, as an older version wrote it: a systemd unit on Linux, a LaunchAgent on macOS,
+  // the scheduled task's script on Windows.
+  if (process.platform === 'darwin') w('home/Library/LaunchAgents/local.hoprig.dashboard.plist', '<plist><string>/old/hoprig</string></plist>\n', 0o644);
+  if (process.platform === 'win32') w('state/service/dashboard-service.ps1', "& 'C:\\old\\node.exe' 'C:\\old\\hoprig.mjs' serve\r\n");
   if (posix) {
-    w('home/.config/systemd/user/hoprig.service', '[Service]\nExecStart=/old/node /old/hoprig serve\n', 0o644);
+    if (process.platform === 'linux') w('home/.config/systemd/user/hoprig.service', '[Service]\nExecStart=/old/node /old/hoprig serve\n', 0o644);
     w('home/.config/systemd/user/trouteai.service', '[Service]\nExecStart=/usr/bin/trouteai --port 20128\n', 0o644);
     fs.mkdirSync(path.join(root, 'home/.config/systemd/user/default.target.wants'), { recursive: true });
     fs.symlinkSync(path.join(root, 'home/.config/systemd/user/trouteai.service'), path.join(root, 'home/.config/systemd/user/default.target.wants/trouteai.service'));
@@ -152,9 +156,16 @@ test('--json answers in the shape older readers know, with product, repair, uses
   assert.equal(by.profiles.repair.id, 'profiles-rename:codex');
   assert.equal(by.ownendpoint.repair.class, 'ask');
   if (posix) assert.equal(by['dir-config'].repair.id, 'dirs-private');
-  // The service is not running and its files are old: one line, whose fix writes them again and starts it.
-  if (posix) assert.deepEqual([by.service.repair.id, by.service.repair.when, 'service-files' in by], ['service-files', 'now', false]);
-  if (posix) assert.match(by.service.detail, /installed but inactive, and its files differ from this version/);
+  if (process.platform === 'linux') {
+    // The service is not running and its files are old: one line, whose fix writes them again and starts it.
+    assert.deepEqual([by.service.repair.id, by.service.repair.when, 'service-files' in by], ['service-files', 'now', false]);
+    assert.match(by.service.detail, /installed but inactive, and its files differ from this version/);
+  } else {
+    // macOS and Windows: the LaunchAgent or the scheduled task is installed; its old files are a line of their own,
+    // written again at a quiet moment (they restart the dashboard).
+    assert.deepEqual([by.service.status, by['service-files']?.repair], ['ok', { id: 'service-files', class: 'self', when: 'quiet' }], JSON.stringify(by.service));
+    assert.match(by['service-files'].detail, /^its files differ from this version$/);
+  }
   assert.doesNotMatch(r.out, /sk-ant-not-a-real-key/);
 });
 

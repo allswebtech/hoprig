@@ -21,7 +21,8 @@ const port = await (await import('../../src/machines/tunnels.mjs')).freePort();
 
 const bin = fakeBin(path.join(s.tmp, 'bin'), { claude: fakeClaude({ loggedIn: true }), tmux: 'echo "tmux 3.4"' });
 const env = { ...process.env, PATH: pathWith(s.tmp, bin) };
-// No systemd and nothing on the dashboard's port: the service is "not available", the dashboard "not running".
+// No systemd and nothing on the dashboard's port: on Linux the service is "not available" and the dashboard "not
+// running"; on macOS (a LaunchAgent) and Windows (a scheduled task) the service is "not installed" in this home.
 const sys = K.sysInfo({ env, has: (c) => c !== 'systemctl' && !!which(c, env, process.platform), pm: null, root: false, run: windowsFacts(env), probe: async () => 'ECONNREFUSED', running: async () => null, ownGateways: false });
 const USED = { trouteai: null, remoteGateways: [], claude: true, tools: [], link: false, dashboard: true, gateways: [] };
 const OS_LINE = { id: 'os', label: 'Operating system', status: 'warn', detail: 'a restart is pending', fix: 'Restart the computer when it suits you.', group: 'system' };
@@ -77,15 +78,18 @@ test('in a terminal: fixed by itself, ONE question for both "asks once" items, t
   const r = await run(['--offline']);
   assert.equal(r.code, 0, r.out);
   assert.equal(r.asked.length, 1, 'one question for all of them');
-  assert.match(r.asked[0], /Dashboard: not running/);
+  // One fix installs the service and starts the dashboard; the line that names it first asks for it: on Linux without
+  // systemd the dashboard's, on macOS and Windows the background service's own.
+  const svc = sys.platform === 'linux' ? { label: 'Dashboard', said: /Dashboard: not running/ } : { label: 'Background service', said: /Background service: not installed/ };
+  assert.match(r.asked[0], svc.said);
   assert.match(r.asked[0], /Claude Code's own settings/);
   assert.match(r.asked[0], /these 2/);
   assert.match(r.out, /Fixed by itself: Dashboard password: a password was made/);
   assert.match(r.out, /Fixed by itself: Profiles: made the provider "sub"/);
   if (posix) assert.match(r.out, /Fixed by itself: Settings folder: only you can read/);
   assert.match(r.out, /Only you: Operating system: a restart is pending\.\n {4}Restart the computer when it suits you\./);
-  assert.match(r.out, /\nFixed: Dashboard: installed and started\./, 'a fix said yes to is not "by itself"');
-  assert.doesNotMatch(r.out, /Fixed by itself: (Dashboard|Claude Code's own settings):/);
+  assert.match(r.out, new RegExp(`\\nFixed: ${svc.label}: installed and started\\.`), 'a fix said yes to is not "by itself"');
+  assert.doesNotMatch(r.out, /Fixed by itself: (Dashboard|Background service|Claude Code's own settings):/);
   assert.deepEqual(r.calls.filter((c) => c[0] === 'hop').map((c) => c.slice(1, 3)), [['passwd', '--generate'], ['service', 'install']], r.out);
   assert.ok(fs.existsSync(path.join(s.env.HOPRIG_CONFIG_DIR, 'profiles', 'sub.env')));
   assert.doesNotMatch(fs.readFileSync(claudeSettings, 'utf8'), /ANTHROPIC_BASE_URL/, r.out);
@@ -172,9 +176,12 @@ test('a "quiet" fix waits for a quiet moment: left for later without a terminal,
   assert.equal(now[0].ok, true);
   assert.ok(lines.some((l) => /Waiting for a quiet moment: 1 chat is working\. Ctrl\+C stops\./.test(l.said || '')));
   assert.deepEqual(calls, [['hop', 'service', 'install']]);
-  assert.deepEqual(F.dashboardQuiet([{ kind: 'chat', status: 'working' }, { kind: 'session', status: 'idle' }], { tmux: true }), { quiet: false, why: '1 chat is working' });
-  assert.equal(F.dashboardQuiet([{ kind: 'session', status: 'idle' }], { tmux: false }).quiet, false, 'without tmux a session is a terminal of the dashboard');
-  assert.equal(F.dashboardQuiet([{ kind: 'session', status: 'idle' }], { tmux: true }).quiet, true);
+  const linux = { tmux: true, platform: 'linux' };
+  assert.deepEqual(F.dashboardQuiet([{ kind: 'chat', status: 'working' }, { kind: 'session', status: 'idle' }], linux), { quiet: false, why: '1 chat is working' });
+  assert.equal(F.dashboardQuiet([{ kind: 'session', status: 'idle' }], { ...linux, tmux: false }).quiet, false, 'without tmux a session is a terminal of the dashboard');
+  assert.equal(F.dashboardQuiet([{ kind: 'session', status: 'idle' }], linux).quiet, true);
+  // On Windows every session is a terminal of the dashboard, tmux or not: a restart would end it.
+  assert.deepEqual(F.dashboardQuiet([{ kind: 'chat', status: 'working' }, { kind: 'session', status: 'idle' }], { tmux: true, platform: 'win32' }), { quiet: false, why: "1 chat is working, 1 session runs in the dashboard's own terminal" });
 });
 
 test('the gateway\'s fix ids call the gateway update\'s functions (stand-ins here), one per gateway', async () => {
