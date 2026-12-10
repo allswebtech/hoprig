@@ -198,7 +198,7 @@ test('the way back: a new version that fails its proof is undone, pointer and da
   const r = await g.update({ target: BROKEN, onLine: (l) => lines.push(l), proofMs: 3000 });
   assert.equal(r.ok, false);
   assert.equal(r.rolledBack, true, JSON.stringify(r));
-  assert.match(r.error, new RegExp(`${BROKEN.replace(/\./g, '\\.')} did not pass its check: it was ready before and is not now \\(its ready route says database\\)\\. ${GATEWAY_PIN.replace(/\./g, '\\.')} and its database are back and ready\\.`));
+  assert.ok(r.error.includes(`${BROKEN} did not pass its check: it was ready before and is not now (its ready route says database). ${GATEWAY_PIN} and its database are back and ready.`), r.error);
   assert.ok(starts().some((s) => s.version === BROKEN), 'the new version did run');
   assert.deepEqual(readPointer('trouteai'), pointer, 'the pointer is back');
   assert.equal(fs.existsSync(path.join(toolsDir(), 'trouteai-v', BROKEN)), false, 'the failed folder is gone');

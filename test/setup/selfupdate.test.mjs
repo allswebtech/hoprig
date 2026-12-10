@@ -156,7 +156,7 @@ test('hoprig update on an npm install: newer, the same, older and unreadable', a
   };
   const newer = await go({ version: `${a}.${b}.${c + 1}`, note: null });
   assert.equal(newer.code, 0, newer.out);
-  assert.match(newer.out, new RegExp(`Hoprig ${current.replace(/\./g, '\\.')} → ${a}\\.${b}\\.${c + 1}`));
+  assert.ok(newer.out.includes(`Hoprig ${current} → ${a}.${b}.${c + 1}`), newer.out);
   for (const v of [current, `${a}.${Math.max(b - 1, 0)}.0`, '0.0.1']) {
     const same = await go({ version: v, note: null });
     assert.equal(same.code, 0, same.out);

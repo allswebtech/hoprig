@@ -5,7 +5,7 @@
 // (for the computers reached over SSH) is kept there too; the secret itself is shown once, when it is made.
 //
 // The list holds names, labels, kinds, tools, model names and limit marks. Never a key, a token or an address: what
-// account a provider is reaches the other computer only as a hash of its address and key (accountOf).
+// account a provider is reaches the other computer only as a slow one-way mark of its address and key (accountOf).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,9 +62,19 @@ export function setKept(name, on) {
 
 const sha256hex = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 
+// The account's mark: scrypt (a slow key derivation) of the kind, the address and the key, with a fixed public salt
+// that holds the form's version, so every computer gets the same bytes for the same account and a list that reached
+// someone else cannot be tried against guessed keys at the speed of a plain hash. One costs about 40 ms, so each value
+// is worked out once per process and kept in memory (never on disk); the list asks for it at every refresh.
+const ACCOUNT_SALT = 'hoprig provider account v2';
+/** The form of accountOf: its version tag, then 32 hex characters. */
+export const ACCOUNT_RE = /^v2:[a-f0-9]{32}$/;
+const accountMarks = new Map();
+const ACCOUNT_MARKS_MAX = 256;
+
 /**
- * What makes a provider one account, as a hash that tells nothing of it: its kind, its address and its key (a key or
- * gateway of Claude's API, or OpenAI's). Two computers' providers with the same hash are the same account. Null for
+ * What makes a provider one account, as a mark that tells nothing of it: its kind, its address and its key (a key or
+ * gateway of Claude's API, or OpenAI's). Two computers' providers with the same mark are the same account. Null for
  * a provider without a key (a sign-in is one row of its own).
  */
 export function accountOf(p) {
@@ -72,7 +82,14 @@ export function accountOf(p) {
   const key = p && p.kind === 'openai' ? e.OPENAI_API_KEY : e.ANTHROPIC_AUTH_TOKEN || e.ANTHROPIC_API_KEY;
   if (!key) return null;
   const base = (p.kind === 'openai' ? e.OPENAI_BASE_URL : e.ANTHROPIC_BASE_URL) || '';
-  return sha256hex(`hoprig provider account\0${p.kind}\0${String(base).replace(/\/+$/, '')}\0${key}`).slice(0, 32);
+  const value = `${p.kind}\0${String(base).replace(/\/+$/, '')}\0${key}`;
+  let mark = accountMarks.get(value);
+  if (!mark) {
+    mark = `v2:${crypto.scryptSync(value, ACCOUNT_SALT, 16, { N: 2 ** 14, r: 8, p: 1 }).toString('hex')}`;
+    if (accountMarks.size >= ACCOUNT_MARKS_MAX) accountMarks.clear();
+    accountMarks.set(value, mark);
+  }
+  return mark;
 }
 /** A relay secret for computer `machine`, shown once; only its hash is kept. A new one replaces the old. */
 export function issueRelaySecret(machine) {

@@ -105,7 +105,7 @@ for (const [name, kind, cgroup] of CASES) {
       const [, score] = runs[0];
       if (inChat && kind === 'works') {
         assert.equal(calls.length, 1);
-        assert.match(calls[0], /^--user --scope --quiet --collect --expand-environment=no --unit=hoprig-gateway-relay-[0-9a-z]+ -p TimeoutStopSec=10 -- \/bin\/sh -c /);
+        assert.match(calls[0], /^--user --scope --quiet --collect --expand-environment=no --unit=hoprig-gateway-relay-[0-9a-z]+ -p TimeoutStopSec=10 -- \/bin\/sh \S*scopegate\.sh /);
         assert.doesNotMatch(calls[0], /--slice=/);
         assert.equal(scopesOn(), true);
         assert.deepEqual(said, []);

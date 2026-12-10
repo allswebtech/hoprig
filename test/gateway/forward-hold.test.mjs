@@ -28,7 +28,8 @@ const startGw = () => new Promise((r) => {
   gw = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
-    req.on('end', () => res.end(JSON.stringify({ got: body, path: req.url })));
+    // Text, never a page: what it says back of the request is only read by this test.
+    req.on('end', () => res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(JSON.stringify({ got: body, path: req.url })));
   });
   gw.listen(gwPort, '127.0.0.1', r);
 });
@@ -70,7 +71,7 @@ test('a 503 of the draining gateway while the update mark is on is held too; wit
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       if (draining) return res.writeHead(503, { 'content-type': 'application/json' }), res.end('{"type":"error","error":{"type":"overloaded_error","message":"stopping"}}');
-      res.end(JSON.stringify({ got: body }));
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(JSON.stringify({ got: body }));
     });
   });
   await new Promise((r) => g2.listen(gwPort, '127.0.0.1', r));

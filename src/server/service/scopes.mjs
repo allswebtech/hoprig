@@ -33,6 +33,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { which } from '../../setup/system.mjs';
 import { CHILD_SCORE_VAR } from './oomscore.mjs';
 
@@ -45,8 +46,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const STOP_S = 10; // a stop: SIGTERM, then SIGKILL after this
 const START_MS = 5000; // how long a wrapped start may take to reach its program (measured: about 50 ms)
 const REPROBE_MS = 10 * 60_000; // after a start that could not use its scope: the next probe
-// The gate: the program's words follow as $0 "$@". No mark written (fd 3 not there), no "go": the program never runs.
-const GATE = 'printf . >&3 && read -r go <&4 && [ "$go" = go ] || exit 125; exec 3>&- 4<&-; exec "$0" "$@"';
+// The gate (scopegate.sh): a file of the package that /bin/sh runs with the program and its words as its arguments.
+export const GATE_FILE = fileURLToPath(new URL('./scopegate.sh', import.meta.url));
 
 const mib = (n) => Math.floor(n / MiB) * MiB;
 
@@ -115,7 +116,8 @@ export async function probeScopes(opts = {}) {
   if (inChat) chatSeen = inChat.chat;
   else if (fromChat && own) unitSeen = true;
   const limits = memoryLimits(total);
-  const bin = own && limits ? find('systemd-run') : null;
+  // The gate is a file of the package: without it (a copy of the package that is not whole) nothing is wrapped.
+  const bin = own && limits && fs.existsSync(GATE_FILE) ? find('systemd-run') : null;
   if (!bin) return false;
   // All chats together (the dashboard's own probe sets it). Refused: each chat's own limit still holds.
   const ctl = find('systemctl');
@@ -205,7 +207,7 @@ export function inScope(plan, { chat = null, gateway = null, env = process.env }
   if (String(plan.command).includes('/') ? !state.exists(plan.command) : !state.find(plan.command, env)) return plan;
   const unit = chat ? `${CHAT}${chat}-${tag()}` : `${GATEWAY}${word(gateway)}-${tag()}`;
   const more = chat ? [`--slice=${SLICE}`, ...chatProps(state.limits)] : ['-p', `TimeoutStopSec=${STOP_S}`];
-  return { command: state.bin, args: [...head(state, unit), ...more, '--', '/bin/sh', '-c', GATE, plan.command, ...plan.args], options: plan.options || {}, plain: plan };
+  return { command: state.bin, args: [...head(state, unit), ...more, '--', '/bin/sh', GATE_FILE, plan.command, ...plan.args], options: plan.options || {}, plain: plan };
 }
 
 /**

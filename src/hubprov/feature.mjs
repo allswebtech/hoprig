@@ -32,7 +32,7 @@ import { storedTokens } from '../machines/tokens.mjs';
 import { tcpProbe } from '../machines/tunnels.mjs';
 import { ownProfiles } from '../profiles.mjs';
 import { duplexPair } from './duplex.mjs';
-import { RELAY_SECRET_RE, SUBSCRIPTION_ROW, accountOf, buildList, issueRelaySecret, keptNames, machineOfSecret, revokeRelaySecret, setKept, setSharing, sharing } from './list.mjs';
+import { ACCOUNT_RE, RELAY_SECRET_RE, SUBSCRIPTION_ROW, accountOf, buildList, issueRelaySecret, keptNames, machineOfSecret, revokeRelaySecret, setKept, setSharing, sharing } from './list.mjs';
 import { fromLoopback, keyRow, presentedKey } from './localkeys.mjs';
 import { createRelay } from './relay.mjs';
 import { hubRowName, rowsFile, saveRows } from './rows.mjs';
@@ -56,7 +56,9 @@ const cleanRow = (r) => {
     place: Number.isInteger(r.place) && r.place >= 0 && r.place < 100 ? r.place : null,
     limited: r.limited && Number.isFinite(r.limited.until) ? { until: r.limited.until, reason: text(r.limited.reason, 40) } : null,
     ...(r.queued === true && kind === 'api' ? { queued: true } : {}), // the hub's gateway with a queue order (gatewaypriority.mjs)
-    ...(typeof r.account === 'string' && /^[a-f0-9]{32}$/.test(r.account) ? { account: r.account } : {}), // list.mjs accountOf
+    // list.mjs accountOf. A hub of a build before the slow mark sent 32 hex characters (a plain hash, in no released
+    // version): that row is kept as one of a hub that does not say which account, so it stays listed.
+    ...(typeof r.account === 'string' && ACCOUNT_RE.test(r.account) ? { account: r.account } : {}),
   };
 };
 /** What B accepts from the hub as a list: only these fields, nothing else, whatever else was sent. */

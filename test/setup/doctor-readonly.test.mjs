@@ -112,8 +112,9 @@ async function plant() {
 
 function doctor(args) {
   // No network: the newest-version lookups fail here, as offline. `claude doctor` (the stand-in) still runs.
-  const code = `globalThis.fetch = async () => { throw new Error('offline'); }; const m = await import(${JSON.stringify(CLI)}); const c = await m.main('doctor', ${JSON.stringify(args)}); process.stdout.write('', () => process.stderr.write('', () => process.exit(c)));`;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env, cwd: root, encoding: 'utf8', timeout: 90_000 });
+  // The code is fixed text; what it runs and with which words come as data in its environment.
+  const code = "globalThis.fetch = async () => { throw new Error('offline'); }; const m = await import(process.env.DOCTOR_TEST_CLI); const c = await m.main('doctor', JSON.parse(process.env.DOCTOR_TEST_ARGS)); process.stdout.write('', () => process.stderr.write('', () => process.exit(c)));";
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...env, DOCTOR_TEST_CLI: CLI, DOCTOR_TEST_ARGS: JSON.stringify(args) }, cwd: root, encoding: 'utf8', timeout: 90_000 });
   return { code: r.status, out: r.stdout + r.stderr };
 }
 
