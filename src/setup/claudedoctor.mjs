@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { withNativeBin } from '../claudebin.mjs';
 import { cleanEnv, resolveClaude } from '../claudecode.mjs';
 import { claudeDir } from '../paths.mjs';
 import { capture } from './system.mjs';
@@ -53,8 +54,10 @@ export async function claudeDoctor({ env = process.env, home = env.HOME || os.ho
   if (k && now() - k.at < KEEP_MS) return k.answer;
   const started = now();
   // It asks npm for its global folder (npm --global config get prefix), and npm writes a debug log of that into
-  // ~/.npm/_logs on every run: logs-max 0 keeps the look from writing anything.
-  const r = await run([found.path, 'doctor'], { env: { ...cleanEnv(env), npm_config_logs_max: '0' }, cwd: home, timeout: limitMs, input: '' });
+  // ~/.npm/_logs on every run: logs-max 0 keeps the look from writing anything. Its PATH is the one every Claude Code
+  // session Hoprig starts gets (claudebin.mjs withNativeBin): under a service whose PATH lacks ~/.local/bin it would
+  // say "Native installation exists but ~/.local/bin is not in your PATH", which no session here sees.
+  const r = await run([found.path, 'doctor'], { env: { ...withNativeBin(cleanEnv(env)), npm_config_logs_max: '0' }, cwd: home, timeout: limitMs, input: '' });
   const took = now() - started;
   let answer;
   if (!r.ok && took >= limitMs) answer = { ran: false, clean: null, issues: [], updater: null, why: `it gave no answer within ${Math.round(limitMs / 1000)} s` };

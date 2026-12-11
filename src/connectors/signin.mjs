@@ -96,7 +96,8 @@ export function toolPlan(bin, args, { platform = process.platform, env = process
 function toolProcess(d, o, dir = null) {
   // A file of this process's own: one that is still ending must not take the next one's file with it.
   const file = path.join(runDir(), `s-${d.name}-${crypto.randomBytes(4).toString('hex')}.json`);
-  const server = serverOf(d);
+  const cwd = o.cwd || stateDir();
+  const server = serverOf(d, { cwd }); // found in the folder this Claude Code starts in, as it finds it
   if (!server) throw fail(409, 'type its key first');
   fs.mkdirSync(runDir(), { recursive: true, mode: 0o700 });
   fs.writeFileSync(file, `${JSON.stringify({ mcpServers: { [d.name]: server } })}\n`, { mode: 0o600 });
@@ -105,7 +106,7 @@ function toolProcess(d, o, dir = null) {
   if (dir) env.CLAUDE_CONFIG_DIR = dir; // the folder the sign-in is kept in (folderOf)
   const own = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', file];
   const plan = o.command ? { command: o.command.command, args: [...(o.command.args || []), ...own], options: {} } : toolPlan(o.claudeBin || 'claude', own, { env });
-  const p = spawn(plan.command, plan.args, { ...plan.options, cwd: o.cwd || stateDir(), env, stdio: ['pipe', 'pipe', 'ignore'] });
+  const p = spawn(plan.command, plan.args, { ...plan.options, cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
   const waiting = new Map();
   let buf = '';
   let n = 0;

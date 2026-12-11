@@ -90,9 +90,12 @@ function checked(src) {
   return src;
 }
 
+/** How long ls-remote may take (a skill's newest commit: the skills check of the doctor's look online waits for it). */
+export const LS_REMOTE_MS = 60_000;
+
 /** The commit a ref (default: the repository's default branch) points to now, read with ls-remote. */
 export async function latestCommit(url, ref = null) {
-  const out = await git(['ls-remote', '--', url, ref ? ref : 'HEAD'], { timeout: 60_000, url });
+  const out = await git(['ls-remote', '--', url, ref ? ref : 'HEAD'], { timeout: LS_REMOTE_MS, url });
   const lines = out.trim().split('\n').filter(Boolean).map((l) => l.split('\t'));
   const want = ref ? [ref, `refs/heads/${ref}`, `refs/tags/${ref}^{}`, `refs/tags/${ref}`] : ['HEAD'];
   for (const w of want) {

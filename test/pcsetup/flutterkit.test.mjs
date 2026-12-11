@@ -178,6 +178,9 @@ const refusals = (archive) => ({
   'an archive entry with ..': { bad: [...SDK, { name: 'flutter/../../evil', type: 'file', data: 'x' }], why: /a path with \.\.|an absolute path or a \.\. in a name/ },
   'an archive entry with an absolute path': { bad: [...SDK, { name: '/tmp/evil', type: 'file', data: 'x' }], why: /an absolute path/ },
   'an archive link that points outside': { bad: [...SDK, { name: 'flutter/out', type: 'link', link: '../../../..' }], why: /a link that points outside/ },
+  // Each link inside by its text; followed as the system does, e leads out of the folder (refused after unpacking).
+  // Windows folds a link's .. as text, so there it stays inside (not run there).
+  ...(process.platform === 'win32' ? {} : { 'an archive with a chain of links that leads outside': { bad: [...SDK, { name: 'flutter/a/', type: 'dir' }, { name: 'flutter/a/b/', type: 'dir' }, { name: 'flutter/a/p', type: 'link', link: '..' }, { name: 'flutter/a/b/e', type: 'link', link: '../p/../../x' }], why: /after unpacking, flutter.a.b.e points outside: refused/ } }),
 });
 
 for (const [what, c] of Object.entries(refusals(tarXzOf(SDK)))) {

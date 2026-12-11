@@ -295,6 +295,19 @@ test('SETTINGS-5: the Settings list says the workspace folder in its short form'
   assert.equal(await W.settingsSummary(), '~/Workspace · 2 projects · mapped');
 });
 
+test('SETTINGS-5: the Settings list counts what the doctor counts, in its words; a project only elsewhere is not counted', async () => {
+  const entries = [
+    ...['a', 'b', 'c'].map((n) => ({ kind: 'project', label: n, url: `https://example.invalid/${n}.git`, state: 'notHere' })),
+    { kind: 'other', label: 'tools/one', url: 'https://example.invalid/one.git', state: 'missing' },
+    { kind: 'other', label: 'tools/two', url: 'https://example.invalid/two.git', state: 'missing' },
+  ];
+  const counts = { notHere: 3, missing: 2 };
+  reset({ 'GET /api/workspace': ok({ short: '~/Workspace', projects: [] }), 'GET /api/workspace/map': ok({ exists: true, entries, counts }), 'GET /api/workspace/job': ok({ kind: null }) });
+  assert.equal(await W.settingsSummary(), '~/Workspace · 0 projects · 2 not on this computer', 'the doctor: "2 not on this computer"');
+  routes['GET /api/workspace/map'] = ok({ exists: true, entries: entries.slice(0, 3), counts: { notHere: 3 } });
+  assert.equal(await W.settingsSummary(), '~/Workspace · 0 projects · mapped', 'projects that lie on another computer: the normal state');
+});
+
 // ---------------------------------------------------------------- the restore's result (the walk of 2 Dec 2026)
 
 const restored = (plan, lines = []) => ({

@@ -13,7 +13,7 @@ import { readPaste } from './paste.mjs';
 import { searchRegistry } from './registry.mjs';
 import { cardOf } from './review.mjs';
 import { dropReview, keepReview, reviewCard } from './reviews.mjs';
-import { addDef, cleanDef, getDef, listDefs, removeDef } from './store.mjs';
+import { addDef, brokenArg, cleanDef, getDef, listDefs, removeDef } from './store.mjs';
 import { writeSecrets } from './secrets.mjs';
 import { suggest } from './suggest.mjs';
 import { ownList } from './own.mjs';
@@ -247,10 +247,11 @@ export function lookRoutes(k) {
       // What Hoprig's list would keep, compared with what Claude Code holds, BEFORE anything is written or removed: a
       // part it cannot hold as it is would be lost, and the original goes with `claude mcp remove`.
       const kept = cleanDef({ ...(d.kind === 'address' ? { kind: 'address', url: d.url, transport: d.transport } : { kind: 'program', command: d.command, args: d.args }), name: d.name, secrets: secrets.map(({ value, ...x }) => x) });
+      const broken = d.kind === 'program' ? brokenArg(d.args) : null; // said by its position, never its value
       const why = !kept ? 'its definition'
         : kept.secrets.length !== secrets.length ? (secrets.length > 8 ? 'its keys (Hoprig keeps 8 at most)' : 'the name of one of its keys')
         : secrets.some((x) => !x.value) ? 'a key with no value'
-        : d.kind === 'program' && JSON.stringify(kept.args) !== JSON.stringify(d.args) ? (d.args.length > 64 ? 'its arguments (Hoprig keeps 64 at most)' : 'an argument with a line break')
+        : d.kind === 'program' && JSON.stringify(kept.args) !== JSON.stringify(d.args) ? (d.args.length > 64 ? 'its arguments (Hoprig keeps 64 at most)' : broken ? `argument ${broken.at}, which holds ${broken.what}` : 'its arguments')
         : d.kind === 'address' && kept.url !== d.url ? 'its address' : null;
       if (why) throw k.fail(409, `moving would change ${why}, so nothing was moved: it stays in Claude Code as it is`);
       addDef({ ...(d.kind === 'address' ? { kind: 'address', url: d.url, transport: d.transport } : { kind: 'program', command: d.command, args: d.args }), name: d.name, secrets: secrets.map(({ value, ...s }) => s), scope, title: d.name, source: { how: r.how, package: r.row.source.package, version: r.row.source.version } });

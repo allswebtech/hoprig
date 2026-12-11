@@ -13,12 +13,13 @@ const box = sandbox('operator-rooms-link');
 const { createMachines } = await import('../../src/machines/index.mjs');
 const { createToken } = await import('../../src/machines/tokens.mjs');
 const { putMachine, loadMachines } = await import('../../src/machines/store.mjs');
-const { roomKeeper, ASK_TIMEOUT_MS } = await import('../../src/operator/rooms.mjs');
+const { roomKeeper, ASK_TIMEOUT_MS, ROOM_PATH } = await import('../../src/operator/rooms.mjs');
 
 const GiB = 1024 ** 3;
 const figures = { hoprig: 'health', at: 1, checks: [], versions: {}, load: [14, 12, 10], cpus: 8, memory: { total: 16 * GiB, available: 1 * GiB }, disks: [{ mount: '/', size: 100 * GiB, used: 50 * GiB, avail: 50 * GiB }], own: { working: 3, runs: { running: 1, atOnce: 2 }, holdLeftMs: null } };
 let asked = 0;
-const box2 = await miniDashboard({ createMachines, opts: { claudeVersion: async () => null }, answers: { '/api/health': figures }, onRequest: (req) => req.url === '/api/health' && asked++ }).listen();
+const urls = []; // what box2 was asked for
+const box2 = await miniDashboard({ createMachines, opts: { claudeVersion: async () => null }, answers: { '/api/health': figures }, onRequest: (req) => (urls.push(req.url), req.url === '/api/health' && asked++) }).listen();
 const hub = await miniDashboard({ createMachines, opts: { claudeVersion: async () => null, hub: { probeTimeoutMs: 500, tunnelWaitMs: 1000 } } }).listen();
 const { token } = createToken('hub');
 putMachine({ name: 'box2', label: 'Box 2', via: 'url', url: box2.base, token, tokenId: null, added: 1 });
@@ -43,6 +44,25 @@ test('his look reads box2 through the hub\'s own link with its token, and writes
   assert.ok(b.facts.includes('3 sessions working'));
   assert.equal(fs.readFileSync(path.join(box.config, 'machines.json'), 'utf8'), before, 'no seenAt written by a look of the rooms');
   assert.equal(loadMachines()[0].seenAt, undefined);
+});
+
+// The rooms feature as the dashboard builds it, with the hub's own link: box2 is asked for its light answer (the
+// figures, without the doctor's look, src/machines/health.mjs roomHealth); box2 here answers by the path alone, as an
+// older Hoprig that ignores the query does.
+test('the rooms feature reads box2 by its light answer, /api/health?room=1, never its whole health', async () => {
+  const { roomsFeature } = await import('../../src/operator/rooms.mjs');
+  assert.equal(ROOM_PATH, '/api/health?room=1');
+  const ctx = { HttpError: Error, config: () => ({}), state: async () => ({ sessions: [] }), caller: (req) => req.who, readJson: async () => ({}), saveConfig: () => {} };
+  const f = roomsFeature(ctx, { hub: hub.machines.hub, local: async () => null });
+  urls.length = 0;
+  try {
+    const [, , route] = f.routes.find(([m, re]) => m === 'GET' && re.test('/api/operator/rooms'));
+    const v = await route({ url: '/api/operator/rooms?look=1', who: 'page' });
+    assert.deepEqual(urls.filter((u) => u.startsWith('/api/health')), [ROOM_PATH]);
+    assert.equal(v.computers.find((c) => c.name === 'box2').room, 'full');
+  } finally {
+    f.close();
+  }
 });
 
 test('switch on, ten minutes of the test\'s own clock, box2 counted: while it answers, then while it does not', async () => {
@@ -160,4 +180,27 @@ test('a linked computer that answers nulls or text for its numbers is "could not
   putMachine({ name: 'boxh', label: 'Box H', via: 'url', url: honest.base, token: th, tokenId: null, added: 1 });
   const k = roomKeeper({ ask, machines: () => [{ name: 'boxh', label: 'Box H' }] });
   assert.equal((await k.look()).computers.find((c) => c.name === 'boxh').room, 'free');
+});
+
+// A failed background job on a linked computer is said on the hub's next look of its room, as when the room was read
+// from the whole health: the light answer (src/machines/health.mjs roomHealth, here with a stand-in for systemctl)
+// carries its line, and the view lists it without waiting for the read of failed jobs every 30 minutes (jobsWatch).
+test('a failed background job there is in its light answer and in the view of its room on the next look', async (t) => {
+  const { roomHealth } = await import('../../src/machines/health.mjs');
+  const light = await roomHealth({
+    parts: {
+      snapshot: async () => ({ load: [1, 1, 1], cpus: 8, mem: { total: 16 * GiB, available: 8 * GiB }, disks: [{ mount: '/', size: 100 * GiB, used: 50 * GiB, avail: 50 * GiB }] }),
+      units: async () => [{ unit: 'backup.service', since: null, code: 1, result: 'exit-code', missing: null }],
+    },
+  });
+  const other = await miniDashboard({ createMachines, opts: { claudeVersion: async () => null }, answers: { '/api/health': light } }).listen();
+  t.after(() => other.close());
+  const { token: tj } = createToken('jobs');
+  putMachine({ name: 'boxj', label: 'Box J', via: 'url', url: other.base, token: tj, tokenId: null, added: 1 });
+  const light5s = (name) => hub.machines.hub.health(name, { timeoutMs: ASK_TIMEOUT_MS, waitMs: ASK_TIMEOUT_MS, keep: false, route: ROOM_PATH });
+  const k = roomKeeper({ ask: light5s, machines: () => [{ name: 'boxj', label: 'Box J' }] });
+  const v = (await k.look()).computers.find((c) => c.name === 'boxj');
+  assert.equal(v.reached, true);
+  assert.equal(v.room, 'free');
+  assert.deepEqual(v.failed, ['backup.service']);
 });

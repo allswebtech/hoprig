@@ -97,3 +97,23 @@ estimate from the tool list; a chat's own context report adds "Measured in your 
 - OpenCode does not get Hoprig's connectors in this version.
 - A project's file `.mcp.json` belongs to the project: Hoprig never writes it. Remove an entry there; on the page
   you can take your yes back.
+- An argument of a connector's command is one line. **Add** refuses one with a line break or a zero byte and says
+  which argument it is by its position, never its value (it can hold a key). A variable the card shows ("With
+  PATH=…") that Hoprig's list does not keep is refused the same way, by its name: one with a line break or a zero
+  byte, one longer than 32767 characters (Windows' own limit for a variable), or a 17th.
+- On Windows a `.cmd` or `.bat` file such as `npx` only runs through cmd.exe, which ends a command at a line break and
+  has no escape that keeps one. Hoprig hands such a connector, one of Hoprig's list or a project's `.mcp.json` entry
+  you allowed in Hoprig, to Claude Code as the Node Hoprig runs on, with Hoprig's launcher
+  (`src/connectors/cmdlaunch.mjs` of the installed Hoprig) and then the command and its arguments as plain words. The
+  launcher finds the file as Claude Code would (in the chat's folder first, then on PATH; a full path may be written
+  with `/` or `\`) and starts it through cmd.exe with Hoprig's own escaping, whichever escaping the Claude Code
+  version has for cmd.exe. Through npm's own `.cmd` files (`npx`, `npm`) and the ones npm makes for a package, which
+  hand their arguments on with `%*`, double quotes, backslashes and characters such as `&`, `%` or `^` arrive exactly.
+  A `.cmd` or `.bat` written by hand that reads its own parameters (`%1`, `%~1`) gets them escaped once, as Claude
+  Code's own start does, so `"%~1"` is the word itself; what such a file does with a double quote in a parameter is
+  its own. **Test** starts a `.cmd` with the same escaping. Such
+  an entry of a project's file is not started when an argument holds a line break. The program's input, output and
+  exit code are its own; when its input closes it has half a second to end by itself, then it and what it started are
+  ended: the processes that started after it, never an older one that names the same process number as its parent. A
+  connector that is an `.exe` is handed on as it is. A connector Claude Code starts from its own settings (one added
+  in Claude Code itself, or a project's entry approved there) keeps Claude Code's own escaping.

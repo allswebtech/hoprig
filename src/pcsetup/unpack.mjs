@@ -1,15 +1,17 @@
 // Safe unpacking of a checked toolchain archive into an empty temporary folder, with the computer's own `tar` (Flutter's
-// .tar.xz) and `unzip` (a .zip), started as programs with array arguments: no new dependency.
+// .tar.xz) and `unzip` (a .zip), started as programs with array arguments: no new dependency. On Windows a .zip is read
+// by the system's own tar (bsdtar, which reads a .zip as it reads a tar), so a Windows computer needs no unzip.
 //
 //   1. The archive's list of entries is read FIRST and every entry checked: under the one top folder the kit expects,
-//      no absolute path, no `..`, no link whose target leaves the top folder, no hard link to outside it, nothing but
-//      files, folders and links. A tar that had to strip a leading `/` or `../` from a name or a link target says so,
-//      and that refuses the archive too.
+//      no absolute path, no `..`, no link whose target leaves the top folder or holds a backslash, a colon or a NUL,
+//      no hard link to outside it, nothing but files, folders and links. A tar that had to strip a leading `/` or `../`
+//      from a name or a link target says so, and that refuses the archive too.
 //   2. Then it is unpacked into the empty folder, without the archive's owners (tar --no-same-owner; unzip -n never
 //      writes over a file).
 //   1b. The sizes the list gives are summed: above the kit's ceiling, or above the free space of the disk, nothing is
 //      unpacked (an archive that inflates far beyond its download would fill the disk of the workspace).
-//   3. The result is walked with lstat once more: every link must still point inside, and nothing else is there.
+//   3. The result is walked with lstat once more: every link must still point inside, by its text and where the system
+//      takes it (a chain of links can lead outside though each stays inside as text), and nothing else is there.
 // A refusal throws a FetchError (fetchkit.mjs); the caller removes the temporary folder.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -66,15 +68,32 @@ export function runTool(argv, { timeout = UNPACK_MS, env = process.env, signal }
  */
 export async function tarCommand(run = runTool, { platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
   if (platform !== 'win32') return ['tar'];
-  const root = Object.entries(env || {}).find(([k]) => /^(systemroot|windir)$/i.test(k))?.[1] || 'C:\\Windows';
-  const own = path.win32.join(root, 'System32', 'tar.exe');
+  const own = systemTar(env);
   if (exists(own)) return [own];
   const v = await run(['tar', '--version']);
   return /GNU tar/i.test(String((v && v.stdout) || '')) ? ['tar', '--force-local'] : ['tar'];
 }
 
-/** The programs an archive of this kind needs here, missing ones named: [] when all are on PATH. */
+/** Windows' own tar, %SystemRoot%\System32\tar.exe (bsdtar, in Windows 10 1803 and later), by its full path. */
+function systemTar(env) {
+  const root = Object.entries(env || {}).find(([k]) => /^(systemroot|windir)$/i.test(k))?.[1] || 'C:\\Windows';
+  return path.win32.join(root, 'System32', 'tar.exe');
+}
+
+/**
+ * The tar that reads a .zip here, or null for unzip. On Windows the system's own tar by its full path, when it is there
+ * (bsdtar lists and unpacks a .zip as it does a tar, so the zip is checked as a tar is: checkTar); without it an unzip
+ * on PATH. Linux and macOS: unzip, as PATH has it.
+ */
+export function zipTar({ platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+  if (platform !== 'win32') return null;
+  const own = systemTar(env);
+  return exists(own) ? [own] : null;
+}
+
+/** The programs an archive of this kind needs here, missing ones named: [] when all are there. */
 export function missingTools(kind, sys) {
+  if (kind === 'zip' && zipTar(sys)) return [];
   const want = kind === 'zip' ? ['unzip'] : sys.platform === 'darwin' ? ['tar'] : ['tar', 'xz'];
   return want.filter((b) => !sys.has(b));
 }
@@ -92,9 +111,18 @@ function checkName(name, top) {
   return path.posix.normalize(n);
 }
 
+/**
+ * A link's target with a backslash, a colon or a NUL, refused as in a name: Windows reads `C:/…`, `\…` and `..\…` as
+ * ways out of the folder, and its tar writes a link's target as the archive has it. No kit's link holds one.
+ */
+function oddTarget(rel, target) {
+  if (/[\0\\:]/.test(target)) throw new FetchError('unpack', `the archive holds a link with a backslash, a colon or a NUL in its target (${rel} → ${JSON.stringify(target.slice(0, 200))}): refused`);
+}
+
 /** A link at `rel` whose `target` is relative to its own folder: it must stay under `top`. */
 function checkLinkTarget(rel, target, top) {
   if (!target || target.startsWith('/')) throw new FetchError('unpack', `the archive holds a link that points outside (${rel} → ${target.slice(0, 200)}): refused`);
+  oddTarget(rel, target);
   const to = path.posix.normalize(path.posix.join(path.posix.dirname(rel), target));
   if (to.startsWith('../') || to === '..' || !underTop(to, top)) throw new FetchError('unpack', `the archive holds a link that points outside (${rel} → ${target.slice(0, 200)}): refused`);
 }
@@ -114,7 +142,10 @@ function sizeIn(line, kind) {
 
 /**
  * Read and check a tar archive's entries: `tar -tf` gives the names, `tar -tvf` (the same order) the type and a link's
- * target, found after the known name (" -> target" for a link, " link to target" for a hard link).
+ * target, all that follows the known name (" -> target" for a link, " link to target" for a hard link). bsdtar lists a
+ * .zip in the same lines (a folder's name ends with /, a link's target follows " -> "), so Windows' own tar is checked
+ * here. An owner's name and a link's target are the archive's own text, printed as they are: a line that holds
+ * " <name> -> " twice cannot say where the target starts, and is refused.
  */
 export async function checkTar(file, top, run = runTool, tar = ['tar']) {
   const names = await run([...tar, '-t', '-f', file]);
@@ -130,16 +161,29 @@ export async function checkTar(file, top, run = runTool, tar = ['tar']) {
     const line = ls[i];
     const type = line[0];
     bytes += sizeIn(line, 'tar');
-    const linkAt = line.lastIndexOf(` ${name} -> `);
-    const hardAt = line.lastIndexOf(` ${name} link to `);
+    // What follows the one copy of `sep` in the line, or null where there is none.
+    const after = (sep) => {
+      const at = line.indexOf(sep);
+      if (at < 0) return null;
+      if (line.indexOf(sep, at + 1) >= 0) throw new FetchError('unpack', `the archive's entry ${rel} could not be read: refused`);
+      return line.slice(at + sep.length);
+    };
     if (type === 'l') {
-      if (linkAt < 0) throw new FetchError('unpack', `the archive's link ${rel} could not be read: refused`);
-      checkLinkTarget(rel, line.slice(linkAt + name.length + 5), top);
-    } else if (type === 'h' || ((type === '-') && hardAt >= 0 && !line.endsWith(` ${name}`))) {
-      if (hardAt < 0) throw new FetchError('unpack', `the archive's hard link ${rel} could not be read: refused`);
-      const target = line.slice(hardAt + name.length + 10);
+      const target = after(` ${name} -> `);
+      if (target === null) throw new FetchError('unpack', `the archive's link ${rel} could not be read: refused`);
+      checkLinkTarget(rel, target, top);
+    } else if (type === 'h' || type === '-') {
+      // bsdtar marks a hard link '-' and GNU tar 'h': either way " link to " says it is one, even where its target
+      // ends with " <name>" as a file's line does.
+      const target = after(` ${name} link to `);
+      if (target === null) {
+        if (type === 'h') throw new FetchError('unpack', `the archive's hard link ${rel} could not be read: refused`);
+        if (!line.endsWith(` ${name}`)) throw new FetchError('unpack', `the archive's entry ${rel} could not be read: refused`);
+        continue;
+      }
+      oddTarget(rel, target);
       if (target.startsWith('/') || target.split('/').includes('..') || !underTop(path.posix.normalize(target), top)) throw new FetchError('unpack', `the archive holds a hard link to outside (${rel} → ${target.slice(0, 200)}): refused`);
-    } else if (type !== '-' && type !== 'd') {
+    } else if (type !== 'd') {
       throw new FetchError('unpack', `the archive holds ${rel}, which is neither a file, a folder nor a link: refused`);
     } else if (!line.endsWith(` ${name}`)) {
       throw new FetchError('unpack', `the archive's entry ${rel} could not be read: refused`);
@@ -187,9 +231,33 @@ export function freeBytes(dir) {
   }
 }
 
-/** Walk `dir` with lstat (links never followed): every link points inside `dir`, nothing but files, folders, links. */
+/**
+ * Where the system takes the link `p` whose target is `t`: the system follows a link in the target before it applies a
+ * `..` after it (in one folder, `p -> ..` and `e -> p/../../x` both stay inside as text, yet e leads outside), so the
+ * real path is read by realpath(3) (Node's own realpathSync folds a link's target as text first in Node 24). A link
+ * that leads nowhere yet: the real path of the longest part of its target that is there, the rest added as text.
+ */
+function landing(p, t) {
+  const parts = t.split(path.sep === '\\' ? /[\\/]+/ : /\/+/);
+  const from = fs.realpathSync.native(path.dirname(p));
+  for (let n = parts.length; n > 0; n--) {
+    try {
+      return path.join(fs.realpathSync.native([from, ...parts.slice(0, n)].join(path.sep)), ...parts.slice(n));
+    } catch {
+      // that part is not there (or not a folder): one part less
+    }
+  }
+  return path.join(from, ...parts);
+}
+
+/**
+ * Walk `dir` with lstat (never through a link): every link points inside `dir`, by its text and where the system takes
+ * it (landing), and nothing but files, folders, links is there.
+ */
 export function walkInside(dir) {
   const root = path.resolve(dir);
+  const real = fs.realpathSync.native(root);
+  const inside = (to, r) => to === r || to.startsWith(r + path.sep);
   const stack = [root];
   while (stack.length) {
     const d = stack.pop();
@@ -198,8 +266,7 @@ export function walkInside(dir) {
       const st = fs.lstatSync(p);
       if (st.isSymbolicLink()) {
         const t = fs.readlinkSync(p);
-        const to = path.resolve(path.dirname(p), t);
-        if (path.isAbsolute(t) || !(to === root || to.startsWith(root + path.sep))) throw new FetchError('unpack', `after unpacking, ${path.relative(root, p)} points outside: refused`);
+        if (path.isAbsolute(t) || !inside(path.resolve(path.dirname(p), t), root) || !inside(landing(p, t), real)) throw new FetchError('unpack', `after unpacking, ${path.relative(root, p)} points outside: refused`);
       } else if (st.isDirectory()) stack.push(p);
       else if (!st.isFile()) throw new FetchError('unpack', `after unpacking, ${path.relative(root, p)} is neither a file, a folder nor a link: refused`);
     }
@@ -209,26 +276,28 @@ export function walkInside(dir) {
 /**
  * Unpack `file` (kind 'tar.xz' or 'zip') into the empty folder `into`, checked before and after: → the path of its
  * top folder `top` inside `into`. `most`: the most it may unpack to (bytes, the sum of its entries' sizes); it must
- * also fit in the free space of the disk.
+ * also fit in the free space of the disk. A .zip goes through `zip` (a tar's argv; by default zipTar's answer) or,
+ * when that is null, unzip. `platform`, `env` and `exists` are the system's (a test gives Windows' own).
  */
-export async function unpackChecked(file, kind, into, top, { run = runTool, signal, most = Infinity, free = freeBytes, tar = null } = {}) {
+export async function unpackChecked(file, kind, into, top, { run = runTool, signal, most = Infinity, free = freeBytes, tar = null, zip, platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
   const stopped = () => new FetchError('stopped', 'the install was stopped', 'Start it again when you want it.');
   const go = (argv) => run(argv, { signal });
-  const tarArgv = kind === 'zip' ? null : tar || (await tarCommand(go));
+  const sys = { platform, env, exists };
+  const tarArgv = kind === 'zip' ? (zip !== undefined ? zip : zipTar(sys)) : tar || (await tarCommand(go, sys));
   let size;
   try {
-    size = (kind === 'zip' ? await checkZip(file, top, go) : await checkTar(file, top, go, tarArgv)).bytes;
+    size = (tarArgv ? await checkTar(file, top, go, tarArgv) : await checkZip(file, top, go)).bytes;
   } catch (e) {
     throw signal && signal.aborted ? stopped() : e;
   }
   if (size > most) throw new FetchError('size', `the archive unpacks to ${sizeWords(size, false)}, more than Hoprig's ceiling of ${sizeWords(most, false)} for it: refused, nothing was unpacked`);
   const room = free(into);
   if (room !== null && size > room) throw new FetchError('size', `the archive unpacks to ${sizeWords(size, false)}, and the disk has ${sizeWords(room, false)} free: nothing was unpacked`, 'Make room on the disk, then run this again.');
-  const r = kind === 'zip'
-    ? await go(['unzip', '-q', '-n', file, '-d', into])
-    : await go([...tarArgv, '-x', '-f', file, '-C', into, '--no-same-owner']);
+  const r = tarArgv
+    ? await go([...tarArgv, '-x', '-f', file, '-C', into, '--no-same-owner'])
+    : await go(['unzip', '-q', '-n', file, '-d', into]);
   if (signal && signal.aborted) throw stopped();
-  if (!r.ok) throw new FetchError('unpack', `${kind === 'zip' ? 'unzip' : 'tar'} could not unpack it (${String(r.stderr).trim().split('\n').pop() || `exit ${r.code}`})`, 'Check that there is room on the disk, then run it again.');
+  if (!r.ok) throw new FetchError('unpack', `${tarArgv ? 'tar' : 'unzip'} could not unpack it (${String(r.stderr).trim().split('\n').pop() || `exit ${r.code}`})`, 'Check that there is room on the disk, then run it again.');
   walkInside(into);
   const names = fs.readdirSync(into);
   if (names.length !== 1 || names[0] !== top || !fs.lstatSync(path.join(into, top)).isDirectory()) throw new FetchError('unpack', `the archive did not unpack into one ${top}/ folder: refused`);

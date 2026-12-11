@@ -914,7 +914,7 @@ export async function main(args = [], hooks = {}) {
       system: demoSystem(o.secondary),
       // The Operator's Computers part and the Health answer another demo computer reads: the made-up computer's figures, never the real one's.
       rooms: { snapshot: demoSystem(o.secondary).snapshot },
-      health: { parts: { snapshot: demoSystem(o.secondary).snapshot, checks: async () => DEMO_HEALTH, plans: async () => ({}), versions: demoVersions } },
+      health: { parts: { snapshot: demoSystem(o.secondary).snapshot, checks: async () => DEMO_HEALTH, plans: async () => ({}), versions: demoVersions, units: async () => [] } },
       // Health's Fix and the doctor's own look: the sample checks, and a Fix that only says what it would do.
       doctor: { tick: false, look: async () => (await import('../setup/fixes.mjs')).withRepairs(DEMO_HEALTH), runFixes: async (ids) => ids.map((id) => ({ id, ok: true, said: 'done in the demo: nothing on this computer changed' })) },
       // Health → Gateways: the pretend gateway too, and no service manager or loginctl of this computer is asked.

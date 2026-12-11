@@ -305,3 +305,10 @@ test('Start through the service and Run as a service answer when the gateway ans
     await post(f, '/api/gatewayhost/relay/service', { on: false, confirm: 'box2' });
   }
 });
+
+test('the list says which gateways this computer uses (the doctor\'s rule); not known: every one counts as used', async () => {
+  const listOf = async (usedGateways) => (await gatewayHostFeature({ HttpError, readJson: async (req) => req.body }, { run, addons: () => [relay], computer: () => 'box2', plan: (a) => servicePlan(a, { platform: 'linux', env, home: box.home }), usedGateways }).routes.find(([m, re]) => m === 'GET' && re.test('/api/gatewayhost'))[2]({}, []));
+  assert.equal((await listOf(async () => [])).gateways[0].used, false, 'not used here: Health shows no row for it');
+  assert.equal((await listOf(async () => ['relay'])).gateways[0].used, true);
+  assert.equal((await listOf(async () => { throw new Error('unreadable settings'); })).gateways[0].used, true, 'the look failed: shown as before');
+});

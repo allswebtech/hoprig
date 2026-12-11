@@ -197,8 +197,10 @@ export async function detectAndroidSdk(sys) {
   if (!place) return { state: 'missing', version: null, detail: 'not found; there is no workspace yet' };
   const lack = missingTools('zip', sys);
   if (lack.length) {
-    const words = 'unzip is not installed, and the command-line tools come as a .zip';
-    return { state: 'missing', version: null, detail: words, hold: `${words}: install it first, then run this again. Nothing was downloaded.`, sdk: place, shellLine };
+    // Windows reads a .zip with its own tar (unpack.mjs zipTar); only without that tar is unzip needed there.
+    const win = sys.platform === 'win32';
+    const words = `${win ? 'Windows\' own tar (System32\\tar.exe) is not there and ' : ''}unzip is not installed, and the command-line tools come as a .zip`;
+    return { state: 'missing', version: null, detail: words, hold: `${words}: install ${win ? 'unzip' : 'it'} first, then run this again. Nothing was downloaded.`, sdk: place, shellLine };
   }
   return { state: 'missing', version: null, detail: '', sdk: place, shellLine };
 }

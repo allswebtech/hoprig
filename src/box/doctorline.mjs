@@ -1,7 +1,7 @@
 // The doctor's one line about the box (docs/BOX.md): an information line, never a cross and never a warning, whether
-// this computer has a box or not. Only `hoprig doctor` as a person runs it passes this to the checks (src/setup/cli.mjs),
-// so the self-test runs there and nowhere else: a dashboard or the upkeep that asks for the doctor's checks gets no
-// box line and starts no self-test.
+// this computer has a box or not. `hoprig doctor` (src/setup/cli.mjs) and Health (src/machines/health.mjs) pass it to
+// the checks, so both show the same rows; the self-test's answer is kept 10 minutes (box.mjs boxCheck). The upkeep that
+// asks for the doctor's checks gets no box line.
 import { boxCheck } from './box.mjs';
 
 /** The line for the doctor: { id, label, status: 'info', detail, fix }. `check` is the box's own; a test passes another. */

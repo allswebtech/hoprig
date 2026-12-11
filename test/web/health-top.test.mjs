@@ -50,6 +50,7 @@ const UPDATES = { mode: 'auto', notify: false, itemModes: {}, running: false, it
 ] };
 
 let answer = NEW;
+let gwAnswer = { computer: 'test-pc', gateways: [], signedIn: [], linger: 'on' };
 const calls = [];
 globalThis.fetch = async (u, o = {}) => {
   const p = String(u).split('?')[0];
@@ -57,7 +58,7 @@ globalThis.fetch = async (u, o = {}) => {
   calls.push({ method: o.method || 'GET', p, body });
   let a = { __status: 404, error: 'not here' };
   if (p === '/api/health') a = answer;
-  else if (p === '/api/gatewayhost') a = { computer: 'test-pc', gateways: [], signedIn: [], linger: 'on' };
+  else if (p === '/api/gatewayhost') a = gwAnswer;
   else if (p === '/api/updates') a = UPDATES;
   else if (p === '/api/doctor/fix') a = { results: body.ids.map((id) => ({ id, label: id, ok: true, said: 'done' })), restarting: false };
   else if (p === '/api/updates/run') a = { started: true, ids: ['trouteai', 'hoprig'], skipped: [] };
@@ -134,9 +135,38 @@ test('the first screen: one card, three rows with their class word, Fix and Upda
   assert.deepEqual(buttons.map((b) => text(b).trim()), ['Fix', 'Update'], 'two buttons on the first screen');
   assert.match(text(card), /TRouteAI 1\.1\.12 · Hoprig 0\.4\.28 at the next quiet moment/);
   const folds = first.filter((n) => n.tag === 'details');
-  assert.deepEqual(folds.map((f) => text(f.children[0]).trim()), [`All checks (${CHECKS.length})`, 'Gateways', 'Load, memory and disks']);
-  assert.ok(!folds[1].open, 'Gateways stays closed: the gateway\'s problem is a row of the card');
+  assert.deepEqual(folds.map((f) => text(f.children[0]).trim()), [`All checks (${CHECKS.length})`, 'Load, memory and disks'], 'no gateway used there: no Gateways fold');
   assert.ok(!first.some((n) => n.tag === 'h2' && cls(n, 'group-head') && /Checks/.test(text(n))), 'no list of checks on the first screen');
+});
+
+test('Gateways: only the gateways that computer uses; one it does not use has no row and no Install', async () => {
+  const gw = (id, title, used) => ({ id, title, used, defined: false, manage: false, installed: false, running: false, port: 20017, service: { kind: 'none' } });
+  const unused = gw('trouteai', 'TRouteAI', false);
+  const folds = async (gateways) => {
+    gwAnswer = { computer: 'test-pc', gateways, signedIn: [], linger: 'on' };
+    answer = NEW;
+    const el = healthSection({ label: () => 'test-pc' });
+    await settle(() => calls.filter((c) => c.p === '/api/gatewayhost').length > 0 && !/Looking at its gateways/.test(text(el)));
+    return { el, shown: firstScreen(el).filter((n) => n.tag === 'details').map((f) => text(f.children[0]).trim()) };
+  };
+  try {
+    calls.length = 0;
+    const none = await folds([unused]);
+    const rows = (el) => (text(el).match(/Not installed · port 20017/g) || []).length;
+    assert.ok(!none.shown.includes('Gateways'), 'a computer that uses no gateway of its own: no Gateways fold');
+    assert.equal(rows(none.el), 0, 'no "TRouteAI · Not installed" row');
+    assert.ok(!buttonIn(none.el, 'Install'), 'no Install');
+    calls.length = 0;
+    const one = await folds([unused, gw('relay', 'Relay', true)]);
+    assert.ok(one.shown.includes('Gateways'), 'a gateway used there: its fold');
+    assert.equal(rows(one.el), 1, 'the one not used there has no row');
+    assert.match(text(one.el), /Relay/);
+    calls.length = 0;
+    const older = await folds([{ ...unused, used: undefined }]);
+    assert.ok(older.shown.includes('Gateways'), 'an older Hoprig names no use: its gateways as before');
+  } finally {
+    gwAnswer = { computer: 'test-pc', gateways: [], signedIn: [], linger: 'on' };
+  }
 });
 
 test('Fix: the by-itself fixes after a sheet that names the computer, then one sheet for the asks-once ones', async () => {

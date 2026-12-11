@@ -34,6 +34,45 @@ function writeJson(file, data) {
   replaceFile(tmp, file);
 }
 
+/**
+ * The first argument of a program that cleanDef cannot keep: one with a line break (cmd.exe, which starts every .cmd
+ * on Windows, ends a command there and no escape keeps one) or a zero byte (no program can be started with one).
+ * → { at: its position, 1 for the first, what, why: the reason, as the rest of a sentence } or null. The position is
+ * said, never the value: an argument can hold a key.
+ */
+export function brokenArg(args) {
+  const i = Array.isArray(args) ? args.findIndex((a) => typeof a === 'string' && /[\r\n\0]/.test(a)) : -1;
+  if (i < 0) return null;
+  return /[\r\n]/.test(args[i]) ? { at: i + 1, what: 'a line break', why: 'and Hoprig keeps each argument of a connector on one line' }
+    : { at: i + 1, what: 'a zero byte', why: 'which no program can be started with' };
+}
+
+// The variables of a program cleanDef keeps: a name a variable can have, a value of one line and VAR_MAX characters
+// at most (Windows' own limit for a variable's value, 32767 characters: a long PATH fits), VARS_MAX of them.
+const VAR_MAX = 32767;
+const VARS_MAX = 16;
+function varFault(k, v) {
+  if (!SECRET_NAME_RE.test(k)) return 'has a name Hoprig cannot keep';
+  if (typeof v !== 'string') return 'has a value that is not text';
+  if (/[\r\n]/.test(v)) return 'holds a line break, and Hoprig keeps a variable of a connector on one line';
+  if (v.includes('\0')) return 'holds a zero byte, which no program can be started with';
+  return v.length > VAR_MAX ? `is longer than ${VAR_MAX} characters, the most Hoprig keeps` : null;
+}
+
+/**
+ * The first of a program's variables `vars` that cleanDef would not keep: { name, why: the reason, as the rest of a
+ * sentence } or null. Said by its name: the review card shows it with its value, and it is not a key.
+ */
+export function droppedVar(vars) {
+  const all = vars && typeof vars === 'object' ? Object.entries(vars) : [];
+  for (const [i, [k, v]] of all.entries()) {
+    const why = varFault(k, v);
+    if (why) return { name: k, why };
+    if (i >= VARS_MAX) return { name: k, why: `is one more than the ${VARS_MAX} variables Hoprig keeps for a connector` };
+  }
+  return null;
+}
+
 /** A definition as kept: only the fields above, each of its own type; null when it is neither kind. */
 export function cleanDef(d) {
   if (!d || typeof d !== 'object' || !NAME_RE.test(String(d.name))) return null;
@@ -53,7 +92,7 @@ export function cleanDef(d) {
   };
   if (d.kind === 'address' && typeof d.url === 'string' && /^https?:\/\//.test(d.url)) return { ...base, kind: 'address', url: d.url, transport: d.transport === 'sse' ? 'sse' : 'http' };
   if (d.kind === 'program' && typeof d.command === 'string' && d.command && !/[\r\n\0]/.test(d.command)) {
-    const vars = d.vars && typeof d.vars === 'object' ? Object.fromEntries(Object.entries(d.vars).filter(([k, v]) => SECRET_NAME_RE.test(k) && typeof v === 'string' && !/[\r\n\0]/.test(v) && v.length <= 4096).slice(0, 16)) : {};
+    const vars = d.vars && typeof d.vars === 'object' ? Object.fromEntries(Object.entries(d.vars).filter(([k, v]) => !varFault(k, v)).slice(0, VARS_MAX)) : {};
     return { ...base, kind: 'program', command: d.command, args: strs(d.args).filter((a) => !/[\r\n\0]/.test(a)).slice(0, 64), ...(Object.keys(vars).length ? { vars } : {}) };
   }
   return null;

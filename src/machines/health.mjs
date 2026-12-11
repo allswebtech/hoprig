@@ -15,6 +15,18 @@
 // /api/pcsetup/fix { id }); commands: what that Fix runs (its kit's plan), admin: whether they need administrator
 // rights, so the page shows them and asks first. Read when the owner opens the view or presses Refresh, never on a tick.
 //
+// The doctor's look runs online (LOOK_MS) for a reader that waits for it: the owner's own page and Tia on this computer,
+// or a request with ?look=online, which a hub of this version sends only where its own limit is LOOK_MS or longer
+// (hub.mjs health, index.mjs relay). Any other reader with a token (an older hub: its rooms read the whole health with
+// 5 s, its Health with 30 s) gets the look offline, as 0.4.28 gave everyone.
+//
+// GET /api/health?room=1 answers only { hoprig, at, load, cpus, memory, disks, own } and in `checks` the lines of its
+// failed background jobs (the read of ?units=1; the doctor's look has the same lines), without the rest of the look:
+// the rooms keeper (src/operator/rooms.mjs) reads it with a 5 s limit when the New session sheet or the Operator opens,
+// for Tia's starts and, with "Look at my other computers too", once a minute. The doctor's look online asks the network
+// (`claude doctor` up to 20 s, macOS `softwareupdate -l` about 30 s). An older Hoprig there ignores the query and sends
+// its whole health, which a hub reads the same way.
+//
 // product and repair: the doctor's (src/setup/fixes.mjs): which product a check is of, and its fix's class (by itself,
 // asks once, only you) and when it may run. plan: the check ids of the fixes by class, as Health's card shows them
 // (web/health.js). An older Hoprig sends no `repair`: its plan is null, and the page shows the rows it always showed.
@@ -24,6 +36,7 @@ import { mountHolding } from '../operator/room.mjs';
 import { healthLineRoute } from './healthline.mjs';
 import { writeDoctorNote } from './doctornote.mjs';
 import { CLASSES, PRODUCTS, fixPlan, folded, withRepairs } from '../setup/fixes.mjs';
+import { failedUnits, unitChecks } from '../setup/userunits.mjs';
 
 const pickDisk = (d) => ({ mount: String(d.mount || ''), size: Number(d.size) || 0, used: Number(d.used) || 0, avail: Number(d.avail) || 0 });
 /** A number another computer sent, kept only when it is one: null, '', true, [] or '8' become null, never 0 or 8. */
@@ -109,29 +122,52 @@ async function fixPlans(results) {
 }
 
 /**
- * The doctor's checks of this computer, each with its product and repair (`parts.checks` in tests and the demo: their
- * lines get the doctor's repair here too).
+ * The longest the doctor's look online takes, its steps one after the other at their own limits: Claude Code's newest
+ * version (6 s), git over HTTPS on Windows (10 s), `claude doctor` (20 s), then the slowest of the checks that run side
+ * by side (the operating system's update check, macOS `softwareupdate -l` and Arch `checkupdates`, and a skill's newest
+ * commit, `git ls-remote`: 60 s each), then the box's self-test on macOS and Linux (20 s). Not counted: a skill whose
+ * repository has new commits also fetches that commit (git's own limit, 180 s; seconds in practice). Every reader that
+ * gets this look waits at least this long (test/machines/lookwaits.test.mjs walks them).
  */
-const doctorChecks = (parts) => (parts.checks ? async () => withRepairs(await parts.checks()) : async () => {
-  const { sysInfo } = await import('../setup/checks.mjs');
-  const { look } = await import('../setup/doctor.mjs');
-  // The doctor's own look (also the service's files and the router), offline: no lookup on the network, so a slow
-  // registry never holds the view.
-  return (await look({ sys: sysInfo(), offline: true })).results;
+export const LOOK_MS = 116_000;
+
+/**
+ * The doctor's checks of this computer, each with its product and repair (`parts.checks` in tests and the demo: their
+ * lines get the doctor's repair here too; `parts.look` and `parts.box` in tests: the doctor's look and the box's check).
+ */
+const doctorChecks = (parts, offline = false) => (parts.checks ? async () => withRepairs(await parts.checks()) : async () => {
+  const [{ sysInfo }, doctor, { boxLine }] = await Promise.all([import('../setup/checks.mjs'), import('../setup/doctor.mjs'), import('../box/doctorline.mjs')]);
+  const look = parts.look || doctor.look; // tests: a look of their own, to see what it is asked
+  // Offline: the look 0.4.28 gave every reader (no network, no box self-test), for one that does not wait LOOK_MS.
+  if (offline) return (await look({ sys: sysInfo(), offline: true, readOnly: true })).results;
+  // The look of `hoprig doctor --check`, row for row: online, changing nothing, with the box's line. Offline it said
+  // "not checked (offline)" on a computer that is online and left out two rows (measured 11 Dec 2026 on a server:
+  // the look takes 0.35 to 0.8 s offline, 1.1 to 1.6 s online; the newest versions, `claude doctor` and the box's
+  // self-test are kept 5 to 10 minutes in this process, so a second look asks none of them again).
+  return (await look({ sys: sysInfo(), offline: false, readOnly: true, box: () => boxLine(parts.box) })).results;
 });
 
+/**
+ * Whether a request gets the look online: the owner's page and Tia here (no time limit of Hoprig's in front), or a
+ * reader with a token that asks for it with ?look=online. `ctx.caller` (server.mjs): 'page', 'self' or 'computer'.
+ */
+export function onlineFor(ctx, req, q) {
+  const by = ctx && typeof ctx.caller === 'function' ? ctx.caller(req) : 'page';
+  return by !== 'computer' || !!(q && typeof q.get === 'function' && q.get('look') === 'online');
+}
+
 /** This computer's checks as Health lists them (healthChecks), without the rest of its health. */
-export async function localChecks({ parts = {} } = {}) {
-  const results = await doctorChecks(parts)().catch((e) => [{ id: 'health', label: 'Checks', status: 'warn', detail: `could not be run: ${e.message}` }]);
+export async function localChecks({ parts = {}, offline = false } = {}) {
+  const results = await doctorChecks(parts, offline)().catch((e) => [{ id: 'health', label: 'Checks', status: 'warn', detail: `could not be run: ${e.message}` }]);
   return healthChecks(results, await (parts.plans || fixPlans)(results).catch(() => ({})));
 }
 
 /**
  * This computer's health. `parts` replaces the sources (tests, the demo): { checks(), snapshot(), versions(),
- * listens() }.
+ * listens() }. `offline`: the look offline (onlineFor).
  */
-export async function localHealth({ parts = {}, now = Date.now, own = null } = {}) {
-  const checks = doctorChecks(parts);
+export async function localHealth({ parts = {}, now = Date.now, own = null, offline = false } = {}) {
+  const checks = doctorChecks(parts, offline);
   const snapshot = parts.snapshot || (async () => (await import('../server/platform.mjs')).snapshot());
   const versions = parts.versions || (async () => {
     const { claudeVersionQuick } = await import('../claudecode.mjs');
@@ -163,6 +199,13 @@ export async function localHealth({ parts = {}, now = Date.now, own = null } = {
     versions: { hoprig: v.hoprig || null, claude: v.claude || null, opencode: v.opencode || null },
     service: svc ? { status: svc.status, detail: svc.detail } : { status: 'info', detail: 'unknown' },
     listens: { host: String(addr.host), port: Number(addr.port) },
+    ...figures(snap, ownNow),
+  };
+}
+
+/** The figures a room is read from (src/operator/room.mjs), from the system's snapshot and what the dashboard knows. */
+function figures(snap, ownNow) {
+  return {
     load: Array.isArray(snap.load) ? snap.load.slice(0, 3).map(Number) : null,
     cpus: Number(snap.cpus) || null,
     memory: snap.mem ? { total: Number(snap.mem.total) || 0, available: Number(snap.mem.available) || 0 } : null,
@@ -170,6 +213,26 @@ export async function localHealth({ parts = {}, now = Date.now, own = null } = {
     // `workspace` (the path) stays here: only the mount of its disk leaves the computer.
     own: pickOwn(ownNow ? { ...ownNow, mount: mountHolding(ownNow.workspace, (Array.isArray(snap.disks) ? snap.disks : []).map((d) => d && d.mount)) } : null),
   };
+}
+
+/**
+ * Its failed background jobs (setup/userunits.mjs: [{ unit, since, code, ... }]): the user manager's on Linux, where
+ * its socket is (systemctl is not started otherwise), none on macOS and Windows. `parts.units()` in tests and the demo.
+ */
+async function failedHere(parts = {}) {
+  if (parts.units) return parts.units();
+  const { capture } = await import('../setup/system.mjs');
+  return failedUnits({ run: (argv) => capture(argv, { timeout: 5000 }) });
+}
+
+/**
+ * GET /api/health?room=1: only the figures, `own` and the lines of its failed background jobs (a hub's Operator says
+ * them on its next look, as it did from the whole health), without the doctor's look (it writes nothing either).
+ */
+export async function roomHealth({ parts = {}, now = Date.now, own = null } = {}) {
+  const snapshot = parts.snapshot || (async () => (await import('../server/platform.mjs')).snapshot());
+  const [snap, ownNow, units] = await Promise.all([snapshot().catch(() => ({})), own ? Promise.resolve().then(own).catch(() => null) : null, failedHere(parts).catch(() => [])]);
+  return { hoprig: 'health', at: now(), checks: unitChecks(units), ...figures(snap || {}, ownNow) };
 }
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
@@ -218,12 +281,11 @@ export function pickHealth(j) {
 
 /** The server feature: GET /api/health (the page here, or the token of a hub that controls this computer). */
 export function healthFeature(ctx, opts = {}) {
-  // POST /api/health/line: one check's line, rebuilt here from this computer's own checks (./healthline.mjs).
-  const line = healthLineRoute(ctx, { checks: () => localChecks(opts), name: defaultHubLabel, tokenId: opts.tokenId || null });
+  // POST /api/health/line: one check's line, rebuilt here from this computer's own checks (./healthline.mjs), from the
+  // same look the reader's Health read got (a hub of this version asks both online: index.mjs relay).
+  const line = healthLineRoute(ctx, { checks: (req, q) => localChecks({ ...opts, offline: !onlineFor(ctx, req, q) }), name: defaultHubLabel, tokenId: opts.tokenId || null });
   // ?units=1: only the names of its failed background jobs (a hub reads them every 30 minutes: setup/userunits.mjs).
-  const units = async () => {
-    const [{ failedUnits }, { capture }] = await Promise.all([import('../setup/userunits.mjs'), import('../setup/system.mjs')]);
-    return { hoprig: 'health', units: (await failedUnits({ run: (argv) => capture(argv, { timeout: 5000 }) }).catch(() => [])).map((u) => u.unit) };
-  };
-  return { name: 'health', routes: [['GET', /^\/api\/health$/, (req, m, q) => (q && q.get && q.get('units') === '1' ? (opts.units || units)() : localHealth(opts))], line] };
+  const units = async () => ({ hoprig: 'health', units: (await failedHere(opts.parts).catch(() => [])).map((u) => u.unit) });
+  const answer = (req, q) => (q && q.get && q.get('units') === '1' ? (opts.units || units)() : q && q.get && q.get('room') === '1' ? roomHealth(opts) : localHealth({ ...opts, offline: !onlineFor(ctx, req, q) }));
+  return { name: 'health', routes: [['GET', /^\/api\/health$/, (req, m, q) => answer(req, q)], line] };
 }

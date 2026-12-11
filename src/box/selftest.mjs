@@ -10,7 +10,7 @@ import path from 'node:path';
 import { meansCall } from './call.mjs';
 import { runtimeOf, startFailure } from './linux.mjs';
 
-const TRIAL_MS = 20_000;
+export const TRIAL_MS = 20_000;
 const TRIAL_OUT = 64 << 10;
 /** What a person does when a trial fails: there is no fix to apply, so the step is to look again and report it. */
 const TRIAL_STEP = 'run hoprig box check again; if it says the same, report it with this line';

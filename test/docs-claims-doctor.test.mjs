@@ -52,6 +52,20 @@ test('DOCTOR: TRouteAI is a part of the first line only when this computer uses 
   assert.ok(doc.includes('TRouteAI is there only when this computer uses it: a provider here goes through it, other computers use it through this one, it ran here in the last 30 days, or a provider here uses the one on another computer (then that computer is named).'));
 });
 
+test('DOCTOR: a line about the computer itself marks no product of the first line; a line of Hoprig does', async () => {
+  const { productLine } = await import('../src/setup/doctor.mjs');
+  const { withRepairs } = await import('../src/setup/fixes.mjs');
+  const app = { id: 'app', group: 'This computer', label: 'hoprig', status: 'ok', detail: '0.4.28', version: '0.4.28' };
+  // The real look of 11 Dec 2026: Hoprig up to date, an operating system update waiting, a restart pending.
+  const os = { id: 'os', group: 'This computer', label: 'Operating system', status: 'warn', detail: 'Ubuntu 26.04.1 LTS · 9 updates waiting · a restart is pending', fix: 'sudo apt update && sudo apt upgrade' };
+  const computer = ['disk-0', 'memory', 'swap', 'pressure', 'clock'].map((id) => ({ id, group: 'This computer', label: id, status: 'warn', detail: 'x' }));
+  const hoprig = (list) => productLine(withRepairs(list), { claude: false })[0];
+  assert.deepEqual(hoprig([app, os, ...computer]), { id: 'hoprig', name: 'Hoprig', version: '0.4.28', status: 'ok' }, 'Hoprig 0.4.28 ✓');
+  const router = { id: 'router', group: 'Claude Code and providers', label: 'Router', status: 'warn', detail: '0.4.27, pid 1 (this Hoprig is 0.4.28; an older router is replaced at the next session when idle)' };
+  assert.equal(hoprig([app, os, router]).status, 'warn', 'an older router is Hoprig\'s own: its mark');
+  assert.ok(doc.includes('A line about the computer itself (its operating system, disk, memory, swap or clock) marks none of them.'));
+});
+
 test('DOCTOR: the update goes in the plan\'s order, waits for quiet moments, and a new Hoprig or TRouteAI waits 24 hours', async () => {
   const { ORDER } = await import('../src/automation/updater.mjs');
   assert.deepEqual([...ORDER], ['trouteai', 'hoprig', 'cloudflared', 'claude', 'opencode', 'codex']);
@@ -100,7 +114,7 @@ test('DOCTOR: Health opens with one card, at most three rows, Fix and Update, an
     "if (!p || !Array.isArray(p.self) || !Array.isArray(p.ask) || !Array.isArray(p.owner)) return null;",
   ]) assert.ok(web.includes(words), words);
   assert.ok(doc.includes('**Computers → this computer → Health** opens with one card.'));
-  assert.ok(doc.includes('Below the card are three folds: **All checks**, every check of the doctor, each problem with its own Fix or the line to type; **Gateways**; and **Load, memory and disks**.'));
+  assert.ok(doc.includes('Below the card are three folds: **All checks**, the same checks as `hoprig doctor --check --all` at that moment, each problem with its own Fix or the line to type; **Gateways**, only on a computer that uses a gateway of its own; and **Load, memory and disks**.'));
   assert.ok(!web.includes('gw.open = true'), 'the Gateways fold is never opened by the page');
 });
 

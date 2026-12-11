@@ -90,9 +90,63 @@ test('K7 on Windows: the program is ended before its folder goes, and the answer
   assert.equal(fs.existsSync(cwd), false, 'the folder is gone once it has ended');
 });
 
+// The same end with the system's answers played: the program got pid 100, which Windows gave before to a process that
+// ended long ago; 103, started by that one, still names it as its parent, and 104 runs under 103.
+test('K7 on Windows: the end takes what the program started, never an older process that names the same pid', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const { endTree } = await import('../../src/cmdtree.mjs');
+  const now = Date.now();
+  const procs = new Map([
+    [100, { ppid: 60, start: now + 300 }], // the program
+    [101, { ppid: 100, start: now + 400 }], // what it started
+    [102, { ppid: 101, start: now + 500 }],
+    [103, { ppid: 100, start: now - 3_600_000 }], // older than the program: it names an earlier holder of pid 100
+    [104, { ppid: 103, start: now - 3_000_000 }],
+  ]);
+  const ended = [];
+  const spawnImpl = () => {
+    const c = Object.assign(new EventEmitter(), { pid: 100, exitCode: null, signalCode: null, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+    c.kill = (sig) => {
+      ended.push(['its handle', sig]);
+      c.signalCode = sig;
+      setImmediate(() => c.emit('exit', null, sig));
+      return true;
+    };
+    return c;
+  };
+  const end = (root, sig, o) => endTree(root, sig, { ...o, table: async () => procs, kill: (pid, s) => ended.push([pid, s]) });
+  const r = await C.testConnector(prog(['-e', '']), { platform: 'win32', env: { PATH: sealedPath('') }, spawnImpl, limitMs: 100, end });
+  assert.equal(r.error, 'no answer in 20 seconds');
+  assert.deepEqual(ended, [['its handle', 'SIGKILL'], [101, 'SIGKILL'], [102, 'SIGKILL']], 'never 103 or 104');
+});
+
 test('K7 on Windows: a name Windows does not find is said as not found, as on the other systems', async () => {
   const none = await C.testConnector({ name: 'x', kind: 'program', command: 'no-such-program-' + 'x9', args: [] }, { platform: 'win32', env: { PATH: sealedPath('') } });
   assert.equal(none.error, 'the program was not found: no-such-program-x9', 'never "The file argument must be of type string"');
+});
+
+// Test starts a .cmd the way the chat's launcher does (src/connectors/cmdlaunch.mjs escapesTwice): a file that hands
+// its arguments on with %* gets them escaped twice, one written by hand that reads "%~1" once, so it gets the word.
+test('K7 on Windows: Test escapes a batch file as the chat does: twice for one that hands on %*, once for one that reads %~1', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const lines = [];
+  const spawnImpl = (file, args) => {
+    lines.push(args[3]);
+    const c = Object.assign(new EventEmitter(), { pid: 999_998, exitCode: null, signalCode: null, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+    c.kill = (sig) => {
+      c.signalCode = sig;
+      setImmediate(() => c.emit('exit', null, sig));
+      return true;
+    };
+    return c;
+  };
+  const shim = script('shim.cmd', '@"%~dp0\\node.exe" "%~dp0\\cli.js" %*\r\n');
+  const own = script('start.cmd', '@if /i "%~1"=="--stdio" node "%~dp0server.js" "%~1"\r\n');
+  for (const command of [shim, own]) await C.testConnector({ name: 'x', kind: 'program', command, args: ['--stdio'] }, { platform: 'win32', env: { PATH: sealedPath('') }, spawnImpl, limitMs: 100, end: () => ({ whole: Promise.resolve() }) });
+  assert.match(lines[0], / \^\^\^"--stdio\^\^\^""$/, 'twice: its %* is read again');
+  assert.match(lines[1], / \^"--stdio\^""$/, 'once: "%~1" is then --stdio');
 });
 
 test('K7: the closed list of reasons, for a program', async () => {

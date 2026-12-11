@@ -34,6 +34,7 @@ import { offeredOnly } from './codetools/offered.mjs';
 import { profilesDir } from './paths.mjs';
 import { hubRows } from './hubprov/rows.mjs';
 import { replaceFile } from './replacefile.mjs';
+import { withNativeBin } from './claudebin.mjs';
 
 export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 // Words that are commands (hoprig's own, and common wrapper commands), so they cannot name a profile.
@@ -324,7 +325,9 @@ export function deleteProfile(name) {
  */
 export function profileEnv(profile, base = process.env) {
   assertServes(profile, 'claude');
-  const env = { ...base };
+  // The native installer's folder on PATH when its launcher is there (./claudebin.mjs): Claude Code's own updater
+  // inside the session warns without it, under a service whose PATH lacks the folder.
+  const env = { ...withNativeBin(base) };
   for (const k of AUTH_VARS) delete env[k];
   // A hub's provider: this computer's loopback address and a key made for this session, never the hub's key.
   Object.assign(env, profile.hub ? hubSource.sessionEnv(profile) : profile.env);

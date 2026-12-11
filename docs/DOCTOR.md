@@ -17,8 +17,9 @@ hoprig doctor --offline     # no network lookups
 
 Its first line has one mark for each part this computer uses: Hoprig, TRouteAI and Claude Code. TRouteAI is there
 only when this computer uses it: a provider here goes through it, other computers use it through this one, it ran
-here in the last 30 days, or a provider here uses the one on another computer (then that computer is named). Under
-the first line are only the problems, each in one of three groups:
+here in the last 30 days, or a provider here uses the one on another computer (then that computer is named). A line
+about the computer itself (its operating system, disk, memory, swap or clock) marks none of them. Under the first
+line are only the problems, each in one of three groups:
 
 - **by itself**: Hoprig can fix it safely. A fix that restarts the dashboard waits for a quiet moment (in a terminal,
   Ctrl+C stops the wait), and it never runs from inside the dashboard, such as its terminal or an App chat.
@@ -60,8 +61,8 @@ More on updating: [Install, Update](INSTALL.md#update).
 things need your yes and how many only you can do. Under it are at most three problems, each with its group, and two
 buttons that are shown only when they have something to do: **Fix** runs the fixes Hoprig makes by itself and then
 shows one sheet with the ones that need your yes; **Update** starts the update. Below the card are three folds:
-**All checks**, every check of the doctor, each problem with its own Fix or the line to type; **Gateways**; and
-**Load, memory and disks**. Another computer's Health shows the same card from that computer's own answer; an older
+**All checks**, the same checks as `hoprig doctor --check --all` at that moment, each problem with its own Fix or the
+line to type; **Gateways**, only on a computer that uses a gateway of its own; and **Load, memory and disks**. Another computer's Health shows the same card from that computer's own answer; an older
 Hoprig there shows its checks as before.
 
 The dashboard also looks by itself, 2 minutes after it starts and then every 6 hours, and then makes the fixes of the

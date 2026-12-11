@@ -21,6 +21,11 @@ const { runInside } = await import('../../src/pcsetup/devinstall.mjs');
 const { chooseAndroid } = await import('../../src/pcsetup/fetchkit.mjs');
 const { yourSteps, kitInfo } = await import('../../src/pcsetup/kitinfo.mjs');
 const { BLOCK_BEGIN } = await import('../../src/setup/localbin.mjs');
+const { detectAndroidSdk } = await import('../../src/pcsetup/devplaces.mjs');
+
+// Windows: the product reads the kit's .zip with the system's own tar by its full path (unpack.mjs zipTar), which the
+// seal refuses unless it is named here; elsewhere unzip is started by its name and nothing is added.
+if (process.platform === 'win32') process.env.HOPRIG_SEAL_REAL = [process.env.HOPRIG_SEAL_REAL, 'tar'].filter(Boolean).join(','); // seal: the system's own tar unpacks the test's tiny .zip archives, as it does for the kit
 
 const LIST = '/android/repository/repository2-3.xml';
 const ARCHIVE = '/android/repository/commandlinetools-linux-16111833_latest.zip';
@@ -223,6 +228,20 @@ test('a stop in the middle of the download: the home as before, and the next run
   const again = await runKit(await sysOf(w), v.get);
   assert.equal(again.code, 0, again.text);
   assert.ok(fs.existsSync(path.join(w.place, 'cmdline-tools', 'latest', 'bin', 'sdkmanager')));
+});
+
+test('no unzip: said before anything is downloaded; on Windows its own tar reads the .zip, and only without it is unzip named', async (tc) => {
+  const w = world(tc);
+  const own = 'C:\\Windows\\System32\\tar.exe';
+  const local = (f) => f.startsWith(w.root) && fs.existsSync(f);
+  const item = async (o) => detectAndroidSdk(await sysOf(w, { has: () => false, ...o }));
+  const linux = await item({});
+  assert.equal(linux.detail, 'unzip is not installed, and the command-line tools come as a .zip');
+  assert.equal(linux.hold, 'unzip is not installed, and the command-line tools come as a .zip: install it first, then run this again. Nothing was downloaded.');
+  const win = await item({ platform: 'win32', pm: 'winget' });
+  assert.equal(win.hold, 'Windows\' own tar (System32\\tar.exe) is not there and unzip is not installed, and the command-line tools come as a .zip: install unzip first, then run this again. Nothing was downloaded.');
+  const withTar = await item({ platform: 'win32', pm: 'winget', exists: (f) => f === own || local(f) });
+  assert.deepEqual([withTar.state, withTar.detail, withTar.hold], ['missing', '', undefined], 'nothing held: the system\'s own tar reads it');
 });
 
 test('the place already taken (a folder, a file, a broken link): never written over, nothing downloaded', async (tc) => {
