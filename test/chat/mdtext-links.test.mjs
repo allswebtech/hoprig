@@ -60,3 +60,13 @@ test('the code option draws a block', () => {
   const v = mdView('```js\nlet a = 1;\n```', { code: (c) => { const d = document.createElement('div'); d.className = 'cw'; d.append(c); return d; } });
   assert.equal(v.querySelectorAll('.cw').length, 1);
 });
+
+test('an ordered list keeps the number it starts with: one that goes on after a paragraph is not counted from 1 again', () => {
+  const v = mdView('1. first\n2. second\n\nA word between.\n\n3. third\n4. fourth', { rich: true });
+  const lists = v.querySelectorAll('ol');
+  assert.equal(lists.length, 2);
+  assert.equal(lists[0].attrs.start, undefined, 'a list from 1 says nothing');
+  assert.equal(lists[1].attrs.start, '3');
+  assert.equal(mdView('0. zero', { rich: true }).querySelectorAll('ol')[0].attrs.start, '0');
+  assert.equal(mdView('- a\n- b', { rich: true }).querySelectorAll('ul')[0].attrs.start, undefined);
+});

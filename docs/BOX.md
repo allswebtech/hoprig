@@ -19,8 +19,8 @@ What Hoprig itself runs in the box: a mission's tests gate, and your own "Run th
 A mission's session may also run the project's own test command there while it works, through its one tool
 `run_tests`, never a command of its own ([WORK.md](WORK.md), Missions).
 
-`hoprig doctor` shows one information line about it. A computer without a box is not broken: the line says what would
-give it one.
+`hoprig doctor --all` shows one information line about it. A computer without a box is not broken: the line says
+what would give it one.
 
 ## When there is no box, nothing runs
 

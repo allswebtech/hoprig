@@ -78,10 +78,12 @@ export function writePrefixPackage(dir, scriptOf) {
  *   allowLatest (optional): install() also takes "latest": npm itself resolves the newest (no look-up of the registry here)
  *   allowScripts (optional): a list of package names whose install scripts may run, as the package's README allows
  *     them (a gateway builds two helper programs): each is named in the prefix's package.json
+ *   dir (optional): a function that names the prefix (the gateway's version folders, addons/owncopy.mjs); by default
+ *     <toolsDir>/<id>. The lock stays <toolsDir>/.<id>.lock whatever it names, so all folders of one tool share it
  */
 export function npmTool(spec) {
   const { id, name, pkg, pin, binName, parseVersion, isolate, npmFlags = [], allowScript = false, allowScripts = [], allowLatest = false } = spec;
-  const dir = () => path.join(toolsDir(), id);
+  const dir = typeof spec.dir === 'function' ? spec.dir : () => path.join(toolsDir(), id);
   const binPath = (platform = process.platform) => path.join(dir(), 'node_modules', '.bin', platform === 'win32' ? `${binName}.cmd` : binName);
   const pkgFile = () => path.join(dir(), 'node_modules', ...pkg.split('/'), 'package.json');
   const lockDir = () => path.join(toolsDir(), `.${id}.lock`);

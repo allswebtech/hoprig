@@ -392,6 +392,7 @@ export async function removeGatewayKey({ call, name, ManageError, quiet = false 
   const keys = await call('GET', '/api/keys');
   for (const k of keys.keys.filter((x) => tagged(x.name, name))) await call('DELETE', `/api/keys/${k.id}`);
   await keepHoprigCombo(call);
-  if (prof && String(prof.models || '').includes(`=${HOPRIG_COMBO}`)) deleteProfile(name);
+  // Tia's lists name it no more, as the page's Remove of a provider does.
+  if (prof && String(prof.models || '').includes(`=${HOPRIG_COMBO}`) && deleteProfile(name)) (await import('../assistant/tia.mjs')).forgetProvider(name);
   return { ok: true };
 }

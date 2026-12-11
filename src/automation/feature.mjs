@@ -12,11 +12,16 @@
 //   POST /api/automation/schedules           { op: 'add', schedule } | { op: 'change', id, schedule } | { op: 'delete', id }
 //
 // Settings → Version and updates (./updater.mjs; the old /api/claude routes stay for older pages and other computers):
-//   GET  /api/updates[?known=1]              { mode, notify, running, items: [row] } (known: only what was looked at, no look now)
+//   GET  /api/updates[?known=1]              { mode, notify, fixes? (false when off), running, items: [row] } (known: only what was looked at, no look now)
 //   POST /api/updates/check                  { id? }: look again now (one item, or all)
-//   POST /api/updates/settings               { mode?: 'manual' | 'auto', notify?: bool, itemModes?: { <id>: 'manual' | 'auto' | null } }
+//   POST /api/updates/settings               { mode?: 'manual' | 'auto', notify?: bool, itemModes?: { <id>: 'manual' | 'auto' | null }, fixes?: bool }
 //   POST /api/updates/run                    { id: <item> | 'all' }: update (or install) in the background
 //   GET  /api/updates/log?from=N             the output of the update that runs or ran last
+// And for `hoprig update` on this computer (src/setup/selfupdate.mjs), with the key of the dashboard file instead of a
+// sign-in (src/server/server.mjs serves `localRoutes` only to that key):
+//   POST /api/local/updates/preview          { id, now? }: what it would update, and what --now would cut
+//   POST /api/local/updates/run              { id: <item> | 'all', now? }: the plan, waiting for quiet moments unless now
+//   GET  /api/local/updates/log?from=N       its log      POST /api/local/updates/cancel   stop before the next step
 //
 // `serverAdapter` turns the server's ctx into the one the automations need (./index.mjs): the session cards with
 // the run record fields they read (stopAt, failure, attentionKind, carryArgs), starting a session under a wished
@@ -199,6 +204,10 @@ export function automationFeature(sctx, opts = {}) {
     return auto.updater;
   };
   const ITEM_RE = /^[a-z][a-z0-9-]{0,30}$/;
+  const nowOf = (b) => {
+    if (b.now !== undefined && typeof b.now !== 'boolean') throw fail(400, 'send "now" as true or false');
+    return b.now === true;
+  };
   const itemOf = (v, all = false) => {
     if (typeof v !== 'string' || !(ITEM_RE.test(v) || (all && v === 'all'))) throw fail(400, 'say which one to update');
     return v;
@@ -218,8 +227,8 @@ export function automationFeature(sctx, opts = {}) {
     }],
     ['POST', /^\/api\/updates\/run$/, async (req) => {
       const b = await readJson(req);
-      only(b, ['id']);
-      return updater().start(itemOf(b.id, true));
+      only(b, ['id', 'now']);
+      return updater().start(itemOf(b.id, true), { now: nowOf(b) });
     }],
     ['GET', /^\/api\/updates\/log$/, async (req, m, q) => updater().log(Number(q && q.get('from')) || 0)],
     // Restart the dashboard to use a version just updated, without a terminal (updater.restart, selfrestart.mjs).
@@ -263,9 +272,24 @@ export function automationFeature(sctx, opts = {}) {
       return asBad(() => ({ schedules: live().changeSchedules(b.op, b, { hers: fromHerDoor(sctx, req) }) }));
     }],
   ];
+  const localRoutes = [
+    ['POST', /^\/api\/local\/updates\/preview$/, async (req) => {
+      const b = await readJson(req);
+      only(b, ['id', 'now']);
+      return updater().preview(itemOf(b.id, true), { now: nowOf(b), fresh: true }); // the command looks afresh, as --check does
+    }],
+    ['POST', /^\/api\/local\/updates\/run$/, async (req) => {
+      const b = await readJson(req);
+      only(b, ['id', 'now']);
+      return updater().start(itemOf(b.id, true), { wait: true, now: nowOf(b) });
+    }],
+    ['GET', /^\/api\/local\/updates\/log$/, async (req, m, q) => updater().log(Number(q && q.get('from')) || 0)],
+    ['POST', /^\/api\/local\/updates\/cancel$/, async () => updater().cancel()],
+  ];
   return {
     name: 'automation',
     routes,
+    localRoutes,
     get automation() {
       return auto;
     },

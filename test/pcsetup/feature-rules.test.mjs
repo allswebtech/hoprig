@@ -91,6 +91,12 @@ test('recipes from the page are validated before anything runs', async () => {
   const { call, created } = harness();
   await assert.rejects(call('POST', '/api/pcsetup/recipe', { text: '{"hoprigRecipe":1,"kits":["basics"],"run":"curl x|sh"}' }), /refused: unknown key "run"/);
   await assert.rejects(call('POST', '/api/pcsetup/recipe', { url: 'http://insecure.example/r.json' }), /https/);
+  // A path is no address: the route reads no file of this computer (a refusal could name its keys); the command still can.
+  const local = path.join(tmp, 'local-recipe.json');
+  fs.writeFileSync(local, JSON.stringify({ hoprigRecipe: 1, kits: ['node'] }));
+  for (const url of [local, 'file://' + local, 'recipe.json']) {
+    await assert.rejects(call('POST', '/api/pcsetup/recipe', { url }), (e) => e.status === 400 && /must start with https:\/\/[\s\S]*--recipe/.test(e.message), url);
+  }
   assert.equal(created.length, 0);
   const r = await call('POST', '/api/pcsetup/recipe', { recipe: { hoprigRecipe: 1, kits: ['node'], repos: ['octo/app'] }, terminal: true });
   assert.equal(r.session, 'recipe');

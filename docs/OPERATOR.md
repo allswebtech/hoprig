@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 469 in all (48 commands, 394 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 341 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 471 in all (48 commands, 396 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 343 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -808,7 +808,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 469 in all (48
 - `POST /api/work/missions/off`: Tia OFF is your own press on the switch of her work by herself.
 - `POST /api/chat-preview/<id>/answer`: Your Start it or Not now on a preview's card in a chat is your own tap; Tia has no way to it.
 
-**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (57):
+**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (59):
 
 - `hoprig preview`: Listing and stopping the previews of this computer from the terminal is your own command; the page does the same on All previews.
 - `hoprig adopt`: Adopting is your yes to the plan per project you read; its apply copies outside any session's folder and its retire removes the originals.
@@ -817,6 +817,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 469 in all (48
 - `POST /api/preview/command`: The command a preview runs, and your yes for a project's own words, are yours alone, as you were shown them.
 - `POST /api/parts/<id>/answer`: Your yes or no to a part a Lead session asks to hand to another provider is your own tap on that card.
 - `POST /api/health/restart`: Restarting the dashboard from Health is your own press, after its sheet says what happens to your sessions; her card restarts it only after an update.
+- `POST /api/doctor/fix`: The doctor's fixes run from Health only on your own press, after its sheet names this computer and what it fixes.
+- `POST /api/doctor/update-now`: An update that does not wait cuts work that runs, so it goes only on your own press after its sheet says what it cuts.
 - `POST /api/pcsetup/project/needs`: A project's needs are got and opened to its sessions only by your press after Get, once you read what each one is.
 - `POST /api/workspace/group/remove`: These are your own presses on the Workspace page after you read what they change.
 - `POST /api/workspace/find/add`: Adding what the git server has to the map is your own press after you read the list it will add.

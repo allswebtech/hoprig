@@ -255,3 +255,71 @@ test('not signed in to GitHub (and not now): the name and e-mail are asked, as o
   assert.equal(w.sh(w.root, 'config', '--global', 'user.name'), 'Sam Doe');
   assert.equal(w.sh(w.root, 'config', '--global', 'user.email'), 'sam@example.com');
 });
+
+test('the brain onto a git server: its map is written and saved only once the upkeep lets go of the brain', async () => {
+  const { startOnServer } = await import('../../src/workspace/gitstep.mjs');
+  const { tryRepoLock } = await import('../../src/work/lock.mjs');
+  const A = w.computer('onserver-lock');
+  A.use();
+  const brain = path.join(A.ws, 'ai_brain');
+  fs.mkdirSync(brain, { recursive: true });
+  fs.writeFileSync(path.join(brain, 'learnings.md'), '# learnings\n');
+  const bare = path.join(w.server, 'own', 'brain-onserver.git');
+  fs.mkdirSync(path.dirname(bare), { recursive: true });
+  w.sh(w.server, 'init', '-q', '--bare', '-b', 'main', bare);
+  w.sh(w.server, 'init', '-q', brain);
+  w.sh(brain, 'add', '-A');
+  w.sh(brain, 'commit', '-q', '-m', 'start');
+  const release = await tryRepoLock(brain, { who: 'upkeep' });
+  assert.ok(release);
+  const { ui: u, text } = ui([]);
+  let done = false;
+  const url = 'https://github.com/own/brain-onserver.git'; // to the bare one above (insteadOf)
+  const job = startOnServer(u, { dir: A.ws, url }).then((r) => ((done = true), r));
+  try {
+    await new Promise((res) => setTimeout(res, 4000));
+    assert.equal(done, false, 'it waits for the brain');
+    assert.ok(!fs.existsSync(path.join(brain, 'workspace.json')), 'no map written meanwhile');
+  } finally {
+    release();
+  }
+  assert.equal(await job, true, text());
+  assert.equal(JSON.parse(w.sh(bare, 'show', 'main:workspace.json')).brain.url, url);
+  assert.match(text(), /the AI brain and its map are on your git server/);
+});
+
+test('the brain onto a git server: a save of the Work list while the map is pushed slowly gets the brain\'s lock', async () => {
+  const { startOnServer } = await import('../../src/workspace/gitstep.mjs');
+  const { takeRepoLock, REPO_WAIT_MS } = await import('../../src/work/lock.mjs');
+  const A = w.computer('onserver-slowpush');
+  A.use();
+  const brain = path.join(A.ws, 'ai_brain');
+  fs.mkdirSync(brain, { recursive: true });
+  fs.writeFileSync(path.join(brain, 'learnings.md'), '# learnings\n');
+  const bare = path.join(w.server, 'own', 'brain-slowpush.git');
+  fs.mkdirSync(path.dirname(bare), { recursive: true });
+  w.sh(w.server, 'init', '-q', '--bare', '-b', 'main', bare);
+  w.sh(w.server, 'init', '-q', brain);
+  w.sh(brain, 'add', '-A');
+  w.sh(brain, 'commit', '-q', '-m', 'start');
+  // The second push (the map's) waits until the save below has its answer, or 3 s past a save's whole wait.
+  let pushes = 0;
+  let saved = null;
+  let letGo;
+  const gate = new Promise((r) => (letGo = r));
+  const run = async (argv, o) => {
+    if (argv.includes('push') && ++pushes === 2) {
+      const save = takeRepoLock(brain, { who: 'save' }).then((release) => (release(), 'taken'), (e) => e.code || e.message);
+      saved = await Promise.race([save, new Promise((r) => setTimeout(() => r('timed out'), REPO_WAIT_MS + 3000))]);
+      letGo();
+    }
+    return capture(argv, o);
+  };
+  const { ui: u, text } = ui([]);
+  const r = await startOnServer(u, { dir: A.ws, url: 'https://github.com/own/brain-slowpush.git', run });
+  await gate;
+  assert.equal(r, true, text());
+  assert.equal(pushes, 2);
+  assert.equal(saved, 'taken', 'the save was not refused while the map was pushed');
+  assert.ok(JSON.parse(w.sh(bare, 'show', 'main:workspace.json')).brain, 'the map is on the server');
+});

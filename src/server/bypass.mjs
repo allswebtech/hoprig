@@ -40,6 +40,9 @@ export function bypassFeature(ctx, o = {}) {
     routes: [
       ['GET', /^\/api\/settings\/bypass$/, async () => view()],
       ['POST', /^\/api\/settings\/bypass$/, async (req) => {
+        // The owner's own page only, as Allow everything below: not Tia's door, not another computer's token.
+        if (fromHerDoor(ctx, req)) throw new ctx.HttpError(403, NOT_OWNER_LINE);
+        if (ctx.caller(req) !== 'page') throw new ctx.HttpError(403, NOT_OWNER_LINE);
         const b = await ctx.readJson(req);
         if (typeof b.allow !== 'boolean') throw new ctx.HttpError(400, 'say allow: true or false');
         if (b.allow && b.confirm !== true) throw new ctx.HttpError(400, 'turning on bypass permissions mode needs your confirmation');

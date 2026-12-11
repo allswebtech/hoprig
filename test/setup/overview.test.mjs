@@ -64,8 +64,13 @@ test('doctor --json: { ok, groups: [{ title, checks }] }, the printed view group
   assert.equal(typeof j.ok, 'boolean');
   assert.deepEqual(j.groups.map((g) => g.title).slice(-3), ['Coding tools', 'Projects', 'Skills']);
   assert.equal(j.groups.flatMap((g) => g.checks).some((c) => 'group' in c), false);
+  // The coding kits, projects and skills are folded: their lines show with --all (or when one fails).
   let text = '';
   await D.doctor(['--offline'], { write: (t) => (text += t), sys, parts });
+  assert.doesNotMatch(text, /\nCoding tools\n/);
+  assert.match(text, /All checks \(\d+\): hop doctor --all/);
+  text = '';
+  await D.doctor(['--offline', '--all'], { write: (t) => (text += t), sys, parts });
   assert.match(text, /\nCoding tools\n.*Node\.js.*missing\n.*fix: nvm install --lts/);
   assert.match(text, /\nSkills\n/);
 });

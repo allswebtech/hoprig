@@ -11,10 +11,13 @@ import { BARE, h, openSheet, prefs } from '../lib.js';
 import { DESK_KEYS, deskKeyOf, keySet } from '../desktop/keymap.js';
 
 const typing = (el) => !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
-/** A Mac (Cmd), else Ctrl. Asked each time: a test sets the platform. */
 /** Is there a keyboard to give hints about? A touch screen has none: no key is named there (Esc, Ctrl, Shift+Tab). */
 export const hasKeys = () => !(typeof matchMedia !== 'undefined' && (matchMedia('(pointer: coarse)').matches || matchMedia('(any-pointer: coarse)').matches) && !matchMedia('(any-pointer: fine)').matches);
-export const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+/**
+ * A Mac (Cmd), else Ctrl. Asked each time: a test sets the platform. The browser's own platform word first
+ * (userAgentData, where there is one); navigator.platform, which browsers keep but no longer develop, after it.
+ */
+export const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iOS/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '');
 const ESC_TWICE_MS = 700;
 
 /**

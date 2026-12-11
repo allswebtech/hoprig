@@ -6,7 +6,8 @@
 //
 // `run(argv)` answers like system.mjs capture ({ ok, stdout }); tests pass a stand-in, never the real systemctl.
 import fs from 'node:fs';
-import { tilde } from '../paths.mjs';
+import path from 'node:path';
+import { runsDir, tilde } from '../paths.mjs';
 
 const result = (id, label, status, detail, fix = '', where = null) => ({ id, label, status, detail, fix, ...(where ? { where } : {}) });
 const UNIT = /^[A-Za-z0-9@._:\\-]{1,200}$/;
@@ -70,4 +71,40 @@ export function idleSessions(runs, now = Date.now()) {
 /** Health's line per idle session: shown only while one exists; ended on its own page (Sessions). */
 export function idleChecks(list) {
   return (list || []).map((s) => result(`idle:${s.run || s.name}`, `Session in ${s.name}`, 'warn', `idle for ${s.days} days${s.profile ? ` (${s.profile})` : ''}: no turn since; it still holds memory`, 'Open it on Sessions: go on with it, or End it there', 'Sessions'));
+}
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+};
+
+/**
+ * The run records whose process still runs, read and nothing else: listRuns (runs.mjs) also removes the records of
+ * ended processes, and the doctor's look changes nothing. `chats`: also the App chats' records.
+ */
+export function readRuns({ chats = false, dir = runsDir(), isAlive = alive } = {}) {
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const f of names) {
+    if (!f.endsWith('.json')) continue;
+    let run;
+    try {
+      run = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!run || typeof run !== 'object' || !Number.isInteger(run.pid) || run.pid <= 0 || !isAlive(run.pid)) continue;
+    if (run.kind === 'chat' && !chats) continue;
+    out.push({ ...run, runId: f.slice(0, -'.json'.length) });
+  }
+  return out.sort((a, b) => (Number(a.startedAt) || 0) - (Number(b.startedAt) || 0));
 }

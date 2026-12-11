@@ -564,7 +564,8 @@ export function workspaceFeature(sctx, opts = {}) {
       return signin.cancel();
     }],
     // This computer in the workspace (computer.mjs): its label, given once, and which computer has what.
-    ['GET', /^\/api\/workspace\/computers$/, async () => {
+    ['GET', /^\/api\/workspace\/computers$/, async (req) => {
+      ownerOnly(req);
       const c = await import('./computer.mjs');
       const who = c.whoHasWhat(places().dir);
       return { ...who, ...(who.label ? {} : { suggestion: c.suggestLabel() }) };
@@ -584,7 +585,8 @@ export function workspaceFeature(sctx, opts = {}) {
     }],
     // Set-up's one path in the page: the owner's brain on GitHub (a repository of his with "brain" in its name that
     // holds a map), so the page offers to get it, or to start a workspace when there is none.
-    ['GET', /^\/api\/workspace\/git\/brains$/, async () => {
+    ['GET', /^\/api\/workspace\/git\/brains$/, async (req) => {
+      ownerOnly(req);
       const dir = places().dir;
       const st = await (opts.gitState || gitState)({ dir });
       if (!st.gh.signedIn) return { signedIn: false, brains: [] };

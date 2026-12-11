@@ -26,6 +26,8 @@ import { busyText } from '../providers/table.mjs';
 import { knownModelsFor } from '../models/catalog.mjs';
 import { KINDS, familyOf, modelWords, pickTiers, servedTier } from '../models/tiers.mjs';
 import { lastChecks } from '../router/facts.mjs';
+import { loadConfig } from '../config.mjs';
+import { windowChoice } from '../compactwindow.mjs';
 
 const RECHECK_MS = 30_000; // background work still runs at the limit: look again this often
 const TRIES = 3; // a move that could not continue is tried again by the look this often per change of the marks
@@ -33,6 +35,9 @@ const SWING_FAIL_MS = 2 * 60_000; // a way back whose first turn fails within th
 const SWING_HOLD_MS = 10 * 60_000; // …and the chat does not go back there again for at least this long
 const COMPACT_MS = 3 * 60_000; // the compact before a move (E8) may take this long; then the move goes on without it
 const COMPACT_STOP_MS = 15_000; // a compact past its bound is stopped (its own turn); its end is waited for this long
+// Claude Code's own auto-compact window where nothing names one (compactwindow.mjs: 400000 for the current models,
+// measured on 2.1.339 and 2.1.340); a model with a smaller window keeps its own.
+const OWN_WINDOW = 400_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const named = (t) => ({ id: `${t.type || 'task'} ${t.taskId}`, type: t.type || 'task', title: String(t.title || '').replace(/\s+/g, ' ').slice(0, 60) });
 const resumable = (t) => (t.type === 'agent' || t.type === 'workflow') && ID_RE.test(String(t.taskId || ''));
@@ -207,7 +212,7 @@ function wallDue(c, as, o) {
   if (!('wall' in o)) {
     o.wall = null;
     if (c.handStop || (c.queue && c.queue.length)) return null;
-    const r = replyEndFor(as, c.conversationId, { model: c.model || '', size: finiteOr(c.usage && c.usage.contextUsed), window: finiteOr(windowOf(c.usage)) });
+    const r = replyEndFor(as, c.conversationId, { model: c.model || '', size: finiteOr(c.usage && c.usage.contextUsed), window: (to) => finiteOr(windowAt(c, to)) });
     if (r && r.to && r.to !== as && !swingHeld(c, r.to)) {
       const m = / (had \d+% of its .+ limit left)\.$/.exec(String(r.why || ''));
       // R2 (rule 'B'): back to a plan because the one in use is billed by use: no wall, no limit of it is said.
@@ -223,10 +228,29 @@ const finiteOr = (n) => (Number.isFinite(n) ? n : null);
 // conversation is held to), else the model's (controls.mjs usageNow keeps them apart; the page shows the model's).
 const windowOf = (u) => (u && Number.isFinite(u.compactWindow) ? u.compactWindow : u && u.contextWindow);
 
-// E8: does the conversation want a compact before it goes to \`to\`? Its size against the context window known.
-function compactWanted(c) {
+// The window the conversation will be held to on provider `to` (E8 weighs it against that, not the one it leaves): where
+// Hoprig's per-provider `compactWindow` names a number for `to`, that number (its session's settings file carries it,
+// compactwindow.mjs); where it names "off", Claude Code's own window, which a conversation already past it keeps at the
+// model's full window when resumed (measured on 2.1.339 and 2.1.340); where it names nothing, the same settings hold
+// there as here, so the window known now. Never throws (replyEndFor asks it for every provider).
+function windowAt(c, to) {
   const u = c.usage || {};
-  return compactFirst({ size: u.contextUsed, nextWindow: windowOf(u) }).compact;
+  const here = windowOf(u);
+  let choice = { named: false, n: null };
+  try {
+    choice = windowChoice(loadConfig(), to ? readProfile(to) : null);
+  } catch { /* an unreadable config or provider: the window known now, as before */ }
+  if (!choice.named) return here;
+  if (choice.n) return choice.n;
+  const model = Number.isFinite(u.contextWindow) && u.contextWindow > 0 ? u.contextWindow : null;
+  if (model && Number.isFinite(u.contextUsed) && u.contextUsed >= OWN_WINDOW) return model;
+  return model ? Math.min(OWN_WINDOW, model) : OWN_WINDOW;
+}
+
+// E8: does the conversation want a compact before it goes to \`to\`? Its size against the window it will have there.
+function compactWanted(c, to) {
+  const u = c.usage || {};
+  return compactFirst({ size: u.contextUsed, nextWindow: windowAt(c, to) }).compact;
 }
 
 // E8 before a move off a provider that still serves (R1): the tool's own /compact on the old provider, sent as Hoprig's
@@ -716,7 +740,7 @@ export async function carryOn(c, ev, o = {}) {
       const failed = await compactOn(c, o);
       if (c.closed || c.turn) return false; // the person wrote meanwhile: his turn runs; its end decides again
       compactLine = failed ? `The compact on ${o.label(from)} before the move did not work (${failed}): moved without it.` : `Compacted on ${o.label(from)} before the move, so ${o.label(to)} starts from the shorter conversation.`;
-    } else if (on && !wall && from && ['limit', 'auth', 'signout'].includes(due.why) && compactWanted(c)) {
+    } else if (on && !wall && from && ['limit', 'auth', 'signout'].includes(due.why) && compactWanted(c, to)) {
       // Only a provider that cannot serve any more could not compact (one taken out of the order still serves).
       compactLine = `Moved without a compact first: ${o.label(from)} ${reason}, so it could not compact.`;
     }

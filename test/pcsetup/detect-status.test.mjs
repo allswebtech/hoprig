@@ -226,3 +226,18 @@ test('root\'s home is read from the system on Linux (getent passwd root, field 6
   assert.equal(passwdHome(''), '');
   assert.equal(passwdHome('root:x:0:0::relative:/bin/sh'), '');
 });
+
+test('offline: the GitHub sign-in is not asked (gh auth status asks GitHub) and its row says so, as the clock does', async () => {
+  const { sys, calls } = await fake({ bins: ['git', 'gh'], out: { 'gh auth status --hostname github.com': { stderr: GH_STATUS }, 'git config --global user.name': { stdout: 'Octo Dev\n' }, 'git config --global user.email': { stdout: 'octo@example.invalid\n' } } });
+  const asked = () => calls.filter((c) => c.startsWith('gh auth status'));
+  const rows = await githubChecks({ ...sys, offline: true });
+  assert.deepEqual(asked(), []);
+  const signin = rows.find((c) => c.id === 'signin');
+  assert.deepEqual([signin.status, signin.detail, signin.fix, signin.fixKit], ['info', 'not checked (offline)', '', 'github'], 'Setup\'s Fix (it asks offline) still knows its kit');
+  assert.equal(rows.find((c) => c.id === 'identity').status, 'ok');
+  assert.equal((await detectKits({ ...sys, offline: true }, ['github'])).github.find((i) => i.id === 'signin').detail, 'not checked (offline)');
+  assert.deepEqual(asked(), []);
+  // Online it is asked as before.
+  assert.equal((await githubChecks(sys)).find((c) => c.id === 'signin').detail, 'signed in as octo-dev');
+  assert.equal(asked().length, 1);
+});

@@ -30,9 +30,11 @@ import zlib from 'node:zlib';
 import path from 'node:path';
 import { gatewayOfPrerun } from './addons/gateways.mjs';
 import { PRIORITY_HEADER, queuedGateway } from './addons/gatewaypriority.mjs';
+import { waitUpdate } from './addons/gatewaypress.mjs';
 import { exitWatched } from './exitwatch.mjs';
 import { billedOutOfOrder, clearLimited, getAutoSwitch, leftOutOfOrder, limitedProfiles, markLimited, unavailableProfiles, usableOrder } from './autoswitch.mjs';
-import { binFile, stateDir } from './paths.mjs';
+import { binFile, claudeDir, stateDir } from './paths.mjs';
+import { ownSettingsEnv } from './codetools/ownsettings.mjs';
 import { alive, portListener } from './procid.mjs';
 import { listProfiles } from './profiles.mjs';
 import { providerName } from './operator/detect/util.mjs';
@@ -47,6 +49,8 @@ import { isSubscriptionToken } from './secretenv.mjs';
 import { busyText } from './providers/table.mjs';
 import { renewRouterKey } from './hubprov/rows.mjs';
 import { gatewayLast } from './defaultprovider.mjs';
+import { DASHBOARD_SCORE, atScore, keepOwnScore } from './server/service/oomscore.mjs';
+import { inScope, scopesForChat, scopesOn, startInScope } from './server/service/scopes.mjs';
 import { helperModel, helperTargets, helpersRefused, mayCarry, noteMove, notePart, parseVia, routeReader } from './router/via.mjs';
 
 export const AUTO = 'auto';
@@ -247,8 +251,8 @@ const headerNames = (lines) => String(lines || '').split(/\r?\n/).map((l) => l.s
  * The request to send to `profile` for what Claude Code sent us: { url, headers, body } or null when the router
  * may not use this profile (a subscription that is not the session's identity: only Claude Code itself may send
  * a subscription's token, so the router never attaches one). `identityHeaders`: the identity's own extra headers
- * (ANTHROPIC_CUSTOM_HEADERS of its file), which Claude Code sends with every request: they belong to the identity, so
- * another provider never gets them (one may hold a key of that provider).
+ * (ANTHROPIC_CUSTOM_HEADERS of its file, and of Claude Code's own settings file), which Claude Code sends with every
+ * request: they belong to the identity, so another provider never gets them (one may hold a key of that provider).
  */
 export function upstreamRequest(profile, { isIdentity, rest, headers, body, identityHeaders = '' }) {
   if (profile.kind === 'api' && (isSubscriptionToken(profile.env.ANTHROPIC_API_KEY) || isSubscriptionToken(profile.env.ANTHROPIC_AUTH_TOKEN))) return null; // a subscription token pasted as a key: never sent
@@ -351,7 +355,7 @@ async function collect(res, max) {
 }
 
 /** Build the router's HTTP server. `log(line)` gets one line per routed request. */
-export function createRouter({ key = routerAddress().key, log = () => {}, version = '', gatewayOf = gatewayOfPrerun, now: clock = Date.now, probeOnly = false } = {}) {
+export function createRouter({ key = routerAddress().key, log = () => {}, version = '', gatewayOf = gatewayOfPrerun, now: clock = Date.now, probeOnly = false, updateWait = waitUpdate } = {}) {
   const prefix = `/${key}`;
   const preran = new Set();
   const sessions = routerSessions();
@@ -379,9 +383,14 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
   };
 
   // A profile's PRERUN (for example "start my proxy") runs once per router life, before its first use.
+  // While its gateway is being updated (gatewaypress.mjs update mark), the PRERUN waits for that update to end, two
+  // minutes at most: the update starts the new version itself, and the request then goes on to it. Without the wait the
+  // PRERUN's own 30 seconds would end first, and the request would fail.
   async function prerun(profile, force = false) {
     if (!profile.prerun || (preran.has(profile.name) && !force)) return;
     preran.add(profile.name);
+    const g = gatewayOf(profile.prerun);
+    if (g?.id) await updateWait(g.id, { any: true });
     await new Promise((resolve) => {
       const child = spawn(profile.prerun, { shell: true, stdio: 'ignore' });
       const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(); }, 30_000);
@@ -609,7 +618,9 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const pinned = pinnedLead && !helperName; // the lead of a chat on a named provider: never moved here
     const noMap = Boolean(probeAs) || pinnedLead || Boolean(route && helperName); // the route's names are the provider's own
     const sentAs = (p) => (noMap ? { ...p, models: '' } : p);
-    const ownHeaders = (identity.env && identity.env.ANTHROPIC_CUSTOM_HEADERS) || ''; // the identity's own: never to another provider
+    // The identity's own extra headers, and those of Claude Code's own settings file (it sends them with every request,
+    // whoever the router passes it on to): never to another provider.
+    const ownHeaders = [(identity.env && identity.env.ANTHROPIC_CUSTOM_HEADERS) || '', ownSettingsEnv(['ANTHROPIC_CUSTOM_HEADERS'], (identity.env && identity.env.CLAUDE_CONFIG_DIR) || claudeDir()).ANTHROPIC_CUSTOM_HEADERS || ''].filter(Boolean).join('\n');
     // The note of a helper that did not run on the helpers' provider: why that one was out, and until when.
     const helperMove = (to) => {
       const from = helpersOwn.name;
@@ -1143,9 +1154,9 @@ export async function routerNow() {
 
 /**
  * Make sure the router runs; returns its URL for ANTHROPIC_BASE_URL. Started detached, so it outlives the
- * launcher that started it: other sessions use it too.
+ * launcher that started it: other sessions use it too. `spawnImpl`: child_process.spawn, a stand-in for tests.
  */
-export async function ensureRouter({ version = diskVersion(), say = sayOnce } = {}) {
+export async function ensureRouter({ version = diskVersion(), say = sayOnce, spawnImpl = spawn } = {}) {
   const address = routerAddress();
   const k = await knock(address);
   const up = k && k.json;
@@ -1172,8 +1183,25 @@ export async function ensureRouter({ version = diskVersion(), say = sayOnce } = 
     return address.url; // this Hoprig cannot read its own version: whatever answers is used, as before
   }
   fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
+  // Started by `hoprig <profile>` from inside an App chat's scope (scopesForChat: an agent of that chat ran it), it
+  // would end with that chat and cut every session that uses it. Then a scope of its own beside the dashboard, at the
+  // dashboard's score, as the CLI's gateway start gets (localgateway.mjs); one that cannot be made is said in one line.
+  // Anywhere else (the dashboard, a terminal, macOS, Windows) it starts as it always did.
+  const chat = await scopesForChat();
+  const own = { command: process.execPath, args: [binFile(), 'router'], options: {} };
+  const plan = chat ? inScope(own, { gateway: 'router' }) : own;
   const log = fs.openSync(routerLog(), 'a', 0o600);
-  const child = spawn(process.execPath, [binFile(), 'router'], { detached: true, stdio: ['ignore', log, log], windowsHide: true });
+  const spawnOne = (p, more = []) => spawnImpl(p.command, p.args, { detached: true, stdio: ['ignore', log, log, ...more], windowsHide: true });
+  // A start in a scope that cannot reach its program runs once more without it (startInScope): the log stays open till
+  // then, and is closed also when that start throws.
+  let child;
+  try {
+    child = await startInScope(plan, (p, more) => keepOwnScore(() => (chat && p.plain ? atScore(DASHBOARD_SCORE, () => spawnOne(p, more)) : spawnOne(p, more))));
+  } catch (e) {
+    fs.closeSync(log);
+    throw e;
+  }
+  if (chat && !scopesOn()) say(`The router runs inside this chat's scope and ends with this chat (archived, deleted or put aside): a scope of its own could not be made here.`);
   child.unref();
   fs.closeSync(log);
   for (let i = 0; i < 40; i++) {

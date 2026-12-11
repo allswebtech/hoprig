@@ -42,11 +42,22 @@ export const START_CAP_MS = 3000;
 const AT_ONCE = 4;
 const FETCH_MS = 60_000;
 // The look runs by itself: no hook of the repository (a tracked hooks folder can bring one in the very commit that is
-// fetched) may run in it. A pull the owner presses keeps its hooks.
+// fetched) may run in it. A pull the owner presses keeps its hooks. Windows has no /dev/null for it: an empty folder of
+// this process's own, removed when the process ends.
 let emptyHooks = null;
-const noHooks = () => {
+export const noHooks = () => {
   if (process.platform !== 'win32') return ['-c', 'core.hooksPath=/dev/null'];
-  if (!emptyHooks || !fs.existsSync(emptyHooks)) emptyHooks = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-nohooks-'));
+  if (!emptyHooks || !fs.existsSync(emptyHooks)) {
+    const made = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-nohooks-'));
+    emptyHooks = made;
+    process.once('exit', () => {
+      try {
+        fs.rmSync(made, { recursive: true, force: true });
+      } catch {
+        /* left in the temporary folder: the system clears it */
+      }
+    });
+  }
   return ['-c', `core.hooksPath=${emptyHooks.replaceAll('\\', '/')}`];
 };
 const ENV = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0' });

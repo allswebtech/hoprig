@@ -18,6 +18,7 @@ import { knock } from '../knock.mjs';
 import { gitRead } from '../gitread.mjs';
 import { loadMachines } from '../machines/store.mjs';
 import { readNote } from '../keeper/keep.mjs';
+import { readDoctorNote } from '../machines/doctornote.mjs';
 import { repoInfo, syncRepo } from '../pcsetup/workspace.mjs';
 import { system as identity, statStart } from '../procid.mjs';
 import { endProcess } from '../desktop/procs.mjs';
@@ -616,6 +617,8 @@ export function defaultSources(ctx, { port, address = () => null, now = Date.now
       disks,
       tmp,
       keeper: readNote(),
+      // The last look of the doctor here and an undone update: Needs you's one Health row (detect/machine.mjs).
+      doctor: readDoctorNote(),
       units: await readUnits(),
     };
   }, now);

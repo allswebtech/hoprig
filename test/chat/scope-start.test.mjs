@@ -45,7 +45,7 @@ test('a chat start: in its own scope when scopes are used, unchanged otherwise',
   const [cmd, args] = start(ID);
   assert.equal(cmd, '/usr/bin/systemd-run');
   assert.match(args.find((a) => a.startsWith('--unit=')), new RegExp(`^--unit=hoprig-chat-${ID}-`));
-  assert.deepEqual(args.slice(args.indexOf('--') + 4), [plain, ...plainArgs], 'the same program and words inside the scope, after the gate');
+  assert.deepEqual(args.slice(args.indexOf('--') + 3), [plain, ...plainArgs], 'the same program and words inside the scope, after the gate');
   // A start of no chat (no id given): as before.
   assert.equal(start(undefined)[0], '/opt/stand-in/claude');
 });

@@ -28,18 +28,19 @@ import { loadConfig } from '../config.mjs';
 import { knock } from '../knock.mjs';
 import { binFile, stateDir } from '../paths.mjs';
 import { filedProcess, sameProcess, startOf, statStart, system } from '../procid.mjs';
-import { clearGaveUp, pressBegin, pressEnd, waitOtherPress } from './gatewaypress.mjs';
+import { HOLD_MS, clearGaveUp, pressBegin, pressEnd, updateMark, waitOtherPress, waitUpdate } from './gatewaypress.mjs';
 import { workspaceDir } from '../workspace/layout.mjs';
 import { belongsTo, groupOf, parentOf } from './proctree.mjs';
 import { capture, npmArgv, ownNodeBin, showCommand, stream, which } from '../setup/system.mjs';
 import { dataFolder, sameUserListener } from '../gateway/trouteaibase.mjs';
 import { baseEnv } from './trouteaipublic.mjs';
-import { atLeast, dataProblem, entryProblem, ownCopyOf, packageJsonOf, packageVersion, spawnReason } from './owncopy.mjs';
+import { atLeast, dataProblem, entryProblem, ownCopyOf, packageJsonOf, packageVersion, pointerFile, spawnReason, versionsDir } from './owncopy.mjs';
 import { windowsSpawnPlan } from '../winspawn.mjs';
 import { DASHBOARD_SCORE, atScore, keepOwnScore } from '../server/service/oomscore.mjs';
-import { inScope, scopesForChat, scopesOn, startInScope } from '../server/service/scopes.mjs';
+import { chatScopeKept, fromDashboardUnit, inScope, scopesForChat, scopesOn, startInScope } from '../server/service/scopes.mjs';
 import { forGateway, forInstalls } from '../secretenv.mjs';
-import { makeService, removalPlan, removeService, servicePid, servicePlan, serviceNow } from './gatewayservice.mjs';
+import { makeService, removalPlan, removeService, rewriteService, serviceFileCurrent, servicePid, servicePlan, serviceNow } from './gatewayservice.mjs';
+import { runFacts, stagedUpdate } from './gatewaystage.mjs';
 import { FirstLines } from './firstlines.mjs';
 
 // The filter a gateway's output goes through when its definition names its first password's line (firstlines.mjs).
@@ -589,6 +590,11 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     if (!def.npm) return there(onLine);
     if (own) {
       if (!installFlags(def)) return badFlags();
+      // A copy of its own is there already (a repair): installed again beside it and switched to, never over it.
+      if (own.version()) {
+        const u = await stagedUpdate(ctx, { target: def.own.pin, force: true, onLine });
+        return u.ok ? { ok: true, version: u.version, said: u.said } : { ...u, error: String(u.error || '').replace(/press Update again/g, 'press Install again') };
+      }
       const r = await own.install({ onLine, ...toolOptions() });
       if (r.ok && (await runs()).mine && copy()?.kind === 'own') onLine(`${title} is running from the copy that was there before: it uses this one from its next start.`);
       if (r.ok) return { ok: true, version: r.version, said: `${title} ${r.version} is installed.` };
@@ -615,63 +621,29 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     return false;
   };
 
-  /**
-   * Update the own copy to the version Hoprig was tested with (the pin). A running gateway is stopped first and started again after: through its
-   * service when its service runs it (the service's file is written again when the copy it names changed), else by
-   * Hoprig. A stop that is refused ends it here: the copy under a running program is not touched.
-   */
-  async function updateOwn({ onLine }) {
-    // The version Hoprig was tested with is what Update brings, never the newest. A copy at that version or above is left
-    // alone, unless it does not work because a part of its install is missing: then the tested version is put there again.
-    const have = copy()?.version;
-    if (atLeast(have, def.own.pin) && !(missingPart() && !(await healthy()))) {
-      onLine(`${title} ${have} is the version Hoprig was tested with (${def.own.pin}) or newer: it was left as it is.`);
-      return { ok: true, version: have, said: `${title} ${have} is the version this Hoprig sets up${have === def.own.pin ? '' : ' or newer'}: there was nothing to update.` };
-    }
-    if (copy()?.kind === 'global') onLine(`There is no copy of ${title} in Hoprig's own folder yet: a copy of its own is put there and runs instead. The copy installed with npm is left as it was.`);
-    const was = (await runs()).mine;
-    const svc = was ? await serviceOf() : null;
-    if (was) {
-      onLine(`Stopping ${title}…`);
-      const r = svc.bySvc ? await serviceNow(svc.plan, 'stop') : await stop();
-      if (!r.ok) return { ok: false, error: `${title} was not updated: it could not be stopped (${r.error || 'no reason given'}). Nothing was changed.` };
-    }
-    const before = own.installedVersion();
-    onLine(`Downloading and installing ${title} ${def.own.pin}…`);
-    const r = await own.install({ onLine, ...toolOptions() }); // the pin: the version Hoprig was tested with
-    let started = { ok: true };
-    if (was) {
-      onLine(`Starting ${title}…`);
-      if (svc.bySvc) {
-        const plan = servicePlan(addon);
-        let same = false;
-        try {
-          same = fs.readFileSync(plan.file, 'utf8') === plan.text;
-        } catch {
-          /* no file */
-        }
-        const m = same ? await serviceNow(plan, 'start') : await makeService(plan);
-        started = m.ok ? { ok: (await waitUp()) || false, error: `${title} did not answer on port ${port()} after its service started it` } : { ok: false, error: m.error || m.lines?.at(-1) };
-      } else {
-        started = await start();
-        // A start that found it running was not made by this update: what runs is not the copy just installed.
-        if (started.ok && started.already) started = { ok: false, error: `${title} was started by something else while the update ran, and that copy keeps running: stop it and start it again` };
-      }
-    }
-    if (!r.ok) {
-      const why = r.busy ? `another install or update of ${title} is running right now. Wait a minute, then press Update again.` : updateWhy(r.output, title, def.own.pin);
-      const swapped = r.version && r.version !== before; // npm replaced the copy before its check failed
-      const now = was && !started.ok ? ` ${title} is not running now (${started.error || 'it did not start'}).` : '';
-      const disk = swapped ? ` ${title} ${r.version} is on disk now.` : '';
-      return { ok: false, version: r.version, error: `${title} was not updated${was && started.ok && !swapped ? ' (it was started again as it was)' : ''}: ${why}${disk}${now}` };
-    }
-    if (!started.ok) return { ok: false, version: r.version, error: `${title} is updated to ${r.version} but did not start: ${started.error}` };
-    return { ok: true, version: r.version, said: was ? `${title} ${r.version} runs.` : `${title} ${r.version} is installed. It is not running: Start runs it.` };
-  }
+  /** Why an install of `pin` failed, in one sentence (npm's own words where its cause is not known). */
+  const installWhy = (r, pin) => `${title} was not updated: ${r.busy ? `another install or update of ${title} is running right now. Wait a minute, then press Update again.` : updateWhy(r.output, title, pin)} Nothing was changed.`;
 
-  async function update({ onLine = () => {} } = {}) {
+  // What the staged update (gatewayupdate.mjs) needs of this add-on.
+  const ctx = {
+    id, title, pin: def.own?.pin, own,
+    copy: () => copy(), runs: () => runs(), stop: () => stop({ byUpdate: true }), start: () => start({ byUpdate: true }), port: () => port(),
+    listener: () => pidOnPort(), service: () => serviceOf(), rewrite: () => rewriteService(servicePlan(addon)),
+    data: () => dataFolder(), missing: () => missingPart(), healthy: () => healthy(), toolOptions: () => toolOptions(),
+    why: (r, pin) => installWhy(r, pin),
+  };
+
+  /**
+   * Update the own copy: to the version Hoprig was tested with (the pin), or to `target` (the owner's --version). Staged
+   * (gatewayupdate.mjs): installed beside the copy that runs, then a short stop, the switch, the start and its proof,
+   * and the way back when the proof fails. A stop that is refused ends it there with nothing changed.
+   */
+  // `room`, `snapshot`, `proofMs`: stand-ins and a shorter proof, for tests; `quiet`: the update plan's second look
+  // (gatewaystage.mjs stagedUpdate).
+  async function update({ onLine = () => {}, target = null, force = false, room, snapshot, proofMs, quiet } = {}) {
     if (!def.npm) return there(onLine);
-    if (own) return installFlags(def) ? updateOwn({ onLine }) : badFlags();
+    const more = { ...(room ? { room } : {}), ...(snapshot ? { snapshot } : {}), ...(proofMs ? { proofMs } : {}), ...(quiet ? { quiet } : {}) };
+    if (own) return installFlags(def) ? stagedUpdate(ctx, { target: target || def.own.pin, force, onLine, ...more }) : badFlags();
     const argv = installArgv(def, `${def.npm}@latest`);
     if (!argv) return badFlags();
     const was = (await runs()).mine;
@@ -688,25 +660,51 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
   // One stop or start of this gateway at a time: in this process (a chain), and across processes (the command, a
   // session's PRERUN, the dashboard) through the record of gatewaypress.mjs, which also tells the Operator's rule that a
   // stop or start runs. The record is removed when it ends.
+  // While an update holds its mark (gatewaypress.mjs; in any process, this one too), a stop or start waits for that update
+  // to end (HOLD_MS at most) instead of acting: the update starts the new version itself, and a start now would run a
+  // copy of its own beside it. Only the update's own stop and start (`byUpdate`, gatewaystage.mjs through ctx) go on.
+  // The wait is before the chain, so a start that waits never holds the update's own stop behind it; asked again once
+  // its own record is written, for an update that began meanwhile.
   let chain = Promise.resolve();
-  function exclusive(kind, fn) {
+  const updating = (kind, waited = false) => ({ ok: false, url: url(), busy: true, updating: true, error: `${title} is being updated right now${waited ? ` and the update did not end within ${HOLD_MS / 1000} seconds` : ''}, so it was not ${kind === 'stop' ? 'stopped' : 'started'}. Try again in a minute.` });
+  async function exclusive(kind, fn, { byUpdate = false } = {}) {
+    if (!byUpdate && (await waitUpdate(id, { any: true })).still) return updating(kind, true);
     const run = chain.then(async () => {
       await waitOtherPress(id);
       const mark = pressBegin(id, kind);
       let r = null;
       try {
-        r = await fn();
+        r = !byUpdate && updateMark(id) ? updating(kind) : await fn();
         if (kind === 'start' && r && r.ok) clearGaveUp(id);
         return r;
       } finally {
-        pressEnd(id, mark, Date.now(), { changed: !(r && r.already) });
+        pressEnd(id, mark, Date.now(), { changed: !(r && (r.already || r.updating)) });
       }
     });
     chain = run.catch(() => {});
     return run;
   }
-  const start = () => exclusive('start', startNow);
-  const stop = () => exclusive('stop', stopNow);
+  const start = (o) => exclusive('start', startNow, o);
+  const stop = (o) => exclusive('stop', stopNow, o);
+
+  /** Start it through its service and wait until it answers (30 seconds). The service's file is written again first when it names another folder or an older text. */
+  async function startByService(plan) {
+    if (serviceFileCurrent(plan) === false) {
+      const w = await rewriteService(plan);
+      if (!w.ok) return { ok: false, url: url(), error: `${title}'s service file could not be written again: ${w.lines.at(-1)}` };
+    }
+    const from = (() => {
+      try {
+        return fs.statSync(logFile()).size;
+      } catch {
+        return 0;
+      }
+    })();
+    const r = await serviceNow(plan, 'start');
+    if (!r.ok) return { ok: false, url: url(), error: `${title}'s service did not start: ${r.error}` };
+    if (await waitUp()) return { ok: true, url: url(), already: false, service: true };
+    return { ok: false, url: url(), error: `${title}'s service was started, but ${title} did not answer on port ${port()} within 30 seconds. ${saidLines(logFile(), from)}` };
+  }
 
   async function startNow() {
     const listen = listenRule(def, { reason: reason(), shipped });
@@ -740,10 +738,17 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     const dataArg = dataArgs(found);
     const badData = dataArg.length ? dataProblem(dataArg[1], title) : null;
     if (badData) return { ok: false, url: url(), error: `${title} did not start: ${badData}` };
+    // Its service is made (Health → Gateways → Run as a service): the one starter. Started through it, never as a second
+    // copy beside it (inside the dashboard's service or a chat's scope); its file first names the folder that runs now.
+    const svc = own ? await serviceOf() : null;
+    if (svc?.made) return startByService(svc.plan);
     const argv = found.kind === 'own' ? lineOf(found, listen.args) : [bin, ...startArgs(def, port(), [...listen.args, ...dataArg])];
     // Started by the CLI from inside an App chat's scope (scopesForChat): it would end with that chat. Then a scope of
     // its own as well, at the dashboard's score, not the chat's; one that cannot be made is said in one line below.
     const chat = await scopesForChat();
+    // Started by the command inside the dashboard's own unit (the router's PRERUN): a scope of its own too, at the
+    // dashboard's score (scopes.mjs fromDashboardUnit), never left in hoprig.service.
+    const lower = Boolean(chat) || fromDashboardUnit();
     fs.mkdirSync(path.dirname(logFile()), { recursive: true, mode: 0o700 });
     const log = fs.openSync(logFile(), 'a', 0o600);
     fs.chmodSync(logFile(), 0o600); // also a log an older version left wider: only this user reads what a gateway prints
@@ -768,8 +773,10 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     const spawnOne = (p, more) => (marker
       ? spawn(p.command, p.args, { detached: true, stdio: ['ignore', 'pipe', log, ...more], windowsHide: true, env })
       : spawn(p.command, p.args, { ...p.options, detached: true, stdio: ['ignore', log, log, ...more], windowsHide: true, env }));
-    const child = await startInScope(plan, (p, more = []) => keepOwnScore(() => (chat && p.plain ? atScore(DASHBOARD_SCORE, () => spawnOne(p, more)) : spawnOne(p, more))));
-    if (chat && !scopesOn()) console.error(`${title} runs inside this chat's scope and ends with this chat (archived, deleted or put aside): a scope of its own could not be made here.`);
+    const child = await startInScope(plan, (p, more = []) => keepOwnScore(() => (lower && p.plain ? atScore(DASHBOARD_SCORE, () => spawnOne(p, more)) : spawnOne(p, more))));
+    // Said once it answers (a start that fails runs nowhere), and only as far as it is true: a chat's scope that holds a
+    // tmux server is not stopped when the chat ends (scopes.mjs endScopes).
+    const inChat = chat && !scopesOn() ? () => console.error(chatScopeKept() ? `${title} runs inside this chat's scope: a scope of its own could not be made here. That scope also holds the terminals' tmux server, so it is kept when the chat ends, and ${title} with it; the chat's memory limit still applies to it.` : `${title} runs inside this chat's scope and ends with this chat (archived, deleted or put aside): a scope of its own could not be made here.`) : () => {};
     if (marker) {
       let rest = '';
       child.stdout.on('data', (c) => {
@@ -814,6 +821,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
         }
         // Its first lines arrive with its page's answer: a moment for what it prints right after it listens.
         if (marker) await new Promise((r) => setTimeout(r, 300));
+        inChat();
         return handOver({ ok: true, url: url(), already: false });
       }
     }
@@ -901,6 +909,22 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
    * "Not running" is said only when the port refuses; a port that does not answer in time is a gateway that may run.
    */
   async function stopNow() {
+    // Its service is made (the shipped gateway's own copy): stopped through it first, the one starter, so that its
+    // service does not start it again (a stop is not a failure for Restart=on-failure, and launchd's job goes out).
+    // What still answers after that (a copy started beside the service by an older version) is ended below as before.
+    if (own) {
+      const plan = servicePlan(addon);
+      if ((plan.kind === 'systemd' || plan.kind === 'launchd') && fs.existsSync(plan.file)) {
+        const before = await probe();
+        const r = await serviceNow(plan, 'stop');
+        if (!r.ok) return { ok: false, error: `${title}'s service could not be stopped: ${r.error}` };
+        for (let i = 0; i < 20 && (await probe()) !== 'closed'; i++) await new Promise((res) => setTimeout(res, 250));
+        if ((await probe()) === 'closed') {
+          fs.rmSync(pidFile(), { force: true });
+          return before === 'closed' ? { ok: true, already: true } : { ok: true };
+        }
+      }
+    }
     const first = await probe();
     if (first === 'closed') return { ok: true, already: true };
     // Another user's program on the shipped gateway's port is left alone: no signal, whatever listens there.
@@ -985,7 +1009,8 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     const kept = `Its data folder ${dataFolder()} and the provider profile ${def.profile?.name || id} were kept.`;
     const global = which(def.bin) || ownNodeProgram();
     const globalLine = global ? ` A global copy (${global}) was left alone: remove it with npm if you want it gone.` : '';
-    if (!fs.existsSync(own.dir())) {
+    const legacy = path.join(path.dirname(versionsDir(id)), id);
+    if (![own.dir(), legacy, versionsDir(id)].some((d) => fs.existsSync(d))) {
       const said = `${title} has no copy in Hoprig's own folder: nothing was removed.${globalLine}`;
       onLine(said);
       return { ok: true, nothing: true, said };
@@ -1002,8 +1027,8 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       onLine(`Removing the service of ${title}…`);
       await removeService(sp);
     }
-    fs.rmSync(own.dir(), { recursive: true, force: true });
-    fs.rmSync(path.join(path.dirname(own.dir()), `.${id}.lock`), { recursive: true, force: true });
+    // Every version folder, the folder of the layout before them, the pointer and the locks.
+    for (const d of [own.dir(), legacy, versionsDir(id), pointerFile(id), path.join(path.dirname(legacy), `.${id}.lock`), path.join(path.dirname(legacy), `.${id}-v.lock`)]) fs.rmSync(d, { recursive: true, force: true });
     fs.rmSync(pidFile(), { force: true });
     const said = `${title} was removed from Hoprig's own folder. ${kept}${globalLine}`;
     onLine(said);
@@ -1051,7 +1076,11 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     stop,
     // Only a gateway with a copy of its own in Hoprig's folder (a shipped one) is removed here; one the owner defined is
     // removed as a definition (gateways.mjs removeDefinition).
-    ...(own ? { copyInfo, ready: healthy, works, folders: () => ({ copy: own.dir(), data: dataFolder(), global: which(def.bin) || ownNodeProgram() }), remove, /** Where its output goes: the one log file Hoprig reads, also for its service. */ logPath: logFile, ownCopy: true } : {}),
+    ...(own ? { copyInfo, ready: healthy, works, folders: () => ({ copy: own.dir(), data: dataFolder(), global: which(def.bin) || ownNodeProgram() }), remove, /** Where its output goes: the one log file Hoprig reads, also for its service. */ logPath: logFile, ownCopy: true,
+      /** What the process on its port runs from and where (gatewayupdate.mjs runFacts), or null: for the doctor. */
+      runFacts: async () => runFacts(await pidOnPort()),
+      /** The folder the copy runs from now (the pointer's, owncopy.mjs). */
+      currentFolder: () => own.dir() } : {}),
     /** The profile `addons setup` writes. The key comes from the gateway's own page and is typed by the owner. */
     profile: () => ({
       name: def.profile?.name || id,

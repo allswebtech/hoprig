@@ -1,30 +1,43 @@
-// What Settings → Version and updates looks after: Hoprig itself, the coding tools this version offers and the tunnel helper (cloudflared, for
-// the public link). One item each, all with the same shape, so the page, the command line and the automatic rule
-// treat them alike:
+// What Settings → Version and updates looks after: the gateway Hoprig sets up (when this computer uses it), Hoprig itself, the
+// coding tools this version offers and the tunnel helper (cloudflared, for the public link). One item each, all with the
+// same shape, so the page, the command line, Tia and the automatic rule treat them alike:
 //
 //   id, title
 //   whenRunning        one sentence under the row: what an update does to what is running now
-//   info()             → { installed, latest, method, updateAvailable, canUpdate, why?, note? }
+//   info()             → { installed, latest, method, updateAvailable, canUpdate, why?, note?, used?, notInAll? }
 //                        installed null: not installed. latest null: could not be looked up (offline).
 //                        canUpdate false: this install is not updated from here; `why` says so in plain words.
+//                        used false: this computer does not use it (src/setup/uses.mjs): never in a plan
 //   installable        a missing item may be installed from the row (the coding tools)
-//   update({ onLine }) → { ok, version, output }: update, or install when it is missing
-//   blocked(cards)     → null, or the sentence that says why it must wait now (both for "Update now" and for
-//                        Automatic); `autoBlocked(cards)` (optional) adds what only Automatic waits for
+//   hideUnused         no row at all when it is not used here (the gateway)
+//   update({ onLine, plan, restarter })
+//                      → { ok, version, output, switch?, from?, to? }: update, or install when it is missing. `switch`:
+//                        Hoprig is ready beside the old one and the restart of the dashboard makes the switch
+//   blocked(cards)     → null, or the sentence that says why it cannot go now, even when asked (both for "Update now"
+//                        and for Automatic)
+//   quiet(cards, facts)→ null at its quiet moment, else { why, turns, terminals }: "Update now" waits for it (unless
+//                        --now), Automatic tries again later. `autoBlocked(cards)` (optional) adds what only Automatic
+//                        waits for
 //   autoOk(info)       may Automatic update this install at all
 //
-// The rules: Hoprig never updates by itself (a running dashboard loads a new version only when it restarts), and a
-// git checkout is never part of "Update all" nor pulled with uncommitted changes; a coding tool updates by itself only while none of
-// its sessions is working (Claude Code: a running session keeps its own copy) or open at all (Codex, OpenCode: npm
-// replaces their program files); the tunnel helper never while a public link is on (a Temporary link would come
-// back with a new address).
+// The rules: a git checkout of Hoprig is never part of "Update all" nor updated by itself, nor pulled with uncommitted
+// changes; an npm install of Hoprig is installed beside the running one and switched in during the dashboard's restart
+// at a quiet moment (no session or chat turn working, no built-in terminal open; on Windows no session open at all);
+// the gateway goes only to the pin of the Hoprig that runs after the update, never past it by itself, when no request runs
+// through it and no session that uses it is working; Claude Code is updated in a plan only when Hoprig is its updater
+// (its own updater is off): never two installers at once; a coding tool updates by itself only while none of its
+// sessions is working (Claude Code: a running session keeps its own copy) or open at all (Codex, OpenCode: npm replaces
+// their program files); the tunnel helper never while a public link is on (a Temporary link would come back with a new
+// address).
+import path from 'node:path';
+import { SHIPPED } from '../addons/gateways.mjs';
 import { TOOLS, findTool, turnOn } from '../codetools/index.mjs';
 import { readyToReplace, toolRuns } from '../codetools/servers.mjs';
 import { gitRead } from '../gitread.mjs';
 import { forInstalls } from '../secretenv.mjs';
-import { capture, compareVersions, npmMajor, showCommand, stream } from '../setup/system.mjs';
+import { capture, compareVersions, showCommand, stream } from '../setup/system.mjs';
 import { busy, toolOf } from './cards.mjs';
-import { beginUpdate, undoUpdate } from '../keeper/keep.mjs';
+import { claudeUpdatesItself } from '../setup/claudedoctor.mjs';
 
 export { toolOf };
 const plural = (n, one) => `${n} ${one} session${n === 1 ? '' : 's'}`;
@@ -56,19 +69,50 @@ export async function gitFacts(root, run = capture) {
   return { head, upstream, remoteHead, newer: anc.code !== 0 };
 }
 
+const names = (cards) => cards.slice(0, 2).map((c) => [c.profile && c.profile.name, c.cwd ? path.basename(c.cwd) : c.name].filter(Boolean).join(', ')).filter(Boolean).join('; ');
+
+/** The run records of sessions that work now (terminal sessions this dashboard does not hold count too). */
+async function workingRuns() {
+  const { listRuns } = await import('../runs.mjs');
+  return listRuns({ usage: false }).filter((r) => r.status === 'working' || r.status === 'starting');
+}
+
+/**
+ * Hoprig's quiet moment for its restart: no session or chat turn working, no built-in terminal open (they end with the
+ * dashboard; tmux sessions go on), and on Windows no session open at all (every one is a built-in terminal there).
+ * facts: { persistent: the backend keeps sessions through a restart, platform }. → null or { why, turns, terminals }.
+ */
+export async function hoprigQuiet(cards, facts = {}, runs = workingRuns) {
+  const working = cards.filter(busy);
+  const chats = working.filter((c) => c.kind === 'chat');
+  const held = new Set(cards.map((c) => c.runId).filter(Boolean));
+  const outside = (await runs()).filter((r) => !held.has(r.runId)).map((r) => ({ name: r.runId, profile: r.profile ? { name: r.profile } : null, cwd: r.cwd }));
+  const sessions = [...working.filter((c) => c.kind !== 'chat'), ...outside];
+  const terminals = cards.filter((c) => c.kind !== 'chat');
+  const win = (facts.platform || process.platform) === 'win32';
+  const builtIn = win || facts.persistent === false ? terminals.length : 0;
+  const parts = [];
+  if (chats.length) parts.push(`${chats.length} chat${chats.length === 1 ? ' is' : 's are'} working (${names(chats)})`);
+  if (sessions.length) parts.push(`${sessions.length} session${sessions.length === 1 ? ' is' : 's are'} working (${names(sessions)})`);
+  if (builtIn) parts.push(`${builtIn} ${win ? 'session' : 'built-in terminal'}${builtIn === 1 ? ' is' : 's are'} open and would end with the restart`);
+  return parts.length ? { why: parts.join('; '), turns: chats.length, terminals: builtIn } : null;
+}
+
 export function hoprigItem(deps = {}) {
   const run = deps.run || capture;
   const sel = () => deps.selfupdate || import('../setup/selfupdate.mjs');
   const chk = () => deps.checks || import('../setup/checks.mjs');
+  // The newest version and its pins, asked once for both this item and the gateway's (realItems shares it).
+  const newest = deps.newest || (async () => (await sel()).newestVersion());
   return {
     id: 'hoprig',
     title: 'Hoprig',
     whenRunning:
-      'The new version is used after the dashboard restarts: sessions kept by tmux (a program that keeps terminals running) go on through the restart, sessions in the built-in terminals end then (their conversations can be continued). Hoprig never updates itself: Automatic tells you, and you choose the moment.',
+      'The new version is installed beside the running one and switched in while the dashboard restarts, when no session or chat is working and no built-in terminal is open. Sessions kept by tmux (a program that keeps terminals running) go on through the restart. If the new version does not start within a minute, the old one is put back.',
     installable: false,
     async info() {
-      const [{ installKind, newestVersion }, { appRoot, appVersion }] = await Promise.all([sel(), chk()]);
-      const root = appRoot();
+      const [{ installKind }, { appRoot, appVersion }] = await Promise.all([sel(), chk()]);
+      const root = deps.root || appRoot();
       const kind = installKind(root);
       const installed = appVersion();
       if (kind === 'git') {
@@ -83,15 +127,41 @@ export function hoprigItem(deps = {}) {
       }
       if (kind === 'npm') {
         // From where the install and the update come from (paths.mjs hoprigSource): unknown is null with a note.
-        const { version: latest, note } = await newestVersion();
-        return { installed, method: 'npm', latest, updateAvailable: !!(latest && installed && compareVersions(latest, installed) > 0), canUpdate: true, note: note || null };
+        const { version: latest, note, pins } = await newest();
+        return { installed, method: 'npm', latest, updateAvailable: !!(latest && installed && compareVersions(latest, installed) > 0), canUpdate: true, note: note || null, ...(pins ? { pins } : {}) };
       }
       return { installed, method: 'copied folder', latest: null, updateAvailable: false, canUpdate: false, why: 'Installed from a copied folder or a tarball: install it again the way you did first.' };
     },
-    async update({ onLine = () => {} } = {}) {
-      const [{ installKind, updatePlan }, { appRoot, appVersion }] = await Promise.all([sel(), chk()]);
-      const root = appRoot();
-      const kind = installKind(root);
+    async update({ onLine = () => {}, restarter = null } = {}) {
+      const [su, { appRoot, appVersion }] = await Promise.all([sel(), chk()]);
+      const root = deps.root || appRoot();
+      const kind = su.installKind(root);
+      if (kind === 'npm') {
+        // The switch is a restart: a dashboard that is not a service cannot make it, so nothing is installed for it.
+        const here = !restarter || restarter.kind === 'here';
+        if (!here && !restarter.installed()) {
+          const why = 'This dashboard is not running as a background service, so it cannot switch to a new version by itself. Stop it, then run hoprig update in a terminal.';
+          onLine(why);
+          return { ok: false, version: appVersion(), output: why };
+        }
+        const from = appVersion();
+        const st = await su.stageUpdate({ root, run: deps.stream || stream, onLine, ...(deps.state ? { state: deps.state } : {}), current: from });
+        if (!st.ok) {
+          onLine(st.output);
+          return { ok: false, version: from, output: st.output };
+        }
+        if (st.same) {
+          onLine(`Hoprig ${from} is the newest version: nothing to switch to.`);
+          return { ok: true, version: from };
+        }
+        if (here) {
+          // A dashboard of this user that runs (one without the update routes: an older one) must not run while its
+          // folder is renamed: its service is stopped for the switch, as the restart helper does.
+          const sw = await su.switchHere({ root, to: st.to, onLine, ...(deps.state ? { state: deps.state } : {}), ...(deps.switchDeps || {}) });
+          return { ...sw, from, to: st.to };
+        }
+        return { ok: true, switch: true, version: st.to, from, to: st.to };
+      }
       if (kind === 'git') {
         // A pull into a checkout with work in it is the developer's to do, not a button's.
         const st = await gitRead(root, ['status', '--porcelain', '--untracked-files=no'], { run, timeout: 20_000 });
@@ -101,35 +171,146 @@ export function hoprigItem(deps = {}) {
           return { ok: false, version: appVersion(), output: why };
         }
       }
-      const plan = updatePlan(kind, root, process.platform, kind === 'npm' ? await npmMajor({ env: forInstalls(process.env) }) : null);
+      const plan = su.updatePlan(kind, root, process.platform, null);
       if (!plan.length) {
         onLine('This install cannot update itself: install it again the way you did first.');
         return { ok: false, version: appVersion(), output: '' };
-      }
-      // The running version is kept aside first; a step that fails puts it back (src/keeper/keep.mjs).
-      const begun = beginUpdate({ kind, root, version: appVersion(), ...(deps.keeperState ? { state: deps.keeperState } : {}) });
-      if (begun.error) {
-        onLine(`The running version could not be kept aside (${begun.error}), so nothing was changed.`);
-        return { ok: false, version: appVersion(), output: begun.error };
       }
       for (const step of plan) {
         onLine(`$ ${showCommand(step.argv)}`);
         const r = await (deps.stream || stream)(step.argv, { cwd: step.cwd, env: forInstalls(process.env), onLine });
         if (!r.ok && step.ifFails) onLine(step.ifFails);
-        else if (!r.ok) {
-          if (begun.kept) onLine(undoUpdate(deps.keeperState ? { state: deps.keeperState } : {}));
-          return { ok: false, version: appVersion(), output: `exit code ${r.code}` };
-        }
+        else if (!r.ok) return { ok: false, version: appVersion(), output: `exit code ${r.code}` };
       }
       onLine('Done. Restart the dashboard to use the new version (hoprig service restart starts the background one again; on Windows type it in PowerShell, not in the dashboard\'s own terminal). Until then it runs the version it started with.');
       return { ok: true, version: appVersion(), output: '', restart: true };
     },
-    blocked: () => null,
-    // Never by itself: the files change under the running dashboard, and only a restart loads the new version as a
-    // whole (until then a part loaded later would come from the new files next to the old ones). Automatic tells.
-    autoOk: () => false,
+    // An npm install is switched by the dashboard's restart: one that is not a background service cannot make it.
+    async blocked(cards, facts = {}) {
+      if (facts.service !== false) return null;
+      const [{ installKind }, { appRoot }] = await Promise.all([sel(), chk()]);
+      return installKind(deps.root || appRoot()) === 'npm' ? 'This dashboard is not running as a background service, so it cannot switch to a new version by itself. Stop it, then run hoprig update in a terminal' : null;
+    },
+    quiet: (cards, facts) => hoprigQuiet(cards, facts, deps.workingRuns || workingRuns),
+    // An npm install updates by itself: the switch happens only with a restart at a quiet moment, and the keeper puts the
+    // old folder back when the new one does not start. A git checkout is the developer's own.
+    autoOk: (info) => info.method === 'npm',
   };
 }
+
+// ---------- the gateway ----------
+
+/**
+ * The gateway in Hoprig's own folder (its entry in src/addons/gateways.mjs gives its id and title), only on a computer
+ * that uses it (src/setup/uses.mjs: 'here'). Its target is the pin of the Hoprig that runs after the update: the newest
+ * Hoprig's `hoprig.pins.<its id>` when Hoprig
+ * itself is in the same plan, else this Hoprig's pin. Never past the pin: a newer copy is left as it is. The update
+ * itself, its quiet moment, its proof and its way back are the gateway's (src/addons/gatewayupdate.mjs).
+ */
+export function gatewayItem(deps = {}) {
+  const def = deps.def || SHIPPED.find((g) => g.own);
+  const { id, title } = def;
+  const upd = async () => {
+    if (deps.gatewayupdate) return deps.gatewayupdate;
+    try {
+      return await import('../addons/gatewayupdate.mjs');
+    } catch {
+      return null; // a Hoprig without the staged gateway update: its add-on page updates it
+    }
+  };
+  const pinNow = async () => deps.pin || (await import('../addons/gateways.mjs')).GATEWAY_PIN;
+  const addon = async () => (deps.addon !== undefined ? deps.addon : (await import('../addons/index.mjs')).allAddons().find((a) => a.id === id) || null);
+  const uses = deps.uses || usesHere;
+  // The pin of the Hoprig after the update: only an npm install of Hoprig with a newer version is updated in a plan.
+  async function pinAfter(withHoprig) {
+    if (withHoprig && deps.newest) {
+      const n = await deps.newest();
+      if (n && n.pins && n.pins[id] && (!deps.hoprigNewer || (await deps.hoprigNewer(n)))) return n.pins[id];
+    }
+    return pinNow();
+  }
+  // Who works through it here: a session under its provider, or under Auto mode whose order names that provider.
+  async function usersWorking(cards) {
+    const a = await addon();
+    const prof = a && typeof a.profile === 'function' ? a.profile().name : a && a.profile;
+    if (!prof) return [];
+    const order = deps.autoOrder ? await deps.autoOrder() : (await import('../autoswitch.mjs')).getAutoSwitch().order || [];
+    return cards.filter((c) => busy(c) && c.profile && (c.profile.name === prof || (c.profile.name === 'auto' && order.includes(prof))));
+  }
+  return {
+    id,
+    title,
+    hideUnused: true,
+    whenRunning: 'Installed beside the running one and switched in during a stop of a few seconds, when no session here that uses it is working (from its version 1.2.0 also when no request runs through it); requests that come in the stop wait for it. It goes to the version the Hoprig after the update is tested with, never past it.',
+    installable: false,
+    async info() {
+      if ((await uses())[id] !== 'here') return { installed: null, latest: null, updateAvailable: false, canUpdate: false, used: false };
+      const a = await addon();
+      const st = a ? await a.status() : null;
+      const installed = st && st.installed ? st.version || null : null;
+      const latest = await pinAfter(true);
+      const newer = !!(installed && latest && compareVersions(latest, installed) > 0);
+      const method = "Hoprig's tools folder";
+      const note = installed && latest && compareVersions(installed, latest) > 0 ? `${installed} is newer than the version this Hoprig is tested with (${latest}): it is left as it is.` : null;
+      if (!(await upd())?.updateGateway) return { installed, latest, method, updateAvailable: newer, canUpdate: false, why: 'Update it on its add-on page (Settings → Add-ons).', used: true, note };
+      return { installed, latest, method, updateAvailable: newer, canUpdate: true, used: true, note };
+    },
+    async update({ onLine = () => {}, plan = null, quiet = null } = {}) {
+      const target = await pinAfter(!!(plan && plan.ids && plan.ids.includes('hoprig')));
+      const a = await addon();
+      const st = a ? await a.status() : null;
+      const from = st && st.version ? st.version : null;
+      if (from && compareVersions(from, target) >= 0) {
+        // The row named the pin of the next Hoprig, which is not in this plan: the gateway comes with it.
+        const later = plan && !plan.ids.includes('hoprig') ? ' It goes to the next pin together with Hoprig.' : '';
+        onLine(`${title} ${from} is already at the pin (${target}) or past it: left as it is.${later}`);
+        return { ok: true, version: from, from, to: target, unchanged: true };
+      }
+      const g = await upd();
+      if (!g || !g.updateGateway) {
+        const why = `This Hoprig updates ${title} on its add-on page (Settings → Add-ons).`;
+        onLine(why);
+        return { ok: false, version: from, output: why };
+      }
+      // quiet: the plan's second look, asked after the install (it can take minutes), before the database copy and the stop.
+      const r = await g.updateGateway(id, { target, onLine, ...(quiet ? { quiet } : {}) });
+      return { ok: !!r.ok, version: r.version || null, from: r.from || from, to: target, ...(r.rolledBack ? { rolledBack: true } : {}), ...(r.waited ? { waited: r.waited } : {}), output: r.error || '' };
+    },
+    blocked: () => null,
+    async quiet(cards) {
+      const users = await usersWorking(cards);
+      const g = await upd();
+      const q = g && g.gatewayQuiet ? await g.gatewayQuiet(id) : { quiet: true };
+      const parts = [users.length ? `${users.length} session${users.length === 1 ? ' that uses it is' : 's that use it are'} working (${names(users)})` : null, q && !q.quiet ? q.why || 'a request runs through it' : null].filter(Boolean);
+      return parts.length ? { why: parts.join('; '), turns: users.filter((c) => c.kind === 'chat').length, terminals: 0 } : null;
+    },
+    autoOk: (info) => !!info.installed,
+  };
+}
+
+// ---------- what this computer uses ----------
+
+let usesSeen = null; // { at, p }
+
+/**
+ * What this computer uses (src/setup/uses.mjs through the doctor's look, setup/overview.mjs lookUses: settings,
+ * providers, the Auto order, the gateway add-ons and their ports, run records; files only), kept 60 seconds.
+ */
+export function usesHere({ now = Date.now } = {}) {
+  if (usesSeen && now() - usesSeen.at < 60_000) return usesSeen.p;
+  const p = import('../setup/overview.mjs').then((m) => m.lookUses()).catch((e) => {
+    usesSeen = null; // a look that failed is asked again next time
+    throw e;
+  });
+  usesSeen = { at: now(), p };
+  return p;
+}
+export const forgetUses = () => (usesSeen = null);
+
+// ---------- Claude Code's own updater ----------
+
+// The one rule (the doctor's too): src/setup/claudedoctor.mjs claudeUpdatesItself.
+export { claudeUpdatesItself };
 
 // ---------- the coding tools ----------
 
@@ -150,7 +331,11 @@ export function toolItem(id, deps = {}) {
       const note = !tool.managed ? null
         : !i.installed ? `Not installed. Install gives ${tool.pin}, the version this Hoprig is tested with.`
           : i.latest && compareVersions(i.latest, tool.pin) > 0 ? `This Hoprig is tested with ${tool.pin}: a newer version may behave differently.` : null;
-      return { installed: i.installed, latest: i.latest, method, updateAvailable: !!i.updateAvailable, canUpdate: true, note };
+      const u = await (deps.uses || usesHere)();
+      const used = id === 'claude' ? u.claude !== false : (u.tools || []).includes(id);
+      // Two installers would race: while Claude Code updates itself, Hoprig leaves it to its own updater.
+      const own = id === 'claude' && (deps.updatesItself || claudeUpdatesItself)();
+      return { installed: i.installed, latest: i.latest, method, updateAvailable: !!i.updateAvailable, canUpdate: true, note, used, ...(own ? { notInAll: 'Claude Code updates itself (its own updater is on)', selfUpdating: true } : {}) };
     },
     async update({ onLine = () => {} } = {}) {
       // Missing: install it (a managed tool at its tested version) and turn it on. Present: update it, once nothing
@@ -179,7 +364,7 @@ export function toolItem(id, deps = {}) {
       const n = mine(cards).filter(busy).length;
       return n ? `${plural(n, `working ${tool.name}`)}` : null;
     },
-    autoOk: (info) => !!info.installed,
+    autoOk: (info) => !!info.installed && !info.selfUpdating,
   };
 }
 
@@ -204,7 +389,8 @@ export function tunnelItem(deps = {}) {
     installable: false,
     async info() {
       const f = await facts();
-      const base = { installed: f.installed, latest: f.pin, method: f.own ? "Hoprig's add-ons folder" : f.bin ? 'the system' : null };
+      const used = (await (deps.uses || usesHere)()).link !== false;
+      const base = { installed: f.installed, latest: f.pin, method: f.own ? "Hoprig's add-ons folder" : f.bin ? 'the system' : null, used };
       if (!f.bin) return { ...base, updateAvailable: false, canUpdate: false, why: 'Installs itself the first time the public link is turned on.' };
       const newer = !!(f.installed && compareVersions(f.pin, f.installed) > 0);
       if (!f.own) return { ...base, updateAvailable: newer, canUpdate: false, why: 'Installed by the system: update it with its package manager (on a Mac: brew upgrade cloudflared).' };
@@ -245,5 +431,23 @@ export function publicLinkState(ls, cfg) {
   return rec.pid && ls.ours(rec.pid) ? { on: true, kind: name(rec.kind) } : { on: false };
 }
 
-/** The items, in the order the page shows them: Hoprig, each offered coding tool (src/codetools/index.mjs), the tunnel helper. */
-export const realItems = (deps = {}) => [hoprigItem(deps), ...TOOLS.map((t) => toolItem(t.id)), tunnelItem(deps)];
+/**
+ * The items, in the order of a plan: the gateway (only where it is used), Hoprig, each offered coding tool
+ * (src/codetools/index.mjs), the tunnel helper. The newest Hoprig is asked once for both Hoprig and the gateway's target.
+ */
+export function realItems(deps = {}) {
+  let seen = null;
+  const newest = deps.newest || (async () => {
+    if (seen && Date.now() - seen.at < 60_000) return seen.p;
+    const p = deps.lookup ? deps.lookup() : import('../setup/selfupdate.mjs').then((m) => m.newestVersion());
+    seen = { at: Date.now(), p: p.catch(() => ({ version: null })) };
+    return seen.p;
+  });
+  // The Hoprig after the update is the newest one only for an npm install with a newer version (a checkout stays).
+  const hoprigNewer = async (n) => {
+    const [{ installKind }, { appRoot, appVersion }] = await Promise.all([import('../setup/selfupdate.mjs'), import('../setup/checks.mjs')]);
+    return installKind(deps.root || appRoot()) === 'npm' && !!n.version && compareVersions(n.version, appVersion()) > 0;
+  };
+  const d = { ...deps, newest };
+  return [gatewayItem({ hoprigNewer, ...d }), hoprigItem(d), ...TOOLS.map((t) => toolItem(t.id, { ...(deps.uses ? { uses: deps.uses } : {}), ...(deps.runs ? { runs: deps.runs } : {}) })), tunnelItem(d)];
+}

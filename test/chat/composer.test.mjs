@@ -522,7 +522,7 @@ test('Esc Esc on a "!" line clears it and the box leaves the shell look; Up brin
   assert.ok(on.has('chat-shell-mode'), 'the line brought back by Up has the shell look again');
 });
 
-test('the usage ring pressed on a subscription asks the running tool for the plan\'s usage, and its sheet shows the plan; a gateway is not asked', async () => {
+test('the usage ring pressed on a subscription asks the running tool for the plan\'s usage, and its sheet shows the plan; a gateway is asked for the context only', async () => {
   const before = globalThis.fetch;
   const asked = [];
   globalThis.fetch = async (u) => {
@@ -545,7 +545,49 @@ test('the usage ring pressed on a subscription asks the running tool for the pla
     c.paint({ ...sub, profile: { kind: 'api' } });
     byClass(c.el, 'chat-ring')[0].fire('click');
     await tick();
-    assert.deepEqual(asked, [], 'a key billed by use has no plan: nothing asked');
+    await tick();
+    assert.deepEqual(asked, ['/api/chats/c9/usage'], 'a key billed by use has no plan: asked for the context, as the panel asks');
+    assert.doesNotMatch(said(byClass(document.body, 'sheet').at(-1)).join(' '), /Plan usage|plan is used/, 'its sheet is Context, with no plan words');
+    asked.length = 0;
+    c.paint({ ...sub, profile: { kind: 'api' }, running: false });
+    byClass(c.el, 'chat-ring')[0].fire('click');
+    await tick();
+    assert.deepEqual(asked, [], 'nothing runs: nothing asked, what is known is shown');
+  } finally {
+    globalThis.fetch = before;
+  }
+});
+
+// After a dashboard restart and the next reply the chat's state has the used part and the model's window, but not the
+// auto-compact window: only the running tool's /context answer gives that (src/chat/controls.mjs usageNow). The panel's
+// Context row asks it when opened; the ring's sheet asks it too, so both show the same lines from the same answer,
+// whichever is opened first.
+test('after a restart and a reply, the ring\'s sheet and the panel show the same auto-compact line from the same answer', async () => {
+  const before = globalThis.fetch;
+  const answer = { contextUsed: 32000, contextWindow: 1000000, compactWindow: 700000, compactSource: 'env', compactOn: true };
+  const asked = [];
+  globalThis.fetch = async (u) => {
+    if (!String(u).endsWith('/usage')) return { ok: true, status: 200, json: async () => ({}) };
+    asked.push(String(u));
+    return { ok: true, status: 200, json: async () => ({ usage: answer, limits: {} }) };
+  };
+  const said = (n) => (n instanceof FakeText ? [n.text] : n.children.flatMap(said));
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const afterRestart = { ...idle, id: 'c21', tool: 'claude', running: true, engine: { id: 'claude', capabilities: { usage: true } }, profile: { kind: 'api' }, limits: {}, usage: { contextUsed: 32000, contextWindow: 1000000 } };
+    const c = createComposer({ A: '/api/chats/c21', id: 'c21', stop() {}, compact() {}, own: () => [] });
+    c.paint(afterRestart);
+    byClass(c.el, 'chat-ring')[0].fire('click');
+    await tick();
+    await tick();
+    assert.deepEqual(asked, ['/api/chats/c21/usage'], 'the press asks the running tool, as opening the panel does');
+    const sheet = said(byClass(document.body, 'sheet').at(-1)).join(' ');
+    assert.match(sheet, /3% used · 32k of 1\.0M tokens\./);
+    assert.match(sheet, /Auto-compact window: 700k tokens\./, 'the sheet has the auto-compact line');
+    const { contextBody } = await import('../../web/chat/contextview.js');
+    const panel = contextBody(answer).filter(Boolean).flatMap(said).join(' ');
+    assert.match(panel, /3% used/);
+    assert.match(panel, /Auto-compact window: 700k tokens\./, 'the panel, from the same answer, has the same line');
   } finally {
     globalThis.fetch = before;
   }

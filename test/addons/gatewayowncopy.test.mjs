@@ -19,7 +19,7 @@ const { localGateway } = await import('../../src/addons/localgateway.mjs');
 const { SHIPPED, GATEWAY_PIN } = await import('../../src/addons/gateways.mjs');
 const { servicePlan, unitName } = await import('../../src/addons/gatewayservice.mjs');
 const { toolsDir, stateDir } = await import('../../src/paths.mjs');
-const { spawnReason } = await import('../../src/addons/owncopy.mjs');
+const { currentFolder, readPointer, spawnReason } = await import('../../src/addons/owncopy.mjs');
 
 const freePort = ownPort;
 const port = await freePort();
@@ -81,7 +81,8 @@ function fakeNpm() {
 }
 
 const make = (extra = {}) => {
-  fs.rmSync(path.join(toolsDir(), 'trouteai'), { recursive: true, force: true }); // each test starts with no own copy
+  // Each test starts with no own copy: no folder of the layout before version folders, no version folder, no pointer.
+  for (const d of ['trouteai', 'trouteai-v', 'trouteai.json']) fs.rmSync(path.join(toolsDir(), d), { recursive: true, force: true });
   fs.rmSync(DATA, { recursive: true, force: true });
   const npm = fakeNpm();
   const g = localGateway(SHIPPED[0], { shipped: true, reason: () => null, tools: { run: npm.run, check: npm.check }, sameUser: async () => 'own', ...extra });
@@ -89,7 +90,7 @@ const make = (extra = {}) => {
 };
 // The own copy after Install, made to be an older one (what an owner has who installed before the pin moved).
 const older = (version = '1.0.11') => {
-  const pj = path.join(toolsDir(), 'trouteai', 'node_modules', 'trouteai', 'package.json');
+  const pj = path.join(currentFolder('trouteai'), 'node_modules', 'trouteai', 'package.json');
   fs.writeFileSync(pj, JSON.stringify({ ...JSON.parse(fs.readFileSync(pj, 'utf8')), version }));
 };
 const gone = async (g) => {
@@ -103,7 +104,7 @@ test.after(async () => {
 
 test('the shipped gateway names the version Install puts into Hoprig\'s own folder, and no defined one can', () => {
   assert.equal(SHIPPED[0].own.pin, GATEWAY_PIN);
-  assert.equal(GATEWAY_PIN, '1.1.12');
+  assert.equal(GATEWAY_PIN, '1.1.13');
 });
 
 test('an own copy older than the pin is not changed by itself: status says a newer one is there, and nothing is run', { skip }, async () => {
@@ -295,23 +296,22 @@ test('Update: the tested version from npm into the own folder; a running one is 
   }
 });
 
-test('Update that fails its own check and cannot start: it says it is down and which version is on disk, never "started again as it was"', { skip }, async () => {
+test('Update whose new version fails its own check: installed beside the running one, nothing is switched, the old one runs on', { skip }, async () => {
   const { g, npm } = make();
   await g.install({ onLine: () => {} });
   older();
   try {
     assert.equal((await g.start()).ok, true);
-    const crash = async (argv, o) => {
-      const r = await npm.run(argv, o);
-      if (argv.at(-1) === `trouteai@${GATEWAY_PIN}`) fs.writeFileSync(path.join(toolsDir(), 'trouteai', 'node_modules', 'trouteai', 'bin', 'trouteai.mjs'), 'process.exit(1);\n');
-      return r;
-    };
-    const down = localGateway(SHIPPED[0], { shipped: true, reason: () => null, tools: { run: crash, check: async () => ({ ok: false, stdout: '', stderr: 'boom' }) }, sameUser: async () => 'own' });
-    const r = await down.update({ onLine: () => {} });
+    const first = starts().at(-1).pid;
+    const broken = localGateway(SHIPPED[0], { shipped: true, reason: () => null, tools: { run: npm.run, check: async () => ({ ok: false, stdout: '', stderr: 'boom' }) }, sameUser: async () => 'own' });
+    const r = await broken.update({ onLine: () => {} });
     assert.equal(r.ok, false);
-    assert.doesNotMatch(r.error, /started again as it was/);
-    assert.match(r.error, /not running/);
-    assert.ok(r.error.includes(`${GATEWAY_PIN} is on disk`), r.error);
+    assert.match(r.error, /Nothing was changed/);
+    assert.equal(readPointer('trouteai'), null, 'the pointer was not written');
+    assert.equal(fs.existsSync(path.join(toolsDir(), 'trouteai-v')) && fs.readdirSync(path.join(toolsDir(), 'trouteai-v')).length, 0, 'the folder of the new version is gone again');
+    const s2 = await g.status();
+    assert.deepEqual([s2.running, s2.version], [true, '1.0.11'], 'the old version runs on');
+    assert.equal(starts().at(-1).pid, first, 'it was never stopped');
   } finally {
     await gone(g);
   }
@@ -349,14 +349,14 @@ test('Update with only the npm copy: it says a copy of its own goes into Hoprig\
 // ends it (or refuses when the file `refuse` is there); show gives the pid; is-active tells.
 function systemdStandin() {
   const sh = path.join(standins, 'systemctl');
-  const entry = () => path.join(toolsDir(), 'trouteai', 'node_modules', 'trouteai', 'bin', 'trouteai.mjs');
+  const unit = path.join(box.home, '.config', 'systemd', 'user', 'hoprig-gateway-trouteai.service');
   fs.writeFileSync(sh, `#!/bin/sh
 echo "systemctl $*" >> '${ctl}'
 case "$*" in
   *show*MainPID*) cat '${mainPid}' ;;
   *is-active*) if [ "$(cat '${mainPid}')" = 0 ]; then echo inactive; else echo active; fi ;;
   *" stop "*) [ -e '${path.join(box.root, 'refuse')}' ] && { echo "refused" >&2; exit 1; }; P=$(cat '${mainPid}'); if [ "$P" -gt 1 ]; then kill "$P" 2>/dev/null; while kill -0 "$P" 2>/dev/null; do sleep 0.1; done; fi; echo 0 > '${mainPid}' ;;
-  *" start "*|*"enable --now"*) if [ "$(cat '${mainPid}')" = 0 ]; then '${process.execPath}' '${entry()}' --port ${port} --data-dir '${DATA}' >> '${path.join(box.root, 'svc.log')}' 2>&1 & echo $! > '${mainPid}'; fi ;;
+  *" start "*|*"enable --now"*) if [ "$(cat '${mainPid}')" = 0 ]; then eval "$(sed -n 's/^ExecStart=//p' '${unit}') >> '${path.join(box.root, 'svc.log')}' 2>&1 &"; echo $! > '${mainPid}'; fi ;;
 esac
 exit 0
 `, { mode: 0o755 });
@@ -376,19 +376,23 @@ test('Update of a gateway that its service runs: stopped through the service, up
     assert.equal((await makeService(plan)).ok, true);
     for (let i = 0; i < 50 && !(await g.answering()).up; i++) await new Promise((r) => setTimeout(r, 100));
     assert.equal((await g.status()).byService, true);
-    // A stop the service refuses: nothing is installed, and it says so.
+    // A stop the service refuses: the new version was installed beside it, and nothing is switched; it says so.
     fs.writeFileSync(path.join(box.root, 'refuse'), '');
-    npm.calls.length = 0;
+    const runsFrom = currentFolder('trouteai');
     const no = await g.update({ onLine: () => {} });
     assert.equal(no.ok, false);
     assert.match(no.error, /refused|did not work/);
-    assert.equal(npm.calls.length, 0, 'the copy under a running gateway was not touched');
+    assert.match(no.error, /Nothing was changed/);
+    assert.equal(currentFolder('trouteai'), runsFrom, 'the copy that runs is still the one named');
+    assert.equal(fs.readdirSync(path.join(toolsDir(), 'trouteai-v')).length, 0, 'the new folder went again');
     fs.rmSync(path.join(box.root, 'refuse'));
     const r = await g.update({ onLine: () => {} });
     assert.equal(r.ok, true, JSON.stringify(r));
     const log = fs.readFileSync(ctl, 'utf8');
     assert.match(log, /--user stop hoprig-gateway-trouteai\.service/);
     assert.match(log, /(--user start hoprig-gateway-trouteai\.service|enable --now hoprig-gateway-trouteai\.service)/);
+    assert.ok(fs.readFileSync(plan.file, 'utf8').includes(path.join(toolsDir(), 'trouteai-v', GATEWAY_PIN)), 'its file names the new folder');
+    assert.ok(starts().at(-1).argv[0].startsWith(path.join(toolsDir(), 'trouteai-v', GATEWAY_PIN)), 'the service runs the new folder');
     assert.equal((await g.status()).version, GATEWAY_PIN);
     assert.equal((await g.status()).running, true);
   } finally {

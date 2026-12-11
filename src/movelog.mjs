@@ -45,7 +45,7 @@ function add(entry) {
     const list = [...all(entry.at), entry].slice(-MAX);
     fs.mkdirSync(stateDir(), { recursive: true });
     const tmp = `${file()}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(list));
+    fs.writeFileSync(tmp, JSON.stringify(list), { mode: 0o600 });
     replaceFile(tmp, file());
   } catch {
     /* a move that is not noted is still a move */

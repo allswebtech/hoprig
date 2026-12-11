@@ -59,7 +59,8 @@ test('in the doctor: one line under This computer, and a missing box never chang
   assert.equal(lines[0].group, 'This computer');
   assert.equal(lines[0].status, 'info');
   let text = '';
-  await doctor(['--offline'], { write: (t) => (text += t), parts: PARTS, sys: SYS, box: () => boxLine(NO) });
+  // Information lines are shown with --all (the plain look lists only what needs doing).
+  await doctor(['--offline', '--all'], { write: (t) => (text += t), parts: PARTS, sys: SYS, box: () => boxLine(NO) });
   assert.match(text, /· A box for commands\s+this computer has none: bubblewrap is not installed/);
   assert.doesNotMatch(text, /[✗!] A box for commands/);
 });
@@ -81,7 +82,7 @@ test('the checks others ask for have no box line, and only hoprig doctor itself 
   assert.deepEqual(users, [path.join('setup', 'cli.mjs')]);
 });
 
-test('in the real box: hoprig doctor, run as a person runs it in a temporary home, says this computer has one', { skip, timeout: 120_000 }, () => {
+test('in the real box: hoprig doctor --all, run as a person runs it in a temporary home, says this computer has one', { skip, timeout: 120_000 }, () => {
   const root = path.join(s.tmp, 'real');
   const env = sealed({
     HOME: path.join(root, 'home'),
@@ -97,6 +98,6 @@ test('in the real box: hoprig doctor, run as a person runs it in a temporary hom
   // The gateways have ports of their own: a copy of one on this computer is never asked on its default port.
   fs.mkdirSync(env.HOPRIG_CONFIG_DIR, { recursive: true });
   fs.writeFileSync(path.join(env.HOPRIG_CONFIG_DIR, 'config.json'), JSON.stringify({ addons: closedGateways() }));
-  const r = spawnSync(process.execPath, [BIN, 'doctor', '--offline'], { env, cwd: env.HOME, encoding: 'utf8', timeout: 100_000 });
+  const r = spawnSync(process.execPath, [BIN, 'doctor', '--offline', '--all'], { env, cwd: env.HOME, encoding: 'utf8', timeout: 100_000 });
   assert.match(r.stdout, /· A box for commands\s+this computer has one \(bwrap\)/, r.stdout + r.stderr);
 });

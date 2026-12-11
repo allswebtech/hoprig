@@ -40,7 +40,7 @@ test('the rows: installed, newest, what the button does, and why it must wait', 
   ];
   const { u } = make(items);
   const v = await u.view();
-  assert.deepEqual({ mode: v.mode, notify: v.notify, running: v.running }, { mode: 'manual', notify: false, running: null }, 'Manual by default');
+  assert.deepEqual({ mode: v.mode, notify: v.notify, running: v.running }, { mode: 'auto', notify: false, running: null }, 'Automatic where the owner never chose');
   const by = Object.fromEntries(v.items.map((r) => [r.id, r]));
   assert.equal(by.hoprig.action, null);
   assert.equal(by.hoprig.why, 'update it with git yourself');
@@ -161,9 +161,10 @@ test('Update all: every installed item with a newer version that may go now; the
   ];
   const { u } = make(items);
   const r = await u.start('all');
-  assert.deepEqual(r, { started: true, ids: ['claude', 'cloudflared'], skipped: [{ id: 'codex', why: 'open' }] });
+  assert.deepEqual(r, { started: true, ids: ['cloudflared', 'claude'], skipped: [{ id: 'codex', why: 'open' }] }, 'in the plan\'s order');
   const l = await settle(u);
   assert.equal(l.results.cloudflared.error, 'HTTP 404');
+  assert.equal(l.results.claude.skipped, true, 'a failed step stops the plan');
   assert.equal(items[2].calls.update, 0, 'Update all never installs');
   const none = make([fakeItem('x')]);
   assert.deepEqual(await none.u.start('all'), { started: false, ids: [], skipped: [] });
@@ -273,8 +274,8 @@ test('Hoprig from a git checkout: read with ls-remote only, never updated by its
   assert.match(noUp.why, /with git yourself/);
   const npm = hoprigItem(deps('npm', {}));
   const ni = await npm.info();
-  assert.deepEqual([ni.latest, ni.updateAvailable, npm.autoOk(ni)], ['0.2.0', true, false], 'not even from npm: a running dashboard needs a restart for it');
-  assert.equal(npm.blocked([claude('a', { status: 'working' })]), null, 'Update now is the owner\'s choice');
+  assert.deepEqual([ni.latest, ni.updateAvailable, npm.autoOk(ni)], ['0.2.0', true, true], 'an npm install updates by itself: staged, and switched at a quiet restart');
+  assert.equal(await npm.blocked([claude('a', { status: 'working' })]), null, 'Update now is the owner\'s choice (its quiet moment is waited for, never refused)');
   // The same version and an older one are not updates; a version that could not be read is unknown, with its note.
   for (const [v, avail] of [['0.1.0', false], ['0.0.1', false], ['0.1.1', true]]) {
     const i = await hoprigItem(deps('npm', {}, { version: v, note: null })).info();
@@ -284,7 +285,7 @@ test('Hoprig from a git checkout: read with ls-remote only, never updated by its
   assert.deepEqual([unread.latest, unread.updateAvailable, unread.canUpdate], [null, false, true]);
   assert.match(unread.note, /could not be read/);
   assert.equal((await hoprigItem(deps('other', {})).info()).canUpdate, false);
-  assert.match(git.whenRunning, /Hoprig never updates itself: Automatic tells you/);
+  assert.match(git.whenRunning, /installed beside the running one and switched in while the dashboard restarts/);
   assert.match(gi.notInAll, /git checkout is updated on its own/);
   assert.ok(calls.some((c) => c.startsWith('ls-remote')));
   // ls-remote never waits for a password.
@@ -410,7 +411,7 @@ test('the old Claude-only setting: moved once at start; an older page or Tia may
     assert.deepEqual(['hoprig', 'claude', 'opencode', 'cloudflared'].map((id) => U.modeOf(s, id)), ['manual', 'auto', 'manual', 'manual']);
     assert.equal(U.looksInBackground(s), true, 'it still looks, to update Claude Code');
     const rows = ['claude', 'codex'].map((id) => ({ id, title: id, installed: '1', latest: '2', updateAvailable: true, canUpdate: true, auto: true }));
-    assert.deepEqual(U.afterCheck({ rows, settings: s, data: {} }).actions.map((x) => [x.type, x.id]), [['update', 'claude']]);
+    assert.deepEqual(U.afterCheck({ rows, settings: s, data: {} }).actions.map((x) => [x.type, x.id]), [['hold', 'claude']], 'after the day every new Claude Code waits');
     // The page sets it back to the mode for everything.
     assert.deepEqual(U.cleanUpdateSettings({ itemModes: { claude: null } }, s), { mode: 'manual', notify: false });
     assert.throws(() => U.cleanUpdateSettings({ itemModes: { vim: 'auto' } }, s), /not updated here/);
@@ -421,21 +422,21 @@ test('the old Claude-only setting: moved once at start; an older page or Tia may
   }
 });
 
-test('a default dashboard looks for nothing in the background; Automatic or notify look every 6 hours', async () => {
+test('a dashboard whose owner never chose updates by itself; Manual without notify looks for nothing; a look every 6 hours', async () => {
   const t = tmpDir('updlook');
   try {
-    const item = fakeItem('claude', { info: newer() });
+    const item = fakeItem('opencode', { info: newer() });
     const f = fakeCtx({ deck: fakeDeck(), stateDir: t.dir, now: () => 1000, updateItems: [item] });
     const a = createAutomation(f.ctx);
     const H = 3600_000;
     await a.tick(7 * H);
-    assert.equal(item.calls.info, 0, 'Manual without notify: the page looks when it is opened');
-    a.updater.changeSettings({ mode: 'auto' });
-    await a.tick(7 * H + 1000);
     assert.equal(item.calls.info, 1);
-    assert.equal(item.calls.update, 1, 'Automatic installs it');
+    assert.equal(item.calls.update, 1, 'Automatic, the default, installs it');
     await a.tick(8 * H);
     assert.equal(item.calls.info, 1, 'not again before 6 hours');
+    a.updater.changeSettings({ mode: 'manual' });
+    await a.tick(20 * H);
+    assert.equal(item.calls.info, 1, 'Manual without notify: the page looks when it is opened');
     await a.close();
   } finally {
     t.cleanup();
@@ -457,12 +458,12 @@ test('the output shows the home folder as "~" (no user name on the page)', async
   assert.equal(l.results.codex.error, 'npm error in ~/.npm');
 });
 
-test('Settings → Version and updates lists the offered coding tools only: Hoprig, Claude Code, OpenCode, the tunnel helper', async () => {
+test('Settings → Version and updates lists TRouteAI (where it is used), Hoprig, the offered coding tools and the tunnel helper', async () => {
   const U = await import('../../src/automation/updates.mjs');
   const { realItems } = await import('../../src/automation/updateitems.mjs');
   const { demoUpdateItems } = await import('../../src/demo/updates.mjs');
-  assert.deepEqual([...U.UPDATE_ITEMS], ['hoprig', 'claude', 'opencode', 'cloudflared']);
-  assert.deepEqual(realItems().map((i) => [i.id, i.title]), [['hoprig', 'Hoprig'], ['claude', 'Claude Code'], ['opencode', 'OpenCode'], ['cloudflared', 'The helper for the public link (cloudflared)']]);
+  assert.deepEqual([...U.UPDATE_ITEMS], ['trouteai', 'hoprig', 'claude', 'opencode', 'cloudflared']);
+  assert.deepEqual(realItems().map((i) => [i.id, i.title]), [['trouteai', 'TRouteAI'], ['hoprig', 'Hoprig'], ['claude', 'Claude Code'], ['opencode', 'OpenCode'], ['cloudflared', 'The helper for the public link (cloudflared)']]);
   assert.deepEqual(demoUpdateItems().map((i) => i.id), ['hoprig', 'claude', 'opencode', 'cloudflared'], 'the demo too');
   assert.doesNotMatch(JSON.stringify(realItems().concat(demoUpdateItems()).map((i) => [i.title, i.whenRunning])), /Codex/);
   // A setting that names Codex (written by a version that offered it) is read as if it did not; a new one is refused.

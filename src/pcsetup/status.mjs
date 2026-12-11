@@ -265,21 +265,24 @@ const oldFix = (id) => (id === 'node' ? 'nvm install --lts   (or: https://nodejs
 export async function githubChecks(sys) {
   const [id, auth] = await Promise.all([gitIdentity(sys), ghAuth(sys)]);
   const keys = sshKeys(sys);
+  // Offline (ghAuth): the sign-in is not asked, as the clock is not; its kit stays known for Setup's Fix (it asks offline).
+  const off = auth.unchecked === true;
   return [
     r('kit:github', 'identity', 'Commit name and e-mail', id.name && id.email ? 'ok' : 'warn', id.name && id.email ? `${id.name} <${id.email}>` : 'not set', id.name && id.email ? '' : 'git config --global user.name "Your Name" && git config --global user.email you@example.com', id.name && id.email ? {} : { fixKit: 'github' }),
-    r('kit:github', 'signin', 'GitHub sign-in', auth.signedIn ? 'ok' : 'warn', auth.signedIn ? `signed in as ${auth.account}` : auth.reason || 'not signed in', auth.signedIn ? '' : sys.has('gh') ? 'gh auth login' : 'hoprig pc setup --kits github', auth.signedIn ? {} : { fixKit: 'github' }),
-    r('kit:github', 'sshkey', 'SSH key', keys.length ? 'ok' : 'info', keys.length ? `${keys.join(', ')} (public key present)` : auth.signedIn ? 'none (not needed: gh signs git in over https)' : 'none', keys.length || auth.signedIn ? '' : 'ssh-keygen -t ed25519   then add ~/.ssh/id_ed25519.pub at https://github.com/settings/ssh/new'),
+    off ? r('kit:github', 'signin', 'GitHub sign-in', 'info', auth.reason, '', { fixKit: 'github' })
+      : r('kit:github', 'signin', 'GitHub sign-in', auth.signedIn ? 'ok' : 'warn', auth.signedIn ? `signed in as ${auth.account}` : auth.reason || 'not signed in', auth.signedIn ? '' : sys.has('gh') ? 'gh auth login' : 'hoprig pc setup --kits github', auth.signedIn ? {} : { fixKit: 'github' }),
+    r('kit:github', 'sshkey', 'SSH key', keys.length ? 'ok' : 'info', keys.length ? `${keys.join(', ')} (public key present)` : auth.signedIn ? 'none (not needed: gh signs git in over https)' : 'none', keys.length || auth.signedIn || off ? '' : 'ssh-keygen -t ed25519   then add ~/.ssh/id_ed25519.pub at https://github.com/settings/ssh/new'),
   ];
 }
 
-export async function claudeChecks(sys, { offline = false } = {}) {
+export async function claudeChecks(sys, { offline = false, remember = true } = {}) {
   try {
     const cc = await import('../claudecode.mjs');
     const info = await cc.claudeInfo({ env: sys.env, fetchImpl: offline ? async () => ({ ok: false }) : undefined });
-    const login = await cc.claudeLoginStatus({ env: sys.env });
+    const login = await cc.claudeLoginStatus({ env: sys.env, remember }); // remember: false for a look that changes nothing (doctor)
     let profiles = [];
     try {
-      profiles = (await import('../profiles.mjs')).listProfiles();
+      profiles = await (await import('../setup/uses.mjs')).profilesSeen(); // no key made for a hub's rows: a look changes nothing
     } catch {
       /* no profiles folder yet */
     }
@@ -337,14 +340,16 @@ export function repoLine(s, group = 'projects', name = path.basename(s.dir)) {
 }
 
 /** Every check. Slow ones run in parallel. */
-export async function pcStatus({ sys, offline = false, projects, fetchImpl } = {}) {
+export async function pcStatus({ sys: given, offline = false, projects, fetchImpl, remember = true } = {}) {
+  // Offline: no look on the network, the GitHub sign-in's either (detect.mjs ghAuth).
+  const sys = offline ? { ...given, offline: true } : given;
   const found = await detectKits(sys);
   const [os1, mem, clock, gh, claude, tools, proj, extras] = await Promise.all([
     updatesCheck(sys, { offline }),
     memoryChecks(sys),
     clockCheck(sys, { offline, fetchImpl }),
     githubChecks(sys),
-    claudeChecks(sys, { offline }),
+    claudeChecks(sys, { offline, remember }),
     codingToolChecks(),
     projectChecks(projects, sys.run),
     optionalExtras(sys, projects, found).catch(() => null),

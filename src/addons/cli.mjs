@@ -10,6 +10,8 @@ import { noteStarted, noteStopped } from './stopmark.mjs';
 export const usage = () => `usage: hoprig addons                     list the add-ons and their state
        hoprig addons setup <id>          install it, start it and make a profile for it
        hoprig addons install|update|start|stop|status <id>
+       hoprig addons update <id> --version <x> [--yes]
+                                         another version than the one this Hoprig was tested with (asks first)
        hoprig addons remove <id>         take its copy out of Hoprig's folder (its data is kept)
 add-ons: ${allAddons().map((a) => a.id).join(', ')}`;
 
@@ -87,6 +89,37 @@ async function setup(addon) {
   return 0;
 }
 
+const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,40})?$/;
+
+/** `--version <x>` and `--yes` of `addons update`: { version, yes } or { error }. */
+export function versionAsked(rest) {
+  let version = null;
+  let yes = false;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === '--yes' || a === '-y') yes = true;
+    else if (a === '--version' || a.startsWith('--version=')) {
+      version = a === '--version' ? rest[++i] : a.slice('--version='.length);
+      if (!VERSION_RE.test(String(version || ''))) return { error: `--version takes a version like 1.2.0, not "${version ?? ''}"` };
+    } else return { error: `Unknown word for addons update: "${a}".\n${usage()}` };
+  }
+  return { version, yes };
+}
+
+/**
+ * The owner's version instead of the one this Hoprig was tested with (the pin): asked once in a terminal, refused
+ * without one unless --yes was given. The same version as the pin needs no question. → true, or the sentence why not.
+ */
+export async function pastPin(addon, version, { yes = false, tty = Boolean(process.stdin.isTTY && process.stdout.isTTY), question = ask } = {}) {
+  if (!addon.ownCopy || !addon.pin) return `${addon.title} has no copy in Hoprig's own folder, so it has no version to choose.`;
+  if (version === addon.pin) return true;
+  const what = `${addon.title} ${version} instead of ${addon.pin}, the version this Hoprig was tested with`;
+  if (yes) return true;
+  if (!tty) return `Not done: you asked for ${what}. Run it in a terminal to answer the question, or add --yes.`;
+  const a = await question(`Install ${what}? Its database is kept for the way back. [y/N] `);
+  return /^(y|yes)$/i.test(String(a || '').trim()) ? true : 'Not done: nothing was changed.';
+}
+
 export async function main(command, args) {
   const [action, id] = args;
   if (!action) {
@@ -120,7 +153,19 @@ export async function main(command, args) {
       if (addon.builds) console.log(addon.builds);
       return (await addon.install({ onLine: line })).ok ? 0 : 1;
     case 'update': {
-      const r = await addon.update({ onLine: line });
+      const asked = versionAsked(args.slice(2));
+      if (asked.error) {
+        console.error(asked.error);
+        return 2;
+      }
+      if (asked.version) {
+        const ok = await pastPin(addon, asked.version, { yes: asked.yes });
+        if (ok !== true) {
+          console.error(ok);
+          return 1;
+        }
+      }
+      const r = await addon.update({ onLine: line, ...(asked.version ? { target: asked.version } : {}) });
       if (!r.ok && r.error) console.error(r.error);
       return r.ok ? 0 : 1;
     }

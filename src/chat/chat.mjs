@@ -17,7 +17,7 @@ import { applySettings, renameChat, usageNow } from './controls.mjs';
 import { oneLine, plainText, withNotes } from './events.mjs';
 import { conversationTitle, ownEntry, sessionName, setOwnName, sizeOf } from '../titles.mjs';
 import { MessageQueue } from './queue.mjs';
-import { askShortTitle, titleAskOf } from './shorttitle.mjs';
+import { askShortTitle, titleAskFor } from './shorttitle.mjs';
 import { checkWaiting, earlier, knowSize, load, markRecord, refresh, restoredMark } from './reading.mjs';
 import { ensure, start, stop, stopAndWait } from './run.mjs';
 import { LiveBlocks } from './streaming.mjs';
@@ -27,6 +27,7 @@ import { Timeline } from './timeline.mjs';
 
 import { ticksOf } from '../models/others.mjs';
 import { helpersOf } from '../models/helpers.mjs';
+import { readProfile } from '../profiles.mjs';
 export { EVENTS_MAX, WINDOW_MAX } from './timeline.mjs';
 export const IDLE_MS = 20 * 60_000; // a process with nothing to do is stopped after this (the next message resumes)
 const STOP_GRACE_MS = 8000; // after Stop, how long the coding tool gets to end the turn itself
@@ -566,7 +567,7 @@ export class Chat extends Timeline {
     const id = this.conversationId;
     this.titleAsked = id;
     this.titledFor = id; // written with the record when the title comes (heardTitle below)
-    const small = titleAskOf(this.titleEnv, this.liveModel || this.model);
+    const small = titleAskFor(this.titleEnv, this.liveModel || this.model, this.cwd);
     // titlePending: Delete waits for it, since Claude Code writes its title line before it answers.
     const asked = small ? askShortTitle(small, cc.first, this.lastText).then((title) => ({ title }))
       : s.generateTitle(cc.first).then((r) => {
@@ -681,6 +682,16 @@ export class Chat extends Timeline {
     if (!this.modelWindow) return this.usage;
     const { contextWindow, ...rest } = this.usage;
     return rest;
+  }
+
+  /**
+   * The model the chat's provider names for itself (ANTHROPIC_MODEL), which Claude Code runs where the chat's model is no
+   * pick on that provider (engines/claude.mjs); null where it names none or is not a file of this computer.
+   */
+  providerModel() {
+    const p = typeof this.profile === 'string' && this.profile !== 'auto' ? readProfile(this.profile) : null;
+    const m = p && p.env && p.env.ANTHROPIC_MODEL;
+    return typeof m === 'string' && m ? m : null;
   }
 
   /** The model is the owner's pick on the provider the chat runs on now (modelPickedOn). */

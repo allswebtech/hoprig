@@ -33,6 +33,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { which } from '../../setup/system.mjs';
 import { CHILD_SCORE_VAR } from './oomscore.mjs';
 
@@ -45,8 +46,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const STOP_S = 10; // a stop: SIGTERM, then SIGKILL after this
 const START_MS = 5000; // how long a wrapped start may take to reach its program (measured: about 50 ms)
 const REPROBE_MS = 10 * 60_000; // after a start that could not use its scope: the next probe
-// The gate: the program's words follow as $0 "$@". No mark written (fd 3 not there), no "go": the program never runs.
-const GATE = 'printf . >&3 && read -r go <&4 && [ "$go" = go ] || exit 125; exec 3>&- 4<&-; exec "$0" "$@"';
+// The gate (scopegate.sh): a file of the package that /bin/sh runs with the program and its words as its arguments.
+export const GATE_FILE = fileURLToPath(new URL('./scopegate.sh', import.meta.url));
 
 const mib = (n) => Math.floor(n / MiB) * MiB;
 
@@ -62,6 +63,7 @@ let state = null; // { bin, flags, limits, base } while scopes are used
 let asked = null; // the options of the last probe, for the probe after a start that could not use its scope
 let again = null; // the timer of that probe
 let chatSeen = null; // a probe from inside an App chat's scope (fromChat): that chat's id
+let unitSeen = false; // a probe of the command (fromChat) from inside the dashboard's own unit (the router's PRERUN)
 
 const runQuiet = (cmd, args, { env, timeout = 3000 } = {}) => new Promise((resolve) => {
   execFile(cmd, args, { env, timeout, encoding: 'utf8', windowsHide: true }, (err, stdout) => resolve({ ok: !err, stdout: String(stdout || '') }));
@@ -101,14 +103,21 @@ export async function probeScopes(opts = {}) {
   state = null;
   asked = opts;
   chatSeen = null;
+  unitSeen = false;
   clearTimeout(again);
   // The score's name is in the environment of the dashboard's unit and of everything it starts (a chat too).
   if (platform !== 'linux' || !env[CHILD_SCORE_VAR]) return false;
   const text = readFile('/proc/self/cgroup');
-  const own = fromChat ? chatCgroup(text) : unitCgroup(text);
-  if (fromChat && own) chatSeen = own.chat;
+  // The command started inside the dashboard's own unit (a session's PRERUN that the router runs, a command of Tia's)
+  // counts as one inside a chat: a gateway it starts plainly would stay in hoprig.service at the score of the programs
+  // the dashboard starts (on 10 Dec a copy started that way ran there while an update had stopped it).
+  const inChat = fromChat ? chatCgroup(text) : null;
+  const own = fromChat ? inChat || unitCgroup(text) : unitCgroup(text);
+  if (inChat) chatSeen = inChat.chat;
+  else if (fromChat && own) unitSeen = true;
   const limits = memoryLimits(total);
-  const bin = own && limits ? find('systemd-run') : null;
+  // The gate is a file of the package: without it (a copy of the package that is not whole) nothing is wrapped.
+  const bin = own && limits && fs.existsSync(GATE_FILE) ? find('systemd-run') : null;
   if (!bin) return false;
   // All chats together (the dashboard's own probe sets it). Refused: each chat's own limit still holds.
   const ctl = find('systemctl');
@@ -127,6 +136,9 @@ export async function probeScopes(opts = {}) {
   return false;
 }
 
+/** The command runs inside the dashboard's own unit (not the dashboard itself): its gateway start gets a scope of its own. */
+export const fromDashboardUnit = () => Boolean(asked && asked.fromChat && unitSeen);
+
 /** Scopes are used now (probeScopes said yes). */
 export const scopesOn = () => !!state;
 /** Tests: back to no scopes. */
@@ -134,6 +146,7 @@ export const resetScopes = () => {
   state = null;
   asked = null;
   chatSeen = null;
+  unitSeen = false;
   clearTimeout(again);
 };
 
@@ -149,6 +162,18 @@ export const resetScopes = () => {
 export async function scopesForChat(opts = {}) {
   if (!asked) await probeScopes({ log: () => {}, ...opts, fromChat: true });
   return asked && asked.fromChat ? chatSeen : null;
+}
+
+/**
+ * Does the App chat's scope this process runs in also hold a tmux server (the terminals of every session, started from
+ * that chat)? endScopes leaves such a scope running when the chat ends, so what runs in it is not ended with the chat.
+ * `readFile`, `readDir`: stand-ins in tests. False outside a chat's scope or where it cannot be read.
+ */
+export function chatScopeKept({ readFile = asked?.readFile || readOrNull } = {}) {
+  const line = String(String(readFile('/proc/self/cgroup') || '').split('\n').find((l) => l.startsWith('0::')) || '').trim();
+  if (!chatOfCgroup(line)) return false;
+  const pids = String(readFile(`/sys/fs/cgroup${line.slice(3)}/cgroup.procs`) || '').split('\n').filter(Boolean);
+  return pids.some((pid) => /^tmux: server/.test(String(readFile(`/proc/${pid}/comm`) || '')));
 }
 
 /** A wrapped start could not reach its program: no scopes from now on, said once, and a probe again later. */
@@ -182,7 +207,7 @@ export function inScope(plan, { chat = null, gateway = null, env = process.env }
   if (String(plan.command).includes('/') ? !state.exists(plan.command) : !state.find(plan.command, env)) return plan;
   const unit = chat ? `${CHAT}${chat}-${tag()}` : `${GATEWAY}${word(gateway)}-${tag()}`;
   const more = chat ? [`--slice=${SLICE}`, ...chatProps(state.limits)] : ['-p', `TimeoutStopSec=${STOP_S}`];
-  return { command: state.bin, args: [...head(state, unit), ...more, '--', '/bin/sh', '-c', GATE, plan.command, ...plan.args], options: plan.options || {}, plain: plan };
+  return { command: state.bin, args: [...head(state, unit), ...more, '--', '/bin/sh', GATE_FILE, plan.command, ...plan.args], options: plan.options || {}, plain: plan };
 }
 
 /**

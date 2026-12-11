@@ -89,7 +89,14 @@ export const gateCarry = (args, cfg, root = runsAsRoot()) => (bypassAllowed(cfg,
  */
 export function firstLook({ cfg, save, chatsFile = null, runs = () => [], marker = null, now = Date.now() }) {
   if (cfg && typeof cfg.allowBypass === 'boolean') return null;
-  if (marker && fs.existsSync(marker)) return null;
+  if (marker && fs.existsSync(marker)) {
+    try {
+      fs.chmodSync(marker, 0o600); // one an older version left readable by others is the owner's own from now on
+    } catch {
+      /* not ours to change: it stays as it is */
+    }
+    return null;
+  }
   const why = [];
   if (cfg && cfg.sessionDefaults && cfg.sessionDefaults.permissionMode === BYPASS) why.push('defaults');
   if (cfg && bypassInArgs(cfg.claudeArgs)) why.push('config');
@@ -111,7 +118,8 @@ export function firstLook({ cfg, save, chatsFile = null, runs = () => [], marker
   if (marker) {
     try {
       fs.mkdirSync(path.dirname(marker), { recursive: true });
-      fs.writeFileSync(marker, `${JSON.stringify({ at: now, allow, why })}\n`);
+      fs.writeFileSync(marker, `${JSON.stringify({ at: now, allow, why })}\n`, { mode: 0o600 });
+      fs.chmodSync(marker, 0o600); // the mode above counts only for a file it makes
     } catch {
       /* not writable: the next start looks again */
     }

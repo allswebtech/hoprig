@@ -15,7 +15,12 @@ const DASH = 'https://dash.example.com';
 const seen = [];
 const dev = http.createServer((req, res) => {
   seen.push(req.url);
-  const u = new URL(req.url, 'http://x');
+  let u;
+  try {
+    u = new URL(req.url, 'http://x');
+  } catch {
+    u = { pathname: req.url }; // a path that is no address (//): the default page
+  }
   if (u.pathname === '/echo') {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -335,4 +340,16 @@ test('what may be added: its own port and a host that another preview holds are 
 
 test('the proxy listens on this computer only', () => {
   assert.equal(proxy.server.address().address, '127.0.0.1');
+});
+
+test('a path that is no parseable address (//) is read as a path: the private page, then passed on, never a 500', async () => {
+  for (const p of ['//', '//:x']) {
+    const out = await get(p);
+    assert.equal(out.status, 401, p);
+    const before = seen.length;
+    const r = await get(p, { headers: { cookie: cookieOf } });
+    assert.equal(r.status, 200, p);
+    assert.match(r.text, /<h1>shop<\/h1>/, p);
+    assert.equal(seen[before], p, 'the dev server got the path as it was sent');
+  }
 });

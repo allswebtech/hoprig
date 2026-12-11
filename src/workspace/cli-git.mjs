@@ -100,7 +100,7 @@ export function printMapStatus(ui, ms, { brainBehind = 0 } = {}) {
  * `fn` holding the AI brain's lock (src/work/lock.mjs), as the dashboard's upkeep and a save of the Work list hold it:
  * a label or a sync never runs between their steps. Waits for them a while, then says the brain is in use.
  */
-async function brainLocked(fn) {
+export async function brainLocked(fn) {
   const [{ withRepoLock }, { workspaceDir }, path] = await Promise.all([import('../work/lock.mjs'), import('./layout.mjs'), import('node:path')]);
   try {
     return await withRepoLock(path.join(workspaceDir(), 'ai_brain'), fn, { wait: 30_000 });

@@ -95,6 +95,22 @@ test('gwupd-3: the press shows on its button and its steps beside it; a second p
   assert.equal(reloaded, 1, 'the page is drawn again with the new version');
 });
 
+test('a row of Manage shows the busy words as its title, never in its icon box (seen at 1280 px wrapping one word a line)', async () => {
+  // As web/trouteaipage.js manageRow draws it: the icon's box first, then the title and the line under it.
+  const row = h('button.row', { type: 'button' }, h('span.row-icon', 'icon'), h('span.row-main', h('span.row-title', 'Update'), h('span.row-sub', 'Version 1.1.2 now')));
+  const out = h('div');
+  answers = [{ running: true, action: 'update', lines: ['Stopping TRouteAI…'], next: 1 }, { running: false, action: 'update', lines: [], next: 1, result: { ok: true, said: 'TRouteAI 1.1.6 runs.' } }];
+  let go;
+  const gate = new Promise((r) => (go = r));
+  const done = followJob({ g: { ...G, version: '1.1.2' }, action: 'update', out, button: row, reload: () => {}, wait: () => gate });
+  await flush();
+  assert.equal(text(row.querySelector('.row-title')), 'Updating to 1.1.6…');
+  assert.equal(text(row.querySelector('.row-icon')), 'icon', 'the icon box keeps its icon');
+  go();
+  await done;
+  assert.equal(text(row.querySelector('.row-title')), 'Update');
+});
+
 test('gwupd-3: the step in plain words while it runs, the command folded', async () => {
   const out = h('div');
   let go;

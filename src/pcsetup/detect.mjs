@@ -136,6 +136,8 @@ export async function gitIdentity(sys) {
 
 export async function ghAuth(sys) {
   if (!sys.has('gh')) return { signedIn: false, account: null, reason: 'gh is not installed' };
+  // `gh auth status` asks GitHub whether its sign-in still holds: not asked offline (pcStatus), and said so.
+  if (sys.offline) return { signedIn: false, account: null, reason: 'not checked (offline)', unchecked: true };
   return parseGhAuth(await sys.run(['gh', 'auth', 'status', '--hostname', 'github.com']));
 }
 

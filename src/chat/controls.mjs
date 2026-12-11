@@ -30,6 +30,17 @@ export async function applySettings(chat, { model, effort, ultracode, mode, lead
   if (model !== undefined) chat.modelPickedOn = model ? chat.profile : null;
   if (pickOnly) {
     if (chat.usage) forgetCompact(chat.usage); // the provider's own model gives way to the pick: another auto-compact window
+    // and, where the provider's own model is another one (or not known here), another model's window: the one a result
+    // named for it is not shown for the pick (the page says "Not known yet" until the next result names the pick's,
+    // chat.mjs usageView), also after a restart. The provider's own model equal to the pick ran already: its window stays.
+    const ran = typeof chat.providerModel === 'function' ? chat.providerModel() : null;
+    if (ran !== model) {
+      if (chat.usage) delete chat.usage.contextWindow;
+      if (chat.modelWindow) {
+        chat.modelWindow = null;
+        chat.emit('record');
+      }
+    }
     if (!(await tryLive(caps.liveModel, (s) => s.setModel(model)))) restart = true;
   }
   if (model !== undefined && model !== chat.model) {

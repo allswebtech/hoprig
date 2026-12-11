@@ -48,7 +48,7 @@ const bBox = { addr: null };
 const entry = { id: crypto.randomBytes(6).toString('hex'), via: 'link', url: aUrl, secret, tokenId: crypto.randomBytes(6).toString('hex'), hubLabel: 'Hub A' };
 const client = new LinkClient({ entry, local: () => ({ host: '127.0.0.1', port: 1 }), minDelayMs: 100, pingMs: 500 });
 const keeper = { map: new Map([[entry.id, { tunnel: client }]]) };
-const hubB = hubprovFeature(ctxOf(bBox), { machines: null, joinsOf: () => keeper, joined: () => [entry], pushMs: 100000 }); // B's source replaces A's; no tick of its own asks the hub again: a late answer of one would take the row away in the middle of a test, so a test asks with refresh()
+const hubB = hubprovFeature(ctxOf(bBox), { machines: null, joinsOf: () => keeper, joined: () => [entry], pushMs: 100000, ownList: () => [] }); // B's source replaces A's; no tick of its own asks the hub again: a late answer of one would take the row away in the middle of a test, so a test asks with refresh()
 const bServer = http.createServer(async (req, res) => {
   if (!(await hubB.handle(req, res))) { res.writeHead(404); res.end('{"error":"none"}'); }
 });
@@ -91,6 +91,36 @@ test('B lists the hub\'s providers as rows after its own, each flagged hub; the 
   assert.equal(readProfile('hub-mykey').hub, true);
   // The profiles the hub holds are files here (one sandbox): none of its keys is in a row.
   for (const p of listProfiles().filter((x) => x.hub)) assert.ok(!JSON.stringify(p).includes(KEY) && !JSON.stringify(p).includes(GWKEY), p.name);
+});
+
+// A computer that has a provider of its own with the same name, label, kind and account as one the hub shares (a copy
+// of the hub's file, as a move of the providers makes it): one entry, its own; the hub's copy is not shown beside it.
+// The same name with another label, another kind or another account (another key or address) is another provider:
+// shown. The account reaches B only as a hash. A computer with no port (this one) writes no rows file, so B's rows stay
+// as they are.
+test('a provider this computer has itself, by the same name, label, kind and account, is one entry: its own, not the hub\'s copy as well', async () => {
+  const shownWith = async (mine) => {
+    const hubC = hubprovFeature(ctxOf({ addr: null }), { machines: null, joinsOf: () => keeper, joined: () => [entry], pushMs: 100000, ownList: () => mine });
+    try {
+      await hubC.refresh();
+      const rows = hubC.shown();
+      for (const r of rows) assert.ok(!JSON.stringify(r).includes(KEY) && !JSON.stringify(r).includes(GWKEY), 'no key in a row');
+      return rows.map((r) => r.name).sort();
+    } finally {
+      hubC.close();
+    }
+  };
+  const sameKey = { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: `http://127.0.0.1:${up.port}` };
+  assert.deepEqual(await shownWith([
+    { name: 'mykey', label: 'My key', kind: 'api', env: sameKey },
+    { name: 'mygw', label: 'My other gateway', kind: 'api', env: { ANTHROPIC_AUTH_TOKEN: GWKEY, ANTHROPIC_BASE_URL: `http://127.0.0.1:${gw.port}` } },
+    { name: 'mystream', label: 'Streamer', kind: 'openai', env: {} },
+  ]), ['hub-mygw', 'hub-mystream', 'hub-subscription'], 'mykey is this computer\'s own: once; another label or kind is another provider');
+  assert.deepEqual(await shownWith([
+    { name: 'mykey', label: 'My key', kind: 'api', env: { ...sameKey, ANTHROPIC_API_KEY: madeUpKey('other') } },
+    { name: 'mygw', label: 'My gateway', kind: 'api', env: { ANTHROPIC_AUTH_TOKEN: GWKEY, ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' } },
+  ]), ['hub-mygw', 'hub-mykey', 'hub-mystream', 'hub-subscription'], 'another key, or the same key at another address, is another account: listed');
+  assert.deepEqual(names(), ['hub-mygw', 'hub-mykey', 'hub-mystream', 'hub-subscription'], 'B\'s rows are as they were');
 });
 
 test('a session on a hub row: only B\'s loopback address and a hop_hl_ key; a request reaches the hub\'s key', async () => {

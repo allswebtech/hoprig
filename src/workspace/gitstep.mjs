@@ -302,12 +302,15 @@ export async function startNew(ui, { st, run, term, dir, owner: wantOwner = null
   const r = await createGithubRepo(brain, owner, name, { onLine: (l) => lines.push(l), run: term, at: { dir } });
   if (!r.ok) return ui.line('fail', `gh repo create failed: ${lines.filter(Boolean).pop() || ''} — retry: ${showCommand(['gh', 'repo', 'create', `${owner}/${name}`, '--private', '--source', brain, '--remote', 'origin', '--push'])}`) ?? false;
   ui.line('ok', `private repository ${owner}/${name} created and pushed`);
-  // The map now knows the brain's address: write it, commit only that file, push.
-  await updateMap({ dir });
+  // The map now knows the brain's address: write it and commit only that file holding the brain's lock (mapStep), then
+  // push after letting go of it: a push can take long, and a save of the Work list waits for the lock only seconds.
   const at = { root: brain, dir };
-  await gitIn(at, brain, ['add', '--', MAP_FILE], run);
-  const c = await gitIn(at, brain, ['commit', '--quiet', '-m', 'Add the workspace map', '--', MAP_FILE], run);
-  if (c.ok) {
+  const committed = await mapStep(ui, brain, async () => {
+    await updateMap({ dir });
+    await gitIn(at, brain, ['add', '--', MAP_FILE], run);
+    return (await gitIn(at, brain, ['commit', '--quiet', '-m', 'Add the workspace map', '--', MAP_FILE], run)).ok;
+  });
+  if (committed) {
     const p = await gitIn(at, brain, ['push', '--quiet'], run, { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
     ui.line(p.ok ? 'ok' : 'warn', p.ok ? 'the workspace map is in the brain and pushed' : `the map is committed; push it: ${showCommand(['git', '-C', brain, 'push'])}`);
   }
@@ -337,11 +340,32 @@ export async function startOnServer(ui, { dir, url, run = capture }) {
     await gitIn(at, brain, ['remote', 'remove', 'origin'], run);
     return ui.line('fail', `Your git server did not take it, so nothing was kept of the address: ${(p.stderr || '').trim().split('\n').pop() || 'git push failed'}. Check the address, that the repository there is empty, and that this computer may upload to it.`) ?? false;
   }
-  // The map now knows the brain's address: write it, save only that file, upload it.
-  await updateMap({ dir });
-  await gitIn(at, brain, ['add', '--', MAP_FILE], run);
-  const c = await gitIn(at, brain, ['commit', '--quiet', '-m', 'Add the workspace map', '--', MAP_FILE], run);
-  if (c.ok && !(await push()).ok) return ui.line('warn', 'the AI brain is on your git server; its map is saved here and goes there with the next save') ?? true;
-  ui.line('ok', 'the AI brain and its map are on your git server');
+  // The map now knows the brain's address: write it and save only that file holding the brain's lock (mapStep), then
+  // upload it after letting go of it (a save of the Work list waits for the lock only seconds).
+  const committed = await mapStep(ui, brain, async () => {
+    await updateMap({ dir });
+    await gitIn(at, brain, ['add', '--', MAP_FILE], run);
+    return (await gitIn(at, brain, ['commit', '--quiet', '-m', 'Add the workspace map', '--', MAP_FILE], run)).ok;
+  });
+  const saved = committed === null ? null : !(committed && !(await push()).ok);
+  if (saved === false) return ui.line('warn', 'the AI brain is on your git server; its map is saved here and goes there with the next save') ?? true;
+  if (saved) ui.line('ok', 'the AI brain and its map are on your git server');
   return true;
+}
+
+/**
+ * The map of the brain at `brain` written and committed holding that brain's lock (src/work/lock.mjs), as the
+ * dashboard's upkeep and every workspace command that writes the map do: a change of theirs is never written over. Only
+ * this step holds it (the push comes after it), waiting for them as long as a command does (cli-git.mjs
+ * brainLocked). The brain in use longer than that: said, and the map is left for later. → what `fn` gave, or null then.
+ */
+async function mapStep(ui, brain, fn) {
+  const { withRepoLock } = await import('../work/lock.mjs');
+  try {
+    return await withRepoLock(brain, fn, { wait: 30_000 });
+  } catch (e) {
+    if (e.code !== 'syncing' && e.code !== 'busy') throw e;
+    ui.line('warn', 'the workspace map was not written now: the AI brain is in use (the dashboard\'s upkeep, a sync or a save of the Work list); hoprig workspace map writes it');
+    return null;
+  }
 }

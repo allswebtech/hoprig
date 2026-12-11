@@ -6,6 +6,7 @@
 import { PRIORITY_HEADER } from '../addons/gatewaypriority.mjs';
 import { plainText } from './events.mjs';
 import { isSubscriptionToken } from '../secretenv.mjs';
+import { settingsAddressSet } from '../models/helpers.mjs';
 
 export const FIRST_MAX = 600;
 export const ANSWER_MAX = 300;
@@ -53,6 +54,15 @@ export function titleAskOf(env, model) {
   if (!m) return null;
   const headers = { ...extraHeaders(e.ANTHROPIC_CUSTOM_HEADERS), 'anthropic-version': '2023-06-01', 'content-type': 'application/json', ...(bearer ? { authorization: `Bearer ${bearer}` } : { 'x-api-key': key }) };
   return { url: `${String(e.ANTHROPIC_BASE_URL || ANTHROPIC).replace(/\/+$/, '')}/v1/messages`, headers, model: m };
+}
+
+/**
+ * The ask for a session started with `env` in folder `cwd`: as titleAskOf, but null when a settings file Claude Code
+ * reads there sets ANTHROPIC_BASE_URL (models/helpers.mjs settingsAddressSet). That address wins over the start
+ * env for every request of the session, so the ask goes the way of the session: Claude Code asks it itself.
+ */
+export function titleAskFor(env, model, cwd) {
+  return settingsAddressSet(env, cwd) ? null : titleAskOf(env, model);
 }
 
 /** A title from the model's answer: its first line, plain, no quotes or full stop, at most 80 letters; '' for none. */

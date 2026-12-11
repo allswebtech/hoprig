@@ -30,6 +30,8 @@ export const githubWords = (on) => (on ? 'These commands get your GitHub token (
 const PART = { picture: 'Taking a picture of the files you keep', update: 'Updating', verify: 'Checking that it answers', again: 'Comparing the files you keep', back: 'Taking it back' };
 const hm = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '');
 const enc = encodeURIComponent;
+// A refusal (403: this page, or the computer it is reached through, may not ship) stays one: no Try again under it.
+const againUnlessRefused = (e, again) => (e && e.status === 403 ? null : again);
 const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0]);
 
 /** "Checking… sh scripts/slow.sh (can take up to 2 min)": the commands of a check as it runs, from their shown lines. */
@@ -153,7 +155,7 @@ export function paintShip(slot) {
     try {
       list = (await api('/api/ship')).projects;
     } catch (e) {
-      fill(body, errorBox(`Could not load the projects: ${e.message}`, start));
+      fill(body, errorBox(`Could not load the projects: ${e.message}`, againUnlessRefused(e, start)));
       return;
     }
     if (!list.length) return fill(body, emptyState('folder', 'There is no project with a git repository in your workspace yet.'));
@@ -185,7 +187,7 @@ export function paintShip(slot) {
       paint();
     } catch (e) {
       if (asked !== project) return;
-      if (alive) fill(body, errorBox(`Could not load ${project}: ${e.message}`, load));
+      if (alive) fill(body, errorBox(`Could not load ${project}: ${e.message}`, againUnlessRefused(e, load)));
     }
     clearTimeout(timer);
     // While something runs (a step, a check, a session on a conflict), look again now and then.
@@ -566,6 +568,6 @@ function limiterPage() {
       err,
       h('div.sp-actions', btn('primary', { label: lim.run && !lim.confirmed ? 'Look at it and confirm' : 'Save', onclick: save }))));
   };
-  api('/api/ship/limiter').then(paint, (e) => fill(box, errorBox(`Could not load the limiter: ${e.message}`, () => fill(box, limiterPage()))));
+  api('/api/ship/limiter').then(paint, (e) => fill(box, errorBox(`Could not load the limiter: ${e.message}`, againUnlessRefused(e, () => fill(box, limiterPage())))));
   return box;
 }

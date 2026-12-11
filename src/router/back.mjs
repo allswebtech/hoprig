@@ -93,7 +93,8 @@ export function terminalStep(run, seen, identity) {
  * to the router's next turn start, so it is null here. The measured reserve is the router's (router-sessions.json
  * `shares` of `sessionId`). A move off a provider at its wall is kept (walls.json), so that no way back goes onto it.
  * `model`: the conversation's model when known (a provider below its tier is not a place to go). `window`: the context
- * window (tokens) a provider is taken to have when its own is not known (the chat's: its model's), for E8.
+ * window (tokens) a provider is taken to have when its own is not known (the chat's: its model's), for E8: one number,
+ * or a function of the provider's name that never throws (the chat: each target's own compact window).
  */
 export function replyEndFor(current, sessionId, { now = Date.now(), model = '', size = null, window = null } = {}) {
   try {
@@ -107,7 +108,12 @@ export function replyEndFor(current, sessionId, { now = Date.now(), model = '', 
     const walls = wallsNow(now);
     delete walls[current]; // the one in use: replyEnd reads its own windows
     const providers = replyProviders(facts, tier, walls);
-    if (Number.isFinite(window) && window > 0) for (const p of Object.values(providers)) if (!Number.isFinite(p.window)) p.window = window;
+    // `window`: one number for every provider, or name → its window (the target's own compact window, automove.mjs).
+    const windowOf = typeof window === 'function' ? window : () => window;
+    for (const [n, p] of Object.entries(providers)) {
+      const w = Number.isFinite(p.window) ? p.window : windowOf(n);
+      if (Number.isFinite(w) && w > 0) p.window = w;
+    }
     const r = replyEnd({ mode: autoMode(), current, order: names, providers, shares, size });
     if (!r) return null;
     const to = profiles.find((p) => p.name === r.to);

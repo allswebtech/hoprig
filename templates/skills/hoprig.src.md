@@ -28,8 +28,8 @@ If a skill named hoprig-learned is installed, read it too: it holds what was lea
 
 1. **Look first.** These change nothing of the user's: `hop doctor`, `hop pc status`, `hop profiles`,
    `hop auto status`, `hop machines`, `hop project status`, `hop workspace status`, `hop skills list`, `hop tasks`.
-   (`hop doctor` and `hop pc status` refresh Claude Code's, gh's and Hoprig's own small state files.) Many take
-   `--json`.
+   (`hop pc status` refreshes Claude Code's, gh's and Hoprig's own small state files. `hop doctor` without a
+   terminal, as here, only looks.) Many take `--json`.
 2. **Say what you found** in plain words, and what you suggest.
 3. **A change**: run its `--dry-run` first where the command has one and show what it would do. Then give the
    user the exact command, or run it once they said yes (not the user's own steps under Never).
@@ -48,6 +48,21 @@ Common jobs:
 - **Another provider**: `hop add` asks for the sign-in or the key itself: the user types it there.
 - **Hoprig's MCP tools** (`hop mcp`), when connected: prefer them; the dashboard checks each call and shows the
   user a card to confirm anything risky.
+
+## `/hoprig doctor` and `/hoprig update`
+
+When the user types `/hoprig doctor` or `/hoprig update`, do this. Claude Code's own `/doctor` is another command and
+keeps its job.
+
+- **doctor**: run `hop doctor --json` and say in five lines or fewer what is wrong, by Hoprig, TRouteAI (only where
+  it is used) and Claude Code. Each problem's `repair` has an `id` and a `class`: `self`, `ask` or `owner`. Run
+  `hop doctor --fix` for the `self` ones (it never restarts the dashboard from inside a chat; such a fix is left for
+  Health's Fix). Ask the user once about the `ask` ones, and on yes run `hop doctor --fix --yes <ids>`. For each
+  `owner` one, give the exact step it names. Then run `hop doctor --check` and report what it shows now. For a
+  finding of Claude Code's own doctor (`claude doctor`), tell the user to type `/doctor`.
+- **update**: run `hop update --check` and say what would update, in order, and when (by itself at a quiet moment,
+  or now). On the user's word run `hop update`. In an App chat do not run it: Hoprig's own step waits until this very
+  turn has ended. Say that Update on Computer → Health starts it, or that it comes by itself at the next quiet moment.
 
 ## When something needed a way round
 

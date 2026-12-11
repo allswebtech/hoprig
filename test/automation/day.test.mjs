@@ -54,12 +54,15 @@ test('a day with the automations', async () => {
   };
 
   try {
-    // 06:00 the service starts: the lost session comes back resumed, nothing typed; one look for updates.
+    // 06:00 the service starts: the lost session comes back resumed, nothing typed; the first look for updates comes
+    // 10 minutes after the start (updates.mjs FIRST_LOOK_MS).
     await at(6, 0);
     assert.deepEqual(deck.started, [{ dir: '/api', profile: 'api', mode: 'move', sessionId: SID(1), carryArgs: ['--model', 'opus'], name: 'api-work' }]);
     assert.deepEqual(deck.sent, []);
-    assert.equal(cc.calls.info, 1);
+    assert.equal(cc.calls.info, 0);
     await at(6, 5);
+    await at(6, 10);
+    assert.equal(cc.calls.info, 1);
 
     // 07:00 the morning schedule starts a session on Auto; its first message goes as soon as it waits.
     await at(7, 0, 10);
@@ -96,7 +99,7 @@ test('a day with the automations', async () => {
     assert.deepEqual(deck.killed, ['scratch']);
 
     // Noon: the 6-hourly look finds the same version: no second message.
-    await at(12, 0, 5);
+    await at(12, 10, 5);
     assert.equal(cc.calls.info, 2);
 
     // 12:30 the owner pauses everything; the 18:00 schedule waits; at 18:30 it runs, 30 minutes late.
@@ -134,7 +137,7 @@ test('a day with the automations', async () => {
       'restore:ok', 'updates:told the owner', 'schedules:ok', 'queue:ok', 'queue:ok', 'retry:ok', 'queue:ok',
       'idle:ok', 'updates:nothing new', 'schedules:ok', 'updates:nothing new' /* 18:30, six hours on */, 'queue:ok', 'restore:ok',
     ]);
-    assert.equal(cc.calls.info, 3, '06:00, 12:00 and 18:30; none while paused, none at the restart (6 hours not over)');
+    assert.equal(cc.calls.info, 3, '06:10, 12:10 and 18:30; none while paused, none at the restart (6 hours not over)');
     assert.match(log.find((e) => e.automation === 'schedules' && /Summary/.test(e.did)).did, /ran 30 minutes late/);
   } finally {
     await a.close();

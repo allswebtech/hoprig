@@ -9,10 +9,10 @@
 import { icon } from '../icons.js';
 import { api, btn, confirmSheet, fill, h, toast } from '../lib.js';
 import { discardWords } from '../editor/scm.js';
+import { isMac } from './keys.js';
 import { failText } from './words.js';
 
-const mac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
-export const sendKeys = () => (mac() ? 'Cmd+Enter' : 'Ctrl+Enter');
+export const sendKeys = () => (isMac() ? 'Cmd+Enter' : 'Ctrl+Enter');
 
 /**
  * Rows of hunks for the two views. unified: [{ kind: 'gap'|'ctx'|'add'|'del', old, new, text }]; split: [{ kind:

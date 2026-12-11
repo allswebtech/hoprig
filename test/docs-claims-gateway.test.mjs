@@ -33,9 +33,12 @@ test('GWFIT-6 h2: the set-up sentence names the flag, the key, the command and t
 
 test('GWFIT-6 h3: Update brings the tested version, never the newest, and leaves one at that version or newer', () => {
   assert.ok(DOC.includes('Update installs the tested version, never the newest, and leaves a copy at that version or newer as it is.'));
-  const code = read('src/addons/localgateway.mjs');
-  assert.match(code, /if \(atLeast\(have, def\.own\.pin\) && /);
+  // The staged update (gatewaystage.mjs, run by the add-on's Update) holds the rule since 10 Dec 2026.
+  const code = read('src/addons/gatewaystage.mjs');
+  assert.match(code, /const atTarget = from && \(target === ctx\.pin \? compareVersions\(from, ctx\.pin\) >= 0 : from === target\);/);
+  assert.match(code, /if \(!force && atTarget && /);
   assert.match(code, /or newer: it was left as it is\./);
+  assert.match(read('src/addons/localgateway.mjs'), /stagedUpdate\(ctx, \{ target: target \|\| def\.own\.pin, /);
   assert.equal(GW.own.pin, GATEWAY_PIN);
 });
 

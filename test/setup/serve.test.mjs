@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { closedGateways } from '../seal.mjs';
+import { ownPort } from '../preview/ownports.mjs';
 import { scratch } from './helpers.mjs';
 
 const s = scratch();
@@ -80,13 +81,11 @@ async function gatewaysLooked(port, cookie, signal) {
   return false;
 }
 
-async function freePort() {
-  const srv = http.createServer().listen(0, '127.0.0.1');
-  await new Promise((r) => srv.once('listening', r));
-  const { port } = srv.address();
-  await new Promise((r) => srv.close(r));
-  return port;
-}
+// A port of this test process's own block (../preview/ownports.mjs), never one asked of the system (port 0) and let go:
+// in the whole suite another test's stand-in server took such a port before the dashboard bound it, or while the test
+// held it as the port nothing may answer on ("--port beats PORT" then read that stand-in's 404). The kernel never hands
+// out a port of the own block, and other test files pass over it.
+const freePort = ownPort;
 
 /** Start `serve` with `env` and `args` in its own scratch home; resolves when /healthz answers. */
 async function serve(name, env, args = []) {

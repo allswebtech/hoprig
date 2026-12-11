@@ -26,16 +26,27 @@ export async function takeLock(dir, { waitMs = 0, staleMs = 90_000 } = {}) {
   for (;;) {
     try {
       fs.mkdirSync(dir);
-      fs.writeFileSync(path.join(dir, 'pid'), String(process.pid));
+      try {
+        fs.writeFileSync(path.join(dir, 'pid'), String(process.pid));
+      } catch (e) {
+        fs.rmSync(dir, { recursive: true, force: true }); // a full disk: no lock left without its pid
+        throw e;
+      }
       return () => fs.rmSync(dir, { recursive: true, force: true });
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       try {
-        const owner = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8'));
+        // The age first: a folder whose pid was never written (the process ended between the two) goes stale too.
         const old = Date.now() - fs.statSync(dir).mtimeMs > staleMs;
+        let owner = NaN;
+        try {
+          owner = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8'));
+        } catch {
+          /* its pid not written yet */
+        }
         if (old || (Number.isInteger(owner) && owner > 0 && !alive(owner))) fs.rmSync(dir, { recursive: true, force: true });
       } catch {
-        /* gone meanwhile, or its pid not written yet */
+        /* gone meanwhile */
       }
       if (Date.now() >= until) {
         if (!fs.existsSync(dir)) continue; // freed just now: one more try

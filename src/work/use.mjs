@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
+import { replaceFile } from '../replacefile.mjs';
 import { readTranscriptUse } from '../models/parts.mjs';
 import { readMoves, weekMoves } from '../router/moves.mjs';
 
@@ -313,7 +314,10 @@ export function choose(kind, action, now = Date.now()) {
     delete c.keep[kind];
   }
   fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(choicesFile(), `${JSON.stringify(c)}\n`, { mode: 0o600 });
+  // Whole or not at all: a page that reads the choices meanwhile never sees half a file.
+  const tmp = `${choicesFile()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(c)}\n`, { mode: 0o600 });
+  replaceFile(tmp, choicesFile());
   return c;
 }
 

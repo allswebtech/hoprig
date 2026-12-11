@@ -112,6 +112,9 @@ const CARD_LET = [
   'POST /api/code/git/stage',
   'POST /api/code/git/unstage',
   'POST /api/code/rename',
+  // Health's Fix and Do not wait (src/server/doctorroutes.mjs): the route itself refuses her, also with the card.
+  'POST /api/doctor/fix',
+  'POST /api/doctor/update-now',
   'POST /api/field/report/<id>/(send|dont-send)',
   'POST /api/field/settings',
   'POST /api/folders/extras/accept',

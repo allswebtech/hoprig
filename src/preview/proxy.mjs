@@ -320,11 +320,12 @@ export class PreviewProxy {
     }
     const entry = this.#entryOf(req, local);
     if (!entry) return this.#page(res, 404, notFoundPage());
-    const url = new URL(req.url, 'http://x');
+    // A path that is no parseable address (//) is read as it was sent, as the public listener does: passed on, never a 500.
+    const pathname = pathOf(req.url);
     const get = req.method === 'GET' || req.method === 'HEAD';
-    if (url.pathname === ENTER && get) return this.#enter(req, res, entry, url);
-    const asks = url.pathname === STATE_PATH && get;
-    if (!asks && (url.pathname.startsWith('/__hoprig/') || url.pathname === '/__hoprig')) return this.#page(res, 404, notFoundPage(), entry);
+    if (pathname === ENTER && get) return this.#enter(req, res, entry, new URL(req.url, 'http://x'));
+    const asks = pathname === STATE_PATH && get;
+    if (!asks && (pathname.startsWith('/__hoprig/') || pathname === '/__hoprig')) return this.#page(res, 404, notFoundPage(), entry);
     if (!entry.running) return this.#page(res, 503, notRunningPage(), entry);
     if (!this.#signedIn(req, entry)) {
       // A browser asks for a page's web app manifest WITHOUT cookies (credentials "omit" unless the page says
@@ -388,7 +389,7 @@ export class PreviewProxy {
     const up = http.request({ host: entry.target, port: entry.port, method: req.method, path: req.url, headers: requestHeaders(req.headers, entry), agent: false });
     up.on('response', (pres) => {
       const headers = responseHeaders(pres.headers, entry, { ancestors: entry.ancestors });
-      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(new URL(req.url, 'http://x').pathname)) return this.#debugLink(pres, res, entry, headers);
+      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(pathOf(req.url))) return this.#debugLink(pres, res, entry, headers);
       res.writeHead(pres.statusCode, pres.statusMessage, headers);
       res.flushHeaders();
       pres.pipe(res);

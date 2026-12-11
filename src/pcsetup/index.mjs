@@ -7,6 +7,6 @@ import { pcStatus as statusOf } from './status.mjs';
 
 export { runPcSetup } from './setup.mjs';
 
-export async function pcStatus({ offline = false, projects = projectsDir() } = {}) {
-  return statusOf({ sys: await sysFacts(), offline, projects });
+export async function pcStatus({ offline = false, projects = projectsDir(), remember = true } = {}) {
+  return statusOf({ sys: await sysFacts(), offline, projects, remember });
 }

@@ -28,26 +28,27 @@ test('updates: a look every 6 hours in both modes, never while a session works; 
 const row = (id, o = {}) => ({ id, title: id, installed: '1.0.0', latest: '1.1.0', updateAvailable: true, canUpdate: true, auto: true, ...o });
 
 test('updates: manual tells once per new version (only with notify on) and never installs; auto updates what may update itself', () => {
-  const rows = [row('claude'), row('hoprig', { auto: false }), row('codex', { installed: null }), row('cloudflared', { updateAvailable: false })];
+  const rows = [row('opencode'), row('hoprig', { auto: false }), row('codex', { installed: null }), row('cloudflared', { updateAvailable: false })];
   assert.deepEqual(updates.afterCheck({ rows, settings: { mode: 'manual', notify: false }, data: {} }).actions, []);
   let r = updates.afterCheck({ rows, settings: { mode: 'manual', notify: true }, data: {} });
-  assert.deepEqual(r.actions.map((a) => `${a.type}:${a.id}`), ['tell:claude', 'tell:hoprig'], 'not installed and up to date are not told');
+  assert.deepEqual(r.actions.map((a) => `${a.type}:${a.id}`), ['tell:opencode', 'tell:hoprig'], 'not installed and up to date are not told');
   assert.deepEqual(updates.afterCheck({ rows, settings: { mode: 'manual', notify: true }, data: r.data }).actions, [], 'already told');
-  r = updates.afterCheck({ rows: [row('claude', { latest: '1.2.0' })], settings: { mode: 'manual', notify: true }, data: r.data });
+  r = updates.afterCheck({ rows: [row('opencode', { latest: '1.2.0' })], settings: { mode: 'manual', notify: true }, data: r.data });
   assert.deepEqual(r.actions.map((a) => a.latest), ['1.2.0'], 'a newer one is told again');
   r = updates.afterCheck({ rows, settings: { mode: 'auto', notify: false }, data: {} });
-  assert.deepEqual(r.actions.map((a) => `${a.type}:${a.id}`), ['update:claude', 'tell:hoprig'], 'Hoprig (auto false) is never updated by itself, it is told; a missing tool is never installed');
+  assert.deepEqual(r.actions.map((a) => `${a.type}:${a.id}`), ['update:opencode', 'tell:hoprig'], 'a row that may not update itself (a git checkout of Hoprig: auto false) is told; a missing tool is never installed');
   r = updates.afterCheck({ rows, settings: { mode: 'auto', notify: true }, data: {} });
-  assert.deepEqual(r.actions.map((a) => `${a.type}:${a.id}`), ['update:claude', 'tell:hoprig'], 'what may not update itself is still told');
+  assert.deepEqual(r.actions.map((a) => `${a.type}:${a.id}`), ['update:opencode', 'tell:hoprig'], 'what may not update itself is still told');
 });
 
 test('updates: the settings, and the old Claude-only setting read once into them', () => {
-  assert.deepEqual(updates.readUpdateSettings({}), { mode: 'manual', notify: false }, 'Manual by default');
+  assert.deepEqual(updates.readUpdateSettings({}), { mode: 'auto', notify: false }, 'Automatic where the owner never chose');
   assert.deepEqual(updates.readUpdateSettings({ automation: { updates: { claude: 'auto' } } }), { mode: 'manual', notify: false, itemModes: { claude: 'auto' } }, 'the old "auto" was Claude Code\'s only');
   assert.deepEqual(updates.readUpdateSettings({ automation: { updates: { claude: 'notify' } } }), { mode: 'manual', notify: true });
   assert.deepEqual(updates.readUpdateSettings({ automation: { updates: { claude: 'off' } } }), { mode: 'manual', notify: false });
   assert.deepEqual(updates.readUpdateSettings({ updates: { mode: 'auto', notify: true }, automation: { updates: { claude: 'off' } } }), { mode: 'auto', notify: true }, 'the new one wins');
-  assert.deepEqual(updates.readUpdateSettings({ updates: { mode: 'sometimes' } }), { mode: 'manual', notify: false });
+  assert.deepEqual(updates.readUpdateSettings({ updates: { mode: 'sometimes' } }), { mode: 'manual', notify: false }, 'an "updates" someone wrote is not a choice never made');
+  assert.deepEqual(updates.readUpdateSettings({ updates: { mode: 'manual', notify: false } }), { mode: 'manual', notify: false }, 'his choice is kept');
   let saved = null;
   const cfg = { automation: { retry: { enabled: true }, updates: { claude: 'auto' } } };
   assert.equal(updates.migrateUpdates(cfg, (p) => { saved = p; }), true);
@@ -84,24 +85,23 @@ test('updates: the settings, and the old Claude-only setting read once into them
 });
 
 /** An updater over stand-in items, for the apply tests. */
-function updaterOf(items, cards = []) {
+function updaterOf(items, cards = [], rec = recorder()) {
   let cfg = { updates: { mode: 'auto' } };
-  const rec = recorder();
-  const u = createUpdater({ items, cards: async () => cards, config: () => cfg, saveConfig: (p) => (cfg = { ...cfg, ...p }), record: rec.record });
+  const u = createUpdater({ items, cards: async () => cards, config: () => cfg, saveConfig: (p) => (cfg = { ...cfg, ...p }), record: rec.record, notify: rec.notify });
   return { u, rec };
 }
 
 test('updates apply: Automatic updates only at a safe moment; a wait is logged once per version and tried again', async () => {
   const newer = { installed: '2.1.0', latest: '2.2.0', method: 'native', updateAvailable: true, canUpdate: true };
   let working = true;
-  const item = fakeItem('claude', { title: 'Claude Code', info: newer, autoBlocked: () => (working ? '1 working Claude Code session' : null) });
-  const { u } = updaterOf([item]);
+  const item = fakeItem('opencode', { title: 'OpenCode', info: newer, autoBlocked: () => (working ? '1 working OpenCode session' : null) });
   const rec = recorder();
+  const { u } = updaterOf([item], [], rec);
   let data = { lastCheckAt: 5 };
   const ctx = () => ({ updater: u, record: rec.record, notify: rec.notify, settings: { mode: 'auto', notify: false }, data, save: (d) => { data = d; }, now: () => 1000 });
   await updates.apply([{ type: 'check' }], ctx());
   assert.equal(item.calls.update, 0);
-  assert.match(rec.entries[0].outcome, /postponed: 1 working Claude Code session/);
+  assert.match(rec.entries[0].outcome, /postponed: 1 working OpenCode session/);
   assert.equal(data.retryAt, 1000 + updates.RETRY_MS, 'tried again in 10 minutes');
   await updates.apply([{ type: 'check' }], ctx());
   assert.equal(rec.entries.length, 1, 'the same wait is not logged again');
@@ -109,15 +109,15 @@ test('updates apply: Automatic updates only at a safe moment; a wait is logged o
   await updates.apply([{ type: 'check' }], ctx());
   assert.equal(item.calls.update, 1);
   assert.match(rec.entries[1].outcome, /ok: now 2\.2\.0/);
-  assert.equal(rec.notes[0].title, 'Claude Code updated to 2.2.0');
+  assert.deepEqual([rec.notes[0].title, rec.notes[0].message], ['Updated by itself', 'OpenCode 2.2.0'], 'one notice for the run');
   assert.deepEqual(data.waiting, {});
 });
 
 test('updates apply: a failed look is logged as the item\'s error, not thrown; a refused update is reported', async () => {
   const broken = fakeItem('codex', { fail: 'offline' });
   const bad = fakeItem('opencode', { info: { installed: '2.3.0', latest: '2.4.0', updateAvailable: true, canUpdate: true }, update: () => ({ ok: false, output: 'npm error\nE404 no such version' }) });
-  const { u } = updaterOf([broken, bad]);
   const rec = recorder();
+  const { u } = updaterOf([broken, bad], [], rec);
   await updates.apply([{ type: 'check' }], { updater: u, record: rec.record, notify: rec.notify, settings: { mode: 'auto', notify: false }, data: {}, save: () => {}, now: () => 0 });
   assert.deepEqual(rec.entries.map((e) => e.outcome), ['failed: E404 no such version']);
   assert.equal((await u.view()).items[0].error, 'offline');

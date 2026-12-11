@@ -3,10 +3,14 @@
 // starts, the chat of a kernel line's cgroup, and the stop of an ended chat's scopes. Stand-ins only: no real
 // systemd-run or systemctl is ever run.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { chatCgroup, chatOfCgroup, endScopes, inScope, memoryLimits, probeScopes, resetScopes, scopesForChat, scopesOn, SLICE, startInScope, unitCgroup } from '../../src/server/service/scopes.mjs';
+import { GATE_FILE, chatCgroup, chatOfCgroup, endScopes, fromDashboardUnit, inScope, memoryLimits, probeScopes, resetScopes, scopesForChat, scopesOn, SLICE, startInScope, unitCgroup } from '../../src/server/service/scopes.mjs';
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -115,8 +119,10 @@ test('a chat start: its own scope in the chats\' slice with the chat limits; the
   for (const p of [`--slice=${SLICE}`, `MemoryHigh=${l.chat.high}`, `MemoryMax=${l.chat.max}`, 'OOMPolicy=continue']) assert.ok(c.args.includes(p), p);
   // The gate first (startInScope), then the program and its words as they were.
   const rest = c.args.slice(c.args.indexOf('--'));
-  assert.deepEqual([rest[1], rest[2]], ['/bin/sh', '-c']);
-  assert.deepEqual(rest.slice(4), ['/usr/bin/claude', '-p', '$HOME']);
+  // The gate is a file /bin/sh runs: no command line is built, the program and its words are its arguments.
+  assert.deepEqual([rest[1], rest[2]], ['/bin/sh', GATE_FILE]);
+  assert.equal(c.args.includes('-c'), false);
+  assert.deepEqual(rest.slice(3), ['/usr/bin/claude', '-p', '$HOME']);
   assert.deepEqual(c.plain, plan);
   assert.equal(chatOfCgroup(`${BASE}/hoprig.slice/${SLICE}/${unit}.scope`), ID);
   assert.notEqual(inScope(plan, { chat: ID }).args.find((a) => a.startsWith('--unit=')), `--unit=${unit}`); // a new scope a start
@@ -132,6 +138,42 @@ test('a chat start: its own scope in the chats\' slice with the chat limits; the
   assert.equal(inScope(bare, { chat: ID }), bare);
   await probe({ run: standIn().run, exists: () => false });
   assert.equal(inScope(plan, { chat: ID }), plan, 'a program path that is not there');
+});
+
+// The gate itself, run by a real /bin/sh as systemd-run would run it (scopes are Linux only; macOS has the same sh).
+// A program in a folder with spaces and quotes, words with quotes, $, ; and a line break: each arrives as it was.
+const runGate = (go, prog, words) => new Promise((resolve) => {
+  const child = spawn('/bin/sh', [GATE_FILE, prog, ...words], { env: { ...process.env, GATE_TEST_RAN: path.join(path.dirname(prog), 'ran') }, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
+  let out = '';
+  let mark = '';
+  for (const s of [child.stdio[3], child.stdio[4]]) s.on('error', () => {});
+  child.stdout.on('data', (d) => (out += d));
+  child.stdio[3].on('data', (d) => {
+    mark += d;
+    child.stdio[4].end(go === null ? '' : `${go}\n`);
+  });
+  child.on('close', (code) => resolve({ code, out, mark }));
+});
+test('the gate: runs the program with its words as they were only after "go"; without it the program never runs', { skip: process.platform === 'win32' && 'scopes are Linux only and Windows has no /bin/sh' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate it's \"here\" "));
+  try {
+    const prog = path.join(dir, "the 'tool' \"x\"");
+    const ran = path.join(dir, 'ran');
+    fs.writeFileSync(prog, `#!/bin/sh\ntouch "$GATE_TEST_RAN"\nexec '${process.execPath}' -e 'process.stdout.write(JSON.stringify(process.argv.slice(1)))' -- "$@"\n`, { mode: 0o755 });
+    const words = ['-p', 'it\'s "quoted"', '$HOME; echo no', 'a\nb', '', '--'];
+    const ok = await runGate('go', prog, words);
+    assert.equal(ok.mark, '.');
+    assert.equal(ok.code, 0, ok.out);
+    assert.deepEqual(JSON.parse(ok.out), words);
+    fs.rmSync(ran);
+    for (const go of [null, 'no']) {
+      const not = await runGate(go, prog, words);
+      assert.equal(not.code, 125, `answer ${go}`);
+      assert.equal(fs.existsSync(ran), false, 'the program did not run');
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the chat of a kernel line\'s cgroup', () => {
@@ -334,8 +376,19 @@ test('cliscope: inside a chat where systemd-run cannot make the scope, the chat 
   assert.equal(scopesOn(), false);
 });
 
+test('cliscope: the command inside the dashboard\'s own unit (the router\'s PRERUN) gets scopes for the gateway, and is no chat', async () => {
+  const { calls, run } = standIn();
+  assert.equal(await fromHere(OWN, { run }), null, 'not a chat');
+  assert.equal(scopesOn(), true, 'the gateway it starts gets a scope of its own');
+  assert.equal(fromDashboardUnit(), true);
+  assert.ok(calls.some(([cmd]) => cmd.endsWith('systemd-run')), 'the probe asked systemd-run');
+  assert.ok(!calls.some(([cmd, args]) => cmd.endsWith('systemctl') && args.includes('set-property')), 'the chats\' slice is the dashboard\'s to set');
+  resetScopes();
+  assert.equal(fromDashboardUnit(), false);
+});
+
 test('cliscope: outside a chat, without the score of the dashboard, or where the dashboard asked: nothing changes', async () => {
-  for (const [why, cg, o] of [['a terminal', `0::/user.slice/user-1000.slice/session-4.scope\n`, {}], ['the dashboard unit', OWN, {}], ['no score set', CHAT_CG, { env: {} }], ['macOS', CHAT_CG, { platform: 'darwin' }]]) {
+  for (const [why, cg, o] of [['a terminal', `0::/user.slice/user-1000.slice/session-4.scope\n`, {}], ['no score set', CHAT_CG, { env: {} }], ['macOS', CHAT_CG, { platform: 'darwin' }]]) {
     resetScopes();
     const { calls, run } = standIn();
     assert.equal(await fromHere(cg, { run, ...o }), null, why);

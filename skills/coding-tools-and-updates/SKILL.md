@@ -11,7 +11,7 @@ The owner asks what coding tools a computer has, whether updates are waiting, or
 1. get_computer_status with coding_tools: true (and computer when he named one): each coding tool on or off and its installed version, and every row of Settings → Version and updates with its newest version and why one waits.
 2. He only asked → answer in a few lines: what is installed and on, what has an update. Change nothing.
 3. He asked to look again now → manage_computer check_updates.
-4. He asked to update or install → manage_computer update with that item ("claude", "opencode", "hoprig", or "all"). It is a card: say in one line what it updates, from which version to which, and what it does to running sessions (the card says it). A missing coding tool is installed and turned on by the same action.
+4. He asked to update or install → manage_computer update with that item ("claude", "opencode", "hoprig", "trouteai" where the computer uses TRouteAI, or "all"; "all" goes in this order: TRouteAI, Hoprig, the link helper, Claude Code only when Hoprig is its updater, OpenCode, Codex). It is a card: say in one line what it updates, from which version to which, and what it does to running sessions (the card says it). A missing coding tool is installed and turned on by the same action.
 5. He asked to turn a coding tool on or off → manage_computer coding_tool with turn on or off. A card too. A tool that is not installed is installed first (step 4).
 6. When a row waits (its sessions are open, an update already runs), say why and stop: never stop his sessions to make room.
 

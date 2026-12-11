@@ -34,6 +34,7 @@
 //   start Work's runs that wait for a place, as far as the switches let them).
 import path from 'node:path';
 import { saveConfig as realSaveConfig } from '../config.mjs';
+import { dropStaged, readUpdate } from '../keeper/keep.mjs';
 import { stateDir as realStateDir } from '../paths.mjs';
 import { ranBefore } from '../runs.mjs';
 import { sessionsIn } from '../sessions.mjs';
@@ -75,6 +76,7 @@ const realConversationExists = (cwd, id) => sessionsIn(cwd).some((s) => s.id ===
 
 export function createAutomation(ctx) {
   const now = ctx.now || Date.now;
+  const startedAt = now(); // the first look for new versions waits for FIRST_LOOK_MS after it (updates.mjs)
   const base = ctx.stateDir || realStateDir();
   const store = createStore(path.join(base, 'automation'));
   let swapSeen = swapGeneration();
@@ -136,7 +138,12 @@ export function createAutomation(ctx) {
       }, 300).unref();
     },
   };
-  const updater = createUpdater({ items: ctx.updateItems || realItems(), cards: () => ctx.deck.list(), config: () => ctx.config() || {}, saveConfig, record, now, restarter });
+  // The job of an update is kept in the state folder: Hoprig's own step restarts this dashboard, and the next one goes on
+  // with the rest of the plan (updater.mjs resume).
+  const updater = createUpdater({
+    items: ctx.updateItems || realItems(), cards: () => ctx.deck.list(), config: () => ctx.config() || {}, saveConfig, record, notify, now, restarter,
+    backend: ctx.backend || null, jobFile: path.join(base, 'automation', 'update-job.json'), keeper: { readUpdate: () => readUpdate(base), dropStaged: () => dropStaged({ state: base }) },
+  });
 
   /** Add a message to a session's queue (schedules and the page use this). */
   const enqueue = (session, text, opts = {}) =>
@@ -267,8 +274,9 @@ export function createAutomation(ctx) {
       // looks when it is opened, so a default dashboard asks no server anything in the background.
       const us = updater.settings();
       if (updates.looksInBackground(us)) {
-        const u = updates.decide({ cards, data: store.read('updates', {}), now: t });
-        store.write('updates', u.data);
+        const u = updates.decide({ cards, data: store.read('updates', {}), now: t, startedAt });
+        // Written only when a look is due: a tick that looks at nothing leaves the state folder as it was.
+        if (u.actions.length) store.write('updates', u.data);
         plan.push(['updates', u.actions]);
       }
       if (s.workspace.sync || s.workspace.map || Object.values(s.workspace.pushBranches || {}).some(Boolean) || Object.values(s.workspace.ffProjects || {}).some(Boolean)) {
@@ -333,6 +341,11 @@ export function createAutomation(ctx) {
   let loop = null;
   function start() {
     closed = false;
+    // An update whose job the dashboard before this one kept (its Hoprig step restarted it) goes on here.
+    const resumeAt = setTimeout(() => {
+      if (!closed) updater.resume().catch((e) => log(`automation: the update could not go on: ${e.message}`));
+    }, 1500);
+    resumeAt.unref?.();
     loop = async () => {
       await tick().catch((e) => log(`automation: ${e.message}`));
       if (closed) return;

@@ -326,3 +326,55 @@ test('a carried chat (not on Auto): its own provider signed in again with 1% lef
   assert.equal(c.carried, null);
   assert.equal(words(c).at(-1), 'Back on Max: it is free again.');
 });
+
+// E8 weighs the conversation against the window it will have on the provider it goes to: Hoprig's per-provider
+// `compactWindow` for that one (compactwindow.mjs), not the window of the one it leaves. His general line (700000, from
+// his own settings: source env) holds on the gateway; a subscription named "off" there compacts at Claude Code's own.
+test('E8: from the gateway (700000) back to a subscription named "off": compacted for the subscription\'s window', async (t) => {
+  const { A, M } = await setup(t);
+  const { writeProfile } = await import('../../src/profiles.mjs');
+  const { saveConfig } = await import('../../src/config.mjs');
+  writeProfile('gw', { label: 'Gateway', billing: 'metered', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/k', ANTHROPIC_AUTH_TOKEN: 'made-up' } });
+  A.setAutoSwitch({ order: ['sub2', 'gw'] });
+  const onGateway = (used) => chat('gw', { auto: false, usage: { contextUsed: used, contextWindow: 1_000_000, compactWindow: 700_000, compactSource: 'env' } });
+  const due = (used) => M.moveDue(onGateway(used), opts([], { replyEnd: true }));
+  // Named nothing for it: the same settings hold there, so the window known now (as before).
+  let d = due(300_000);
+  assert.equal(d.kind, 'on');
+  assert.equal(d.to, 'sub2');
+  assert.equal(d.why, 'billed');
+  assert.equal(d.compact, false, '300000 is under half of 700000');
+  saveConfig({ compactWindow: { sub2: 'off' } });
+  assert.equal(due(300_000).compact, true, 'over half of Claude Code\'s own 400000 there');
+  assert.equal(due(150_000).compact, false, 'under half of it');
+  assert.equal(due(450_000).compact, false, 'past 400000 a resumed conversation keeps the model\'s 1000000');
+  saveConfig({ compactWindow: { sub2: 250_000 } });
+  assert.equal(due(150_000).compact, true, 'a number named for it: over half of 250000');
+  // The move itself: the compact runs on the gateway before it, and its one line says so.
+  saveConfig({ compactWindow: { sub2: 'off' } });
+  const c = onGateway(300_000);
+  const sent = [];
+  const send = async (x, text) => {
+    sent.push(text);
+    if (text === '/compact') setTimeout(() => x.emit('turn', { ok: true, usage: { output: 5 } }), 20);
+  };
+  assert.equal(await M.carryOn(c, END, opts(sent, { replyEnd: true, send })), true);
+  assert.deepEqual(sent, ['/compact']);
+  assert.equal(c.profile, 'sub2');
+  assert.ok(words(c).some((w) => /; compacted on gw before the move, so Max 2 starts from the shorter conversation\.$/.test(w)), words(c).join(' | '));
+});
+
+test('E8: out already (a limit), the next named "off": the line says it could not compact, weighed for the next one', async (t) => {
+  const { A, M } = await setup(t);
+  const { saveConfig } = await import('../../src/config.mjs');
+  A.markLimited('sub', { until: Date.now() + 3600_000 });
+  const big = () => chat('sub', { usage: { contextUsed: 300_000, contextWindow: 1_000_000, compactWindow: 700_000, compactSource: 'env' }, tasks: table({ taskId: 'a1', type: 'agent', status: 'running' }) });
+  const c1 = big();
+  assert.equal(await M.carryOn(c1, { ok: false }, opts([], { replyEnd: true })), true);
+  assert.equal(c1.pendingMove.compact, undefined, 'named nothing: under half of 700000, nothing to say');
+  saveConfig({ compactWindow: { sub2: 'off' } });
+  A.markLimited('sub', { until: Date.now() + 3600_000 });
+  const c2 = big();
+  assert.equal(await M.carryOn(c2, { ok: false }, opts([], { replyEnd: true })), true);
+  assert.equal(c2.pendingMove.compact, 'Moved without a compact first: Max reached its limit, so it could not compact.');
+});

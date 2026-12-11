@@ -331,22 +331,36 @@ export async function latestVersion(method, channel, { fetchImpl = globalThis.fe
   return value;
 }
 
-async function installedVersion(file, env) {
-  const r = await capture([file, '--version'], { env, timeout: 15_000 });
-  return r.ok ? parseClaudeVersion(r.stdout || r.stderr) : null;
+/** How long `claude --version` may take: one that answers later is slow, not broken. */
+export const VERSION_TIMEOUT_MS = 15_000;
+/**
+ * `claude --version` → { version, slow }. A failure is asked once more, so "does not run" means it failed twice in a
+ * row; one that did not answer in time is slow (ended at the time limit) and not asked again.
+ */
+async function installedVersion(file, env, timeoutMs = VERSION_TIMEOUT_MS) {
+  for (let i = 0; i < 2; i++) {
+    const t0 = Date.now();
+    const r = await capture([file, '--version'], { env, timeout: timeoutMs });
+    const version = r.ok ? parseClaudeVersion(r.stdout || r.stderr) : null;
+    if (version) return { version, slow: false };
+    if (!r.ok && Date.now() - t0 >= timeoutMs - 100) return { version: null, slow: true };
+  }
+  return { version: null, slow: false };
 }
 
 /**
  * { installed, path, latest, method, updateAvailable }. `installed` and `path` are null when Claude Code is not
- * found; `latest` is null when it cannot be looked up (offline).
+ * found; `latest` is null when it cannot be looked up (offline). Found but no version: also `slow` (it did not answer
+ * within `versionTimeoutMs`) and `was` (the version its place tells, versionFromPath, or null).
  */
-export async function claudeInfo({ env = process.env, fetchImpl, fresh = false } = {}) {
+export async function claudeInfo({ env = process.env, fetchImpl, fresh = false, versionTimeoutMs = VERSION_TIMEOUT_MS } = {}) {
   const found = resolveClaude({ env });
   let installed = null;
+  let slow = false;
   let method = 'unknown';
   let real = null;
   if (found) {
-    installed = await installedVersion(found.path, cleanEnv(env));
+    ({ version: installed, slow } = await installedVersion(found.path, cleanEnv(env), versionTimeoutMs));
     real = found.path;
     try {
       real = fs.realpathSync(found.path);
@@ -362,6 +376,7 @@ export async function claudeInfo({ env = process.env, fetchImpl, fresh = false }
     latest,
     method,
     updateAvailable: !!(installed && latest && compareVersions(latest, installed) > 0),
+    ...(found && !installed ? { slow, was: versionFromPath(real) } : {}),
   };
 }
 

@@ -108,7 +108,9 @@ export function mdView(text, { code: block = null, breaks = false, rich = false,
       endPara();
       const ordered = /\d/.test(item[2]);
       if (!list || list.ordered !== ordered) {
-        list = { el: h(ordered ? 'ol' : 'ul'), ordered };
+        // A list that goes on after a paragraph or a code block keeps its own numbers ("3." stays 3).
+        const n = ordered ? Number.parseInt(item[2], 10) : 1;
+        list = { el: h(ordered ? 'ol' : 'ul', ordered && n !== 1 && Number.isSafeInteger(n) ? { start: String(n) } : {}), ordered };
         out.push(list.el);
       }
       add(list.el, h('li', inl(item[3])));
