@@ -77,7 +77,8 @@ export function pendingOf(v) {
 /** "Hoprig 0.4.28 · Claude Code 2.1.342 at the next quiet moment": the Update line; the moment only when they come by themselves. */
 export function updateLine(v, list = pendingOf(v)) {
   if (!list.length) return null;
-  const auto = list.every((i) => i.auto && ((v.itemModes || {})[i.id] || v.mode) === 'auto');
+  // A version whose update was undone here (row `undone`) comes only when Update is pressed.
+  const auto = list.every((i) => i.auto && ((v.itemModes || {})[i.id] || v.mode) === 'auto' && i.undone !== newestOf(i));
   return `${list.map((i) => `${i.title} ${newestOf(i)}`).join(' · ')}${auto ? ' at the next quiet moment' : ''}`;
 }
 
@@ -116,7 +117,7 @@ function itemCard(it, act, own, platform) {
       rows.length ? h('div.info-list', rows) : null,
       own ? h('p.banner.info', icon('clock', { size: 18 }), h('span', `${it.title} ${own === 'auto' ? 'updates by itself' : 'is only updated when you press Update now'}: your earlier choice for it, kept when this page replaced it.`),
         btn('small secondary', { label: 'Follow the choice above', onclick: () => act.follow(it.id) })) : null,
-      it.updateAvailable && !fresh ? h('p.banner.info', icon('download', { size: 18 }), h('span', `${it.latest} is available.`)) : null,
+      it.updateAvailable && !fresh ? h('p.banner.info', icon('download', { size: 18 }), h('span', it.undone && it.undone === it.latest ? `${it.latest} is available. Its update was undone here, so it is not tried again by itself: Update now tries it.` : `${it.latest} is available.`)) : null,
       it.blocked && it.action ? h('p.banner.warn', icon('clock', { size: 18 }), h('span', `${it.blocked}.`)) : null,
       it.why ? h('p.hint', it.why) : null,
       it.note ? h('p.hint', it.note) : null,

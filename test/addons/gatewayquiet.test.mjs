@@ -35,6 +35,16 @@ test('without those fields (an older gateway), a working session whose provider 
   assert.equal((await ask(null, [{ profile: 'viagw', status: 'working' }])).quiet, false, 'no answer from the ready route: the own count');
 });
 
+// The update plan's step that has waited a day (src/automation/updater.mjs QUIET_WAIT_MAX_MS): anyone who reaches the
+// gateway can keep its count up for ever, so only the sessions here that use it count then.
+test('counts: false: its ready route is not asked; only a working session here that uses it holds the quiet moment', async () => {
+  const never = async () => assert.fail('the ready route is not asked');
+  const only = (sessions) => gatewayQuiet('gwq', { find, ready: never, sessions: async () => sessions, profiles, counts: false });
+  assert.deepEqual(await only([]), { quiet: true, why: 'no session that uses it is working' });
+  assert.deepEqual(await only([{ profile: 'viagw', status: 'working' }]), { quiet: false, why: '1 session that uses it is working (viagw)' });
+  assert.equal((await only([{ profile: 'sub', status: 'working' }])).quiet, true, 'a session of another provider');
+});
+
 test('a gateway that does not run is quiet; an unknown one too', async () => {
   up = false;
   assert.deepEqual(await ask({ inFlight: 3, idleMs: 0 }), { quiet: true, why: 'Gateway q is not running' });

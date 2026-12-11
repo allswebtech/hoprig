@@ -4,7 +4,7 @@
 //
 // The update, staged so that nothing is replaced under a running program (the 10 Dec race):
 //   1. the new version is installed into a folder of its own beside the one that runs (owncopy.mjs version folders),
-//      after a look at the free disk (the copy, the database and 1 GiB), and asked for its version;
+//      after a look at the free disk (the copy, the database twice and 1 GiB), and asked for its version;
 //   2. a snapshot of its database is taken while the old version runs (VACUUM INTO, in a Node child of its own, so a
 //      large database never holds the dashboard's thread);
 //   3. the update mark goes on (gatewaypress.mjs): from here every start and stop of another process, the router's
@@ -29,6 +29,7 @@ import { readProfile } from '../profiles.mjs';
 import { usableOrder } from '../autoswitch.mjs';
 export { QUIET_IDLE_MS, otherStarters, placeOf, readyOf, runFacts, snapshotDb, restoreDb, roomFor, stagedUpdate } from './gatewaystage.mjs';
 import { QUIET_IDLE_MS, readyOf } from './gatewaystage.mjs';
+import { flightState } from './gatewaypress.mjs';
 
 const UNIT_RE = /^[A-Za-z0-9][A-Za-z0-9@._-]{0,80}\.service$/;
 const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
@@ -69,19 +70,27 @@ function usesGateway(profile, a) {
 /**
  * Is gateway `id` at a quiet moment? The shipped gateway's ready route says how many requests are in flight and how
  * long it has been idle (inFlight, idleMs, from its version 1.2.0; the requests of other computers count there too): quiet at 0
- * in flight for QUIET_IDLE_MS. Where it says neither (an older version), Hoprig's own count: no session here whose
- * provider reaches it is working. A gateway that is not running is quiet. → { quiet, why }.
+ * in flight for QUIET_IDLE_MS. Hoprig's own count, in every case: no request of another computer that this dashboard
+ * passes on to its port (the forward's count, gatewaypress.mjs flightState: its share, the hub's relay of a provider
+ * that points at it, any other way) for QUIET_IDLE_MS, and no session here whose provider reaches it is working. A
+ * gateway that is not running is quiet. `counts: false`: its ready route is not asked, only Hoprig's own count decides
+ * (the update plan's step that has waited a day: anyone who reaches the gateway can keep its count up).
+ * → { quiet, why }.
  */
-export async function gatewayQuiet(id, { find = findAddon, ready = readyOf, sessions = null, profiles = null } = {}) {
+export async function gatewayQuiet(id, { find = findAddon, ready = readyOf, sessions = null, profiles = null, counts = true, relayed = flightState, now = Date.now } = {}) {
   const a = find(id);
   if (!a || !a.gateway) return { quiet: true, why: 'there is no such gateway here' };
   const run = await a.answering();
   if (!run.up) return { quiet: true, why: `${a.title} is not running` };
-  const r = await ready(a.gateway.port());
+  const r = counts ? await ready(a.gateway.port()) : null;
   const b = r?.body || {};
   const counted = Number.isInteger(b.inFlight) && Number.isFinite(b.idleMs);
   if (counted && b.inFlight > 0) return { quiet: false, why: `${a.title} is answering ${b.inFlight} ${b.inFlight === 1 ? 'request' : 'requests'}` };
   if (counted && b.idleMs < QUIET_IDLE_MS) return { quiet: false, why: `${a.title} answered a request ${Math.round(b.idleMs / 1000)} s ago` };
+  // The owner's other computers at work through this dashboard: a turn there sends its next request soon after the last.
+  const rel = relayed(Number(a.gateway.port()), now());
+  if (rel.inFlight > 0) return { quiet: false, why: `${a.title} is answering ${rel.inFlight} ${rel.inFlight === 1 ? 'request' : 'requests'} of another computer through this dashboard` };
+  if (rel.idleMs < QUIET_IDLE_MS) return { quiet: false, why: `${a.title} answered a request of another computer ${Math.round(rel.idleMs / 1000)} s ago` };
   const list = sessions ? await sessions() : listRuns({ chats: true, usage: false });
   const readP = profiles || readProfile;
   const order = list.some((s) => s.profile === 'auto') ? usableOrder() : [];

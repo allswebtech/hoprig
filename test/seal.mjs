@@ -9,8 +9,29 @@
 // this file keeps its exports so the tests that call sealed()/sealedPath() by hand do not change.
 export { SEAL_VARS, sealed, sealedPath } from '../tools/seal-core.mjs';
 
+import { ownTree } from '../tools/seal-core.mjs';
 import { shippedGateways } from '../tools/seal-net.mjs';
 import { windowsSh } from '../tools/test-seal.mjs';
+
+/**
+ * Ends what this test file started and is still running, for its after(), which runs also when an assert failed. Under
+ * the runner on Linux that is the whole tree under this file's process and every process that carries its mark
+ * (ownTree: also one that left its parent, such as a server a command started in the background), and only that: a
+ * pid given that is not among them is no longer this file's. Elsewhere, the pids given (where the file knows them).
+ * Never this file's own process. SIGKILL: a leftover may let a gentler signal pass.
+ */
+export function endOwnProcesses(pids = []) {
+  const marked = process.platform === 'linux' && !!process.env.HOPRIG_TEST_MARK;
+  const own = process.platform === 'linux' ? [...ownTree(process.pid)] : [];
+  for (const p of new Set([...own, ...(marked ? [] : pids.map(Number))])) {
+    if (!(p > 0) || p === process.pid) continue;
+    try {
+      process.kill(p, 'SIGKILL');
+    } catch {
+      /* gone already */
+    }
+  }
+}
 
 /**
  * The skip of a test whose stand-ins are `#!/bin/sh` scripts. On Windows the wrap starts such a stand-in of the test's

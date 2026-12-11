@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.mjs';
 import { knock } from '../knock.mjs';
 import { binFile, stateDir } from '../paths.mjs';
-import { filedProcess, sameProcess, startOf, statStart, system } from '../procid.mjs';
+import { alive, filedProcess, sameProcess, startOf, statStart, system } from '../procid.mjs';
 import { HOLD_MS, clearGaveUp, pressBegin, pressEnd, updateMark, waitOtherPress, waitUpdate } from './gatewaypress.mjs';
 import { workspaceDir } from '../workspace/layout.mjs';
 import { belongsTo, groupOf, parentOf } from './proctree.mjs';
@@ -48,6 +48,24 @@ const FILTER = fileURLToPath(new URL('./firstlines.mjs', import.meta.url));
 import { openHost, serverReason } from '../setup/server.mjs';
 import { runningDashboard } from '../server/dashboardfile.mjs';
 import { resolveListen } from '../server/serveopts.mjs';
+
+/**
+ * How long a stop waits after its SIGTERM before SIGKILL: for the port to close, and for the processes it signalled
+ * and the group they lead to end. A server that drains closes its port first and then writes and closes its database
+ * (the shipped gateway ends at most 9.5 s after the signal): it is stopped only when it has ended.
+ */
+const STOP_PORT_MS = 10_000;
+const STOP_MS = 15_000;
+
+/** Does process group `g` still have a process in it (EPERM: one of another user)? */
+function groupAlive(g) {
+  if (g === null) return false;
+  try {
+    return process.kill(-g, 0);
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+}
 
 // A package name as npm takes it, stricter: no flag, no path, no version (allowScripts holds names only).
 const PACKAGE_RE = /^(?:@[a-z0-9][a-z0-9._-]{0,99}\/)?[a-z0-9][a-z0-9._-]{0,99}$/;
@@ -906,7 +924,8 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
    * Stop it. The shipped gateway: what listens on its port is the gateway, and the file's pid when it is shown to be
    * ours (startedByUs). One the owner defined: only the process this add-on started, the process group it leads (it
    * was spawned detached: its wrapper's children are in it) and what listens on the port when that is ours (ours()).
-   * "Not running" is said only when the port refuses; a port that does not answer in time is a gateway that may run.
+   * "Not running" is said only when the port refuses and no process start() spawned runs on (endNotListening); a port
+   * that does not answer in time is a gateway that may run.
    */
   async function stopNow() {
     // Its service is made (the shipped gateway's own copy): stopped through it first, the one starter, so that its
@@ -926,7 +945,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       }
     }
     const first = await probe();
-    if (first === 'closed') return { ok: true, already: true };
+    if (first === 'closed') return endNotListening();
     // Another user's program on the shipped gateway's port is left alone: no signal, whatever listens there.
     if (shipped && first === 'open' && (await sameUser(port())) === 'foreign') return { ok: true, already: true, foreign: true, note: otherUserText() };
     const rec = readPidFile();
@@ -971,20 +990,28 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
         ? { ok: true, already: true, foreign: true, note: foreignText() }
         : { ok: false, error: `Port ${port()} did not answer in time, so it is not known what runs there. Try again in a moment.` };
     }
+    // Stopped means ended, not only that the port refuses: the way back puts the database back right after this. What
+    // this stop found that is still itself, and the group it signalled, are waited for too; the port still open after
+    // STOP_PORT_MS, or one of them still there after STOP_MS: SIGKILL.
+    const left = async () => (found.some(alive) ? still() : []);
     await signal('SIGTERM');
-    for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 500));
-      if ((await probe()) === 'closed') {
+    let now = 'open';
+    for (const t0 = Date.now(); Date.now() - t0 < (now === 'closed' ? STOP_MS : STOP_PORT_MS); ) {
+      await new Promise((r) => setTimeout(r, 250));
+      now = await probe();
+      if (now === 'closed' && !groupAlive(group) && !(await left()).length) {
         fs.rmSync(pidFile(), { force: true });
         return { ok: true };
       }
     }
     await signal('SIGKILL');
-    // A killed process's port closes a moment after it ends (its memory is freed first): looked at for two seconds.
-    let now = await probe();
-    for (let i = 0; i < 10 && now === 'open'; i++) {
+    // A killed process ends, and its port closes, a moment later (its memory is freed first): looked at for two seconds.
+    // Killed with its port closed is stopped: one not gone yet can do nothing more (the way back looks at its folder).
+    now = await probe();
+    let live = await left();
+    for (let i = 0; i < 10 && (now === 'open' || live.length); i++) {
       await new Promise((r) => setTimeout(r, 200));
-      now = await probe();
+      [now, live] = [await probe(), await left()];
     }
     if (now === 'closed') {
       fs.rmSync(pidFile(), { force: true });
@@ -996,6 +1023,42 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
         ? `${title} still answers on port ${port()}: the program listening there could not be stopped.`
         : `Port ${port()} did not answer in time, so it is not known whether ${title} still runs. Try again in a moment.`,
     };
+  }
+
+  /**
+   * The port refuses, but what start() spawned may still run: a start that did not answer within 30 seconds goes on
+   * starting (a long migration), or listens elsewhere (a wrapper whose server took a port of its own). That process and
+   * the group it leads are ended, only while it is shown to be the process start() spawned (the identity in its pid
+   * file: startedByUs); nothing else gets a signal. → { ok: true, already: true } when none runs, { ok: true } once it
+   * ended, or { ok: false, error } when it could not be ended.
+   */
+  async function endNotListening() {
+    const rec = readPidFile();
+    const leader = rec ? await startedByUs(rec, null) : null;
+    if (leader === null || leader === process.pid) return { ok: true, already: true };
+    const group = process.platform !== 'win32' && (await groupOf(leader)) === leader ? leader : null;
+    const same = async () => sameProcess(rec.proc, system.of([leader], { after: (await system.refresh([leader])) || 0 }).get(leader));
+    const runsOn = async () => alive(leader) && (await same()) !== false;
+    // Each signal only while the leader is still that process: its group's id is not handed out again before then.
+    const signal = async (sig) => {
+      if ((await same()) !== true) return;
+      if (group !== null) try { process.kill(-group, sig); } catch { /* none left in it */ }
+      try { process.kill(leader, sig); } catch { /* gone */ }
+    };
+    const ended = async (ms) => {
+      for (const until = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 250))) {
+        if (!(await runsOn()) && !groupAlive(group)) return true;
+        if (Date.now() >= until) return false;
+      }
+    };
+    await signal('SIGTERM');
+    if (!(await ended(10_000))) {
+      await signal('SIGKILL');
+      await ended(2000);
+    }
+    if (await runsOn()) return { ok: false, error: `${title} does not answer on port ${port()}, but the program Hoprig started for it (process ${leader}) could not be stopped.` };
+    fs.rmSync(pidFile(), { force: true });
+    return { ok: true };
   }
 
   /**

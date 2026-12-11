@@ -7,9 +7,15 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { ownPort } from '../preview/ownports.mjs';
+import { endOwnProcesses } from '../seal.mjs';
 
 const box = sandbox('routerlogfd');
-test.after(() => box.cleanup());
+// A start that did not throw (the code before this mend took no spawnImpl) started a real router, which lived on for
+// hours: whatever this file started ends with it.
+test.after(() => {
+  endOwnProcesses();
+  box.cleanup();
+});
 const LINUX = { skip: process.platform !== 'linux' && 'the open files are read from /proc' };
 const { saveConfig } = await import('../../src/config.mjs');
 const R = await import('../../src/router.mjs');

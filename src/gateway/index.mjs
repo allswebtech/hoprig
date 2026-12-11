@@ -10,7 +10,8 @@
 //                               dropped and the gateway's own key added (from the provider file of that gateway here),
 //                               so the gateway's key never leaves this computer. Only /v1/ is reachable: the gateway's
 //                               own dashboard and settings on the same port are not.
-//   /gateway/<id>/__status      with the key: { hoprig: 'gateway', title, computer, running, model… } (a check)
+//   /gateway/<id>/__status      with the key: { hoprig: 'gateway', title, computer, running, model… } (a check);
+//                               ?ready=1 adds `ready`, the gateway's own ready state (remoteuse.mjs statusAnswer)
 //   POST /gateway/<id>/__revoke with the key: the key gives itself up (its provider was removed on the other side)
 // Using a linked computer's gateway. A provider here points at this dashboard:
 //   /gateway/m/<computer>/<id>/…  passed on to that computer's /gateway/<id>/… over the existing link (SSH tunnel,
@@ -47,7 +48,8 @@ import { RateLimiter } from '../server/auth.mjs';
 import { apiError, forward, unreachable } from './forward.mjs';
 import { firstCheck } from '../providers/check.mjs';
 import { GATEWAY_ID_RE, createKey, listKeys, looksLikeKey, removeKey, setShared, sharedProvider, verifyKey } from './keys.mjs';
-import { DIRECT_RE, gatewayKeyOf, remoteUse } from './remoteuse.mjs';
+import { DIRECT_RE, gatewayKeyOf, readyAnswer, remoteUse, statusAnswer } from './remoteuse.mjs';
+import { readyOf } from '../addons/gatewaystage.mjs';
 import { isSubscriptionToken } from '../secretenv.mjs';
 
 const fail = (status, message, code = null) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
@@ -249,9 +251,9 @@ export function gatewayFeature(ctx, { hub = null, addons = null, now = Date.now,
         if (t.gone) return void map.set(p.name, { ...base, state: 'offline', text: t.gone });
         base.computer = t.who;
         const r = await callJson(t.ep, { machine: t.who, path: `${t.path}/__status`, headers: { Authorization: `Bearer ${gatewayKeyOf(p)}` }, timeoutMs: 2500 });
-        if (r.status === 200 && r.json && r.json.hoprig === 'gateway') return void map.set(p.name, { ...base, title: String(r.json.title || use.gateway).slice(0, 60), state: 'online', text: `On ${t.who}` });
-        const said = r.json && r.json.error && r.json.error.message;
-        map.set(p.name, { ...base, state: 'refused', text: typeof said === 'string' ? said.slice(0, 200) : `${t.who} refused it (HTTP ${r.status})` });
+        const a = statusAnswer(r.status, r.json, t.who, use.gateway);
+        if (a.state === 'online') return void map.set(p.name, { ...base, title: a.title, state: 'online', text: `On ${t.who}` });
+        map.set(p.name, { ...base, state: 'refused', text: a.text });
       } catch {
         map.set(p.name, { ...base, state: 'offline', text: `${base.computer} is offline` });
       }
@@ -302,10 +304,19 @@ export function gatewayFeature(ctx, { hub = null, addons = null, now = Date.now,
     if (rest === '/__status' && req.method === 'GET') {
       req.resume();
       const env = p.env;
+      const running = (await answering(g)).mine;
+      // ?ready=1 (the doctor of a computer that uses it, src/setup/remoteready.mjs): the gateway's own ready route,
+      // read here, as its state only. Not running: null (it starts with the first request). No answer: not ready.
+      let ready;
+      if (new URLSearchParams(search).get('ready') === '1') {
+        const r = running ? await readyOf(g.port) : null;
+        ready = !running ? null : r ? readyAnswer(r.status, r.body) : { ready: false, reason: 'no-answer' };
+      }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return void res.end(JSON.stringify({
-        hoprig: 'gateway', gateway: g.id, title: g.title, computer: label(), running: (await answering(g)).mine,
+        hoprig: 'gateway', gateway: g.id, title: g.title, computer: label(), running,
         model: env.ANTHROPIC_MODEL || '', smallModel: env.ANTHROPIC_DEFAULT_HAIKU_MODEL || '', models: MODELS_RE.test(p.models) ? p.models : '',
+        ...(ready !== undefined ? { ready } : {}),
       }));
     }
     if (!/^\/v1\//.test(rest)) return deny(404, 'not_found_error', 'Only Claude\'s API (/v1/…) is shared through this address.');
@@ -316,6 +327,8 @@ export function gatewayFeature(ctx, { hub = null, addons = null, now = Date.now,
       now = await answering(g);
     }
     if (now.up && !now.mine) return deny(503, 'api_error', foreignText(g));
+    // The forward counts it while it runs, by the gateway's port (src/addons/gatewaypress.mjs flightState): the
+    // gateway's update waits for it, so another computer's answer is not cut.
     await forward(req, res, { target: { protocol: 'http:', hostname: '127.0.0.1', port: g.port, path: rest + search }, auth, failed: unreachable(`${g.title} on ${label()}`) });
   }
 

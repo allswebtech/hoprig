@@ -310,6 +310,8 @@ export const KINDS = {
     fs.renameSync(from, to);
     return { ok: true, said: `renamed to ${name}-provider (undo: mv ${to} ${from})` };
   } },
+  // Hoprig's own skill (overview.mjs ownSkillCheck): its copy is replaced only with the owner's yes when it was asked.
+  'skill-hoprig': { restarts: false, run: async (_, { check }) => (await import('../skillhub/hub.mjs')).refreshOwnSkill({ overwriteLocal: check?.repair?.class === 'ask' }) },
   ownendpoint: { restarts: false, run: async (_, { check }) => {
     // Only the file as the look saw it (its stamp): one changed since is left for a look again.
     const r = (await import('../codetools/ownsettings.mjs')).removeOwnEndpoint({ stamp: check?.stamp });

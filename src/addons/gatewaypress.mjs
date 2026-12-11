@@ -10,9 +10,9 @@
 // before the update stops the gateway and removed after the new version's proof (or after the way back). Every stop
 // and start of another process waits for it, up to HOLD_MS, instead of starting a copy of its own (the 10 Dec race: a
 // session's start ran the old files while npm replaced them); so do the router's PRERUN and the gateway's forward for
-// other computers. A file of its own, not a kind of the press record: an older Hoprig that reads the press record
-// would take an unknown kind for one of a process that died and remove it. Stale after UPDATE_STALE_MS, or when the
-// process that wrote it has ended.
+// other computers (which holds a new request from the moment the mark is on). A file of its own, not a kind of the
+// press record: an older Hoprig that reads the press record would take an unknown kind for one of a process that died
+// and remove it. Stale after UPDATE_STALE_MS, or when the process that wrote it has ended.
 //
 // And the mark of a restart that gave up (operator/mends.mjs restartWhole): <state>/addons/<id>.down.json { at, why },
 // until a start brings it up. The Operator shows it as a card with Start; no rule acts on it again by itself.
@@ -166,6 +166,34 @@ export async function holdForUpdate(port, opts = {}) {
   if (!id) return false;
   const w = await waitUpdate(id, { ...opts, any: true });
   return !w.still;
+}
+
+// The forward's exchanges with a gateway on this computer, per port: the requests of other computers that this process
+// passes on (gateway/forward.mjs: the share, the hub's relay of its providers, any other way through the dashboard),
+// how many are open now and when the last one ended. In memory: an update in this process waits for them before its
+// stop (gatewaystage.mjs), and the quiet look counts them (gatewayupdate.mjs gatewayQuiet); one of another process
+// cannot see them.
+const flights = new Map(); // port → { n, endedAt }
+/** An exchange with the gateway on `port` begins. → its end (called once; a second call does nothing). */
+export function flightBegin(port) {
+  const key = Number(port);
+  let f = flights.get(key);
+  if (!f) flights.set(key, (f = { n: 0, endedAt: null }));
+  f.n++;
+  let open = true;
+  return () => {
+    if (!open) return;
+    open = false;
+    f.n--;
+    f.endedAt = Date.now();
+  };
+}
+/** How many exchanges this process has open with the gateway on `port`. */
+export const inFlight = (port) => flights.get(Number(port))?.n || 0;
+/** → { inFlight, idleMs } of the gateway on `port`: idleMs since the last exchange ended, Infinity when none has run. */
+export function flightState(port, now = Date.now()) {
+  const f = flights.get(Number(port));
+  return { inFlight: f ? f.n : 0, idleMs: f && f.endedAt !== null ? Math.max(0, now - f.endedAt) : Infinity };
 }
 
 /** Wait while another process stops or starts this gateway (30 seconds at most). */

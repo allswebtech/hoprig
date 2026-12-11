@@ -15,7 +15,17 @@ const require = createRequire(import.meta.url);
 const { procTable } = require('./seal-core.cjs');
 
 /**
- * Every process table this needs, once per look: Map pid -> ppid, and for a mark the pids whose environment carries it.
+ * Whether an entry of a process's environment is the mark of the run `run` (HOPRIG_TEST_RUN, tools/test.mjs): that run's
+ * own, or one of a runner started inside it, which adds its own part after a slash.
+ */
+export const ofRun = (run) => {
+  const word = `HOPRIG_TEST_RUN=${run}`;
+  return (e) => e === word || e.startsWith(`${word}/`);
+};
+
+/**
+ * Every process table this needs, once per look: Map pid -> ppid, for a mark the pids whose environment carries it, and
+ * for a run (inRun) the pids that carry its mark.
  * Linux reads /proc; macOS and the BSDs ask ps (the computer's own: a runner started inside a test finds the suite's ps
  * stand-in first on PATH, which answers only for the outer test's tree, so it is asked for the real one). Windows has
  * no table here (null): a file there is ended through taskkill's own tree. `startedAt(pid)`: when that process started
@@ -37,7 +47,7 @@ export function processTable({ platform = process.platform, ps = spawnSync, read
         return null;
       }
     };
-    return { parent, startedAt, marked: (mark) => procTable('/proc', `HOPRIG_TEST_MARK=${mark}`, readdir).marked };
+    return { parent, startedAt, marked: (mark) => procTable('/proc', `HOPRIG_TEST_MARK=${mark}`, readdir).marked, inRun: (run) => procTable('/proc', ofRun(run), readdir).marked };
   }
   const env = { ...process.env, HOPRIG_SEAL_REAL: 'ps', LC_ALL: 'C' };
   const ask = (args) => String(ps('ps', args, { encoding: 'utf8', env, maxBuffer: 256 << 20 }).stdout || '');
@@ -60,6 +70,11 @@ export function processTable({ platform = process.platform, ps = spawnSync, read
       envs ??= ask(['-axE', '-o', 'pid=,command=']).split('\n');
       const word = `HOPRIG_TEST_MARK=${mark}`;
       return envs.map((l) => l.trim().split(/\s+/)).filter((w) => Number(w[0]) && w.slice(1).includes(word)).map((w) => Number(w[0]));
+    },
+    inRun: (run) => {
+      envs ??= ask(['-axE', '-o', 'pid=,command=']).split('\n');
+      const hit = ofRun(run);
+      return envs.map((l) => l.trim().split(/\s+/)).filter((w) => Number(w[0]) && w.slice(1).some(hit)).map((w) => Number(w[0]));
     },
   };
 }

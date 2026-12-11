@@ -10,6 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { endUntilNone, hold } from '../tools/test-overtime.mjs';
+import { endOwnProcesses } from './seal.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = (name) => path.join('test', 'fixtures', 'runner', name);
@@ -167,6 +168,71 @@ test('at the limit of the whole run, files that wait behind the one that holds t
   } finally {
     endPids(pids);
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+const pidsIn = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(Number) : []);
+
+// What a run leaves running once its files ended is ended by the runner, said with the file it came from; before, such
+// processes of the test computers' runs lived on for hours.
+test('a process a passing file left running in a session of its own is ended when the run ends, named by its file; the run stays green', { timeout: 120_000, skip: noTable }, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-left-'));
+  let pids = [];
+  try {
+    const r = await runner([fixture('leaves-running.mjs')], { TMPDIR: tmp, TEMP: tmp, TMP: tmp });
+    pids = pidsIn(path.join(tmp, 'leaves-running.pids'));
+    assert.equal(r.code, 0, r.out);
+    assert.equal(pids.length, 1, 'the file started its process');
+    assert.ok(await gone(pids[0], 3000), `the process ${pids[0]} the file left was ended with the run`);
+    const named = process.platform === 'linux' ? `; they came from ${esc(fixture('leaves-running.mjs').split(path.sep).join('/'))}` : '';
+    assert.match(r.out, new RegExp(`⚠ LEFT RUNNING BY THE TESTS: 1 process\\(es\\) of this run still ran after its test files ended, and were ended now${named}\\.`));
+    assert.match(r.out, /ℹ every result arrived: 1 file\(s\)/);
+  } finally {
+    endPids(pids);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// A run stopped from outside ends every process of it before the runner ends: before, a SIGTERM to the runner left
+// node --test, its files and what they started running.
+for (const [sig, code] of [['SIGTERM', 143], ['SIGINT', 130]]) {
+  test(`a run stopped by ${sig} ends every process of it, also one in a session of its own, says so and fails with code ${code}`, { timeout: 120_000, skip: noTable }, async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-stop-'));
+    const list = path.join(tmp, 'stopped.pids');
+    let pids = [];
+    try {
+      const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp };
+      delete env.NODE_TEST_CONTEXT;
+      const c = spawn(process.execPath, [path.join(root, 'tools', 'test.mjs'), fixture('stopped.mjs')], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      c.stdout.on('data', (d) => (out += d));
+      c.stderr.on('data', (d) => (out += d));
+      const ended = new Promise((res) => c.on('close', (n, s) => res({ n, s })));
+      for (const until = Date.now() + 60_000; pidsIn(list).length < 2; await new Promise((res) => setTimeout(res, 100))) assert.ok(Date.now() < until, `the file did not start: ${out}`);
+      pids = pidsIn(list);
+      c.kill(sig);
+      const { n, s } = await ended;
+      assert.deepEqual([n, s], [code, null], out);
+      assert.match(out, new RegExp(`✖ RUN STOPPED BY ${sig}: every process of the run is ended`));
+      assert.match(out, new RegExp(`✖ RUN STOPPED BY ${sig}: the run fails for it\\.`));
+      for (const p of pids) assert.ok(await gone(p, 3000), `the process ${p} of the run was ended`);
+    } finally {
+      endPids(pids);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+}
+
+test('the end of a test file ends a process it started that left its parent (Linux, under the runner)', { timeout: 60_000, skip: (process.platform !== 'linux' || !process.env.HOPRIG_TEST_MARK) && 'the tree and the mark are read from /proc, under the runner' }, async () => {
+  const r = spawnSync('sh', ['-c', `"${process.execPath}" -e "setInterval(() => {}, 1000)" >/dev/null 2>&1 & echo $!`], { encoding: 'utf8' });
+  const pid = Number(r.stdout.trim());
+  try {
+    assert.ok(pid > 0, r.stderr);
+    assert.equal(fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ')[1] === String(process.pid), false, 'its parent is gone: it is no child of this file');
+    endOwnProcesses();
+    assert.ok(await gone(pid, 3000), 'ended by its mark');
+  } finally {
+    endPids([pid]);
   }
 });
 

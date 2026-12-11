@@ -164,7 +164,7 @@ test('Update all: every installed item with a newer version that may go now; the
   assert.deepEqual(r, { started: true, ids: ['cloudflared', 'claude'], skipped: [{ id: 'codex', why: 'open' }] }, 'in the plan\'s order');
   const l = await settle(u);
   assert.equal(l.results.cloudflared.error, 'HTTP 404');
-  assert.equal(l.results.claude.skipped, true, 'a failed step stops the plan');
+  assert.deepEqual([l.results.claude.ok, items[0].calls.update], [true, 1], 'a failed step does not hold the next one');
   assert.equal(items[2].calls.update, 0, 'Update all never installs');
   const none = make([fakeItem('x')]);
   assert.deepEqual(await none.u.start('all'), { started: false, ids: [], skipped: [] });

@@ -49,22 +49,29 @@ export function detectMachine(board, opts = {}) {
     out.push(makeItem({ kind: 'machine', cls: 'machine', subject: 'Hoprig start', state: m.keeper.kind, facts: [m.keeper.text], acts: [m.keeper.kind === 'rollback' ? act('open', { href: '#/settings/updates', label: 'Open Updates' }) : act('open', { href: '#/computer/health', label: 'Open Health' })], why: m.keeper.kind === 'rollback' ? 'Update again when you are ready.' : 'See what was tried, then restart.' }));
   }
   // Health's one row (src/machines/doctornote.mjs): fixes that wait for his yes, what only he can do, a fix Hoprig gave
-  // up making by itself (it failed twice in a row: one fact each, with what it said), an update that was undone. Fixes
-  // Hoprig makes by itself and updates that wait for a quiet moment are never a row.
+  // up making by itself (it failed twice in a row: one fact each, with what it said), an update that was undone (and
+  // that Automatic does not try that version again), the gateway's update that went only after a day without a quiet
+  // moment (and why it waited). Fixes Hoprig makes by itself and updates that wait for a quiet moment are never a row.
   const d = m.doctor;
   const undone = d && d.undone && !(d.undone.id === 'hoprig' && m.keeper?.kind === 'rollback') ? d.undone : null; // the keeper's row says it
-  if (d && (d.ask?.length || d.owner?.length || d.failed?.length || undone)) {
+  const late = d && d.overdue ? d.overdue : null;
+  if (d && (d.ask?.length || d.owner?.length || d.failed?.length || undone || late)) {
     const n = (k) => d[k]?.length || 0;
     out.push(makeItem({
-      kind: 'machine', cls: 'machine', subject: 'Health', key: 'doctor', since: undone ? undone.at : null, state: ['doctor', n('ask'), n('owner'), (d.failed || []).map((f) => f.label).join('|'), undone?.id ?? null],
+      kind: 'machine', cls: 'machine', subject: 'Health', key: 'doctor', since: undone ? undone.at : late ? late.at : null, state: ['doctor', n('ask'), n('owner'), (d.failed || []).map((f) => f.label).join('|'), undone?.id ?? null, late ? `${late.id}@${late.at}` : null],
       facts: [
         n('ask') ? `${n('ask')} need${n('ask') === 1 ? 's' : ''} your yes: ${d.ask.join(', ')}` : null,
         n('owner') ? `${n('owner')} only you can do: ${d.owner.join(', ')}` : null,
         ...(d.failed || []).slice(0, 3).map((f) => `could not fix ${f.label} by itself${f.said ? `: ${f.said}` : ''}`),
         undone ? `the update of ${undone.title}${undone.to ? ` to ${undone.to}` : ''} was undone${undone.from ? `: ${undone.from} is back` : ''}` : null,
+        undone && undone.to ? `Automatic does not try ${undone.to} again; a newer version goes by itself` : null,
+        late ? `the update of ${late.title} waited ${late.hours} h for a quiet moment${late.why ? `: ${late.why}` : ''}` : null,
+        late ? `then it went when no session here was working${late.ok && late.to ? `: now ${late.to}` : late.ok ? '' : ', and did not update'}` : null,
       ],
       acts: [health],
-      why: n('ask') ? 'Fix on Health asks once for all of them.' : undone ? 'Update again on Health when you are ready.' : n('failed') && !n('owner') ? 'Fix on Health tries it again; Hoprig tries again by itself after the next start.' : 'Health shows the exact step for each.',
+      why: n('ask') ? 'Fix on Health asks once for all of them.' : undone ? 'Update again on Health when you are ready.'
+        : late ? `Something kept ${late.title} busy all that time: another computer, an open page of it, or anyone who can reach its address.`
+          : n('failed') && !n('owner') ? 'Fix on Health tries it again; Hoprig tries again by itself after the next start.' : 'Health shows the exact step for each.',
     }));
   }
   const tasks = act('open', { href: '#/desktop/tasks', label: 'Open Tasks' });

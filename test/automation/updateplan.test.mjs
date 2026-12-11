@@ -42,7 +42,9 @@ test('the order: TRouteAI, Hoprig, the link helper, Claude Code, OpenCode, Codex
   assert.deepEqual((await u.pendingUpdates()).map((p) => [p.id, p.when]), r.ids.map((id) => [id, 'auto']), 'the seam lists them in the same order');
 });
 
-test('a failed step stops the plan; what comes after it is not run and says why', async () => {
+// Until 11 Dec 2026 a failed or waiting step stopped the plan, so a TRouteAI that was never quiet (or always undone)
+// kept Hoprig, the link helper and Claude Code from ever updating. No step depends on another one's outcome.
+test('a step that fails or waits does not hold the others; only a stop asked for ends the plan', async () => {
   const ran = [];
   const items = [
     fakeItem('trouteai', { info: newer(), update: () => (ran.push('trouteai'), { ok: false, output: 'TRouteAI 1.2.0 did not become ready in 60 s. 1.1.13 and its database are back and ready.' }) }),
@@ -52,11 +54,27 @@ test('a failed step stops the plan; what comes after it is not run and says why'
   const { u, rec } = make(items);
   await u.start('all');
   const l = await settle(u);
-  assert.deepEqual(ran, ['trouteai']);
+  assert.deepEqual(ran, ['trouteai', 'hoprig', 'claude']);
   assert.match(l.results.trouteai.error, /1\.1\.13 and its database are back/);
-  assert.deepEqual([l.results.hoprig.skipped, l.results.claude.skipped], [true, true]);
-  assert.match(l.results.hoprig.error, /not run: trouteai did not update/);
-  assert.equal(rec.length, 1, 'one Activity line for the step that ran');
+  assert.deepEqual([l.results.hoprig.ok, l.results.claude.ok], [true, true]);
+  assert.equal(rec.length, 3, 'one Activity line for each step');
+  // Automatic: the step that waits for its quiet moment is said in the log, the next ones go.
+  ran.length = 0;
+  items[0].quiet = async () => ({ why: 'TRouteAI answered a request 3 s ago' });
+  const a = make(items);
+  const r = await a.u.auto(['claude', 'hoprig', 'trouteai']);
+  assert.deepEqual(ran, ['hoprig', 'claude']);
+  assert.deepEqual([r.results.trouteai.waited, r.waited], ['TRouteAI answered a request 3 s ago', { id: 'trouteai', why: 'TRouteAI answered a request 3 s ago' }]);
+  assert.match(a.u.log(0).lines.join('\n'), /trouteai waits for a quiet moment: TRouteAI answered a request 3 s ago\. Nothing changed; it is tried again later\./);
+  // A stop asked for (Ctrl+C of hoprig update) while a step waits: nothing after it runs, and it says so.
+  ran.length = 0;
+  const c = make(items, { u: { sleep: async () => c.u.cancel() } });
+  await c.u.start('all');
+  const l2 = await settle(c.u);
+  assert.deepEqual(ran, []);
+  assert.deepEqual([l2.results.hoprig.skipped, l2.results.claude.skipped], [true, true]);
+  assert.equal(l2.results.claude.error, 'not run: the update was stopped');
+  delete items[0].quiet;
 });
 
 test('only what is used here: an unused item is never in a plan; TRouteAI that is not used has no row at all', async () => {
@@ -274,19 +292,20 @@ test('Hoprig\'s step ends with the restart: the job is kept, the next dashboard 
     assert.deepEqual(Object.keys(l.results), ['trouteai', 'hoprig', 'claude']);
     assert.equal(l.results.hoprig.ok, true);
 
-    // The keeper put the old version back: the plan stops there.
+    // The keeper put the old version back: the version that was put back goes on with the rest (Claude Code depends
+    // on none of Hoprig).
     ran.length = 0;
     const c = make(items(), { u: { jobFile, restarter } });
     await c.u.start('all');
     for (let i = 0; i < 100 && ran.length < 2; i++) await new Promise((r) => setTimeout(r, 5));
     await new Promise((r) => setTimeout(r, 20));
     const d = make(items(), { u: { jobFile, version: () => '1.0.0', keeper: { readUpdate: () => ({ switched: true, rolledBack: true }) } } });
-    assert.deepEqual(await d.u.resume(), { resumed: true, ok: false });
-    const l2 = d.u.log(0);
+    assert.deepEqual(await d.u.resume(), { resumed: true, ok: false, next: ['claude'] });
+    const l2 = await settle(d.u);
     assert.equal(l2.running, false);
     assert.match(l2.results.hoprig.error, /hoprig 1\.1\.0 did not start; 1\.0\.0 is back/);
-    assert.equal(l2.results.claude.skipped, true);
-    assert.deepEqual(ran, ['trouteai', 'hoprig']);
+    assert.equal(l2.results.claude.ok, true);
+    assert.deepEqual(ran, ['trouteai', 'hoprig', 'claude']);
 
     // The service did not stop: the switch was given up before it happened, nothing was put back, and so it says.
     ran.length = 0;
@@ -295,12 +314,12 @@ test('Hoprig\'s step ends with the restart: the job is kept, the next dashboard 
     for (let i = 0; i < 100 && ran.length < 2; i++) await new Promise((r) => setTimeout(r, 5));
     await new Promise((r) => setTimeout(r, 20));
     const f = make(items(), { u: { jobFile, version: () => '1.0.0', keeper: { readUpdate: () => ({ switched: false, rolledBack: true, dropped: true, notSwitched: 'the service did not stop' }) } } });
-    assert.deepEqual(await f.u.resume(), { resumed: true, ok: false });
-    const l3 = f.u.log(0);
+    assert.deepEqual(await f.u.resume(), { resumed: true, ok: false, next: ['claude'] });
+    const l3 = await settle(f.u);
     assert.equal(l3.results.hoprig.error, 'hoprig 1.1.0 was not switched: the service did not stop; 1.0.0 goes on');
     assert.equal(l3.results.hoprig.rolledBack, undefined, 'not an update that was undone');
     assert.equal(l3.results.hoprig.notSwitched, true);
-    assert.equal(l3.results.claude.skipped, true);
+    assert.equal(l3.results.claude.ok, true);
   } finally {
     t.cleanup();
   }

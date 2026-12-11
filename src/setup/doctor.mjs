@@ -87,12 +87,15 @@ export function productLine(results, used) {
     if (id === 'hoprig') version = results.find((c) => c.id === 'app')?.version || null;
     if (id === 'claude') version = results.find((c) => c.id === 'claude')?.version || null;
     if (id === GW) version = /(\d+\.\d+\.\d+[\w.-]*)/.exec(results.find((c) => c.id === `gateway-${GW}-copy`)?.detail || '')?.[1] || null;
-    const where = id === GW && used[GW] === 'remote' ? used.remoteGateways.find((g) => g.gateway === GW)?.machine || null : null;
-    return { id, name: PRODUCTS[id], version, status: worst === 'info' ? 'ok' : worst, ...(where ? { where } : {}) };
+    const where = id === GW && used[GW] === 'remote' ? [...new Set(used.remoteGateways.filter((g) => g.gateway === GW).map((g) => g.machine))].join(', ') || null : null;
+    // ✓ only for what was looked at: a gateway on another computer that was not asked (offline, an older Hoprig there)
+    // is "not checked", never ✓ (remoteready.mjs).
+    const status = worst === 'info' || worst === 'ok' ? (mine.some((c) => c.unchecked) ? 'unchecked' : 'ok') : worst;
+    return { id, name: PRODUCTS[id], version, status, ...(where ? { where } : {}) };
   });
 }
 
-const productText = (list) => list.map((p) => `${p.name}${p.version ? ` ${p.version}` : ''}${p.where ? ` (on ${p.where})` : ''} ${mark(p.status)}`).join('   ');
+const productText = (list) => list.map((p) => `${p.name}${p.version ? ` ${p.version}` : ''}${p.where ? ` (on ${p.where})` : ''} ${mark(p.status)}${p.status === 'unchecked' ? ' not checked' : ''}`).join('   ');
 
 /**
  * What waits for an update: the update plan's pendingUpdates() (automation/updater.mjs), the same rows as Settings →
@@ -101,13 +104,14 @@ const productText = (list) => list.map((p) => `${p.name}${p.version ? ` ${p.vers
 async function updatesOf(results, offline, parts) {
   if (!offline) {
     try {
-      const [{ createUpdater }, { realItems }, { loadConfig }, { toolRuns }, { readRuns }] = await Promise.all([
+      const [{ createUpdater, NOTES_NAME }, { realItems }, { loadConfig }, { toolRuns }, { readRuns }, { stateDir }, path] = await Promise.all([
         import('../automation/updater.mjs'), import('../automation/updateitems.mjs'), import('../config.mjs'),
-        import('../codetools/servers.mjs'), import('./userunits.mjs'),
+        import('../codetools/servers.mjs'), import('./userunits.mjs'), import('../paths.mjs'), import('node:path'),
       ]);
       // The run records as they are (userunits.mjs readRuns): runs.mjs listRuns tidies ended ones away, a write.
       const items = parts?.updateItems ? parts.updateItems() : realItems({ runs: (id) => toolRuns(id, readRuns()) }); // tests: their own items
-      const u = createUpdater({ items, cards: async () => [], config: () => loadConfig() || {}, saveConfig: () => {} });
+      // The updater's notes are read, never written here: a version undone here is "manual", not "auto".
+      const u = createUpdater({ items, cards: async () => [], config: () => loadConfig() || {}, saveConfig: () => {}, notesFile: path.join(stateDir(), 'automation', NOTES_NAME) });
       return await u.pendingUpdates();
     } catch {
       /* no plan to read: the checks say it */
@@ -116,10 +120,34 @@ async function updatesOf(results, offline, parts) {
   return results.filter((c) => c.repair?.class === 'update').map((c) => ({ id: c.product, from: c.version || null, to: /(\d+\.\d+\.\d+[\w.-]*) is available/.exec(c.detail)?.[1] || null, when: 'quiet' }));
 }
 
+/** The shipped gateway's lines where it is used from elsewhere; `used` gains the places found by their answer. */
+async function remoteLines(used, offline, parts, fresh) {
+  const { remoteReady, readyRows } = await import('./remoteready.mjs');
+  const known = used.remoteGateways.filter((g) => g.gateway === GW).map((g) => g.machine);
+  const ask = parts?.remoteReady || (async (o) => remoteReady({ ...o, profiles: await (await import('./uses.mjs')).profilesSeen() }));
+  // Not readable (the providers): the places counted already say "not checked", never ✓. `fresh` (the look after the
+  // fixes): asked again, not the answer kept from the first look.
+  const list = await ask({ offline, known, fresh }).catch(() => known.map((where) => ({ where, kind: 'hoprig', state: 'unchecked' })));
+  for (const x of list) {
+    if (!used.remoteGateways.some((g) => g.gateway === GW && g.machine === x.where)) used.remoteGateways.push({ machine: x.where, gateway: GW });
+    if (!used[GW]) used[GW] = 'remote';
+  }
+  return readyRows(list, PRODUCTS[GW]);
+}
+
 /** One look: every check with its product and repair, and what this computer uses. Health reads the same (machines/health.mjs). */
-export async function look({ sys, offline, parts, box, readOnly = false, fresh = false }) {
-  const used = parts?.uses ? await parts.uses() : await lookUses(sys);
-  const results = await overview({ sys, offline, hub: isHub(sys), parts, used, readOnly, fresh });
+export async function look({ sys, offline, parts, box, readOnly = false, fresh = false, freshReady = false }) {
+  const found = parts?.uses ? await parts.uses() : await lookUses(sys);
+  const used = { ...found, remoteGateways: [...(found.remoteGateways || [])] }; // remoteLines adds to it
+  // The gateway used from another computer or an address: its ready state (remoteready.mjs; no GET offline). A
+  // provider at an address whose origin answers as the gateway counts as that use here too. Asked beside the other
+  // checks, not before them (5 s at most per place): they read only used.claude and used.gateways, which it leaves
+  // as they are. `freshReady` (Health, read when the owner opens it or presses Refresh): those places are asked again.
+  const [remote, results] = await Promise.all([
+    remoteLines(used, offline, parts, fresh || freshReady).catch(() => []),
+    overview({ sys, offline, hub: isHub(sys), parts, used, readOnly, fresh }),
+  ]);
+  results.push(...remote);
   if (box) results.push({ ...(await box()), group: 'This computer' });
   // What the upkeep's two looks kept (off unless the owner turned them on): a suggestion, never a failure.
   try {

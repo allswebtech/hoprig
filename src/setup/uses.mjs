@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { SHIPPED, prerunAddonId } from '../addons/gateways.mjs';
-import { remoteUse } from '../gateway/remoteuse.mjs';
+import { gatewayKeyOf, remoteUse } from '../gateway/remoteuse.mjs';
 import { agentLabel, unitName } from '../addons/gatewayservice.mjs';
 import { enabledToolIds } from '../codetools/index.mjs';
 
@@ -41,6 +41,7 @@ export async function profilesSeen() {
   return [...own, ...hub];
 }
 export const SHIPPED_GATEWAY = SHIPPED[0].id;
+const SHIPPED_KEY_RE = new RegExp(SHIPPED[0].keyShape);
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
@@ -50,6 +51,31 @@ export function localPort(url) {
     const u = new URL(String(url || ''));
     if (!LOCAL_HOSTS.has(u.hostname)) return null;
     return Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+  } catch {
+    return null;
+  }
+}
+
+/** The host name of an address (no port, no path), else null. */
+export function hostName(url) {
+  try {
+    return new URL(String(url || '')).hostname.replace(/^\[|\]$/g, '') || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The host name of the shipped gateway on another computer that a provider here points straight at, known by the
+ * shape of the gateway's own API key (gateways.mjs keyShape), else null. A provider at this computer's own address is
+ * the gateway here; a gateway key of Hoprig is remoteUse's; a hub's row is not this computer's.
+ */
+export function shippedAt(profile) {
+  const env = (profile && profile.env) || {};
+  if (!profile || profile.hub || !env.ANTHROPIC_BASE_URL || remoteUse(profile)) return null;
+  if (!SHIPPED_KEY_RE.test(gatewayKeyOf(profile)) || localPort(env.ANTHROPIC_BASE_URL) !== null) return null;
+  try {
+    return /^https?:$/.test(new URL(env.ANTHROPIC_BASE_URL).protocol) ? hostName(env.ANTHROPIC_BASE_URL) : null;
   } catch {
     return null;
   }
@@ -112,8 +138,15 @@ export function uses({ cfg = {}, profiles = [], autoOrder = [], sys = {}, gatewa
   for (const p of own) {
     const r = remoteUse(p);
     if (!r) continue;
-    const machine = r.kind === 'linked' ? r.machine : r.url;
+    // A dashboard at an address is named by its host name: the address itself goes into no line (doctor --json).
+    const machine = r.kind === 'linked' ? r.machine : hostName(r.url);
+    if (!machine) continue;
     if (!remoteGateways.some((x) => x.machine === machine && x.gateway === r.gateway)) remoteGateways.push({ machine, gateway: r.gateway });
+  }
+  // A provider straight at the shipped gateway's address on another computer, known by its key: used there too, so
+  // the doctor has its line when it does not answer (remoteready.mjs).
+  for (const machine of own.map(shippedAt)) {
+    if (machine && !remoteGateways.some((x) => x.machine === machine && x.gateway === SHIPPED_GATEWAY)) remoteGateways.push({ machine, gateway: SHIPPED_GATEWAY });
   }
   const shipped = usedGateways.includes(SHIPPED_GATEWAY) ? 'here' : remoteGateways.some((x) => x.gateway === SHIPPED_GATEWAY) ? 'remote' : null;
   let enabled = ['claude'];

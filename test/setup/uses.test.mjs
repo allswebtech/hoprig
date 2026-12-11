@@ -43,6 +43,29 @@ test('another computer\'s gateway: "remote", with the computer named, and nothin
   assert.equal(u.trouteai, 'remote');
   assert.deepEqual(u.remoteGateways, [{ machine: 'box2', gateway: 'trouteai' }]);
   assert.deepEqual(u.gateways, []);
+  // A dashboard at an address: named by its host name, never by the address itself (doctor --json shows `uses`).
+  const at = look({ profiles: [{ name: 'gw2', env: { ANTHROPIC_BASE_URL: 'https://box3.example.net:8443/base/gateway/trouteai', ANTHROPIC_AUTH_TOKEN: key } }] });
+  assert.deepEqual(at.remoteGateways, [{ machine: 'box3.example.net', gateway: 'trouteai' }]);
+});
+
+test('a provider straight at the gateway on another computer, known by the gateway own key shape: "remote" there', () => {
+  // TRouteAI's keys: sk-<16 hex>-<6 hex>-<8 hex> (made up here; joined, so no line of this file has a key's shape).
+  const tkey = ['sk', '0123456789abcdef', 'a1b2c3', 'd4e5f607'].join('-');
+  const at = (base, token = tkey, more = {}) => look({ profiles: [{ name: 'tai', env: { ANTHROPIC_BASE_URL: base, ANTHROPIC_AUTH_TOKEN: token }, ...more }] });
+  const u = at('https://tai.example.com:8443/v1');
+  assert.equal(u.trouteai, 'remote');
+  assert.deepEqual(u.remoteGateways, [{ machine: 'tai.example.com', gateway: 'trouteai' }], 'its host name, never the address');
+  assert.deepEqual(u.gateways, []);
+  // As the key it was given in: ANTHROPIC_API_KEY too.
+  assert.equal(look({ profiles: [{ name: 'tai', env: { ANTHROPIC_BASE_URL: 'https://tai.example.com', ANTHROPIC_API_KEY: tkey } }] }).trouteai, 'remote');
+  // Another key, this computer's own address (the gateway here), a hub row, a key one sign off: not this use.
+  assert.equal(at('https://tai.example.com', ['sk', 'other-provider-key-0123'].join('-')).trouteai, null);
+  assert.equal(at('https://tai.example.com', `${tkey}0`).trouteai, null);
+  assert.equal(at('https://tai.example.com', tkey.toUpperCase()).trouteai, null);
+  assert.equal(at('http://127.0.0.1:20128').trouteai, 'here');
+  assert.deepEqual(at('http://127.0.0.1:20128').remoteGateways, []);
+  assert.equal(at('https://tai.example.com', tkey, { hub: true }).trouteai, null);
+  assert.equal(at('not an address').trouteai, null);
 });
 
 test('a hub only: no Claude Code, no dashboard lines; tools and links by the settings and the run records', () => {

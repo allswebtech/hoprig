@@ -70,7 +70,11 @@ test('DOCTOR: the update goes in the plan\'s order, waits for quiet moments, and
   const { ORDER } = await import('../src/automation/updater.mjs');
   assert.deepEqual([...ORDER], ['trouteai', 'hoprig', 'cloudflared', 'claude', 'opencode', 'codex']);
   assert.ok(doc.includes('The order is TRouteAI (when used), Hoprig, the link helper (when used), Claude Code (only when Hoprig is its updater), OpenCode and Codex.'));
-  assert.match(read('src/automation/updater.mjs'), /a step that fails stops the plan/);
+  // A step that fails or waits no longer holds the others (11 Dec 2026); only a stop asked for ends the plan.
+  assert.match(flat(read('src/automation/updater.mjs').replace(/\n\s*\/\/ /g, ' ')), /No step depends on another one's outcome, so a step that fails, waits or may not go is said and the plan goes on with the next/);
+  assert.ok(doc.includes('No step depends on another one, so a step that fails or has to wait does not hold the others: the rest goes on. An update that was put back is not tried again by itself: Automatic leaves out exactly that version, a newer one goes by itself, and Update now (or Update on Health) tries it again.'));
+  assert.ok(flat(read('docs/INSTALL.md')).includes('a step that fails or waits does not hold the others, and a version that was put back is not tried again by itself (Update now tries it)'));
+  for (const f of ['docs/DOCTOR.md', 'docs/INSTALL.md']) assert.doesNotMatch(flat(read(f)), /a step that fails stops the rest/, f);
   assert.match(read('src/setup/selfupdate.mjs'), /--now {6}do not wait for quiet moments; asks once first when that cuts working turns \(only in a terminal\)/);
   const { NEW_WAIT_MS, WAITS_FOR_NEW } = await import('../src/automation/updates.mjs');
   assert.equal(NEW_WAIT_MS, 24 * 3600_000);
@@ -128,12 +132,33 @@ test('DOCTOR: TRouteAI waits for the sessions here that use it, and for its requ
   assert.deepEqual(await ask({ ready: true, inFlight: 1, idleMs: 0 }), { quiet: false, why: 'TRouteAI is answering 1 request' });
   assert.ok(doc.includes('TRouteAI is switched in when no session here that uses it is working (from TRouteAI 1.2.0 also when no request runs through it).'));
   assert.ok(gatewayItem({ def: { id: 'trouteai', title: 'TRouteAI' } }).whenRunning.includes('when no session here that uses it is working (from its version 1.2.0 also when no request runs through it)'));
+  // After a day of waiting only the sessions here and the requests of other computers through this dashboard count
+  // (anyone who reaches it can keep its own count up), and the docs say what the stop then does to a request of
+  // elsewhere: TRouteAI's own drain of 7 s (its SHUTDOWN_TIMEOUT_MS).
+  const { QUIET_WAIT_MAX_MS } = await import('../src/automation/updater.mjs');
+  const { QUIET_IDLE_MS } = await import('../src/addons/gatewayupdate.mjs');
+  assert.equal(QUIET_WAIT_MAX_MS, 24 * 3600_000);
+  assert.equal(QUIET_IDLE_MS, 20_000);
+  assert.ok(gatewayItem({ def: { id: 'trouteai', title: 'TRouteAI' } }).whenRunning.includes('An automatic update that has waited a day for that goes when no session here is working through it and no other computer uses it through this dashboard.'));
+  assert.ok(doc.includes('So an automatic update of TRouteAI that has waited a day for its quiet moment goes when no session here is working through it and no other computer has used it through this dashboard for 20 seconds, and **Home → Needs you** says how long it waited and why.'));
+  assert.ok(doc.includes('one that TRouteAI is still answering when the stop begins gets up to 7 seconds to finish, and a longer answer is cut: an answer to a caller that reaches TRouteAI by its own address (not through Hoprig), or one to another computer through this dashboard that still runs after the 30 seconds the update waits for those.'));
+  assert.equal((await import('../src/addons/gatewaystage.mjs')).DRAIN_MS, 30_000);
+  const late = (relayed) => gatewayQuiet('trouteai', { find: () => a, ready: async () => assert.fail('the ready route is not asked'), sessions: async () => [], counts: false, relayed: () => relayed });
+  assert.deepEqual(await late({ inFlight: 0, idleMs: Infinity }), { quiet: true, why: 'no session that uses it is working' });
+  assert.deepEqual(await late({ inFlight: 0, idleMs: QUIET_IDLE_MS - 1000 }), { quiet: false, why: 'TRouteAI answered a request of another computer 19 s ago' });
+  // Counted by the forward itself, by the gateway's port: the share, the hub's relay and any other way through the
+  // dashboard (test/gateway/share.test.mjs and test/hubprov/relay.test.mjs show both ways).
+  assert.match(read('src/gateway/forward.mjs'), /if \(local\) \{\s*const end = flight\(target\.port\);/, 'the forward counts every exchange with a gateway here');
+  assert.match(read('src/addons/gatewayupdate.mjs'), /const rel = relayed\(Number\(a\.gateway\.port\(\)\), now\(\)\);/, 'the quiet look reads that count by its port');
   assert.doesNotMatch(read('src/automation/updateitems.mjs'), /when no request runs through it and no session/);
   // The second look comes after the install, before the copy of the database and the stop.
   assert.ok(doc.includes('TRouteAI and Hoprig look once more after their install, since it can take minutes: TRouteAI before the copy of its database and its stop, Hoprig before its restart.'));
   const stage = read('src/addons/gatewaystage.mjs');
   const at = (s) => { const i = stage.indexOf(s); assert.ok(i > 0, s); return i; };
   assert.ok(at('const why = quiet ? await quiet() : null;') < at('const s = await snapshot(db, snapshotFile(id));') && at('const s = await snapshot(db, snapshotFile(id));') < at('const mark = updateBegin(id'));
+  // The last look at the sessions here comes after the drain, right before the stop (test/addons/gatewaystage-drain.test.mjs).
+  assert.ok(doc.includes('TRouteAI looks at the sessions here a last time right before its stop: when one that uses it is working, nothing is changed and the step waits.'));
+  assert.ok(at('inFlight(ctx.port()) > 0 && Date.now() < until') < at('const late = was && quiet ? await quiet({ last: true }) : null;') && at('const late = was && quiet ? await quiet({ last: true }) : null;') < at('const s = await ctx.stop();'));
   for (const f of ['docs/DOCTOR.md', 'src/addons/gatewayupdate.mjs', 'src/automation/updateitems.mjs', 'src/automation/updater.mjs']) assert.doesNotMatch(flat(read(f)), /just before (the|its|their) stop/, f);
   // Health's Fix sheet: the fixes of a thing that is stopped or broken already run at once (when: 'now').
   const { repairOf } = await import('../src/setup/fixes.mjs');

@@ -27,7 +27,8 @@ const { readProfile, writeProfile } = await import('../../src/profiles.mjs');
 const { createServer } = await import('../../src/server/server.mjs');
 const { presentedKey, remoteUse, upstreamAuth } = await import('../../src/gateway/index.mjs');
 
-const gw = await fakeGateway();
+const HELD = 'relayed-in-flight'; // an answer that waits for the test (fakegateway.mjs hold)
+const gw = await fakeGateway({ hold: (body) => body.includes(HELD) });
 test.after(() => gw.close());
 
 saveConfig({ server: { passwordHash: await hashPassword('right-password') } });
@@ -155,6 +156,33 @@ test('a request with the key reaches the gateway with the gateway\'s own key, st
   const x = await viaGateway('/gateway/trouteai/v1/models', { 'x-api-key': key }, { method: 'GET', body: '' });
   assert.equal(x.status, 200);
   assert.deepEqual(JSON.parse(x.text).data.map((m) => m.id), ['combo-best', 'haiku-like']);
+});
+
+// The update of the gateway (src/addons/gatewayupdate.mjs gatewayQuiet) counts the requests this share passes on: a
+// turn of another computer works through them, so they hold its stop also after a day of waiting, when the gateway's
+// own count of requests is left out (counts: false). Like that count, they hold it 20 s after the last one ended, so
+// the next request of the same turn is not cut either.
+test('a request of another computer through the share holds the quiet moment of the gateway, also after the long wait', async () => {
+  const { gatewayQuiet, QUIET_IDLE_MS } = await import('../../src/addons/gatewayupdate.mjs');
+  const here = { ...fakeAddon(gw.port), answering: async () => ({ up: true, mine: true }) };
+  const look = (o = {}) => gatewayQuiet('trouteai', { find: () => here, ready: async () => assert.fail('the ready route is not asked'), sessions: async () => [], profiles: () => null, counts: false, ...o });
+  const later = () => Date.now() + QUIET_IDLE_MS + 1000;
+  assert.deepEqual(await look({ now: later }), { quiet: true, why: 'no session that uses it is working' }, 'nothing in flight, nothing in the last 20 s');
+  let during = null;
+  const r = await viaGateway('/gateway/trouteai/v1/messages', { authorization: `Bearer ${key}` }, {
+    body: JSON.stringify({ model: 'combo-best', max_tokens: 1, stream: true, messages: [{ role: 'user', content: HELD }] }),
+    onChunk: (c, i) => {
+      if (i === 0) during = Promise.all([look(), look({ now: later })]).finally(() => gw.release());
+    },
+  });
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.text, /message_start[\s\S]*message_stop/);
+  assert.ok(during, 'the answer streamed');
+  const [now, laterOn] = await during;
+  assert.deepEqual(now, { quiet: false, why: 'TRouteAI is answering 1 request of another computer through this dashboard' });
+  assert.equal(laterOn.quiet, false, 'one in flight holds it, whenever the one before it ended');
+  assert.match((await look()).why, /^TRouteAI answered a request of another computer \d+ s ago$/);
+  assert.equal((await look({ now: later })).quiet, true, '20 s after it ended');
 });
 
 test('only Claude\'s API is shared: the gateway\'s own dashboard and settings are not', async () => {

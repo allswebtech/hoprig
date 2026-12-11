@@ -10,12 +10,20 @@ import { capture, compareVersions } from '../setup/system.mjs';
 import { patiently, replaceFile } from '../replacefile.mjs';
 import { takeLock } from '../codetools/lock.mjs';
 import { pruneFolders, readPointer, writePointer, pointerFile } from './owncopy.mjs';
-import { updateBegin, updateEnd, updateHeld } from './gatewaypress.mjs';
+import { inFlight, updateBegin, updateEnd, updateHeld } from './gatewaypress.mjs';
 
 const GiB = 1024 ** 3;
 const PROOF_MS = 60_000;
 /** No request in flight for this long: the gateway's quiet moment (its ready route says it). */
 export const QUIET_IDLE_MS = 20_000;
+/**
+ * How long the update waits before its stop for the requests of other computers that this process passes on to the
+ * gateway (gateway/forward.mjs): a stream cut at the stop is lost to its session. Held requests wait HOLD_MS (two
+ * minutes) at most: this, the stop, the start and the proof stay inside it.
+ */
+export const DRAIN_MS = 30_000;
+/** How long the way back waits, after the stop, for what still runs from the new version's folder to end by itself. */
+const LEFT_MS = 10_000;
 
 /** The database file in the shipped gateway's data folder. */
 export const dbFile = (data) => path.join(data, 'storage.sqlite');
@@ -57,17 +65,33 @@ export function freeBytes(dir) {
 const mb = (n) => `${Math.ceil(n / 1024 ** 2)} MB`;
 
 /**
- * Is there room for an update: a new copy as large as the one there is, plus 1 GiB, on the tools' disk, and the
- * database's snapshot on the state folder's disk (together when it is one disk)? → null, or the sentence that says what
- * is missing. `free(dir)`: freeBytes, for tests.
+ * Is there room for an update: a new copy as large as the one there is, plus 1 GiB, on the tools' disk; the database's
+ * snapshot on the state folder's disk; and on the disk of the gateway's data folder the copy of the database the new
+ * version makes there before it changes it (the shipped one from its 1.2.0 on: about the size of the database)? Each
+ * counts on its own disk, together where disks are one; a disk that cannot be read counts with the tools' one. → null,
+ * or the sentence that says what is missing. `free(dir)`: freeBytes, for tests.
  */
-export function roomFor({ copyBytes, dbBytes, tools = toolsDir(), state = stateDir(), free = freeBytes }) {
+export function roomFor({ copyBytes, dbBytes, tools = toolsDir(), state = stateDir(), data = null, free = freeBytes }) {
   const t = free(tools);
   const s = free(state);
   if (!t || !s) return null; // not known: the install itself says a full disk (updateWhy)
-  const needT = copyBytes + GiB + (t.dev === s.dev ? dbBytes : 0);
-  if (t.free < needT) return `the disk has ${mb(t.free)} free and the update needs ${mb(needT)} (the new copy, the database's snapshot and 1 GB to spare)`;
-  if (t.dev !== s.dev && s.free < dbBytes + 64 * 1024 ** 2) return `the disk of Hoprig's state folder has ${mb(s.free)} free and the database's snapshot needs ${mb(dbBytes)}`;
+  const d = (data && free(data)) || t;
+  // Per disk: { free, bytes (with 1 GiB to spare on the tools' disk, 64 MiB on another), what, where }.
+  const disks = new Map();
+  const put = (disk, bytes, what, where) => {
+    const e = disks.get(disk.dev) || { free: disk.free, bytes: disks.size ? 64 * 1024 ** 2 : GiB, what: [], where: [] };
+    e.bytes += bytes;
+    e.what.push(what);
+    if (where && !e.where.includes(where)) e.where.push(where);
+    disks.set(disk.dev, e);
+  };
+  put(t, copyBytes, 'the new copy', null);
+  put(s, dbBytes, "Hoprig's snapshot of the database", "Hoprig's state folder");
+  put(d, dbBytes, 'the copy of the database the new version makes before it changes it', "the gateway's data folder");
+  const [first, ...more] = [...disks.values()];
+  if (first.free < first.bytes) return `the disk has ${mb(first.free)} free and the update needs ${mb(first.bytes)} (${first.what.join(', ')} and 1 GB to spare)`;
+  const short = more.find((e) => e.free < e.bytes);
+  if (short) return `the disk of ${short.where.join(' and ')} has ${mb(short.free)} free and ${short.what.join(' and ')} ${short.what.length > 1 ? 'need' : 'needs'} ${mb(short.bytes - 64 * 1024 ** 2)}`;
   return null;
 }
 
@@ -202,6 +226,51 @@ const inside = (file, dir) => {
   return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
 
+/**
+ * The processes of this user that run from `dir`: their program, the script it runs (its first word that is not an
+ * option) or their working folder is inside it. Read without asking them anything: Linux from /proc, macOS from ps (the
+ * command line only). → [pid], or null where it cannot be read (Windows).
+ */
+export async function runningFrom(dir, { platform = process.platform, proc = '/proc', run = capture, uid = process.getuid?.() } = {}) {
+  const within = (x) => typeof x === 'string' && (x === dir || inside(x, dir));
+  if (platform === 'linux') {
+    let names = [];
+    try {
+      names = fs.readdirSync(proc).filter((n) => /^\d+$/.test(n) && Number(n) !== process.pid);
+    } catch {
+      return null;
+    }
+    const out = [];
+    for (const n of names) {
+      try {
+        if (uid !== undefined && fs.statSync(`${proc}/${n}`).uid !== uid) continue;
+        const [prog, ...rest] = fs.readFileSync(`${proc}/${n}/cmdline`, 'utf8').split('\0').filter(Boolean);
+        let cwd = null;
+        try {
+          cwd = fs.readlinkSync(`${proc}/${n}/cwd`).replace(/ \(deleted\)$/, '');
+        } catch {
+          /* not readable */
+        }
+        if (within(prog) || within(rest.find((w) => !w.startsWith('-'))) || within(cwd)) out.push(Number(n));
+      } catch {
+        /* gone meanwhile */
+      }
+    }
+    return out;
+  }
+  if (platform === 'darwin') {
+    const r = await run(['ps', '-A', '-o', 'pid=,uid=,command='], { timeout: 5000 }).catch(() => null);
+    if (!r?.ok) return null;
+    const out = [];
+    for (const l of String(r.stdout || '').split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
+      if (m && Number(m[1]) !== process.pid && (uid === undefined || Number(m[2]) === uid) && m[3].includes(dir + path.sep)) out.push(Number(m[1]));
+    }
+    return out;
+  }
+  return null;
+}
+
 /** Where a process runs, by its cgroup: 'own' (a gateway scope or service of its own), 'dashboard', 'chat', or 'other'. */
 export function placeOf(cgroup) {
   const c = String(cgroup || '');
@@ -232,9 +301,9 @@ export async function readyOf(port, { fetchImpl = globalThis.fetch } = {}) {
  *   { id, title, pin, own, copy(), runs(), stop(), start(), port(), listener(), service() → { plan, made },
  *     rewrite(plan), data(), missing(), healthy(), toolOptions() }.
  * `target`: the version (default the pin); `force`: install it again even when that version is there (a damaged copy).
- * `quiet`: async () → null to go on, or why not: asked once more after the install and before the snapshot and the
- * stop (the update plan's look at the cut; the install can take minutes). Not quiet: the new folder goes, nothing
- * was changed (`waited`).
+ * `quiet`: async (o) → null to go on, or why not: asked once more after the install and before the snapshot (the
+ * update plan's look at the cut; the install can take minutes), and with { last: true } right before the stop (only
+ * the sessions here). Not quiet: the new folder goes, nothing was changed (`waited`).
  * → { ok, from, version, said | error, rolledBack, stopMs, nothing, busy?, waited? }.
  */
 export async function stagedUpdate(ctx, opts = {}) {
@@ -273,7 +342,7 @@ export async function stagedUpdate(ctx, opts = {}) {
   }
 }
 
-async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = roomFor, snapshot = snapshotDb, proofMs = PROOF_MS, quiet = null } = {}, { found, from }) {
+async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = roomFor, snapshot = snapshotDb, proofMs = PROOF_MS, quiet = null, drainMs = DRAIN_MS } = {}, { found, from }) {
   const { id, title, own } = ctx;
   if (updateHeld(id)) return { ok: false, busy: true, from, error: `another update of ${title} is running right now. Wait a minute, then try again.` };
   if (found?.kind === 'global') onLine(`There is no copy of ${title} in Hoprig's own folder yet: a copy of its own is put there and runs instead. The copy installed with npm is left as it was.`);
@@ -286,7 +355,7 @@ async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = r
   const data = ctx.data();
   const db = dbFile(data);
   const dbBytes = fs.existsSync(db) ? fs.statSync(db).size : 0;
-  const full = room({ copyBytes: inPlace ? 0 : folderBytes(curDir), dbBytes });
+  const full = room({ copyBytes: inPlace ? 0 : folderBytes(curDir), dbBytes, data });
   if (full) return { ok: false, from, error: `${title} was not updated: ${full}. Free some space, then try again. Nothing was changed.` };
   const drop = () => fs.rmSync(stage.dir, { recursive: true, force: true });
   onLine(`Downloading and installing ${title} ${target}…`);
@@ -332,6 +401,22 @@ async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = r
     const now = await ctx.runs();
     const was = now.mine;
     const readyBefore = was ? (await readyOf(ctx.port()))?.status === 200 : false;
+    // The requests of other computers this process passes on to it end first (DRAIN_MS at most); the forward holds new
+    // ones from the mark on. Neither an older gateway (no count of its own) nor another process tells Hoprig more.
+    const open = was ? inFlight(ctx.port()) : 0;
+    if (open) {
+      onLine(`Waiting for ${open === 1 ? 'the request' : `${open} requests`} of other computers that ${title} is answering (${Math.round(drainMs / 1000)} s at most)…`);
+      for (const until = Date.now() + drainMs; inFlight(ctx.port()) > 0 && Date.now() < until; ) await new Promise((res) => setTimeout(res, 250));
+    }
+    // The plan's last look, right before the stop: a turn of a session here that began after the second look (while the
+    // database was copied, or while the requests of other computers ended) would be cut by it. Only the sessions here
+    // count now (quiet({ last: true })): the mark holds the new requests of other computers. One works: nothing was
+    // changed, the step waits.
+    const late = was && quiet ? await quiet({ last: true }) : null;
+    if (late) {
+      drop();
+      return { ok: false, from, waited: late, error: `${title} was not updated: ${late}. Nothing was changed.` };
+    }
     const t0 = Date.now();
     if (was) {
       onLine(`Stopping ${title}…`);
@@ -363,10 +448,20 @@ async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = r
 
     // 5. The way back. The new version must be stopped first: one that still runs would write into a database
     // replaced under it. Then the database, and only once it is back, the pointer.
+    // The stop also ends a start that never listened (localgateway.mjs endNotListening) and returns once what it
+    // signalled has ended. What still runs from the new folder after it (a process that left the group Hoprig started,
+    // one its service ran) is not Hoprig's to end: it is given LEFT_MS to end by itself, else nothing is put back.
     onLine(`${title} ${r.version} did not pass its check (${proof.why}): putting ${from || 'the copy before'} back…`);
     if (was) {
+      const notBack = (why) => ({ ok: false, from, version: r.version, rolledBack: false, error: `${title} ${r.version} did not pass its check (${proof.why}) and ${why}, so ${from || 'the copy before'} was not put back: ${r.version} and its database are left as they are.` });
       const s = await ctx.stop();
-      if (!s.ok) return { ok: false, from, version: r.version, rolledBack: false, error: `${title} ${r.version} did not pass its check (${proof.why}) and could not be stopped (${s.error || 'no reason given'}), so ${from || 'the copy before'} was not put back: ${r.version} and its database are left as they are.` };
+      if (!s.ok) return notBack(`could not be stopped (${s.error || 'no reason given'})`);
+      let left = (await runningFrom(stage.dir)) || [];
+      for (const until = Date.now() + LEFT_MS; left.length && Date.now() < until; ) {
+        await new Promise((res) => setTimeout(res, 250));
+        left = (await runningFrom(stage.dir)) || [];
+      }
+      if (left.length) return notBack(`${left.length === 1 ? `its process ${left[0]} still runs` : `its processes ${left.join(', ')} still run`} from ${stage.dir}`);
     }
     if (snap) {
       try {

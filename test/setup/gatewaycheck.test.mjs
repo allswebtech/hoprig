@@ -106,6 +106,30 @@ test('doctor: the own copy and its data folder are this user\'s, and it answers 
   assert.match(foreign.at(-1).detail, /another user/);
 });
 
+test('doctor: while an update of it runs, the gateway asks for nothing (no restart, no update): one line says so', async () => {
+  const older = (status, ready) => ({ ...own({ status: { version: '1.0.1', ...status }, ready }), pin: '1.0.11' });
+  const offered = (r) => r.filter((x) => x.repair).map((x) => x.repair.id);
+  // Without an update: its health route not ready is a restart, an older version an update (as before).
+  assert.deepEqual(offered(await G.ownGatewayChecks([older({ running: true }, false)])), ['update-alpha', 'gateway-restart']);
+  // The update mark as gatewaypress.mjs writes it; here of this process, written 5 s ago.
+  const mark = path.join(process.env.HOPRIG_STATE_DIR, 'addons', 'alpha.update.json');
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, JSON.stringify({ pid: process.pid, at: Date.now() - 5000, port: 20001 }));
+  try {
+    // The old version stopping (its port answers, not ready), then the port closed between the two versions.
+    for (const status of [{ running: true }, { running: false }]) {
+      const r = await G.ownGatewayChecks([older(status, false)]);
+      assert.deepEqual(offered(r), [], JSON.stringify(r));
+      const h = r.find((x) => x.id === 'gateway-alpha-health');
+      assert.equal(h?.status, 'info', JSON.stringify(r));
+      assert.match(h.detail, /^it is being updated right now \(for [5-9] s\): the update stops and starts it, and puts the version before back if the new one fails its check$/);
+      assert.equal(r.some((x) => x.id === 'gateway-alpha-version'), false, 'no update offered while it runs');
+    }
+  } finally {
+    fs.rmSync(mark, { force: true });
+  }
+});
+
 test('doctor: a copy or data folder of another user (root) is named plainly with the next step', { skip: process.platform === 'win32' && 'Windows has no user ids: a folder there is never another user\'s by id' }, async () => {
   const copy = path.join(s.tmp, 'tools', 'alpha');
   const data = path.join(s.tmp, 'alpha-data');

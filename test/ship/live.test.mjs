@@ -13,19 +13,28 @@ import { fileURLToPath } from 'node:url';
 import { tempShip, write } from './helpers.mjs';
 import { DEPLOY, SERVER, manifest } from './fixtures/shop.mjs';
 import { ownPort } from '../preview/ownports.mjs';
+import { endOwnProcesses } from '../seal.mjs';
 
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'golive-child.mjs');
 const t = tempShip('ship-live');
 const shop = path.join(t.projects, 'shop');
-const stopServer = () => {
+/** The pid in the shop's run/<f>, or 0. */
+const pidOf = (f) => {
   try {
-    process.kill(Number(fs.readFileSync(path.join(shop, 'run', 'server.pid'), 'utf8')), 'SIGKILL');
+    return Number(fs.readFileSync(path.join(shop, 'run', f), 'utf8'));
   } catch {
-    /* none */
+    return 0;
   }
 };
+// Everything this file started ends here, also after a failed assert: the shop's server, its deploy, and the step's
+// own process (a server whose pid file a later deploy wrote over lived on for hours). Only what may still run: the
+// server (it runs to the end of the file), a deploy that runs (deploy.pid goes at its end, fixtures/shop.mjs), the
+// step's process until it exited; never a pid whose process has ended, which another process may have by then
+// (Windows hands a freed pid on soon, and process.kill there ends whatever process has it).
+const children = [];
+const stillRunning = () => [pidOf('server.pid'), pidOf('deploy.pid'), ...children.filter((c) => c.exitCode === null && c.signalCode === null).map((c) => c.pid)].filter((p) => p > 0);
 test.after(() => {
-  stopServer();
+  endOwnProcesses(stillRunning());
   t.cleanup();
 });
 const { putTogether, readTogether: readT } = await import('../../src/ship/together.mjs');
@@ -109,22 +118,19 @@ test('a step killed in the middle of its update: the next look waits for the upd
   t.branch(shop, 'work/later', { 'later.txt': 'later\n' }, 'Later');
   const r = await ready('three', ['work/later']);
   const gitDir = await gitFolder(shop);
-  const pidOf = (f) => {
-    try {
-      return Number(fs.readFileSync(path.join(shop, 'run', f), 'utf8'));
-    } catch {
-      return 0;
-    }
-  };
   const oldServer = pidOf('server.pid');
   fs.rmSync(path.join(shop, 'run', 'deploy.pid'), { force: true });
   const child = spawn(process.execPath, [CHILD, shop, r.id], { env: { ...process.env, SHOP_SLOW: '25' }, stdio: 'ignore' });
+  children.push(child);
   // 25 s: on a slow runner the new server took so long to answer that an update of 5 s had ended before the look below
   // came (seen on macOS and on Windows: the look then rightly closed the step, and this test failed).
   const until = Date.now() + 15_000;
+  // The deploy's pid as soon as it is there: its file goes when the deploy ends.
+  let deploy = 0;
   for (;;) {
     const j = readJournal(gitDir);
-    if (j && j.part === 'update' && j.running && pidOf('deploy.pid')) break;
+    deploy = pidOf('deploy.pid');
+    if (j && j.part === 'update' && j.running && deploy) break;
     assert.ok(Date.now() < until, 'the update did not start');
     await new Promise((res) => setTimeout(res, 50));
   }
@@ -134,7 +140,6 @@ test('a step killed in the middle of its update: the next look waits for the upd
   assert.notEqual(pidOf('server.pid'), oldServer, 'the deploy restarted the server');
   child.kill('SIGKILL');
   await new Promise((res) => child.on('exit', res));
-  const deploy = pidOf('deploy.pid');
   assert.equal(readJournal(gitDir).running.pid, deploy, 'the journal names the update command that runs');
   const waiting = await finishCut(shop);
   const deployLives = (() => { try { return process.kill(deploy, 0); } catch (e) { return e.code; } })();
@@ -197,4 +202,11 @@ test('a tree that failed once and passed once goes live on the tap only, never b
   await assert.rejects(planLive(shop, readT(r.id), { by: 'auto' }), /not go live by itself/);
   const plan = await planLive(shop, readT(r.id));
   assert.equal(plan.checked, 'mixed');
+});
+
+// Last of this file: after() is handed only what still runs, the shop's server; every deploy and the step's process
+// have ended, and their pids are not among it.
+test('after() ends only what still runs: the shop\'s server, no ended deploy, no ended step', async () => {
+  assert.equal(await get(), 200, 'the server runs');
+  assert.deepEqual(stillRunning(), [pidOf('server.pid')]);
 });

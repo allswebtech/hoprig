@@ -9,6 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 import { ownPort } from '../preview/ownports.mjs';
+import { endOwnProcesses } from '../seal.mjs';
 
 const skip = process.platform === 'win32' && 'POSIX process groups and scripts';
 const box = sandbox('gwstop');
@@ -20,12 +21,14 @@ const freePort = ownPort;
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const signals = path.join(box.root, 'signals.log');
 const servers = path.join(box.root, 'servers.log');
+const wrappers = path.join(box.root, 'wrappers.log');
 const script = path.join(box.root, 'slowstop.mjs');
 fs.writeFileSync(script, `import fs from 'node:fs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 const note = (s) => fs.appendFileSync(${JSON.stringify(signals)}, process.pid + ' ' + s + ' ' + Date.now() + '\\n');
 if (!process.env.SLOWSTOP_CHILD) {
+  fs.appendFileSync(${JSON.stringify(wrappers)}, process.pid + '\\n');
   const child = spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, SLOWSTOP_CHILD: '1' } });
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { note('wrapper-' + s); try { child.kill(s); } catch {} });
   child.on('exit', (code) => process.exit(code ?? 1));
@@ -69,9 +72,10 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 const newest = () => Number(lines(servers).at(-1));
 const signalsOf = (pid) => lines(signals).filter((l) => l.startsWith(`${pid} `));
 
-test.after(async () => {
-  await gw()?.stop().catch(() => {});
-  for (const pid of [...lines(servers), ...lines(deafPids)].map(Number)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+// Everything this file started ends here, also after a failed assert, before anything that may wait: a stop of a
+// gateway that drains waits seven seconds, and when that wait was cut a wrapper and its server lived on for hours.
+test.after(() => {
+  endOwnProcesses([...lines(wrappers), ...lines(servers), ...lines(deafPids)]);
   box.cleanup();
 });
 

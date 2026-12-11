@@ -44,10 +44,21 @@ hoprig update --last      # the log of the last update
 The order is TRouteAI (when used), Hoprig, the link helper (when used), Claude Code (only when Hoprig is its
 updater), OpenCode and Codex. Each step waits for a quiet moment, when nothing it would cut is working. `--now` does
 not wait; when that would cut a working chat turn it asks first, in a terminal only. Each step checks that the new
-version runs and puts the old one back when it does not, and a step that fails stops the rest. TRouteAI is switched
-in when no session here that uses it is working (from TRouteAI 1.2.0 also when no request runs through it). TRouteAI
-and Hoprig look once more after their install, since it can take minutes: TRouteAI before the copy of its database
-and its stop, Hoprig before its restart.
+version runs and puts the old one back when it does not. No step depends on another one, so a step that fails or has
+to wait does not hold the others: the rest goes on. An update that was put back is not tried again by itself:
+Automatic leaves out exactly that version, a newer one goes by itself, and Update now (or Update on Health) tries it
+again. TRouteAI is switched in when no session here that uses it is working (from TRouteAI 1.2.0 also when no request
+runs through it). TRouteAI and Hoprig look once more after their install, since it can take minutes: TRouteAI before
+the copy of its database and its stop, Hoprig before its restart. TRouteAI looks at the sessions here a last time right
+before its stop: when one that uses it is working, nothing is changed and the step waits.
+
+Anyone who can reach TRouteAI (another computer, an open page of it, anyone at its address) can keep its count of
+requests up for ever. So an automatic update of TRouteAI that has waited a day for its quiet moment goes when no
+session here is working through it and no other computer has used it through this dashboard for 20 seconds, and
+**Home → Needs you** says how long it waited and why. Requests that come in during its stop of a few seconds wait for
+it; one that TRouteAI is still answering when the stop begins gets up to 7 seconds to finish, and a longer answer is
+cut: an answer to a caller that reaches TRouteAI by its own address (not through Hoprig), or one to another computer
+through this dashboard that still runs after the 30 seconds the update waits for those.
 
 Unless you chose otherwise in **Settings → Version and updates**, updates come by themselves at quiet moments. Hoprig,
 TRouteAI and Claude Code (when Hoprig is its updater) wait until a version newer than the installed one has been known
@@ -80,3 +91,13 @@ The coding tool runs the doctor's look, tells you in a few lines what is wrong, 
 the rest and says what only you can do; or it shows what would update and updates on your word. In an App chat it
 does not start the update itself, because Hoprig's own step waits until that chat's turn has ended: it points you to
 **Update** on Health instead. Claude Code's own `/doctor` stays its own command.
+
+The skill itself is one of the doctor's lines, under Hoprig: **Hoprig's skill** says when the copy in your skills
+folder is an older Hoprig's. A copy nobody edited (it equals the skill as an earlier Hoprig shipped it, also when your
+skills folder is shared with another computer and came with that computer's copy) is brought to this version by
+itself: by `hoprig doctor`, by **Fix** on Health and by the dashboard's own look, so also within minutes after an
+update of Hoprig. A copy you edited asks once, and so does one you went back to with Undo, on the computer where
+you used Undo (also after a later Hoprig); another computer that shares the skills folder brings it up to date by
+itself. Any copy also asks once while Undo keeps one with your changes: Undo keeps one copy, and a refresh would put
+the copy here in its place. Either way the old copy is kept: `hoprig skills undo hoprig` brings it back. A newer
+Hoprig's copy is left as it is.

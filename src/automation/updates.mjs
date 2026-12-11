@@ -7,7 +7,11 @@
 //                         one known; "Update now" does not wait for that
 //   manual                tell the owner once per new version when "notify" is on; nothing is ever installed by
 //                         itself. With notify off nothing looks in the background: the page looks when it is opened
-// An update that has to wait is tried again 10 minutes later, and the wait is written to the log once per version.
+// An update that has to wait is tried again 10 minutes later, and the wait is written to the log once per version; the
+// other steps of the plan do not wait for it (./updater.mjs). The gateway's step that has waited a day goes when no
+// session here works through it (./updater.mjs QUIET_WAIT_MAX_MS). Automatic leaves out exactly the version whose
+// update was undone here (./updater.mjs undone), said once per version: a newer one goes by itself, and Update now
+// installs that one too.
 //
 // config.json "updates": { mode: 'manual' | 'auto', notify: true | false, itemModes?: { <id>: 'manual' | 'auto' },
 //   fixes?: false }. fixes: the doctor's *by itself* fixes after each of the dashboard's looks (src/server/doctorroutes.mjs);
@@ -19,8 +23,10 @@
 // by itself without a new choice.
 //
 // Stored (automation store "updates"): { lastCheckAt, retryAt, told: { id: version }, waiting: { id: version },
-//   seen: { id: { version, at, from } } } (seen: when this computer first saw a version newer than `from`, the one
-//   installed then, for the 24-hour wait; `version`: the newest one seen since).
+//   held: { id: version }, leftOut: { id: version }, seen: { id: { version, at, from } } } (seen: when this computer
+//   first saw a version newer than `from`, the one installed then, for the 24-hour wait; `version`: the newest one seen
+//   since. waiting, held, leftOut: what the log said once). What outlives a run (undone, the gateway's wait) is the
+//   updater's own (./updater.mjs notesFile).
 import { SHIPPED } from '../addons/gateways.mjs';
 import { TOOL_IDS } from '../codetools/index.mjs';
 import { busy } from './cards.mjs';
@@ -188,8 +194,8 @@ export function afterCheck({ rows, settings, data, now = Date.now() }) {
 
 /**
  * ctx: { updater, settings, data, save(data), record(entry), notify(ev), now() }. The updates found are one plan
- * (updater.auto([...]): in its order, each step at its quiet moment, a failure stops it); the updater writes each step
- * to the activity log and sends the one notice of the run.
+ * (updater.auto([...]): in its order, each step at its quiet moment, a step that fails or waits does not hold the
+ * others); the updater writes each step to the activity log and sends the one notice of the run.
  */
 export async function apply(actions, ctx) {
   if (!actions.some((a) => a.type === 'check')) return;
@@ -201,7 +207,8 @@ export async function apply(actions, ctx) {
     return;
   }
   const found = afterCheck({ rows: view.items, settings: ctx.settings, data: ctx.data, now: ctx.now() });
-  const data = { ...found.data, waiting: { ...((found.data && found.data.waiting) || {}) }, held: { ...((found.data && found.data.held) || {}) } };
+  const was = (k) => ({ ...((found.data && found.data[k]) || {}) });
+  const data = { ...found.data, waiting: was('waiting'), held: was('held'), leftOut: was('leftOut') };
   if (!found.actions.length) ctx.record({ automation: 'updates', did: 'looked for new versions', outcome: 'nothing new' });
   const plan = [];
   for (const a of found.actions) {
@@ -220,17 +227,21 @@ export async function apply(actions, ctx) {
     ctx.save(data);
     // Look again right before: a session may have started meanwhile (the updater asks each step with fresh cards).
     const r = await ctx.updater.auto(plan.map((a) => a.id));
-    const waitedOn = r.waited;
     for (const a of plan) {
+      // No result: the step comes after Hoprig's, which restarts this dashboard; the next one runs it (updater resume).
       const res = r.results[a.id];
-      if (waitedOn && (!res || res.waited || (res.skipped && waitedOn))) {
-        if (data.waiting[a.id] !== a.latest) ctx.record({ automation: 'updates', did: `${a.title} ${a.latest} waits`, outcome: `postponed: ${waitedOn.why}` });
+      if (res && res.waited) {
+        if (data.waiting[a.id] !== a.latest) ctx.record({ automation: 'updates', did: `${a.title} ${a.latest} waits`, outcome: `postponed: ${res.waited}` });
         data.waiting[a.id] = a.latest;
         data.retryAt = ctx.now() + RETRY_MS;
         continue;
       }
       delete data.waiting[a.id];
       delete data.held[a.id];
+      if (res && res.undone) {
+        if (data.leftOut[a.id] !== res.to) ctx.record({ automation: 'updates', did: `${a.title} ${res.to} is left out: its update was undone here`, outcome: 'not tried again by itself; Update now tries it, a newer version goes by itself' });
+        data.leftOut[a.id] = res.to;
+      } else delete data.leftOut[a.id];
     }
   }
   ctx.save(data);

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { earlierIdentity, sandbox } from './server/helpers.mjs';
+import { endOwnProcesses } from './seal.mjs';
 
 const box = sandbox('pidfiles');
 const bin = path.join(box.root, 'bin');
@@ -29,7 +30,10 @@ const i = process.argv.indexOf('--port');
 require('node:http').createServer((q, s) => s.end('ok')).listen(Number(process.argv[i + 1]), '127.0.0.1');
 `, { mode: 0o755 });
 // A wrapper that starts the gateway and stays (as a .cmd shim or a shell would): the gateway's parent.
-fs.writeFileSync(path.join(box.root, 'wrapper.cjs'), `require('node:child_process').spawn(process.argv[2], process.argv.slice(3), { stdio: 'ignore' });
+// Its gateway's pid goes to wrapped.pids, so the end of this file finds it on every system.
+const wrapped = path.join(box.root, 'wrapped.pids');
+fs.writeFileSync(path.join(box.root, 'wrapper.cjs'), `const c = require('node:child_process').spawn(process.argv[2], process.argv.slice(3), { stdio: 'ignore' });
+require('node:fs').appendFileSync(${JSON.stringify(wrapped)}, c.pid + '\\n');
 setInterval(() => {}, 1 << 30);
 `);
 process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
@@ -57,8 +61,11 @@ const cli = await import('../src/addons/publiccli.mjs');
 const T = findAddon('trouteai');
 
 const started = [];
+// Everything this file started ends here, also after a failed assert: a wrapper's gateway (its grandchild) was not
+// among the pids it knew and lived on for hours once its wrapper was ended.
 test.after(() => {
-  for (const c of started) try { process.kill(c.pid, 'SIGKILL'); } catch { /* gone */ }
+  const gateways = fs.existsSync(wrapped) ? fs.readFileSync(wrapped, 'utf8').split('\n').filter(Boolean) : [];
+  endOwnProcesses([...started.map((c) => c.pid), ...gateways]);
   box.cleanup();
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

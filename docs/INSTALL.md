@@ -218,7 +218,8 @@ hoprig claude install 2.1.89   # a specific Claude Code version (or: stable, lat
 ```
 
 Each step waits until nothing it would cut is working, checks that the new version runs, and goes back to the old one
-when it does not; a step that fails stops the rest. Hoprig itself is installed beside the running copy and switched in
+when it does not; a step that fails or waits does not hold the others, and a version that was put back is not tried
+again by itself (Update now tries it). Hoprig itself is installed beside the running copy and switched in
 while the dashboard restarts; if the new version does not answer within a minute, the old one is put back. When the
 dashboard runs, `hoprig update` hands the update to it and shows its progress, so the restart does not end it. A git
 checkout is updated only when you name it (`hoprig update hoprig`). When the background service was set up for another

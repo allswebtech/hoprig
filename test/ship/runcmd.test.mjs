@@ -6,14 +6,43 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { endOwnProcesses } from '../seal.mjs';
 import { tempShip, write } from './helpers.mjs';
 
 const t = tempShip('ship-run');
-test.after(() => t.cleanup());
 const { runCommand, endWords, LAST_LINES } = await import('../../src/ship/runcmd.mjs');
 const { takePicture, comparePictures, shownPicture } = await import('../../src/ship/picture.mjs');
 const dir = path.join(t.root, 'p');
 fs.mkdirSync(dir);
+// Everything this file started ends here, also after a failed assert: each server a command leaves in the background
+// writes its pid into a *.pid file in `dir`, and one whose test stopped before its own end (the server that writes
+// 1 MiB every 100 ms) lived on for hours. A test lets a file go once its process has ended (letGoIfGone, endAndLetGo),
+// so after() ends only what may still run: never a pid whose process has ended, which another process may have by then
+// (Windows hands a freed pid on soon, and process.kill there ends whatever process has it).
+const pidFiles = () => fs.readdirSync(dir).filter((n) => n.endsWith('.pid'));
+test.after(() => {
+  endOwnProcesses(pidFiles().map((n) => fs.readFileSync(path.join(dir, n), 'utf8').trim()));
+  t.cleanup();
+});
+/** Whether the process whose pid is in `file` is gone; then the file goes too. */
+const letGoIfGone = (file) => {
+  try {
+    process.kill(Number(fs.readFileSync(file, 'utf8')), 0);
+    return false;
+  } catch {
+    fs.rmSync(file, { force: true });
+    return true;
+  }
+};
+/** Ends the process whose pid is in `file` and lets the file go. */
+const endAndLetGo = (file, pid) => {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    /* gone */
+  }
+  fs.rmSync(file, { force: true });
+};
 
 test('a command runs without a shell, in its folder; only its last lines are kept', async () => {
   const r = await runCommand(['node', '-e', 'for (let i = 1; i <= 100; i++) console.log("line " + i); console.log(process.cwd()); process.exit(3)'], { cwd: dir });
@@ -37,12 +66,13 @@ test('at its time limit the command and what it started are ended', async () => 
   const pidFile = path.join(dir, 'child.pid');
   const code = `const { spawn } = require('node:child_process'); const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); setInterval(() => {}, 1000);`;
   const r = await runCommand(['node', '-e', code], { cwd: dir, minutes: 0.02, started: (c) => endedPids.push(c.pid) });
+  await new Promise((res) => setTimeout(res, 300));
+  // Looked at before the asserts, so that its file goes also when one of them fails.
+  const gone = fs.existsSync(pidFile) ? letGoIfGone(pidFile) : 'never written';
   assert.equal(r.timedOut, true);
   assert.equal(r.ok, false);
   assert.match(endWords(r, 0.02), /time limit/);
-  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
-  await new Promise((res) => setTimeout(res, 300));
-  assert.throws(() => process.kill(pid, 0), 'the grandchild is gone too');
+  assert.equal(gone, true, 'the grandchild is gone too');
 });
 
 test('the limiter goes first, nice at low priority; a program that is not there is said', async () => {
@@ -129,11 +159,7 @@ test('a command that leaves a server running in the background with its output: 
     await new Promise((res) => setTimeout(res, 7000)); // past the time limit of 6 s
     assert.doesNotThrow(() => process.kill(pid, 0), `the server still runs (its pid ${pid}${endedPids.includes(pid) ? ' was that of a command this file ended at its time limit' : ''}; the command took ${r.ms} ms)`);
   } finally {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      /* gone */
-    }
+    endAndLetGo(pidFile, pid);
   }
 });
 
@@ -160,11 +186,7 @@ test('a server left in the background that keeps printing lives on after the com
     const left = fs.readdirSync(path.join(process.env.HOPRIG_STATE_DIR, 'ship', 'output'));
     assert.deepEqual(left, [], 'the output file was removed after the command');
   } finally {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      /* gone */
-    }
+    endAndLetGo(pidFile, pid);
   }
 });
 
@@ -195,11 +217,7 @@ test('a server left in the background that prints a lot: what it prints after th
       assert.ok(most <= 4 * (1 << 20), `the file the server writes into held ${most} bytes: past its limit`);
     }
   } finally {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      /* gone */
-    }
+    endAndLetGo(pidFile, pid);
   }
 });
 
@@ -217,4 +235,9 @@ test('a provider\'s key under its own name reaches no command; GitHub\'s token r
   } finally {
     deleteProfile('bedrock');
   }
+});
+
+// Last of this file: every test above ended what it started and let its pid file go, so after() is left nothing.
+test('after() is left no pid: each test let the file of a process it saw end go', () => {
+  assert.deepEqual(pidFiles(), []);
 });
