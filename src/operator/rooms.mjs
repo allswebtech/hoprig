@@ -1,8 +1,10 @@
 // Each computer's room for new work (room.mjs), kept for the Operator page, the start sheets and Tia's starts.
 //
 // Another computer is read through the hub's own link (hub.health, with its token: no new login per look), with a
-// 5 s limit, and nothing of it is written to a file: only its last answer is kept, in memory (after a restart every
-// other computer is "unknown" until it is read again). It is read
+// 5 s limit, as its light answer (GET /api/health?room=1: its figures, never the doctor's look), and nothing of it is
+// written to a file: only its last answer is kept, in memory (after a restart every other computer is "unknown" until
+// it is read again). Its failed background jobs come from jobsWatch below and from the `unit:` lines of each answer
+// (the light answer carries them, as an older Hoprig's whole health does). It is read
 //   - when the owner opens the Operator page or presses Refresh (GET /api/operator/rooms?look=1), and
 //   - BY ITSELF only with his switch "Look at my other computers too" (config operator.lookOthers, off when absent):
 //     then on the dashboard's tick at most once a minute per computer; one that did not answer is asked less often
@@ -27,6 +29,8 @@ import { timeline } from './feature.mjs';
 export const LOOK_EVERY_MS = 60_000;
 export const LOOK_MAX_MS = 5 * 60_000;
 export const ASK_TIMEOUT_MS = 5000;
+/** What a room is read from: the light health answer, the figures without the doctor's look (health.mjs roomHealth). */
+export const ROOM_PATH = '/api/health?room=1';
 // The states of a computer that answered but would not take this dashboard (src/machines/hub.mjs stateOf).
 const REFUSED = new Set(['unauthorised', 'too-old', 'hostkey']);
 /** Two looks of his within this time share one read (a double press, the page opened twice). */
@@ -275,7 +279,7 @@ export function roomsFeature(ctx, { hub = null, running = () => 0, ask = null, u
   // Failed jobs on the linked computers: read every 30 minutes, whatever lookOthers says (jobsWatch above).
   const watch = jobsWatch({ units: units || ((n) => (hub && hub.units ? hub.units(n) : null)), notify: (ev) => (ctx.notify ? ctx.notify(ev) : null), now });
   const keeper = roomKeeper({
-    ask: ask || ((name) => (hub ? hub.health(name, { timeoutMs: ASK_TIMEOUT_MS, waitMs: ASK_TIMEOUT_MS, keep: false }) : { reached: false })),
+    ask: ask || ((name) => (hub ? hub.health(name, { timeoutMs: ASK_TIMEOUT_MS, waitMs: ASK_TIMEOUT_MS, keep: false, route: ROOM_PATH }) : { reached: false })),
     local: localNow, now, on: () => lookOthersOn(ctx.config()), jobs: (n) => watch.failed(n),
   });
   const line = timeline();

@@ -68,14 +68,17 @@ import { createHubMove } from './movehub.mjs';
 import { NOTICE_PATH, applyNotice, cancelPending, followKeeper, followState, isHubToken, expectedNotOwn, markFollowed, regrantFor, stopFollowing } from './follow.mjs';
 import { callJson } from './relay.mjs';
 import { RAW_BODY, legEncrypted, relayLeg } from './legs.mjs';
+import { LOOK_MS } from './health.mjs';
 import { auditToken } from './tokenaudit.mjs';
 import { neverClassOf } from '../assistant/door.mjs';
 import { SHEET_STEP } from '../workspace/whomay.mjs';
 import { backOpen, bearerOf, createToken, listTokens, markHub, machineBearerOf, revokeToken, touchToken, verifyToken } from './tokens.mjs';
 
 const BODY_MAX = 64 * 1024;
-// Changes that can take minutes on the computer (git, and large files in Files): the hub waits longer for them.
-const SLOW = /^\/api\/workspace\/drop(\/check)?$|^\/api\/code\/git\/(commit|stage|unstage|discard)$|^\/api\/files\/(copy|move|trash|delete|pack|unpack)$/;
+// Changes that can take minutes on the computer (git, and large files in Files), and the reads that wait for the
+// doctor's look online there or its operating system's update check (Health, its line, Setup's status: health.mjs
+// LOOK_MS): the hub waits longer for them.
+const SLOW = /^\/api\/workspace\/drop(\/check)?$|^\/api\/code\/git\/(commit|stage|unstage|discard)$|^\/api\/files\/(copy|move|trash|delete|pack|unpack)$|^\/api\/health(\/line)?$|^\/api\/pcsetup\/status$/;
 const TOKEN = Symbol('hoprig.token');
 // The preview routes that answer a preview's state (src/check/feature.mjs): relayed with this dashboard's address in it.
 const PREVIEW_STATE = /^\/api\/preview(\/(start|stop|restart|reload|pick|recipe))?$/;
@@ -156,6 +159,30 @@ export function machinesFeature(ctx, opts = {}) {
   const m = createMachines({ levelConfig: () => (ctx.config ? ctx.config() : {}), authed: ctx.authed, originOk: ctx.originOk, clientIp: ctx.clientIp, localState: ctx.state, fromSelf: (req) => ctx.caller?.(req) === 'self', ...opts });
   // start: the reverse tunnels of the hubs this computer joined, kept by the service (they survive reboots).
   return { name: 'machines', handle: m.handle, upgrade: m.upgrade, trusted: m.authedByToken, start: () => m.joins.start(), close: m.close, machines: m };
+}
+
+/**
+ * How long Computers → Health waits for a linked computer's whole health: past the doctor's look online there
+ * (health.mjs LOOK_MS, its steps at their limits one after the other; on macOS `softwareupdate -l` alone takes about
+ * 30 s, kept an hour), so it asks for that look (hub.mjs health). A proxy in front of a public link (Cloudflare's)
+ * gives a request 100 s: a look longer than that ends there with the proxy's error on the page. The rooms keep their
+ * 5 s on the light answer (src/operator/rooms.mjs).
+ */
+export const HEALTH_READ_MS = 120_000;
+/** How long the relay waits with nothing moving for a request that may take minutes there (SLOW, uploads). */
+export const SLOW_IDLE_MS = 150_000;
+// The relayed reads whose answer may wait for the doctor's look online there: the relay asks for that look
+// (?look=online, health.mjs onlineFor) because it waits SLOW_IDLE_MS for them, past health.mjs LOOK_MS.
+const LOOK_ONLINE = /^\/api\/health(\/line)?$/;
+
+/** How long the relay lets a request to `path` there sit with nothing moving. */
+export const relayIdleOf = (path, idleMs = 30_000) => (RAW_BODY.test(path) || SLOW.test(path) ? Math.max(SLOW_IDLE_MS, idleMs) : idleMs);
+/** The query the relay sends for `path` there: `search` as the page sent it, with look=online for LOOK_ONLINE. */
+export function relaySearch(path, search, idleMs = 30_000) {
+  if (!LOOK_ONLINE.test(path) || relayIdleOf(path, idleMs) < LOOK_MS) return search;
+  const q = new URLSearchParams(search);
+  q.set('look', 'online');
+  return `?${q}`;
 }
 
 /**
@@ -251,7 +278,7 @@ export function createMachines({ levelConfig = () => ({}), levelBody = null, aut
       return { label: l };
     }],
     ['GET', /^\/api\/machines\/sessions$/, () => hub.sessions(localState)],
-    ['GET', /^\/api\/machines\/([^/]+)\/health$/, async (req, m) => hub.health(m[1])],
+    ['GET', /^\/api\/machines\/([^/]+)\/health$/, async (req, m) => hub.health(m[1], { timeoutMs: HEALTH_READ_MS })],
     ['POST', /^\/api\/machines\/([^/]+)\/forward$/, async (req, m) => {
       const b = await readJson(req);
       if (fromSelf(req)) throw new HubError(403, 'a gateway\'s page is opened only by its owner, on the page', { code: 'owner-only' });
@@ -511,7 +538,7 @@ export function createMachines({ levelConfig = () => ({}), levelBody = null, aut
     const route = rest.split('?')[0];
     const rewrite = !pv ? null : PREVIEW_STATE.test(route) ? (st) => pv.view({ ...previewWays(m), host, st })
       : PREVIEW_LIST.test(route) ? async (j) => (j && Array.isArray(j.list) ? { ...j, list: await pv.rows({ ...previewWays(m), host, list: j.list }) } : j) : null;
-    await relayHttp(leg.req, res, ep, { machine: m.label || name, path: rest + url.search, token: m.token, headers, rewrite, idleMs: RAW_BODY.test(rest) || SLOW.test(rest) ? Math.max(150_000, relayIdleMs) : relayIdleMs });
+    await relayHttp(leg.req, res, ep, { machine: m.label || name, path: rest + relaySearch(rest, url.search, relayIdleMs), token: m.token, headers, rewrite, idleMs: relayIdleOf(rest, relayIdleMs) });
     return true;
   }
 

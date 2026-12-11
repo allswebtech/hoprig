@@ -927,7 +927,11 @@ function settingsRender() {
 export async function settingsSummary() {
   const [st, m, job] = await Promise.all([api('/api/workspace'), api('/api/workspace/map').catch(() => null), api('/api/workspace/job').catch(() => null)]);
   const s = workspaceLine(m, job);
-  const tail = s.todo ? `${s.todo} to look at` : s.missing.length ? `${s.missing.length} not here` : s.noMap ? 'no map yet' : /In step/.test(s.text) ? 'in step' : 'mapped';
+  // The doctor's count and words (src/workspace/doctor.mjs "Workspace map"): the map's repositories that should be
+  // here and are not (restore gets them). A project that lies only on another computer is the normal state, not
+  // counted (it said "11 not here" where the doctor said "4 not on this computer", 11 Dec 2026).
+  const away = (m && m.counts && m.counts.missing) || 0;
+  const tail = s.todo ? `${s.todo} to look at` : away ? `${away} not on this computer` : s.noMap ? 'no map yet' : /In step/.test(s.text) ? 'in step' : 'mapped';
   // Under the home folder it is ~/…; elsewhere only its own name, so the line stays short on a phone.
   const where = /^~([\\/]|$)/.test(st.short) ? st.short : String(st.short).split(/[\\/]/).filter(Boolean).pop() || st.short;
   return `${where} · ${plural(st.projects.length, 'project')} · ${tail}`;

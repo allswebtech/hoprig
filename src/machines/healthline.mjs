@@ -65,9 +65,12 @@ export function lineCheck(list, id) {
   return c;
 }
 
-/** The route. `checks()`: this computer's checks as Health lists them (healthChecks of the doctor's). */
+/**
+ * The route. `checks(req, q)`: this computer's checks as Health lists them (healthChecks of the doctor's), from the look
+ * this request gets (health.mjs onlineFor).
+ */
 export function healthLineRoute(ctx, { checks, name, tokenId = null }) {
-  return ['POST', /^\/api\/health\/line$/, async (req) => {
+  return ['POST', /^\/api\/health\/line$/, async (req, m, q) => {
     // `tokenId(req)`: the machine token's id or null. Loaded when a request comes, not at load: ./index.mjs reaches
     // this module through hub.mjs and health.mjs.
     const idOf = tokenId || (await import('./index.mjs')).tokenIdOf;
@@ -79,7 +82,7 @@ export function healthLineRoute(ctx, { checks, name, tokenId = null }) {
     if (typeof b.id !== 'string' || !b.id || b.id.length > 200) throw failed(400, 'send the check\'s id', 'id');
     const here = name();
     if (typeof b.confirm !== 'string' || b.confirm !== here) throw failed(400, `confirm it for this computer: send confirm with its name (${here})`, 'confirm');
-    const c = lineCheck(await checks(), b.id);
+    const c = lineCheck(await checks(req, q), b.id);
     if (!c) throw failed(400, 'that check has no line to type here (it is fine now, or a press on the page does it)', 'no-line');
     const line = String(c.fix);
     if (CONTROL.test(line) || line.length > LINE_MAX) throw failed(400, 'that check\'s line holds a line break or another control character, so it is not typed: type it yourself', 'control');

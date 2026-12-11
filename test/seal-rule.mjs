@@ -87,12 +87,13 @@ export const REAL_PROGRAMS = [
   'test/chat/turnrows-browser.test.mjs', // the browser: it lays out the rows under a turn with the page's own CSS on a touch screen, on a page of the test's own on 127.0.0.1
   'test/check/check-origin.test.mjs', // the browser: the Check drives a real one at a stand-in dev server of the test's own on this computer
   'test/check/look.test.mjs', // the browser: the Check drives a real one at a site of the test's own on 127.0.0.1
-  'test/connectors/cmdshim.test.mjs', // cmd on Windows: the real cmd.exe reads a .cmd start's line twice; it runs the test's own .cmd and Node only
+  'test/connectors/cmdlaunch.test.mjs', // cmd on Windows: the real cmd.exe reads the launcher's line of the test's own .cmd files; it runs those and Node only
   'test/desktop/feature.test.mjs', // ps: the processes above the dashboard (the runner's) are guarded; read only
   'test/desktop/files.test.mjs', // tar on Windows: the system's own by its full path packs and unpacks the test's tiny archives
   'test/editor/archive-own.test.mjs', // tar on Windows: what the system's own does with an archive of the test's holding names outside its code page
   'test/machines/forward-browser.test.mjs', // the browser: which cookies a real browser sends; pages on 127.0.0.1 only
   'test/machines/hostkeys.test.mjs', // ssh-keygen: its print of a key file the test wrote; reaches no other computer
+  'test/pcsetup/androidkit.test.mjs', // tar on Windows: the system's own by its full path reads the test's tiny .zip archives
   'test/pcsetup/flutterkit.test.mjs', // tar on Windows: the system's own by its full path unpacks the test's tiny archives
   'test/pcsetup/unpack.test.mjs', // tar on Windows: the system's own by its full path unpacks the test's tiny archives
   'test/preview/screen-browser.test.mjs', // the browser: its own WebCodecs decoder draws the recorded H.264 stream on a page of the test's own on 127.0.0.1

@@ -1,6 +1,7 @@
 // Safe unpacking (src/pcsetup/unpack.mjs) with the computer's own tar and unzip, on tiny archives made here: a good
-// archive lands in its one top folder; an absolute name, a `..`, a link or a hard link that leaves, or a second top
-// folder is refused BEFORE anything is unpacked (the folder stays empty).
+// archive lands in its one top folder; an absolute name, a `..`, a link or a hard link that leaves, a link target with
+// a backslash, a colon or a NUL, or a second top folder is refused BEFORE anything is unpacked (the folder stays
+// empty); a chain of links that leads outside only where the system follows it is refused after unpacking.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,7 +9,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { tarOf, tarXzOf, zipOf } from './archives.mjs';
 import { FetchError } from '../../src/pcsetup/fetchkit.mjs';
-import { checkTar, missingTools, runTool, tarCommand, unpackChecked, walkInside } from '../../src/pcsetup/unpack.mjs';
+import { checkTar, checkZip, missingTools, runTool, tarCommand, unpackChecked, walkInside } from '../../src/pcsetup/unpack.mjs';
+
+const { which } = await import('../../src/setup/system.mjs');
 
 // Windows: the product starts the system's own tar by its full path (unpack.mjs tarCommand), which the seal refuses
 // unless it is named here; elsewhere tar is started by its name and nothing is added.
@@ -24,12 +27,58 @@ const GOOD = [
   { name: 'flutter/lib/up', type: 'link', link: '../bin/flutter' },
 ];
 
+// The shapes of the real kits' links: Flutter's `bin/dart -> flutter`, a macOS framework's `Versions/Current -> A` and
+// the names through it (`FlutterMacOS -> Versions/Current/FlutterMacOS`, a folder `Headers -> Versions/Current/Headers`).
+const FRAMEWORK = [
+  { name: 'flutter/', type: 'dir' },
+  { name: 'flutter/bin/', type: 'dir' },
+  { name: 'flutter/bin/flutter', type: 'file', data: '#!/bin/sh\necho hi\n', mode: 0o755 },
+  { name: 'flutter/bin/dart', type: 'link', link: 'flutter' },
+  { name: 'flutter/fw/', type: 'dir' },
+  { name: 'flutter/fw/Versions/', type: 'dir' },
+  { name: 'flutter/fw/Versions/A/', type: 'dir' },
+  { name: 'flutter/fw/Versions/A/Headers/', type: 'dir' },
+  { name: 'flutter/fw/Versions/A/Headers/f.h', type: 'file', data: '#pragma once\n' },
+  { name: 'flutter/fw/Versions/A/FlutterMacOS', type: 'file', data: 'lib' },
+  { name: 'flutter/fw/Versions/Current', type: 'link', link: 'A' },
+  { name: 'flutter/fw/FlutterMacOS', type: 'link', link: 'Versions/Current/FlutterMacOS' },
+  { name: 'flutter/fw/Headers', type: 'link', link: 'Versions/Current/Headers' },
+];
+const FRAMEWORK_LINKS = { 'bin/dart': 'flutter', 'fw/Versions/Current': 'A', 'fw/FlutterMacOS': 'Versions/Current/FlutterMacOS', 'fw/Headers': 'Versions/Current/Headers' };
+
+// Each link stays inside by its text; the system follows p (to flutter/) before the `..` after it, so e leads to x in
+// the folder three levels above `into`. Windows folds a link's `..` as text, so there it stays inside (not run there:
+// skipped).
+const CHAIN = [
+  { name: 'flutter/', type: 'dir' },
+  { name: 'flutter/a/', type: 'dir' },
+  { name: 'flutter/a/b/', type: 'dir' },
+  { name: 'flutter/a/b/c/', type: 'dir' },
+  { name: 'flutter/a/b/c/p', type: 'link', link: '../../..' },
+  { name: 'flutter/a/b/c/e', type: 'link', link: 'p/../../../../x' },
+];
+const POSIX_LINKS = process.platform === 'win32' && 'Windows folds a link\'s .. as text: the chain stays inside there';
+
 const place = (tc) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'unpack-'));
   tc.after(() => fs.rmSync(d, { recursive: true, force: true }));
   fs.mkdirSync(path.join(d, 'into'));
   return d;
 };
+
+test('the real kits\' link shapes land, a .tar.xz and a .zip: a framework\'s Versions/Current and the names through it', async (tc) => {
+  for (const [kind, bytes] of [['tar.xz', tarXzOf(FRAMEWORK)], ['zip', zipOf(FRAMEWORK)]]) {
+    const d = place(tc);
+    const file = path.join(d, `a.${kind}`);
+    fs.writeFileSync(file, bytes);
+    const top = await unpackChecked(file, kind, path.join(d, 'into'), 'flutter');
+    assert.equal(fs.readFileSync(path.join(top, 'fw', 'Versions', 'A', 'FlutterMacOS'), 'utf8'), 'lib', kind);
+    // Windows writes a link as a plain file where the account may not make links (the test above says so).
+    if (process.platform === 'win32') continue;
+    for (const [rel, to] of Object.entries(FRAMEWORK_LINKS)) assert.equal(fs.readlinkSync(path.join(top, rel)), to, `${kind}: ${rel}`);
+    assert.equal(fs.readFileSync(path.join(top, 'fw', 'Headers', 'f.h'), 'utf8'), '#pragma once\n', `${kind}: through two links`);
+  }
+});
 
 test('a good .tar.xz and a good .zip unpack into their one top folder, links kept inside', async (tc) => {
   for (const [kind, bytes] of [['tar.xz', tarXzOf(GOOD)], ['zip', zipOf(GOOD)]]) {
@@ -55,10 +104,19 @@ const BAD = {
   'a link that points outside': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/out', type: 'link', link: '../../outside' }],
   'a link with an absolute target': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/out', type: 'link', link: '/etc/passwd' }],
   'a link to the top folder\'s neighbour': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/out', type: 'link', link: '../flutter2' }],
+  // Windows reads these as ways out, and its tar writes a link's target as it is.
+  'a link target with a drive letter': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/out', type: 'link', link: 'C:/Users/Public/' }],
+  'a link target with backslashes': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/out', type: 'link', link: '..\\..\\x' }],
+  'a link target that starts with a backslash': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/out', type: 'link', link: '\\x' }],
+  // The listing prints the target as it is: the name and " -> " a second time, then a tail that stays inside.
+  'a link target that holds the link\'s own name and " -> "': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/out', type: 'link', link: '../../x flutter/out -> b/../../flutter/y/' }],
 };
 const BAD_TAR_ONLY = {
   'a hard link to outside': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/h', type: 'hard', link: '/etc/passwd' }],
   'a hard link with ..': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/h', type: 'hard', link: '../x' }],
+  'a hard link with backslashes': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/h', type: 'hard', link: 'flutter/..\\..\\x' }],
+  // An owner's name is printed as it is too: the first copy of " flutter/out -> " is then in the group's name.
+  'a group name that holds the link\'s name and " -> "': [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/out', type: 'link', link: '../../x', uname: 'dev', gname: 'dev 0 x flutter/out -> b' }],
 };
 
 for (const [what, entries] of Object.entries({ ...BAD, ...BAD_TAR_ONLY })) {
@@ -85,8 +143,66 @@ test('the walk after unpacking refuses a link that leaves, and anything that is 
   walkInside(into);
 });
 
+test('the walk follows links as the system does: the real kits\' shapes pass, a chain that leads outside is refused', { skip: POSIX_LINKS }, (tc) => {
+  const d = place(tc);
+  const into = path.join(d, 'into');
+  const top = path.join(into, 'flutter');
+  const at = (rel) => path.join(top, ...rel.split('/'));
+  for (const f of ['bin', 'fw/Versions/A/Headers', 'a/b/c']) fs.mkdirSync(at(f), { recursive: true });
+  fs.writeFileSync(at('bin/flutter'), '');
+  fs.writeFileSync(at('fw/Versions/A/FlutterMacOS'), '');
+  for (const [rel, to] of Object.entries(FRAMEWORK_LINKS)) fs.symlinkSync(to, at(rel));
+  fs.symlinkSync('../cache/dart-sdk/bin/dart', at('bin/later')); // leads nowhere yet, inside
+  fs.symlinkSync('../../..', at('a/b/c/p')); // to flutter/ itself
+  fs.symlinkSync('p/bin/dart', at('a/b/c/q')); // through p, inside
+  walkInside(into);
+  // Inside by text (flutter/), above `into` for real; the last two lead nowhere yet.
+  for (const [name, to] of [['e2', 'p/../../../..'], ['e', 'p/../../../../x'], ['e3', 'p/../../../../nowhere/x']]) {
+    fs.symlinkSync(to, at(`a/b/c/${name}`));
+    assert.equal(path.resolve(at('a/b/c'), to).startsWith(into), true, `${name} stays inside by its text`);
+    assert.throws(() => walkInside(into), (e) => e instanceof FetchError && e.code === 'unpack' && e.message === `after unpacking, ${path.join('flutter', 'a', 'b', 'c', name)} points outside: refused`, name);
+    fs.unlinkSync(at(`a/b/c/${name}`));
+  }
+  walkInside(into);
+});
+
+test('a chain of links that leads outside, from a real .tar.xz and .zip: refused after unpacking', { skip: POSIX_LINKS }, async (tc) => {
+  for (const [kind, bytes] of [['tar.xz', tarXzOf(CHAIN)], ['zip', zipOf(CHAIN)]]) {
+    const d = place(tc);
+    const deep = path.join(d, 'l1', 'l2', 'l3');
+    fs.mkdirSync(path.join(deep, 'into'), { recursive: true });
+    const file = path.join(deep, `a.${kind}`);
+    fs.writeFileSync(file, bytes);
+    await assert.rejects(unpackChecked(file, kind, path.join(deep, 'into'), 'flutter'), (e) => e instanceof FetchError && e.code === 'unpack' && /flutter.a.b.c.e points outside/.test(e.message), kind);
+    assert.deepEqual(fs.readdirSync(path.join(d, 'l1')), ['l2'], `${kind}: nothing written above the folder`);
+  }
+});
+
+test('a link target with a NUL, read by unzip: refused', async () => {
+  const lines = {
+    '-Z1': 'flutter/\nflutter/n\n',
+    '-Z': 'Archive:  a.zip\nZip file size: 1 bytes, number of entries: 2\ndrwxr-xr-x  3.0 unx        0 bx stor 26-Jan-01 00:00 flutter/\nlrwxrwxrwx  3.0 unx        3 bx stor 26-Jan-01 00:00 flutter/n\n2 files\n',
+    '-p': 'a\0b',
+  };
+  const run = async (argv) => ({ ok: true, code: 0, stdout: lines[argv[1]], stderr: '' });
+  await assert.rejects(checkZip('a.zip', 'flutter', run), (e) => e instanceof FetchError && e.code === 'unpack' && /a link with a backslash, a colon or a NUL in its target \(flutter\/n → "a\\u0000b"\)/.test(e.message));
+});
+
+test('a line that holds the link\'s name and " -> " twice is refused, whichever copy is the real one', async () => {
+  // GNU tar prints owner and group as the archive has them: the first copy is in the group's name, the second is the
+  // real one. A link target that holds the name and " -> ": the first copy is the real one.
+  const names = ['flutter/', 'flutter/out'];
+  for (const link of ['lrwxrwxrwx dev/dev 0 x flutter/out -> b 0 2026-01-01 00:00 flutter/out -> ../../x', 'lrwxrwxrwx dev/dev 0 2026-01-01 00:00 flutter/out -> ../../x flutter/out -> b/']) {
+    const long = ['drwxr-xr-x dev/dev 0 2026-01-01 00:00 flutter/', link];
+    const run = async (argv) => ({ ok: true, stdout: `${(argv.includes('-v') ? long : names).join('\n')}\n`, stderr: '' });
+    await assert.rejects(checkTar('x.tar', 'flutter', run), (e) => e instanceof FetchError && e.code === 'unpack' && e.message === 'the archive\'s entry flutter/out could not be read: refused', link);
+  }
+});
+
 test('an archive that unpacks past its ceiling, or past the free space of the disk, is refused before anything is unpacked', async (tc) => {
-  const big = [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/a', type: 'file', data: 'x'.repeat(4000) }, { name: 'flutter/b', type: 'file', data: 'y'.repeat(3000) }];
+  // flutter/a is deflated in the .zip: its size there is a few bytes, the ceiling counts the 4000 it unpacks to.
+  const big = [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/a', type: 'file', data: 'x'.repeat(4000), deflate: true }, { name: 'flutter/b', type: 'file', data: 'y'.repeat(3000) }];
+  assert.ok(zipOf(big).length < 3500, 'the .zip is smaller than what it unpacks to');
   for (const [kind, bytes] of [['tar.xz', tarXzOf(big)], ['zip', zipOf(big)]]) {
     const d = place(tc);
     const file = path.join(d, `a.${kind}`);
@@ -153,4 +269,140 @@ test('a missing tar, xz or unzip is named', () => {
   assert.deepEqual(missingTools('tar.xz', sys(['tar'])), ['xz']);
   assert.deepEqual(missingTools('zip', sys([])), ['unzip']);
   assert.deepEqual(missingTools('tar.xz', { platform: 'darwin', has: () => true }), []);
+});
+
+// Windows reads a .zip with its own tar (bsdtar), by its full path; a computer with neither it nor unzip is told to
+// install unzip. Elsewhere the system tar never stands in for unzip.
+const OWN_TAR = 'C:\\Windows\\System32\\tar.exe';
+const WIN = { platform: 'win32', env: { SystemRoot: 'C:\\Windows' }, exists: (f) => f === OWN_TAR };
+
+test('a missing unzip on Windows: the system\'s own tar reads a .zip instead; with neither, unzip is named', () => {
+  const has = (have) => (b) => have.includes(b);
+  assert.deepEqual(missingTools('zip', { ...WIN, has: has([]) }), [], 'the system\'s own tar is there');
+  assert.deepEqual(missingTools('zip', { ...WIN, exists: () => false, has: has(['unzip']) }), [], 'no system tar, an unzip on PATH');
+  assert.deepEqual(missingTools('zip', { ...WIN, exists: () => false, has: has(['tar']) }), ['unzip'], 'neither: a tar on PATH (often Git\'s GNU tar) does not count');
+  for (const platform of ['linux', 'darwin']) assert.deepEqual(missingTools('zip', { platform, env: {}, exists: () => true, has: has(['tar']) }), ['unzip'], platform);
+});
+
+/** A made-up run: the system's own tar answers from `listing` (the names, the long lines); anything else is missing, as unzip is on a new Windows image. */
+function fakeRun(listing, into) {
+  const seen = [];
+  const run = async (argv) => {
+    seen.push(argv);
+    if (argv[0] !== OWN_TAR) return { ok: false, code: null, stdout: '', stderr: `spawn ${argv[0]} ENOENT` };
+    if (argv.includes('-x')) {
+      fs.mkdirSync(path.join(into, 'flutter'), { recursive: true });
+      return { ok: true, code: 0, stdout: '', stderr: '' };
+    }
+    return { ok: true, code: 0, stdout: `${(argv.includes('-v') ? listing.long : listing.names).join('\n')}\n`, stderr: '' };
+  };
+  return { run, seen };
+}
+
+// The lines bsdtar 3.8.5 (libarchive 3.8.5) printed for the test's own zipOf archives: `-t -f` and `-t -v -f`.
+const line = (mode, size, name) => `${mode}  0 0      0 ${String(size).padStart(11)} Nov 30  1979 ${name}`;
+const BSD_GOOD = {
+  names: ['flutter/', 'flutter/bin/', 'flutter/bin/flutter', 'flutter/version', 'flutter/bin/dart', 'flutter/lib/', 'flutter/lib/up'],
+  long: [
+    line('drwxr-xr-x', 0, 'flutter/'), line('drwxr-xr-x', 0, 'flutter/bin/'), line('-rwxr-xr-x', 18, 'flutter/bin/flutter'), line('-rw-r--r--', 7, 'flutter/version'),
+    line('lrwxrwxrwx', 0, 'flutter/bin/dart -> flutter'), line('drwxr-xr-x', 0, 'flutter/lib/'), line('lrwxrwxrwx', 0, 'flutter/lib/up -> ../bin/flutter'),
+  ],
+};
+const BSD_BAD = {
+  'a link that points outside': [{ names: ['flutter/', 'flutter/out'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('lrwxrwxrwx', 0, 'flutter/out -> ../../outside')] }, /a link that points outside \(flutter\/out → \.\.\/\.\.\/outside\)/],
+  'a link with an absolute target': [{ names: ['flutter/', 'flutter/out'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('lrwxrwxrwx', 0, 'flutter/out -> /etc/passwd')] }, /a link that points outside \(flutter\/out → \/etc\/passwd\)/],
+  'a ..': [{ names: ['flutter/../../x'], long: [line('-rw-r--r--', 1, 'flutter/../../x')] }, /a path with \.\. \(flutter\/\.\.\/\.\.\/x\)/],
+  'an absolute path': [{ names: ['/flutter/x'], long: [line('-rw-r--r--', 1, '/flutter/x')] }, /an absolute path \(\/flutter\/x\)/],
+  'another top folder': [{ names: ['flutter/a', 'other/b'], long: [line('-rw-r--r--', 0, 'flutter/a'), line('-rw-r--r--', 0, 'other/b')] }, /other\/b, outside its flutter\/ folder/],
+  // bsdtar prints a backslash doubled; Windows reads each of these as a way out.
+  'a link target with a drive letter': [{ names: ['flutter/', 'flutter/out'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('lrwxrwxrwx', 0, 'flutter/out -> C:/Users/Public/')] }, /a link with a backslash, a colon or a NUL in its target \(flutter\/out → "C:\/Users\/Public\/"\)/],
+  'a link target with backslashes': [{ names: ['flutter/', 'flutter/out'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('lrwxrwxrwx', 0, 'flutter/out -> ..\\\\..\\\\x')] }, /a link with a backslash, a colon or a NUL in its target \(flutter\/out → /],
+  'a link target that starts with a backslash': [{ names: ['flutter/', 'flutter/out'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('lrwxrwxrwx', 0, 'flutter/out -> \\\\x')] }, /a link with a backslash, a colon or a NUL in its target \(flutter\/out → /],
+  'a link target to another computer': [{ names: ['flutter/', 'flutter/out'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('lrwxrwxrwx', 0, 'flutter/out -> \\\\\\\\host\\\\share\\\\')] }, /a link with a backslash, a colon or a NUL in its target \(flutter\/out → /],
+  // The line bsdtar printed for the BAD archive of the same name: the real target is all of what follows the first copy.
+  'a link target that holds the link\'s own name and " -> "': [{ names: ['flutter/', 'flutter/out'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('lrwxrwxrwx', 0, 'flutter/out -> ../../x flutter/out -> b/../../flutter/y/')] }, /the archive's entry flutter\/out could not be read: refused/],
+  // bsdtar marks a hard link '-' and names its target after " link to ".
+  'a hard link with backslashes': [{ names: ['flutter/', 'flutter/h'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('-rw-r--r--', 0, 'flutter/h link to flutter/..\\\\..\\\\x')] }, /a link with a backslash, a colon or a NUL in its target \(flutter\/h → /],
+  'a hard link whose target ends with its own name': [{ names: ['flutter/', 'flutter/h'], long: [line('drwxr-xr-x', 0, 'flutter/'), line('-rw-r--r--', 0, 'flutter/h link to ../x flutter/h')] }, /a hard link to outside \(flutter\/h → \.\.\/x flutter\/h\)/],
+};
+
+test('Windows: a .zip is listed and unpacked by the system\'s own tar, with a link inside kept; no unzip is started', async (tc) => {
+  const d = place(tc);
+  const into = path.join(d, 'into');
+  const file = path.join(d, 'a.zip');
+  const { run, seen } = fakeRun(BSD_GOOD, into);
+  assert.equal(await unpackChecked(file, 'zip', into, 'flutter', { ...WIN, run, free: () => null }), path.join(into, 'flutter'));
+  assert.deepEqual(seen, [[OWN_TAR, '-t', '-f', file], [OWN_TAR, '-t', '-v', '-f', file], [OWN_TAR, '-x', '-f', file, '-C', into, '--no-same-owner']]);
+  // The sizes of bsdtar's lines are summed for the ceiling: 18 + 7 bytes.
+  await assert.rejects(unpackChecked(file, 'zip', into, 'flutter', { ...WIN, run, most: 24 }), (e) => e.code === 'size' && /unpacks to 25 bytes/.test(e.message));
+});
+
+for (const [what, [listing, why]] of Object.entries(BSD_BAD)) {
+  test(`Windows: a .zip read by the system's own tar is refused before unpacking: ${what}`, async (tc) => {
+    const d = place(tc);
+    const into = path.join(d, 'into');
+    const { run, seen } = fakeRun(listing, into);
+    await assert.rejects(unpackChecked(path.join(d, 'a.zip'), 'zip', into, 'flutter', { ...WIN, run, free: () => null }), (e) => e instanceof FetchError && e.code === 'unpack' && why.test(e.message));
+    assert.deepEqual(seen.map((a) => a.slice(0, 3)), [[OWN_TAR, '-t', '-f'], [OWN_TAR, '-t', '-v']], 'listed, never unpacked');
+    assert.deepEqual(fs.readdirSync(into), []);
+  });
+}
+
+test('a .zip on Linux, on macOS, and on a Windows without its own tar: unzip, as before', async () => {
+  for (const sys of [{ platform: 'linux', env: {}, exists: () => true }, { platform: 'darwin', env: {}, exists: () => true }, { ...WIN, exists: () => false }]) {
+    const seen = [];
+    const run = async (argv) => (seen.push(argv), { ok: false, code: 1, stdout: '', stderr: 'made-up failure' });
+    await assert.rejects(unpackChecked('a.zip', 'zip', 'into', 'flutter', { ...sys, run, free: () => null }), /unzip could not read the archive \(made-up failure\)/, sys.platform);
+    assert.deepEqual(seen.map((a) => a[0]), ['unzip', 'unzip'], sys.platform);
+  }
+});
+
+// bsdtar for real, on the test's tiny .zip archives: macOS' own tar is bsdtar, and so is a bsdtar on PATH on Linux
+// (libarchive-tools). Windows' own tar is the same program: the .zip tests above run through it there.
+const BSDTAR = process.platform === 'darwin' ? ['tar'] : process.platform === 'linux' && which('bsdtar') ? ['bsdtar'] : null;
+test('a .zip through a real bsdtar: the good one lands with its links, each bad one is refused, nothing unpacked', { skip: !BSDTAR && (process.platform === 'win32' ? 'Windows: the tests above use its own tar' : 'no bsdtar here') }, async (tc) => {
+  // Every start is recorded: the list, the long list and the unpacking are bsdtar's (unzip would also pass the rest).
+  let seen = [];
+  const run = (argv, o) => (seen.push(argv[0]), runTool(argv, o));
+  const through = async (entries, o = {}) => {
+    const d = place(tc);
+    const file = path.join(d, 'a.zip');
+    fs.writeFileSync(file, zipOf(entries));
+    seen = [];
+    return { into: path.join(d, 'into'), d, go: () => unpackChecked(file, 'zip', path.join(d, 'into'), 'flutter', { zip: BSDTAR, run, ...o }) };
+  };
+  const listed = [BSDTAR[0], BSDTAR[0]];
+  const unpacked = [...listed, BSDTAR[0]];
+  let t = await through(GOOD);
+  const top = await t.go();
+  assert.deepEqual(seen, unpacked, 'listed and unpacked by bsdtar');
+  assert.equal(fs.readFileSync(path.join(top, 'version'), 'utf8'), '3.50.1\n');
+  assert.equal(fs.readlinkSync(path.join(top, 'bin', 'dart')), 'flutter');
+  assert.equal(fs.readlinkSync(path.join(top, 'lib', 'up')), '../bin/flutter');
+  assert.equal(fs.statSync(path.join(top, 'bin', 'flutter')).mode & 0o111, 0o111, 'the program stays a program');
+  t = await through(FRAMEWORK);
+  const fw = await t.go();
+  assert.deepEqual(seen, unpacked);
+  for (const [rel, to] of Object.entries(FRAMEWORK_LINKS)) assert.equal(fs.readlinkSync(path.join(fw, rel)), to, rel);
+  for (const [what, entries] of Object.entries(BAD)) {
+    t = await through(entries);
+    await assert.rejects(t.go(), (x) => x instanceof FetchError && x.code === 'unpack', what);
+    assert.deepEqual(seen, listed, `${what}: listed by bsdtar, never unpacked`);
+    assert.deepEqual(fs.readdirSync(t.into), [], `${what}: nothing was unpacked`);
+  }
+  // A chain of links that leads outside only where the system follows it: unpacked, then refused by the walk.
+  t = await through(CHAIN);
+  await assert.rejects(t.go(), (x) => x instanceof FetchError && x.code === 'unpack' && /flutter.a.b.c.e points outside/.test(x.message));
+  assert.deepEqual(seen, unpacked);
+  assert.deepEqual(fs.readdirSync(t.d).sort(), ['a.zip', 'into'], 'nothing written beside the folder');
+  // The sizes in bsdtar's lines hold the ceiling: 4000 + 3000 bytes unpacked, though flutter/a is deflated to a few.
+  const big = [{ name: 'flutter/', type: 'dir' }, { name: 'flutter/a', type: 'file', data: 'x'.repeat(4000), deflate: true }, { name: 'flutter/b', type: 'file', data: 'y'.repeat(3000) }];
+  assert.ok(zipOf(big).length < 3500, 'the .zip is smaller than what it unpacks to');
+  t = await through(big, { most: 6999 });
+  await assert.rejects(t.go(), (x) => x.code === 'size' && /unpacks to 7 kB, more than Hoprig.s ceiling/.test(x.message));
+  assert.deepEqual(seen, listed);
+  assert.deepEqual(fs.readdirSync(t.into), []);
+  t = await through(big, { most: 7000 });
+  assert.equal(fs.readFileSync(path.join(await t.go(), 'a'), 'utf8'), 'x'.repeat(4000), 'at the ceiling it lands, inflated');
+  assert.deepEqual(seen, unpacked);
 });

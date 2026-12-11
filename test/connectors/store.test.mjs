@@ -13,7 +13,7 @@ test.after(() => box.cleanup());
 const { connectorsFeature } = await import('../../src/connectors/feature.mjs');
 const { keepReview, REVIEW_MS } = await import('../../src/connectors/reviews.mjs');
 const { readSecrets } = await import('../../src/connectors/secrets.mjs');
-const { runFileOf } = await import('../../src/connectors/runfile.mjs');
+const { LAUNCHER, runFileOf } = await import('../../src/connectors/runfile.mjs');
 const { startArgs } = await import('../../src/models/lead.mjs');
 const { joinMore } = await import('../../src/connectors/more.mjs');
 const { resolveWindowsBin } = await import('../../src/winspawn.mjs');
@@ -44,6 +44,39 @@ const call = (method, url, body, headers = {}) => {
 };
 const files = () => fs.readdirSync(box.root, { recursive: true }).map((n) => path.join(box.root, n)).filter((p) => fs.statSync(p).isFile());
 const holding = (k) => files().filter((p) => fs.readFileSync(p, 'latin1').includes(k)).map((p) => path.relative(box.root, p).split(path.sep).join('/'));
+
+test('add: an argument with a line break is refused by its position, never by its value, and nothing is kept', async () => {
+  const card = { ...program, def: { ...program.def, args: ['-y', `--token=${KEY}\nmore`] }, name: 'broken-arg' };
+  await assert.rejects(call('POST', '/api/connectors/add', { review: keepReview([card]), card: 0, name: 'broken-arg', scope: 'all' }),
+    (e) => e.status === 400 && e.message === 'argument 2 of its command holds a line break, and Hoprig keeps each argument of a connector on one line: nothing was added');
+  assert.equal((await call('GET', '/api/connectors')).connectors.some((c) => c.name === 'broken-arg'), false);
+  const nul = { ...program, def: { ...program.def, args: ['a\0b'] }, name: 'nul-arg' };
+  await assert.rejects(call('POST', '/api/connectors/add', { review: keepReview([nul]), card: 0, name: 'nul-arg', scope: 'all' }),
+    (e) => e.status === 400 && e.message === 'argument 1 of its command holds a zero byte, which no program can be started with: nothing was added');
+  assert.equal((await call('GET', '/api/connectors')).connectors.some((c) => c.name === 'nul-arg'), false);
+});
+
+test('add: a variable the card shows and the list would not keep is refused by its name, never dropped without a word', async () => {
+  const added = async (vars) => {
+    const card = { ...program, def: { ...program.def, vars }, name: 'with-vars' };
+    return call('POST', '/api/connectors/add', { review: keepReview([card]), card: 0, name: 'with-vars', scope: 'all' });
+  };
+  const refused = (vars, message) => assert.rejects(added(vars), (e) => e.status === 400 && e.message === message, message);
+  try {
+    await refused({ PATH: `C:\\bin;${'x'.repeat(32767)}` }, 'the variable PATH is longer than 32767 characters, the most Hoprig keeps: nothing was added'); // seal: a variable of a card that is refused, or kept without its key, never started with
+    await refused({ NODE_OPTIONS: '--a\n--b' }, 'the variable NODE_OPTIONS holds a line break, and Hoprig keeps a variable of a connector on one line: nothing was added');
+    await refused({ NODE_PATH: 'a\0b' }, 'the variable NODE_PATH holds a zero byte, which no program can be started with: nothing was added');
+    const many = Object.fromEntries([...'ABCDEFGHIJKLMNOPQ'].map((c) => [`GIT_${c}`, 'v'])); // 17 variables, as the card shows them
+    await refused(many, 'the variable GIT_Q is one more than the 16 variables Hoprig keeps for a connector: nothing was added');
+    assert.equal((await call('GET', '/api/connectors')).connectors.some((c) => c.name === 'with-vars'), false, 'nothing was kept');
+    // What the list keeps is added with every variable the card showed.
+    const kept = { PATH: `C:\\bin;${'x'.repeat(32760)}`, ...Object.fromEntries(Object.entries(many).slice(0, 15)) }; // seal: a variable of a card that is refused, or kept without its key, never started with
+    assert.equal((await added(kept)).ok, true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(box.config, 'connectors.json'), 'utf8')).list.find((d) => d.name === 'with-vars').vars, kept);
+  } finally {
+    await call('POST', '/api/connectors/with-vars/remove', {}).catch(() => {}); // also when a step above failed
+  }
+});
 
 test('K2: add takes a review\'s id and card and adds exactly what was shown, the key kept apart, mode 600', async () => {
   const review = keepReview([address]);
@@ -143,9 +176,11 @@ test('K2: a definition without its key is "Needs its key" and goes into no run f
   await call('POST', '/api/connectors/tickets-cli/secret', { secrets: { TICKETS_KEY: KEY } });
   const run2 = JSON.parse(fs.readFileSync(f.startMore(chatOf('c-k3', PROJ)).mcp[0], 'utf8'));
   assert.deepEqual(Object.keys(run2.mcpServers), ['tickets', 'tickets-cli']);
-  // On Windows npx is the npx.cmd it stands for, its arguments as they are: Claude Code wraps it (runfile.mjs serverOf).
-  const runs = { command: process.platform === 'win32' ? resolveWindowsBin('npx', process.env) || 'npx' : 'npx', args: ['-y', '@example/tickets-mcp@1.4.2'] };
-  assert.deepEqual(run2.mcpServers['tickets-cli'], { type: 'stdio', command: runs.command, args: runs.args, env: { TICKETS_KEY: KEY } }, 'a program gets its key as its own variable');
+  // On Windows npx is the npx.cmd it stands for, started through Hoprig's launcher by this Node (runfile.mjs serverOf).
+  const args = ['-y', '@example/tickets-mcp@1.4.2'];
+  const found = process.platform === 'win32' ? resolveWindowsBin('npx', process.env, fs.existsSync, PROJ) : null;
+  const runs = !found ? { command: 'npx', args } : /\.(cmd|bat)$/i.test(found) ? { command: process.execPath, args: [LAUNCHER, 'npx', ...args] } : { command: found, args };
+  assert.deepEqual(run2.mcpServers['tickets-cli'], { type: 'stdio', ...runs, env: { TICKETS_KEY: KEY } }, 'a program gets its key as its own variable');
 });
 
 test('K2: a key the card marks optional and that was not typed is not asked for later', async () => {

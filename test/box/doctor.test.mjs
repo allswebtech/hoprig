@@ -65,21 +65,22 @@ test('in the doctor: one line under This computer, and a missing box never chang
   assert.doesNotMatch(text, /[✗!] A box for commands/);
 });
 
-test('the checks others ask for have no box line, and only hoprig doctor itself starts the self-test', async () => {
+test('the checks the upkeep asks for have no box line; hoprig doctor and Health (the same rows) start the self-test', async () => {
   let asked = 0;
   await doctor(['--offline', '--json'], { write: () => {}, parts: PARTS, sys: SYS });
   const { overview } = await import('../../src/setup/overview.mjs');
   const list = await overview({ sys: SYS, offline: true, parts: PARTS });
-  assert.equal(list.some((c) => c.id === 'box'), false, 'the overview (the page, the upkeep) has no box line');
+  assert.equal(list.some((c) => c.id === 'box'), false, 'the overview (the upkeep) has no box line');
   await doctor(['--offline', '--json'], { write: () => {}, parts: PARTS, sys: SYS, box: () => (asked++, boxLine(NO)) });
   assert.equal(asked, 1);
-  // Who imports the doctor's line: the command's own dispatch only.
+  // Who imports the doctor's line: the command's own dispatch, and Health, which shows the rows of hoprig doctor
+  // --check (src/machines/health.mjs; the self-test's answer is kept 10 minutes).
   const users = [];
   for (const f of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true })) {
     if (!String(f).endsWith('.mjs') || String(f).startsWith('box')) continue;
     if (/(from\s*|import\(\s*)['"][^'"]*box\/doctorline\.mjs['"]/.test(fs.readFileSync(path.join(ROOT, 'src', f), 'utf8'))) users.push(String(f));
   }
-  assert.deepEqual(users, [path.join('setup', 'cli.mjs')]);
+  assert.deepEqual(users.sort(), [path.join('machines', 'health.mjs'), path.join('setup', 'cli.mjs')]);
 });
 
 test('in the real box: hoprig doctor --all, run as a person runs it in a temporary home, says this computer has one', { skip, timeout: 120_000 }, () => {

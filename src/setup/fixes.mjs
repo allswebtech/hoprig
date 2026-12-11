@@ -45,6 +45,12 @@ export function productOf(c) {
 
 export const folded = (c) => productOf(c) === 'computer' && c.status !== 'fail';
 
+// The computer's own lines (pcsetup/status.mjs, its group "system": operating system, disks, memory, swap, clock):
+// shown with Hoprig's, but a mark of none of the products in the doctor's first line. An operating system update
+// that waits made the line say "Hoprig 0.4.28 !" while Hoprig was up to date (11 Dec 2026).
+const COMPUTER_LINE = /^(os|disk-\d+|memory|swap|pressure|clock|projects-left-out|optional-windows)$/;
+export const computerLine = (c) => COMPUTER_LINE.test(String(c.id || ''));
+
 /** Hoprig's own background jobs (the dashboard, its gateways, its timers): only these are restarted by the doctor. */
 export const ownUnit = (u) => /^hoprig[A-Za-z0-9@._-]*\.(service|timer)$/.test(String(u));
 

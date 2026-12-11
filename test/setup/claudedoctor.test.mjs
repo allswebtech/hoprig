@@ -71,6 +71,29 @@ test('the limit holds for a real program that does not answer: the look goes on,
   assert.equal(C.claudeDoctorCheck(a).status, 'info');
 });
 
+// A background service often has the PATH of a non-interactive ssh shell, without ~/.local/bin. Its `claude doctor`
+// gets that folder at the end of its PATH, as every Claude Code session Hoprig starts (claudebin.mjs withNativeBin), so
+// it never says what no session here sees. The stand-in answers with 2.1.341's own words: its four warnings (the first
+// "Native installation exists but ~/.local/bin is not in your PATH") when the folder is not on its PATH, else clean.
+test('under a PATH without ~/.local/bin, claude doctor runs with that folder on its PATH, as every session here', { skip: process.platform === 'win32' && 'a stand-in with a #! line' }, async () => {
+  C.forgetClaudeDoctor();
+  const bin = path.join(s.env.HOME, '.local', 'bin');
+  const only = path.join(s.tmp, 'node-only');
+  fs.mkdirSync(only, { recursive: true });
+  fs.symlinkSync(process.execPath, path.join(only, 'node')); // the stand-in's #! line finds Node here, and nothing else is on this PATH
+  fakeNodeBin(bin, { claude: `if (process.argv[2] === 'doctor') process.stdout.write((process.env.PATH || '').split(':').includes(${JSON.stringify(bin)}) ? ${JSON.stringify(text('clean'))} : ${JSON.stringify(text('warnings'))});` });
+  try {
+    const a = await C.claudeDoctor({ env: { ...process.env, PATH: only } });
+    assert.equal(a.ran, true, a.why);
+    assert.deepEqual(a.issues, [], 'no "not in your PATH" warning');
+    assert.equal(a.clean, true);
+    assert.equal(C.claudeDoctorCheck(a).status, 'ok');
+  } finally {
+    C.forgetClaudeDoctor();
+    fs.rmSync(path.join(s.env.HOME, '.local'), { recursive: true, force: true });
+  }
+});
+
 test('who updates Claude Code: nobody asks once to turn Hoprig\'s on; both is a rule that changes nothing', () => {
   assert.equal(C.updaterCheck({ installed: false }), null);
   const none = C.updaterCheck({ installed: true, ownOff: true, hoprigAuto: false });

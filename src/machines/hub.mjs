@@ -32,7 +32,7 @@ import { dropKey, knownHostsFile, moveKey, sshExtraOf } from './keys.mjs';
 import { acceptKnownKey, hostKeyRefused, keptAgainst, keptHostKey, knownHost, knownKeys, sshView } from './hostkeys.mjs';
 import { hostName } from '../paths.mjs';
 import { thisComputer } from '../workspace/computer.mjs';
-import { pickHealth } from './health.mjs';
+import { LOOK_MS, pickHealth } from './health.mjs';
 
 export class HubError extends Error {
   constructor(status, message, extra = {}) {
@@ -498,15 +498,19 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
   /**
    * One computer's health (health.mjs), read through this hub's own link with its token, only when the owner asks.
    * A computer that does not answer is { reached: false, seenAt } ("not reached since", or never): never fine.
-   * The Operator's rooms (src/operator/rooms.mjs) ask with a short limit and `keep: false`: they write nothing here.
+   * The Operator's rooms (src/operator/rooms.mjs) ask with a short limit and `keep: false`: they write nothing here;
+   * their `route` is the light answer (/api/health?room=1: the figures only, health.mjs roomHealth). The whole health
+   * asks for the doctor's look online there (?look=online) only when this read waits for it (health.mjs LOOK_MS);
+   * a shorter one gets that look offline.
    */
-  async function health(name, { timeoutMs = 30_000, waitMs = tunnelWaitMs, keep = true } = {}) {
+  async function health(name, { timeoutMs = 30_000, waitMs = tunnelWaitMs, keep = true, route = '/api/health' } = {}) {
     const m = getMachine(name);
     if (!m) throw new HubError(404, 'no such computer');
     const label = m.label || m.name;
+    const path = route === '/api/health' && timeoutMs >= LOOK_MS ? '/api/health?look=online' : route;
     try {
       const ep = await endpoint(m, waitMs);
-      const r = await callJson(ep, { machine: label, path: '/api/health', token: m.token, timeoutMs });
+      const r = await callJson(ep, { machine: label, path, token: m.token, timeoutMs });
       if (r.status === 404) throw new RelayError('too-old', `${label} runs a Hoprig too old to show its health here. Update it there: hoprig update`);
       if (r.status !== 200 || !r.json || r.json.hoprig !== 'health') throw new RelayError('bad-answer', `${label} gave an answer this dashboard does not understand (HTTP ${r.status}).`);
       const at = now();

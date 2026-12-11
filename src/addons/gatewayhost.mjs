@@ -2,7 +2,7 @@
 // controls it (its token, relayed at /m/<name>/api/gatewayhost/…), never from Tia's door:
 //
 //   GET  /api/gatewayhost                         { computer, platform, linger, lingerCommand, gateways: [{ id, title,
-//                                                 defined, installed, running, copy ('own' | 'global'), note (another
+//                                                 used (this computer uses it: setup/uses.mjs), defined, installed, running, copy ('own' | 'global'), note (another
 //                                                 user's program on its port), problem (a damaged copy), foreign, port, service: { kind, made, active,
 //                                                 sentence }, version, pin (the version this Hoprig sets up, for its own
 //                                                 gateway), registry (the newest one npm has, when it could be asked) }] }
@@ -242,11 +242,14 @@ export function gatewayHostFeature(ctx, opts = {}) {
     name: 'gatewayhost',
     routes: [
       ['GET', /^\/api\/gatewayhost$/, async () => {
+        // Which of them this computer uses (src/setup/uses.mjs, the doctor's own rule): Health shows only those. Not
+        // known (the look failed): every one counts as used, as before.
+        const usedIds = await (opts.usedGateways || (async () => (await (await import('../setup/overview.mjs')).lookUses()).gateways))().catch(() => null);
         const gateways = await Promise.all(list().map(async (a) => {
           const st = await Promise.resolve(a.status()).catch(() => ({ installed: false, running: false }));
           const plan = planOf(a);
           const [look, registry] = await Promise.all([worksOf(a, st), registryOf(a)]);
-          return { id: a.id, title: a.title, marksFirst: a.marksFirst === true, firstWaiting: Boolean(a.firstLines && a.firstLines.waiting()), defined: a.defined === true, manage: hasSetUp(a), listens: hasSetUp(a) ? listensSentence(a) : null, installed: !!st.installed, running: !!st.running, ...(st.version ? { version: st.version } : {}), ...(st.newer === true ? { newer: true } : {}), ...(a.pin ? { pin: a.pin } : {}), ...(registry ? { registry } : {}), ...(st.copy ? { copy: st.copy } : {}), ...(st.note ? { note: st.note } : {}), ...(st.restart ? { restart: st.restart } : {}), ...(st.problem ? { problem: st.problem } : {}), ...(st.foreign ? { foreign: true } : {}), ...look, port: a.gateway ? Number(a.gateway.port()) : null, service: { kind: plan.kind, ...(plan.sentence ? { sentence: plan.kind === 'missing' && st.installed ? missingProgram(a.title, st.copy) : plan.sentence } : {}), ...(await serviceState(plan, { run })) } };
+          return { id: a.id, title: a.title, used: Array.isArray(usedIds) ? usedIds.includes(a.id) : true, marksFirst: a.marksFirst === true, firstWaiting: Boolean(a.firstLines && a.firstLines.waiting()), defined: a.defined === true, manage: hasSetUp(a), listens: hasSetUp(a) ? listensSentence(a) : null, installed: !!st.installed, running: !!st.running, ...(st.version ? { version: st.version } : {}), ...(st.newer === true ? { newer: true } : {}), ...(a.pin ? { pin: a.pin } : {}), ...(registry ? { registry } : {}), ...(st.copy ? { copy: st.copy } : {}), ...(st.note ? { note: st.note } : {}), ...(st.restart ? { restart: st.restart } : {}), ...(st.problem ? { problem: st.problem } : {}), ...(st.foreign ? { foreign: true } : {}), ...look, port: a.gateway ? Number(a.gateway.port()) : null, service: { kind: plan.kind, ...(plan.sentence ? { sentence: plan.kind === 'missing' && st.installed ? missingProgram(a.title, st.copy) : plan.sentence } : {}), ...(await serviceState(plan, { run })) } };
         }));
         const linger = await lingerOf({ run }).catch(() => null);
         const signedIn = typeof ctx.signedInHosts === 'function' ? ctx.signedInHosts() : [];

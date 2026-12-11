@@ -14,6 +14,7 @@ import path from 'node:path';
 import { endTree } from '../cmdtree.mjs';
 import { withoutSecrets } from '../secretenv.mjs';
 import { resolveWindowsBin, windowsSpawnPlan } from '../winspawn.mjs';
+import { escapesTwice } from './cmdlaunch.mjs';
 import { estimateTokens } from './cost.mjs';
 import { looksLikeKey } from './outside.mjs';
 
@@ -69,7 +70,10 @@ async function talk(send, tell) {
   return works(tools);
 }
 
-/** A program connector: started once, asked, ended with its children. `o`: { cwd, env, limitMs, spawnImpl, platform }. */
+/**
+ * A program connector: started once, asked, ended with its children. `o`: { cwd, env, limitMs, spawnImpl, platform,
+ * end }; `spawnImpl` and `end` (src/cmdtree.mjs endTree) are what a test hands in for the system's answers.
+ */
 export function testProgram(def, o = {}) {
   const limitMs = o.limitMs || LIMIT_MS;
   const platform = o.platform || process.platform;
@@ -82,7 +86,8 @@ export function testProgram(def, o = {}) {
   let args = def.args || [];
   let extra = {};
   if (platform === 'win32') {
-    const plan = windowsSpawnPlan(resolveWindowsBin(file, env) || file, args, env);
+    const found = resolveWindowsBin(file, env) || file;
+    const plan = windowsSpawnPlan(found, args, env, escapesTwice(found)); // escaped as the chat's launcher does (cmdlaunch.mjs)
     [file, args, extra] = [plan.command, plan.args, plan.options];
   }
   return new Promise((resolve) => {
@@ -92,6 +97,7 @@ export function testProgram(def, o = {}) {
     let out = '';
     let lastLine = '';
     let errorLine = ''; // a line that names an error wins over what came after it
+    let exitedAt = null; // when the program ended: what started after that is not of its tree (Windows)
     const waiting = new Map();
     const finish = (r) => {
       if (over) return;
@@ -103,7 +109,9 @@ export function testProgram(def, o = {}) {
         // Windows removes no folder that a process still has as its own (EPERM), and it ends the tree only after the
         // process table is read: the folder goes, and the answer comes, once the tree has ended. A folder it still
         // refuses then stays in the temporary folder; the answer is not lost over it.
-        const ended = running ? endTree({ pid: child.pid, alive: () => child.exitCode === null && child.signalCode === null, killRoot: (s) => child.kill(s) }, 'SIGKILL', { platform }).whole : Promise.resolve();
+        // Its tree by parent and start (src/cmdtree.mjs): a process older than the program that names its pid (one
+        // Windows handed on) is not of it.
+        const ended = running ? (o.end || endTree)({ pid: child.pid, start: t0, alive: () => child.exitCode === null && child.signalCode === null, killRoot: (s) => child.kill(s), endedAt: () => exitedAt }, 'SIGKILL', { platform }).whole : Promise.resolve();
         ended.then(() => tmp && fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })).catch(() => {}).then(() => resolve(r));
         return;
       }
@@ -118,6 +126,7 @@ export function testProgram(def, o = {}) {
       resolve(r);
     };
     const timer = setTimeout(() => finish(failed(REASON.slow)), limitMs);
+    const t0 = Date.now(); // what the program starts is younger than this
     try {
       child = (o.spawnImpl || spawn)(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: platform !== 'win32', windowsHide: true, ...extra });
     } catch (e) {
@@ -129,6 +138,7 @@ export function testProgram(def, o = {}) {
       if (bytes > MAX_BYTES) finish(failed(REASON.notConnector));
     };
     child.on('error', (e) => finish(failed(e && e.code === 'ENOENT' ? REASON.notFound(def.command) : REASON.ended(plain(e && e.message)))));
+    child.once('exit', () => (exitedAt = Date.now()));
     child.on('exit', () => setTimeout(() => finish(failed(REASON.ended(plain(errorLine || lastLine)))), 50));
     child.stdin.on('error', () => {});
     child.stderr.on('data', (d) => {

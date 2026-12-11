@@ -4,7 +4,7 @@
 import { NAME_RE } from './model.mjs';
 import { reviewCard, useCard } from './reviews.mjs';
 import { badValue, deleteSecrets, writeSecrets } from './secrets.mjs';
-import { addDef, forFolder, getDef, offFor, removeDef, switchChat, switchProject, undoRemove } from './store.mjs';
+import { addDef, brokenArg, droppedVar, forFolder, getDef, offFor, removeDef, switchChat, switchProject, undoRemove } from './store.mjs';
 
 const ONE = /^\/api\/connectors\/([a-z0-9-]{1,32})\//;
 export const CHANGED = (what) => `Connectors changed: ${what}. It takes effect with the next reply.`;
@@ -49,6 +49,13 @@ export function ownRoutes(k) {
       const card = reviewCard(b.review, b.card);
       if (!card) throw fail(404, 'that review is not known any more (a review is kept 30 minutes): review it again');
       if (card.allow) throw fail(409, 'this card is a yes for the project\'s file: press Allow on it');
+      // What Hoprig's list would not keep of a program (store.mjs brokenArg, droppedVar) is refused before anything is
+      // kept, never dropped without a word: an argument said by its position, a variable the card shows by its name.
+      const program = card.def && card.def.kind === 'program';
+      const broken = program ? brokenArg(card.def.args) : null;
+      if (broken) throw fail(400, `argument ${broken.at} of its command holds ${broken.what}, ${broken.why}: nothing was added`);
+      const dropped = program ? droppedVar(card.def.vars) : null;
+      if (dropped) throw fail(400, `the variable ${dropped.name} ${dropped.why}: nothing was added`);
       const name = typeof b.name === 'string' ? b.name : card.name;
       if (!NAME_RE.test(String(name))) throw fail(400, 'a name is a-z, 0-9 and hyphens, 32 at most');
       const scope = b.scope && typeof b.scope === 'object' ? { project: projectOf(b.scope.project) || (() => { throw fail(400, 'say the project'); })() } : 'all';

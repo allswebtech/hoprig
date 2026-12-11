@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import { loadConfig } from '../config.mjs';
 import { exitCodeFor, sysInfo } from './checks.mjs';
-import { GATEWAY_PRODUCT as GW, PRODUCTS, fixPlan, folded, realOps, runFixes, withRepairs } from './fixes.mjs';
+import { GATEWAY_PRODUCT as GW, PRODUCTS, computerLine, fixPlan, folded, realOps, runFixes, withRepairs } from './fixes.mjs';
 import { grouped, lookUses, overview } from './overview.mjs';
 import { bold, dim, mark } from './ui.mjs';
 
@@ -73,12 +73,15 @@ export function parseDoctorArgs(args) {
   return o;
 }
 
-/** The products this computer uses, each with its version and the worst mark of its lines: [{ id, name, version, status, where }]. */
+/**
+ * The products this computer uses, each with its version and the worst mark of its lines (the computer's own lines
+ * mark none: fixes.mjs computerLine): [{ id, name, version, status, where }].
+ */
 export function productLine(results, used) {
   const want = ['hoprig', ...(used[GW] ? [GW] : []), ...(used.claude ? ['claude'] : [])];
   const rank = { ok: 0, info: 0, warn: 1, fail: 2 };
   return want.map((id) => {
-    const mine = results.filter((c) => c.product === id && !folded(c));
+    const mine = results.filter((c) => c.product === id && !folded(c) && !computerLine(c));
     const worst = mine.reduce((w, c) => (rank[c.status] > rank[w] ? c.status : w), 'ok');
     let version = null;
     if (id === 'hoprig') version = results.find((c) => c.id === 'app')?.version || null;

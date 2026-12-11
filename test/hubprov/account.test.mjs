@@ -52,7 +52,7 @@ test('a row of an older hub: its plain hash is accepted, the row kept as one tha
   const rows = cleanList({ hub: 'Hub', providers: [
     { name: 'old', label: 'Old', kind: 'api', account: 'a'.repeat(32) },
     { name: 'new', label: 'New', kind: 'api', account: `v2:${'b'.repeat(32)}` },
-    { name: 'odd', label: 'Odd', kind: 'api', account: `v2:${'b'.repeat(31)}\n` },
+    { name: 'odd', label: 'Odd', kind: 'api', account: `v2:${'b'.repeat(32)}\n` },
   ] }).providers;
   assert.deepEqual(rows.map((r) => [r.name, r.account]), [['old', undefined], ['new', `v2:${'b'.repeat(32)}`], ['odd', undefined]]);
 });

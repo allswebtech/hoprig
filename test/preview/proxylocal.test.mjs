@@ -7,6 +7,7 @@ import net from 'node:net';
 import test from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { PreviewProxy } from '../../src/preview/proxy.mjs';
+import { ownPort } from './ownports.mjs';
 
 const seen = [];
 const dev = http.createServer((req, res) => {
@@ -170,19 +171,22 @@ test('a port change while it starts keeps the sign-in; Stop says not running and
 });
 
 test('a dev server that listens on ::1 only (a typed command that binds "localhost") is still reached', async (t) => {
-  // The proxy's listeners are on 127.0.0.1, so the system may give ::1 the same number as one of them (the proxy
-  // then rightly refuses it): its own listener first, then a ::1 port that is none of the proxy's own.
+  // The proxy asks 127.0.0.1 first and ::1 only when 127.0.0.1 refuses, so nothing may listen on 127.0.0.1 with the
+  // ::1 server's number. A ::1 port asked of the system (port 0) is one of the ephemeral range, where in the whole suite
+  // another test's server held 127.0.0.1 on the same number and answered (503) in its place: the port is one of this
+  // process's own block (ownports.mjs), free on 127.0.0.1, never handed out by the system nor taken by other test files,
+  // and never one of the proxy's own (those come from port 0).
   const q = await proxy.local('p6-l');
-  const own = (n) => n === proxy.port || proxy.byListen.has(n);
   const v6 = http.createServer((req, res) => res.end(`v6 ${req.headers.host}`));
-  try {
-    for (;;) {
-      await new Promise((r, j) => { v6.once('error', j); v6.listen(0, '::1', r); });
-      if (!own(v6.address().port)) break;
-      await new Promise((r) => v6.close(r));
-    }
-  } catch {
+  let e = null;
+  for (let i = 0; i < 5; i += 1) {
+    const p = await ownPort();
+    e = await new Promise((r) => { v6.once('error', r); v6.listen(p, '::1', () => (v6.off('error', r), r(null))); });
+    if (!e || e.code !== 'EADDRINUSE') break;
+  }
+  if (e) {
     proxy.remove('p6-l');
+    assert.notEqual(e.code, 'EADDRINUSE', 'five ports of the own block are held on ::1');
     return t.skip('no IPv6 loopback here');
   }
   const port = v6.address().port;

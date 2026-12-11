@@ -38,6 +38,7 @@ import { replaceFile } from './replacefile.mjs';
 import { clearLimited, limitedProfiles } from './autoswitch.mjs';
 import { listProfiles, ownFolder } from './profiles.mjs';
 import { forInstalls, withoutSecrets } from './secretenv.mjs';
+import { nativeBinPath, withNativeBin } from './claudebin.mjs';
 import { newSignIn, rememberLogin } from './routerstate.mjs';
 import { capture, compareVersions, npmArgv, stream, which } from './setup/system.mjs';
 import { execFile } from 'node:child_process';
@@ -55,7 +56,7 @@ const VERSION_RE = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/;
 
 const LOOKUP_TTL_MS = 5 * 60_000;
 const LOOKUP_FAIL_TTL_MS = 60_000;
-const LOOKUP_TIMEOUT_MS = 6000;
+export const LOOKUP_TIMEOUT_MS = 6000;
 
 /** The environment Claude Code commands run with (its installer, update, version, sign-in status): without any
  * secret (./secretenv.mjs), so the answer is about the login stored on this machine (what the default "sub"
@@ -64,10 +65,8 @@ export function cleanEnv(base = process.env) {
   return withoutSecrets(base);
 }
 
-/** Where the official native installer puts the launcher (see the header). */
-export function nativeBinPath(platform = process.platform, home = os.homedir()) {
-  return path.join(home, '.local', 'bin', platform === 'win32' ? 'claude.exe' : 'claude');
-}
+// Where the official native installer puts the launcher (see the header), and that folder on the PATH of its updater.
+export { nativeBinPath } from './claudebin.mjs';
 
 /** The configured Claude Code program; the default name when the settings file cannot be read (doctor says why). */
 function configuredBin() {
@@ -347,6 +346,8 @@ async function installedVersion(file, env, timeoutMs = VERSION_TIMEOUT_MS) {
   }
   return { version: null, slow: false };
 }
+/** The version alone (a string, or null): what an install or update reports as `version`. */
+const versionNow = async (file, env) => (await installedVersion(file, env)).version;
 
 /**
  * { installed, path, latest, method, updateAvailable }. `installed` and `path` are null when Claude Code is not
@@ -476,10 +477,10 @@ async function runInstaller(target, { onLine = () => {}, env = process.env, plat
   }
   try {
     const argv = installerArgv({ platform, file, target });
-    const r = await stream(argv, { env: forInstalls(env), onLine: say });
+    const r = await stream(argv, { env: withNativeBin(forInstalls(env), { platform, always: true }), onLine: say });
     clearLatestCache();
     const found = resolveClaude({ env, platform });
-    const version = found ? await installedVersion(found.path, cleanEnv(env)) : null;
+    const version = found ? await versionNow(found.path, cleanEnv(env)) : null;
     if (r.ok && version) markOnboarded({ env });
     return { ok: r.ok && !!version, version, output: lines.join('\n') };
   } finally {
@@ -513,11 +514,11 @@ export async function claudeInstallVersion(version, { onLine = () => {} } = {}) 
   const plan = versionPlan({ method: methodOf(real), bin: found.path, version });
   if (plan.error) {
     onLine(plan.error);
-    return { ok: false, version: await installedVersion(found.path, cleanEnv(process.env)), output: plan.error };
+    return { ok: false, version: await versionNow(found.path, cleanEnv(process.env)), output: plan.error };
   }
-  const r = await stream(plan.argv, { env: forInstalls(process.env), onLine });
+  const r = await stream(plan.argv, { env: withNativeBin(forInstalls(process.env), { always: true }), onLine });
   clearLatestCache();
-  const now = await installedVersion(found.path, cleanEnv(process.env));
+  const now = await versionNow(found.path, cleanEnv(process.env));
   if (r.ok && now) markOnboarded();
   return { ok: r.ok, version: now, output: r.output };
 }
@@ -530,9 +531,9 @@ export async function claudeUpdate({ onLine = () => {} } = {}) {
     onLine(output);
     return { ok: false, version: null, output };
   }
-  const r = await stream([found.path, 'update'], { env: forInstalls(process.env), onLine });
+  const r = await stream([found.path, 'update'], { env: withNativeBin(forInstalls(process.env), { always: true }), onLine });
   clearLatestCache();
-  return { ok: r.ok, version: await installedVersion(found.path, cleanEnv(process.env)), output: r.output };
+  return { ok: r.ok, version: await versionNow(found.path, cleanEnv(process.env)), output: r.output };
 }
 
 /**

@@ -187,6 +187,7 @@ export function healthSection(ctx) {
   const cardMsg = h('div', { role: 'status' });
   const upd = { view: null, gen: 0 };
   let signedIn = []; // the loopback names the owner is signed in under here (GET /api/gatewayhost)
+  let gwFold = null; // the Gateways fold under the card: shown only when that computer uses a gateway of its own
 
   // Health's "Open a terminal with this line": only the check's id goes; that computer types its own line, no Enter.
   async function lineTerminal(c) {
@@ -365,6 +366,8 @@ export function healthSection(ctx) {
     // As the owner left it. A gateway's problem is a row of the card already; opened by itself, its fold put the
     // gateway's seven buttons on the first screen (seen at 1280 px).
     const gw = fold('health-gateways', 'Gateways', gwBox);
+    gw.classList.add('hidden'); // until its list says a gateway is used there (gateways())
+    gwFold = gw;
     const figs = fold('health-load', 'Load, memory and disks', h('div.rows',
       hl.listens ? row('lock', 'Listens on', `${hl.listens.host}:${hl.listens.port}${hl.listens.host === '127.0.0.1' ? ' (this computer only)' : ''}`) : null,
       ...figures(hl).map(([k, val]) => row('monitor', k, val))));
@@ -533,14 +536,21 @@ export function healthSection(ctx) {
 
   async function gateways() {
     const head = (n) => (folded ? null : groupHead('Gateways', n));
+    const showFold = (on) => folded && gwFold && gwFold.classList.toggle('hidden', !on);
     fill(gwBox, head(), busy('Looking at its gateways…'));
     let d;
     try {
       d = await api('/api/gatewayhost');
       signedIn = Array.isArray(d.signedIn) ? d.signedIn : [];
     } catch (e) {
+      showFold(true);
       return fill(gwBox, head(), errorBox(e.status === 404 ? `The ${APP_NAME} on ${ctx.label()} is too old to show its gateways here. Update it there.` : e.message));
     }
+    // Only the gateways that computer uses (its `used`, src/setup/uses.mjs): one it does not use has no row, no
+    // Install and no fold. An older Hoprig there names none: all of its gateways, as before.
+    d = { ...d, gateways: (Array.isArray(d.gateways) ? d.gateways : []).filter((g) => g.used !== false) };
+    showFold(d.gateways.length > 0);
+    if (!d.gateways.length) return fill(gwBox);
     // `ask: false`: it goes at once (Start, as on the gateway's own page: web/gatewayacts.js startIt); the computer's
     // name is still sent as confirm.
     // `el`: the pressed button; it is busy until the answer, and the answer shows right under its gateway's row.
@@ -577,7 +587,7 @@ export function healthSection(ctx) {
     // An Install, Update or Remove of a gateway that runs (pressed before a reload) or ended a moment ago, under its row.
     const jobs = await Promise.all(d.gateways.map((g) => (g.manage ? api(`/api/addons/${g.id}/job?from=0`).catch(() => null) : null)));
     fill(gwBox, head(d.gateways.length), lingerBox,
-      d.gateways.length ? h('div.rows', d.gateways.map((g, i) => [gatewayRow(g, d, press, msg), jobPart(g, jobs[i], gateways)])) : h('p.hint', 'No gateway is known on this computer.'),
+      h('div.rows', d.gateways.map((g, i) => [gatewayRow(g, d, press, msg), jobPart(g, jobs[i], gateways)])),
       msg);
   }
 

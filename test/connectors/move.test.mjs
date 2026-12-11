@@ -50,3 +50,7 @@ test('move: what Hoprig cannot hold as it is is not moved: 409 with a sentence, 
     assert.deepEqual(calls, [], `${name}: claude mcp remove did not run`);
   }
 });
+
+test('move: an argument with a line break is named by its position, never by its value', async () => {
+  await assert.rejects(call('POST', '/api/connectors/linebreak/move', {}), (e) => e.message === 'moving would change argument 2, which holds a line break, so nothing was moved: it stays in Claude Code as it is');
+});
