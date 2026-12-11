@@ -70,9 +70,7 @@ test('launcher: a .cmd named by its full path starts the same whichever slashes 
   const share = windowsSpawnPlan('\\\\host\\share\\bin\\npx.cmd', words, WIN);
   for (const command of ['\\\\host\\share\\bin\\npx', '//host/share/bin/npx', '\\\\host/share\\bin/npx']) assert.deepEqual(plan([command, ...words], { exists: at }), share, command);
   // cmd.exe ends a command word at a '/' (`ipconfig/all`): the line names the file with '\' only, its arguments as given.
-  const line = local.args[3];
-  assert.ok(line.startsWith('"C:\\tools\\npx.cmd '), line);
-  assert.ok(line.includes('https://example.com/a/b') && line.includes('C:/data/x'), line);
+  assert.equal(local.args[3], '"C:\\tools\\npx.cmd ^^^"-y^^^" ^^^"https://example.com/a/b^^^" ^^^"C:/data/x^^^""');
   assert.equal(windowsSpawnPlan('node_modules/.bin/x.cmd', [], WIN).args[3], '"node_modules\\.bin\\x.cmd"', 'a relative one too');
   assert.deepEqual(windowsSpawnPlan('C:/tools/uvx.exe', ['a/b'], WIN), { command: 'C:/tools/uvx.exe', args: ['a/b'], options: {} }, 'an .exe starts without cmd.exe: as written');
 });
@@ -369,18 +367,20 @@ test('Windows: a real .cmd that calls node -e gets every word through the launch
 });
 
 // A real batch file written by hand that reads its own parameters: it ends with 3 unless "%~1" is --stdio, and hands
-// "%~1" to "%~9" to node -e, which prints what it got.
+// "%~1" to "%~9" to node -e, which prints what it got. After -e, Node reads a word that starts with - as an option of
+// its own ("bad option: --stdio", exit 9) until a --: the file puts one before the words.
 test('Windows: a real batch file that reads "%~1" gets each word itself through the launcher', { skip: process.platform !== 'win32' && 'needs cmd.exe' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-cmdlaunch-'));
   try {
     const params = Array.from({ length: 9 }, (_, i) => `"%~${i + 1}"`).join(' ');
-    fs.writeFileSync(path.join(dir, 'start.cmd'), `@if /i not "%~1"=="--stdio" exit /b 3\r\n@"${process.execPath}" -e "process.stdout.write(JSON.stringify(process.argv.slice(1)))" ${params}\r\n`);
+    fs.writeFileSync(path.join(dir, 'start.cmd'), `@if /i not "%~1"=="--stdio" exit /b 3\r\n@"${process.execPath}" -e "process.stdout.write(JSON.stringify(process.argv.slice(1)))" -- ${params}\r\n`);
     const words = ['--stdio', 'C:\\data', 'two words', 'tail\\', 'x&y', 'a|b', '(p)', 'semi;comma,', ''];
     const env = { ...process.env, HOPRIG_SEAL_REAL: 'cmd' }; // seal: the real cmd.exe reads the launcher's line of the test's own batch file once; it runs that file and Node only
     const p = spawn(process.execPath, [LAUNCHER, 'start.cmd', ...words], { stdio: ['pipe', 'pipe', 'pipe'], env, cwd: dir, shell: false });
     const [out, err, r] = await Promise.all([read(p.stdout), read(p.stderr), ended(p)]);
     p.stdin.destroy();
-    assert.equal(r.code, 0, `"%~1" was not --stdio: ${err}`);
+    assert.notEqual(r.code, 3, '"%~1" was not --stdio');
+    assert.equal(r.code, 0, String(err));
     assert.deepEqual(JSON.parse(String(out)), words);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

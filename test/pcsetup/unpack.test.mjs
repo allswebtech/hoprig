@@ -58,6 +58,10 @@ const CHAIN = [
   { name: 'flutter/a/b/c/e', type: 'link', link: 'p/../../../../x' },
 ];
 const POSIX_LINKS = process.platform === 'win32' && 'Windows folds a link\'s .. as text: the chain stays inside there';
+// macOS's own unzip (Apple's) makes every link last, relative to the folder it unpacks into, and on macOS 26 it stops
+// at a link of the chain with "symlink error: Permission denied": there the archive is refused while it unpacks,
+// before the walk. What unpackChecked says then (played below on every system).
+const MAC_UNZIP_REFUSED = /^unzip could not unpack it \(symlink error: Permission denied\)$/;
 
 const place = (tc) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'unpack-'));
@@ -173,9 +177,21 @@ test('a chain of links that leads outside, from a real .tar.xz and .zip: refused
     fs.mkdirSync(path.join(deep, 'into'), { recursive: true });
     const file = path.join(deep, `a.${kind}`);
     fs.writeFileSync(file, bytes);
-    await assert.rejects(unpackChecked(file, kind, path.join(deep, 'into'), 'flutter'), (e) => e instanceof FetchError && e.code === 'unpack' && /flutter.a.b.c.e points outside/.test(e.message), kind);
+    const macUnzip = process.platform === 'darwin' && kind === 'zip';
+    await assert.rejects(unpackChecked(file, kind, path.join(deep, 'into'), 'flutter'), (e) => e instanceof FetchError && e.code === 'unpack' && (/flutter.a.b.c.e points outside/.test(e.message) || (macUnzip && MAC_UNZIP_REFUSED.test(e.message))), kind);
     assert.deepEqual(fs.readdirSync(path.join(d, 'l1')), ['l2'], `${kind}: nothing written above the folder`);
   }
+});
+
+test('an unzip that stops at a link refuses the archive, in unzip\'s own words (macOS\'s answer, played)', async () => {
+  const lines = {
+    '-Z1': 'flutter/\nflutter/e\n',
+    '-Z': 'Archive:  a.zip\nZip file size: 1 bytes, number of entries: 2\ndrwxr-xr-x  3.0 unx        0 bx stor 26-Jan-01 00:00 flutter/\nlrwxrwxrwx  3.0 unx        1 bx stor 26-Jan-01 00:00 flutter/e\n2 files\n',
+    '-p': 'x',
+  };
+  // Apple's unzip says with perror why it could not make a link, and ends with an error.
+  const run = async (argv) => (argv[1] === '-q' ? { ok: false, code: 50, stdout: '', stderr: 'symlink error: Permission denied\n' } : { ok: true, code: 0, stdout: lines[argv[1]], stderr: '' });
+  await assert.rejects(unpackChecked('a.zip', 'zip', 'into', 'flutter', { run, zip: null, free: () => null }), (e) => e instanceof FetchError && e.code === 'unpack' && MAC_UNZIP_REFUSED.test(e.message));
 });
 
 test('a link target with a NUL, read by unzip: refused', async () => {
