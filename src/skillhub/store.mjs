@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { copyTree } from '../copytree.mjs';
 import { claudeDir, stateDir } from '../paths.mjs';
+import { bundleDigest, knownVersion } from './bundles.mjs';
+import { bundledDir, catalogEntry } from './catalog.mjs';
 import { parseFrontMatter } from './frontmatter.mjs';
 import { safeRel } from './scan.mjs';
 import { replaceFile } from '../replacefile.mjs';
@@ -191,7 +193,10 @@ export function listInstalled(scope) {
     let edited = [];
     if (rec && !e.isSymbolicLink()) {
       try {
-        edited = localEdits(rec.files || {}, hashFolder(full));
+        const disk = hashFolder(full);
+        edited = localEdits(rec.files || {}, disk);
+        // A bundled skill equal to a bundle Hoprig shipped is not edited, whatever older record this folder has.
+        if (edited.length && rec.source?.type === 'bundled' && shippedBundle(rec.source.catalogId, disk)) edited = [];
       } catch {
         edited = ['unreadable'];
       }
@@ -216,6 +221,13 @@ export function listInstalled(scope) {
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Whether a copy's files ({ rel: sha256 }) are a bundle this Hoprig ships or an earlier one shipped (bundles.json). */
+function shippedBundle(catalogId, disk) {
+  if (knownVersion(catalogId, disk)) return true;
+  const entry = catalogEntry(catalogId);
+  return Boolean(entry && entry.bundled && bundleDigest(hashFolder(bundledDir(entry))) === bundleDigest(disk));
 }
 
 /** { from, on } of a learned skill's front matter (metadata learned-by: hoprig), else null. */
@@ -254,6 +266,12 @@ export function previousOf(scope, name) {
   } catch {
     return null;
   }
+}
+
+/** The files ({ rel: sha256 }) of the copy undo would bring back for a skill, or null when none is kept. */
+export function previousFiles(scope, name) {
+  const dir = path.join(previousDir(scope, name), 'skill');
+  return fs.existsSync(dir) ? hashFolder(dir) : null;
 }
 
 /**

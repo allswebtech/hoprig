@@ -39,10 +39,57 @@ test('one line per product: TRouteAI only where it is used, here or on another c
   const none = await text(['--offline'], parts());
   assert.match(none.out, /^Hoprig \S+ [✓!✗] {3}Claude Code 2\.1\.300 [✓!✗]$/m);
   assert.doesNotMatch(none.out, /TRouteAI/);
+  // Offline nothing is asked of another computer: "not checked", never ✓ (it was ✓ with no look before 0.4.30).
   const remote = await text(['--offline'], parts({ ...NONE, trouteai: 'remote', remoteGateways: [{ machine: 'box2', gateway: 'trouteai' }] }));
-  assert.match(remote.out, /TRouteAI \(on box2\) ✓/);
+  assert.match(remote.out, /TRouteAI \(on box2\) · not checked/);
+  assert.doesNotMatch(remote.out, /TRouteAI \(on box2\) ✓/);
   const off = await text(['--offline'], parts({ ...NONE, claude: false }));
   assert.doesNotMatch(off.out.split('\n').find((l) => /^Hoprig /.test(l)), /Claude Code/, 'Claude Code turned off here: no product line');
+});
+
+test('a gateway used from elsewhere: ✓ only when it is ready, ! with its computer when not; an address that answers as it counts', async () => {
+  const REMOTE = { ...NONE, trouteai: 'remote', remoteGateways: [{ machine: 'box2', gateway: 'trouteai' }] };
+  const asked = [];
+  // Online, with nothing else asked: no `claude doctor`, no update plan.
+  const ask = (list) => ({ remoteReady: async (o) => (asked.push(o), list), claudeDoctor: async () => null, updateItems: () => [] });
+  const ready = await text([], { ...parts(REMOTE), ...ask([{ where: 'box2', kind: 'hoprig', state: 'ready' }]) });
+  assert.match(ready.out, /TRouteAI \(on box2\) ✓/);
+  assert.deepEqual(asked.at(-1), { offline: false, known: ['box2'], fresh: false });
+  // The look after the fixes (doctor's "Now", fresh) asks again: a fix may have changed the answer.
+  await D.look({ sys, offline: false, parts: { ...parts(REMOTE), ...ask([]) }, fresh: true });
+  assert.equal(asked.at(-1).fresh, true);
+  const down = await text([], { ...parts(REMOTE), ...ask([{ where: 'box2', kind: 'hoprig', state: 'not-ready', reason: 'database' }]) });
+  assert.match(down.out, /TRouteAI \(on box2\) !/);
+  assert.match(down.out, /Only you:\n.*! TRouteAI on box2\s+not ready on box2: its database does not answer\n.*fix: on box2: hop doctor/);
+  // a provider straight at an address, with the gateway's own key (no Hoprig key): found by its answer.
+  const direct = await text(['--json'], { ...parts(NONE), ...ask([{ where: 'tai.example.com', kind: 'direct', state: 'ready' }]) });
+  const j = JSON.parse(direct.out);
+  assert.equal(j.uses.trouteai, 'remote');
+  assert.deepEqual(j.uses.remoteGateways, [{ machine: 'tai.example.com', gateway: 'trouteai' }]);
+  assert.deepEqual(j.products.find((p) => p.id === 'trouteai'), { id: 'trouteai', name: 'TRouteAI', version: null, status: 'ok', where: 'tai.example.com' });
+  assert.equal(NONE.remoteGateways.length, 0, 'what uses() gave is not changed');
+});
+
+test('a provider with the gateway own key at an address whose gateway is down: TRouteAI ! with that host, from the files', async () => {
+  const U = await import('../../src/setup/uses.mjs');
+  const R = await import('../../src/setup/remoteready.mjs');
+  // A key of the gateway's own shape, made up here (no line of this file has a key's shape).
+  const keyed = { name: 'tai', env: { ANTHROPIC_BASE_URL: 'https://tai.example.com', ANTHROPIC_AUTH_TOKEN: ['sk', '0123456789abcdef', 'a1b2c3', 'd4e5f607'].join('-') } };
+  const facts = { startedAt: () => null, serviceMade: () => false, shared: () => false, toolRanAt: () => null, fixedLink: () => false };
+  const p = {
+    ...parts(),
+    uses: async () => U.uses({ profiles: [keyed], gateways: [{ id: 'trouteai', port: 20017 }], sys: { env: {} }, facts }),
+    remoteReady: (o) => R.remoteReady({ ...o, profiles: [keyed], fetchImpl: async () => ({ status: 502, body: null, text: async () => '<html>Bad gateway</html>' }) }),
+    claudeDoctor: async () => null,
+    updateItems: () => [],
+  };
+  R.forgetReady();
+  const r = await text(['--check'], p);
+  assert.match(r.out, /TRouteAI \(on tai\.example\.com\) !/);
+  assert.match(r.out, /Only you:\n.*! TRouteAI on tai\.example\.com\s+tai\.example\.com does not answer \(it answers HTTP 502\)/);
+  R.forgetReady();
+  const off = await text(['--check', '--offline'], p);
+  assert.match(off.out, /TRouteAI \(on tai\.example\.com\) · not checked/);
 });
 
 test('kits, projects and skills are folded: a warning there is not shown, a failing line is; --all shows them all', async () => {
@@ -87,4 +134,60 @@ test('an older computer\'s answer without `repair` still works: its fixes are fo
   assert.deepEqual(plan.ask.map((c) => c.repair.id), ['service-install']);
   assert.equal(F.withRepairs(old)[2].repair, null);
   assert.equal(F.withRepairs(old)[0].product, 'hoprig');
+});
+
+// The ready GETs of a TRouteAI elsewhere (5 s at most each) run beside the other checks: the look waited for them
+// before it started any other check, which added about a second to every `hop doctor` (measured on a server).
+test('the ready state of a gateway elsewhere is asked beside the other checks, not before them', async () => {
+  const REMOTE = { ...NONE, trouteai: 'remote', remoteGateways: [{ machine: 'box2', gateway: 'trouteai' }] };
+  let checking = false;
+  let during = null;
+  const p = {
+    ...parts(REMOTE),
+    pc: async () => ((checking = true), []),
+    remoteReady: async () => {
+      for (let i = 0; i < 150 && !checking; i++) await new Promise((r) => setTimeout(r, 20));
+      during = checking;
+      return [{ where: 'box2', kind: 'hoprig', state: 'ready' }];
+    },
+    claudeDoctor: async () => null,
+  };
+  const r = await D.look({ sys, offline: false, parts: p, readOnly: true });
+  assert.equal(during, true, 'the other checks ran while the ready state was asked');
+  assert.equal(r.results.find((c) => c.id === 'gateway-trouteai-remote:box2')?.status, 'ok');
+  assert.deepEqual(D.productLine(r.results, r.used).find((x) => x.id === 'trouteai'), { id: 'trouteai', name: 'TRouteAI', version: null, status: 'ok', where: 'box2' });
+});
+
+// Health is read only when the owner opens it or presses Refresh, so its look asks the ready state again every time:
+// a TRouteAI that answers again shows its tick at the next Refresh, and one that went down its "!". The answer kept in
+// the process (10 minutes) showed the state before as the current one.
+test('Health asks the ready state of a gateway elsewhere again at every look', async () => {
+  const U = await import('../../src/setup/uses.mjs');
+  const R = await import('../../src/setup/remoteready.mjs');
+  const H = await import('../../src/machines/health.mjs');
+  // A key of the gateway's own shape, made up here (no line of this file has a key's shape).
+  const keyed = { name: 'tai', env: { ANTHROPIC_BASE_URL: 'https://tai.example.com', ANTHROPIC_AUTH_TOKEN: ['sk', '0123456789abcdef', 'a1b2c3', 'd4e5f607'].join('-') } };
+  const facts = { startedAt: () => null, serviceMade: () => false, shared: () => false, toolRanAt: () => null, fixedLink: () => false };
+  let up = false;
+  let asked = 0;
+  const fetchImpl = async () => (asked++, up ? { status: 200, body: null, text: async () => '{"ready":true,"reason":"ok"}' } : { status: 502, body: null, text: async () => '<html>Bad gateway</html>' });
+  const p = {
+    ...parts(),
+    uses: async () => U.uses({ profiles: [keyed], gateways: [{ id: 'trouteai', port: 20017 }], sys: { env: {} }, facts }),
+    remoteReady: (o) => R.remoteReady({ ...o, profiles: [keyed], fetchImpl }),
+    claudeDoctor: async () => null,
+  };
+  // Health's own look, with this file's computer and parts (its box line is not what this test is about).
+  const health = async () => (await H.localChecks({ parts: { look: ({ box, ...o }) => D.look({ ...o, sys, parts: p }), plans: async () => ({}) } })).find((c) => c.id === 'gateway-trouteai-remote:tai.example.com');
+  R.forgetReady();
+  assert.equal((await health()).status, 'warn');
+  up = true;
+  assert.equal((await health()).status, 'ok', 'it answers again: a tick at the next Refresh');
+  up = false;
+  assert.match((await health()).detail, /^tai\.example\.com does not answer/, 'it went down: "!" at once');
+  assert.equal(asked, 3);
+  // The doctor's other looks in one process keep the answer: a second one asks nothing.
+  await D.look({ sys, offline: false, parts: p, readOnly: true });
+  assert.equal(asked, 3);
+  R.forgetReady();
 });

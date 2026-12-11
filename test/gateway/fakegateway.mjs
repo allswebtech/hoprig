@@ -12,7 +12,8 @@ export const GW_KEY = 'gateway-own-key-0123456789abcdef';
 // `managed: { token, ready }`: the gateway's management side as 1.0.11 has it: GET /healthz (200 "ok" while `ready` is
 // true, else 503), and GET/POST /api/keys and DELETE /api/keys/<id>, each only with the command token in the header
 // x-trouteai-cli-token (else 401). A key made there is accepted by /v1/ like GW_KEY; its secret is never listed.
-export async function fakeGateway({ pauseMs = 300, hold = () => false, managed = null } = {}) {
+// `ready()`: GET /api/health/ready answers what it gives, { status, body } (null: the page answer, as before 1.2.0).
+export async function fakeGateway({ pauseMs = 300, hold = () => false, managed = null, ready = null } = {}) {
   const seen = [];
   const keys = []; // { id, name, secret }
   let nextId = 1;
@@ -46,6 +47,8 @@ export async function fakeGateway({ pauseMs = 300, hold = () => false, managed =
           return json(i >= 0 ? 200 : 404, { ok: i >= 0 });
         }
       }
+      const said = ready && req.url.startsWith('/api/health/ready') ? ready() : null;
+      if (said) return json(said.status, said.body);
       if (!req.url.startsWith('/v1/')) {
         res.writeHead(200, { 'content-type': 'text/html' });
         return res.end('<h1>gateway dashboard: settings and keys</h1>');

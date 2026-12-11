@@ -17,6 +17,7 @@ import { filedProcess, freshAfter, statStart, system } from '../procid.mjs';
 import { compareVersions } from './system.mjs';
 import { otherStarters, placeOf, readyOf, runsFrom, runsInside } from '../addons/gatewaystage.mjs';
 import { lingerOf, serviceFileCurrent, servicePlan, unitName } from '../addons/gatewayservice.mjs';
+import { updateMark } from '../addons/gatewaypress.mjs';
 
 /** A repair field (see the head of this file). */
 const repairOf = (id, cls, when, more = {}) => ({ id, class: cls, when: when || null, ...more });
@@ -132,8 +133,11 @@ export async function ownGatewayChecks(gateways, { uid = process.getuid?.(), own
         `it runs from a global copy${st.version ? ` (${st.version})` : ''} that npm installed${rootOwned ? ', which belongs to root' : ''}: it is used until you press Install, which puts a copy of its own into Hoprig's folder`,
         `hoprig addons install ${g.id}`, repairOf('gateway-own-copy', 'ask', 'quiet'));
     }
+    // An update of it runs now (its mark, any process): it stops and starts the gateway itself, so what a look sees in
+    // the meantime (stopping, a closed port, the old version) asks for nothing: no update, no restart.
+    const updating = updateMark(g.id);
     // Older than the version this Hoprig was tested with: the update brings it (not a doctor fix).
-    if (st.copy === 'own' && st.version && g.pin && compareVersions(st.version, g.pin) < 0) add('version', 'its version', 'info', `${st.version} is older than ${g.pin}, the version this Hoprig was tested with`, `hoprig addons update ${g.id}`, repairOf(`update-${g.id}`, 'update', 'quiet'));
+    if (!updating && st.copy === 'own' && st.version && g.pin && compareVersions(st.version, g.pin) < 0) add('version', 'its version', 'info', `${st.version} is older than ${g.pin}, the version this Hoprig was tested with`, `hoprig addons update ${g.id}`, repairOf(`update-${g.id}`, 'update', 'quiet'));
     // Its data folder and the files in it.
     try {
       const d = fs.statSync(data);
@@ -146,14 +150,15 @@ export async function ownGatewayChecks(gateways, { uid = process.getuid?.(), own
       /* none yet: it is made at the first start */
     }
     // Is it up, when it runs.
-    if (st.foreign) add('health', 'its port', 'warn', st.note || 'another program answers on its port', `give ${g.title} another port (addons.${g.id}.port in config.json), or stop that program as its own user`, repairOf('gateway-port-held', 'owner'));
+    if (updating) add('health', 'its health route', 'info', `it is being updated right now (for ${Math.max(0, Math.round((Date.now() - updating.at) / 1000))} s): the update stops and starts it, and puts the version before back if the new one fails its check`);
+    else if (st.foreign) add('health', 'its port', 'warn', st.note || 'another program answers on its port', `give ${g.title} another port (addons.${g.id}.port in config.json), or stop that program as its own user`, repairOf('gateway-port-held', 'owner'));
     else if (st.running) {
       const restart = `hoprig addons stop ${g.id} && hoprig addons start ${g.id}`;
       if (typeof g.ready !== 'function' || (await g.ready())) add('health', 'its health route', 'ok', 'answers its health route');
       else add('health', 'its health route', 'warn', 'its port answers but its health route does not say it is ready', `wait a moment, or: ${restart}`, repairOf('gateway-restart', 'self', 'now'));
       await runningChecks(g, { add, restart, info, ...look });
     }
-    serviceChecks(g, { add, ...look });
+    if (!updating) serviceChecks(g, { add, ...look }); // the update writes its service file again after the switch
     await bootChecks(g, { add, ...look });
   }
   return out;

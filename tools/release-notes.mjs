@@ -5,12 +5,14 @@
 //
 // The tag is "v" and the version in package.json, the hoprig-skill package has the same version, and the changelog
 // (site/content/changelog.md) has a section "## <version> (<date>)" with something in it, its heading dated (not the
-// "(not released yet)" it carries until the release: RELEASING.md step 1). The notes are that section
+// "(not released yet)" it carries until the release: RELEASING.md step 1), and the list of the Hoprig skill's bundles
+// (src/skillhub/bundles.json) has this version's, so the next version knows a copy of it. The notes are that section
 // without its heading, its site links made full addresses (a GitHub release page is not on the site).
 // Notes longer than a release page holds are cut at a section, and the rest is named with where the whole list is.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { currentBundle, readList } from './skill-bundles.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SITE = 'https://hoprig.com';
@@ -39,10 +41,11 @@ export function fitNotes(notes, tag, max = NOTES_MAX) {
 }
 
 /** { notes } for a tag, or throws an Error with the plain reason. Pure: the test gives it every case. */
-export function releaseNotes({ tag, version, skillVersion, changelog }) {
+export function releaseNotes({ tag, version, skillVersion, changelog, bundleListed = true }) {
   if (!/^v\d+\.\d+\.\d+$/.test(String(tag || ''))) throw new Error(`"${tag}" is not a release tag: a release tag is v<major>.<minor>.<patch>, such as v${version}`);
   if (tag !== `v${version}`) throw new Error(`the tag ${tag} is not the version in package.json (${version}): the tag is v${version}, or the version moves first`);
   if (skillVersion !== version) throw new Error(`packages/hoprig-skill has version ${skillVersion}, Hoprig ${version}: run node tools/build-skill.mjs`);
+  if (!bundleListed) throw new Error(`the Hoprig skill's bundle of ${version} is not in src/skillhub/bundles.json, so the next version would call a copy of it edited: run node tools/skill-bundles.mjs (RELEASING.md step 2)`);
   const lines = changelog.replace(/\r\n?/g, '\n').split('\n');
   const at = lines.findIndex((l) => l.startsWith(`## ${version} `) || l === `## ${version}`);
   if (at === -1) throw new Error(`the changelog (site/content/changelog.md) has no section "## ${version} (<date>)"`);
@@ -64,6 +67,7 @@ function main(argv) {
     version: JSON.parse(read('package.json')).version,
     skillVersion: JSON.parse(read('packages/hoprig-skill/package.json')).version,
     changelog: read('site/content/changelog.md'),
+    bundleListed: Boolean(readList()[currentBundle().digest]),
   });
   if (o > -1) fs.writeFileSync(argv[o + 1], notes);
   else process.stdout.write(notes);

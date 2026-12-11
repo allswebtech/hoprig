@@ -5,9 +5,25 @@
 // The plan (start('all'), auto([...])): only items that are used here and have a newer target, in ORDER: the gateway
 // first (to the pin of the Hoprig that runs after the update), then Hoprig, then the link helper, then Claude Code
 // (only when Hoprig is its updater), then OpenCode and Codex. Each step waits for its quiet moment (its item's
-// quiet()), proves itself in its own update(), and has a way back there; a step that fails stops the plan. Hoprig's
+// quiet()), proves itself in its own update(), and has a way back there. No step depends on another one's outcome, so
+// a step that fails, waits or may not go is said and the plan goes on with the next: a Hoprig whose gateway stayed
+// older runs with it (as when the pins could not be read) and brings it to its pin at its own next look; the link helper
+// goes to the pin of the Hoprig that runs it; Claude Code, OpenCode and Codex need neither. The order stays because
+// it saves a second restart of the gateway. Only a stop asked for (cancel, Ctrl+C) ends the plan. Hoprig's
 // step ends with the restart of the dashboard: the job is kept in `jobFile`, and the dashboard that starts after it
 // reads it again (resume()), says whether the new version came up, and goes on with the rest.
+//
+// What outlives a run (`notesFile`, beside the job; the command and the dashboard share it; src/machines/doctornote.mjs
+// reads it for Home → Needs you): { undone, waiting, overdue }
+//   undone[id]  { version, from, at }: an update to `version` that was undone (put back) while `from` ran. Automatic
+//               leaves a step out whose target is exactly that version, for as long as `from` is installed; Update now
+//               and Health's Update run it. A newer target goes by itself; any update of it that works ends the record.
+//   waiting[id] { since, at, why }: an automatic step of an item whose quiet moment also counts what others do
+//               (`elsewhere`: the gateway's own count of requests, which anyone who reaches it can keep up) that waits
+//               for it: since when, the last try, the reason. Tries more than CHECK_EVERY_MS apart start it again.
+//               After QUIET_WAIT_MAX_MS the step asks only for the work of this computer and of the computers that
+//               use it through this dashboard (quiet(cards, { overdue })).
+//   overdue[id] { since, at, why, to, ok }: such a step that went after that long, for Needs you to say why it waited.
 //
 //   view({ fresh, id })   → { mode, notify, running, items: [row] }; the facts of each item are kept 10 minutes
 //                           (1 minute when a server could not be reached) unless `fresh` (Check now) or after an
@@ -18,21 +34,35 @@
 //                           wait (the default): a step that is not at its quiet moment waits for it and says who works;
 //                           now: it does not wait (the caller asked the owner first: `cuts` says what it cuts)
 //   auto(id | [ids])      → the automatic rule's update: an id gives { waited } | { ok, version, error }; a list runs as a
-//                           plan that never waits: { results, waited: { id, why } | null }
-//   pendingUpdates()      → [{ id, title, from, to, when: 'auto' | 'manual', why? }] in the plan's order
+//                           plan that never waits: { results, waited: { id, why } | null }; a step that waits has
+//                           { waited: why } in its result, one left out as undone { skipped, undone, to }
+//   pendingUpdates()      → [{ id, title, from, to, when: 'auto' | 'manual', why?, undone? }] in the plan's order
 //   preview(which, { now, fresh }) → what start(which) would do: { ids, skipped, items: [{ id, title, from, to }], cuts, unknown }
 //   cancel()              → a waiting update stops before its next step (Ctrl+C of `hoprig update`)
 //   resume()              → after a restart: the kept job goes on
 //   log(from)             → { running, runId, id, ids, lines, next, results, waiting }
 //
 // A row: { id, title, whenRunning, installed, latest, method, updateAvailable, canUpdate, why, note, error,
-//          action: 'update' | 'install' | null, blocked, auto, used, checkedAt, last, running }
+//          action: 'update' | 'install' | null, blocked, auto, used, checkedAt, last, running, undone? }
+//          (undone: the version whose update was undone while the installed one ran, see undone[id] above)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tildeText } from '../pcsetup/feature.mjs';
 import { writeAtomic } from './store.mjs';
-import { GATEWAY_ID, cleanUpdateSettings, modeOf, readUpdateSettings } from './updates.mjs';
+import { CHECK_EVERY_MS, GATEWAY_ID, cleanUpdateSettings, modeOf, readUpdateSettings } from './updates.mjs';
+
+/** An automatic step of an `elsewhere` item (the gateway) that has waited this long goes when the work of this computer (and of the computers that use it through this dashboard) allows it. */
+export const QUIET_WAIT_MAX_MS = 24 * 3600_000;
+/** The file of what outlives a run, in the folder of the job file (`notesFile`). */
+export const NOTES_NAME = 'update-notes.json';
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const notesShape = (n) => ({ undone: isObj(n?.undone) ? n.undone : {}, waiting: isObj(n?.waiting) ? n.waiting : {}, overdue: isObj(n?.overdue) ? n.overdue : {} });
+/** The version undone[id] holds while `installed` is the version it was undone on, else null. */
+const undoneFor = (notes, id, installed) => {
+  const u = notes.undone[id];
+  return u && typeof u.version === 'string' && installed && (!u.from || u.from === installed) ? u.version : null;
+};
 
 export const INFO_TTL_MS = 10 * 60_000;
 // A look that could not reach a server (no newest version, or an error) is tried again sooner.
@@ -100,12 +130,42 @@ export const lastJob = (file) => (file ? readJob(file) : null);
  * ctx: { items (./updateitems.mjs), cards() → the session cards, config(), saveConfig(patch), record(entry), notify(ev),
  *        now(), restarter { installed(), run({ switch }), kind }, backend { capabilities: { persistent } },
  *        jobFile (where the running job is kept across a restart; none: not kept), version() (this Hoprig's version),
- *        keeper { readUpdate(), dropStaged() } (the record of the switch; a staged copy given up), sleep(ms) }
+ *        keeper { readUpdate(), dropStaged() } (the record of the switch; a staged copy given up), sleep(ms),
+ *        notesFile (what outlives a run, see the head; default: NOTES_NAME beside jobFile. Written only by an updater
+ *        that keeps its job; one without either keeps it in memory) }
  */
 export function createUpdater({
   items, cards, config, saveConfig, record = () => {}, notify = () => {}, now = Date.now, restarter = { installed: () => false, run: () => {} },
   backend = null, jobFile = null, version = ownVersion, keeper = null, sleep = defaultSleep, waitStepMs = WAIT_STEP_MS, resumeWaitMs = RESUME_WAIT_MS,
+  notesFile: notesAt = undefined,
 }) {
+  const notesFile = notesAt !== undefined ? notesAt : jobFile ? path.join(path.dirname(jobFile), NOTES_NAME) : null;
+  const notesWritable = !!jobFile || !notesFile;
+  let notesHere = notesShape(null); // no file: kept in memory
+  const readNotes = () => {
+    if (!notesFile) return notesShape(notesHere);
+    try {
+      return notesShape(JSON.parse(fs.readFileSync(notesFile, 'utf8')));
+    } catch {
+      return notesShape(null);
+    }
+  };
+  /** Read, change with fn(notes) → notes, write when something changed. A note that cannot be written never stops an update. */
+  const changeNotes = (fn) => {
+    if (!notesWritable) return;
+    const before = readNotes();
+    const next = notesShape(fn(notesShape(JSON.parse(JSON.stringify(before)))));
+    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    if (!notesFile) {
+      notesHere = next;
+      return;
+    }
+    try {
+      writeAtomic(notesFile, next);
+    } catch {
+      /* the next step or look writes it again */
+    }
+  };
   const facts = new Map(); // id → { at, info } | { at, error }
   const last = new Map(); // id → { ok, version, at, error }
   let job = null; // { runId, by, ids, id, running, lines, results, waiting, now }
@@ -147,8 +207,9 @@ export function createUpdater({
     return f;
   }
 
-  async function rowOf(item, f, list) {
+  async function rowOf(item, f, list, notes = readNotes()) {
     const i = (f && f.info) || {};
+    const undone = undoneFor(notes, item.id, i.installed);
     const known = !!(f && f.info);
     const action = !known ? null : !i.installed ? (item.installable ? 'install' : null) : i.canUpdate && (i.updateAvailable || !i.latest) ? 'update' : null;
     return {
@@ -173,6 +234,7 @@ export function createUpdater({
       checkedAt: f ? f.at : null,
       last: last.get(item.id) || null,
       running: !!(job && job.running && job.id === item.id),
+      ...(undone ? { undone } : {}),
     };
   }
 
@@ -183,11 +245,15 @@ export function createUpdater({
     if (id) byId(id);
     const these = only ? items.filter((it) => only.includes(it.id)) : items;
     const fs1 = known ? these.map((it) => facts.get(it.id) || null) : await Promise.all(these.map((it) => look(it, fresh && (!id || it.id === id))));
+    const notes = readNotes();
+    // An undone version whose item now runs another version (updated in another way, its add-on page): the record ends.
+    const moved = these.filter((it, n) => notes.undone[it.id] && fs1[n]?.info?.installed && !undoneFor(notes, it.id, fs1[n].info.installed)).map((it) => it.id);
+    if (moved.length) changeNotes((x) => (moved.forEach((id2) => delete x.undone[id2]), x));
     const rows = [];
     for (const [n, it] of these.entries()) {
       // An item this computer does not use at all (the gateway without a provider of it) has no row.
       if (it.hideUnused && fs1[n] && fs1[n].info && fs1[n].info.used === false) continue;
-      rows.push(await rowOf(it, fs1[n], list));
+      rows.push(await rowOf(it, fs1[n], list, notes));
     }
     return { ...readUpdateSettings(config()), running: job && job.running ? job.id : null, items: rows };
   }
@@ -243,26 +309,71 @@ export function createUpdater({
     else record({ automation: 'updates', did: `updated ${item.title}${res.from ? ` from ${res.from}` : ''}${res.to ? ` to ${res.to}` : ''}`, outcome: res.ok ? `ok: now ${res.version || res.to || 'updated'}` : `failed: ${res.error}` });
   }
 
-  /** One notice for an automatic run, at its end: what it updated, or the step that failed and what is back. */
+  /**
+   * One notice for an automatic run, at its end: what it updated, or the steps that failed and what is back, and then
+   * what the other steps updated (a step that fails no longer stops the ones after it).
+   */
   function tellRun(j) {
     if (j.by !== 'auto') return;
     const done = j.ids.map((id) => [id, j.results[id]]).filter(([, r]) => r && !r.skipped && !r.waited && !r.unchanged);
     if (!done.length) return;
     const title = (id) => items.find((i) => i.id === id)?.title || id;
-    const bad = done.find(([, r]) => !r.ok);
+    const bad = done.filter(([, r]) => !r.ok);
+    const good = done.filter(([, r]) => r.ok).map(([id, r]) => `${title(id)} ${r.version || r.to || ''}`.trim());
+    const sentence = (s) => (/[.!?]$/.test(s) ? s : `${s}.`);
     try {
-      if (bad) notify({ title: `${title(bad[0])} update failed`, message: bad[1].error || 'see Settings → Version and updates', session: '' });
-      else notify({ title: 'Updated by itself', message: done.map(([id, r]) => `${title(id)} ${r.version || r.to || ''}`.trim()).join(', '), session: '' });
+      if (!bad.length) notify({ title: 'Updated by itself', message: good.join(', '), session: '' });
+      else if (bad.length === 1 && !good.length) notify({ title: `${title(bad[0][0])} update failed`, message: bad[0][1].error || 'see Settings → Version and updates', session: '' });
+      else notify({ title: bad.length === 1 ? `${title(bad[0][0])} update failed` : `${bad.length} updates failed`, message: [...bad.map(([, r]) => sentence(r.error || 'see Settings → Version and updates')), good.length ? `Updated: ${good.join(', ')}.` : null].filter(Boolean).join(' '), session: '' });
     } catch {
       /* a notice that fails never stops an update */
     }
   }
 
+  /** Has this automatic step of an `elsewhere` item waited QUIET_WAIT_MAX_MS, with no break between its tries? */
+  function waitedLong(id) {
+    const w = readNotes().waiting[id];
+    return !!w && Number.isFinite(w.since) && Number.isFinite(w.at) && now() - w.at <= CHECK_EVERY_MS && now() - w.since >= QUIET_WAIT_MAX_MS;
+  }
+
   /**
-   * Wait for the item's quiet moment (Update now) or say it is not there (Automatic: the plan waits for the next try).
-   * → null to go on, or { stop: 'waited' | 'cancelled' | 'blocked', why }.
+   * What a step's result leaves in the notes (see the head): a wait of an `elsewhere` item in Automatic (its clock); a
+   * step that ran ends its wait, and says so when it went after the long wait (`overdue`); an undone update is kept, an
+   * update that worked ends the item's undone and overdue records. `planned`: the version the look named, when the
+   * result names none.
    */
-  async function quietFor(j, item, line, { wait }) {
+  function noteStep(j, id, item, res, { overdue = false, planned = null } = {}) {
+    changeNotes((n) => {
+      if (res.waited) {
+        if (j.by === 'auto' && item && item.elsewhere) {
+          const w = n.waiting[id];
+          const goesOn = !!w && Number.isFinite(w.at) && Number.isFinite(w.since) && now() - w.at <= CHECK_EVERY_MS;
+          // A wait for this computer's own work after the long one keeps the reason the long wait had.
+          n.waiting[id] = { since: goesOn ? w.since : now(), at: now(), why: goesOn && overdue && w.why ? w.why : tildeText(String(res.waited)).slice(0, 200) };
+        }
+        return n;
+      }
+      if (res.skipped) return n;
+      const w = n.waiting[id];
+      delete n.waiting[id];
+      const went = res.ok && !res.unchanged;
+      if (overdue && w && !res.unchanged) n.overdue[id] = { since: w.since, at: now(), why: w.why || null, to: res.to || res.version || planned || null, ok: !!res.ok };
+      else if (went) delete n.overdue[id];
+      if (res.rolledBack) n.undone[id] = { version: res.to || planned || null, from: res.from || null, at: res.at || now() };
+      else if (went) delete n.undone[id];
+      return n;
+    });
+  }
+
+  /**
+   * Wait for the item's quiet moment (Update now) or say it is not there (Automatic: the step waits for the next try).
+   * `overdue`: an automatic step of an `elsewhere` item that has waited QUIET_WAIT_MAX_MS: its quiet() is asked with
+   * { overdue: true }, and then counts only the work of this computer and of the computers that use it through this
+   * dashboard. `last`: the gateway's look right before its stop (gatewaystage.mjs): quiet(cards, { last: true }), asked
+   * once and never waited for, since its mark holds the requests of other computers meanwhile. → null to go on, or
+   * { stop: 'waited' | 'cancelled' | 'blocked', why }.
+   */
+  async function quietFor(j, item, line, { wait, overdue = false, last = false }) {
     let said = null;
     for (;;) {
       if (j.cancelled) return { stop: 'cancelled', why: 'stopped before this step' };
@@ -270,7 +381,8 @@ export function createUpdater({
       const hard = await item.blocked(list, facts0());
       // Automatic: a step that cannot go now waits for the next try, quietly (no failure, no notice).
       if (hard) return { stop: wait ? 'blocked' : 'waited', why: hard };
-      const soft = item.quiet && !j.now ? await item.quiet(list, facts0()) : null;
+      const asked = overdue ? { ...facts0(), overdue: true } : facts0();
+      const soft = item.quiet && !j.now ? await item.quiet(list, last ? { ...asked, last: true } : asked) : null;
       const auto = !wait && item.autoBlocked ? item.autoBlocked(list) : null;
       const why = (soft && soft.why) || auto || null;
       if (!why) {
@@ -279,6 +391,7 @@ export function createUpdater({
         return null;
       }
       if (!wait) return { stop: 'waited', why };
+      if (last) return { stop: 'blocked', why };
       if (why !== said) {
         line(`Waiting for a quiet moment: ${why}. Ctrl+C stops; --now does not wait.`);
         said = why;
@@ -289,42 +402,50 @@ export function createUpdater({
     }
   }
 
-  /** Run `ids` one after another in the plan's order; resolves when all are done or the plan stopped. */
+  /** Run `ids` one after another in the plan's order; resolves when all are done or the plan was stopped. */
   function run(ids, by, opts = {}) {
     const j = opts.job || newJob(ids, by, opts);
     const line = lineOf(j);
     const wait = opts.wait !== false;
     const plan = { ids: j.ids };
     return (async () => {
-      let stopped = null;
+      let cancelled = false;
       for (const [n, id] of ids.entries()) {
         const item = byId(id);
         j.id = id;
-        if (stopped) {
-          j.results[id] = { ok: false, skipped: true, version: null, at: now(), error: `not run: ${stopped}` };
+        // Only a stop asked for ends the plan: no step depends on another one's outcome (the head of this file).
+        if (cancelled) {
+          j.results[id] = { ok: false, skipped: true, version: null, at: now(), error: 'not run: the update was stopped' };
           continue;
         }
         const step = j.ids.length > 1 ? `${j.ids.indexOf(id) + 1}/${j.ids.length} ` : '';
         line(`--- ${step}${item.title} ---`);
-        // A step that may not go (no quiet moment, cancelled, blocked): nothing of it changed, the plan stops here.
+        const overdue = !wait && j.by === 'auto' && !!item.elsewhere && waitedLong(id);
+        const planned = facts.get(id)?.info?.latest || null;
+        // A step that may not go (no quiet moment, cancelled, blocked): nothing of it changed; the next step goes on.
         const stopAt = (q) => {
           j.results[id] = { ok: false, version: null, at: now(), ...(q.stop === 'waited' ? { waited: q.why } : {}), error: q.why };
-          if (q.stop === 'waited') j.waitedOn = { id, why: q.why };
-          else line(`${item.title}: ${q.why}. Nothing changed.`);
-          stopped = q.stop === 'waited' ? `${item.title} waits for a quiet moment` : `${item.title} ${q.stop === 'cancelled' ? 'was stopped' : 'could not go'}`;
+          if (q.stop === 'waited') {
+            if (!j.waitedOn) j.waitedOn = { id, why: q.why };
+            line(`${item.title} waits for a quiet moment: ${q.why}. Nothing changed; it is tried again later.`);
+          } else line(`${item.title}: ${q.why}. Nothing changed.`);
+          if (q.stop === 'cancelled') cancelled = true;
+          if (q.stop === 'waited') noteStep(j, id, item, j.results[id], { overdue });
         };
-        const q = await quietFor(j, item, line, { wait });
+        const q = await quietFor(j, item, line, { wait, overdue });
         if (q) {
           stopAt(q);
           continue;
         }
+        const w = overdue ? readNotes().waiting[id] : null;
+        if (w) line(`${item.title} has waited ${Math.floor((now() - w.since) / 3600_000)} h for a quiet moment${w.why ? ` (${w.why})` : ''}: it goes now, as no session here and no other computer through this dashboard is working through it.`);
         const from = j.lines.length;
         let r;
         // The second look, at the cut itself (an install can take minutes): the gateway's update asks it after its
-        // install, before its database copy and its stop (`quiet` → null to go on, else why not); Hoprig's below,
-        // before its restart.
+        // install, before its database copy, and once more ({ last: true }) right before its stop (`quiet` → null to
+        // go on, else why not); Hoprig's below, before its restart.
         let late = null;
-        const quiet = async () => ((late = await quietFor(j, item, line, { wait })) ? late.why : null);
+        const quiet = async (o = {}) => ((late = await quietFor(j, item, line, { wait, overdue, last: o.last === true })) ? late.why : null);
         try {
           r = await item.update({ onLine: line, plan, restarter, now: j.now, quiet });
         } catch (e) {
@@ -371,13 +492,13 @@ export function createUpdater({
             j.results[id] = { ...res, ok: false, error: `the restart could not be started: ${e.message}` };
             j.switching = null;
             j.next = [];
-            stopped = `${item.title} could not restart`;
+            noteStep(j, id, item, j.results[id], { overdue, planned });
             continue;
           }
           return j.results; // the process ends with the restart; the new one reads the job (resume)
         }
         recordStep(j, item, r, res);
-        if (!res.ok) stopped = `${item.title} did not update`;
+        noteStep(j, id, item, res, { overdue, planned });
       }
       j.running = false;
       j.waiting = null;
@@ -470,18 +591,43 @@ export function createUpdater({
     }
   }
 
+  /** The version an automatic step of `item` goes to in `plan`: its own target() (the gateway's pin), else the newest one the look found. */
+  async function targetOf(item, plan) {
+    if (item.target) return (await item.target({ plan })) || null;
+    const f = facts.get(item.id) || (await look(item, false));
+    return (f && f.info && f.info.latest) || null;
+  }
+
   async function auto(which) {
     const many = Array.isArray(which);
-    if (!free()) return many ? { results: {}, waited: { id: which[0] || null, why: 'another update is running' } } : { waited: 'another update is running' };
+    const busyNow = 'another update is running';
+    // Each step waits for the next try (none of them ran).
+    if (!free()) return many ? { results: Object.fromEntries(which.map((id) => [id, { ok: false, version: null, at: now(), waited: busyNow, error: busyNow }])), waited: { id: which[0] || null, why: busyNow } } : { waited: busyNow };
     claimed = true;
     let running;
     let ids;
+    const left = {};
     try {
       ids = inOrder(many ? which : [which]);
       for (const id of ids) {
         const item = byId(id);
         if (item.prepare) await item.prepare();
       }
+      // An update undone here is not tried again by itself: a step whose target is exactly that version is left out
+      // (nothing is started for it, and the job of the last real run stays as it was). Update now still runs it.
+      const notes = readNotes();
+      const leaveOut = async (id, plan) => {
+        const item = byId(id);
+        const to = await targetOf(item, plan);
+        const v = undoneFor(notes, id, (facts.get(id) || (await look(item, false)))?.info?.installed);
+        if (to && v === to) left[id] = { ok: false, skipped: true, undone: true, version: null, to, at: now(), error: `${item.title} ${to} was undone here: Automatic leaves it out (Update now tries it again)` };
+      };
+      // A target that depends on the plan (the gateway's: the pin of the Hoprig after it) is asked of the plan that runs.
+      for (const id of ids) if (notes.undone[id] && !byId(id).target) await leaveOut(id, { ids });
+      const rest = ids.filter((id) => !left[id]);
+      for (const id of rest) if (notes.undone[id] && byId(id).target) await leaveOut(id, { ids: rest });
+      ids = ids.filter((id) => !left[id]);
+      if (!ids.length) return many ? { results: left, waited: null } : left[which];
       if (!many) {
         // One item: it waits as a whole when it is not at its quiet moment (nothing is started).
         const item = byId(ids[0]);
@@ -495,7 +641,7 @@ export function createUpdater({
     }
     const results = await running;
     if (!many) return results[ids[0]];
-    return { results, waited: job && job.waitedOn ? job.waitedOn : null };
+    return { results: { ...left, ...results }, waited: job && job.waitedOn ? job.waitedOn : null };
   }
 
   /** After a restart: the job the dashboard before kept goes on here. */
@@ -534,27 +680,23 @@ export function createUpdater({
       job.results[sw.id] = res;
       last.set(sw.id, res);
       if (item) recordStep(job, item, { installed: false }, res);
+      noteStep(job, sw.id, item, res);
       job.switching = null;
     }
     const next = job.next || [];
     job.next = [];
     keep(job);
     claimed = false;
-    if (!ok) {
-      for (const id of next) job.results[id] = { ok: false, skipped: true, version: null, at: now(), error: 'not run: the update before it did not work' };
-      job.running = false;
-      keep(job);
-      tellRun(job);
-      return { resumed: true, ok: false };
-    }
     if (!next.length) {
       job.running = false;
       keep(job);
       tellRun(job);
-      return { resumed: true, ok: true };
+      return { resumed: true, ok };
     }
+    // The steps after Hoprig's depend on none of it: they go on also when its switch did not hold (then the version
+    // that was put back runs them).
     run(next, job.by, { job, wait: job.by !== 'auto', now: job.now });
-    return { resumed: true, ok: true, next };
+    return { resumed: true, ok, next };
   }
 
   async function pendingUpdates() {
@@ -564,8 +706,9 @@ export function createUpdater({
     for (const r of v.items) {
       if (r.action !== 'update' || !r.updateAvailable || !r.used) continue;
       const why = r.notInAll || r.blocked || null;
-      const auto = modeOf(s, r.id) === 'auto' && r.auto && !r.notInAll;
-      out.push({ id: r.id, title: r.title, from: r.installed, to: r.latest, when: auto ? 'auto' : 'manual', ...(why ? { why } : {}) });
+      // A version whose update was undone here comes only when it is asked for.
+      const auto = modeOf(s, r.id) === 'auto' && r.auto && !r.notInAll && r.undone !== r.latest;
+      out.push({ id: r.id, title: r.title, from: r.installed, to: r.latest, when: auto ? 'auto' : 'manual', ...(why ? { why } : {}), ...(r.undone ? { undone: r.undone } : {}) });
     }
     return out.sort((a, b) => rank(a.id) - rank(b.id));
   }

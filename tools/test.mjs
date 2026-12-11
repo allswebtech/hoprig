@@ -13,8 +13,9 @@
 //   node tools/test.mjs --again         a file with a failing test runs once more by itself (failedAgain below)
 
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { constants as osConstants, tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { changes, guardOn, realPlaces, snapshot, writtenDuring } from './home-guard.mjs';
@@ -186,6 +187,14 @@ Object.assign(env, {
   GIT_CONFIG_GLOBAL: gitconfig,
   GIT_CONFIG_NOSYSTEM: '1',
 });
+// The run's own mark, in the environment of every process of it (the seal hands HOPRIG_TEST_RUN on to every child, also
+// one a test gives an environment of its own): what is still running when the run ends, however it ends, is found by
+// it and ended (endLeftovers below), also a process that left its parent, such as a server a test started in the
+// background. Before, such processes of the test computers' runs lived on for hours (a stand-in gateway, a router, a
+// server that wrote 1 MiB every 100 ms for 14 h). A runner started inside a test adds its own part after the outer
+// run's ("<outer>/<own>"): it ends only what its own run started, and the outer run ends that too.
+const runMark = `${process.env.HOPRIG_TEST_RUN ? `${process.env.HOPRIG_TEST_RUN}/` : ''}${process.pid}.${randomBytes(8).toString('hex')}`;
+env.HOPRIG_TEST_RUN = runMark;
 if (process.platform === 'win32') Object.assign(env, { APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') });
 // Windows: one PowerShell module cache for the whole run, outside every test's home (tools/test-plan.mjs says why).
 // Its folder is made here, once: PowerShell writes the file but may not make the folder. Then one call writes the
@@ -287,6 +296,68 @@ const watcher = setInterval(watchFiles, 5_000);
 const runStart = Date.now();
 let runOver = null; // what the limit of the whole run ended: { s, waiting, last, pids }
 const runTimer = setTimeout(endRun, RUN_LIMIT_MS);
+const running = () => child.exitCode === null && child.signalCode === null;
+
+/** The test file a process of the run came from (Linux: HOPRIG_TEST_FILE in its environment), or null. */
+function fileOfPid(pid) {
+  if (process.platform !== 'linux') return null;
+  try {
+    const e = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((x) => x.startsWith('HOPRIG_TEST_FILE='));
+    return e ? e.slice('HOPRIG_TEST_FILE='.length) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ends every process that carries this run's mark (runMark): `node --test`, its files and what they started, also a
+ * process that left its parent. Read again and ended again until none is left (endUntilNone). Windows has no table
+ * here: the tree of `node --test` while it runs (taskkill), nothing after it. Never this process itself.
+ * → { pids: the pids ended, files: the test files they came from, where the system tells it }
+ */
+function endLeftovers() {
+  if (process.platform === 'win32') {
+    if (running()) endAll([], { root: child.pid });
+    return { pids: [], files: [] };
+  }
+  const files = new Set();
+  const find = () => {
+    const t = processTable();
+    const list = t ? t.inRun(runMark).filter((p) => p !== process.pid) : [];
+    for (const p of list) {
+      const f = fileOfPid(p);
+      if (f) files.add(f);
+    }
+    return list;
+  };
+  return { pids: endUntilNone(find), files: [...files] };
+}
+
+// A run stopped from outside (SIGTERM from a limiter or a job's end, SIGINT from Ctrl-C, SIGHUP when its terminal or
+// connection goes): before, the runner ended at once and left `node --test`, its files and all they started running.
+// Now `node --test` is held, every process of the run is ended, the report says what came by then, and the run fails
+// with the signal's code (128 + its number). A second signal ends the runner at once, after the same end. A signal
+// that comes while a file runs a second time by itself (--again, a lost file) is taken once that run ends (300 s at
+// most): Node runs no handler while it waits for it.
+let stoppedBy = null;
+let swept = false;
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  process.on(sig, () => {
+    if (stoppedBy) {
+      endLeftovers();
+      swept = true;
+      process.exit(128 + (osConstants.signals[sig] || 0));
+    }
+    stoppedBy = sig;
+    console.error(`\n✖ RUN STOPPED BY ${sig}: every process of the run is ended; a file not reported by then has no results.`);
+    if (running()) hold(child.pid);
+    endLeftovers();
+  });
+}
+// The runner's own end by any other way (an error of its own): what the run started is ended as well.
+process.on('exit', () => {
+  if (!swept) endLeftovers();
+});
 
 /**
  * The limit of the whole run (RUN_LIMIT_MS): says the files not yet reported (their records) and the last file that
@@ -480,10 +551,10 @@ child.on('exit', (code, signal) => {
   // The count first, and the second run of each file whose own summary never came (lostAgain), before the traps' log,
   // the real home and the repository root are read: what that second run does is checked as the first run is.
   const counted = ownReporters ? [] : incomplete();
-  // A run ended at its own limit runs no file again: there is no time left for it.
-  const second = summaryNeverCame.length && !runOver ? lostAgain(summaryNeverCame) : { text: '', rescued: [] };
+  // A run ended at its own limit, or stopped from outside, runs no file again: there is no time left for it.
+  const second = summaryNeverCame.length && !runOver && !stoppedBy ? lostAgain(summaryNeverCame) : { text: '', rescued: [] };
   // --again: each file with a failing test runs once more by itself (failedAgain), before the seal's marks are read too.
-  const again = againOn && !ownReporters && !runOver ? failedAgain() : null;
+  const again = againOn && !ownReporters && !runOver && !stoppedBy ? failedAgain() : null;
   // A file whose own summary never came and whose second run by itself passed whole is not a lost result: its counts
   // are that run's, said in one line of its own (lostAgain). Every other line stays lost and fails the run.
   const rescuedLines = new Set(second.rescued.map((x) => lostLine.get(x.file)));
@@ -545,6 +616,12 @@ child.on('exit', (code, signal) => {
       console.error(`ℹ the step summary could not be written: ${e.message}`);
     }
   }
+  // What still runs of the run once its files ended is ended now, and said with the files it came from: a test ends what
+  // it starts (in after(), also when an assert failed), and this is the net under it.
+  const left = endLeftovers();
+  swept = true;
+  if (left.pids.length) console.error(`\n⚠ LEFT RUNNING BY THE TESTS: ${left.pids.length} process(es) of this run still ran after its test files ended, and were ended now${left.files.length ? `; they came from ${left.files.join(', ')}` : ''}. A test ends what it starts, in after() also when an assert failed.`);
+  if (stoppedBy) console.error(`\n✖ RUN STOPPED BY ${stoppedBy}: the run fails for it.`);
   rmSync(sandbox, { recursive: true, force: true });
   if (tmuxDir) rmSync(tmuxDir, { recursive: true, force: true });
   // No process.exit: it would cut off what is still being written to a pipe, the very thing above prevents.
@@ -554,7 +631,7 @@ child.on('exit', (code, signal) => {
   // Node's exit code 1 was then its signal alone.
   const red = files.filter((f) => counts()[f]?.red > 0);
   const explained = red.length > 0 && red.every((f) => endedInExit(f) || said?.rescued.has(f));
-  process.exitCode = signal || runOver || overtime.length || asked.length || lost.length || touched.length || strayRoot.length || npmLogs.length ? 1 : explained && code === 1 ? 0 : (code ?? 1);
+  process.exitCode = stoppedBy ? 128 + (osConstants.signals[stoppedBy] || 0) : signal || runOver || overtime.length || asked.length || lost.length || touched.length || strayRoot.length || npmLogs.length ? 1 : explained && code === 1 ? 0 : (code ?? 1);
 });
 
 /**

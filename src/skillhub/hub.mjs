@@ -9,6 +9,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { copyTree } from '../copytree.mjs';
+import { compareVersions } from '../setup/system.mjs';
+import { bundleDigest, bundleVersion, knownVersion } from './bundles.mjs';
 import { bundledDir, catalogEntry, loadCatalog, packageVersion, searchCatalog, suggestFor } from './catalog.mjs';
 import { detectProject } from './detect.mjs';
 import { diffText, folderDiff } from './diff.mjs';
@@ -16,7 +18,7 @@ import { guessLicense, oneLine, parseFrontMatter } from './frontmatter.mjs';
 import { addHubNotice, hubOfReview } from './hubs.mjs';
 import { scanSkill } from './scan.mjs';
 import { SourceError, checkoutFolder, chooseFolder, fetchCommit, latestCommit, parseSpec, showFile, treeOf } from './source.mjs';
-import { StoreError, hashFolder, hubDir, listInstalled, localEdits, placeSkill, readManifest, removeSkill, removedOf, safeName, scopeOf, sha256, skillPath, undoSkill } from './store.mjs';
+import { StoreError, hashFolder, hubDir, listInstalled, localEdits, placeSkill, previousFiles, readManifest, removeSkill, removedOf, safeName, scopeOf, sha256, skillPath, undoSkill, writeManifest } from './store.mjs';
 
 const REVIEW_ID = /^[a-f0-9]{24}$/;
 const QUARANTINE_MAX_AGE = 24 * 3600_000;
@@ -148,7 +150,9 @@ export async function prepare(spec, opts = {}) {
       const installed = scanSkill(cur, { hash: sha256 });
       review.diff = folderDiff(textMap(cur, installed.files), textMap(folder, scan.files));
       review.from = rec ? { commit: rec.source.commit || null, version: rec.source.version || null } : null;
-      review.localEdits = rec ? localEdits(rec.files || {}, hashFolder(cur)) : [];
+      // A bundled skill's copy is edited only by what bundledState says (an older computer's record is not an edit).
+      const b = rec && rec.source?.type === 'bundled' && entry ? bundledState(scope, name, rec, entry) : null;
+      review.localEdits = b ? b.edited : rec ? localEdits(rec.files || {}, hashFolder(cur)) : [];
       const before = new Set(installed.findings.map((f) => `${f.rule}|${f.file}|${f.excerpt}`));
       for (const f of review.findings) f.new = !before.has(`${f.rule}|${f.file}|${f.excerpt}`);
     }
@@ -205,6 +209,46 @@ export function approve(id, { overwriteLocal = false } = {}) {
   return { name: review.name, dir: path.join(scope.dir, review.name), scope: scope.kind, source: review.source };
 }
 
+/**
+ * A bundled skill's copy in a scope, read only, no network: { state, from, latest, edited } or null (no folder).
+ *   current  this version's bundle, an equal version's, or this version's copy the owner edited (`edited` says what)
+ *   stale    an older bundle nobody edited: the copy equals one an earlier Hoprig shipped (bundles.json), or what the
+ *            record says was put there. The record is not trusted alone: a skills folder shared between computers
+ *            carries the copy another computer's Hoprig refreshed, while this computer's record names an older one.
+ *   edited   an older copy with changes of the owner's (`edited`: the files)
+ *   newer    a newer Hoprig's copy (another computer's, through a shared folder): left as it is, never taken back
+ * `rec`: the record of the skills folder, or null for a folder Hoprig has no record of (then only a shipped bundle
+ * counts as Hoprig's; anything else gives null: not Hoprig's to touch).
+ */
+export function bundledState(scope, name, rec, entry) {
+  let disk;
+  try {
+    disk = hashFolder(skillPath(scope, name));
+  } catch {
+    return null;
+  }
+  const latest = packageVersion();
+  const fresh = hashFolder(bundledDir(entry));
+  const now = { latest, edited: [] };
+  if (bundleDigest(disk) === bundleDigest(fresh)) return { ...now, state: 'current', from: latest };
+  const kv = knownVersion(entry.id, disk);
+  if (kv) return { ...now, state: compareVersions(kv, latest) < 0 ? 'stale' : 'current', from: kv };
+  let said = null;
+  try {
+    said = bundleVersion(fs.readFileSync(path.join(skillPath(scope, name), 'SKILL.md'), 'utf8'), null);
+  } catch {
+    /* no SKILL.md: no version of its own */
+  }
+  if (said && compareVersions(said, latest) > 0) return { ...now, state: 'newer', from: said };
+  if (!rec) return null;
+  const edits = localEdits(rec.files || {}, disk);
+  const from = said || rec.source?.version || null;
+  // This version's copy (by what it says, or by the record) is current, edited or not: nothing to bring.
+  const thisOne = (said && compareVersions(said, latest) >= 0) || bundleDigest(rec.files || {}) === bundleDigest(fresh);
+  if (thisOne) return { ...now, state: 'current', from, edited: edits };
+  return { ...now, state: edits.length ? 'edited' : 'stale', from, edited: edits };
+}
+
 /** One recorded skill: is there a newer version? { name, state: 'current'|'update'|'edited'|'unknown', … }. */
 export async function checkOne(scope, name, rec) {
   const edited = (() => {
@@ -219,23 +263,15 @@ export async function checkOne(scope, name, rec) {
   if (s.type === 'bundled') {
     const entry = catalogEntry(s.catalogId);
     if (!entry) return { ...base, state: 'unknown', note: 'no longer in this Hoprig' };
-    const fresh = hashFolder(bundledDir(entry));
-    // The copy here is this version's bundled skill already (a brain folder brought it from another computer while
-    // this computer's record names an older version): nothing to update, nothing edited.
-    let disk = null;
-    try {
-      disk = hashFolder(skillPath(scope, name));
-    } catch {
-      /* missing: counted above */
-    }
-    if (disk && !localEdits(fresh, disk).length) return { ...base, edited: [], state: 'current', latest: packageVersion() };
-    const same = Object.keys(fresh).length === Object.keys(rec.files || {}).length && Object.entries(fresh).every(([p, h]) => rec.files[p] === h);
-    return { ...base, state: same ? 'current' : 'update', latest: packageVersion() };
+    const b = bundledState(scope, name, rec, entry);
+    if (!b) return { ...base, state: 'unknown', note: 'its folder is not there' };
+    return { ...base, edited: b.edited, from: b.from, state: b.state === 'stale' || b.state === 'edited' ? 'update' : 'current', latest: b.latest, ...(b.state === 'newer' ? { note: `a newer Hoprig's copy (${b.from})` } : {}) };
   }
   if (s.type !== 'git') return { ...base, state: 'unknown' };
   const latest = await latestCommit(s.url, s.ref);
   if (latest === s.commit) return { ...base, state: 'current', latest };
   // The repository moved; did the skill's own folder change? Compare git tree ids (no file contents fetched).
+  fs.mkdirSync(hubDir(), { recursive: true });
   const tmp = fs.mkdtempSync(path.join(hubDir(), 'check-'));
   try {
     await fetchCommit(tmp, s.url, latest);
@@ -254,7 +290,6 @@ export async function checkOne(scope, name, rec) {
 /** Check every recorded skill of a scope (network: git ls-remote, and a tree fetch when the repo moved). */
 export async function checkUpdates(scopeOpts = {}, { only = null, allowed = null } = {}) {
   const scope = scopeOf(scopeOpts, allowed);
-  fs.mkdirSync(hubDir(), { recursive: true });
   const recs = readManifest(scope.dir).skills;
   const names = Object.keys(recs).filter((n) => !only || n === only);
   if (only && !names.length) throw new HubError(`"${only}" was not installed by Hoprig here, so its source is unknown`, 404);
@@ -270,6 +305,83 @@ export async function prepareUpdate(name, scopeOpts = {}, { allowed = null } = {
   if (s.type === 'bundled') return prepare(s.catalogId, { project: scope.root, forceProject: scope.kind === 'project', update: { name }, allowed });
   const spec = s.repo ? `${s.repo}/${s.path}`.replace(/\/$/, '') : `${s.url}#${s.path}`;
   return prepare(spec, { project: scope.root, update: { name }, allowed, commit: await latestCommit(s.url, s.ref), ...(s.hub ? { hub: s.hub } : {}) });
+}
+
+// ---- Hoprig's own skill: the doctor's check and its repair (src/setup/overview.mjs, src/setup/fixes.mjs) ----
+
+export const OWN_SKILL = 'hoprig';
+
+/**
+ * Hoprig's own skill in the person's skills folder, read only and without the network: null when it is not there, is
+ * a link of the person's own, was put there from elsewhere, or is not Hoprig's; else bundledState's answer with
+ * `recorded` (the record knows it), `wentBack` (Undo keeps a newer bundle than the copy here: the owner went back from
+ * it to the older one) and `keptOwn` (the copy Undo keeps is no shipped bundle, so it can hold the owner's changes).
+ */
+export function ownSkill({ allowed = null } = {}) {
+  const entry = catalogEntry(OWN_SKILL);
+  if (!entry || !entry.bundled) return null;
+  const scope = scopeOf({}, allowed);
+  const target = skillPath(scope, OWN_SKILL);
+  try {
+    if (fs.lstatSync(target).isSymbolicLink()) return null;
+  } catch {
+    return null;
+  }
+  const rec = readManifest(scope.dir).skills[OWN_SKILL] || null;
+  if (rec && rec.source?.type !== 'bundled') return null;
+  const b = bundledState(scope, OWN_SKILL, rec, entry);
+  if (!b) return null;
+  const fresh = bundleDigest(hashFolder(bundledDir(entry)));
+  // Undo keeps one copy. When that copy is no bundle a Hoprig shipped, it can hold the owner's changes, and any refresh
+  // would put the copy here in its place: so it is asked, never done by itself. Unreadable counts as his. When it is a
+  // newer bundle than the copy here, the owner went back from it with Undo (an update keeps the older copy): asked
+  // too, also after a later Hoprig, whose own bundle is neither of the two.
+  let keptOwn = true;
+  let wentBack = false;
+  try {
+    const kept = previousFiles(scope, OWN_SKILL);
+    keptOwn = Boolean(kept && !knownVersion(entry.id, kept) && bundleDigest(kept) !== fresh);
+    const keptV = !kept ? null : bundleDigest(kept) === fresh ? b.latest : knownVersion(entry.id, kept);
+    wentBack = Boolean(keptV && b.from && compareVersions(keptV, b.from) > 0);
+  } catch {
+    /* keptOwn stays true */
+  }
+  return { name: OWN_SKILL, ...b, recorded: Boolean(rec), wentBack, keptOwn };
+}
+
+/**
+ * The doctor's repair of Hoprig's own skill: this version's bundle in its place, through the skills update (the old
+ * copy is kept for Undo; the folder is written through, also when it is a link into a shared folder). An edited copy,
+ * or one the owner went back to, only with `overwriteLocal` (his yes). → { ok, said }.
+ */
+export async function refreshOwnSkill({ overwriteLocal = false } = {}) {
+  const o = ownSkill();
+  if (!o || o.state === 'current' || o.state === 'newer') return { ok: true, said: 'it was up to date already' };
+  if ((o.state === 'edited' || o.wentBack || o.keptOwn) && !overwriteLocal) return { ok: false, said: 'it waits for your yes' };
+  const scope = scopeOf({});
+  if (o.state === 'stale') {
+    // A copy Hoprig shipped that nobody edited, with no record here or an older computer's: the record is made to name
+    // what is there, so the update reads it as Hoprig's and Undo brings it back with a true record.
+    const m = readManifest(scope.dir);
+    const disk = hashFolder(skillPath(scope, OWN_SKILL));
+    const old = m.skills[OWN_SKILL];
+    if (!old || bundleDigest(old.files || {}) !== bundleDigest(disk)) {
+      const entry = catalogEntry(OWN_SKILL);
+      const now = new Date().toISOString();
+      m.skills[OWN_SKILL] = {
+        source: { ...(old?.source || { type: 'bundled', catalogId: entry.id, path: entry.bundled }), version: o.from || old?.source?.version || null },
+        license: old?.license || entry.license, files: disk, installedAt: old?.installedAt || now, updatedAt: now,
+      };
+      writeManifest(scope.dir, m);
+    }
+  }
+  try {
+    const review = await prepareUpdate(OWN_SKILL);
+    approve(review.id, { overwriteLocal });
+  } catch (e) {
+    return { ok: false, said: String(e?.message || e).split('\n')[0] };
+  }
+  return { ok: true, said: `brought from ${o.from || 'an older version'} to ${o.latest}; the old copy is kept (hop skills undo ${OWN_SKILL})` };
 }
 
 export function remove(name, scopeOpts = {}, { allowed = null } = {}) {
@@ -372,7 +484,8 @@ export async function find(words, { fetchImpl = fetch, licenses = true, limit = 
 
 /**
  * The skills state as data: { user: { dir, installed }, project: { root, dir, installed, suggested } | null,
- * updates: [{ scope, name, latest, edited }], checked }. `check: false` skips the network (no update check).
+ * updates: [{ scope, name, latest, edited }], checked, own }. `check: false` skips the network (no update check);
+ * `own` (ownSkill: Hoprig's own skill) is there either way.
  */
 export async function skillsStatus({ project = null, check = true, allowed = null } = {}) {
   const user = installed({}, { allowed });
@@ -382,6 +495,13 @@ export async function skillsStatus({ project = null, check = true, allowed = nul
   const have = new Set(user.skills.map((s) => s.name));
   const forUser = loadCatalog().entries.filter((e) => e.scope === 'user' && !have.has(e.skill)).map((e) => ({ id: e.id, name: e.skill, for: e.for, why: ['it comes with Hoprig and helps in every project'], command: `hoprig skills add ${e.id} --user` }));
   const updates = [];
+  // Hoprig's own skill is looked at always: on this computer only, no network and nothing written.
+  let own = null;
+  try {
+    own = ownSkill({ allowed });
+  } catch {
+    /* unreadable: the skills line says what it can */
+  }
   if (check) {
     for (const [label, opts] of [['user', {}], ...(project ? [['project', { project }]] : [])]) {
       for (const u of await checkUpdates(opts, { allowed })) if (u.state === 'update') updates.push({ scope: label, name: u.name, latest: u.latest || null, edited: u.edited });
@@ -390,7 +510,7 @@ export async function skillsStatus({ project = null, check = true, allowed = nul
   return {
     user: { dir: user.dir, installed: user.skills, suggested: forUser },
     project: proj ? { root: proj.root, dir: proj.dir, installed: proj.skills, suggested: suggested.suggestions, ideas: suggested.ideas } : null,
-    updates, checked: check,
+    updates, checked: check, own,
   };
 }
 

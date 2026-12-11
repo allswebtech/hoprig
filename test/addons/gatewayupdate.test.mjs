@@ -217,14 +217,28 @@ test('the disk check: an update that does not fit changes nothing, and says how 
   assert.match(r.error, /^TRouteAI was not updated: the disk has 100 MB free and the update needs 1324 MB .* Nothing was changed\.$/);
   assert.equal(npm.calls.length, 0, 'nothing was downloaded');
   assert.equal(readPointer('trouteai'), null);
-  // The rule itself: the copy, the database and 1 GiB on one disk; the snapshot on another disk counts there.
+  // The rule itself: the copy and 1 GiB, Hoprig's snapshot of the database, and the copy of it the new version makes in
+  // its data folder before it changes it (TRouteAI 1.2.0: 317 MB for a database of 347 MB, gw120 row T2), each on its
+  // own disk; on one disk together.
   const { roomFor } = await import('../../src/addons/gatewaystage.mjs');
   const GiB = 1024 ** 3;
+  const MiB64 = 64 * 1024 ** 2;
   const one = (free) => () => ({ free, dev: 1 });
-  assert.equal(roomFor({ copyBytes: 300e6, dbBytes: 500e6, free: one(300e6 + 500e6 + GiB) }), null);
-  assert.match(roomFor({ copyBytes: 300e6, dbBytes: 500e6, free: one(300e6 + 500e6 + GiB - 1) }), /the update needs/);
-  const two = (d) => ({ free: d.includes('tools') ? 300e6 + GiB : 100, dev: d.includes('tools') ? 1 : 2 });
-  assert.match(roomFor({ copyBytes: 300e6, dbBytes: 500e6, tools: '/x/tools', state: '/y/state', free: two }), /state folder has/);
+  const at = { tools: '/x/tools', state: '/y/state', data: '/z/data' };
+  assert.equal(roomFor({ copyBytes: 300e6, dbBytes: 500e6, ...at, free: one(300e6 + 2 * 500e6 + GiB) }), null);
+  assert.equal(roomFor({ copyBytes: 300e6, dbBytes: 500e6, ...at, free: one(300e6 + 2 * 500e6 + GiB - 1) }),
+    'the disk has 2264 MB free and the update needs 2264 MB (the new copy, Hoprig\'s snapshot of the database, the copy of the database the new version makes before it changes it and 1 GB to spare)');
+  // The data folder on a disk of its own: the new version's copy counts there.
+  const disks = (room) => (d) => ({ free: room[d[1]], dev: d[1] });
+  assert.equal(roomFor({ copyBytes: 300e6, dbBytes: 500e6, ...at, free: disks({ x: 300e6 + 500e6 + GiB, z: 500e6 + MiB64 }) }), null);
+  assert.equal(roomFor({ copyBytes: 300e6, dbBytes: 500e6, ...at, free: disks({ x: 300e6 + 500e6 + GiB, z: 500e6 + MiB64 - 1 }) }),
+    'the disk of the gateway\'s data folder has 541 MB free and the copy of the database the new version makes before it changes it needs 477 MB');
+  // The state folder on another disk: the snapshot counts there; with the data folder on it too, both.
+  assert.match(roomFor({ copyBytes: 300e6, dbBytes: 500e6, ...at, data: '/x/data', free: disks({ x: 300e6 + 500e6 + GiB, y: 100 }) }), /^the disk of Hoprig's state folder has 1 MB free and Hoprig's snapshot of the database needs 477 MB$/);
+  assert.equal(roomFor({ copyBytes: 300e6, dbBytes: 500e6, ...at, data: '/y/data', free: disks({ x: 300e6 + GiB, y: 2 * 500e6 + MiB64 - 1 }) }),
+    'the disk of Hoprig\'s state folder and the gateway\'s data folder has 1018 MB free and Hoprig\'s snapshot of the database and the copy of the database the new version makes before it changes it need 954 MB');
+  // A data folder whose disk cannot be read counts with the tools' disk.
+  assert.match(roomFor({ copyBytes: 300e6, dbBytes: 500e6, ...at, free: (d) => (d === '/z/data' ? null : { free: 300e6 + 500e6 + GiB, dev: 1 }) }), /^the disk has .* the update needs/);
 });
 
 test('two updates at once: the second is busy before it installs or copies anything, and the first one\'s way back puts the old rows back', { skip }, async () => {

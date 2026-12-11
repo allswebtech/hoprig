@@ -100,6 +100,9 @@ export const SHIPPED = [
     headerPrefix: 'x-trouteai-',
     // Its queue order while a combo is busy (its README, on waiting): interactive goes ahead, background behind.
     priorityHeader: 'x-trouteai-priority',
+    // The shape of the API keys it makes (its src/shared/utils/apiKey.ts: sk-<machine id, 16 hex>-<key id, 6 hex>-<check,
+    // 8 hex>): a provider at another address with such a key uses it there (setup/uses.mjs shippedAt), from the files alone.
+    keyShape: '^sk-[0-9a-f]{16}-[0-9a-f]{6}-[0-9a-f]{8}$',
   },
 ];
 

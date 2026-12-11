@@ -3,7 +3,7 @@
 // from src/skillhub. `hoprig pc status` stays the detailed view of the computer alone.
 import fs from 'node:fs';
 import { allChecks, hasBuildTools, serviceInstalled, sysInfo } from './checks.mjs';
-import { withRepairs } from './fixes.mjs';
+import { repair, withRepairs } from './fixes.mjs';
 import { capture, forThisUser } from './system.mjs';
 import { failedUnits, idleChecks, idleSessions, readRuns, unitChecks } from './userunits.mjs';
 import { uses } from './uses.mjs';
@@ -25,13 +25,40 @@ export function pcGroup(c) {
   return 'This computer';
 }
 
+/**
+ * Hoprig's own skill (skillsStatus `own`, hub.mjs ownSkill) as a line of Hoprig's, never folded: null while it is this
+ * version's (or a newer Hoprig's). A copy nobody edited is brought up to date by itself; an edited one, one the owner
+ * went back to with Undo, or one whose Undo keeps a copy with his changes (it would be replaced) asks once. Either way
+ * the old copy is kept for Undo.
+ */
+export function ownSkillCheck(o) {
+  if (!o || (o.state !== 'stale' && o.state !== 'edited')) return null;
+  const edited = o.state === 'edited';
+  const was = o.from ? `${o.from}'s` : 'an older one';
+  const why = edited ? `, edited here (${o.edited.join(', ')})` : o.wentBack ? ', which you went back to with Undo' : '';
+  const kept = o.keptOwn ? 'Undo keeps a copy with your changes now; after this it brings back this copy instead' : 'the old copy is kept for Undo';
+  const ask = edited || o.wentBack || o.keptOwn;
+  return {
+    id: `skill-update:${o.name}`, label: "Hoprig's skill", status: 'warn', product: 'hoprig', group: 'Skills',
+    detail: `the copy here is ${was}${why}; this Hoprig brings ${o.latest}'s (${kept})`,
+    // A copy with no record (put there by hand or by another tool) is not one the skills update or the Skills page
+    // knows: only the doctor's own repair refreshes it, as it makes the record first (hub.mjs refreshOwnSkill).
+    ...(o.recorded
+      ? { fix: `hoprig skills update ${o.name}${edited ? ' --overwrite-local' : ''}` }
+      : { fix: `hop doctor --fix${ask ? ' --yes skill-hoprig' : ''}`, where: null }),
+    repair: repair('skill-hoprig', ask ? 'ask' : 'self', 'now'),
+  };
+}
+
 /** The skills state (skillsStatus) as check lines. */
 export function skillChecks(st) {
   const out = [];
+  const own = ownSkillCheck(st.own);
   const n = st.user.installed.length;
   out.push({ id: 'skills', label: 'Skills for you', status: n ? 'ok' : 'info', detail: n ? `${n} installed: ${st.user.installed.slice(0, 5).map((s) => s.name).join(', ')}${n > 5 ? ', …' : ''}` : 'none yet', fix: '' });
   for (const s of st.user.suggested) out.push({ id: `skill:${s.id}`, label: s.name, status: 'warn', detail: `not installed (${s.why[0]})`, fix: s.command });
-  for (const u of st.updates) out.push({ id: `skill-update:${u.name}`, label: `Skill ${u.name}`, status: 'warn', detail: `a newer version of this skill is available${Array.isArray(u.edited) && u.edited.length ? ' (the copy here differs from the one Hoprig put there)' : ''}`, fix: `hoprig skills update ${u.name}` });
+  if (own) out.push(own);
+  for (const u of st.updates) if (!(st.own && u.name === st.own.name)) out.push({ id: `skill-update:${u.name}`, label: `Skill ${u.name}`, status: 'warn', detail: `a newer version of this skill is available${Array.isArray(u.edited) && u.edited.length ? ' (the copy here differs from the one Hoprig put there)' : ''}`, fix: `hoprig skills update ${u.name}` });
   if (!st.checked) out.push({ id: 'skills-updates', label: 'Skill updates', status: 'info', detail: 'not checked (offline)', fix: '' });
   return out;
 }

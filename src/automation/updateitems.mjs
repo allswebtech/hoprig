@@ -18,6 +18,11 @@
 //   quiet(cards, facts)→ null at its quiet moment, else { why, turns, terminals }: "Update now" waits for it (unless
 //                        --now), Automatic tries again later. `autoBlocked(cards)` (optional) adds what only Automatic
 //                        waits for
+//   elsewhere          (optional) its quiet moment also counts what others do (the gateway: requests from anywhere):
+//                        an automatic step that has waited a day asks quiet(cards, { overdue: true }), which then counts
+//                        only the work of this computer and of the computers that use it through this dashboard
+//                        (./updater.mjs QUIET_WAIT_MAX_MS)
+//   target({ plan })   (optional) the version update() goes to in that plan, when it is not the row's `latest`
 //   autoOk(info)       may Automatic update this install at all
 //
 // The rules: a git checkout of Hoprig is never part of "Update all" nor updated by itself, nor pulled with uncommitted
@@ -70,6 +75,8 @@ export async function gitFacts(root, run = capture) {
 }
 
 const names = (cards) => cards.slice(0, 2).map((c) => [c.profile && c.profile.name, c.cwd ? path.basename(c.cwd) : c.name].filter(Boolean).join(', ')).filter(Boolean).join('; ');
+// The forward's count of requests as gatewayQuiet reads it (gatewaypress.mjs flightState), when none is to count.
+const NONE_RELAYED = () => ({ inFlight: 0, idleMs: Infinity });
 
 /** The run records of sessions that work now (terminal sessions this dashboard does not hold count too). */
 async function workingRuns() {
@@ -229,6 +236,8 @@ export function gatewayItem(deps = {}) {
     }
     return pinNow();
   }
+  // The version a plan takes it to: the newest Hoprig's pin when Hoprig is updated in it, else this one's.
+  const targetIn = (plan) => pinAfter(!!(plan && plan.ids && plan.ids.includes('hoprig')));
   // Who works through it here: a session under its provider, or under Auto mode whose order names that provider.
   async function usersWorking(cards) {
     const a = await addon();
@@ -241,8 +250,10 @@ export function gatewayItem(deps = {}) {
     id,
     title,
     hideUnused: true,
-    whenRunning: 'Installed beside the running one and switched in during a stop of a few seconds, when no session here that uses it is working (from its version 1.2.0 also when no request runs through it); requests that come in the stop wait for it. It goes to the version the Hoprig after the update is tested with, never past it.',
+    whenRunning: 'Installed beside the running one and switched in during a stop of a few seconds, when no session here that uses it is working (from its version 1.2.0 also when no request runs through it); requests that come in the stop wait for it. An automatic update that has waited a day for that goes when no session here is working through it and no other computer uses it through this dashboard. It goes to the version the Hoprig after the update is tested with, never past it.',
     installable: false,
+    elsewhere: true,
+    target: ({ plan = null } = {}) => targetIn(plan),
     async info() {
       if ((await uses())[id] !== 'here') return { installed: null, latest: null, updateAvailable: false, canUpdate: false, used: false };
       const a = await addon();
@@ -256,7 +267,7 @@ export function gatewayItem(deps = {}) {
       return { installed, latest, method, updateAvailable: newer, canUpdate: true, used: true, note };
     },
     async update({ onLine = () => {}, plan = null, quiet = null } = {}) {
-      const target = await pinAfter(!!(plan && plan.ids && plan.ids.includes('hoprig')));
+      const target = await targetIn(plan);
       const a = await addon();
       const st = a ? await a.status() : null;
       const from = st && st.version ? st.version : null;
@@ -277,10 +288,19 @@ export function gatewayItem(deps = {}) {
       return { ok: !!r.ok, version: r.version || null, from: r.from || from, to: target, ...(r.rolledBack ? { rolledBack: true } : {}), ...(r.waited ? { waited: r.waited } : {}), output: r.error || '' };
     },
     blocked: () => null,
-    async quiet(cards) {
+    // facts.overdue (an automatic step that has waited a day): the gateway's own count of requests is left out, since
+    // anyone who reaches it (a page left open, another computer, the internet at a public address) can keep it up for
+    // ever; only this computer's sessions that work through it, and the requests of other computers that this
+    // dashboard passes on to it (gatewayQuiet counts those in every case), hold the step then. facts.last (the look
+    // right before its stop, src/addons/gatewaystage.mjs): only the sessions here, by gatewayQuiet's rule as at every
+    // look (a provider whose PRERUN starts it or whose address is its port, Auto with such a provider in its order),
+    // with no count of requests: the update's mark holds the new requests of other computers then, and the ones it
+    // let end a moment ago are no turn of this computer.
+    async quiet(cards, facts = {}) {
       const users = await usersWorking(cards);
       const g = await upd();
-      const q = g && g.gatewayQuiet ? await g.gatewayQuiet(id) : { quiet: true };
+      const how = facts.last ? { counts: false, relayed: NONE_RELAYED } : facts.overdue ? { counts: false } : {};
+      const q = g && g.gatewayQuiet ? await g.gatewayQuiet(id, how) : { quiet: true };
       const parts = [users.length ? `${users.length} session${users.length === 1 ? ' that uses it is' : 's that use it are'} working (${names(users)})` : null, q && !q.quiet ? q.why || 'a request runs through it' : null].filter(Boolean);
       return parts.length ? { why: parts.join('; '), turns: users.filter((c) => c.kind === 'chat').length, terminals: 0 } : null;
     },

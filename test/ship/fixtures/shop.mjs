@@ -1,5 +1,6 @@
 // The made-up project "shop" of the go-live tests: a tiny web server on a loopback port that answers 500 when its tree
-// holds broken.txt, and a deploy script that checks out a commit and restarts the server (its pid in run/server.pid).
+// holds broken.txt, and a deploy script that checks out a commit and restarts the server (its pid in run/server.pid;
+// the deploy's own in run/deploy.pid while it runs: the file goes when it ends, also by a throw).
 // SHOP_SLOW=<seconds>: the deploy waits that long after the restart (a slow update, to be cut off).
 export const SERVER = `import http from 'node:http';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ export const DEPLOY = `import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 fs.mkdirSync('run', { recursive: true });
 fs.writeFileSync('run/deploy.pid', String(process.pid));
+process.on('exit', () => { try { if (fs.readFileSync('run/deploy.pid', 'utf8') === String(process.pid)) fs.rmSync('run/deploy.pid'); } catch {} });
 execFileSync('git', ['checkout', '-q', '--detach', process.argv[2]]);
 const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
 let old = 0;

@@ -62,23 +62,44 @@ test('inside an update\'s stop the request is held, and the new version answers 
   assert.equal(j.got, body, 'the body came through whole');
 });
 
+// A gateway that answers each request as `how(body)` says, once `gate` (a promise the test hands in) is settled:
+// 'ok' (200 with the body), '503' (draining), 'reset' (the connection cut before any answer, as a stopping gateway does).
+async function gateway(how) {
+  const seen = [];
+  let gate = Promise.resolve();
+  const g = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', async () => {
+      seen.push(body);
+      await gate;
+      const h = how(body);
+      if (h === 'reset') return req.socket.destroy();
+      if (h === '503') return res.writeHead(503, { 'content-type': 'application/json' }), res.end('{"type":"error","error":{"type":"overloaded_error","message":"stopping"}}');
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(JSON.stringify({ got: body }));
+    });
+  });
+  await new Promise((r) => g.listen(gwPort, '127.0.0.1', r));
+  return { seen, close: () => new Promise((r) => g.close(r)), hold: (p) => (gate = p) };
+}
+const reached = async (g, n) => {
+  for (let i = 0; i < 200 && g.seen.length < n; i++) await new Promise((r) => setTimeout(r, 10));
+};
+
 test('a 503 of the draining gateway while the update mark is on is held too; without the mark a 503 passes as it is', async () => {
   gw.close();
   await new Promise((r) => setTimeout(r, 100));
   let draining = true;
-  const g2 = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => (body += c));
-    req.on('end', () => {
-      if (draining) return res.writeHead(503, { 'content-type': 'application/json' }), res.end('{"type":"error","error":{"type":"overloaded_error","message":"stopping"}}');
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(JSON.stringify({ got: body }));
-    });
-  });
-  await new Promise((r) => g2.listen(gwPort, '127.0.0.1', r));
+  const g2 = await gateway(() => (draining ? '503' : 'ok'));
   try {
     assert.equal((await ask('{"b":1}')).status, 503, 'no mark: the gateway\'s own 503 goes back');
-    const markOff = markOn('gwx', gwPort);
+    // Sent before the mark; the gateway answers 503 once the mark is on.
+    let go;
+    g2.hold(new Promise((r) => (go = r)));
     const p = ask('{"b":2}');
+    await reached(g2, 2);
+    const markOff = markOn('gwx', gwPort);
+    go();
     await new Promise((r) => setTimeout(r, 800));
     draining = false; // the new version answers
     markOff();
@@ -86,6 +107,49 @@ test('a 503 of the draining gateway while the update mark is on is held too; wit
     assert.equal(r.status, 200, r.text);
     assert.equal(JSON.parse(r.text).got, '{"b":2}');
   } finally {
-    g2.close();
+    await g2.close();
+  }
+});
+
+test('a request that comes while the mark is on is held before it reaches the gateway: the old one stopping never sees it', async () => {
+  const g3 = await gateway(() => 'ok');
+  try {
+    const markOff = markOn('gwx', gwPort);
+    const p = ask('{"c":1}');
+    await new Promise((r) => setTimeout(r, 800));
+    assert.deepEqual(g3.seen, [], 'nothing reached the gateway while the mark was on');
+    markOff();
+    const r = await p;
+    assert.equal(r.status, 200, r.text);
+    assert.equal(JSON.parse(r.text).got, '{"c":1}');
+    assert.deepEqual(g3.seen, ['{"c":1}']);
+  } finally {
+    await g3.close();
+  }
+});
+
+test('a request the stopping gateway cuts before any answer while the mark is on is held and sent again whole; without the mark it fails at once', async () => {
+  let cutting = true;
+  const g4 = await gateway(() => (cutting ? 'reset' : 'ok'));
+  try {
+    const t0 = Date.now();
+    const plain = await ask('{"d":0}');
+    assert.equal(plain.status, 502, 'no mark: the cut fails at once, as before');
+    assert.ok(Date.now() - t0 < 2000);
+    let go;
+    g4.hold(new Promise((r) => (go = r)));
+    const body = JSON.stringify({ d: 'x'.repeat(100_000) });
+    const p = ask(body);
+    await reached(g4, 2);
+    const markOff = markOn('gwx', gwPort);
+    go(); // the old version stops: it cuts the connection
+    await new Promise((r) => setTimeout(r, 600));
+    cutting = false;
+    markOff();
+    const r = await p;
+    assert.equal(r.status, 200, r.text.slice(0, 200));
+    assert.equal(JSON.parse(r.text).got, body, 'the body came through whole');
+  } finally {
+    await g4.close();
   }
 });

@@ -10,7 +10,9 @@ A release is one tag on a commit of main. Everything else follows from it in `.g
    release date in its place (such as `## 0.3.3 (2 December 2026)`). Nothing writes it for you, and
    `tools/release-notes.mjs` refuses a release whose heading still says "(not released yet)".
 2. `node tools/build-skill.mjs`: the Hoprig skill carries the version, and the `hoprig-skill` package gets the same
-   version. The tests fail until this is done. Commit all of it, push main, and wait until the `test` workflow
+   version. The tests fail until this is done. Then `node tools/skill-bundles.mjs`: it adds the skill's new bundle to
+   `src/skillhub/bundles.json`, so the next version knows a copy of this one as Hoprig's own and brings it up to date
+   by itself; `tools/release-notes.mjs` refuses a tag without it. Commit all of it, push main, and wait until the `test` workflow
    has passed on that commit: on Linux and macOS with Node.js 24 (the lowest Hoprig runs on, `src/nodefloor.mjs`)
    and 26. Its Windows jobs, on the same two versions, may fail: Windows is experimental, and its jobs do not hold a release back.
    Before a tag, the release job's own order and limits (the tests run as the `test` workflow runs them, within 55 minutes) are what counts.

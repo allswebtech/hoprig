@@ -94,9 +94,12 @@ of the page is one file registered through `web/registry.js`.
     the language, the terminal and user, what Windows, Node, npm and CI need, the suite's own opt-in switches);
     anything that looks like a secret is dropped even inside it. A test that needs another inherited variable sets it
     itself, by name. The runner adds `HOME`, the settings and state folders, `TMUX_TMPDIR` (the run's own tmux
-    folder), `HOPRIG_TEST_TRAPS`, `HOPRIG_TEST_FILE` and `HOPRIG_NODE_NPM`; the wrap adds those, `HOPRIG_TEST_PID`, `HOPRIG_TEST_MARK` and
-    `NODE_OPTIONS` to every child's environment, also one a test builds from nothing. A test that checks an
-    environment it built compares only the names it set itself.
+    folder), `HOPRIG_TEST_TRAPS`, `HOPRIG_TEST_FILE`, `HOPRIG_TEST_RUN` (the run's mark) and `HOPRIG_NODE_NPM`; the wrap
+    adds those, `HOPRIG_TEST_PID`, `HOPRIG_TEST_MARK` and `NODE_OPTIONS` to every child's environment, also one a test
+    builds from nothing. However the run ends (its end, a failure, its time limit, SIGTERM, SIGINT, SIGHUP), every
+    process that still carries the run's mark is ended, and one left after the last file is named (`LEFT RUNNING BY
+    THE TESTS`); a test still ends what it starts, in `after()` (`endOwnProcesses` in `test/seal.mjs`). A test that
+    checks an environment it built compares only the names it set itself.
   - **Not covered**, each said with what would hold it at the head of `tools/test-seal.mjs`: a program started from
     inside a shell string is found by PATH only, and an `env -i`, `env -u PATH` or `PATH=…` inside such a string
     throws the sealed PATH away (a grep rule over `test/` names that form: `clearedEnvs`, `unsealedPaths`); a

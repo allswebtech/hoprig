@@ -210,3 +210,31 @@ test('the connection is reset in the middle of a stream: the upstream request en
   assert.ok(e.closedAt - t0 < 1000, `ended after ${e.closedAt - t0} ms`);
   await s.close();
 });
+
+// A gateway of the hub used by another computer as one of the hub's providers (/hubp/<name>/v1/…) is answering that
+// computer's turn: the gateway's update counts it as it counts a request through the share. Before 0.4.30's mend only
+// the share was counted, so the quiet look called the gateway quiet and its stop cut the answer.
+test('a request relayed to a gateway of the hub holds that gateway quiet moment, and 20 s after it ended', async () => {
+  const { gatewayQuiet, QUIET_IDLE_MS } = await import('../../src/addons/gatewayupdate.mjs');
+  const s = await upstream();
+  writeProfile('mytai', { label: 'Its gateway', env: { ANTHROPIC_AUTH_TOKEN: madeUpKey('tai'), ANTHROPIC_BASE_URL: `http://127.0.0.1:${s.port}/v1/stream/x/y` } });
+  const here = { id: 'trouteai', title: 'TRouteAI', gateway: { port: () => s.port }, answering: async () => ({ up: true, mine: true }) };
+  const look = (o = {}) => gatewayQuiet('trouteai', { find: () => here, ready: async () => assert.fail('the ready route is not asked'), sessions: async () => [], profiles: () => null, counts: false, ...o });
+  const later = () => Date.now() + QUIET_IDLE_MS + 1000;
+  assert.equal((await look({ now: later })).quiet, true, 'nothing relayed yet');
+  who = 'bee';
+  const sock = http.request(`${base}/hubp/mytai/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, agent: false });
+  const got = await new Promise((resolve) => {
+    sock.on('response', (res) => res.once('data', () => resolve(res)));
+    sock.on('error', () => {});
+    sock.end('{}');
+  });
+  assert.deepEqual(await look(), { quiet: false, why: 'TRouteAI is answering 1 request of another computer through this dashboard' });
+  assert.equal((await look({ now: later })).quiet, false, 'one in flight holds it, whenever the one before it ended');
+  got.destroy();
+  sock.destroy();
+  await until('the relayed request to end', async () => !/is answering/.test((await look()).why));
+  assert.match((await look()).why, /^TRouteAI answered a request of another computer \d+ s ago$/);
+  assert.equal((await look({ now: later })).quiet, true, '20 s after it ended');
+  await s.close();
+});

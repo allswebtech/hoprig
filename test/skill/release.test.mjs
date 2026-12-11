@@ -47,6 +47,8 @@ test('a tag that is not the version, a missing or empty section, or a skill pack
   assert.throws(() => releaseNotes({ ...ok, tag: 'v99.0.0' }), /not the version in package\.json/);
   assert.throws(() => releaseNotes({ ...ok, tag: `v${version}-rc1` }), /not a release tag/);
   assert.throws(() => releaseNotes({ ...ok, skillVersion: '0.0.0' }), /hoprig-skill.*build-skill/);
+  // The next version must know this one's skill as Hoprig's own (src/skillhub/bundles.json).
+  assert.throws(() => releaseNotes({ ...ok, bundleListed: false }), /not in src\/skillhub\/bundles\.json.*node tools\/skill-bundles\.mjs/);
   assert.throws(() => releaseNotes({ ...ok, changelog: changelog.replace(`## ${version} `, '## x ') }), /no section/);
   assert.throws(() => releaseNotes({ ...ok, tag: 'v1.0.0', version: '1.0.0', skillVersion: '1.0.0', changelog: '## 1.0.0 (1 May)\n\n## 0.9.0\n\nolder\n' }), /empty/);
 });

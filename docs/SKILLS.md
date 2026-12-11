@@ -180,7 +180,9 @@ commit that was read, with what it is for, its license and the signals that make
 **bundled**, their version the package's: the `hoprig` skill in `templates/skills/hoprig`, which teaches Claude Code
 to use Hoprig, offered first for every project, for you (`--user`): it is made by `node tools/build-skill.mjs` from a
 short hand-written part (`templates/skills/hoprig.src.md`), every command's own help and the version, `skills
-update` brings the newer one after an update of Hoprig, and without Hoprig `npx hoprig-skill --claude` (or
+update` brings the newer one after an update of Hoprig, and the doctor does it by itself for a copy nobody edited
+(docs/DOCTOR.md; a copy equal to any bundle an earlier Hoprig shipped counts as not edited, from the list
+`src/skillhub/bundles.json` that `node tools/skill-bundles.mjs` keeps at each release), and without Hoprig `npx hoprig-skill --claude` (or
 `--agents`, `--project <dir>`) puts the same skill into a coding tool's skills folder; the `plan-work` skill in
 `skills/plan-work`, the method Work's Plan with AI asks its sessions to follow; the `new-project` skill in
 `templates/skills/new-project`, which sets a new project up from its owner's brief; and the `adopt-projects` skill in
@@ -321,7 +323,11 @@ run, or, without one, the skill that comes with Hoprig. `hoprig setup --only ski
 `src/skillhub/hub.mjs` exports:
 
 - `skillsStatus({ project?, check = true })` → `{ user: { dir, installed, suggested }, project: { root, dir,
-  installed, suggested, ideas } | null, updates: [{ scope, name, latest, edited }], checked }`
+  installed, suggested, ideas } | null, updates: [{ scope, name, latest, edited }], checked, own }`; `own` is
+  `ownSkill()`: Hoprig's own skill here (`{ state: 'current' | 'stale' | 'edited' | 'newer', from, latest, edited,
+  recorded, wentBack, keptOwn }` or null; `keptOwn`: the copy Undo keeps is no shipped bundle), read without the
+  network, also with `check: false`
+- `refreshOwnSkill({ overwriteLocal })` → `{ ok, said }`: the doctor's repair of that skill (an update with Undo)
 - `runSkillsStep({ ui, project, yes, dryRun })` → `{ ok, added, skipped }`; `ui` is `{ say(line),
   confirm(question) → Promise<boolean> }`. One review and one question per suggested skill; with `yes`, only
   bundled or catalog-pinned entries are added.

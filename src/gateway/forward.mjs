@@ -4,7 +4,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { SHIPPED } from '../addons/gateways.mjs';
-import { holdForUpdate, updatingPort } from '../addons/gatewaypress.mjs';
+import { flightBegin, holdForUpdate, updatingPort } from '../addons/gatewaypress.mjs';
 
 // Request headers a gateway reads for Claude's API. Cookie, Origin, X-Forwarded-*, Authorization and x-api-key stay
 // here: the key of the next hop is added by the caller.
@@ -48,12 +48,17 @@ const pickRes = (headers) => {
  * words. `idleMs`: how long nothing may move before it is given up (a long answer keeps sending, so this only
  * catches a gateway that hangs). Resolves when the exchange is over.
  *
- * The hold: a gateway on this computer that refuses the connection, or answers 503 as it drains, while an update of it
- * holds its mark (the short stop of gatewaystage.mjs) gets the request once more when that update has ended
- * (`hold(port)`, two minutes at most), with the body as it came: so a request of another computer sent inside the stop
- * is answered by the new version. Measured on a real update: one request of 356 met the draining gateway's 503.
+ * The hold: a request for a gateway on this computer while an update of it holds its mark (the short stop of
+ * gatewaystage.mjs) gets to the gateway only when that update has ended (`hold(port)`, two minutes at most), with the
+ * body as it came: so a request of another computer sent inside the stop is answered by the new version (or by the old
+ * one after a way back). One that comes while the mark is on waits from the start: the old version is about to stop
+ * and the new one may still be undone. One already on its way is held when the gateway refuses it, resets it before
+ * any answer (the old version stopping), or answers 503 as it drains. Measured on a real update: one request of 356 met
+ * the draining gateway's 503, one of 28 its reset. Each exchange with a gateway on this computer is counted by its port
+ * (gatewaypress.mjs flightBegin), whoever calls this: an update in this process lets the open ones end before its
+ * stop, and its quiet look waits until none has run for a while (gatewayupdate.mjs gatewayQuiet).
  */
-export function forward(req, res, { target, auth = {}, failed, idleMs = 10 * 60_000, tls = {}, createConnection = null, hold = holdForUpdate, marked = updatingPort }) {
+export function forward(req, res, { target, auth = {}, failed, idleMs = 10 * 60_000, tls = {}, createConnection = null, hold = holdForUpdate, marked = updatingPort, flight = flightBegin }) {
   return new Promise((resolve) => {
     let done = false;
     const finish = () => {
@@ -70,31 +75,46 @@ export function forward(req, res, { target, auth = {}, failed, idleMs = 10 * 60_
       finish();
     };
     // Only a gateway on this computer is held; its body is kept for the second try.
-    const local = !createConnection && target.protocol === 'http:' && /^(127\.0\.0\.1|localhost)$/.test(target.hostname);
+    const local = !createConnection && target.protocol === 'http:' && /^(127\.0\.0\.1|localhost|::1)$/.test(target.hostname);
     const kept = [];
     let ended = false;
     let again = false;
+    let gone = false; // the client went away
     const mod = target.protocol === 'https:' ? https : http;
     let out = null;
+    const whole = () => (ended ? null : new Promise((r) => req.once('end', r).once('close', r)));
+    // Wait for the update of the gateway to end, then send the request with its body as it came. → false when there was
+    // no update to wait for, or it did not end in time (the caller goes on as without a hold).
+    const heldThenSent = async () => {
+      if (!(await hold(target.port))) return false;
+      await whole();
+      if (done || gone || res.destroyed) finish();
+      else send(Buffer.concat(kept));
+      return true;
+    };
     const send = (body = null) => {
       const o = mod.request({
         protocol: target.protocol, hostname: target.hostname, port: target.port, method: req.method, path: target.path,
         headers: { ...pickReq(req.headers), ...auth }, ...(createConnection ? { createConnection } : { agent: false }), ...(target.protocol === 'https:' ? tls : {}),
       });
       out = o;
+      if (local) {
+        const end = flight(target.port);
+        o.once('close', end);
+        o.once('response', (up) => up.once('close', end));
+      }
       o.setTimeout(idleMs, () => o.destroy(Object.assign(new Error('timeout'), { code: 'timeout' })));
       let erred = false;
       o.on('error', async (e) => {
         if (erred) return; // a write into it after it failed: its first error is the one that counts
         erred = true;
-        if (local && !again && !done && !res.headersSent && e?.code === 'ECONNREFUSED') {
+        // A gateway that stops while the request is on its way resets it before any answer: held as a refused one,
+        // while an update holds its mark.
+        const cut = (e?.code === 'ECONNRESET' || e?.code === 'EPIPE') && Boolean(marked(target.port));
+        if (local && !again && !done && !gone && !res.headersSent && (e?.code === 'ECONNREFUSED' || cut)) {
           again = true;
           req.unpipe(o);
-          if (await hold(target.port)) {
-            if (!ended) await new Promise((r) => req.once('end', r).once('close', r));
-            if (done || res.destroyed) return finish();
-            return send(Buffer.concat(kept));
-          }
+          if (await heldThenSent()) return;
         }
         fail(e);
       });
@@ -104,11 +124,7 @@ export function forward(req, res, { target, auth = {}, failed, idleMs = 10 * 60_
           again = true;
           up.resume();
           req.unpipe(o);
-          if (await hold(target.port)) {
-            if (!ended) await new Promise((r) => req.once('end', r).once('close', r));
-            if (done || res.destroyed) return finish();
-            return send(Buffer.concat(kept));
-          }
+          if (await heldThenSent()) return;
           return fail(Object.assign(new Error('stopping'), { code: 'ECONNREFUSED' }));
         }
         done = true;
@@ -124,17 +140,22 @@ export function forward(req, res, { target, auth = {}, failed, idleMs = 10 * 60_
       });
       if (body) o.end(body);
     };
-    send();
+    // Held from the start while an update holds the mark; sent at once otherwise.
+    const held = local && Boolean(marked(target.port));
+    if (!held) send();
     // The client went away (Claude Code was stopped): stop the gateway too, so it stops working for nobody.
     res.on('close', () => {
-      if (!res.writableFinished && out) out.destroy();
+      if (!res.writableFinished) {
+        gone = true;
+        if (out) out.destroy();
+      }
       resolve();
     });
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
       if (size > BODY_MAX) {
-        out.destroy();
+        out?.destroy();
         apiError(res, 413, 'request_too_large', 'The request is too large.');
         done = true;
         req.destroy();
@@ -144,7 +165,15 @@ export function forward(req, res, { target, auth = {}, failed, idleMs = 10 * 60_
       if (local) kept.push(c);
     });
     req.on('end', () => (ended = true));
-    req.pipe(out);
+    if (!held) return void req.pipe(out);
+    heldThenSent().then(async (sent) => {
+      if (sent) return;
+      // The update did not end within the hold (or its mark went meanwhile): sent now, and not held a second time.
+      if (marked(target.port)) again = true;
+      await whole();
+      if (done || gone || res.destroyed) return finish();
+      send(Buffer.concat(kept));
+    });
   });
 }
 

@@ -18,7 +18,9 @@ const { PACKAGE_ROOT } = await import('../../src/skillhub/catalog.mjs');
 const skills = path.join(box.claude, 'skills');
 const installed = path.join(skills, 'hoprig');
 const bundled = fs.readFileSync(path.join(PACKAGE_ROOT, 'templates/skills/hoprig/SKILL.md'), 'utf8');
-const OLD = bundled.replace(/^## Never$/m, '## Never (as an older Hoprig said it)');
+// As an older Hoprig's copy: other words, and an older version in its front matter (as every release's says).
+const OLD = bundled.replace(/^## Never$/m, '## Never (as an older Hoprig said it)').replace(/^(  version: )"[^"]+"$/m, '$1"0.0.1"');
+assert.match(OLD, /^  version: "0\.0\.1"$/m);
 
 /** Make the installed copy look like the one an older Hoprig installed: its text, and its record. */
 function makeOlder({ edited = false } = {}) {

@@ -19,7 +19,7 @@ const path = require('node:path');
  * (HOPRIG_SEAL_REAL), and the run's own tmux folder, so a child given a fresh environment never asks the tmux
  * servers of the person's default folder, and on Windows the run's one PowerShell module cache (tools/test-plan.mjs).
  */
-const SEAL_VARS = ['HOPRIG_TEST_TRAPS', 'HOPRIG_TEST_FILE', 'HOPRIG_TEST_PID', 'HOPRIG_TEST_MARK', 'HOPRIG_NODE_NPM', 'HOPRIG_SEAL_EXTRA_TRAPS', 'HOPRIG_SEAL_EXTRA_PORTS', 'HOPRIG_SEAL_REAL', 'TMUX_TMPDIR', 'PSModuleAnalysisCachePath'];
+const SEAL_VARS = ['HOPRIG_TEST_TRAPS', 'HOPRIG_TEST_FILE', 'HOPRIG_TEST_PID', 'HOPRIG_TEST_MARK', 'HOPRIG_TEST_RUN', 'HOPRIG_NODE_NPM', 'HOPRIG_SEAL_EXTRA_TRAPS', 'HOPRIG_SEAL_EXTRA_PORTS', 'HOPRIG_SEAL_REAL', 'TMUX_TMPDIR', 'PSModuleAnalysisCachePath'];
 
 /**
  * The programs trapped whatever they are asked (`brew` and `port` were the first: a test once ran `brew install`).
@@ -151,6 +151,8 @@ const realByFullPath = (value = process.env.HOPRIG_SEAL_REAL) => String(value ||
 function procTable(proc, mark, readdir = fs.readdirSync) {
   const parent = new Map();
   const marked = [];
+  // `mark`: one entry of the environment as it must be, or a function that says whether an entry is one.
+  const hit = typeof mark === 'function' ? mark : (e) => e === mark;
   for (const name of readdir(proc)) {
     if (!/^\d+$/.test(name)) continue;
     const pid = Number(name);
@@ -159,7 +161,7 @@ function procTable(proc, mark, readdir = fs.readdirSync) {
       parent.set(pid, Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[1]));
     } catch { continue; } // gone meanwhile
     if (!mark) continue;
-    try { if (fs.readFileSync(path.join(proc, name, 'environ'), 'utf8').split('\0').includes(mark)) marked.push(pid); } catch { /* another user's, or gone */ }
+    try { if (fs.readFileSync(path.join(proc, name, 'environ'), 'utf8').split('\0').some(hit)) marked.push(pid); } catch { /* another user's, or gone */ }
   }
   return { parent, marked };
 }

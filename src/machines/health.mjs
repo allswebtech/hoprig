@@ -85,7 +85,8 @@ export function doctorPlan(list) {
 export function healthChecks(results, plans = {}) {
   return (results || []).map((c) => {
     const bad = c.status !== 'ok';
-    const where = bad && (placeOf(c.id) || (typeof c.where === 'string' && PLACES.includes(c.where) ? c.where : null)) || null;
+    // `where: null`: a check that no page does, whatever its id (Hoprig's skill with no record: its line to type).
+    const where = bad && c.where !== null && (placeOf(c.id) || (typeof c.where === 'string' && PLACES.includes(c.where) ? c.where : null)) || null;
     const plan = bad && c.fixKit && !where ? plans[c.fixKit] || null : null;
     return {
       group: c.group || null,
@@ -143,8 +144,11 @@ const doctorChecks = (parts, offline = false) => (parts.checks ? async () => wit
   // The look of `hoprig doctor --check`, row for row: online, changing nothing, with the box's line. Offline it said
   // "not checked (offline)" on a computer that is online and left out two rows (measured 11 Dec 2026 on a server:
   // the look takes 0.35 to 0.8 s offline, 1.1 to 1.6 s online; the newest versions, `claude doctor` and the box's
-  // self-test are kept 5 to 10 minutes in this process, so a second look asks none of them again).
-  return (await look({ sys: sysInfo(), offline: false, readOnly: true, box: () => boxLine(parts.box) })).results;
+  // self-test are kept 5 to 10 minutes in this process, so a second look asks none of them again). The ready state of
+  // the shipped gateway used from elsewhere is asked again at every look (freshReady, beside the other checks): Health
+  // is read only when the owner opens it or presses Refresh, and a kept answer showed a gateway that answers again as
+  // still down, or one that went down as ready, for up to 10 minutes.
+  return (await look({ sys: sysInfo(), offline: false, readOnly: true, freshReady: true, box: () => boxLine(parts.box) })).results;
 });
 
 /**

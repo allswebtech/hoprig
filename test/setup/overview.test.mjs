@@ -85,8 +85,20 @@ test('doctor: the Claude sign-in names the dashboard\'s own way beside the termi
 });
 
 test('a skill update with nothing changed here does not call the copy edited', () => {
-  const st = { user: { installed: [], suggested: [] }, checked: true, updates: [{ name: 'hoprig', edited: [] }, { name: 'pdf', edited: ['changed SKILL.md'] }] };
+  const st = { user: { installed: [], suggested: [] }, checked: true, updates: [{ name: 'docx', edited: [] }, { name: 'pdf', edited: ['changed SKILL.md'] }] };
   const by = Object.fromEntries(O.skillChecks(st).map((c) => [c.id, c]));
-  assert.equal(by['skill-update:hoprig'].detail, 'a newer version of this skill is available');
+  assert.equal(by['skill-update:docx'].detail, 'a newer version of this skill is available');
   assert.match(by['skill-update:pdf'].detail, /differs from the one Hoprig put there/);
+});
+
+test('Hoprig\'s own skill is a line of Hoprig\'s with its own repair, once, in place of its update line', () => {
+  const own = { name: 'hoprig', state: 'stale', from: '0.4.23', latest: '0.4.30', edited: [], recorded: true, wentBack: false };
+  const st = { user: { installed: [], suggested: [] }, checked: true, own, updates: [{ name: 'hoprig', edited: ['changed SKILL.md'] }] };
+  const [line, ...rest] = O.skillChecks(st).filter((c) => c.id === 'skill-update:hoprig');
+  assert.deepEqual(rest, []);
+  assert.equal(line.product, 'hoprig');
+  assert.deepEqual(line.repair, { id: 'skill-hoprig', class: 'self', when: 'now' });
+  assert.equal(line.detail, "the copy here is 0.4.23's; this Hoprig brings 0.4.30's (the old copy is kept for Undo)");
+  assert.equal(O.skillChecks({ ...st, own: { ...own, state: 'edited', edited: ['changed SKILL.md'] } })[1].repair.class, 'ask');
+  for (const state of ['current', 'newer']) assert.equal(O.skillChecks({ ...st, own: { ...own, state } }).some((c) => c.id === 'skill-update:hoprig'), false, state);
 });
