@@ -1,6 +1,6 @@
 {
   "name": "hoprig",
-  "version": "0.4.30",
+  "version": "0.4.31",
   "description": "Hoprig sets up a computer for Claude Code and OpenCode, puts every session on one dashboard, also on a phone, and moves it to another provider at a usage limit.",
   "keywords": [
     "claude-code",
@@ -91,7 +91,7 @@
   },
   "hoprig": {
     "pins": {
-      "trouteai": "1.1.13",
+      "trouteai": "1.2.0",
       "cloudflared": "2026.10.1"
     }
   }

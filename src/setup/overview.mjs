@@ -27,9 +27,10 @@ export function pcGroup(c) {
 
 /**
  * Hoprig's own skill (skillsStatus `own`, hub.mjs ownSkill) as a line of Hoprig's, never folded: null while it is this
- * version's (or a newer Hoprig's). A copy nobody edited is brought up to date by itself; an edited one, one the owner
- * went back to with Undo, or one whose Undo keeps a copy with his changes (it would be replaced) asks once. Either way
- * the old copy is kept for Undo.
+ * version's (or a newer Hoprig's). A copy nobody edited, outside a git work tree, is brought up to date by itself; an
+ * edited one, one the owner went back to with Undo, one whose Undo keeps a copy with his changes (it would be
+ * replaced), or one in a git work tree (each computer would get uncommitted changes) asks once. Either way the old
+ * copy is kept for Undo.
  */
 export function ownSkillCheck(o) {
   if (!o || (o.state !== 'stale' && o.state !== 'edited')) return null;
@@ -37,10 +38,11 @@ export function ownSkillCheck(o) {
   const was = o.from ? `${o.from}'s` : 'an older one';
   const why = edited ? `, edited here (${o.edited.join(', ')})` : o.wentBack ? ', which you went back to with Undo' : '';
   const kept = o.keptOwn ? 'Undo keeps a copy with your changes now; after this it brings back this copy instead' : 'the old copy is kept for Undo';
-  const ask = edited || o.wentBack || o.keptOwn;
+  const git = o.inGit ? '; it is in a git repository, so Hoprig does not change it by itself: run the command there once and commit' : '';
+  const ask = edited || o.wentBack || o.keptOwn || o.inGit;
   return {
     id: `skill-update:${o.name}`, label: "Hoprig's skill", status: 'warn', product: 'hoprig', group: 'Skills',
-    detail: `the copy here is ${was}${why}; this Hoprig brings ${o.latest}'s (${kept})`,
+    detail: `the copy here is ${was}${why}; this Hoprig brings ${o.latest}'s (${kept})${git}`,
     // A copy with no record (put there by hand or by another tool) is not one the skills update or the Skills page
     // knows: only the doctor's own repair refreshes it, as it makes the record first (hub.mjs refreshOwnSkill).
     ...(o.recorded
@@ -48,6 +50,21 @@ export function ownSkillCheck(o) {
       : { fix: `hop doctor --fix${ask ? ' --yes skill-hoprig' : ''}`, where: null }),
     repair: repair('skill-hoprig', ask ? 'ask' : 'self', 'now'),
   };
+}
+
+/**
+ * Hoprig's own skill at the end of an update of Hoprig (the updater after the switch, src/automation/updater.mjs;
+ * `hoprig __own-skill` when `hoprig update` switched without a dashboard): brought up to date when the doctor would
+ * do it by itself, else its line as the doctor says it, with the command. → the one line to say, or null (up to date,
+ * a newer one, or no copy). `hub`: for tests.
+ */
+export async function ownSkillAfterUpdate(hub = null) {
+  const h = hub || (await import('../skillhub/hub.mjs'));
+  const c = ownSkillCheck(h.ownSkill());
+  if (!c) return null;
+  if (c.repair.class !== 'self') return `${c.label}: ${c.detail}. The command: ${c.fix}`;
+  const r = await h.refreshOwnSkill();
+  return `${c.label}: ${r.ok ? r.said : `not brought up to date (${r.said})`}`;
 }
 
 /** The skills state (skillsStatus) as check lines. */

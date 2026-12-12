@@ -188,6 +188,8 @@ export async function runInside(step, { get = httpsGet, signal, onProgress = () 
   try {
     if (step.do === 'flutter') return await installChecked(step, pickFlutter, { get, signal, onProgress, home });
     if (step.do === 'android-sdk') return await installChecked(step, pickAndroid, { get, signal, onProgress, home });
+    // Set up's browser kit: Chrome's headless shell in Hoprig's own state folder, never the workspace (browserkit.mjs).
+    if (step.do === 'browser') return await (await import('./browserkit.mjs')).installShell(step, { get, signal, onProgress });
     if (step.do === 'link') return makeLink(step, { home });
     if (step.do === 'shell') {
       const r = ensureKitsBlock({ home, shell, platform, lines: step.lines });

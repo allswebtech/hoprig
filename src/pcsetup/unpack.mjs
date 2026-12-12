@@ -12,6 +12,8 @@
 //      unpacked (an archive that inflates far beyond its download would fill the disk of the workspace).
 //   3. The result is walked with lstat once more: every link must still point inside, by its text and where the system
 //      takes it (a chain of links can lead outside though each stays inside as text), and nothing else is there.
+// With `links: false` (the browser kit: its zips hold none) an archive with any link, inside or not, is refused in 1 and
+// in 3, so no link of an archive is ever followed.
 // A refusal throws a FetchError (fetchkit.mjs); the caller removes the temporary folder.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -147,7 +149,7 @@ function sizeIn(line, kind) {
  * here. An owner's name and a link's target are the archive's own text, printed as they are: a line that holds
  * " <name> -> " twice cannot say where the target starts, and is refused.
  */
-export async function checkTar(file, top, run = runTool, tar = ['tar']) {
+export async function checkTar(file, top, run = runTool, tar = ['tar'], { links = true } = {}) {
   const names = await run([...tar, '-t', '-f', file]);
   const long = await run([...tar, '-t', '-v', '-f', file]);
   if (!names.ok || !long.ok) throw new FetchError('unpack', `tar could not read the archive (${String(names.stderr || long.stderr).trim().split('\n').pop() || 'no reason given'})`);
@@ -161,6 +163,7 @@ export async function checkTar(file, top, run = runTool, tar = ['tar']) {
     const line = ls[i];
     const type = line[0];
     bytes += sizeIn(line, 'tar');
+    if (!links && (type === 'l' || type === 'h' || line.includes(` ${name} link to `))) throw noLink(rel);
     // What follows the one copy of `sep` in the line, or null where there is none.
     const after = (sep) => {
       const at = line.indexOf(sep);
@@ -195,8 +198,11 @@ export async function checkTar(file, top, run = runTool, tar = ['tar']) {
 /** Escape a name for unzip's own pattern matching ([, *, ? are patterns there). */
 const zipPattern = (name) => name.replace(/[[*?]/g, (c) => `[${c}]`);
 
+/** The refusal of a link where the kit takes none (`links: false`). */
+const noLink = (rel) => new FetchError('unpack', `the archive holds a link (${rel}), and this one may hold none: refused`);
+
 /** Read and check a zip archive's entries: `unzip -Z1` the names, `unzip -Z` (the same order) the type; a link's target is its content. */
-export async function checkZip(file, top, run = runTool) {
+export async function checkZip(file, top, run = runTool, { links = true } = {}) {
   const names = await run(['unzip', '-Z1', file]);
   const long = await run(['unzip', '-Z', file]);
   if (!names.ok || !long.ok) throw new FetchError('unpack', `unzip could not read the archive (${String(names.stderr || long.stderr).trim().split('\n').pop() || 'no reason given'})`);
@@ -210,6 +216,7 @@ export async function checkZip(file, top, run = runTool) {
     const line = ls[i];
     if (!line.endsWith(` ${name}`)) throw new FetchError('unpack', `the archive's entry ${rel} could not be read: refused`);
     bytes += sizeIn(line, 'zip');
+    if (line[0] === 'l' && !links) throw noLink(rel);
     if (line[0] === 'l') {
       const t = await run(['unzip', '-p', file, zipPattern(name)]);
       if (!t.ok) throw new FetchError('unpack', `the archive's link ${rel} could not be read: refused`);
@@ -254,7 +261,7 @@ function landing(p, t) {
  * Walk `dir` with lstat (never through a link): every link points inside `dir`, by its text and where the system takes
  * it (landing), and nothing but files, folders, links is there.
  */
-export function walkInside(dir) {
+export function walkInside(dir, { links = true } = {}) {
   const root = path.resolve(dir);
   const real = fs.realpathSync.native(root);
   const inside = (to, r) => to === r || to.startsWith(r + path.sep);
@@ -265,6 +272,7 @@ export function walkInside(dir) {
       const p = path.join(d, e.name);
       const st = fs.lstatSync(p);
       if (st.isSymbolicLink()) {
+        if (!links) throw new FetchError('unpack', `after unpacking, ${path.relative(root, p)} is a link, and this archive may hold none: refused`);
         const t = fs.readlinkSync(p);
         if (path.isAbsolute(t) || !inside(path.resolve(path.dirname(p), t), root) || !inside(landing(p, t), real)) throw new FetchError('unpack', `after unpacking, ${path.relative(root, p)} points outside: refused`);
       } else if (st.isDirectory()) stack.push(p);
@@ -279,14 +287,15 @@ export function walkInside(dir) {
  * also fit in the free space of the disk. A .zip goes through `zip` (a tar's argv; by default zipTar's answer) or,
  * when that is null, unzip. `platform`, `env` and `exists` are the system's (a test gives Windows' own).
  */
-export async function unpackChecked(file, kind, into, top, { run = runTool, signal, most = Infinity, free = freeBytes, tar = null, zip, platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+// `links: false`: an archive with any link is refused, before and after unpacking.
+export async function unpackChecked(file, kind, into, top, { run = runTool, signal, most = Infinity, free = freeBytes, tar = null, zip, platform = process.platform, env = process.env, exists = fs.existsSync, links = true } = {}) {
   const stopped = () => new FetchError('stopped', 'the install was stopped', 'Start it again when you want it.');
   const go = (argv) => run(argv, { signal });
   const sys = { platform, env, exists };
   const tarArgv = kind === 'zip' ? (zip !== undefined ? zip : zipTar(sys)) : tar || (await tarCommand(go, sys));
   let size;
   try {
-    size = (tarArgv ? await checkTar(file, top, go, tarArgv) : await checkZip(file, top, go)).bytes;
+    size = (tarArgv ? await checkTar(file, top, go, tarArgv, { links }) : await checkZip(file, top, go, { links })).bytes;
   } catch (e) {
     throw signal && signal.aborted ? stopped() : e;
   }
@@ -298,7 +307,7 @@ export async function unpackChecked(file, kind, into, top, { run = runTool, sign
     : await go(['unzip', '-q', '-n', file, '-d', into]);
   if (signal && signal.aborted) throw stopped();
   if (!r.ok) throw new FetchError('unpack', `${tarArgv ? 'tar' : 'unzip'} could not unpack it (${String(r.stderr).trim().split('\n').pop() || `exit ${r.code}`})`, 'Check that there is room on the disk, then run it again.');
-  walkInside(into);
+  walkInside(into, { links });
   const names = fs.readdirSync(into);
   if (names.length !== 1 || names[0] !== top || !fs.lstatSync(path.join(into, top)).isDirectory()) throw new FetchError('unpack', `the archive did not unpack into one ${top}/ folder: refused`);
   return path.join(into, top);

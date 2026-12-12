@@ -781,11 +781,12 @@ nothing else (not Tia, not an automation, not another computer) types into that 
   Agent) that fit your projects are offered with the reason; nothing is added without you.
 - **Working rules**: a starting set, such as the right model and effort for the task and "done means proven".
 - **Kits**: Basics, Node.js, Python, GitHub and Terminal extras are set up by default; Docker, PHP + database,
-  Flutter versions (fvm), Flutter and Android are optional, off until you choose them. On Windows, Python and Terminal extras are optional too. Flutter and the Android SDK's
+  Flutter versions (fvm), Flutter, Android and Light browser are optional, off until you choose them. On Windows, Python and Terminal extras are optional too. Flutter and the Android SDK's
   command-line tools go into the workspace's `development/` folder, downloaded only from Google's own hosts and checked
   against the vendor's own list; one you already have (and an Android Studio) is used where it is. Android Studio is
-  not downloaded, and Google's licence stays yours to accept. The sheet says what it downloads, how big it is and
-  what it changes before the one yes.
+  not downloaded, and Google's licence stays yours to accept. Light browser brings Chrome's headless shell into
+  Hoprig's own folder where Playwright has not put one, checked against the sha256 this Hoprig release pins. The sheet
+  says what it downloads, how big it is and what it changes before the one yes.
 
 <p align="center">
   <img src="docs/screenshots/projects-desktop-light.webp" alt="The Workspace page: every project, each with its sessions under it" width="760">

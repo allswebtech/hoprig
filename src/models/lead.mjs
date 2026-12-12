@@ -7,7 +7,8 @@ import { knownModelsFor } from './catalog.mjs';
 import { readProfile } from '../profiles.mjs';
 import { billedLogin } from '../routerstate.mjs';
 import { signinRefusal, takesHelpers } from './helpers.mjs';
-import { KINDS, TIERS, agentsFor, costLine, leadWords, pickTiers } from './tiers.mjs';
+import { KINDS, TIERS, agentsFor, asBefore, costLine, leadWords, pickTiers } from './tiers.mjs';
+import { overCmdLine } from '../winspawn.mjs';
 import { sessionMap } from '../providers/sessionmap.mjs';
 import { isSmall } from '../providers/names.mjs';
 
@@ -134,6 +135,21 @@ export function startArgs(plan, more = null) {
     ...mcp.flatMap((f) => ['--mcp-config', f]),
     ...(allowed.length ? ['--allowedTools', allowed.join(',')] : []),
   ];
+}
+
+/**
+ * A start's arguments and command for Lead's plan `plan`: `argsFor(plan)` its arguments, `command(args)` how they are
+ * started. Where that is a cmd.exe line longer than cmd.exe takes (Claude Code from npm on Windows), the helpers start as
+ * 0.4.30 started them (tiers.mjs asBefore): without the runner's deny list (RUNNER_DENY), so with every tool, and
+ * without its browser line (BROWSER_CHECKS); so does a line that was too long before them.
+ * → { args, command }
+ */
+export function fitStart(plan, argsFor, command) {
+  const args = argsFor(plan);
+  const cmd = command(args);
+  if (!overCmdLine(cmd) || !plan || !plan.can || !plan.agents) return { args, command: cmd };
+  const before = argsFor({ ...plan, agents: asBefore(plan.agents) });
+  return { args: before, command: command(before) };
 }
 
 /**

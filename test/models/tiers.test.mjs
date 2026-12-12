@@ -1,12 +1,15 @@
 // "Lead model": the tiers picked from a provider's own list (src/models/tiers.mjs), a tier that falls to the next,
-// the line said before the start, and the helpers Claude Code is given (its agent definitions: model and effort).
+// the line said before the start, and the helpers Claude Code is given (its agent definitions: model and effort, and the
+// tools the runner starts without).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 
 const box = sandbox('tiers');
 test.after(() => box.cleanup());
-const { KINDS, TIERS, agentsFor, costLine, leadWords, pickTiers, tierOf } = await import('../../src/models/tiers.mjs');
+const { BROWSER_CHECKS, KINDS, RUNNER_DENY, TIERS, agentsFor, asBefore, costLine, leadWords, pickTiers, tierOf, withoutDeny } = await import('../../src/models/tiers.mjs');
+const { fitStart } = await import('../../src/models/lead.mjs');
+const { CMD_LINE_MAX, overCmdLine, windowsSpawnPlan } = await import('../../src/winspawn.mjs');
 const { modelsFor } = await import('../../src/models/catalog.mjs');
 
 test('the table of kinds is data: three kinds on the tiers above the fast one, the running one at low effort, the hard one at high', () => {
@@ -57,11 +60,84 @@ test('the helpers: one agent definition per kind with its model and effort, no k
   const a = agentsFor(t);
   assert.deepEqual(Object.keys(a), ['hoprig-runner', 'hoprig-coder', 'hoprig-thinker']);
   assert.deepEqual(Object.values(a).map((x) => [x.model, x.effort]), [['sonnet', 'low'], ['opus', 'high'], ['opus', 'xhigh']], 'Fable is not in this list: hard thinking is Opus');
-  for (const x of Object.values(a)) assert.deepEqual(Object.keys(x).sort(), ['description', 'effort', 'model', 'prompt']);
+  assert.deepEqual(Object.values(a).map((x) => Object.keys(x).sort()), [['description', 'disallowedTools', 'effort', 'model', 'prompt'], ['description', 'effort', 'model', 'prompt'], ['description', 'effort', 'model', 'prompt']], 'only the runner has a deny list');
   assert.ok(!/key|token|http|password/i.test(JSON.stringify(a)), 'nothing secret or an address');
   assert.match(leadWords(t), /hoprig-runner/);
   assert.doesNotMatch(leadWords(t), /highest effort/, 'no helper can be given it: the line is gone');
   assert.match(leadWords(t), /Never pass a model or an effort when you call a helper/, 'a model passed with the call would win over the helper\'s own');
+});
+
+test('B4: only the runner has a deny list, never a tools list, so it keeps the connector (MCP) tools of the chat', () => {
+  for (const ids of [['haiku', 'sonnet', 'opus', 'fable'], ['claude-sonnet-5-5'], ['relay-sonnet-2', 'relay-opus-3']]) {
+    const a = agentsFor(pickTiers({ models: ids.map((id) => ({ id, label: '' })) }));
+    assert.deepEqual(Object.entries(a).filter(([, x]) => 'disallowedTools' in x).map(([n]) => n), ['hoprig-runner'], ids.join(','));
+    // Claude Code gives a helper the session's MCP tools only when its definition has no `tools` (measured: with one,
+    // a stub connector's tool was gone from the runner; with the deny list it stays).
+    assert.ok(Object.values(a).every((x) => !('tools' in x)), 'no helper has a tools list');
+    assert.deepEqual(a['hoprig-runner'].disallowedTools, [...RUNNER_DENY]);
+    assert.notEqual(a['hoprig-runner'].disallowedTools, RUNNER_DENY, 'a copy: a change to one start never reaches the next');
+  }
+  assert.ok(RUNNER_DENY.includes('Agent'), 'the largest definition at a helper start, never used by a runner part');
+  assert.ok(!RUNNER_DENY.some((t) => /^mcp__/.test(t)), 'no connector tool is taken away');
+  for (const t of ['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'Skill', 'ToolSearch', 'Monitor', 'TaskStop', 'WebFetch', 'WebSearch', 'StructuredOutput', 'Glob', 'Grep']) assert.ok(!RUNNER_DENY.includes(t), `${t} stays`);
+  assert.equal(new Set(RUNNER_DENY).size, RUNNER_DENY.length, 'each name once');
+  assert.ok(Object.isFrozen(RUNNER_DENY));
+  const a = agentsFor(pickTiers({ models: ['haiku', 'sonnet', 'opus'].map((id) => ({ id, label: '' })) }));
+  assert.deepEqual(withoutDeny(a), Object.fromEntries(Object.entries(a).map(([k, x]) => [k, Object.fromEntries(Object.entries(x).filter(([f]) => f !== 'disallowedTools'))])));
+  assert.ok('disallowedTools' in a['hoprig-runner'], 'withoutDeny changes nothing it is given');
+});
+
+test('B4 on Windows: a cmd.exe line (Claude Code from npm) that the deny list would take past 8,191 characters starts as before it', () => {
+  const cmd = 'C:\\Users\\someone\\AppData\\Roaming\\npm\\claude.cmd';
+  const plan = { can: true, agents: agentsFor(pickTiers({ models: ['haiku', 'sonnet', 'opus', 'fable'].map((id) => ({ id, label: '' })) })) };
+  const argsWith = (pad) => (p) => ['-p', '--agents', JSON.stringify(p.agents), '--append-system-prompt', `lead "words" & more ${'x'.repeat(pad)}`];
+  const lineOf = (pad, p) => { const w = windowsSpawnPlan(cmd, argsWith(pad)(p), {}); return [w.command, ...w.args].join(' ').length; };
+  const before = { ...plan, agents: withoutDeny(plan.agents) };
+  const added = lineOf(0, plan) - lineOf(0, before);
+  assert.ok(added > 0 && added <= 110, `the deny list adds ${added} characters to the cmd.exe line (the tools list added 282)`);
+  const old = { ...plan, agents: asBefore(plan.agents) }; // what fitStart falls back to: 0.4.30's definitions
+  const win = (a) => windowsSpawnPlan(cmd, a, {});
+  // Short: the deny list is kept.
+  const short = fitStart(plan, argsWith(0), win);
+  assert.match(short.args[2], /disallowedTools/);
+  assert.equal(overCmdLine(short.command), false);
+  // With it the line would be 8,192 or more, without it 8,191 or less: the start of before, and cmd.exe takes it.
+  const pad = CMD_LINE_MAX - lineOf(0, before) - Math.floor(added / 2);
+  assert.ok(lineOf(pad, plan) > CMD_LINE_MAX && lineOf(pad, before) <= CMD_LINE_MAX);
+  const near = fitStart(plan, argsWith(pad), win);
+  assert.doesNotMatch(near.args[2], /disallowedTools/, 'the runner starts with every tool, as before');
+  assert.deepEqual(JSON.parse(near.args[2]), old.agents);
+  assert.equal(overCmdLine(near.command), false);
+  // Claude Code's own claude.exe (and Linux, macOS) has no such limit: the deny list stays at any length.
+  const exe = fitStart(plan, argsWith(pad), (a) => windowsSpawnPlan('C:\\Users\\someone\\.local\\bin\\claude.exe', a, {}));
+  assert.match(exe.args[2], /disallowedTools/);
+  const plain = fitStart(plan, argsWith(pad), (a) => ({ command: 'claude', args: a, options: {} }));
+  assert.match(plain.args[2], /disallowedTools/);
+  // No plan that can lead: nothing to change.
+  assert.deepEqual(fitStart(null, () => ['-p'], win).args, ['-p']);
+});
+
+test('B4 on Windows: a start that fits at 0.4.30 and passes 8,191 only by the deny list and the browser line together starts as 0.4.30 did', () => {
+  const cmd = 'C:\\Users\\someone\\AppData\\Roaming\\npm\\claude.cmd';
+  const plan = { can: true, agents: agentsFor(pickTiers({ models: ['haiku', 'sonnet', 'opus', 'fable'].map((id) => ({ id, label: '' })) })) };
+  const argsWith = (pad) => (p) => ['-p', '--agents', JSON.stringify(p.agents), '--append-system-prompt', `lead "words" & more ${'x'.repeat(pad)}`];
+  const win = (a) => windowsSpawnPlan(cmd, a, {});
+  const lineOf = (pad, p) => { const w = win(argsWith(pad)(p)); return [w.command, ...w.args].join(' ').length; };
+  const old = { ...plan, agents: asBefore(plan.agents) };
+  const denyOnly = { ...plan, agents: withoutDeny(plan.agents) };
+  // 0.4.30's line at 8,191 characters: without the deny list alone it is still over (the browser line adds more than 300).
+  const pad = CMD_LINE_MAX - lineOf(0, old);
+  assert.ok(lineOf(pad, old) <= CMD_LINE_MAX && lineOf(pad, denyOnly) > CMD_LINE_MAX, `${lineOf(pad, old)} and ${lineOf(pad, denyOnly)}`);
+  assert.ok(lineOf(pad, denyOnly) - lineOf(pad, old) > 300, 'the browser line alone takes it past');
+  const got = fitStart(plan, argsWith(pad), win);
+  assert.equal(overCmdLine(got.command), false, 'cmd.exe takes the line, as at 0.4.30');
+  assert.deepEqual(JSON.parse(got.args[2]), old.agents);
+  const runner = JSON.parse(got.args[2])['hoprig-runner'];
+  assert.ok(!('disallowedTools' in runner), 'every tool');
+  assert.ok(!runner.prompt.includes(BROWSER_CHECKS) && !runner.prompt.includes('Browser checks'), 'no browser line');
+  assert.match(runner.prompt, /report later\. Where an installed skill fits/, 'the prompt of 0.4.30, nothing left between');
+  for (const [k, a] of Object.entries(plan.agents)) if (k !== 'hoprig-runner') assert.equal(old.agents[k].prompt, a.prompt, `${k} keeps its prompt`);
+  assert.ok(plan.agents['hoprig-runner'].prompt.includes(BROWSER_CHECKS) && 'disallowedTools' in plan.agents['hoprig-runner'], 'asBefore changes nothing it is given');
 });
 
 test('the id names the family; a label only for an id that names none, and only when it names one family', () => {

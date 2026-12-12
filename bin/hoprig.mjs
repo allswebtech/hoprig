@@ -341,6 +341,13 @@ async function main(words) {
       const { main: keep } = await import('../src/keeper/keep.mjs');
       return keep(rest);
     }
+    case '__own-skill': {
+      // Run by `hoprig update` from the new folder right after its switch (src/setup/selfupdate.mjs switchHere).
+      const { ownSkillAfterUpdate } = await import('../src/setup/overview.mjs');
+      const said = await ownSkillAfterUpdate().catch(() => null);
+      if (said) console.log(said);
+      return 0;
+    }
     case '__service-restart': {
       // The helper of a restart asked for on the dashboard's own page (src/server/selfrestart.mjs). Not through the
       // dashboard's own modules: after an update that is missing one of them it must still run, to check the start and

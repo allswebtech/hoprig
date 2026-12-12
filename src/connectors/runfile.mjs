@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as chrome from '../check/browser.mjs';
 import { stateDir } from '../paths.mjs';
 import { replaceFile } from '../replacefile.mjs';
 import { resolveWindowsBin } from '../winspawn.mjs';
@@ -22,24 +23,79 @@ export const runFileOf = (id) => {
 /** The launcher a .cmd or .bat connector starts through on Windows (cmdlaunch.mjs), by the path of this copy of Hoprig. */
 export const LAUNCHER = fileURLToPath(new URL('./cmdlaunch.mjs', import.meta.url));
 
+// The Playwright connector (catalogue entry `playwright`, or any program that runs @playwright/mcp), unless the
+// owner chose its browser, its window or its first page himself: by an argument, or by Playwright's own variable in
+// the connector's variables or in the environment the dashboard runs in (the connector gets that one too).
+const PLAYWRIGHT = /^@playwright\/mcp(@[^\s/]+)?$/;
+const OWN_BROWSER_ARG = /^--(browser|executable-path|cdp-endpoint|extension|config|headless|viewport-size|device|mobile|init-page)(=|$)/;
+const OWN_BROWSER_VAR = /^PLAYWRIGHT_MCP_(BROWSER|EXECUTABLE_PATH|CDP_ENDPOINT|EXTENSION|CONFIG|HEADLESS|VIEWPORT_SIZE|DEVICE|MOBILE|INIT_PAGE)$/;
+const playwrightOnItsOwn = (d, env) => d.args.some((a) => PLAYWRIGHT.test(a)) && !d.args.some((a) => OWN_BROWSER_ARG.test(a)) && !Object.entries(env).some(([k, v]) => OWN_BROWSER_VAR.test(k) && v);
+// Playwright MCP's own rule when it is given no --headless: headless on Linux without DISPLAY, a Chrome window
+// everywhere else (macOS, Windows, a Linux desktop), which stays.
+const headlessAnyway = (platform, env) => platform === 'linux' && !env.DISPLAY;
+
+/**
+ * Playwright MCP's config file with full Chrome's first window under Playwright MCP 0.0.86 run headless by its own
+ * rule (measured): viewport 780x493, screen 800x600. `--viewport-size` alone would make the screen 780x493 too.
+ */
+export const FIRST_WINDOW = fileURLToPath(new URL('./first-window.json', import.meta.url));
+/** The init page that lets an empty tab draw its first frame, so the shell draws nothing hovered (first-frame.cjs). */
+export const FIRST_FRAME = fileURLToPath(new URL('./first-frame.cjs', import.meta.url));
+
+/**
+ * The Google Chrome Playwright MCP starts by itself (its default browser, Playwright's `chrome` channel), at
+ * Playwright's own place for it on Linux, the one system where the connector runs headless by its own rule.
+ */
+export const PLAYWRIGHT_CHROME = '/opt/google/chrome/chrome';
+
+/**
+ * Whether the Playwright connector (with no browser of the owner's) starts a headless shell where one is kept: it runs
+ * headless anyway (serverOf) and Playwright MCP finds no Google Chrome of its own (lightBrowser). Set up's browser kit
+ * asks the same (pcsetup/browserkit.mjs). `exists`: a stand-in in tests.
+ */
+export const connectorTakesShell = ({ platform = process.platform, env = process.env, exists = fs.existsSync } = {}) => headlessAnyway(platform, env) && !exists(PLAYWRIGHT_CHROME);
+
+/**
+ * What the Playwright connector gets to start Chrome's headless shell, where it runs headless anyway and Playwright MCP
+ * finds no Google Chrome of its own: { args, env }, or null where that Chrome is installed (the connector starts it as
+ * before: measured, the shell downloads a PDF that full Chrome opens, gives a popup opened with a size another window,
+ * and logs no console error of the first page), where the browser finder (check/browser.mjs) picks no shell, where the
+ * shell's sandbox could not be on, or where the finder knows no shell; then the connector starts as it is. No
+ * --headless (it would change the first viewport): the shell gets full Chrome's first window and one frame of each
+ * empty tab. `finder`, `exists`: stand-ins in tests.
+ */
+export function lightBrowser({ finder = chrome, exists = fs.existsSync } = {}) {
+  if (exists(PLAYWRIGHT_CHROME)) return null;
+  if (typeof finder.isShell !== 'function' || typeof finder.sandboxEnv !== 'function') return null;
+  const bin = finder.findChrome({ shell: true }); // the finder gives the shell only when asked for it (check/browser.mjs)
+  if (!bin || !finder.isShell(bin)) return null; // full Chrome, or the browser CHROME names: as before
+  const env = finder.sandboxEnv(bin);
+  if (!env) return null;
+  return { args: ['--executable-path', bin, '--config', FIRST_WINDOW, '--init-page', FIRST_FRAME], env };
+}
+
 /**
  * One definition as Claude Code's server object, with its keys in it. Null when a key it needs is missing. `cwd`: the
  * folder Claude Code starts it in (the chat's). The Node and the launcher are this computer's, found at every write:
- * a definition holds neither, so one moved to another computer starts with that computer's own.
+ * a definition holds neither, so one moved to another computer starts with that computer's own. So is the browser of
+ * the Playwright connector where it runs headless anyway (`browser`: lightBrowser, a stand-in in tests).
  */
-export function serverOf(d, { platform = process.platform, env = process.env, cwd = null, exists = fs.existsSync, node = process.execPath, launcher = LAUNCHER } = {}) {
+export function serverOf(d, { platform = process.platform, env = process.env, cwd = null, exists = fs.existsSync, node = process.execPath, launcher = LAUNCHER, browser = lightBrowser } = {}) {
   const keys = readSecrets(d.name);
   if (d.secrets.some((s) => typeof keys[s.name] !== 'string' || !keys[s.name])) return null;
   if (d.kind === 'address') {
     const headers = Object.fromEntries(d.secrets.filter((s) => s.header).map((s) => [s.header, `${s.prefix || ''}${keys[s.name]}`]));
     return { type: d.transport === 'sse' ? 'sse' : 'http', url: d.url, ...(Object.keys(headers).length ? { headers } : {}) };
   }
-  const vars = { ...(d.vars || {}), ...Object.fromEntries(d.secrets.filter((s) => s.env).map((s) => [s.env, keys[s.name]])) }; // the shown variables, then its keys
+  const own = { ...env, ...(d.vars || {}) }; // what the connector runs with
+  const light = playwrightOnItsOwn(d, own) && headlessAnyway(platform, own) ? browser() : null;
+  const args = light ? [...d.args, ...light.args] : d.args;
+  const vars = { ...(light ? light.env : {}), ...(d.vars || {}), ...Object.fromEntries(d.secrets.filter((s) => s.env).map((s) => [s.env, keys[s.name]])) }; // the shell's sandbox, the shown variables, then its keys
   const withVars = Object.keys(vars).length ? { env: vars } : {};
-  if (platform !== 'win32') return { type: 'stdio', command: d.command, args: d.args, ...withVars };
+  if (platform !== 'win32') return { type: 'stdio', command: d.command, args, ...withVars };
   const found = windowsFile(d.command, vars, { env, cwd, exists });
-  if (!isCmd(found)) return { type: 'stdio', command: found || d.command, args: d.args, ...withVars };
-  return throughLauncher(d.command, d.args, withVars, { node, launcher });
+  if (!isCmd(found)) return { type: 'stdio', command: found || d.command, args, ...withVars };
+  return throughLauncher(d.command, args, withVars, { node, launcher });
 }
 
 // On Windows the file a program's command stands for (npx -> npx.cmd), found as Claude Code finds it: in the chat's
