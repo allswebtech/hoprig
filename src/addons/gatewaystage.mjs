@@ -301,6 +301,7 @@ export async function readyOf(port, { fetchImpl = globalThis.fetch } = {}) {
  *   { id, title, pin, own, copy(), runs(), stop(), start(), port(), listener(), service() → { plan, made },
  *     rewrite(plan), data(), missing(), healthy(), toolOptions() }.
  * `target`: the version (default the pin); `force`: install it again even when that version is there (a damaged copy).
+ * `waits`: { startMs, stillMs, limitMs } of the new version's start (gatewaywork.mjs), shorter for tests.
  * `quiet`: async (o) → null to go on, or why not: asked once more after the install and before the snapshot (the
  * update plan's look at the cut; the install can take minutes), and with { last: true } right before the stop (only
  * the sessions here). Not quiet: the new folder goes, nothing was changed (`waited`).
@@ -342,7 +343,7 @@ export async function stagedUpdate(ctx, opts = {}) {
   }
 }
 
-async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = roomFor, snapshot = snapshotDb, proofMs = PROOF_MS, quiet = null, drainMs = DRAIN_MS } = {}, { found, from }) {
+async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = roomFor, snapshot = snapshotDb, proofMs = PROOF_MS, quiet = null, drainMs = DRAIN_MS, waits = {} } = {}, { found, from }) {
   const { id, title, own } = ctx;
   if (updateHeld(id)) return { ok: false, busy: true, from, error: `another update of ${title} is running right now. Wait a minute, then try again.` };
   if (found?.kind === 'global') onLine(`There is no copy of ${title} in Hoprig's own folder yet: a copy of its own is put there and runs instead. The copy installed with npm is left as it was.`);
@@ -432,7 +433,10 @@ async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = r
     let proof = { ok: own.version() === r.version, why: `the copy in its folder is not ${r.version}` };
     if (was) {
       onLine(`Starting ${title} ${r.version}…`);
-      const st = await ctx.start();
+      // A new version brings its database to its own schema before it listens: its start is waited for while it works
+      // on it, up to an upper end sized by the database (gatewaywork.mjs). `waits`: shorter limits, for tests.
+      const bytes = (f) => (fs.existsSync(f) ? fs.statSync(f).size : 0);
+      const st = await ctx.start({ version: r.version, dbBytes: bytes(db) + bytes(`${db}-wal`), dbShown: bytes(db), onLine, ...waits });
       proof = st.ok ? await prove(ctx, { dir: stage.dir, version: r.version, readyBefore, ms: proofMs }) : { ok: false, why: st.error || 'it did not start' };
     }
     const stopMs = was ? Date.now() - t0 : 0;

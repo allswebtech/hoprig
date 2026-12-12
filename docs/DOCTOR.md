@@ -10,7 +10,7 @@ hoprig doctor               # look, fix what is safe, ask once for the rest, the
 hoprig doctor --check       # only look
 hoprig doctor --json        # only look, as JSON
 hoprig doctor --fix         # fix what is safe, also without a terminal
-hoprig doctor --fix --yes   # the same, and yes to every fix that needs one (or name them: --yes <ids>)
+hoprig doctor --fix --yes   # the same, and yes to every fix that needs one (or name them, then only those: --yes <ids>)
 hoprig doctor --all         # every check, not only the problems
 hoprig doctor --offline     # no network lookups
 ```

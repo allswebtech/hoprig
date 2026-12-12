@@ -283,7 +283,9 @@ test('SKILLS: a project\'s record is next to its skills; your own skills\' recor
   const doc = flat(read('docs/SKILLS.md'));
   assert.ok(doc.includes('For a project\'s skills that record is `.hoprig-skills.json` next to them; for your own skills it is kept in Hoprig\'s state folder (on Linux `~/.local/state/hoprig/skillhub/user-skills.json`), so the record does not show up as a changed file in your AI brain: the git repository of your rules and skills that `hoprig workspace link` links your own skills folder to ([WORKSPACE.md](WORKSPACE.md)).'));
   assert.ok(!doc.includes('so your AI brain gets no changed file'), 'the unclear words are gone');
-  assert.match(read('src/paths.mjs'), /: path\.join\(home\(\), '\.local', 'state', 'hoprig'\)\);/, 'the state folder on Linux');
+  const paths = read('src/paths.mjs');
+  assert.match(paths, /export const stateDir = \(\) => stateDirOf\(env, home\(\)\);/, 'the state folder is stateDirOf\'s rule on this process');
+  assert.match(paths, /: path\.join\(homeDir, '\.local', 'state', 'hoprig'\)\);/, 'the state folder on Linux');
   assert.match(read('src/workspace/link.mjs'), /<claude dir>\/skills\s+→ ai_brain\/skills/, 'workspace link points the skills folder at the brain');
   assert.match(read('docs/WORKSPACE.md'), /^# The workspace and the AI brain$/m);
   assert.ok(!doc.includes('`.hoprig-skills.json` next to the skills records the'), 'the old sentence is gone');

@@ -30,13 +30,19 @@ export const configFile = () => path.join(configDir(), 'config.json');
  * Runtime state (who runs where, last used profile): $HOPRIG_STATE_DIR, else $XDG_STATE_HOME/hoprig, else
  * ~/.local/state/hoprig (on Windows %LOCALAPPDATA%\hoprig\state).
  */
-export const stateDir = () =>
-  env.HOPRIG_STATE_DIR ||
-  (env.XDG_STATE_HOME
-    ? path.join(env.XDG_STATE_HOME, 'hoprig')
-    : windows && env.LOCALAPPDATA
-      ? path.join(env.LOCALAPPDATA, 'hoprig', 'state')
-      : path.join(home(), '.local', 'state', 'hoprig'));
+export const stateDir = () => stateDirOf(env, home());
+
+/**
+ * stateDir by the same rule for the environment `e` of a process (another one's, read from the system: ownstate.mjs);
+ * `homeDir` when it names no HOME.
+ */
+export const stateDirOf = (e, homeDir = e.HOME || home()) =>
+  e.HOPRIG_STATE_DIR ||
+  (e.XDG_STATE_HOME
+    ? path.join(e.XDG_STATE_HOME, 'hoprig')
+    : windows && e.LOCALAPPDATA
+      ? path.join(e.LOCALAPPDATA, 'hoprig', 'state')
+      : path.join(homeDir, '.local', 'state', 'hoprig'));
 
 /** One JSON file per running launcher. */
 export const runsDir = () => path.join(stateDir(), 'runs');

@@ -10,7 +10,8 @@
 //   3. the update mark goes on (gatewaypress.mjs): from here every start and stop of another process, the router's
 //      PRERUN and the forward for other computers wait for it instead of starting a copy of their own;
 //   4. stop (through its service when one is made) → the pointer names the new folder → its service's file is written
-//      again → start (through its service, else as every start) → the proof: it listens, it is ready when it was
+//      again → start (through its service, else as every start; a new version that works on its database is waited for
+//      past the 30 seconds of a start while it works, gatewaywork.mjs) → the proof: it listens, it is ready when it was
 //      ready before, it runs from the new folder, in a scope or service of its own, at the asked version;
 //   5. a failed proof is the way back: stop → the pointer back → the snapshot back → start → the same proof for the old
 //      version. The mark goes off only then.

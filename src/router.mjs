@@ -34,6 +34,7 @@ import { waitUpdate } from './addons/gatewaypress.mjs';
 import { exitWatched } from './exitwatch.mjs';
 import { billedOutOfOrder, clearLimited, getAutoSwitch, leftOutOfOrder, limitedProfiles, markLimited, unavailableProfiles, usableOrder } from './autoswitch.mjs';
 import { binFile, claudeDir, stateDir } from './paths.mjs';
+import { folderKey, otherState } from './ownstate.mjs';
 import { ownSettingsEnv } from './codetools/ownsettings.mjs';
 import { alive, portListener } from './procid.mjs';
 import { listProfiles } from './profiles.mjs';
@@ -354,9 +355,14 @@ async function collect(res, max) {
   return Buffer.concat(chunks);
 }
 
-/** Build the router's HTTP server. `log(line)` gets one line per routed request. */
-export function createRouter({ key = routerAddress().key, log = () => {}, version = '', gatewayOf = gatewayOfPrerun, now: clock = Date.now, probeOnly = false, updateWait = waitUpdate } = {}) {
+/**
+ * Build the router's HTTP server. `log(line)` gets one line per routed request. `state`: the state folder it serves (its
+ * /__router answer names it: only the Hoprig of that folder replaces it, ensureRouter). `gone()`: true once that folder
+ * is gone (routerMain); the router then answers so and ends (endGone).
+ */
+export function createRouter({ key = routerAddress().key, log = () => {}, version = '', gatewayOf = gatewayOfPrerun, now: clock = Date.now, probeOnly = false, updateWait = waitUpdate, state = stateDir(), gone = null } = {}) {
   const prefix = `/${key}`;
+  const ownState = folderKey(state);
   const preran = new Set();
   const sessions = routerSessions();
   const convs = createConversations(); // the conversations this router serves: provider, model, last start, mark life (sticky.mjs)
@@ -469,6 +475,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
   }
 
   const flush = setInterval(() => {
+    if (gone && gone()) return endGone(); // nothing more is written into a folder that is gone (or made again)
     book.sweep();
     if (speedDirty) {
       speedDirty = false;
@@ -481,6 +488,30 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     try { saveRouterSessions(sessions); } catch { /* next time */ }
   }, 2000);
   flush.unref();
+
+  // The state folder this router serves is gone (deleted under it, or made again with another key): it has no providers,
+  // routes or key left, and every answer would be a false one ("not found", "no providers"). It says so once to whoever
+  // asks, stops taking connections and ends when the open ones are done, so the next ensureRouter (a session's look every
+  // 10 s, a chat's start, the dashboard) starts a router of its own Hoprig on the port at once.
+  let ending = false;
+  const goneWords = `hoprig router: the state folder this router serves (${ownState}) is gone, so it has no providers to serve this request: it ends now, and the next session or chat starts a router of its own`;
+  function endGone(req, res) {
+    if (!ending) {
+      ending = true;
+      log(`${new Date().toISOString()} ${goneWords}`);
+      setImmediate(() => {
+        server.close();
+        server.closeIdleConnections();
+      });
+    }
+    if (!res) return undefined;
+    if (req.url === `${prefix}/__router`) {
+      res.writeHead(200, { 'content-type': 'application/json', connection: 'close' });
+      return res.end(JSON.stringify({ ok: false, gone: true, version, pid: process.pid, since: STARTED_AT, state: ownState, inflight }));
+    }
+    res.writeHead(503, { 'content-type': 'application/json', connection: 'close' });
+    return res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: goneWords } }));
+  }
 
   const notFound = (res, message) => {
     res.writeHead(404, { 'content-type': 'application/json' });
@@ -528,9 +559,10 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       return r;
     };
     const times = () => `router=${Math.max(0, Date.now() - arrived - providerMs)}ms provider=${providerMs}ms`;
+    if (!probeOnly && req.url.startsWith(`${prefix}/`) && (ending || (gone && gone()))) return endGone(req, res);
     if (!probeOnly && req.url === `${prefix}/__router`) {
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ ok: true, version, pid: process.pid, since: STARTED_AT, inflight }));
+      return res.end(JSON.stringify({ ok: true, version, pid: process.pid, since: STARTED_AT, inflight, state: ownState }));
     }
     // A newer Hoprig asks an idle router to make room (ensureRouter, design A, A6b): it stops taking connections and ends
     // once the open ones are done. Asked while a request is in flight, it refuses: the newer one asks again later.
@@ -1016,7 +1048,7 @@ export async function routerMain(version) {
   }
   fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
   const out = fs.createWriteStream(routerLog(), { flags: 'a', mode: 0o600 });
-  const server = createRouter({ key: address.key, version, log: (line) => out.write(line + '\n') });
+  const server = createRouter({ key: address.key, version, log: (line) => out.write(line + '\n'), gone: keyGone(address.key) });
   // The router it replaces (ensureRouter) may still be letting go of the port: tried again for 5 s.
   for (let i = 0; ; i++) {
     try {
@@ -1036,6 +1068,39 @@ export async function routerMain(version) {
   process.on('SIGINT', stop);
   return null; // keep running
 }
+
+/**
+ * Whether a router's state folder is gone, told by its key file: the file is not there, or holds another key than `key`
+ * (when `key` is known). Not by the folder: the router's own writes (its 2 s flush of router-sessions.json) make a
+ * deleted folder again, never the key. Only a missing file counts: a read that fails for another reason (too many open
+ * files) is not "gone".
+ */
+function keyFileGone(file, key = null) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    return e.code === 'ENOENT' || e.code === 'ENOTDIR';
+  }
+  if (!key) return false;
+  try {
+    return JSON.parse(text).key !== key;
+  } catch {
+    return false; // never half written (routerstate.mjs writes it whole): not judged
+  }
+}
+
+/** A router's look at its own state folder: → () => true once the key file it was started with is gone (keyFileGone). */
+export function keyGone(key, file = path.join(stateDir(), 'router-key.json')) {
+  return () => keyFileGone(file, key);
+}
+
+/**
+ * The look of a router's callers (ensureRouter, endOldRouter, routerNow) at the state folder of a router of another
+ * Hoprig (ownstate.mjs otherState's `isGone`): the same key-file rule as the router's own. `key`: the router's key when
+ * it is known (it answered under this Hoprig's key, so it is this one's), else only a missing file counts.
+ */
+export const routerFolderGone = (key = null) => (state) => keyFileGone(path.join(state, 'router-key.json'), key);
 
 /** The version of the Hoprig installed now, read from its package file each time (it may have been updated since). */
 export function diskVersion() {
@@ -1114,17 +1179,25 @@ function sayOnce(why) {
   if (!process.stderr.isTTY) console.error(`hoprig: ${why}`);
 }
 
+/** Why a router of another state folder is left (`other`: ownstate.mjs otherState), in the doctor's and the log's words. */
+export const otherWords = (port, other, pid) =>
+  `the router port ${port} is held by the router of another Hoprig state folder (${other.state}${pid ? `, pid ${pid}` : ''}): it is left as it is. This Hoprig's state folder is ${stateDir()}; to run both, give one of them another router port (router.port in its settings)`;
+
 /**
  * Ends the router that holds `port` when it is Hoprig's own (its command line ends in "hoprig.mjs router"), of this
- * user and with no connection open (procid.mjs portListener: read from the system, nothing started; Linux only), and
- * waits until it is gone. → null when it ended, else why it was left. `listener`, `uid`, `kill`: for tests.
+ * user, serving this Hoprig's state folder (or one that is gone) and with no connection open (procid.mjs portListener:
+ * read from the system, nothing started; Linux only), and waits until it is gone. → null when it ended, else why it was left. `listener`, `uid`, `kill`: for tests.
  */
-export async function endOldRouter(port, { version = diskVersion(), listener = portListener, uid = process.getuid?.(), kill = (pid) => process.kill(pid, 'SIGTERM'), waitMs = 5000 } = {}) {
+export async function endOldRouter(port, { version = diskVersion(), listener = portListener, uid = process.getuid?.(), kill = (pid) => process.kill(pid, 'SIGTERM'), waitMs = 5000, stateOf = otherState } = {}) {
   const l = listener(port);
   if (!l) return `the router port ${port} is held by a program that cannot be looked at here: it is left as it is`;
   const [file, cmd] = l.argv.slice(-2);
   if (cmd !== 'router' || path.basename(file || '') !== 'hoprig.mjs') return `the router port ${port} is held by another program (pid ${l.pid}): it is left as it is`;
   if (l.uid !== uid) return `the router port ${port} is held by a Hoprig router of another user (pid ${l.pid}): it is left as it is`;
+  // Only the Hoprig whose state folder it serves ends it (ownstate.mjs): one of another HOME or state folder is left,
+  // unless that folder is gone (no key file there: it has nothing left to serve; its key is not known here).
+  const other = stateOf({ pid: l.pid, isGone: routerFolderGone() });
+  if (other && !other.gone) return otherWords(port, other, l.pid);
   // A newer router is never replaced by older code (replaceDue): its version is read from the package beside its file.
   const theirs = packageVersion(path.resolve(l.cwd || '/', file));
   if (theirs && version && newerThan(theirs, version) > 0) return `the router port ${port} is held by a newer Hoprig router (${theirs}, pid ${l.pid}): it is left as it is`;
@@ -1138,42 +1211,73 @@ export async function endOldRouter(port, { version = diskVersion(), listener = p
   return alive(l.pid) ? `an older Hoprig router (pid ${l.pid}) did not end within ${waitMs / 1000} s` : null;
 }
 
+/** A command line of Hoprig's router ("…/hoprig.mjs router"). */
+const routerArgv = (argv = []) => argv.at(-1) === 'router' && path.basename(argv.at(-2) || '') === 'hoprig.mjs';
+
 /**
  * The router that runs now, for doctor: { version, pid, since } as it answers; { version: null, pid } for one that
  * names no version; { running: false } when nothing answers; null when no router was ever started from this state
- * folder (no key: nothing is knocked on, and nothing is written).
+ * folder (no key: nothing is knocked on, and nothing is written). `other` ({ state, gone }: ownstate.mjs) when the router
+ * on the port serves another state folder than this Hoprig's.
  */
-export async function routerNow() {
+export async function routerNow({ stateOf = otherState } = {}) {
   if (!fs.existsSync(path.join(stateDir(), 'router-key.json'))) return null;
   const address = routerAddress();
   const k = await knock(address);
   if (!k) return { running: false };
-  if (k.json && k.json.version) return { version: String(k.json.version), pid: k.json.pid, since: Number(k.json.since) || null };
-  return { version: null, pid: portListener(address.port)?.pid ?? null };
+  const j = k.json;
+  if (j && j.version) {
+    const other = j.gone ? { state: String(j.state || ''), gone: true } : stateOf({ named: j.state, pid: Number.isInteger(j.pid) ? j.pid : null, isGone: routerFolderGone(address.key) });
+    return { version: String(j.version), pid: j.pid, since: Number(j.since) || null, ...(other ? { other } : {}) };
+  }
+  const l = portListener(address.port);
+  const other = l && routerArgv(l.argv) ? stateOf({ pid: l.pid, isGone: routerFolderGone() }) : null;
+  return { version: null, pid: l?.pid ?? null, ...(other ? { other } : {}) };
 }
 
 /**
  * Make sure the router runs; returns its URL for ANTHROPIC_BASE_URL. Started detached, so it outlives the
  * launcher that started it: other sessions use it too. `spawnImpl`: child_process.spawn, a stand-in for tests.
  */
-export async function ensureRouter({ version = diskVersion(), say = sayOnce, spawnImpl = spawn } = {}) {
+export async function ensureRouter({ version = diskVersion(), say = sayOnce, spawnImpl = spawn, stateOf = otherState } = {}) {
   const address = routerAddress();
   const k = await knock(address);
   const up = k && k.json;
   const named = up && up.version;
-  if (named && !replaceDue(up, version)) return address.url;
-  if (named && newerThan(up.version, CLOSE_SINCE) >= 0) {
-    // An older router with nothing in flight (Hoprig was updated while it ran): it is asked to close, and a router of
-    // this version takes the same port and key. A request in that moment sees a refused connection, which Claude Code
-    // retries. A busy one is asked again at the next look.
-    const r = await fetch(`${address.url}/__router/close`, { method: 'POST', signal: AbortSignal.timeout(800) }).catch(() => null);
-    if (!r || r.status !== 200) return address.url;
+  // Only the Hoprig whose state folder a router serves uses it or replaces it (ownstate.mjs): one started under another
+  // HOME or state folder (a copy of this one's has the same key and port) is left as it is and named. One whose folder is
+  // gone (its key file is not there: routerFolderGone) has nothing left to serve: it is replaced when idle, whatever its
+  // version. It answered under this Hoprig's key, so that is its key too.
+  const other = up && !up.gone ? stateOf({ named: up.state, pid: Number.isInteger(up.pid) ? up.pid : null, isGone: routerFolderGone(address.key) }) : null;
+  if (other && !other.gone) {
+    const why = otherWords(address.port, other, up.pid);
+    say(why);
+    throw new Error(`the router did not start: ${why}`);
+  }
+  const wait = async () => {
     for (let i = 0; i < 20 && (await ping(address, 300)); i++) await new Promise((res) => setTimeout(res, 100));
+  };
+  if (up && up.gone) {
+    await wait(); // it ends itself after that answer (createRouter endGone): the port is free in a moment
+  } else if (named && !other && !replaceDue(up, version)) return address.url;
+  else if (named && newerThan(up.version, CLOSE_SINCE) >= 0) {
+    // An older router with nothing in flight (Hoprig was updated while it ran), or one whose state folder is gone: it is
+    // asked to close, and a router of this version takes the same port and key. Its open answers go on to their end
+    // (server.close); a request in that moment sees a refused connection, which Claude Code retries. A busy one is asked
+    // again at the next look: an older one goes on serving meanwhile, one whose folder is gone is not used.
+    const r = await fetch(`${address.url}/__router/close`, { method: 'POST', signal: AbortSignal.timeout(800) }).catch(() => null);
+    if (!r || r.status !== 200) {
+      if (!other) return address.url;
+      const why = `the router port ${address.port} is held by the router of a Hoprig state folder that is gone (${other.state}, pid ${up.pid}) while it carries a request: it is replaced at the next look`;
+      say(why);
+      throw new Error(`the router did not start: ${why}`);
+    }
+    await wait();
   } else if (k && version) {
     // Something answers on the port, but not as a router this code can ask to close: one from before the close route
     // (it would pass the request on to a provider), or one that names no version (a 404: started under another key, or
     // by a Hoprig older than the version in its answer). Ended by its pid when it is Hoprig's own idle router.
-    const why = await endOldRouter(address.port);
+    const why = await endOldRouter(address.port, { stateOf });
     if (why) {
       say(why);
       if (up) return address.url;
