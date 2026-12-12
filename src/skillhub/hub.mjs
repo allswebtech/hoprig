@@ -312,10 +312,31 @@ export async function prepareUpdate(name, scopeOpts = {}, { allowed = null } = {
 export const OWN_SKILL = 'hoprig';
 
 /**
+ * Whether `dir`, its links resolved, lies inside a git work tree: it or a folder above it holds `.git` (a folder, or
+ * the file of a linked work tree or a submodule). No git command runs. `fsx` and `p` (path or path.win32) are for tests.
+ */
+export function inGitWorkTree(dir, { fsx = fs, p = path } = {}) {
+  let d;
+  try {
+    d = fsx.realpathSync(dir);
+  } catch {
+    return false;
+  }
+  for (;;) {
+    if (fsx.existsSync(p.join(d, '.git'))) return true;
+    const up = p.dirname(d);
+    if (up === d) return false;
+    d = up;
+  }
+}
+
+/**
  * Hoprig's own skill in the person's skills folder, read only and without the network: null when it is not there, is
  * a link of the person's own, was put there from elsewhere, or is not Hoprig's; else bundledState's answer with
  * `recorded` (the record knows it), `wentBack` (Undo keeps a newer bundle than the copy here: the owner went back from
- * it to the older one) and `keptOwn` (the copy Undo keeps is no shipped bundle, so it can hold the owner's changes).
+ * it to the older one), `keptOwn` (the copy Undo keeps is no shipped bundle, so it can hold the owner's changes) and
+ * `inGit` (the copy lies in a git work tree, links resolved: a folder the person keeps in step through git, which
+ * must not get uncommitted changes by itself on every computer).
  */
 export function ownSkill({ allowed = null } = {}) {
   const entry = catalogEntry(OWN_SKILL);
@@ -346,18 +367,19 @@ export function ownSkill({ allowed = null } = {}) {
   } catch {
     /* keptOwn stays true */
   }
-  return { name: OWN_SKILL, ...b, recorded: Boolean(rec), wentBack, keptOwn };
+  const inGit = b.state === 'stale' || b.state === 'edited' ? inGitWorkTree(target) : false;
+  return { name: OWN_SKILL, ...b, recorded: Boolean(rec), wentBack, keptOwn, inGit };
 }
 
 /**
  * The doctor's repair of Hoprig's own skill: this version's bundle in its place, through the skills update (the old
  * copy is kept for Undo; the folder is written through, also when it is a link into a shared folder). An edited copy,
- * or one the owner went back to, only with `overwriteLocal` (his yes). → { ok, said }.
+ * one the owner went back to, or one in a git work tree, only with `overwriteLocal` (his yes). → { ok, said }.
  */
 export async function refreshOwnSkill({ overwriteLocal = false } = {}) {
   const o = ownSkill();
   if (!o || o.state === 'current' || o.state === 'newer') return { ok: true, said: 'it was up to date already' };
-  if ((o.state === 'edited' || o.wentBack || o.keptOwn) && !overwriteLocal) return { ok: false, said: 'it waits for your yes' };
+  if ((o.state === 'edited' || o.wentBack || o.keptOwn || o.inGit) && !overwriteLocal) return { ok: false, said: `${o.inGit ? 'it is in a git repository, so ' : ''}it waits for your yes` };
   const scope = scopeOf({});
   if (o.state === 'stale') {
     // A copy Hoprig shipped that nobody edited, with no record here or an older computer's: the record is made to name

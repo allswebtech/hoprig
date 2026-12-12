@@ -14,7 +14,7 @@ import { FetchError, chooseAndroid, chooseFlutter, download, httpsGet, readList,
 import { KIND_WORDS, placeKind, tildeOf } from './devplaces.mjs';
 import { missingTools, unpackChecked } from './unpack.mjs';
 import { ensureKitsBlock } from '../setup/localbin.mjs';
-import { DEV_TMP_PREFIX } from '../workspace/layout.mjs';
+import { DEV_TMP_PREFIX, tmpPidOf } from '../workspace/layout.mjs';
 
 export const TMP_PREFIX = DEV_TMP_PREFIX;
 
@@ -84,8 +84,8 @@ export function sweepLeftovers(dev) {
   }
   let removed = 0;
   for (const n of names) {
-    const m = new RegExp(`^${TMP_PREFIX.replace(/[.]/g, '\\.')}(\\d+)-`).exec(n);
-    if (!m || Number(m[1]) === process.pid || alive(Number(m[1]))) continue;
+    const pid = tmpPidOf(n);
+    if (pid === null || pid === process.pid || alive(pid)) continue;
     const d = path.join(dev, n);
     try {
       if (!fs.lstatSync(d).isDirectory()) continue;
@@ -188,6 +188,8 @@ export async function runInside(step, { get = httpsGet, signal, onProgress = () 
   try {
     if (step.do === 'flutter') return await installChecked(step, pickFlutter, { get, signal, onProgress, home });
     if (step.do === 'android-sdk') return await installChecked(step, pickAndroid, { get, signal, onProgress, home });
+    // Set up's browser kit: Chrome's headless shell in Hoprig's own state folder, never the workspace (browserkit.mjs).
+    if (step.do === 'browser') return await (await import('./browserkit.mjs')).installShell(step, { get, signal, onProgress });
     if (step.do === 'link') return makeLink(step, { home });
     if (step.do === 'shell') {
       const r = ensureKitsBlock({ home, shell, platform, lines: step.lines });

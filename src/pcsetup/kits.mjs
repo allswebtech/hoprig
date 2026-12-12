@@ -47,6 +47,11 @@
 //                        plan shows `sdkmanager --licenses` and `sdkmanager --install …` for him to type.
 //   Android Studio       not downloaded (its own installer, and Google's update list gives no checksum):
 //                        https://developer.android.com/studio; one that is here is found and used where it is.
+//   Headless shell       Chrome for Testing (https://googlechromelabs.github.io/chrome-for-testing/): Stable's
+//                        chrome-headless-shell zip per platform on storage.googleapis.com. Google publishes no sha256
+//                        for it: the pin (shellpin.mjs, headless-shell.json) is made at each release by
+//                        tools/headless-shell-pin.mjs, each zip checked against the md5 Google's storage sends.
+//                        159.0.8154.59 linux64: 131,910,365 bytes, 294,117,097 unpacked (12 Dec 2026).
 //   winget ids           https://github.com/microsoft/winget-pkgs (manifests/<letter>/<Publisher>/<Name>)
 //   VS Build Tools       winget id Microsoft.VisualStudio.BuildTools (2026); workload id Microsoft.VisualStudio.Workload.VCTools
 //                        https://learn.microsoft.com/visualstudio/install/workload-component-id-vs-build-tools
@@ -61,6 +66,8 @@ export const NVM_INSTALL = `https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_V
 export const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
 import { DEV_PLACES } from '../workspace/layout.mjs';
 import { shellValue } from '../setup/localbin.mjs';
+import { stateDir } from '../paths.mjs';
+import { SHELL, loadPin, shellPlace, shellPlatform } from './shellpin.mjs';
 
 const GH_KEYRING = '/etc/apt/keyrings/githubcli-archive-keyring.gpg';
 
@@ -288,6 +295,20 @@ export const KITS = [
       },
     ],
   },
+  {
+    id: 'browser',
+    title: 'Light browser',
+    summary: 'Chrome\'s headless shell (Chrome for Testing), where Playwright has not put one: the Check\'s look uses it where no full Chrome, Chromium or Edge is installed, and the Playwright connector on a Linux without a display and without Google Chrome, with its sandbox on. Everywhere else both keep the full browser, since on some pages the shell gives other results, and Set up suggests the kit only where one of them would use it. It goes into Hoprig\'s own folder, never the workspace. Optional.',
+    defaultOn: false,
+    items: [
+      {
+        id: 'headless-shell', name: 'Chrome\'s headless shell',
+        detect: (sys) => import('./browserkit.mjs').then((d) => d.detectShell(sys)),
+        steps: browserSteps,
+        cannot: (sys) => `Chrome for Testing builds no headless shell for this computer (${sys.platform}, ${sys.arch}).`,
+      },
+    ],
+  },
 ];
 
 export const KIT_IDS = KITS.map((k) => k.id);
@@ -381,6 +402,25 @@ function androidSteps(sys) {
     words: `download the Android SDK command-line tools (the ones ${ANDROID.list} names) from ${ANDROID.host} over https, ${sizeAbout(ANDROID.download)}, check their sha1 (the only checksum Google's list gives), unpack them into ${tildeAt(place, sys.home)}/cmdline-tools/latest`,
     download: { what: 'the Android SDK command-line tools', host: ANDROID.host, list: ANDROID.list, download: ANDROID.download, disk: ANDROID.disk, checksum: 'sha1' },
     place, ws: sys.ws, home: sys.home, platform: sys.platform, arch: sys.arch, data: ANDROID, tools: { platform: sys.platform, has: sys.has },
+  }];
+}
+
+/**
+ * The browser kit's install: one step that is not a command (browserkit.mjs, run by devinstall.mjs), into Hoprig's
+ * own state folder. Only where the pin has a zip for this computer.
+ */
+function browserSteps(sys) {
+  const pin = loadPin();
+  const p = shellPlatform(sys.platform, sys.arch);
+  if (!pin || !p) return null;
+  const e = pin.platforms[p];
+  const state = sys.stateDir || stateDir();
+  const place = shellPlace(state, pin.version);
+  return [{
+    do: 'browser', admin: false, why: `Chrome's headless shell ${pin.version}`,
+    words: `download Chrome's headless shell ${pin.version} (Chrome for Testing, Stable) from ${SHELL.host} over https, ${sizeAbout(e.size)} (${sizeAbout(e.unpacked)} on disk), check its sha256 against Hoprig's pin, start it once, then put it in ${tildeAt(place, sys.home)}`,
+    download: { what: `Chrome's headless shell ${pin.version}`, host: SHELL.host, list: pin.list, download: e.size, disk: e.unpacked, checksum: 'sha256' },
+    place, state, version: pin.version, home: sys.home, platform: sys.platform, arch: sys.arch, tools: { platform: sys.platform, has: sys.has, env: sys.env },
   }];
 }
 

@@ -12,7 +12,7 @@ const BASE = {
   autoOn: false, publicOn: false, opencode: true, update: null, all: ['alpha', 'beta'],
   providers: [{ name: 'auto', label: 'alpha → beta', state: 'auto' }, { name: 'alpha', label: 'A', state: 'work' }, { name: 'beta', label: 'B', state: 'limit' }],
 };
-const NOT_FOR_A_PERSON = ['hook', 'router', 'router-url', 'keep', '__service-restart', 'run', 'codex', 'mcp'];
+const NOT_FOR_A_PERSON = ['hook', 'router', 'router-url', 'keep', '__service-restart', '__own-skill', 'run', 'codex', 'mcp'];
 const words = new Set([...dispatchedCommands(), 'help']);
 
 /** Every entry of every screen reachable from the top, with the screen it is on. */

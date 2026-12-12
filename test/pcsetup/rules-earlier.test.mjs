@@ -29,7 +29,7 @@ const place = (text) => {
 };
 
 test('every earlier shipped text is known, and the current one is not among them', () => {
-  assert.equal(earlier.length, 5);
+  assert.equal(earlier.length, 6);
   assert.deepEqual(earlier.map(sha), [...R.EARLIER]);
   assert.ok(!R.EARLIER.includes(sha(current)), 'the current text is not an earlier one');
 });

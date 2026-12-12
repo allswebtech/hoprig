@@ -47,6 +47,12 @@ export function cmdArgument(arg, doubleEscape) {
   return a;
 }
 
+/** The longest line cmd.exe takes (Microsoft: "The command line is too long" past 8,191 characters). */
+export const CMD_LINE_MAX = 8191;
+
+/** Whether a start plan of windowsSpawnPlan is a cmd.exe line longer than cmd.exe takes. */
+export const overCmdLine = (plan) => !!(plan && plan.options && plan.options.windowsVerbatimArguments) && [plan.command, ...plan.args].join(' ').length > CMD_LINE_MAX;
+
 /**
  * How to start `file` with `args`: { command, args, options } for child_process.spawn. An .exe (or .com) starts
  * directly. A .cmd or .bat goes through cmd.exe with every argument escaped, so text such as a prompt with

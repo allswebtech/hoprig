@@ -1,4 +1,4 @@
-# Hoprig 0.4.30: every command
+# Hoprig 0.4.31: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -185,7 +185,7 @@ usage:
 ```text
 usage:
   hoprig pc status [--json] [--offline]       what this computer has, what is missing, what needs attention
-  hoprig pc setup [--yes] [--dry-run] [--kits basics,node,python,github,extras,docker,php,fvm,flutter,android] [--recipe <file|https address>]
+  hoprig pc setup [--yes] [--dry-run] [--kits basics,node,python,github,extras,docker,php,fvm,flutter,android,browser] [--recipe <file|https address>]
   hoprig pc recipe save [file] [--with-email]  write a recipe to set up another computer like this one
   hoprig pc clone <git address | owner/repo>…  clone into the projects folder
   hoprig pc leave --check [--also <folder>]… [--json]  what exists only on this computer, before a format (reads only)
@@ -196,7 +196,7 @@ usage:
 `hoprig pc setup --help` prints:
 
 ```text
-usage: hoprig pc setup [--yes] [--dry-run] [--kits basics,node,python,github,extras,docker,php,fvm,flutter,android] [--recipe <file or https address>] [--no-projects] [--rules | --remove-rules]
+usage: hoprig pc setup [--yes] [--dry-run] [--kits basics,node,python,github,extras,docker,php,fvm,flutter,android,browser] [--recipe <file or https address>] [--no-projects] [--rules | --remove-rules] [--remove-browser]
 ```
 
 ## hoprig pc leave

@@ -235,6 +235,14 @@ export async function switchHere({ state = stateDir(), root = appRoot(), to, run
   if (r.ok && runs === to) {
     markVerified({ state });
     onLine(`Hoprig ${to}: switched · runs ${runs} ✓`);
+    // Its own skill, by the new version (this process still holds the old one's modules): its one line, or nothing.
+    try {
+      const own = await run([process.execPath, path.join(root, 'bin', 'hoprig.mjs'), '__own-skill'], { timeout: 60_000, env: forInstalls(process.env) });
+      const said = String(own?.stdout || '').trim().split('\n').pop();
+      if (own?.ok && said.startsWith("Hoprig's skill: ")) onLine(said);
+    } catch {
+      /* the doctor says it later */
+    }
     // The service's unit names the Node and the install it starts: one that names another starts that one again.
     if (await serviceDiffers()) onLine(`The background service's files differ from what this version writes: it may start another Node.js or another install of ${APP}. To run this version there: ${APP} service install`);
     return { ok: true, version: to };

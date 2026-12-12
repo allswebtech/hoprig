@@ -132,12 +132,13 @@ export const lastJob = (file) => (file ? readJob(file) : null);
  *        jobFile (where the running job is kept across a restart; none: not kept), version() (this Hoprig's version),
  *        keeper { readUpdate(), dropStaged() } (the record of the switch; a staged copy given up), sleep(ms),
  *        notesFile (what outlives a run, see the head; default: NOTES_NAME beside jobFile. Written only by an updater
- *        that keeps its job; one without either keeps it in memory) }
+ *        that keeps its job; one without either keeps it in memory),
+ *        afterSwitch() → a line or null: run by the new version once its switch held (Hoprig's own skill) }
  */
 export function createUpdater({
   items, cards, config, saveConfig, record = () => {}, notify = () => {}, now = Date.now, restarter = { installed: () => false, run: () => {} },
   backend = null, jobFile = null, version = ownVersion, keeper = null, sleep = defaultSleep, waitStepMs = WAIT_STEP_MS, resumeWaitMs = RESUME_WAIT_MS,
-  notesFile: notesAt = undefined,
+  notesFile: notesAt = undefined, afterSwitch = null,
 }) {
   const notesFile = notesAt !== undefined ? notesAt : jobFile ? path.join(path.dirname(jobFile), NOTES_NAME) : null;
   const notesWritable = !!jobFile || !notesFile;
@@ -677,6 +678,15 @@ export function createUpdater({
         : u && u.dropped && !u.switched ? { ok: false, version: runs, from: sw.from, to: sw.to, at: now(), notSwitched: true, error: `${title} ${sw.to} was not switched: ${u.notSwitched || 'it was given up before its switch'}; ${runs || sw.from} goes on` }
         : { ok: false, version: runs, from: sw.from, to: sw.to, at: now(), rolledBack: true, error: `${title} ${sw.to} did not start; ${runs || sw.from} is back` };
       line(ok ? `${title} ${sw.to}: the dashboard restarted and runs ${runs} ✓` : `${res.error}. Nothing else was changed.`);
+      // The new version's own step after its switch (Hoprig's skill): its one line, or nothing; it never fails the update.
+      if (ok && afterSwitch) {
+        try {
+          const said = await afterSwitch();
+          if (said) line(said);
+        } catch {
+          /* the doctor's own look says it later */
+        }
+      }
       job.results[sw.id] = res;
       last.set(sw.id, res);
       if (item) recordStep(job, item, { installed: false }, res);

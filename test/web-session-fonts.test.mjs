@@ -45,6 +45,18 @@ test('the key bar\'s ⇧Tab names a font that holds ⇧ in the weight the keys a
   assert.match(m[1], /"Noto Sans Symbols2"/, `a font holding ⇧ at every weight is named for the keys: ${m[1]}`);
 });
 
+test('the keys are drawn in a mono face named for each system before the generic monospace, at their weight', () => {
+  // At weight 600 the generic monospace is what the system's font matching gives for a bold monospace: on a Linux
+  // computer that was Lato (fc-match monospace:weight=600), so the keys' letters were not mono there.
+  const css = readFileSync(new URL('../web/page-session.css', import.meta.url), 'utf8');
+  const list = css.match(/\n\.key \{[^}]*?font: 600 13px ([^;]+);/)[1].split(',').map((f) => f.trim().replace(/^"(.*)"$/, '$1'));
+  const generic = list.indexOf('monospace');
+  assert.ok(generic > 0, `the generic monospace is in the list, after named faces: ${list.join(', ')}`);
+  for (const face of ['ui-monospace', 'Menlo', 'Consolas', 'Liberation Mono']) {
+    assert.ok(list.indexOf(face) >= 0 && list.indexOf(face) < generic, `${face} comes before the generic monospace: ${list.join(', ')}`);
+  }
+});
+
 test('the letters stay those of the fonts before them: the added fonts come after Liberation Mono', () => {
   const list = families();
   const lib = list.indexOf('Liberation Mono');

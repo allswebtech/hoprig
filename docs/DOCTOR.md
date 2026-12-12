@@ -95,8 +95,12 @@ does not start the update itself, because Hoprig's own step waits until that cha
 The skill itself is one of the doctor's lines, under Hoprig: **Hoprig's skill** says when the copy in your skills
 folder is an older Hoprig's. A copy nobody edited (it equals the skill as an earlier Hoprig shipped it, also when your
 skills folder is shared with another computer and came with that computer's copy) is brought to this version by
-itself: by `hoprig doctor`, by **Fix** on Health and by the dashboard's own look, so also within minutes after an
-update of Hoprig. A copy you edited asks once, and so does one you went back to with Undo, on the computer where
+itself: at the end of an update of Hoprig (the new version does it right after its switch, and the update's last
+lines say so once), by `hoprig doctor`, by **Fix** on Health and by the dashboard's own look. A copy that lies in a
+git repository, its links resolved (such as a skills folder linked into an AI brain kept in git), is not changed by
+itself: each computer would get uncommitted changes. Its line says "it is in a git repository, so Hoprig does not
+change it by itself: run the command there once and commit"; your other computers then get it through git. A copy
+you edited asks once, and so does one you went back to with Undo, on the computer where
 you used Undo (also after a later Hoprig); another computer that shares the skills folder brings it up to date by
 itself. Any copy also asks once while Undo keeps one with your changes: Undo keeps one copy, and a refresh would put
 the copy here in its place. Either way the old copy is kept: `hoprig skills undo hoprig` brings it back. A newer

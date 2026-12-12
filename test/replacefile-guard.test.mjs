@@ -47,6 +47,7 @@ const MOVES = {
   'src/editor/files.mjs': [1, 'Rename in the editor: a file or folder moved to a new name that must not be there'],
   'src/editor/manage.mjs': [1, 'Move in the editor: an entry moved to a new name that must not be there (else a copy across disks)'],
   'src/mission/boxtool.mjs': [3, 'the audit log moved aside under a name of this process\'s own and to .1; a guard taken away under its own name'],
+  'src/pcsetup/browserkit.mjs': [2, 'a half or changed folder of the headless shell moved aside into the temporary folder, then the checked one moved into its place in one rename'],
   'src/pcsetup/devinstall.mjs': [2, 'a kit unpacked in a temporary folder, moved one level down, then into its free place in one rename'],
   'src/pcsetup/rules.mjs': [1, 'the edited working rules moved from the old place to the new'],
   'src/pcsetup/workspace.mjs': [1, 'a memory folder kept aside as a backup before the link'],

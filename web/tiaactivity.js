@@ -83,7 +83,7 @@ const UNIT = { upload_max_mb: 'MB', auto_cooldown_minutes: 'minutes' };
 const valueWords = (v, unit) => (v === null ? 'the default' : v === true ? 'on' : v === false ? 'off' : Array.isArray(v) ? `${v.length} item${v.length === 1 ? '' : 's'}`
   : typeof v === 'object' ? 'a new value' : typeof v === 'number' && unit ? `${v} ${unit}` : String(v));
 // The kits of Set up this computer by their titles (src/pcsetup/kits.mjs; a test keeps the two the same).
-export const KIT_TITLES = { basics: 'Basics', node: 'Node.js', python: 'Python', github: 'GitHub', extras: 'Terminal extras', docker: 'Docker', php: 'PHP + database', fvm: 'Flutter versions (fvm)', flutter: 'Flutter', android: 'Android' };
+export const KIT_TITLES = { basics: 'Basics', node: 'Node.js', python: 'Python', github: 'GitHub', extras: 'Terminal extras', docker: 'Docker', php: 'PHP + database', fvm: 'Flutter versions (fvm)', flutter: 'Flutter', android: 'Android', browser: 'Light browser' };
 const kitWords = (id) => KIT_TITLES[id] || human(id);
 const ITEM = (id) => (id === 'all' ? 'everything that has an update' : id === 'hoprig' ? APP_NAME : id === 'cloudflared' ? 'the helper for the public link (cloudflared)' : TOOL_NAMES[id] || 'an item of Updates');
 const RULE = {

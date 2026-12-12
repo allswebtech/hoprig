@@ -143,6 +143,7 @@ export function createAutomation(ctx) {
   const updater = createUpdater({
     items: ctx.updateItems || realItems(), cards: () => ctx.deck.list(), config: () => ctx.config() || {}, saveConfig, record, notify, now, restarter,
     backend: ctx.backend || null, jobFile: path.join(base, 'automation', 'update-job.json'), keeper: { readUpdate: () => readUpdate(base), dropStaged: () => dropStaged({ state: base }) },
+    afterSwitch: ctx.afterSwitch || (async () => (await import('../setup/overview.mjs')).ownSkillAfterUpdate()),
   });
 
   /** Add a message to a session's queue (schedules and the page use this). */

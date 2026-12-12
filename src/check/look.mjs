@@ -27,6 +27,8 @@ const PAINT_EVERY_MS = 250;
 // apart are the same (blank.mjs isSteady) and not blank; a page that never stands still (an animation) at PAINT_MS.
 export const STEADY_MS = 400;
 export const PRIVATE_MARK = 'This preview is private';
+/** Whether the look asks for the headless shell: only where the finder (`find`, findChrome) finds no full Chrome. Set up's browser kit asks the same (pcsetup/browserkit.mjs). */
+export const lookTakesShell = (find = findChrome) => !find();
 const SCREENS_MAX = 5; // a picture is the whole page up to five screens tall
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -139,7 +141,12 @@ export async function look(address, o = {}) {
     if (r.privateAddress === 'open') r.problems.push({ kind: 'open', text: 'Your address opens without signing in: anyone with it can see your unfinished site.' });
   }
 
-  const hasBrowser = o.launch ? true : !!(o.find || findChrome)();
+  // Full Chrome where one is installed, as before: on some pages the headless shell finds other problems (measured: it
+  // asks for no declared icon or manifest, has no WebGL, and its page counts as focused). The shell
+  // (src/check/browser.mjs) only where no full Chrome is, so the look runs there too.
+  const find = o.find || findChrome;
+  const shell = lookTakesShell(find);
+  const hasBrowser = o.launch ? true : !shell || !!find({ shell: true });
   if (!hasBrowser) {
     r.browser = false;
     r.seconds = Math.round((Date.now() - started) / 100) / 10;
@@ -147,7 +154,7 @@ export async function look(address, o = {}) {
   }
   let b;
   try {
-    b = await (o.launch || launchChrome)();
+    b = await (o.launch || launchChrome)({ shell });
   } catch (e) {
     r.browser = false;
     r.browserError = clip(e && e.message, 200);

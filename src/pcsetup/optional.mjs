@@ -132,8 +132,12 @@ export async function phpNotes(sys, projectsDir, { reader = diskReader(projectsD
  */
 export async function optionalExtras(sys, projectsDir, found, { reader = diskReader(projectsDir) } = {}) {
   const missing = (k) => (found[k] || []).some((i) => i.state === 'missing');
+  // The browser kit is suggested only where it would install something that would be used: not where it is held
+  // (no sandbox, no zip for this computer) or `quiet` (an older shell of the kit's is used, or neither the Check's look
+  // nor the Playwright connector would start a shell here: browserkit.mjs detectShell).
+  const wanted = (k) => k !== 'browser' || (found[k] || []).some((i) => i.state === 'missing' && !i.hold && !i.quiet);
   const covered = (k) => (found[k] || []).some((i) => i.state !== 'na');
-  const suggested = suggestKits(projectsDir, reader).filter((s) => kitById(s.kit) && missing(s.kit) && covered(s.kit));
+  const suggested = suggestKits(projectsDir, reader).filter((s) => kitById(s.kit) && missing(s.kit) && wanted(s.kit) && covered(s.kit));
   const phpItem = (found.php || []).find((i) => i.id === 'php');
   const [php, java] = await Promise.all([
     covered('php') ? phpNotes(sys, projectsDir, { reader, php: phpItem }) : [],
