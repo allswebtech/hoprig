@@ -199,6 +199,8 @@ export function realOps({ sys = {}, tty = false } = {}) {
     serviceRuns: async () => (await import('../server/service/index.mjs')).serviceInstalled(platform, { env }),
     // Inside the dashboard's own process tree: its terminal, an App chat, or something they started.
     inside: async () => !!(await (await import('../server/takeover.mjs')).refusedFromInside()),
+    // The dashboard service runs for another state folder than this Hoprig's ({ state, gone }), or null.
+    otherDashboard: async () => dashboardOfOther({ platform, run: async (argv) => (await import('./system.mjs')).capture(argv, { env, timeout: 10_000 }) }),
     quiet: async () => {
       const { readRuns } = await import('./userunits.mjs');
       return dashboardQuiet(readRuns({ chats: true }), { tmux: !!sys.tmux, platform });
@@ -214,6 +216,26 @@ export function realOps({ sys = {}, tty = false } = {}) {
     },
   };
 }
+
+/**
+ * The state folder the running dashboard service serves, when it is not this Hoprig's: { state, gone } (ownstate.mjs), or
+ * null (it is this one's, none runs, or it cannot be told: not Linux, no systemd). Read from its main process (systemd's
+ * MainPID, then that process's environment). `run(argv)` → { ok, stdout }.
+ */
+export async function dashboardOfOther({ platform = process.platform, run, stateOf } = {}) {
+  if (platform !== 'linux' || typeof run !== 'function') return null;
+  const { UNIT } = await import('../server/service/systemd.mjs');
+  const r = await run(['systemctl', '--user', 'show', '--property=MainPID', '--value', UNIT]).catch(() => null);
+  const pid = Number(String(r?.stdout || '').trim());
+  if (!r?.ok || !Number.isInteger(pid) || pid <= 0) return null;
+  const { otherState } = await import('../ownstate.mjs');
+  return (stateOf || otherState)({ pid });
+}
+
+// The fixes that act on a program of this user found by its unit name or port, which every Hoprig of the user shares,
+// also one started with another HOME, config or state folder: the dashboard service, Hoprig's background units, the
+// gateways. Run only by the Hoprig whose state folder the running dashboard serves (dashboardOfOther).
+const sharedKind = (id) => Boolean(KINDS[kindOf(id)]?.restarts || KINDS[kindOf(id)]?.gateway || kindOf(id) === 'unit-restart');
 
 const said = (r, fallback) => (r && (r.said || r.why || r.error || r.sentence)) || fallback;
 const asResult = (r, ok = 'done') => (r && typeof r === 'object' ? { ok: r.ok !== false && !r.error, said: said(r, r.ok === false ? 'it did not succeed' : ok), ...(r.waits ? { waits: true } : {}) } : { ok: !!r, said: r ? ok : 'it did not succeed' });
@@ -274,7 +296,7 @@ export const KINDS = {
     const { diskVersion, ensureRouter, routerNow } = await import('../router.mjs');
     await ensureRouter({ say: () => {} }); // replaces an older router when it carries no request (replaceDue)
     const now = await routerNow();
-    return now?.version === diskVersion() ? { ok: true, said: `replaced; it is ${now.version} now` } : { ok: false, waits: true, said: 'it carries a request now: it is replaced at the next idle moment' };
+    return now?.version === diskVersion() && !now.other ? { ok: true, said: `replaced; it is ${now.version} now` } : { ok: false, waits: true, said: 'it carries a request now: it is replaced at the next idle moment' };
   } },
   'unit-restart': { restarts: false, run: async (unit, { ops }) => {
     if (!ownUnit(unit)) return { ok: false, said: 'not a background job of Hoprig\'s: left alone' };
@@ -343,6 +365,7 @@ export async function runFixes(ids, { yes = false, onLine = () => {}, results = 
   const byId = new Map(results.filter((c) => c.repair).map((c) => [c.repair.id, c.repair]));
   const out = [];
   let inside = null;
+  let other;
   let restarted = false;
   const order = fixOrder(ids);
   const runs = (id) => {
@@ -367,6 +390,13 @@ export async function runFixes(ids, { yes = false, onLine = () => {}, results = 
     if (r.class !== 'self' && r.class !== 'ask') {
       say({ ok: false, skipped: true, said: r.class === 'owner' ? 'only you can do this' : 'nothing for the doctor to do' });
       continue;
+    }
+    if (sharedKind(id)) {
+      if (other === undefined) other = (await ops.otherDashboard?.().catch(() => null)) || null;
+      if (other) {
+        say({ ok: false, said: `left alone: this computer's dashboard service runs for another Hoprig state folder (${other.state}${other.gone ? ', which is gone' : ''}), not this one's (${stateDir()}); only that Hoprig restarts what it runs` });
+        continue;
+      }
     }
     // A gateway's quiet fix restarts the gateway every session here and on other computers goes through: in a terminal
     // its own wait (restartGatewayQuietly) says so and waits; without one it runs only when the gateway is quiet now.

@@ -5,7 +5,8 @@
 // It changes NOTHING without a terminal (a script, a chat's shell) or with --json or --check: then it only looks.
 //   --check     only look, also in a terminal
 //   --fix       fix without a terminal: the *by itself* class only
-//   --yes [ids] also the *asks once* class: all of them, or the repair ids named
+//   --yes [ids] also the *asks once* class: all of them; or only the repair ids named, of both classes (a named mend
+//               mends only what was named)
 //   --all       every check, the folded groups (coding kits, projects, skills) too
 //   --json      only look; today's shape plus `product` and `repair` on each check, and `uses`, `updates`, `products`
 //   --offline   no lookup on the network (also no `claude doctor`)
@@ -31,9 +32,18 @@ export function formatResults(results) {
   return lines.join('\n');
 }
 
-/** doctor's router line from routerNow() (src/router.mjs) and the version installed now: { status, detail }. */
+/**
+ * doctor's router line from routerNow() (src/router.mjs) and the version installed now: { status, detail }. A router of
+ * another state folder (r.other) is named and left: no repair (only the Hoprig of that folder replaces it), unless that
+ * folder is gone.
+ */
 export function routerLine(r, installed) {
   if (r.running === false) return { status: 'info', detail: 'not running (it starts with the next session on Auto or a chat)' };
+  if (r.other) {
+    const who = `${r.version || 'a version it does not name'}${r.pid ? `, pid ${r.pid}` : ''}`;
+    if (r.other.gone) return { status: 'warn', detail: `${who}: it serves another Hoprig state folder, which is gone (${r.other.state}); it is replaced at the next session when idle` };
+    return { status: 'warn', detail: `${who}: it serves another Hoprig state folder (${r.other.state}), not this one's; it is left alone: only that Hoprig replaces it`, repair: null };
+  }
   if (!r.version) return { status: 'warn', detail: `an older Hoprig router${r.pid ? `, pid ${r.pid}` : ''}: it names no version; it is replaced at the next session when idle` };
   const since = r.since ? `, since ${new Date(r.since).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '';
   const line = `${r.version}, pid ${r.pid}${since}`;
@@ -270,7 +280,10 @@ export async function doctor(args = [], { write = (s) => process.stdout.write(s)
       else if (!r.skipped) write(`${r.waits || r.handed ? 'Left for later' : 'Not fixed'}: ${label(r.id)}: ${r.said}.\n`);
     }
   };
-  tell(await runFixes(plan.self.map((c) => c.repair.id), { results: first.results, ops: fixOps, sys, wait: tty, onLine }));
+  // Ids named after --yes: only those run, of both classes; the rest stays for the look again to show.
+  const named = Array.isArray(o.yes) ? o.yes : null;
+  const own = (c) => !named || named.includes(c.repair.id);
+  tell(await runFixes(plan.self.filter(own).map((c) => c.repair.id), { results: first.results, ops: fixOps, sys, wait: tty, onLine }));
   if (plan.ask.length) {
     const ids = plan.ask.map((c) => c.repair.id);
     let yes = o.yes === true ? ids : Array.isArray(o.yes) ? ids.filter((id) => o.yes.includes(id)) : [];

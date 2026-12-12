@@ -41,6 +41,7 @@ import { chatScopeKept, fromDashboardUnit, inScope, scopesForChat, scopesOn, sta
 import { forGateway, forInstalls } from '../secretenv.mjs';
 import { makeService, removalPlan, removeService, rewriteService, serviceFileCurrent, servicePid, servicePlan, serviceNow } from './gatewayservice.mjs';
 import { runFacts, stagedUpdate } from './gatewaystage.mjs';
+import { filesLook, waitForPort, workWatch } from './gatewaywork.mjs';
 import { FirstLines } from './firstlines.mjs';
 
 // The filter a gateway's output goes through when its definition names its first password's line (firstlines.mjs).
@@ -645,7 +646,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
   // What the staged update (gatewayupdate.mjs) needs of this add-on.
   const ctx = {
     id, title, pin: def.own?.pin, own,
-    copy: () => copy(), runs: () => runs(), stop: () => stop({ byUpdate: true }), start: () => start({ byUpdate: true }), port: () => port(),
+    copy: () => copy(), runs: () => runs(), stop: () => stop({ byUpdate: true }), start: (work) => start({ byUpdate: true, ...(work ? { work } : {}) }), port: () => port(),
     listener: () => pidOnPort(), service: () => serviceOf(), rewrite: () => rewriteService(servicePlan(addon)),
     data: () => dataFolder(), missing: () => missingPart(), healthy: () => healthy(), toolOptions: () => toolOptions(),
     why: (r, pin) => installWhy(r, pin),
@@ -656,11 +657,11 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
    * (gatewayupdate.mjs): installed beside the copy that runs, then a short stop, the switch, the start and its proof,
    * and the way back when the proof fails. A stop that is refused ends it there with nothing changed.
    */
-  // `room`, `snapshot`, `proofMs`: stand-ins and a shorter proof, for tests; `quiet`: the update plan's second look
-  // (gatewaystage.mjs stagedUpdate).
-  async function update({ onLine = () => {}, target = null, force = false, room, snapshot, proofMs, quiet } = {}) {
+  // `room`, `snapshot`, `proofMs`, `waits`: stand-ins, a shorter proof and shorter waits of the new version's start, for
+  // tests; `quiet`: the update plan's second look (gatewaystage.mjs stagedUpdate).
+  async function update({ onLine = () => {}, target = null, force = false, room, snapshot, proofMs, quiet, waits } = {}) {
     if (!def.npm) return there(onLine);
-    const more = { ...(room ? { room } : {}), ...(snapshot ? { snapshot } : {}), ...(proofMs ? { proofMs } : {}), ...(quiet ? { quiet } : {}) };
+    const more = { ...(room ? { room } : {}), ...(snapshot ? { snapshot } : {}), ...(proofMs ? { proofMs } : {}), ...(quiet ? { quiet } : {}), ...(waits ? { waits } : {}) };
     if (own) return installFlags(def) ? stagedUpdate(ctx, { target: target || def.own.pin, force, onLine, ...more }) : badFlags();
     const argv = installArgv(def, `${def.npm}@latest`);
     if (!argv) return badFlags();
@@ -702,11 +703,14 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     chain = run.catch(() => {});
     return run;
   }
-  const start = (o) => exclusive('start', startNow, o);
+  const start = (o) => exclusive('start', () => startNow(o), o);
   const stop = (o) => exclusive('stop', stopNow, o);
 
-  /** Start it through its service and wait until it answers (30 seconds). The service's file is written again first when it names another folder or an older text. */
-  async function startByService(plan) {
+  /**
+   * Start it through its service and wait until it answers (30 seconds; the update's start of a new version longer while
+   * it works: gatewaywork.mjs). The service's file is written again first when it names another folder or an older text.
+   */
+  async function startByService(plan, work = null) {
     if (serviceFileCurrent(plan) === false) {
       const w = await rewriteService(plan);
       if (!w.ok) return { ok: false, url: url(), error: `${title}'s service file could not be written again: ${w.lines.at(-1)}` };
@@ -720,11 +724,19 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     })();
     const r = await serviceNow(plan, 'start');
     if (!r.ok) return { ok: false, url: url(), error: `${title}'s service did not start: ${r.error}` };
+    if (work) {
+      // Its process, for the signs of work: one the service ran and that ended is given up at once (a restart by the
+      // service is a new process); not told (systemctl did not answer), only its files show its work.
+      const pid = await servicePid(id);
+      const w = await waitForPort({ answers, work, title, ended: () => pid !== null && !alive(pid), watch: workWatch({ pid: () => pid, look: () => filesLook(dataFolder(), logFile()) }) });
+      if (w.ok) return { ok: true, url: url(), already: false, service: true };
+      return { ok: false, url: url(), error: `${title}'s service was started, but ${title} did not answer on port ${port()}${w.words}. ${saidLines(logFile(), from)}` };
+    }
     if (await waitUp()) return { ok: true, url: url(), already: false, service: true };
     return { ok: false, url: url(), error: `${title}'s service was started, but ${title} did not answer on port ${port()} within 30 seconds. ${saidLines(logFile(), from)}` };
   }
 
-  async function startNow() {
+  async function startNow({ work = null } = {}) {
     const listen = listenRule(def, { reason: reason(), shipped });
     const now = await runs();
     if (now.mine) return { ok: true, url: url(), already: true };
@@ -759,7 +771,7 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     // Its service is made (Health → Gateways → Run as a service): the one starter. Started through it, never as a second
     // copy beside it (inside the dashboard's service or a chat's scope); its file first names the folder that runs now.
     const svc = own ? await serviceOf() : null;
-    if (svc?.made) return startByService(svc.plan);
+    if (svc?.made) return startByService(svc.plan, work);
     const argv = found.kind === 'own' ? lineOf(found, listen.args) : [bin, ...startArgs(def, port(), [...listen.args, ...dataArg])];
     // Started by the CLI from inside an App chat's scope (scopesForChat): it would end with that chat. Then a scope of
     // its own as well, at the dashboard's score, not the chat's; one that cannot be made is said in one line below.
@@ -826,22 +838,30 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       const after = await system.refresh([child.pid]);
       fs.writeFileSync(pidFile(), JSON.stringify({ pid: child.pid, proc: system.of([child.pid], { after }).get(child.pid) || null }), { mode: 0o600 });
     }
+    const answered = async () => {
+      if (child.pid) await noteListener(child.pid);
+      // One the owner defined that answers but is not shown to be ours detached itself from what Hoprig started
+      // (setsid, a daemon mode): it would be called another program right after and could never be stopped.
+      if (!shipped && !isOurs(await ours())) {
+        await endStarted(child);
+        return handOver({ ok: false, url: url(), error: `${title} answered on port ${port()}, but its program detached itself from Hoprig (setsid, a daemon mode), so Hoprig could not stop it: run it in the foreground (without its daemon option) so that Hoprig can stop it. What Hoprig started of it was ended; the program now on port ${port()} is not Hoprig's and is left alone: stop it yourself.` });
+      }
+      // Its first lines arrive with its page's answer: a moment for what it prints right after it listens.
+      if (marker) await new Promise((r) => setTimeout(r, 300));
+      inChat();
+      return handOver({ ok: true, url: url(), already: false });
+    };
+    // The update's start of a new version: waited for longer while it works on its database (gatewaywork.mjs).
+    if (work) {
+      const w = await waitForPort({ answers, work, title, ended: () => failed !== null || child.exitCode !== null || child.signalCode !== null, watch: workWatch({ pid: () => child.pid || null, look: () => filesLook(dataFolder(), logFile()) }) });
+      if (w.ok) return answered();
+      if (failed?.error) return handOver({ ok: false, url: url(), error: `${title} could not be started: ${spawnReason(failed.error, argv[0])}` });
+      return handOver({ ok: false, url: url(), error: `${title} did not answer on port ${port()}${w.words}${w.why === 'ended' && Number.isInteger(failed?.code) ? ` (exit code ${failed.code})` : ''}. ${saidLines(logFile(), from)}` });
+    }
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 500));
       if (failed && !(await answers())) return handOver({ ok: false, url: url(), error: failed.error ? `${title} could not be started: ${spawnReason(failed.error, argv[0])}` : `${title} stopped at once${failed.code !== null ? ` (exit code ${failed.code})` : ''}. ${saidLines(logFile(), from)}` });
-      if (await answers()) {
-        if (child.pid) await noteListener(child.pid);
-        // One the owner defined that answers but is not shown to be ours detached itself from what Hoprig started
-        // (setsid, a daemon mode): it would be called another program right after and could never be stopped.
-        if (!shipped && !isOurs(await ours())) {
-          await endStarted(child);
-          return handOver({ ok: false, url: url(), error: `${title} answered on port ${port()}, but its program detached itself from Hoprig (setsid, a daemon mode), so Hoprig could not stop it: run it in the foreground (without its daemon option) so that Hoprig can stop it. What Hoprig started of it was ended; the program now on port ${port()} is not Hoprig's and is left alone: stop it yourself.` });
-        }
-        // Its first lines arrive with its page's answer: a moment for what it prints right after it listens.
-        if (marker) await new Promise((r) => setTimeout(r, 300));
-        inChat();
-        return handOver({ ok: true, url: url(), already: false });
-      }
+      if (await answers()) return answered();
     }
     return handOver({ ok: false, url: url(), error: `${title} did not answer on port ${port()} within 30 seconds. ${saidLines(logFile(), from)}` });
   }

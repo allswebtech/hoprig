@@ -167,7 +167,7 @@ test('F. the Facts part says what the code says, line by line', async () => {
     for (const [k, v] of Object.entries(keep)) if (v !== undefined) process.env[k] = v;
   }
   assert.match(read('src/paths.mjs'), /path\.join\(env\.APPDATA, 'hoprig'\)/);
-  assert.match(read('src/paths.mjs'), /path\.join\(env\.LOCALAPPDATA, 'hoprig', 'state'\)/);
+  assert.match(read('src/paths.mjs'), /path\.join\(e\.LOCALAPPDATA, 'hoprig', 'state'\)/, 'stateDirOf, the rule stateDir uses');
   assert.match(facts, /settings in `~\/\.config\/hoprig` \(Windows: `%APPDATA%\\hoprig`\), state in `~\/\.local\/state\/hoprig` \(Windows: `%LOCALAPPDATA%\\hoprig\\state`\), projects in `~\/Workspace` at first/);
   assert.match(facts, /\*\*Licence and price\*\*: Apache-2\.0; free/);
   assert.match(read('LICENSE'), /Apache License\s+Version 2\.0/);

@@ -120,6 +120,41 @@ test('--fix without a terminal: only the "by itself" class, no question, the lin
   assert.ok(!y.calls.some((c) => c[0] === 'hop' && c[1] === 'service'), 'only the id named');
 });
 
+test('a named mend mends only what was named: --yes <id> runs no "by itself" fix it did not name (10 Dec 2026: the router was replaced)', async () => {
+  plant();
+  const r = await run(['--fix', '--yes', 'ownendpoint', '--offline'], { tty: false });
+  assert.doesNotMatch(fs.readFileSync(claudeSettings, 'utf8'), /ANTHROPIC_BASE_URL/, 'the one named is mended');
+  assert.ok(!r.calls.some((c) => c[0] === 'hop' && c[1] === 'passwd'), `the password, a "by itself" fix not named, is left: ${JSON.stringify(r.calls)}`);
+  if (posix) assert.equal(fs.statSync(s.env.HOPRIG_CONFIG_DIR).mode & 0o777, 0o755, 'the folders were not made private either');
+  assert.doesNotMatch(r.out, /Fixed by itself/);
+  assert.match(r.out, /\nFixed: /);
+});
+
+test('a fix that acts on the dashboard service, a Hoprig unit or a gateway is left when the dashboard runs for another state folder', async () => {
+  const ids = ['service-install', 'dashboard-restart', 'unit-restart:hoprig-gateway-x.service', 'gateway-restart:trouteai', 'password'];
+  const results = ids.map((id) => ({ id, repair: { id, class: id === 'service-install' ? 'ask' : 'self', when: 'now' } }));
+  const shared = (calls) => calls.filter((c) => (c[0] === 'hop' && c[1] === 'service') || c[0] === 'service' || c[0] === 'gw' || c[0] === 'systemctl');
+  const other = standIns({ otherDashboard: async () => ({ state: '/elsewhere/state', gone: false }) });
+  const out = await F.runFixes(ids, { yes: true, results, ops: other.ops });
+  for (const id of ids.slice(0, 4)) assert.match(out.find((x) => x.id === id)?.said || '', /left alone: this computer's dashboard service runs for another Hoprig state folder \(\/elsewhere\/state\)/, id);
+  assert.deepEqual(shared(other.calls), [], 'nothing of the running one was touched');
+  assert.equal(out.find((x) => x.id === 'password').ok, true, 'a fix of its own folders still runs');
+  const own = standIns({ otherDashboard: async () => null });
+  await F.runFixes(ids, { yes: true, results, ops: own.ops });
+  assert.ok(shared(own.calls).length >= 3, `the dashboard of its own folder: they run (${JSON.stringify(own.calls)})`);
+});
+
+test('dashboardOfOther: the folder of the dashboard service\'s main process (systemd MainPID); nothing when none runs or on another system', async () => {
+  const run = (out) => async (argv) => (assert.deepEqual(argv, ['systemctl', '--user', 'show', '--property=MainPID', '--value', 'hoprig.service']), { ok: true, stdout: out });
+  const seen = [];
+  const stateOf = ({ pid }) => (seen.push(pid), { state: '/x/state', gone: false });
+  assert.deepEqual(await F.dashboardOfOther({ platform: 'linux', run: run('4242\n'), stateOf }), { state: '/x/state', gone: false });
+  assert.deepEqual(seen, [4242]);
+  assert.equal(await F.dashboardOfOther({ platform: 'linux', run: run('0\n'), stateOf }), null, 'not running');
+  assert.equal(await F.dashboardOfOther({ platform: 'darwin', run: run('4242\n'), stateOf }), null);
+  assert.deepEqual(seen, [4242]);
+});
+
 test('a line that is still broken after the fixes keeps the exit code 1 (a folded line that fails shows)', async () => {
   plant();
   const r = await run(['--offline'], { pc: [OS_LINE, { id: 'projects', label: 'Projects folder', status: 'fail', detail: 'it is a file, not a folder', fix: 'mv ~/projects ~/projects.old', group: 'projects' }] });
