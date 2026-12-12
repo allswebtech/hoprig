@@ -12,7 +12,12 @@ A release is one tag on a commit of main. Everything else follows from it in `.g
 2. `node tools/build-skill.mjs`: the Hoprig skill carries the version, and the `hoprig-skill` package gets the same
    version. The tests fail until this is done. Then `node tools/skill-bundles.mjs`: it adds the skill's new bundle to
    `src/skillhub/bundles.json`, so the next version knows a copy of this one as Hoprig's own and brings it up to date
-   by itself; `tools/release-notes.mjs` refuses a tag without it. Commit all of it, push main, and wait until the `test` workflow
+   by itself; `tools/release-notes.mjs` refuses a tag without it. Then `node tools/headless-shell-pin.mjs` on a
+   computer with room for one zip of about 130 MB at a time: it reads Chrome for Testing's Stable version, downloads
+   its six headless-shell zips once from Google's storage into a folder of its own (removed afterwards), checks each
+   against the md5 Google's storage gives, and writes version, address, size and sha256 into
+   `src/pcsetup/headless-shell.json`, the pin Set up's light browser kit downloads by (Google publishes no sha256 for
+   them); `node tools/headless-shell-pin.mjs --check` reads it back, and a test does the same. Commit all of it, push main, and wait until the `test` workflow
    has passed on that commit: on Linux and macOS with Node.js 24 (the lowest Hoprig runs on, `src/nodefloor.mjs`)
    and 26. Its Windows jobs, on the same two versions, may fail: Windows is experimental, and its jobs do not hold a release back.
    Before a tag, the release job's own order and limits (the tests run as the `test` workflow runs them, within 55 minutes) are what counts.

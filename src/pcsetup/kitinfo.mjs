@@ -81,7 +81,7 @@ export function kitInfo(kit, found, sys, plan) {
   if (size) size.text = `${about(size.download)} to download, ${about(size.disk)} on disk`;
   const changes = [];
   for (const s of steps) {
-    if (s.do === 'flutter' || s.do === 'android-sdk') changes.push(`a new folder ${t(s.place)}`);
+    if (s.do === 'flutter' || s.do === 'android-sdk' || s.do === 'browser') changes.push(`a new folder ${t(s.place)}`);
     else if (s.do === 'link') changes.push(`${t(s.place)} becomes a link to ${t(s.from)} (nothing of it is moved, copied or changed)`);
     else if (s.do === 'shell') changes.push(`these lines in the hoprig kits block of your shell start files: ${s.lines.map((l) => blockLine(l)).join('; ')}`);
   }

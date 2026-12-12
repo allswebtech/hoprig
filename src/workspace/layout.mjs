@@ -40,6 +40,11 @@ export const DEV_PLACES = {
 };
 /** The temporary folder of a download in development/ starts so (a leading dot: walkers of the workspace skip it). */
 export const DEV_TMP_PREFIX = '.hoprig-tmp-';
+/** The process id in such a folder's name (`<DEV_TMP_PREFIX><pid>-<random>`), or null for any other name. */
+export const tmpPidOf = (name) => {
+  const m = name.startsWith(DEV_TMP_PREFIX) ? /^(\d+)-/.exec(name.slice(DEV_TMP_PREFIX.length)) : null;
+  return m ? Number(m[1]) : null;
+};
 /** A place's full path in the workspace `ws`. */
 export const devPlace = (ws, id) => path.join(ws, ...DEV_PLACES[id].rel.split('/'));
 

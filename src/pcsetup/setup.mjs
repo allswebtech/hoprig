@@ -99,7 +99,7 @@ export async function readExtras(sys, found, dir = projectsDir()) {
 
 /** Parse the flags. Unknown flags are an error (exit 2). */
 export function parseArgs(args) {
-  const o = { yes: false, dryRun: false, kits: null, recipe: null, hold: false, projects: true, rules: null, removeRules: false, errors: [] };
+  const o = { yes: false, dryRun: false, kits: null, recipe: null, hold: false, projects: true, rules: null, removeRules: false, removeBrowser: false, errors: [] };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     const val = () => (a.includes('=') ? a.slice(a.indexOf('=') + 1) : args[++i]);
@@ -110,6 +110,7 @@ export function parseArgs(args) {
     else if (a === '--rules') o.rules = true;
     else if (a === '--no-rules') o.rules = false;
     else if (a === '--remove-rules') o.removeRules = true;
+    else if (a === '--remove-browser') o.removeBrowser = true;
     else if (a === '--kits' || a.startsWith('--kits=')) o.kits = String(val() || '').split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--recipe' || a.startsWith('--recipe=')) o.recipe = val() || '';
     else o.errors.push(`unknown option ${a}`);
@@ -546,7 +547,7 @@ export async function runPcSetup({ ui, yes = false, dryRun = false, kits = null,
 }
 
 /** The usage of `hoprig pc setup` (printed for a wrong option, and as its help). */
-export const SETUP_USAGE = `usage: hoprig pc setup [--yes] [--dry-run] [--kits ${KIT_IDS.join(',')}] [--recipe <file or https address>] [--no-projects] [--rules | --remove-rules]`;
+export const SETUP_USAGE = `usage: hoprig pc setup [--yes] [--dry-run] [--kits ${KIT_IDS.join(',')}] [--recipe <file or https address>] [--no-projects] [--rules | --remove-rules] [--remove-browser]`;
 
 // Ctrl-C or a kill while Hoprig downloads or unpacks a toolchain: that step removes its half download, then the run ends.
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM'];
@@ -561,6 +562,12 @@ export async function pcSetup(args, { ui, sys, runner = stream, ghList, get } = 
   if (o.removeRules) {
     for (const l of removeRules().said) ui.line('ok', l);
     return 0;
+  }
+  // The browser kit's folders in Hoprig's own state folder, and only those (browserkit.mjs removeShell).
+  if (o.removeBrowser) {
+    const r = (await import('./browserkit.mjs')).removeShell();
+    for (const l of r.said) ui.line(r.ok ? 'ok' : 'warn', l);
+    return r.ok ? 0 : 1;
   }
   let recipe = null;
   if (o.recipe) {

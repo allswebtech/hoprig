@@ -325,9 +325,13 @@ run, or, without one, the skill that comes with Hoprig. `hoprig setup --only ski
 - `skillsStatus({ project?, check = true })` → `{ user: { dir, installed, suggested }, project: { root, dir,
   installed, suggested, ideas } | null, updates: [{ scope, name, latest, edited }], checked, own }`; `own` is
   `ownSkill()`: Hoprig's own skill here (`{ state: 'current' | 'stale' | 'edited' | 'newer', from, latest, edited,
-  recorded, wentBack, keptOwn }` or null; `keptOwn`: the copy Undo keeps is no shipped bundle), read without the
+  recorded, wentBack, keptOwn, inGit }` or null; `keptOwn`: the copy Undo keeps is no shipped bundle; `inGit`: the
+  copy lies in a git work tree, links resolved, so it is offered, never changed by itself), read without the
   network, also with `check: false`
-- `refreshOwnSkill({ overwriteLocal })` → `{ ok, said }`: the doctor's repair of that skill (an update with Undo)
+- `refreshOwnSkill({ overwriteLocal })` → `{ ok, said }`: the doctor's repair of that skill (an update with Undo);
+  an edited copy, one you went back to with Undo, or one in a git work tree only with `overwriteLocal` (your yes).
+  `ownSkillAfterUpdate()` in `src/setup/overview.mjs` runs it at the end of an update of Hoprig when it would run
+  by itself, and gives the one line the update says
 - `runSkillsStep({ ui, project, yes, dryRun })` → `{ ok, added, skipped }`; `ui` is `{ say(line),
   confirm(question) → Promise<boolean> }`. One review and one question per suggested skill; with `yes`, only
   bundled or catalog-pinned entries are added.

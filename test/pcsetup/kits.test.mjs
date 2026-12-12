@@ -146,7 +146,10 @@ test('macOS: a kit whose own step is a brew command alone (Docker) also gets Hom
 test('Windows: winget ids (each once), the Python install manager, the VS C++ workload; no tmux/unzip/curl items', () => {
   const win = { platform: 'win32', pm: 'winget', root: false, arch: 'x64', tmp: 'C:\\t', env: { SESSIONNAME: 'Console' } }; // a session with a desktop
   const W = (id) => ['winget', 'install', '-e', '--id', id, '--accept-package-agreements', '--accept-source-agreements'];
-  assert.deepEqual(argvs(buildPlan(KIT_IDS, allMissing(win), win)), [
+  // The browser kit is a step Hoprig runs itself (browserkit.mjs), no command: it is said apart.
+  const plan = buildPlan(KIT_IDS, allMissing(win), win);
+  assert.deepEqual(plan.steps.filter((s) => !s.argv).map((s) => [s.kit, s.do]), [['browser', 'browser']]);
+  assert.deepEqual(argvs({ ...plan, steps: plan.steps.filter((s) => s.argv) }), [
     W('Git.Git'),
     ['winget', 'install', '-e', '--id', 'Microsoft.VisualStudio.BuildTools', '--accept-package-agreements', '--accept-source-agreements', '--override', '--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'],
     W('OpenJS.NodeJS.LTS'),

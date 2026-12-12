@@ -1,0 +1,8 @@
+{
+  "browser": {
+    "contextOptions": {
+      "viewport": { "width": 780, "height": 493 },
+      "screen": { "width": 800, "height": 600 }
+    }
+  }
+}

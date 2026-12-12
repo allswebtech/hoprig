@@ -32,13 +32,13 @@
 10. Most checks are fast unit tests: logic, validation, money, permissions.
 11. Database tests use a real PostgreSQL. Each worker gets its own database cloned from a migrated template (under a
     second).
-12. Browser tests run against the production build with full parallelism and as many workers as the computer runs
-    without time-outs, sharded in CI. Each worker gets its own users and tenant, logged in once through the API and
-    reused (stored state). Tests that change data make their own records through SQL or the API, never through
-    clicks, so parallel tests never collide. Third-party requests are blocked. Providers are mocked at the HTTP edge
-    (a request mock in unit tests; a local mock server whose base address the browser tests' seed writes into the
-    admin settings, never env; with no database there are no settings, so there the base address is one more name of
-    the Env light form, left empty outside tests), and their real test mode is checked once.
+12. Browser tests run against the production build with Playwright's default workers (half the processor cores) on a
+    computer others share; more only in CI shards. Each worker gets its own users and tenant, logged in once through
+    the API and reused (stored state). Tests that change data make their own records through SQL or the API, never
+    through clicks, so parallel tests never collide. Third-party requests are blocked. Providers are mocked at the
+    HTTP edge (a request mock in unit tests; a local mock server whose base address the browser tests' seed writes
+    into the admin settings, never env; with no database there are no settings, so there the base address is one
+    more name of the Env light form, left empty outside tests), and their real test mode is checked once.
 13. While building, run only the affected tests (for example `vitest related --run <files>`). Run the whole suite at
     the end of each phase and at the final review.
 14. Lighthouse performance runs one at a time per computer, because parallel runs distort scores. Spread them across

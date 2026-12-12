@@ -91,6 +91,23 @@ them when a task needs them." With the real Claude Code 2.1.333 the first reques
 tools; a tool's whole definition is loaded when a task needs it and stays in the requests after. "About" is an
 estimate from the tool list; a chat's own context report adds "Measured in your last chat here: …".
 
+The Playwright connector starts Chrome's headless shell only where it runs headless anyway (Linux without a display,
+its own rule), Playwright MCP finds no Google Chrome of its own (`/opt/google/chrome/chrome`, the browser it starts by
+default) and Hoprig's browser finder picks the shell. There a chat's run file adds `--executable-path
+<the shell>`, a config file with full Chrome's first window (viewport 780x493, screen 800x600), an init page that lets
+each empty tab draw one frame before the first look (it waits at most a second, never fails a tab and leaves a tab that
+is already on a page, such as a popup, alone), and on a Linux that restricts user namespaces the variable for Chrome's
+sandbox helper, so the sandbox stays on. Measured with Playwright MCP 0.0.86 on Linux against full Chrome: the shell
+downloads a PDF that full Chrome opens in its viewer (and an `<embed>` of one stays empty); a popup opened with a size
+gets an inner size of 500x600 and a screen of 500x600 where full Chrome gives 500x565 and 800x600; the first page's console
+has no `/favicon.ico` 404; `window.outerHeight` of the first window is 493 instead of 580; `navigator.languages` is
+`en-US` only. That is why a computer with Google Chrome installed keeps it. On a desktop (a Linux display, macOS,
+Windows) it opens its Chrome window as before, and where Google Chrome is installed or no shell is found it starts
+as before. A connector that names its browser, its window or its first page itself (`--browser`, `--executable-path`,
+`--cdp-endpoint`, `--extension`, `--config`, `--headless`, `--viewport-size`, `--device`, `--mobile`, `--init-page`,
+or Playwright's variable for one of them, in the connector's variables or in the dashboard's environment) is left as
+it is.
+
 ## What does not work this way
 
 - A `claude` started outside Hoprig does not get Hoprig's connectors.

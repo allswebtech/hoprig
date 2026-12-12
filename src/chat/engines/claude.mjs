@@ -10,7 +10,7 @@ import { claudeVersionQuick } from '../../claudecode.mjs';
 import { chatHooks, leadHook, modelArgs } from '../../launch.mjs';
 import { loadConfig } from '../../config.mjs';
 import { handsOffOffered } from '../../handsoff.mjs';
-import { startArgs } from '../../models/lead.mjs';
+import { fitStart, startArgs } from '../../models/lead.mjs';
 import { hookSettingsDir } from '../../paths.mjs';
 import { readProfile } from '../../profiles.mjs';
 import { mapEnv, mapSettings, sessionMap } from '../../providers/sessionmap.mjs';
@@ -129,12 +129,14 @@ class ClaudeSession {
     // step may go a little past it. A function is asked at this start, so each new process gets what is left now.
     const usd = typeof o.maxBudgetUsd === 'function' ? o.maxBudgetUsd() : o.maxBudgetUsd;
     const budget = Number.isFinite(usd) && usd > 0 ? ['--max-budget-usd', String(usd)] : [];
-    const args = [...chatArgs({ sessionId: o.sessionId, resume: o.resume, fork: o.fork || null, permissionMode: o.mode, effort: o.effort, model, settings, allowBypass: o.allowBypass !== false, lead: startArgs(helpersWindowed(o.lead, compactWith), o.more), noWorkflow: !o.ultracode }), ...budget];
+    // On Windows a line through cmd.exe has a limit: there the helpers may start as in 0.4.30 (lead.mjs fitStart).
+    const argsFor = (lead) => [...chatArgs({ sessionId: o.sessionId, resume: o.resume, fork: o.fork || null, permissionMode: o.mode, effort: o.effort, model, settings, allowBypass: o.allowBypass !== false, lead: startArgs(helpersWindowed(lead, compactWith), o.more), noWorkflow: !o.ultracode }), ...budget];
+    const started = fitStart(o.lead, argsFor, (a) => (o.command ? { command: o.command.command, args: [...o.command.args, ...a], options: {} } : claudeCommand(a, env)));
     this.noWorkflow = !o.ultracode; // the process has no Workflow tool: switching the chip on needs a new start (controls.mjs)
     // In a scope of this chat's own where the dashboard uses them (scopes.mjs): its memory limit, its kill said here.
     // Such a start is told apart from its program (startInScope): until it reached the program, what is written waits
     // here, and a start that could not use its scope runs once more without it.
-    const plan = inScope(o.command ? { command: o.command.command, args: [...o.command.args, ...args], options: {} } : claudeCommand(args, env), { chat: o.scope || null, env });
+    const plan = inScope(started.command, { chat: o.scope || null, env });
     const spawnIt = (p, more = []) => (o.spawnImpl || spawn)(p.command, p.args, { cwd: o.cwd, env, stdio: ['pipe', 'pipe', 'pipe', ...more], windowsHide: true, ...p.options });
     let endedResolve;
     this.ended = new Promise((r) => (endedResolve = r));

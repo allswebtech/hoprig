@@ -4,6 +4,9 @@
 //           PHP, MariaDB or MySQL (a whole word, any case) in its own AGENTS.md or project.json
 //   fvm     .fvmrc or .fvm/fvm_config.json (a project that pins a Flutter version)
 //   docker  Dockerfile, docker-compose.yml/.yaml, compose.yml/.yaml
+//   browser a web UI: a package.json whose dependencies or devDependencies name a web framework (WEB_DEPS), or an
+//           index.html at a project's root, in its public/ or in its src/ (optional.mjs suggests the kit only where
+//           no headless shell is found)
 // Pure: everything is read through `reader` ({ list(dir) → names, kind(path) → 'dir' | 'file' | 'none', read(path) →
 // text | null }). The real reader (optional.mjs) only reads, never follows a link out of the projects folder, and
 // reads nothing over the network: no clone, no fetch, and the workspace map is never written.
@@ -19,6 +22,28 @@ const FILES = {
   fvm: ['.fvmrc', '.fvm/fvm_config.json'],
   docker: ['Dockerfile', 'docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml'],
 };
+
+/** The packages that make a web UI (a page in a browser), by their npm names. */
+export const WEB_DEPS = ['next', 'react-dom', 'vue', 'nuxt', 'svelte', '@sveltejs/kit', 'astro', '@angular/core', 'vite', 'solid-js', 'preact', '@remix-run/react', 'gatsby', 'lit'];
+const PAGES = ['index.html', 'public/index.html', 'src/index.html'];
+
+/** Why a place has a web UI ("has package.json naming next", "has public/index.html"), or null. */
+function webUi(dir, reader) {
+  const text = reader.kind(path.join(dir, 'package.json')) === 'file' ? reader.read(path.join(dir, 'package.json')) : null;
+  if (text) {
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      /* not JSON: no reason from it */
+    }
+    const names = json && typeof json === 'object' ? ['dependencies', 'devDependencies'].flatMap((k) => (json[k] && typeof json[k] === 'object' ? Object.keys(json[k]) : [])) : [];
+    const dep = WEB_DEPS.find((d) => names.includes(d));
+    if (dep) return `has package.json naming ${dep}`;
+  }
+  const page = PAGES.find((rel) => reader.kind(path.join(dir, rel)) === 'file');
+  return page ? `has ${page}` : null;
+}
 
 const plainName = (n) => typeof n === 'string' && !n.startsWith('.') && !PRIVATE_DIRS.includes(n);
 
@@ -95,6 +120,13 @@ export function suggestKits(projectsDir, reader, opts = {}) {
         }
       }
       if (reason) out.push({ kit, project, reason });
+    }
+    for (const { where, dir } of places) {
+      const why = webUi(dir, reader);
+      if (why) {
+        out.push({ kit: 'browser', project, reason: `${said(project, where)} ${why}` });
+        break;
+      }
     }
   }
   return out;

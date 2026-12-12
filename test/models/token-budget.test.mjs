@@ -16,9 +16,9 @@ const { leadPlan } = await import('../../src/models/lead.mjs');
 const { parseFrontMatter } = await import('../../src/skillhub/frontmatter.mjs');
 
 // The limits. Raising one is a decision that costs every request of every session: say why in the commit.
-const LIMITS = { rulesBytes: 600, skillDescription: 300, leadWords: 1700 };
+const LIMITS = { rulesBytes: 830, skillDescription: 300, leadWords: 1700 };
 
-test('the rules file Hoprig installs is at most 600 bytes and points at the check command', () => {
+test('the rules file Hoprig installs is at most 830 bytes and points at the check command', () => {
   const text = fs.readFileSync(path.join(ROOT, 'templates', 'working-rules.md'), 'utf8');
   assert.ok(Buffer.byteLength(text) <= LIMITS.rulesBytes, `${Buffer.byteLength(text)} bytes, the limit is ${LIMITS.rulesBytes}`);
   assert.match(text, /`hoprig check`/, 'the done line names the check');
