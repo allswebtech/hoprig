@@ -1,6 +1,6 @@
 # hoprig-skill
 
-Puts the [Hoprig](https://hoprig.com) skill into an AI coding tool's skills folder, without installing Hoprig. The
+Puts the [Hoprig](https://www.hoprig.com) skill into an AI coding tool's skills folder, without installing Hoprig. The
 skill teaches the coding tool to use Hoprig: check the setup, see sessions, providers and usage limits, continue a
 session on another provider, keep tasks, get projects, manage other computers and skills; read-only first, and the
 user decides every change. It follows the [Agent Skills](https://agentskills.io) format.

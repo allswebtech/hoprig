@@ -7,6 +7,10 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.34 (13 December 2026)
+
+- **The site's address is www.hoprig.com.** Its pages, the sitemap, robots.txt, llms.txt, the Markdown twins, the README, the release notes and the dashboard's link to the install page all name https://www.hoprig.com/, and the address without www goes there.
+
 ## 0.4.33 (13 December 2026)
 
 - **The doctor no longer finds TRouteAI's service file out of date only because it runs in another terminal than the one that wrote it.** The service file holds the PATH and the Node of the process that wrote it, and the doctor compared it, whole, with the text it would write itself. Run in a terminal or a chat whose PATH or Node differed from the dashboard's (one more folder on PATH was enough), it said the file "is not what this version of Hoprig writes", and its fix, by itself at a quiet moment or through `hop doctor --fix`, wrote the file with its own PATH and restarted TRouteAI; the dashboard's next look could then do the same the other way round, each time with one more restart of the gateway that every session uses. Now the PATH and the Node are left out of that comparison, the Node only while it is still there, and the fix writes nothing and restarts nothing for such a file. A file that runs an older version's folder, another port, another data folder or a Node that is gone still gets its row and its fix. Tested on Linux; on macOS the same rule reads the service's plist (not run on macOS).

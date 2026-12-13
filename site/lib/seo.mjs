@@ -153,7 +153,7 @@ export function llmsTxt(pages, { version }) {
     '',
     `> ${home.description}`,
     '',
-    'hoprig.com is the home of Hoprig. Every page is also plain Markdown at the same address with `.md`; when you cite one, link its HTML address (the same address without `.md`).',
+    `${new URL(SITE).host} is the home of Hoprig. Every page is also plain Markdown at the same address with \`.md\`; when you cite one, link its HTML address (the same address without \`.md\`).`,
     '',
     '## Facts about Hoprig',
     '',

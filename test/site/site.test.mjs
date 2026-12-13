@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
-const { describe } = await import('../../site/lib/sources.mjs');
+const { SITE, describe } = await import('../../site/lib/sources.mjs');
 const { loadPages } = await import('../../site/lib/pages.mjs');
 const { siteFiles } = await import('../../site/scripts/after-build.mjs');
 // Every page, and every file the step after the build writes (twins, llms.txt, sitemap, robots, CNAME, the skill).
@@ -89,10 +89,11 @@ test('the site has the pages SITE.md names, and the files beside them', () => {
   assert.equal(pages.filter((p) => p.kind === 'usecase').length, 19, 'nineteen use cases');
   assert.ok(pages.filter((p) => p.kind === 'doc').length >= fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).length, 'every docs/*.md is a page');
   for (const f of ['llms.txt', 'llms-full.txt', 'sitemap.xml', 'robots.txt', 'CNAME', '.nojekyll', 'skill/SKILL.md']) assert.ok(written.has(f), `no ${f}`);
-  assert.equal(readWritten('CNAME').trim(), 'hoprig.com');
+  assert.equal(SITE, 'https://www.hoprig.com', 'the site\'s one address has www (GitHub Pages sends the address without www to it)');
+  assert.equal(readWritten('CNAME').trim(), 'www.hoprig.com');
   assert.match(readWritten('robots.txt'), /^User-agent: \*\nAllow: \//);
   assert.match(readWritten('robots.txt'), /User-agent: ClaudeBot\nAllow: \//);
-  assert.match(readWritten('robots.txt'), /Sitemap: https:\/\/hoprig\.com\/sitemap\.xml/);
+  assert.ok(readWritten('robots.txt').includes(`Sitemap: ${SITE}/sitemap.xml`));
 });
 
 test('a line that is an HTML comment is a note for the editor: no page shows it as text', () => {
@@ -166,10 +167,10 @@ test('llms.txt and the README list every use case, and the sitemap every page', 
   const cases = fs.readdirSync(path.join(root, 'site/content/use-cases')).filter((f) => f.endsWith('.md') && f !== 'index.md');
   assert.equal(cases.length, 19);
   for (const c of cases) {
-    assert.ok(llms.includes(`https://hoprig.com/use-cases/${c.replace(/\.md$/, '')}.md`), `llms.txt does not list ${c}`);
-    assert.ok(readme.includes(`(https://hoprig.com/use-cases/${c.replace(/\.md$/, '')}/)`), `the README's "Who it is for" does not list ${c}`);
+    assert.ok(llms.includes(`${SITE}/use-cases/${c.replace(/\.md$/, '')}.md`), `llms.txt does not list ${c}`);
+    assert.ok(readme.includes(`(${SITE}/use-cases/${c.replace(/\.md$/, '')}/)`), `the README's "Who it is for" does not list ${c}`);
   }
-  for (const p of pages.filter((x) => x.url !== '/404.html')) assert.ok(sitemap.includes(`<loc>https://hoprig.com${p.url}</loc>`), `the sitemap lacks ${p.url}`);
+  for (const p of pages.filter((x) => x.url !== '/404.html')) assert.ok(sitemap.includes(`<loc>${SITE}${p.url}</loc>`), `the sitemap lacks ${p.url}`);
   assert.ok(readWritten('llms-full.txt').length > llms.length * 5, 'llms-full.txt holds the pages themselves');
 });
 
@@ -383,7 +384,7 @@ test('every page carries schema.org data with the properties its kind requires, 
       }
     }
     assert.match(page, /<meta name="description" content="[^"]{20,}"\/>/, `${f} has no description`);
-    assert.match(page, /<meta property="og:image" content="https:\/\/hoprig\.com\/social-preview\.png"\/>/, f);
+    assert.ok(page.includes(`<meta property="og:image" content="${SITE}/social-preview.png"/>`), f);
   }
   assert.equal(kinds.get('SoftwareApplication'), 1, 'the home page describes the software');
   assert.ok(ldOf('index.html')['@graph'].some((x) => x['@type'] === 'FAQPage' && x.mainEntity.length >= 3), 'the home page has its questions and answers');
@@ -411,7 +412,7 @@ test('titles fit a search result, descriptions are 70 to 160 characters, and the
   assert.match(missing, /<meta name="robots" content="noindex"\/>/);
   assert.doesNotMatch(missing, /rel="canonical"/);
   assert.doesNotMatch(missing, /application\/ld\+json/);
-  for (const p of pages.filter((x) => x.url !== '/404.html')) assert.ok(read(fileOfUrl(p.url)).includes(`<link rel="canonical" href="https://hoprig.com${p.url}"/>`), p.url);
+  for (const p of pages.filter((x) => x.url !== '/404.html')) assert.ok(read(fileOfUrl(p.url)).includes(`<link rel="canonical" href="${SITE}${p.url}"/>`), p.url);
 });
 
 test('the licence is Apache-2.0 on the built landing page and in every footer, and links to the licence', { skip: needsBuild }, async () => {
@@ -959,20 +960,40 @@ test('the twins, llms.txt, llms-full.txt, the sitemap, robots.txt and CNAME come
   for (const p of pages) {
     const file = p.url === '/' ? 'index.html' : p.url === '/404.html' ? '404.html' : `${p.url.slice(1)}index.html`;
     assert.equal(read(p.mdUrl.slice(1)), p.twin, `${p.mdUrl}: the twin`);
-    assert.ok(read(file).includes(`<link rel="alternate" type="text/markdown" href="https://hoprig.com${p.mdUrl}" title="This page as Markdown"/>`), `${file} points to its twin`);
+    assert.ok(read(file).includes(`<link rel="alternate" type="text/markdown" href="${SITE}${p.mdUrl}" title="This page as Markdown"/>`), `${file} points to its twin`);
     assert.match(read(file), new RegExp(`<a href="${p.mdUrl.replace(/[.]/g, '\\.')}">This page as Markdown</a>`), `${file}: the footer links its own twin`);
   }
   const listed = pages.filter((p) => p.url !== '/404.html');
   for (const p of listed) {
-    assert.ok(read('sitemap.xml').includes(`<loc>https://hoprig.com${p.url}</loc>`), `the sitemap lists ${p.url}`);
-    assert.ok(read('llms-full.txt').includes(`<!-- https://hoprig.com${p.url} -->`), `llms-full.txt holds ${p.url}`);
+    assert.ok(read('sitemap.xml').includes(`<loc>${SITE}${p.url}</loc>`), `the sitemap lists ${p.url}`);
+    assert.ok(read('llms-full.txt').includes(`<!-- ${SITE}${p.url} -->`), `llms-full.txt holds ${p.url}`);
   }
   assert.doesNotMatch(read('sitemap.xml'), /404/);
-  for (const p of listed.filter((x) => ['usecase', 'doc', 'compare'].includes(x.kind))) assert.ok(read('llms.txt').includes(`(https://hoprig.com${p.mdUrl})`), `llms.txt lists ${p.mdUrl}`);
-  assert.equal(read('CNAME'), 'hoprig.com\n');
-  assert.match(read('robots.txt'), /^User-agent: \*\nAllow: \/[\s\S]*User-agent: ClaudeBot\nAllow: \/[\s\S]*Sitemap: https:\/\/hoprig\.com\/sitemap\.xml\n$/);
+  for (const p of listed.filter((x) => ['usecase', 'doc', 'compare'].includes(x.kind))) assert.ok(read('llms.txt').includes(`(${SITE}${p.mdUrl})`), `llms.txt lists ${p.mdUrl}`);
+  assert.equal(read('CNAME'), 'www.hoprig.com\n');
+  assert.match(read('robots.txt'), /^User-agent: \*\nAllow: \/[\s\S]*User-agent: ClaudeBot\nAllow: \/[\s\S]*\nSitemap: /);
+  assert.ok(read('robots.txt').endsWith(`\nSitemap: ${SITE}/sitemap.xml\n`), 'the sitemap line ends robots.txt');
   assert.equal(read('skill/SKILL.md'), fs.readFileSync(path.join(root, 'templates/skills/hoprig/SKILL.md'), 'utf8'));
   assert.ok(fs.existsSync(path.join(out, '.nojekyll')), 'GitHub Pages serves the _next folder (no Jekyll)');
+});
+
+test('the built site names www.hoprig.com as its address: no address without www, except a released version\'s changelog line', { skip: needsBuild }, async () => {
+  const out = await nextBuild();
+  // A released version's changelog line says what was true then; its link still works through GitHub Pages' redirect.
+  // It is in the changelog page (its HTML and the page data Next keeps beside it, with escaped quotes), its twin and
+  // llms-full.txt.
+  const history = (f, body) => (/^changelog(\/|\.md$)|^llms-full\.txt$/.test(f) ? body.replaceAll('[hoprig.com](https://hoprig.com)', '').replace(/href=(\\?)"https:\/\/hoprig\.com\1"/g, '') : body);
+  const text = builtFiles(out).filter((f) => /\.(html|md|txt|xml|json|js|css|webmanifest)$|^CNAME$/.test(f));
+  assert.ok(text.length >= 100, `${text.length} text files`);
+  for (const f of text) {
+    const body = history(f, fs.readFileSync(path.join(out, f), 'utf8'));
+    const at = body.search(/\/\/hoprig\.com|(?<![\w.@-])hoprig\.com\//);
+    assert.equal(at, -1, `${f} names the address without www: ${body.slice(Math.max(0, at - 60), at + 60)}`);
+  }
+  for (const p of pages.filter((x) => x.url !== '/404.html')) {
+    const og = /<meta property="og:url" content="([^"]+)"\/>/.exec(fs.readFileSync(path.join(out, fileOfUrl(p.url)), 'utf8'));
+    assert.ok(og && og[1].startsWith(`${SITE}/`), `${p.url}: og:url ${og && og[1]}`);
+  }
 });
 
 test('every built page carries a policy first in its head that allows its own inline scripts by their hashes, and nothing else', { skip: needsBuild }, async () => {

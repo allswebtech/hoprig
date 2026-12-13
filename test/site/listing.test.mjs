@@ -14,6 +14,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const pkg = JSON.parse(read('package.json'));
 const README = read('README.md');
 const { frontMatter } = await import('../../site/lib/markdown.mjs');
+const { SITE } = await import('../../site/lib/sources.mjs');
 const { loadPages, pageTitle } = await import('../../site/lib/pages.mjs');
 const seo = await import('../../site/lib/seo.mjs');
 const { OFFERED } = await import('../../src/codetools/offered.mjs');
@@ -223,7 +224,7 @@ test('E. robots.txt lets the common search and AI crawlers read every page, and 
     assert.ok(r.includes(`User-agent: ${bot}\nAllow: /\n`), bot);
   }
   assert.doesNotMatch(r, /Disallow/);
-  assert.match(r, /^Sitemap: https:\/\/hoprig\.com\/sitemap\.xml$/m);
+  assert.ok(r.split('\n').includes(`Sitemap: ${SITE}/sitemap.xml`), 'the sitemap line');
 });
 
 test('E. the sitemap has every page with the day its source last changed in git, and no made-up day in a shallow clone', async () => {
@@ -232,7 +233,13 @@ test('E. the sitemap has every page with the day its source last changed in git,
   const sm = text('sitemap.xml');
   const listed = pages.filter((p) => p.url !== '/404.html');
   const day = shallow ? '' : '<lastmod>\\d{4}-\\d{2}-\\d{2}</lastmod>';
-  for (const p of listed) assert.match(sm, new RegExp(`<url><loc>https://hoprig\\.com${p.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</loc>${day}</url>`), p.url);
+  const lines = sm.split('\n').map((l) => l.trim());
+  for (const p of listed) {
+    const loc = `<url><loc>${SITE}${p.url}</loc>`;
+    const line = lines.find((l) => l.startsWith(loc));
+    assert.ok(line, p.url);
+    assert.match(line.slice(loc.length), new RegExp(`^${day}</url>$`), p.url);
+  }
   assert.equal((sm.match(/<url>/g) || []).length, listed.length);
   // The README's pages carry the README's own last change.
   const { lastChange } = await import('../../site/scripts/after-build.mjs');
@@ -245,10 +252,10 @@ test('E. llms.txt and llms-full.txt are made from the pages at every build, so a
   const llms = text('llms.txt');
   const full = text('llms-full.txt');
   for (const p of pages.filter((x) => x.kind === 'doc')) {
-    assert.ok(llms.includes(`(https://hoprig.com${p.mdUrl})`), `llms.txt lists ${p.url}`);
-    assert.ok(full.includes(`<!-- https://hoprig.com${p.url} -->`), `llms-full.txt holds ${p.url}`);
+    assert.ok(llms.includes(`(${SITE}${p.mdUrl})`), `llms.txt lists ${p.url}`);
+    assert.ok(full.includes(`<!-- ${SITE}${p.url} -->`), `llms-full.txt holds ${p.url}`);
   }
-  assert.ok(llms.includes('(https://hoprig.com/docs/questions.md)') && llms.includes('(https://hoprig.com/docs/facts.md)'));
+  assert.ok(llms.includes(`(${SITE}/docs/questions.md)`) && llms.includes(`(${SITE}/docs/facts.md)`));
   // Not kept in the repository, so they cannot go stale there: the build writes them (site/.gitignore leaves out out/).
   for (const f of ['llms.txt', 'llms-full.txt', 'site/public/llms.txt']) assert.ok(!fs.existsSync(path.join(root, f)), `${f} is not a kept copy`);
 });
@@ -267,7 +274,7 @@ test('G. every link of the first screen, the questions and the facts leads to a 
   assert.ok(links.length >= 8, `${links.length} links`);
   for (const href of links) {
     if (href.startsWith('#')) assert.ok(anchors.has(href.slice(1)), `${href}: no such heading in the README`);
-    else if (href.startsWith('https://hoprig.com')) {
+    else if (href.startsWith(`${SITE}/`) || href === SITE) {
       const u = new URL(href);
       assert.ok(urls.has(u.pathname), `${href}: the site has no page ${u.pathname}`);
     } else if (/^https?:/.test(href)) assert.match(href, /^https:\/\/(github\.com\/allswebtech\/hoprig\/|img\.shields\.io\/)/, `${href}: an outside address of another site (the listing paper checks those by hand)`);

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { frontMatter, makeSlugger, plainText } from './markdown.mjs';
 
-export const SITE = 'https://hoprig.com';
+// The site's one address: www.hoprig.com (GitHub Pages sends the address without www here).
+export const SITE = 'https://www.hoprig.com';
 export const REPO = 'https://github.com/allswebtech/hoprig';
 
 // docs/*.md → /docs/<slug>/ (a file not named here gets its own name in lower case), in the order of the docs menu.

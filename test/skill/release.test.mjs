@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { SITE } from '../../site/lib/sources.mjs';
 import { releaseNotes } from '../../tools/release-notes.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -22,7 +23,8 @@ test('the notes are the changelog section of the tag\'s version, with full addre
   assert.ok(changelog.includes(notes.trim().split('\n')[0]));
   assert.doesNotMatch(notes, /\]\(\/[^)]/, 'no site-relative link');
   const one = releaseNotes({ ...ok, tag: 'v1.2.3', version: '1.2.3', skillVersion: '1.2.3', changelog: '# Changelog\n\n## 1.2.3 (1 May 2027)\n\nSee [Work](/docs/work/).\n\n## 1.2.2\n\nolder\n' });
-  assert.equal(one.notes, 'See [Work](https://hoprig.com/docs/work/).\n');
+  assert.equal(one.notes, `See [Work](${SITE}/docs/work/).\n`);
+  assert.equal(SITE, 'https://www.hoprig.com');
 });
 
 test('notes longer than a release page holds are cut at a section, and the rest is named with the changelog at that tag', async () => {

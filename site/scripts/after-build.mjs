@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadPages, skillFiles } from '../lib/pages.mjs';
 import { llmsFull, llmsTxt, robots, sitemap } from '../lib/seo.mjs';
+import { SITE } from '../lib/sources.mjs';
 
 const SITE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = path.resolve(SITE_DIR, '..');
@@ -86,7 +87,7 @@ export async function siteFiles(root = ROOT) {
   files.set('llms-full.txt', llmsFull(listed));
   files.set('sitemap.xml', sitemap(listed, lastChange(root)));
   files.set('robots.txt', robots());
-  files.set('CNAME', 'hoprig.com\n');
+  files.set('CNAME', `${new URL(SITE).host}\n`);
   files.set('.nojekyll', '');
   return { pages, files };
 }

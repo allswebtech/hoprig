@@ -12,10 +12,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SITE } from '../site/lib/sources.mjs';
 import { currentBundle, readList } from './skill-bundles.mjs';
 
 const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const SITE = 'https://hoprig.com';
 const REPO = 'https://github.com/allswebtech/hoprig';
 // A GitHub release page holds 125000 characters; the notes stay well under it.
 export const NOTES_MAX = 100_000;
