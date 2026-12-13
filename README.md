@@ -13,7 +13,7 @@ Hoprig sets up a computer for Claude Code and OpenCode, puts every session on on
 </p>
 
 <p align="center">
-  Free · open source · runs on your own computers · <a href="https://hoprig.com">hoprig.com</a> · <a href="https://hoprig.com/docs/">Docs</a> · <a href="https://hoprig.com/changelog/">Changelog</a>
+  Free · open source · runs on your own computers · <a href="https://www.hoprig.com">www.hoprig.com</a> · <a href="https://www.hoprig.com/docs/">Docs</a> · <a href="https://www.hoprig.com/changelog/">Changelog</a>
 </p>
 
 - **It sets the computer up.** One line installs what coding with AI needs, asks nothing, and opens your browser on Hoprig, signed in.
@@ -136,43 +136,43 @@ Each case below has its own page with the steps, what you need and what it does 
 
 What you get, each answered on the page and section it links to:
 
-- [Can the AI write the code for me?](https://hoprig.com/use-cases/review-ai-changes/#what-hoprig-does): Yes, in a chat: you say what you want in plain words, and you see each change and allow it before it is made.
-- [How do I keep an AI-built project in order from day one?](https://hoprig.com/use-cases/messy-ai-project/#what-hoprig-does): Every project gets the same folder from the first day: the rules for the AI, its memory, the docs and the code, all in git.
-- [Who sets up my computer for coding with AI?](https://hoprig.com/use-cases/not-a-developer/#what-hoprig-does): Hoprig does: one line installs it, and its setup installs and checks what is missing, after asking you once.
-- [Can I code on several computers?](https://hoprig.com/use-cases/team-machines/#what-hoprig-does): Yes: each computer set up the same way from one recipe, and all of them on one page of the dashboard.
-- [Can I code on my own computer from my phone?](https://hoprig.com/use-cases/code-from-your-phone/#what-hoprig-does): Yes: the dashboard opens in your phone's browser, with a chat per project and the real terminal, and no server of anyone else's.
-- [Can AI-built code be ready for real use?](https://hoprig.com/use-cases/production-ready/#what-hoprig-does): Hoprig adds working rules that make the coding tool prove its work, and suggests reviewed skills for security, performance and tests.
-- [Does it come with skills and tools?](https://hoprig.com/use-cases/production-ready/#easy-safe-fast-and-ready-to-grow): Yes: skills that fit what your project is made of, each with a scan of its risky lines before you add it, and a skill that sets up a new project from your brief.
-- [What happens when my project grows large?](https://hoprig.com/use-cases/messy-ai-project/#when-the-project-grows): It stays in order: each part has one place, every repository is in one map, and plans are kept in Work. The AI's work still needs your review.
-- [Does the AI brain learn?](https://hoprig.com/use-cases/messy-ai-project/#your-ai-brain-and-what-it-learns): There is one memory per project and one main brain, in git. Once you turn it on, it drafts skills from work you corrected or kept, at most three a week, and installs none without you.
-- [Is it easy, safe and fast?](https://hoprig.com/use-cases/production-ready/#easy-safe-fast-and-ready-to-grow): The set-up is done for you, the working rules keep secrets out of the code, and skills for security and speed are suggested. It does not measure load for you.
-- [Can I move my work to another computer?](https://hoprig.com/use-cases/new-computer/#what-hoprig-does): Yes: your AI brain lists every repository, so another computer gets the same projects, rules and memory.
-- [Does everything come back from git?](https://hoprig.com/use-cases/new-computer/#what-hoprig-does): Yes: install Hoprig, sign in to git, and your AI brain, its map and your projects come back where they were.
-- [Do my computers stay in step?](https://hoprig.com/use-cases/two-computers-one-workspace/#what-hoprig-does): Yes: the same rules, skills and memory through git, every repository brought up to date, and every computer's sessions on one page.
-- [Can I run an AI team under one assistant?](https://hoprig.com/use-cases/ai-team/#what-exists-today): In part, today: Tia takes a goal, and sessions with six roles (developer, tester, reviewer, researcher, writer, ops) do its tasks, each checked before it comes back to you.
-- [Coming: one dashboard for a whole business?](https://hoprig.com/use-cases/ai-team/#coming): Coming, not built yet: roles beyond code such as sales, posts sent only after your approval, and one dashboard for a whole business.
+- [Can the AI write the code for me?](https://www.hoprig.com/use-cases/review-ai-changes/#what-hoprig-does): Yes, in a chat: you say what you want in plain words, and you see each change and allow it before it is made.
+- [How do I keep an AI-built project in order from day one?](https://www.hoprig.com/use-cases/messy-ai-project/#what-hoprig-does): Every project gets the same folder from the first day: the rules for the AI, its memory, the docs and the code, all in git.
+- [Who sets up my computer for coding with AI?](https://www.hoprig.com/use-cases/not-a-developer/#what-hoprig-does): Hoprig does: one line installs it, and its setup installs and checks what is missing, after asking you once.
+- [Can I code on several computers?](https://www.hoprig.com/use-cases/team-machines/#what-hoprig-does): Yes: each computer set up the same way from one recipe, and all of them on one page of the dashboard.
+- [Can I code on my own computer from my phone?](https://www.hoprig.com/use-cases/code-from-your-phone/#what-hoprig-does): Yes: the dashboard opens in your phone's browser, with a chat per project and the real terminal, and no server of anyone else's.
+- [Can AI-built code be ready for real use?](https://www.hoprig.com/use-cases/production-ready/#what-hoprig-does): Hoprig adds working rules that make the coding tool prove its work, and suggests reviewed skills for security, performance and tests.
+- [Does it come with skills and tools?](https://www.hoprig.com/use-cases/production-ready/#easy-safe-fast-and-ready-to-grow): Yes: skills that fit what your project is made of, each with a scan of its risky lines before you add it, and a skill that sets up a new project from your brief.
+- [What happens when my project grows large?](https://www.hoprig.com/use-cases/messy-ai-project/#when-the-project-grows): It stays in order: each part has one place, every repository is in one map, and plans are kept in Work. The AI's work still needs your review.
+- [Does the AI brain learn?](https://www.hoprig.com/use-cases/messy-ai-project/#your-ai-brain-and-what-it-learns): There is one memory per project and one main brain, in git. Once you turn it on, it drafts skills from work you corrected or kept, at most three a week, and installs none without you.
+- [Is it easy, safe and fast?](https://www.hoprig.com/use-cases/production-ready/#easy-safe-fast-and-ready-to-grow): The set-up is done for you, the working rules keep secrets out of the code, and skills for security and speed are suggested. It does not measure load for you.
+- [Can I move my work to another computer?](https://www.hoprig.com/use-cases/new-computer/#what-hoprig-does): Yes: your AI brain lists every repository, so another computer gets the same projects, rules and memory.
+- [Does everything come back from git?](https://www.hoprig.com/use-cases/new-computer/#what-hoprig-does): Yes: install Hoprig, sign in to git, and your AI brain, its map and your projects come back where they were.
+- [Do my computers stay in step?](https://www.hoprig.com/use-cases/two-computers-one-workspace/#what-hoprig-does): Yes: the same rules, skills and memory through git, every repository brought up to date, and every computer's sessions on one page.
+- [Can I run an AI team under one assistant?](https://www.hoprig.com/use-cases/ai-team/#what-exists-today): In part, today: Tia takes a goal, and sessions with six roles (developer, tester, reviewer, researcher, writer, ops) do its tasks, each checked before it comes back to you.
+- [Coming: one dashboard for a whole business?](https://www.hoprig.com/use-cases/ai-team/#coming): Coming, not built yet: roles beyond code such as sales, posts sent only after your approval, and one dashboard for a whole business.
 
 The cases:
 
-- [I am not a developer. How do I start building with AI on my own computer?](https://hoprig.com/use-cases/not-a-developer/): The set-up is the wall. Hoprig installs and checks everything, then you build in a chat.
-- [My AI-built project became a mess after a few weeks. How do I keep it in order?](https://hoprig.com/use-cases/messy-ai-project/): A structure from day one: a project's own rules and memory, one AI brain, skills and checks.
-- [How do I code on my own PC from my phone with Claude Code?](https://hoprig.com/use-cases/code-from-your-phone/): The dashboard from anywhere, no server: a chat per project, the OKs and the real terminal.
-- [How do I use Claude Code on two computers with the same skills, rules and memory?](https://hoprig.com/use-cases/two-computers-one-workspace/): Home PC, office PC, laptop: the same projects, rules, skills and memory through git, every session on one page.
-- [How do I get my whole AI coding setup back on a new, formatted or lost computer?](https://hoprig.com/use-cases/new-computer/): Install, sign in to git, and everything comes back where it was.
-- [I hit the Claude Code usage limit in the middle of my work. How do I keep going?](https://hoprig.com/use-cases/usage-limit/): The same session goes on with another provider or account, by one tap or by itself.
-- [How do I use Claude Code from my phone with an API key or a gateway?](https://hoprig.com/use-cases/api-key-or-gateway/): Where the coding tool's own remote features stop working, the dashboard still does.
-- [How do I keep many client projects apart when I code with AI?](https://hoprig.com/use-cases/freelancer-agency/): One folder, one set of rules and one provider per client project; fetch it when work starts, put it away after.
-- [How do I turn a spare PC or a small server into an always-on coding machine?](https://hoprig.com/use-cases/always-on-coding-machine/): Your always-on coding machine: sessions keep running, and you reach them from any browser.
-- [How do I set up every machine the same way for AI coding?](https://hoprig.com/use-cases/team-machines/): Every machine set up the same, from one recipe and one AI brain, all on one page.
-- [How do I let AI coding work go on while I sleep?](https://hoprig.com/use-cases/work-while-you-sleep/): Tasks in a queue, schedules and Auto mode, and the results waiting in the chats in the morning.
-- [How do I make AI-built code ready for real use, not just "it runs"?](https://hoprig.com/use-cases/production-ready/): Working rules, checked skills and proof before "done", for code that has to hold up.
-- [How do I plan a piece of work with AI and let sessions do it?](https://hoprig.com/use-cases/plan-with-ai/): Write the goal, let a session propose milestones and tasks, accept what you keep, then have sessions do the tasks.
-- [How do I tell an AI assistant what to do, by voice or text, and approve just one step?](https://hoprig.com/use-cases/tell-the-assistant/): Say or type what you want; Tia shows one card with the task, the brief, the provider and the model, and starts nothing before your yes.
-- [How do I start a new project with Claude Code from a written brief?](https://hoprig.com/use-cases/new-project-from-a-brief/): Write the brief once; the AI fits the work to the project, asks you once, writes the documents, then builds with proof.
-- [How do I put a new server to work from my dashboard?](https://hoprig.com/use-cases/server-from-the-dashboard/): Add it by SSH from the Computers page, let the page install Hoprig there, then set it up and start sessions on it.
-- [How do I review and comment on Claude Code's changes before they go on?](https://hoprig.com/use-cases/review-ai-changes/): The changed files beside the chat, comments on any line sent as one message, rewind, branch and your own checks.
-- [How do I see on one page what needs me?](https://hoprig.com/use-cases/what-needs-you/): One page lists what needs you, most urgent first, with one button for the recommended step; while Tia's switches are off, nothing happens until you tap.
-- [Can I run an AI team under one assistant?](https://hoprig.com/use-cases/ai-team/): Give Tia a goal; sessions with roles (developer, tester, reviewer and more) do its tasks, each checked before it comes back to you. Roles beyond code are coming.
+- [I am not a developer. How do I start building with AI on my own computer?](https://www.hoprig.com/use-cases/not-a-developer/): The set-up is the wall. Hoprig installs and checks everything, then you build in a chat.
+- [My AI-built project became a mess after a few weeks. How do I keep it in order?](https://www.hoprig.com/use-cases/messy-ai-project/): A structure from day one: a project's own rules and memory, one AI brain, skills and checks.
+- [How do I code on my own PC from my phone with Claude Code?](https://www.hoprig.com/use-cases/code-from-your-phone/): The dashboard from anywhere, no server: a chat per project, the OKs and the real terminal.
+- [How do I use Claude Code on two computers with the same skills, rules and memory?](https://www.hoprig.com/use-cases/two-computers-one-workspace/): Home PC, office PC, laptop: the same projects, rules, skills and memory through git, every session on one page.
+- [How do I get my whole AI coding setup back on a new, formatted or lost computer?](https://www.hoprig.com/use-cases/new-computer/): Install, sign in to git, and everything comes back where it was.
+- [I hit the Claude Code usage limit in the middle of my work. How do I keep going?](https://www.hoprig.com/use-cases/usage-limit/): The same session goes on with another provider or account, by one tap or by itself.
+- [How do I use Claude Code from my phone with an API key or a gateway?](https://www.hoprig.com/use-cases/api-key-or-gateway/): Where the coding tool's own remote features stop working, the dashboard still does.
+- [How do I keep many client projects apart when I code with AI?](https://www.hoprig.com/use-cases/freelancer-agency/): One folder, one set of rules and one provider per client project; fetch it when work starts, put it away after.
+- [How do I turn a spare PC or a small server into an always-on coding machine?](https://www.hoprig.com/use-cases/always-on-coding-machine/): Your always-on coding machine: sessions keep running, and you reach them from any browser.
+- [How do I set up every machine the same way for AI coding?](https://www.hoprig.com/use-cases/team-machines/): Every machine set up the same, from one recipe and one AI brain, all on one page.
+- [How do I let AI coding work go on while I sleep?](https://www.hoprig.com/use-cases/work-while-you-sleep/): Tasks in a queue, schedules and Auto mode, and the results waiting in the chats in the morning.
+- [How do I make AI-built code ready for real use, not just "it runs"?](https://www.hoprig.com/use-cases/production-ready/): Working rules, checked skills and proof before "done", for code that has to hold up.
+- [How do I plan a piece of work with AI and let sessions do it?](https://www.hoprig.com/use-cases/plan-with-ai/): Write the goal, let a session propose milestones and tasks, accept what you keep, then have sessions do the tasks.
+- [How do I tell an AI assistant what to do, by voice or text, and approve just one step?](https://www.hoprig.com/use-cases/tell-the-assistant/): Say or type what you want; Tia shows one card with the task, the brief, the provider and the model, and starts nothing before your yes.
+- [How do I start a new project with Claude Code from a written brief?](https://www.hoprig.com/use-cases/new-project-from-a-brief/): Write the brief once; the AI fits the work to the project, asks you once, writes the documents, then builds with proof.
+- [How do I put a new server to work from my dashboard?](https://www.hoprig.com/use-cases/server-from-the-dashboard/): Add it by SSH from the Computers page, let the page install Hoprig there, then set it up and start sessions on it.
+- [How do I review and comment on Claude Code's changes before they go on?](https://www.hoprig.com/use-cases/review-ai-changes/): The changed files beside the chat, comments on any line sent as one message, rewind, branch and your own checks.
+- [How do I see on one page what needs me?](https://www.hoprig.com/use-cases/what-needs-you/): One page lists what needs you, most urgent first, with one button for the recommended step; while Tia's switches are off, nothing happens until you tap.
+- [Can I run an AI team under one assistant?](https://www.hoprig.com/use-cases/ai-team/): Give Tia a goal; sessions with roles (developer, tester, reviewer and more) do its tasks, each checked before it comes back to you. Roles beyond code are coming.
 
 ## Install
 
@@ -1261,7 +1261,7 @@ hop mcp                          Hoprig's tools as an MCP server
 
 The Hoprig skill teaches a coding tool to use these commands; it is made from their own help at every version.
 Without Hoprig: `npx hoprig-skill --claude` (or `--agents`, `--project <dir>`) puts it into a coding tool's skills
-folder ([the skill](https://hoprig.com/skill/)).
+folder ([the skill](https://www.hoprig.com/skill/)).
 
 ## Questions
 

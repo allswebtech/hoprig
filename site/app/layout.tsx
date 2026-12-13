@@ -4,11 +4,12 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { THEME_SCRIPT } from '../design/theme-script';
+import { SITE } from '../lib/sources.mjs';
 import '../design/tokens.css';
 import '../design/kit.css';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://hoprig.com'),
+  metadataBase: new URL(SITE),
   title: 'Hoprig',
   icons: { icon: [{ url: '/favicon.ico', sizes: 'any' }, { url: '/icon.svg', type: 'image/svg+xml' }], apple: '/apple-touch-icon.png' },
 };

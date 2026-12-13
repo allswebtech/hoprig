@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { frontMatter, makeSlugger, plainText } from '../../site/lib/markdown.mjs';
+import { SITE } from '../../site/lib/sources.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -16,7 +17,6 @@ const CASES = 'site/content/use-cases';
 const TEAM = `${CASES}/ai-team.md`;
 const MESSY = `${CASES}/messy-ai-project.md`;
 const READY = `${CASES}/production-ready.md`;
-const SITE = 'https://hoprig.com';
 
 /** The part of a Markdown text under the `## ` heading that starts with `title`, up to the next `## `. */
 const section = (md, title) => {
@@ -78,7 +78,7 @@ test('"What you get" names every benefit, each linking to a use case and a headi
   assert.match(lead, /what you press in the dashboard first, then the command for a terminal/);
 });
 
-test('the README\'s "Who it is for" and llms.txt carry the same lines, with hoprig.com links', async () => {
+test('the README\'s "Who it is for" and llms.txt carry the same lines, with links to the site\'s one address', async () => {
   const want = INDEX_LIST().map((l) => l.replace(/\]\((\/[^)]*)\)/, `](${SITE}$1)`));
   const readme = read('README.md');
   const who = readme.slice(readme.indexOf('## Who it is for'), readme.indexOf('\n## ', readme.indexOf('## Who it is for') + 3));

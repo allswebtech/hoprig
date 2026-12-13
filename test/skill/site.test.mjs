@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { siteFiles } from '../../site/scripts/after-build.mjs';
+import { SITE } from '../../site/lib/sources.mjs';
 import { notHeld, npxNames } from '../../tools/npx-held.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -25,7 +26,7 @@ test('the skill is a page of the site as Markdown, exactly as it ships, with its
 
 test('llms.txt and the skill\'s page say how an AI gets the skill', () => {
   const llms = read('llms.txt');
-  assert.match(llms, /\(https:\/\/hoprig\.com\/skill\/SKILL\.md\)/);
+  assert.ok(llms.includes(`(${SITE}/skill/SKILL.md)`));
   assert.match(llms, /npx hoprig-skill --claude/);
   assert.match(llms, /hoprig skills add hoprig --user/);
   for (const page of [read('skill/index.html'), read('skill.md')]) {

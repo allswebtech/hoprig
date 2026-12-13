@@ -79,7 +79,8 @@ export function mainLinkCard(joined, changed) {
 }
 
 // Where Hoprig is installed from (the site's install page): the other computer needs Hoprig before it can link.
-export const INSTALL_PAGE = 'https://hoprig.com/docs/install/';
+// The dashboard's page cannot read site/lib/sources.mjs: test/server/web-joinlink.test.mjs holds it to its SITE.
+export const INSTALL_PAGE = 'https://www.hoprig.com/docs/install/';
 
 // A line whose text can change (a fingerprint added on the page): the copy button copies what is shown.
 function liveLine(text) {

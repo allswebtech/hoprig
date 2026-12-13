@@ -45,6 +45,7 @@ globalThis.document = { createElement: (t) => new FakeElement(t), createElementN
 const texts = (n) => (n instanceof FakeText ? [n.text] : (n.children || []).flatMap(texts));
 const all = (n) => (n instanceof FakeElement ? [n, ...n.children.flatMap(all)] : []);
 const { pasteSteps, INSTALL_PAGE, joinState, leftWords } = await import('../../web/joinlink.js');
+const { SITE } = await import('../../site/lib/sources.mjs');
 
 const c = { line: 'https://pc.example.com#join=K7QM-4XP2', note: 'The fingerprint is that of this hub\'s own certificate authority.' };
 const cmd = 'hoprig join https://pc.example.com K7QM-4XP2 --fingerprint AB:CD';
@@ -56,7 +57,7 @@ test('the first step installs Hoprig on the other computer, with a link to the i
   const a = first.flatMap(all).find((e) => e.tag === 'a');
   assert.ok(a, 'a link in the first step');
   assert.equal(a.attrs.href, INSTALL_PAGE);
-  assert.match(INSTALL_PAGE, /^https:\/\/hoprig\.com\/docs\/install\/$/);
+  assert.equal(INSTALL_PAGE, `${SITE}/docs/install/`, 'the site\'s one address (site/lib/sources.mjs)');
 });
 
 test('the terminal command and the fingerprint note are only under a closed "For the terminal"', () => {
