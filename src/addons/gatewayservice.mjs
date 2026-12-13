@@ -244,10 +244,11 @@ export async function rewriteService(plan, { run = capture } = {}) {
   if (plan.kind !== 'systemd' && plan.kind !== 'launchd') return { ok: false, changed: false, lines: [plan.sentence] };
   let same = false;
   try {
-    same = fs.readFileSync(plan.file, 'utf8') === plan.text;
+    same = sameService(fs.readFileSync(plan.file, 'utf8'), plan.text);
   } catch {
     return { ok: false, changed: false, lines: [`${plan.file} is not there: the service is not made`] };
   }
+  // Only the PATH or the Node of the process that looks differs (sameService): nothing is written, nothing restarted.
   if (same) return { ok: true, changed: false, lines: [`${plan.file} is as this version writes it.`] };
   const tmp = `${plan.file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, plan.text, { mode: 0o644 });
@@ -261,14 +262,70 @@ export async function rewriteService(plan, { run = capture } = {}) {
   return { ok: true, changed: true, lines };
 }
 
-/** Is the service's file the one this version writes? null where no service is made. */
-export function serviceFileCurrent(plan) {
+/** Is the service's file the one this version writes (sameService)? null where no service is made. */
+export function serviceFileCurrent(plan, { runs = isProgram } = {}) {
   if (plan.kind !== 'systemd' && plan.kind !== 'launchd') return null;
   try {
-    return fs.readFileSync(plan.file, 'utf8') === plan.text;
+    return sameService(fs.readFileSync(plan.file, 'utf8'), plan.text, { runs });
   } catch {
     return null;
   }
+}
+
+/** A file that runs: an absolute path to a file this user may execute. */
+export function isProgram(file) {
+  try {
+    if (!path.isAbsolute(file) || !fs.statSync(file).isFile()) return false;
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const PROGRAM = '<the program>';
+const unSd = (word) => word.slice(1, -1).replace(/\\(.)/g, '$1').replace(/%%/g, '%').replace(/\$\$/g, '$');
+const unXml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+
+/**
+ * A service text without what only the process that made it carries: its PATH (the Environment line, the plist's
+ * key) is left out, and the program of ExecStart and ExecCondition (the first ProgramArguments string on macOS) is
+ * one mark, where `runs` says the file there runs (no `runs`: always). Everything else stays: the header, the entry
+ * file and so the folder that runs, the port, the data folder, the listen words, the other variables, the log file.
+ */
+function shapeOf(text, runs) {
+  const lines = String(text).split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.startsWith('Environment="PATH=')) continue;
+    if (l.trim() === '<key>PATH</key>' && /^\s*<string>.*<\/string>$/.test(lines[i + 1] || '')) {
+      i++;
+      continue;
+    }
+    const sd = /^(Exec(?:Start|Condition)=)("(?:[^"\\]|\\.)*")(.*)$/.exec(l);
+    if (sd && (!runs || runs(unSd(sd[2])))) {
+      out.push(`${sd[1]}${PROGRAM}${sd[3]}`);
+      continue;
+    }
+    const pl = /^(\s*<string>)(.*)(<\/string>)$/.exec(l);
+    if (pl && lines[i - 1]?.trim() === '<array>' && lines[i - 2]?.trim() === '<key>ProgramArguments</key>' && (!runs || runs(unXml(pl[2])))) {
+      out.push(`${pl[1]}${PROGRAM}${pl[3]}`);
+      continue;
+    }
+    out.push(l);
+  }
+  return out.join('\n');
+}
+
+/**
+ * Does the service file's text `had` run what this version's text `want` runs? The text is made with the PATH and
+ * the Node of the process that makes it (servicePlan: env.PATH, process.execPath), and a doctor in a terminal, a chat
+ * and the dashboard's service each have their own: so those two are not compared. A Node the file names that is not
+ * there any more is a difference; any other line is compared as it is.
+ */
+export function sameService(had, want, { runs = isProgram } = {}) {
+  return had === want || shapeOf(had, runs) === shapeOf(want, null);
 }
 
 /** Stop it, run the undo commands and remove the file. */
