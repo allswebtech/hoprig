@@ -222,7 +222,7 @@ function serviceChecks(g, { add, plan = null }) {
   } catch {
     return;
   }
-  if (serviceFileCurrent(p) === false) add('service', 'its service file', 'warn', `${p.file} is not what this version of Hoprig writes (an older version wrote it, or it names a folder that does not run)`, `Health → Gateways → Run as a service, or: hoprig doctor --fix`, repairOf('gateway-service-rewrite', 'self', 'quiet'));
+  if (serviceFileCurrent(p) === false) add('service', 'its service file', 'warn', `${p.file} is not what this version of Hoprig writes (an older version wrote it, it names a folder that does not run, or the Node it names is not there)`, `Health → Gateways → Run as a service, or: hoprig doctor --fix`, repairOf('gateway-service-rewrite', 'self', 'quiet'));
 }
 
 /**
