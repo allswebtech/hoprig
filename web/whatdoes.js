@@ -7,7 +7,7 @@ import { api, h, openSheet } from './lib.js';
 import { KINDS } from './kinds.js';
 
 export const CARDS = Object.freeze({
-  rule: 'A fixed rule, no AI: a task that comes back every day, on some days or monthly. Costs nothing; it only puts the task in your list.',
+  rule: 'A fixed rule, no AI: a task that comes back every day, on some days, monthly or every few days. Costs nothing; it only puts the task in your list.',
   job: 'At a set time an AI does one job you write and stops for your look. Tokens every run; it ends at its time limit and works in its own copy of the project.',
   agent: 'Give Tia a goal: she plans it, you accept the plan, her team does the tasks and checks them. The most tokens; inside your spend cap per day; Stop at any time.',
 });

@@ -60,7 +60,7 @@ test('in the demo\'s order (the plan, then the history) the plan keeps its tasks
   assert.deepEqual(plan.parts.tiers.map((x) => x.tier), ['strong', 'strongest', 'top']);
   // The history's own tasks are in the same list.
   const list = JSON.parse(fs.readFileSync(path.join(t.brain, 'work', 'tasks.json'), 'utf8')).items.map((x) => x.id);
-  for (const id of ['cart-total-test', 'faster-images']) assert.ok(list.includes(id), id);
+  for (const id of ['cart-total-test', 'faster-images', 'check-the-logs']) assert.ok(list.includes(id), id);
 });
 
 test('the history of the demo, as Work Activity reads it, holds lines of Tia, who the page names Tia', async () => {

@@ -10,6 +10,9 @@
 //   POST /api/work/items/<id>/remove-branch {}           the branch of its Do it runs and its worktree go, when no
 //                                        commit of it is only there and nothing is left uncommitted (else kept: why)
 //   GET  /api/work/runs?item=&project=&day=&id=          the runs, newest first (Activity, a task's runs; id: that one run)
+//   POST /api/work/runs/<id>/publish { provider?, dryRun? }   a run by itself of a repeating task that left work: an
+//                                        App chat in its project's folder brings it in and publishes it (publish.mjs)
+//                                        → { chat, project, branch, provider, commits, changed, brief }
 //   POST /api/work/command/do            `hoprig tasks do` on this computer: { id, brief? | seen?, project?, folder?,
 //                                        tool?, provider?, model?, effort?, dryRun? } with the command token (below)
 //
@@ -132,6 +135,18 @@ export function doRoutes({ runs, readJson, refOf, ownerOnly, resume, learn = nul
       const out = await runs.removeBranch(m[1]);
       if (!out) throw fail(404, 'this task has no branch of its own on this computer');
       return out;
+    }],
+    ['POST', /^\/api\/work\/runs\/([^/]+)\/publish$/, async (req, m) => {
+      ownerOnly(req);
+      const b = await readJson(req);
+      keys(b, ['provider', 'dryRun']);
+      if (!RUN_ID_RE.test(m[1])) throw fail(400, 'that is not a run id');
+      if (b.dryRun !== undefined && typeof b.dryRun !== 'boolean') throw fail(400, 'dryRun is true or false');
+      const c = cleanChoices({ provider: b.provider });
+      await resume();
+      // Also through Tia's door (manage_work publish, on his yes to her card) the chat is the owner's own, as his press
+      // opens it: publishing needs his access (his git sign-in), so it is never marked hers.
+      return runs.publish(m[1], c, { dryRun: b.dryRun === true });
     }],
     ['GET', /^\/api\/work\/runs$/, async (req, m, q) => {
       ownerOnly(req);

@@ -28,7 +28,7 @@ import { chatTool, chatToolList, choicesOf, modelOk, modelRefusal, serves } from
 import { capture } from '../setup/system.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
 import { branchOf } from './alone.mjs';
-import { dropRunBranch, keptTree, repoTop, treeFor } from './alonegit.mjs';
+import { dropRunBranch, keptTree, releaseTree, repoTop, treeFor } from './alonegit.mjs';
 import { dirtyOf, folderChoices, folderOf, headsOf, leftIn, projectsByName, reposOf } from './folders.mjs';
 import { withLock } from './lock.mjs';
 import { AFTER_RUN, BRIEF_MAX, CLOSED, FROM_FENCE, briefOf, checkBrief, fencedFrom, findItem, fromOf, setBrief, setStatus, statusOf, todayIn } from './model.mjs';
@@ -36,6 +36,8 @@ import { WAIT_OVER } from './planview.mjs';
 import { resolvePlace } from './place.mjs';
 import { chatFacts, cleanFolder, cleanText, dropStart, endsByItself, keepStart, listRuns, newRunId, pathsOf, readRun, readStart, treePaths, viewRun, writeRun, writerId } from './runs.mjs';
 import { afterClose, changeHeld, readDoc } from './store.mjs';
+import { markPublished, publishBrief, publishable, readPublished, replaces, unmarkPublished } from './publish.mjs';
+import { seriesOf } from './repeat.mjs';
 
 // What every brief ends with: the run's answer is the session's last message, so it is asked to be a report.
 const AFTER = AFTER_RUN; // what stands before each text the owner sent back, in the brief
@@ -77,6 +79,7 @@ export function workRuns(o) {
   const workspace = () => places().workspace || workspaceDir(cfg());
   const me = () => writerId();
   const starting = new Map(); // item key → the start under way (two presses: one run)
+  const publishing = new Map(); // run id → its publish under way (two presses: one chat)
   const followed = new Map(); // run id → stop following its chat
   const settling = new Set(); // run ids being settled now
   let timer = null;
@@ -491,6 +494,69 @@ export function workRuns(o) {
    * by alonegit.mjs dropRunBranch's own rules, so a branch with a commit no other branch holds, or a worktree with
    * files changed, is kept and the answer says why. → { removed, why?, branch } | null (no such branch of this computer).
    */
+  /**
+   * Publish what a run by itself of a repeating task prepared (publish.mjs): an App chat the owner watches, in the
+   * project's own folder (never one of its code repositories), on `c.provider` (left out: the folder's default
+   * provider), with his own session defaults (defaults: true; this press never chooses a mode), whose first message is
+   * publishBrief. Only the run's own computer publishes it, once (two presses: one chat), and only the newest run of its
+   * series. → { chat, project, branch, provider, commits, changed, brief }, or with `dryRun` the same without `chat`
+   * (what a card shows).
+   */
+  function publish(runId, c = {}, { dryRun = false } = {}) {
+    if (!dryRun && publishing.has(runId)) return publishing.get(runId);
+    const go = publishBegin(runId, c, { dryRun });
+    if (dryRun) return go;
+    const pr = go.finally(() => publishing.delete(runId));
+    publishing.set(runId, pr);
+    return pr;
+  }
+  async function publishBegin(runId, c, { dryRun }) {
+    const p = place();
+    const r = readRun(p, runId);
+    if (!r) throw fail(404, 'there is no such run');
+    if (r.writer !== me()) throw fail(409, 'that run was made on another computer: publish it there, where its copy of the project is', 'elsewhere');
+    const { doc } = readDoc(p.file);
+    const items = (doc.items || []).filter(isObj);
+    const raw = items.find((x) => x.id === r.item) || null;
+    const view = raw ? { id: raw.id, status: statusOf(raw), repeat: raw.repeat, work: raw.work } : null;
+    const counts = { by: r.by, item: r.item, state: r.state, commits: r.commits.length, changed: r.changed.length + (r.more || 0) };
+    if (!publishable(counts, view)) throw fail(409, 'that run has nothing to publish: only a run by itself of a repeating task that left commits or changed files is published this way', 'not-ready');
+    const published = readPublished().get(runId);
+    if (published) return { chat: published.chat, existing: true, project: r.project, branch: r.branch || null };
+    // A later run of the same series replaces it, when it still runs or left work of its own (publish.mjs replaces).
+    const series = seriesOf(raw);
+    const inSeries = new Set(items.filter((x) => seriesOf(x) === series).map((x) => x.id));
+    if (listRuns(p).some((x) => x.id !== r.id && x.by === 'schedule' && inSeries.has(x.item) && String(x.startedAt) > String(r.startedAt) && replaces({ state: x.state, commits: (x.commits || []).length, changed: (x.changed || []).length + (Number(x.more) || 0) }))) throw fail(409, 'a newer run of this task replaced it: publish that one', 'replaced');
+    const pdir = projectFolder(r.project);
+    const top = await repoTop(folderOf(pdir, r.folder), run);
+    // A copy of the project is named only while it holds files not committed: else the commits are on the branch, and
+    // the copy goes once the chat has started (the branch stays for that chat).
+    const tree = top && counts.changed ? keptTree(top, branchOf(r.item)) : null;
+    const brief = publishBrief({ title: r.title, project: r.project, branch: r.branch || branchOf(r.item), tree, commits: counts.commits, changed: counts.changed, state: r.state, answer: r.answer });
+    const provider = c.provider || (await o.defaultProvider(pdir, null, 'claude'));
+    if (!provider) throw fail(400, 'there is no provider for Claude Code yet: add one under Providers first', 'no-provider');
+    if (typeof provider !== 'string' || !serves(provider, 'claude')) throw fail(400, 'that provider does not serve Claude Code');
+    const would = { project: r.project, branch: r.branch || branchOf(r.item), provider, commits: counts.commits, changed: counts.changed, brief };
+    if (dryRun) return { dryRun: true, ...would };
+    // The owner's own chat, also from his yes to Tia's card (publishing needs his access): never marked hers. The run
+    // is marked handed on before the chat opens, so a crash in between can never lead to a second publish chat.
+    markPublished(runId, null, now());
+    let opened;
+    try {
+      opened = await o.chat.open({ dir: pdir, tool: 'claude', profile: provider, title: `Publish: ${words(r.title, 120).replace(/\s+/g, ' ')}`, text: brief, defaults: true });
+    } catch (e) {
+      unmarkPublished(runId);
+      throw e;
+    }
+    if (!opened.sent) {
+      unmarkPublished(runId);
+      throw fail(409, `the publish chat did not start: ${words(opened.why || 'its first message did not go', 300)}`, 'not-sent');
+    }
+    markPublished(runId, opened.id, now());
+    if (top && !counts.changed) await releaseTree(top, branchOf(r.item), { run }).catch((e) => log(`the copy of a published run could not be removed: ${e.message}`));
+    return { chat: opened.id, ...would };
+  }
+
   async function removeBranch(itemId) {
     const p = place();
     const mine = listRuns(p, { item: itemId }).filter((r) => r.branch && !endsByItself(r) && r.writer === me());
@@ -554,7 +620,7 @@ export function workRuns(o) {
   }
 
   return {
-    plan, start, accept, sendBack, removeBranch, list, latest, settleRunning,
+    plan, start, accept, sendBack, removeBranch, publish, list, latest, settleRunning,
     /** Settle what a restart left, and look at running runs now and then. */
     begin() {
       setTimeout(() => settleRunning(), 0).unref?.();

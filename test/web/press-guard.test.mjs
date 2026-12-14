@@ -11,7 +11,12 @@ import { fileURLToPath } from 'node:url';
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
 
 // file: the variable of the listener (or 'press:false' for an h() control that opts out) → why it stays outside.
-const EXCEPTIONS = {};
+const EXCEPTIONS = {
+  // The App chat's Send: at the press the box empties and Stop takes its place (the message on its way is a turn);
+  // a spinner on Send and a line beside it would say the same a second time. A message that does not arrive is back in
+  // the box with "Not sent" and Retry (test/chat/composer-sendnow.test.mjs).
+  'chat/composer.js:press:false': 'Send says its press in the box itself: emptied, with Stop in its place at once',
+};
 
 function skipString(src, i) {
   const q = src[i];

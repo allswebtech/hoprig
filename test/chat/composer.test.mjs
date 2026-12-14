@@ -109,7 +109,7 @@ test('Send: a message on its way is sent once, even when a state update of the c
   assert.equal(send.disabled, true, 'disabled while the message is on its way');
 
   c.paint({ ...idle, effort: 'high' }); // the chat's state changes (a setting, a turn's progress)
-  assert.equal(send.disabled, true, 'a state update keeps it disabled: the box still holds the same text');
+  assert.equal(send.disabled, true, 'a state update keeps it disabled while the message is on its way');
   send.fire('click');
   c.textarea.fire('keydown', { key: 'Enter', shiftKey: false });
   await new Promise((r) => setTimeout(r, 0));

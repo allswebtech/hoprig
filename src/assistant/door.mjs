@@ -104,6 +104,9 @@ const learnedBody = (b, ctx, computer) => learnedHere(b, ctx, computer) || onlyK
 
 /** A Work item is named by its place in the list with its id (src/work/feature.mjs). */
 const atOk = (b) => (Number.isInteger(b.at) && b.at >= 0 ? null : 'say the place of the item in the list ("at")');
+// A run time of hers runs on the computer her act is on ("here"), or stays on the one the task runs on now (its id, as
+// the task holds it: worktool.mjs sends no other); the route checks the id, her card says which.
+const runHere = (b, kept = true) => (b.runAt === undefined || b.runAt === null || (isObj(b.runAt) && (b.runAt.computer === 'here' || (kept && /^[0-9a-f]{16}$/.test(String(b.runAt.computer))))) ? null : 'a run time of Tia\'s runs on the computer of the act ("computer": "here") or stays where it runs');
 
 /**
  * A session or a chat in the credentials folder or any other place that holds a sign-in is the owner's own step: refused
@@ -184,12 +187,13 @@ const WIRES = [
   // Save, the settings and the command's route stay the owner's (NEVER below). Tidy and the doubles are her cards:
   // tidy is written only with the hash of the difference his card showed.
   r('GET /api/work', '/api/work', 'manage_work today, list, task'),
-  r('POST /api/work/items', '/api/work/items', 'manage_work add', onlyKeys(['title', 'date', 'project', 'by', 'note'])),
-  r('POST /api/work/items/<id>', `/api/work/items/${SEG}`, 'manage_work edit, undo', (b) => onlyKeys(['at', 'title', 'date', 'project', 'by', 'note'])(b) || atOk(b)),
+  r('POST /api/work/items', '/api/work/items', 'manage_work add', (b) => onlyKeys(['title', 'date', 'project', 'by', 'note', 'repeat', 'runAt', 'mode'])(b) || runHere(b, false)),
+  r('POST /api/work/items/<id>', `/api/work/items/${SEG}`, 'manage_work edit, undo', (b) => onlyKeys(['at', 'title', 'date', 'project', 'by', 'note', 'repeat', 'runAt', 'brief', 'mode'])(b) || atOk(b) || runHere(b)),
   r('POST /api/work/items/<id>/status', `/api/work/items/${SEG}/status`, 'manage_work done, reopen, drop, undo', (b) => onlyKeys(['at', 'status'])(b) || atOk(b) || (['done', 'open', 'dropped', 'waiting'].includes(b.status) ? null : 'that status is the owner\'s or the run\'s to set')),
   r('POST /api/work/items/<id>/remove', `/api/work/items/${SEG}/remove`, 'manage_work remove, undo', (b) => onlyKeys(['at'])(b) || atOk(b)),
   r('GET /api/work/items/<id>/do', `/api/work/items/${SEG}/do`, 'manage_work start (what it would start)'),
   r('POST /api/work/items/<id>/do', `/api/work/items/${SEG}/do`, 'manage_work start', (b) => onlyKeys(['at', 'brief', 'project', 'folder', 'tool', 'provider', 'model', 'effort'])(b) || atOk(b) || (typeof b.brief !== 'string' || !b.brief.trim() ? 'a start of hers carries the brief her card showed' : null)),
+  r('POST /api/work/runs/<id>/publish', `/api/work/runs/${SEG}/publish`, 'manage_work publish', (b) => onlyKeys(['provider', 'dryRun'])(b)),
   r('POST /api/work/items/<id>/accept', `/api/work/items/${SEG}/accept`, 'manage_work accept', (b) => onlyKeys(['at'])(b) || atOk(b)),
   r('POST /api/work/items/<id>/send-back', `/api/work/items/${SEG}/send-back`, 'manage_work send_back', (b) => onlyKeys(['at', 'text'])(b) || atOk(b)),
   r('POST /api/work/fix-ids', '/api/work/fix-ids', 'manage_work fix_ids', onlyKeys([])),

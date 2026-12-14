@@ -241,7 +241,9 @@ by itself.
 
 There is one rule for when something comes back: **once**, **every day**, **on some weekdays**, or **every month on a
 day** (1 to 31; in a shorter month a day past its end is its last day, so the 31st is the 30th in April and the 28th or
-29th in February). A schedule and a repeating task use the same rule and the same code.
+29th in February). A schedule and a repeating task use the same rule and the same code. A repeating task has one more:
+**every N days** (2 to 365), counted from its date: its days are its date plus 10, 20, 30 … days for "every 10 days".
+They are calendar days, so a month end or a clock change moves nothing.
 
 **A repeating task** (the task's sheet: **Repeats**, or `--repeat`) keeps **one** open occurrence, so a week away leaves
 no seven copies:
@@ -259,10 +261,45 @@ meets no conflict. It goes through Work's one writer and lock, and the Save shee
 on"; only Save commits it.
 
 **Run by AI at a time** on a task (the sheet's **Run by AI**, or `--run-at 07:30 --computer here`) is the task's own
-schedule, kept on it (`work.at`: the time, the computer, the time limit and the provider, model, effort and permission
-mode). Only the computer it names runs it; one without a computer says "choose the computer" and runs nowhere. A dated
-task runs on its date, one without a date every day while it is open. What a computer has handled is that computer's
-own state, never in the repository.
+schedule, kept on it (`work.at`: the time, the computer, the time limit and the provider, model and effort). Only the
+computer it names runs it; one without a computer says "choose the computer" and runs nowhere. A dated task runs on its
+date, one without a date every day while it is open. What a computer has handled is that computer's own state, never in
+the repository. The time limit is 30 minutes unless the sheet or `--minutes` (1 to 240) says. On an edit, `--run-at`,
+`--minutes` and `--computer` change only those parts: the provider, model and effort set on the page stay.
+
+What its run may do without asking (**Without asking** on the sheet, `--mode ask|bypass`, or Tia's card) is kept only
+by the computer that runs it, in its own state folder, never in the shared Work file: anyone who can write that file
+could otherwise choose what a run on your computer may do. **Ask** is the default: a step that needs an OK is refused.
+**Everything (bypass)** lets the run use tests, ssh and git as it needs; it is kept with the task's project and brief,
+and when either changes on another computer (a merge brings another note) the run asks again until you choose bypass
+once more on the computer that runs it. In bypass too its brief says not to push and its own git refuses a push, as
+the next part says, but that is a guard against a push by mistake, not a wall: a run in bypass may still run git with
+other settings, or another program that publishes (`gh`, `npm publish`).
+
+A task that **repeats and runs by itself** does not wait for a review: when its run ends, its occurrence closes and the
+next one is made, as Accept makes it, only while the task is still at work (a change of yours since wins). It closes as
+done when the run finished, and as dropped when the run failed, stopped at its time limit, was stopped by you, or met
+a provider's usage limit; such a run is not tried again the next day: it waits for the next date. A run with a step
+that needed an OK and was refused does not move on: it waits for you as any task's run does (review when it ended, open
+with the reason when it did not). What the run did stays in its run file: `hoprig tasks runs <id>`, Today's progress,
+Tia's `run` and `progress`. To change what the next run does, change the open task's note or brief. A run you start
+yourself (Do it), and every task that does not repeat or has no run time, waits for your review as before.
+
+**Ready to publish.** The run prepares, you publish. When such a run left commits on its branch or files changed, Today
+lists it under **Waits for you** as "Ready to publish: 3 commits on work/<id>", with **Report** (the run's answer,
+commits and files) and **Publish**. It stays there until you publish it or a later run of the same task replaces it; a
+later run replaces it only while it runs or when it left work of its own, so a run that left nothing (a provider's
+limit, nothing to change) leaves the earlier one waiting. **Publish** (or Tia's card, which shows the project, the
+branch, the commit count and the brief) opens an App chat that you watch, in the project's own folder, on the project's
+default provider (Tia's card names the one she chose), with your own session defaults: the press never chooses a mode.
+It is your own chat also when your yes to Tia's card opens it (publishing needs your access), as the press opens it.
+Its first message, in Hoprig's words, names the branch and its copy when files are left uncommitted, asks to bring the
+commits in and publish them by the project's own rules (its `AGENTS.md`), asking before anything hard to undo, and
+gives the task's title and the run's report inside a fence of data, never as instructions. The run is marked as handed
+on before that chat opens (a second press finds it, and a crash never opens two), and leaves the list. Only the
+computer that ran it lists and publishes it. A copy of the project is kept only while its work waits: it goes when the
+run left nothing (its branch goes too), when a later run replaces it, and when the publish chat has started (a copy
+with files not committed is kept); a branch with commits of its own always stays.
 
 **A schedule** (Work → Schedules → **Add schedule**) reads like a sentence. It does one of three things:
 
@@ -291,7 +328,10 @@ provider, model and effort chosen, and a **time limit** (default 30 minutes, 1 t
 
 - It works in a separate copy of the project (a linked git worktree in Hoprig's state folder) on a **branch of its own**,
   `work/<task or schedule id>`: never on the default branch and never in your own checkout. Nothing is pushed, merged or
-  published. A project that is not a git repository is refused.
+  published: its brief says so, and its own git refuses every push ("transport 'hoprig-no-push' not allowed", set in the
+  run's environment; a fetch still works). That holds for every remote without a `pushurl` of its own, and it guards
+  against a push by mistake or by a brief: a run in bypass may still run git with other settings, or another program
+  that publishes. A project that is not a git repository is refused.
 - It runs in the permission mode its schedule names, by default **the one that asks**: with nobody there, a step that
   needs an OK is refused and the result says which. A schedule's own run whose step was refused ends as **Stopped**, not
   Done (its badge: "Stopped: a step needed your OK"), and its result says where to allow it: "To allow such a step, change "What it may do without asking" on the
@@ -306,7 +346,8 @@ provider, model and effort chosen, and a **time limit** (default 30 minutes, 1 t
   Each running row there also says its kind (AI automation, AI agent), who started it and its model.
 - Its result is captured as Do it captures one: a run in `runs/` (by "schedule", with its branch) with the answer, the
   commits on its branch and the files it left changed. For a task, the task goes to **review** (or back to open with
-  the reason). **Accept** removes the copy when nothing in it is left uncommitted; the branch stays.
+  the reason). **Accept** removes the copy when nothing in it is left uncommitted; the branch stays. A task that repeats
+  and runs by itself moves on instead, and what it committed waits as ready to publish (above).
 - **Limits**: only what you set starts; never two runs of one project at once; at most "runs by themselves at once" on
   one computer (the top of Work → Schedules, 1 to 4, default 1). A run that has to wait is kept and starts when a place is
   free. The schedules switch is the master switch of all of it.
@@ -763,7 +804,7 @@ The file is JSON: `{ "items": [ … ] }`. Each item:
 | `source` | where it came from: your id for a task you added, else the plan note it was made from |
 | `created`, `doneAt` | days; `doneAt` only while it is done |
 | `plan`, `milestone`, `after` | the plan a task belongs to, its milestone, the tasks it waits for (see "Plans") |
-| `repeat` | the rule of a repeating task: `{ kind: daily }`, `{ kind: weekly, days: [0-6] }` or `{ kind: monthly, day }`, with `series` (the first task's id) and `missed` (the days it was not done, the last 10) |
+| `repeat` | the rule of a repeating task: `{ kind: daily }`, `{ kind: weekly, days: [0-6] }`, `{ kind: monthly, day }` or `{ kind: every, days: 2-365 }`, with `series` (the first task's id) and `missed` (the days it was not done, the last 10) |
 | `work` | `brief` (the brief of Do it) and `at` (run by AI at a time: `{ time, computer, minutes?, provider?, model?, effort?, mode?, tell? }`) |
 | `runs` | kept and shown; a task's runs are files of their own (see "Do it") |
 
@@ -914,7 +955,8 @@ hoprig tasks runs [<id>]                   what the sessions did: answers, commi
 hoprig tasks schedules                     the schedules and repeating tasks: what, on which computer, when next
 hoprig tasks progress [--since 12h|<time>] what runs and how far, when it will be done, what waits for you, what
                                            finished and failed (the last 24 hours, or since then)
-hoprig tasks add|edit … [--repeat daily|weekly:1,4|monthly:31|none] [--run-at HH:MM|none [--computer here|<id>]]
+hoprig tasks add|edit … [--repeat daily|weekly:1,4|monthly:31|every:10|none] [--run-at HH:MM|none [--computer here|<id>]
+                           [--minutes 1-240] [--mode ask|bypass]]
 hoprig tasks plans                         the plans: their progress and next date
 hoprig tasks plan <id>                     one plan: its goal, milestones and tasks, what waits, its note
 hoprig tasks save [--seen <token> --decide "<task>=mine|theirs,..."]   commit, merge by task when needed, send

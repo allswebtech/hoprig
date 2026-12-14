@@ -325,6 +325,11 @@ textarea.wk-goal-line { min-height: 0; resize: none; overflow: hidden; font: var
 /* Repeats and "run by AI" on the task sheet; the repeating tasks on Work → Schedules (workschedules.js). */
 .wk-repeatbox, .wk-runbox { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .wk-repeatbox .segmented { flex-wrap: wrap; }
+/* On a phone the five choices of Repeats stay on one line (390 px wide): tighter, sharing the row. Only this choice. */
+@media (max-width: 520px) {
+  .wk-repeatbox .segmented { display: flex; flex-wrap: nowrap; }
+  .wk-repeatbox .seg { flex: 1 1 auto; justify-content: center; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+}
 .wk-inline { flex-direction: row; align-items: center; gap: 8px; }
 .wk-inline .field-label { margin: 0; }
 .au-num { max-width: 6.5em; }
@@ -411,6 +416,12 @@ button.row.wk-repeat { width: 100%; text-align: left; font: inherit; color: inhe
 /* What runs by itself (web/byitself.js): the kind line under a running row, its Stop, the line over the rows and the sheet. */
 .wk-pulse-kind { color: var(--muted); }
 .wk-pulse-row > .btn, .wk-pulse-row > .hint { flex: none; align-self: center; }
+/* A run ready to publish: its Report and Publish beside the row; on a phone under its words. */
+.wk-pulse-actions { display: flex; flex: none; gap: 6px; align-self: center; }
+@media (max-width: 520px) {
+  .wk-pulse-row:has(.wk-pulse-actions) { flex-wrap: wrap; }
+  .wk-pulse-actions { flex-basis: 100%; justify-content: flex-end; }
+}
 .wk-byitself-slot:empty { display: none; }
 .wk-byitself-slot { margin: 0 0 8px; }
 .wk-byitself { max-width: 100%; white-space: normal; text-align: left; }

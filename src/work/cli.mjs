@@ -37,8 +37,14 @@ export const USAGE = `usage: hoprig tasks [today]                      what need
                          what runs and how far, when it will be done (by what
                          finished here before), what waits for you, what
                          finished and failed (the last 24 hours)
-       add and edit also take --repeat daily|weekly:1,4|monthly:31|none and --run-at HH:MM|none [--computer here|<id>]
-                         (a run time is a run that ends by itself, on the computer named: without one it runs nowhere)
+       add and edit also take --repeat daily|weekly:1,4|monthly:31|every:10|none and --run-at HH:MM|none [--computer here|<id>]
+                         [--minutes 1-240] [--mode ask|bypass] (every:10 is every 10 days from the task's date; a run
+                         time is a run that ends by itself at its time limit, 30 minutes unless --minutes says, on the
+                         computer named: without one it runs nowhere; --mode: what the run may do without asking, kept
+                         only on the computer that runs it: ask (the default: a step that needs an OK is refused) or
+                         bypass (everything; it is told not to push and its git refuses a plain push, but nothing
+                         else holds it); a task that repeats and runs by itself moves on to its next date when its
+                         run ends, and the run's result stays in hoprig tasks runs)
        hoprig tasks plans                             the plans: their progress and next date
        hoprig tasks plan <id>                         one plan: its goal, milestones and tasks, what waits, its note
        hoprig tasks save [--seen <token> --decide "<task>=mine|theirs,..."] [--drop-interrupted]
@@ -64,7 +70,7 @@ export function usageOf(sub) {
 }
 
 const BOOLEANS = ['json', 'dry-run', 'all', 'approx', 'yes', 'drop-interrupted', 'help'];
-const VALUES = ['since', 'date', 'project', 'priority', 'by', 'note', 'kind', 'title', 'status', 'decide', 'seen', 'folder', 'brief', 'repeat', 'run-at', 'computer'];
+const VALUES = ['since', 'date', 'project', 'priority', 'by', 'note', 'kind', 'title', 'status', 'decide', 'seen', 'folder', 'brief', 'repeat', 'run-at', 'computer', 'minutes', 'mode'];
 
 /** "--key value", "--key=value", "--flag". Unknown options are an error, so a typo never passes silently. */
 export function parseArgs(args) {
@@ -90,7 +96,7 @@ export function parseArgs(args) {
   return { flags, positional };
 }
 // The options each command understands; anything else is refused with a reason.
-const ITEM = ['date', 'project', 'priority', 'by', 'note', 'kind', 'approx', 'repeat', 'run-at', 'computer'];
+const ITEM = ['date', 'project', 'priority', 'by', 'note', 'kind', 'approx', 'repeat', 'run-at', 'computer', 'minutes', 'mode'];
 const FLAGS_OF = {
   today: ['json'],
   list: ['json', 'all', 'project', 'by'],
@@ -133,8 +139,20 @@ function fieldsOf(f, { edit = false, dryRun = false } = {}) {
   if (edit && f.status !== undefined) out.status = f.status;
   if (f.repeat !== undefined) out.repeat = repeatOf(f.repeat);
   if (f.computer !== undefined && f['run-at'] === undefined) throw usage('--computer goes with --run-at');
-  if (f['run-at'] !== undefined) out.runAt = runAtOf(f['run-at'], f.computer, { dryRun });
+  if (f.minutes !== undefined && (f['run-at'] === undefined || f['run-at'] === 'none')) throw usage('--minutes goes with --run-at HH:MM');
+  if (f['run-at'] !== undefined) out.runAt = runAtOf(f['run-at'], f.computer, { dryRun, minutes: f.minutes });
+  if (f.mode !== undefined) {
+    if (!['ask', 'bypass'].includes(f.mode)) throw usage('--mode is ask (a step that needs an OK is refused) or bypass (everything)');
+    if (!edit && (f['run-at'] === undefined || f['run-at'] === 'none')) throw usage('--mode goes with --run-at HH:MM');
+    out.mode = f.mode;
+  }
   return out;
+}
+
+/** A run time of an edit over the one the task has: what the command line gave, and the rest as it was. */
+function keptRun(was, now, f) {
+  const kept = Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell'].filter((k) => was[k] !== undefined && was[k] !== null).map((k) => [k, was[k]]));
+  return { ...kept, time: now.time, computer: f.computer !== undefined ? now.computer : was.computer || null, ...(now.minutes !== undefined ? { minutes: now.minutes } : {}) };
 }
 
 /** --decide "renew-the-domain=mine,key:updated=theirs": the names the save showed → "mine" | "theirs". */
@@ -305,7 +323,15 @@ export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), 
       return 0;
     }
     if (sub === 'edit') {
-      const r = await store.edit(id, fieldsOf(flags, { edit: true, dryRun }), o);
+      const ch = fieldsOf(flags, { edit: true, dryRun });
+      // --run-at (and --minutes, --computer) change those parts of a run time the task has; its provider, model,
+      // effort and "tell me", set on the page or by Tia, stay.
+      if (ch.runAt) {
+        const cur = store.list().items.find((x) => x.id === id);
+        const was = cur && cur.work && cur.work.at && typeof cur.work.at === 'object' ? cur.work.at : null;
+        if (was) ch.runAt = keptRun(was, ch.runAt, flags);
+      }
+      const r = await store.edit(id, ch, o);
       show({ ...r, dryRun }, `${r.item.id} changed${dry}`);
       return 0;
     }

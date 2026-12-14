@@ -7,6 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const H = 3_600_000;
+/** A moment's day on this computer's clock, as Work writes dates (YYYY-MM-DD). */
+const ymd = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 /** A commit of `files` in repository `dir`, made `at` (epoch ms) by a made-up author. → its full id, or null. */
 function commitAt(dir, files, subject, at) {
@@ -68,6 +73,10 @@ export async function demoHistory({ projects, brain, now = Date.now() }) {
     const ours = [
       { id: 'cart-total-test', date: null, title: 'Add a test for the cart total', kind: 'task', status: 'review', source: 'me', project: 'shop-frontend', by: 'ai' },
       { id: 'faster-images', date: null, title: 'Load the product images faster', kind: 'task', status: 'open', source: 'me', project: 'shop-frontend', by: 'ai' },
+      // A task that comes back every 10 days, counted from its date (src/work/repeat.mjs).
+      { id: 'check-the-logs', date: ymd(now + 2 * 24 * H), title: 'Check the logs and the dependencies', kind: 'task', status: 'open', source: 'me', note: 'Read the production logs and fix what they show; check the dependencies for updates and security notes.', project: 'api-server', by: 'ai', repeat: { kind: 'every', days: 10 } },
+      // Its occurrence of 8 days ago: its run by itself ended this morning and left two commits, ready to publish (src/work/publish.mjs).
+      { id: `check-the-logs-${ymd(now - 8 * 24 * H).replace(/-/g, '')}`, date: ymd(now - 8 * 24 * H), title: 'Check the logs and the dependencies', kind: 'task', status: 'done', doneAt: ymd(now), source: 'me', note: 'Read the production logs and fix what they show; check the dependencies for updates and security notes.', project: 'api-server', by: 'ai', repeat: { kind: 'every', days: 10, series: 'check-the-logs' }, work: { at: { time: '06:00', computer: writerId(), minutes: 120 } } },
     ];
     list.items = [...list.items, ...ours.filter((x) => !list.items.some((y) => y && y.id === x.id))];
     commitAt(brain, { 'work/tasks.json': `${JSON.stringify(list, null, 2)}\n` }, 'Update work items', now - 90 * 60_000);
@@ -82,6 +91,10 @@ export async function demoHistory({ projects, brain, now = Date.now() }) {
     run(now - 2.5 * H, 25, { item: 'cart-total-test', title: 'Add a test for the cart total', brief: 'Add a test for the cart total', state: 'done',
       commits: runCommit ? [{ repo: '.', short: runCommit.slice(0, 7), subject: 'Add a test for the cart total' }] : [] });
     run(now - 60 * 60_000, 12, { item: 'faster-images', title: 'Load the product images faster', brief: 'Load the product images faster', state: 'failed', reason: 'the build failed after the change' });
+    const occ = `check-the-logs-${ymd(now - 8 * 24 * H).replace(/-/g, '')}`;
+    run(now - 4 * H, 38, { item: occ, by: 'schedule', project: 'api-server', title: 'Check the logs and the dependencies', brief: 'Check the logs and the dependencies', state: 'done', branch: `work/${occ}`,
+      answer: 'Fixed the 500 on /orders when the cart is empty (a test covers it), and updated one dependency with a security note. Checked: all tests pass. Left: nothing.',
+      commits: [{ repo: '.', short: 'a1c3e5f', subject: 'Answer an empty cart on /orders without a 500' }, { repo: '.', short: 'b2d4f60', subject: 'Update the JSON parser for its security note' }] });
   } catch {
     /* the demo shows what it could write */
   }

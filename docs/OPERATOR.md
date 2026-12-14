@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 471 in all (48 commands, 396 changes in the dashboard, 7 skills). Tia does 122 of them with a tool of hers, 6 more by another route of the same effect, and 343 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 472 in all (48 commands, 397 changes in the dashboard, 7 skills). Tia does 123 of them with a tool of hers, 6 more by another route of the same effect, and 343 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -490,6 +490,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 471 in all (48
 | `POST /api/field/twice/<id>/(dismiss|draft)` | manage_skills twice_dismiss, manage_skills twice_draft | always asks you |
 | `POST /api/work/items` | manage_work add | asks you when the facts say so |
 | `POST /api/work/items/<id>` | manage_work edit, manage_work undo | asks you when the facts say so; does it |
+| `POST /api/work/runs/<id>/publish` | manage_work publish | always asks you |
 | `POST /api/work/items/<id>/status` | manage_work done, manage_work reopen, manage_work drop, manage_work undo | asks you when the facts say so; always asks you; does it |
 | `POST /api/work/items/<id>/remove` | manage_work remove, manage_work undo | always asks you; does it |
 | `POST /api/work/fix-ids` | manage_work fix_ids | always asks you |

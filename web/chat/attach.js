@@ -95,17 +95,27 @@ export function createAttachments(o) {
         });
       }
     },
-    /** The uploaded files for the message ([{ path }]); waits for uploads still running. */
-    async ready() {
-      await Promise.all(items.map((x) => x.pending).filter(Boolean));
-      return items.filter((x) => x.path).map((x) => ({ path: x.path }));
+    /**
+     * The files go with a message being sent: they leave the box at once. → { ready() (the uploaded ones, [{ path }],
+     * after uploads still running), back() (the message did not arrive: into the box again, before any added since) }
+     */
+    hand() {
+      const mine = items;
+      items = [];
+      paint();
+      return {
+        async ready() {
+          await Promise.all(mine.map((x) => x.pending).filter(Boolean));
+          return mine.filter((x) => x.path).map((x) => ({ path: x.path }));
+        },
+        back() {
+          items = [...mine, ...items];
+          paint();
+        },
+      };
     },
     uploading: () => items.some((x) => x.pending),
     count: () => items.filter((x) => !x.error).length,
-    clear() {
-      items = [];
-      paint();
-    },
   };
 }
 

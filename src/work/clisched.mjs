@@ -15,29 +15,31 @@ import { checkRepeat, checkRunAt, repeatText, ruleOf } from './repeat.mjs';
 const usage = (message) => Object.assign(new Error(message), { status: 400, usage: true });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** --repeat daily | weekly:1,4 | monthly:31 | none → a rule, or null (none). */
+/** --repeat daily | weekly:1,4 | monthly:31 | every:10 | none → a rule, or null (none). */
 export function repeatOf(text) {
   if (text === 'none') return null;
-  const m = /^(daily|weekly|monthly)(?::([0-9,]+))?$/.exec(String(text));
-  if (!m) throw usage('--repeat is daily, weekly:<days 0-6, Sunday is 0> (weekly:1,4), monthly:<day 1-31> or none');
+  const m = /^(daily|weekly|monthly|every)(?::([0-9,]+))?$/.exec(String(text));
+  if (!m) throw usage('--repeat is daily, weekly:<days 0-6, Sunday is 0> (weekly:1,4), monthly:<day 1-31>, every:<days 2-365> (every:10) or none');
   try {
     if (m[1] === 'daily' && !m[2]) return checkRepeat({ kind: 'daily' });
     if (m[1] === 'weekly' && m[2]) return checkRepeat({ kind: 'weekly', days: m[2].split(',').filter(Boolean).map(Number) });
     if (m[1] === 'monthly' && m[2] && !m[2].includes(',')) return checkRepeat({ kind: 'monthly', day: Number(m[2]) });
+    if (m[1] === 'every' && m[2] && !m[2].includes(',')) return checkRepeat({ kind: 'every', days: Number(m[2]) });
   } catch (e) {
     throw usage(`--repeat: ${e.message}`);
   }
-  throw usage('--repeat is daily, weekly:1,4, monthly:31 or none');
+  throw usage('--repeat is daily, weekly:1,4, monthly:31, every:10 or none');
 }
 
 /**
- * --run-at HH:MM | none, with --computer here | <id> → a run time, or null. `dryRun`: this computer's id is only read,
+ * --run-at HH:MM | none, with --computer here | <id> and --minutes 1-240 (the time limit) → a run time, or null. `dryRun`: this computer's id is only read,
  * never made (a computer that has none yet shows the run time without one: nothing is written).
  */
-export function runAtOf(time, computer, { dryRun = false } = {}) {
+export function runAtOf(time, computer, { dryRun = false, minutes } = {}) {
   if (time === 'none') return null;
+  if (minutes !== undefined && !/^\d{1,3}$/.test(String(minutes))) throw usage('--minutes is a whole number of minutes from 1 to 240');
   try {
-    return checkRunAt({ time, computer: computer === undefined ? null : computer === 'here' ? writerId({ make: !dryRun }) : computer });
+    return checkRunAt({ time, computer: computer === undefined ? null : computer === 'here' ? writerId({ make: !dryRun }) : computer, ...(minutes !== undefined ? { minutes: Number(minutes) } : {}) });
   } catch (e) {
     throw usage(`--run-at: ${e.message}`);
   }

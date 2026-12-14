@@ -543,7 +543,7 @@ function viewChat(ctx) {
     toast(`Transcript view: ${to.label}`);
   };
   const unkeys = installKeys({
-    working: () => turnRuns(v), stop: act.stop, stopShell: () => composer.stopShell(), nextMode: () => composer.nextMode(), openAsk: () => timeline.openAsk(), box: composer.textarea,
+    working: () => composer.working(), stop: () => composer.stop(), stopShell: () => composer.stopShell(), nextMode: () => composer.nextMode(), openAsk: () => timeline.openAsk(), box: composer.textarea,
     menu: (what) => (v && !v.terminal && !v.toolOff ? (what === 'mode' ? composer.chooseMode() : composer.choose(what, { byKey: true })) : null),
     view: nextView,
     diff: () => (diffPane.isOpen() ? diffPane.close() : act.diff()),

@@ -5,7 +5,7 @@
 // A schedule's `when` is { kind: 'once'|'daily'|'weekly'|'monthly', time: 'HH:MM', days?: [0-6], day?: 1-31,
 // date?: 'YYYY-MM-DD' } (days: 0 = Sunday; day: the day of the month, in a shorter month its last day). No cron
 // syntax: these four kinds are what people ask for. A repeating item of Work (src/work/repeat.mjs) uses the same
-// kinds and the same `runsOn`, without a time.
+// kinds and the same `runsOn`, without a time, and one kind of its own (every N days from the item's date).
 //
 // Each tick looks at the newest moment ("slot") a schedule should have run at. It runs when that slot is newer
 // than the last one handled and newer than the schedule itself (a schedule made at 10:00 for 09:00 daily starts

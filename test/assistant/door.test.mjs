@@ -208,7 +208,7 @@ test('every route her tools use is in the table, and nothing else', async () => 
     ops.workStatus({ computer: c, id: 'write-the-notes', at: 0, status: 'done' }), ops.workRemove({ computer: c, id: 'write-the-notes', at: 0 }),
     ops.workPlan({ computer: c, id: 'write-the-notes', at: 0, project: 'shop', folder: 'code/web' }),
     ops.workStart({ computer: c, id: 'write-the-notes', at: 0, choices: { brief: 'Write the notes.', project: 'shop', folder: '.', tool: 'claude', provider: 'sub' } }),
-    ops.workAccept({ computer: c, id: 'write-the-notes', at: 0 }), ops.workSendBack({ computer: c, id: 'write-the-notes', at: 0, text: 'Shorter.' }),
+    ops.workAccept({ computer: c, id: 'write-the-notes', at: 0 }), ops.workPublish({ computer: c, run: '20261220-060000-0a0b0c0d' }), ops.workSendBack({ computer: c, id: 'write-the-notes', at: 0, text: 'Shorter.' }),
     ops.workRuns({ computer: c }), ops.workRuns({ computer: c, item: 'write-the-notes' }), ops.workProgress({ computer: c, since: '12h' }),
     ops.workMissions({ computer: c }), ops.workMission({ computer: c, id: 'm-20261118-abcdef' }), ops.workMissionStop({ computer: c, id: 'm-20261118-abcdef' }), ops.workFixIds({ computer: c }), ops.workTidyPlan({ computer: c }), ops.workTidy({ computer: c, hash: 'a'.repeat(32) }),
     ops.workMissionAdd({ computer: c, id: 'm-20261118-abcdef', task: 't' }), ops.workMissionTests({ computer: c, id: 'm-20261118-abcdef', task: 't' }),

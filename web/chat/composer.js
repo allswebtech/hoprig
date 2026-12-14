@@ -59,8 +59,11 @@ export function createComposer(o) {
   // The + menu, as the desktop app's: Add files or photos, Slash commands (its Add folder, Connectors and Plugins are
   // not Hoprig's: the parity table says why).
   const plusBtn = h('button.btn.icon.ghost.chat-plus', { type: 'button', 'aria-label': 'Add files or photos, slash commands', title: 'Add files or photos, slash commands', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => plusMenu() }, icon('plus'));
-  const sendBtn = h('button.btn.primary.icon.chat-send', { type: 'button', 'aria-label': 'Send', title: 'Send', onclick: () => send() }, icon('send', { size: 18 }));
-  const stopBtn = h('button.btn.icon.chat-stop.hidden', { type: 'button', 'aria-label': 'Stop', title: 'Stop', onclick: () => o.stop() }, icon('stop', { size: 18 }));
+  // Send keeps out of the press rule (lib.js press: a spinner on the button, a line beside it): the box says its press
+  // itself, emptied with Stop in Send's place at once, and a message that did not arrive is back in it with Retry.
+  const sendBtn = h('button.btn.primary.icon.chat-send', { type: 'button', 'aria-label': 'Send', title: 'Send', press: false, onclick: () => send() }, icon('send', { size: 18 }));
+  // Stop while the message is still on its way and no state has said its turn runs: it stops that turn once it arrived.
+  const stopBtn = h('button.btn.icon.chat-stop.hidden', { type: 'button', 'aria-label': 'Stop', title: 'Stop', onclick: () => stopNow() }, icon('stop', { size: 18 }));
   const modeBtn = h('button.chip.chat-chip.chat-modechip', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => chooseMode() });
   const modelBtn = h('button.chip.chat-chip.chat-modelchip', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => choose('model') });
   const ultraWord = h('span.chat-chip-v');
@@ -101,9 +104,25 @@ export function createComposer(o) {
   if (rowSize) rowSize.observe(boxRow);
   const el = h('div.chat-composer-wrap', menus.el, shell.el, files.el, unsent, mic.note, box);
   let v = null;
-  // A message is on its way (its files upload, then POST /send): Send, Enter and a "/" command wait for it. The box
-  // is emptied only when the POST returns, so a second tap before that would send the same message twice.
+  // A message is on its way (its files upload, then POST /send, which answers only once the coding tool has started):
+  // Send, Enter and a "/" command wait for it, so a second tap never sends it twice. As in Claude Code's apps, the box
+  // empties and Stop shows at the press; a message that does not arrive comes back into the box.
   let sending = false;
+  let sawTurn = false; // a state while it was on its way said that a turn runs
+  let stopAfter = false; // Stop pressed while it was on its way, before any state said that its turn runs
+  // The saved draft of the box at the press, kept while its message is on its way: a reload or a tab the phone dropped
+  // before the message arrived finds its words still there (with what was typed since after them).
+  let onWay = null;
+  // The message arrived and started a turn, and no state has said so yet: Stop stays until the next state (3 s at most).
+  let starting = null;
+  const started = (on) => {
+    clearTimeout(starting);
+    starting = on ? setTimeout(() => started(false), 3000) : null;
+    paintButtons();
+  };
+  // What shows Stop, and what Stop (and Esc) does: one rule for the button and the key (keys.js working, stop).
+  const working = () => turnRuns(v) || sending || !!starting;
+  const stopNow = () => (sending && !turnRuns(v) ? void (stopAfter = true) : o.stop());
   // Read only: the conversation runs in a terminal or its coding tool is off. One rule for the box and for Send.
   const readOnly = () => !!(v && (v.terminal || v.toolOff));
   const paintSend = () => {
@@ -119,6 +138,10 @@ export function createComposer(o) {
   const slashStart = (t) => t === '' || /^\/\S*$/.test(t);
   // The saved draft (a reload keeps it): the box as it shows, with the words put aside before a command line written out.
   const draftOf = (t) => (aside === null ? t : slashStart(t) ? aside : `${aside}\n\n${t}`);
+  const saveDraft = () => {
+    const d = draftOf(textarea.value);
+    prefs.set(draftKey, onWay === null ? d : d.trim() ? `${onWay}\n\n${d}` : onWay);
+  };
   const grow = () => {
     textarea.style.height = 'auto';
     textarea.style.height = `${Math.min(textarea.scrollHeight, Math.round(innerHeight * 0.3))}px`;
@@ -128,7 +151,7 @@ export function createComposer(o) {
     textarea.value = t;
     textarea.setSelectionRange(t.length, t.length);
     shellLook(); // a box emptied or filled without typing (Esc Esc, Up, a send) looks as its words are
-    prefs.set(draftKey, draftOf(t));
+    saveDraft();
     grow();
     paintButtons();
   };
@@ -144,7 +167,7 @@ export function createComposer(o) {
   textarea.addEventListener('input', () => {
     if (aside !== null && !textarea.value.startsWith('/')) giveBack(); // the / line is gone: the words put aside are back
     shellLook();
-    prefs.set(draftKey, draftOf(textarea.value));
+    saveDraft();
     grow();
     paintButtons();
     menus.update();
@@ -233,11 +256,31 @@ export function createComposer(o) {
     if (!text) return textarea.focus();
     if (!given) mic.stop();
     sending = true;
+    sawTurn = turnRuns(v);
+    stopAfter = false;
     showUnsent(null);
+    // What the box held at the press (its words, the words put aside by Slash commands, its files): all of it comes back
+    // exactly if the message does not arrive, and the saved draft keeps it until then.
+    const kept = given ? null : { text: textarea.value, aside, draft: draftOf(textarea.value), files: files.hand() };
+    if (kept) {
+      aside = null; // with the message now: closing the list below gives nothing back into the box
+      onWay = kept.draft;
+      setText('');
+    }
+    menus.close();
     paintSend();
+    paintButtons();
     try {
-      const attachments = given ? [] : await files.ready();
-      await api(`${o.A}/send`, { text, ...(attachments.length ? { attachments } : {}) });
+      const attachments = kept ? await kept.files.ready() : [];
+      const r = await api(`${o.A}/send`, { text, ...(attachments.length ? { attachments } : {}) });
+      if (kept) onWay = null; // arrived: the draft is the box as it is now
+      if (r && r.queued === false && !sawTurn) started(true);
+      // Stop pressed while it was on its way acts on this message only: the turn it started stops; queued behind a turn
+      // the page had not shown, it is taken back into the box and that turn goes on.
+      const takenBack = stopAfter && r && r.queued === true && r.id ? await unqueueSent(r.id) : false;
+      if (takenBack && kept) restore(kept);
+      else if (takenBack) putText(typed);
+      if (stopAfter && r && r.queued === false) o.stop();
       if (typed) sent.push(typed);
       if (firstChat()) {
         doneFirstChat(); // the first message is sent: an ordinary chat from here
@@ -248,15 +291,15 @@ export function createComposer(o) {
         }
       }
       if (!given) {
-        setText('');
-        files.clear();
-        if (lead) shell.clear();
-        giveBack(true);
+        if (lead && !takenBack) shell.clear(); // taken back: its "!" runs wait for the next message again
+        // Words put aside by Slash commands come back now, before what was typed since.
+        if (!takenBack && kept.aside !== null) putText(kept.aside);
+        else saveDraft();
       }
-      menus.close();
       if (o.sent) o.sent();
     } catch (e) {
-      // The words stay in the box (only a message that arrived empties it); Retry sends them again.
+      // Not arrived: the box as it was at the press, its files with it; Retry sends them.
+      if (kept) restore(kept);
       showUnsent(failText(e), given);
     } finally {
       sending = false;
@@ -264,6 +307,25 @@ export function createComposer(o) {
       paintButtons();
       textarea.focus(); // the box keeps the focus (and a phone its keyboard) for the next message
     }
+  }
+
+  /**
+   * The box as it was at the press of a message that did not go (not arrived, or taken back out of the queue): its
+   * words, before anything typed since, the words put aside by Slash commands, its files. A command line goes back
+   * alone, as it was (Retry sends it unchanged): what was typed since joins the words put aside.
+   */
+  function restore(kept) {
+    onWay = null;
+    const now = textarea.value.trim() ? textarea.value : '';
+    if (kept.text.startsWith('/')) {
+      const put = [kept.aside, now].filter((x) => x !== null && x !== '');
+      aside = put.length ? put.join('\n\n') : null;
+      setText(kept.text);
+    } else {
+      aside = kept.aside;
+      setText(now ? `${kept.text}\n\n${now}` : kept.text);
+    }
+    kept.files.back();
   }
 
   function showUnsent(why, given) {
@@ -299,6 +361,16 @@ export function createComposer(o) {
     if (!edit) return;
     putText(line.text);
     if (line.names.length) toast(backWords(1, line.names.length));
+  }
+  /** Stop pressed while a message was on its way, and it was queued: out of the queue. → whether it was taken out */
+  async function unqueueSent(id) {
+    try {
+      await api(`${o.A}/unqueue`, { id });
+      return true;
+    } catch (err) {
+      toast(failText(err), { from: err, kind: 'error' }); // read already, or gone: it stays as the server has it
+      return false;
+    }
   }
   function paintQueue(q) {
     queued = Array.isArray(q) ? q : [];
@@ -639,8 +711,11 @@ export function createComposer(o) {
   }
 
   function paintButtons() {
-    const busy = turnRuns(v); // background work alone is no turn: Send sends, and its Stop is in the agents strip
-    const hasText = !!textarea.value.trim() || files.count() > 0 || shell.count() > 0;
+    // Background work alone is no turn: Send sends, and its Stop is in the agents strip. A message on its way, or one
+    // that just started a turn no state has shown yet, is a turn already.
+    const busy = working();
+    // "!" runs waiting for a message go with the one on its way: they are not left in the box meanwhile.
+    const hasText = !!textarea.value.trim() || files.count() > 0 || (!sending && shell.count() > 0);
     // One button place, as Claude Code has it: Stop while a turn runs and the box is empty; Send as soon as the box holds
     // something (it goes to the queue). Esc stops either way, and the box's words and Send's title say so.
     stopBtn.classList.toggle('hidden', !busy || hasText);
@@ -660,11 +735,15 @@ export function createComposer(o) {
     /** The page is left: the microphone stops, so nothing heard later reaches this box or its saved draft. */
     destroy: () => {
       mic.dispose();
+      clearTimeout(starting);
       closeMenu(); // an open mode, model or + menu goes too: its keys would take the next page's, its pick the chat left
       if (rowSize) rowSize.disconnect();
       document.removeEventListener('chat-attach-path', attachPath);
     },
     focus: () => textarea.focus(),
+    /** Esc follows the button: Stop shows (a turn runs, a message is on its way or just started one), Esc stops. */
+    working,
+    stop: () => stopNow(),
     /** Esc Esc with words in the box (keys.js), as the terminal does: they go, and Up brings them back. */
     clearDraft() {
       const t = textarea.value;
@@ -694,6 +773,8 @@ export function createComposer(o) {
     stopShell: () => shell.stop(),
     paint(state) {
       v = state;
+      if (sending && turnRuns(v)) sawTurn = true;
+      if (starting) started(false); // the state after the answer: it says whether the turn runs
       const ro = readOnly();
       textarea.disabled = ro;
       plusBtn.disabled = ro;

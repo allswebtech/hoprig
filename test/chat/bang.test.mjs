@@ -125,7 +125,7 @@ test('the page: "!" starts a shell line, and its runs go in front of the next me
   const src = fs.readFileSync(new URL('../../web/chat/composer.js', import.meta.url), 'utf8');
   assert.match(src, /const cmd = given === undefined \? bangOf\(typed\) : null;\n\s*if \(cmd\) \{[\s\S]*?return shell\.run\(cmd\);\n\s*\}/);
   assert.match(src, /const lead = given === undefined && shell\.count\(\) && !typed\.startsWith\('\/'\) \? shell\.text\(\) : '';/);
-  assert.match(src, /files\.clear\(\);\n\s*if \(lead\) shell\.clear\(\);/);
+  assert.match(src, /if \(!given\) \{\n\s*if \(lead && !takenBack\) shell\.clear\(\);/, 'the runs are cleared once the message arrived');
 });
 
 test('a command that runs since before the page opened (a reload, another window) shows with Stop; its end is not sent', async () => {

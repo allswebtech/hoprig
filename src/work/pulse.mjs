@@ -26,6 +26,7 @@ import { projectDir } from '../sessions.mjs';
 import { listMissions } from '../mission/file.mjs';
 import { loadRoles } from '../mission/roles.mjs';
 import { keepNew, missionRecords, runRecords } from './use.mjs';
+import { publishable, readPublished, replaces, seriesOfView } from './publish.mjs';
 
 export const REASON_MAX = 80;
 // One formatter for every count: toLocaleString makes a new one at each call, which over thousands of units held the
@@ -246,7 +247,9 @@ export async function workUnits({ place = null, cfg = {}, alive, since = -Infini
         asks: asksOf(r), // a schedule's run stopped at a step that needed an OK: the tools (WORKREST-4), else null
         mine: me !== null && r.writer === me, // only the dashboard that ran it tells of it (tell.mjs)
       });
-      Object.defineProperties(units[units.length - 1], { chat: { value: r.session }, conversation: { value: r.conversation } }); // not shown, not in JSON
+      // not shown, not in JSON; the branch and its counts for "ready to publish" (publish.mjs, progress below)
+      Object.defineProperties(units[units.length - 1], { chat: { value: r.session }, conversation: { value: r.conversation }, branch: { value: r.branch || null },
+        commits: { value: Array.isArray(r.commits) ? r.commits.length : 0 }, changed: { value: (Array.isArray(r.changed) ? r.changed.length : 0) + (Number(r.more) || 0) } });
       // Who did what: the helpers that did parts of this run, read from Claude Code's own records beside its
       // conversation (models/parts.mjs), never from what a model says. Only where there was a helper.
       if (r.tool === 'claude' && typeof r.conversation === 'string' && r.conversation) {
@@ -383,7 +386,7 @@ export async function readProgress({ cfg = {}, place = null, items = [], now = D
   const w = await workUnits({ place, cfg, since: Number.isFinite(since) ? since : now - SINCE_MS, ...(alive ? { alive } : {}) });
   // One task's or one run's progress: only its units; the estimate's basis stays every finished one of its kind.
   const units = w.units.filter((u) => (!item || u.item === item) && (!run || u.run === run));
-  const p = progress({ units, finished: w.finished, items, now, tz, ...(Number.isFinite(since) ? { since } : {}) });
+  const p = progress({ units, finished: w.finished, items, now, tz, published: readPublished(), ...(Number.isFinite(since) ? { since } : {}) });
   return { ...p, lines: progressLines(p) };
 }
 
@@ -404,10 +407,24 @@ const reviewOf = (items) => new Set((items || []).filter((x) => x.status === 're
  * since (ms: done and failed from then; default the last 24 hours; what waits for him does not depend on it) }. → { at, since, running, waiting, done, failed,
  * counts, line }. Every number in it is read from the files or worked out from them here.
  */
-export function progress({ units, finished, items = [], now = Date.now(), tz = '', since = now - SINCE_MS }) {
+export function progress({ units, finished, items = [], now = Date.now(), tz = '', since = now - SINCE_MS, published = new Map() }) {
   const review = reviewOf(items);
   const latestRun = new Map(); // a task's newest run: an older one of the same task is history, not news
   for (const u of units) if (u.type === 'run' && (!latestRun.has(u.item) || String(u.startedAt) > String(latestRun.get(u.item).startedAt))) latestRun.set(u.item, u);
+  // Ready to publish (publish.mjs): the newest run of a series by schedule, of this computer, that left work and was
+  // not handed to a publish chat yet; a later run of the series replaces it only when it runs or left work of its own.
+  const itemById = new Map((items || []).map((x) => [x.id, x]));
+  const latestOfSeries = new Map();
+  for (const u of units) {
+    const x = u.type === 'run' && u.by === 'schedule' && itemById.get(u.item);
+    if (!x || !x.repeat || !replaces(u)) continue;
+    const k = seriesOfView(x);
+    if (!latestOfSeries.has(k) || String(u.startedAt) > String(latestOfSeries.get(k).startedAt)) latestOfSeries.set(k, u);
+  }
+  const ready = (u) => {
+    const x = u.type === 'run' && u.mine && itemById.get(u.item);
+    return !!x && latestOfSeries.get(seriesOfView(x)) === u && !published.has(u.run) && publishable(u, x);
+  };
   const running = [];
   const waiting = [];
   const done = [];
@@ -423,6 +440,7 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
     else {
       // What waits for his look waits however long ago it ended: `since` is for the done and failed lists only.
       if (u.state === 'done' && u.type === 'run' && review.has(u.item) && latestRun.get(u.item) === u) waiting.push({ ...base, why: 'review' });
+      else if (ready(u)) waiting.push({ ...base, why: 'publish', publish: { branch: u.branch, commits: u.commits, changed: u.changed } });
       const ended = msOf(u.endedAt);
       if (!Number.isFinite(ended) || ended < since || ended > now + 60_000) continue;
       if (u.state === 'done') done.push(base);
@@ -450,6 +468,12 @@ function stopOf(u) {
   if (u.by === 'mission') return 'mission';
   if (u.alone) return u.mine ? 'run' : 'elsewhere';
   return 'open';
+}
+
+/** "3 commits on work/x", "1 file changed on work/x": what a run left to publish. */
+export function publishWords(p) {
+  const parts = [p.commits ? `${p.commits} commit${p.commits === 1 ? '' : 's'}` : null, p.changed ? `${p.changed} file${p.changed === 1 ? '' : 's'} changed` : null];
+  return `${parts.filter(Boolean).join(', ')}${p.branch ? ` on ${p.branch}` : ''}`;
 }
 
 /** The one line: "2 running · 1 waits for you · 12 done · 1 failed" (what is zero is left out; nothing: "Nothing runs"). */
@@ -496,7 +520,7 @@ export function progressLines(p) {
   // The time it was read, so a reader says "now" with the tool's own clock, never one of its own.
   const out = [`${p.line} (as of ${p.atText})`];
   if (p.running.length) out.push('', 'Running', ...p.running.map((u) => `  ${runningText(u)}`));
-  if (p.waiting.length) out.push('', 'Waits for you', ...p.waiting.map((u) => `  ${titleOf(u)}: ${u.why === 'review' ? 'finished, look at it in Work → Today' : 'waits for your answer'}`));
+  if (p.waiting.length) out.push('', 'Waits for you', ...p.waiting.map((u) => `  ${titleOf(u)}: ${u.why === 'review' ? 'finished, look at it in Work → Today' : u.why === 'publish' ? `ready to publish (${publishWords(u.publish)}): Publish in Work → Today, or ask Tia` : 'waits for your answer'}`));
   if (p.done.length) out.push('', 'Done', ...p.done.map((u) => `  ${titleOf(u)}: used ${u.tokensText}`));
   if (p.failed.length) out.push('', 'Failed or stopped', ...p.failed.map((u) => `  ${titleOf(u)}: ${u.state}${u.reason ? `: ${u.reason}` : ''}`));
   return out;

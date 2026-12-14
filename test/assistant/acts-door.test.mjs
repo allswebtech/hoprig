@@ -31,7 +31,12 @@ test('the door lets through exactly what the door before it let through, route b
     const asked = routes.reduce((n, r) => n + r.paths.length, 0) * variantsOf('/x').length;
     t.diagnostic(`${routes.length} routes, ${asked} addresses, ${BODIES.length} bodies, ${CARDS.length} cards: ${BASE.passes.length} answers yes at the base`);
     console.log(`DOOR SAME ${routes.length} routes, ${asked} addresses x ${BODIES.length} bodies x ${CARDS.length + 1} cards (none, or one confirmed); ${BASE.passes.length} answers yes at the base`);
-    const key = (x) => `${x[0]} ${x[1]} card${x[2]} ${x[3]}`;
+    // A change of a task may carry a kept brief since the every-N-days repeat (the brief its runs get, src/work/store.mjs):
+    // the body { brief, at } on a task's own route is new, said here by name; every other body of it is as at the base.
+    const BRIEF_BODY = BODIES.findIndex((b) => b && b.brief === 'b' && b.at === 0 && Object.keys(b).length === 2);
+    const briefEdit = (x) => /^POST (\/m\/alpha)?\/api\/work\/items\/[a-z-]+$/.test(`${x[0]} ${x[1]}`) && String(x[2]) === '0';
+    assert.ok(now.passes.filter(briefEdit).length > 0 && now.passes.filter(briefEdit).every((x) => x[3][BRIEF_BODY] === '1'), 'a change of a task lets a brief through');
+    const key = (x) => `${x[0]} ${x[1]} card${x[2]} ${briefEdit(x) ? `${x[3].slice(0, BRIEF_BODY)}0${x[3].slice(BRIEF_BODY + 1)}` : x[3]}`;
     const was = new Set(BASE.passes.map(key));
     const is = new Set(now.passes.map(key));
     // What is new since the base, said here by name: each passes only as the act of its own card, and its route refuses her
@@ -39,7 +44,12 @@ test('the door lets through exactly what the door before it let through, route b
     const NEW = [/^POST (\/m\/alpha)?\/api\/doctor\/(fix|update-now) carda-doctor\.(fix|update-now) /];
     const added = [...is].filter((x) => !was.has(x));
     assert.ok(added.filter((x) => NEW.some((re) => re.test(x))).every((x) => x.split(' ')[1].endsWith(x.split(' ')[2].replace('carda-doctor.', '/'))), 'a new route passes only as its own card');
-    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x))), [], 'the door lets something through that it did not let through at the base');
+    // Publish what a run by itself prepared (manage_work publish, src/work/publish.mjs): new since the base, it passes as
+    // a task's accept does, on manage_work's own card and with no body but its provider and dry run.
+    const PUBLISH = /^POST (\/m\/alpha)?\/api\/work\/runs\/[a-z-]+\/publish card0 /;
+    const accept = [...is].find((x) => /^POST \/api\/work\/items\/alpha\/accept card0 /.test(x));
+    assert.ok(accept && added.filter((x) => PUBLISH.test(x)).length > 0, 'publish passes on manage_work\'s card, as accept does');
+    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x)) && !PUBLISH.test(x)), [], 'the door lets something through that it did not let through at the base');
     assert.deepEqual([...was].filter((x) => !is.has(x)), [], 'the door refuses something that it let through at the base');
     // The class of the owner's own routes: the same, or a class where the base had none (stricter).
     const classOf = new Map(now.classes);
@@ -71,7 +81,7 @@ test('the derived door holds to the rows: no never row passes, every entry has a
     assert.ok(!D.ALLOW.some((e) => e.method === r.source.split(' ')[0] && e.re.test(sample)), `${r.source}: a never row is in ALLOW`);
   }
   assert.deepEqual(Object.keys(D.NEVER_ROUTES), Object.keys(A.NEVER_CLASSES));
-  assert.equal(D.ALLOW.length, 124);
+  assert.equal(D.ALLOW.length, 125); // with manage_work publish (src/work/publish.mjs)
 });
 
 test('the other computer\'s gate looks at the address alone: no route she reaches sits on an address that is the owner\'s for another method', async () => {

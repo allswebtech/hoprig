@@ -6,6 +6,7 @@
 //   "move docs-site"         switch_account to the API account → a confirm card (paid account)
 //   "… new project"          open_screen new-project → the card with the New project page's button
 //   "start … in <folder>"    start_session with a goal → a job; when the session finishes, read_session → finish_job
+//   "publish"                manage_work progress → manage_work publish of the run ready to publish → a confirm card
 //   anything else            list_sessions → one line
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -79,6 +80,14 @@ async function turn(text) {
     say('Two things are missing on **Workstation**: **pnpm** for Node.js projects, and a newer **uv** for Python. Open Computers → Workstation → Setup and press **Set up this computer**, or tell me to start it.');
   } else if (/remember/i.test(text)) {
     say('Claude remembered two things for every project: **how you like to work** (short answers, the most important case first) and **where the test server is**. The project **bookshop** has its own rules. The AI brain page shows each of them.');
+  } else if (/publish/i.test(text)) {
+    const d = dataOf(await call('manage_work', { action: 'progress' }));
+    const ready = d && Array.isArray(d.ready_to_publish) ? d.ready_to_publish[0] : null;
+    if (!ready) say('Nothing waits to be published.');
+    else {
+      await call('manage_work', { action: 'publish', run: ready.run });
+      say(`The logs check of **${ready.project}** left ${ready.commits} commits on its branch. Tap **Confirm** on the card: a chat you watch brings them in and publishes them by the project's rules.`);
+    }
   } else if (/move docs-site/i.test(text)) {
     await call('list_sessions', {}); // Tia may only name sessions a tool showed her
     const r = await call('switch_account', { session: 'docs-site', account: 'api' });

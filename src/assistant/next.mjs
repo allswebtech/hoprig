@@ -118,6 +118,7 @@ export const NEXT = Object.freeze({
   'manage_work undo': 'say so in your reply',
   'manage_work start': 'end your turn: you are told when the run ends (manage_work run to look before)',
   'manage_work accept': 'manage_work today to see what is left',
+  'manage_work publish': 'end your turn: the owner goes on in the chat it opened (manage_work progress to see what is left)',
   'manage_work send_back': 'manage_work run in a while to see the new answer',
   'manage_work drop': 'manage_work today to see what is left',
   'manage_work remove': 'manage_work today to see what is left',

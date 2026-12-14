@@ -14,23 +14,42 @@ import { alterText, bytesShown, checkLimits, decodeBytes, limitText, lineDiff, r
 import { readJournal } from './journal.mjs';
 import { withLock } from './lock.mjs';
 import { noteBrainWrite } from '../workspace/brainkeep.mjs';
-import { CLOSED, addItem, fromOf, hiddenIn, insertItem, setKey, doubledIds, editItem, findItem, fixIds, likelyOwnerId, needsOwnerId, placedItems, plannerShape, removeItem, setStatus, statusOf, todayIn, viewItem } from './model.mjs';
-import { dayAtOrBefore, nextDay } from '../automation/schedules.mjs';
-import { checkRepeat, checkRunAt, nextOccurrence, rollRepeats, ruleOf, setRepeat, setRunAt, takeBackNext } from './repeat.mjs';
+import { CLOSED, addItem, checkBrief, fromOf, hiddenIn, insertItem, setKey, doubledIds, editItem, findItem, fixIds, likelyOwnerId, needsOwnerId, placedItems, plannerShape, removeItem, setBrief, setStatus, statusOf, todayIn, viewItem } from './model.mjs';
+import { afterEdit, checkRunMode, modeFits, modeViewer, runModeOf } from './runmode.mjs';
+import { checkRepeat, checkRunAt, firstDayOf, nextOccurrence, rollRepeats, ruleOf, setRepeat, setRunAt, takeBackNext } from './repeat.mjs';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const rawItemsOf = (doc) => (isObj(doc) && Array.isArray(doc.items) ? doc.items.filter(isObj) : []);
-/** An item's input without Work's repeat keys, and those checked: { rest, repeat, runAt } (undefined: not given). */
+/**
+ * An item's input without Work's own keys, and those checked: { rest, repeat, runAt, brief } (undefined: not given).
+ * `brief`: the brief kept on the task (`work.brief`, what a run gets instead of its title and note: model.mjs briefOf);
+ * null takes it off, so a run gets the title and note again.
+ */
 function repeatKeys(input) {
   if (!isObj(input)) return { rest: input };
-  const { repeat, runAt, ...rest } = input;
-  return { rest, repeat: repeat === undefined ? undefined : checkRepeat(repeat), runAt: runAt === undefined ? undefined : checkRunAt(runAt) };
+  const { repeat, runAt, brief, mode, ...rest } = input;
+  return {
+    rest, mode: checkRunMode(mode), repeat: repeat === undefined ? undefined : checkRepeat(repeat), runAt: runAt === undefined ? undefined : checkRunAt(runAt),
+    brief: brief === undefined ? undefined : brief === null || (typeof brief === 'string' && !brief.trim()) ? null : checkBrief(brief),
+  };
+}
+/** Keep the brief on an item (a string), or take a kept one off (null); undefined leaves it. */
+function applyBrief(item, brief) {
+  if (brief === undefined) return;
+  if (brief !== null) {
+    setBrief(item, brief);
+    return;
+  }
+  if (!isObj(item.work) || !('brief' in item.work)) return;
+  const { brief: _gone, ...work } = item.work;
+  if (Object.keys(work).length) setKey(item, 'work', work);
+  else delete item.work;
 }
 /** Put a rule on an item; one without a date gets the rule's first day from today. */
 function applyRepeat(item, rule, runAt, today) {
   if (rule !== undefined) {
     setRepeat(item, rule);
-    if (rule && !(typeof item.date === 'string' && item.date)) item.date = dayAtOrBefore(rule, today) === today ? today : nextDay(rule, today);
+    if (rule && !(typeof item.date === 'string' && item.date)) item.date = firstDayOf(rule, today);
   }
   if (runAt !== undefined) setRunAt(item, runAt);
 }
@@ -192,7 +211,8 @@ export function workStore(place, { projects = [], now = () => new Date() } = {})
   const s = place.settings;
   const ctx = () => ({ today: todayIn(s.timeZone, now()), ownerId: s.ownerId, projects });
   // A view carries the item's place in the list, read again after the change (an add or a date moves it).
-  const view = (raw, doc) => viewItem(raw, { ...ctx(), at: doc && Array.isArray(doc.items) ? doc.items.indexOf(raw) : null });
+  // What its run by itself may do without asking, as this computer keeps it (runmode.mjs): on an item that runs here.
+  const view = (raw, doc) => ({ ...viewItem(raw, { ...ctx(), at: doc && Array.isArray(doc.items) ? doc.items.indexOf(raw) : null }), ...modeViewer()(raw) });
   const run = async (fn, opts) => {
     let doc;
     const r = await changeDoc(place.file, (d) => fn((doc = d), ctx()), opts);
@@ -205,7 +225,8 @@ export function workStore(place, { projects = [], now = () => new Date() } = {})
       const { doc, exists, text, bad } = readDoc(place.file);
       // A planning tool's file: said once, with "your id in this file" filled with the id it uses most.
       const planner = plannerShape(doc) ? { needsId: needsOwnerId(doc, s.ownerId), suggested: likelyOwnerId(doc) } : null;
-      return { items: placedItems(doc).map(([x, at]) => viewItem(x, { ...ctx(), at })), exists, untidy: untidy(text, bad), doubles: doubledIds(doc), planner };
+      const modeOf = modeViewer();
+      return { items: placedItems(doc).map(([x, at]) => ({ ...viewItem(x, { ...ctx(), at }), ...modeOf(x) })), exists, untidy: untidy(text, bad), doubles: doubledIds(doc), planner };
     },
     /**
      * What "Tidy the file once" would write: { alters, diff, hash, changed, shownChanged } (alters empty: nothing to
@@ -236,9 +257,11 @@ export function workStore(place, { projects = [], now = () => new Date() } = {})
     },
     // `ref`: { id, at } from the page (its place and its id), or an id alone from the command (model.mjs findItem).
     async add(input, opts) {
+      let wanted;
       const r = await run((doc, c) => {
-        const { rest, repeat, runAt } = repeatKeys(input);
+        const { rest, repeat, runAt, brief, mode } = repeatKeys(input);
         const item = addItem(doc, rest, c);
+        applyBrief(item, brief);
         if (repeat || runAt) {
           const at = doc.items.indexOf(item);
           applyRepeat(item, repeat, runAt, c.today);
@@ -246,8 +269,12 @@ export function workStore(place, { projects = [], now = () => new Date() } = {})
           doc.items.splice(at, 1);
           insertItem(doc.items, item);
         }
+        modeFits(item, mode);
+        wanted = mode;
         return item;
       }, opts);
+      // What its run may do without asking: this computer's own record (runmode.mjs), once the task is written.
+      if (!(opts && opts.dryRun)) afterEdit(r.result, wanted);
       return { item: view(r.result, r.doc), written: r.written };
     },
     /**
@@ -275,17 +302,25 @@ export function workStore(place, { projects = [], now = () => new Date() } = {})
     },
     async edit(ref, changes, opts) {
       let made = null;
+      let wanted;
+      let fresh = false;
       const r = await run((doc, c) => {
-        const { rest, repeat, runAt } = repeatKeys(changes);
+        const { rest, repeat, runAt, brief, mode } = repeatKeys(changes);
         // A task another program added is never run by a schedule: the owner starts it himself (docs/WORK.md).
         if (runAt && fromOf(findItem(doc, ref))) throw Object.assign(new Error('this task came from another program, so it runs only when you start it: no run time'), { status: 400, details: { code: 'from-program' } });
         const has = isObj(rest) && Object.keys(rest).length;
-        if (!has && repeat === undefined && runAt === undefined) return editItem(doc, ref, rest, c); // "nothing to change"
+        if (!has && repeat === undefined && runAt === undefined && brief === undefined && mode === undefined) return editItem(doc, ref, rest, c); // "nothing to change"
+        // Whether a kept bypass still fits the task as it is, read before this edit changes it (runmode.mjs afterEdit).
+        fresh = runModeOf(findItem(doc, ref)).mode === 'bypass';
         const item = has ? editItem(doc, ref, rest, c) : findItem(doc, ref);
         applyRepeat(item, repeat, runAt, c.today);
+        applyBrief(item, brief);
+        modeFits(item, mode);
+        wanted = mode;
         if (has && rest.status !== undefined) made = afterClose(doc, item, c.today);
         return item;
       }, opts);
+      if (!(opts && opts.dryRun)) afterEdit(r.result, wanted, { fresh });
       return { item: view(r.result, r.doc), written: r.written, ...(made ? { next: view(made, r.doc) } : {}) };
     },
     async status(ref, status, opts) {
