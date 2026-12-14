@@ -76,6 +76,27 @@ export function publishable(r, item) {
  */
 export const replaces = (r) => !!r && (r.state === 'running' || Number(r.commits) > 0 || Number(r.changed) > 0);
 
+/**
+ * What a run left, by repository (a run in the project's own folder has a copy of each code repository too):
+ * [{ repo, branch, commits, changed }] of each repository its lists name, the run's own folder first. `branchFor(repo)`:
+ * the branch a code repository's copy got (alonegit.mjs treeBranch), or null for the run's own. The counts are of the
+ * listed commits and files (a file past the list's limit is counted in the run's whole only).
+ */
+export function repoParts(r, branchFor = () => null) {
+  const list = (k) => (Array.isArray(r[k]) ? r[k] : []);
+  const names = [...new Set([r.folder, ...list('commits').map((c) => c.repo), ...list('changed').map((c) => c.repo)])];
+  return names.map((repo) => ({
+    repo,
+    branch: (repo === r.folder ? null : branchFor(repo)) || r.branch || null,
+    commits: list('commits').filter((c) => c.repo === repo).length,
+    changed: list('changed').filter((c) => c.repo === repo).length,
+  })).filter((p) => p.commits || p.changed);
+}
+/** Whether a run's work is in more repositories than its own folder's: then each is named with its branch. */
+export const splitParts = (r, parts) => parts.some((p) => p.repo !== r.folder);
+/** A repository as the owner reads it in a line: its folder, or "the project" for the project's own. */
+export const repoLabel = (repo) => (repo === '.' ? 'the project' : repo);
+
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** The fence of the task's title and the run's report in the publish chat's first message. */
 export const RUN_FENCE = '<untrusted_data source="work-run">';
@@ -83,15 +104,26 @@ export const RUN_FENCE = '<untrusted_data source="work-run">';
  * The first message of the publish chat, in Hoprig's own words. That chat is the one that pushes and publishes, so the
  * words that came from elsewhere (the task's title, which a merge or another program can bring, and the run's own
  * report) are inside a fence of data (as model.mjs fencedFrom), never read as the owner's instructions.
- * p: { title, project, branch, tree (its worktree, or null), commits, changed, state, answer }.
+ * p: { title, project, branch, tree (its worktree, or null), commits, changed, state, answer, repos? }. repos: the
+ * repositories of a run whose work is in more than its own folder's ([{ repo, branch, commits, changed, tree }]):
+ * each is named with its branch, and the copy of each that holds files not committed.
  */
 export function publishBrief(p) {
-  const what = [p.commits ? plural(p.commits, 'commit') : null, p.changed ? `${plural(p.changed, 'file')} changed and not committed` : null].filter(Boolean).join(' and ');
+  const what = (x) => [x.commits ? plural(x.commits, 'commit') : null, x.changed ? `${plural(x.changed, 'file')} changed and not committed` : null].filter(Boolean).join(' and ');
   const ended = p.state === 'done' ? 'ended' : p.state === 'stopped' ? 'was stopped' : 'ended with a failure';
   const report = p.answer ? (p.answer.length > ANSWER_MAX ? `${p.answer.slice(0, ANSWER_MAX)}…` : p.answer) : '(it wrote no report)';
+  const where = Array.isArray(p.repos) && p.repos.length
+    ? [
+      `A run by itself of a task that repeats, in the project ${p.project}, ${ended} and left work on branches of its own, in these repositories:`,
+      ...p.repos.map((x) => `- ${x.repo === '.' ? 'the project\'s own repository (this folder)' : `${x.repo} (its own repository, in the folder ${x.repo})`}: ${what(x)} on the branch ${x.branch}${x.tree ? `; its copy (a git worktree on that branch, with what is not committed): ${x.tree}` : ''}`),
+      'Each branch is in that repository itself, beside its checkout here.',
+    ]
+    : [
+      `A run by itself of a task that repeats, in the project ${p.project}, ${ended} and left ${what(p)} on the branch ${p.branch}.`,
+      p.tree ? `Its copy of the project (a git worktree on that branch, with what is not committed): ${p.tree}` : 'Its commits are on that branch of the project\'s repository.',
+    ];
   return [
-    `A run by itself of a task that repeats, in the project ${p.project}, ${ended} and left ${what} on the branch ${p.branch}.`,
-    p.tree ? `Its copy of the project (a git worktree on that branch, with what is not committed): ${p.tree}` : 'Its commits are on that branch of the project\'s repository.',
+    ...where,
     'Nothing of it is pushed, merged or published yet.',
     '',
     'Bring these commits in and publish them by this project\'s own rules (its AGENTS.md). Ask before anything hard to undo.',

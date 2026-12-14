@@ -41,10 +41,16 @@ function unitRow(u, kind, after = () => {}) {
     kind === 'waiting' && u.why === 'publish' ? publishControls(u, after) : null);
 }
 
-/** "3 commits on work/x": what a run left to publish (src/work/pulse.mjs publishWords, the same words). */
+/**
+ * "3 commits on work/x": what a run left to publish; with its repositories, each one ("the project: 1 commit on
+ * work/x; code/web: 2 commits on work/x"). src/work/pulse.mjs publishWords, the same words.
+ */
 export function publishText(p) {
-  const parts = [p.commits ? `${p.commits} commit${p.commits === 1 ? '' : 's'}` : null, p.changed ? `${p.changed} file${p.changed === 1 ? '' : 's'} changed` : null];
-  return `${parts.filter(Boolean).join(', ')}${p.branch ? ` on ${p.branch}` : ''}`;
+  const one = (x) => {
+    const parts = [x.commits ? `${x.commits} commit${x.commits === 1 ? '' : 's'}` : null, x.changed ? `${x.changed} file${x.changed === 1 ? '' : 's'} changed` : null];
+    return `${parts.filter(Boolean).join(', ')}${x.branch ? ` on ${x.branch}` : ''}`;
+  };
+  return Array.isArray(p.repos) && p.repos.length ? p.repos.map((x) => `${x.repo === '.' ? 'the project' : x.repo}: ${one(x)}`).join('; ') : one(p);
 }
 
 /**

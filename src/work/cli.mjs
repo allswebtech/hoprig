@@ -38,13 +38,14 @@ export const USAGE = `usage: hoprig tasks [today]                      what need
                          finished here before), what waits for you, what
                          finished and failed (the last 24 hours)
        add and edit also take --repeat daily|weekly:1,4|monthly:31|every:10|none and --run-at HH:MM|none [--computer here|<id>]
-                         [--minutes 1-240] [--mode ask|bypass] (every:10 is every 10 days from the task's date; a run
+                         [--minutes 1-240] [--mode ask|bypass] [--folder code/<name>|.] (every:10 is every 10 days from the task's date; a run
                          time is a run that ends by itself at its time limit, 30 minutes unless --minutes says, on the
                          computer named: without one it runs nowhere; --mode: what the run may do without asking, kept
                          only on the computer that runs it: ask (the default: a step that needs an OK is refused) or
                          bypass (everything; it is told not to push and its git refuses a plain push, but nothing
                          else holds it); a task that repeats and runs by itself moves on to its next date when its
-                         run ends, and the run's result stays in hoprig tasks runs)
+                         run ends, and the run's result stays in hoprig tasks runs; --folder: the run works in that code
+                         repository of the project, else in the project's own folder with a copy of each of them)
        hoprig tasks plans                             the plans: their progress and next date
        hoprig tasks plan <id>                         one plan: its goal, milestones and tasks, what waits, its note
        hoprig tasks save [--seen <token> --decide "<task>=mine|theirs,..."] [--drop-interrupted]
@@ -96,7 +97,7 @@ export function parseArgs(args) {
   return { flags, positional };
 }
 // The options each command understands; anything else is refused with a reason.
-const ITEM = ['date', 'project', 'priority', 'by', 'note', 'kind', 'approx', 'repeat', 'run-at', 'computer', 'minutes', 'mode'];
+const ITEM = ['date', 'project', 'priority', 'by', 'note', 'kind', 'approx', 'repeat', 'run-at', 'computer', 'minutes', 'mode', 'folder'];
 const FLAGS_OF = {
   today: ['json'],
   list: ['json', 'all', 'project', 'by'],
@@ -140,7 +141,8 @@ function fieldsOf(f, { edit = false, dryRun = false } = {}) {
   if (f.repeat !== undefined) out.repeat = repeatOf(f.repeat);
   if (f.computer !== undefined && f['run-at'] === undefined) throw usage('--computer goes with --run-at');
   if (f.minutes !== undefined && (f['run-at'] === undefined || f['run-at'] === 'none')) throw usage('--minutes goes with --run-at HH:MM');
-  if (f['run-at'] !== undefined) out.runAt = runAtOf(f['run-at'], f.computer, { dryRun, minutes: f.minutes });
+  if (f.folder !== undefined && (f['run-at'] === undefined || f['run-at'] === 'none')) throw usage('--folder goes with --run-at HH:MM');
+  if (f['run-at'] !== undefined) out.runAt = runAtOf(f['run-at'], f.computer, { dryRun, minutes: f.minutes, folder: f.folder });
   if (f.mode !== undefined) {
     if (!['ask', 'bypass'].includes(f.mode)) throw usage('--mode is ask (a step that needs an OK is refused) or bypass (everything)');
     if (!edit && (f['run-at'] === undefined || f['run-at'] === 'none')) throw usage('--mode goes with --run-at HH:MM');
@@ -151,8 +153,12 @@ function fieldsOf(f, { edit = false, dryRun = false } = {}) {
 
 /** A run time of an edit over the one the task has: what the command line gave, and the rest as it was. */
 function keptRun(was, now, f) {
-  const kept = Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell'].filter((k) => was[k] !== undefined && was[k] !== null).map((k) => [k, was[k]]));
-  return { ...kept, time: now.time, computer: f.computer !== undefined ? now.computer : was.computer || null, ...(now.minutes !== undefined ? { minutes: now.minutes } : {}) };
+  const kept = Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell', 'folder'].filter((k) => was[k] !== undefined && was[k] !== null).map((k) => [k, was[k]]));
+  // --folder . takes a folder off (the project's own folder again).
+  const folder = f.folder === undefined ? {} : { folder: now.folder };
+  const run = { ...kept, time: now.time, computer: f.computer !== undefined ? now.computer : was.computer || null, ...(now.minutes !== undefined ? { minutes: now.minutes } : {}), ...folder };
+  if (run.folder === undefined) delete run.folder;
+  return run;
 }
 
 /** --decide "renew-the-domain=mine,key:updated=theirs": the names the save showed → "mine" | "theirs". */

@@ -28,7 +28,7 @@ import { chatTool, chatToolList, choicesOf, modelOk, modelRefusal, serves } from
 import { capture } from '../setup/system.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
 import { branchOf } from './alone.mjs';
-import { dropRunBranch, keptTree, releaseTree, repoTop, treeFor } from './alonegit.mjs';
+import { dropCopy, keptTree, nestedIn, nestedOf, releaseCopy, repoTop, treeBranch, treeFor } from './alonegit.mjs';
 import { dirtyOf, folderChoices, folderOf, headsOf, leftIn, projectsByName, reposOf } from './folders.mjs';
 import { withLock } from './lock.mjs';
 import { AFTER_RUN, BRIEF_MAX, CLOSED, FROM_FENCE, briefOf, checkBrief, fencedFrom, findItem, fromOf, setBrief, setStatus, statusOf, todayIn } from './model.mjs';
@@ -36,7 +36,7 @@ import { WAIT_OVER } from './planview.mjs';
 import { resolvePlace } from './place.mjs';
 import { chatFacts, cleanFolder, cleanText, dropStart, endsByItself, keepStart, listRuns, newRunId, pathsOf, readRun, readStart, treePaths, viewRun, writeRun, writerId } from './runs.mjs';
 import { afterClose, changeHeld, readDoc } from './store.mjs';
-import { markPublished, publishBrief, publishable, readPublished, replaces, unmarkPublished } from './publish.mjs';
+import { markPublished, publishBrief, publishable, readPublished, replaces, repoParts, splitParts, unmarkPublished } from './publish.mjs';
 import { seriesOf } from './repeat.mjs';
 
 // What every brief ends with: the run's answer is the session's last message, so it is asked to be a report.
@@ -529,14 +529,24 @@ export function workRuns(o) {
     if (listRuns(p).some((x) => x.id !== r.id && x.by === 'schedule' && inSeries.has(x.item) && String(x.startedAt) > String(r.startedAt) && replaces({ state: x.state, commits: (x.commits || []).length, changed: (x.changed || []).length + (Number(x.more) || 0) }))) throw fail(409, 'a newer run of this task replaced it: publish that one', 'replaced');
     const pdir = projectFolder(r.project);
     const top = await repoTop(folderOf(pdir, r.folder), run);
-    // A copy of the project is named only while it holds files not committed: else the commits are on the branch, and
-    // the copy goes once the chat has started (the branch stays for that chat).
-    const tree = top && counts.changed ? keptTree(top, branchOf(r.item)) : null;
-    const brief = publishBrief({ title: r.title, project: r.project, branch: r.branch || branchOf(r.item), tree, commits: counts.commits, changed: counts.changed, state: r.state, answer: r.answer });
+    const asked = branchOf(r.item);
+    // A run in the project's own folder has a copy of each code repository inside its copy: each one that holds work
+    // is named with its own branch (publish.mjs repoParts).
+    const nested = top ? await nestedOf(pdir, r.folder, run) : [];
+    const inCopy = nestedIn(top ? keptTree(top, asked) : null, nested, asked);
+    const parts = repoParts(r, (repo) => {
+      const n = nested.find((x) => x.repo === repo);
+      return n ? treeBranch(n.top, asked) : null;
+    });
+    // A copy is named only while it holds files not committed: else the commits are on the branch, and the copy goes
+    // once the chat has started (the branch stays for that chat).
+    const repos = splitParts(r, parts) ? parts.map((x) => ({ ...x, tree: x.changed ? (x.repo === r.folder ? (top ? keptTree(top, asked) : null) : (inCopy.find((n) => n.repo === x.repo) || {}).dir || null) : null })) : null;
+    const tree = top && counts.changed ? keptTree(top, asked) : null;
+    const brief = publishBrief({ title: r.title, project: r.project, branch: r.branch || asked, tree, commits: counts.commits, changed: counts.changed, state: r.state, answer: r.answer, ...(repos ? { repos } : {}) });
     const provider = c.provider || (await o.defaultProvider(pdir, null, 'claude'));
     if (!provider) throw fail(400, 'there is no provider for Claude Code yet: add one under Providers first', 'no-provider');
     if (typeof provider !== 'string' || !serves(provider, 'claude')) throw fail(400, 'that provider does not serve Claude Code');
-    const would = { project: r.project, branch: r.branch || branchOf(r.item), provider, commits: counts.commits, changed: counts.changed, brief };
+    const would = { project: r.project, branch: r.branch || asked, provider, commits: counts.commits, changed: counts.changed, ...(repos ? { repos: repos.map(({ tree: _t, ...x }) => x) } : {}), brief };
     if (dryRun) return { dryRun: true, ...would };
     // The owner's own chat, also from his yes to Tia's card (publishing needs his access): never marked hers. The run
     // is marked handed on before the chat opens, so a crash in between can never lead to a second publish chat.
@@ -553,7 +563,8 @@ export function workRuns(o) {
       throw fail(409, `the publish chat did not start: ${words(opened.why || 'its first message did not go', 300)}`, 'not-sent');
     }
     markPublished(runId, opened.id, now());
-    if (top && !counts.changed) await releaseTree(top, branchOf(r.item), { run }).catch((e) => log(`the copy of a published run could not be removed: ${e.message}`));
+    // Each copy that holds nothing uncommitted goes (the code repositories' first); one with files changed stays.
+    if (top) await releaseCopy(top, asked, nested, { run }).catch((e) => log(`the copy of a published run could not be removed: ${e.message}`));
     return { chat: opened.id, ...would };
   }
 
@@ -565,7 +576,8 @@ export function workRuns(o) {
     const r = mine[0];
     const top = await repoTop(folderOf(projectFolder(r.project), r.folder), run);
     if (!top) return { removed: false, why: `${r.project} is not a git repository any more`, branch: r.branch };
-    return { ...(await dropRunBranch(top, branchOf(r.item), { run })), branch: r.branch };
+    // The copy may hold the code repositories' worktrees of a run by itself of the same task (alone.mjs): those first.
+    return { ...(await dropCopy(top, branchOf(r.item), await nestedOf(projectFolder(r.project), r.folder, run), { run })), branch: r.branch };
   }
 
   /**

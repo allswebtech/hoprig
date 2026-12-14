@@ -26,7 +26,9 @@ import { projectDir } from '../sessions.mjs';
 import { listMissions } from '../mission/file.mjs';
 import { loadRoles } from '../mission/roles.mjs';
 import { keepNew, missionRecords, runRecords } from './use.mjs';
-import { publishable, readPublished, replaces, seriesOfView } from './publish.mjs';
+import { publishable, readPublished, repoLabel, repoParts, replaces, seriesOfView, splitParts } from './publish.mjs';
+import { branchOf } from './alone.mjs';
+import { treeBranch } from './alonegit.mjs';
 
 export const REASON_MAX = 80;
 // One formatter for every count: toLocaleString makes a new one at each call, which over thousands of units held the
@@ -250,6 +252,20 @@ export async function workUnits({ place = null, cfg = {}, alive, since = -Infini
       // not shown, not in JSON; the branch and its counts for "ready to publish" (publish.mjs, progress below)
       Object.defineProperties(units[units.length - 1], { chat: { value: r.session }, conversation: { value: r.conversation }, branch: { value: r.branch || null },
         commits: { value: Array.isArray(r.commits) ? r.commits.length : 0 }, changed: { value: (Array.isArray(r.changed) ? r.changed.length : 0) + (Number(r.more) || 0) } });
+      // A run by itself in the project's own folder with work in its code repositories too: each repository with its
+      // own branch (the record of its copy on this computer, alonegit.mjs) and its counts.
+      if (r.branch && endsByItself(r)) {
+        const parts = repoParts(r, (repo) => {
+          try {
+            if (!byName) byName = projectsByName(projectsIn(cfg));
+            const pdir = byName.get(r.project);
+            return pdir ? treeBranch(fs.realpathSync(path.join(pdir, ...repo.split('/'))), branchOf(r.item)) : null;
+          } catch {
+            return null; // not on this computer any more: the run's own branch name is said
+          }
+        });
+        if (splitParts(r, parts)) Object.defineProperty(units[units.length - 1], 'parts', { value: parts });
+      }
       // Who did what: the helpers that did parts of this run, read from Claude Code's own records beside its
       // conversation (models/parts.mjs), never from what a model says. Only where there was a helper.
       if (r.tool === 'claude' && typeof r.conversation === 'string' && r.conversation) {
@@ -440,7 +456,7 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
     else {
       // What waits for his look waits however long ago it ended: `since` is for the done and failed lists only.
       if (u.state === 'done' && u.type === 'run' && review.has(u.item) && latestRun.get(u.item) === u) waiting.push({ ...base, why: 'review' });
-      else if (ready(u)) waiting.push({ ...base, why: 'publish', publish: { branch: u.branch, commits: u.commits, changed: u.changed } });
+      else if (ready(u)) waiting.push({ ...base, why: 'publish', publish: { branch: u.branch, commits: u.commits, changed: u.changed, ...(u.parts ? { repos: u.parts } : {}) } });
       const ended = msOf(u.endedAt);
       if (!Number.isFinite(ended) || ended < since || ended > now + 60_000) continue;
       if (u.state === 'done') done.push(base);
@@ -470,10 +486,16 @@ function stopOf(u) {
   return 'open';
 }
 
-/** "3 commits on work/x", "1 file changed on work/x": what a run left to publish. */
+/**
+ * "3 commits on work/x", "1 file changed on work/x": what a run left to publish; with its repositories (`repos`), each
+ * one: "the project: 1 commit on work/x; code/web: 2 commits on work/x".
+ */
 export function publishWords(p) {
-  const parts = [p.commits ? `${p.commits} commit${p.commits === 1 ? '' : 's'}` : null, p.changed ? `${p.changed} file${p.changed === 1 ? '' : 's'} changed` : null];
-  return `${parts.filter(Boolean).join(', ')}${p.branch ? ` on ${p.branch}` : ''}`;
+  const one = (x) => {
+    const parts = [x.commits ? `${x.commits} commit${x.commits === 1 ? '' : 's'}` : null, x.changed ? `${x.changed} file${x.changed === 1 ? '' : 's'} changed` : null];
+    return `${parts.filter(Boolean).join(', ')}${x.branch ? ` on ${x.branch}` : ''}`;
+  };
+  return Array.isArray(p.repos) && p.repos.length ? p.repos.map((x) => `${repoLabel(x.repo)}: ${one(x)}`).join('; ') : one(p);
 }
 
 /** The one line: "2 running · 1 waits for you · 12 done · 1 failed" (what is zero is left out; nothing: "Nothing runs"). */

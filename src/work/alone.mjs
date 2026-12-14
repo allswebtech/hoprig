@@ -5,7 +5,8 @@
 //   - It works in a linked worktree of the project's repository on a branch of its own, `work/<item or schedule id>`
 //     (alonegit.mjs), never on the default branch, never in the owner's own checkout. A project that is not a git
 //     repository is refused. Nothing is pushed, merged or published: the brief says so, and a push from the run is
-//     refused by git itself (alonegit.mjs runGitEnv), in bypass too.
+//     refused by git itself (alonegit.mjs runGitEnv), in bypass too. In the project's own folder its copy also holds a
+//     worktree of each code repository (code/<name>, a git repository of its own) on a branch of its own (begun).
 //   - It runs with the permission mode its schedule names, by default the one that asks: with nobody to ask, a step
 //     that needs an OK is refused, and the result says which. Bypass only when the owner chose it on that schedule,
 //     or on that task on the computer that runs it (runmode.mjs).
@@ -38,7 +39,7 @@ import { claudeVersionQuick, restrictedKnown } from '../claudecode.mjs';
 import { compactSettings, startProvider } from '../compactwindow.mjs';
 import { folderEntries } from '../connectors/outside.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
-import { dirtyOf, folderOf, headsOf, leftIn, projectsByName } from './folders.mjs';
+import { codeReposOf, dirtyOf, folderOf, headsOf, leftIn, projectsByName } from './folders.mjs';
 import { withLock } from './lock.mjs';
 import { CLOSED, ID_RE, briefOf, checkBrief, findItem, fromOf, setStatus, statusOf, todayIn } from './model.mjs';
 import { resolvePlace } from './place.mjs';
@@ -47,7 +48,7 @@ import { endsByItself, tokensOf, usedOf, cleanFolder, cleanText, dropStart, keep
 import { afterClose, changeHeld, readDoc } from './store.mjs';
 import { ruleOf, seriesOf } from './repeat.mjs';
 import { permissionOf } from './runmode.mjs';
-import { commitWords, currentBranch, dropRunBranch, keptTree, runGitEnv, refsOf, releaseTree, repoTop, treeFor } from './alonegit.mjs';
+import { commitWords, currentBranch, dropCopy, dropRunBranch, keptTree, nestedOf, runGitEnv, refsOf, releaseCopy, repoTop, treeFor } from './alonegit.mjs';
 import { commitRun, gitEntryOf } from './alonecommit.mjs';
 import { endAsHers, startAsHers } from '../assistant/hersignin.mjs';
 import { credsDir } from '../workspace/credlinks.mjs';
@@ -138,6 +139,22 @@ export const LOOK_TOOLS = Object.freeze(['Read', 'Glob', 'Grep']);
 
 /** The branch of a run of `id` (an item's or a schedule's id). */
 export const branchOf = (id) => `work/${String(id).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'run'}`;
+
+/**
+ * Where a run works, in Hoprig's own words in its brief: its copy (`dir`, a git worktree on `branch`), the worktrees
+ * of the code repositories in it (`nested`: [{ repo, branch }]), those left out (`skipped`: words), and never the
+ * owner's own checkouts.
+ */
+export function copyWords({ dir, branch, folder = '.', nested = [], skipped = [] }) {
+  const what = folder === '.' ? 'the project' : folder;
+  return [
+    `This run works in its own copy of ${what}, a git worktree on the branch ${branch}: ${dir}`,
+    nested.length ? `Each code repository in it is a git worktree of its own repository on a branch of its own: ${nested.map((n) => `${n.repo} (${n.branch})`).join(', ')}. Commit in the repository you changed.` : null,
+    skipped.length ? `Not in this copy: ${skipped.join('; ')}.` : null,
+    `Work only inside this copy: never in the owner's own checkouts under the project's folder${nested.length || folder !== '.' ? ' (its code/ repositories there included)' : ''}.`,
+    'Never start, install, update, restart or stop this project\'s own programs or services on this computer from the copy (the computer may run them live); run tests only as the project\'s rules say.',
+  ].filter(Boolean).join(' ');
+}
 
 /** A time limit in minutes, checked: 1 to MINUTES_MAX (left out: the default). */
 export function checkMinutes(v) {
@@ -738,7 +755,8 @@ export function aloneRunner(o) {
     const at = isObj(work.at) ? work.at : {};
     const project = job.project || (raw && typeof raw.project === 'string' ? raw.project : null);
     if (!project) throw fail(400, 'choose the project it runs in', 'no-project');
-    const folder = cleanFolder(job.folder ?? '.');
+    // A task's run time may name one of the project's code repositories (repeat.mjs checkRunAt), else its own folder.
+    const folder = cleanFolder(job.folder ?? at.folder ?? '.');
     if (!folder) throw fail(400, 'choose the project\'s own folder or one of its code repositories');
     const prompt = checkBrief(job.prompt ?? (raw ? briefOf(raw) : ''));
     // The mode comes from this computer's own choice (a schedule of its settings; for a task, what this computer keeps
@@ -838,11 +856,40 @@ export function aloneRunner(o) {
   async function begun(j, top, dir, asked) {
     const tree = await treeFor(top, asked, { run });
     const branch = tree.branch; // work/<id>, or a free name when the owner has a branch of that name
-    // Every branch and tag at the start: one the run moved besides its own is always told (settle).
-    j.refs = { top, at: await refsOf(top, run), own: `refs/heads/${branch}` };
     // The folder inside the repository the run works in (a project's own folder may be the repository itself).
     const inTree = path.join(tree.dir, path.relative(top, fs.realpathSync(dir)));
     const repos = [{ repo: j.folder, dir: inTree }];
+    // Every branch and tag at the start, of each repository: one the run moved besides its own is always told (settle).
+    j.refs = [{ repo: j.folder, top, at: await refsOf(top, run), own: `refs/heads/${branch}` }];
+    j.nested = [];
+    j.skipped = [];
+    // A run in the project's own folder (the parent of code/<name> repositories, each its own git repository that the
+    // parent does not hold): each code repository gets a worktree inside the copy, at <copy>/code/<name>, on a branch of
+    // its own of the same name, from its current HEAD. One that cannot is left out with a line, never the whole run.
+    // Tia's own sessions (a mission's run, a look) keep the copy they have: the dashboard commits only in that one.
+    if (j.folder === '.' && !hers(j)) {
+      for (const c of codeReposOf(dir)) {
+        const why = await (async () => {
+          if (!c.dir) return c.why;
+          const ctop = await repoTop(c.dir, run);
+          if (!ctop) return 'it is not a git repository';
+          if (!(await currentBranch(ctop, run))) return 'its checkout is on no branch (a detached HEAD)';
+          const at = path.join(tree.dir, ...c.repo.split('/'));
+          let t;
+          try {
+            t = await treeFor(ctop, asked, { run, at });
+          } catch (e) {
+            return words(e.message, 200);
+          }
+          if (!fs.existsSync(at) || t.dir !== fs.realpathSync(at)) return `its worktree of ${t.branch} from an earlier run is not in this copy`;
+          repos.push({ repo: c.repo, dir: t.dir });
+          j.nested.push({ repo: c.repo, top: ctop, branch: t.branch, dir: t.dir });
+          j.refs.push({ repo: c.repo, top: ctop, at: await refsOf(ctop, run), own: `refs/heads/${t.branch}` });
+          return null;
+        })();
+        if (why) j.skipped.push(`${c.repo} (${why})`);
+      }
+    }
     const r = {
       v: 1, id: newRunId(now()), item: j.id, title: words(j.title, 200, inTree).replace(/\s+/g, ' '), writer: me(), by: j.by,
       startedAt: now().toISOString(), endedAt: null, project: j.project, folder: j.folder, tool: 'claude', provider: j.provider, model: j.model, effort: j.effort,
@@ -893,7 +940,7 @@ export function aloneRunner(o) {
     const compact = compactSettings({ cfg: cfg(), version, env, cwd: inTree, provider: startProvider(j.provider, env), ...(o.command ? { knownVersion: () => null } : bin) });
     const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool, disabled, compact });
     // A look answers with its finding only (src/operator/look.mjs parses it strictly): no report is asked of it.
-    const prompt = j.by === 'look' ? j.prompt : `${j.prompt}\n\n${ALONE_ASK}`;
+    const prompt = j.by === 'look' ? j.prompt : `${j.prompt}\n\n${hers(j) ? '' : `${copyWords({ dir: inTree, branch, folder: j.folder, nested: j.nested, skipped: j.skipped })}\n\n`}${ALONE_ASK}`;
     const plan = o.command ? { command: o.command.command, args: [...o.command.args, ...args], options: {} } : toolPlan(cfg().claudeBin || 'claude', args, { env, platform, exists: o.exists });
     // Work's own door starts a mission's run and a look as Tia's (hers(j), HERS). Each goes through the ONE startAsHers,
     // which both MARKS the run hers and SIGNS the session in to git with the
@@ -1156,11 +1203,13 @@ export function aloneRunner(o) {
    * that this run replaced them. A branch with commits of its own always stays.
    */
   async function tidySeries(j, left) {
-    const top = await repoTop(folderOf(projectDir(j.project), j.folder), run);
+    const pdir = projectDir(j.project);
+    const top = await repoTop(folderOf(pdir, j.folder), run);
     if (!top) return;
+    const nested = await nestedOf(pdir, j.folder, run);
     // A run that left nothing keeps no branch, and replaces nothing: an earlier run's prepared work still waits.
     if (!left.commits.length && !left.changed.length && !left.more) {
-      await dropRunBranch(top, branchOf(j.id), { run });
+      await dropCopy(top, branchOf(j.id), nested, { run });
       return;
     }
     const { doc } = readDoc(j.p.file);
@@ -1168,7 +1217,7 @@ export function aloneRunner(o) {
     const earlier = new Set((doc.items || []).filter((x) => isObj(x) && x.id !== j.raw.id && seriesOf(x) === series).map((x) => x.id));
     for (const x of listRuns(j.p)) {
       if (x.by !== 'schedule' || x.writer !== me() || x.state === 'running' || !earlier.has(x.item) || !keptTree(top, branchOf(x.item))) continue;
-      await releaseTree(top, branchOf(x.item), { run });
+      await releaseCopy(top, branchOf(x.item), nested, { run });
     }
   }
 
@@ -1187,24 +1236,31 @@ export function aloneRunner(o) {
     // delete): always news, named in the reason. The owner's own commit in his checkout moves a branch too, and so
     // does a pull of his: who moved it is not known (a run can work in his checkout as well), so each move is named
     // with its commits, for him to recognise his own.
-    if (j.refs && j.refs.at) {
-      const after = await refsOf(j.refs.top, run);
-      if (after) {
-        const keys = [...new Set([...j.refs.at.keys(), ...after.keys()])].filter((k) => k !== j.refs.own && j.refs.at.get(k) !== after.get(k));
-        if (keys.length) {
-          const said = await Promise.all(keys.slice(0, 5).map(async (k) => {
-            const name = k.replace(/^refs\/(heads|tags)\//, '');
-            const was = j.refs.at.get(k);
-            const is = after.get(k);
-            if (!is) return `${name} was deleted (it was at ${await commitWords(j.refs.top, was, run)})`;
-            if (!was) return `${name} is new, at ${await commitWords(j.refs.top, is, run)}`;
-            return `${name} moved from ${String(was).slice(0, 7)} to ${await commitWords(j.refs.top, is, run)}`;
-          }));
-          const list = said.join('; ') + (keys.length > 5 ? `; and ${keys.length - 5} more` : '');
-          end = { ...end, before: end.reason || null, moved: said, movedText: `${keys.length === 1 ? 'A branch other than its own moved' : 'Branches other than its own moved'} while it ran, by the run or by you: ${list}`, reason: `${end.reason ? `${end.reason}. ` : ''}While it ran, ${keys.length === 1 ? 'a branch other than its own moved' : 'branches other than its own moved'} in the repository, by the run or by you: ${list}` };
-        }
+    // Each repository of the run (its project's, and each code repository in its copy); a code repository's are named
+    // with it ("code/web main moved …").
+    const said = [];
+    let count = 0;
+    for (const at of (j.refs || []).filter((x) => x && x.at)) {
+      const after = await refsOf(at.top, run);
+      if (!after) continue;
+      const keys = [...new Set([...at.at.keys(), ...after.keys()])].filter((k) => k !== at.own && at.at.get(k) !== after.get(k));
+      count += keys.length;
+      const pre = at.repo === j.folder ? '' : `${at.repo} `;
+      for (const k of keys.slice(0, Math.max(0, 5 - said.length))) {
+        const name = `${pre}${k.replace(/^refs\/(heads|tags)\//, '')}`;
+        const was = at.at.get(k);
+        const is = after.get(k);
+        if (!is) said.push(`${name} was deleted (it was at ${await commitWords(at.top, was, run)})`);
+        else if (!was) said.push(`${name} is new, at ${await commitWords(at.top, is, run)}`);
+        else said.push(`${name} moved from ${String(was).slice(0, 7)} to ${await commitWords(at.top, is, run)}`);
       }
     }
+    if (count) {
+      const list = said.join('; ') + (count > said.length ? `; and ${count - said.length} more` : '');
+      end = { ...end, before: end.reason || null, moved: said, movedText: `${count === 1 ? 'A branch other than its own moved' : 'Branches other than its own moved'} while it ran, by the run or by you: ${list}`, reason: `${end.reason ? `${end.reason}. ` : ''}While it ran, ${count === 1 ? 'a branch other than its own moved' : 'branches other than its own moved'} ${(j.refs || []).length > 1 ? 'in its repositories' : 'in the repository'}, by the run or by you: ${list}` };
+    }
+    // A code repository that could not be in its copy: said in the result, the run itself went on without it.
+    if (j.skipped && j.skipped.length) end = { ...end, reason: `${end.reason ? `${end.reason}. ` : ''}Not in its copy: ${j.skipped.join('; ')}` };
     let fin = null;
     let moved = false;
     await withLock(p.file, async () => {
@@ -1345,8 +1401,9 @@ export function aloneRunner(o) {
   async function released(itemId) {
     const r = listRuns(place(), { item: itemId }).find((x) => x.branch && x.writer === me());
     if (!r) return null;
-    const top = await repoTop(folderOf(projectDir(r.project), r.folder), run);
-    return top ? releaseTree(top, branchOf(r.item), { run }) : null; // its record's key: the name asked for (alonegit.mjs)
+    const pdir = projectDir(r.project);
+    const top = await repoTop(folderOf(pdir, r.folder), run);
+    return top ? releaseCopy(top, branchOf(r.item), await nestedOf(pdir, r.folder, run), { run }) : null; // its record's key: the name asked for (alonegit.mjs)
   }
 
   /** Done with a schedule's run (Activity): its worktree goes when clean, the branch stays. → { removed, why? }. */
@@ -1362,8 +1419,9 @@ export function aloneRunner(o) {
     const mark = Symbol(r.id);
     releasing.set(mark, { project: r.project, branch: branchOf(r.item) });
     try {
-      const top = await repoTop(folderOf(projectDir(r.project), r.folder), run);
-      return top ? await releaseTree(top, branchOf(r.item), { run }) : { removed: false, why: `${r.project} is not a git repository any more` };
+      const pdir = projectDir(r.project);
+      const top = await repoTop(folderOf(pdir, r.folder), run);
+      return top ? await releaseCopy(top, branchOf(r.item), await nestedOf(pdir, r.folder, run), { run }) : { removed: false, why: `${r.project} is not a git repository any more` };
     } finally {
       releasing.delete(mark);
       if (!closed) drain().catch((e) => log(`runs that end by themselves: ${e.message}`));

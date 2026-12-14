@@ -120,6 +120,20 @@ test('--mode bypass is kept on this computer, never in the Work file; an edit\'s
   assert.equal(r.json.item.runMode, undefined, 'it asks again');
 });
 
+test('--folder code/<name> on a run time: kept in work.at.folder, kept by an edit that moves the time, taken off with --folder .', async () => {
+  const me = writerId();
+  let r = await work('add', 'Web audit', '--project', 'shop', '--date', '2099-03-01', '--repeat', 'every:10', '--run-at', '06:00', '--computer', 'here', '--folder', 'code/web', '--json');
+  assert.equal(r.code, 0, r.err);
+  const id = r.json.item.id;
+  assert.deepEqual(r.json.item.work.at, { time: '06:00', computer: me, folder: 'code/web' });
+  r = await work('edit', id, '--run-at', '07:00', '--json');
+  assert.deepEqual(r.json.item.work.at, { time: '07:00', computer: me, folder: 'code/web' }, 'an edit of the time keeps it');
+  r = await work('edit', id, '--run-at', '07:00', '--folder', 'code/api', '--json');
+  assert.equal(r.json.item.work.at.folder, 'code/api');
+  r = await work('edit', id, '--run-at', '07:00', '--folder', '.', '--json');
+  assert.deepEqual(r.json.item.work.at, { time: '07:00', computer: me }, 'the project\'s own folder again');
+});
+
 test('refusals: bad words for a repeat or a run time are exit 2 with the reason', async () => {
   for (const [args, re] of [
     [['add', 'Bad one', '--repeat', 'hourly'], /--repeat is daily/],
@@ -130,6 +144,9 @@ test('refusals: bad words for a repeat or a run time are exit 2 with the reason'
     [['add', 'Bad one', '--repeat', 'every'], /every:10/],
     [['add', 'Bad one', '--repeat', 'every:2,3'], /every:10/],
     [['add', 'Bad one', '--minutes', '60'], /--minutes goes with --run-at HH:MM/],
+    [['add', 'Bad one', '--folder', 'code/web'], /--folder goes with --run-at HH:MM/],
+    [['add', 'Bad one', '--run-at', '06:00', '--folder', 'code/../x'], /the folder is one of the project's code repositories/],
+    [['add', 'Bad one', '--run-at', '06:00', '--folder', '/etc'], /the folder is one of the project's code repositories/],
     [['add', 'Bad one', '--run-at', '06:00', '--minutes', '0'], /time limit is a whole number of minutes from 1 to 240/],
     [['add', 'Bad one', '--run-at', '06:00', '--minutes', '241'], /from 1 to 240/],
     [['add', 'Bad one', '--run-at', '06:00', '--minutes', 'an hour'], /--minutes is a whole number of minutes from 1 to 240/],

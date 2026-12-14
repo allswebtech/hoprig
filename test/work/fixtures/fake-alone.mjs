@@ -12,6 +12,9 @@
 //   DO:ignoreterm  ignores SIGTERM and waits for ever
 //   DO:escape   ignores SIGTERM, and starts a process in a group of its own that holds the output for 20 s
 //   DO:lateescape  ignores SIGTERM, and only when it gets one starts such a process (after the run's first look)
+//   DO:codes    in a project's own folder: commits hub.txt there, one commit in code/web, two in code/api
+//   DO:codesdirty  as DO:codes, and leaves code/web/draft.txt changed and not committed
+//   DO:webdirty  in a project's own folder: only leaves code/web/draft.txt, not committed (no commit anywhere)
 // It writes its arguments and pid to $FAKE_ALONE_ARGS when that is set, and the escaped process's pid to $FAKE_ALONE_PIDS
 // (and to $FAKE_ALONE_PIDS.self when that process ends by itself, after its 20 s). DO:sleep and DO:ignoreterm write
 // their pid to $FAKE_ALONE_SAID once they have said their line (DO:ignoreterm ignores SIGTERM by then).
@@ -40,6 +43,7 @@ const prompt = given ?? (() => {
     return '';
   }
 })();
+if (process.env.FAKE_ALONE_PROMPT) fs.appendFileSync(process.env.FAKE_ALONE_PROMPT, `${JSON.stringify({ prompt, cwd: process.cwd() })}\n`);
 const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const text = (t) => say({ type: 'assistant', session_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', message: { content: [{ type: 'text', text: t }] } });
 const result = (o) => say({ type: 'result', subtype: 'success', is_error: false, session_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ...o });
@@ -52,6 +56,21 @@ if (prompt.includes('DO:commit')) {
   fs.writeFileSync('draft.txt', 'not committed\n');
   text('I added the notes and left a draft.');
   result({ result: 'I added the notes and left a draft.' });
+} else if (prompt.includes('DO:webdirty')) {
+  fs.writeFileSync('code/web/draft.txt', 'not committed\n');
+  result({ result: 'I left a draft in web.' });
+} else if (prompt.includes('DO:codes')) {
+  const commit = (dir, file) => {
+    fs.writeFileSync(`${dir}/${file}`, `${file}\n`);
+    execFileSync('git', ['-C', dir, 'add', file]);
+    execFileSync('git', ['-C', dir, 'commit', '-q', '-m', `Add ${file}`]);
+  };
+  commit('.', 'hub.txt');
+  commit('code/web', 'web.txt');
+  commit('code/api', 'api1.txt');
+  commit('code/api', 'api2.txt');
+  if (prompt.includes('DO:codesdirty')) fs.writeFileSync('code/web/draft.txt', 'not committed\n');
+  result({ result: 'I fixed the hub, web and api.' });
 } else if (prompt.includes('DO:push')) {
   // commits, then pushes its branch to every remote: what git says of each push is its answer
   fs.writeFileSync('pushed.txt', 'a commit to push\n');

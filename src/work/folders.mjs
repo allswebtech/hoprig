@@ -76,6 +76,32 @@ export function reposOf(dir, folder) {
   return out;
 }
 
+const PROJECT_JSON_MAX = 256 * 1024;
+const CODE_RE = /^code\/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
+/**
+ * The code repositories a run in the project's own folder takes into its copy (alone.mjs): [{ repo ("code/<name>"),
+ * dir (its real folder) | null, why? }]. Those project.json names under "repos" (each a "dir" of code/<name>), in its
+ * order; when it names none, every code repository of folderChoices. One it names that is no code repository here
+ * comes with dir null and why.
+ */
+export function codeReposOf(dir) {
+  const root = real(dir);
+  if (!root) return [];
+  const choices = folderChoices(root).slice(1);
+  let named = [];
+  try {
+    const file = path.join(root, 'project.json');
+    if (fs.statSync(file).size <= PROJECT_JSON_MAX) {
+      const pj = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (pj && Array.isArray(pj.repos)) named = pj.repos.map((r) => (r && typeof r.dir === 'string' ? r.dir.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '') : null)).filter((d) => d && CODE_RE.test(d));
+    }
+  } catch {
+    /* no project.json, or one that cannot be read: every code repository */
+  }
+  const list = named.length ? [...new Set(named)] : choices.map((c) => c.value);
+  return list.map((repo) => (choices.some((c) => c.value === repo) ? { repo, dir: real(path.join(root, repo)) } : { repo, dir: null, why: 'it is not a git repository on this computer' }));
+}
+
 /** Each repository's commit now: [{ repo, head }] (head null: no commit yet, or git could not say). */
 export async function headsOf(repos, run = capture) {
   const out = [];
