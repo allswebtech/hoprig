@@ -36,6 +36,21 @@ export function noHooksEnv(base = {}) {
   return { GIT_CONFIG_COUNT: String(i + 1), [`GIT_CONFIG_KEY_${i}`]: 'core.hooksPath', [`GIT_CONFIG_VALUE_${i}`]: os.devNull };
 }
 
+// A push from a run goes nowhere: every push URL (an empty prefix matches each one) is rewritten to a transport of
+// this name, and that transport is never allowed, so git refuses it itself ("transport 'hoprig-no-push' not allowed")
+// before any program or network is reached. A fetch is not touched.
+export const NO_PUSH = 'hoprig-no-push';
+/**
+ * The git config of a run's own git commands (noHooksEnv), and no push: in bypass too nothing a run does is pushed.
+ * It holds for every remote without its own `pushurl` (git takes such a URL as written), and it is a guard against a
+ * push by mistake or by a brief, not a wall: a session that may run anything may also run git with other settings.
+ */
+export function runGitEnv(base = {}) {
+  const env = noHooksEnv(base);
+  const i = Number(env.GIT_CONFIG_COUNT);
+  return { ...env, GIT_CONFIG_COUNT: String(i + 2), [`GIT_CONFIG_KEY_${i}`]: `url.${NO_PUSH}://.pushInsteadOf`, [`GIT_CONFIG_VALUE_${i}`]: '', [`GIT_CONFIG_KEY_${i + 1}`]: `protocol.${NO_PUSH}.allow`, [`GIT_CONFIG_VALUE_${i + 1}`]: 'never' };
+}
+
 function readTrees() {
   try {
     const d = JSON.parse(fs.readFileSync(treesFile(), 'utf8'));

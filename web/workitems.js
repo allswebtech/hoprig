@@ -67,9 +67,10 @@ async function act(path, body, okText, after) {
 }
 const enc = encodeURIComponent;
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-/** A repeat in two or three words for a row: "Daily", "Mon, Thu", "Monthly, 31st". */
+/** A repeat in two or three words for a row: "Daily", "Mon, Thu", "Monthly, 31st", "Every 10 days". */
 export function repeatWord(r) {
   if (r.kind === 'daily') return 'Daily';
+  if (r.kind === 'every' && Number.isInteger(r.days)) return `Every ${r.days} days`;
   if (r.kind === 'weekly' && Array.isArray(r.days)) return r.days.map((d) => WEEK[d]).join(', ');
   if (r.kind === 'monthly') return `Monthly, ${r.day}${r.day % 10 === 1 && r.day !== 11 ? 'st' : r.day % 10 === 2 && r.day !== 12 ? 'nd' : r.day % 10 === 3 && r.day !== 13 ? 'rd' : 'th'}`;
   return 'Repeats';
@@ -91,6 +92,15 @@ export function nextRepeatDate(it, today) {
   if (!r || typeof today !== 'string') return null;
   const from = typeof it.date === 'string' && it.date > today ? it.date : today;
   const [y, m, d] = from.split('-').map(Number);
+  // Every N days: the first day after `from` that is the task's date plus a whole number of N days.
+  if (r.kind === 'every' && Number.isInteger(r.days) && r.days > 0) {
+    const dayMs = 86_400_000;
+    const anchor = typeof it.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.date) ? it.date : from;
+    const [ay, am, ad] = anchor.split('-').map(Number);
+    const a = Date.UTC(ay, am - 1, ad);
+    const steps = Math.floor(Math.round((Date.UTC(y, m - 1, d) - a) / dayMs) / r.days) + 1;
+    return new Date(a + steps * r.days * dayMs).toISOString().slice(0, 10);
+  }
   for (let i = 1; i <= 400; i++) {
     const day = new Date(Date.UTC(y, m - 1, d + i));
     const last = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
@@ -291,9 +301,15 @@ export function itemSheet(it, ctx) {
     status: it ? it.status : 'open',
     // A repeat (src/work/repeat.mjs) and "run by AI at" (work.at), as the server keeps them.
     // ctx.repeat: a new task that comes back (the Automation card of What should do the work?): Repeats is on, every day.
-    repeat: it && it.repeat ? { kind: it.repeat.kind, days: it.repeat.days || [1], day: it.repeat.day || 1 } : !it && ctx.repeat ? { kind: 'daily', days: [new Date().getDay()], day: new Date().getDate() } : null,
+    // `every`: the number of days of an every-N-days rule (its `days`), 10 until he types another.
+    repeat: it && it.repeat ? { kind: it.repeat.kind, days: Array.isArray(it.repeat.days) ? it.repeat.days : [1], day: it.repeat.day || 1, every: it.repeat.kind === 'every' ? it.repeat.days : 10 } : !it && ctx.repeat ? { kind: 'daily', days: [new Date().getDay()], day: new Date().getDate(), every: 10 } : null,
+    // A brief kept on the task (Do it, a send-back): what a run gets instead of its title and note (model.mjs briefOf).
+    brief: it && it.work && typeof it.work.brief === 'string' ? it.work.brief : null,
     runAt: it && it.work && it.work.at ? { ...it.work.at } : null,
+    // What its run may do without asking: this computer's own record of it (src/work/runmode.mjs), never the Work file.
+    mode: it && it.runMode === 'bypass' ? 'bypass' : 'ask',
   };
+  const keptMode = v.mode;
   const keptRepeat = it && it.repeat ? JSON.stringify({ kind: it.repeat.kind, ...(it.repeat.days ? { days: it.repeat.days } : {}), ...(it.repeat.day ? { day: it.repeat.day } : {}) }) : 'null';
   const keptRunAt = JSON.stringify(it && it.work && it.work.at ? it.work.at : null);
   return openSheet({ title: it ? 'Change the task' : 'Add a task' }, (close) => {
@@ -318,18 +334,21 @@ export function itemSheet(it, ctx) {
     if (!['me', 'ai'].includes(v.by)) whoOptions.push([v.by, whoText(v.by)]);
     const status = it ? h('select.field', { onchange: (e) => (v.status = e.target.value) },
       Object.entries(STATUS_WORDS).map(([s, text]) => h('option', { value: s, selected: s === v.status }, text))) : null;
-    // Repeats: never, every day, on some weekdays, every month on a day.
+    // Repeats: never, every day, on some weekdays, every month on a day, every N days from its date.
     const repeatBox = h('div.wk-repeatbox');
     const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const paintRepeat = () => {
       const r = v.repeat;
       fill(repeatBox,
-        segmented('Repeats', [['none', 'No'], ['daily', 'Every day'], ['weekly', 'Some days'], ['monthly', 'Monthly']], r ? r.kind : 'none', (k) => {
-          v.repeat = k === 'none' ? null : { kind: k, days: (r && r.days) || [new Date().getDay()], day: (r && r.day) || new Date().getDate() };
+        segmented('Repeats', [['none', 'No'], ['daily', 'Every day'], ['weekly', 'Some days'], ['monthly', 'Monthly'], ['every', 'Every N days']], r ? r.kind : 'none', (k) => {
+          v.repeat = k === 'none' ? null : { kind: k, days: (r && r.days) || [new Date().getDay()], day: (r && r.day) || new Date().getDate(), every: (r && r.every) || 10 };
           paintRepeat();
+          if (v.runAt) paintRun(shownComputers); // its hint says what happens when a run ends, which the repeat decides
         }),
         r && r.kind === 'weekly' ? h('div.checks.au-days', { role: 'group', 'aria-label': 'Days' }, DAYS.map((name, i) => h('label.check', h('input', { type: 'checkbox', checked: r.days.includes(i), onchange: (e) => { r.days = e.target.checked ? [...r.days, i].sort() : r.days.filter((x) => x !== i); } }), h('span', name)))) : null,
         r && r.kind === 'monthly' ? h('label.fieldrow.wk-inline', h('span.field-label', 'On day'), h('input.field.au-num', { type: 'number', min: 1, max: 31, value: r.day, oninput: (e) => (r.day = Number(e.target.value)) })) : null,
+        r && r.kind === 'every' ? h('label.fieldrow.wk-inline', h('span.field-label', 'Every how many days'), h('input.field.au-num', { type: 'number', min: 2, max: 365, value: r.every, oninput: (e) => (r.every = Number(e.target.value)) })) : null,
+        r && r.kind === 'every' ? h('p.hint', 'Counted from its date: the next one comes that many days after it.') : null,
         r ? h('p.hint', 'When it is done, the next one is made with its next date. A day it was not done is kept on it; there is only ever one open.') : null);
     };
     paintRepeat();
@@ -357,7 +376,10 @@ export function itemSheet(it, ctx) {
         } }), h('span', 'Let the AI do it by itself at a time')),
         a ? h('div.wk-pair',
           h('label.fieldrow', h('span.field-label', 'At'), h('input.field', { type: 'time', value: a.time, oninput: (e) => (a.time = e.target.value) })),
-          h('label.fieldrow', h('span.field-label', 'On the computer'), h('select.field', { onchange: (e) => (a.computer = e.target.value || null) },
+          h('label.fieldrow', h('span.field-label', 'On the computer'), h('select.field', { onchange: (e) => {
+            a.computer = e.target.value || null;
+            paintRun(shownComputers);
+          } },
             h('option', { value: '', selected: !a.computer }, 'Choose the computer'),
             computers.map((c) => h('option', { value: c.id, selected: c.id === a.computer }, c.here ? `${c.label} (this computer)` : c.label))))) : null,
         a ? h('div.wk-trio',
@@ -371,8 +393,23 @@ export function itemSheet(it, ctx) {
             [['', 'Default'], ...efforts.map((x) => [x, x])].map(([x, t]) => h('option', { value: x, selected: x === (a.effort || '') }, t))))) : null,
         a ? h('p.hint', "Left at Default, the run uses the provider's own default model and effort. For a job that repeats, a smaller model costs less every run.") : null,
         a ? h('label.fieldrow.wk-inline', h('span.field-label', 'Time limit (minutes)'), h('input.field.au-num', { type: 'number', min: 1, max: 240, value: a.minutes || 30, oninput: (e) => (a.minutes = Number(e.target.value)) })) : null,
+        a ? modeRow(a, computers) : null,
         a && !v.project ? h('p.wk-waits', icon('alert', { size: 14 }), h('span', 'Choose the project it runs in (above): it runs nowhere until then.')) : null,
-        a ? h('p.hint', 'It works in a separate copy of its project, ends by itself at the time limit, and its result waits for your review. Without a computer it runs nowhere.') : null);
+        // A task that repeats moves on to its next date when its run ends (alone.mjs moveOn): nothing waits for a review.
+        a ? h('p.hint', `${v.brief === null ? 'It gets the task and its note as its brief, works' : 'It works'} in a separate copy of its project and ends by itself at the time limit. ${v.repeat ? 'When it ends, the task moves on to its next date by itself (unless a step needed an OK: then it waits for you); what it committed waits under Today as ready to publish: its brief says not to push, and you publish it.' : 'Its result waits for your review.'} Without a computer it runs nowhere.`) : null);
+    };
+    // What the run may do without asking: chosen only on the computer that runs it (it keeps it there, never in the file).
+    const modeRow = (a, computers) => {
+      const here = computers.find((c) => c.here);
+      if (!a.computer || !here || a.computer !== here.id) return a.computer ? h('p.hint', 'What it may do without asking is chosen on the computer that runs it; until then a step that needs an OK is refused.') : null;
+      return h('div.wk-moderow',
+        h('label.fieldrow', h('span.field-label', 'Without asking'), h('select.field', { 'aria-label': 'What it may do without asking', onchange: (e) => {
+          v.mode = e.target.value;
+          paintRun(shownComputers);
+        } },
+          [['ask', 'Ask: a step that needs an OK is refused'], ['bypass', 'Everything (bypass)']].map(([x, t]) => h('option', { value: x, selected: x === v.mode }, t)))),
+        v.mode === 'bypass' ? h('p.hint', 'It may run anything in its copy of the project, such as tests, ssh and git. Its brief says not to push, merge or publish, and its own git refuses a push to a remote without a push URL of its own; it could still run git with other settings, or a program that publishes.') : null,
+        it && it.runModeStale && v.mode === 'ask' ? h('p.wk-waits', icon('alert', { size: 14 }), h('span', 'Bypass was chosen, then the task changed on another computer: it asks again until you choose bypass here once more.')) : null);
     };
     paintRun([]);
     paintWho();
@@ -383,18 +420,24 @@ export function itemSheet(it, ctx) {
       if (v.runAt) paintRun(shownComputers);
     }, () => {});
     const note = h('textarea.field', { rows: 3, maxlength: 2000, value: v.note, placeholder: 'Anything that helps: a link, a name, the next step', oninput: (e) => (v.note = e.target.value) });
+    // Only a task with a kept brief shows it: a run gets that, not the title and note, so it is changed here too.
+    const brief = v.brief !== null ? h('textarea.field.wk-brief', { rows: 5, maxlength: 4000, value: v.brief, 'aria-label': 'Brief for the AI', oninput: (e) => (v.brief = e.target.value) }) : null;
     const submit = async (e) => {
       e.preventDefault();
       err.textContent = '';
       const body = { title: v.title, date: v.date || null, project: v.project || null, priority: v.priority, by: v.by, note: v.note || null };
       const r = v.repeat;
-      const repeat = r ? (r.kind === 'weekly' ? { kind: 'weekly', days: r.days } : r.kind === 'monthly' ? { kind: 'monthly', day: r.day } : { kind: 'daily' }) : null;
+      const repeat = r ? (r.kind === 'weekly' ? { kind: 'weekly', days: r.days } : r.kind === 'monthly' ? { kind: 'monthly', day: r.day } : r.kind === 'every' ? { kind: 'every', days: r.every } : { kind: 'daily' }) : null;
       if (JSON.stringify(repeat) !== keptRepeat) body.repeat = repeat;
       const ra = v.runAt;
       const runAt = ra ? { time: ra.time, computer: ra.computer || null, ...Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell'].filter((k) => ra[k]).map((k) => [k, ra[k]])) } : null;
       if (JSON.stringify(runAt) !== keptRunAt) body.runAt = runAt;
+      const runsHere = !!(ra && ra.computer && shownComputers.some((c) => c.here && c.id === ra.computer));
+      if (runsHere && v.mode !== keptMode) body.mode = v.mode;
       if (it) {
         if (v.status !== it.status) body.status = v.status;
+        // A kept brief changed: kept as written; emptied: taken off, and a run gets the title and note again.
+        if (brief && v.brief !== it.work.brief) body.brief = v.brief.trim() ? v.brief : null;
         // Only what changed: a planning tool's file keeps every untouched value exactly as it was.
         const was = { title: it.title, date: it.date, project: it.project, priority: it.priority, by: it.by, note: it.note || null };
         for (const k of Object.keys(was)) if (body[k] === was[k]) delete body[k];
@@ -438,6 +481,7 @@ export function itemSheet(it, ctx) {
       h('div.fieldrow', h('span.field-label', 'Repeats'), repeatBox),
       h('div.fieldrow', h('span.field-label', 'Run by AI'), runBox),
       h('label.fieldrow', h('span.field-label', 'Note'), note),
+      brief ? h('div.fieldrow', h('span.field-label', 'Brief for the AI'), brief, h('p.hint', 'A run gets this, not the task and its note. Empty it and a run gets them again.')) : null,
       err,
       h('div.sheet-actions',
         h('button.btn.secondary', { type: 'button', onclick: () => close(false) }, 'Cancel'),

@@ -36,6 +36,13 @@ const STARTS = {
   'POST /api/automation/schedules': { file: 'automation/feature.mjs', does: /hers: fromHerDoor\(sctx, req\)/, proof: 'schedule-hers.test.mjs' },
 };
 
+// Routes that start a coding tool's process that is the owner's own by his decision, also on his yes to her card: `file`
+// is where it lands, `does` the line there, `never` what must not be on it (a mark of hers); the proof in `proof`.
+const HIS = {
+  // Publishing needs his access (his git sign-in): the chat her card opens is his, as his Publish press opens it.
+  'POST /api/work/runs/[^/]+/publish': { file: 'work/dofeature.mjs', does: /return runs\.publish\(m\[1\], c, \{ dryRun: b\.dryRun === true \}\);/, never: /runs\.publish\([^)]*hers/, proof: 'alone-publish.test.mjs (his chat)' },
+};
+
 // Routes that start no coding tool's process, each with its reason as the path shows it.
 const NOT_STARTS = {
   'POST /api/sessions/[^/]+/send': 'types into the program that runs there; starts nothing, and whose session it is stays as it was',
@@ -83,14 +90,21 @@ test('every route of her door is weighed: it starts a process (and is made hers)
   const door = ALLOW.map(key);
   for (const k of door) {
     if (k.startsWith('GET ')) continue; // a read starts nothing: every GET of her door only reads
-    assert.ok(k in STARTS || k in NOT_STARTS, `${k} is a route of her door in neither list: weigh whether it starts a coding tool's process, and if so make the session hers`);
-    assert.ok(!(k in STARTS && k in NOT_STARTS), `${k} is in both lists`);
+    assert.ok(k in STARTS || k in NOT_STARTS || k in HIS, `${k} is a route of her door in neither list: weigh whether it starts a coding tool's process, and if so make the session hers`);
+    assert.equal([k in STARTS, k in NOT_STARTS, k in HIS].filter(Boolean).length, 1, `${k} is in more than one list`);
   }
-  for (const k of [...Object.keys(STARTS), ...Object.keys(NOT_STARTS)]) assert.ok(door.includes(k), `${k} is no route of her door any more: take it out of this test`);
+  for (const k of [...Object.keys(STARTS), ...Object.keys(NOT_STARTS), ...Object.keys(HIS)]) assert.ok(door.includes(k), `${k} is no route of her door any more: take it out of this test`);
 });
 
 test('every route that starts a process of hers makes the session hers where it lands', () => {
   for (const [k, s] of Object.entries(STARTS)) assert.match(read(s.file), s.does, `${k}: ${s.file} must make the session hers (proved by ${s.proof})`);
+});
+
+test('a route that starts a process of his by decision opens it as his, never marked hers', () => {
+  for (const [k, s] of Object.entries(HIS)) {
+    assert.match(read(s.file), s.does, `${k}: ${s.file} must open it as the owner's (proved by ${s.proof})`);
+    assert.doesNotMatch(read(s.file), s.never, `${k}: ${s.file} marks it hers`);
+  }
 });
 
 test('a read of her door starts nothing: no GET route of hers reaches a start', () => {

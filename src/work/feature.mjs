@@ -5,7 +5,10 @@
 //                                        (one sentence) or { interrupted: { message, kept } } for a save that was
 //                                        interrupted (resume.mjs: finished, or shown until the owner drops it)
 //   POST /api/work/items { title, date?, approx?, kind?, priority?, note?, project?, by? }      add an item
-//   POST /api/work/items/<id> { at, …the same, status? }   change it (null clears date, note, project, priority)
+//   POST /api/work/items/<id> { at, …the same, status?, brief?, mode? }   change it (null clears date, note, project,
+//                                        priority, and a brief kept on it: a run then gets its title and note; mode:
+//                                        "ask" or "bypass", what its run may do without asking, kept on this computer
+//                                        only, for a task that runs here: runmode.mjs)
 //   POST /api/work/items/<id>/status { at, status }    done | open | dropped | waiting | review | doing
 //   POST /api/work/items/<id>/remove { at }            remove one the owner added (one from a plan is dropped instead)
 //        `at`: the item's place in the list, as GET gave it; with the id it names the one item (doubled ids)
@@ -45,7 +48,7 @@ import { historyRoutes } from './historyfeature.mjs';
 import { withWaits } from './planview.mjs';
 import { listPlans } from './plans.mjs';
 import { ID_RE, todayIn } from './model.mjs';
-import { RUN_ID_RE } from './runs.mjs';
+import { RUN_ID_RE, writerId } from './runs.mjs';
 import { schedPart } from './schedfeature.mjs';
 import { missionPart } from '../mission/feature.mjs';
 import { partsByItem, partsByRun, readProgress, sinceOf, syncUse } from './pulse.mjs';
@@ -63,6 +66,8 @@ const keys = (b, allowed) => {
   if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
   for (const k of Object.keys(b)) if (!allowed.includes(k)) throw fail(400, `"${String(k).slice(0, 30)}" is not something this takes`);
 };
+/** A run time on "here" (Tia's acts: the computer the act is on) gets this computer's stable id (runs.mjs writerId). */
+const hereIn = (b) => (isObj(b.runAt) && b.runAt.computer === 'here' ? { ...b, runAt: { ...b.runAt, computer: writerId() } } : b);
 // An item is named by its place in the list AND its id, never by its id alone: two items may share an id (two
 // computers that added the same title), and the place alone may have moved since the page drew it.
 const refOf = (m, at) => {
@@ -191,17 +196,17 @@ export function workFeature(sctx, opts = {}) {
     ['POST', /^\/api\/work\/items$/, async (req) => {
       ownerOnly(req);
       const b = await sctx.readJson(req);
-      keys(b, ['title', 'date', 'approx', 'kind', 'priority', 'note', 'project', 'by', 'repeat', 'runAt']);
+      keys(b, ['title', 'date', 'approx', 'kind', 'priority', 'note', 'project', 'by', 'repeat', 'runAt', 'mode']);
       await resume(place());
-      return store().add(b);
+      return store().add(hereIn(b));
     }],
     ['POST', /^\/api\/work\/items\/([^/]+)$/, async (req, m) => {
       ownerOnly(req);
       const b = await sctx.readJson(req);
-      keys(b, ['at', 'title', 'date', 'approx', 'kind', 'priority', 'note', 'project', 'by', 'status', 'repeat', 'runAt']);
+      keys(b, ['at', 'title', 'date', 'approx', 'kind', 'priority', 'note', 'project', 'by', 'status', 'repeat', 'runAt', 'brief', 'mode']);
       const { at, ...changes } = b;
       await resume(place());
-      return store().edit(refOf(m, at), changes);
+      return store().edit(refOf(m, at), hereIn(changes));
     }],
     ['POST', /^\/api\/work\/items\/([^/]+)\/status$/, async (req, m) => {
       ownerOnly(req);

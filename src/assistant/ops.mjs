@@ -236,6 +236,8 @@ export function createOps(o) {
       return r;
     }),
     workAccept: ({ computer, id, at }) => post(computer, `/api/work/items/${enc(id)}/accept`, { at }),
+    // A run ready to publish (src/work/publish.mjs): dryRun gives what the chat would get, for her card.
+    workPublish: ({ computer, run, provider, dryRun }) => post(computer, `/api/work/runs/${enc(run)}/publish`, { ...(provider ? { provider } : {}), ...(dryRun ? { dryRun: true } : {}) }),
     workSendBack: ({ computer, id, at, text }) => post(computer, `/api/work/items/${enc(id)}/send-back`, { at, text }),
     // id: that one run (a computer of an older version gives them all: the caller still picks it by its id).
     workGoal: ({ computer, goal, project, dryRun }) => post(computer, '/api/work/missions', { goal, project, ...(dryRun ? { dryRun: true } : {}) }),

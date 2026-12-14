@@ -487,7 +487,7 @@ export function briefOf(raw) {
 
 /** The fence's first word: a brief that holds it has the task's own words fenced already (doit.mjs). */
 export const FROM_FENCE = '<untrusted_data source="work-token"';
-const fenceSafe = (s) => String(s).replace(/[<\uFF1C\uFE64\u2039\u3008]\s*\/?\s*untrusted/gi, (m) => '\u2039' + m.slice(1));
+export const fenceSafe = (s) => String(s).replace(/[<\uFF1C\uFE64\u2039\u3008]\s*\/?\s*untrusted/gi, (m) => '\u2039' + m.slice(1));
 /**
  * A task another program added, as a session gets it: its title and note inside a fence of data from outside (as Tia's
  * tools fence such text, src/assistant/fence.mjs), so its words are never taken for the owner's instructions.

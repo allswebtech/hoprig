@@ -1,4 +1,4 @@
-# Hoprig 0.4.34: every command
+# Hoprig 0.4.35: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -454,8 +454,14 @@ usage: hoprig tasks [today]                      what needs you, this week, done
                          what runs and how far, when it will be done (by what
                          finished here before), what waits for you, what
                          finished and failed (the last 24 hours)
-       add and edit also take --repeat daily|weekly:1,4|monthly:31|none and --run-at HH:MM|none [--computer here|<id>]
-                         (a run time is a run that ends by itself, on the computer named: without one it runs nowhere)
+       add and edit also take --repeat daily|weekly:1,4|monthly:31|every:10|none and --run-at HH:MM|none [--computer here|<id>]
+                         [--minutes 1-240] [--mode ask|bypass] (every:10 is every 10 days from the task's date; a run
+                         time is a run that ends by itself at its time limit, 30 minutes unless --minutes says, on the
+                         computer named: without one it runs nowhere; --mode: what the run may do without asking, kept
+                         only on the computer that runs it: ask (the default: a step that needs an OK is refused) or
+                         bypass (everything; it is told not to push and its git refuses a plain push, but nothing
+                         else holds it); a task that repeats and runs by itself moves on to its next date when its
+                         run ends, and the run's result stays in hoprig tasks runs)
        hoprig tasks plans                             the plans: their progress and next date
        hoprig tasks plan <id>                         one plan: its goal, milestones and tasks, what waits, its note
        hoprig tasks save [--seen <token> --decide "<task>=mine|theirs,..."] [--drop-interrupted]

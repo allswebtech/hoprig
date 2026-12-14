@@ -205,11 +205,12 @@ test('the words: stream reading, limits of the time limit', () => {
   assert.equal(branchOf('Renew The Domain!'), 'work/renew-the-domain');
 });
 
+// A run of the schedule moves such a task on by itself (alone-repeat.test.mjs); a run he starts himself waits for his Accept.
 test('Accept on a repeating task run by itself makes its next occurrence, with the run time carried over', async () => {
   const runs = workRuns({ config: () => cfg, chat: { open() {}, peek() {} }, log: () => {} });
   try {
     const a = await store().add({ title: 'Check the backups', project: 'shop', note: 'DO:nothing', repeat: { kind: 'daily' }, runAt: { time: '07:30', computer: null } });
-    const fin = await (await runner.startAlone(job(a.item.id))).done;
+    const fin = await (await runner.startAlone(job(a.item.id, { by: 'owner' }))).done;
     assert.equal(fin.state, 'done', fin.reason);
     assert.equal(itemOf(a.item.id).status, 'review');
     const r = await runs.accept(a.item.id);

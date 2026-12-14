@@ -229,7 +229,7 @@ test('K4: Add schedule asks What should do the work? with three cards, one per k
   assert.equal(r.title, 'What should do the work?');
   assert.deepEqual(r.words.map((w) => w.split(' ').slice(0, 2).join(' ')), ['Automation A', 'AI automation', 'AI agent']);
   assert.equal(r.value, 'rule');
-  assert.match(r.words[0], /A fixed rule, no AI: a task that comes back every day, on some days or monthly\. Costs nothing; it only puts the task in your list\./);
+  assert.match(r.words[0], /A fixed rule, no AI: a task that comes back every day, on some days, monthly or every few days\. Costs nothing; it only puts the task in your list\./);
   assert.match(r.words[1], /Tokens every run; it ends at its time limit and works in its own copy of the project\./);
   assert.match(r.words[2], /Give Tia a goal: she plans it, you accept the plan, her team does the tasks and checks them\./);
   assert.match(r.words[2], /Off now: the next step turns her on\./, 'her team is off');
@@ -345,4 +345,161 @@ test('K4: the three cards of What should do the work? are read whole: their sent
   assert.match(css, /\.wd-card \.choice-sub \{[^}]*-webkit-line-clamp: unset/);
   cards[0].fire('click');
   assert.equal(await p, 'rule');
+});
+
+// Every N days (src/work/repeat.mjs kind "every"): the sheet's Repeats offers it with a number, a save sends the rule,
+// a change of the text alone keeps the rule as it is, and a brief kept on a task is shown and changed where the note is.
+const sheetOf = async (it, ctx = {}) => {
+  const posted = [];
+  globalThis.fetch = async (u, o = {}) => {
+    if (o.method === 'POST') posted.push([u, JSON.parse(o.body)]);
+    return { ok: true, status: 200, json: async () => (u === '/api/work/computers' ? { computers: ctx.computers || [] } : {}) };
+  };
+  const { itemSheet } = await import('../../web/workitems.js');
+  const done = itemSheet(it, { projects: ['shop'], today: '2026-12-14', ...ctx });
+  for (let i = 0; i < 4; i++) await settle();
+  const sheet = findAll(document.body, (n) => n.tag === 'dialog').pop();
+  const input = (ok) => findAll(sheet, (n) => (n.tag === 'input' || n.tag === 'textarea') && ok(n))[0];
+  const type = (el, value) => {
+    el.value = value;
+    el.listeners.input.forEach((fn) => fn({ target: el }));
+  };
+  const save = async () => {
+    const form = findAll(sheet, (n) => n.tag === 'form')[0];
+    form.listeners.submit.forEach((fn) => fn({ preventDefault: () => {}, target: form }));
+    for (let i = 0; i < 4; i++) await settle();
+    return done;
+  };
+  const seg = (label) => findAll(sheet, (n) => n.tag === 'button' && said(n) === label)[0];
+  return { sheet, posted, input, type, save, seg };
+};
+
+test('every N days: Repeats offers it with a number field; a new task sends { kind: every, days }', async () => {
+  const s = await sheetOf(null);
+  const every = s.seg('Every N days');
+  assert.ok(every, 'the choice is there');
+  every.fire('click');
+  const days = s.input((n) => n.attrs.type === 'number' && n.attrs.min === 2);
+  assert.ok(days, 'a number field');
+  assert.equal(days.attrs.max, 365);
+  assert.equal(days.value, 10, 'ten until another number is typed');
+  assert.match(said(s.sheet), /Every how many days/);
+  assert.match(said(s.sheet), /Counted from its date: the next one comes that many days after it\./);
+  s.type(s.input((n) => n.attrs.placeholder === 'What is to be done, in a few words'), 'Check the logs');
+  s.type(days, '14');
+  assert.equal(await s.save(), true);
+  const sent = s.posted.find(([u]) => u === '/api/work/items');
+  assert.deepEqual(sent[1].repeat, { kind: 'every', days: 14 });
+});
+
+test('every N days: a task that has it opens with it chosen; a change of the title and note keeps the rule untouched', async () => {
+  const it = { id: 'check-the-logs', at: 3, title: 'Check the logs', date: '2026-12-20', project: 'shop', priority: 'normal', by: 'ai', note: 'Read the logs', status: 'open', editable: true, repeat: { kind: 'every', days: 10, series: 'check-the-logs' } };
+  const s = await sheetOf(it);
+  assert.equal(s.seg('Every N days').attrs['aria-checked'], 'true');
+  assert.equal(s.input((n) => n.attrs.type === 'number' && n.attrs.min === 2).value, 10);
+  assert.doesNotMatch(said(s.sheet), /Brief for the AI/, 'no kept brief: nothing more is shown');
+  s.type(s.input((n) => n.attrs.placeholder === 'What is to be done, in a few words'), 'Check the logs and fix');
+  s.type(s.input((n) => n.tag === 'textarea'), 'Read the production logs, fix what they show');
+  assert.equal(await s.save(), true);
+  const sent = s.posted.find(([u]) => u === '/api/work/items/check-the-logs');
+  assert.deepEqual(sent[1], { at: 3, title: 'Check the logs and fix', note: 'Read the production logs, fix what they show' }, 'the rule is not sent: it stays as it is');
+});
+
+test('every N days: changing the number sends the new rule', async () => {
+  const it = { id: 'check-the-logs', at: 3, title: 'Check the logs', date: '2026-12-20', project: 'shop', priority: 'normal', by: 'ai', note: '', status: 'open', editable: true, repeat: { kind: 'every', days: 10 } };
+  const s = await sheetOf(it);
+  s.type(s.input((n) => n.attrs.type === 'number' && n.attrs.min === 2), '7');
+  await s.save();
+  assert.deepEqual(s.posted.find(([u]) => u === '/api/work/items/check-the-logs')[1], { at: 3, repeat: { kind: 'every', days: 7 } });
+});
+
+test('a brief kept on a task (what a run gets instead of its title and note) is shown and changed in the sheet; emptied it goes', async () => {
+  const it = { id: 'check-the-logs', at: 3, title: 'Check the logs', date: '2026-12-20', project: 'shop', priority: 'normal', by: 'ai', note: '', status: 'open', editable: true, repeat: { kind: 'every', days: 10 }, work: { brief: 'Check the logs\n\nAfter the last run: fix the date' } };
+  const s = await sheetOf(it);
+  assert.match(said(s.sheet), /Brief for the AI/);
+  assert.match(said(s.sheet), /A run gets this, not the task and its note\. Empty it and a run gets them again\./);
+  const brief = s.input((n) => n.attrs['aria-label'] === 'Brief for the AI');
+  assert.equal(brief.value, it.work.brief);
+  s.type(brief, 'Check the logs, fix what they show');
+  await s.save();
+  assert.deepEqual(s.posted.find(([u]) => u === '/api/work/items/check-the-logs')[1], { at: 3, brief: 'Check the logs, fix what they show' });
+  const t2 = await sheetOf(it);
+  t2.type(t2.input((n) => n.attrs['aria-label'] === 'Brief for the AI'), '  ');
+  await t2.save();
+  assert.deepEqual(t2.posted.find(([u]) => u === '/api/work/items/check-the-logs')[1], { at: 3, brief: null });
+});
+
+test('every N days: the row word and the next date the page names (as the server makes it)', async () => {
+  const { repeatWord, nextRepeatDate } = await import('../../web/workitems.js');
+  assert.equal(repeatWord({ kind: 'every', days: 10 }), 'Every 10 days');
+  const r = { kind: 'every', days: 10 };
+  assert.equal(nextRepeatDate({ date: '2026-12-20', repeat: r }, '2026-12-14'), '2026-12-30', 'early: its date + 10');
+  assert.equal(nextRepeatDate({ date: '2026-12-20', repeat: r }, '2026-12-20'), '2026-12-30', 'on its day: + 10');
+  assert.equal(nextRepeatDate({ date: '2026-12-01', repeat: r }, '2026-12-14'), '2026-12-21', 'late: its next day after today, on the same count');
+  assert.equal(nextRepeatDate({ date: '2027-02-25', repeat: r }, '2027-02-01'), '2027-03-07', 'across a month end');
+});
+
+test('Run by AI on a task that repeats says it moves on by itself; on one that does not, that its result waits for review', async () => {
+  const at = { time: '06:00', computer: 'a1a1a1a1a1a1a1a1', minutes: 60 };
+  const base = { id: 'check-the-logs', at: 3, title: 'Check the logs', date: '2026-12-20', project: 'shop', priority: 'normal', by: 'ai', note: '', status: 'open', editable: true, work: { at } };
+  const rep = await sheetOf({ ...base, repeat: { kind: 'every', days: 10 } });
+  assert.match(said(rep.sheet), /When it ends, the task moves on to its next date by itself \(unless a step needed an OK: then it waits for you\); what it committed waits under Today as ready to publish: its brief says not to push, and you publish it\./);
+  assert.doesNotMatch(said(rep.sheet), /Its result waits for your review/);
+  const once = await sheetOf(base);
+  assert.match(said(once.sheet), /Its result waits for your review\./);
+});
+
+test('Without asking: chosen only for a task that runs on this computer; bypass is sent as mode, never inside the run time', async () => {
+  const HERE = 'a1a1a1a1a1a1a1a1';
+  const computers = [{ id: HERE, here: true, label: 'Desk' }, { id: 'b2b2b2b2b2b2b2b2', here: false, label: 'Server' }];
+  const at = { time: '06:00', computer: HERE, minutes: 60 };
+  const base = { id: 'check-the-logs', at: 3, title: 'Check the logs', date: '2026-12-20', project: 'shop', priority: 'normal', by: 'ai', note: '', status: 'open', editable: true, repeat: { kind: 'every', days: 10 }, work: { at } };
+  const s = await sheetOf(base, { computers });
+  const mode = findAll(s.sheet, (n) => n.tag === 'select' && n.attrs['aria-label'] === 'What it may do without asking')[0];
+  assert.ok(mode, 'the choice is there for this computer');
+  mode.listeners.change.forEach((fn) => fn({ target: { value: 'bypass' } }));
+  assert.match(said(s.sheet), /Its brief says not to push, merge or publish, and its own git refuses a push to a remote without a push URL of its own; it could still run git with other settings, or a program that publishes\./);
+  await s.save();
+  const sent = s.posted.find(([u]) => u === '/api/work/items/check-the-logs');
+  assert.equal(sent[1].mode, 'bypass');
+  assert.equal(sent[1].runAt, undefined, 'the run time itself did not change, and it never carries a mode');
+  const kept = await sheetOf({ ...base, runMode: 'bypass' }, { computers });
+  const shown = findAll(kept.sheet, (n) => n.tag === 'select' && n.attrs['aria-label'] === 'What it may do without asking')[0];
+  const picked = findAll(shown, (n) => n.tag === 'option' && 'selected' in n.attrs)[0]; // h() sets selected: true as an empty attribute
+  assert.equal(picked.value ?? picked.attrs.value, 'bypass');
+  const far = await sheetOf({ ...base, work: { at: { ...at, computer: 'b2b2b2b2b2b2b2b2' } } }, { computers });
+  assert.equal(findAll(far.sheet, (n) => n.tag === 'select' && n.attrs['aria-label'] === 'What it may do without asking').length, 0);
+  assert.match(said(far.sheet), /What it may do without asking is chosen on the computer that runs it/);
+  const stale = await sheetOf({ ...base, runModeStale: true }, { computers });
+  assert.match(said(stale.sheet), /Bypass was chosen, then the task changed on another computer: it asks again/);
+});
+
+test('a change of Repeats says at once what happens when a run ends', async () => {
+  const at = { time: '06:00', computer: 'a1a1a1a1a1a1a1a1', minutes: 60 };
+  const s = await sheetOf({ id: 'check-the-logs', at: 3, title: 'Check the logs', date: '2026-12-20', project: 'shop', priority: 'normal', by: 'ai', note: '', status: 'open', editable: true, work: { at } });
+  assert.match(said(s.sheet), /Its result waits for your review\./);
+  s.seg('Every N days').fire('click');
+  assert.match(said(s.sheet), /When it ends, the task moves on to its next date by itself/);
+  assert.doesNotMatch(said(s.sheet), /Its result waits for your review/);
+});
+
+test('Today: a run ready to publish says what it left, with its Report and Publish; Publish opens the chat it started', async () => {
+  const { progressParts, publishText } = await import('../../web/workpulse.js');
+  const u = { type: 'run', id: 'run:20261220-060000-0a0b0c0d', run: '20261220-060000-0a0b0c0d', item: 'check-the-logs-20261210', title: 'Check the logs', project: 'shop', state: 'done', why: 'publish', publish: { branch: 'work/check-the-logs-20261210', commits: 2, changed: 0 } };
+  const p = { running: [], waiting: [u], done: [], failed: [], counts: { running: 0, waiting: 1, done: 0, failed: 0 }, line: '1 waits for you' };
+  const out = progressParts(p);
+  assert.match(said(out), /Check the logs · shop Ready to publish: 2 commits on work\/check-the-logs-20261210/);
+  const buttons = findAll(out, (n) => n.tag === 'button').map((n) => said(n));
+  assert.deepEqual(buttons, ['Report', 'Publish']);
+  assert.equal(publishText({ commits: 1, changed: 3, branch: 'work/x' }), '1 commit, 3 files changed on work/x');
+  const posted = [];
+  globalThis.fetch = async (url, o = {}) => {
+    posted.push([url, o.method, o.body ? JSON.parse(o.body) : null]);
+    return { ok: true, status: 200, json: async () => ({ chat: '11111111-1111-4111-8111-111111111111' }) };
+  };
+  globalThis.location ??= { hash: '' };
+  findAll(out, (n) => n.tag === 'button' && said(n) === 'Publish')[0].fire('click');
+  for (let i = 0; i < 4; i++) await settle();
+  assert.deepEqual(posted[0], ['/api/work/runs/20261220-060000-0a0b0c0d/publish', 'POST', {}]);
+  assert.equal(location.hash, '#/chat/11111111-1111-4111-8111-111111111111');
 });

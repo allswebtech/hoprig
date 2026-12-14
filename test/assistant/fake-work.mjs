@@ -6,6 +6,8 @@ import { todayView } from '../../src/work/today.mjs';
 import { progress, progressLines } from '../../src/work/pulse.mjs';
 import { planRow, planView } from '../../src/work/planview.mjs';
 import { planHash } from '../../src/work/planstore.mjs';
+import { checkRepeat, checkRunAt } from '../../src/work/repeat.mjs';
+import { publishBrief } from '../../src/work/publish.mjs';
 
 // Progress (src/work/pulse.mjs) on a fixed clock: the cart fix runs since 22:10 with four like it finished (1 h to
 // 2 h); a nightly schedule's run since 23:00 with one like it (no estimate); the README run finished and waits for
@@ -77,9 +79,40 @@ export function withPlan(s) {
 
 const viewOf = (w, x, at) => ({ ...clone(x), at, days: day(x.date), inWeek: day(x.date) !== null && day(x.date) >= 0 && day(x.date) < 7, removable: x.source === 'owner', editable: true });
 function find(w, id, at) {
-  const x = w.items[at];
+  // A place is a whole number, as the real route checks it.
+  const x = Number.isInteger(at) && at >= 0 && at < w.items.length ? w.items[at] : null;
   if (!x || x.id !== id) throw fail(404, 'that task is not at that place any more: look again');
   return x;
+}
+// The Work route's own keys of a repeat, a run time and a kept brief, kept as the real store keeps them (src/work/store.mjs):
+// `repeat` on the item, the run time in `work.at` ("here": this computer's id), the brief in `work.brief`; checked by the
+// real rules, so a refusal is the server's.
+export const FAKE_WRITER = 'a1b2c3d4e5f60718';
+function runKeys(x, input) {
+  const { repeat, runAt, brief, mode, ...rest } = input;
+  if (repeat !== undefined) {
+    const rule = checkRepeat(repeat);
+    x.repeat = rule ? { ...rule, ...(x.repeat && x.repeat.series ? { series: x.repeat.series } : {}) } : undefined;
+  }
+  if (runAt !== undefined || brief !== undefined) {
+    const work = { ...(x.work || {}) };
+    if (runAt !== undefined) {
+      const at = checkRunAt(runAt && runAt.computer === 'here' ? { ...runAt, computer: FAKE_WRITER } : runAt);
+      if (at) work.at = at;
+      else delete work.at;
+    }
+    if (brief !== undefined) {
+      if (brief) work.brief = brief;
+      else delete work.brief;
+    }
+    x.work = Object.keys(work).length ? work : null;
+  }
+  // What its runs may do without asking, as the computer that runs it keeps it (src/work/runmode.mjs): never in the file.
+  const here = !!(x.work && x.work.at && x.work.at.computer === FAKE_WRITER);
+  if (mode === 'bypass' && !here) throw Object.assign(new Error('bypass is kept on the computer that runs the task: give it a run time on this computer first, or choose it there'), { status: 400 });
+  if (mode === 'bypass') x.runMode = 'bypass';
+  else if ((mode === 'ask' || !here) && x.runMode) x.runMode = undefined; // a view's JSON copy leaves it out
+  return rest;
 }
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'task';
 
@@ -95,7 +128,8 @@ export const WORK_OPS = {
     this.calls.push({ op: 'workAdd', args: clone({ computer, item: input }) });
     const w = this.s.work;
     if (input.project && !w.projects.includes(input.project)) throw fail(400, `"${input.project}" is not a project of the workspace`);
-    const x = item({ id: slug(input.title), ...input });
+    const x = item({ id: slug(input.title) });
+    Object.assign(x, runKeys(x, input));
     w.items.push(x);
     return { item: viewOf(w, x, w.items.length - 1), written: true };
   },
@@ -104,6 +138,7 @@ export const WORK_OPS = {
     const w = this.s.work;
     const x = find(w, id, at);
     if (changes.project && !w.projects.includes(changes.project)) throw fail(400, `"${changes.project}" is not a project of the workspace`);
+    changes = runKeys(x, changes);
     for (const [k, v] of Object.entries(changes)) x[k] = v === null ? (k === 'note' ? '' : null) : v;
     return { item: viewOf(w, x, at), written: true };
   },
@@ -284,6 +319,20 @@ export const WORK_OPS = {
       else delete x.after;
     }
     return { item: { id: x.id, plan: x.plan || null, milestone: x.milestone || null } };
+  },
+  // A run ready to publish (src/work/publish.mjs): the real brief's words; dryRun reads, the publish is a write.
+  async workPublish({ computer, run, provider, dryRun }) {
+    (dryRun ? this.reads : this.calls).push({ op: 'workPublish', args: clone({ computer, run, provider, dryRun }) });
+    const r = this.s.work.runs.find((x) => x.id === run);
+    if (!r) throw fail(404, 'there is no such run');
+    const changed = r.changed.length + (r.more || 0);
+    if (r.by !== 'schedule' || !(r.commits.length || changed)) throw fail(409, 'that run has nothing to publish: only a run by itself of a repeating task that left commits or changed files is published this way');
+    const branch = r.branch || `work/${r.item}`;
+    const would = { project: r.project, branch, provider: provider || 'sub', commits: r.commits.length, changed, brief: publishBrief({ title: r.title, project: r.project, branch, tree: null, commits: r.commits.length, changed, state: r.state, answer: r.answer }) };
+    if (dryRun) return { dryRun: true, ...would };
+    if (r.published) return { chat: r.published, existing: true, project: r.project, branch };
+    r.published = '88888888-8888-4888-8888-888888888888';
+    return { chat: r.published, ...would };
   },
   async workRuns({ computer, item, id }) {
     this.reads.push({ op: 'workRuns', args: { computer, item, id } });

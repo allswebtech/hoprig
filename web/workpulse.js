@@ -4,7 +4,7 @@
 // task's part. Every number on it is the server's: nothing is worked out here.
 import { kindLine, paintByItself, stopControl } from './byitself.js';
 import { icon } from './icons.js';
-import { api, fill, h } from './lib.js';
+import { api, btn, fill, h, toast } from './lib.js';
 import { groupHead } from './shell.js';
 import { store } from './store.js';
 
@@ -30,14 +30,44 @@ function unitRow(u, kind, after = () => {}) {
   // A row without a basis says nothing of it: the one line under the count says it once (noEstimateLine).
   const est = kind === 'running' && !noBasis(u) ? (u.eta.past ? u.eta.text : `${u.eta.text} (${u.basis.text})`) : null;
   const sub = kind === 'running' ? [u.sinceText ? cap(u.sinceText) : 'Running', u.model, steps, est].filter(Boolean).join(' · ')
-    : kind === 'waiting' ? (u.why === 'review' ? 'Finished: look at it and accept it' : 'Waits for your answer in its session')
+    : kind === 'waiting' ? (u.why === 'review' ? 'Finished: look at it and accept it' : u.why === 'publish' ? `Ready to publish: ${publishText(u.publish)}` : 'Waits for your answer in its session')
       : kind === 'done' ? `Finished · used ${u.tokensText}`
         : `${cap(u.state === 'limit' ? 'hit a usage limit' : u.state)}${u.reason ? `: ${u.reason}` : ''}`;
   return h(`div.row.static.wk-pulse-row.wk-pulse-${kind}`,
     h('span.row-icon', icon(STATE_ICON[kind === 'waiting' ? 'waiting' : kind === 'failed' ? 'failed' : kind] || 'clock')),
     h('span.row-main', h('span.row-title', unitTitle(u), u.type === 'session' ? null : h('span.wk-pulse-project', ` · ${u.project}`)), h('span.row-sub', whole(sub)),
       kind === 'running' && kindLine(u) ? h('span.row-sub.wk-pulse-kind', kindLine(u)) : null),
-    kind === 'running' ? stopControl(u, { after }) : null);
+    kind === 'running' ? stopControl(u, { after }) : null,
+    kind === 'waiting' && u.why === 'publish' ? publishControls(u, after) : null);
+}
+
+/** "3 commits on work/x": what a run left to publish (src/work/pulse.mjs publishWords, the same words). */
+export function publishText(p) {
+  const parts = [p.commits ? `${p.commits} commit${p.commits === 1 ? '' : 's'}` : null, p.changed ? `${p.changed} file${p.changed === 1 ? '' : 's'} changed` : null];
+  return `${parts.filter(Boolean).join(', ')}${p.branch ? ` on ${p.branch}` : ''}`;
+}
+
+/**
+ * A run ready to publish (src/work/publish.mjs): its report (the task's runs sheet), and Publish, which opens an App
+ * chat in the project's own folder that brings its commits in and publishes them as the project's rules say.
+ */
+function publishControls(u, after) {
+  const report = btn('small ghost', { label: 'Report', title: 'What the run did: its report, commits and files', onclick: () => {
+    import('./workdo.js').then((m) => m.runsSheet({ id: u.item, title: u.title, status: 'done' }, after));
+  } });
+  const go = btn('small primary', { icon: 'upload', label: 'Publish', title: 'Open a chat that brings these commits in and publishes them by the project\'s own rules; it asks before anything hard to undo', onclick: async () => {
+    go.disabled = true;
+    try {
+      const r = await api(`/api/work/runs/${enc(u.run)}/publish`, {});
+      toast(r && r.existing && !r.chat ? 'A publish chat was started for it already: look under Code' : 'The publish chat started');
+      if (r && r.chat) location.hash = `#/chat/${encodeURIComponent(r.chat)}`;
+      else after();
+    } catch (e) {
+      go.disabled = false;
+      toast(e.message || 'The publish chat did not start', { kind: 'error' });
+    }
+  } });
+  return h('span.wk-pulse-actions', report, go);
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const noBasis = (u) => !u.basis || u.basis.count < 2;

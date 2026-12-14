@@ -74,12 +74,70 @@ test('add with --repeat and --run-at; done makes the next; schedules lists both 
   assert.equal(r.json.item.work, null);
 });
 
+test('every:10 on add and edit: an AI task every 10 days with a run time on this computer; schedules says "every 10 days"', async () => {
+  const me = writerId();
+  const note = 'Check the production logs and fix what they show; audit the repository, its dependencies and its GitHub security alerts. Then review your own changes. Then publish.';
+  let r = await work('add', 'Shop: logs, audit, review, publish', '--project', 'shop', '--date', '2099-01-01', '--repeat', 'every:10', '--run-at', '06:00', '--computer', 'here', '--minutes', '90', '--by', 'ai', '--note', note, '--json');
+  assert.equal(r.code, 0, r.err);
+  const id = r.json.item.id;
+  assert.deepEqual(r.json.item.repeat, { kind: 'every', days: 10 });
+  assert.deepEqual(r.json.item.work.at, { time: '06:00', computer: me, minutes: 90 }, 'the whole task in one line, its time limit too');
+  assert.equal(r.json.item.by, 'ai');
+  assert.equal(r.json.item.date, '2099-01-01', 'a date after today, so the test holds on any day it runs');
+  r = await work('schedules', '--json');
+  const row = r.json.rows.find((x) => x.id === id);
+  assert.equal(row.what, 'every 10 days, run by AI at 06:00');
+  assert.equal(row.here, true);
+  assert.ok(row.next > 0, 'its next run on this computer');
+  assert.match((await work('schedules')).out, /Shop: logs, audit, review, publish: every 10 days, run by AI at 06:00 · this computer · next /);
+  r = await work('edit', id, '--repeat', 'every:14', '--json');
+  assert.deepEqual(r.json.item.repeat, { kind: 'every', days: 14 });
+  r = await work('done', id);
+  assert.match(r.out, new RegExp(`${id}: open → done; next time 2099-01-15 \\(${id}-20990115\\)`), 'done early: its date + 14');
+});
+
+test('--mode bypass is kept on this computer, never in the Work file; an edit\'s --run-at keeps the provider, model and effort', async () => {
+  const me = writerId();
+  let r = await work('add', 'Shop audit', '--project', 'shop', '--date', '2099-02-01', '--repeat', 'every:10', '--run-at', '06:00', '--computer', 'here', '--minutes', '120', '--mode', 'bypass', '--by', 'ai', '--json');
+  assert.equal(r.code, 0, r.err);
+  const id = r.json.item.id;
+  assert.equal(r.json.item.runMode, 'bypass');
+  const { loadConfig } = await import('../../src/config.mjs');
+  const { resolvePlace, projectNames } = await import('../../src/work/place.mjs');
+  const { workStore } = await import('../../src/work/store.mjs');
+  const st = workStore(resolvePlace(loadConfig()), { projects: projectNames() });
+  assert.equal(fs.readFileSync(st.place.file, 'utf8').includes('bypass'), false, 'the shared file holds no mode');
+  // The page sets a provider, a model and an effort; the command line then moves the time only.
+  await st.edit(id, { runAt: { time: '06:00', computer: me, provider: 'sub', model: 'sonnet', effort: 'low', minutes: 120 } });
+  r = await work('edit', id, '--run-at', '07:00', '--json');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.json.item.work.at, { time: '07:00', computer: me, provider: 'sub', model: 'sonnet', effort: 'low', minutes: 120 });
+  r = await work('edit', id, '--run-at', '07:15', '--minutes', '45', '--json');
+  assert.deepEqual(r.json.item.work.at, { time: '07:15', computer: me, provider: 'sub', model: 'sonnet', effort: 'low', minutes: 45 });
+  assert.equal(r.json.item.runMode, 'bypass', 'his own edits here keep bypass');
+  r = await work('edit', id, '--mode', 'ask', '--json');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.json.item.runMode, undefined, 'it asks again');
+});
+
 test('refusals: bad words for a repeat or a run time are exit 2 with the reason', async () => {
   for (const [args, re] of [
     [['add', 'Bad one', '--repeat', 'hourly'], /--repeat is daily/],
     [['add', 'Bad one', '--repeat', 'weekly:9'], /weekday/],
     [['add', 'Bad one', '--repeat', 'monthly:0'], /day of the month/],
+    [['add', 'Bad one', '--repeat', 'every:1'], /every few days is a whole number of days from 2 to 365 \(1 is daily\)/],
+    [['add', 'Bad one', '--repeat', 'every:366'], /from 2 to 365/],
+    [['add', 'Bad one', '--repeat', 'every'], /every:10/],
+    [['add', 'Bad one', '--repeat', 'every:2,3'], /every:10/],
+    [['add', 'Bad one', '--minutes', '60'], /--minutes goes with --run-at HH:MM/],
+    [['add', 'Bad one', '--run-at', '06:00', '--minutes', '0'], /time limit is a whole number of minutes from 1 to 240/],
+    [['add', 'Bad one', '--run-at', '06:00', '--minutes', '241'], /from 1 to 240/],
+    [['add', 'Bad one', '--run-at', '06:00', '--minutes', 'an hour'], /--minutes is a whole number of minutes from 1 to 240/],
+    [['edit', 'pay-the-rent', '--run-at', 'none', '--minutes', '60'], /--minutes goes with --run-at HH:MM/],
     [['add', 'Bad one', '--run-at', '7:30'], /07:30/],
+    [['add', 'Bad one', '--mode', 'bypass'], /--mode goes with --run-at HH:MM/],
+    [['add', 'Bad one', '--run-at', '06:00', '--mode', 'all'], /--mode is ask .* or bypass/],
+    [['add', 'Bad one', '--run-at', '06:00', '--computer', 'ffffffffffffffff', '--mode', 'bypass'], /bypass is kept on the computer that runs the task/],
     [['add', 'Bad one', '--computer', 'here'], /--computer goes with --run-at/],
     [['add', 'Bad one', '--run-at', '07:30', '--computer', 'box2'], /computer it runs on/],
     [['schedules', 'extra'], /too many words/],

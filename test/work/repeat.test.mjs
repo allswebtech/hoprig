@@ -135,7 +135,7 @@ test('two computers take the same step on two clones: identical items, a save wi
 
 test('the checks: plain refusals, strict keys, words', () => {
   assert.deepEqual(checkRepeat({ kind: 'weekly', days: [4, 1, 1] }), { kind: 'weekly', days: [1, 4] });
-  for (const [v, re] of [[{ kind: 'hourly' }, /daily", "weekly" or "monthly/], [{ kind: 'weekly', days: [] }, /weekday/], [{ kind: 'monthly', day: 32 }, /day of the month/], [{ kind: 'daily', time: '07:00' }, /"time" is not part/], ['daily', /rule/]]) assert.throws(() => checkRepeat(v), re);
+  for (const [v, re] of [[{ kind: 'hourly' }, /daily", "weekly", "monthly" or "every/], [{ kind: 'weekly', days: [] }, /weekday/], [{ kind: 'monthly', day: 32 }, /day of the month/], [{ kind: 'daily', time: '07:00' }, /"time" is not part/], ['daily', /rule/]]) assert.throws(() => checkRepeat(v), re);
   assert.deepEqual(checkRunAt({ time: '07:30' }), { time: '07:30', computer: null });
   assert.throws(() => checkRunAt({ time: '7:30' }), /07:30/);
   assert.throws(() => checkRunAt({ time: '07:30', computer: 'box2' }), /computer/);

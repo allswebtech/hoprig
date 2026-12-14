@@ -4,9 +4,11 @@
 //
 //   - It works in a linked worktree of the project's repository on a branch of its own, `work/<item or schedule id>`
 //     (alonegit.mjs), never on the default branch, never in the owner's own checkout. A project that is not a git
-//     repository is refused. Nothing is pushed, merged or published.
+//     repository is refused. Nothing is pushed, merged or published: the brief says so, and a push from the run is
+//     refused by git itself (alonegit.mjs runGitEnv), in bypass too.
 //   - It runs with the permission mode its schedule names, by default the one that asks: with nobody to ask, a step
-//     that needs an OK is refused, and the result says which. Bypass only when the owner chose it on that schedule.
+//     that needs an OK is refused, and the result says which. Bypass only when the owner chose it on that schedule,
+//     or on that task on the computer that runs it (runmode.mjs).
 //   - At the time limit (default 30 minutes, 1 to 240) it is ended: "stopped at the time limit", keeping what it had.
 //   - Its result is captured as Do it captures one (doit.mjs): a run in Work's runs folder (runs.mjs) with the answer,
 //     the commits on its branch and the files left changed. For an item, the item goes to review (or back to open
@@ -42,8 +44,10 @@ import { CLOSED, ID_RE, briefOf, checkBrief, findItem, fromOf, setStatus, status
 import { resolvePlace } from './place.mjs';
 import { WAIT_OVER } from './planview.mjs';
 import { endsByItself, tokensOf, usedOf, cleanFolder, cleanText, dropStart, keepStart, listRuns, newRunId, pathsOf, readRun, readStart, treePaths, viewRun, writeRun, writerId } from './runs.mjs';
-import { changeHeld, readDoc } from './store.mjs';
-import { commitWords, currentBranch, dropRunBranch, keptTree, noHooksEnv, refsOf, releaseTree, repoTop, treeFor } from './alonegit.mjs';
+import { afterClose, changeHeld, readDoc } from './store.mjs';
+import { ruleOf, seriesOf } from './repeat.mjs';
+import { permissionOf } from './runmode.mjs';
+import { commitWords, currentBranch, dropRunBranch, keptTree, runGitEnv, refsOf, releaseTree, repoTop, treeFor } from './alonegit.mjs';
 import { commitRun, gitEntryOf } from './alonecommit.mjs';
 import { endAsHers, startAsHers } from '../assistant/hersignin.mjs';
 import { credsDir } from '../workspace/credlinks.mjs';
@@ -74,7 +78,7 @@ export const MINUTES_DEFAULT = 30;
 export const MINUTES_MAX = 240;
 export const AT_ONCE_MAX = 4;
 export const NOTHING = 'Nothing to report.';
-export const ALONE_ASK = `Nobody is watching this run: do the work, then end with a short report (what you did, what you checked, what is left). When there is nothing to report, make the first line of your answer exactly: ${NOTHING}`;
+export const ALONE_ASK = `Nobody is watching this run: do the work and commit it on this branch (never push, merge or publish: the owner does that), then end with a short report (what you did, what you checked, what is left). When there is nothing to report, make the first line of your answer exactly: ${NOTHING}`;
 const KILL_GRACE_MS = 5_000;
 const EXIT_WAIT_MS = 1_000; // after the tool is gone, how long what it started may still hold its output
 const CLOSE_WAIT_MS = 15_000; // how long the dashboard's stop waits for its runs to settle
@@ -737,8 +741,9 @@ export function aloneRunner(o) {
     const folder = cleanFolder(job.folder ?? '.');
     if (!folder) throw fail(400, 'choose the project\'s own folder or one of its code repositories');
     const prompt = checkBrief(job.prompt ?? (raw ? briefOf(raw) : ''));
-    // The mode comes from this computer's own choice (a schedule of its settings), never from the shared Work file.
-    const mode = job.mode ?? 'manual';
+    // The mode comes from this computer's own choice (a schedule of its settings; for a task, what this computer keeps
+    // of it: runmode.mjs), never from the shared Work file. Tia's own sessions are restricted whatever it says.
+    const mode = job.mode ?? (raw && !mine ? permissionOf(raw) : 'manual');
     if (!PERMISSION_MODES.includes(mode)) throw fail(400, `the permission mode is one of: ${PERMISSION_MODES.join(', ')}`);
     const model = job.model ?? at.model ?? null;
     if (model !== null && (typeof model !== 'string' || !MODEL_RE.test(model))) throw fail(400, 'the model is a model name such as sonnet or claude-sonnet-5-5');
@@ -902,8 +907,9 @@ export function aloneRunner(o) {
     }
     let child;
     try {
-      // noHooksEnv: an allowed `git commit` of the session runs no repository hook (a program the owner did not ask it to start).
-      child = (o.spawn || spawn)(plan.command, plan.args, { cwd: inTree, env: { ...env, ...noHooksEnv(env), HOPRIG_RUN_FILE: '' }, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true, ...plan.options });
+      // runGitEnv: an allowed `git commit` of the session runs no repository hook (a program the owner did not ask it to
+      // start), and a push is refused by git itself, in bypass too (alonegit.mjs).
+      child = (o.spawn || spawn)(plan.command, plan.args, { cwd: inTree, env: { ...env, ...runGitEnv(env), HOPRIG_RUN_FILE: '' }, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true, ...plan.options });
       endWith(child, env); // a hub provider's session key ends with this run's process
       child.stdin.on('error', () => {}); // a tool that ends before it reads its prompt: its end says why
       child.stdin.end(prompt);
@@ -1119,6 +1125,53 @@ export function aloneRunner(o) {
     }
   }
 
+  /**
+   * The end of a run the schedule started for a task that repeats and runs by itself (`repeat` and `work.at`): nobody
+   * waits to review it, so its occurrence closes (done when the run finished, dropped when it failed or was cut at its
+   * time limit) and the next one is made, as an accept makes it (store.mjs afterClose); the run's file keeps its result.
+   * Only while the task is still at work (`doing`): an owner's change since wins. Under the file's lock (held by the
+   * caller). → { moved: true, error } when it applied, { moved: false } when today's review flow holds.
+   */
+  async function moveOn(p, id, state) {
+    let moved = false;
+    try {
+      await changeHeld(p.file, (doc) => {
+        const item = findItem(doc, id);
+        if (statusOf(item) !== 'doing' || !ruleOf(item) || !(item.work && typeof item.work === 'object' && item.work.at)) return;
+        const c = ctxOf(p);
+        const closed = setStatus(doc, id, state === 'done' ? 'done' : 'dropped', c).item;
+        afterClose(doc, closed, c.today);
+        moved = true;
+      });
+      return { moved, error: null };
+    } catch (e) {
+      return { moved, error: cleanText(`The task's status could not be changed: ${e.message}`, 400) };
+    }
+  }
+
+  /**
+   * After a repeating task moved on (moveOn): a copy of the project is kept only while its work waits to be published
+   * (publish.mjs). This run's worktree and branch go when it left nothing (no commit, no file changed); the worktrees
+   * of the series' earlier runs go, as Accept removes one (releaseTree: only when nothing is left uncommitted), now
+   * that this run replaced them. A branch with commits of its own always stays.
+   */
+  async function tidySeries(j, left) {
+    const top = await repoTop(folderOf(projectDir(j.project), j.folder), run);
+    if (!top) return;
+    // A run that left nothing keeps no branch, and replaces nothing: an earlier run's prepared work still waits.
+    if (!left.commits.length && !left.changed.length && !left.more) {
+      await dropRunBranch(top, branchOf(j.id), { run });
+      return;
+    }
+    const { doc } = readDoc(j.p.file);
+    const series = seriesOf(j.raw);
+    const earlier = new Set((doc.items || []).filter((x) => isObj(x) && x.id !== j.raw.id && seriesOf(x) === series).map((x) => x.id));
+    for (const x of listRuns(j.p)) {
+      if (x.by !== 'schedule' || x.writer !== me() || x.state === 'running' || !earlier.has(x.item) || !keptTree(top, branchOf(x.item))) continue;
+      await releaseTree(top, branchOf(x.item), { run });
+    }
+  }
+
   /** The end of a run: what it left on its branch, the item's status, the final record; then "tell me". */
   async function settle(r, j, repos, end) {
     const p = j.p;
@@ -1153,10 +1206,16 @@ export function aloneRunner(o) {
       }
     }
     let fin = null;
+    let moved = false;
     await withLock(p.file, async () => {
       const cur = readRun(p, r.id) || r;
       fin = { ...cur, state: end.state, reason: end.reason ? words(end.reason, 400, tree) : null, answer: words(end.answer, 4000, tree), endedAt: now().toISOString(), commits: left.commits.map((c) => ({ ...c, subject: words(c.subject, 200, tree) })), changed: left.changed, more: left.more, ...(end.used ? { used: end.used } : {}) };
-      if (j.raw && !j.review) fin.statusError = await itemStatus(p, j.raw.id, end.state === 'done' ? 'review' : fin.was, 'doing');
+      // A step that needed an OK and was refused: the run did not do what it was set to do, so it never moves on with a
+      // green Done; it waits as any task's run does (review when it ended, else open with the reason).
+      const on = j.raw && !j.review && j.by === 'schedule' && !end.refused.length ? await moveOn(p, j.raw.id, end.state) : { moved: false };
+      moved = on.moved;
+      if (on.moved || on.error) fin.statusError = on.error;
+      else if (j.raw && !j.review) fin.statusError = await itemStatus(p, j.raw.id, end.state === 'done' ? 'review' : fin.was, 'doing');
       try {
         fin = writeRun(p, fin);
       } catch (e) {
@@ -1165,6 +1224,7 @@ export function aloneRunner(o) {
       }
     });
     dropStart(r.id);
+    if (moved) await tidySeries(j, left).catch((e) => log(`the copies of a repeating task's runs could not be tidied: ${e.message}`));
     const news = hasNews(fin, end.refused) || !!(end.moved && end.moved.length);
     const refused = end.refused.length ? `a step needed an OK and was refused (${end.refused.join(', ')})` : null;
     const outcome = fin.state !== 'done' ? `${fin.state}: ${fin.reason || ''}`

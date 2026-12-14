@@ -2,6 +2,8 @@
 // A stand-in for Claude Code in a run that ends by itself (src/work/alone.mjs): `-p <prompt> --output-format
 // stream-json …`. What it does is chosen by a word in the prompt:
 //   DO:commit   writes notes.txt, commits it, leaves draft.txt changed and not committed, ends well
+//   DO:push     commits pushed.txt, then pushes HEAD to every remote; its answer says what git said of each
+//   DO:clean    commits clean.txt and leaves nothing changed
 //   DO:nothing  ends well with "Nothing to report."
 //   DO:sleep    says it starts, then waits for ever (the time limit ends it)
 //   DO:refuse   ends well, with a step that needed an OK refused (permission_denials)
@@ -50,6 +52,27 @@ if (prompt.includes('DO:commit')) {
   fs.writeFileSync('draft.txt', 'not committed\n');
   text('I added the notes and left a draft.');
   result({ result: 'I added the notes and left a draft.' });
+} else if (prompt.includes('DO:push')) {
+  // commits, then pushes its branch to every remote: what git says of each push is its answer
+  fs.writeFileSync('pushed.txt', 'a commit to push\n');
+  execFileSync('git', ['add', 'pushed.txt']);
+  execFileSync('git', ['commit', '-q', '-m', 'A commit to push']);
+  const said = [];
+  for (const remote of execFileSync('git', ['remote'], { encoding: 'utf8' }).split('\n').filter(Boolean)) {
+    try {
+      execFileSync('git', ['push', remote, 'HEAD:refs/heads/pushed'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      said.push(`${remote}: pushed`);
+    } catch (e) {
+      said.push(`${remote}: ${String(e.stderr || e.message).trim().split('\n').pop()}`);
+    }
+  }
+  result({ result: said.join('\n') });
+} else if (prompt.includes('DO:clean')) {
+  // one commit, nothing left changed
+  fs.writeFileSync('clean.txt', 'committed\n');
+  execFileSync('git', ['add', 'clean.txt']);
+  execFileSync('git', ['commit', '-q', '-m', 'Add clean']);
+  result({ result: 'I committed clean.txt.' });
 } else if (prompt.includes('DO:nothing')) {
   text('Nothing to report.\nThe build is green.');
   result({ result: 'Nothing to report.\nThe build is green.' });

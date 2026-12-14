@@ -12,7 +12,7 @@ import { NEXT } from '../../src/assistant/next.mjs';
 import { Skills } from '../../src/assistant/skills.mjs';
 import { TOOLS } from '../../src/assistant/tools.mjs';
 import { FakeOps, baseState } from './fake-dashboard.mjs';
-import { withPlan } from './fake-work.mjs';
+import { FAKE_WRITER, withPlan } from './fake-work.mjs';
 import { fileURLToPath } from 'node:url';
 
 const BUILTIN = fileURLToPath(new URL('../../skills', import.meta.url));
@@ -39,6 +39,15 @@ const withLearned = (s) => {
 // One "went wrong twice" line of Home that can make a draft (src/field/learn.mjs twiceLines).
 const withTwice = (s) => {
   s.twice = [{ key: 'get:git-auth', kind: 'get', class: 'git-auth', count: 2, last: '2026-11-20T10:00:00.000Z', kindWords: 'hoprig get', words: 'git was not let into a repository', help: 'Sign in to the git server, then run it again.', command: 'hoprig pc setup', doc: null, draft: true }];
+};
+// A repeating task's run by itself that left two commits: it waits as ready to publish.
+const withPublishable = (s) => {
+  s.work.items.push({ id: 'shop-logs-20261110', title: 'Shop logs', date: '2026-11-10', status: 'done', project: 'shop', by: 'ai', note: 'Read the logs', priority: 'normal', source: 'owner', repeat: { kind: 'every', days: 10, series: 'shop-logs' }, work: { at: { time: '06:00', computer: FAKE_WRITER } } });
+  s.work.runs.push({
+    id: '20261120-060000-0a0b0c0d', item: 'shop-logs-20261110', title: 'Shop logs', by: 'schedule', startedAt: '2026-11-20T06:00:00.000Z', endedAt: '2026-11-20T06:40:00.000Z',
+    project: 'shop', folder: '.', tool: 'claude', provider: 'sub', model: null, effort: null, session: null, conversation: null, message: null, branch: 'work/shop-logs-20261110',
+    brief: 'Read the logs', state: 'done', reason: null, answer: 'Fixed the 500 on /cart.', commits: [{ repo: '.', short: 'abc1234', subject: 'Fix the cart 500' }], changed: [], more: 0, was: 'open', statusError: null, here: true,
+  });
 };
 const SAMPLES = {
   list_sessions: {}, read_session: { session: 'api-fix' }, list_projects: {}, get_computer_status: { computer: 'this' },
@@ -114,6 +123,7 @@ const SAMPLES = {
   'manage_work reopen': { task: 'renew-the-domain', before: [['manage_work', { action: 'done', task: 'renew-the-domain' }]] },
   'manage_work undo': { before: [['manage_work', { action: 'add', title: 'Write the release notes' }]] },
   'manage_work start': { task: 'fix-the-cart-total', brief: 'Fix the cart total so the discount code is applied.', kind: 'code' },
+  'manage_work publish': { run: '20261120-060000-0a0b0c0d', world: withPublishable, before: [['manage_work', { action: 'list', status: 'all' }], ['manage_work', { action: 'task', task: 'shop-logs-20261110' }]] },
   'manage_work accept': { task: 'update-the-readme' }, 'manage_work send_back': { task: 'update-the-readme', text: 'Add the install line.' },
   'manage_work drop': { task: 'renew-the-domain' }, 'manage_work remove': { task: 'renew-the-domain' },
 };

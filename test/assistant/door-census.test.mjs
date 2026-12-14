@@ -62,6 +62,7 @@ const LET = [
   'POST /api/work/missions/<id>/tasks/<id>/run-tests',
   'POST /api/work/plans',
   'POST /api/work/plans/<id>',
+  'POST /api/work/runs/<id>/publish',
   'POST /api/workspace/drop/check',
   'POST /api/workspace/forget',
   'POST /api/workspace/map',

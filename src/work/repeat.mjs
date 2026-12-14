@@ -1,6 +1,11 @@
 // Repeating items (docs/WORK.md "Repeating tasks"): an item's `repeat` is a rule of the same kinds a schedule has
 // (src/automation/schedules.mjs runsOn, nextDay, dayAtOrBefore), without a time:
 //   { kind: 'daily' } | { kind: 'weekly', days: [0-6] } | { kind: 'monthly', day: 1-31 }   (+ Work's own keys below)
+// and one of Work's own: { kind: 'every', days: 2-365 }, every N days counted from the item's date (its days are that
+// date plus a whole number of N days, so a date moved on by the rule stays on them; calendar days, never hours, so a
+// clock change or a month end moves nothing). 1 is "daily"; past 365 a dated task says it better.
+// An older Hoprig reads such an item as one with no rule it understands (ruleOf: null): it keeps the item and its keys
+// as they are, never moves its date, and a close there makes no next occurrence.
 // A repeating item keeps ONE open occurrence, so a week away leaves no seven copies:
 //   - marked done or dropped: the next occurrence is made, dated with the rule's first day after the later of today
 //     and the item's own date;
@@ -20,14 +25,42 @@ const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const COMPUTER_RE = /^[0-9a-f]{16}$/; // a dashboard's writer id (runs.mjs writerId): a computer's stable id in Work
 const bad = (message) => Object.assign(new Error(message), { status: 400 });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const EVERY_MIN = 2;
+export const EVERY_MAX = 365;
+
+const DAY_MS = 86_400_000;
+const utcOf = (ymd) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+const ymdOfUtc = (ms) => {
+  const s = new Date(ms).toISOString().slice(0, 10);
+  return isYmd(s) ? s : null;
+};
+/** For an every-N-days rule counted from `anchor`: the number of N-day steps from it to `ymd`, rounded down. */
+const stepsTo = (rule, ymd, anchor) => Math.floor(Math.round((utcOf(ymd) - utcOf(anchor)) / DAY_MS) / rule.days);
+/** The rule's first day after `ymd` (YYYY-MM-DD, null: none); an every-N-days rule counts from `anchor` (else `ymd`). */
+export function ruleNext(rule, ymd, anchor = ymd) {
+  if (rule.kind !== 'every') return nextDay(rule, ymd);
+  const a = isYmd(anchor) ? anchor : ymd;
+  return ymdOfUtc(utcOf(a) + (stepsTo(rule, ymd, a) + 1) * rule.days * DAY_MS);
+}
+/** The rule's last day at or before `ymd` (null: none); an every-N-days rule counts from `anchor` (else `ymd`). */
+export function ruleAtOrBefore(rule, ymd, anchor = ymd) {
+  if (rule.kind !== 'every') return dayAtOrBefore(rule, ymd);
+  const a = isYmd(anchor) ? anchor : ymd;
+  return ymdOfUtc(utcOf(a) + stepsTo(rule, ymd, a) * rule.days * DAY_MS);
+}
+/** The date a rule gives an item that has none: today when it is one of its days (every N days: today), else the next. */
+export const firstDayOf = (rule, today) => (ruleAtOrBefore(rule, today) === today ? today : ruleNext(rule, today));
 
 /** A repeat rule from the page or the command, checked strictly: the clean rule, or null (no repeat). */
 export function checkRepeat(v) {
   if (v === null) return null;
-  if (!isObj(v)) throw bad('a repeat is a rule: daily, weekly on days, or monthly on a day');
-  const allow = { daily: ['kind'], weekly: ['kind', 'days'], monthly: ['kind', 'day'] }[v.kind];
-  if (!allow) throw bad('a repeat is "daily", "weekly" or "monthly"');
-  for (const k of Object.keys(v)) if (!allow.includes(k)) throw bad(`"${String(k).slice(0, 20)}" is not part of a ${v.kind} repeat`);
+  if (!isObj(v)) throw bad('a repeat is a rule: daily, weekly on days, monthly on a day, or every few days');
+  const allow = { daily: ['kind'], weekly: ['kind', 'days'], monthly: ['kind', 'day'], every: ['kind', 'days'] }[v.kind];
+  if (!allow) throw bad('a repeat is "daily", "weekly", "monthly" or "every"');
+  for (const k of Object.keys(v)) if (!allow.includes(k)) throw bad(`"${String(k).slice(0, 20)}" is not part of ${v.kind === 'every' ? 'an' : 'a'} ${v.kind} repeat`);
   if (v.kind === 'weekly') {
     if (!Array.isArray(v.days) || !v.days.length || v.days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw bad('choose at least one weekday (0 = Sunday … 6 = Saturday)');
     return { kind: 'weekly', days: [...new Set(v.days)].sort((a, b) => a - b) };
@@ -35,6 +68,10 @@ export function checkRepeat(v) {
   if (v.kind === 'monthly') {
     if (!Number.isInteger(v.day) || v.day < 1 || v.day > 31) throw bad('choose the day of the month (1 to 31; in a shorter month its last day)');
     return { kind: 'monthly', day: v.day };
+  }
+  if (v.kind === 'every') {
+    if (!Number.isInteger(v.days) || v.days < EVERY_MIN || v.days > EVERY_MAX) throw bad(`every few days is a whole number of days from ${EVERY_MIN} to ${EVERY_MAX} (1 is daily)`);
+    return { kind: 'every', days: v.days };
   }
   return { kind: 'daily' };
 }
@@ -122,7 +159,7 @@ export function nextOccurrence(doc, raw, today) {
   const rule = ruleOf(raw);
   if (!rule || !CLOSED.has(statusOf(raw))) return null;
   const from = isYmd(raw.date) && raw.date > today ? raw.date : today;
-  const date = nextDay(rule, from);
+  const date = ruleNext(rule, from, raw.date);
   if (!date) return null;
   const series = seriesOf(raw);
   const list = doc.items;
@@ -185,10 +222,10 @@ export function rollRepeats(doc, today) {
     if (!isObj(raw) || !isYmd(raw.date) || !['open', 'waiting'].includes(statusOf(raw))) continue;
     const rule = ruleOf(raw);
     if (!rule) continue;
-    const to = dayAtOrBefore(rule, today);
+    const to = ruleAtOrBefore(rule, today, raw.date);
     if (!to || to <= raw.date) continue;
     const missed = Array.isArray(raw.repeat.missed) ? raw.repeat.missed.filter(isYmd) : [];
-    for (let d = raw.date; d && d < to; d = nextDay(rule, d)) if (!missed.includes(d)) missed.push(d);
+    for (let d = raw.date; d && d < to; d = ruleNext(rule, d, raw.date)) if (!missed.includes(d)) missed.push(d);
     const from = raw.date;
     setKey(raw, 'repeat', { ...raw.repeat, missed: missed.slice(-MISSED_MAX) });
     setKey(raw, 'date', to);
@@ -282,12 +319,13 @@ export function mergeSeries(baseDoc, mineDoc, theirsDoc) {
   return { mine, theirs };
 }
 
-/** A rule in plain words: "every day", "every Monday and Thursday", "every month on the 31st (the last day in a shorter month)". */
+/** A rule in plain words: "every day", "every Monday and Thursday", "every 10 days", "every month on the 31st (the last day in a shorter month)". */
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const nth = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 export function repeatText(rule) {
   if (!rule) return '';
   if (rule.kind === 'daily') return 'every day';
+  if (rule.kind === 'every') return `every ${rule.days} days`;
   if (rule.kind === 'weekly') {
     const names = rule.days.map((d) => DAY_NAMES[d]);
     if (rule.days.join() === '1,2,3,4,5') return 'every weekday';
