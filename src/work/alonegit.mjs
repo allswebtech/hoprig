@@ -1,6 +1,7 @@
 // The worktree of a run that ends by itself (alone.mjs): such a run never works in the owner's own checkout and never
 // on its default branch. It works in a linked worktree of the project's repository, on a branch of its own
-// (`work/<item or schedule id>`), in Hoprig's state folder. Nothing is pushed, merged or published here.
+// (`work/<item or schedule id>`), in Hoprig's state folder. Nothing is pushed, merged or published here. A code
+// repository of the project gets its worktree inside that copy (treeFor `at`), and goes before it (releaseCopy, dropCopy).
 //
 // The worktree is kept until the owner accepts the result (then it is removed when it is clean; the branch stays) or
 // another run of the same id continues in it (after Send back, or the next slot of a schedule). Which worktree
@@ -16,6 +17,7 @@ import { gitRead } from '../gitread.mjs';
 import { clearLink } from '../mission/boxed.mjs';
 import { stateDir } from '../paths.mjs';
 import { capture } from '../setup/system.mjs';
+import { folderChoices, folderOf } from './folders.mjs';
 import { gitWrite, lastLine } from './git.mjs';
 
 const treesFile = () => path.join(stateDir(), 'work-alone', 'trees.json');
@@ -105,7 +107,7 @@ const hasBranch = async (top, b, run) => (await gitRead(top, ['rev-parse', '--ve
  * (`work/<id>-2`). A kept worktree that is no longer on its branch (a run switched it) is refused: a run there would
  * commit on whatever branch it stands on.
  */
-export async function treeFor(top, branch, { run = capture } = {}) {
+export async function treeFor(top, branch, { run = capture, at = null } = {}) {
   const trees = readTrees();
   const found = entryOf(trees, top, branch);
   const kept = found ? found[1] : null;
@@ -125,10 +127,19 @@ export async function treeFor(top, branch, { run = capture } = {}) {
     }
   }
   const has = kept ? await hasBranch(top, name, run) : false;
-  const base = path.join(stateDir(), 'work-trees');
-  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
-  const dir = fs.mkdtempSync(path.join(base, `${name.replace(/[^a-z0-9-]/g, '-')}-`));
-  fs.rmdirSync(dir); // git makes the folder itself
+  let dir;
+  if (at) {
+    // A code repository's worktree inside a run's copy of its project (at: <copy>/code/<name>): that folder, never one
+    // that is there already.
+    if (fs.existsSync(at)) throw fail(`a worktree on the branch ${name} could not be made: its folder is there already`, 'worktree');
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    dir = at;
+  } else {
+    const base = path.join(stateDir(), 'work-trees');
+    fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+    dir = fs.mkdtempSync(path.join(base, `${name.replace(/[^a-z0-9-]/g, '-')}-`));
+    fs.rmdirSync(dir); // git makes the folder itself
+  }
   const r = await gitWrite(top, [...NO_HOOKS, 'worktree', 'add', '--quiet', ...(has ? [dir, name] : ['-b', name, dir, 'HEAD'])], { run });
   if (!r.ok) throw fail(`a worktree on the branch ${name} could not be made (${lastLine(r).replace(/\/[^\s'"]+/g, '…')})`, 'worktree');
   const entry = { dir: fs.realpathSync(dir), branch: name };
@@ -140,6 +151,64 @@ export async function treeFor(top, branch, { run = capture } = {}) {
 export function keptTree(top, branch) {
   const e = entryOf(readTrees(), top, branch);
   return e && e[1].dir && fs.existsSync(path.join(e[1].dir, '.git')) ? e[1].dir : null;
+}
+
+/** The branch the run branch asked for as `branch` in `top` got (`work/<id>`, or a free name), from the record; or null. */
+export function treeBranch(top, branch) {
+  const e = entryOf(readTrees(), top, branch);
+  return e && typeof e[1].branch === 'string' ? e[1].branch : null;
+}
+
+/**
+ * The worktrees of code repositories inside a run's copy of its project (alone.mjs): `nested` [{ repo, top }] → those
+ * of the run branch asked for as `branch` that are inside `copy`, [{ repo, top, dir }].
+ */
+export function nestedIn(copy, nested, branch) {
+  if (!copy) return [];
+  return nested.map((n) => ({ ...n, dir: keptTree(n.top, branch) })).filter((n) => n.dir && n.dir.startsWith(`${copy}${path.sep}`));
+}
+
+/**
+ * A run's copy of its project with the worktrees of its code repositories inside it (`nested`: [{ repo, top }]): each
+ * code repository's first, then the project's own, which goes only when none is left in it (git would take the folder
+ * of one with it). `how`: releaseTree (Accept, Publish, a replaced run: kept when it holds changes, the branches stay)
+ * or dropRunBranch (a run that left nothing: a branch with a commit of its own stays). → { removed, why? }.
+ */
+async function wholeCopy(how, top, branch, nested, run) {
+  const inside = nestedIn(keptTree(top, branch), nested, branch);
+  for (const n of inside) await how(n.top, branch, { run });
+  const copy = keptTree(top, branch);
+  const left = nestedIn(copy, inside, branch);
+  if (left.length) return { removed: false, why: `the copy of ${left.map((n) => n.repo).join(', ')} is kept (files changed, or commits of its own), so the project's copy around it stays` };
+  // Any worktree still inside it (a code repository that is no longer one of the project's, say): git would take its
+  // folder with the project's copy, so the copy stays.
+  const still = copy ? codeTreesIn(copy) : [];
+  if (still.length) return { removed: false, why: `${still.join(', ')} in its copy ${still.length === 1 ? 'is a git worktree' : 'are git worktrees'} of ${still.length === 1 ? 'its' : 'their'} own, so the project's copy around ${still.length === 1 ? 'it' : 'them'} stays` };
+  return how(top, branch, { run });
+}
+/** The folders code/<name> inside a run's copy that hold a git entry of their own (a worktree, a repository). */
+function codeTreesIn(copy) {
+  try {
+    return fs.readdirSync(path.join(copy, 'code'), { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(copy, 'code', d.name, '.git'))).map((d) => `code/${d.name}`).sort();
+  } catch {
+    return [];
+  }
+}
+export const releaseCopy = (top, branch, nested, { run = capture } = {}) => wholeCopy(releaseTree, top, branch, nested, run);
+export const dropCopy = (top, branch, nested, { run = capture } = {}) => wholeCopy(dropRunBranch, top, branch, nested, run);
+
+/**
+ * The code repositories whose worktrees a run in the project's own folder (`pdir`) may hold in its copy: [{ repo, top }],
+ * every code repository of the project now (also one project.json no longer names); none for a run in one of them.
+ */
+export async function nestedOf(pdir, folder, run = capture) {
+  if (folder !== '.') return [];
+  const out = [];
+  for (const c of folderChoices(pdir).slice(1)) {
+    const t = await repoTop(folderOf(pdir, c.value), run);
+    if (t) out.push({ repo: c.value, top: t });
+  }
+  return out;
 }
 
 /** Every branch and tag of the repository at `top`: Map ref → commit (a run's start and end are compared). */

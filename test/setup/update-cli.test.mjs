@@ -12,13 +12,13 @@ test.after(s.cleanup);
 const { selfUpdate, jobFile } = await import('../../src/setup/selfupdate.mjs');
 
 /** A dashboard's updater as the command reaches it: preview, run, log (with a restart in the middle), cancel. */
-function dashboardStandIn({ cuts = null, lines = [], restartAfter = 1 } = {}) {
+function dashboardStandIn({ cuts = null, lines = [], restartAfter = 1, joined = false } = {}) {
   const calls = [];
   let polls = 0;
   const call = async (method, p, body) => {
     calls.push([method, p.replace(/\?.*$/, ''), body]);
     if (p === '/api/local/updates/preview') return { ids: ['trouteai', 'hoprig'], skipped: [{ id: 'codex', title: 'Codex', why: 'not used on this computer' }], items: [{ id: 'trouteai', title: 'TRouteAI', from: '1.1.13', to: '1.2.0' }, { id: 'hoprig', title: 'Hoprig', from: '0.4.27', to: '0.4.28' }], cuts, unknown: [] };
-    if (p === '/api/local/updates/run') return { started: true, ids: ['trouteai', 'hoprig'], skipped: [] };
+    if (p === '/api/local/updates/run') return { started: true, ids: ['trouteai', 'hoprig'], skipped: [], ...(joined ? { joined: true } : {}) };
     if (p.startsWith('/api/local/updates/log')) {
       polls += 1;
       const from = Number(new URL(`http://x${p}`).searchParams.get('from'));
@@ -65,6 +65,18 @@ test('--now asks once, only in a terminal, when it cuts working turns; without a
   // Nothing working: --now asks nothing.
   d = dashboardStandIn({ lines: LINES });
   assert.equal(await selfUpdate(['hoprig', '--now'], { write: () => {}, local: d.local, tty: true, ask: async () => assert.fail('nothing to ask'), sleep: async () => {} }), 0);
+});
+
+test('--now while an update of the same items waits for a quiet moment: after the same question, that update goes now and is followed', async () => {
+  const cuts = 'This cuts 1 working turn; Hoprig carries it on.';
+  const d = dashboardStandIn({ cuts, lines: LINES, joined: true });
+  const asked = [];
+  let out = '';
+  const code = await selfUpdate(['--now'], { write: (t) => { out += t; }, local: d.local, tty: true, ask: async (q) => (asked.push(q), true), sleep: async () => {} });
+  assert.equal(code, 0, out);
+  assert.deepEqual(asked, [cuts], 'the same one question');
+  assert.match(out, /The update that waited for a quiet moment goes now\.\n/);
+  for (const l of LINES) assert.ok(out.includes(`${l}\n`), l);
 });
 
 test('--last shows the log of the last run from the kept job, with no dashboard asked', async () => {

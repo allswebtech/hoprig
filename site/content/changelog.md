@@ -7,6 +7,13 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.4.36 (14 December 2026)
+
+- **A Work task's run that ends by itself in a project's own folder now gets a copy of each of the project's code repositories.** A project whose `code/<name>` folders are git repositories of their own (a private parent that ignores `code/`) gave the run a copy with no code in it. Now each code repository (the ones `project.json` names under `repos`, else every one) gets its own copy inside the run's copy, on a branch of its own (`work/<id>`), with the same guard against a push. A repository that is missing or whose checkout is on no branch is left out, and the result says so. The run is told to work only inside its copy and never to start, stop or update the project's own programs from it.
+- **Today and Publish show each repository's work.** "Ready to publish" names each repository with its branch and commit count ("the project: 1 commit on work/<id>; code/web: 2 commits on work/<id>"), and the Publish chat's first message names each of them. Removing a run's copy removes the code repositories' copies first and keeps every branch that has commits.
+- **A run time can work in one code repository alone:** `hoprig tasks add` or `edit` with `--run-at` and `--folder code/<name>`; `--folder .` takes it off again.
+- **`hoprig update <item> --now` no longer refuses while an update of that item waits for a quiet moment.** It makes that waiting update go now, after the same question about the work it would cut. Before, it said an update was already running, and you had to cancel the waiting one first.
+
 ## 0.4.35 (14 December 2026)
 
 - **A repeating task with a run time now runs and moves on without your review.** When its run ends, the day's task closes (done when the run finished; dropped when it failed, reached its time limit or was stopped) and the next one is made, as **Accept** makes it; a change you made to the task in the meantime wins. A run with a step that needed your OK and was refused still waits for you. A run you start yourself (**Do it**), and every task that does not repeat or has no run time, waits for your review as before. `--minutes` (1 to 240) sets the run's time limit beside `--run-at`.

@@ -19,6 +19,7 @@ import { dayAtOrBefore, nextDay } from '../automation/schedules.mjs';
 import { EFFORTS } from '../config.mjs';
 import { MODEL_RE } from '../server/endpoint.mjs';
 import { CLOSED, ID_RE, insertItem, isYmd, setKey, statusOf } from './model.mjs';
+import { cleanFolder } from './runs.mjs';
 
 export const MISSED_MAX = 10;
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -78,11 +79,12 @@ export function checkRepeat(v) {
 
 // No permission mode: the Work file is shared (a collaborator's push, a merge from another computer), so a mode in it
 // would let anyone who can write there choose what a run on this computer is allowed. A task's run asks (alone.mjs).
-const RUN_AT_KEYS = ['time', 'computer', 'provider', 'model', 'effort', 'minutes', 'tell'];
+const RUN_AT_KEYS = ['time', 'computer', 'provider', 'model', 'effort', 'minutes', 'tell', 'folder'];
 /**
- * "Run by AI at 07:30" on an item (`work.at`): { time, computer, provider?, model?, effort?, mode?, minutes?, tell? }
+ * "Run by AI at 07:30" on an item (`work.at`): { time, computer, provider?, model?, effort?, mode?, minutes?, tell?, folder? }
  * checked, or null. `computer`: the stable id of the computer that runs it (runs.mjs writerId), or null: then it runs
- * nowhere until one is chosen. The rest are the choices of the run that ends by itself (alone.mjs).
+ * nowhere until one is chosen. The rest are the choices of the run that ends by itself (alone.mjs); folder: where in
+ * its project it works, one of its code repositories ("code/<name>"; left out: the project's own folder).
  */
 export function checkRunAt(v) {
   if (v === null) return null;
@@ -106,6 +108,10 @@ export function checkRunAt(v) {
   if (v.minutes !== undefined && v.minutes !== null) {
     if (!Number.isInteger(v.minutes) || v.minutes < 1 || v.minutes > 240) throw bad('the time limit is a whole number of minutes from 1 to 240');
     out.minutes = v.minutes;
+  }
+  if (v.folder !== undefined && v.folder !== null && v.folder !== '.') {
+    if (typeof v.folder !== 'string' || cleanFolder(v.folder) !== v.folder) throw bad('the folder is one of the project\'s code repositories, such as code/web (left out: the project\'s own folder)');
+    out.folder = v.folder;
   }
   if (v.tell !== undefined && v.tell !== null && v.tell !== 'news') {
     if (v.tell !== 'always') throw bad('tell me is "always" or only when there is something to report');

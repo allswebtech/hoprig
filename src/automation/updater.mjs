@@ -33,6 +33,8 @@
 //                           throws (status 409) while another update runs or when the one item asked for cannot go.
 //                           wait (the default): a step that is not at its quiet moment waits for it and says who works;
 //                           now: it does not wait (the caller asked the owner first: `cuts` says what it cuts)
+//                           now while an Update now of the same items only waits for a quiet moment: that job goes
+//                           now instead ({ joined: true }); while a step runs it is refused, as every other start
 //   auto(id | [ids])      → the automatic rule's update: an id gives { waited } | { ok, version, error }; a list runs as a
 //                           plan that never waits: { results, waited: { id, why } | null }; a step that waits has
 //                           { waited: why } in its result, one left out as undone { skipped, undone, to }
@@ -575,7 +577,38 @@ export function createUpdater({
     return { ids, skipped: skipped.map((k) => ({ ...k, title: row(k.id)?.title || k.id })), items: ids.map((id) => ({ id, title: row(id).title, from: row(id).installed, to: row(id).latest })), cuts, unknown };
   }
 
+  /**
+   * --now while an Update now of the same items only waits for a quiet moment (quietFor: `waiting` set, no step under
+   * way): that job goes now instead, as if it had been started with --now; the caller asked the owner about the cuts
+   * first, as for a new start. → its answer, or null when the job is not that (a step runs, other items are asked,
+   * it is the automatic rule's, or it was stopped): then start() refuses as before.
+   */
+  async function goNow(which) {
+    const waits = () => !claimed && job && job.running && job.by === 'owner' && job.waiting && !job.now && !job.cancelled;
+    if (!waits()) return null;
+    const single = typeof which === 'string' && which !== 'all';
+    if (single && !job.ids.includes(which)) return null;
+    let planned;
+    try {
+      planned = single ? { ids: [which], skipped: [] } : await plannedIds(which, await view({}));
+    } catch {
+      return null;
+    }
+    const { ids, skipped } = planned;
+    if (!ids.length || !ids.every((id) => job.ids.includes(id)) || !waits()) return null;
+    const cuts = await cutsOf(ids);
+    if (!waits()) return null;
+    job.now = true; // read by its quietFor at its next look (WAIT_STEP_MS) and by the steps after it
+    lineOf(job)('--now: it goes now, without waiting for a quiet moment.');
+    keep(job);
+    return { started: true, joined: true, ids: job.ids, skipped, ...(cuts.words ? { cuts: cuts.words } : {}) };
+  }
+
   async function start(which, opts = {}) {
+    if (opts.now && !free()) {
+      const joined = await goNow(which);
+      if (joined) return joined;
+    }
     if (!free()) throw fail(409, 'an update is already running; wait until it finishes');
     claimed = true;
     try {

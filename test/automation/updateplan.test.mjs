@@ -426,3 +426,36 @@ test('a chat that starts working during the install: no restart, the staged copy
   assert.deepEqual(b.waited, { id: 'trouteai', why: '1 session that uses it is working (trouteai)' });
   assert.deepEqual([gp.rec, gp.notes], [[], []], 'no failure is written for a wait');
 });
+
+// 14 Dec 2026: an Update now that waited for a quiet moment, then --now for the same item, was refused ("an update is
+// already running"): the owner had to cancel the waiting one first. Now that job goes now; a step under way still refuses.
+test('--now while an Update now of the same item only waits for a quiet moment makes that job go now; a step under way still refuses', async () => {
+  const cards = () => [{ kind: 'chat', name: 'c1', status: 'working', profile: { name: 'sub2' }, cwd: '/w/hoprig' }]; // never quiet
+  let inStep = null;
+  let release = null;
+  const item = fakeItem('trouteai', { info: newer(), update: () => new Promise((res) => { inStep = true; release = () => res({ ok: true, version: '1.1.0' }); }) });
+  item.quiet = async (list, facts) => hoprigQuiet(list, facts, async () => []);
+  const other = fakeItem('claude', { info: newer() });
+  const { u } = make([item, other], { cards, u: { sleep: () => new Promise((r) => setTimeout(r, 5)) } });
+  const first = await u.start('trouteai');
+  assert.equal(first.started, true);
+  for (let i = 0; i < 200 && !u.log(0).waiting; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.match(u.log(0).waiting, /1 chat is working/, 'it waits for a quiet moment');
+  const runId = u.log(0).runId;
+  // Another item is not this job's: refused as before.
+  await assert.rejects(u.start('claude', { now: true }), /an update is already running/);
+  // Without --now: refused as before.
+  await assert.rejects(u.start('trouteai'), /an update is already running/);
+  const r = await u.start('trouteai', { now: true });
+  assert.deepEqual({ started: r.started, joined: r.joined, ids: r.ids, cuts: r.cuts }, { started: true, joined: true, ids: ['trouteai'], cuts: 'This cuts 1 working turn; Hoprig carries it on.' });
+  for (let i = 0; i < 200 && !inStep; i++) await new Promise((res) => setTimeout(res, 5));
+  assert.equal(inStep, true, 'the waiting job went on into its step');
+  assert.equal(u.log(0).runId, runId, 'the same job went on: none was started beside it');
+  // Now a step runs: --now refuses as before.
+  await assert.rejects(u.start('trouteai', { now: true }), /an update is already running/);
+  release();
+  const l = await settle(u);
+  assert.equal(item.calls.update, 1, 'one update, not a second job');
+  assert.equal(l.results.trouteai.ok, true);
+  assert.match(l.lines.join('\n'), /--now: it goes now, without waiting for a quiet moment\./);
+});

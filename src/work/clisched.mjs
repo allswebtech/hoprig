@@ -32,14 +32,15 @@ export function repeatOf(text) {
 }
 
 /**
- * --run-at HH:MM | none, with --computer here | <id> and --minutes 1-240 (the time limit) → a run time, or null. `dryRun`: this computer's id is only read,
+ * --run-at HH:MM | none, with --computer here | <id>, --minutes 1-240 (the time limit) and --folder code/<name> (where
+ * in the project it works) → a run time, or null. `dryRun`: this computer's id is only read,
  * never made (a computer that has none yet shows the run time without one: nothing is written).
  */
-export function runAtOf(time, computer, { dryRun = false, minutes } = {}) {
+export function runAtOf(time, computer, { dryRun = false, minutes, folder } = {}) {
   if (time === 'none') return null;
   if (minutes !== undefined && !/^\d{1,3}$/.test(String(minutes))) throw usage('--minutes is a whole number of minutes from 1 to 240');
   try {
-    return checkRunAt({ time, computer: computer === undefined ? null : computer === 'here' ? writerId({ make: !dryRun }) : computer, ...(minutes !== undefined ? { minutes: Number(minutes) } : {}) });
+    return checkRunAt({ time, computer: computer === undefined ? null : computer === 'here' ? writerId({ make: !dryRun }) : computer, ...(minutes !== undefined ? { minutes: Number(minutes) } : {}), ...(folder !== undefined ? { folder } : {}) });
   } catch (e) {
     throw usage(`--run-at: ${e.message}`);
   }

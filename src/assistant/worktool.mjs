@@ -325,7 +325,7 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 function runOf(x) {
   const w = x && isObj(x.work) && isObj(x.work.at) ? x.work.at : null;
   if (!w || typeof w.time !== 'string') return null;
-  return { time: w.time, computer: typeof w.computer === 'string' ? w.computer : null, ...Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell'].filter((k) => w[k] !== undefined && w[k] !== null).map((k) => [k, w[k]])) };
+  return { time: w.time, computer: typeof w.computer === 'string' ? w.computer : null, ...Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell', 'folder'].filter((k) => w[k] !== undefined && w[k] !== null).map((k) => [k, w[k]])) };
 }
 /** Her repeat words (daily, weekly:1,4, monthly:31, every:10, none) → the rule, or null; a bad one is said plainly. */
 function ruleOfWords(w) {
@@ -376,7 +376,7 @@ function runLines(a, r, t) {
   return [
     `Runs by itself: at ${w.at.time} ${atWords(w.at, a)}, ${t.date ? `on ${t.date}${w.rule ? ' and then' : ''}` : w.rule ? 'from its first day,' : 'every day while it is open'}${w.rule ? ` ${repeatText(w.rule)}` : ''}`,
     `Project: ${t.project || 'none: it runs nowhere until one is chosen'}`,
-    `Provider: ${w.at.provider || "the project's default"}; model: ${w.at.model || 'its default'}; effort: ${w.at.effort || 'its default'}; time limit: ${w.at.minutes || RUN_MINUTES} minutes`,
+    `Provider: ${w.at.provider || "the project's default"}; model: ${w.at.model || 'its default'}; effort: ${w.at.effort || 'its default'}; time limit: ${w.at.minutes || RUN_MINUTES} minutes${w.at.folder ? `; it works in ${w.at.folder}` : ''}`,
     w.rule ? 'Each run works in a copy of the project and ends at its time limit; then the task moves on to its next date by itself (a run with a step that needed an OK waits for you instead), what it did stays readable (action run, progress), and what it committed waits as ready to publish: its brief says not to push, and the owner publishes it.' : 'The run works in a copy of the project, ends at its time limit, and its result waits for your review.',
     w.mode === 'bypass' ? `Without asking: everything (bypass), kept on the computer that runs it; its brief says not to push, merge or publish and its own git refuses a push to a remote without a push URL of its own, but it could still run git with other settings or a program that publishes${r.now.mode === 'bypass' ? '' : ' (new: until now a step that needed an OK was refused)'}` : `Without asking: nothing that needs an OK (such a step is refused)${r.now.mode === 'bypass' ? ' (until now: everything, bypass)' : ''}`,
     `Brief, as each run gets it (Hoprig adds its fixed ask for a short report): "${runText(w.brief, t.title, t.note)}"`,
@@ -605,7 +605,9 @@ async function reviewOf(ops, a) {
 /** What a publish would open, read fresh from the run's own computer (its dry run): the card's facts. */
 async function publishPlan(ops, a) {
   const r = await ops.workPublish({ computer: comp(a), run: a.run, provider: a.account, dryRun: true });
-  return { run: a.run, project: r.project, branch: r.branch, commits: Number(r.commits) || 0, changed: Number(r.changed) || 0, brief: String(r.brief || '') };
+  // repos: a run whose work is in the project's code repositories too, each with its branch (src/work/publish.mjs).
+  const repos = Array.isArray(r.repos) ? r.repos.slice(0, 10).map((x) => ({ repo: short(String(x.repo), 110), branch: short(String(x.branch || ''), 100), commits: Number(x.commits) || 0, changed: Number(x.changed) || 0 })) : null;
+  return { run: a.run, project: r.project, branch: r.branch, commits: Number(r.commits) || 0, changed: Number(r.changed) || 0, ...(repos ? { repos } : {}), brief: String(r.brief || '') };
 }
 
 /** The task as it is now, for a card that changes its status or removes it. */
@@ -951,7 +953,7 @@ export const manage_work = actionTool({
         const lines = (Array.isArray(p && p.lines) ? p.lines : []).filter((l) => typeof l === 'string').slice(0, PROGRESS_LINES).map((l) => short(l, 300));
         // A run by itself that left work to publish (src/work/publish.mjs): its run id is what action publish takes.
         const ready = (Array.isArray(p && p.waiting) ? p.waiting : []).filter((u) => u && u.why === 'publish' && RUN_ID_RE.test(String(u.run))).slice(0, 10)
-          .map((u) => ({ run: u.run, task: u.item, project: u.project, title: short(u.title, TITLE_MAX), ...(isObj(u.publish) ? { commits: Number.isInteger(u.publish.commits) ? u.publish.commits : null, changed: Number.isInteger(u.publish.changed) ? u.publish.changed : null, branch: short(String(u.publish.branch || ''), 100) } : {}) }));
+          .map((u) => ({ run: u.run, task: u.item, project: u.project, title: short(u.title, TITLE_MAX), ...(isObj(u.publish) ? { commits: Number.isInteger(u.publish.commits) ? u.publish.commits : null, changed: Number.isInteger(u.publish.changed) ? u.publish.changed : null, branch: short(String(u.publish.branch || ''), 100), ...(Array.isArray(u.publish.repos) ? { repos: u.publish.repos.slice(0, 10).map((x) => ({ repo: short(String(x.repo), 110), branch: short(String(x.branch || ''), 100), commits: x.commits, changed: x.changed })) } : {}) } : {}) }));
         return {
           summary: `Progress on ${c}: ${n('running')} running, ${n('waiting')} waiting for the owner, ${n('done')} done and ${n('failed')} failed or stopped${a.since ? ` since ${a.since}` : ' in the last 24 hours'}. ${ready.length ? ` ${ready.length} run(s) wait to be published (ready_to_publish): action publish with its run is the owner's card.` : ''} Answer from these lines only: every time, duration and count you say is one they give, with its basis ("from 4 like it"); where they say "no time estimate yet", say that. The time now is the one the first line names (as of …): say no other time. Never work out a number of your own.`,
           data: { lines, ...(countOf(p && p.lines) > PROGRESS_LINES ? { more_lines: countOf(p.lines) - PROGRESS_LINES } : {}), ...(ready.length ? { ready_to_publish: ready } : {}) },
@@ -1228,11 +1230,11 @@ export const manage_work = actionTool({
       allow: ['account'],
       before: (ops, a) => publishPlan(ops, a),
       cardLines: (a, b) => [
-        `Publish what the run ${b.run} prepared in the project ${b.project} ${onComp(a)}: ${b.commits} commit(s)${b.changed ? ` and ${b.changed} file(s) changed and not committed` : ''} on the branch ${b.branch}`,
+        `Publish what the run ${b.run} prepared in the project ${b.project} ${onComp(a)}: ${b.repos ? b.repos.map((x) => `${x.repo === '.' ? 'the project' : x.repo}: ${x.commits} commit(s)${x.changed ? ` and ${x.changed} file(s) changed and not committed` : ''} on ${x.branch}`).join('; ') : `${b.commits} commit(s)${b.changed ? ` and ${b.changed} file(s) changed and not committed` : ''} on the branch ${b.branch}`}`,
         `It opens your own App chat, as Publish on Work → Today opens it (not one of mine: publishing needs your access), in the project's own folder, on the provider ${a.account}, with your own session defaults (this card chooses no mode); that chat brings the commits in, publishes them by the project's own rules and asks before anything hard to undo.`,
         `Brief, as the chat gets it: ${b.brief}`,
       ],
-      view: (a, b) => ({ run: b.run, project: b.project, branch: b.branch, commits: b.commits, changed: b.changed, brief: b.brief }),
+      view: (a, b) => ({ run: b.run, project: b.project, branch: b.branch, commits: b.commits, changed: b.changed, ...(b.repos ? { repos: b.repos } : {}), brief: b.brief }),
       async run(ops, a, ctx) {
         const c = comp(a);
         const b = ctx.before || (await publishPlan(ops, a));

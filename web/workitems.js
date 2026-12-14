@@ -394,6 +394,8 @@ export function itemSheet(it, ctx) {
         a ? h('p.hint', "Left at Default, the run uses the provider's own default model and effort. For a job that repeats, a smaller model costs less every run.") : null,
         a ? h('label.fieldrow.wk-inline', h('span.field-label', 'Time limit (minutes)'), h('input.field.au-num', { type: 'number', min: 1, max: 240, value: a.minutes || 30, oninput: (e) => (a.minutes = Number(e.target.value)) })) : null,
         a ? modeRow(a, computers) : null,
+        // Set with hoprig tasks add|edit --folder (src/work/cli.mjs): shown, kept on a save, not changed here.
+        a && a.folder ? h('p.hint.wk-runfolder', `It works in ${a.folder} of the project (set with hoprig tasks edit --folder; "--folder ." takes it off).`) : null,
         a && !v.project ? h('p.wk-waits', icon('alert', { size: 14 }), h('span', 'Choose the project it runs in (above): it runs nowhere until then.')) : null,
         // A task that repeats moves on to its next date when its run ends (alone.mjs moveOn): nothing waits for a review.
         a ? h('p.hint', `${v.brief === null ? 'It gets the task and its note as its brief, works' : 'It works'} in a separate copy of its project and ends by itself at the time limit. ${v.repeat ? 'When it ends, the task moves on to its next date by itself (unless a step needed an OK: then it waits for you); what it committed waits under Today as ready to publish: its brief says not to push, and you publish it.' : 'Its result waits for your review.'} Without a computer it runs nowhere.`) : null);
@@ -430,7 +432,7 @@ export function itemSheet(it, ctx) {
       const repeat = r ? (r.kind === 'weekly' ? { kind: 'weekly', days: r.days } : r.kind === 'monthly' ? { kind: 'monthly', day: r.day } : r.kind === 'every' ? { kind: 'every', days: r.every } : { kind: 'daily' }) : null;
       if (JSON.stringify(repeat) !== keptRepeat) body.repeat = repeat;
       const ra = v.runAt;
-      const runAt = ra ? { time: ra.time, computer: ra.computer || null, ...Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell'].filter((k) => ra[k]).map((k) => [k, ra[k]])) } : null;
+      const runAt = ra ? { time: ra.time, computer: ra.computer || null, ...Object.fromEntries(['provider', 'model', 'effort', 'minutes', 'tell', 'folder'].filter((k) => ra[k]).map((k) => [k, ra[k]])) } : null;
       if (JSON.stringify(runAt) !== keptRunAt) body.runAt = runAt;
       const runsHere = !!(ra && ra.computer && shownComputers.some((c) => c.here && c.id === ra.computer));
       if (runsHere && v.mode !== keptMode) body.mode = v.mode;

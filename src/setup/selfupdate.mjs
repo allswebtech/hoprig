@@ -390,6 +390,8 @@ export async function selfUpdate(args = [], o = {}) {
     write('Everything this computer uses is up to date.\n');
     return 0;
   }
+  // An update of the same items that waited for a quiet moment goes now (updater.mjs start): its log is followed.
+  if (started.joined) write('The update that waited for a quiet moment goes now.\n');
   let stop = false;
   const onInt = () => {
     stop = true;

@@ -43,7 +43,9 @@ hoprig update --last      # the log of the last update
 
 The order is TRouteAI (when used), Hoprig, the link helper (when used), Claude Code (only when Hoprig is its
 updater), OpenCode and Codex. Each step waits for a quiet moment, when nothing it would cut is working. `--now` does
-not wait; when that would cut a working chat turn it asks first, in a terminal only. Each step checks that the new
+not wait; when that would cut a working chat turn it asks first, in a terminal only. `--now` while an update of the
+same items waits for its quiet moment makes that update go now (after the same question); while a step runs it is
+refused. Each step checks that the new
 version runs and puts the old one back when it does not. No step depends on another one, so a step that fails or has
 to wait does not hold the others: the rest goes on. An update that was put back is not tried again by itself:
 Automatic leaves out exactly that version, a newer one goes by itself, and Update now (or Update on Health) tries it
