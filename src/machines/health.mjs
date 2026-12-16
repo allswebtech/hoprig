@@ -82,12 +82,20 @@ export function doctorPlan(list) {
   return { self: p.self.map((c) => c.id), ask: p.ask.map((c) => c.id), owner: owner.map((c) => c.id) };
 }
 
+// A line that Setup's Fix installs (POST /api/pcsetup/fix: its kit, after one yes) needs your yes, on Setup and on
+// Health alike: this one rule decides it for both (the doctor's own classifier names any line with a fix line "only
+// you", walk F33). Its repair id names the check: the doctor has no fix of that kind, so Health's Fix sends it to
+// Setup's Fix (web/health.js fixAll). An optional line (information) is offered, never asked.
+export const SETUP_FIX = 'setup-fix';
+const setupRepair = (c, fixId) => (fixId && (c.status === 'fail' || c.status === 'warn') ? { id: `${SETUP_FIX}:${fixId}`, class: 'ask', when: 'now' } : null);
+
 export function healthChecks(results, plans = {}) {
   return (results || []).map((c) => {
     const bad = c.status !== 'ok';
     // `where: null`: a check that no page does, whatever its id (Hoprig's skill with no record: its line to type).
     const where = bad && c.where !== null && (placeOf(c.id) || (typeof c.where === 'string' && PLACES.includes(c.where) ? c.where : null)) || null;
     const plan = bad && c.fixKit && !where ? plans[c.fixKit] || null : null;
+    const fixId = bad && c.fixKit && !where ? String(c.id) : null;
     return {
       group: c.group || null,
       id: String(c.id || ''),
@@ -95,16 +103,25 @@ export function healthChecks(results, plans = {}) {
       status: ['ok', 'fail', 'warn', 'info'].includes(c.status) ? c.status : 'info',
       detail: String(c.detail || ''),
       fix: bad && c.fix ? String(c.fix) : '',
-      fixId: bad && c.fixKit && !where ? String(c.id) : null,
+      fixId,
       where,
       // A press of the page does it (the coding tool's sign-in: web/claudelogin.js): never a line to type there.
       action: bad && !where && !plan && ACTIONS.includes(c.action) ? c.action : null,
       admin: bad && (plan ? plan.admin === true : /(^|\s|&&\s*)sudo\s/.test(String(c.fix || ''))),
       commands: plan && Array.isArray(plan.commands) ? plan.commands.map(String) : [],
       ...(typeof c.product === 'string' && PRODUCTS[c.product] ? { product: c.product } : {}),
-      ...('repair' in c ? { repair: bad ? cleanRepair(c.repair) : null } : {}),
+      ...('repair' in c ? { repair: bad ? setupRepair(c, fixId) || cleanRepair(c.repair) : null } : {}),
     };
   });
+}
+
+/**
+ * Each line's class as Health's card gives it, by check id ({ 'node.pnpm': 'ask' }), from the same rules as Health
+ * (the doctor's repairs, healthChecks, doctorPlan): Setup's answer carries it, so both tabs say one word.
+ */
+export function fixClasses(results) {
+  const plan = doctorPlan(healthChecks(withRepairs(results || [])));
+  return plan ? Object.fromEntries(['self', 'ask', 'owner'].flatMap((k) => plan[k].map((id) => [id, k]))) : {};
 }
 
 /** What Setup's Fix would run for each kit the checks name: { <kit>: { admin, commands } } (nothing is run). */

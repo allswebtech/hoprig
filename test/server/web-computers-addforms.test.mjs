@@ -150,7 +150,7 @@ test('MACHINESREST-8: after Install it there for me, the to-do list stays in sig
   assert.match(said, /Still yours to do on pcc:/);
   const todo = all(root).find((e) => e.tag === 'ul' && e.className.split(' ').includes('cp-todo'));
   assert.deepEqual(todo.children.map(text), ['Your name and e-mail for commits', 'Sign in to Claude Code']);
-  assert.match(said, /A chat on pcc needs Claude Code signed in there first: its Health shows how\./);
+  assert.match(said, /A session on pcc needs Claude Code signed in there first: its Health shows how\./);
   const health = all(root).find((e) => e.tag === 'a' && e.attrs.href === '#/m/pcc/computer/health');
   assert.ok(health && text(health) === 'Health of pcc', 'a way to its Health');
   const shown = all(root).find((e) => e.tag === 'details' && /Show what it did/.test(text(e.children[0])));

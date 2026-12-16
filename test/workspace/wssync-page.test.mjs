@@ -1,4 +1,4 @@
-// The Workspace page's sync, the map's save, "Bring my workspace from git" and "Not in step", as a new person meets
+// The Workspace page's sync, the map's save, "Bring my workspace from git" and "Not synced", as a new person meets
 // them (the walk of 2 Dec 2026): each test is named by its finding. The page runs on a small stand-in for the browser
 // and the server's answers are made up here; the sync engine's brain row runs on a temporary workspace.
 import assert from 'node:assert/strict';
@@ -252,9 +252,9 @@ test('PROJECTS-31: Settings → Workspace puts the brain in git and takes the ad
   assert.equal(texts(done).join('').trim(), '', 'on a git server already: nothing shown');
 });
 
-// ---------------------------------------------------------------- Not in step
+// ---------------------------------------------------------------- Not synced
 
-test('PROJECTS-46: Get it in Not in step says in one toast what was done', async () => {
+test('PROJECTS-46: Get it in Not synced says in one toast what was done', async () => {
   const { instepBlock } = await import('../../web/instep.js');
   reset({
     'POST /api/pcsetup/project/sync': ok({ ok: true }),
@@ -271,7 +271,7 @@ test('PROJECTS-46: Get it in Not in step says in one toast what was done', async
   assert.equal(pressWords('shop', { data: { repos: [{ did: [], todo: [{ kind: 'pull-blocked' }] }] } }), 'shop: nothing was brought in: open the project to see why.');
 });
 
-test('Cancel in the Upload question of Not in step leaves the Upload button usable', async () => {
+test('Cancel in the Upload question of Not synced leaves the Upload button usable', async () => {
   const { instepBlock } = await import('../../web/instep.js');
   reset({});
   const el = instepBlock({ items: [{ id: 'acme-web', label: 'acme-web', project: 'acme-web', state: 'unpushed', why: '2 commits only here', button: 'Upload', dir: '/w/acme-web', branch: 'main', ahead: 2 }] });

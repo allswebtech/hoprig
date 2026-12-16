@@ -200,17 +200,24 @@ export function stepOf(lines) {
  * words, what it runs in a closed fold, and a failure in its one sentence with npm's short tail under Details. `job`: a
  * set-up this page found running or failed when it opened (a reload, a second browser), shown as it is. It follows a
  * running job once a second until it ends (the one wait of this page); `done()` draws the page again after it worked,
- * `alive()` ends the following when the page is left.
+ * `alive()` ends the following when the page is left. `head`: the page's state line, which says the same as the step
+ * below it (never "is not set up" above "Waiting until TRouteAI is ready…").
  */
-function setupPart({ computer, job = null, lead = null, label = 'Set up TRouteAI', done, alive }) {
+/** The gateway page's one sentence (R-21): what a gateway is, and why one is worth having. */
+export const GATEWAY_INTRO = 'One address on this computer that passes sessions to other AI providers, so a limit or a phone still works.';
+export const SETTING_UP = 'Setting up TRouteAI on this computer…';
+export const NOT_SET_UP = 'TRouteAI is not set up on this computer.';
+function setupPart({ computer, job = null, lead = null, label = 'Set up TRouteAI', done, alive, head = null }) {
   const box = h('div.tr-setup');
   const pre = h('pre.output');
   const step = h('div', { role: 'status', 'aria-live': 'polite' });
   const lines = [];
-  const idle = (failed = null) => fill(box,
+  const say = (text) => head && fill(head, text);
+  const idle = (failed = null) => (say(NOT_SET_UP), fill(box,
     failed ? [errorBox(failed.error, null, (failed.tail || []).join('\n')), failed.endedAt ? h('p.hint', `Tried ${ago(failed.endedAt)}.`) : null] : lead ? h('p.hint', lead) : null,
-    btn('primary block', { icon: 'play', label: failed ? 'Set up again' : label, onclick: (e) => { e.currentTarget.disabled = true; start(); } }));
+    btn('primary', { icon: 'play', label: failed ? 'Set up again' : label, onclick: (e) => { e.currentTarget.disabled = true; start(); } })));
   async function follow(from) {
+    say(SETTING_UP);
     fill(step, busy(stepOf(lines) || 'Setting up TRouteAI…'));
     fill(box, step, h('p.hint', 'It takes about a minute. It goes on if you leave this page, and this page shows where it is when you come back.'),
       h('details.adv', h('summary', 'What it runs'), pre));
@@ -260,7 +267,7 @@ function setupPart({ computer, job = null, lead = null, label = 'Set up TRouteAI
 /** #/providers/trouteai. `frame` is the page frame the router passes. */
 export function trouteaiPage({ frame }) {
   const body = h('div.tr-page', skeletonRows(3));
-  frame({ title: 'TRouteAI', intro: 'Lets your coding tools use AI accounts of other companies.', introOnPhone: false, page: 'providers', back: link('#/providers'), backLabel: 'Providers', body: [body] });
+  frame({ title: 'TRouteAI', intro: GATEWAY_INTRO, introOnPhone: false, page: 'providers', back: link('#/providers'), backLabel: 'Providers', body: [body] });
   let alive = true;
 
   async function load() {
@@ -288,12 +295,16 @@ export function trouteaiPage({ frame }) {
     const out = h('div', { role: 'status' });
     // `via`: the providers that go through it, for the question before a Restart (gatewayacts.js restartQuestion).
     const ctx = { g, host, computer: host.computer, port: g.port, out, reload: load, signedIn: host.signedIn || [], via: accts ? (accts.accounts || []).filter((a) => a.viaGateway && a.viaGateway.id === ID).map((a) => a.name) : null };
-    if (job && job.running) return fill(body, h('div.tr-status', h('p.tr-state-text', 'TRouteAI is being set up on this computer.')), setupPart({ computer: host.computer, job, done: load, alive: () => alive }));
+    if (job && job.running) {
+      const head = h('p.tr-state-text', SETTING_UP);
+      return fill(body, h('div.tr-status', head), setupPart({ computer: host.computer, job, done: load, alive: () => alive, head }));
+    }
     const failedJob = job && job.result && !job.result.ok ? job : null;
     const jobNow = jobPart(g, addonJob, load);
     if (!g.installed) {
-      return fill(body, h('div.tr-status', h('p.tr-state-text', 'TRouteAI is not set up on this computer.')), jobNow,
-        setupPart({ computer: host.computer, job: failedJob, lead: SETUP_LEAD, done: load, alive: () => alive }),
+      const head = h('p.tr-state-text', NOT_SET_UP);
+      return fill(body, h('div.tr-status', head), jobNow,
+        setupPart({ computer: host.computer, job: failedJob, lead: SETUP_LEAD, done: load, alive: () => alive, head }),
         // Another computer's gateway is the other way to the same providers: said as that, not as a second set-up.
         h('p.hint.tr-or', 'Or use a gateway that another computer of yours shares:'), addSharedRow(load));
     }

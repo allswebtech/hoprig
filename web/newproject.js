@@ -91,7 +91,7 @@ export function briefFields(st) {
     h('div.fieldrow', h('span.field-label', { id: 'np-scope-label' }, 'What should the AI build?'), scopeBox));
   const el = h('div.np-fields',
     h('label.fieldrow', h('span.field-label', 'Brief (optional)'), box,
-      h('span.hint.np-hint', h('span', 'What it is, who uses it, the main features. With a brief, the project keeps it as docs/brief.md, and an AI session can set the project up from it.'), count)),
+      h('span.hint.np-hint', h('span', 'What it is, who uses it, the main features. With a brief, the project keeps it in its docs, and an AI session can set the project up from it.'), count)),
     err, fix, more);
   return { el, problem, focus: () => box.focus(), tooBig: () => new TextEncoder().encode(box.value).length > BRIEF_MAX };
 }
@@ -246,11 +246,11 @@ const briefIn = (st) => Boolean(String(st.brief || '').trim());
  */
 export const willLines = (st) => [
   briefIn(st) || st.skill !== false ? h('li', 'The New Project skill (in .claude/skills), which every coding tool that opens the project finds: how to set a project up from a brief', briefIn(st) ? '.' : ', for when you write one.') : null,
-  briefIn(st) ? h('li', 'Your brief, kept exactly as you wrote it, as ', h('strong', 'docs/brief.md'), ', and in decisions.md ', st.kind ? `your hint for the kind ("${kindLabel(st.kind)}") and ` : '', `what the AI builds (${(SCOPES.find(([k]) => k === (st.scope || 'product')) || SCOPES[0])[1].replace(/^The /, '')}).`) : null,
+  briefIn(st) ? h('li', h('strong', 'A short brief of the project'), ', kept exactly as you wrote it, and in decisions.md ', st.kind ? `your hint for the kind ("${kindLabel(st.kind)}") and ` : '', `what the AI builds (${(SCOPES.find(([k]) => k === (st.scope || 'product')) || SCOPES[0])[1].replace(/^The /, '')}).`) : null,
 ].filter(Boolean);
 
 /** The fit's box, in the words that say what it does (a test holds them). */
-export const FIT_WORDS = 'Add skills that fit its technology: text-only skills from your own and from the reviewed catalog go in by themselves, with Undo; anything else waits for you.';
+export const FIT_WORDS = 'Add skills that fit its technology: skills that are only text, your own or checked by Hoprig, go in by themselves, with Undo; anything else waits for you.';
 
 /**
  * The project's own choices in the first step: "Add the New Project skill", ticked at first. A project made from a brief

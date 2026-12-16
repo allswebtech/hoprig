@@ -1,5 +1,5 @@
 // Settings → Version and updates (#/settings/updates): which version this is, the switch "Update by itself at quiet
-// moments", beside it "Fix by itself at quiet moments" (the doctor's by-itself fixes after the dashboard's own looks:
+// moments", beside it "Fix at quiet moments" (the doctor's by-itself fixes after the dashboard's own looks:
 // src/server/doctorroutes.mjs; on unless turned off, `fixes: false`) and one line about the last run. "Each part" (a fold) holds Check now, Update all and one card each for
 // the gateway, Hoprig, the coding tools and the tunnel helper with the installed and the newest version, Update now
 // (or Install) and what an update does to what is running. Health's card has the first-screen Update. The field
@@ -233,7 +233,7 @@ function updatesPage({ isAlive, here, settings }) {
       fill(top,
         panel({ icon: 'download', title: ['How updates happen', kindBadge('rule')], desc: own && own.installed ? `This is Hoprig ${own.installed}.` : null },
           toggle('Update by itself at quiet moments', view.mode === 'auto', (on) => set({ mode: on ? 'auto' : 'manual' }), AUTO_SENTENCE, { key: 'upd-auto' }),
-          toggle('Fix by itself at quiet moments', view.fixes !== false, (on) => set({ fixes: on }), FIX_SENTENCE, { key: 'upd-fixes' }),
+          toggle('Fix at quiet moments', view.fixes !== false, (on) => set({ fixes: on }), FIX_SENTENCE, { key: 'upd-fixes' }),
           last));
       fill(parts,
         h('p.hint', 'Notifications tells you about new versions: ', h('a', { href: link('#/settings/notifications') }, 'Open Notifications'), '.'),

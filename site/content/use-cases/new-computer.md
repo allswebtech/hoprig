@@ -1,12 +1,13 @@
 ---
-order: 5
 who: New, formatted or lost computer
 short: Install, sign in to git, and everything comes back where it was.
 ---
 
 # How do I get my whole AI coding setup back on a new, formatted or lost computer?
 
-If your workspace is in git (a record of every version of your files, kept on a server such as GitHub), install Hoprig on the new computer, sign in to GitHub and, on the empty **Workspace** page, press **Bring my workspace from git**: it brings your AI brain (your rules, skills and AI memory) with its map, your credentials and groups, and every project too when you tick **Also get every project of the map on this computer**. In a terminal (the window where you type commands), `hop workspace git` and `hop workspace restore <your brain's address> --with-projects` do the same, and also link each project's AI memory and offer the dependency installs.
+Install Hoprig, sign in to GitHub and press **Bring my workspace from git**: your rules, skills, AI memory and projects come back where they were, if your workspace is in git.
+
+![A computer's page, Setup: what it has for coding, what is missing, and one button to install it](/screenshots/computer-setup-desktop-light.webp)
 
 ## Who this is for
 
@@ -33,8 +34,6 @@ On the new computer:
 6. After a format, in a terminal: `hop workspace label <its old label> --again` tells the workspace that this is the same computer, so its own file in the brain goes on. The dashboard has no press for this yet.
 
 Bring it again and it only gets what is missing. What is there is never overwritten; a clone that was cut off half way is moved aside under a dated name, never deleted, and cloned again.
-
-![A computer's page, Setup: what it has for coding, what is missing, and one button to install it](/screenshots/computer-setup-desktop-light.webp)
 
 ## In a terminal
 

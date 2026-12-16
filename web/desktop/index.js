@@ -360,7 +360,7 @@ registerHeadTool(() => (/^#(\/m\/[^/]+)?\/computer(\/|$)/.test(location.hash) ? 
 // ---------- Settings → Security: how far Files reach ----------
 
 /**
- * How far Files and the editor reach on this computer: the allowed folders (Settings → Security and sign-in, the home
+ * How far Files reaches on this computer (the editor opens any folder for the owner, src/editor/reach.mjs): the allowed folders (Settings → Security and sign-in, the home
  * folder unless changed) or every folder this user can open. New sessions, Tia and automations keep to the allowed
  * folders either way, and Hoprig's own folders and the files that hold a sign-in stay locked. → a node, drawn under
  * the folder list.
@@ -369,11 +369,11 @@ export function reachRow(settings) {
   const s = (settings && settings.server) || {};
   const mark = savedMark();
   const err = h('p.form-error', { role: 'alert' });
-  const seg = h('div.segmented', { role: 'radiogroup', 'aria-label': 'How far Files and the editor reach' });
+  const seg = h('div.segmented', { role: 'radiogroup', 'aria-label': 'How far Files reaches' });
   const paint = (cur) => fill(seg, [['home', 'Only these folders'], ['everything', 'Every folder my user can open']].map(([v, label]) =>
     h('button.seg', { type: 'button', role: 'radio', 'aria-checked': String(cur === v), onclick: async () => {
       if (cur === v) return;
-      if (v === 'everything' && !(await confirmSheet({ title: 'Let Files open everything?', text: 'Files and the editor can then open, change and delete anything your user can on this computer, as a terminal can. Hoprig\'s own folders and sign-in files stay locked.', ok: 'Open everything' }))) return;
+      if (v === 'everything' && !(await confirmSheet({ title: 'Let Files open everything?', text: 'Files can then open, change and delete anything your user can on this computer, as a terminal can. Hoprig\'s own folders and sign-in files stay locked.', ok: 'Open everything' }))) return;
       err.textContent = '';
       try {
         await api('/api/settings', { server: { reach: v } });
@@ -385,7 +385,7 @@ export function reachRow(settings) {
     } }, label)));
   paint(s.reach === 'everything' ? 'everything' : 'home');
   return h('div.reach-row', { id: 'reach' },
-    h('div.fieldrow', h('span.field-label', 'What Files and the editor can open', mark), seg,
+    h('div.fieldrow', h('span.field-label', 'What Files can open', mark), seg,
       h('span.hint', 'Only these folders: the list above. Every folder my user can open: as a terminal can. Hoprig\'s own folders and sign-in files stay locked either way.')),
     err);
 }

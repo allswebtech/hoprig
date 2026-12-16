@@ -20,8 +20,10 @@ const otherComputers = () => store.all.filter((m) => m.machine !== (machine.curr
 /** A row's state at its end, in the page's words. */
 const STATE = { works: 'Works', signin: 'Needs a sign-in', key: 'Needs its key', failed: 'Failed', untested: 'Not tested yet', off: 'Off here', waiting: 'Waiting for your yes', fresh: 'New' };
 export const stateWord = (c) => STATE[c.state] || STATE.untested;
-const NEEDS = ['signin', 'key', 'failed', 'waiting', 'fresh'];
+const NEEDS = ['signin', 'key', 'failed', 'waiting'];
 const needsYou = (c) => c.held !== 'own' && NEEDS.includes(c.state);
+// A connector added outside Hoprig and seen for the first time: nothing to press, so it is New, not Needs you.
+const isNew = (c) => c.held !== 'own' && c.state === 'fresh';
 const isOff = (c) => c.offHere || c.state === 'off';
 /** How many rows wait for him (the rows under Needs you). */
 export const needsCount = (list) => list.filter(needsYou).length;
@@ -30,12 +32,13 @@ export const needsCount = (list) => list.filter(needsYou).length;
 export function groupsOf(list, project) {
   const own = list.filter((c) => c.held === 'own');
   const rest = list.filter((c) => c.held !== 'own');
-  const plain = rest.filter((c) => !needsYou(c) && !isOff(c));
+  const plain = rest.filter((c) => !needsYou(c) && !isNew(c) && !isOff(c));
   return [
     { key: 'needs', title: 'Needs you', folded: false, rows: rest.filter(needsYou) },
+    { key: 'new', title: 'New', folded: false, rows: rest.filter(isNew) },
     { key: 'project', title: project ? 'For this project' : 'For one project', folded: false, rows: plain.filter((c) => c.scope === 'project') },
     { key: 'every', title: 'For every project', folded: false, rows: plain.filter((c) => c.scope !== 'project') },
-    { key: 'off', title: 'Off here', folded: true, rows: rest.filter((c) => !needsYou(c) && isOff(c)) },
+    { key: 'off', title: 'Off here', folded: true, rows: rest.filter((c) => !needsYou(c) && !isNew(c) && isOff(c)) },
     { key: 'own', title: 'Hoprig\'s own', folded: true, rows: own },
   ].filter((g) => g.rows.length);
 }
@@ -99,7 +102,12 @@ const row = (c, open) => h('button.row.cn-row', { type: 'button', onclick: () =>
 /** The part Added: the cost line, the groups, or the empty sentence. ctx: { project, projectName, open, suggested }. */
 export function addedPart(data, ctx) {
   const list = data.connectors || [];
-  if (!list.length) return emptyState('plug', ctx.suggested ? 'No connector yet. Suggested shows what fits your projects.' : 'No connector yet.');
+  // A new install: the page's intro says what a connector is; here the one way on (the head has Add connector too).
+  if (!list.length) {
+    return ctx.suggested
+      ? emptyState('plug', 'No connector yet. Suggested shows what fits your projects.', h('a.btn.primary', { href: link(addressOf({ part: 'suggested', project: ctx.project || null })) }, 'See suggested'))
+      : emptyState('plug', 'No connector yet.');
+  }
   const cost = costLine(list, data.cost, ctx.projectName);
   return h('div.cn-added',
     cost ? h('p.cn-cost', cost) : null,
@@ -212,7 +220,6 @@ function viewConnectors({ frame, sub, query }) {
     page: 'connectors',
     intro: INTRO,
     primary: READY.add ? { label: 'Add connector', icon: 'plus', onclick: () => addConnector({ ...ctx(), openByName }) } : null,
-    primaryInHead: true,
     body: [READY.suggested ? tabs : null, h('div.sk-for', h('label.sk-for-label', { for: 'cn-for' }, 'Connectors for:'), picker), noticeBox, partBox],
   });
 

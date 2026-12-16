@@ -2,6 +2,7 @@
 // sitemap and robots.txt. Everything here is made from the pages themselves.
 import { plainText } from './markdown.mjs';
 import { REPO, SITE } from './sources.mjs';
+import { useCaseRank } from './usecase-groups.mjs';
 
 export const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh | sh';
 export const INSTALL_WINDOWS = 'irm https://raw.githubusercontent.com/allswebtech/hoprig/main/install.ps1 | iex';
@@ -147,7 +148,7 @@ export const NOT_DONE = [
 export function llmsTxt(pages, { version }) {
   const home = pages.find((p) => p.url === '/');
   const by = (kind) => pages.filter((p) => p.kind === kind);
-  const usecases = by('usecase').sort((a, b) => a.data.order - b.data.order);
+  const usecases = by('usecase').sort((a, b) => useCaseRank(a.url) - useCaseRank(b.url));
   const lines = [
     '# Hoprig',
     '',

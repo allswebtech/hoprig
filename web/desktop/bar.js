@@ -10,14 +10,14 @@
 // can be opened in a window. Everything here is drawn again when the windows or the sessions change. A window's
 // button carries the tray's mark while its session needs you and says when its session ended (winstate.js).
 import { icon } from '../icons.js';
-import { MACHINE_STATE, add, applyPageTheme, fill, h, needsYou, needsYouFirst, prefs, stateOf, toolChip } from '../lib.js';
+import { MACHINE_STATE, add, applyPageTheme, fill, h, needsYou, needsYouFirst, prefs, stateOf, toolChip, dateOf, timeOf } from '../lib.js';
 import { store } from '../store.js';
 import { APPS, appById, onComputer, searchApps } from './apps.js';
 import { closeMenu, openMenu, withMenu } from './menu.js';
 import { barName, endedOf, sessionOf } from './winstate.js';
 
 const dark = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
-const clockText = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const clockText = (d = new Date()) => timeOf(d.getTime());
 
 /**
  * Draw the bars into `top` and `bottom` of desktop `root` for `style` ('taskbar' | 'dock'). `desk` is what the
@@ -31,7 +31,7 @@ export function drawBars({ root, top, bottom, style, desk }) {
   const tick = () => {
     const d = new Date();
     clock.textContent = clockText(d);
-    clock.title = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+    clock.title = dateOf(d.getTime());
   };
   tick();
   const clockTimer = setInterval(tick, 15_000);

@@ -2,7 +2,7 @@
 // from the files and never told by a model. Today shows it first ("Progress": what runs, how far, the estimate with
 // its basis, what waits for you, what finished and failed in the last 24 hours); a task's runs sheet shows that
 // task's part. Every number on it is the server's: nothing is worked out here.
-import { kindLine, paintByItself, stopControl } from './byitself.js';
+import { kindLine, paintByItself, runningControls } from './byitself.js';
 import { icon } from './icons.js';
 import { api, btn, fill, h, toast } from './lib.js';
 import { groupHead } from './shell.js';
@@ -37,8 +37,14 @@ function unitRow(u, kind, after = () => {}) {
     h('span.row-icon', icon(STATE_ICON[kind === 'waiting' ? 'waiting' : kind === 'failed' ? 'failed' : kind] || 'clock')),
     h('span.row-main', h('span.row-title', unitTitle(u), u.type === 'session' ? null : h('span.wk-pulse-project', ` · ${u.project}`)), h('span.row-sub', whole(sub)),
       kind === 'running' && kindLine(u) ? h('span.row-sub.wk-pulse-kind', kindLine(u)) : null),
-    kind === 'running' ? stopControl(u, { after }) : null,
+    kind === 'running' ? runningPart(u, after) : null,
     kind === 'waiting' && u.why === 'publish' ? publishControls(u, after) : null);
+}
+
+/** A running row's Open and Stop (byitself.js), side by side as the publish pair; one control stands alone. */
+function runningPart(u, after) {
+  const c = runningControls(u, { after }).filter(Boolean);
+  return c.length > 1 ? h('span.wk-pulse-actions', c) : c[0] || null;
 }
 
 /**
@@ -61,16 +67,16 @@ function publishControls(u, after) {
   const report = btn('small ghost', { label: 'Report', title: 'What the run did: its report, commits and files', onclick: () => {
     import('./workdo.js').then((m) => m.runsSheet({ id: u.item, title: u.title, status: 'done' }, after));
   } });
-  const go = btn('small primary', { icon: 'upload', label: 'Publish', title: 'Open a chat that brings these commits in and publishes them by the project\'s own rules; it asks before anything hard to undo', onclick: async () => {
+  const go = btn('small primary', { icon: 'upload', label: 'Publish', title: 'Open a session that brings these commits in and publishes them by the project\'s own rules; it asks before anything hard to undo', onclick: async () => {
     go.disabled = true;
     try {
       const r = await api(`/api/work/runs/${enc(u.run)}/publish`, {});
-      toast(r && r.existing && !r.chat ? 'A publish chat was started for it already: look under Code' : 'The publish chat started');
+      toast(r && r.existing && !r.chat ? 'A publish session was started for it already: look under Code' : 'The publish session started');
       if (r && r.chat) location.hash = `#/chat/${encodeURIComponent(r.chat)}`;
       else after();
     } catch (e) {
       go.disabled = false;
-      toast(e.message || 'The publish chat did not start', { kind: 'error' });
+      toast(e.message || 'The publish session did not start', { kind: 'error' });
     }
   } });
   return h('span.wk-pulse-actions', report, go);
@@ -100,22 +106,27 @@ export function progressParts(p, { title = 'Progress', byItself = null, after = 
   return h('section.wk-section.wk-pulse', head, line,
     none ? h('p.wk-pulse-none', none) : null,
     byItself,
-    part('Running', p.running, 'running'),
+    // The session status words (Home, the Operator): Working, Needs you, Ready for your review.
+    part('Working', p.running, 'running'),
     part('Waits for you', p.waiting, 'waiting'),
     ended ? h('details.wk-pulse-ended', h('summary', `Finished and failed in the last 24 hours (${ended})`),
       part('Done', p.done, 'done'), part('Failed or stopped', p.failed, 'failed')) : null);
 }
 
-/** Today's progress into `slot` (drawn again on each look of the page). → the progress, or null. */
-export async function paintProgress(slot) {
+/**
+ * Today's progress into `slot` (drawn again on each look of the page). `quiet`: nothing at all is drawn while nothing
+ * ran in the last day (a new install: no "Nothing runs" over an empty list). → the progress, or null.
+ */
+export async function paintProgress(slot, { quiet = false } = {}) {
   try {
     const p = await api('/api/work/progress');
     // "Runs by itself" over the rows (byitself.js): only while something is on; a Stop or a change reads Progress again.
     const byItself = h('div.wk-byitself-slot');
-    const after = () => paintProgress(slot);
-    const draw = () => fill(slot, progressParts(p, { byItself, after }));
+    const after = () => paintProgress(slot, { quiet });
+    const none = !(p.counts.running + p.counts.waiting + p.counts.done + p.counts.failed);
+    const draw = () => (quiet && none ? fill(slot) : fill(slot, progressParts(p, { byItself, after })));
     draw();
-    paintByItself(byItself);
+    if (!(quiet && none)) paintByItself(byItself);
     // A chat's row takes its title from the store (unitTitle), which may answer after the progress: drawn again when
     // the chats' titles change, until the slot leaves the page.
     let seen = chatKey();

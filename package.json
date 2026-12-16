@@ -1,7 +1,7 @@
 {
   "name": "hoprig",
-  "version": "0.4.36",
-  "description": "Hoprig sets up a computer for Claude Code and OpenCode, puts every session on one dashboard, also on a phone, and moves it to another provider at a usage limit.",
+  "version": "0.4.37",
+  "description": "Hoprig sets up and keeps Claude Code and OpenCode on any computer or server, syncs projects through GitHub, and runs it all from one dashboard, also on a phone.",
   "keywords": [
     "claude-code",
     "claude",
@@ -76,7 +76,7 @@
     "@xterm/xterm": "6.0.0",
     "monaco-editor": "0.58.0",
     "qrcode-terminal": "0.12.0",
-    "ws": "8.23.1"
+    "ws": "8.23.2"
   },
   "optionalDependencies": {
     "node-pty": "1.1.0"

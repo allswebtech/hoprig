@@ -10,7 +10,7 @@ document.getElementById('name').textContent = APP_NAME;
   document.getElementById('mark').replaceWith(mark);
 }
 /** Said under a wrong password and under too many tries: the ways in without the password (each has a count of its own). */
-export const NO_PASSWORD_WAY = 'Forgot it? On the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link. Or, on a device that is signed in, open Settings → Phones and press Connect a phone.';
+export const NO_PASSWORD_WAY = 'Forgot it? On the computer Hoprig runs on, type hoprig link: it prints a one-time sign-in link. Or, on a device that is signed in, open Settings → Phones: Connect a phone shows a code to scan.';
 /**
  * Where to go once signed in: the `back` of this page's address when it is a path of this dashboard (a preview's Open
  * link opened without a sign-in sends the person here with it), else the dashboard. Never another site: a full
@@ -46,7 +46,7 @@ export function refusalText(status, body, retryAfter = null, now = new Date()) {
     const s = Number(retryAfter);
     if (!(s > 0)) return `${body.error || 'Too many tries.'} ${NO_PASSWORD_WAY}`;
     const at = new Date(Math.ceil((now.getTime() + s * 1000) / 60000) * 60000);
-    return `Too many wrong passwords. Try again at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ${NO_PASSWORD_WAY}`;
+    return `Too many wrong passwords. Try again at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}. ${NO_PASSWORD_WAY}`;
   }
   return body.error || `Signing in failed (${status}).`;
 }

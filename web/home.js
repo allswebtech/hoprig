@@ -9,11 +9,11 @@ import { foldLine, foldsAway, readyLast, splitWaiting } from './homefold.js';
 import { fieldLines } from './field.js';
 import { paintMemory } from './memoryline.js';
 import { icon } from './icons.js';
-import { MACHINE_STATE, WINDOW, api, ago, answeredNow, btn, costWords, fill, h, insecure, isPaid, link, nearLimit, needsYouFirst, prefs, stateOf, until, waysOn } from './lib.js';
+import { MACHINE_STATE, WINDOW, api, ago, answeredNow, btn, costWords, fill, h, insecure, isPaid, limitModels, link, modelLimitWords, nearLimit, needsYouFirst, prefs, stateOf, until, waysOn } from './lib.js';
 import { isStarting } from './newsession.js';
 import { oneCardPerKey } from './onecard.js';
 import { openNewSession } from './newsession-popup.js';
-import { longStart, sessionCard } from './sessionitem.js';
+import { defaultProviderOf, longStart, sessionCard } from './sessionitem.js';
 import { connectionBanner, emptyState, frame, groupHead } from './shell.js';
 import { pageNotify, store } from './store.js';
 import { weekArea } from './workweek.js';
@@ -78,7 +78,7 @@ export function accountsLine(machines, multi) {
         continue;
       }
       if (!p.limited && !near) continue;
-      const t = troubled.get(p.label) || { label: p.label, limited: null, near: null, computers: [] };
+      const t = troubled.get(p.label) || { label: p.label || 'A provider', limited: null, near: null, computers: [] };
       if (p.limited && !t.limited) t.limited = p.limited;
       if (near && (!t.near || near[1].pct > t.near[1].pct)) t.near = near;
       if (m.machineLabel && !t.computers.includes(m.machineLabel)) t.computers.push(m.machineLabel);
@@ -97,23 +97,37 @@ export function accountsLine(machines, multi) {
     };
     const picks = machines.map(pickOn).filter(Boolean);
     const other = !picks.length ? '' : new Set(picks.map((x) => x.label)).size === 1 ? `${picks[0].label}${costWords(picks[0])}` : 'another provider';
+    // A limit of one model (Fable): the provider still works on the others, which the line says; only a limit of the
+    // whole provider is "at its limit".
+    const whole = (t) => t.limited && !limitModels(t.limited);
+    const free = (t) => (t.limited.until ? ` · free ${until(t.limited.until)}` : '');
+    // Several at their whole limit and none only near one or at one model's limit: one line, by their number (their
+    // names are on Providers, where the line leads): "2 providers at their limit; sessions go on with the next one · Providers".
+    if (troubled.size > 1 && [...troubled.values()].every(whole)) {
+      const text = `${troubled.size} providers at their limit${other ? '; sessions go on with the next one' : ''} · Providers`;
+      return { text, warn: true, lines: [text] };
+    }
     if (troubled.size > 1) {
       // Several: one short line each and the way on once, last (a sentence each made the block 223 px on a phone and
       // pushed the first question that waits under the footer).
       const all = [...troubled.values()];
       // The computers are not named here: the line opens Providers, where each provider stands under its computer.
-      const short = all.map((t) => `${t.label} · ${t.limited
-        ? `at its limit${t.limited.until ? ` · free ${until(t.limited.until)}` : ''}`
+      const short = all.map((t) => `${t.label} · ${whole(t)
+        ? `at its limit${free(t)}`
+        : t.limited ? `${modelLimitWords(limitModels(t.limited))}${free(t)} · other models free`
         : `${Math.round(t.near[1].pct)}% of its ${t.near[0]} limit`}`);
-      if (other) short.push(all.some((t) => t.limited) ? `Sessions can go on with ${other}.` : `When they run out, sessions can go on with ${other}.`);
+      if (other) short.push(all.some(whole) ? `Sessions can go on with ${other}.` : `When they run out, sessions can go on with ${other}.`);
       return { text: short.map((l) => (l.endsWith('.') ? l : `${l}.`)).join(' '), warn: true, lines: short };
     }
     const lines = [...troubled.values()].map((t) => {
-      const what = t.limited
+      const models = t.limited ? limitModels(t.limited) : '';
+      const what = whole(t)
         ? `${t.label} is at its limit${t.limited.until ? `, free ${until(t.limited.until)}` : ''}`
+        : models ? `${t.label}: ${modelLimitWords(models, true)}${t.limited.until ? `, free ${until(t.limited.until)}` : ''}`
         : `${t.label} is almost used up (${Math.round(t.near[1].pct)}% of its ${t.near[0]} limit)`;
       const where = multi && t.computers.length ? `, on ${andList(t.computers)}` : '';
-      const next = !other ? '' : t.limited ? ` Sessions can go on with ${other}.` : ` When it runs out, sessions can go on with ${other}.`;
+      // A limit of one model: the provider itself takes the other models' work, so no other provider is offered.
+      const next = models ? ' Other models are free.' : !other ? '' : whole(t) ? ` Sessions can go on with ${other}.` : ` When it runs out, sessions can go on with ${other}.`;
       return `${what}${where}.${next}`;
     });
     return { text: lines.join(' '), warn: true, lines };
@@ -137,12 +151,22 @@ export function viewHome() {
   // "Get started" (getstarted.js): above everything while a step is missing.
   let noSessions = false;
   let paintEmpty = () => {};
+  let wasFirst = false;
+  let last = '';
   // The Sessions app of a desktop (lib.js WINDOW): the sessions of that one computer, under the app's name. Get started
   // is the dashboard's (this computer's setup, its steps lead to pages that are not apps): not in a window.
   const fixed = WINDOW && WINDOW.only;
   const gs = fixed
     ? { el: null, plan: () => ({ mode: 'hidden', claudeReady: true }), repaint() {}, stop() {} }
-    : getStartedArea({ firstRun: () => noSessions, onChange: () => paintEmpty() });
+    : getStartedArea({ firstRun: () => noSessions, onChange: () => {
+      // The first run became known (or ended): the chips follow it at the next look.
+      if (gs && gs.first && gs.first() !== wasFirst) {
+        wasFirst = gs.first();
+        last = '';
+        if (store.all.length) onData(store.data, null); // what the store holds, drawn again: no request
+      }
+      paintEmpty();
+    } });
   frame({
     title: fixed && WINDOW.label ? WINDOW.label : 'Home',
     page: 'home',
@@ -173,7 +197,6 @@ export function viewHome() {
         h('span.banner-actions', h('a.btn.small.secondary', { href: BYPASS_SWITCH, onclick: () => seen() }, 'Open the switch'), h('button.btn.small.primary', { type: 'button', onclick: () => seen() }, 'OK'))));
     }, () => {}); // an older computer: no such switch
   }
-  let last = '';
   // The fold of sessions that have waited for more than 6 hours (homefold.js): open or not, kept while the list is
   // drawn again. Closed when Home opens: the sessions of the last hours come first.
   let foldOpen = false;
@@ -198,7 +221,7 @@ export function viewHome() {
   // The filter: 'all', or one computer ('~' is this one). Per device.
   let only = fixed || prefs.get('home.machine', 'all');
   const keyOf = (m) => (m === null ? '~' : m);
-  const unsubscribe = store.subscribe((d, err) => {
+  const onData = (d, err) => {
     fill(top, connectionBanner(err));
     const all = store.all;
     if (!all.length) {
@@ -208,9 +231,10 @@ export function viewHome() {
     const multi = store.multi;
     if (!fixed && (!multi || !all.some((m) => keyOf(m.machine) === only))) only = 'all';
     paintMemory(memoryRow, all.filter((m) => m.status === 'online' && (only === 'all' || keyOf(m.machine) === only)), multi); // before the key: memory is not in it
+    // The default provider is in it too: a card shows its provider only when it is not that one (sessionitem.js).
     // An answer sent a moment ago is part of what a card shows (lib.js answeredNow): its buttons come back when it ends.
     // A session that has just waited 6 hours moves into the fold, with nothing else of it changed (homefold.js).
-    const key = JSON.stringify([only, all.map((m) => [m.machine, m.machineLabel, m.status, m.error, m.sessions, m.profiles, m.sessions.map((s) => foldsAway(s)), m.sessions.map((s) => answeredNow(s))])]);
+    const key = JSON.stringify([only, all.map((m) => [m.machine, m.machineLabel, m.status, m.error, m.sessions, m.profiles, m.recommended, m.recommendedIn, m.toolDefaults, m.sessions.map((s) => foldsAway(s)), m.sessions.map((s) => answeredNow(s))])]);
     if (key === last) {
       for (const el of list.querySelectorAll('[data-at]')) el.textContent = `${el.dataset.bare ? '' : ' · '}${ago(Number(el.dataset.at))}`;
       return;
@@ -224,7 +248,8 @@ export function viewHome() {
       store.refresh();
     };
     const count = (m) => m.sessions.length;
-    fill(filters, multi && !fixed
+    // A first run (the welcome card alone, getstarted.js) shows no computer chips: there is nothing to filter yet.
+    fill(filters, multi && !fixed && !(gs.first && gs.first())
       ? [
         h('div.mchips', { role: 'tablist', 'aria-label': 'Computers' },
           h(`button.chip${only === 'all' ? '.on' : ''}`, { type: 'button', role: 'tab', 'aria-selected': String(only === 'all'), onclick: () => setOnly('all') },
@@ -247,6 +272,7 @@ export function viewHome() {
     // The stored Claude sign-in of this computer is at its limit: go on with another account (claudeaccount.js).
     limitStripAction(shown));
     const profilesOf = new Map(all.map((m) => [m.machine, m.profiles]));
+    const machineOf = new Map(all.map((m) => [m.machine, m]));
     const sessions = oneCardPerKey(shown.flatMap((m) => m.sessions)).sort(needsYouFirst);
     noSessions = !sessions.length;
     if (!sessions.length) {
@@ -271,14 +297,15 @@ export function viewHome() {
     fill(list, GROUPS.map(([id, title]) => {
       const mine = sessions.filter((s) => homeGroupOf(s) === id);
       if (!mine.length) return null;
-      const card = (s) => sessionCard(s, profilesOf.get(s.machine) || [], after, multi);
+      const card = (s) => sessionCard(s, profilesOf.get(s.machine) || [], after, multi, { defaultProvider: defaultProviderOf(s, machineOf.get(s.machine)) });
       // Finished: what has waited for more than 6 hours stands folded under one line.
       const { recent, old } = id === 'waiting' ? splitWaiting(readyLast(mine)) : { recent: mine, old: [] };
       return h(`section.home-group.g-${id}`, { 'aria-label': title }, groupHead(title, mine.length),
         recent.length ? h('div.cards', recent.map(card)) : null,
         old.length ? waitedFold(old, card) : null);
     }));
-  });
+  };
+  const unsubscribe = store.subscribe(onData);
   return () => {
     unsubscribe();
     gs.stop();

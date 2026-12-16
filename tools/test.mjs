@@ -24,6 +24,7 @@ import { extraTraps, makeTraps, reached, UNKNOWN_FILE } from './test-traps.mjs';
 import { MIN_NODE_TEXT, belowFloor } from '../src/nodefloor.mjs';
 import { diskTemp, longTemp, namesFolder, partOfPlan, psCachePlan, psWarmCall, testArgs, unlisted } from './test-plan.mjs';
 import { endAll, endUntilNone, fileTree, hold, processTable, sameProcess } from './test-overtime.mjs';
+import { scopeWrap, scopedStart } from './test-scope.mjs';
 
 // Below the lowest Node.js Hoprig supports the suite proves nothing that counts (and its proof that every result
 // arrived needs each file's own summary, which Node sends from 22.10): one plain line, and no test is started.
@@ -286,7 +287,13 @@ const rootBefore = new Set(readdirSync(root));
 const watchNpmLogs = !priorTraps || process.env.SEAL_WATCH_NPM_LOGS === '1';
 const realNpmLogs = join(process.env.USERPROFILE || process.env.HOME || home, '.npm', '_logs');
 const npmLogsBefore = new Set(watchNpmLogs ? listNames(realNpmLogs) : []);
-const child = spawn(process.execPath, [...imports, '--test', ...limit, ...reporters, ...flags, ...plan.args], { cwd: root, stdio: out, env });
+// A run started inside Hoprig's dashboard or a chat's scope runs in a scope of its own (tools/test-scope.mjs says why).
+// systemd-run becomes the test process (the same pid), so everything below sees it as before.
+const testArgv = [...imports, '--test', ...limit, ...reporters, ...flags, ...plan.args];
+const wrap = scopeWrap({ nested: !!priorTraps, maxMs: RUN_LIMIT_MS + 10 * 60_000 });
+if (wrap) console.error("  This run was started inside Hoprig's dashboard or a chat: the tests run in a scope of their own.");
+const start = wrap ? scopedStart(wrap, [process.execPath, ...testArgv], env) : { command: process.execPath, args: testArgv, env };
+const child = spawn(start.command, start.args, { cwd: root, stdio: out, env: start.env });
 if (live) {
   closeSync(live.fd);
   live.reader = openSync(live.path, 'r');
@@ -747,7 +754,10 @@ function runAlone(file, { args = [], own = {} } = {}) {
   const mark = `alone.${process.pid}.${n}.${Date.now()}`;
   let r;
   try {
-    r = spawnSync(process.execPath, [...imports, '--test-reporter=tap', '--test-reporter-destination=stdout', ...args, file], { cwd: root, env: { ...env, HOPRIG_TEST_MARK: mark, ...own }, stdio: ['ignore', fo, fe], timeout: 300_000, killSignal: 'SIGKILL', windowsHide: true });
+    // In the run's scope when it has one (the same wrap: a new scope, exec'd, so the pid and its end are the same).
+    const argv = [process.execPath, ...imports, '--test-reporter=tap', '--test-reporter-destination=stdout', ...args, file];
+    const one = wrap ? scopedStart(wrap, argv, { ...env, HOPRIG_TEST_MARK: mark, ...own }) : { command: argv[0], args: argv.slice(1), env: { ...env, HOPRIG_TEST_MARK: mark, ...own } };
+    r = spawnSync(one.command, one.args, { cwd: root, env: one.env, stdio: ['ignore', fo, fe], timeout: 300_000, killSignal: 'SIGKILL', windowsHide: true });
   } finally {
     closeSync(fo);
     closeSync(fe);

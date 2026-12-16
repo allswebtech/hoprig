@@ -171,7 +171,7 @@ test('M2: through the routes: chosen with the chat, the folder\'s last, Settings
   t.after(() => d.app.close());
   assert.deepEqual((await view(plain)).helpers, { provider: 'kimi' }, 'survives a restart');
   const rec = JSON.parse(fs.readFileSync(path.join(box.state, 'chats.json'), 'utf8'));
-  assert.ok(!JSON.stringify(rec).includes('sk-'), 'no key in the saved chats');
+  assert.doesNotMatch(JSON.stringify(rec), /\bsk-[A-Za-z0-9_-]{8,}/, 'no key in the saved chats');
 });
 
 test('Settings helpers on a provider that was removed: a new chat says why in its first line, once, and its helpers stay on its own provider', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {

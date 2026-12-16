@@ -5,6 +5,8 @@ description: A skill that teaches an AI coding tool to use Hoprig: check the set
 
 # The Hoprig skill
 
+This page is for AI coding tools that work with Hoprig, and for the people who set them up.
+
 A skill is a short set of instructions that a coding tool such as Claude Code loads when a task fits it. The Hoprig skill teaches your coding tool to use Hoprig on your behalf: look before acting, say what it found, and leave every change to you.
 
 Add it with `npx hoprig-skill --claude` (or `--agents`, or `--project <dir>`), or with Hoprig installed, `hop skills add hoprig --user`. [How to add it](#how-to-add-it) has the details.

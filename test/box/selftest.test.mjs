@@ -11,8 +11,14 @@ import { findMeans } from '../../src/box/means.mjs';
 import { runMeans } from '../../src/box/run.mjs';
 import { TRIALS, selfTest } from '../../src/box/selftest.mjs';
 
+// The box hides every real home by its name. A temporary folder inside one (the runner's folder on disk where /tmp is
+// in memory, tools/test-plan.mjs diskTemp) puts that name into every folder a trial binds, and a widened box then
+// fails the homes trial before the one it widened. There the trials' folders go to a folder of their own in /tmp.
+const inHome = (d) => realHomes().some((h) => d === h || d.startsWith(`${h}${path.sep}`));
+const ownTmp = process.platform !== 'win32' && inHome(fs.realpathSync(os.tmpdir())) && fs.existsSync('/tmp') ? fs.mkdtempSync('/tmp/hoprig-box-self-') : null;
+if (ownTmp) process.env.TMPDIR = ownTmp;
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'box-self-')));
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+test.after(() => fs.rmSync(ownTmp || tmp, { recursive: true, force: true }));
 // Before the first test: a test registered after an await that comes later is lost by the runner.
 const real = await boxCheck({ fresh: true });
 const skip = !real.ok && `no box here: ${real.why}`;

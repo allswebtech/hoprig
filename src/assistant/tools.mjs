@@ -178,12 +178,14 @@ async function providersOf(ops, a, ctx) {
       // a provider that signs in: whether its sign-in is there (never who it is). Signing in, out or as another
       // account is the owner's, on the Providers page (open_screen): it is not done by chat.
       ...(typeof p.signedIn === 'boolean' ? { signed_in: p.signedIn } : {}),
-      limited: p.limited ? { until: p.limited.until || null, text: short(p.limited.text, 120) } : null,
+      // `model`: a limit of one model only ("fable"): the provider still works on the other models.
+      limited: p.limited ? { until: p.limited.until || null, text: short(p.limited.text, 120), ...(p.limited.model ? { model: p.limited.model } : {}) } : null,
       usage: p.usage || null,
     }));
     const as = r.autoSwitch || {};
     const names = (list) => (Array.isArray(list) ? list : []).map((n) => said(n, ACCOUNT, 'a provider (see the data)'));
-    const limited = names(profiles.filter((p) => p.limited).map((p) => p.account));
+    const atLimit = profiles.filter((p) => p.limited);
+    const limited = names(atLimit.map((p) => p.account)).map((n, i) => (atLimit[i].limited.model ? `${n} (${atLimit[i].limited.model} only, other models free)` : n));
     return {
       summary: `${profiles.length} provider(s) on ${comp(a)}; at a limit: ${limited.length ? limited.join(', ') : 'none'}; Auto mode ${as.enabled ? `on (${names(as.order).join(' → ')})` : 'off'}.`,
       data: {

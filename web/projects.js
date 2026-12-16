@@ -14,7 +14,7 @@
 // code/ (docs/PC-SETUP.md).
 import { chatTools, startChat } from './chat/start.js';
 import { icon } from './icons.js';
-import { add, ago, api, btn, decodePart, fill, h, link, machine, needsYouFirst, openSheet, promptSheet, tildePath, toast, toolBadge } from './lib.js';
+import { add, ago, api, btn, chooseSheet, decodePart, fill, h, link, machine, needsYouFirst, openSheet, promptSheet, tildePath, toast, toolBadge } from './lib.js';
 import { groupOf } from './home.js';
 import { instepBlock, instepList } from './instep.js';
 import { sessionRow } from './sessionitem.js';
@@ -179,14 +179,14 @@ export async function myLinkSheet(linkPath, home) {
   }).then((v) => v === true);
 }
 
-/** A repository's state as a person says it: "branch main · 2 changes not saved to git · not on GitHub yet". */
+/** A repository's state as a person says it: "branch main · 2 changes to save · not on GitHub yet". */
 export function gitWords(s) {
   if (!s.ok) return s.error === 'not cloned' ? 'not downloaded to this computer yet' : `git could not read it (${s.error})`;
   const parts = [`branch ${s.branch}`];
-  if (s.changes) parts.push(`${plural(s.changes, 'change')} not saved to git`);
+  if (s.changes) parts.push(`${plural(s.changes, 'change')} to save`);
   if (!s.upstream) parts.push('not on GitHub yet');
   else {
-    if (s.ahead) parts.push(`${plural(s.ahead, 'saved change')} to upload`);
+    if (s.ahead) parts.push(`${s.ahead} to upload`);
     if (s.behind) parts.push(`${plural(s.behind, 'new change')} to download`);
     if (!s.changes && !s.ahead && !s.behind) parts.push('up to date');
   }
@@ -200,8 +200,8 @@ export function projectWords(p) {
   const sum = (k) => ok.reduce((n, r) => n + (r[k] || 0), 0);
   const parts = [plural(p.repos.length, 'repository', 'repositories')];
   if (ok.length < p.repos.length) parts.push(`${p.repos.length - ok.length} not readable`);
-  if (sum('changes')) parts.push(`${plural(sum('changes'), 'change')} not saved to git`);
-  if (sum('ahead')) parts.push(`${plural(sum('ahead'), 'saved change')} to upload`);
+  if (sum('changes')) parts.push(`${plural(sum('changes'), 'change')} to save`);
+  if (sum('ahead')) parts.push(`${sum('ahead')} to upload`);
   if (sum('behind')) parts.push(`${plural(sum('behind'), 'new change')} to download`);
   if (parts.length === 1) parts.push(ok.every((r) => !r.upstream) ? 'not on GitHub yet' : ok.some((r) => !r.upstream) ? 'not all on GitHub yet' : 'all up to date');
   return parts.join(' · ');
@@ -468,6 +468,12 @@ function showPrimary(on) {
   document.body.classList.toggle('has-fab', on && Boolean(document.querySelector('.btn.fab')));
 }
 
+/** Workspace's Add a project: the two ways a project comes in, each to its own page. */
+export const ADD_CHOICES = [
+  { value: '#/get-project', icon: 'download', label: 'From your git server', sub: 'Get an existing project from GitHub or another git server.' },
+  { value: '#/adopt', icon: 'search', label: 'Already on this computer', sub: 'Bring in project folders that are on this computer already.' },
+];
+
 function viewList(frame, query = new URLSearchParams()) {
   pastOf.clear();
   // The workspace's state through git (workspace.js): drawn again when its answer arrives.
@@ -479,8 +485,12 @@ function viewList(frame, query = new URLSearchParams()) {
     page: 'workspace',
     intro: 'Your projects and the sessions in each. Open a session, or start a new one in a project.',
     primary: { label: 'New project', icon: 'plus', href: link('#/new-project') },
-    actions: [h('a.btn.secondary.pj-get', { href: link('#/get-project') }, icon('download', { size: 16 }), h('span', 'Get an existing project')),
-      h('a.btn.secondary.pj-adopt', { href: link('#/adopt') }, icon('search', { size: 16 }), h('span', 'Projects found on this computer'))],
+    primaryInHead: true, // on a phone too: a floating button covered the first project card (F38)
+    // One way to bring a project in, with its two choices; both pages and their addresses stay.
+    actions: [h('button.btn.secondary.pj-add', { type: 'button', onclick: async () => {
+      const to = await chooseSheet({ title: 'Add a project', items: ADD_CHOICES });
+      if (to) location.hash = link(to);
+    } }, icon('download', { size: 16 }), h('span', 'Add a project'))],
     body: [strip.el, body, fold('projects', 'Advanced', advanced)],
   });
   let alive = true;
@@ -731,6 +741,9 @@ function viewProject(frame, id) {
     backLabel: 'Workspace',
     intro: 'Everything about this project: the sessions in it, its code and the skills used here.',
     primary: { label: 'New session', icon: 'plus', onclick: () => p && newIn(p.dir, p.name) },
+    // On a phone too: a floating button covered an earlier conversation's title and squeezed Allow, Allow in this
+    // session and Do not allow into a narrow column beside it (F38).
+    primaryInHead: true,
     body: [
       groupHead('Sessions'), sessionsBox, pastBox,
       groupHead('Repositories'), h('p.hint.pj-lead', 'Where the code is kept with its history (git). Sync downloads new changes and uploads saved ones; it never merges, rebases or overwrites.'),
@@ -1192,7 +1205,7 @@ function viewNewProject({ frame, sub }) {
             ? h('li', 'A small set of starting files: the rules your coding tools read (AGENTS.md), a place for the AI memory and notes (ai_brain), docs and decisions, and a code folder for the project\'s code repositories.')
             : h('li', 'The files of your own project template.'),
           ...willLines(st),
-          st.fit !== false ? h('li', 'Skills that fit its technology: Hoprig looks now and once more when it first has code. Text-only ones go in by themselves, with Undo, on the project\'s Skills page; anything else waits for you there.') : null,
+          st.fit !== false ? h('li', 'Skills that fit its technology: Hoprig looks now and once more when it first has code. Those that are only text go in by themselves, with Undo, on the project\'s Skills page; anything else waits for you there.') : null,
           h('li', 'A first save in git, so every later change can be seen and undone.'),
           st.github ? h('li', 'A private GitHub repository, with the project uploaded to it.') : null),
         pv.files ? fold('new-files', `All ${pv.files.length} files`, h('ul.pj-files.mono', pv.files.map((f) => h('li', f)))) : null)),

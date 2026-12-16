@@ -38,19 +38,26 @@ test('a record that is not whole is refused, a whole one is kept as plain number
 test('the line says this week beside last week, in the words of the design', () => {
   const list = [...many(41, 2, { tokens: 380_000, minutes: 11, first: true }), ...many(7, 3, { first: false, tokens: 380_000, minutes: 11 }), ...many(30, 9, { tokens: 520_000, minutes: 15, first: true })];
   const w = U.weekLine(list, NOW);
-  assert.equal(w.line, 'This week: 48 tasks, 380k tokens and 11 min each, 41 right first time. Last week: 520k, 15 min, 30.');
+  assert.equal(w.line, 'This week: 48 tasks done, 380k tokens and about 11 min each, 41 right first time. Last week: 30 tasks, 520k tokens and about 15 min each, 30 right first time.');
 });
 
-test('with nothing last week the line says so; with nothing at all there is no line', () => {
-  assert.equal(U.weekLine(many(2, 1, { tokens: 4000, minutes: 3 }), NOW).line, 'This week: 2 tasks, 4k tokens and 3 min each, 2 right first time. Nothing last week.');
+test('with nothing last week the line says only this week; with nothing at all there is no line', () => {
+  assert.equal(U.weekLine(many(2, 1, { tokens: 4000, minutes: 3 }), NOW).line, 'This week: 2 tasks done, 4k tokens and about 3 min each, 2 right first time.');
   assert.equal(U.weekLine([], NOW), null);
   assert.equal(U.weekLine(many(3, 40), NOW), null, 'older than two weeks is not shown');
-  assert.match(U.weekLine(many(1, 10, { tokens: 1000, minutes: 2 }), NOW).line, /^This week: nothing yet\. Last week: 1k, 2 min, 1\.$/);
+  assert.match(U.weekLine(many(1, 10, { tokens: 1000, minutes: 2 }), NOW).line, /^This week: nothing yet\. Last week: 1 task, 1k tokens and about 2 min each, 1 right first time\.$/);
 });
 
 test('right first time counts only the work that had a check', () => {
   const w = U.weekLine([...many(4, 1, { kind: 'chat', first: null, tokens: 1000, minutes: 1 })], NOW);
-  assert.equal(w.line, 'This week: 4 tasks, 1k tokens and 1 min each. Nothing last week.');
+  assert.equal(w.line, 'This week: 4 tasks done, 1k tokens and about 1 min each.');
+});
+
+test('the tokens part shows only when reported: the line of the design', () => {
+  const w = U.weekLine(many(4, 1, { kind: 'chat', first: null, tokens: null, minutes: 28 }), NOW);
+  assert.equal(w.line, 'This week: 4 tasks done, about 28 min each.');
+  assert.doesNotMatch(w.line, /not reported|Nothing last week/);
+  assert.equal(U.weekLine(many(1, 1, { first: null, tokens: null, minutes: null }), NOW).line, 'This week: 1 task done.');
 });
 
 test('the table has one row per kind that has work, this week beside last week', () => {

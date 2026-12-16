@@ -6,12 +6,12 @@
 //   computersPanel(who)       which computer has what, from each computer's own file in the AI brain
 // Every route answers for the open computer (another one's goes through the hub, and is checked there).
 import { icon } from './icons.js';
-import { api, btn, confirmSheet, fill, h, machine, openSheet, toast } from './lib.js';
+import { api, btn, confirmSheet, fill, h, machine, openSheet, toast, dateOf } from './lib.js';
 import { errorBox } from './shell.js';
 import { upgradeSheet } from './workspacemap.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const day = (ms) => (ms ? new Date(ms).toLocaleDateString([], { dateStyle: 'medium' }) : '');
+const day = (ms) => (ms ? dateOf(ms) : '');
 const busyLine = (text) => h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', text));
 
 /**

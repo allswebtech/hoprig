@@ -137,8 +137,8 @@ test('CHATS-13: the Did not start card of a terminal from a chat has Start again
   const card = session.slice(session.indexOf('function didNotStart('), session.indexOf('// ---------- Hands-off for this session'));
   assert.match(card, /'Start again'/);
   assert.match(card, /backToChat\(chat\)/);
-  assert.match(card, /Start again once the cause is fixed, or go on in the chat\./);
-  assert.match(session, /h\('span', 'Back to the chat'\)/);
+  assert.match(card, /Start again once the cause is fixed, or go on in the App chat\./);
+  assert.match(session, /h\('span', 'Back to the App chat'\)/);
   // A terminal whose coding tool ended there after a No (no failed start): still the way back to its chat.
   assert.match(session, /: chat \? chatLine\(chat\) : null\)/);
   // Start again opens the chat's conversation in a new terminal first, and only then ends this plain shell.

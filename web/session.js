@@ -17,7 +17,7 @@ import { chrome } from './sessionchrome.js';
 import {
   TOOL_NAMES, ago, api, btn, bytes, cardTool, chooseSheet, closeWindow, confirmSheet, fill, h, isClaudeCard, isCodingCard, limitBox, liveBasic,
   answeredNow, kindLabel, needsYou, needsYouFirst, openSheet, permissionActions, link, machine, prefs, profileIcon, profileState, profileText, promptSheet, servesTool,
-  at, bgCommandNote, stateOf, statusPill, switchProfile, toast, toolChip, url, wsUrl,
+  at, bgCommandNote, stateOf, statusPill, switchProfile, toast, toolChip, url, wsUrl, timeOf,
 } from './lib.js';
 import { pageNotify, store } from './store.js';
 import { canDeleteConversation, deleteConversation } from './chat/deletes.js';
@@ -31,6 +31,7 @@ import { extrasLine, rootRefusedNext, whereNow } from './sessionitem.js';
 import { oomNotice } from './memoryline.js';
 import { CTRL_V, KEY_BAR, KEY_HELP, backToLive, inOrder, inputMessages, keyBarTarget, mayConnect, pageTitle, pasteKey, reconnectWait, stickyCtrl, termKey } from './termkeys.js';
 import { clipboardPictures, dragHasFiles, failWords, filesOf, pastedFiles, typedPaths } from './termdrop.js';
+import { openMessage, openOpens } from './termopen.js';
 
 // Claude Code draws for a dark terminal by default, so the terminal is dark unless the user picks otherwise.
 export const TERM_THEMES = {
@@ -296,14 +297,20 @@ export function openSession(app, name) {
     clearTimeout(retryTimer);
     fit.fit();
     ws = new WebSocket(wsUrl(`/ws/term?${new URLSearchParams({ name, cols: term.cols, rows: term.rows })}`));
+    ws.binaryType = 'arraybuffer'; // a binary frame is a message to this page (termopen.js), never output
     let opened = 0; // when it opened
     ws.onopen = () => {
       opened = Date.now();
       term.reset(); // the server redraws the whole screen on attach
       overlay.classList.add('hidden');
       sendWs({ t: 'resize', cols: term.cols, rows: term.rows });
+      sendWs({ t: 'hello', open: true }); // `code <file>` in this terminal opens the editor here
     };
-    ws.onmessage = (e) => term.write(e.data);
+    ws.onmessage = (e) => {
+      if (typeof e.data === 'string') return term.write(e.data);
+      const opens = openMessage(e.data);
+      if (opens) openOpens(opens);
+    };
     ws.onclose = async (e) => {
       if (disposed) return;
       const exists = await api(base).then(() => true, (err) => err.status !== 404);
@@ -873,10 +880,10 @@ export function openSession(app, name) {
     }
     return handed.id ? { chatId: handed.id } : null;
   }
-  const backToChat = (chat) => h('a.btn.small.secondary', { href: link(`#/chat/${chat.chatId}`) }, icon('text', { size: 16 }), h('span', 'Back to the chat'));
+  const backToChat = (chat) => h('a.btn.small.secondary', { href: link(`#/chat/${chat.chatId}`) }, icon('text', { size: 16 }), h('span', 'Back to the App chat'));
   // A plain shell where the conversation ran: Claude Code ended here, the conversation is in its chat.
   const chatLine = (chat) => h('div.sess-ok', { role: 'status' },
-    h('p.sess-ok-text', 'Claude Code is not running in this terminal any more. The conversation goes on in its chat.'),
+    h('p.sess-ok-text', 'Claude Code is not running in this terminal any more. The conversation goes on in its App chat.'),
     h('div.ok-actions', backToChat(chat)));
 
   // Start again: the chat's conversation opens in a new terminal, as Continue in Terminal does; this one, a plain shell
@@ -901,7 +908,7 @@ export function openSession(app, name) {
       s.note ? h('p.sess-ok-text', s.note) : null,
       rootRefusedNext(s.note) ? h('p.sess-ok-text', h('a', { href: '#/settings/root' }, rootRefusedNext(s.note))) : null,
       // Continued from a chat: the two ways on, as buttons. Else the session is started again where it was started.
-      chat ? h('p.sess-ok-text.hint', 'The terminal below shows all it printed. Start again once the cause is fixed, or go on in the chat.')
+      chat ? h('p.sess-ok-text.hint', 'The terminal below shows all it printed. Start again once the cause is fixed, or go on in the App chat.')
         : h('p.sess-ok-text.hint', 'The terminal below shows all it printed. Start the session again once the cause is fixed.'),
       chat ? h('div.ok-actions', h('button.btn.small.primary', { type: 'button', onclick: () => startAgain(chat) }, icon('refresh', { size: 16 }), h('span', 'Start again')), backToChat(chat)) : null);
   }
@@ -929,7 +936,7 @@ export function openSession(app, name) {
   function allowedNote(s) {
     const list = Array.isArray(s.allowed) ? s.allowed.filter((a) => a && a.tool) : [];
     if (!list.length) return null;
-    const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const at = (ms) => timeOf(ms);
     // The command itself for the shell (no tool name), and where it ran when not in the session's folder.
     const allowedLead = (a) => (a.by === 'all' ? 'Allowed without asking (Allow everything): ' : 'Allowed by Hoprig in bypass mode: ');
     const line = (a) => `${a.tool && a.tool !== 'Bash' ? `${a.tool}: ` : ''}${a.what || a.tool}${a.folder ? ` · in ${a.folder}` : ''} · ${at(a.at)}`;

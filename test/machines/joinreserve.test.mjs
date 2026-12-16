@@ -25,7 +25,9 @@ test('two reserves at once in one process: two ports, both kept', async (t) => {
   });
   const [a, b] = await Promise.all([join.acceptReserve({ name: 'box-a', label: 'Box A' }), join.acceptReserve({ name: 'box-b', label: 'Box B' })]);
   assert.ok(a.ok && b.ok);
-  assert.equal(a.port, OWN_PORTS.join[0]);
+  // A port of the range; not always the first: another test of the whole run may hold it for a moment, and the search
+  // skips a port in use (portIn).
+  for (const x of [a, b]) assert.ok(x.port >= OWN_PORTS.join[0] && x.port <= OWN_PORTS.join[1], `in the range: ${x.port}`);
   assert.notEqual(a.port, b.port, 'a port promised and not confirmed is not handed out again');
   assert.deepEqual(listed().map((r) => r.id).sort(), [a.id, b.id].sort(), 'neither reservation is lost');
 });

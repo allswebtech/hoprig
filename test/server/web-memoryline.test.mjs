@@ -14,7 +14,7 @@ const read = (f) => fs.readFileSync(new URL(`../../${f}`, import.meta.url), 'utf
 
 const GB = 1024 ** 3;
 const AT = new Date(2026, 11, 5, 0, 28).getTime();
-const time = new Date(AT).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const time = ((d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)(new Date(AT)); // A9: 24 hours
 const sessions = [{ name: 'build', kind: 'shell', display: 'android build' }, { name: 'chat:a1', kind: 'chat', chatId: 'a1', display: 'Shop app' }];
 
 test('oomkeep 2: the session says what the computer ended, its name and its size, in plain words', () => {

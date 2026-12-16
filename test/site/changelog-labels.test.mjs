@@ -119,6 +119,12 @@ const NOT_A_LABEL = {
   'Show a sign-in code': 'the button of the released 0.3.4 blocks; Settings → Phones has Connect a phone since, said as what it was',
   'Waiting for your next message': 'the old name of Home\'s group of sessions that finished their turn (now Finished), said in the released blocks as what it was',
   'Started by Tia (Auto)': 'the first line of an Auto mission in the released 0.3.4 block; it reads "Started by Tia, by herself" since, said as what it was',
+  // The redesign of 16 Dec 2026 (one word per thing): a provider is paid by Plan or Pay per use.
+  'Claude sign-in billed by use (Console account)': 'the kind of a Console sign-in in the released 0.3.x blocks; it reads "Pay per use · sign-in · Console account" since the redesign of 16 Dec 2026, said as what it was',
+  'Billed by use · not used while pay-per-use is off': 'the row of a key left out of Auto mode in the released 0.3.x blocks; it reads "Pay per use · key · Not used while pay-per-use is off" since the redesign of 16 Dec 2026, said as what it was',
+  'What each level means': 'the fold of Settings → Tia in the released blocks; since the redesign of 16 Dec 2026 her three levels are cards that say it, with More under them, said as what it was',
+  'Settings → Automations → Mend problems by itself': 'the switch of the released 0.3.x blocks; it is Mend known problems on the same page since the redesign of 16 Dec 2026, said as what it was',
+  'The AI account this chat runs on': 'the tooltip of the chat\'s Provider row in the released 0.3.x blocks; it reads "What this session runs on: a Claude plan, an API key or a gateway." since the redesign of 16 Dec 2026, said as what it was',
 };
 
 /**

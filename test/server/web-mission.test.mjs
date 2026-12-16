@@ -222,13 +222,17 @@ test('"Sessions at once" shows the number that holds here, and says so when his 
   p.stop();
 });
 
-test('with Tia OFF the bar says what is still to be set and opens her switches at the first step', async () => {
+test('with Tia OFF Team is one sentence and one Turn Tia on, which opens her switches at the first step (K6)', async () => {
   const content = new FakeElement('div');
   serve([], { ...ON, on: false, capUsd: 0, providers: [] });
   const p = paintTeam(content, { onGoal: () => {} });
   await settle();
   const bar = content.querySelector('div.ms-offbar');
-  assert.match(bar.textContent, /To turn her on: turn on "Tia works on goals by herself"; set a spend cap per day above \$0; allow a provider\./);
+  assert.match(bar.textContent, /^\s*Tia is OFF\. A goal you give her becomes a plan for you to accept and start yourself\.\s*Turn Tia on\s*$/);
+  assert.doesNotMatch(bar.textContent, /To turn her on/, 'no list of steps: the button leads to the first one');
+  assert.equal(content.querySelector('.wk-start'), null, 'no empty list of missions under the bar');
+  assert.ok(!content.all().some((x) => /\bms-role\b/.test(x.className)), 'no role cards of zeros while she is off');
+  assert.ok(!content.all().some((x) => x.tag === 'button' && /Give Tia a goal/.test(x.textContent)), 'Give Tia a goal is the head\'s button only');
   const go = bar.all().find((x) => x.tag === 'button' && /Turn Tia on/.test(x.textContent));
   assert.ok(go, 'a way to turn her on from the bar');
   go.fire('click');
@@ -549,7 +553,7 @@ test('K3: Team\'s Tia OFF shows the one sentence the server says, the same as th
   serve([missionOf()]);
   const p = paintTeam(content, { onGoal: () => {} });
   await settle();
-  const said = 'Tia is off: her decisions, her team and her rules that use your providers start nothing new. Mends that cost nothing go on (Settings → While you are away). Her chat still answers you.';
+  const said = 'Tia is off: her decisions, her team and her rules that use your providers start nothing new. Mends that cost nothing go on (Settings → Automations). Her chat still answers you.';
   serve([missionOf()], { ...ON, on: false });
   answers['/api/work/missions/off'] = { settings: { ...ON, on: false }, said };
   content.all().find((x) => x.dataset.key === 'tia-off').fire('click');

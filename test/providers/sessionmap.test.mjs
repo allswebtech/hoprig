@@ -214,7 +214,7 @@ test('with MODELS and the switch off, a terminal session, its agents and a chat 
   const cmd = (...a) => spawnSync(process.execPath, [binFile(), 'profiles', 'map', ...a], { env: process.env, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] });
   const show = cmd('relay-off');
   assert.equal(show.status, 0, show.stderr);
-  assert.match(show.stdout, /is OFF for sessions and chats/);
+  assert.match(show.stdout, /is OFF for sessions \(Auto mode/);
   // An earlier test of this file keeps an owner's entry for claude-opus-5-5: his entry is said as his.
   assert.match(show.stdout, /claude-opus-5 -> relay-large\n/);
   assert.match(show.stdout, /claude-opus-5-5 -> owner-large  \(from your own Claude Code settings\)/);

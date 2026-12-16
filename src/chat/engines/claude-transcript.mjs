@@ -11,10 +11,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { plainText } from '../events.mjs';
-import { INTERRUPTED, localNotice, localOutput, newTodos, ownMessage, todoStep, toolResults, typedCommand } from './claude-content.mjs';
-import { assistantEvents, workflowTree } from './claude-parse.mjs';
+import { INTERRUPTED, localNotice, localOutput, newTodos, ownMessage, resultTask, taskEnded, taskNotifications, todoStep, toolResults, typedCommand } from './claude-content.mjs';
+import { assistantEvents, replyModel, withModel, workflowTree } from './claude-parse.mjs';
 
 const KNOWN = ['"type":"user"', '"type":"assistant"', '"compact_boundary"', '"custom-title"', '"local_command"'];
+
+// What a task's end names, from the lines read before it in the same `st`: the calls (id → { name, title }) and the task
+// each background call started (task id → call id). A file read backwards in pieces may not have them: the event then
+// names what its own line says (claude-content.mjs taskEnded).
+const KEEP = 2000;
+const keep = (map, k, v) => {
+  map.set(k, v);
+  if (map.size > KEEP) map.delete(map.keys().next().value);
+};
+function noteCalls(st, events, extra) {
+  for (const e of events) {
+    if (e.kind === 'tool' && !e.agent) keep(st.calls || (st.calls = new Map()), e.id, { name: e.name, title: e.title });
+  }
+  const task = resultTask(extra);
+  const results = events.filter((e) => e.kind === 'tool-result');
+  if (task && results.length === 1) keep(st.taskTools || (st.taskTools = new Map()), task, results[0].id);
+}
+function endsOf(st, list, at) {
+  return list.map((n) => {
+    const toolId = n.toolId || (st.taskTools && st.taskTools.get(n.taskId)) || null;
+    return { ...taskEnded({ ...n, toolId, call: (toolId && st.calls && st.calls.get(toolId)) || null }), at };
+  });
+}
 
 /**
  * One line of a transcript into `st` ({ events, title, agent }: `agent`, the tool call a subagent's lines nest under).
@@ -49,11 +72,17 @@ export function lineStep(st, l) {
     } else if (m.type === 'assistant') {
       const id = m.message.id || m.uuid || 'x';
       const thought = Number.isFinite(m.thinkingDurationMs) ? m.thinkingDurationMs : null;
-      events.push(...assistantEvents(m.message.content, (i) => `${id}:t${i}:${m.uuid || ''}`, agent).map((e) => ({ ...e, at, ...(e.kind === 'thinking' ? { durationMs: thought } : {}) })));
+      const out = withModel(assistantEvents(m.message.content, (i) => `${id}:t${i}:${m.uuid || ''}`, agent), replyModel(m.message), agent);
+      if (!agent) noteCalls(st, out, null);
+      events.push(...out.map((e) => ({ ...e, at, ...(e.kind === 'thinking' ? { durationMs: thought } : {}) })));
     } else if (m.type === 'user' && !m.isMeta && !m.isCompactSummary && !m.isVisibleInTranscriptOnly) {
       const results = toolResults(m.message.content, m.toolUseResult, agent);
-      if (results.length) events.push(...results.map((e) => ({ ...e, at })));
-      else if (agent) return; // a subagent's prompt: its Agent call shows it
+      const ended = agent ? null : taskNotifications(m.message.content);
+      if (results.length) {
+        if (!agent) noteCalls(st, results, m.toolUseResult);
+        events.push(...results.map((e) => ({ ...e, at })));
+      } else if (agent) return; // a subagent's prompt: its Agent call shows it
+      else if (ended) events.push(...endsOf(st, ended, at)); // a background task ended (or a Monitor fired)
       else if (INTERRUPTED.test(typeof m.message.content === 'string' ? m.message.content : (m.message.content || []).map((c) => (c && c.text) || '').join('\n'))) {
         events.push({ kind: 'notice', level: 'info', text: 'Stopped.', at, agent: null });
       } else if (typedCommand(m.message.content)) {

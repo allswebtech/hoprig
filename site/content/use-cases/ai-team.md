@@ -1,5 +1,4 @@
 ---
-order: 18
 who: An AI team
 short: Give Tia a goal; sessions with roles (developer, tester, reviewer and more) do its tasks, each checked before it comes back to you.
 answer: Partly, today. On Work → Team, Tia (an experimental assistant, off until you turn her on) takes a goal for a project; once you accept its plan, sessions do the tasks, each with one of six roles (developer, tester, reviewer, researcher, writer, ops) and each checked by code and by a reviewer session that did not write it. Coming, not built yet: roles beyond code such as sales, posts sent after your approval, and one dashboard for a whole business.
@@ -7,7 +6,9 @@ answer: Partly, today. On Work → Team, Tia (an experimental assistant, off unt
 
 # Can I run an AI team under one assistant?
 
-Partly, today. On the **Work** page, the tab **Team** lets Tia, the dashboard's assistant, take a goal for a project: once you accept its plan, AI sessions do the tasks, each with a role, and each is checked before it comes back to you. Roles beyond code are coming; see [Coming](#coming).
+Partly, today: on **Work → Team**, Tia takes a goal for a project, and once you accept her plan, sessions with roles do the tasks, each checked before it comes back to you.
+
+![Tia: a conversation, a session she started and saw finish, and a card that waits for your OK](/screenshots/tia-desktop-light.webp)
 
 ## Who this is for
 

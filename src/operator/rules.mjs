@@ -7,7 +7,7 @@
 // never an instruction.
 //
 // config.json, key "operator" (the owner's own, set from the dashboard's page only):
-//   mends        true | false   "Mend problems by itself": the rules that cost nothing (cost 'none': no model, no usage);
+//   mends        true | false   "Mend known problems": the rules that cost nothing (cost 'none': no model, no usage);
 //                               on unless set to false, and not tied to Tia
 //   acts         true | false   the master switch "Tia acts by herself"; off after an install and after an update
 //   rules        { <id>: true | false }   each rule: a rule of cost 'none' is on unless set to false, a rule of cost

@@ -76,3 +76,18 @@ test('the choice is asked through askOnce in the chat menu and Settings (the New
   assert.match(read('chat/timeline.js'), /Allowed without asking \(Allow everything\): /);
   assert.match(read('session.js'), /Allowed without asking \(Allow everything\): /);
 });
+
+test('Questions in Allow everything: Answer by itself first, a change is kept at once and said', async () => {
+  const calls = [];
+  const said = [];
+  const state = { questions: 'auto' };
+  const row = A.questionsRow(state, { call: async (p, b) => (calls.push([p, b]), { questions: b.questions }), say: (t) => said.push(t) });
+  const select = row.querySelector('select');
+  const opts = select.children.map((o) => [o.attrs.value ?? o.value, o.children.map((x) => x.text).join('')]);
+  assert.deepEqual(opts, [['auto', 'Answer by itself'], ['ask', 'Ask me']]);
+  await select.listeners.change({ target: { value: 'ask' } });
+  assert.deepEqual(calls, [['/api/settings/bypass', { questions: 'ask' }]]);
+  assert.equal(state.questions, 'ask');
+  assert.deepEqual(said, ['Saved: questions come to you, also in Allow everything']);
+  assert.match(A.ALL_MEANS, /In the App, Hoprig answers Claude's questions with the option Claude recommends, or lets Claude choose; set Questions to Ask me to answer them yourself\./);
+});

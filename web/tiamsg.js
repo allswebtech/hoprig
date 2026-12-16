@@ -3,7 +3,7 @@
 // of the dashboard comes as an open card); a code block has Copy; a long answer is folded after about a screen's
 // height with "Show more"; the time on the day's first message and on a tap.
 import { icon } from './icons.js';
-import { copyText, h, toast } from './lib.js';
+import { copyText, h, toast, dateOf, timeOf } from './lib.js';
 import { mdView } from './mdtext.js';
 
 // About a phone screen of text: a longer answer is folded (CSS max-height on .tia-msg.folded), "Show more" opens it.
@@ -11,8 +11,8 @@ export const FOLD_CHARS = 1400;
 export const FOLD_LINES = 32;
 export const isLong = (text) => String(text).length > FOLD_CHARS || String(text).split('\n').length > FOLD_LINES;
 
-const time = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const day = (t) => new Date(t).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+const time = (t) => timeOf(t);
+const day = (t) => dateOf(t);
 const dayKey = (t) => new Date(t).toDateString();
 
 /** Her text as nodes: Markdown as text, each code block with a Copy button. */

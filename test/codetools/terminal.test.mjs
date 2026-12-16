@@ -246,7 +246,7 @@ test('a server that does not start says what to look at next, in words a chat ca
   await assert.rejects(onServer('opencode', { name: 'gw' }), (e) => e.status === 409 && e.message === r.why);
 });
 
-test('a server that answers late is never stopped under the chats that hold it; a slow one nobody uses starts again', STANDIN, async () => {
+test('a server that answers late is never stopped under the chats that hold it; a slow one nobody uses starts again', STANDIN, async (t) => {
   installFake('opencode', FAKE_SERVER);
   const models = (url, o) => (String(url).includes('/v1/models') ? new Response('{"data":[]}') : fetch(url, o));
   const first = await S.ensureServer('opencode', { fetchImpl: models });
@@ -268,8 +268,15 @@ test('a server that answers late is never stopped under the chats that hold it; 
   assert.equal(S.readServer('opencode').pid, first.server.pid, 'the same server');
   assert.doesNotThrow(() => process.kill(first.server.pid, 0), 'still running under the chat');
   release();
-  // Nobody holds it: a server that does not answer is started anew.
-  const fresh = await S.ensureServer('opencode', { fetchImpl: async (url, o) => (String(url).includes(`:${first.server.port}/api/info`) ? slow(url, o) : models(url, o)) });
+  // Nobody holds it: a server that does not answer is started anew. The new one may get the old one's port (it is
+  // free again, and the search of the range starts at a random port): here it always starts there.
+  const { OWN_PORTS } = await import('../../src/preview/port.mjs');
+  const [from, to] = OWN_PORTS.opencode;
+  t.mock.method(Math, 'random', () => (first.server.port - from + 0.5) / (to - from + 1));
+  // The old server is told apart by its password (every start makes a new one), never by its port.
+  const oldAuth = S.basicAuth(first.server.secret);
+  const fresh = await S.ensureServer('opencode', { fetchImpl: async (url, o) => (o?.headers?.authorization === oldAuth ? slow(url, o) : models(url, o)) });
+  Math.random.mock.restore();
   assert.equal(fresh.ok, true, fresh.why);
   assert.notEqual(fresh.server.pid, first.server.pid);
   await S.stopServer('opencode');

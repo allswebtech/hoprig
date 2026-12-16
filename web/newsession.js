@@ -12,9 +12,10 @@ export const markStarting = (machineName, name, tool = 'claude') => justStarted.
 const started = (s, machineName = s.machine) => justStarted.get(keyOf(machineName, s.name)) || { at: 0, tool: 'claude' };
 export const isStarting = (s, machineName = s.machine) => !isCodingCard(s) && !s.startFailed && !s.startStopped && Date.now() - started(s, machineName).at < 30_000;
 /** "Starting Claude Code…": the coding tool that was started, by its own name (s: the card, when known). */
-export const startingPill = (s = null) => {
+export const startingWords = (s = null) => {
   const tool = s ? started(s).tool || cardTool(s) : 'claude';
-  return h('span.pill.st-starting', h('span.dot'), `Starting ${TOOL_NAMES[tool] || 'Claude Code'}…`);
+  return `Starting ${TOOL_NAMES[tool] || 'Claude Code'}…`;
 };
+export const startingPill = (s = null) => h('span.pill.st-starting', h('span.dot'), startingWords(s));
 
 export { folderSub, outsideProjects, runningIn } from './newsession-words.js';

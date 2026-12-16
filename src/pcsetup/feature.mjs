@@ -253,7 +253,9 @@ export function pcsetupFeature(sctx, opts = {}) {
   const routes = [
     ['GET', /^\/api\/pcsetup\/status$/, async (req, m, q) => {
       const checks = await (opts.status ? opts.status() : pcStatus({ sys: await facts(), offline: q && q.get('offline') === '1', projects: pdir() }));
-      return { ok: exitCode(checks) === 0, checks, projectsDir: pdir(), computer: computer() };
+      // Each problem's class as Health names it (one rule: machines/health.mjs), so both tabs say the same word.
+      const cls = (await import('../machines/health.mjs')).fixClasses(checks);
+      return { ok: exitCode(checks) === 0, checks: checks.map((c) => (cls[c.id] ? { ...c, fixClass: cls[c.id] } : c)), projectsDir: pdir(), computer: computer() };
     }],
     ['GET', /^\/api\/pcsetup\/kits$/, async () => {
       const sys = await facts();

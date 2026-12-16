@@ -202,17 +202,27 @@ test('Enter skips the project', async () => {
   assert.deepEqual(log.map((x) => x[0]), ['pc', 'userSkills']);
 });
 
-test('the real user skills step: the bundled skills (hoprig, plan-work, adopt-projects), without a network, once', async () => {
-  const said = [];
-  const sui = { say: (l) => said.push(l), confirm: async () => true };
-  const r = await FR.userSkills({ ui: sui, yes: true });
-  assert.equal(r.ok, true, said.join('\n'));
-  assert.deepEqual(r.added, ['hoprig', 'plan-work', 'adopt-projects']);
-  assert.ok(fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'skills', 'hoprig', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'skills', 'plan-work', 'SKILL.md')));
-  const again = await FR.userSkills({ ui: sui, yes: true });
-  assert.deepEqual(again.added, []);
-  assert.match(said.at(-1), /the ones that come with Hoprig are installed/);
-  const dry = await FR.userSkills({ ui: sui, dryRun: true });
-  assert.deepEqual(dry.added, []);
+test('the real user skills step: the bundled skills (hoprig, plan-work, adopt-projects, ui-ux-design), without a network, once', async () => {
+  // GitHub is not reached in this test: its address goes to a folder that is not there. The one catalog entry for you
+  // from another repository (sixpanel) is not tried: SixPanel is not used on this computer (test/skillhub/sixpanel-entry).
+  const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${path.join(s.tmp, 'no-github')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' };
+  Object.assign(process.env, env);
+  try {
+    const said = [];
+    const asked = [];
+    const sui = { say: (l) => said.push(l), confirm: async (q) => (asked.push(q), true) };
+    const r = await FR.userSkills({ ui: sui, yes: true });
+    // A first run: none is asked about.
+    assert.deepEqual([r.added, asked], [['hoprig', 'plan-work', 'adopt-projects', 'ui-ux-design'], []], said.join('\n'));
+    assert.deepEqual([r.ok, r.skipped], [true, []]);
+    assert.ok(fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'skills', 'hoprig', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'skills', 'plan-work', 'SKILL.md')));
+    // Again: nothing is missing, nothing is asked.
+    const again = await FR.userSkills({ ui: sui, yes: true });
+    assert.deepEqual([again.added, again.skipped, asked], [[], [], []]);
+    const dry = await FR.userSkills({ ui: sui, dryRun: true });
+    assert.deepEqual([dry.added, dry.skipped], [[], []]);
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+  }
 });

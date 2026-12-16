@@ -8,6 +8,7 @@
 import { isClaudeCard, isCodingCard } from '../automation/cards.mjs';
 import { describe, sendNotification } from './notify.mjs';
 import { passBack } from '../oneturn.mjs';
+import { limitFamily } from './limits.mjs';
 
 export const GRACE_MS = 20_000;
 const PENDING_MAX_MS = 3 * 60_000;
@@ -81,7 +82,8 @@ export function planAutoSwitch({ cards, auto, now, seen, done, nextProfile, grac
     if (!seen.has(c.runId)) seen.set(c.runId, now);
     if (!auto || !auto.enabled || done.has(c.runId) || !c.canSwitch) continue;
     if (now - seen.get(c.runId) < graceMs) continue;
-    const to = nextProfile(c.profile.name);
+    // A limit of one model (limits.mjs limitFamily) is work on that model: a provider at another model's limit takes it.
+    const to = nextProfile(c.profile.name, now, limitFamily(c.limit.text) || '');
     if (!to || to === c.profile.name) continue;
     done.add(c.runId); // never twice for the same limit, even when the move below fails
     moves.push({ name: c.name, from: c.profile.name, to, runId: c.runId, text: c.limit.text || '' });

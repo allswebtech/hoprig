@@ -5,6 +5,7 @@
 // numbers (or only zeros) is "cache not reported", never a made-up 0.
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { CACHE_HEADERS } from '../addons/gateways.mjs';
 import { stateDir } from '../paths.mjs';
 
@@ -28,11 +29,18 @@ export function usageNumbers(u) {
   return told.length === 0 || told.every((n) => n === 0) ? null : out;
 }
 
+// The unpackers of the body encodings a provider may answer with (Anthropic answers `br` when Claude Code accepts it).
+const UNPACK = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate: zlib.createInflate, br: zlib.createBrotliDecompress, zstd: zlib.createZstdDecompress };
+
 /**
  * A tap on an answer's body: `write(chunk)` for each chunk as it passes, `end()` at its end; `done(numbers | null)` is
  * called once. A stream: the usage of its message_start; a JSON answer: the usage of its body. Nothing else is kept.
+ * `encoding` (the answer's content-encoding): a packed body is unpacked on the side, only as far as the numbers need;
+ * an encoding this cannot unpack reads as "not reported".
  */
-export function usageTap(contentType, done, onFirst = () => {}) {
+export function usageTap(contentType, done, onFirst = () => {}, encoding = '') {
+  const enc = String(encoding || '').trim().toLowerCase();
+  if (enc && enc !== 'identity') return packedTap(enc, (inner) => usageTap(contentType, inner), done, onFirst);
   const streamed = /event-stream/i.test(String(contentType || ''));
   let buf = '';
   let size = 0;
@@ -86,6 +94,39 @@ export function usageTap(contentType, done, onFirst = () => {}) {
       } catch {
         return finish(null);
       }
+    },
+  };
+}
+
+/** usageTap over a packed body: the chunks go through an unpacker, what it gives goes to a plain tap. */
+function packedTap(enc, plain, done, onFirst) {
+  let over = false;
+  let z = null;
+  const finish = (v) => {
+    if (over) return;
+    over = true;
+    if (z) z.destroy(); // the numbers are known (or never will be): nothing more is unpacked
+    done(v);
+  };
+  const inner = plain(finish);
+  const make = Object.hasOwn(UNPACK, enc) ? UNPACK[enc] : null; // `constructor`, `__proto__`: not an unpacker
+  if (!make) {
+    let first = true;
+    return { write() { if (first) { first = false; onFirst(); } finish(null); }, end() { finish(null); } };
+  }
+  z = make();
+  z.on('data', (c) => { if (!over) inner.write(c); });
+  z.on('end', () => { if (!over) inner.end(); });
+  z.on('error', () => finish(null));
+  let size = 0;
+  return {
+    write(chunk) {
+      if (size === 0) onFirst();
+      size += chunk.length;
+      if (!over) z.write(chunk);
+    },
+    end() {
+      if (!over) z.end();
     },
   };
 }
@@ -279,7 +320,7 @@ export function createMoveBook({ keep = keepMove, log = () => {}, now = Date.now
           open.rec.second = nums;
           close(c);
         }
-      }, () => { if (firstByte === null) firstByte = now(); });
+      }, () => { if (firstByte === null) firstByte = now(); }, f.headers && f.headers['content-encoding']);
     },
     sweep() {
       for (const c of convs.values()) if (c.open && now() - c.open.at > OPEN_MS) close(c);

@@ -286,12 +286,12 @@ test('a gateway in config.json that was not loaded: its warning line has Remove,
 
 test('SETTINGS-15: Install asks in plain words for this computer; what it builds and the command are behind More', async () => {
   const builds = 'Two of its parts (part-a, part-b) build a helper program each on this computer while it installs.';
-  const cmd = 'npm install --prefix /made/up/tools/trouteai --save-exact trouteai@1.0.0';
-  answers['/api/addons'] = { computer: 'box-made-up', addons: [{ id: 'trouteai', title: 'TRouteAI', summary: 'A gateway', gateway: true, installed: false, running: false, builds, installCommand: cmd }] };
-  answers['/api/addons/trouteai/install'] = { ok: true };
-  answers['/api/addons/trouteai/job'] = { lines: [], next: 0, running: false, result: { ok: true } };
+  const cmd = 'npm install --prefix /made/up/tools/relay --save-exact relay@1.0.0';
+  answers['/api/addons'] = { computer: 'box-made-up', addons: [{ id: 'relay', title: 'Relay', summary: 'A gateway', gateway: true, installed: false, running: false, builds, installCommand: cmd }] };
+  answers['/api/addons/relay/install'] = { ok: true };
+  answers['/api/addons/relay/job'] = { lines: [], next: 0, running: false, result: { ok: true } };
   const outside = (n) => all(n).filter((x) => !all(n).some((d) => d instanceof FakeElement && d.tag === 'details' && d !== x && all(d).includes(x)));
-  for (const [here, title] of [[true, 'Install TRouteAI on this computer?'], [false, 'Install TRouteAI on box-made-up?']]) {
+  for (const [here, title] of [[true, 'Install Relay on this computer?'], [false, 'Install Relay on box-made-up?']]) {
     const root = new FakeElement('div');
     root.append(...addonsPage.render({ isAlive: () => true, here }).filter(Boolean));
     await settle();
@@ -311,9 +311,23 @@ test('SETTINGS-15: Install asks in plain words for this computer; what it builds
     assert.ok(yes, 'the button names the computer only when it is another one');
     yes.fire('click');
     await settle();
-    const sent = calls.filter(([u]) => u === '/api/addons/trouteai/install').at(-1);
+    const sent = calls.filter(([u]) => u === '/api/addons/relay/install').at(-1);
     assert.deepEqual(sent[1], { confirm: 'box-made-up' }, 'the server still gets the computer\'s own name');
   }
+  // P8: the gateway Hoprig sets up itself is set up on its own page; on this computer its Install leads there, on
+  // another computer's page it stays the Install above.
+  answers['/api/addons'] = { computer: 'box-made-up', addons: [{ id: 'trouteai', title: 'TRouteAI', summary: 'A gateway', gateway: true, installed: false, running: false }] };
+  const own = new FakeElement('div');
+  own.append(...addonsPage.render({ isAlive: () => true, here: true }).filter(Boolean));
+  await settle();
+  assert.equal(button(own, 'Install'), undefined, 'no set-up of its own here');
+  const to = find(own, (x) => x.tag === 'a' && /Set up TRouteAI/.test(text(x)));
+  assert.ok(to, 'a link in its place');
+  assert.match(to.attrs.href || to.href || '', /#\/providers\/trouteai$/);
+  const away = new FakeElement('div');
+  away.append(...addonsPage.render({ isAlive: () => true, here: false }).filter(Boolean));
+  await settle();
+  assert.ok(button(away, 'Install'), 'another computer keeps Install');
 });
 
 test('SETTINGS-16: Check marks every wrong field at once, each under its field, before anything is sent', async () => {

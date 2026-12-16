@@ -1,16 +1,16 @@
 /* Computers → Before you format this computer (web/leave.js). Colours from the kit's own names only; narrow first. */
-.leave-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 14px; }
-.leave-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 10px 12px; min-width: 0; overflow-wrap: anywhere; }
-.leave-item p { margin: 4px 0; }
-.leave-where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.leave-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.leave-cmd { display: flex; align-items: center; gap: 8px; margin-top: 6px; background: var(--surface-2); border-radius: var(--r); padding: 6px 8px; min-width: 0; }
-.leave-cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: pre; font-size: var(--fs-sm); color: var(--text); }
-.leave-last { margin: 12px 0 4px; color: var(--text); }
+.leave-list { display: flex; flex-direction: column; gap: var(--sp-4); margin: var(--sp-3) 0 var(--sp-7); }
+.leave-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: var(--sp-5) var(--sp-6); min-width: 0; overflow-wrap: anywhere; }
+.leave-item p { margin: var(--sp-2) 0; }
+.leave-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
+.leave-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4); }
+.leave-cmd { display: flex; align-items: center; gap: var(--sp-4); margin-top: var(--sp-3); background: var(--surface-2); border-radius: var(--r); padding: var(--sp-3) var(--sp-4); min-width: 0; }
+.leave-cmd code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); color: var(--text); }
+.leave-last { margin: var(--sp-6) 0 var(--sp-2); color: var(--text); }
 
 /* The sheet of the move (web/move.js): rows of names and counts, small; the card on Computers is a plain panel. */
 .move-sheet { min-width: 0; overflow-wrap: anywhere; }
-.move-group { margin: 6px 0 10px; }
-.move-row { padding: 2px 0; font-size: var(--fs-sm); color: var(--text); }
+.move-group { margin: var(--sp-3) 0 var(--sp-5); }
+.move-row { padding: var(--sp-1) 0; font-size: var(--fs-sm); color: var(--text); }
 .move-card:empty { display: none; }
-.move-card > * + * { margin-top: 8px; }
+.move-card > * + * { margin-top: var(--sp-4); }

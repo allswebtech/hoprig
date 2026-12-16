@@ -22,7 +22,7 @@ import { gitRead } from '../gitread.mjs';
 import { LOAD_PER_CPU, MEM_FREE_PCT } from '../operator/detect/machine.mjs';
 import { stateDir } from '../paths.mjs';
 import { capture } from '../setup/system.mjs';
-import { gitWrite, lastLine } from '../work/git.mjs';
+import { NO_HOOKS, gitWrite, lastLine } from '../work/git.mjs';
 import { cleanText, pathsOf } from '../work/runs.mjs';
 import { isAllowed, limiterOf } from './allow.mjs';
 import { lockHolder, takeLock } from './lock.mjs';
@@ -38,7 +38,6 @@ const LAST_MAX = 6000;
 const fail = (status, message, code = 'check') => Object.assign(new Error(message), { status, details: { code } });
 const folder = () => path.join(stateDir(), 'ship', 'checks');
 const runsDir = () => path.join(stateDir(), 'ship', 'checkruns');
-const NO_HOOKS = ['-c', `core.hooksPath=${os.devNull}`];
 const fileOf = (tree) => path.join(folder(), `${tree}.json`);
 
 /** Whether this computer is too busy for a check now: { over, why }. */

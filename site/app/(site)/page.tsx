@@ -1,9 +1,11 @@
-// The landing page: the first screen, then the content's bands with the story after the three things, in the frame.
+// The landing page: the first screen, See it work, then the content's bands with the story after the three things,
+// in the frame.
 import { landing } from './content';
 import { Frame } from './Frame';
 import { Hero } from './Hero';
 import { Sections } from './Sections';
 import { JsonLd, metaOf, pageAt } from './site-pages';
+import { SeeItWork } from './SeeItWork';
 import { Story } from './Story';
 import './landing.css';
 import './story.css';
@@ -18,8 +20,9 @@ export default async function Home() {
   return (
     <Frame page={page} className="kind-home">
       <Hero page={words} />
-      {/* The story follows the three things (SITE.md: the three things, then the screens from the demo). */}
-      <Sections body={words.body} after={{ 'what-does-hoprig-do': <Story /> }} />
+      <SeeItWork />
+      {/* The story follows the three things and their proof line. */}
+      <Sections body={words.body} data={words.data} after={{ 'what-does-hoprig-do': <Story /> }} />
       <JsonLd page={page} />
     </Frame>
   );

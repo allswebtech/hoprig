@@ -6,7 +6,7 @@
 // for every such card on screen (POST /api/assistant/views). No card has a timer of its own. A card keeps its height
 // while what it says changes, so nothing below it jumps.
 import { icon } from './icons.js';
-import { add, api, confirmSheet, fill, h, span as unit, toast } from './lib.js';
+import { add, api, confirmSheet, fill, h, span as unit, toast, timeOf } from './lib.js';
 import { redact } from './redact.js';
 import { store } from './store.js';
 
@@ -31,7 +31,7 @@ const pill = (state, words) => h(`span.pill.st-${PILL[state] || 'starting'}.tia-
  * the sheet say; only less than a minute, which that rule rounds up, reads "under a minute".
  */
 const span = (ms) => (ms < 60_000 ? 'under a minute' : unit(ms));
-const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const clock = (t) => timeOf(t);
 const frame = (kind, label, ...body) => h(`section.tia-c.tia-c-${kind}`, { role: 'group', 'aria-label': label }, ...body);
 
 // ---------- the static kinds ----------

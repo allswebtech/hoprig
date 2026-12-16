@@ -246,15 +246,17 @@ test('signs of work: the CPU time of a process and its child, the files of its d
   // A parent that sleeps, and its child that computes: the child's CPU counts for the parent.
   const parent = spawn(process.execPath, ['-e', "require('node:child_process').spawn(process.execPath, ['-e', 'const e = Date.now() + 1500; while (Date.now() < e);'], { stdio: 'ignore' }); setTimeout(() => {}, 5000)"], { stdio: 'ignore' });
   others.push(parent);
+  // On a loaded computer the child gets less than a whole CPU, so the test waits for what it means (CPU time that
+  // grows, then stops growing once the child has ended), never for a fixed time.
+  const until = async (ok, ms, step) => { const end = Date.now() + ms; while (Date.now() < end) { await new Promise((r) => setTimeout(r, step)); if (ok()) return true; } return false; };
   await new Promise((r) => setTimeout(r, 300));
   const a = W.treeCpuMs(parent.pid);
-  await new Promise((r) => setTimeout(r, 1000));
-  const b = W.treeCpuMs(parent.pid);
-  assert.ok(Number.isFinite(a) && b - a >= 500, `the child's CPU counts (${a} → ${b} ms)`);
-  await new Promise((r) => setTimeout(r, 800)); // the child has ended
-  const c = W.treeCpuMs(parent.pid);
-  await new Promise((r) => setTimeout(r, 600));
-  assert.ok(W.treeCpuMs(parent.pid) - c < 60, 'a parent that sleeps uses next to none');
+  let b = a;
+  assert.ok(Number.isFinite(a), `the tree's CPU time is read (${a})`);
+  assert.ok(await until(() => (b = W.treeCpuMs(parent.pid)) - a >= 500, 15000, 100), `the child's CPU counts (${a} → ${b} ms)`);
+  let c = W.treeCpuMs(parent.pid);
+  const still = await until(() => { const d = W.treeCpuMs(parent.pid); const same = d - c < 60; c = d; return same; }, 15000, 600);
+  assert.ok(still, 'a parent that sleeps uses next to none once its child has ended');
   parent.kill('SIGKILL');
   assert.equal(W.treeCpuMs(0), null);
   assert.equal(W.treeCpuMs(process.pid, { platform: 'darwin' }), null);

@@ -38,9 +38,9 @@ export const NEVER_COPIED = Object.freeze([
   'dashboard.json', 'server.json', 'runs', 'service', 'hook-settings', 'launch', 'credmove-nonces.json', 'credmove.log',
   'join-reservations.json', 'dashboard-password.txt', 'move-out', 'move-in', 'move-kept', 'move-backup', 'move.json',
 ]);
-/** The settings keys that stay with the computer. */
-export const SETTINGS_STAY = Object.freeze(['server', 'computer', 'publicLink', 'hubOnly', 'workspaceLinks', 'claudeBin', 'launcher', 'allowEverythingAt', 'bypassKept', 'movedTo', 'addons']);
-/** The settings keys that move (every other key of config.json is left: a new key must be named here to travel). */
+/** The settings keys that move. Every other key of config.json stays with the computer (server, computer, publicLink,
+ * hubOnly, workspaceLinks, claudeBin, launcher, allowEverythingAt, bypassKept, movedTo, addons): a new key must be
+ * named here to travel. */
 export const SETTINGS_MOVE = Object.freeze(['claudeArgs', 'sessionDefaults', 'automation', 'operator', 'assistant', 'allowBypass', 'autoSwitch', 'work', 'handsOff', 'ship', 'sessionTitles', 'projectTemplate', 'missions', 'groupTools', 'fieldReports', 'codingTools', 'updates', 'router', 'acceptedNeeds', 'vscode']);
 /** The gateway data: what stays out by name (a command token is made again, the rest is history). */
 const GATEWAY_LEFT = new Set(['cli-token']);

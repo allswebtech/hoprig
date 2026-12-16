@@ -78,6 +78,12 @@ details[open] > summary > .chat-tool-chev { transform: rotate(90deg); }
 /* Neutral, as Claude Code's: the surface, a hairline edge, no warning fill; the warning picture is the only warm thing. */
 .chat-ask { border: 1px solid var(--border-strong); border-radius: var(--r-lg, 14px); background: var(--surface); box-shadow: var(--shadow-1); padding: 14px 16px; display: grid; gap: 10px; content-visibility: visible; }
 .chat-ask:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* A card that waits sits right above the box while it waits (waitdock.js); taller than about half the screen it
+   scrolls in its own place. Its mark in the conversation takes no room. */
+.chat-askplace { display: none; }
+.chat-waitdock { display: grid; gap: 4px; max-height: calc(var(--vvh, 100dvh) * 0.55); overflow-y: auto; overscroll-behavior: contain; }
+.chat-waitdock.hidden, .chat-waitdock-count.hidden { display: none; }
+.chat-waitdock-count { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
 /* An MCP server's question: its own words in a box of their own, so they never read as the page's. */
 .chat-mcp-said { padding: 8px 12px; border-radius: 8px; background: var(--chat-well); border: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-mcp-field { display: grid; gap: 4px; }
@@ -117,6 +123,8 @@ details[open] > summary > .chat-tool-chev { transform: rotate(90deg); }
 .chat-choice { position: relative; display: grid; gap: 2px; min-height: 44px; padding: 8px 32px 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--chat-well); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
 .chat-choice:hover { border-color: var(--accent); }
 .chat-choice[aria-checked='true'] { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+/* "Marked by the tool" stays readable on a chosen option (it was grey on the accent). */
+.chat-choice[aria-checked='true'] .badge { background: transparent; color: inherit; border: 1px solid currentColor; }
 .chat-choice-label { font-weight: 650; font-size: var(--fs-sm); }
 .chat-choice-sub { font-size: var(--fs-xs); opacity: .8; }
 .chat-choice-n { position: absolute; top: 8px; right: 10px; font: 600 11px var(--mono); opacity: .6; }
@@ -154,6 +162,34 @@ details[open] > summary > .chat-tool-chev { transform: rotate(90deg); }
 .chat-timeline[data-view='normal'] .chat-think { display: none; }
 .chat-timeline:not([data-view='verbose']) .chat-turnend { display: none; }
 .chat-timeline:not([data-billed]) .chat-money, .chat-timeline:not([data-billed]) .chat-turnend.chat-moneyonly { display: none; }
+/* A run of calls as one line (toolgroup.js): folded in Normal and Thinking (Thinking shows its thinking under the
+   line), no line in Verbose. A press opens it: each call as its own line. */
+.chat-toolgroup, .chat-group-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.chat-group-line { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; padding: 2px 0; margin: 0; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.chat-group-line[hidden] { display: none; }
+.chat-group-line:hover { color: var(--text); }
+.chat-group-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.chat-group-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.chat-group-said { flex: none; color: var(--danger); font-weight: 600; }
+.chat-group-said:empty { display: none; }
+.chat-group-line[data-runs] .chat-tool-state svg { display: none; }
+.chat-group-line[data-runs] .chat-tool-state { width: 12px; height: 12px; margin: 2px; box-sizing: border-box; border: 1.5px solid var(--border-strong); border-top-color: var(--muted); border-radius: 50%; animation: spin .9s linear infinite; }
+.chat-toolgroup[data-open] > .chat-group-line > .chat-tool-chev { transform: rotate(90deg); }
+.chat-timeline:not([data-view='verbose']) .chat-toolgroup[data-many]:not([data-open]) > .chat-group-body > :not(.chat-think) { display: none; }
+.chat-timeline[data-view='normal'] .chat-toolgroup[data-many]:not([data-open]) > .chat-group-body { display: none; }
+.chat-timeline[data-view='thinking'] .chat-toolgroup[data-many]:not([data-open]) > .chat-group-body:not(:has(> .chat-think)) { display: none; }
+.chat-toolgroup[data-many] > .chat-group-body { margin-left: 7px; padding-left: 16px; border-left: 1px solid var(--border); }
+.chat-timeline[data-view='verbose'] .chat-toolgroup > .chat-group-body { margin-left: 0; padding-left: 0; border-left: 0; }
+/* What Allow everything or bypass let through: said on the call's row; its own row in Verbose only. A retry that got
+   its answer, and the model of a reply: Verbose only. */
+.chat-timeline:not([data-view='verbose']) .chat-allowed-on-card { display: none; }
+.chat-timeline:not([data-view='verbose']) .chat-retried { display: none; }
+.chat-timeline:not([data-view='verbose']) .chat-modelslot { display: none; }
+.chat-modelslot { color: var(--muted); font-size: var(--fs-xs); }
+.chat-modelslot:not(:empty)::before { content: '·'; margin: 0 6px; }
+@media (prefers-reduced-motion: reduce) { .chat-group-line[data-runs] .chat-tool-state { animation: none; } }
+/* A phone: the whole line, on two lines when it needs them. */
+@media (max-width: 599px) { .chat-group-line { min-height: 44px; } .chat-group-words { white-space: normal; } }
 /* A call opened with nothing inside (EnterPlanMode) shows no empty strip under its line. */
 .chat-tool-body:not(:has(> :not(:empty))) { display: none; }
 
@@ -180,6 +216,27 @@ details[open] > summary > .chat-tool-chev { transform: rotate(90deg); }
 /* A finger: the file name is hit 44 px high; the line it stands in keeps its height. */
 @media (pointer: coarse) { .chat-pathbtn { padding-block: 15px; margin-block: -15px; } }
 .chat-pathbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+/* A picture in the chat (web/chat/imageview.js): a path's look with a small picture before it; it opens the popup. */
+.chat-imgbtn { display: inline; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; cursor: zoom-in; overflow-wrap: anywhere; }
+.chat-imgbtn svg { display: inline-block; vertical-align: -2px; margin-right: 3px; }
+.chat-imgbtn:hover { text-decoration-style: solid; }
+.chat-imgbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+@media (pointer: coarse) { .chat-imgbtn { padding-block: 15px; margin-block: -15px; } }
+.chat-thumb-link { cursor: zoom-in; }
+/* The picture fits on one screen with the sheet's head, Previous and Next and the buttons (in Files' viewer box). A
+   phone's sheet is as tall as what it holds (at most 88 % of the screen); a desktop's wide sheet has its own height,
+   which the picture fills. */
+.chat-imgview { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.chat-imgview-box { min-height: 160px; max-height: none; overflow: hidden; }
+.chat-imgview-box .chat-imgview-img { display: block; max-width: 100%; max-height: max(180px, calc(88dvh - 300px)); object-fit: contain; }
+@media (min-width: 640px) {
+  .chat-imgview-box { position: relative; flex: 1 1 0; min-height: 0; }
+  .chat-imgview-box .chat-imgview-img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; }
+}
+.chat-imgview-nav { display: flex; align-items: center; justify-content: center; gap: 12px; flex: none; }
+.chat-imgview-step { min-width: 44px; min-height: 44px; padding: 0; }
+.chat-imgview .sheet-actions { flex: none; }
+.chat-imgview-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) {
   .chat-codewrap .chat-codecopy { opacity: 1; width: 44px; height: 44px; min-height: 44px; top: 0; right: 0; }
   .chat-codewrap .md-code { padding-right: 48px; }

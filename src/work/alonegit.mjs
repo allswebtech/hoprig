@@ -44,13 +44,37 @@ export function noHooksEnv(base = {}) {
 export const NO_PUSH = 'hoprig-no-push';
 /**
  * The git config of a run's own git commands (noHooksEnv), and no push: in bypass too nothing a run does is pushed.
- * It holds for every remote without its own `pushurl` (git takes such a URL as written), and it is a guard against a
- * push by mistake or by a brief, not a wall: a session that may run anything may also run git with other settings.
+ * A push address written in a remote's settings (`pushurl`) is taken by git as written, never through a pushInsteadOf
+ * rule: each of `pushUrls` (ownPushUrls) gets an insteadOf rule of its own to the same refused transport. It is a guard
+ * against a push by mistake or by a brief, not a wall: a session that may run anything may also run git with other
+ * settings (docs/WORK.md says what only the brief holds).
  */
-export function runGitEnv(base = {}) {
+export function runGitEnv(base = {}, { pushUrls = [] } = {}) {
   const env = noHooksEnv(base);
   const i = Number(env.GIT_CONFIG_COUNT);
-  return { ...env, GIT_CONFIG_COUNT: String(i + 2), [`GIT_CONFIG_KEY_${i}`]: `url.${NO_PUSH}://.pushInsteadOf`, [`GIT_CONFIG_VALUE_${i}`]: '', [`GIT_CONFIG_KEY_${i + 1}`]: `protocol.${NO_PUSH}.allow`, [`GIT_CONFIG_VALUE_${i + 1}`]: 'never' };
+  const rules = [[`url.${NO_PUSH}://.pushInsteadOf`, ''], [`protocol.${NO_PUSH}.allow`, 'never'], ...pushUrls.map((u) => [`url.${NO_PUSH}://.insteadOf`, u])];
+  const out = { ...env, GIT_CONFIG_COUNT: String(i + rules.length) };
+  rules.forEach(([k, v], n) => Object.assign(out, { [`GIT_CONFIG_KEY_${i + n}`]: k, [`GIT_CONFIG_VALUE_${i + n}`]: v }));
+  return out;
+}
+
+/**
+ * The push addresses written in the settings of the repositories at `dirs` (remote.<name>.pushurl), for runGitEnv.
+ * Not one that begins a fetch address of theirs: its insteadOf rule would rewrite that fetch too, so such a remote is
+ * left as it is. → [address]
+ */
+export async function ownPushUrls(dirs, run = capture) {
+  const push = new Set();
+  const fetch = new Set();
+  for (const d of dirs) {
+    const r = await gitRead(d, ['config', '-z', '--get-regexp', '^remote\\..*\\.(url|pushurl)$'], { run }).catch(() => ({ ok: false }));
+    if (!r.ok) continue; // none set, or the folder could not be read
+    for (const e of r.stdout.split('\0')) {
+      const at = e.indexOf('\n');
+      if (at > 0 && e.slice(at + 1)) (e.slice(0, at).endsWith('.pushurl') ? push : fetch).add(e.slice(at + 1));
+    }
+  }
+  return [...push].filter((p) => ![...fetch].some((f) => f.startsWith(p)));
 }
 
 function readTrees() {

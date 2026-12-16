@@ -41,6 +41,7 @@ import { floorLine, wallHeld, wipesWhole } from '../wall.mjs';
 import { readRun } from '../runs.mjs';
 import { chatCard, chatSwitch, handsOffAsk } from './handsoff.mjs';
 import { mcpContent } from './mcpask.mjs';
+import { ASK_ME, answersFor, saidLine } from './allanswer.mjs';
 
 import { rememberAllowed } from './turns.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
@@ -190,6 +191,9 @@ export function allToolSeen(chat, ev) {
   if (held) allowedByAll(chat, { tool: ev.name, full: ev.full, toolId: ev.id });
 }
 
+/** The chat's `allowed` event for `line`, naming the call it let through (the page says it on that call's row). */
+const allowedEvent = (line, toolId) => ({ kind: 'allowed', ...line, ...(toolId ? { toolId: String(toolId) } : {}) });
+
 // The quiet line for what Allow everything allowed, kept with the tool call like the hook's (turns.mjs).
 function allowedByAll(chat, ev) {
   // One line for one call: the tool's own stop (an ask) and the wall's reading (allToolSeen) may both come for it.
@@ -200,7 +204,7 @@ function allowedByAll(chat, ev) {
     if (chat.allLined.size > 500) chat.allLined.delete(chat.allLined.values().next().value);
   }
   const line = { tool: String(ev.tool || '').slice(0, 80), what: String(askedWhat({ tool_name: ev.tool, tool_input: ev.full }) || ev.subject || '').slice(0, 200), at: Date.now(), by: 'all' };
-  chat.push({ kind: 'allowed', ...line });
+  chat.push(allowedEvent(line, ev.toolId));
   if (chat.o && chat.o.turnsDir) rememberAllowed(chat.o.turnsDir, chat.conversationId, ev.toolId, line);
 }
 
@@ -257,11 +261,33 @@ function show(chat, ev) {
   const { full, interactive, floor, reasonType, reason, ruleForced, manualOnly, noAlways, settled, owner, subjectCut, judged, shell, grant: g, ...shown } = ev;
   chat.push({ ...shown, canAlways: !!grant, always: grant ? (grant.edits ? 'edits' : 'rule') : null, alwaysText: grant && !grant.edits ? grant.text : '', canProject: !!(grant && grant.project), projectText: grant && grant.project ? grant.projectText : '' });
   chat.changed();
+  // Allow everything answers a question by itself while its setting says so (allanswer.mjs), before Hands-off would.
+  if (allAnswers(chat, ev)) return;
   // Hands-off (chat/handsoff.mjs): where it is on and has an answer, it answers now, through answerAsk.
   try {
     handsOffAsk(chat, ev, answerAsk);
   } catch {
     /* the card stays for the owner */
+  }
+}
+
+/**
+ * A question of Claude Code (AskUserQuestion) in a chat that is in Allow everything for real (inAll), while the setting
+ * is not Ask me (chat.o.allQuestions; absent: Answer by itself): answered now through answerAsk, as a click on its card
+ * would answer it, its card closed as answered by Hoprig with what was chosen. → whether it answered
+ */
+function allAnswers(chat, ev) {
+  if (ev.type !== 'question' || ev.tool !== 'AskUserQuestion' || !chat.session) return false;
+  const mode = chat.bypass && (!chat.liveMode || chat.liveMode === BYPASS) ? BYPASS : chat.liveMode;
+  if (!inAll(chat, mode)) return false;
+  if (chat.o && typeof chat.o.allQuestions === 'function' && chat.o.allQuestions() === ASK_ME) return false;
+  const a = answersFor(ev.full);
+  if (!a) return false;
+  try {
+    answerAsk(chat, ev.request, { allow: true, answers: a.answers, by: 'all', said: saidLine(a.lines) });
+    return true;
+  } catch {
+    return false; // the card stays for the owner
   }
 }
 
@@ -297,7 +323,7 @@ export function answerAsk(chat, request, a) {
     if (ask.type !== 'plan' && chat.liveMode !== 'acceptEdits' && (permissions || []).some((u) => u.type === 'setMode' && u.mode === 'acceptEdits')) {
       chat.push({ kind: 'notice', level: 'info', text: EDITS_LINE });
     }
-    outcome = a.by === 'handsoff' ? 'handsoff' : project ? 'allowed-project' : grant ? 'allowed-always' : 'allowed';
+    outcome = a.by === 'handsoff' ? 'handsoff' : a.by === 'all' ? 'answered-all' : project ? 'allowed-project' : grant ? 'allowed-always' : 'allowed';
     const remember = grant ? grant.atoms : project ? ask.grant.projectAtoms || [] : [];
     if (remember.length) {
       for (const x of remember) chat.grants.add(x);
@@ -313,7 +339,8 @@ export function answerAsk(chat, request, a) {
     chat.session.answer(request, { allow: false, message });
   }
   chat.pending.delete(request);
-  chat.push({ kind: 'ask-closed', request, outcome });
+  // Answered by Allow everything: what was chosen goes with the card's close, so the page says it (a reload too).
+  chat.push({ kind: 'ask-closed', request, outcome, ...(outcome === 'answered-all' && a.said ? { said: String(a.said).slice(0, 900), answers: a.answers } : {}) });
   chat.changed();
 }
 
@@ -401,7 +428,7 @@ export function hookAllowed(chat, what, toolId = null) {
   if (chat.allowedShown.size > 200) chat.allowedShown.delete(chat.allowedShown.values().next().value);
   // `folder`: where the command ran when that is not the chat's own folder (the hook's event says it).
   const line = { tool: String(a.tool || '').slice(0, 80), what: String(a.what || '').slice(0, 200), ...(typeof a.folder === 'string' && a.folder ? { folder: a.folder.slice(0, 200) } : {}), at: Number(a.at) || Date.now() };
-  chat.push({ kind: 'allowed', ...line });
+  chat.push(allowedEvent(line, toolId));
   // Kept with the tool call, so a page opened again after a restart shows it too (turns.mjs).
   if (chat.o && chat.o.turnsDir) rememberAllowed(chat.o.turnsDir, chat.conversationId, toolId, line);
   return true;

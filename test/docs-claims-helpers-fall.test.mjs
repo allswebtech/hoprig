@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const flat = (t) => t.replace(/\s*\n\s*/g, ' ');
-const RULE = 'Helpers never fall to a subscription, this chat\'s own sign-in neither: a subscription\'s limit is spent only by your choice, so with no API key or gateway left to fall to, the helper gets its provider\'s own answer and the lead goes on.';
+const RULE = 'Helpers never fall to a Claude plan, this session\'s own sign-in neither: a Claude plan\'s limit is spent only by your choice, so with no API key or gateway left to fall to, the helper gets its provider\'s own answer and the lead goes on.';
 
 test('helpers-fall words: one sentence in the README, the providers doc and the page', async () => {
   assert.ok(flat(read('README.md')).includes(RULE), 'README');

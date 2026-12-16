@@ -67,10 +67,10 @@ test('the provider\'s page says it before the press, and the toast names it afte
   globalThis.document ??= { createElement: (t) => new FakeElement(t), createElementNS: (ns, t) => new FakeElement(t), createTextNode: (t) => ({ text: t }), getElementById: () => null, addEventListener: () => {}, visibilityState: 'visible' };
   const { autoHelp, autoToast } = await import('../../web/accounts.js');
   const signIn = { name: 'acct', label: 'Account', kind: 'login', paid: true, inAuto: false };
-  assert.match(autoHelp(signIn, false), /This provider is billed by use: turning this on also turns on "Also use pay-per-use providers"/);
-  assert.doesNotMatch(autoHelp(signIn, true), /billed by use/, 'already on: nothing more is turned on');
-  assert.doesNotMatch(autoHelp({ ...signIn, inAuto: true }, false), /billed by use/, 'in the order: the press only takes it out');
-  assert.doesNotMatch(autoHelp({ name: 'plan', label: 'Plan', kind: 'subscription' }, false), /billed by use/);
+  assert.match(autoHelp(signIn, false), /This provider is paid per use: turning this on also turns on "Also use pay-per-use providers"/);
+  assert.doesNotMatch(autoHelp(signIn, true), /paid per use/, 'already on: nothing more is turned on');
+  assert.doesNotMatch(autoHelp({ ...signIn, inAuto: true }, false), /paid per use/, 'in the order: the press only takes it out');
+  assert.doesNotMatch(autoHelp({ name: 'plan', label: 'Plan', kind: 'subscription' }, false), /paid per use/);
   assert.equal(autoToast(signIn, true, { payPerUseTurnedOn: true }), 'Account is used in Auto mode. "Also use pay-per-use providers" is now on, so Auto mode can spend money here.');
   assert.equal(autoToast(signIn, true, { payPerUseTurnedOn: false }), 'Account is used in Auto mode');
   assert.equal(autoToast(signIn, false, {}), 'Account is no longer used in Auto mode');

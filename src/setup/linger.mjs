@@ -3,7 +3,7 @@
 // the same yes (pcsetup/setup.mjs runPcSetup's `extraSteps`), and says afterwards what came of it.
 import os from 'node:os';
 import { capture, showCommand, stream } from './system.mjs';
-import { yours } from './ui.mjs';
+import { bold, yours } from './ui.mjs';
 
 const userOf = (sys) => {
   if (sys.user) return sys.user;
@@ -44,6 +44,23 @@ export async function runLingerAlone(ui, sys, step) {
   ui.out(`    ${showCommand(step.argv)}`);
   if (!(await ui.confirm('Run it now?', true))) return false;
   return (await stream(step.argv, { env: sys.env, interactive: ui.interactive })).ok;
+}
+
+/**
+ * A server's first run (the install line over ssh) asks nothing, yet a dashboard there that stops at logout cannot work
+ * while the person is away. Lingering goes on where sudo needs no password (`sudo -n` never asks; most cloud servers'
+ * first user), else one line names the command. Not for root: the work user's move turns it on (rootwork.mjs).
+ * Returns 'yes' | 'no' | null (not a systemd computer, nothing to do).
+ */
+export async function firstRunLinger(ui, sys) {
+  if (sys.root || (await lingerState(sys)) !== 'no') return null;
+  if (sys.has('sudo')) await capture(['sudo', '-n', ...lingerArgv(sys).slice(1)], { env: sys.env, timeout: 15000 });
+  if ((await lingerState(sys)) === 'yes') {
+    (ui.tick || ((t) => ui.line('ok', t)))('The dashboard keeps running after you log out');
+    return 'yes';
+  }
+  ui.out(`  The dashboard stops when you log out of this server. To keep it running, type once: ${bold(showCommand(lingerArgv(sys)))}`);
+  return 'no';
 }
 
 /** The line after it ran (or did not): what is true now. Returns true when lingering is on. */

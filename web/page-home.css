@@ -2,32 +2,39 @@
 
 /* A new install shows ONE card (firstrun.js): nothing that an empty Home would add stays beside it. */
 body.first-run .pagehead-primary, body.first-run .page-intro, body.first-run .accountsline, body.first-run .home-groups { display: none; }
-.firstrun .gs-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.firstrun .gs-buttons { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
 .firstrun .gs-paid { font-size: var(--fs-xs); color: var(--muted); text-decoration: underline; }
 .firstrun .gs-step { flex-wrap: wrap; }
 @media (max-width: 600px) { .firstrun .gs-buttons { flex-basis: 100%; padding-left: 32px; } }
+/* Get started folded, every step done: its line is a button that opens the list (getstarted.js). On a phone the card
+   is that one line and the close mark; Open it on your phone and Not needed now are in the list the line opens. */
+button.gs-line { min-height: var(--tap); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--text-2); text-align: left; cursor: pointer; }
+@media (max-width: 600px) {
+  .getstarted.collapsed .gs-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .getstarted.collapsed .gs-phone, .getstarted.collapsed .gs-notnow { display: none; }
+}
 
 /* The fold of the sessions that have waited for more than 6 hours: one line, Show and End them… beside it. */
-.home-fold { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; padding: 10px 12px; border-radius: var(--r); background: var(--surface); border: 1px dashed var(--border-strong); }
+.home-fold { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); margin-top: var(--sp-6); padding: var(--sp-5) var(--sp-6); border-radius: var(--r); background: var(--surface); border: 1px dashed var(--border-strong); }
 /* Scrolled to, the line stays below the sticky page head (style.css .pagehead), as a panel does. */
 .home-fold { scroll-margin-top: calc(88px + env(safe-area-inset-top)); }
 /* On a phone the head's hint takes a second line (115 px measured at 390 px). */
 @media (max-width: 600px) { .home-fold { scroll-margin-top: calc(132px + env(safe-area-inset-top)); } }
-.home-fold-line { flex: 1 1 240px; display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-2); font-size: var(--fs-sm); }
+.home-fold-line { flex: 1 1 240px; display: flex; align-items: center; gap: var(--sp-4); margin: 0; color: var(--text-2); font-size: var(--fs-sm); }
 .home-fold-line .icon { color: var(--muted); flex: none; }
-.home-fold-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.home-fold-cards { margin-top: 12px; }
+.home-fold-actions { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+.home-fold-cards { margin-top: var(--sp-6); }
 .home-fold-cards[hidden] { display: none; }
 
 /* The sheet "End them…": a tick per session, its title, computer and how long it has waited. */
-.close-list { display: grid; gap: 6px; margin: 4px 0 10px; }
-.close-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r); border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
-.close-row input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
-.close-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.close-list { display: grid; gap: var(--sp-3); margin: var(--sp-2) 0 var(--sp-5); }
+.close-row { display: flex; align-items: flex-start; gap: var(--sp-5); padding: var(--sp-5) var(--sp-6); border-radius: var(--r); border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
+.close-row input { width: 18px; height: 18px; margin: var(--sp-1) 0 0; flex: none; accent-color: var(--accent); }
+.close-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .close-row-title { font-size: 13.5px; font-weight: 550; overflow-wrap: anywhere; }
 .close-row-sub { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
-.close-result { margin: 4px 0 10px; }
-.close-result ul { margin: 6px 0 0; padding-left: 20px; }
+.close-result { margin: var(--sp-2) 0 var(--sp-5); }
+.close-result ul { margin: var(--sp-3) 0 0; padding-left: var(--sp-10); }
 
 /* A card's title may take two lines (cut at a word, "…" only after the second), so a long title is not lost. */
 article.card .card-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
@@ -46,17 +53,17 @@ article.card .card-name.short { flex: 0 1 auto; max-width: 100%; white-space: no
 
 /* The weekly line (workuse.js): one plain line, the table by kind folded behind one press, and the one row when it asks. */
 body.first-run .use-week-area { display: none; }
-.use-week { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 2px; padding: 8px 12px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-sm); }
+.use-week { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); margin: var(--sp-5) 0 var(--sp-1); padding: var(--sp-4) var(--sp-6); border-radius: var(--r); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-sm); }
 .use-week p { margin: 0; overflow-wrap: anywhere; }
 .use-week-line { flex: 1 1 240px; min-width: 0; }
 .use-week-cache { flex-basis: 100%; color: var(--muted); font-size: var(--fs-xs); }
 .use-week-table { flex-basis: 100%; overflow-x: auto; }
 .use-week-table[hidden] { display: none; }
 .use-week-table table { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
-.use-week-table th, .use-week-table td { text-align: left; padding: 4px 6px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.use-week-table th, .use-week-table td { text-align: left; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
 /* A kind's name stays whole (Running, Plain chats break only between words). */
 .use-week-table tbody th { overflow-wrap: normal; word-break: normal; }
 .use-week-table thead th { color: var(--muted); font-weight: 600; border-top: 0; }
-.use-week-alarm, .use-week-chosen { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.use-week-alarm, .use-week-chosen { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); }
 .use-week-alarm p { flex: 1 1 240px; color: var(--text); font-weight: 600; }
-.use-week-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.use-week-actions { display: flex; flex-wrap: wrap; gap: var(--sp-4); }

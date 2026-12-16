@@ -1,8 +1,8 @@
 // Settings (#/settings, #/settings/<page>): a list with one row per page — its title and one line with the current
 // state — and the chosen page. Desktop: the list on the left, the page on the right; a phone shows one at a time.
-// The pages, in the order of registry.js SETTINGS_ORDER: New sessions (sessiondefaults.js) · Notifications ·
-// Appearance · Security and sign-in · Public link · Workspace · While you are away · Tia · Version and updates ·
-// Add-ons, and the ones that apply only sometimes. Features add theirs with registerSettingsPage. The foot of the list
+// The pages, in the order of registry.js SETTINGS_ORDER: New sessions (sessiondefaults.js) · Phones · Notifications ·
+// Public link · Appearance · Security and sign-in · Workspace · Automations · Tia · Version and updates · Add-ons,
+// and the ones that apply only sometimes. Features add theirs with registerSettingsPage. The foot of the list
 // says the version and brings "Get started" back. Old page names (SETTINGS_ALIASES, MOVED_PARTS) lead to where their
 // content is now.
 // Settings stored on the computer are saved with POST /api/settings (checked there); look and in-page alerts are per
@@ -40,8 +40,8 @@ function notifyPage({ settings: s }) {
       granted: 'This browser shows a notification while the page is in the background.',
       denied: 'Notifications are blocked for this site in the browser settings.',
       default: 'This browser can show a notification while the page is in the background.',
-      unsupported: 'This browser has no notifications; use phone push below.',
-      insecure: 'Browser notifications need HTTPS. Use phone push below instead.',
+      unsupported: 'This browser has no notifications; use phone push under Advanced.',
+      insecure: 'Browser notifications need HTTPS. Use phone push under Advanced instead.',
     }[b];
   };
   browserBtn.addEventListener('click', async () => {
@@ -60,17 +60,14 @@ function notifyPage({ settings: s }) {
     newVersion.disabled = false;
     newVersionRow.classList.remove('hidden');
   }, () => {}); // an older computer: no such line
-  return [
-    panel({ icon: 'bell', title: 'On this device', desc: 'While this page is open. Saved on this device only.' },
-      toggle('Sound', pageNotify.sound, (v) => prefs.set('notify.sound', v), 'A short tone when a session starts waiting for you.'),
-      toggle('Vibrate', pageNotify.vibrate, (v) => prefs.set('notify.vibrate', v), 'Phones only.'),
-      browserLine, browserBtn),
+  // Browser notifications first (F82): they need nothing set up. The phone push (an ntfy address) and what it tells
+  // are under Advanced, open by itself once an address is set.
+  const push = fold('settings-notify', 'Advanced',
     panel({ icon: 'send', title: 'On your phone', desc: 'Even with the page closed.' },
       field('Push address', h('input.field', { type: 'url', value: st.url, placeholder: 'https://ntfy.sh/your-secret-topic', oninput: (e) => (st.url = e.target.value.trim()) }),
         'Install the free ntfy app, subscribe to a long random topic name and paste its address here. Empty: no push.'),
-      fold('settings-notify', 'Advanced',
-        field('This page\'s address', h('input.field', { id: 'page-address', type: 'url', value: st.publicUrl, placeholder: 'https://pc.example.net', oninput: (e) => (st.publicUrl = e.target.value.trim()) }),
-          'When set, tapping a push opens the session directly.'))),
+      field('This page\'s address', h('input.field', { id: 'page-address', type: 'url', value: st.publicUrl, placeholder: 'https://pc.example.net', oninput: (e) => (st.publicUrl = e.target.value.trim()) }),
+        'When set, tapping a push opens the session directly.')),
     panel({ icon: 'tasks', title: 'Tell me when', desc: 'These go to the push address above: set it first. Each of Work\'s is off until you turn it on.' },
       tell.notice,
       h('div.checks', [
@@ -102,7 +99,14 @@ function notifyPage({ settings: s }) {
             await api('/api/updates/settings', { notify: st.newVersion });
             st.newVersionSaved = st.newVersion;
           }
-        }))),
+        }))));
+  if (st.url) push.open = true;
+  return [
+    panel({ icon: 'bell', title: 'On this device', desc: 'While this page is open. Saved on this device only.' },
+      browserLine, browserBtn,
+      toggle('Sound', pageNotify.sound, (v) => prefs.set('notify.sound', v), 'A short tone when a session starts waiting for you.'),
+      toggle('Vibrate', pageNotify.vibrate, (v) => prefs.set('notify.vibrate', v), 'Phones only.')),
+    push,
   ];
 }
 
@@ -148,7 +152,8 @@ function lookPanel() {
   const group = (label, control, hint) => h('div.fieldrow', ids[label] ? { id: ids[label] } : {}, h('span.field-label', label, (marks[keyOf[label]] = savedMark())), control, hint ? h('span.hint', hint) : null);
   return panel({ icon: 'sun', title: 'Colours and text size', desc: 'Saved on this device only.' },
     group('Page colours', seg('page.theme', 'system', [['system', 'System', 'refresh'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']], applyPageTheme), 'System follows your phone or computer setting.'),
-    group('Terminal colours', seg('term.theme', 'dark', [['dark', 'Dark', 'moon'], ['light', 'Light', 'sun'], ['system', 'System', 'refresh']]), 'Coding tools are drawn for a dark terminal, so dark reads best.'),
+    // The same order as Page colours (System, Light, Dark); its default stays Dark.
+    group('Terminal colours', seg('term.theme', 'dark', [['system', 'System', 'refresh'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']]), 'Coding tools are drawn for a dark terminal, so dark reads best.'),
     group('Terminal text size', h('div.stepper-inline', smaller, size, larger), 'Smaller text fits more on a phone screen.'));
 }
 
@@ -237,7 +242,7 @@ export function addressHint(s) {
 function foldersPanel(settings) {
   const roots = Array.isArray(settings.server.roots) ? settings.server.roots : [];
   const area = h('textarea.field.mono', { rows: Math.max(2, roots.length + 1), value: roots.join('\n'), spellcheck: 'false', autocapitalize: 'off' });
-  return panel({ id: 'folders', icon: 'folder', title: 'Folders Hoprig may open', desc: 'Sessions, Tia and automations always stay inside these folders; the choice below is only for Files and the editor.' },
+  return panel({ id: 'folders', icon: 'folder', title: 'Folders Hoprig may open', desc: 'Sessions, Tia and automations always stay inside these folders; the choice below is only for Files. The editor opens any folder your user can open.' },
     field('Folders (one full path per line)', area, 'Fewer folders means less of the computer is reachable from here.'),
     saveBar('Save', () => api('/api/settings', { server: { roots: area.value.split('\n').map((x) => x.trim()).filter(Boolean) } })),
     reachRow(settings));
@@ -259,8 +264,9 @@ function thisDevicePanel() {
 }
 
 /**
- * "Who can get in" besides the password: phones, other computers' dashboards and Work tokens, each with its count and
- * a link to the list where one is signed out or revoked. Links only: the lists themselves stay where they are.
+ * "Who can get in" besides the password: other computers' dashboards and Work tokens, each with its count and a link to
+ * the list where one is signed out or revoked. Phones have a row of their own in Settings: one line links there
+ * instead of repeating its count (F77). Links only: the lists themselves stay where they are.
  */
 function whoCanGetInPanel() {
   const row = (title, href, read, words) => {
@@ -270,8 +276,8 @@ function whoCanGetInPanel() {
   };
   const count = (path, key) => () => api(path).then((d) => (Array.isArray(d[key]) ? d[key].length : 0));
   return panel({ id: 'who-can-get-in', icon: 'user', title: 'Who can get in', desc: 'Besides the password. Each opens the list where one is signed out or revoked.' },
+    h('p.hint', 'Phones are connected and signed out on their own page: ', h('a', { href: '#/settings/phones' }, 'Settings → Phones'), '.'),
     h('div.rows',
-      row('Phones', '#/settings/phones', count('/api/devices', 'devices'), (n) => (n ? `${n} signed in` : 'None signed in')),
       row('Other computers', '#/computers/add?show=who-may-control', count('/api/tokens', 'tokens'), (n) => (n ? `${n} may see and drive the sessions here` : 'None')),
       row('Work tokens', '#/work/tasks?show=work-access', count('/api/work/access', 'tokens'), (n) => (n ? `${n} program${n === 1 ? '' : 's'} may add tasks` : 'None'))));
 }
@@ -364,7 +370,9 @@ function viewSettings({ frame, sub, query }) {
   const pane = h('div.split-pane', h('div.empty', h('div.spinner', { 'aria-hidden': 'true' }), h('p', 'Loading settings…')));
   const split = h(`div.split${sub ? '.has-page' : '.no-page'}`, list, pane);
   frame({
-    title: 'Settings',
+    // A phone with a page open shows one title, the page's own: the head keeps only "‹ Settings" (style.css).
+    title: h('span.settings-word', 'Settings'),
+    place: 'Settings',
     page: 'settings',
     intro: here ? 'How this dashboard and its sessions behave. Each page says what it changes.' : `The settings of ${openLabel()}.`,
     back: sub ? link('#/settings') : null,

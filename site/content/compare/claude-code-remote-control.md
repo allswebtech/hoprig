@@ -9,9 +9,9 @@ If you use one Claude subscription on one computer, Claude Code's own mobile app
 
 ## What Claude Code's own apps do
 
-From Claude Code's documentation, 17 Nov 2026:
+From Claude Code's documentation, 17 Nov 2026 (Remote Control and the Desktop app read again on 16 Dec 2026):
 
-- [Remote Control](https://code.claude.com/docs/en/remote-control) reaches a session on your computer from a phone, a tablet or a browser. It needs a claude.ai subscription: API keys are not supported, and it does not work with Bedrock, Vertex, Foundry or a gateway set through `ANTHROPIC_BASE_URL`.
+- [Remote Control](https://code.claude.com/docs/en/remote-control) reaches a session on your computer from a phone, a tablet or a browser. It needs a claude.ai subscription (Pro, Max, Ultra, Team or Enterprise): API keys are not supported, and it does not work with Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry or a gateway set through `ANTHROPIC_BASE_URL`.
 - [Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web) runs sessions in the cloud, from the web and the mobile app.
 - [Projects](https://code.claude.com/docs/en/claude-projects), in public beta, start parallel threads in the cloud that share memory and instructions.
 - [Agent view](https://code.claude.com/docs/en/agent-view), in research preview, lists your sessions with their state and runs background sessions.

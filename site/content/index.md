@@ -1,10 +1,14 @@
 ---
 title: One command, and a computer is ready to code with AI.
-searchTitle: "Hoprig: set up a computer for Claude Code and OpenCode"
-description: Hoprig sets up a computer for Claude Code and OpenCode, puts every session on one dashboard, also on a phone, and moves it to another provider at a usage limit.
+searchTitle: "Hoprig: Claude Code and OpenCode on any computer or server"
+description: Hoprig sets up and keeps Claude Code and OpenCode on any computer or server, syncs projects through GitHub, and runs it all from one dashboard, also on a phone.
 kicker: Free · open source (Apache-2.0) · runs on your own computer
 lead: Your rules, skills and memory come along to every machine, and every session is on one page, also on your phone.
 under: Works on Windows, macOS and Linux. Windows is new: a real home Windows PC has seen less of it than a Linux computer has.
+stars: 810
+starsRead: 16 Dec 2026
+tests: 12,940
+testsRun: 16 Dec 2026
 heroAlt: The Hoprig dashboard on a desktop and on a phone: Home with the chats and sessions that need you, and a chat waiting for an OK to run the tests
 ---
 
@@ -16,31 +20,54 @@ Hoprig sets a computer up for coding with AI coding tools (Claude Code, and Open
 
 ## What does Hoprig do?
 
-Each of these exists somewhere on its own. Hoprig puts the three together, on your own computers.
+Each of these exists somewhere on its own. Hoprig puts them together, on your own computers.
 
 :::cards three
 :::card
 ### 1. It sets up the computer
 
-One line installs Hoprig. It then checks what the computer has and installs what is missing: git, Node.js, Python, GitHub's own program and your sign-in to it, Claude Code, your projects, and the skills (short instructions for the AI) that fit them. It asks nothing on a first run and leaves alone what is already there. Works on Windows, macOS and Linux.
+One line installs Hoprig. It then checks what the computer has and installs what is missing: git, Node.js, Python, GitHub's own program and your sign-in to it, Claude Code, your projects, and the skills (short instructions for the AI) that fit them. It asks nothing on a first run and leaves alone what is already there. Works on Windows, macOS and Linux. A server is set up the same way, and Hoprig then keeps itself and the coding tools up to date.
 
 [A new computer in one run](/use-cases/new-computer/)
 :::
 :::card
 ### 2. One workspace that comes back from git
 
-Your projects, their rules and an AI memory per project live in git. On the next computer one command brings all of it back where it belongs, and your coding tools read the same rules, skills and memory.
+Your projects, their rules and an AI memory per project (your AI brain: what the AI should know and keep) live in git. On the next computer one command brings all of it back where it belongs, and your coding tools read the same rules, skills and memory.
 
 [Two computers, one workspace](/use-cases/two-computers-one-workspace/)
 :::
 :::card
 ### 3. A session goes on at a usage limit
 
-Subscriptions, API keys and gateways are all "providers". When one reaches its limit, one tap continues the same conversation on another provider or another Claude account of yours. Auto mode, a choice on the Providers page, can do it for you, in Claude Code.
+Subscriptions, API keys and gateways (one address in front of several AI accounts) are all "providers": what the AI runs on. When one reaches its limit, one tap continues the same conversation on another provider or another Claude account of yours. Auto mode, a choice on the Providers page, can do it for you, in Claude Code.
 
 [What to do at a usage limit](/use-cases/usage-limit/)
 :::
+:::card
+### 4. Coding done right, the same way every time
+
+You say what you want in a chat, see each change and allow it. A project made on the Workspace page gets the same folder every time, with its rules for the AI, its memory, docs and code, and working rules (one press to add) make the AI prove its work before it says done.
+
+[Keep an AI-built project in order](/use-cases/messy-ai-project/)
 :::
+:::card
+### 5. Several computers, and your phone
+
+Home PC, office PC and servers are on one page, each with its sessions. The dashboard works in a phone's browser, on the same Wi-Fi or from anywhere with the public link.
+
+[Code from your phone](/use-cases/code-from-your-phone/)
+:::
+:::card
+### 6. Everything from one place
+
+Chats, terminals, an editor, and Work (your tasks and plans in one file). When the work is done, Go live puts it together, runs your checks and, on your tap, your project's own update commands, with one press to take it back. Publishing stays your own press.
+
+[Work, tasks and Go live](/docs/work/)
+:::
+:::
+
+<!-- proof -->
 
 ## Who it is for
 
@@ -51,16 +78,14 @@ Find your case. Each page says who it is for, what Hoprig does step by step with
 ## How it works
 
 :::steps
-1. **Install.** Paste the line of your system into its terminal (Windows, Mac and Linux each have one). It says what the computer is missing, installs it and asks nothing.
+1. **Install.** Paste [the line of your system](#install) at the top of this page into its terminal (Windows, Mac and Linux each have one). It says what the computer is missing, installs it and asks nothing.
 2. **Your browser opens.** Hoprig is open on this computer, already signed in. Its first page says the next step: sign in to Claude, then start your first chat.
-3. **Code in a chat.** Pick a project and start a chat with Claude Code or OpenCode. You see each change and press **Allow** or **Do not allow**, at your desk or, once you turn it on in Settings, on your phone.
+3. **Code in a chat.** Pick a project and start a chat with Claude Code or OpenCode, for example "Fix the cart total". You see each change and press **Allow** or **Do not allow**, at your desk or, once you turn it on in Settings, on your phone.
 :::
-
-<!-- install -->
 
 ## Compared, honestly
 
-Other tools do some of this, and some of it better. Checked on 17 Nov 2026 from each tool's own pages.
+Other tools do some of this, and some of it better. Checked on 17 Nov 2026 from each tool's own pages; the phone rows of Claude Code's own apps were checked again on 16 Dec 2026 (Remote Control still needs a Claude plan, not an API key or a gateway).
 
 | | Hoprig | Claude Code's own apps | Happy | tmux, SSH and a VPN |
 |---|---|---|---|---|
@@ -97,7 +122,7 @@ No. Hoprig runs the official, unmodified Claude Code and OpenCode, and keeps you
 
 ### Is it allowed to go on with a second Claude account?
 
-Anthropic's documentation covers several accounts of your own on one machine, API keys and gateways. Whether going on past a limit on a second subscription of your own is acceptable is not clearly settled by the terms. The surest setup is one subscription, then an API key. [Is this allowed?](/docs/is-this-allowed/)
+Hoprig runs the official, unmodified Claude Code, you sign in through Claude Code's own sign-in, and Hoprig has no server and shares no account. Anthropic's [legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance) (read on 16 Dec 2026) lets you sign in to the unmodified Claude Code with your own Claude subscription, and says plan limits assume ordinary, individual use. Whether going on past a limit on a second plan of your own is acceptable is not clearly settled by the terms, so the surest setup is one subscription, then an API key: [Is this allowed?](/docs/is-this-allowed/)
 
 ### Is there a phone app?
 
@@ -109,11 +134,18 @@ Claude Code, and OpenCode as a second one. OpenCode runs only on an API key or a
 
 ### What are the Operator and Tia?
 
-The **Operator** is one page of the dashboard that lists what needs you now, the most urgent first, with one button for the recommended step. It does nothing by itself: [see on one page what needs you](/use-cases/what-needs-you/). **Tia** is the dashboard's assistant: you tell her what you want. She has three levels, set in Settings → Tia: **Ask me** (she asks you before everything she types into a session), **Do the work** (as installed: she does the job herself and asks you before anything risky) and **On her own** (she may also use the paid providers you allowed, within the daily limit below). On the Operator page she has switches of her own, all off at first: rules such as the limit rule (a session at a usage limit goes on with the next provider of your order); **Tia decides** (for a new item that needs you, she asks a small model one short question and does the step it picks, or leaves it to you); and a look into what nobody can explain (a session that only reads the project, to find why a run failed). On a subscription she simply answers; when every subscription is at its limit she says so with the time and does not move to a paid provider by herself. What she asks to install, update, restart or power off on your computer, or to end a process there, comes to you as a card first, at every level. So does what costs money, except where you choose otherwise. Within a daily limit for paid use you set in Settings → Tia (none at first), she may write to sessions on paid providers unless her level is **Ask me**, and at **On her own** also start or move her sessions there. At **On her own**, the Operator's limit rule or **Tia decides**, once you turn them on, may also move a session at a usage limit onto a paid provider, only within that limit, and each move counts against it. At **On her own**, the short call of **Tia decides** and a look into what nobody can explain may also run on such a provider when every provider you allowed her is paid per use (Auto mode counts as paid per use here when its order holds such a provider), only within that limit too, and each counts against it. The Operator's rules, once you turn them on, restart a gateway or the public link that does not answer and end a test's left-over processes by themselves. **Tia decides** may make the same restarts, type one fixed line of Hoprig's into a stuck session to nudge it, and end a stuck session only in a project where you ticked **Tia may end a stuck session in this project** on the project's page ([the Operator guide](/docs/operator/)). Typing into a session that runs on a provider paid per use, the nudge too, is money: **Tia decides** does it only at **On her own** and within that limit, and it counts against it. She is experimental and off until you turn her on, and so is everything she may do by herself: [Tia, the assistant](/docs/tia/).
+The **Operator** is one page of the dashboard that lists what needs you now, the most urgent first, with one button for the recommended step, and it does nothing by itself: [see on one page what needs you](/use-cases/what-needs-you/), or read [the Operator guide](/docs/operator/). **Tia** is the dashboard's assistant: you tell her what you want, and what she asks to install, update or restart on your computer comes to you as a card first, at every level. She is experimental and off until you turn her on, and so is everything she may do by herself: [Tia, the assistant](/docs/tia/).
 
 ### How ready is it?
 
-Its tests run on Linux, macOS and Windows with Node.js 24 and 26 on every change (the Windows jobs are still allowed to fail). Hoprig needs Node.js 24.13.1 or newer, and the install adds it. The newer parts (the chat, the editor, the desktop, Work) were tried by hand on Linux and not on a real Mac, and the last checks of this version ran on stand-ins for the coding tools, not on real Claude Code or OpenCode. Everything that is not built or not proven yet is on one page: [Not built, or not proven yet](/docs/not-proven-yet/).
+Its tests run on Linux, macOS and Windows with Node.js 24 and 26 on every change (the Windows jobs are still allowed to fail). Hoprig needs Node.js 24.13.1 or newer, and the install adds it. What is not proven yet, in one place:
+
+- Windows is new: a real home Windows PC has seen less of Hoprig than a Linux computer has.
+- The newer parts (the chat, the editor, the desktop, Work) were tried by hand on Linux and not on a real Mac.
+- The last checks of this version ran on stand-ins for the coding tools, not on real Claude Code or OpenCode.
+- Typing with a real phone's on-screen keyboard in the editor and the chat has not been proven yet.
+
+Everything that is not built or not proven yet is on one page: [Not built, or not proven yet](/docs/not-proven-yet/).
 :::
 
 ## Start now

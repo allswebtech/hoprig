@@ -38,7 +38,7 @@ globalThis.document ??= {
 
 const tia = await import('../../web/tia.js');
 const feature = await import('../../src/assistant/feature.mjs');
-const pageClock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const pageClock = (t) => ((d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)(new Date(t)); // A9: 24 hours
 
 test('the server sends the words it wrote for the time, and the moment', () => {
   assert.equal(typeof feature.atOf, 'function', 'the server sends no moment beside its time words');
@@ -59,7 +59,7 @@ test('the page writes that time in its own clock form, with the day when it is n
   assert.equal(tia.pageTime(text, { atText: '21:05', until: today }, now), text.replace('21:05', pageClock(today)));
   const tomorrow = new Date(2026, 10, 23, 9, 0).getTime();
   const t2 = 'It can be used again at 09:00 on Mon, 23 Nov.';
-  const day = new Date(tomorrow).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  const day = 'Mon 23 Nov';
   assert.equal(tia.pageTime(t2, { atText: '09:00 on Mon, 23 Nov', until: tomorrow }, now), `It can be used again at ${pageClock(tomorrow)} on ${day}.`);
   // A line with no time words (an older dashboard, another notice) is shown as it came.
   assert.equal(tia.pageTime('No provider can run Tia.', {}, now), 'No provider can run Tia.');

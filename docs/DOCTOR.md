@@ -76,14 +76,15 @@ buttons that are shown only when they have something to do: **Fix** runs the fix
 shows one sheet with the ones that need your yes; **Update** starts the update. Below the card are three folds:
 **All checks**, the same checks as `hoprig doctor --check --all` at that moment, each problem with its own Fix or the
 line to type; **Gateways**, only on a computer that uses a gateway of its own; and **Load, memory and disks**. Another computer's Health shows the same card from that computer's own answer; an older
-Hoprig there shows its checks as before.
+Hoprig there shows its checks as before. A tool that Setup's Fix installs (pnpm, say) needs your yes on Setup and on
+Health alike, and after that yes Health's Fix runs Setup's Fix for it.
 
 The dashboard also looks by itself, 2 minutes after it starts and then every 6 hours, and then makes the fixes of the
 first group: a fix of something broken at once, one that restarts something in use only when no work uses it (else at
 its next look). It never starts or restarts its own background service by itself, since that ends a dashboard started
 in a terminal: **Fix** on Health and `hoprig doctor` do that. The other two groups are never run by themselves: they wait in **Home → Needs you**. Each fix writes
 one line in **Work → Activity**. A fix that fails twice in a row is not tried again until the dashboard starts again,
-and Needs you shows it with what it said. The switch **Fix by itself at quiet moments** in **Settings → Version and
+and Needs you shows it with what it said. The switch **Fix at quiet moments** in **Settings → Version and
 updates** turns this off.
 
 ## In a Claude Code session

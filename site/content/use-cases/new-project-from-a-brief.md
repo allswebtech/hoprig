@@ -1,12 +1,13 @@
 ---
-order: 15
 who: Starting from an idea
 short: Write the brief once; the AI fits the work to the project, asks you once, writes the documents, then builds with proof.
 ---
 
 # How do I start a new project with Claude Code from a written brief?
 
-Write what you want in a brief, in your own words, press **New project** on the **Workspace** page, paste the brief and press **Create and start with AI**; in a terminal (the window where you type commands), `hop project new shop --brief brief.md --start` does the same. Hoprig keeps the brief unchanged in the project, adds a skill that every coding tool finds there, and opens a session that asks you its open questions in one message before it writes any code.
+Paste your brief into **New project** on the **Workspace** page and press **Create and start with AI**: a session asks its open questions in one message, then builds.
+
+![The Workspace page: New project and Add a project at the top, the projects not in step with git, and each project with its sessions](/screenshots/workspace-desktop-light.webp)
 
 ## Who this is for
 

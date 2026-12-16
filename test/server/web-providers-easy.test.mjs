@@ -43,7 +43,9 @@ test('the first screen: the answer (summary, groups, gateway) first, then the li
   const p = page();
   assert.match(p, /groups\.map\(\(g\) => \[groupHead\(g\.title, g\.rows\.length\)/, 'one heading with its count over each group of rows');
   assert.match(p, /here && data\.accounts\.length \? \[groupHead\('Gateway'\), h\('div\.rows\.acct-gwrow', listRow\(\{ href: link\('#\/providers\/trouteai'\), icon: 'swap', title: 'TRouteAI'/, 'the gateway row is its own group under the accounts, its whole line on a phone, after a first provider');
-  assert.doesNotMatch(p, /intro:/, 'no intro sentence under the title');
+  // P10 (F13): one sentence under the title, as on every main page; none of its own inside the list.
+  assert.equal((p.match(/intro:/g) || []).length, 1, 'one intro sentence under the title');
+  assert.match(p, /intro: PROVIDERS_INTRO,/);
   assert.doesNotMatch(l, /trouteaiPanel|fixedPanel/, 'no gateway card on the page');
   assert.match(p, /h\('div\.prov-grid'/, 'two columns from 900 px: the answer, and the limit rule with the gateways');
   assert.match(l, /here \? gatewaysPanel\(\{ useLocal:/, 'the panel of the gateways on your computers, with Use here');
@@ -56,7 +58,7 @@ test('the first screen: the answer (summary, groups, gateway) first, then the li
 
 test('the limit rule is on the page: its choices, how it works, the order and Advanced, no press away', () => {
   const s = read('accounts.js');
-  assert.match(s, /panel\(\{ id: 'at-limit', icon: 'zap', title: 'When an account reaches its limit' \}, limitBody\(/);
+  assert.match(s, /panel\(\{ id: 'at-limit', icon: 'zap', title: 'When a provider reaches its limit' \}, limitBody\(/);
   assert.doesNotMatch(page(), /openLimit/, 'no sheet behind a row any more');
   const body = s.slice(s.indexOf('function limitBody'), s.indexOf('/** Advanced: sessions'));
   for (const w of ["title: 'Stop and ask me'", "title: 'Carry on with the next provider'", "'Order of providers'", "'Also use pay-per-use providers'", "fold('auto-how', 'How it works'", "fold('limit-advanced', 'Advanced', fixedPanel(auto, save))"]) assert.ok(body.includes(w), w);

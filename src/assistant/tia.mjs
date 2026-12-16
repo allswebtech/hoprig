@@ -57,7 +57,7 @@ export function tiaRaw(config) {
 
 /** Plain sentences shown under every option in Settings → Tia. */
 export const HELP = {
-  enabled: `Turn ${ASSISTANT_NAME} on or off (off at first; she is experimental). Off hides her tab and stops everything she watches.`,
+  enabled: `Turn ${ASSISTANT_NAME} on or off. Off hides her tab and stops everything she watches.`,
   level: `How far ${ASSISTANT_NAME} may go on her own: "Ask me" — you tap OK for everything she types into a session; "Do the work" — she runs the job herself; in a Claude Code chat she started she allows by herself only looking and running the project's own tests (a short list); changing files, everything else and every OK of another coding tool come to you; in a terminal session she started she still answers its ordinary permission prompts, judged only by the text on its screen against a list of risky things (best effort), and sends you the risky ones; "On her own" — as "Do the work", and she may also use the paid API providers you allowed without asking, within the daily limit for paid use (none at first, so each of those still asks you); only at this level, and within the same limit, do the Operator\'s limit rule and "Tia decides" move a session onto such a provider, type into a session on one, or think on one. On the Work page she always asks you first, at every level: starting a session on a task, accepting or sending back its result, dropping and removing a task. Doing any of it without your tap also needs the switch "Tia acts on what stopped" (the Operator page); with it off, each change is a card.`,
   // One short line per level, shown above the full texts (those stay under "More").
   levelShort: {

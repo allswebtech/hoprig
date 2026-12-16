@@ -16,6 +16,8 @@ export function stateWords(p) {
   if (p.state === 'signin') return 'needs a sign-in';
   if (p.state === 'cannot') return 'cannot be used';
   if (p.state === 'limit') return p.back ? `at a limit, back ${p.about ? 'about ' : ''}${p.back}` : 'at a limit';
+  // A limit of one model only: the other models work.
+  if (p.only) return `can work, ${p.only} at a limit${p.back ? ` until ${p.about ? 'about ' : ''}${p.back}` : ''}`;
   return 'can work';
 }
 

@@ -9,12 +9,11 @@
 // The record of a put-together is this dashboard's own (state folder ship/together/<id>.json), never in the repository.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { gitRead } from '../gitread.mjs';
 import { stateDir } from '../paths.mjs';
 import { capture } from '../setup/system.mjs';
-import { gitWrite, lastLine } from '../work/git.mjs';
+import { NO_HOOKS, gitWrite, lastLine } from '../work/git.mjs';
 import { gitFolder, takeLock } from './lock.mjs';
 import { replaceFile } from '../replacefile.mjs';
 
@@ -30,7 +29,6 @@ async function locked(top, run, fn) {
 
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export const BRANCHES_MAX = 20;
-const NO_HOOKS = ['-c', `core.hooksPath=${os.devNull}`];
 const fail = (status, message, code = 'together') => Object.assign(new Error(message), { status, details: { code } });
 const folder = () => path.join(stateDir(), 'ship', 'together');
 export const togetherId = (top, name) => crypto.createHash('sha256').update(`${top}\0${name}`).digest('hex').slice(0, 20);

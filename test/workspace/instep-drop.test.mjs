@@ -1,4 +1,4 @@
-// PROJECTSREST-3: "Not in step" never lists a project that is not on this computer any more. A drop takes its
+// PROJECTSREST-3: "Not synced" never lists a project that is not on this computer any more. A drop takes its
 // project's rows off at once, and a look drops the rows it kept of a project whose folder is gone.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ const api = () => path.join(D.shop, 'code', 'shop-api');
 const look = (o = {}) => I.lookProjects({ dir: D.ws, projects: D.projects, ff: { projects: true }, busy: () => false, ...o });
 const shopRows = () => I.readInstep().items.filter((i) => i.project === 'shop');
 
-test('PROJECTSREST-3 a drop takes the project out of the Not in step list at once', async () => {
+test('PROJECTSREST-3 a drop takes the project out of the Not synced list at once', async () => {
   D.use();
   if (!fs.existsSync(D.shop)) assert.equal((await getOn(D, ['shop'])).code, 0);
   w.commit(api(), 'only-here.txt', 'only here\n');

@@ -11,7 +11,7 @@ test('LBL-62: the brain part keeps 12 px between its sentence and its button, th
   const rule = /\.ws-brain-git \{([^}]*)\}/.exec(css);
   assert.ok(rule, 'a rule for .ws-brain-git');
   assert.match(rule[1], /display: grid;/);
-  assert.match(rule[1], /gap: 12px;/);
+  assert.match(rule[1], /gap: var\(--sp-6\);/);
   assert.match(rule[1], /justify-items: start;/);
   assert.match(fs.readFileSync(new URL('../../web/brain.js', import.meta.url), 'utf8'), /h\('div\.ws-brain-git',\n\s+h\('p\.hint'/, 'the part is a sentence, then its button');
 });

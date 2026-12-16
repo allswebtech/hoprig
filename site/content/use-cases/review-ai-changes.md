@@ -1,12 +1,13 @@
 ---
-order: 17
 who: Reviewing AI code
 short: The changed files beside the chat, comments on any line sent as one message, rewind, branch and your own checks.
 ---
 
 # How do I review and comment on Claude Code's changes before they go on?
 
-In a chat in the dashboard's App, press **Changes** in the title bar: the folder's changed files open beside the chat, unified or side by side. A **+** by a line opens a comment box, and Cmd/Ctrl+Enter sends all your comments to Claude as one message. If a turn went wrong, **Rewind to here** on your message takes the code, the conversation or both back.
+Press **Changes** in a chat: the changed files open beside it. A **+** by a line adds a comment, all comments go to Claude as one message, and **Rewind to here** takes a wrong turn back.
+
+![A chat: the to-do list, a changed file, and Claude Code asking to run the tests](/screenshots/chat-desktop-light.webp)
 
 ## Who this is for
 
@@ -25,8 +26,6 @@ People ask "how do I review Claude Code's changes before accepting them" or "how
 5. Each of your messages has **Rewind to here**: **Restore code and conversation**, **Restore conversation**, **Restore code**, or **Never mind**.
 6. To try another way without losing this one: **Fork** in the session menu (or `/branch [name]`) opens a new session on a copy of the conversation; `/fork [prompt]` makes the copy and keeps you here.
 7. For a task of the Work page, the run's result waits for **Accept** or **Send back**; nothing is pushed or merged by the run.
-
-![A chat: the to-do list, a changed file, and Claude Code asking to run the tests](/screenshots/chat-desktop-light.webp)
 
 ## What you need
 

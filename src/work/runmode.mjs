@@ -6,9 +6,11 @@
 // task (its `work.at.computer`), from the Work page, `hoprig tasks add|edit --mode` or Tia's card.
 //
 //   ask     the default: a step that needs an OK is refused (nobody is there to allow it), and the result says which
-//   bypass  every step is allowed. Kept with the project and a digest of the brief the run sends (model.mjs briefOf):
-//           when either changes in a way this computer did not make (a merge brings another note), the run asks again
-//           until the owner chooses bypass once more. An edit on this computer (page, command, Tia's card) keeps it.
+//   bypass  every step is allowed. Kept with the project and a digest of the brief the run sends (model.mjs briefOf)
+//           and of its provider, model, effort and time limit: when any changes in a way this computer did not make (a
+//           merge brings another note or model), the run asks again until the owner chooses bypass once more. An edit on
+//           this computer (page, command, Tia's card) keeps it. A choice kept by an older Hoprig (its digest of the
+//           project and brief only, no `v`) still fits while those two do, and its first run takes the settings it has.
 //
 // By series (repeat.mjs seriesOf): the next occurrence of a repeating task keeps the choice.
 import crypto from 'node:crypto';
@@ -24,7 +26,16 @@ export const RUN_MODES = Object.freeze(['ask', 'bypass']);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const file = () => path.join(stateDir(), 'work-alone', 'modes.json');
 const bad = (message) => Object.assign(new Error(message), { status: 400, details: { code: 'run-mode' } });
-const digest = (raw) => crypto.createHash('sha256').update(`${raw.project || ''}\0${briefOf(raw)}`).digest('hex');
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const briefDigest = (raw) => sha(`${raw.project || ''}\0${briefOf(raw)}`);
+/** The provider, model, effort and time limit of its run (repeat.mjs checkRunAt), each empty when not chosen. */
+const settingsOf = (raw) => {
+  const a = isObj(raw.work) && isObj(raw.work.at) ? raw.work.at : {};
+  return [a.provider, a.model, a.effort, a.minutes].map((x) => (x === undefined || x === null ? '' : String(x))).join('\0');
+};
+const digest = (raw) => sha(`${raw.project || ''}\0${briefOf(raw)}\0${settingsOf(raw)}`);
+/** The kept bypass `e` fits the item as it is now. */
+const fits = (e, raw) => e.project === (raw.project || null) && e.brief === (e.v === 2 ? digest(raw) : briefDigest(raw));
 
 function readModes() {
   try {
@@ -79,7 +90,7 @@ export function afterEdit(raw, mode, { fresh = false } = {}) {
     return;
   }
   if (mode !== 'bypass' && !had) return;
-  d[key] = { mode: 'bypass', project: raw.project || null, brief: digest(raw) };
+  d[key] = { mode: 'bypass', project: raw.project || null, brief: digest(raw), v: 2 };
   writeModes(d);
 }
 
@@ -89,9 +100,16 @@ export function afterEdit(raw, mode, { fresh = false } = {}) {
  */
 export function runModeOf(raw) {
   if (!isObj(raw) || !runsHere(raw)) return { mode: 'ask', stale: false };
-  const e = readModes()[seriesOf(raw)];
+  const d = readModes();
+  const e = d[seriesOf(raw)];
   if (!isObj(e) || e.mode !== 'bypass') return { mode: 'ask', stale: false };
-  return e.project === (raw.project || null) && e.brief === digest(raw) ? { mode: 'bypass', stale: false } : { mode: 'ask', stale: true };
+  if (!fits(e, raw)) return { mode: 'ask', stale: true };
+  if (e.v !== 2) {
+    // Kept by an older Hoprig: from now on bound to the run's settings too.
+    d[seriesOf(raw)] = { ...e, brief: digest(raw), v: 2 };
+    writeModes(d);
+  }
+  return { mode: 'bypass', stale: false };
 }
 
 /** The permission mode a run of the item starts with (alone.mjs): bypass only as runModeOf says, else the one that asks. */
@@ -110,6 +128,6 @@ export function modeViewer() {
     modes ??= readModes();
     const e = modes[seriesOf(raw)];
     if (!isObj(e) || e.mode !== 'bypass') return {}; // asks: the default, said by nothing
-    return e.project === (raw.project || null) && e.brief === digest(raw) ? { runMode: 'bypass' } : { runMode: 'ask', runModeStale: true };
+    return fits(e, raw) ? { runMode: 'bypass' } : { runMode: 'ask', runModeStale: true };
   };
 }

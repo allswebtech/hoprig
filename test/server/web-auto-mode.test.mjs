@@ -55,15 +55,16 @@ test('limitBody puts the block only while the switch is on, before the order, an
   assert.ok(on.indexOf('autoModeBlock(') >= 0 && on.indexOf('autoModeBlock(') < on.indexOf("'Order of providers'"), 'the choice and its sentence come before the order');
   assert.match(body, /save\(\{ mode: v \}\)/);
   assert.match(body, /autoWhy/);
-  assert.match(body, /Hoprig chooses at the start of work, when a conversation has paused, and before a limit at the end of a reply, so that the cache is kept\./);
+  assert.match(body, /Hoprig chooses at the start of work, when a session has paused, and before a limit at the end of a reply, so that the cache is kept\./);
   assert.match(body, /auto\.mode === 'order' \? h\('li', 'Providers lower in the order are used only while the ones above are at their limit\.'\) : null/, 'a line about the order only where the order decides');
   assert.match(body, /fold\('auto-how', 'How it works'/, 'the fold is still one fold');
   assert.match(body, /fold\('limit-advanced', 'Advanced', fixedPanel\(auto, save\)\)/);
   assert.match(body, /toggle\('Also use pay-per-use providers'/, 'no control removed');
 });
 
-test('the phone: the two choices sit side by side and the sentence wraps', () => {
+test('P7: the two choices are stacked, each the full width, and the sentence wraps', () => {
   const css = fs.readFileSync(new URL('../../web/page-providers.css', import.meta.url), 'utf8');
-  assert.match(css, /\.modechoice \.radiocards \{ grid-template-columns: 1fr 1fr; \}/);
+  assert.match(css, /\.modechoice \.radiocards \{ grid-template-columns: 1fr; \}/);
+  assert.doesNotMatch(css, /\.modechoice \.radiocards \{ grid-template-columns: 1fr 1fr; \}/, 'no longer side by side');
   assert.match(css, /\.mode-why \{[^}]*overflow-wrap: anywhere/);
 });

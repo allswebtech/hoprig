@@ -3,7 +3,7 @@
 // page in a frame, as a Terminal window of the desktop shows it. Hiding the panel keeps the shell running (VS Code
 // does the same); the bin button ends it. A reload of the page finds the same shell again (kept per folder in this
 // tab). Where the computer gives no terminal (a hub, none installed), the panel says why in one line.
-import { api, at, btn, fill, h, prefs } from '../lib.js';
+import { api, at, btn, fill, h, openApp, prefs } from '../lib.js';
 import { frameSrc, sessionHash } from '../desktop/apps.js';
 import { strokeOf, terminalKeyReader } from './commands.js';
 
@@ -92,6 +92,16 @@ export function createTerminal(wb) {
     keep(name);
     say('');
     return name;
+  }
+
+  // `code <file>` in the panel's terminal (web/termopen.js): its page asks this page, around it, to open the editor.
+  // A file of this folder opens here, next to the other tabs; another folder as the editor opens one.
+  if (typeof window !== 'undefined') {
+    window.addEventListener('message', (e) => {
+      const d = e.data;
+      if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin || !d || d.type !== 'hoprig:open' || d.app !== 'editor') return;
+      if (typeof d.hash === 'string' && /^#\/code\?[^\s<>"']{0,2000}$/.test(d.hash)) openApp('editor', d.hash);
+    });
   }
 
   function mount(n) {

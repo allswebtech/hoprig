@@ -167,10 +167,10 @@ export function setupDoor(o) {
       const p = readProfile(n);
       return n === 'auto' ? 'auto' : !p ? 'unknown' : p.kind === 'login' || p.kind === 'subscription' ? 'subscription' : /^https?:\/\/(127\.0\.0\.1|localhost)/.test(String((p.env || {}).ANTHROPIC_BASE_URL || '')) ? 'gateway' : 'key';
     };
-    const limited = new Set(Object.keys(o.limited ? o.limited() : {}));
+    const marks = o.limited ? o.limited() : {};
     const data = {
       chat: f.chat, default: f.defaults, autoMode: f.auto.enabled, order: f.auto.order,
-      providers: f.profiles.filter((p) => p.tools.includes('claude')).map((p) => ({ name: p.name, label: p.label, kind: kind(p.name), billedByUse: p.billed, atLimit: limited.has(p.name), takesHelpers: p.name !== 'auto' && !p.signin, models: word(p.name) })),
+      providers: f.profiles.filter((p) => p.tools.includes('claude')).map((p) => ({ name: p.name, label: p.label, kind: kind(p.name), billedByUse: p.billed, atLimit: p.name in marks && !marks[p.name].model, ...(marks[p.name] && marks[p.name].model ? { atLimitOnlyFor: marks[p.name].model } : {}), takesHelpers: p.name !== 'auto' && !p.signin, models: word(p.name) })),
     };
     return `The set-up now. Names from it go into set_up as they are.\n${fenceData({ tool: 'set_up' }, data)}`;
   }

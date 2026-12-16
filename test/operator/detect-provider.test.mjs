@@ -21,7 +21,10 @@ test('80 % is near (information), 100 % is reached (stopped work), with the rese
 test('a sign-in that is gone is stopped work and leads to Providers', () => {
   const [it] = detectProvider({ providers: [plan('plan-c', 10, 10, { signedIn: false })] }, { now: NOW });
   assert.equal(it.class, 'stopped');
-  assert.match(it.facts[0], /sign-in is gone/);
+  // True on a fresh install too, where nobody has signed in yet (seen 16 Dec 2026 on a first run: "its sign-in is gone").
+  assert.equal(it.facts[0], 'it is not signed in: new sessions on it cannot start');
+  assert.equal(it.why, 'Sign in on the Providers page.');
+  assert.doesNotMatch(it.facts.join(' ') + it.why, /gone|again/);
   assert.equal(it.acts[0].href, '#/providers/plan-c', 'the sign-in opens that provider own page');
   assert.equal(it.acts[0].label, 'Open Providers to sign in');
   const [near] = detectProvider({ providers: [plan('plan-d', 90, 10)] }, { now: NOW });

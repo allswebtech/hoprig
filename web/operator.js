@@ -67,15 +67,58 @@ function actButton(it, a, catalog, { primary, tap }) {
 
 /** What the toast says after a tap: the timeline's words (subject: result). */
 /** The page's first sentence: true with every switch as it may be. */
-export const INTRO = 'What stopped or is about to, and its step. Tia acts alone only by a rule, "Tia decides" or a look you turned on.';
+export const INTRO = 'What stopped or is about to on your computers, with one step for each.';
 
 /** An act whose result the Computers part shows (its hold line and Undo): that part is read again right after it. */
 export const redrawsRooms = (actId) => actId === 'elsewhere';
 
 export const doneWords = (r) => r.said || (r.act === 'dismiss' ? 'Not now: hidden until it changes.' : 'Done.');
 
-/** The word over a card: its class, except a quiet session, which is not known to have stopped. */
-export const classWords = (it) => (it.kind === 'stuck' ? 'No progress' : CLASS_WORDS[it.class] || it.class);
+/**
+ * The word over a card: its class, except a quiet session, which is not known to have stopped, and a session that
+ * waits for an OK, which says what Home says of it (lib.js stateOf).
+ */
+export const classWords = (it) => (it.kind === 'stuck' ? 'No progress' : it.kind === 'asks' ? 'Needs your OK' : CLASS_WORDS[it.class] || it.class);
+
+/**
+ * The list in its groups, in the server's order (the first ones matter most): Stopped (what can lose work or stopped),
+ * Needs you (only sessions that wait for an OK, the same thing Home calls so), To look at (the rest). The providers'
+ * own cards (a limit, a sign-in that is gone) are not in a group: they are one line that opens Providers
+ * (providerLine). → { groups: [{ id, title, items }], providers: [items] }
+ */
+export function groupItems(items) {
+  const providers = items.filter((it) => it.kind === 'provider');
+  const rest = items.filter((it) => it.kind !== 'provider');
+  const groups = [
+    { id: 'stopped', title: 'Stopped', items: rest.filter((it) => it.kind !== 'asks' && (it.class === 'harm' || it.class === 'stopped')) },
+    { id: 'needs', title: 'Needs you', items: rest.filter((it) => it.kind === 'asks') },
+    { id: 'look', title: 'To look at', items: rest.filter((it) => it.kind !== 'asks' && it.class !== 'harm' && it.class !== 'stopped') },
+  ].filter((g) => g.items.length);
+  return { groups, providers };
+}
+
+/**
+ * The providers' cards as one line, in the words of the Providers page: "Providers: 2 at their limit, 3 to sign in
+ * again, 1 near its limit". Null when there are none.
+ */
+export function providerLine(providers) {
+  if (!providers.length) return null;
+  // A limit's card says how much of it is used ("Weekly limit: 100% used"); a sign-in's says signed in or sign-in.
+  const used = (it) => it.facts.some((f) => /\d+ ?% used/.test(f));
+  const signs = (it) => !used(it) && it.facts.some((f) => /\bsigned in\b|\bsign-in\b/i.test(f));
+  const count = (f) => providers.filter(f).length;
+  const at = count((it) => used(it) && it.class !== 'info');
+  const near = count((it) => used(it) && it.class === 'info');
+  const signIn = count(signs);
+  const other = providers.length - at - near - signIn;
+  const parts = [
+    at ? `${at} at ${at === 1 ? 'its' : 'their'} limit` : null,
+    signIn ? `${signIn} to sign in` : null,
+    near ? `${near} near ${near === 1 ? 'its' : 'their'} limit` : null,
+    other ? `${other} not working` : null,
+  ].filter(Boolean);
+  return `Providers: ${parts.join(', ')}`;
+}
 
 /** Facts that start with a number a person did not ask for (a process, a port, a load): they follow the plain ones, quieter. */
 export const isTechnical = (f) => /^(process \d|port \d|load \d)|\bport \d+|\(HTTP \d+\)/.test(f);
@@ -202,7 +245,7 @@ function viewOperator({ frame }) {
     intro: INTRO,
     wide: true,
     body: [h('div.op-grid',
-      h('section.op-main', { 'aria-label': 'Needs you' }, h('h2.op-h', 'Needs you'), h('p.hint.op-part-hint', PART_HINTS.needs), list),
+      h('section.op-main', { 'aria-label': 'What stopped or is about to' }, h('p.hint.op-part-hint', PART_HINTS.needs), list),
       h('aside.op-side',
         roomsBox,
         h('section', { 'aria-label': 'Done by Tia' }, h('h2.op-h', 'Done by Tia'), h('p.hint.op-part-hint', PART_HINTS.doneTia), byTia),
@@ -269,8 +312,13 @@ function viewOperator({ frame }) {
     const key = `${listKey(r)}|${changedId || ''}|${JSON.stringify(r.reflexes?.his || {})}|${JSON.stringify(r.findings || {})}`;
     if (key !== drawn) {
       drawn = key;
+      const card = (it) => itemCard(it, r.acts, tap, { changed: it.id === changedId, his: hisWords(it, r.reflexes), hisWays: hisWays(it, r.reflexes), cap: hisCap(it, r.reflexes), finding: r.findings?.[it.id] || null, done: () => alive && load() });
+      const { groups, providers } = groupItems(r.items);
+      const line = providerLine(providers);
       redraw(list, [r.items.length
-        ? [...r.items.map((it) => itemCard(it, r.acts, tap, { changed: it.id === changedId, his: hisWords(it, r.reflexes), hisWays: hisWays(it, r.reflexes), cap: hisCap(it, r.reflexes), finding: r.findings?.[it.id] || null, done: () => alive && load() })), r.more ? h('p.hint', `${r.more} more below these; the first ones matter most.`) : null]
+        ? [line ? h('p.op-providers', icon('alert', { size: 16 }), ` ${line} · `, h('a', { href: link('#/providers') }, 'Providers')) : null,
+          ...groups.map((g) => h(`div.op-group.op-group-${g.id}`, h('h2.op-h', g.title), g.items.map(card))),
+          r.more ? h('p.hint', `${r.more} more below these; the first ones matter most.`) : null]
         : (({ icon: ic, text }) => emptyState(ic, text))(emptyWords(r)),
       r.hidden && r.items.length ? h('p.hint', `${r.hidden} put off until ${r.hidden > 1 ? 'they change' : 'it changes'}.`) : null]);
     }

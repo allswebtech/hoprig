@@ -325,8 +325,6 @@ export function usesHere({ now = Date.now } = {}) {
   usesSeen = { at: now(), p };
   return p;
 }
-export const forgetUses = () => (usesSeen = null);
-
 // ---------- Claude Code's own updater ----------
 
 // The one rule (the doctor's too): src/setup/claudedoctor.mjs claudeUpdatesItself.

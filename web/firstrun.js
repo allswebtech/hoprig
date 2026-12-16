@@ -1,7 +1,8 @@
 // Home on a new install (the first-run design): ONE card of two steps instead of the empty Home. Step 1 signs in to
-// Claude (found already done when Claude Code is signed in on this computer); step 2 starts the first chat, in a new
-// folder (New project) or in the person's own. It goes for good when the first chat exists: the server marks it done
-// (POST /api/onboarding/first-chat sets server.getStartedDismissed) and a chat is a session on Home.
+// Claude (found already done when Claude Code is signed in on this computer); step 2 starts the first session, in a new
+// project (New project: the same project as Workspace's New project, with git and the workspace's files) or in the
+// person's own folder. It goes when the first session exists (a session on Home), or when he closes it; nothing else
+// closes it, so a New project pressed before the sign-in leaves step 1 in view (Get started then shows it).
 import { claudeSignIn } from './claudelogin.js';
 import { markFirstChat } from './chat/firstchat.js';
 import { icon } from './icons.js';
@@ -16,10 +17,15 @@ export const FIRST_WORDS = {
   signInButton: 'Sign in',
   paid: 'No Claude plan? Pay as you use',
   key: 'Have a key, or another AI company? Add provider',
-  start: 'Start your first chat',
+  start: 'Start your first session',
   project: 'New project',
+  projectNext: 'a new folder with git, ready in a minute',
   own: 'My own folder',
+  ownNext: 'pick a folder already on this computer',
 };
+
+/** Where New project leads: Workspace's New project, the one project maker (src/pcsetup/project.mjs projectNew). */
+export const NEW_PROJECT = '#/new-project';
 
 /**
  * Whether Home shows the first-run card: the checklist is there, this dashboard is not a hub, the card was not closed
@@ -34,7 +40,10 @@ export const signInStep = (onb) => {
   return { done: !!(s && s.done), action: s && !s.done ? s.action : null, ...by };
 };
 
-/** New project: the folder is made by the server, then the chat opens in it. */
+/**
+ * A folder of its own and a chat in it at once (POST /api/onboarding/first-chat, an empty folder without git). The card
+ * no longer uses it: its New project is Workspace's (NEW_PROJECT). Kept for the address and older pages.
+ */
 export async function newProject() {
   try {
     const { dir } = await api('~/api/onboarding/first-chat', {});
@@ -58,11 +67,14 @@ export function firstRunCard(onb, o = {}) {
       one.done ? null : h('a.gs-paid', { href: link('#/providers?show=add') }, w.key)),
     one.done ? null : h('button.btn.small.primary', { type: 'button', onclick: () => (one.action && one.action.kind === 'install-claude' && o.run ? o.run(one.action) : claudeSignIn({ done: o.refresh })) },
       one.action && one.action.kind === 'install-claude' ? one.action.label || 'Install Claude Code' : w.signInButton));
+  // Each choice says what happens next, one line each under the step's title.
   const start = h('li.gs-step' + (one.done ? '.next' : ''),
     mark(false),
-    h('span.gs-body', h('span.gs-title', w.start)),
+    h('span.gs-body', h('span.gs-title', w.start),
+      h('span.gs-detail', `${w.project}: ${w.projectNext}`),
+      h('span.gs-detail', `${w.own}: ${w.ownNext}`)),
     h('span.gs-buttons',
-      btn(one.done ? 'primary.small' : 'secondary.small', { label: w.project, onclick: newProject }),
+      h(`a.btn.small.${one.done ? 'primary' : 'secondary'}`, { href: link(NEW_PROJECT) }, h('span', w.project)),
       // My own folder: the folder list itself (New session's Another folder), not the projects.
       btn('secondary.small', { label: w.own, onclick: async () => (await import('./newsession-popup.js')).openNewSession({ folder: true }) })));
   return h('section.getstarted.firstrun', { 'aria-label': w.title },

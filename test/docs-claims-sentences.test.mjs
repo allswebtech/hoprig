@@ -13,11 +13,11 @@ test('README: Source Control commits or amends the last commit and stops a merge
   const scm = read('web/editor/scm.js');
   assert.match(scm, /h\('span', 'Amend the last commit'\)/);
   assert.match(scm, /label: 'Stop the merge'/);
-  assert.match(read('src/editor/feature.mjs'), /\['POST', \/\^\\\/api\\\/code\\\/git\\\/merge-abort\$\/, post\(\(b\) => mergeAbort\(/);
+  assert.match(read('src/editor/feature.mjs'), /\['POST', \/\^\\\/api\\\/code\\\/git\\\/merge-abort\$\/, post\(\(b, roots\) => mergeAbort\(/);
 });
 
 test('README: Settings → New sessions holds the coding tools, quick messages and voice typing', () => {
-  assert.ok(flat('README.md').includes('pages: New sessions (with the coding tools, quick messages and voice typing), Notifications,'));
+  assert.ok(flat('README.md').includes('pages: New sessions (with the coding tools, quick messages and voice typing), Phones (connect your phone, and sign phones out), Notifications,'));
   const page = read('web/sessiondefaults.js');
   assert.match(page, /id: 'new-sessions', title: 'New sessions'/);
   assert.match(page, /codingToolsPanel\(\), bypass, quickPanel\(\(settings\.server \|\| \{\}\)\.quickActions \|\| \[\]\), voicePanel\(\),/);

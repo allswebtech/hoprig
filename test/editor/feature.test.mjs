@@ -126,7 +126,10 @@ test('the tree: folders first, git\'s folder, packages and private folders hidde
 
 test('paths that leave the roots or reach private places are refused', async () => {
   const refused = async (p, o, want) => assert.equal((await get(p, o)).status, want, JSON.stringify(o));
-  await refused('/api/code/file', { root: outside, path: 'secret.txt' }, 403); // a root outside server.roots
+  // A root outside server.roots: open for the owner's own page (test/editor/outside.test.mjs), not for another
+  // dashboard's plain token.
+  const plain = { Authorization: `Bearer ${createToken('plain-script').token}`, Origin: '' };
+  assert.equal((await call('GET', `/api/code/file?${q({ root: outside, path: 'secret.txt' })}`, null, plain)).status, 403);
   await refused('/api/code/file', { root: proj, path: '../../elsewhere/secret.txt' }, 400);
   await refused('/api/code/file', { root: proj, path: '/etc/passwd' }, 400);
   await refused('/api/code/file', { root: proj, path: 'out-link/secret.txt' }, 403); // a symlink out of the root
@@ -225,8 +228,11 @@ test('only a save takes a large body; the editor\'s files are cached privately (
   await loader.arrayBuffer();
 });
 
-test('a folder that is gone says so; outside the roots nothing is told about the disk', async () => {
+test('a folder that is gone says so; outside the roots a plain token is told nothing about the disk', async () => {
   assert.equal((await get('/api/code/tree', { root: path.join(proj, 'gone-folder') })).status, 404);
-  assert.equal((await get('/api/code/tree', { root: path.join(outside, 'gone-folder') })).status, 403);
-  assert.equal((await get('/api/code/tree', { root: outside })).status, 403);
+  assert.equal((await get('/api/code/tree', { root: path.join(outside, 'gone-folder') })).status, 404, 'the owner reaches every folder');
+  const plain = { Authorization: `Bearer ${createToken('plain-gone').token}`, Origin: '' };
+  const tree = async (root) => (await call('GET', `/api/code/tree?${q({ root })}`, null, plain)).status;
+  assert.equal(await tree(path.join(outside, 'gone-folder')), 403);
+  assert.equal(await tree(outside), 403);
 });

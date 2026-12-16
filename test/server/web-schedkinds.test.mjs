@@ -268,7 +268,7 @@ test('K4: the Automation card opens Add a task with Repeats already on (every da
   assert.equal(await done, true);
 });
 
-test('K4: each switch of While you are away says when it last acted, from the activity log, or that it has not acted yet', async () => {
+test('K4: each switch of Automations says when it last acted, from the activity log, or that it has not acted yet', async () => {
   const { rulesPart, lastActed } = await import('../../web/automation.js');
   const t = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
   const log = [
@@ -290,7 +290,7 @@ test('K4: each switch of While you are away says when it last acted, from the ac
   assert.doesNotMatch(said(box(rulesPart({ ...st, log: null }, () => {}))), /Has not acted yet|Last:/);
 });
 
-test('K4: While you are away ends with the sentence that says where the schedules are, and where everything that runs by itself is', async () => {
+test('K4: Automations ends with the sentence that says where the schedules are, and where everything that runs by itself is', async () => {
   const { awayFoot } = await import('../../web/automation.js');
   const foot = awayFoot();
   assert.equal(said(foot), 'Schedules put an AI to work, so they are not on this page: Work → Schedules . Everything that runs by itself: Work → Today .');
@@ -324,12 +324,15 @@ test('K4: the history line of a run says who did it by its run file (by), so a m
   assert.deepEqual(l.map((x) => [x.run, x.by]), [['r2', 'schedule'], ['r1', 'mission']]);
 });
 
-test('K4: the other pages that act by a rule carry the Automation badge by their name', () => {
+test('K4: the other pages that act by a rule carry the Automation badge by their name; Providers names Auto mode alone', () => {
   const src = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
   assert.match(src('workspace.js'), /title: \['By itself', kindBadge\('rule'\)\]/);
   assert.match(src('updates.js'), /title: \['How updates happen', kindBadge\('rule'\)\]/);
   assert.match(src('handsoffsettings.js'), /title: \['What Hands-off answers', kindBadge\('rule'\)\]/);
-  assert.match(src('accounts.js'), /title: 'Carry on with the next provider', sub: \['[^']*Auto mode\. ', kindBadge\('rule'\)\]/);
+  // Providers says "This is called Auto mode" and no kind tag beside it: one name for the thing (REDESIGN 1.1, F1).
+  // The kind still shows in the sheet What runs by itself.
+  assert.match(src('accounts.js'), /title: 'Carry on with the next provider', sub: 'The work moves to the next provider in the order\. This is called Auto mode\.' \}/);
+  assert.doesNotMatch(src('accounts.js'), /kindBadge/);
 });
 
 test('K4: the three cards of What should do the work? are read whole: their sentences are never cut at two lines', async () => {

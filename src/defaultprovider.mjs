@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from './paths.mjs';
 import { replaceFile } from './replacefile.mjs';
+import { holdsModel } from './server/limits.mjs';
 
 const MAX = 100;
 
@@ -122,7 +123,8 @@ export function rememberFolderProvider(cwd, profile, tool = 'claude') {
  * The default provider's name for a session or chat of coding tool `tool` (or null when there is none). `profiles`:
  * the server's provider states ({ name, kind, paid, limited, virtual, tools? }); `auto`: { enabled, order, payPerUse
  * }; `last`: the provider `tool` used last in the folder. Only a provider that serves `tool` is a candidate (`tools`;
- * a state without it is an older one of Claude Code's).
+ * a state without it is an older one of Claude Code's). `model`: the model the start names, where it names one: a
+ * provider at the limit of another model only takes it (server/limits.mjs holdsModel); none: every limit counts.
  */
 export const chooseDefault = (o) => chooseDefaultWhy(o).name;
 
@@ -137,12 +139,12 @@ const whyNot = (p) => (p.limited ? 'limit' : p.signedIn === false ? 'signin' : p
  * person would have expected (the folder's own, else the first of the order) when it is not the one chosen because it
  * cannot work now (whyNot); empty otherwise, and always while Auto mode chooses.
  */
-export function chooseDefaultWhy({ profiles = [], auto = {}, autoName = 'auto', last = null, tool = 'claude' }) {
-  if (auto.enabled && tool === 'claude') return { name: fasterThanAuto(profiles, auto)?.name || autoName, passedOver: [] };
+export function chooseDefaultWhy({ profiles = [], auto = {}, autoName = 'auto', last = null, tool = 'claude', model = '' }) {
+  if (auto.enabled && tool === 'claude') return { name: fasterThanAuto(profiles, auto, model)?.name || autoName, passedOver: [] };
   const serves = (p) => (Array.isArray(p.tools) ? p.tools.includes(tool) : tool === 'claude');
   // `unusable`: no coding tool of this version can use it (profiles.mjs publicProfile); never a default.
   const real = profiles.filter((p) => p && !p.virtual && !p.unusable && serves(p));
-  const free = (p) => !p.limited;
+  const free = (p) => !p.limited || !holdsModel(p.limited, model);
   // The folder's own provider goes first, under the same two tests as every other: not at its limit, and not a
   // pay-per-use key while that is not allowed and another provider can work.
   const order = (auto.order || []).filter((n) => real.some((p) => p.name === n));
@@ -174,14 +176,15 @@ const stuck = (p) => p.speed && (p.speed.verdict === 'slow' || p.speed.verdict =
  * null is not known). Never one billed by use, "Also use pay-per-use providers" on or not: that switch lets
  * Auto spend money at a limit, and no money limit is read here, so speed alone never starts spending.
  */
-export function fasterThanAuto(profiles = [], auto = {}) {
+export function fasterThanAuto(profiles = [], auto = {}, model = '') {
+  const free = (p) => !p.limited || !holdsModel(p.limited, model); // `model`: as chooseDefaultWhy
   const serves = (p) => p && !p.virtual && !p.unusable && (Array.isArray(p.tools) ? p.tools.includes('claude') : true);
   const ok = (p) => serves(p) && (auto.payPerUse || !p.paid);
   const inOrder = (auto.order || []).map((n) => profiles.find((p) => p && p.name === n)).filter(ok);
   const subs = inOrder.filter(isSub);
-  const runsOn = subs.find((p) => !p.limited) || subs[0] || inOrder[0];
+  const runsOn = subs.find(free) || subs[0] || inOrder[0];
   if (!runsOn || !stuck(runsOn)) return null;
-  const can = profiles.filter((p) => serves(p) && !p.paid && p.name !== runsOn.name && (!isSub(p) || p.signedIn === true) && !p.limited && !stuck(p) && !gatewayCannot(p));
+  const can = profiles.filter((p) => serves(p) && !p.paid && p.name !== runsOn.name && (!isSub(p) || p.signedIn === true) && free(p) && !stuck(p) && !gatewayCannot(p));
   // Measured fast first, the fastest of them first; then the rest as listed.
   const secs = (p) => (p.speed && p.speed.verdict === 'fast' ? p.speed.seconds : Infinity);
   return can.map((p, i) => [p, i]).sort((x, y) => secs(x[0]) - secs(y[0]) || x[1] - y[1])[0]?.[0] || null;

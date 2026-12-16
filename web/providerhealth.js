@@ -11,7 +11,7 @@ const P = (name, p) => at(machine.current, `/api/providers/${encodeURIComponent(
 const WHY = { served: 'served', refused: 'not served', key: 'the key was refused', untold: 'no answer to tell' };
 // The switch, in the words the terminal command uses too (src/providers/mapcli.mjs MAP_CHANGES).
 const SWITCH = 'Use these names for every session on this provider';
-const CHANGES = 'New sessions and chats on this provider, and the agents inside them, send these names instead. Sessions already open keep what they have, and Auto mode is not changed by it.';
+const CHANGES = 'New sessions on this provider, and the agents inside them, send these names instead. Sessions already open keep what they have, and Auto mode is not changed by it.';
 
 function copyLine(text) {
   return h('div.ph-mend',
@@ -75,14 +75,14 @@ function useLine(name, r, reload, on = false) {
     use.disabled = true;
     try {
       const done = await api(P(name, '/mend'), { sends: r.sends, on: how === 'on' });
-      toast(done.on ? 'The model map of this provider changed, and new sessions and chats on it send the new names. Check it again to see the result.' : 'The model map of this provider changed. It mends nothing for a session until the map is on for sessions.');
+      toast(done.on ? 'The model map of this provider changed, and new sessions on it send the new names. Check it again to see the result.' : 'The model map of this provider changed. It mends nothing for a session until the map is on for sessions.');
     } catch (e) {
       toast(e, { kind: 'error', ms: 8000 });
     }
     reload();
   } });
   return h('div', copyLine(r.mend.models), r.mend.note ? h('p.hint', r.mend.note) : null,
-    h('div.ph-use', use, h('span.hint', on ? ' New sessions and chats on this provider send the new names.' : ` It mends a session only with "${SWITCH}" on.`)));
+    h('div.ph-use', use, h('span.hint', on ? ' New sessions on this provider send the new names.' : ` It mends a session only with "${SWITCH}" on.`)));
 }
 
 function checkBlock(name, d, reload) {
@@ -107,7 +107,7 @@ function checkBlock(name, d, reload) {
 // The switch for every session and chat on this provider (POST …/map), only on the owner's own page.
 function mapSwitch(name, d, reload) {
   if (!d.map.models) return null;
-  if (!d.map.change || !reload) return h('p.hint', d.map.on ? 'On for every session and chat on this provider; it is changed on that computer\'s own page.' : 'Off for sessions and chats; it is changed on that computer\'s own page.');
+  if (!d.map.change || !reload) return h('p.hint', d.map.on ? 'On for every session on this provider; it is changed on that computer\'s own page.' : 'Off for sessions; it is changed on that computer\'s own page.');
   return toggle(SWITCH, d.map.on, async (on) => {
     try {
       await api(P(name, '/map'), { on });
@@ -127,8 +127,8 @@ function mapBlock(d, name = null, reload = null) {
   const untaken = d.map.untaken ? h('p.hint', `${d.map.version ? `Claude Code ${d.map.version}` : 'The Claude Code on this computer (its version is not known)'} does not take this map: only the small model is renamed.`) : null;
   if (!d.map.models && !rules.length) return h('p.hint', 'No model map: sessions send the names Claude Code chooses.');
   // What it says the sessions do: what they send now (on), or what they would send (off; Auto mode uses the map anyway).
-  const state = on ? h('p.hint', 'On: every new session and chat on this provider sends these names instead. Your own settings file is never changed.')
-    : h('p.hint', 'Off: sessions and chats on this provider send the names Claude Code chooses; only Auto mode uses this map. With it on, they would send:');
+  const state = on ? h('p.hint', 'On: every new session on this provider sends these names instead. Your own settings file is never changed.')
+    : h('p.hint', 'Off: sessions on this provider send the names Claude Code chooses; only Auto mode uses this map. With it on, they would send:');
   const by = { profile: 'this provider', yours: 'your Claude Code settings', small: 'this provider' };
   const from = (r) => (untaken ? null : h('span.hint.ph-by', `from ${by[r.by] || r.by}`));
   // Names sent to the same model from the same place are one line when there are three or more (a provider with one

@@ -1,7 +1,9 @@
 // The browser terminal: one WebSocket = one attach stream from the session backend.
 // Browser → server messages are JSON: {t:"in", d:"keys"} (with paste:true for a frame of a bracketed paste), {t:"bin", d:"bytes as latin1"} (mouse reports in the oldest
-// encoding, where a byte above 127 is not a character) and {t:"resize", cols, rows}.
-// Server → browser messages are the terminal output as text.
+// encoding, where a byte above 127 is not a character), {t:"resize", cols, rows} and {t:"hello", open:true} (the page
+// can open the editor for the terminal's `code`: ./termpages.mjs).
+// Server → browser messages are the terminal output as text; a binary frame is a message to the page (termpages.mjs).
+import { pageKey } from './termpages.mjs';
 
 const MAX_IN = 64 * 1024;
 const HIGH_WATER = 1 << 20; // pause the stream while more than 1 MiB waits for a slow phone connection
@@ -88,7 +90,7 @@ export function wholePaste(write, { cap = PASTE_CAP } = {}) {
 }
 
 /** Connect `ws` to session `name`. The caller has checked the login, the Origin and that the session exists. */
-export function attachTerminal(ws, { backend, name, cols, rows }) {
+export function attachTerminal(ws, { backend, name, cols, rows, pages = null }) {
   let stream;
   try {
     stream = backend.attach(name, { cols: clamp(cols, 2, 500, 80), rows: clamp(rows, 2, 300, 24) });
@@ -131,8 +133,15 @@ export function attachTerminal(ws, { backend, name, cols, rows }) {
     } catch {
       return;
     }
+    if (m && (m.t === 'in' || m.t === 'bin') && pages) pages.typed(ws);
     if (m && m.t === 'in' && typeof m.d === 'string') (m.paste === true ? paste.write(m.d) : stream.write(m.d));
     else if (m && m.t === 'bin' && typeof m.d === 'string' && !/[^\x00-\xff]/.test(m.d)) stream.write(Buffer.from(m.d, 'latin1'));
+    else if (m && m.t === 'hello' && m.open === true && pages) {
+      Promise.resolve().then(() => backend.list()).then((ts) => {
+        const t = ts.find((x) => x.session === name);
+        if (t && ws.readyState === ws.OPEN) pages.add(pageKey(t), ws);
+      }, () => {});
+    }
     else if (m && m.t === 'resize') {
       const c = clamp(m.cols, 2, 500, 0);
       const r = clamp(m.rows, 2, 300, 0);
@@ -141,6 +150,7 @@ export function attachTerminal(ws, { backend, name, cols, rows }) {
   });
   ws.on('close', () => {
     clearInterval(timer);
+    if (pages) pages.remove(ws);
     paste.close();
     stream.close();
   });

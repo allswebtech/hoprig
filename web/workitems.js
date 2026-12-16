@@ -2,13 +2,12 @@
 // who does it, one row of the list, the sheet that adds or changes an item, and the item's actions (done, open
 // again, drop, remove). Every change goes to /api/work/…, which checks it; the page only shows what it answered.
 import { icon } from './icons.js';
-import { api, btn, chooseSheet, confirmSheet, fill, h, openSheet, servesTool, toast, wayLink } from './lib.js';
+import { DAYS, api, btn, chooseSheet, confirmSheet, fill, h, openSheet, servesTool, toast, wayLink, dateOf, dayMs } from './lib.js';
 import { modelPicker } from './modelpicker.js';
 import { store } from './store.js';
+import { KINDS } from './kinds.js';
 import { accept, doItSheet, openable, runsSheet, sendBack, sessionLink } from './workdo.js';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const STATUS_WORDS = { open: 'Open', doing: 'A session works on it', review: 'Ready for your review', waiting: 'Waiting for you', done: 'Done', dropped: 'Dropped' };
 const CLOSED = ['done', 'dropped'];
 // A task's ⋯ → "Plan" (workplans.js sets it: the Plans part knows the plans; set late, so the two files do not import
@@ -16,19 +15,15 @@ const CLOSED = ['done', 'dropped'];
 let planChooser = null;
 export const setPlanChooser = (fn) => (planChooser = fn);
 
-/** "Wed 19 Nov" for a YYYY-MM-DD day (the year only when it is not `thisYear`). */
-export function dayName(date, thisYear = null) {
-  const [y, m, d] = date.split('-').map(Number);
-  const wd = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-  return `${wd} ${d} ${MONTHS[m - 1]}${thisYear && y !== thisYear ? ` ${y}` : ''}`;
-}
+/** "Wed 19 Nov" for a YYYY-MM-DD day (the year only when it is not `thisYear`; none given: always without). */
+export const dayName = (date, thisYear = null) => dateOf(dayMs(date), thisYear ? new Date(thisYear, 0, 1).getTime() : dayMs(date));
 
 const LONG_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** A day of "This week" in two parts: ["Today" | "Tomorrow" | "Thursday", "19 Nov"]. `i`: days from today. */
 export function weekLabel(date, i) {
   const [y, m, d] = date.split('-').map(Number);
   const name = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : LONG_DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-  return [name, `${d} ${MONTHS[m - 1]}`];
+  return [name, dateOf(dayMs(date), dayMs(date), { weekday: false })];
 }
 
 /** A day as Today and the list say it: "Today", "Tomorrow", "Yesterday", else "Wed 19 Nov". */
@@ -66,12 +61,11 @@ async function act(path, body, okText, after) {
   after();
 }
 const enc = encodeURIComponent;
-const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** A repeat in two or three words for a row: "Daily", "Mon, Thu", "Monthly, 31st", "Every 10 days". */
 export function repeatWord(r) {
   if (r.kind === 'daily') return 'Daily';
   if (r.kind === 'every' && Number.isInteger(r.days)) return `Every ${r.days} days`;
-  if (r.kind === 'weekly' && Array.isArray(r.days)) return r.days.map((d) => WEEK[d]).join(', ');
+  if (r.kind === 'weekly' && Array.isArray(r.days)) return r.days.map((d) => DAYS[d]).join(', ');
   if (r.kind === 'monthly') return `Monthly, ${r.day}${r.day % 10 === 1 && r.day !== 11 ? 'st' : r.day % 10 === 2 && r.day !== 12 ? 'nd' : r.day % 10 === 3 && r.day !== 13 ? 'rd' : 'th'}`;
   return 'Repeats';
 }
@@ -336,7 +330,6 @@ export function itemSheet(it, ctx) {
       Object.entries(STATUS_WORDS).map(([s, text]) => h('option', { value: s, selected: s === v.status }, text))) : null;
     // Repeats: never, every day, on some weekdays, every month on a day, every N days from its date.
     const repeatBox = h('div.wk-repeatbox');
-    const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const paintRepeat = () => {
       const r = v.repeat;
       fill(repeatBox,
@@ -352,7 +345,7 @@ export function itemSheet(it, ctx) {
         r ? h('p.hint', 'When it is done, the next one is made with its next date. A day it was not done is kept on it; there is only ever one open.') : null);
     };
     paintRepeat();
-    // Run by AI at a time: a run that ends by itself, on the computer chosen.
+    // AI automation (it was Run by AI) at a time: a run that ends by itself, on the computer chosen.
     const runBox = h('div.wk-runbox');
     let shownComputers = [];
     let efforts = ['low', 'medium', 'high', 'xhigh', 'max']; // the computer's own list once /api/settings answers
@@ -481,7 +474,7 @@ export function itemSheet(it, ctx) {
       whoLine,
       status ? h('label.fieldrow', h('span.field-label', 'Status'), status) : null,
       h('div.fieldrow', h('span.field-label', 'Repeats'), repeatBox),
-      h('div.fieldrow', h('span.field-label', 'Run by AI'), runBox),
+      h('div.fieldrow', h('span.field-label', KINDS.job.name), runBox, h('p.hint', KINDS.job.sentence)),
       h('label.fieldrow', h('span.field-label', 'Note'), note),
       brief ? h('div.fieldrow', h('span.field-label', 'Brief for the AI'), brief, h('p.hint', 'A run gets this, not the task and its note. Empty it and a run gets them again.')) : null,
       err,

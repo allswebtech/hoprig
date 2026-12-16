@@ -276,14 +276,16 @@ function safeUser(env, info = os.userInfo) {
 }
 
 /**
- * The ways to reach a dashboard on a server, one line each (the same words in set-up, doctor and the page). The last one
- * ends with a colon: forwardLine() is its command, shown on a line of its own where it can be copied alone.
+ * The ways to reach a dashboard on a server, one line each (the same words in set-up, doctor and the page). The ways that
+ * work alone come first: a new person has no other dashboard yet (MAIN_WAY is for whoever has one). The last one ends
+ * with a colon: forwardLine() is its command, shown on a line of its own where it can be copied alone.
  */
+export const MAIN_WAY = 'with Hoprig on your own computer too, add this server there: Computers → Add a computer → "I can reach it by SSH"';
 export function serverWays(port) {
   return [
-    'add this server to your main dashboard: Computers → Add a computer → "I can reach it by SSH"',
     'the public link: hoprig public on (or Settings → Public link)',
     'Tailscale: hoprig setup --access tailscale',
+    MAIN_WAY,
     `one ssh forward from your own computer, then open http://localhost:${localPortFor(port)}/ there:`,
   ];
 }

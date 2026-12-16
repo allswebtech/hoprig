@@ -14,7 +14,7 @@
 // A row's state and time are in its title. Over the chat (below SIDE_MIN_PX) the list has a head: Home and a close
 // button. Archive asks nothing (a toast with Undo), only for a session that is working. Below SIDE_MIN_PX the list is not beside the chat: the head's list button opens it over the chat (overlay()). It reads the dashboard's store (store.js), the same list Home draws.
 import { icon } from '../icons.js';
-import { ago, api, bgCommandNote, chooseSheet, confirmSheet, fill, fullTime, h, link, needsYou, prefs, stateOf, toast, worktreeOf } from '../lib.js';
+import { ago, api, bgCommandNote, chooseSheet, confirmSheet, fill, chatFullTime as fullTime, h, link, needsYou, prefs, stateOf, toast, worktreeOf } from '../lib.js';
 import { failText } from './words.js';
 import { endPaneShells } from './termpane.js';
 import { deleteNow, notPickable, pickToDelete, trashSheet } from './deletes.js';

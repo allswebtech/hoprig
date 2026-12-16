@@ -11,6 +11,7 @@
 // userSkills } with the same signatures as the functions below.
 import fs from 'node:fs';
 import path from 'node:path';
+import { localPortFor } from './server.mjs';
 import { bold, dim } from './ui.mjs';
 
 export const PARTS = ['base', 'pc', 'git', 'workspace', 'project', 'skills'];
@@ -34,28 +35,37 @@ const real = {
   },
 };
 
-/** The skills meant for the user (the bundled `hoprig` skill): added when there is no project to suggest for. */
+/**
+ * The skills meant for the user (scope "user": the bundled ones, and sixpanel at its pinned commit where SixPanel is used
+ * on this computer, skillhub/inuse.mjs): added when there is no project to suggest for.
+ */
 export async function userSkills({ ui, dryRun = false }) {
   const hub = await import('../skillhub/hub.mjs');
   const st = await hub.skillsStatus({ check: false });
   const todo = st.user.suggested;
   const added = [];
   const skipped = [];
+  let ok = true;
   if (!todo.length) {
     ui.say('Skills: the ones that come with Hoprig are installed.');
     return { ok: true, added, skipped };
   }
   // Without a question only on a first run (none of Hoprig's skills is there yet). On a computer that has some, a missing
-  // one may have been refused or removed on purpose: asked at a terminal, skipped without one.
-  const { loadCatalog } = await import('../skillhub/catalog.mjs');
-  const first = todo.length === loadCatalog().entries.filter((e) => e.scope === 'user').length;
+  // bundled one may have been refused or removed on purpose: asked at a terminal, skipped without one. A catalog entry
+  // from another repository (sixpanel) is asked about only when it was removed here (its copy is kept for undo).
+  const { catalogEntry, loadCatalog } = await import('../skillhub/catalog.mjs');
+  const bundledFor = (list) => list.filter((x) => catalogEntry(x.id)?.bundled).length;
+  const first = bundledFor(todo) === bundledFor(loadCatalog().entries.filter((e) => e.scope === 'user'));
+  const removed = new Set(hub.installed({}).removed.map((r) => r.name));
   for (const x of todo) {
     ui.say(`  ${x.id} (for you): ${x.for}`);
     if (dryRun) {
       skipped.push({ id: x.id, why: 'dry run' });
       continue;
     }
-    if (!first && !(await ui.confirm(`Add "${x.id}" for you?`))) {
+    const bundled = Boolean(catalogEntry(x.id)?.bundled);
+    const ask = !first && (bundled || removed.has(x.name));
+    if (ask && !(await ui.confirm(`Add "${x.id}" for you?`))) {
       skipped.push({ id: x.id, why: 'not asked for' });
       continue;
     }
@@ -70,11 +80,13 @@ export async function userSkills({ ui, dryRun = false }) {
       }
       added.push(hub.approve(review.id).name);
     } catch (e) {
-      skipped.push({ id: x.id, why: e.message });
-      return { ok: false, added, skipped };
+      // A catalog entry from another repository that cannot be fetched (no network) is left for later, with the
+      // command; it does not stop the others, nor fail the step. A bundled one that fails is a fault.
+      skipped.push({ id: x.id, why: bundled ? e.message : `${e.message} Later: hoprig skills add ${x.id} --user` });
+      if (bundled) ok = false;
     }
   }
-  return { ok: true, added, skipped };
+  return { ok, added, skipped };
 }
 
 const heading = (ui, title) => ui.out(`\n${bold(title)}`);
@@ -239,7 +251,8 @@ export function quietUi(ui) {
 /**
  * The end of a first run: on a desktop the default browser opens at a one-time link, so the person is signed in; the
  * link is printed too, for a browser that did not open. A server (ssh, no desktop) opens nothing: its own end text.
- * `h`: { open, link(baseUrl), forward(port), ways(port) } (the callers' own, and tests').
+ * `h`: { open, link(baseUrl), forward(port), ways(port), linger() } (the callers' own, and tests'). On a server, linger()
+ * keeps the dashboard running after the person logs out (linger.mjs firstRunLinger).
  */
 export async function openFirstRun(ui, state, sys, h) {
   const { loadConfig } = await import('../config.mjs');
@@ -252,7 +265,10 @@ export async function openFirstRun(ui, state, sys, h) {
     ui.out('  How to open the dashboard:');
     for (const w of h.ways(port)) ui.out(`    · ${w}`);
     ui.out(`        ${h.forward(port)}`);
-    if (made) ui.out(`  Then open this link in your browser (it works once, for 15 minutes):\n  ${made.url}`);
+    // The person's own browser reaches the dashboard through the forward's port: 127.0.0.1 of the server's own port
+    // opens nothing there, or their own dashboard. The one-time link is in the part after "#", so any address takes it.
+    if (made) ui.out(`  After that forward, open this link on your own computer (it works once, for 15 minutes):\n  ${made.url.replace(/^http:\/\/127\.0\.0\.1:\d+/, `http://localhost:${localPortFor(port)}`)}`);
+    if (h.linger) await h.linger();
     return;
   }
   ui.out();

@@ -2,7 +2,7 @@
 // trouble that came up twice, the one question about sending, a report that waits with "ask each time"). Every press
 // is the owner's own: nothing here sends, changes or installs anything without one.
 import { icon } from './icons.js';
-import { api, btn, fill, h, link, toast } from './lib.js';
+import { api, btn, fill, h, link, toast, dateOf, fullTime, timeOf } from './lib.js';
 import { field, panel, radioCards, savedMark } from './shell.js';
 
 const CHOICES = [
@@ -11,7 +11,7 @@ const CHOICES = [
   { value: 'always', title: 'Always', sub: 'Each new report is sent as soon as it is made.' },
 ];
 
-const when = (iso) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+const when = (iso) => fullTime(Date.parse(iso));
 // Home shows at most this many waiting reports at once (each folded); the rest are named by their count.
 const WAIT_SHOWN = 5;
 
@@ -130,7 +130,7 @@ export function fieldLines() {
           h('p', 'Open one to read the whole report, exactly what would be sent, then answer.'),
           waiting.slice(0, WAIT_SHOWN).map((w) => {
             // To the second and with the id's start (what hoprig field show takes): two reports of one minute differ.
-            const at = `${new Date(w.time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' })}, id ${w.id.slice(0, 8)}`;
+            const at = `${dateOf(Date.parse(w.time))} ${timeOf(Date.parse(w.time), { seconds: true })}, id ${w.id.slice(0, 8)}`;
             const what = `the report of ${w.kindWords || w.kind} at ${at}`;
             return h('details.fold.field-wait-one',
               h('summary.fold-summary', h('span', `${(w.kindWords || w.kind).replace(/^./, (c) => c.toUpperCase())}, ${at}`), icon('chevronDown', { size: 18 })),

@@ -28,6 +28,7 @@ import unicode11 from '@xterm/addon-unicode11';
 import { ptySpawn } from './nodepty.mjs';
 import { system } from '../../procid.mjs';
 import { ensureSpawnHelper } from './pty-helper.mjs';
+import { codeBin, withCodeBin } from '../../editor/codebin.mjs';
 import { descendants, endAll, STOP_WAIT_MS } from './proctree.mjs';
 import { assertTypable, shellLine } from './shell.mjs';
 import { FRONT_GONE, assertFront, assertScreen, notInFront } from './front.mjs';
@@ -82,9 +83,13 @@ export function startPlan({ platform = process.platform, dir, argv = null, shell
   return { file: shell.file, args: shell.args, cwd: dir, type: start.line, then: null, ...(Object.keys(start.env).length ? { env: start.env } : {}) };
 }
 
-/** The environment of a terminal's process. `name`: the session's name, for a launcher that has to say where it runs. */
-export function termEnv(id, platform = process.platform, base = process.env, name = null) {
+/**
+ * The environment of a terminal's process. `name`: the session's name, for a launcher that has to say where it runs.
+ * `bin`: the folder of Hoprig's `code` (src/editor/codebin.mjs), first on its PATH; null: PATH as it is.
+ */
+export function termEnv(id, platform = process.platform, base = process.env, name = null, bin = null) {
   const env = { ...base, TERM: 'xterm-256color', COLORTERM: 'truecolor', HOPRIG_TERM_ID: id };
+  if (bin && platform !== 'win32') env.PATH = withCodeBin(env.PATH, bin);
   if (name) env.HOPRIG_TERM_NAME = name;
   else delete env.HOPRIG_TERM_NAME;
   // The dashboard may itself run inside tmux; a run must not record the dashboard's own pane as its terminal.
@@ -120,8 +125,10 @@ export class PtyBackend {
    * @param {Function} [o.descendants] pid → its descendants' pids; with a test spawn, none (its pids are not real)
    * @param {object} [o.ident]        who a process is beyond its pid (procid.mjs), replaceable in tests
    */
-  constructor({ shell, scrollback = 5000, platform = process.platform, spawn = ptySpawn, descendants: below, ident = system } = {}) {
+  constructor({ shell, scrollback = 5000, platform = process.platform, spawn = ptySpawn, descendants: below, ident = system, codeBin: bin } = {}) {
     this.platform = platform;
+    // Hoprig's `code` in its terminals: with the real terminals, or as a test names it.
+    this.codeBin = bin || (spawn === ptySpawn ? () => codeBin({ platform }) : () => null);
     this.shell = shell || defaultShell(platform);
     this.scrollback = scrollback;
     this.spawn = spawn;
@@ -220,7 +227,7 @@ export class PtyBackend {
     let proc;
     try {
       proc = this.spawn(plan.file, plan.args, {
-        name: 'xterm-256color', cols: t.cols, rows: t.rows, cwd: plan.cwd, env: { ...termEnv(t.id, this.platform, process.env, t.name), ...plan.env },
+        name: 'xterm-256color', cols: t.cols, rows: t.rows, cwd: plan.cwd, env: { ...termEnv(t.id, this.platform, process.env, t.name, this.codeBin()), ...plan.env },
       });
     } catch (e) {
       if (plan.mark) fs.rmSync(plan.mark, { force: true }); // nothing started

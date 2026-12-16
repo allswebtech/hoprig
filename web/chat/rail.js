@@ -33,7 +33,7 @@ export function railHidden() {
 export const railFits = () => typeof matchMedia !== 'undefined' && matchMedia(`(min-width: ${RAIL_MIN_PX}px)`).matches;
 
 /** "provider" in plain words, said once beside the Provider row (the same words as Get started's). */
-export const PROVIDER_SAID = 'The AI account this chat runs on (a Claude subscription, an API key, a gateway).';
+export const PROVIDER_SAID = 'What this session runs on: a Claude plan, an API key or a gateway.';
 
 /**
  * The Environment section's rows: [key, text]. The Instructions row only where the server found the folder's

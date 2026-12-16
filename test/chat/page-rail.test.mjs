@@ -359,7 +359,7 @@ test('the panel has a Background tasks section (a row per task that runs) and no
     assert.equal(byClass(sec, 'chat-taskstop').length, 6, 'each with its Stop');
     assert.equal(byClass(rail.el, 'chat-rail-said').length, 0, 'the provider words are not a block under the row');
     const link = byClass(rail.el, 'chat-rail-link').find((b) => texts(b).join('') === 'ProviderAuto');
-    assert.match(link.attrs.title, /The AI account this chat runs on/, 'they are the button\'s tooltip');
+    assert.match(link.attrs.title, /What this session runs on/, 'they are the button\'s tooltip');
     // The order of the panel: Environment, Context, Background tasks, Changes, Connectors, Who did what (CHATDESK2-1).
     const heads = byClass(rail.el, 'chat-rcard-head').map((x) => texts(x).join('').trim());
     assert.deepEqual(heads.map((x) => x.split(/\d/)[0]), ['Environment', 'Context', 'Background tasks', 'Changes', 'Connectors', 'Who did what']);

@@ -27,7 +27,7 @@ test('w3-3 on a touch screen the shared controls are 44 px, a finger and not a m
   // The head's buttons keep their size (a bigger one squeezed "Work" off its DEMO badge) and answer 44 px around them.
   assert.match(b, /\.icon-btn::after, \.pagehead-back::after \{ content: ''; position: absolute; inset: -6px; \}/);
   assert.match(b, /\.pagehead-primary\.head-always::after \{ content: ''; position: absolute; inset: -6px 0; \}/);
-  assert.match(b, /\.head-icons \{ gap: 10px; \}/, 'two head icons never share a finger area');
+  assert.match(b, /\.head-icons \{ gap: var\(--sp-5\); \}/, 'two head icons never share a finger area');
 });
 
 test('w3-3 on a touch screen Work\'s Mark done, a task title, a day item and the ended fold take a finger', () => {
@@ -56,11 +56,14 @@ test('w3-6 the installed app is called Hoprig and speaks of coding sessions, not
   assert.match(html, new RegExp(`<title>${APP_NAME}</title>`));
 });
 
-// "Set up · all 3 done" beside "Later (3)" read as the same three: the button says what its number counts.
-test('w3-5 the folded Set up card names its later steps as steps, not as a bare number beside "all 3 done"', () => {
+// "Set up · all 3 done" beside "Later (3)" read as the same three: the folded card has one name and one count, and
+// its later steps a button without a number.
+test('w3-5 the folded Get started card says N of M done once, and its later steps have no bare number', () => {
   const gs = src('web/getstarted.js');
-  assert.match(gs, /laterOpen \? `\$\{laterOpen\} more step\$\{laterOpen === 1 \? '' : 's'\}` : 'Later'/);
-  assert.doesNotMatch(gs, /`Later \(\$\{laterOpen\}\)`/);
+  // The count of the one list (H4), the same as the open card's.
+  assert.match(gs, /h\('strong', 'Get started'\), ` · \$\{p\.done\} of \$\{p\.total\} done`\)/);
+  assert.match(gs, /onclick: opts\.onToggle \}, 'Not needed now'\)/);
+  assert.doesNotMatch(gs, /`Later \(\$\{laterOpen\}\)`|more step|'Set up'/);
 });
 
 // The count on the Ask Tia button was white on --warn-solid (3.19 : 1 at 10.5 px); small text needs 4.5 : 1. It takes

@@ -55,7 +55,7 @@ function processes(view, call) {
     if (p.holdsSessions) return h('span.dapp-lock', { title: 'The server that holds every terminal and coding session: ending it would end them all, so it is not ended from here' }, icon('lock', { size: 14 }));
     if (p.guarded) return h('span.dapp-lock', { title: 'This dashboard, or a program it runs inside: it is not ended from here' }, icon('lock', { size: 14 }));
     if (p.mine === false) return h('span.dapp-lock', { title: 'Started by another user: it cannot be ended from here' }, icon('lock', { size: 14 }));
-    return h('button.dapp-btn.dapp-end', { type: 'button', title: `End ${p.name}`, 'aria-label': `End ${p.name} (${p.pid})`, onclick: () => endIt(p) }, icon('stop', { size: 14 }), h('span.dapp-word', 'End'));
+    return h('button.dapp-btn.dapp-end', { type: 'button', title: `Stop ${p.name}`, 'aria-label': `Stop ${p.name} (${p.pid})`, onclick: () => endIt(p) }, icon('stop', { size: 14 }), h('span.dapp-word', 'Stop'));
   };
   function draw() {
     const s = q.trim().toLowerCase();
@@ -84,14 +84,14 @@ function processes(view, call) {
   }, 2500);
 
   async function endIt(proc) {
-    const how = await openSheet({ title: `End ${proc.name}?`, subtitle: `Process ${proc.pid}${proc.user ? ` of ${proc.user}` : ''}` }, (close) => [
+    const how = await openSheet({ title: `Stop ${proc.name}?`, subtitle: `Process ${proc.pid}${proc.user ? ` of ${proc.user}` : ''}` }, (close) => [
       h('p.sheet-text', 'It is asked to stop, the way closing it would. Work in it that is not saved can be lost. "Force" stops it at once, without asking; use that when it does not stop.'),
       h('p.sheet-text.mono.dapp-cmd-full', proc.args),
       h('div.sheet-actions',
         // The keyboard starts on Cancel: Enter alone never ends a program.
         h('button.btn.secondary', { type: 'button', autofocus: true, onclick: () => close(null) }, 'Cancel'),
         h('button.btn.secondary', { type: 'button', onclick: () => close('force') }, 'Force'),
-        h('button.btn.danger', { type: 'button', onclick: () => close('end') }, 'End it')),
+        h('button.btn.danger', { type: 'button', onclick: () => close('end') }, 'Stop it')),
     ]);
     if (!how) return;
     try {
@@ -104,10 +104,10 @@ function processes(view, call) {
     }
   }
 
-  fill(view, h('div.dapp-bar', filterField('Filter by name, command, user or PID', (v) => {
+  fill(view, h('div.dapp-bar', filterField('Find a process', (v) => {
     q = v;
     draw();
-  }), status), err, t.el);
+  }, 'Filter by name, command, user or PID'), status), err, t.el);
   return () => (p.stop(), t.stop());
 }
 

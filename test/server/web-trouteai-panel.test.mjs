@@ -70,7 +70,7 @@ test('the Providers page holds no gateway cards: TRouteAI is one row and a page 
   const acc = read('accounts.js');
   assert.match(acc, /here && data\.accounts\.length \? \[groupHead\('Gateway'\), h\('div\.rows\.acct-gwrow', listRow\(\{ href: link\('#\/providers\/trouteai'\), icon: 'swap', title: 'TRouteAI'/);
   assert.doesNotMatch(acc.slice(acc.indexOf('function viewAccounts')), /trouteaiPanel/, 'the page itself draws no TRouteAI card (its closed fold of the gateways on your computers is the one gateway part, with Use here)');
-  assert.match(acc, /import \{ viewTrouteai \} from '\.\/trouteai\.js'/);
+  assert.match(acc, /import \{ SHIPPED_PAGE, viewTrouteai \} from '\.\/trouteai\.js'/);
   assert.match(acc, /if \(sub === 'trouteai'\) return viewTrouteai\(\{ frame, sub, query \}\);/, 'its address draws the page of its own');
   assert.doesNotMatch(src, /export function trouteaiPanel/, 'the old panel is gone: the page holds what it held');
   assert.match(read('gateways.js'), /export function gatewaysPanel/, 'the fold of the gateways on your computers, with Use here');
@@ -93,7 +93,7 @@ test('PROVIDERS-24: Add account shows the common choices first and the rest one 
   assert.match(choose, /const shown = w \? hits : all \? catalog\.providers : catalog\.providers\.filter\(\(p\) => p\.first\)/);
   assert.match(choose, /`All \$\{catalog\.providers\.length\} providers`/);
   assert.match(choose, /groupHead\('Common choices'\)/);
-  assert.match(choose, /\/claude\/\.test\(w\) \? 'A Claude subscription is used by Claude Code itself, not through TRouteAI: add it under Providers, Add provider, Claude subscription\.' : 'No provider by that name\.'/, 'a search for Claude says where it is added');
+  assert.match(choose, /\/claude\/\.test\(w\) \? 'A Claude plan is used by Claude Code itself, not through TRouteAI: add it under Providers, Add provider, Claude plan\.' : 'No provider by that name\.'/, 'a search for Claude says where it is added');
 });
 
 test('PROVIDERS-25: a blocked new tab is said as an error, never with the tick of a success', () => {

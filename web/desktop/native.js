@@ -6,7 +6,7 @@
 // page outside it; `hash` without the computer), `place(query, title)` keeps where it is now (the window's layout and
 // title, or the page's address).
 import { icon } from '../icons.js';
-import { ApiError, fill, h, span } from '../lib.js';
+import { ApiError, fill, h, span, dateOf, fullTime, timeOf } from '../lib.js';
 import { queryOf } from './apps.js';
 
 /**
@@ -96,7 +96,8 @@ export function choice(label, options, current, onPick) {
 }
 
 /** A search field that calls onInput(text) as it is typed. */
-export const filterField = (placeholder, onInput) => h('input.field.dapp-filter', { type: 'search', placeholder, 'aria-label': placeholder, autocomplete: 'off', spellcheck: 'false', oninput: (e) => onInput(e.target.value) });
+// `label`: the whole sentence, read aloud and shown on hover, when the placeholder is short for a phone.
+export const filterField = (placeholder, onInput, label = placeholder) => h('input.field.dapp-filter', { type: 'search', placeholder, 'aria-label': label, title: label, autocomplete: 'off', spellcheck: 'false', oninput: (e) => onInput(e.target.value) });
 
 /** The width a set of grid tracks needs at least: the px of each fixed or minmax(px, …) track, the gaps, the row's
  * padding and room for a scroll bar. */
@@ -250,10 +251,11 @@ export function duration(s) {
 }
 /** A share 0…1 as a meter (the kit's), red above 90 %. */
 export const meter = (frac) => h(`div.meter${frac > 0.9 ? '.hot' : ''}`, h('i', { style: { width: `${Math.round(Math.min(1, Math.max(0, frac || 0)) * 100)}%` } }));
-/** A time (ms) as the clock of today, or the date and clock of another day. */
+/** When a file was changed (ms), always with its day: "Wed 16 Dec 14:02" (lib.js fullTime). */
+export const changedAt = (ms) => (ms ? fullTime(ms) : '');
+/** A time (ms) as the clock of today, or the date and clock of another day; with seconds (log lines, services). */
 export function when(ms) {
   if (!ms) return '';
-  const d = new Date(ms);
-  const t = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
-  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${t}`;
+  const t = timeOf(ms, { seconds: true });
+  return new Date(ms).toDateString() === new Date().toDateString() ? t : `${dateOf(ms)} ${t}`;
 }

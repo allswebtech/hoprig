@@ -193,7 +193,8 @@ test('chatline 3: 393 px: one row that never wraps; the word gives way, the coun
 test('chatline 1 and 4: the step stays the living line at the end of the conversation; the status is only above the box', () => {
   const page = read('page.js');
   assert.match(page, /add\(timeline\.tail, live\.el\)/, 'the step line where it was');
-  assert.match(page, /h\('div\.chat-dock', h\('div\.chat-col', todos, limitSlot, statusLine\.el, composer\.el\)\)/, 'the status right above the box');
+  // A card that waits sits over them (waitdock.js): the status line stays right above the box.
+  assert.match(page, /h\('div\.chat-dock', h\('div\.chat-col', todos, limitSlot, timeline\.waitEl, statusLine\.el, composer\.el\)\)/, 'the status right above the box');
   assert.doesNotMatch(page, /strip\.el/, 'the count is in the status line: no second line for the tasks');
   assert.match(read('statusline.js'), /export function createLiveLine/);
   assert.match(css, /\.chat-live-mark \{[^}]*spin 2\.4s linear infinite/, 'the step line keeps its turning sign');

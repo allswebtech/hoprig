@@ -16,6 +16,7 @@ import { detectProject } from './detect.mjs';
 import { diffText, folderDiff } from './diff.mjs';
 import { guessLicense, oneLine, parseFrontMatter } from './frontmatter.mjs';
 import { addHubNotice, hubOfReview } from './hubs.mjs';
+import { notUsedWhy, usedHere } from './inuse.mjs';
 import { scanSkill } from './scan.mjs';
 import { SourceError, checkoutFolder, chooseFolder, fetchCommit, latestCommit, parseSpec, showFile, treeOf } from './source.mjs';
 import { StoreError, hashFolder, hubDir, listInstalled, localEdits, placeSkill, previousFiles, readManifest, removeSkill, removedOf, safeName, scopeOf, sha256, skillPath, undoSkill, writeManifest } from './store.mjs';
@@ -505,6 +506,19 @@ export async function find(words, { fetchImpl = fetch, licenses = true, limit = 
 // ---- for the guided first run and the "Get started" checklist ----
 
 /**
+ * Why a skill for you is offered: a bundled one helps in every project; another one (sixpanel) is for whoever uses its
+ * product, and `used` (inuse.mjs usedHere) says where this computer does.
+ */
+export const userWhy = (e, used = null) => (e.bundled ? 'it comes with Hoprig and helps in every project' : used || notUsedWhy(e));
+
+/** The catalog's skills for the user that this computer is without: the bundled ones, and another one only where it is used. */
+async function missingForUser(have) {
+  const todo = loadCatalog().entries.filter((e) => e.scope === 'user' && !have.has(e.skill));
+  const used = await usedHere(todo);
+  return todo.filter((e) => e.bundled || used[e.id]).map((e) => ({ id: e.id, name: e.skill, for: e.for, why: [userWhy(e, used[e.id])], command: `hoprig skills add ${e.id} --user` }));
+}
+
+/**
  * The skills state as data: { user: { dir, installed }, project: { root, dir, installed, suggested } | null,
  * updates: [{ scope, name, latest, edited }], checked, own }. `check: false` skips the network (no update check);
  * `own` (ownSkill: Hoprig's own skill) is there either way.
@@ -513,9 +527,9 @@ export async function skillsStatus({ project = null, check = true, allowed = nul
   const user = installed({}, { allowed });
   const proj = project ? installed({ project }, { allowed }) : null;
   const suggested = project ? suggest(project, { allowed }) : null;
-  // Without a project, the catalog's skills meant for the user (the bundled one) are still offered.
-  const have = new Set(user.skills.map((s) => s.name));
-  const forUser = loadCatalog().entries.filter((e) => e.scope === 'user' && !have.has(e.skill)).map((e) => ({ id: e.id, name: e.skill, for: e.for, why: ['it comes with Hoprig and helps in every project'], command: `hoprig skills add ${e.id} --user` }));
+  // Without a project, the catalog's skills meant for the user are still offered: what the set-up adds and the checks
+  // name as missing. One from another repository only where it is used here (each session lists every skill for you).
+  const forUser = await missingForUser(new Set(user.skills.map((s) => s.name)));
   const updates = [];
   // Hoprig's own skill is looked at always: on this computer only, no network and nothing written.
   let own = null;

@@ -147,8 +147,15 @@ test('a re-pick of the same model: the provider\'s own model\'s window is not sh
   await applySettings(chat, { model: 'sonnet' });
   assert.equal(chat.usageView().contextWindow, 200000, 'no re-pick: the window stays');
   // The provider's own model is the one picked (it ran already): its window is the pick's, shown at once.
-  const same = { ...chat, usage: { contextUsed: 30000, contextWindow: 1000000 }, modelPickedOn: null, modelWindow: { window: 1000000, model: 'sonnet', profile: 'api' }, providerModel: () => 'sonnet' };
+  // The same process goes on with the same model: the auto-compact window its last /context answer named stays too, so
+  // the sheet and the panel keep the line (the running tool is asked again when either is opened).
+  const same = { ...chat, usage: { contextUsed: 30000, contextWindow: 1000000, compactWindow: 700000, compactSource: 'env', compactOn: true }, modelPickedOn: null, modelWindow: { window: 1000000, model: 'sonnet', profile: 'api' }, providerModel: () => 'sonnet' };
   await applySettings(same, { model: 'sonnet' });
   assert.equal(W.ringOf({ usage: same.usageView() }).text, 'Context 3%', 'the same model ran: its window stays');
   assert.deepEqual(same.modelWindow, { window: 1000000, model: 'sonnet', profile: 'api' });
+  assert.equal(W.compactAtWords(same.usageView()), 'Auto-compact window: 700k tokens', 'the same model ran: the auto-compact line stays');
+  // Another model ran: its auto-compact window is not the pick's, the line goes until the next answer says the pick's.
+  const other = { ...same, usage: { ...same.usage, compactWindow: 700000, compactSource: 'env' }, modelPickedOn: null, providerModel: () => 'opus' };
+  await applySettings(other, { model: 'sonnet' });
+  assert.equal(W.compactAtWords(other.usageView()), null, 'another model ran: no auto-compact line of it');
 });

@@ -31,6 +31,17 @@ export function usageWords(p) {
 }
 
 /**
+ * A provider's line in the provider menu: "API · Available", and "from your main computer" for a provider of the main
+ * computer (the hub), which may carry the same label as one of this computer's (another account: src/hubprov/feature.mjs
+ * keeps it listed). Where its state already says that the main computer is offline, that says it.
+ */
+export function providerSub(p) {
+  const state = profileState(p).text;
+  const said = p.hub && p.hubOffline && /is offline$/.test(state);
+  return [p.virtual ? null : kindLabel(p), p.hub && !said ? 'from your main computer' : null, state, usageWords(p)].filter(Boolean).join(' · ');
+}
+
+/**
  * The menus' terminal entry: while a terminal runs the conversation, it goes there (one conversation, one process);
  * else it opens the conversation in a new one (the chat closes).
  */
@@ -340,7 +351,7 @@ export function createHeader(o) {
       subtitle: `${(v.engine && v.engine.label) || 'Claude Code'} goes on with the same conversation on the provider you choose, from the next message.`,
       items: [...(v.backWait ? [{ value: BACK, label: `Go back to ${v.backWait.label} now`, sub: `Ends ${v.backWait.work}`, icon: 'user' }] : []), ...profiles.map((p) => ({
         value: p.name, label: p.label, icon: profileIcon(p),
-        sub: [p.virtual ? null : kindLabel(p), profileState(p).text, usageWords(p)].filter(Boolean).join(' · '),
+        sub: providerSub(p),
         current: p.name === cur, disabled: p.name === cur,
       }))],
     });

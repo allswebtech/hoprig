@@ -104,6 +104,8 @@ const VERBS = {
   AskUserQuestion: ['Asked you', 'Asks you', 'Asks you', 'Not answered'],
   EnterPlanMode: ['Started to plan', 'Starting to plan', 'Wants to plan', 'Not planned'],
   ExitPlanMode: ['Made a plan', 'Has a plan', 'Has a plan for you to approve', 'Kept planning'],
+  // The findings of /code-review (findings.js): the call is the whole review.
+  ReportFindings: ['Code review', 'Code review', 'Wants to report a code review', 'Not reported'],
 };
 VERBS.MultiEdit = VERBS.Edit;
 VERBS.NotebookEdit = VERBS.Edit;
@@ -184,11 +186,72 @@ export function toolLine(name, input = {}, state = 'done') {
     case 'AskUserQuestion': return line((i.questions && i.questions[0] && i.questions[0].question) || '', false);
     case 'EnterPlanMode':
     case 'ExitPlanMode': return line('', false);
+    case 'ReportFindings': {
+      const n = Array.isArray(i.findings) ? i.findings.length : 0;
+      return line(n ? `${n} finding${n === 1 ? '' : 's'}` : 'no findings', false);
+    }
     default: {
       const first = Object.values(i).find((x) => typeof x === 'string');
       return line(first ? firstLine(first) : '', false);
     }
   }
+}
+
+const EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+const TODOS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet']);
+/**
+ * The line of a run of tool calls (toolgroup.js), as Claude Code's collapsed tool line: what was done by kind, in a
+ * fixed order ("Read 4 files, searched 2 times, ran 3 commands, edited 2 files +31 −4, fetched 1 page, called github 3
+ * times, updated the to-do list"), then what runs now ("· running npm test"). `bad`: the calls that failed and the ones
+ * that never ran ("· 1 failed · 1 not run"), said apart in the error colour. calls: [{ id, name, input, fate (ok |
+ * failed | notrun, null while it runs or waits for an OK), runs, counts ({ added, removed } or null) }], oldest first.
+ */
+export function groupWords(calls) {
+  const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+  const times = (n) => (n === 1 ? 'once' : `${n} times`);
+  const done = calls.filter((c) => c.fate === 'ok' || c.fate === 'failed');
+  const of = (test) => done.filter((c) => test(String(c.name || '')));
+  const files = (list) => new Set(list.map((c) => (c.input && (c.input.file_path || c.input.notebook_path)) || c.id || c)).size;
+  const parts = [];
+  const known = new Set();
+  const say = (list, words) => {
+    if (!list.length) return;
+    for (const c of list) known.add(c);
+    parts.push(words(list));
+  };
+  say(of((n) => n === 'Read'), (l) => `read ${many(files(l), 'file')}`);
+  say(of((n) => n === 'Grep' || n === 'Glob' || n === 'ToolSearch'), (l) => `searched ${times(l.length)}`);
+  say(of((n) => n === 'Bash'), (l) => `ran ${many(l.length, 'command')}`);
+  say(of((n) => EDITS.has(n)), (l) => {
+    const c = l.map((x) => x.counts).filter(Boolean);
+    const plus = c.reduce((s, x) => s + x.added, 0);
+    const minus = c.reduce((s, x) => s + x.removed, 0);
+    return `edited ${many(files(l), 'file')}${c.length ? ` +${plus} −${minus}` : ''}`;
+  });
+  say(of((n) => n === 'WebFetch'), (l) => `fetched ${many(l.length, 'page')}`);
+  say(of((n) => n === 'WebSearch'), (l) => `searched the web ${times(l.length)}`);
+  const servers = [...new Set(of((n) => /^mcp__.+?__/.test(n)).map((c) => /^mcp__(.+?)__/.exec(c.name)[1]))];
+  for (const s of servers) say(of((n) => n.startsWith(`mcp__${s}__`)), (l) => `called ${s} ${times(l.length)}`);
+  say(of((n) => n === 'Skill'), (l) => `used ${many(l.length, 'skill')}`);
+  say(of((n) => TODOS.has(n)), () => 'updated the to-do list');
+  const rest = done.filter((c) => !known.has(c)).length;
+  if (rest) parts.push(`used ${many(rest, parts.length ? 'other tool' : 'tool')}`);
+  // What runs now: the newest call that runs, in the words of its own line.
+  const running = calls.filter((c) => c.runs);
+  const now = running.at(-1);
+  if (now) {
+    const mcp = /^mcp__(.+?)__/.exec(String(now.name || ''));
+    const l = mcp ? null : toolLine(now.name, now.input || {}, 'running');
+    const what = mcp ? `calling ${mcp[1]}` : `${l.verb.toLowerCase()}${l.detail ? ` ${l.detail}` : ''}`;
+    parts.push(`${parts.length ? '· ' : ''}${what}${running.length > 1 ? ` and ${running.length - 1} more` : ''}`);
+  }
+  const text = parts.join(', ').replace(/, · /, ' · ');
+  const failed = calls.filter((c) => c.fate === 'failed').length;
+  const never = calls.filter((c) => c.fate === 'notrun').length;
+  return {
+    line: text ? `${text[0].toUpperCase()}${text.slice(1)}` : '',
+    bad: [failed ? `· ${failed} failed` : '', never ? `· ${never} not run` : ''].filter(Boolean).join(' '),
+  };
 }
 
 // The items of a grant's text (src/chat/engines/claude-lines.mjs sessionGrant): "Tool", "Tool(rule)", "the folder

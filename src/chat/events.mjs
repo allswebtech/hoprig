@@ -4,7 +4,8 @@
 //
 // Kept in the chat's numbered list (and rebuilt from the transcript):
 //   user          { text, attachments: [{ type: "image" | "file", name, mime }], messageId, clientId?, by? }   clientId: the phone app's own key for the message; by 'hoprig': Hoprig's own (its compact)
-//   text          { blockId, text }                       thinking { blockId, text, durationMs }
+//   text          { blockId, text, model? }               model: of a reply of the main conversation
+//   thinking      { blockId, text, durationMs }
 //   tool          { id, name, title, toolKind, input }    toolKind: edit shell read search web agent workflow plan
 //                                                           question todo other
 //   tool-result   { id, ok, text, diff?: [{ oldStart, oldLines, newStart, newLines, lines }] }
@@ -14,8 +15,11 @@
 //                   (src/chat/mcpask.mjs: its words are the server's, shown as plain text; only he answers it)
 //   ask-closed    { request, outcome: allowed | allowed-always | allowed-project | allowed-all (Allow everything) | denied | cancelled | hoprig (allowed by the hook)
 //                   | mcp-accepted | mcp-declined }
-//   allowed       { tool, what, folder? }                 allowed by Hoprig in bypass mode (the hook: src/chat/asks.mjs)
+//   allowed       { tool, what, folder?, by?, toolId? }   allowed by Hoprig in bypass mode (the hook: src/chat/asks.mjs), by
+//                                                           'all': by Allow everything; toolId: the call it let through
 //   turn-start    { auto, messageId? }                    auto: the coding tool went on by itself (a task ended)
+//   task-ended    { taskId, toolId, type, status, title, summary }   a background task ended (status completed | failed
+//                   | stopped), or a Monitor fired (status event, summary: what it saw): claude-content.mjs taskEnded
 //   turn-end      { ok, subtype, error, turnCostUsd, usage, durationMs, stopped }
 //   session-changed { id, reason: clear | compact | fork, by?, … }   by 'hoprig': the compact Hoprig sent before a move
 //   notice        { level, text, local? }                local: what the coding tool answered by itself (/cost)

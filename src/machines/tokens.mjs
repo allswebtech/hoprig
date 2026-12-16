@@ -276,9 +276,6 @@ export function backRight({ id, label, aid, now = Date.now(), patch = {} }) {
   return next;
 }
 
-/** The back right in the list, or null. */
-export const backRightOf = (list = storedTokens()) => list.find((t) => t.back && typeof t.back.until === 'number') || null;
-
 /** May this entry use its back right at `now`? */
 export const backOpen = (entry, now = Date.now()) => !!entry && !!entry.back && now < Number(entry.back.until);
 

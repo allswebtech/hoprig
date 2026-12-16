@@ -42,16 +42,21 @@ test('SETTINGS-4: the empty Home has one New session; the closed first-run card 
   assert.match(first, /toast\('Closed\. At the foot of the Settings list, Show Get started again brings it back\.'/);
 });
 
-test('SETTINGS-21: Later says one number, the open steps, on the button and over the list', () => {
+test('SETTINGS-21: the card has one count, N of M done; the later steps sit under Not needed now with no number of their own', () => {
   const steps = [
     { id: 'claude', title: 'Claude Code', done: true, optional: false, detail: '', action: null },
     ...['a', 'b', 'c'].map((id, i) => ({ id, title: `Step ${id}`, done: i === 0, optional: true, detail: '', action: { kind: 'page', target: 'pc/setup' } })),
   ];
   const onb = { steps, done: 1, total: 1 };
   const line = texts(getStartedCard(onb, {})).join(' ');
-  assert.match(line, /2 more steps/, 'what the number counts, beside "all 1 done" (w3-5)');
+  // H4: the one list holds the required steps and every step done (Step a), so the count is 2 of 2, closed and open.
+  assert.match(line, /Get started\s+· 2 of 2 done/, 'one name and one count (F2, F18)');
+  assert.match(line, /Not needed now/);
+  assert.doesNotMatch(line, /Set up|more step|Later/, 'the old second name and second count are gone');
   const open = texts(getStartedCard(onb, { expanded: true })).join(' ');
-  assert.match(open, /Later · 2 to do/);
+  assert.match(open, /Get started\s+· 2 of 2 done/);
+  assert.match(open, /Not needed now/);
+  assert.doesNotMatch(open, /Later ·|to do/);
   assert.doesNotMatch(open, /optional/);
 });
 

@@ -11,15 +11,22 @@ test.after(() => box.cleanup());
 const { userSkills } = await import('../../src/setup/firstrun.mjs');
 const { loadCatalog } = await import('../../src/skillhub/catalog.mjs');
 
-test('a computer that has one of the skills: a missing one is not added without a question', async () => {
-  const user = loadCatalog().entries.filter((e) => e.scope === 'user');
+test('a computer that has one of the skills: a missing bundled one is not added without a question', async () => {
+  const user = loadCatalog().entries.filter((e) => e.scope === 'user' && e.bundled);
   assert.ok(user.length >= 2);
   const dir = path.join(box.claude, 'skills');
   writeTree(dir, { [`${user[0].skill}/SKILL.md`]: skillMd(user[0].skill) });
-  const asked = [];
-  const ui = { interactive: false, yes: false, say: () => {}, confirm: async (q) => (asked.push(q), false) };
-  const r = await userSkills({ ui });
-  assert.deepEqual(r.added, []);
-  assert.ok(asked.length >= 1, 'it asked');
-  assert.deepEqual(fs.readdirSync(dir).sort(), [user[0].skill]);
+  // The catalog entry from another repository (sixpanel) is not tried here (SixPanel is not used); GitHub is not reached.
+  const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${path.join(box.root, 'no-github')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' };
+  Object.assign(process.env, env);
+  try {
+    const asked = [];
+    const ui = { interactive: false, yes: false, say: () => {}, confirm: async (q) => (asked.push(q), false) };
+    const r = await userSkills({ ui });
+    assert.deepEqual(r.added, []);
+    assert.deepEqual(asked, user.slice(1).map((e) => `Add "${e.id}" for you?`));
+    assert.deepEqual(fs.readdirSync(dir).sort(), [user[0].skill]);
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+  }
 });

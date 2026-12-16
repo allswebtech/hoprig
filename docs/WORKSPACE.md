@@ -83,16 +83,16 @@ there. So:
 
 - **"In the map, not on this computer" is the normal state.** `workspace status` shows such projects in a group of
   their own with `hoprig get <name>`, sync does not list them, and no notification is made for them. The Workspace
-  page shows each as a quiet card with **Get it** and which other computer has it.
+  page shows each as a quiet card with **Get it here** under its name and which other computer has it.
 - **No project comes by itself, and one that is here is moved only when that is safe.** Restore clones none
   (`--with-projects` is the one option for an owner who wants every project everywhere). A project that is here is
   looked at every 30 minutes and before a session starts: a clean branch that is only behind is fast-forwarded (switch
   `ffProjects`, on for the projects folder, off for a group's own place); a branch with changes in the same files,
-  commits on both sides, work under way or a session open is left alone and listed as Not in step on the Workspace
+  commits on both sides, work under way or a session open is left alone and listed as Not synced on the Workspace
   page. Nothing is ever merged, rebased, stashed or pushed by itself. The rest is yours: `hoprig sync [<name>]`,
   `hoprig workspace sync`, or Sync on the Workspace page. One switch per place (`pushBranches`, below) lets committed work on a branch that is
   not the default branch go up by itself; a default branch is never pushed by itself (a push there can be a release).
-  Each row of Not in step has one button: **Get it** where only the git server has new commits, **Sort it out in the
+  Each row of Not synced has one button: **Get it** where only the git server has new commits, **Sort it out in the
   App** where both sides moved or the new commits touch files changed here (a session that shows what differs and asks
   before a merge or a rebase), and **Upload** for commits only on this computer, which asks first (when a site or a
   server follows that branch, the upload is a release). Where a project's repository and its git server have both
@@ -115,7 +115,7 @@ A computer that held projects before Hoprig came keeps them where they were: `~/
 project with its repositories and notes beside them. Three steps bring each into the layout above, and none of them
 moves, changes or deletes what was there. The commands do the mechanical part; the bundled skill `adopt-projects`
 does the reading and the asking in a coding session you start (as `new-project` stands over `project new`). In the
-dashboard: **Workspace → Projects found on this computer**, the same three steps without a terminal.
+dashboard: **Workspace → Add a project → Already on this computer**, the same three steps without a terminal.
 
 ```sh
 hoprig adopt scan                          # looks at nothing: names the usual folders that are there
@@ -354,7 +354,7 @@ tree), it names it in its own `project.json` instead of copying it in:
   tools on the whole private folder and on such a link instead. The check runs once per start, in small pieces so
   the dashboard stays free; a folder it cannot check within five seconds is not opened ("too large to check").
 - **One session, one more project: `hoprig --with <name>`** (several allowed), or **Read other projects too**, under
-  **More options** in the new-session sheet. It is your own word for that one session, so it needs no yes of its own; the same
+  the options in the new-session sheet (the line under the projects opens them). It is your own word for that one session, so it needs no yes of its own; the same
   rules hold; nothing is written to `project.json`. A name that is not on this
   computer is refused with `hoprig get <name>`. A session started with settings of your own (`--settings`) gets no
   extra folder, and is told so.
@@ -956,7 +956,7 @@ question, never clones a project, and moves a project only by the `ffProjects` l
 | `push` | off | Uploads what is purely ahead: sync's pushes, and the brain. With `commitMap` on, the brain is fetched every round and brought in step by the map's own rule (below); the map's own commits go up even with this switch off, and nothing else of yours does. |
 | `pushBranches` | none | One switch per place that holds projects (`projects` for the projects folder, else the group's or held folder's name): committed work on a branch that is not the repository's default branch is pushed (to its upstream, or under its own name); a default branch never is, nor a branch whose upstream is another branch on this computer. Nothing is ever forced: every push is a plain push, which git refuses when it is not a fast-forward, and a branch behind or rewritten here is only said. A push of a branch without an upstream sets it (its first push, or one already on the server from a push without `-u`), so once its branch on the server is removed and a fetch here prunes it, it shows as gone and is never pushed back. When the last fetch did not prune, the server is asked once per repository which branches it has and which one it calls its default (`git ls-remote --symref`): a branch removed there, or moved there from elsewhere, is said and not pushed; when the server cannot be asked, or calls another branch its default than this computer knows, nothing of that repository is pushed in that round (the second with `git remote set-head origin --auto`). A branch that follows another git server than `origin` is said, never pushed. |
 | `credentials` | off | A change in the credentials repository the map names is committed ("Update credentials", with that folder's own git name and e-mail) and pushed to that address only; a GitHub address only when `gh` says it is private in that round. Public, or a visibility `gh` cannot give: nothing is pushed, and you are told once. Without this switch a change there is never committed. |
-| `ffProjects` | `projects` on | One switch per place that holds projects (`projects` for the projects folder; a group's own place is off unless you set it). Every 30 minutes, right after start and before a session or chat starts there (3 seconds at most), each project is fetched and a clean branch that is only behind is fast-forwarded, only where nothing is under way and no session is open in that folder. What is left is listed as Not in step on the Workspace page. The AI brain is looked at in the same round, also with `sync` off, so a computer gets the skills and Work another computer uploaded: fast-forwarded only when it is purely behind, on its branch, with nothing under way, no session open in it and no commit or changed file of yours in the way; otherwise it is left as it is (the doctor says it is behind). Never a merge, reset, rebase, stash or push. All places off: no look at all. `hoprig workspace auto --ff projects=off`. |
+| `ffProjects` | `projects` on | One switch per place that holds projects (`projects` for the projects folder; a group's own place is off unless you set it). Every 30 minutes, right after start and before a session or chat starts there (3 seconds at most), each project is fetched and a clean branch that is only behind is fast-forwarded, only where nothing is under way and no session is open in that folder. What is left is listed as Not synced on the Workspace page. The AI brain is looked at in the same round, also with `sync` off, so a computer gets the skills and Work another computer uploaded: fast-forwarded only when it is purely behind, on its branch, with nothing under way, no session open in it and no commit or changed file of yours in the way; otherwise it is left as it is (the doctor says it is behind). Never a merge, reset, rebase, stash or push. All places off: no look at all. `hoprig workspace auto --ff projects=off`. |
 | `everyHours` | 6 | How often (1 to 168). |
 
 ```sh

@@ -28,8 +28,9 @@ export function resolveRoots(roots) {
 }
 
 /**
- * How far Files and the editor reach on this computer. `server.reach` 'everything': the whole disk this user can
- * open (a terminal can already); else the allowed folders `server.roots` (the home folder unless changed). Hoprig's
+ * How far Files (and the editor for anyone but the owner's own page: src/editor/reach.mjs) reach on this computer.
+ * `server.reach` 'everything': the whole disk this user can open (a terminal can already); else the allowed folders
+ * `server.roots` (the home folder unless changed). Hoprig's
  * own folders and the files that hold a sign-in stay locked either way (src/editor/paths.mjs). New sessions, Tia,
  * automations, chats and skills keep to the allowed folders (resolveRoots): the setting is about files only.
  */

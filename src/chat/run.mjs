@@ -16,6 +16,7 @@ import { hear, lostWork, processGone } from './hear.mjs';
 import { leadPlan, withOthers } from '../models/lead.mjs';
 import { modelsFor } from '../models/catalog.mjs';
 import { OWN_ADDRESS_LINE, SUBAGENT_MODEL_LINE, dropRoute, fallNames, leadRouteProblem, routeFor, settingsAddressSet, subagentModelSet, viaAddress } from '../models/helpers.mjs';
+import { chatModel } from './providerlimit.mjs';
 
 // The chat's model is the owner's pick on the provider it starts on (chat.mjs modelPickedOn); read from the fields, so a
 // record-shaped chat works too.
@@ -84,7 +85,10 @@ async function open(chat, gen, hold) {
   // …and starts where its move's line said it goes (automove.mjs c.autoTo), once, while that one is usable (launch.mjs).
   const prefer = chat.profile === 'auto' && chat.autoTo ? chat.autoTo : null;
   chat.autoTo = null;
-  const pick = { ...(avoid.length ? { avoid } : {}), ...(prefer ? { prefer } : {}) };
+  // …and for the chat's model, as its way back asks (automove.mjs backTo): a provider at the limit of another model only
+  // is not passed over. Not known: every mark counts (launch.mjs autoIdentityFor).
+  const model = chat.profile === 'auto' ? chatModel(chat) : '';
+  const pick = { ...(avoid.length ? { avoid } : {}), ...(prefer ? { prefer } : {}), ...(model ? { model } : {}) };
   let env = await (chat.o.resolveEnv || providerEnv)(chat.profile, undefined, Object.keys(pick).length ? pick : undefined);
   // A session Tia started is marked hers (the hold src/hook.mjs sessionByTia reads to hold her administrator commands
   // below Full, hermark.mjs) and signs in to the git server with the file the owner chose in place of his own;

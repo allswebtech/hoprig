@@ -6,7 +6,7 @@ import test from 'node:test';
 
 globalThis.location ||= { hash: '', search: '', pathname: '/' };
 const { texts } = await import('../chat/fakedom.mjs');
-const { useWords, useLine, sumWords, useSummaryCard, usd, minutes, NOT_MEASURED } = await import('../../web/workuse.js');
+const { useWords, useLine, sumWords, useSummaryCard, usd, minutes, weekLine, NOT_MEASURED } = await import('../../web/workuse.js');
 const { runCard } = await import('../../web/workdo.js');
 const { runUse, useSummary } = await import('../../src/work/runuse.mjs');
 
@@ -77,8 +77,31 @@ test('the sums of today and the last 7 days, with the sentence of what is not me
   assert.equal(sumWords('Today', s.today), 'Today: 2 runs · 38 min (of 1 that ended) · lead 4,300, fast 10,500, strong 21,000 tokens (of 1 run) · cost not measured · 31,500 tokens (and 150,000 read from the cache) done by a smaller model than the lead\'s (of 1 run).');
   assert.match(sumWords('Last 7 days', s.week), /^Last 7 days: 3 runs · 1 h 16 min \(of 2 that ended\) · lead 8,600, fast 21,000, strong 42,000 tokens \(of 2 runs\)/);
   assert.equal(sumWords('Today', useSummary([], { today: '2026-11-24' }).today), 'Today: no run.');
+  // K5: one line at the top, the split by model, time and cost in a fold under it.
   const el = useSummaryCard(s);
-  assert.deepEqual(el.children.map((c) => texts(c).join('')), [sumWords('Today', s.today), sumWords('Last 7 days', s.week), NOT_MEASURED]);
+  assert.equal(texts(el.children[0]).join(''), weekLine(s.week));
+  // Two runs counted: each 35,800 new and written (lead 4,300, fast 10,500, strong 21,000), 336,000 read from the cache.
+  assert.equal(weekLine(s.week), 'Tokens this week: 71,600 (672,000 read from the cache), from 2 of 3 runs.');
+  assert.equal(el.children.length, 2);
+  const folded = el.children[1];
+  assert.equal(folded.tag, 'details');
+  assert.match(texts(folded).join(' '), /By model, time and cost/);
+  const body = folded.children.find((c) => /fold-body/.test(c.className));
+  assert.deepEqual([body.children].flat(9).map((c) => texts(c).join('')), [sumWords('Today', s.today), sumWords('Last 7 days', s.week), NOT_MEASURED]);
+  assert.equal(weekLine(useSummary([], { today: '2026-11-24' }).week), 'Tokens this week: no run of Work yet.');
+});
+
+test('K5: a reason many saves share is said once at the top of Activity, not on every line', async () => {
+  const { sharedNotes } = await import('../../web/workhistory.js');
+  const why = 'the brain holds commits that are not the map\'s';
+  const line = (text) => ({ kind: 'automation', automation: 'workspace', text, detail: `Automation · workspace · saved in the brain; not uploaded: ${why}` });
+  const other = { kind: 'commit', text: 'Add a changelog', detail: 'api-server · 4c55fb9' };
+  const got = sharedNotes([line('a'), line('b'), other]);
+  assert.deepEqual(got.notes, [`The saves below are in your AI brain, not uploaded yet: ${why}.`]);
+  assert.deepEqual(got.lines.map((l) => l.detail), ['Automation · workspace · saved in the brain', 'Automation · workspace · saved in the brain', 'api-server · 4c55fb9']);
+  const one = sharedNotes([line('a'), other]);
+  assert.deepEqual(one.notes, [], 'a reason of one line stays on its line');
+  assert.match(one.lines[0].detail, /not uploaded/);
 });
 
 test('the runs route and the history route carry the figures', async () => {

@@ -39,13 +39,17 @@ import { replaceFile } from './replacefile.mjs';
 import { revokeSessionKeys } from './hubprov/localkeys.mjs';
 import { dropRunFile as dropConnectors, forChat as connectorsFile } from './connectors/runfile.mjs';
 import { WAITING_LINE, folderEntries } from './connectors/outside.mjs';
+import { limitFamily } from './server/limits.mjs';
 
 /**
  * The account Auto mode runs Claude Code as (see router.mjs), or null when no order is set. The router is not started.
  */
-export async function autoIdentityFor({ loginStatus = claudeLoginStatus, names = usableOrder(), avoid = [], prefer = null } = {}) {
+export async function autoIdentityFor({ loginStatus = claudeLoginStatus, names = usableOrder(), avoid = [], prefer = null, model = '' } = {}) {
   const profiles = listProfiles();
-  const limited = unavailableProfiles();
+  // `model`: the model of the work this start is for (a chat's, a session's --model), as the way back asks it
+  // (router/back.mjs autoMove): a provider at the limit of another model takes it. Not known: every mark counts
+  // (autoswitch.mjs holdsModel), since Claude Code's default on a plan may be the very model at its limit.
+  const limited = unavailableProfiles(Date.now(), model);
   // `prefer`: where the move this start belongs to said it goes (its line names it), while that one is usable. Else
   // every provider a conversation was left at its wall (walls.json) is skipped, and `avoid` (the one this session is
   // moved off), while another one is free: a walled one still comes before a provider at its limit.
@@ -69,9 +73,9 @@ export async function autoIdentityFor({ loginStatus = claudeLoginStatus, names =
  * The profile behind the name "auto": Claude Code runs as the identity account (see router.mjs) and talks to the
  * router, which spreads its requests over the accounts in the owner's order. null when no order is set.
  */
-export async function autoProfile({ loginStatus = claudeLoginStatus, avoid = [], prefer = null } = {}) {
+export async function autoProfile({ loginStatus = claudeLoginStatus, avoid = [], prefer = null, model = '' } = {}) {
   const names = usableOrder();
-  const identity = await autoIdentityFor({ loginStatus, names, avoid, prefer });
+  const identity = await autoIdentityFor({ loginStatus, names, avoid, prefer, model });
   if (!identity) return null;
   const url = await ensureRouter();
   return {
@@ -112,7 +116,15 @@ export function signinStep(run, seen, startTag, nowTag) {
 /** What a start again with a new sign-in sends: the continue prompt only after a refusal cut a turn; at rest nothing. */
 export const signinTail = (step, fresh) => (fresh || step !== 'refused' ? [] : [getAutoSwitch().prompt]);
 
-const profileNamed = async (name) => (name === AUTO ? autoProfile() : readProfile(name));
+const profileNamed = async (name, model = '') => (name === AUTO ? autoProfile({ model }) : readProfile(name));
+
+/** The model a session's own arguments name (--model x or --model=x), or '' (Claude Code's default: not known here). */
+export function modelOf(args) {
+  const list = Array.isArray(args) ? args : [];
+  const i = list.lastIndexOf('--model');
+  const eq = [...list].reverse().find((a) => typeof a === 'string' && a.startsWith('--model='));
+  return (i >= 0 && typeof list[i + 1] === 'string' ? list[i + 1] : eq ? eq.slice(8) : '') || '';
+}
 
 // Flags that choose the session. They are dropped when a session moves to another profile (the move sets its own).
 const SESSION_FLAGS = new Set(['-c', '--continue', '-r', '--resume', '--session-id', '--fork-session', '--from-pr', '--teleport']);
@@ -681,7 +693,8 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
         const fromUsage = usage ? Math.max(0, ...Object.values(usage).filter((w) => w && w.pct >= 99 && w.resetsAt).map((w) => w.resetsAt)) : 0;
         markLimited(profile.name, { until: parseResets(run.limit.text) || fromUsage || null, reason: run.limit.error, text: run.limit.text });
         if (!interactive || !run.sessionId || !getAutoSwitch().enabled) return;
-        const to = nextProfile(profile.name);
+        // The limit of one model (limits.mjs limitFamily) stopped work on that model: a provider at another model's limit takes it.
+        const to = nextProfile(profile.name, Date.now(), limitFamily(run.limit.text) || '');
         if (to) stopForMove(to, 'limit');
       } else if (run.stopAt && run.stopAt !== seenStop) {
         seenStop = run.stopAt;
@@ -806,7 +819,7 @@ export async function launch(profileName, args, { askNext = null } = {}) {
     await drop();
     if (!menu) return code;
     const next = await askNext(menu.ask);
-    const target = next ? await profileNamed(next).catch(() => null) : null;
+    const target = next ? await profileNamed(next, modelOf(menu.args)).catch(() => null) : null;
     if (!target) return code;
     name = next;
     current = moveArgs(target, menu.args, menu.ask.sessionId, { fresh: menu.fresh });
@@ -823,7 +836,7 @@ export async function launch(profileName, args, { askNext = null } = {}) {
     let why = mine && refuseIfHeld(mine, conversation) ? [] : null;
     let profile = null;
     if (!why) {
-      profile = await profileNamed(name).catch((e) => {
+      profile = await profileNamed(name, modelOf(current)).catch((e) => {
         why = [`hoprig: ${e.message}`]; // Auto mode's router did not start
         return null;
       });
@@ -854,7 +867,7 @@ export async function launch(profileName, args, { askNext = null } = {}) {
     const fresh = Boolean(sessionId) && !hasConversation(process.cwd(), sessionId);
     if (auto && sessionId && !signalled) {
       // A wall move starts where its line says (auto.to, replyEnd's choice) while that one is usable.
-      const target = auto.why === 'wall' ? await autoProfile({ avoid: auto.avoid, prefer: auto.to }) : await profileNamed(auto.to);
+      const target = auto.why === 'wall' ? await autoProfile({ avoid: auto.avoid, prefer: auto.to, model: modelOf(current) }) : await profileNamed(auto.to, modelOf(current));
       if (target) {
         // Named as the Providers page names them: the label (an account Auto mode runs as, by its own profile).
         const named = (p) => (p.identity ? providerName(p.identity, readProfile(p.identity)?.label) : providerName(p.name, p.label));

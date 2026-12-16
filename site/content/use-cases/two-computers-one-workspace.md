@@ -1,12 +1,13 @@
 ---
-order: 4
 who: Two or more computers
 short: Home PC, office PC, laptop: the same projects, rules, skills and memory through git, every session on one page.
 ---
 
 # How do I use Claude Code on two computers with the same skills, rules and memory?
 
-Keep them in one workspace that lives in git (a record of every version of your files, kept on a server such as GitHub): Hoprig links Claude Code's rules, skills and memory to your own AI brain repository (a folder kept in git) and each project's memory to that project's repository. On the next computer, press **Bring my workspace from git** on the empty **Workspace** page, then **Get it** on each project you need and **Sync** to keep them in step; in a terminal, `hop workspace restore`, `hop get` and `hop workspace sync` do the same.
+Keep one workspace in git: Hoprig links Claude Code's rules, skills and memory to it, and on the next computer **Bring my workspace from git** brings them back, with each project you need.
+
+![The Workspace page: the projects not in step with git, each with Upload or Get it, and each project with its sessions](/screenshots/workspace-desktop-light.webp)
 
 ## Who this is for
 
@@ -25,8 +26,6 @@ Claude Code keeps a project's memory under a folder named after the project's fu
 5. On the second computer: install Hoprig, open the **Workspace** page, press **Bring my workspace from git**, type your brain's address and press **Look at the plan**. It shows the plan, then clones (copies down) the brain and the other repositories its map names. A project comes when you ask for it: press **Get it** on its card, and it comes with its code repositories and its memory linked; tick **Also get every project of the map on this computer** to get them all at once. In a terminal: `hop workspace restore <your brain's address>`, then `hop get <name>` for a project (`--with-projects` on restore brings them all), and `hop get --list` shows every project of the map and which computer has it.
 6. From then on, press **Sync** on the **Workspace** page: it fetches and moves every repository on this computer forward, and never merges. Tick **Also save the AI memory (commits only the memory folders)** or **Also upload my saved changes** in it when you want those. **Sync** on a project's page does it for one project. Every few hours the dashboard can keep the AI brain and its other repositories in step by itself: on **Settings → Workspace**, turn on **Keep the workspace in step** (off until you turn it on); it never fetches or pushes a project by itself. In a terminal: `hop workspace sync` (`--push` uploads, `--memory` commits the memory folders first), `hop sync <name>` for one project, `hop workspace auto --sync on`.
 7. To see both computers' sessions in one place: **Computers → Add a computer**.
-
-![The Computers page: every computer in one list, with its state](/screenshots/computers-desktop-light.webp)
 
 ## In a terminal
 

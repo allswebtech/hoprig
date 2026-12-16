@@ -4,6 +4,7 @@
 // any key in the body; a second press while a look runs is refused in plain words. The home is the same afterwards.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
@@ -82,7 +83,11 @@ test('his press: the projects of his home, each with the facts of a look in a na
   assert.equal(r.json.home.inWorkspace, 1);
   assert.equal(r.json.home.ended, null);
   assert.match(r.json.home.words, /whole home folder/);
-  const text = JSON.stringify(r.json);
+  // The test's own git server lies in the temporary folder, which is under ~/.cache where /tmp is in memory
+  // (tools/test-plan.mjs diskTemp): that folder's name, as written in the answer, is taken out of the search.
+  const real = os.userInfo().homedir;
+  const tmps = [...new Set([os.tmpdir(), fs.realpathSync(os.tmpdir())])].flatMap((t) => [t, ...(t.startsWith(`${real}${path.sep}`) ? [`~${t.slice(real.length)}`] : [])]);
+  const text = tmps.reduce((t, d) => t.replaceAll(d, '<tmp>'), JSON.stringify(r.json));
   for (const w of ['secret-project', 'no-ai', '.cache', 'music-notes']) assert.ok(!text.includes(w), w);
   assert.deepEqual(snapshot(box.home), before, 'the whole home is the same afterwards');
   assert.ok(!fs.existsSync(path.join(box.state, 'adopt')), 'no plan file');

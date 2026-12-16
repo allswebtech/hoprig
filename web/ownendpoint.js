@@ -43,7 +43,7 @@ export function ownEndpointPanel(o, done) {
   return h('section.panel.own-endpoint', { 'aria-label': "Claude Code's own settings" },
     h('div.banner.warn', icon('alert', { size: 18 }), h('div',
       h('strong', 'Your providers are not the ones Claude Code uses'),
-      h('p', `${o.words}. If nothing answers there, chats only say the provider did not answer.`))),
+      h('p', `${o.words}. If nothing answers there, sessions only say the provider did not answer.`))),
     linesBox(o),
     h('div.btnrow', out, take2),
     take2 ? h('p.hint', '"Make it a provider" keeps that gateway as one of your providers, so you can still choose it.') : null);

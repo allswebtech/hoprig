@@ -1,6 +1,7 @@
 // Markdown from a file shown as plain, safe formatting: headings, lists, quotes, code blocks, small tables, `code` and
 // **bold**.
-// Every piece of the file is set as text through h(); nothing in it is ever read as HTML or an image. Links only in a reply (rich), http and https only.
+// Every piece of the file is set as text through h(); nothing in it is ever read as HTML or an image. Links only in a reply (rich), http and https only;
+// a picture there only as the caller's own button (onImage: the chat's popup, web/chat/imageview.js).
 import { add, h } from './lib.js';
 
 /** A web address that may be a link: http and https only (a text that is anything else stays text). */
@@ -14,33 +15,49 @@ export function webUrl(u) {
 }
 const link = (href, kids) => h('a.md-link', { href, target: '_blank', rel: 'noopener noreferrer' }, kids);
 
+// A reply's inline parts (rich): `code`, **bold**, [words](url) and ![words](src), a bare http(s) address, *italic*;
+// with pictures (o.onImage) also a bare picture path, from where a word starts ("shots/cart.png", "./a.JPG").
+const RICH = '`([^`\\n]+)`|\\*\\*([^*\\n]+)\\*\\*|(!?)\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)|(https?:\\/\\/[^\\s<>"\'`]+)|(?<![*\\w])\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*(?![*\\w])';
+const EXT = '(?:png|PNG|jpe?g|JPE?G|gif|GIF|webp|WEBP)';
+const BARE = `|(?<![\\w@.+~/:-])((?:\\.{1,2}\\/|\\/)?[\\w@+~-][\\w@.+~-]*(?:\\/[\\w@.+~-]+)*\\.${EXT})(?![\\w/-]|\\.\\w)`;
+const NAMES_PICTURE = new RegExp(`\\.${EXT}\\b`);
 /**
  * `code` and **bold** inside one line, as nodes. o.rich (a reply in the chat; a file view has none): also [text](url),
  * a bare http(s) address (a full stop or bracket at its end is not part of it) and *italic*. o.onCode(text): a node for
- * a `code` span (a path as a button), or null to leave it code.
+ * a `code` span (a path as a button), or null to leave it code. o.onImage(src, words) (rich only): a node for a
+ * Markdown image ![words](src), a link [words](src) that is no web address, or a bare picture path (words null), or
+ * null. o.onLink(href, text): a node for a [text](href) that is no web address and no picture (a file of the folder as
+ * a button), or null to leave it text. A link tries the picture first, then onLink, then a web link; a Markdown image
+ * of a web address is a link with its words.
  */
-export function inline(line, { rich = false, onCode = null } = {}) {
+export function inline(line, { rich = false, onCode = null, onImage = null, onLink = null } = {}) {
   const out = [];
-  const re = rich
-    ? /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>"'`]+)|(?<![*\w])\*([^*\s](?:[^*\n]*[^*\s])?)\*(?![*\w])/g
-    : /`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
+  const img = rich && typeof onImage === 'function';
+  // The bare path's part only in a line that names a picture file.
+  const re = rich ? new RegExp(RICH + (img && NAMES_PICTURE.test(line) ? BARE : ''), 'g') : /`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
   let last = 0;
   for (let m; (m = re.exec(line));) {
     let end = re.lastIndex;
+    let start = m.index;
     let node;
     if (m[1] !== undefined) node = (onCode && onCode(m[1])) || h('code', m[1]);
     else if (m[2] !== undefined) node = h('strong', m[2]);
-    else if (m[3] !== undefined) {
-      const u = webUrl(m[4]);
-      node = u ? link(u, m[3]) : null;
-    } else if (m[5] !== undefined) {
-      const bare = m[5].replace(/[.,;:!?)\]]+$/, '');
-      const u = webUrl(bare);
-      end = m.index + bare.length;
-      node = u ? link(u, bare) : null;
-    } else node = h('em', m[6]);
+    else if (m[4] !== undefined) {
+      const u = webUrl(m[5]);
+      const bang = m[3] === '!';
+      if (bang && !img) start++; // without pictures the "!" stays the text it was
+      node = img && (bang || !u) ? onImage(m[5], m[4]) : null; // 1. a picture
+      if (!node && !u && m[4] && onLink) node = onLink(m[5], m[4]) || null; // 2. a file link (a button to the editor)
+      if (!node && u && (m[4] || (bang && img))) node = link(u, m[4] || u); // 3. a web link
+    } else if (m[6] !== undefined) {
+      const bareUrl = m[6].replace(/[.,;:!?)\]]+$/, '');
+      const u = webUrl(bareUrl);
+      end = m.index + bareUrl.length;
+      node = u ? link(u, bareUrl) : null;
+    } else if (m[7] !== undefined) node = h('em', m[7]);
+    else node = onImage(m[8], null);
     if (!node) continue; // not a link we make: left as the text it was
-    if (m.index > last) out.push(line.slice(last, m.index));
+    if (start > last) out.push(line.slice(last, start));
     out.push(node);
     last = end;
     re.lastIndex = end;
@@ -51,10 +68,10 @@ export function inline(line, { rich = false, onCode = null } = {}) {
 
 /**
  * The nodes of a Markdown text, in a div.md. `code(text)`: how a code block is drawn (default: a pre of its text).
- * `rich`, `onCode`: see inline(). `breaks`: a single line break inside a paragraph stays a line break (a chat message), not a space (a file).
+ * `rich`, `onCode`, `onImage`, `onLink`: see inline(). `breaks`: a single line break inside a paragraph stays a line break (a chat message), not a space (a file).
  */
-export function mdView(text, { code: block = null, breaks = false, rich = false, onCode = null } = {}) {
-  const inl = (l) => inline(l, { rich, onCode });
+export function mdView(text, { code: block = null, breaks = false, rich = false, onCode = null, onImage = null, onLink = null } = {}) {
+  const inl = (l) => inline(l, { rich, onCode, onImage, onLink });
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   let list = null; // { el, ordered }

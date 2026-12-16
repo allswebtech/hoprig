@@ -1,12 +1,13 @@
 ---
-order: 10
 who: Team leads
 short: Every machine set up the same, from one recipe and one AI brain, all on one page.
 ---
 
 # How do I set up every machine the same way for AI coding?
 
-On a computer's **Setup** page, open **Advanced: recipe for another computer** and press **Save as recipe**, then **Set up from a recipe** on every other machine, and give them the same working rules and skills from one AI brain in git (a record of every version of your files, kept on a server such as GitHub). The main computer then shows every machine's state, setup and sessions on one page.
+Save one computer's setup as a recipe and set up every other machine from it, with the same rules and skills from one AI brain in git. The main computer shows them all on one page.
+
+![The Computers page: every computer in one list, with its state](/screenshots/computers-desktop-light.webp)
 
 ## Who this is for
 
@@ -24,8 +25,6 @@ Machines drift. One has an old Node.js, another lacks a skill, a third has diffe
 4. On the main computer, press **Computers → Add a computer** and choose how the other machine is reached; on a machine that should connect out to it, open **Computers → Add a computer → Advanced → Show this computer on another dashboard**. The **Computers** page lists them all with their state. One machine is the main computer; the others join it (`hoprig join`) or are added by SSH (`hoprig machines add user@server`) in a terminal.
 5. Open a computer, then **Setup**: what it has, what is missing, a **Fix** button where a fix exists, and **Set up this computer**. The install runs as a job on that page, also for a computer reached through the main computer.
 6. In a terminal: `hop pc status --json` gives each machine's state as JSON, for your own scripts. The dashboard has no press for this; a computer's page shows the same state to read.
-
-![The Computers page: every computer in one list, with its state](/screenshots/computers-desktop-light.webp)
 
 ## What you need
 

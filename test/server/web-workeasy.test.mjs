@@ -89,7 +89,7 @@ test('the band over Work: the list is saved on this computer, a copy goes to the
   assert.equal(saveBand(plan({ repo: { name: 'ai_brain', branch: 'main', upstream: null } }), { kind: 'brain' }), null, 'no server: no band');
   assert.equal(saveBand(plan({ repo: null }), { kind: 'brain' }), null);
   const quiet = saveBand(plan({ files: [], unsent: { saves: 2, others: [] } }), { kind: 'brain' });
-  assert.ok(quiet.quiet);
+  assert.equal(quiet.label, 'Upload', 'earlier copies only: the same line, its button Upload');
   for (const w of [b.text, b.label, quiet.text, quiet.label]) assert.doesNotMatch(w, /\b(git|commit|commits|push|upstream)\b/i, w);
   const src = read('work.js');
   assert.doesNotMatch(src, /not saved in git yet/, 'the old band words are gone');

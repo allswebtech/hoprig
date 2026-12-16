@@ -220,3 +220,42 @@ test('a hand-over between a terminal and a chat continues in Bypass, never in Al
   assert.ok(!args.includes(ALL), 'Claude Code never gets the word');
   assert.ok(!lines.chatArgs({ sessionId: 's', permissionMode: ALL, allowBypass: false }).includes('--permission-mode'), 'no Bypass allowed: no mode at all');
 });
+
+test('Questions in Allow everything: the owner\'s page sets it, a token cannot, and a chat follows it at once', POSIX, async () => {
+  setCfg({ allowBypass: true });
+  assert.equal('questions' in (await owner('GET', '/api/settings/bypass')).json, false, 'not said before Allow everything is accepted');
+  setCfg({ allowBypass: true, allowEverythingAt: 5 });
+  assert.equal((await owner('GET', '/api/settings/bypass')).json.questions, 'auto', 'Answer by itself is the default');
+  assert.equal((await owner('POST', '/api/settings/bypass', { questions: 'maybe' })).status, 400);
+  const t = await token('POST', '/api/settings/bypass', { questions: 'ask' });
+  assert.equal(t.status, 403);
+  assert.equal(loadConfig().allQuestions, undefined, 'a token set nothing');
+  const c = await owner('POST', '/api/chats', { dir: proj, profile: 'sub', permissionMode: ALL });
+  const A = `/api/chats/${c.json.id}`;
+  const input = { questions: [{ question: 'Which color?', header: 'Color', multiSelect: false, options: [{ label: 'Red' }, { label: 'Blue (Recommended)' }] }] };
+  const events = async () => (await owner('GET', A)).json;
+  const wait = async (fn) => {
+    for (let i = 0; i < 250; i++) {
+      const v = await events();
+      if (fn(v)) return v;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    throw new Error('timed out');
+  };
+  assert.equal((await owner('POST', `${A}/send`, { text: `askjson ${JSON.stringify(input)}` })).status, 200);
+  const v = await wait((x) => x.events.some((e) => e.kind === 'ask-closed'));
+  const close = v.events.find((e) => e.kind === 'ask-closed');
+  assert.equal(close.outcome, 'answered-all');
+  assert.equal(close.said, 'Which color? → Blue (Recommended)');
+  const ok = await owner('POST', '/api/settings/bypass', { questions: 'ask' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.questions, 'ask');
+  assert.equal(loadConfig().allQuestions, 'ask');
+  await wait((x) => !x.working);
+  assert.equal((await owner('POST', `${A}/send`, { text: `askjson ${JSON.stringify(input)}` })).status, 200);
+  const w = await wait((x) => x.pending.length === 1);
+  assert.equal(w.events.filter((e) => e.kind === 'ask-closed').length, 1, 'the second waits for the owner');
+  assert.equal((await owner('POST', `${A}/answer`, { request: w.pending[0], allow: true, answers: { 'Which color?': 'Red' } })).status, 200);
+  await wait((x) => !x.working);
+  await owner('POST', `${A}/close`, {});
+});

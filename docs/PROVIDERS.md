@@ -9,7 +9,7 @@ the Operator page with the one step that recovers (see `docs/OPERATOR.md`). The 
 **Providers** (in the menu) answers who can work now: a line that counts the accounts that can work, are at a limit or
 need a sign-in, **Refresh** (where there is a subscription) to read the limits again (it asks each subscription one small question through Claude Code itself, a very small part of its limit; Hoprig sends no request of its own with a subscription sign-in), then the rows in those groups (each with its state, its two limits and,
 where it applies, one button: **Sign in** or **Sign in with another account**), **Add provider** at the top, a row for
-**TRouteAI** and, under the rows, **When an account reaches its limit**: the two choices, **Stop and ask me** and
+**TRouteAI** and, under the rows, **When a provider reaches its limit**: the two choices, **Stop and ask me** and
 **Carry on with the next provider** and, once that is chosen, how it works, **Hoprig chooses** or **My order** (each says in one line what it does), the order of the providers and, under **Advanced**, the rest.
 A second provider of the same kind gets its number in the name it shows (Claude API 2), as its short name does (claude-api2), so two rows never read alike. A press on a row opens it; its page has **Remove** under **Advanced**. The toast after **Remove** has **Undo** for a few seconds: it puts the provider back as it was, with its key, its name and its place in Auto mode's order. A provider of another computer's shared gateway has no Undo: its key there is given up at once. **TRouteAI** opens its own page
 (`#/providers/trouteai`): is it running, open it, its accounts and combos, its public address, and everything to manage it.
@@ -100,7 +100,8 @@ model's `fallback_3p`) and from what it sends for `--model opus`, `sonnet`, `hai
 
 ## TRouteAI, the gateway that comes with Hoprig
 
-Hoprig sets it up with one press (Providers → Add provider → Other providers, or `hoprig addons setup trouteai`): it
+Hoprig sets it up with one press on its page, Providers → TRouteAI (Add provider → Other providers and Settings →
+Add-ons lead there), or with `hoprig addons setup trouteai`: it
 installs it into Hoprig's own folder, starts it with its data folder named (`--data-dir`), waits until it answers, makes
 the key "Hoprig sessions (<computer>)" with the gateway's own `key create` command and saves it as the provider `api`.
 A provider whose key the gateway accepts is left as it is; a copy of the gateway that npm already put on the computer
@@ -170,8 +171,8 @@ or your own command: not Tia, not a rule, not another computer.
 
 With it off, the page shows what a session would be renamed to, rule by rule, and says that only Auto mode uses the
 map. Three or more names sent to the same model are one line ("Every model name (15)" and the model), with every name
-in its fold. With it on, new sessions and chats on the provider, and the agents inside them, get the renames through Claude
-Code's own `modelOverrides`, in the settings file Hoprig already writes for a session (with its hook and a project's
+in its fold. With it on, new sessions on the provider (terminal and App alike), and the agents inside them, get the renames through
+Claude Code's own `modelOverrides`, in the settings file Hoprig already writes for a session (with its hook and a project's
 extra folders), or as the settings argument of a chat that has no such file. Sessions already open keep what they have.
 Lead model's line on such a provider names the model each part is sent as after the renames.
 The small model is not renamed that way by the tool; its name goes into `ANTHROPIC_DEFAULT_HAIKU_MODEL` of that session
@@ -192,7 +193,10 @@ and says "(billed by use)" where it is). A provider that is out (at its limit, i
 out of the order) is left at once, also outside a turn and while background work runs: that work dies there anyway, so
 the move ends it and the continue prompt names the agents, workflows and shells it ended; a message you queued goes
 along. The line names why the provider was left: "reached its limit", "refused its sign-in", "is not signed in" or "is
-no longer in your order". A chat at rest gets no message: its process ends and one line says "The next reply goes to
+no longer in your order". A limit of one model ("You've hit your Fable limit") holds the provider only for work on that
+model: a chat there on Opus stays, and an Opus chat or session on Auto starts there too; a chat on Fable (or on the plan's default model, which may be Fable) moves on as at
+any limit, and the Providers page says "Fable at its limit · back Thu 04:30 · other models free". Only a good turn on
+that model ends it before its time, or **It is free again**. A chat at rest gets no message: its process ends and one line says "The next reply goes to
 Kimi: Max reached its limit.". When the reply that met the limit already went to Kimi and its line said so, the process
 ends without a second line: one move, one line. A move that could not continue says so in one line ("Could not continue under Kimi: …
 Hoprig tries again.") and is tried again by itself, three times at most while no provider's state changes. A provider whose
@@ -247,10 +251,9 @@ The restart that brings 0.4.5 still shows only that line, once: the version befo
 
 ## Auto mode and providers billed by use
 
-Auto mode (on Providers, **When an account reaches its limit**, **Carry on with the next provider**) uses a
+Auto mode (on Providers, **When a provider reaches its limit**, **Carry on with the next provider**) uses a
 provider billed by use only while **Also use pay-per-use providers** is on. Billed by use are an API key that is billed
-for every use and a Claude sign-in on a Console account: such a sign-in is named "Claude sign-in billed by use (Console
-account)", never a subscription. While the switch is off, such a provider can stay in the order, but Auto mode leaves
+for every use and a Claude sign-in on a Console account: such a sign-in says "Pay per use", with "Console account" beside its kind, never "Plan". While the switch is off, such a provider can stay in the order, but Auto mode leaves
 it out and its row says so. When that leaves Auto mode nothing it may use, no session starts under Auto mode and
 nothing is spent; the same holds when the providers of the order are gone or do not serve Claude Code. A start from a
 terminal (`hoprig auto`), a request of a session that runs under it, a chat of the App and a run of Work then say why:
@@ -308,7 +311,7 @@ provider's own page is how you prove it again later.
 DeepSeek and OpenAI are billed for every use, and for GLM and MiniMax the sheet asks you (**Coding plan** or **Billed
 per use**, none chosen). The line decides first whether Auto mode counts the key as billed by use; a provider file
 without it keeps the older rule (a key on Anthropic's own address is billed by use, any other address is not). A plan
-key joins the order of **When an account reaches its limit** at once, after the Claude sign-ins and before the
+key joins the order of **When a provider reaches its limit** at once, after the Claude sign-ins and before the
 gateways; a key billed for every use joins it only while **Also use pay-per-use providers** is on. Otherwise the toast
 says "Auto mode uses it once you allow pay-per-use providers" with **Allow**; adding a provider never turns that
 switch on by itself.
@@ -348,8 +351,7 @@ model). At each start of the chat's process Hoprig writes a route file, `routes/
 600, a new random id at every start, removed when the process ends, and at the dashboard's start for an earlier run).
 It holds names only, never a key or an address: the chat, its lead's provider (pinned for a named provider, `auto` for
 Auto), the helpers' provider with the model names its helpers send, and the providers a helper may go on under at a
-limit with their model for each name (empty while Carry on with the next provider is off). Helpers never fall to a
-subscription, this chat's own sign-in neither: a subscription's limit is spent only by your choice, so with no API key or
+limit with their model for each name (empty while Carry on with the next provider is off). Helpers never fall to a Claude plan, this session's own sign-in neither: a Claude plan's limit is spent only by your choice, so with no API key or
 gateway left to fall to, the helper gets its provider's own answer and the lead goes on. The process's
 `ANTHROPIC_BASE_URL` is the router's address with `/via/<id>` in front of `/as/<provider>`. A helper's request
 goes to the helpers' provider under the name it asks for, not renamed by that provider's model map, so the helpers are
@@ -381,7 +383,8 @@ avoided N stops"). Without such readings or stops there is no line.
 
 The providers of your main computer are offered on every linked computer that you marked as your own, with nothing added
 there. In the one list of providers each of them carries a small muted tag, after the computer's own, in the main computer's
-order. A session or chat that starts on one needs no key of its own: the coding tool talks to its own dashboard on 127.0.0.1
+order; a chat's provider menu says "from your main computer" on its line, so two providers of the same name read apart (the
+same name, kind and account as one of the computer's own is listed once, as the computer's own). A session or chat that starts on one needs no key of its own: the coding tool talks to its own dashboard on 127.0.0.1
 (`/hub/p/<name>`) with a key made for that one session (`hop_hl_`), and the dashboard carries the request over the link it
 already has to the main computer, which adds the key and answers byte for byte. No token is spent on the way and the body is
 passed on unchanged, so the prompt cache works as before.

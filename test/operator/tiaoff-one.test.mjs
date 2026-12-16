@@ -23,7 +23,7 @@ class HttpError extends Error {
 }
 
 test('K3: the one sentence of Tia OFF', () => {
-  assert.equal(TIA_OFF_SAID, 'Tia is off: her decisions, her team and her rules that use your providers start nothing new. Mends that cost nothing go on (Settings → While you are away). Her chat still answers you.');
+  assert.equal(TIA_OFF_SAID, 'Tia is off: her decisions, her team and her rules that use your providers start nothing new. Mends that cost nothing go on (Settings → Automations). Her chat still answers you.');
 });
 
 test('K3: the Operator\'s Tia OFF turns her team off too, and says the one sentence', async () => {

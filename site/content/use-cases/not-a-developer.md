@@ -1,12 +1,13 @@
 ---
-order: 1
 who: Not a developer
 short: The set-up is the wall. Hoprig installs and checks everything, then you build in a chat.
 ---
 
 # I am not a developer. How do I start building with AI on my own computer?
 
-Paste one line into a terminal and Hoprig sets up the rest: the programs coding needs, Claude Code and a first project, asking you nothing, and opens your browser on it, signed in. Then you build by chatting with the coding tool in a web page, where you see each change and press **Allow** or **Do not allow**.
+Paste one line into a terminal: Hoprig installs what coding needs, Claude Code and a first project, and opens your browser on it. Then you build by chatting in a web page.
+
+![Home on a new install: one card, Welcome to Hoprig, with Signed in to Claude and Start your first session, New project or My own folder](/screenshots/first-run-desktop-light.webp)
 
 ## Who this is for
 
@@ -42,8 +43,6 @@ Linux:
 ```sh
 wget -qO- https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh | sh
 ```
-
-![Home on a new install: one card, Welcome to Hoprig, with Signed in to Claude and Start your first chat, New project or My own folder](/screenshots/first-run-desktop-light.webp)
 
 At any time, open **Computers**, then this computer, then its **Health** tab: it checks everything, and under a problem that one press can fix there is a **Fix** button, which asks before it changes anything. (Or, in a terminal, `hoprig doctor` shows the same checks.)
 

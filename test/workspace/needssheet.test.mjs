@@ -77,10 +77,10 @@ test('docs/WORKSPACE.md and the help say what needs and --with are, and that it 
   assert.match(doc, /Needs count only for a project of the map: one that is only on this computer \(not in the map\) gets\s+no extra folder, and status and drop do not read its `needs`/);
   assert.match(doc, /Only the file tools are refused\s+there: a shell command \(`grep -r`\) can still read its private folders and follows its links/);
   assert.match(doc, /\| Its private folders \|/);
-  // get's words for a need of a need, and where Read other projects too sits in the sheet (under More options), as they are now.
+  // get's words for a need of a need, and where Read other projects too sits in the sheet (in the options the line under the projects opens), as they are now.
   assert.match(doc, /`shop also needs, to read: kits\/parts; and kits\/parts needs tools`/);
   assert.ok(!/needs it too/.test(doc), 'not the old words of get');
-  assert.match(doc, /\*\*Read other projects too\*\*, under\s+\*\*More options\*\* in the new-session sheet/);
+  assert.match(doc, /\*\*Read other projects too\*\*, under\s+the options in the new-session sheet \(the line under the projects opens them\)/);
   const { DROP_USAGE } = await import('../../src/workspace/dropcli.mjs');
   assert.match(DROP_USAGE, /when another project here names it in "needs", drop asks first \(--check and --json: neededBy\)/);
   assert.match(fs.readFileSync(path.join(WEB, '..', 'src', 'workspace', 'cli.mjs'), 'utf8'), /names each project's "needs" that are not on this computer/);

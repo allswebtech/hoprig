@@ -24,6 +24,7 @@
 //   anything else    "echo: <message>"
 // What asks in every mode, bypassPermissions too, as Claude Code does:
 //   "question"       AskUserQuestion (the card is the answer)
+//   "askjson <input>" AskUserQuestion with that input (JSON)
 //   "plan <file>"    EnterPlanMode (asks nothing; the mode is "plan" from then on), a Write of <file> (asks: plan
 //                    mode), ExitPlanMode with the plan (the card is the answer; "allow" gives the first mode back)
 //   "askrule <cmd>"  Bash that an "ask" rule of the settings covers
@@ -339,8 +340,8 @@ async function turn(text, content = [{ type: 'text', text }]) {
     assistant([{ type: 'text', text: `The server got: ${JSON.stringify(answer)}` }]);
     return result(true);
   }
-  if (text === 'question') {
-    const input = { questions: [{ question: 'Which color?', header: 'Color', multiSelect: false, options: [{ label: 'Red', description: 'warm' }, { label: 'Blue', description: 'cool' }] }] };
+  if (text === 'question' || text.startsWith('askjson ')) {
+    const input = text === 'question' ? { questions: [{ question: 'Which color?', header: 'Color', multiSelect: false, options: [{ label: 'Red', description: 'warm' }, { label: 'Blue', description: 'cool' }] }] } : JSON.parse(text.slice(8));
     const id = tool('AskUserQuestion', input);
     const answer = await ask(id, 'AskUserQuestion', input, { requires_user_interaction: true });
     if (answer.behavior === 'allow') {

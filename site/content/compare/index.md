@@ -1,14 +1,15 @@
 ---
 title: Compare
-description: Hoprig next to Claude Code's own apps, Happy and the do-it-yourself way with tmux, SSH and a VPN: what each does, and what each does better.
+description: Hoprig next to Claude Code's own apps, Happy, desktop apps for parallel agents and the do-it-yourself way: what each does, and what each does better.
 ---
 
 # Compare Hoprig with the other ways
 
-Three honest comparisons, each with what the other does better. The facts about the other tools come from their own pages and repositories, checked on 17 Nov 2026; things change fast, so check them again before you decide.
+Four honest comparisons, each with what the other does better. The facts about the other tools come from their own pages and repositories, checked on 17 Nov 2026 (the desktop apps and Remote Control on 16 Dec 2026); things change fast, so check them again before you decide.
 
 - [Hoprig and Claude Code's own apps and Remote Control](/compare/claude-code-remote-control/): the official way, from the makers of Claude Code.
 - [Hoprig and Happy](/compare/happy/): a free phone app and terminal wrapper for Claude Code and Codex.
+- [Hoprig and desktop apps for parallel agents](/compare/desktop-apps/): Claude Code desktop, the Codex app and Conductor, several agents side by side on one computer.
 - [Hoprig and the do-it-yourself way](/compare/tmux-ssh-vpn/): tmux, SSH, a VPN and a terminal app on the phone.
 
 ## What Hoprig puts together

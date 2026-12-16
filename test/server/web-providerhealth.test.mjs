@@ -91,13 +91,13 @@ test('the model map says whether sessions get it, shows what they would send, an
   try {
     health.map = { ...keep, on: false, models: true, change: true };
     let t = text(await panels());
-    assert.match(t, /Off: sessions and chats on this provider send the names Claude Code chooses; only Auto mode uses this map/);
+    assert.match(t, /Off: sessions on this provider send the names Claude Code chooses; only Auto mode uses this map/);
     assert.match(t, /Use these names for every session on this provider/);
     assert.match(t, /Sessions already open keep what they have, and Auto mode is not changed by it/);
-    assert.doesNotMatch(t, /Every session and chat on this provider sends/);
+    assert.doesNotMatch(t, /Every session (and chat )?on this provider sends/);
     health.map = { ...keep, on: true, models: true, change: true };
     t = text(await panels());
-    assert.match(t, /On: every new session and chat on this provider sends these names instead/);
+    assert.match(t, /On: every new session on this provider sends these names instead/);
     health.map = { ...keep, on: false, models: true, change: false };
     t = text(await panels());
     assert.match(t, /changed on that computer's own page/);

@@ -39,8 +39,19 @@
     {
       "id": "adopt-projects",
       "skill": "adopt-projects",
-      "for": "Brings the projects a computer already has into the workspace: looks only where the owner says, a plan per project, a proved copy after his yes; never retires an original.",
+      "for": "Brings the projects already on a computer into your workspace: it looks only where you say, shows a plan for each one and copies it only after your yes; the original is never removed.",
       "bundled": "skills/adopt-projects",
+      "scope": "user",
+      "license": "same as Hoprig (bundled)",
+      "signals": [
+        "always"
+      ]
+    },
+    {
+      "id": "ui-ux-design",
+      "skill": "ui-ux-design",
+      "for": "Designs or redesigns a UI and its flow: research of similar products, one design file, tokens with computed contrast, screens built in the project's stack and checked in a real browser.",
+      "bundled": "skills/ui-ux-design",
       "scope": "user",
       "license": "same as Hoprig (bundled)",
       "signals": [
@@ -219,6 +230,20 @@
       ]
     },
     {
+      "id": "ui-ux-pro-max",
+      "skill": "ui-ux-pro-max",
+      "for": "Searchable UI and UX data (styles, palettes, font pairs, UX rules, notes per stack) that the built-in ui-ux-design skill uses when it is installed.",
+      "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "path": ".claude/skills/ui-ux-pro-max",
+      "commit": "220148514edcea428b28176f25f9b5e47c702db2",
+      "license": "MIT",
+      "signals": [
+        "stack:web-ui",
+        "stack:mobile"
+      ],
+      "notes": "Ships Python 3 scripts (a search of its own CSV and JSON data, standard library only, no network; files are written only with --persist or --preview) and their tests: 89 files, 3.9 MB."
+    },
+    {
       "id": "mcp-builder",
       "skill": "mcp-builder",
       "for": "From Anthropic: build good MCP servers (tool design, TypeScript or Python SDK, evaluations).",
@@ -229,6 +254,20 @@
       "signals": [
         "stack:mcp"
       ]
+    },
+    {
+      "id": "sixpanel",
+      "skill": "sixpanel",
+      "for": "From SixPanel: install the SixPanel server panel, deploy websites and apps on it, add domains and HTTPS, and run and fix the server, with your yes before every risky step.",
+      "repo": "allswebtech/sixpanel-skill",
+      "path": "skills/sixpanel",
+      "commit": "b54244e82302a9ad54bd37515604d6ed6bec1f01",
+      "scope": "user",
+      "license": "MIT",
+      "signals": [
+        "file:sixpanel"
+      ],
+      "notes": "Text only (SKILL.md and references). It teaches sudo sixpanel commands over SSH and asks before deletes, restores, firewall, DNS, updates and anything that sends or costs money. Its version is the SixPanel release it was checked against."
     }
   ]
 }

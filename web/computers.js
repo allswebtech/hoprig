@@ -9,7 +9,7 @@
 import { APP_NAME, COMMAND } from './brand.js';
 import { icon } from './icons.js';
 import {
-  MACHINE_STATE, add, api, at, btn, clockAt, confirmSheet, copyText, fill, h, link, qrSvg, toast, ago,
+  MACHINE_STATE, add, api, at, btn, clockAt, confirmSheet, copyText, fill, h, link, qrSvg, toast, ago, timeOf,
 } from './lib.js';
 import { registerPage } from './registry.js';
 import { emptyState, errorBox, field, fold, groupHead, okBox, panel, radioCards, steps } from './shell.js';
@@ -81,7 +81,7 @@ export function followLine(f, stop) {
 
 export function computerRow(s, m, update) {
   const l = computerLine(s, m, update);
-  // The row opens the computer; "Health" beside it goes straight to its checks (two presses from the list, not three).
+  // The row has one target: the computer (its Health is a tab there).
   return h(`div.row.cp-row.cp-rowwrap${l.online ? '' : '.cp-off'}`,
     h('a.cp-rowlink', { href: link('#/computer', s.machine) },
       h('span.row-icon', icon('cpu')),
@@ -90,8 +90,7 @@ export function computerRow(s, m, update) {
         h('span.row-title', s.machineLabel, s.machine === null ? h('span.badge.soft', 'This computer') : null),
         h('span.row-sub', h(`span.cp-dot${l.online ? '.on' : ''}`, { 'aria-hidden': 'true' }), l.first),
         h('span.row-sub.cp-claude', l.claude)),
-      h('span.row-end', icon('chevronRight', { size: 18 }))),
-    h('a.btn.small.ghost.cp-health', { href: link('#/computer/health', s.machine), 'aria-label': `Health of ${s.machineLabel}` }, 'Health'));
+      h('span.row-end', icon('chevronRight', { size: 18 }))));
 }
 
 // ======================= the list =======================
@@ -112,7 +111,8 @@ function viewList(frame) {
     page: 'computers',
     intro: 'Every computer whose sessions you see here. Open one to see how it is doing, set it up or change it.',
     primary: { label: 'Add a computer', icon: 'plus', href: '#/computers/add' },
-    body: [move.el, list, after, h('div.rows', h('a.row', { href: link('#/leave') }, h('span.row-icon', icon('archive')), h('span.row-main.cp-wrap', h('span.row-title', 'Before you format this computer'), h('span.row-sub', 'What exists only on this computer, and what to do about each before it is erased.')), h('span.row-end', icon('chevronRight', { size: 18 }))))],
+    // Not a computer: its own group under the list, so it does not read as one more row of it.
+    body: [move.el, list, after, groupHead('Keep your work'), h('div.rows', h('a.row', { href: link('#/leave') }, h('span.row-icon', icon('archive')), h('span.row-main.cp-wrap', h('span.row-title', 'Before you format this computer'), h('span.row-sub', 'What exists only on this computer, and what to do about each before it is erased.')), h('span.row-end', icon('chevronRight', { size: 18 }))))],
   });
   const paint = () => {
     if (!alive) return;
@@ -256,7 +256,7 @@ function added(m, hint, job = null) {
     hint ? h('p.banner.info', icon('info', { size: 18 }), h('span', hint)) : null,
     todo.length ? h('div.hint', h('p', h('b', `Still yours to do on ${m.label}:`)), h('ul.cp-todo', todo.map((t) => h('li', t)))) : null,
     todo.includes('Sign in to Claude Code')
-      ? h('p.banner.info', icon('info', { size: 18 }), h('span', `A chat on ${m.label} needs Claude Code signed in there first: its Health shows how.`))
+      ? h('p.banner.info', icon('info', { size: 18 }), h('span', `A session on ${m.label} needs Claude Code signed in there first: its Health shows how.`))
       : null,
     h('div.savebar.start', h('a.btn.primary', { href: link('#/computer', m.name) }, `Open ${m.label}`),
       todo.length ? h('a.btn.ghost', { href: link('#/computer/health', m.name) }, `Health of ${m.label}`) : h('a.btn.ghost', { href: '#/computers' }, 'All computers')),
@@ -340,12 +340,13 @@ function bySsh(isAlive) {
     fill(body, keyWay === 'key' ? byKey(isAlive, added) : known);
   };
   const known = h('div', steps(
-      [h('strong', 'Make sure this computer can log in there with an SSH key.'), h('span.hint', `If it asks for a password, choose "I have a key file for it" above instead, or ask the company you rent it from for a key. ${APP_NAME} must be installed there too; this page offers to do it.`)],
+      [h('strong', 'Make sure this computer can log in there with an SSH key.'), h('span.hint', 'If it asks for a password, choose "I have a key file for it" above instead, or ask the company you rent it from for a key.')],
       [h('strong', 'Type its SSH address and press Add.'),
         h('form.inlineform', { onsubmit: (e) => { e.preventDefault(); addIt(); } }, input, go)]),
     msg);
   paintWay();
-  return h('section.card.panel', wayBox, body);
+  // What happens first, in one line; then how this computer logs in there, and the numbered steps of that way.
+  return h('section.card.panel', h('p', h('strong', `${APP_NAME} installs itself there over SSH.`)), wayBox, body);
 }
 
 // ---- (c) by its address and a pairing code ----
@@ -390,7 +391,7 @@ function pairCode({ isAlive }) {
     }
     fill(box,
       h('div.bigcode', { 'aria-label': `Pairing code ${c.code.split('').join(' ')}` }, c.code),
-      h('p.hint', `On the other computer: Computers → Add a computer → "It has an address". Enter this computer's address and the code. It works once, until ${new Date(c.expires).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`));
+      h('p.hint', `On the other computer: Computers → Add a computer → "It has an address". Enter this computer's address and the code. It works once, until ${timeOf(c.expires)}.`));
     const poll = async () => {
       if (!isAlive()) return;
       try {
@@ -468,51 +469,100 @@ export function phoneWhere(address) {
   return `Your phone will use ${u.origin} (${home ? 'this Wi-Fi only' : 'from anywhere'})`;
 }
 
-/** The three ways to let a phone reach this computer, when it is open only to itself. */
-function phoneWays() {
+/** The three ways to let a phone reach this computer, when it is open only to itself. `now`: Phones, where the public
+ * link's switch is the next step on the same page. */
+function phoneWays(now = false) {
   return h('div.hint',
-    h('p', 'Your phone cannot reach this computer yet. Pick a way, then press Connect a phone again.'),
+    h('p', `Your phone cannot reach this computer yet. Pick a way, then press ${now ? 'New code' : 'Connect a phone again'}.`),
     h('ul',
       h('li', h('b', 'On this Wi-Fi'), `: on this computer, run ${COMMAND} setup --access network, then open Hoprig again.`),
-      h('li', h('b', 'From anywhere'), ': turn on the public link. ', h('a', { href: link(PUBLIC_LINK_SWITCH) }, 'Open the switch')),
+      h('li', h('b', 'From anywhere'), ': turn on the public link. ', now ? 'Its switch is step 2 below.' : h('a', { href: link(PUBLIC_LINK_SWITCH) }, 'Open the switch')),
       h('li', h('b', 'Your own domain'), ': set it in Settings → Public link. ', h('a', { href: link('#/settings/public-link') }, 'Open Public link'))));
 }
 
 /**
  * Settings → Phones → "Connect a phone": the QR code of a one-time sign-in link, and where the phone will connect.
- * `onUsed()` is called when the phone has signed in (the list of phones is drawn again).
+ * `onUsed()` is called when the phone has signed in (the list of phones is drawn again). `now`: the code is shown at
+ * once and the button makes a new one. `renew(fn)` is given the function that makes a new code (the public link
+ * turned on: the phone's address changed).
  */
-export function signIn({ isAlive, onUsed = null }) {
+// Phones shows its code as it opens (`now`), and only ONE code made by that page works at a time: an open while the
+// last one still works shows that one again, and a new one (New code, the public link turned on, an open after a
+// reload) ends the one before on the server (`replaces`). The id is kept for the tab, so a reload can end it too.
+let pageCode = null; // the last code Phones made in this tab: { id, url, qr, expires, local }
+const CODE_KEY = 'phones.code';
+const keptId = () => {
+  try {
+    return sessionStorage.getItem(CODE_KEY);
+  } catch {
+    return null;
+  }
+};
+const keepId = (id) => {
+  try {
+    if (id) sessionStorage.setItem(CODE_KEY, id);
+    else sessionStorage.removeItem(CODE_KEY);
+  } catch {
+    /* no storage: the tab's own memory still holds it */
+  }
+};
+/** Where the code is, for a phone that may not make one (signed in with its own key). */
+export const CODE_ON_COMPUTER = 'The code is on the computer: open Hoprig there and go to Settings → Phones.';
+
+/** `mayMake`: a promise of whether this browser may make a code (false on a phone signed in with its own key). */
+export function signIn({ isAlive, onUsed = null, now = false, renew = null, mayMake = null }) {
   const box = h('div.signin');
   let timer = null;
   // The id of the last code made here while it still works: pressed again, the new code replaces it there, so only
   // the one on the screen signs in.
   let shown = null;
-  async function show() {
+  const forget = () => {
+    shown = null;
+    if (now) {
+      pageCode = null;
+      keepId(null);
+    }
+  };
+  /** `fresh`: a new code even when the one this page made still works (New code, the public link turned on). */
+  async function show(fresh = true) {
     clearTimeout(timer);
-    let l;
-    try {
-      l = await api('~/api/login/links', { for: 'phone', ...(shown ? { replaces: shown } : {}) });
-    } catch (e) {
-      return fill(box, e.code === 'phone-address' ? phoneWays() : h('p.form-error', e.message));
+    if (mayMake && !(await mayMake)) return fill(box, h('p.hint', CODE_ON_COMPUTER));
+    let l = null;
+    if (now && !fresh && pageCode && pageCode.expires - Date.now() > 60_000) {
+      const st = await api(`~/api/login/links/${pageCode.id}`).catch(() => null);
+      if (st && st.status !== 'used' && st.status !== 'expired') l = pageCode;
+    }
+    if (!l) {
+      const replaces = shown || (now ? (pageCode && pageCode.id) || keptId() : null);
+      try {
+        l = await api('~/api/login/links', { for: 'phone', ...(replaces ? { replaces } : {}) });
+      } catch (e) {
+        // A phone signed in with its own key may not make codes (server.mjs DEVICE_FORBIDDEN_POST): where to get one.
+        if (now && e.status === 403) return fill(box, h('p.hint', CODE_ON_COMPUTER));
+        return fill(box, e.code === 'phone-address' ? phoneWays(now) : h('p.form-error', e.message));
+      }
+      if (now) {
+        pageCode = l;
+        keepId(l.id);
+      }
     }
     shown = l.id;
-    if (l.local) return fill(box, phoneWays());
+    if (l.local) return fill(box, phoneWays(now));
     fill(box,
       l.qr ? h('div.qrbox', qrSvg(l.qr)) : null,
-      h('p.hint', 'Scan this code with your phone\'s camera. It works once, for 15 minutes.'),
+      h('p.hint', now ? 'It works once, for 15 minutes.' : 'Scan this code with your phone\'s camera. It works once, for 15 minutes.'),
       h('p.hint', phoneWhere(l.url)),
       h('div.cmdline', h('code', l.url), btn('icon ghost', { icon: 'copy', title: 'Copy the link', onclick: async () => toast((await copyText(l.url)) ? 'Copied: it works once' : 'Select and copy it by hand') })));
     const poll = async () => {
       if (!isAlive()) return;
       try {
         const s = await api(`~/api/login/links/${l.id}`);
-        if (s.status === 'used' || s.status === 'expired') shown = null;
+        if (s.status === 'used' || s.status === 'expired') forget();
         if (s.status === 'used') {
           fill(box, h('p.banner.info', icon('check', { size: 18 }), h('span', 'Phone signed in. The code no longer works.')));
           return onUsed?.();
         }
-        if (s.status === 'expired') return fill(box, h('p.hint', 'The code expired. Press Connect a phone for a new one.'));
+        if (s.status === 'expired') return fill(box, h('p.hint', `The code expired. Press ${now ? 'New code' : 'Connect a phone'} for a new one.`));
       } catch {
         /* try again */
       }
@@ -520,7 +570,14 @@ export function signIn({ isAlive, onUsed = null }) {
     };
     timer = setTimeout(poll, 2000);
   }
-  return [box, h('div.savebar', btn('primary', { icon: 'plus', label: 'Connect a phone', onclick: show }))];
+  renew?.(() => isAlive() && show());
+  if (now) {
+    show(false);
+    const again = h('div.savebar', btn('secondary', { icon: 'refresh', label: 'New code', onclick: () => show() }));
+    if (mayMake) mayMake.then((ok) => ok || again.remove());
+    return [box, again];
+  }
+  return [box, h('div.savebar', btn('primary', { icon: 'plus', label: 'Connect a phone', onclick: () => show() }))];
 }
 
 // ---- the page ----

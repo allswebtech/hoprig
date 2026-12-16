@@ -31,6 +31,7 @@ import { recentFolders, resolveRoots, within } from '../server/folders.mjs';
 import { detectProject } from './detect.mjs';
 import * as fitting from './fit.mjs';
 import * as hub from './hub.mjs';
+import { usedHere } from './inuse.mjs';
 import { hubDir } from './store.mjs';
 import * as hubs from './hubs.mjs';
 import { catalogTools, checkTool, failCause, updateTool } from './tools.mjs';
@@ -62,14 +63,19 @@ const forPage = (r) => {
   return rest;
 };
 
-/** The catalog's skills meant for the person in every project (scope "user"), shaped like a project's suggestions. */
-function forYou() {
+/**
+ * The catalog's skills meant for the person in every project (scope "user"), shaped like a project's suggestions. All of
+ * them, also one from another repository where it is not used here: one press away, with its why.
+ */
+async function forYou() {
   const have = new Set(hub.installed({}).skills.map((s) => s.name));
-  const suggestions = hub.loadCatalog().entries.filter((e) => e.scope === 'user').map((e) => ({
+  const user = hub.loadCatalog().entries.filter((e) => e.scope === 'user');
+  const used = await usedHere(user.filter((e) => !have.has(e.skill)));
+  const suggestions = user.map((e) => ({
     id: e.id, name: e.skill, for: e.for, license: e.license,
     source: e.bundled ? 'bundled with Hoprig' : `${e.repo}/${e.path}@${e.commit.slice(0, 7)}`,
     // The same words as a project's suggestions of these skills (detect.mjs): one wording wherever they are offered.
-    scope: 'user', why: [e.bundled ? 'it comes with Hoprig and helps in every project' : 'useful in every project'], installed: have.has(e.skill), tool: e.tool ? e.tool.id : null,
+    scope: 'user', why: [hub.userWhy(e, used[e.id])], installed: have.has(e.skill), tool: e.tool ? e.tool.id : null,
     command: `hoprig skills add ${e.id} --user`,
   }));
   return { project: null, stacks: {}, artifacts: {}, repos: [], suggestions, ideas: [] };

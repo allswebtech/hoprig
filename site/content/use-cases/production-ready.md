@@ -1,12 +1,13 @@
 ---
-order: 12
 who: Code that has to last
 short: Working rules, checked skills and proof before "done", for code that has to hold up.
 ---
 
 # How do I make AI-built code ready for real use, not just "it runs"?
 
-Give the coding tool rules that make it prove its work, and skills that know what "good" means for your stack. On a computer's **Setup** page, press **Add** on the row "Working rules", then open the **Suggested** tab of the **Skills** page: Hoprig adds a starting set of working rules and suggests reviewed skills for security, performance and testing that fit the project; the checks themselves run in your project.
+Give the coding tool working rules that make it prove its work, and reviewed skills for security, performance and testing. Hoprig adds both, from a computer's **Setup** page and **Skills**.
+
+![The Skills page: the skills installed for you, five suggested, and the AI brain's skills to switch on](/screenshots/skills-desktop-light.webp)
 
 ## Who this is for
 

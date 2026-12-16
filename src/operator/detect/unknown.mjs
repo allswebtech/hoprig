@@ -57,7 +57,7 @@ export function detectUnknown(board, { now = Date.now(), windowMs = UNKNOWN_WIND
       kind: 'unknown', cls: 'stopped', subject: titled ? `Work run "${r.title.trim()}"` : `Work run ${r.id}`, key: `Work run ${r.id}`, since: ms(r.endedAt),
       facts: [titled ? `it failed ${span(now - ms(r.endedAt))} ago` : `"${r.title}" failed ${span(now - ms(r.endedAt))} ago`, r.project ? `project ${r.project}` : null, r.reason ? `reason: ${r.reason}` : 'no reason was given'],
       acts: [act('open', open)],
-      why: 'It failed for a reason no check of Hoprig knows.',
+      why: 'Hoprig does not know why this failed. Open the runs to see its log.',
       target: { case: 'reason', run: r.id, item: r.item || null, project: r.project || null },
     }));
   }

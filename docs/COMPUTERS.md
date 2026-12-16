@@ -128,7 +128,13 @@ press acts on what really runs and says what it did: **Stop** stops its service 
 (from Settings, Tia or a session), **Start** leaves such a copy running and says so, and removing a gateway of your
 own removes its service first. A service is a user service (systemd on Linux, a launchd agent on macOS) that comes
 back after a restart. The page shows the file in full and the commands before anything is written; **Remove the
-service** takes them away again. On Linux a user service starts after a restart only when that computer lets its user's services start without a
+service** takes them away again. Once the service is made, a start that a session, the router or Tia asks for goes
+through it too, so no second copy runs beside it; while an update of that gateway runs, such a start waits for the
+update to end. A service file of the same name that Hoprig did not write is taken over, not doubled: Hoprig's file
+replaces it and a copy of the old one is kept in Hoprig's state folder (`services/before/`). On Linux, what the old
+unit set that Hoprig's does not (a variable of yours, a memory limit, a restart rule) is kept in a drop-in beside it
+(`hoprig-kept.conf`), and a drop-in that only skips the start while the gateway's port answers is taken in as well,
+since Hoprig's unit does the same; your other drop-ins stay as they are. On Linux a user service starts after a restart only when that computer lets its user's services start without a
 login (systemd calls this lingering): the page says when it does not and offers **Let them start after a restart**
 (an administrator step). Where a gateway listens follows one rule for every start (Health, Settings → Add-ons, Tia,
 a session, the start again after an update) and for its service: on a server, and where that computer's dashboard
@@ -252,7 +258,7 @@ computer's own page instead ([PC-SETUP.md](PC-SETUP.md)).
 ## A schedule on another computer
 
 A schedule that lets the AI work by itself can name a computer linked to this dashboard (Work → Schedules → Add
-schedule → **On the computer**; a task's **Run by AI** the same). Each computer is named in Work by a random id of its
+schedule → **On the computer**; a task's **AI automation** the same). Each computer is named in Work by a random id of its
 own (never its host name), which the dashboard learns from that computer over the link. At the slot this dashboard
 asks that computer, with the token it already holds, to start the run; the run, its branch and its result stay there,
 and that computer's own projects and providers are checked there. When it cannot be reached (off, not connected), the

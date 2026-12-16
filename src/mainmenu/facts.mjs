@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getAutoSwitch, limitedProfiles, unavailableProfiles } from '../autoswitch.mjs';
+import { getAutoSwitch, limitModelNames, limitedProfiles, unavailableProfiles } from '../autoswitch.mjs';
 import { isOffered } from '../codetools/offered.mjs';
 import { gatewayNeedOf } from '../defaultprovider.mjs';
 import { readSwitch } from '../addons/linkswitch.mjs';
@@ -27,7 +27,7 @@ export function groupOf(p) {
   if (p.signinRefused || (p.limited && p.limited.reason === 'auth')) return 'signin';
   if (p.signedIn === false) return 'signin';
   if (p.unusable || p.gatewayNeeds) return 'cannot';
-  if (p.limited) return 'limit';
+  if (p.limited && !limitModelNames(p.limited)) return 'limit'; // a limit of one model: it works on the others
   return 'work';
 }
 
@@ -76,7 +76,9 @@ export function facts({ args, sessionNamed = false, cwd = process.cwd(), env = p
     const view = { ...publicProfile(p), ...providerFacts(p), limited: limited[p.name] || null, gatewayNeeds: gatewayNeedOf(p.name) };
     const state = groupOf(view);
     const l = view.limited;
-    return { name: p.name, label: p.label || '', state, ...(state === 'limit' && l && Number.isFinite(l.until) ? { back: clock(l.until, now), about: !l.exact } : {}) };
+    // `only`: a limit of one model (Fable): the provider can work, on the other models.
+    const only = state === 'work' && l && limitModelNames(l);
+    return { name: p.name, label: p.label || '', state, ...((state === 'limit' || only) && l && Number.isFinite(l.until) ? { back: clock(l.until, now), about: !l.exact } : {}), ...(only ? { only } : {}) };
   });
   const sessions = sessionNamed ? [] : sessionsIn(cwd);
   const service = serviceInstalled();

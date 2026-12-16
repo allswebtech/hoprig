@@ -41,7 +41,7 @@ const src = fs.readFileSync(path.join(WEB, 'tia.js'), 'utf8');
 
 test('the subtitle and the three asks are plain words', () => {
   // Paid use without his tap is possible at On her own within the daily limit: the line never promises she always asks.
-  assert.equal(tia.SUBTITLE, 'Tell Tia what you want done, in your own words. She asks you before anything risky, and before paid use unless you chose On her own with a daily limit for it (Settings → Tia).');
+  assert.equal(tia.SUBTITLE, 'Tell Tia what you want done, in your own words (she is experimental). She asks you before anything risky, and before paid use unless you chose On her own with a daily limit for it (Settings → Tia).');
   assert.doesNotMatch(tia.SUBTITLE, /risky or paid/);
   assert.match(src, /intro: SUBTITLE,/);
   assert.deepEqual(tia.EXAMPLES, ['What needs me?', 'What is running?', 'Start a new project']);
@@ -50,7 +50,7 @@ test('the subtitle and the three asks are plain words', () => {
 test('each level has one short line; the full text of the chosen one is under a closed "More"', () => {
   assert.ok(HELP.levelShort, 'no short lines');
   for (const l of LEVELS) assert.ok(HELP.levelShort[l] && HELP.levelShort[l].split(' ').length <= 20, l);
-  assert.match(src, /levelSeg, levelLines, fold\('tia-level-more', 'What each level means', levelHelp\)/);
+  assert.match(src, /levelCards, fold\('tia-level-more', 'More', levelHelp\)/);
 });
 
 test('nothing is taken away: Lead model, her model, the limits, the cap and "runs on" are all still drawn', () => {

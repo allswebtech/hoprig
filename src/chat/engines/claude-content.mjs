@@ -75,6 +75,72 @@ export function toolResults(content, extra, agent) {
   return out;
 }
 
+// ---------- a background task's end ----------
+//
+// Claude Code 2.1.347 (seen on the real binary against a stand-in Messages API) says a background task ended twice:
+// live as a system/task_notification line { task_id, tool_use_id, status: completed | failed | killed, summary,
+// summary_is_report (an agent: summary is its report) }, and in the transcript as a user line (turnOrigin
+// task_notification) that starts the turn it goes on with:
+//   <task-notification><task-id>…</task-id><tool-use-id>…</tool-use-id><output-file>…</output-file>
+//   <status>completed</status><summary>Background command "npm test" completed (exit code 0)</summary>
+//   [<result>an agent's report</result><usage>…</usage>]</task-notification>
+// A Monitor that fired (its task did not end) is only in the transcript, with no status and no tool-use-id:
+//   <task-notification><task-id>…</task-id><summary>Monitor event: "Watch ticks"</summary><event>tick 1</event></task-notification>
+// Both become one `task-ended` event (taskEnded), the same live and read back.
+
+const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
+const tagOf = (text, name) => {
+  const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text);
+  return m ? m[1] : null;
+};
+/**
+ * The task notifications of a user line of the transcript: [{ taskId, toolId, status, summary, event }], or null. Its
+ * summary is always Claude Code's own words (an agent's report is in <result>, which the agent's card has).
+ */
+export function taskNotifications(content) {
+  const text = textOf(content);
+  if (!/^\s*<task-notification>/.test(text)) return null;
+  const out = [];
+  for (const [, body] of text.matchAll(NOTIFICATION)) {
+    const taskId = plainText(tagOf(body, 'task-id'), 100);
+    if (!taskId) continue;
+    out.push({ taskId, toolId: plainText(tagOf(body, 'tool-use-id'), 100) || null, status: plainText(tagOf(body, 'status'), 30) || null, summary: tagOf(body, 'summary'), event: tagOf(body, 'event') });
+  }
+  return out;
+}
+
+// What a task is, by the tool that started it, else by Claude Code's own words for it.
+const END_TYPES = { Bash: 'shell', Monitor: 'monitor', Agent: 'agent', Task: 'agent', Workflow: 'workflow' };
+const SAID = /^(Background command|Agent|Monitor event:|Monitor|Workflow) "(.{1,400}?)"(?= |$)/;
+const SAID_TYPES = { 'Background command': 'shell', Agent: 'agent', 'Monitor event:': 'monitor', Monitor: 'monitor', Workflow: 'workflow' };
+const END_STATUS = { completed: 'completed', failed: 'failed', error: 'failed', killed: 'stopped', stopped: 'stopped', cancelled: 'stopped' };
+
+/**
+ * One `task-ended` event: { kind, taskId, toolId, type: agent | shell | monitor | workflow | other, status: completed |
+ * failed | stopped | event (a Monitor fired: its task goes on), title, summary, agent: null }. call: { name, title } of the
+ * tool call that started it, where known; task: { title, type } from its task_started (live). The title is the call's
+ * (the same words its card has), else the task's, else the name Claude Code quotes in its summary. summary: the event's
+ * text for a Monitor that fired, Claude Code's short words otherwise, never an agent's report (its card has that).
+ */
+export function taskEnded({ taskId, toolId = null, status = null, summary = null, event = null, report = false, call = null, task = null }) {
+  const said = !report && typeof summary === 'string' ? SAID.exec(summary.trim()) : null;
+  const type = (call && END_TYPES[call.name]) || (task && task.type) || (said && SAID_TYPES[said[1]]) || 'other';
+  const fired = typeof event === 'string';
+  return {
+    kind: 'task-ended', taskId: String(taskId), toolId: toolId ? String(toolId) : null, type,
+    status: fired ? 'event' : END_STATUS[status] || 'completed',
+    title: plainText((call && call.title) || (task && task.title) || (said && said[2]) || '', 200),
+    summary: fired ? plainText(event, 300) || null : type === 'agent' || report ? null : plainText(summary, 300) || null,
+    agent: null,
+  };
+}
+/** The task a background call's result names (Bash: backgroundTaskId, Agent: agentId, Monitor: taskId), or null. */
+export const resultTask = (extra) => {
+  if (!extra || typeof extra !== 'object') return null;
+  const id = [extra.backgroundTaskId, extra.agentId, extra.taskId].find((x) => typeof x === 'string' && x);
+  return id ? id.slice(0, 100) : null;
+};
+
 // ---------- the to-do list ----------
 
 /**

@@ -31,6 +31,7 @@ const ALLOWED = {
   'src/move/gw.mjs': 'the move of Hoprig starts a copy of its data on a free port to count its accounts',
   'src/server/accounts.mjs': 'imports its set-up',
   'web/accounts.js': 'the import of its panel',
+  'web/addons.js': 'the import of its page address: its Install and Set up as a provider lead to that page',
   'web/app.js': 'its address on the list of pages of the dashboard',
   'web/errorways.js': 'the button of a refused stop that leads to its own page',
   'web/gatewayacts.js': 'its manage presses on its own page',

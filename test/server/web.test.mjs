@@ -151,7 +151,7 @@ test('structure: the main pages, the second group, the Settings pages, and old a
   const rank = Object.fromEntries([...order.matchAll(/'?([a-z-]+)'?: (\d+)/g)].map((m) => [m[1], Number(m[2])]));
   const fileOrder = [...pageFiles().map(src).join('\n').matchAll(/registerSettingsPage\(\{\s*id: '([a-z-]+)', title: ([^,]+), icon: '[a-z]+', order: (\d+)/g)].map((m) => [m[1], Number(m[3])]);
   const settingsPages = fileOrder.map(([id, o]) => [id, rank[id] ?? o]).sort((a, b) => a[1] - b[1]).map((m) => m[0]);
-  assert.deepEqual(settingsPages, ['new-sessions', 'root', 'notifications', 'appearance', 'security', 'phones', 'public-link', 'handsoff', 'workspace', 'automations', 'tia', 'updates', 'addons']);
+  assert.deepEqual(settingsPages, ['new-sessions', 'root', 'phones', 'notifications', 'public-link', 'handsoff', 'appearance', 'security', 'workspace', 'automations', 'tia', 'updates', 'addons']);
   for (const gone of ['editor', 'codingtools', 'about', 'work', 'field', 'golive', 'learn']) assert.ok(!settingsPages.includes(gone), `${gone} is not a page of its own`);
   const app = src('app.js');
   for (const [from, to] of [['/pc', '/computer'], ['/pc/projects', '/workspace'], ['/settings/accounts', '/providers'], ['/settings/computers', '/computers'], ['/settings/skills', '/skills'], ['/settings/signin', '/settings/security'], ['/settings/auto', '/providers'], ['/tia-settings', '/settings/tia'], ['/settings/claude', '/settings/updates'], ['/settings/golive', '/work/golive'], ['/settings/learn', '/skills/learned']]) {
@@ -401,10 +401,10 @@ test('Get started: the next step, the count, collapse when done, hidden when clo
   // some steps done: only the next one and a way to the rest, so the sessions stay in view
   const compact = getStartedCard(onb, { firstRun: true });
   assert.ok(/compact/.test(compact.className));
-  assert.ok(texts(compact).join(' ').includes('3 of 6'));
+  assert.ok(texts(compact).join(' ').includes('3 of 6 done'));
   assert.ok(texts(compact).join(' ').includes('A first project'), 'the next step');
   assert.ok(!texts(compact).join(' ').includes('Tools for coding'), 'not the done ones');
-  assert.ok(texts(compact).join(' ').includes('Show all 6 steps'));
+  assert.ok(texts(compact).join(' ').includes('Show all steps'));
   const open = getStartedCard(onb, { firstRun: true, expanded: true });
   assert.ok(texts(open).join(' ').includes('Get started'));
   assert.ok(texts(open).join(' ').includes('Tools for coding'));
@@ -417,7 +417,7 @@ test('Get started: the next step, the count, collapse when done, hidden when clo
   assert.ok(texts(getStartedCard({ steps: STEPS.map((x) => ({ ...x, done: false })), done: 0, total: 6 }, { firstRun: true })).join(' ').includes('Tools for coding'), 'nothing done yet: every step shows');
   const line = getStartedCard(allDone, {});
   assert.ok(/collapsed/.test(line.className));
-  assert.ok(texts(line).join('').includes('all 6 done'));
+  assert.ok(texts(line).join('').includes('Get started · 6 of 6 done'));
   assert.equal(getStartedCard(onb, { dismissed: true }), null);
 });
 
@@ -520,7 +520,7 @@ test('wording: "provider" and "computer" in everything a visitor reads; Auto mod
   assert.match(accounts, /'Stop and ask me'/);
   assert.match(accounts, /The work moves to the next provider in the order\. This is called Auto mode\./);
   assert.match(accounts, /On an API provider the session goes on without stopping\./);
-  assert.match(accounts, /On another subscription, Claude Code restarts on that provider/);
+  assert.match(accounts, /On another Claude plan, Claude Code restarts on that provider/);
   const { subscriptionsNote, manySubscriptions } = await import('../../web/lib.js');
   const sub = (n) => ({ name: n, kind: 'subscription' });
   assert.equal(manySubscriptions([sub('a'), { name: 'api', kind: 'api' }]), false);
@@ -529,7 +529,7 @@ test('wording: "provider" and "computer" in everything a visitor reads; Auto mod
   const texts = (n) => (n instanceof FakeText ? [n.text] : n.children.flatMap(texts));
   const note = texts(subscriptionsNote([sub('a'), sub('b')])).join('');
   assert.match(note, /restarts Claude as the next one/);
-  assert.match(note, /one subscription, then an API provider/);
+  assert.match(note, /one Claude plan, then an API provider/);
   assert.match(note, /Is this allowed\?/);
 });
 
@@ -724,7 +724,10 @@ test('providers: "Not signed in" with a Sign in button; usage with its age; a pl
   const both = accountsLine([{ machineLabel: 'A', profiles: [{ label: 'Pro', signedIn: false }, { label: 'Max', signedIn: true, usage: { fiveHour: { pct: 96 } } }] }], false);
   assert.deepEqual([both.text, both.warn], ['Max is almost used up (96% of its 5-hour limit).', true], 'the warning is about the limit only');
   const many = accountsLine([{ machineLabel: 'A', profiles: [{ label: 'Max', limited: {} }] }, { machineLabel: 'B', profiles: [{ label: 'Team', limited: {} }] }], true);
-  assert.deepEqual(many.lines, ['Max · at its limit', 'Team · at its limit'], 'one line per provider');
+  // H6: several at their limit: one line, by their number; Providers names them.
+  assert.deepEqual(many.lines, ['2 providers at their limit · Providers'], 'one line');
+  const next = accountsLine([{ machineLabel: 'A', profiles: [{ label: 'Max', limited: {} }, { label: 'Team', limited: {} }, { label: 'Pro', signedIn: true }] }], false);
+  assert.deepEqual([next.text, next.warn], ['2 providers at their limit; sessions go on with the next one · Providers', true]);
   assert.equal(accountsLine([{ profiles: [{ label: 'Max', signedIn: null }] }], false).text, '1 provider · all available', 'not checked yet claims nothing');
   const { profileState } = await import('../../web/lib.js');
   assert.deepEqual(profileState({ signedIn: false, kind: 'login' }), { key: 'signin', text: 'Not signed in' });
@@ -1050,10 +1053,10 @@ test('new session: what runs in a folder (a terminal session, or a chat at work)
   assert.equal(runningIn({ live: false, session: 'old' }), null, 'nothing runs there: a tap opens a new chat');
   assert.equal(runningIn({ live: true }), null);
   const src = fs.readFileSync(path.join(WEB, 'newsession-popup.js'), 'utf8');
-  // One quiet line and More options first, then the projects.
+  // One quiet line first, then the projects (the line of what a tap uses is under them).
   assert.ok(src.indexOf("'Tap a project to start'") < src.indexOf("groupHead('Recent')"), 'the line before the projects');
-  assert.match(src, /row\(f, folderSub\(f, projectsShort\), \(e\) => start\(f, e\.currentTarget\)(\)|, open \?)/, 'a tap on a project starts a new session, also where one runs');
-  assert.match(src, /leave\(one \? link\(one, st\.m\) : sessionHref\(list\[0\]\)\)/, 'what runs there is its own button (runningIn)');
+  assert.match(src, /runningRow\(f, folderSub\(f, projectsShort\)\) \|\| row\(f, folderSub\(f, projectsShort\), \(e\) => start\(f, e\.currentTarget\)\)/, 'a tap on a project starts a new session where nothing runs');
+  assert.match(src, /leave\(one \? link\(one, st\.m\) : sessionHref\(list\[0\]\)\)/, 'where something runs, a tap on the row continues it (runningIn)');
   assert.doesNotMatch(fs.readFileSync(path.join(WEB, 'newsession-options.js'), 'utf8'), /plain terminal/i, 'a plain shell opens from the chat, the Projects page and the editor');
 });
 
@@ -1140,6 +1143,23 @@ test('Add provider → Other providers: as today with one gateway (its title and
   assert.equal(two.pick, true);
   assert.equal(two.title, 'Other providers through a gateway (for Claude Code)');
   assert.match(two.sub, /a gateway on this computer: Bridgebox, Relay\.$/);
+});
+
+// P5 of the round of 16 Dec 2026 (walk F45): Add provider offered OpenAI twice, as its own chip and again in the line
+// of Other providers through TRouteAI. A company with a chip of its own is not named again in that line.
+test('P5: Add provider names OpenAI once: the gateway line leaves out a company that has its own chip', async () => {
+  const { otherProvidersChoice } = await import('../../web/accounts.js');
+  const { SHIPPED } = await import('../../src/addons/gateways.mjs');
+  const choice = SHIPPED.find((x) => x.id === 'trouteai').words.choice;
+  assert.match(choice, /^OpenAI, Gemini/, 'the sentence as the server sends it');
+  const one = otherProvidersChoice([{ id: 'trouteai', title: 'TRouteAI', words: { choice } }], ['Kimi', 'OpenAI']);
+  assert.equal(one.sub, choice.replace('OpenAI, ', ''));
+  assert.doesNotMatch(one.sub, /OpenAI/);
+  assert.match(one.sub, /^Gemini, OpenRouter or a local model/);
+  assert.equal(otherProvidersChoice([{ id: 'trouteai', title: 'TRouteAI', words: { choice } }]).sub, choice, 'no chip: the sentence as it is');
+  const two = otherProvidersChoice([{ id: 'a', title: 'A', words: { choice: 'x' } }, { id: 'b', title: 'B', words: { choice: 'y' } }], ['OpenAI']);
+  assert.match(two.sub, /^Gemini, OpenRouter/);
+  assert.match(fs.readFileSync(path.join(WEB, 'accounts.js'), 'utf8'), /otherProvidersChoice\(gateways\(\), readyRows\(data\)\.map\(\(p\) => p\.label\)\)/, 'the sheet hands in the chips it shows');
 });
 
 test('Add a gateway: the program and its arguments are shown as code, the sentences around them as text', async () => {
@@ -1433,8 +1453,9 @@ test('the phone ways open the switch it names', async () => {
   const { PUBLIC_LINK_SWITCH } = await import('../../web/computers.js');
   assert.equal(PUBLIC_LINK_SWITCH, '#/settings/public-link?show=public-link-switch');
   const src = (f) => fs.readFileSync(path.join(WEB, f), 'utf8');
-  assert.match(src('computers.js'), /turn on the public link\. ', h\('a', \{ href: link\(PUBLIC_LINK_SWITCH\) \}, 'Open the switch'\)/);
-  assert.match(src('publiclink.js'), /return panel\(\{ id: 'public-link-switch' \},\n\s*h\('label\.switchrow\.pl-switch'/);
+  // On Phones the switch is step 2 of the same page (M1, 16 Dec 2026); elsewhere the way links to it.
+  assert.match(src('computers.js'), /turn on the public link\. ', now \? 'Its switch is step 2 below\.' : h\('a', \{ href: link\(PUBLIC_LINK_SWITCH\) \}, 'Open the switch'\)/);
+  assert.match(src('publiclink.js'), /panel\(\{ id: 'public-link-switch' \}, \.\.\.parts\)\)\(\n\s*h\('label\.switchrow\.pl-switch'/);
 });
 
 test('HANDSOFF-5: Settings → Hands-off, Add with an empty folder shows only the error line, never Saved', async () => {
@@ -1456,7 +1477,7 @@ test('HANDSOFF-5: Settings → Hands-off, Add with an empty folder shows only th
     root.append(...page.render());
     await new Promise((r) => setTimeout(r, 5));
     for (const i of walk(root, (n) => n.tag === 'input')) i.value = ''; // the add field, left empty
-    const add = walk(root, (n) => n.tag === 'button' && texts(n).join('') === 'Add (off until you turn it on)')[0];
+    const add = walk(root, (n) => n.tag === 'button' && texts(n).join('') === 'Add a rule')[0];
     const bar = walk(root, (n) => /savebar/.test(n.className) && n.children.includes(add))[0];
     await add.listeners.click();
     const err = walk(bar, (n) => /form-error/.test(n.className))[0];

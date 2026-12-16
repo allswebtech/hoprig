@@ -35,7 +35,8 @@ test('A. one true sentence: the README, the package, the site title and descript
   assert.match(s, /^Hoprig /, 'it names the product first');
   for (const id of OFFERED) assert.ok(s.includes(TOOL_NAMES[id]), `it names ${TOOL_NAMES[id]}, a coding tool this version offers`);
   assert.doesNotMatch(s, /Codex/, 'no coding tool this version does not offer');
-  assert.match(s, /usage limit/);
+  // The owner's reasons (16 Dec 2026): the set-up made and kept, a computer or a server, projects through GitHub, a phone.
+  for (const want of [/sets up and keeps/, /computer or server/, /through GitHub/, /one dashboard, also on a phone/]) assert.match(s, want);
   assert.ok(firstScreen.includes(`\n${s}\n`), 'the README says it on a line of its own on the first screen');
   assert.equal(landing.description, s, 'the site\'s meta description');
   assert.equal(home.description, s);
@@ -45,6 +46,7 @@ test('A. one true sentence: the README, the package, the site title and descript
   const title = pageTitle(home);
   assert.ok(title.length <= 60, `the landing page's title is ${title.length} characters`);
   assert.match(title, /^Hoprig: .*Claude Code and OpenCode/);
+  assert.ok(s.includes(title.replace(/^Hoprig: /, '')), 'the title is in the words of the description line (W-17)');
 });
 
 test('A. the schema.org data names every system Hoprig runs on, and its licence, package and repository', () => {
@@ -193,7 +195,7 @@ const BACKED = {
   'coding-agent': /coding tool/, dashboard: /dashboard/, 'self-hosted': /runs on your own computers/,
   'web-terminal': /terminal opens under the chat/, 'remote-development': /From anywhere: the public link/,
   mobile: /also on your phone|on a phone/, 'usage-limit': /usage limit/, failover: /goes on with another provider/,
-  'multi-account': /another Claude account/, 'llm-gateway': /A gateway is a program/, 'dev-environment': /sets the computer up/,
+  'multi-account': /another Claude account/, 'llm-gateway': /A gateway is a program/, 'dev-environment': /The set-up is done and kept for you/,
   setup: /`hop setup`|hoprig setup/, workspace: /The workspace and the AI brain/, 'agent-skills': /skills/,
   mcp: /Hoprig's tools as an MCP server/, tmux: /tmux/, 'multi-machine': /Several computers in one place/, cli: /`hop` for short|`hop`/,
 };

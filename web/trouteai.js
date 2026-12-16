@@ -13,6 +13,12 @@ import { plainHost } from './health.js';
 import { trouteaiPage } from './trouteaipage.js';
 
 const T = (p) => `~/api/gatewayhost/trouteai${p}`;
+/**
+ * The gateway Hoprig sets up itself, and its page: the one place that sets it up (F46). Add provider and Settings →
+ * Add-ons lead there instead of running set-ups of their own.
+ */
+export const SHIPPED_ID = 'trouteai';
+export const SHIPPED_PAGE = `#/providers/${SHIPPED_ID}`;
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]', '::1'];
 const STATE_WORDS = { ok: 'Works', off: 'Turned off', limited: 'Limit reached', error: 'Needs attention', new: 'Not tested yet' };
 
@@ -110,7 +116,7 @@ export async function addSheet(state, done) {
         icon('chevronDown', { size: 18 })) : null;
       // A Claude subscription is not in this list (src/addons/gatewaymanage.mjs NOT_HERE): a search for it says where it goes.
       fill(list, shown.length ? [!w && !all ? groupHead('Common choices') : null, ...shown.map(row), more]
-        : h('p.hint', /claude/.test(w) ? 'A Claude subscription is used by Claude Code itself, not through TRouteAI: add it under Providers, Add provider, Claude subscription.' : 'No provider by that name.'));
+        : h('p.hint', /claude/.test(w) ? 'A Claude plan is used by Claude Code itself, not through TRouteAI: add it under Providers, Add provider, Claude plan.' : 'No provider by that name.'));
     };
     q.addEventListener('input', paint);
     paint();

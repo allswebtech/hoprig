@@ -9,10 +9,10 @@ import { NO_CHANGE, keepSwitch, panel, saveBar, savedMark } from './shell.js';
 import { voicePanel } from './voice.js';
 import { codingToolsPanel } from './codingtools.js';
 import { MODE } from './chat/words.js';
-import { ALL_DEFAULT_NOTE, ALL_MEANS, askOnce } from './allowall.js';
+import { ALL_DEFAULT_NOTE, ALL_MEANS, askOnce, questionsRow } from './allowall.js';
 import { helpParts } from './helpline.js';
 import { modelPicker } from './modelpicker.js';
-import { leadSwitch } from './leadswitch.js';
+import { LEAD_PLAIN, LEAD_PLAIN_MORE, leadSwitch } from './leadswitch.js';
 import { store } from './store.js';
 
 // The modes in the App's words (its chip, then what it does), so this page names Bypass permissions as its switch does.
@@ -81,7 +81,7 @@ function defaultsPanel(settings, cur, others = false, rec = ownRecommended()) {
         }
         cur[key] = e.target.value; showWarn(); showAll(); keep();
       } },
-      options.map(([v, t]) => h('option', { value: v, selected: v === cur[key] }, t))), hint ? h('span.hint', hint) : null);
+      options.map(([v, t]) => h('option', { value: v, selected: v === cur[key] }, t))), ...helpParts(hint));
   // The models of the provider new sessions start on here (src/defaultprovider.mjs), asked when this is drawn; a name
   // saved earlier that its list leaves out stays, marked. Opened before the page's poll answered, it waits for the
   // computer's answer instead of saying there is no provider (PROVIDERS-27).
@@ -97,15 +97,16 @@ function defaultsPanel(settings, cur, others = false, rec = ownRecommended()) {
     settings.rootBypass ? h('p.banner.warn.root-bypass', settings.rootBypass) : null,
     warn,
     allWarn,
+    // A plain line first; what it costs under More (REDESIGN G3).
     sel('effort', 'How hard it thinks', [DEFAULT, ...choices.efforts.map((e) => [e, EFFORT[e] || e])],
-      'More thinking: better on hard problems, slower, uses more of your plan.'),
+      { line: 'How long it thinks before it answers.', more: 'More thinking: better on hard problems, slower, uses more of your plan.' }),
     rec === undefined
       ? h('div.fieldrow.model-picker', h('span.field-label', 'Model'), h('span.hint', 'Asking which provider new sessions start on…'))
       : modelPicker({ provider, tool: 'claude', value: cur.model, key: 'model', emptyLabel: CLAUDE_DEFAULT[1], quiet: true, at: (p) => `~${p}`,
         noProvider: 'No provider yet: add one on the Providers page.',
         onchange: (v) => { cur.model = v || ''; keep(); }, hint: 'Which Claude model answers in Claude Code. A provider that names its own model keeps it.' }),
     // For new App sessions and plans; a session's own choice wins. In sight on its own row, by the name the chat uses.
-    leadSwitch({ value: cur.lead === true, partMode: cur.permissionMode || null, modes: choices.permissionModes, provider, at: (p) => `~${p}`,
+    leadSwitch({ help: { line: LEAD_PLAIN, more: LEAD_PLAIN_MORE }, value: cur.lead === true, partMode: cur.permissionMode || null, modes: choices.permissionModes, provider, at: (p) => `~${p}`,
       onchange: (on) => { cur.lead = on; keep(); }, others: cur.others || [], onothers: (l, changed) => { cur.others = l; if (changed) keep(); },
       forNew: true, helpers: cur.helpers || null, onhelpers: (x) => { cur.helpers = x; keep(); } }),
     // "Say how to work, in the chat" (src/chat/setupdoor.mjs): on when the setting is absent.
@@ -155,7 +156,9 @@ export function bypassPanel(state, changed) {
     !state.allow && state.terminals ? h('p.hint.bypass-terminals', `${state.terminals === 1 ? '1 terminal session still runs' : `${state.terminals} terminal sessions still run`} in bypass: it stays so until you end ${state.terminals === 1 ? 'it' : 'them'}; started again, ${state.terminals === 1 ? 'it starts' : 'they start'} without bypass.`) : null,
     // The warning stands in the one line; the rest is under "More" (helpline.js).
     ...helpParts({ line: 'Claude Code then runs commands and changes files without asking: use it only for folders you could lose.',
-      more: 'It lets you choose Bypass permissions as a session\'s mode. The Claude Code desktop app has this switch under Settings > Code.' }, { tag: 'p.hint' }));
+      more: 'It lets you choose Bypass permissions as a session\'s mode. The Claude Code desktop app has this switch under Settings > Code.' }, { tag: 'p.hint' }),
+    // Allow everything accepted on this computer: what it does with Claude's questions (web/allowall.js).
+    state.allow && state.everything && state.questions ? questionsRow(state) : null);
 }
 
 /** The buttons above a session's message box, each sending its message with one tap. */

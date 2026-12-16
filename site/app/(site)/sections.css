@@ -16,12 +16,21 @@
 .band .cards.three .card p:last-child { margin-top: auto; padding-top: var(--s3); }
 .band .cards.three .card p:last-child a { min-height: var(--tap); display: inline-flex; align-items: center; }
 
-/* Who it is for: one card per use case. */
-.usecases { margin-top: var(--s6); }
+/* The proof line under the three things: plain facts, each dated, one line where it fits. */
+.band .proof { margin: var(--s6) auto 0; max-width: 60em; text-align: center; font-size: 15px; color: var(--text-2); text-wrap: balance; }
+.band .proof a { font-weight: 600; white-space: nowrap; }
+.proof-dot { color: var(--muted); }
+
+/* Who it is for: four groups, each with its first cards and a link to all of them. */
+.usecase-group { margin-top: var(--s7); }
+.usecase-group .group-title { font-size: var(--fs-lg); margin: 0; }
+.group-all { margin: var(--s3) 0 0; }
+.group-all a { font-weight: 600; min-height: var(--tap); display: inline-flex; align-items: center; }
+.usecases { margin-top: var(--s4); }
 .usecases li { display: flex; }
 .usecases .card { width: 100%; }
 .usecases .who { margin: 0 0 var(--s2); font-size: 13px; font-weight: 650; color: var(--accent-soft-text); display: flex; gap: var(--s2); align-items: center; }
-.usecases .card h3 { font-size: 17px; }
+.usecases .card h4 { font-size: 17px; margin: 0; }
 .usecases .card p:last-child { font-size: 15px; }
 
 /* How it works: three numbered steps. */

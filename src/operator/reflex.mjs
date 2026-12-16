@@ -107,7 +107,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     const doer = doerOf(rule.id);
     // A rule of cost 'none' needs only the mends switch; one that spends usage, and a decision, need Tia's switches too.
     const on = (x) => (decision ? x.active && readDecide(ctx.config()).on : ruleOn(x, rule.id));
-    if (!on(s)) throw refusal('off', decision || ruleById(rule.id)?.cost === 'usage' ? 'Tia does not act by herself now' : 'Mend problems by itself is off', false);
+    if (!on(s)) throw refusal('off', decision || ruleById(rule.id)?.cost === 'usage' ? 'Tia does not act by herself now' : 'Mend known problems is off', false);
     // Two loops never act on one thing: what the mission's engine owns (seam.mjs OWNER_OF) no rule and no decision does.
     if (engineOwns(it)) throw refusal('mission', 'a mission\'s engine looks after it', false);
     if (decision) {
@@ -152,7 +152,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     // "Tia OFF" may have been pressed while the checks above waited: read the switches again after the last await.
     // perform does the act right after this returns, with no await between, so no press comes in between.
     const again = settings();
-    if (!on(again)) throw refusal('off', decision || ruleById(rule.id)?.cost === 'usage' ? 'Tia does not act by herself now' : 'Mend problems by itself is off', false);
+    if (!on(again)) throw refusal('off', decision || ruleById(rule.id)?.cost === 'usage' ? 'Tia does not act by herself now' : 'Mend known problems is off', false);
     // A decision's stop needs his tick on the item's project, read again here: he may have taken it off while the call
     // ran, or before an owed act is done (decider.mjs OWED_MS). Read in the same synchronous step as the act.
     if (decision && rule.act === 'stop') {
@@ -418,7 +418,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     // The places `said` names (Tia off: Settings → Tia), as codes of the page's table of places.
     const ways = s.acts && !s.tia ? ['tia-off'] : null;
     // What mends with no model and no usage: its own switch, not Tia's.
-    const mendsSaid = s.mends ? 'Hoprig mends by itself what costs nothing, within the limits of each rule.' : '"Mend problems by itself" is off: nothing is mended without your tap.';
+    const mendsSaid = s.mends ? 'Hoprig mends by itself what costs nothing, within the limits of each rule.' : '"Mend known problems" is off: nothing is mended without your tap.';
     return { mends: s.mends, mendsSaid, acts: s.acts, tia: s.tia, active: s.active && !frozen, said, ...(ways ? { ways } : {}), rules, projectsOut: s.projectsOut, his, undoable, undone };
   }
 

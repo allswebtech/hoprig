@@ -8,6 +8,7 @@ import { icon } from './icons.js';
 import { api, btn, copyText, fill, h, machine, openSheet, toast } from './lib.js';
 import { errorBox, okBox, steps } from './shell.js';
 import { store } from './store.js';
+import { oneTerminal } from './subsignin.js';
 
 const R = (p = '') => `~/api/accounts/claude-login${p}`; // always this dashboard's own computer
 const busy = (text) => h('div.empty.compact', h('div.spinner', { 'aria-hidden': 'true' }), h('p', text));
@@ -86,7 +87,7 @@ export function claudeSignIn({ done = () => {}, another = false, email = '', aft
     const failed = (message) => {
       if (finished) return;
       clearInterval(poll);
-      fill(body, errorBox(message), h('div.savebar', btn('secondary', { icon: 'refresh', label: 'Start again', onclick: () => { tab = blankTab(); start(); } })), terminal());
+      fill(body, errorBox(oneTerminal(message)), h('div.savebar', btn('secondary', { icon: 'refresh', label: 'Start again', onclick: () => { tab = blankTab(); start(); } })), terminal());
     };
     // The sign-in on this computer ends by itself (or a code typed elsewhere): look every 1.5 s.
     const watch = () => {
@@ -165,7 +166,7 @@ export function claudeSignIn({ done = () => {}, another = false, email = '', aft
         tab = null;
         // One left open (another tab, another device): end it here, then this one starts.
         const open = e.status === 409 && /in progress/i.test(e.message);
-        return fill(body, errorBox(e),
+        return fill(body, errorBox(oneTerminal(e)),
           open ? h('div.savebar', btn('secondary', { icon: 'x', label: 'Cancel that sign-in and start again', onclick: async () => { await api(R('/cancel'), {}).catch(() => {}); tab = blankTab(); start(); } })) : null,
           terminal());
       }

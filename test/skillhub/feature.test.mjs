@@ -167,10 +167,17 @@ test('SKILLS-24: a folder outside is refused with the folders this dashboard may
 test('SKILLS-8: the bundled skills for you have one wording wherever they are suggested', async () => {
   const { call } = harness();
   const hubm = await import('../../src/skillhub/hub.mjs');
-  const mine = (await call('GET', '/api/skillhub/suggest')).suggestions.map((x) => x.why);
-  const inProject = (await call('GET', `/api/skillhub/suggest?project=${encodeURIComponent(inside)}`)).suggestions.filter((x) => x.scope === 'user').map((x) => x.why);
+  // The bundled ones; the sixpanel entry (from its own repository) says for whom it is, where SixPanel is not used.
+  const bundled = (x) => x.id !== 'sixpanel';
+  const mine = (await call('GET', '/api/skillhub/suggest')).suggestions.filter(bundled).map((x) => x.why);
+  const inProject = (await call('GET', `/api/skillhub/suggest?project=${encodeURIComponent(inside)}`)).suggestions.filter((x) => x.scope === 'user' && bundled(x)).map((x) => x.why);
   const WORDS = ['it comes with Hoprig and helps in every project'];
   for (const w of [...mine, ...inProject]) assert.deepEqual(w, WORDS);
   const status = await hubm.skillsStatus({ check: false });
-  for (const s of status.user.suggested || []) assert.deepEqual(s.why, WORDS);
+  for (const s of (status.user.suggested || []).filter(bundled)) assert.deepEqual(s.why, WORDS);
+  // Not used here: one press away on the page, and not among the ones the set-up adds (test/skillhub/sixpanel-entry).
+  const sp = (await call('GET', '/api/skillhub/suggest')).suggestions.find((x) => x.id === 'sixpanel');
+  const { which } = await import('../../src/setup/system.mjs');
+  const why = which('sixpanel') ? 'the sixpanel command is on this computer' : 'add it if you use SixPanel';
+  assert.deepEqual([sp.why, sp.command], [[why], 'hoprig skills add sixpanel --user']);
 });

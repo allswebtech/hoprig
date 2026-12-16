@@ -296,7 +296,7 @@ export async function getProject(spec, { ui, dir: given = projectsDir(), into = 
   const inPlace = (x) => (x.in || '') === (r.place || '');
   const guess = r.mapName || folderFromRepo(r.repo);
   if (!guess) {
-    const message = `the repository's name "${String(r.repo).slice(0, 80)}" does not make a folder name Hoprig can use (letters, digits, ".", "_" and "-", starting with a letter or a digit; not a private folder such as no-ai): nothing was cloned`;
+    const message = `the repository's name "${String(r.repo).slice(0, 80)}" does not make a folder name Hoprig can use (letters, digits, ".", "_" and "-", starting with a letter or a digit; not a name kept for private folders): nothing was cloned`;
     ui.line('fail', message);
     return { spec, ok: false, result: 'refused', url: r.url, message };
   }

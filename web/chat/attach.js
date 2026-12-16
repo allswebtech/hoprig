@@ -4,6 +4,7 @@
 // the coding tool to read (src/chat/files.mjs).
 import { icon } from '../icons.js';
 import { bytes, fill, h, toast, url } from '../lib.js';
+import { showFrom } from './imageview.js';
 import { ownMessageView } from './words.js';
 
 const PICTURE = /^image\/(png|jpeg|gif|webp)$/;
@@ -140,7 +141,13 @@ export function messageFiles(files, A) {
     if (f.type !== 'image' || !f.name) return chip();
     const src = url(`${A}/attachment?name=${encodeURIComponent(f.name)}`);
     const img = h('img.chat-thumb', { src, alt: `Picture ${name}`, loading: 'lazy' });
-    const a = h('a.chat-thumb-link', { href: src, target: '_blank', rel: 'noopener', title: name }, img);
+    // A plain click shows it in the chat's popup; with a key held (or the middle button) the browser opens it in a tab.
+    const a = h('a.chat-thumb-link', { href: src, target: '_blank', rel: 'noopener', title: name, onclick: (e) => {
+      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      void showFrom(a);
+    } }, img);
+    a.picture = { src, title: name, alt: `Picture ${name}` };
     img.addEventListener('error', () => a.replaceWith(chip()), { once: true }); // not on this computer, or removed
     return a;
   }));

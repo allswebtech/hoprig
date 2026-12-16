@@ -1,0 +1,52 @@
+{
+  "note": "The hero of www.hoprig.com and the owner's two fixed lines, as he chose them on 16 Dec 2026. Change this file only on his word, in the same commit as the change.",
+  "lines": [
+    "One command, and a computer is ready to code with AI.",
+    "Your rules, skills and memory come along to every machine, and every session is on one page, also on your phone."
+  ],
+  "places": {
+    "README.md": [
+      0
+    ],
+    "site/content/index.md": [
+      0,
+      1
+    ]
+  },
+  "front": {
+    "title": "One command, and a computer is ready to code with AI.",
+    "kicker": "Free · open source (Apache-2.0) · runs on your own computer",
+    "lead": "Your rules, skills and memory come along to every machine, and every session is on one page, also on your phone.",
+    "under": "Works on Windows, macOS and Linux. Windows is new: a real home Windows PC has seen less of it than a Linux computer has."
+  },
+  "files": {
+    "site/app/(site)/Hero.tsx": "ff7b54c824ac1c679e04395782a3265146d6e93af469eb12e40fc724fc6962cb",
+    "site/app/(site)/landing.css": "05d689789eb2ad851022ef2d83c3ee7cf38962cca7381ecbc908747920c1789d",
+    "site/app/(site)/words.ts": "a0cfd0687889c2a631da6d47aab17a46e34b6c33ae017c3ccb86cf3179771e27",
+    "site/design/InstallLines.tsx": "948cd851bbd355b4fd37278af6d08951519f810d4e146ab1fb216b362cec4b91",
+    "site/design/InstallLine.tsx": "d81c799e8b0c14cdf16c1216c9840e5b9cb41722c586348641c84792ff64b7fa",
+    "site/story/home-light.webp": "48e19c59ea5e869d2596ae55cbd20d87064d3a5211e6e6adb9e55abfa7c7fe05",
+    "site/story/home-light-640.webp": "3d537bfa5b47135b46a8fe570a4266205829849d9c92be684535c2f80ff29f61",
+    "site/story/home-light-phone-top.webp": "db857d3cf26452803baac9fe1b5ae6feea7764922ecce72a4d9694ed0c50089f"
+  },
+  "installs": [
+    {
+      "id": "windows",
+      "name": "Windows",
+      "open": "press the Windows key, type PowerShell, press Enter, paste this line and press Enter",
+      "command": "irm https://raw.githubusercontent.com/allswebtech/hoprig/main/install.ps1 | iex"
+    },
+    {
+      "id": "mac",
+      "name": "Mac",
+      "open": "press Command and Space, type Terminal, press Enter, paste this line and press Enter",
+      "command": "curl -fsSL https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh | sh"
+    },
+    {
+      "id": "linux",
+      "name": "Linux",
+      "open": "press Ctrl+Alt+T, paste this line and press Enter",
+      "command": "wget -qO- https://raw.githubusercontent.com/allswebtech/hoprig/main/install.sh | sh"
+    }
+  ]
+}

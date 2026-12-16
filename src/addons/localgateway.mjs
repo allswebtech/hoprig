@@ -768,10 +768,11 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
     const dataArg = dataArgs(found);
     const badData = dataArg.length ? dataProblem(dataArg[1], title) : null;
     if (badData) return { ok: false, url: url(), error: `${title} did not start: ${badData}` };
-    // Its service is made (Health → Gateways → Run as a service): the one starter. Started through it, never as a second
-    // copy beside it (inside the dashboard's service or a chat's scope); its file first names the folder that runs now.
-    const svc = own ? await serviceOf() : null;
-    if (svc?.made) return startByService(svc.plan, work);
+    // Its service is made (Health → Gateways → Run as a service): the one starter, for every gateway (one the owner
+    // defined too, whose program was checked just above). Started through it, never as a second copy beside it (inside
+    // the dashboard's service or a chat's scope); its file first names the folder that runs now.
+    const svc = await serviceOf();
+    if (svc.made) return startByService(svc.plan, work);
     const argv = found.kind === 'own' ? lineOf(found, listen.args) : [bin, ...startArgs(def, port(), [...listen.args, ...dataArg])];
     // Started by the CLI from inside an App chat's scope (scopesForChat): it would end with that chat. Then a scope of
     // its own as well, at the dashboard's score, not the chat's; one that cannot be made is said in one line below.

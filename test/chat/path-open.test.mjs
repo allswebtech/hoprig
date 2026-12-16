@@ -63,3 +63,15 @@ test('a `path` in Claude\'s text is a button, other code stays code', () => {
   assert.equal(byClass(tl.el, 'chat-pathbtn').length, 1);
   assert.equal(tl.el.querySelectorAll('code').length, 1);
 });
+
+test('a Markdown link to a file in Claude\'s text is a button at its line; a web link stays a link, an outside file text', () => {
+  const scroll = new (document.createElement('div').constructor)('div');
+  Object.assign(scroll, { scrollHeight: 0, scrollTop: 0, clientHeight: 0 });
+  const tl = createTimeline({ scroll, A: '/x', cwd: () => '/p', canRewind: () => false, who: () => 'Claude' });
+  tl.apply({ reset: true, events: [{ kind: 'user', text: 'go', i: 0 }, { kind: 'text', blockId: 'b', text: 'The total is in [cart.js:12](src/cart.js#L12), see [the docs](https://example.org/d) and [hosts](/etc/hosts).', i: 1 }], next: 2 });
+  const b = byClass(tl.el, 'chat-pathbtn');
+  assert.equal(b.length, 1);
+  assert.equal(b[0].dataset.pathfile, 'src/cart.js#L12');
+  assert.equal(P.pathSpec(b[0].dataset.pathfile, '/p').line, 12);
+  assert.equal(byClass(tl.el, 'md-link').length, 1, 'the web address is still a link');
+});

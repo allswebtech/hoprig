@@ -3,12 +3,12 @@
 // what the scan found and how a cheap model answered its test requests without it and with it; nothing is installed
 // until he presses Install, and a risky draft cannot be installed at all. Installed, it is one commit in his AI
 // brain; Undo takes it back.
-import { api, btn, confirmSheet, fill, h, toast } from './lib.js';
+import { api, btn, confirmSheet, fill, h, toast, dateOf } from './lib.js';
 import { NO_CHANGE, emptyState, errorBox, field, panel, savedMark, skeletonRows as skeleton, toggle } from './shell.js';
 import { icon } from './icons.js';
 import { money } from './chat/words.js';
 
-const shortDay = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const shortDay = (iso) => dateOf(Date.parse(iso));
 const quote = (s, n = 220) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim();
   return `“${t.length > n ? `${t.slice(0, n - 1)}…` : t}”`;

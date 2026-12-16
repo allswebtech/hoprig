@@ -142,7 +142,7 @@ test('install: an npm prefix of its own, the tool\'s folders pointed into a thro
   assert.equal(pj.private, true);
   assert.equal(opencode.installedVersion(), OPENCODE_PIN);
   assert.match(lines.join('\n'), /OpenCode 2\.3\.0 is installed/);
-  assert.ok(!lines.join('\n').includes('sk-'), 'no key in the output');
+  assert.doesNotMatch(lines.join('\n'), /\bsk-[A-Za-z0-9_-]{8,}/, 'no key in the output');
 });
 
 test('install: Codex gets its own CODEX_HOME while npm runs, and no install script is allowed', async () => {

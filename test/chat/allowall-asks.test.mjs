@@ -1,6 +1,6 @@
 // "Allow everything" in the App chat (src/chat/asks.mjs allAllows): in a chat of the owner whose permission mode is
 // Allow everything (Claude Code runs in bypassPermissions) every permission is answered Allow at once, with one quiet
-// line "allowed" marked by all; the coding tool's own questions and plans still come to him; the one removal of a whole
+// line "allowed" marked by all; its plans still come to him, and its questions where Questions is Ask me; the one removal of a whole
 // home, workspace, projects folder or disk still shows a card with the floor line. Nothing else is held, also not what
 // Hands-off holds in a session that is not in the mode: it runs and leaves one quiet line. Against the stand-in Claude Code (fixtures/fake-claude.mjs).
 import assert from 'node:assert/strict';
@@ -78,13 +78,15 @@ test('what Claude Code still asks in bypass (its own stop before a delete, an as
   assert.equal(c.pending.size, 0);
   assert.equal(allowed(c).length, 3, 'one quiet line each');
   assert.ok(allowed(c).every((e) => e.by === 'all'));
+  // Each names the call it let through, so the page says it on that call's row (P2 of round 16 Dec 2026).
+  assert.ok(allowed(c).every((e) => typeof e.toolId === 'string' && c.events.some((x) => x.kind === 'tool' && x.id === e.toolId)), JSON.stringify(allowed(c)));
   assert.equal(allowed(c)[0].what, 'rm -rf $DIR/*');
   assert.equal(answers(c).length, 3);
   assert.ok(!c.events.some((e) => e.kind === 'status' && e.status === 'attention'));
 });
 
-test('a question and a plan come to him', { skip: POSIX }, async (t) => {
-  const c = newChat();
+test('with Questions at Ask me a question comes to him (Answer by itself: allowall-questions.test.mjs)', { skip: POSIX }, async (t) => {
+  const c = newChat({ allQuestions: () => 'ask' });
   t.after(() => c.stopAndWait());
   const done = turnEnd(c);
   await c.send('question');

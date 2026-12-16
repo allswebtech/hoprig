@@ -3,7 +3,7 @@
 // the morning brief on Today. Everything here reads GET /api/work/missions; nothing is worked out in the page that
 // the server did not count.
 import { icon } from './icons.js';
-import { api, btn, confirmSheet, fill, h, kindLabel, openSheet, toast } from './lib.js';
+import { api, btn, confirmSheet, fill, h, kindLabel, openSheet, toast, fullTime } from './lib.js';
 import { emptyState, errorBox, field, groupHead, skeletonRows, toggle } from './shell.js';
 import { money } from './chat/words.js';
 import { KINDS } from './kinds.js';
@@ -53,8 +53,9 @@ export function offBar(s, after, { steps = [], turnOn = null } = {}) {
   if (!s.on) {
     const left = steps.filter((x) => !x.done);
     return h('div.banner.info.ms-offbar', { role: 'status', tabindex: -1, dataset: { key: 'offbar' } }, icon('power', { size: 18 }),
-      h('span', h('strong', 'Tia is OFF. '), 'A goal you give her becomes a plan for you to accept and start yourself.', left.length ? ` To turn her on: ${left.map((x) => x.words).join('; ')}.` : ''),
-      turnOn ? btn('secondary small', { icon: 'power', label: 'Turn Tia on…', onclick: () => turnOn(left.length ? left[0].key : 'on') })
+      // One sentence and one way on: the button opens her switches at the first step still to be set (`steps`).
+      h('span', h('strong', 'Tia is OFF. '), 'A goal you give her becomes a plan for you to accept and start yourself.'),
+      turnOn ? btn('secondary small', { icon: 'power', label: 'Turn Tia on', onclick: () => turnOn(left.length ? left[0].key : 'on') })
         : h('a.btn.secondary.small', { href: '#/work/team' }, 'Her switches on Team'));
   }
   return h('div.banner.ok-box.ms-offbar', icon('zap', { size: 18 }),
@@ -75,7 +76,7 @@ export function offBar(s, after, { steps = [], turnOn = null } = {}) {
 // ---------- the Team tab ----------
 
 /** The Team tab: Tia OFF, her missions, the roles with their numbers, and her switches and limits. → { refresh }. */
-export function paintTeam(content, { onGoal }) {
+export function paintTeam(content) {
   let alive = true;
   async function load({ focus = null } = {}) {
     let d;
@@ -88,11 +89,14 @@ export function paintTeam(content, { onGoal }) {
     if (!alive) return;
     const keepOpen = content.querySelector('details.ms-settings[open]');
     // Drawn again after every save: the focus stays on the control it was on (each has its data-key).
-    keepFocus(content, () => fill(content, offBar(d.settings, load, { steps: d.steps || [], turnOn }), missionsPart(d, onGoal), teamPart(d), settingsPart(d, load, !!keepOpen)));
+    // While she is off and has no mission, the bar says it all: no empty list, no role cards of zeros (they show once
+    // she is on). Give Tia a goal is the page head's button only.
+    const on = d.settings.on;
+    keepFocus(content, () => fill(content, offBar(d.settings, load, { steps: d.steps || [], turnOn }), on || (d.missions || []).length ? missionsPart(d) : null, on ? teamPart(d) : null, settingsPart(d, load, !!keepOpen)));
     const at = focus && content.querySelector(`[data-key="${focus}"]`);
     if (at) at.focus();
   }
-  /** Tia OFF's "Turn Tia on…": her switches open, the focus on the first step still to be set. */
+  /** Tia OFF's "Turn Tia on": her switches open, the focus on the first step still to be set. */
   function turnOn(step) {
     const fold = content.querySelector('details.ms-settings');
     if (fold) fold.open = true;
@@ -117,12 +121,12 @@ function missionRow(m) {
     h('span.row-end', icon('chevronRight', { size: 18 })));
 }
 
-function missionsPart(d, onGoal) {
+function missionsPart(d) {
   const list = d.missions || [];
   const broken = (d.broken || []).length ? h('p.hint.ms-broken', `${d.broken.length} mission file${d.broken.length === 1 ? '' : 's'} could not be read and ${d.broken.length === 1 ? 'is' : 'are'} left alone: ${d.broken.slice(0, 3).join(', ')}`) : null;
   return h('section.wk-section', groupHead("AI agents: Tia's team", list.length), h('p.hint.ms-hint.ms-kind-line', KINDS.agent.sentence),
     list.length ? h('div.rows', list.slice(0, 40).map(missionRow))
-      : h('div.card.wk-start', emptyState('sparkle', d.settings.on ? 'No missions yet. Give Tia a goal: she plans it with Plan with AI, and once you accept the plan her sessions do its tasks.' : 'No missions yet. Turn Tia on with the button above, then give her a goal.', btn('secondary', { icon: 'sparkle', label: 'Give Tia a goal', dataset: { key: 'goal' }, onclick: onGoal }))),
+      : h('div.card.wk-start', emptyState('sparkle', 'No missions yet. Press Give Tia a goal at the top: she plans it with Plan with AI, and once you accept the plan her sessions do its tasks.')),
     broken);
 }
 
@@ -430,7 +434,7 @@ export function viewMission(content, id) {
           x.state === 'review' ? h('span.row-sub', h('a', { href: '#/work', dataset: { key: `accept:${x.id}` } }, 'Accept or Send back on Today')) : null));
     };
     const line = h('section.wk-section', groupHead('What happened', m.line.length),
-      h('ol.ms-line', [...m.line].reverse().slice(0, 100).map((l) => h('li', h('time', { datetime: l.at }, new Date(l.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), h('span', l.task ? h('strong', `${l.task}: `) : null, l.words)))));
+      h('ol.ms-line', [...m.line].reverse().slice(0, 100).map((l) => h('li', h('time', { datetime: l.at }, fullTime(Date.parse(l.at))), h('span', l.task ? h('strong', `${l.task}: `) : null, l.words)))));
     keepFocus(content, () => fill(content,
       h('a.btn.ghost.small.ms-back', { href: '#/work/team', dataset: { key: 'back' } }, icon('back', { size: 16 }), 'Team'),
       offBar(d.settings, load, { steps: d.steps || [] }), sum,

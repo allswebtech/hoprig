@@ -22,19 +22,36 @@ test('PROVIDERS-4: the back line of Add provider says it goes back to all the ch
   assert.doesNotMatch(page, /'Other ways'/);
 });
 
-test('PROVIDERS-10: the Refresh sentence and button only where Refresh asks a subscription', () => {
+test('PROVIDERS-10: the Refresh sentence and button only where Refresh asks a Claude plan', () => {
   assert.equal(W.readLine(true, null, [{ kind: 'api' }]), '', 'only a key: nothing to say');
-  assert.equal(W.readLine(true, null, [{ kind: 'api' }, { kind: 'subscription', signedIn: true }]), 'Refresh asks each subscription one small question and uses a very small part of its limit');
+  assert.equal(W.readLine(true, null, [{ kind: 'api' }, { kind: 'subscription', signedIn: true }]), 'Refresh asks each Claude plan one small question and uses a very small part of its limit');
   assert.match(page, /here && subs \? h\('button\.btn\.small\.secondary\.prov-refresh'/);
 });
 
-test('PROVIDERS-10: a row says its kind only when its name does not say it already', () => {
-  assert.equal(A.rowPlan({ kind: 'api', label: 'Claude API' }), null);
-  assert.equal(A.rowPlan({ kind: 'api', label: 'Claude API 2' }), null);
-  assert.equal(A.rowPlan({ kind: 'api', label: 'Work key' }), 'API');
-  assert.equal(A.rowPlan({ kind: 'openai', label: 'OpenAI API' }), null);
-  assert.equal(A.rowPlan({ kind: 'subscription', plan: 'max', label: 'Claude subscription' }), 'Max');
+test('PROVIDERS-10, P3 (R-05): every row says Plan or Pay per use after its name; plan name and kind on line two, said once', () => {
+  assert.equal(A.rowPlan({ kind: 'api', label: 'Claude API', paid: true }), 'Pay per use');
+  assert.equal(A.rowPlan({ kind: 'api', label: 'Work key' }), 'Pay per use', 'a key of an older computer: the safe side');
+  assert.equal(A.rowPlan({ kind: 'openai', label: 'OpenAI API', paid: true }), 'Pay per use');
+  assert.equal(A.rowPlan({ kind: 'subscription', plan: 'max', label: 'Claude subscription' }), 'Plan');
+  assert.equal(A.rowPlan({ kind: 'login', paid: true, label: 'Console' }), 'Pay per use', 'a Console sign-in is never a plan');
+  assert.equal(A.rowPlan({ kind: 'subscription', label: 'Team plan' }), null, 'the name says it already');
+  assert.deepEqual(A.kindWords({ kind: 'subscription', plan: 'max', label: 'Claude subscription' }), ['Max', 'sign-in']);
+  assert.deepEqual(A.kindWords({ kind: 'subscription', plan: 'max', label: 'Claude Max 3' }), ['sign-in'], 'Max is in the name');
+  assert.deepEqual(A.kindWords({ kind: 'login', paid: true, label: 'Console' }), ['sign-in', 'Console account']);
+  assert.deepEqual(A.kindWords({ kind: 'api', label: 'Claude API', paid: true }), ['key']);
+  assert.deepEqual(A.kindWords({ kind: 'api', label: 'Gemini', viaGateway: { id: 'trouteai', title: 'TRouteAI' } }), ['gateway', 'TRouteAI']);
+  assert.deepEqual(A.kindWords({ kind: 'api', label: 'Work key', paid: true }), [], 'key is in the name');
   assert.match(page, /const plan = rowPlan\(a\);/);
+  assert.match(page, /kindLine\(a\) \? h\('span\.row-sub\.acct-kind', kindLine\(a\)\) : null,\n\s+h\('span\.row-sub\.state'/, 'line two, above the state');
+});
+
+test('P3 (R-05): Add provider asks for the key first; the address and the gateway details sit under Advanced', () => {
+  const form = page.slice(page.indexOf('function apiForm('), page.indexOf('function modelStep('));
+  assert.match(form, /warnRow, keyRow,\n\s+h\('details\.adv', h\('summary', 'Advanced'\), addrRow, more, field\('Short name'/);
+  assert.doesNotMatch(form, /\[addrRow, warnRow, keyRow\]|\[keyRow, addrRow, warnRow\]/, 'the address is not in the open form');
+  const paste = page.slice(page.indexOf('function pasteKey('), page.indexOf('// Signing an existing provider in again'));
+  assert.doesNotMatch(paste, /h\('span\.hint\.mono', pcUrl\)/, 'the gateway page address is not beside its button');
+  assert.match(paste, /more: h\('div',\n\s+pcUrl \? h\('p\.hint', `\$\{g\.title\}'s page: `, h\('span\.mono', pcUrl\)\) : null,/);
 });
 
 test('PROVIDERS-15: each of the two choices says in one line what it does', () => {

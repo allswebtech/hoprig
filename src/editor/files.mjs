@@ -6,6 +6,7 @@ import path from 'node:path';
 import { isOwnFolder } from '../server/folders.mjs';
 import { fail, isHiddenName, isSecret, mayChangeFolder, resolveIn, rootOf } from './paths.mjs';
 import { replaceFile } from '../replacefile.mjs';
+import { HEAD_BYTES, kindOf } from './kinds.mjs';
 
 export const MAX_BYTES = 5 * 1024 * 1024; // a file larger than this is not opened as text
 export const TREE_MAX = 2000;
@@ -85,7 +86,10 @@ export function tree(root, dir, roots) {
   return { root: at.root, dir: at.rel, entries: out.slice(0, TREE_MAX), truncated: out.length > TREE_MAX };
 }
 
-/** A file to edit: { text, version, size, eol }, or { binary: true, version, size }; over the size limit a 413. */
+/**
+ * A file to edit: { text, version, size, eol }, or { binary: true, version, size, view? } (view 'image' or 'pdf' when
+ * its first bytes are one: the page shows it with the browser's own viewer); over the size limit a 413.
+ */
 export function readFile(root, rel, roots) {
   const at = resolveIn(root, rel, roots);
   const st = wrap(() => fs.statSync(at.abs));
@@ -93,7 +97,10 @@ export function readFile(root, rel, roots) {
   if (st.size > MAX_BYTES) throw fail(413, `the file is larger than ${MAX_BYTES / 1024 / 1024} MB and is not opened in the editor`, { code: 'too-large', size: st.size });
   const buf = wrap(() => fs.readFileSync(at.abs));
   const version = versionOf(buf);
-  if (isBinary(buf)) return { path: at.rel, binary: true, size: buf.length, version };
+  if (isBinary(buf)) {
+    const kind = kindOf(buf.subarray(0, HEAD_BYTES));
+    return { path: at.rel, binary: true, size: buf.length, version, ...(kind ? { view: kind.view } : {}) };
+  }
   const text = buf.toString('utf8');
   return { path: at.rel, text, version, size: buf.length, eol: eolOf(text) };
 }

@@ -119,6 +119,8 @@ import { previewTool } from '../preview/chattool.mjs';
 import { candidates as previewCandidates } from '../preview/candidates.mjs';
 import { modelProblem } from '../models/catalog.mjs';
 import { editorFeature } from '../editor/feature.mjs';
+import { codeOpenFeature } from '../editor/codeopen.mjs';
+import { termPages } from './termpages.mjs';
 import { cardName, chatFeature } from '../chat/feature.mjs';
 import { onboardingFeature } from '../setup/onboarding.mjs';
 import { forwardLine, reasonWords, serverReason, serverWays } from '../setup/server.mjs';
@@ -375,8 +377,8 @@ export function createServer(opts = {}) {
     readJson: (req) => readJson(req),
     // The provider a new session or chat of coding tool `tool` in `dir` starts on when nobody chose one
     // (src/defaultprovider.mjs). `last`: the provider the caller's own record says ran there last (a chat's); else
-    // the folder's record of that tool.
-    defaultProvider: (dir, last = null, tool = 'claude') => defaultProviderIn(dir, last, tool),
+    // the folder's record of that tool. `model`: the model the start names, where it names one (defaultprovider.mjs).
+    defaultProvider: (dir, last = null, tool = 'claude', model = '') => defaultProviderIn(dir, last, tool, model),
     // "Also open" from a browser: map names of extra folders for one session in `dir`, each decided by the one function
     // (workspace/needs.mjs extraFolder). → [name]; throws 400 with why.
     checkWith: async (list, dir) => {
@@ -443,6 +445,7 @@ export function createServer(opts = {}) {
   const previewProxy = previewProxyFeature(ctx, { wanted: previewsWanted, status: proxyStatus(() => features.find((f) => f.name === 'preview')?.previews), ...opts.previewProxy });
   const previewScreen = previewScreenFeature(ctx, { emulator: () => features.find((f) => f.name === 'preview')?.emu?.emulator, ...opts.previewScreen });
   const previewAddress = previewAddressFeature(ctx, opts.previewAddress, { proxy: previewProxy, runner: () => features.find((f) => f.name === 'preview')?.previews });
+  const pages = termPages(); // the pages that show a terminal and open the editor for its `code` (termpages.mjs)
   const features = [
     work.boxTool, // a mission session's tool token (src/mission/boxtool.mjs): its one route, and refused everywhere else; first, before any feature that takes a bearer as its own
     work.tokens, // a Work token (another program, src/work/tokenfeature.mjs): answered here and nowhere else; first, before any other door
@@ -463,6 +466,7 @@ export function createServer(opts = {}) {
     healthFeature(ctx, { own: () => rooms.own(), ...opts.health }), // GET /api/health: this computer's checks, versions, service, load, memory and disks (a hub reads it with its token)
     doctorFeature(ctx, { tick: opts.watch !== false && !testDashboard(), restart: () => features.find((f) => f.name === 'automation')?.automation?.updater.restart(), updater: () => features.find((f) => f.name === 'automation')?.automation?.updater || null, ...opts.doctor }), // Health → Fix and Do not wait, and the doctor's look for Needs you (src/server/doctorroutes.mjs)
     editorFeature(ctx, opts.editor), // the code editor's files and git under /api/code/ (another computer's token too); removes VS Code Server's leftovers once
+    codeOpenFeature(ctx, { pages }), // `code` in a terminal Hoprig started opens the editor on the page that shows it (src/editor/codecmd.mjs)
     automationFeature(ctx, { tick: opts.watch !== false, chat, work: () => work.sched, ...opts.automation }), // queue, schedules (also of chats and runs that end by themselves), restore, retry, updates, idle care
     addonsFeature(ctx, opts.addons), // Settings → Add-ons: install, start, stop, update, set up as an account
     gatewayHostFeature(ctx, opts.gatewayhost), // Health → Gateways: start, stop and run a gateway as a service on this computer, behind a confirmation that names it
@@ -541,8 +545,8 @@ export function createServer(opts = {}) {
 
   /** Auto mode is on: sessions may run on the virtual profile "auto" (the router picks the account). */
   const autoOn = () => autoswitch.getAutoSwitch().enabled === true;
-  const defaultFor = (profiles, last = null, tool = 'claude') => chooseDefault({ profiles, auto: { ...autoswitch.getAutoSwitch(), enabled: autoOn() }, autoName: AUTO.name, last, tool });
-  const defaultProviderIn = async (dir, last = null, tool = 'claude') => defaultFor(profileStates(await cards()), last || (dir ? lastProviderIn(dir, undefined, tool) : null), tool);
+  const defaultFor = (profiles, last = null, tool = 'claude', model = '') => chooseDefault({ profiles, auto: { ...autoswitch.getAutoSwitch(), enabled: autoOn() }, autoName: AUTO.name, last, tool, model });
+  const defaultProviderIn = async (dir, last = null, tool = 'claude', model = '') => defaultFor(profileStates(await cards()), last || (dir ? lastProviderIn(dir, undefined, tool) : null), tool, model);
   /** A profile name from the browser: a real profile, or "auto" while Auto mode is on. Full object or null. */
   // A provider that does not serve the session's coding tool is refused (400). Auto mode is Claude Code's.
   const pickProfile = (name, tool = 'claude') => {
@@ -597,13 +601,14 @@ export function createServer(opts = {}) {
       const fromRun = mine.find((c) => c.usage);
       const ru = routerUsage[p.name];
       // A hub row carries the hub's own mark (src/hubprov): the same reset time here.
-      const l = limited[p.name] || (p.hub && p.limited ? { until: p.limited.until, reason: p.limited.reason, exact: true } : null);
+      const l = limited[p.name] || (p.hub && p.limited ? { until: p.limited.until, reason: p.limited.reason, exact: true, ...(p.limited.model ? { model: p.limited.model } : {}) } : null);
       return {
         ...publicProfile(p),
         // signedIn, plan, usageReported for providers that sign in (routerstate.mjs: providerFacts; read from files).
         ...safe(() => (rsCache || {}).providerFacts?.(p)),
         limited: l
-          ? { until: l.until || null, exact: l.exact !== false, reason: l.reason || '', text: String(l.text || '').slice(0, 200) }
+          // `model`: a limit of one model (autoswitch.mjs markModels): the page says the provider works on the others.
+          ? { until: l.until || null, exact: l.exact !== false, reason: l.reason || '', text: String(l.text || '').slice(0, 200), ...(l.model ? { model: l.model } : {}) }
           : ru && ru.status === 'rejected' ? { until: null, exact: false, reason: 'router', text: '' } : null,
         inUse: mine.length,
         ...(speed[p.name] ? { speed: speed[p.name] } : {}),
@@ -852,7 +857,7 @@ export function createServer(opts = {}) {
       assertHerToolBound(tool, { hers, cfg: cfg() });
       // No provider chosen: the folder's default for that coding tool (the one it used there last, …: defaultprovider.mjs).
       if (b.profile === undefined || b.profile === null || b.profile === '') {
-        b.profile = await defaultProviderIn(dir, null, tool);
+        b.profile = await defaultProviderIn(dir, null, tool, typeof b.model === 'string' ? b.model : '');
         if (!b.profile) throw Object.assign(bad(tool === 'claude' ? 'there is no provider on this computer yet: add one under Providers first' : 'there is no provider for this coding tool yet: add one under Providers first'), { details: { code: 'no-provider' } });
       }
       const profile = pickProfile(b.profile, tool);
@@ -1630,7 +1635,7 @@ export function createServer(opts = {}) {
           ws.ping();
         }, 30_000);
         ws.on('close', () => clearInterval(beat));
-        attachTerminal(ws, { backend, name, cols, rows });
+        attachTerminal(ws, { backend, name, cols, rows, pages });
       });
     } catch {
       reject(500, 'Internal Server Error');

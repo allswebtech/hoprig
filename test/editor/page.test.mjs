@@ -90,7 +90,7 @@ test('what it registers: the page (not in the navigation), the editor card of Se
   const p = pageById('code');
   assert.ok(p && p.group === null && p.navAs === 'workspace' && p.perComputer);
   const ids = registeredSettingsPages().map((x) => x.id);
-  assert.ok(!ids.includes('editor'), 'no page of its own: its choices are the Code editor card of Appearance');
+  assert.ok(!ids.includes('editor'), 'no page of its own: its choices are the Editor card of Appearance');
   assert.equal(typeof editorPanel, 'function');
   const a = registeredSessionActions().find((x) => x.id === 'editor');
   assert.ok(a && a.label === 'Open code');
@@ -219,14 +219,15 @@ test('DESKTOP-10 and DESKTOP-11: a tab that cannot show its file says why and of
   assert.equal(large.sub, 'big.log · 17 MB');
   assert.deepEqual(large.actions, ['download']);
   const binary = tabNote('binary', { path: 'blob.bin', size: 1024 });
-  assert.equal(binary.text, 'This is a binary file, so it is not shown as text.');
+  assert.equal(binary.text, 'This file cannot be shown here.');
   assert.deepEqual(binary.actions, ['download']);
   const missing = tabNote('missing', { path: 'docs/nothere.txt', label: 'shop' });
   assert.equal(missing.text, 'nothere.txt is not in shop: it was deleted or moved, or the address is old.');
   assert.deepEqual(missing.actions, ['make', 'close']);
-  // The download is Files' own route (sent as an attachment, never shown as a page), with the file's full path.
-  assert.equal(downloadUrl('/home/a/shop', 'logs/big.log'), '/api/files/raw?path=%2Fhome%2Fa%2Fshop%2Flogs%2Fbig.log&download=1');
-  assert.equal(downloadUrl('C:\\p', 'a/b.bin'), '/api/files/raw?path=C%3A%5Cp%5Ca%5Cb.bin&download=1');
+  // The download is the editor's own raw route (sent as an attachment, never shown as a page), so a folder outside
+  // the setting's folders downloads too.
+  assert.equal(downloadUrl('/home/a/shop', 'logs/big.log'), '/api/code/raw?root=%2Fhome%2Fa%2Fshop&path=logs%2Fbig.log&download=1');
+  assert.equal(downloadUrl('C:\\p', 'a/b.bin'), '/api/code/raw?root=C%3A%5Cp&path=a%2Fb.bin&download=1');
 });
 
 test('DESKTOP-22 and DESKTOP-6: a name that is there already is said in the sheet, which keeps what was typed', async () => {
@@ -254,7 +255,7 @@ test('DESKTOP-18: the editor says where its choices are kept in the words of the
   const index = fs.readFileSync(path.join(WEB, 'editor', 'index.js'), 'utf8');
   const sentence = 'Saved on this device only.';
   for (const f of ['settings.js', 'voice.js']) assert.ok(fs.readFileSync(path.join(WEB, f), 'utf8').includes(sentence), f);
-  assert.ok(index.includes(`desc: ['${sentence}`), 'the Code editor card');
+  assert.ok(index.includes(`desc: ['${sentence}`), 'the Editor card');
   assert.doesNotMatch(index, /in this browser|In this browser/i);
   assert.doesNotMatch(fs.readFileSync(path.join(WEB, 'editor', 'workbench.js'), 'utf8'), /in this browser/);
   const card = index.slice(index.indexOf('export function editorPanel'));

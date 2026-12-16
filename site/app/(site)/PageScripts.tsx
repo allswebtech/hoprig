@@ -53,6 +53,15 @@ export function PageScripts() {
     const ua = navigator.userAgent;
     const mine = /Android|iPhone|iPad|iPod/.test(ua) ? '' : /Windows/.test(ua) ? 'windows' : /Macintosh|Mac OS X/.test(ua) ? 'mac' : /Linux|X11/.test(ua) ? 'linux' : '';
     if (mine) for (const box of document.querySelectorAll<HTMLElement>('[data-installs]')) box.dataset.first = mine;
+    // A link to a part of a folded block (the changelog's releases): its fold opens, so the part is in view.
+    const unfold = () => {
+      const id = decodeURIComponent(location.hash.slice(1));
+      const at = id && document.getElementById(id);
+      const fold = at && at.closest('details');
+      if (fold && !fold.open) { fold.open = true; at.scrollIntoView(); }
+    };
+    unfold();
+    on(window, 'hashchange', unfold);
     const menu = document.querySelector<HTMLDetailsElement>('details.menu');
     if (menu) {
       const close = (refocus: boolean) => {

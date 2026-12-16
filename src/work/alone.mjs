@@ -48,7 +48,7 @@ import { endsByItself, tokensOf, usedOf, cleanFolder, cleanText, dropStart, keep
 import { afterClose, changeHeld, readDoc } from './store.mjs';
 import { ruleOf, seriesOf } from './repeat.mjs';
 import { permissionOf } from './runmode.mjs';
-import { commitWords, currentBranch, dropCopy, dropRunBranch, keptTree, nestedOf, runGitEnv, refsOf, releaseCopy, repoTop, treeFor } from './alonegit.mjs';
+import { commitWords, currentBranch, dropCopy, dropRunBranch, keptTree, nestedOf, ownPushUrls, runGitEnv, refsOf, releaseCopy, repoTop, treeFor } from './alonegit.mjs';
 import { commitRun, gitEntryOf } from './alonecommit.mjs';
 import { endAsHers, startAsHers } from '../assistant/hersignin.mjs';
 import { credsDir } from '../workspace/credlinks.mjs';
@@ -952,11 +952,13 @@ export function aloneRunner(o) {
     if (herRunFile) {
       env = startAsHers(herRunFile, env, { cfg: cfg(), credsDir: credsDir(), onProblem: (why) => log(`Tia's git sign-in could not be used (${why}); this run signs in to git with no token until the file is fixed`) });
     }
+    // The push addresses written in its repositories' settings, refused as well (runGitEnv).
+    const pushUrls = await ownPushUrls(repos.map((x) => x.dir), run);
     let child;
     try {
       // runGitEnv: an allowed `git commit` of the session runs no repository hook (a program the owner did not ask it to
       // start), and a push is refused by git itself, in bypass too (alonegit.mjs).
-      child = (o.spawn || spawn)(plan.command, plan.args, { cwd: inTree, env: { ...env, ...runGitEnv(env), HOPRIG_RUN_FILE: '' }, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true, ...plan.options });
+      child = (o.spawn || spawn)(plan.command, plan.args, { cwd: inTree, env: { ...env, ...runGitEnv(env, { pushUrls }), HOPRIG_RUN_FILE: '' }, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true, ...plan.options });
       endWith(child, env); // a hub provider's session key ends with this run's process
       child.stdin.on('error', () => {}); // a tool that ends before it reads its prompt: its end says why
       child.stdin.end(prompt);

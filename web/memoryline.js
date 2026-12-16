@@ -2,9 +2,9 @@
 // computer ended for lack of memory, and Home's line while memory is short or after such an end. Nothing here stops
 // anything: a line says what happened and opens the session.
 import { icon } from './icons.js';
-import { bytes, fill, h, link } from './lib.js';
+import { bytes, fill, h, link, timeOf } from './lib.js';
 
-const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const at = (ms) => timeOf(ms);
 
 /** The notice on a session (its card's `oom`: { name, size, at }). */
 const WHY = {

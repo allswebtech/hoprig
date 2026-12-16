@@ -33,6 +33,7 @@ const answer = (s) => ({
   settings: s, providers: [{ name: 'plana', kind: 'subscription' }], slots: 1, projects: ['shop'], missions: [], broken: [],
   team: R.teamView([], s.rolesOff), brief: R.morningBrief([], { from: '2026-12-03' }), today: '2026-12-04', steps: SET.stepsOf(s),
 });
+let served = OFF; // what /api/work/missions answers
 let sessionsAsked = 0;
 globalThis.fetch = async (u) => {
   if (u === '/api/machines/sessions') {
@@ -40,7 +41,7 @@ globalThis.fetch = async (u) => {
     if (sessionsAsked++) return new Promise(() => {});
     return { ok: true, status: 200, json: async () => ({ machines: [{ machine: null, sessions: [], profiles: [{ name: 'plana', label: 'Plan A', kind: 'subscription' }] }] }) };
   }
-  if (u === '/api/work/missions') return { ok: true, status: 200, json: async () => answer(OFF) };
+  if (u === '/api/work/missions') return { ok: true, status: 200, json: async () => answer(served) };
   return { ok: false, status: 404, json: async () => ({ error: 'not here' }) };
 };
 const settle = async () => {
@@ -75,14 +76,23 @@ test('WORKREST-10: the goal sheet has a Cancel that closes it with nothing given
   assert.equal(await done, null);
 });
 
-test('WORKREST-10: the empty Missions line points at the button above it, not at "below"', async () => {
+test('WORKREST-10, K6: the empty Missions line points at the head\'s button, not at "below"; while Tia is OFF the bar says it alone', async () => {
   const content = new FakeElement('div');
-  const p = paintTeam(content, { onGoal: () => {} });
+  const p = paintTeam(content);
   await settle();
-  const empty = texts(content.querySelector('.wk-start')).join(' ');
-  assert.doesNotMatch(empty, /below/);
-  assert.match(empty, /No missions yet\. Turn Tia on with the button above, then give her a goal\./);
+  assert.equal(content.querySelector('.wk-start'), null, 'off and no mission: no empty list under the bar');
+  assert.doesNotMatch(texts(content.querySelector('.ms-offbar')).join(' '), /below/);
   p.stop();
+  served = SET.missionSettings({ missions: { on: true, projects: { shop: { on: true } }, capUsd: 5, providers: ['plana'] } });
+  const on = new FakeElement('div');
+  const q = paintTeam(on);
+  await settle();
+  const empty = texts(on.querySelector('.wk-start')).join(' ');
+  assert.doesNotMatch(empty, /below/);
+  assert.match(empty, /No missions yet\. Press Give Tia a goal at the top: she plans it with Plan with AI/);
+  assert.ok(!on.querySelector('.wk-start').querySelectorAll('button').length, 'no second Give Tia a goal: the head has it');
+  q.stop();
+  served = OFF;
 });
 
 test('WORKREST-11: Tia\'s switches name a provider by the name the owner gave it, not its file name', async () => {

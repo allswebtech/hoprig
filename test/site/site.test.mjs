@@ -39,7 +39,8 @@ async function nextBuild() {
   // git-ignored, so a fresh clone has none until the build's first step makes it. Next builds only into a folder inside
   // the app's own folder: one of the test's own, removed afterwards.
   const { buildSite } = await import('../../site/scripts/build.mjs');
-  nextOut = await buildSite({ root, dist: `.test-out-${process.pid}`, quiet: true });
+  // The stars: the kept number (site/content/index.md), so a build in a test never asks the network.
+  nextOut = await buildSite({ root, dist: `.test-out-${process.pid}`, quiet: true, stars: null });
   return nextOut;
 }
 // Removed once, after the whole file (a hook added inside a test would run when that test ends).
@@ -74,7 +75,6 @@ function privateIn(name, body) {
 
 // ---------- the pages and the files beside them, from the content layer: no build needed ----------
 
-const { STAGES, stageFaults } = await import('../../site/scripts/stage-check.mjs');
 
 test('a page\'s description skips a leading note blockquote and uses the first real paragraph', () => {
   const md = '# A page\n\n> **A note at the top.** It is a callout, not the summary of the page, so it is not the description.\n\nThis first real paragraph is what a search result should show, and what the description is made from.\n';
@@ -85,7 +85,7 @@ test('a page\'s description skips a leading note blockquote and uses the first r
 
 test('the site has the pages SITE.md names, and the files beside them', () => {
   for (const url of ['/', '/use-cases/', '/docs/', '/docs/install/', '/skill/', '/tools/', '/compare/', '/changelog/', '/404.html']) assert.ok(pageOf(url), `no page ${url}`);
-  assert.equal(pages.filter((p) => p.kind === 'compare').length, 3, 'three comparison pages');
+  assert.equal(pages.filter((p) => p.kind === 'compare').length, 4, 'four comparison pages');
   assert.equal(pages.filter((p) => p.kind === 'usecase').length, 19, 'nineteen use cases');
   assert.ok(pages.filter((p) => p.kind === 'doc').length >= fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).length, 'every docs/*.md is a page');
   for (const f of ['llms.txt', 'llms-full.txt', 'sitemap.xml', 'robots.txt', 'CNAME', '.nojekyll', 'skill/SKILL.md']) assert.ok(written.has(f), `no ${f}`);
@@ -302,7 +302,7 @@ test('the test builds the site as npm run build does: every file of the build\'s
   // the step after it but not scripts/public.mjs, so /favicon.ico, /icon.svg and the story's pictures were missing
   // and four tests failed, while every worktree that had built once passed on its old site/public/.
   const { STEPS } = await import('../../site/scripts/build.mjs');
-  assert.deepEqual(STEPS, ['public', 'next', 'after'], 'site/public is filled first, then next build, then the step after it');
+  assert.deepEqual(STEPS, ['stars', 'public', 'next', 'after'], 'the stars read first (the proof line), then site/public is filled, then next build, then the step after it');
   const out = await nextBuild();
   // What the first step would make, asked of it in a folder of the test's own (the worktree's site/public is not read).
   const { fillPublic } = await import('../../site/scripts/public.mjs');
@@ -696,24 +696,15 @@ test('a Copy button is one piece of the kit wherever it stands, with a white rin
   assert.doesNotMatch(siteFile('app/(site)/pages.css'), /\.install \.copy/);
 });
 
-test('the story\'s screen labels are captions, not buttons: no pill, no shadow, and no label that reads as an action', async () => {
-  // Seen 20 Nov 2026: a white rounded pill with a shadow said "Get started" under the first step; it was a figcaption,
-  // and a newcomer took it for the start button.
-  for (const sel of ['.pane-label', '.step-screens li']) {
-    const r = cssRule('app/(site)/story.css', sel);
-    assert.ok(r, `${sel} is styled`);
-    assert.doesNotMatch(r, /border-radius|box-shadow|font: 6\d\d|font: 7\d\d/, `${sel}: a caption`);
-    assert.match(r, /color: var\(--muted\)/, `${sel}: lighter text`);
-  }
-  const { SHOTS } = await import('../../site/app/(site)/story-data.mjs');
-  for (const s of SHOTS) assert.doesNotMatch(s.label, /^(Get started|Start|Install|Try|Sign|Open|Continue)$/i, `${s.name}: "${s.label}" reads as a button`);
-});
-
-test('the step\'s screen names read as captions: no bar under the one in front, as tabs have', () => {
-  // Seen 20 Nov 2026: the front screen's name was underlined in the accent colour, the way real tabs look; a newcomer
-  // clicked one and nothing happened (they are aria-hidden captions).
-  for (const sel of ['.step-screens li', '.step-screens li[data-now]']) assert.doesNotMatch(cssRule('app/(site)/story.css', sel, 'top'), /border/, `${sel}: no bar`);
-  assert.match(cssRule('app/(site)/story.css', '.step-screens li[data-now]::before', 'top'), /background: var\(--accent\);/, 'the front one is marked by a dot');
+test('the story\'s pair of pictures has one label, a caption that reads as no button', async () => {
+  // Seen 20 Nov 2026: a white rounded pill with a shadow said "Get started" under the first step; a newcomer took it
+  // for the start button. Since 16 Dec 2026 each step shows one pair (a desktop and a phone screen) under one label.
+  const r = cssRule('app/(site)/story.css', '.pair-label');
+  assert.ok(r, '.pair-label is styled');
+  assert.doesNotMatch(r, /border-radius|box-shadow|font: 6\d\d|font: 7\d\d/, 'a caption');
+  assert.match(r, /color: var\(--muted\)/, 'lighter text');
+  const { STEPS } = await import('../../site/app/(site)/story-data.mjs');
+  for (const s of STEPS) assert.doesNotMatch(s.label, /^(Get started|Start|Install|Try|Sign|Open|Continue)\b/i, `${s.id}: "${s.label}" reads as a button`);
 });
 
 test('the step at the limit says the plans and keys are the visitor\'s own and Hoprig stays free', async () => {
@@ -742,21 +733,6 @@ test('the header\'s Install shows where it led: the install line is marked for a
   assert.match(jump, /clearTimeout\(flashTimer\);\n\s*flashTimer = setTimeout\(\(\) => line\.classList\.remove\('install-flash'\), 1200\);/, 'a new press ends the last one\'s timer');
   assert.match(cssRule('design/kit.css', '.install-flash'), /animation: install-flash/);
   assert.match(cssRule('design/kit.css', '.install-flash', '(prefers-reduced-motion: reduce)'), /animation: none; box-shadow: 0 0 0 4px var\(--accent\)/);
-});
-
-test('the story has no empty room above its screens: the still floor fits them, the moving one is pinned under the bar', () => {
-  // Measured 20 Nov 2026 at 1440 px: each still desktop floor had 156 px of empty top and the gaps between the steps
-  // were 223, 287, 262 and 188 px; with the motion on, about 300 px stood blank under the bar for the whole pin.
-  // Only from 700 px: these selectors outweigh the phone's own floor rules, and at 390 px (measured 20 Nov 2026) they
-  // made each desktop floor 180 px high with 219 px of screens in it, cut at the bottom with their captions gone.
-  // Since 21 Nov 2026 the still desktop floor is a grid (the front screen over the two others): it is as tall as its
-  // screens, with no aspect ratio and no screen placed up from its bottom.
-  for (const [sel, body] of [[".story:not([data-motion='on']) .floor:not(.floor-tall)", /aspect-ratio: auto; perspective: none; display: grid;/], [".story:not([data-motion='on']) .floor:not(.floor-tall) .pane", /position: relative; inset: auto; width: auto; transform: none;/]]) {
-    assert.match(cssRule('app/(site)/story.css', sel, '(min-width: 700px)'), body, `${sel}: from 700 px`);
-    assert.equal(cssRule('app/(site)/story.css', sel, 'top'), '', `${sel}: not on a phone`);
-  }
-  // The moving form pins one stage per step right under the bar (61 px: 60 and its border).
-  assert.match(cssRule('app/(site)/story.css', ".story[data-motion='on'] .step-stage", 'top'), /position: sticky; top: 61px;/);
 });
 
 test('every page\'s text has one h1 first and skips no heading level, so a screen reader\'s outline holds', () => {
@@ -892,12 +868,42 @@ test('the landing page\'s first screen is plain HTML: the facts, the headline, t
   for (const a of ['width="', 'height="', 'fetchPriority="high"']) assert.ok(imgs[0].includes(a), `the picture has ${a}`);
   assert.match(imgs[0], /alt="[^"]{30,}"/, 'the picture is described');
   assert.match(imgs[0], /src="\/story\/home-light\.webp"/, 'a picture of the demo (site/story)');
-  assert.match(hero, /<source data-dark="true" media="\(prefers-color-scheme: dark\)" srcSet="\/story\/home-dark-640\.webp 640w, \/story\/home-dark\.webp 1280w"/, 'its dark form for a dark page');
+  // The light picture in both themes (16 Dec 2026): a dark file would show the dashboard's old design.
+  assert.doesNotMatch(hero, /data-dark|-dark[-.]/, 'no dark form of the picture');
   // Seen 20 Nov 2026 at 390x844: the whole desktop Home shrunk to 356 px, its words about 4 px tall. On a phone the
-  // picture is Home at phone width from its top, in either theme, also a chosen one (data-width keeps the width).
-  assert.match(hero, /<picture><source data-dark="true" data-width="\(max-width: 699px\)" media="\(max-width: 699px\) and \(prefers-color-scheme: dark\)" srcSet="\/story\/home-dark-phone-top\.webp" width="780" height="1040"\/><source media="\(max-width: 699px\)" srcSet="\/story\/home-light-phone-top\.webp" width="780" height="1040"\/><source data-dark="true" media="\(prefers-color-scheme: dark\)"/, 'the phone picture first, dark then light');
+  // picture is Home at phone width from its top.
+  assert.match(hero, /<picture><source media="\(max-width: 699px\)" srcSet="\/story\/home-light-phone-top\.webp" width="780" height="1040"\/><img /, 'the phone picture first');
   // The header's Install leads to the install line; it is not a second destination.
   assert.match(html, /<a class="btn btn-primary btn-small bar-install" href="\/#install" data-install-jump="true">Install<\/a>/);
+});
+
+test('the built changelog keeps every old address of a part of it, and every version has its page', { skip: needsBuild }, async () => {
+  // test/site/fixtures/changelog-anchors.txt: every id of /changelog/ as built before the split (16 Dec 2026).
+  const out = await nextBuild();
+  const html = fs.readFileSync(path.join(out, 'changelog/index.html'), 'utf8');
+  const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]));
+  const old = fs.readFileSync(path.join(root, 'test/site/fixtures/changelog-anchors.txt'), 'utf8').split('\n').filter(Boolean);
+  assert.deepEqual(old.filter((id) => !ids.has(id)), [], 'every old anchor is on the page');
+  const versions = [...fs.readFileSync(path.join(root, 'site/content/changelog.md'), 'utf8').matchAll(/^## (\d+\.\d+\.\d+) \(/gm)].map((m) => m[1]);
+  for (const v of versions) {
+    const f = path.join(out, `changelog/${v}/index.html`);
+    assert.ok(fs.existsSync(f), `/changelog/${v}/ is built`);
+    assert.ok(html.includes(`href="/changelog/${v}/"`), `/changelog/ links /changelog/${v}/`);
+  }
+  // The rest of each release is folded: what is open is the tops.
+  assert.equal((html.match(/<details class="release-all">/g) || []).length, versions.length);
+});
+
+test('the built hero is the one the owner chose, to the character (test/site/fixtures/hero.html)', { skip: needsBuild }, async () => {
+  // His word of 16 Dec 2026: the hero's design and content do not change. The whole first screen as built: its facts,
+  // headline, second line, install lines with their buttons, the lines under them and its picture. A change to it
+  // changes the fixture in the same commit, and only on his word (test/site/fixed-lines.test.mjs pins its sources).
+  const html = fs.readFileSync(path.join(await nextBuild(), 'index.html'), 'utf8');
+  const end = '<div class="stage-fade" aria-hidden="true"></div></div>';
+  const a = html.indexOf('<div class="hero">');
+  assert.ok(a !== -1 && html.indexOf(end, a) !== -1, 'the hero is in the built page');
+  const want = fs.readFileSync(path.join(root, 'test/site/fixtures/hero.html'), 'utf8').trim();
+  assert.equal(html.slice(a, html.indexOf(end, a) + end.length), want, 'the hero changes only on the owner\'s word');
 });
 
 // ---------- every page of today in the new frame ----------
@@ -1070,708 +1076,101 @@ test('every built page sets its theme before the first paint and starts with a s
 
 // ---------- the landing page's story: words and still pictures in the HTML ----------
 
-test('every picture of the story is in site/story in both themes, sized for where it is shown, as WebP', async () => {
-  const { SHOTS, STEPS } = await import('../../site/app/(site)/story-data.mjs');
+test('every picture the landing page shows is in site/story, sized for where it is shown, as WebP', async () => {
+  const { SHOTS, STEPS, SEE } = await import('../../site/app/(site)/story-data.mjs');
   const { imageSize } = await import('../../site/lib/images.mjs');
   const files = new Set(fs.readdirSync(path.join(root, 'site/story')));
+  const names = new Set(SHOTS.map((s) => s.name));
+  // A desktop screen at 1280×800 with its 640, 1088 and 2176 forms and its phone-width form; a phone screen alone.
+  // A new shot not taken yet stands in with another shot's files (`stand`), named in story-data.mjs.
+  const forms = (s, theme) => (s.phone ? [`${s.name}-${theme}.webp`] : [`${s.name}-${theme}.webp`, `${s.name}-${theme}-640.webp`, `${s.name}-${theme}-1088.webp`, `${s.name}-${theme}-2176.webp`, `${s.name}-${theme}-phone.webp`]);
   for (const s of SHOTS) {
     assert.ok(s.alt && s.alt.length >= 30 && s.label, `${s.name}: a description and a label`);
-    for (const theme of ['light', 'dark']) {
-      // A phone screen and every desktop screen's phone form at 780×1688 (390×844 at 2×: at 585 px the phone's story drew
-      // them 1.2× up, soft); the moving story's front screen at 1088×680 and 2176×1360, a texel a device pixel at 1440.
-      const want = s.phone ? [[`${s.name}-${theme}.webp`, 780, 1688]] : [[`${s.name}-${theme}.webp`, 1280, 800], [`${s.name}-${theme}-640.webp`, 640, 400], [`${s.name}-${theme}-1088.webp`, 1088, 680], [`${s.name}-${theme}-2176.webp`, 2176, 1360], [`${s.name}-${theme}-phone.webp`, 780, 1688]];
-      for (const [f, w, h] of want) {
-        assert.ok(files.has(f), `site/story/${f} is there (site/scripts/story-shots.mjs makes it)`);
-        assert.deepEqual(imageSize(path.join(root, 'site/story', f)), { width: w, height: h }, `${f}: ${w}×${h}`);
-        assert.ok(fs.statSync(path.join(root, 'site/story', f)).size <= 140 * 1024, `${f}: at most 140 KB`);
-      }
+    if (s.stand) assert.ok(names.has(s.stand) && !SHOTS.find((x) => x.name === s.stand).stand, `${s.name}: stands in with a shot that is there`);
+    const taken = forms(s, 'light').filter((f) => files.has(f));
+    if (s.stand && !taken.length) continue;
+    assert.deepEqual(taken, forms(s, 'light'), `${s.name}: every form in the light theme (site/scripts/story-shots.mjs makes them)`);
+    for (const f of [...taken, ...forms(s, 'dark').filter((x) => files.has(x))]) {
+      const { width, height } = imageSize(path.join(root, 'site/story', f));
+      const want = /-phone\.webp$|^[\w-]+-phone-(light|dark)\.webp$/.test(f) || s.phone ? [[780, 1688], [786, 1704]] : /-640\./.test(f) ? [[640, 400]] : /-1088\./.test(f) ? [[1088, 680]] : /-2176\./.test(f) ? [[2176, 1360]] : [[1280, 800]];
+      assert.ok(want.some(([w, h]) => w === width && h === height), `${f}: ${width}×${height}, want ${want.map((x) => x.join('×')).join(' or ')}`);
+      assert.ok(fs.statSync(path.join(root, 'site/story', f)).size <= 140 * 1024, `${f}: at most 140 KB`);
     }
   }
-  // Nothing in the folder that the story does not show, and every step has three screens it knows.
-  const names = new Set(SHOTS.map((s) => s.name));
-  for (const f of files) assert.ok(names.has(f.replace(/-(light|dark)(-640|-1088|-2176|-phone|-phone-top)?\.webp$/, '')), `site/story/${f} is not one of the story's pictures`);
-  // The first screen's picture on a phone: Home from its top at phone width, 780×1040, within that screen's budget.
+  // Nothing in the folder that the page does not show.
+  for (const f of files) assert.ok(names.has(f.replace(/-(light|dark)(-640|-1088|-2176|-phone|-phone-top)?\.webp$/, '')), `site/story/${f} is not one of the landing page's pictures`);
   for (const f of [...files].filter((x) => x.endsWith('-phone-top.webp'))) assert.match(f, /^home-(light|dark)-phone-top\.webp$/, `${f}: only Home has a phone top`);
-  for (const theme of ['light', 'dark']) {
+  assert.deepEqual([...files].filter((f) => /-dark/.test(f)), [], 'light pictures only: the site shows them in both themes');
+  for (const theme of ['light']) {
     const f = path.join(root, 'site/story', `home-${theme}-phone-top.webp`);
     assert.deepEqual(imageSize(f), { width: 780, height: 1040 }, `home-${theme}-phone-top.webp: 780×1040`);
     assert.ok(fs.statSync(f).size <= 60_000, `home-${theme}-phone-top.webp: within the first screen's picture budget`);
   }
+  // Four steps, each one desktop and one phone picture with one label; six frames of one example.
   assert.equal(STEPS.length, 4);
   for (const step of STEPS) {
-    assert.equal(step.panes.length, 3, `${step.id}: three screens`);
-    for (const p of step.panes) assert.ok(names.has(p), `${step.id}: ${p} is a picture of the story`);
+    for (const k of ['desktop', 'phone']) assert.ok(names.has(step[k]), `${step.id}: its ${k} picture ${step[k]} is a shot`);
+    assert.ok(step.label && step.label.length <= 60, `${step.id}: one short label`);
   }
+  assert.equal(SEE.length, 6, 'See it work: six frames');
+  for (const f of SEE) assert.ok(names.has(f.shot) && ['desktop', 'phone'].includes(f.device) && f.caption.length <= 90, `${f.shot}: a frame of a known shot on a device, with a short caption`);
+  assert.ok(SEE.some((f) => /Fix the cart total/.test(f.caption)) && STEPS.some((s) => /Fix the cart total/.test(s.text)), 'one running example, the demo\'s "Fix the cart total"');
+  assert.match(fs.readFileSync(path.join(root, 'src/demo/chat.mjs'), 'utf8'), /Fix the cart total/, 'the demo has that chat');
 });
 
-test('the story is in the built HTML: per step a heading, its sentence and its three described pictures', { skip: needsBuild }, async () => {
-  const { SHOTS, STEPS } = await import('../../site/app/(site)/story-data.mjs');
+test('the story and See it work are in the built HTML: words, described pictures, lazy, sized, one file per theme', { skip: needsBuild }, async () => {
+  const { SHOTS, STEPS, SEE } = await import('../../site/app/(site)/story-data.mjs');
   const out = await nextBuild();
   const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
   const unescape = (s) => s.replace(/&#x27;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const imgs = (part) => [...part.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
   for (const step of STEPS) {
-    const part = new RegExp(`<li class="step" id="story-${step.id}"[\\s\\S]*?</ul></div></div></li>`).exec(html)?.[0];
+    const part = new RegExp(`<li class="step" id="story-${step.id}"[\\s\\S]*?</figure></li>`).exec(html)?.[0];
     assert.ok(part, `${step.id}: a section of its own`);
     assert.ok(unescape(part).includes(`>${step.title}</h3>`), `${step.id}: its heading`);
     assert.ok(unescape(part).includes(step.text), `${step.id}: its sentence`);
-    for (const name of step.panes) {
-      const s = SHOTS.find((x) => x.name === name);
-      // One picture per screen: the light file in the <img>, the dark one in a source the theme picks, so only the
-      // shown one is fetched (seen 20 Nov 2026 with scripts off: both themes' 41 files, 1.2 MB, on a phone).
-      const pic = new RegExp(`<picture>(?:<source[^>]*-phone\\.webp"[^>]*/?>){0,2}<source data-dark="true" media="\\(prefers-color-scheme: dark\\)" srcSet="/story/${name}-dark[^"]*"[^>]*/?><img[^>]*src="/story/${name}-light\\.webp"[^>]*></picture>`).exec(part)?.[0];
-      assert.ok(pic, `${step.id}: ${name} as one picture, the dark file in its source`);
-      const img = /<img[^>]*>/.exec(pic)[0];
-      assert.ok(unescape(img).includes(`alt="${s.alt}"`), `${name}: described`);
+    assert.ok(unescape(part).includes(`<figcaption class="pair-label">${step.label}</figcaption>`), `${step.id}: one label`);
+    const pics = imgs(part);
+    assert.equal(pics.length, 2, `${step.id}: one desktop and one phone picture`);
+    for (const [img, name] of [[pics[0], step.desktop], [pics[1], step.phone]]) {
+      assert.ok(unescape(img).includes(`alt="${SHOTS.find((x) => x.name === name).alt}"`), `${name}: described`);
       assert.match(img, /width="\d+" height="\d+"/, `${name}: its size`);
       assert.match(img, /loading="lazy"/, `${name}: loaded when it comes near`);
-      assert.equal((part.match(new RegExp(`/story/${name}-light\\.webp"`, 'g')) || []).length, 1, `${name}: one <img>, not one per theme`);
-      assert.ok(unescape(part).includes(`>${s.label}</figcaption>`), `${name}: its label is text, not only in the picture`);
-      assert.ok(fs.existsSync(path.join(out, 'story', `${name}-light.webp`)), `${name}: copied into the built site`);
     }
   }
+  const see = /<section class="see"[\s\S]*?<\/section>/.exec(html)?.[0];
+  assert.ok(see, 'See it work is on the page');
+  assert.ok(html.indexOf('class="hero"') < html.indexOf('class="see"') && html.indexOf('class="see"') < html.indexOf('id="what-does-hoprig-do"'), 'right under the first screen');
+  for (const f of SEE) assert.ok(unescape(see).includes(f.caption), `the caption "${f.caption}"`);
+  // Each frame is a picture fetched when shown: one shown per device at first, the others hidden, all lazy.
+  const frames = [...see.matchAll(/<div class="see-pic" data-at="(\d)"( hidden="")?>/g)];
+  assert.equal(frames.length, SEE.length, 'a picture per frame');
+  assert.equal(frames.filter((m) => !m[2]).length, 2, 'one desktop and one phone picture shown at first');
+  for (const img of imgs(see)) assert.match(img, /loading="lazy"/);
+  assert.doesNotMatch(see, /<video|\.mp4|\.webm|autoplay/, 'no video file');
+  // One <img> per picture: the light file in the <img>, a dark file only in a source the theme picks.
+  for (const img of imgs(html.slice(html.indexOf('class="see"')))) assert.doesNotMatch(img, /src="\/story\/[^"]*-dark/, 'the <img> is the light file');
 });
 
-test('on a phone the still story shows each desktop screen at phone width, in either theme, also a chosen one', () => {
-  // Seen 20 Nov 2026 at 390 px with WebGL refused: the still story showed whole desktop screens shrunk to 335 px.
-  const pic = siteFile('app/(site)/Pic.tsx');
-  assert.match(pic, /const NARROW = '\(max-width: 699px\)';/);
-  assert.match(pic, /<source data-dark data-width=\{NARROW\} media=\{`\$\{NARROW\} and \(prefers-color-scheme: dark\)`\} srcSet=\{phoneSet\('dark'\)\}/, 'the dark phone picture first');
-  assert.match(pic, /<source media=\{NARROW\} srcSet=\{phoneSet\('light'\)\}/, 'then the light one');
-  assert.ok(pic.indexOf('phoneSet(\'light\')}') < pic.indexOf('media="(prefers-color-scheme: dark)"'), 'both before the wide sources');
-  // A chosen theme keeps the width: dark chosen gives the narrow dark source its width alone, light chosen turns it off.
-  const { THEME_SCRIPT } = { THEME_SCRIPT: /THEME_SCRIPT = "(.*)";/.exec(siteFile('design/theme-script.ts'))[1] };
-  const src = (width) => ({ nodeType: 1, attrs: { 'data-width': width }, media: '', getAttribute(n) { return this.attrs[n] ?? null; }, matches: () => true, querySelectorAll: () => [] });
-  for (const [theme, width, want] of [['dark', '(max-width: 699px)', '(max-width: 699px)'], ['dark', null, 'all'], ['light', '(max-width: 699px)', 'not all']]) {
-    const s = src(width);
-    let observer;
-    const doc = { documentElement: { dataset: {} }, };
-    new Function('document', 'localStorage', 'MutationObserver', 'addEventListener', THEME_SCRIPT)(
-      { ...doc, documentElement: doc.documentElement },
-      { getItem: () => theme },
-      class { constructor(f) { observer = f; } observe() {} disconnect() {} },
-      () => {},
-    );
-    observer([{ addedNodes: [s] }]);
-    assert.equal(s.media, want, `${theme} chosen, a source for ${width || 'every width'}`);
-  }
-  assert.match(siteFile('design/ThemeSwitch.tsx'), /const media = !w \|\| base === 'not all' \? base : base === 'all' \? w : `\$\{w\} and \$\{base\}`;/, 'the switch keeps the width too');
-  assert.match(cssRule('app/(site)/story.css', '.floor:not(.floor-tall) .pic', '(max-width: 699px)'), /aspect-ratio: 3 \/ 4; object-fit: cover; object-position: top;/, 'shown from its top');
+test('See it work plays only in view, never with reduced motion, and waits for the page to load; with scripts off it is a list', () => {
+  const player = siteFile('app/(site)/SeePlayer.tsx');
+  assert.match(player, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
+  assert.match(player, /if \(!started && !reduce\.matches\) \{ started = true; go\(\); \}/, 'by itself once, in view, without reduced motion');
+  assert.match(player, /const onReduce = \(\) => \{ if \(reduce\.matches\) stop\(\); \};/, 'and stops when reduced motion is asked for later');
+  assert.match(player, /if \(!seen\) \{ if \(timer\) stop\(\); return; \}/, 'out of view it stops');
+  assert.match(player, /addEventListener\('load', arm, \{ once: true \}\)/, 'after the page has loaded');
+  const css = siteFile('app/(site)/story.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /:root:not\(\[data-js\]\) \.see-play \{ display: none; \}/, 'no Play without a script');
+  assert.match(css, /:root:not\(\[data-js\]\) \.see-pick \{ cursor: default; pointer-events: none; \}/, 'the captions are a list without a script');
+  // No animation library and no 3D: the site's packages are exactly these.
+  assert.deepEqual(Object.keys(sitePkg.dependencies).sort(), ['next', 'react', 'react-dom', 'sharp']);
 });
 
-test('the still story on a desktop shows one big screen per step, under its words, as the moving form at rest', () => {
-  // Seen 20 Nov 2026 at 1440x900 with reduced motion (also what a slow window and no WebGL show): each step's front
-  // screen was about 415 by 260 px beside a 320 px column of words, "2 things to fix" about 5 px tall; the moving form's
-  // was 1115 px and readable.
-  const css = (sel, media) => cssRule('app/(site)/story.css', sel, media);
-  assert.match(css(".story:not([data-motion='on']) .floor:not(.floor-tall)", '(min-width: 700px)'), /display: grid; grid-template-columns: 1fr 1fr;/);
-  assert.match(css(".story:not([data-motion='on']) .floor:not(.floor-tall) .pane-b", '(min-width: 700px)'), /grid-column: 1 \/ -1; order: -1;/, 'the front screen first, across the floor');
-  // From 1000 px the words stand over the screens (one column), the sentence beside the heading.
-  assert.match(css(".story:not([data-motion='on']) .step", '(min-width: 1000px)'), /grid-template-columns: minmax\(0, 1fr\);/);
-  assert.match(css(".story:not([data-motion='on']) .step-words", '(min-width: 1000px)'), /display: grid;/);
-  // The big screen takes the files made for the moving story's front screen (1088 and 2176 px), sized for its width.
-  const tsx = siteFile('app/(site)/Story.tsx');
-  assert.match(tsx, /i === 1 \? '\(max-width: 699px\) 86vw, \(max-width: 1179px\) 92vw, 1124px'/);
-  assert.match(siteFile('app/(site)/Pic.tsx'), /\$\{s\.name\}-\$\{theme\}-1088\.webp 1088w, [^`]*\$\{s\.name\}-\$\{theme\}-2176\.webp 2176w/);
-});
-
-// ---------- the moving story: three.js over the still story, loaded late ----------
-
-test('the 3D story loads three.js by a dynamic import, after the page has loaded, only with WebGL and without reduced motion', () => {
-  const loader = siteFile('app/(site)/StoryMotion.tsx');
-  assert.match(loader, /await import\('\.\/story-motion\/scene\.mjs'\)/, 'a dynamic import, not a static one');
-  assert.doesNotMatch(loader, /^import .*(three|scene\.mjs)/m, 'nothing of the 3D code is imported statically');
-  assert.match(loader, /prefers-reduced-motion: reduce/);
-  assert.match(loader, /if \(io \|\| ended \|\| reduce\.matches \|\| !webgl\(\)\) return;/, 'no WebGL or reduced motion: nothing is loaded');
-  assert.match(loader, /addEventListener\('load', idle/, 'after the page has loaded');
-  // The story stands right under the first screen: without waiting for a scroll, everyone would fetch the 3D code.
-  assert.match(loader, /requestIdleCallback\(arm,/, 'when idle, it only gets ready');
-  assert.match(loader, /if \(scrollY > 0\) begin\(\); else addEventListener\('scroll', begin, \{ once: true, passive: true \}\)/, 'and begins at the first scroll');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /canvas\.setAttribute\('aria-hidden', 'true'\)/, 'the canvas is hidden from screen readers');
-  // A phone draws at its own pixel ratio (up to 2) with pictures of its own size: seen 20 Nov 2026 at ratio 1 with the
-  // half-size ones, its screens were soft and unreadable beside the sharp still story.
-  assert.match(scene, /const ratio = \(\) => Math\.min\(devicePixelRatio \|\| 1, 2\);[\s\S]*r\.setPixelRatio\(ratio\(\)\);/, 'every screen draws at its pixel ratio, up to 2');
-  assert.match(scene, /L\.form === 'tall' \? '-phone'/, 'a floor higher than wide takes the dashboard at phone width');
-  assert.match(scene, /const pace = paceLadder\(\{ lean: software, onLean: [^\n]*, onSlow \}\);/, 'a window that cannot hold the frame rate gets the still story');
-  // No animation library: the site's tools are exactly these.
-  assert.deepEqual(Object.keys(sitePkg.dependencies).sort(), ['next', 'react', 'react-dom', 'sharp', 'three']);
-});
-
-test('a pinned step\'s ring runs from the step\'s own position: 0 when its stage reaches the bar, 1 when it is let go', async () => {
-  const { pinProgress } = await import('../../site/app/(site)/story-motion/ring.mjs');
-  // A step 3240 px high whose stage is 839 px (900 - the bar's 61): it runs while its top goes from 61 to 61 - 2401.
-  assert.equal(pinProgress(400, 3240, 839, 61), 0, 'not reached yet');
-  assert.equal(pinProgress(61, 3240, 839, 61), 0, 'at the start');
-  assert.equal(pinProgress(61 - 2401 / 2, 3240, 839, 61), 0.5, 'half way');
-  assert.equal(pinProgress(-5000, 3240, 839, 61), 1, 'past');
-  assert.equal(pinProgress(0, 800, 839, 61), 0, 'a step no longer than its stage does not run');
-});
-
-// The band of the step's words as Chrome lays it out on the built site, each step held (site/scripts/stage-check.mjs
-// holds the table and checks it, and the screens the scene draws, against the browser): from the bar's bottom (61 px)
-// to a height of each step; the floor is the rest of the window. Seen 21 Nov 2026: a table of four sizes, written by
-// hand, passed while 700x900 drew the front screen 340 px under the words.
-const wordsOf = (size, step) => { const r = STAGES[size]; return [r.left, 61, r.right, r.bottom[step]]; };
-const stageOf = async (size, phones, step = phones ? 'phone' : 'ready') => {
-  const R = await import('../../site/app/(site)/story-motion/ring.mjs');
-  const [W, H] = size.split('x').map(Number);
-  const words = wordsOf(size, step);
-  const L = R.layout({ W, H: H - words[3], phones });
-  // A screen's corners in the window: the floor starts under the words.
-  const at = (t) => R.ringState(t, L).map((st) => ({ ...st, quad: st.quad.map(([x, y]) => [x, y + words[3]]) }));
-  return { R, W, H, words, L, at, empty: (t) => R.emptyShare({ screens: at(t), words, W, H, top: 61 }) };
-};
-
-test('while a step is pinned, its stage fills the window under the bar: at most 10 % empty at every size named', async () => {
-  // Seen 20 Nov 2026 at 1440x900 (the first pass): the stage took the upper 45 % of the window and about 350 px under
-  // it stood empty. Seen 21 Nov 2026 at 700x900: the step's words ended at 224, the front screen started at 566 and
-  // was 508 px wide. Measured as the design step did (16 px cells covered neither by the words nor by a screen), and
-  // as stage-check.mjs measures the browser: the front screen right under the words, down to the window's bottom.
-  assert.deepEqual(Object.keys(STAGES).sort(), ['1024x768', '1280x720', '1440x900', '1920x1080', '390x844', '700x900', '768x1024', '820x1180', '999x700']);
-  // Every size and step first, then one assertion: a failure names each place that breaks, not only the first.
-  const faults = [];
-  for (const size of Object.keys(STAGES)) for (const step of Object.keys(STAGES[size].bottom)) {
-    const phones = step === 'phone';
-    const { R, W, H, L, at, words, empty } = await stageOf(size, phones, step);
-    for (const t of [0, 1, 2]) {
-      const front = R.box(at(t).find((st) => st.i === t && Math.abs(st.d) < 0.01).quad);
-      const e = empty(t);
-      const where = `${size} ${step}, screen ${t + 1} pinned (${L.form}, front ${L.w}x${L.h} at ${front.map(Math.round).join(',')})`;
-      if (e > 0.1) faults.push(`${where}: ${(e * 100).toFixed(1)} % empty`);
-      if (!(front[3] <= H && front[3] >= H - 32)) faults.push(`${where}: the front screen does not stand within 32 px of the window's bottom`);
-      for (const f of stageFaults({ W, H, words, front, screens: at(t) })) faults.push(`${where}: ${f}`);
-    }
-    if (L.form === 'wide') {
-      const boxes = at(1).filter((st) => st.alpha > 0.2).map((st) => R.box(st.quad));
-      if (!(Math.min(...boxes.map((b) => b[0])) <= 0 && Math.max(...boxes.map((b) => b[2])) >= W)) faults.push(`${size} ${step}: the side screens do not reach the window's edges`);
-    }
-  }
-  assert.deepEqual([...new Set(faults)], [], 'every pinned stage fills the window');
-  // The scene writes the front screen it drew, so stage-check.mjs compares the browser with these numbers.
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const front = pose\(s, L, s\.t, taps\)\.map\(Math\.round\)\.join\(','\);/);
-  assert.match(scene, /if \(s\.li\.dataset\.front !== front\) s\.li\.dataset\.front = front;/);
-  assert.match(fs.readFileSync(path.join(root, 'site/scripts/stage-check.mjs'), 'utf8'), /li\.dataset\.front/, 'and the check reads it');
-  // The stage is the window under the bar, pinned there: its words at the top, the floor the rest of it.
-  const css = (sel) => cssRule('app/(site)/story.css', sel, 'top');
-  assert.match(css(".story[data-motion='on'] .step-stage"), /position: sticky; top: 61px; height: calc\(100vh - 61px\); height: calc\(100svh - 61px\);/);
-  assert.match(css(".story[data-motion='on'] .step-words"), /flex: none;/);
-  assert.match(css(".story[data-motion='on'] .step-floor"), /flex: 1 1 auto; min-height: 0;/);
-});
-
-test('the screen in front is big and sharp at 1440x900: a texel a device pixel, no blur, no dimming, no tint', async () => {
-  // Seen 20 Nov 2026 (the first pass): the front screen about 560 px wide, its words unreadable, soft and washed out.
-  const { R, L, at } = await stageOf('1440x900', false);
-  assert.ok(L.w >= 1060, `the front screen is ${L.w} px wide`);
-  const front = at(1).find((st) => st.i === 1);
-  assert.deepEqual([front.blur, front.dim, front.alpha, front.ry], [0, 0, 1, 0], 'sharp, full contrast, facing the visitor');
-  // At depth 0 a unit is a CSS pixel: the front screen lands on its own box, not scaled.
-  const b = R.box(front.quad);
-  assert.ok(Math.abs(b[2] - b[0] - L.w) < 0.01 && Math.abs(b[3] - b[1] - L.h) < 0.01, 'drawn at its own size');
-  // Its picture is taken at its size (story-shots.mjs: the dashboard at 1088×680, at 1× and 2×).
-  for (const dpr of [1, 2]) {
-    const px = R.frontSize(L.w, dpr);
-    const ratio = (L.w * dpr) / px;
-    assert.ok(ratio > 0.9 && ratio < 1.1, `pixel ratio ${dpr}: ${px} px picture drawn ${ratio.toFixed(3)}× (a texel about a device pixel)`);
-  }
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const ratio = \(\) => Math\.min\(devicePixelRatio \|\| 1, 2\);[\s\S]*r\.setPixelRatio\(ratio\(\)\);/, 'the device\'s pixel ratio, up to 2');
-  assert.match(scene, /r\.toneMapping = NoToneMapping;/);
-  assert.match(scene, /t\.colorSpace = SRGBColorSpace; t\.anisotropy = aniso;/);
-  assert.match(scene, /aniso = gl\.capabilities\.getMaxAnisotropy\(\);/, 'the highest anisotropy');
-  assert.doesNotMatch(scene, /generateMipmaps = false|Fog\b|\.fog\b/, 'mipmaps, no fog');
-  assert.match(scene, /\$\{frontSize\(L\.w, devicePixelRatio\)\}/, 'the picture for the front screen\'s size');
-});
-
-test('the moving story is judged all the time it moves: fast at first and slow later still gets the still story', async () => {
-  // Measured 20 Nov 2026: 16.7 ms over the first 90 frames, which come before the costly part of the scroll, then a
-  // median of 50 ms with a floor in view; the motion stayed on at about 20 frames a second.
-  const { slowWatch } = await import('../../site/app/(site)/story-motion/pace.mjs');
-  const run = (frames) => { const watch = slowWatch(); return frames.map(watch).filter(Boolean); };
-  const fastThenSlow = run([...Array(90).fill(16.7), ...Array(120).fill(50)]);
-  assert.ok(fastThenSlow.some((j) => j.slow), 'slow after a fast start');
-  assert.equal(fastThenSlow.find((j) => j.slow).median, 50);
-  assert.ok(!fastThenSlow.slice(0, 2).some((j) => j.slow), 'not while it was fast');
-  assert.ok(run(Array(600).fill(16.7)).every((j) => !j.slow), 'never while it stays fast');
-  assert.ok(run(Array(600).fill(0).map((_, i) => (i % 10 ? 16.7 : 120))).every((j) => !j.slow), 'a slow frame now and then is not slow');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const pace = paceLadder\(/);
-  assert.doesNotMatch(scene, /measured/, 'no first-frames-only judgement left');
-});
-
-test('a slow window first gets lean moving frames and one sharp frame at rest, and only then the still story', async () => {
-  // Measured 20 Nov 2026 on software WebGL at 1440x900: the full frames 100 to 150 ms, the lean ones (pixel ratio x 0.6,
-  // a one-tap blur) a median of 16.7 ms. One rule for all frames sent this computer straight to the still story.
-  const { paceLadder } = await import('../../site/app/(site)/story-motion/pace.mjs');
-  const run = (frames) => { const seen = []; const l = paceLadder({ onLean: (ms) => seen.push(['lean', ms]), onSlow: (ms) => seen.push(['still', ms]) }); frames.forEach((ms) => l.frame(ms)); return { seen, lean: l.lean }; };
-  assert.deepEqual(run(Array(300).fill(16.7)).seen, [], 'fast: full frames all the way');
-  const slowFull = run([...Array(3).fill(120), ...Array(300).fill(16.7)]);
-  assert.deepEqual(slowFull.seen, [['lean', 120]], 'slow full frames: lean after 3 frames, and the lean ones hold');
-  assert.ok(slowFull.lean);
-  const slowLean = run([...Array(3).fill(120), ...Array(60).fill(60)]);
-  assert.deepEqual(slowLean.seen, [['lean', 120], ['still', 60]], 'lean frames slow too: the still story');
-  assert.deepEqual(run([...Array(3).fill(120), ...Array(59).fill(60)]).seen, [['lean', 120]], 'the lean frames are judged over 60');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const thin = pace\.lean && time - movedAt < 150;\n[^\n]*\n\s*const pr = thin \? ratio\(\) \* 0\.5 : ratio\(\);\n\s*const taps = thin \? 1 : 5;/, 'lean while the ring turns, sharp when it rests');
-  assert.match(scene, /if \(drew && turning\) \{\n\s*const judged = last \? pace\.frame\(time - last\) : null;/, 'only frames drawn while a ring turns are judged');
-  assert.match(scene, /onSlow \}\);/, 'the lean frames slow too: the still story');
-});
-
-test('a scroll that stops in the middle of a change finishes the turn: the ring never stands half turned and blurred', async () => {
-  // Seen 24 Nov 2026 at 1440x900, light: a scroll that stopped in step 1's first change left the ring at 0.775 for as
-  // long as the page rested, drawn at full resolution, the screen in front turned and blurred all over.
-  const { ringRest } = await import('../../site/app/(site)/story-motion/ring.mjs');
-  const aim = ringRest();
-  assert.equal(aim(0, false), 0);
-  assert.equal(aim(0.2, false), 0.2, 'while the visitor scrolls, the ring follows the scroll');
-  assert.equal(aim(0.2, true), 1, 'at rest in a change: the turn the visitor was making is finished');
-  assert.equal(aim(0.3, false), 1, 'scrolling on toward that screen keeps it: no turn back');
-  assert.equal(aim(1, false), 1, 'and the held screen takes over');
-  assert.equal(aim(1.2, false), 1.2, 'the next change follows the scroll again');
-  const back = ringRest();
-  assert.equal(back(1.6, false), 1.6);
-  assert.equal(back(1.5, false), 1.5);
-  assert.equal(back(1.5, true), 1, 'scrolling back: the turn back is finished');
-  assert.equal(back(1.55, false), 1.55, 'scrolling the other way gives the ring back to the scroll');
-  assert.equal(ringRest()(0.3, true), 0, 'no way known yet (a page opened scrolled): the nearest screen');
-  assert.equal(ringRest()(0.7, true), 1);
-  assert.equal(ringRest()(2, true), 2, 'a held screen is its own rest');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const aim = s\.rest\(target, time - scrolledAt > REST\);/, 'each step aims its ring through it');
-  assert.match(scene, /s\.t = s\.t < 0 \? aim : s\.t \+ \(aim - s\.t\) \* 0\.25;/, 'and eases toward that aim');
-  assert.match(scene, /const poke = \(\) => \{ scrolledAt = performance\.now\(\); wake\(\); \};/, 'a scroll marks the time');
-  assert.match(scene, /return turning \|\| thin \|\| drew \|\| restless;/, 'the loop stays awake until the rest is seen');
-});
-
-test('the first turn of the ring is not drawn in slow full frames: a software renderer starts lean, the others are judged over 3', async () => {
-  // Measured 20 Nov 2026 on software WebGL (SwiftShader) at 1440x900 and 390x844: every page load drew six full frames
-  // of 67 to 117 ms before the ladder went lean, 0.3 to 0.7 s at 9 to 15 frames a second on the first turn.
-  const { paceLadder, softwareRenderer } = await import('../../site/app/(site)/story-motion/pace.mjs');
-  for (const name of ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)', 'llvmpipe (LLVM 17.0.6, 256 bits)', 'Microsoft Basic Render Driver']) assert.ok(softwareRenderer(name), name);
-  for (const name of ['ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)', 'Apple M2', 'Adreno (TM) 640', '', undefined]) assert.ok(!softwareRenderer(name), String(name));
-  const ladder = (opts, frames) => { const seen = []; const l = paceLadder({ ...opts, onLean: (ms) => seen.push(['lean', ms]), onSlow: (ms) => seen.push(['still', ms]) }); const full = []; frames.forEach((ms) => { full.push(!l.lean); l.frame(ms); }); return { seen, lean: l.lean, full: full.filter(Boolean).length }; };
-  const soft = ladder({ lean: true }, Array(120).fill(16.7));
-  assert.ok(soft.lean && soft.full === 0, 'a software renderer draws no full frame while it moves');
-  assert.deepEqual(soft.seen, [], 'and its lean frames hold');
-  assert.deepEqual(ladder({ lean: true }, Array(60).fill(60)).seen, [['still', 60]], 'lean frames too slow there: the still story');
-  const slow = ladder({}, Array(30).fill(100));
-  assert.equal(slow.full, 3, 'a slow graphics card: three full frames judged, then lean');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const info = glc\?\.getExtension\('WEBGL_debug_renderer_info'\);\n\s*const software = !!glc && softwareRenderer\(info \? glc\.getParameter\(info\.UNMASKED_RENDERER_WEBGL\) : glc\.getParameter\(glc\.RENDERER\)\);/, 'the renderer\'s name read from the first step\'s context');
-  assert.match(scene, /paceLadder\(\{ lean: software,/);
-});
-
-test('a step\'s pictures go to the graphics card and its shader is built before its first frame, one job per idle moment, never while a ring turns', async () => {
-  // Measured 21 Nov 2026 on software WebGL, a wheel through the story at 1440x900: frames of 200 to 417 ms at each step's
-  // start, 41 to 77 ms of them in the picture uploads of the step coming in (its first frame sent them to the card).
-  const { warmQueue } = await import('../../site/app/(site)/story-motion/pace.mjs');
-  const idles = [];
-  const retries = [];
-  let busy = false;
-  const q = warmQueue({ busy: () => busy, idle: (f) => idles.push(f), retry: (f) => retries.push(f) });
-  const done = [];
-  q.add(() => done.push('a'), () => done.push('b'));
-  assert.equal(idles.length, 1, 'one idle moment asked for, not one per job');
-  idles.shift()();
-  assert.deepEqual(done, ['a'], 'one job per idle moment');
-  busy = true;
-  idles.shift()();
-  assert.deepEqual(done, ['a'], 'a ring turning: the job waits');
-  assert.equal(retries.length, 1);
-  busy = false;
-  retries.shift()();
-  idles.shift()();
-  assert.deepEqual(done, ['a', 'b'], 'and runs when it stands');
-  assert.equal(idles.length, 0, 'nothing left: no idle moment asked for');
-  q.add(() => done.push('c'));
-  q.stop();
-  while (idles.length) idles.shift()();
-  assert.deepEqual(done, ['a', 'b'], 'a stopped queue runs nothing');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /warm\.add\(\.\.\.tex\.map\(\(t\) => \(\) => \{ if \(live\(\)\) s\.gl\.initTexture\(t\); \}\), \(\) => \{ if \(live\(\)\) s\.gl\.compile\(s\.scene, s\.camera\); \}\);/, 'each picture of a step that arrived, then its shader');
-  assert.match(scene, /const warm = warmQueue\(\{ busy: \(\) => performance\.now\(\) - movedAt < 300 \}\);/, 'not while a ring turns');
-  assert.match(scene, /stopped = true;\n\s*warm\.stop\(\);/, 'and stopped with the motion');
-});
-
-test('once the moving story stops, its frame loop asks for no new frame, also when a frame itself stops it', async () => {
-  // Seen 20 Nov 2026 with the CPU slowed 6x: the slow check stopped the motion from inside a frame, the frame then asked
-  // for the next one, and the loop kept measuring the floors and judging the frame rate on the slow computer.
-  const { frameLoop } = await import('../../site/app/(site)/story-motion/pace.mjs');
-  // A stand-in for the browser's frames: run(n) plays up to n frames that were asked for and not cancelled.
-  const play = (draw) => {
-    const pending = new Map();
-    let asked = 0;
-    const raf = (f) => { pending.set(++asked, f); return asked; };
-    const cancel = (id) => pending.delete(id);
-    const loop = { drawn: 0, error: null, get asked() { return asked; } };
-    loop.stop = frameLoop((t) => { loop.drawn++; draw(t, loop); }, { raf, cancel, onError: (e) => { loop.error = e; } });
-    loop.run = (n) => {
-      for (let i = 0; i < n && pending.size; i++) {
-        const [id, f] = pending.entries().next().value;
-        pending.delete(id);
-        f(i * 16);
-      }
-    };
-    return loop;
-  };
-  const fromInside = play((t, l) => { if (l.drawn === 3) l.stop(); });
-  fromInside.run(10);
-  assert.equal(fromInside.drawn, 3, 'no frame is drawn after the stop');
-  assert.equal(fromInside.asked, 3, 'and none is asked for after it');
-  const fromOutside = play(() => {});
-  fromOutside.run(2);
-  fromOutside.stop();
-  fromOutside.run(10);
-  assert.equal(fromOutside.drawn, 2);
-  const throws = play((t, l) => { if (l.drawn === 2) throw new Error('lost context'); });
-  throws.run(10);
-  assert.ok(throws.error, 'a frame that throws goes to onError');
-  assert.equal(throws.asked, 2, 'and ends the loop');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const stopLoop = frameLoop\(draw, \{ onError \}\);/, 'the story runs its frames through it');
-  assert.doesNotMatch(scene, /requestAnimationFrame/, 'and has no frame loop of its own');
-});
-
-test('the moving story draws nothing while the page rests: its frame loop sleeps until it is woken', async () => {
-  // On this kind of computer WebGL is software: a frame of the story costs most of a CPU, and the first pass drew one
-  // every 16 ms also while nobody scrolled.
-  const { frameLoop } = await import('../../site/app/(site)/story-motion/pace.mjs');
-  const pending = new Map();
-  let asked = 0;
-  const raf = (f) => { pending.set(++asked, f); return asked; };
-  const run = (n) => { for (let i = 0; i < n && pending.size; i++) { const [id, f] = pending.entries().next().value; pending.delete(id); f(i * 16); } };
-  let moving = 3;
-  let drawn = 0;
-  const stop = frameLoop(() => { drawn++; return moving-- > 0; }, { raf, cancel: (id) => pending.delete(id) });
-  run(50);
-  assert.equal(drawn, 4, 'three moving frames, then one that found nothing to draw');
-  assert.equal(pending.size, 0, 'and no frame is asked for while it rests');
-  stop.wake();
-  stop.wake();
-  assert.equal(pending.size, 1, 'a wake asks for one frame, however often it is called');
-  moving = 1;
-  run(50);
-  assert.equal(drawn, 6);
-  stop();
-  stop.wake();
-  assert.equal(pending.size, 0, 'a stopped loop is not woken');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /if \(sig === s\.sig\) continue;/, 'a step whose ring stands is not drawn again');
-  assert.match(scene, /return turning \|\| thin \|\| drew \|\| restless;/, 'a frame with nothing new draws nothing, and the loop sleeps (once a scroll has rested)');
-  for (const ev of ['scroll', 'resize']) assert.match(scene, new RegExp(`addEventListener\\('${ev}', poke`), `woken by a ${ev}`);
-});
-
-test('when the moving story starts or ends, the visitor stays in the step they were reading', async () => {
-  // Measured 20 Nov 2026 at 1440 px: the page grew from 10227 to 14743 px when the motion began, scrollY stayed at
-  // 2575, and the window's middle showed step 1 again instead of step 2; a slow window going still jumped back.
-  const { keepPlace } = await import('../../site/app/(site)/story-motion/progress.mjs');
-  // A story at page y 1000 of four steps, each `h` tall with `gap` between them; the window is 900 high, scrolled to `y`.
-  const page = (h, gap = 0) => { const p = { y: 0, h, steps: [] }; for (let i = 0; i < 4; i++) p.steps.push({ getBoundingClientRect: () => ({ top: 1000 + i * (p.h + gap) - p.y, bottom: 1000 + i * (p.h + gap) + p.h - p.y, height: p.h }) }); return p; };
-  const storyOf = (p, gap = 0) => ({ querySelectorAll: () => p.steps, getBoundingClientRect: () => ({ top: 1000 - p.y, bottom: 1000 + 4 * p.h + 3 * gap - p.y, height: 4 * p.h + 3 * gap }) });
-  const run = (p, to) => { keepPlace(storyOf(p), () => { p.h = to; }, { vh: 900, scrollBy: (d) => { p.y += d; } }); return p; };
-  // In step 2 (index 1), a quarter of the way into it, when its steps grow from 600 to 1600 px.
-  const inStep = page(600); inStep.y = 1000 + 600 + 150 - 450;
-  run(inStep, 1600);
-  assert.equal(inStep.steps[1].getBoundingClientRect().top + 0.25 * 1600, 450, 'the same share of the same step under the middle');
-  run(inStep, 600);
-  assert.equal(inStep.y, 1000 + 600 + 150 - 450, 'and back where it was when the motion ends');
-  // Past the story: the content after it stays put on screen.
-  const past = page(600); past.y = 1000 + 2400 + 500;
-  run(past, 1600);
-  assert.equal(past.y, 1000 + 6400 + 500, 'past the story, the same place after it');
-  // Between two steps (measured 20 Nov 2026 at 1440 px: the middle 44 px above step 2's top, in the 88 px gap): step 2's
-  // top stays 44 px below the middle. Without this, scrollY stayed and step 2's top went from 494 to 1768 px.
-  const gap = page(600, 88); gap.y = 1000 + 688 - 44 - 450;
-  keepPlace(storyOf(gap, 88), () => { gap.h = 1600; }, { vh: 900, scrollBy: (d) => { gap.y += d; } });
-  assert.equal(gap.steps[1].getBoundingClientRect().top, 450 + 44, 'in the gap, the next step stays as far below the middle');
-  // Above the story: nothing moves.
-  const above = page(600); above.y = 0;
-  run(above, 1600);
-  assert.equal(above.y, 0, 'above the story, no scroll');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /keepPlace\(story, \(\) => \{ story\.dataset\.motion = 'on'; \}\)/, 'when it starts');
-  assert.match(scene, /keepPlace\(story, \(\) => \{ delete story\.dataset\.motion; \}\)/, 'when it ends');
-});
-
-test('a keyboard focus on a step\'s screens shows its first screen held, never the middle of a change; a click leaves the page in place', async () => {
-  // Seen 20 Nov 2026 at 1440x900: Tab from the top focused step 2's screens with its ring at 0.625, turning between its
-  // first and second screen, where neither could be read.
-  const { pinStart } = await import('../../site/app/(site)/story-motion/progress.mjs');
-  const step = (top, height, stage) => ({ getBoundingClientRect: () => ({ top, height }), querySelector: () => ({ offsetHeight: stage }) });
-  // A step 3179 px high whose stage is 839 px, its top 1500 px above the window (the page at 6000): its pin starts where
-  // its top meets the bar's bottom (61 px), at 6000 - 1500 - 61.
-  assert.equal(pinStart(step(-1500, 3179, 839), { bar: 61, scrollY: 6000 }), 4439);
-  assert.equal(pinStart(step(700, 3179, 839), { bar: 61, scrollY: 0 }), 639, 'also when the step is still below');
-  assert.equal(pinStart(step(700, 839, 839), { bar: 61, scrollY: 0 }), null, 'not pinned (the still story): no scroll');
-  // The handler itself, on stand-in floors: a keyboard focus (:focus-visible) moves the page to the pin's start; a mouse
-  // click or a tap focuses the floor too and leaves the page where it is. Seen 21 Nov 2026 at 1440x900 and 390x844:
-  // one click on step 3's screens while it held its last one threw the page 2060 px back to its first.
-  const { focusHandler } = await import('../../site/app/(site)/story-motion/progress.mjs');
-  const floorOf = (keyboard) => ({ matches: (sel) => sel === ':focus-visible' && keyboard });
-  const run = ({ keyboard, motion = true }) => {
-    const floor = floorOf(keyboard);
-    const moves = [];
-    const onFocus = focusHandler({ steps: [{ floor, li: step(-1500, 3179, 839) }], on: () => motion, bar: 61, scrollY: () => 6000, scrollTo: (y) => moves.push(y) });
-    onFocus({ currentTarget: floor });
-    return moves;
-  };
-  assert.deepEqual(run({ keyboard: true }), [4439], 'a keyboard focus shows the first screen held');
-  assert.deepEqual(run({ keyboard: false }), [], 'a click or a tap leaves the page where it is');
-  assert.deepEqual(run({ keyboard: true, motion: false }), [], 'the still story: no scroll');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const onFocus = focusHandler\(\{ steps, on: \(\) => story\.dataset\.motion === 'on', bar: BAR \}\);/);
-  assert.match(scene, /for \(const s of steps\) s\.floor\.addEventListener\('focus', onFocus\);/, 'on each step\'s screens');
-  assert.match(scene, /for \(const s of steps\) s\.floor\.removeEventListener\('focus', onFocus\);/, 'and let go when the motion ends');
-});
-
-test('every change between two screens is designed: at no place of a fine sweep are two screens readable over each other', async () => {
-  // Seen 20 Nov 2026 between two screens (the first pass): two windows lay half over each other with their text crossing.
-  for (const size of Object.keys(STAGES)) for (const phones of [false, true]) {
-    const { R, W, L, at } = await stageOf(size, phones);
-    // At every 1 % of each change (t from 0 to 2, 201 places), and at every 0.1 % of the pin as the scroll maps it.
-    for (let k = 0; k <= 200; k++) {
-      const st = at(k / 100);
-      assert.ok(!R.twoReadable(st), `${size} ${phones ? 'phones' : 'desk'}: two screens readable over each other at t = ${(k / 100).toFixed(2)}`);
-      // What is not in front is soft: a screen not facing the visitor is never sharp.
-      for (const s of st) if (Math.abs(s.d) > 0.42) assert.ok(s.blur >= 0.74 && s.dim > 0.25, `t = ${(k / 100).toFixed(2)}: screen ${s.i} away from the front is blurred and dimmed`);
-    }
-    let none = 0;
-    for (let k = 0; k <= 1000; k++) if (!at(R.ringT(k / 1000)).some((s) => s.readable)) none++;
-    assert.ok(none / 1001 <= 0.12, `${size}: no screen readable for ${((none / 1001) * 100).toFixed(1)} % of the pin (only the middles of the changes)`);
-    // In the middle of a change the leaving and the coming screen stand side by side with no hole between them, and the
-    // window stays full.
-    for (const t of [0.5, 1.5]) {
-      const boxes = at(t).filter((s) => s.alpha > 0.2).map((s) => R.box(s.quad)).filter((b) => b[2] > W * 0.1 && b[0] < W * 0.9).sort((a, b) => a[0] - b[0]);
-      for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i][0] - boxes[i - 1][2] <= W / 5, `${size} t = ${t}: a gap of ${(boxes[i][0] - boxes[i - 1][2]).toFixed(0)} px`);
-    }
-    assert.ok(L.w > 0);
-  }
-  const { ringT } = await import('../../site/app/(site)/story-motion/ring.mjs');
-  // Each screen is held (the ring stands still) for most of the pin; the change takes 14 % of it, eased at both ends.
-  assert.equal(ringT(0), 0);
-  assert.equal(ringT(0.2), 0, 'the first screen held');
-  assert.equal(ringT(0.5), 1, 'the second held in the middle');
-  assert.equal(ringT(1), 2, 'the last at the end');
-  const held = Array.from({ length: 1001 }, (_, k) => ringT(k / 1000)).filter((t) => Number.isInteger(t)).length;
-  assert.ok(held / 1001 >= 0.7, `held for ${((held / 1001) * 100).toFixed(0)} % of the pin`);
-  assert.match(siteFile('app/(site)/story-motion/scene.mjs'), /const target = ringT\(pinProgress\(/, 'the scene turns the ring by it');
-});
-
-test('a screen turning in or away keeps a crisp outline while its contents are soft', () => {
-  // Seen 20 Nov 2026 at 1440x900 in the middle of a change: the turning screen showed as a blurred column, its edge
-  // dimmed away with its contents, which read as a smudge rather than a screen.
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /c = mix\(c, bg, min\(dim, 0\.5\) \* [^\n]*\n\s*c = mix\(c, border, smoothstep\(-1\.6, -0\.4, d\)\);/, 'the outline drawn after the dimming');
-  assert.match(scene, /colours\.border\.set\(css\.getPropertyValue\('--border-strong'\)/, 'in the stronger border colour');
-});
-
-test('a dark part of a screen turning in or away stays dark: a blurred terminal is not dimmed to a grey slab', () => {
-  // Seen 21 Nov 2026 at 1440x900, light, in the middle of step 3's change and of the phone step's: the coming screen's
-  // terminal was a flat mid-grey slab, its dark blurred and then dimmed toward the light page as much as the rest.
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  const line = /c = mix\(c, bg, min\(dim, 0\.5\) \* mix\(([\d.]+), 1\.0, smoothstep\(([\d.]+), ([\d.]+), dot\(c, vec3\(0\.2126, 0\.7152, 0\.0722\)\)\)\)\);/.exec(scene);
-  assert.ok(line, 'the dimming is weighted by the texel\'s luminance');
-  // The shader's dimming in numbers (linear light): the terminal's dark (about 0.01) toward the light page (0.93).
-  const [floor, lo, hi] = line.slice(1).map(Number);
-  const k = (lum) => { const x = Math.min(1, Math.max(0, (lum - lo) / (hi - lo))); return floor + (1 - floor) * x * x * (3 - 2 * x); };
-  const dimmed = (lum, dim = 0.5) => lum + (0.93 - lum) * dim * k(lum);
-  const srgb = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
-  assert.ok(srgb(dimmed(0.012)) < 0.35, `a dimmed terminal stays dark: ${srgb(dimmed(0.012)).toFixed(2)} of white (it was ${srgb(0.012 + (0.93 - 0.012) * 0.5).toFixed(2)})`);
-  assert.ok(dimmed(0.8) - 0.8 > 0.9 * (0.5 * (0.93 - 0.8)), 'a light part is dimmed as before');
-});
-
-test('on a phone the moving story shows the dashboard at phone width, one screen at a time, big enough to read', async () => {
-  // Seen 20 Nov 2026 at 390x844 (the first pass): a whole desktop screen shrunk to 320 px, nothing could be read.
-  const { R, L, at } = await stageOf('390x844', false);
-  assert.equal(L.form, 'tall', 'a floor higher than wide');
-  assert.ok(L.w >= 320, `the front screen is ${L.w} px wide`);
-  // Its picture is the demo at 390 px (780 px at 2×): drawn at 2×, a texel is about one device pixel, never shrunk
-  // from a desktop screen.
-  assert.ok((L.w * 2) / 780 > 0.8 && (L.w * 2) / 780 <= 1, `drawn ${((L.w * 2) / 780).toFixed(2)}× its picture`);
-  // One screen at a time: at each pinned place one screen is readable and the others are only edges at the sides.
-  for (const t of [0, 1, 2]) {
-    const st = at(t);
-    assert.equal(st.filter((x) => x.readable).length, 1, `screen ${t + 1}: one readable screen`);
-    const front = R.box(st.find((y) => y.readable).quad);
-    for (const x of st.filter((y) => !y.readable && y.alpha > 0.2)) {
-      // What shows of it: the part inside the window and beside the front screen (the rest lies behind the front).
-      const b = R.box(x.quad);
-      const shown = Math.max(0, Math.min(b[2], front[0]) - Math.max(b[0], 0)) + Math.max(0, Math.min(b[2], 390) - Math.max(b[0], front[2]));
-      assert.ok(shown <= 40, `screen ${t + 1}: the others show as edges of at most 40 px (${shown.toFixed(0)} px)`);
-    }
-  }
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const kind = s\.phones \? '' : L\.form === 'tall' \? '-phone' :/, 'the dashboard at phone width on a floor higher than wide');
-  // The step's own phone order: Computers is half empty at 390 px, the at-the-limit session tells step 3 best.
-  const { STEPS } = await import('../../site/app/(site)/story-data.mjs');
-  const step = (id) => STEPS.find((x) => x.id === id);
-  assert.deepEqual(step('together').phoneOrder, ['home', 'projects', 'computers']);
-  assert.equal(step('limit').phoneOrder[0], 'limit-reached');
-  for (const x of STEPS) if (x.phoneOrder) assert.deepEqual([...x.phoneOrder].sort(), [...x.panes].sort(), `${x.id}: the same three screens`);
-  assert.match(siteFile('app/(site)/Story.tsx'), /data-phone-order=\{\(step as \{ phoneOrder\?: string\[\] \}\)\.phoneOrder\?\.join\(','\)\}/);
-  assert.match(scene, /const order = L\.form === 'tall' && s\.phoneOrder \? s\.phoneOrder : s\.names\.map\(\(_, i\) => i\);/);
-});
-
-test('on a wide window the phone step shows phones: a phone\'s shape at about a phone\'s size, in a row to the window\'s edges', async () => {
-  // Seen 20 Nov 2026 at 1440x900 and 999x700: the phone step's front screen was a box 734 by 666 px with the top of a
-  // phone picture in it, its terminal text about 24 px tall, twice the other steps'; it read as a zoomed screenshot.
-  for (const size of ['1440x900', '1280x720', '999x700']) {
-    const { R, W, L, at } = await stageOf(size, true);
-    assert.equal(L.form, 'phones', `${size}: a wide floor with the phone's screens`);
-    assert.ok(L.w / L.h >= 0.45 && L.w / L.h <= 0.62, `${size}: a phone's shape (${L.w} by ${L.h} px)`);
-    // The phone picture is the demo at 390 px (780 px wide): drawn at 0.6 to 1.3 times a phone's own size, never blown up.
-    assert.ok(L.w >= 0.6 * 390 && L.w <= 1.3 * 390, `${size}: ${L.w} px wide, ${(L.w / 390).toFixed(2)}x a phone`);
-    for (const t of [0, 1, 2]) {
-      const st = at(t);
-      assert.equal(st.filter((x) => x.readable).length, 1, `${size} screen ${t + 1}: one readable phone`);
-      const boxes = st.filter((x) => x.alpha > 0.2).map((x) => R.box(x.quad));
-      assert.ok(Math.min(...boxes.map((b) => b[0])) <= 0 && Math.max(...boxes.map((b) => b[2])) >= W, `${size} screen ${t + 1}: the row reaches the window's edges`);
-    }
-  }
-  // The row shows each of the step's screens once, and no phone of it is a blank card: past the step's three it shows
-  // other phone screens of the demo (story-data.mjs rowFill), dimmed and soft as a side screen. Seen 21 Nov 2026 at
-  // 1440x900: the same phone at both edges, five phones in view for a step of three. Seen 22 Nov 2026 at 1280x720 and
-  // 999x700: those copies faded to the page's colour (dim 1) read as an empty white card at each edge. With only the
-  // three phones the window was 19 to 31 % empty (stage-check.mjs's rule: at most 10 %).
-  const { STEPS } = await import('../../site/app/(site)/story-data.mjs');
-  const step4 = STEPS.find((x) => x.id === 'phone');
-  assert.equal(step4.rowFill.length, 6, 'three screens at each end of the row');
-  assert.equal(new Set(step4.rowFill).size, 6, 'each once');
-  for (const n of step4.rowFill) {
-    assert.ok(!step4.panes.includes(n), `${n}: not one of the step's own screens`);
-    for (const theme of ['light', 'dark']) assert.ok(fs.existsSync(path.join(root, `site/story/${n}-${theme}-phone.webp`)), `${n}: a phone picture in ${theme}`); // site/public is made by the build
-  }
-  for (const size of ['1440x900', '1280x720', '999x700', '1920x1080', '1024x768']) {
-    const { W, at } = await stageOf(size, true);
-    const R = await import('../../site/app/(site)/story-motion/ring.mjs');
-    for (let k = 0; k <= 200; k++) {
-      const seen = at(k / 100).filter((x) => x.alpha > 0.2).filter((x) => { const b = R.box(x.quad); return b[2] > 0 && b[0] < W; });
-      const where = `${size} t = ${(k / 100).toFixed(2)}`;
-      for (let i = 0; i < 3; i++) assert.ok(seen.filter((x) => x.i === i && !x.fill).length <= 1, `${where}: screen ${i + 1} seen twice`);
-      for (const x of seen) assert.ok(x.dim <= 0.5, `${where}: a phone of the row dimmed to ${x.dim.toFixed(2)}, an empty card`);
-      assert.ok(seen.filter((x) => x.fill).every((x) => !x.readable && Math.abs(x.d) >= 1), `${where}: another screen never stands in front`);
-    }
-  }
-  assert.match(siteFile('app/(site)/Story.tsx'), /data-row-fill=\{\(step as \{ rowFill\?: string\[\] \}\)\.rowFill\?\.join\(','\)\}/);
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const meshes = Array\.from\(\{ length: names\.length \* \(phones \? 3 : 1\) \}/, 'a plane for each copy in the row');
-  assert.match(scene, /const m = s\.meshes\[st\.slot - st\.i \+ order\[st\.i\]\];/, 'each copy drawn by its own plane');
-  assert.match(scene, /return \{ key: `\$\{theme\}\$\{kind\}-row`, urls: \[\.\.\.fill\.slice\(0, s\.names\.length\), \.\.\.urls, \.\.\.fill\.slice\(s\.names\.length\)\] \};/, 'the row\'s planes in slot order, the other screens at both ends');
-  assert.doesNotMatch(scene, /max\(dim - 0\.5/, 'no fade to the page\'s colour: that drew the empty cards');
-});
-
-test('a fall back to the still story on a phone opens the strip on the screen the moving form showed', async () => {
-  // Seen 22 Nov 2026 at 390x844: reduced motion asked for in the middle of step 2, its ring on Workspace, and the still
-  // strip opened on its first screen, Home. A strip of three panes 300 px wide, 12 px apart, in a floor 390 px wide.
-  const P = await import('../../site/app/(site)/story-motion/progress.mjs');
-  assert.equal(typeof P.showPane, 'function', 'progress.mjs has showPane');
-  const strip = (names, width = 390) => {
-    const floor = { scrollLeft: 0, clientWidth: width, scrollWidth: 16 + names.length * 312 + 4, getBoundingClientRect: () => ({ left: 0, width }) };
-    const panes = names.map((n, k) => ({ dataset: { pane: n }, getBoundingClientRect: () => ({ left: 16 + k * 312 - floor.scrollLeft, width: 300 }) }));
-    floor.querySelectorAll = () => panes;
-    return floor;
-  };
-  const f = strip(['home', 'projects', 'computers']);
-  P.showPane(f, 'projects');
-  assert.equal(f.scrollLeft, 16 + 312 - 45, 'Workspace in the middle of the window');
-  P.showPane(f, 'computers');
-  assert.equal(f.scrollLeft, f.scrollWidth - f.clientWidth, 'the last screen: as far as the strip goes');
-  P.showPane(f, 'home');
-  assert.equal(f.scrollLeft, 0, 'the first screen: at its start');
-  const wide = strip(['a', 'b', 'c'], 1440);
-  wide.scrollWidth = 1440;
-  P.showPane(wide, 'b');
-  assert.equal(wide.scrollLeft, 0, 'a floor that does not scroll sideways is left as it is');
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /s\.frontName = s\.names\[order\[now\]\];/, 'the scene keeps the screen in front');
-  assert.match(scene, /keepPlace\(story, \(\) => \{ delete story\.dataset\.motion; \}\);\n[^\n]*\n\s*for \(const s of steps\) showPane\(s\.floor, s\.frontName\);/, 'and opens the still strip on it when the motion ends');
-});
-
-test('the still story never scrolls sideways from 700 px: the phone floor\'s grid is clipped to the floor', () => {
-  // Seen 21 Nov 2026 with reduced motion: the phone step's floor keeps its grid in perspective (left and right -10 %),
-  // and the page was 1065 px wide at 999, 868 at 820, 751 at 700 and 1324 at 1300. Hiding that grid, or clipping the
-  // floor sideways, brought every width back to the window's.
-  assert.match(cssRule('app/(site)/story.css', '.floor::before', 'top'), /left: -10%; right: -10%;/, 'the grid runs past the floor');
-  assert.match(cssRule('app/(site)/story.css', ".story:not([data-motion='on']) .floor-tall", '(min-width: 700px)'), /overflow-x: clip;/, 'so the still phone floor clips it');
-  assert.doesNotMatch(cssRule('app/(site)/story.css', ".story:not([data-motion='on']) .floor-tall", '(min-width: 700px)'), /overflow(-y)?: (hidden|clip)/, 'only sideways: the screens\' shadows stay');
-});
-
-test('step 2 on a phone opens on Home and shows one computer\'s Overview, not the half-empty Computers, in both forms', async () => {
-  // Seen 20 Nov 2026 at 390x844: the still phone story opened step 2 on Computers ('.pane-b { order: -1 }' never read the
-  // step's phone order), and the moving form held Computers with its lower 60 % an empty white card.
-  const { STEPS } = await import('../../site/app/(site)/story-data.mjs');
-  const together = STEPS.find((x) => x.id === 'together');
-  assert.deepEqual(together.phoneSwap, { computers: 'computer-overview' });
-  const tsx = siteFile('app/(site)/Story.tsx');
-  assert.match(tsx, /const phoneAt = \(name: string, i: number\) => \(phoneOrder \? phoneOrder\.indexOf\(name\) : \[1, 0, 2\]\[i\]\);/, 'each pane\'s place on a phone, the front one first by default');
-  assert.match(tsx, /data-pane=\{name\} data-phone-at=\{phoneAt\(name, i\)\}/);
-  // The still phone form follows that place; nothing puts the middle pane first by its class.
-  const phone = '(max-width: 699px)';
-  assert.equal(cssRule('app/(site)/story.css', '.pane-b', phone).includes('order'), false, 'no order by the middle pane\'s class');
-  assert.match(cssRule('app/(site)/story.css', ".pane[data-phone-at='1']", phone), /order: 1;/);
-  assert.match(cssRule('app/(site)/story.css', ".pane[data-phone-at='2']", phone), /order: 2;/);
-  // Step 2's places: Home first, Workspace, then Computers.
-  const at = Object.fromEntries(together.panes.map((name, i) => [name, together.phoneOrder.indexOf(name)]));
-  assert.deepEqual(at, { home: 0, projects: 1, computers: 2 });
-  // The moving form on a floor higher than wide takes the swapped screen's phone picture, and names it.
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const pic = \(n, i\) => \(tall && s\.items\[i\]\?\.dataset\.phoneName\) \|\| n;/);
-  assert.match(scene, /li\.textContent = \(L\.form === 'tall' && li\.dataset\.phoneLabel\) \|\| s\.labels\[i\];/, 'its caption follows');
-  assert.match(tsx, /data-phone-name=\{phoneSwap\?\.\[name\]\} data-phone-label=\{phoneSwap\?\.\[name\] && shot\(phoneSwap\[name\]\)\.label\}/);
-  assert.ok(fs.existsSync(path.join(root, 'site/story/computer-overview-light-phone.webp')) && fs.existsSync(path.join(root, 'site/story/computer-overview-dark-phone.webp')), 'its phone pictures are there');
-});
-
-test('the step\'s words are never under the canvas: each step draws in its own floor box, under its words, also while its pin ends', async () => {
-  // Seen 20 Nov 2026 at 820x1180 and 999x700 (the first pass): one canvas over the whole window, cut by a guard
-  // (words.top >= floor.top) that let the screens be drawn over the step's words while each step's pin ended.
-  // Now the canvas is a child of the step's floor box, which comes after the words in the stage's column: the two
-  // move together, and nothing is drawn outside the box.
-  const scene = siteFile('app/(site)/story-motion/scene.mjs');
-  assert.match(scene, /const box = li\.querySelector\('\.step-floor'\);\n\s*const gl = renderer\(box\);/, 'a renderer per step, in its floor box');
-  assert.match(scene, /box\.append\(canvas\);/);
-  assert.doesNotMatch(scene, /story\.append\(canvas\)/, 'no canvas over the whole story');
-  const css = (sel) => cssRule('app/(site)/story.css', sel, 'top');
-  assert.match(css('.story-canvas'), /position: absolute; inset: 0;/, 'the canvas fills its box and scrolls with it');
-  assert.doesNotMatch(css('.story-canvas'), /fixed/);
-  assert.match(css(".story[data-motion='on'] .step-floor"), /display: block; position: relative; flex: 1 1 auto; min-height: 0;/);
-  assert.match(css(".story[data-motion='on'] .step-stage"), /display: flex; flex-direction: column;/, 'the words over the box, in one column');
-  assert.match(css(".story[data-motion='on'] .step-words"), /flex: none;/);
-  const tsx = siteFile('app/(site)/Story.tsx');
-  assert.ok(tsx.indexOf('className="step-words"') < tsx.indexOf('className="step-floor"'), 'the floor box after the words');
-  assert.doesNotMatch(cssRule('app/(site)/story.css', ".story[data-motion='on'] .step-words", '(min-width: 900px)'), /position|order/, 'the band stays in the column at every width');
-});
-
-test('a stage let go at its pin\'s end shows its screens whole down to its bottom: the canvas has a surface of its own', () => {
-  // Seen 20 Nov 2026 at 1440x900 and 390x844: after step 1's stage was let go, Chrome culled its canvas under the solid
-  // top bar by a line that rose twice as fast as the stage, so the window showed a screen sliced mid-line over a third of
-  // empty grid before step 2. A canvas with a surface of its own (will-change: filter) is drawn whole.
-  assert.match(cssRule('app/(site)/story.css', '.story-canvas', 'top'), /will-change: filter;/);
-});
-
-test('in a short window the pinned stage ends at the window\'s bottom: the screens\' bottom and the screen names in view', async () => {
-  // Seen 20 Nov 2026 at 999x700 (the first pass): the pinned floor ran past the window's bottom and hid the screens'
-  // bottom and the caption. The stage is the window under the bar; the floor is what the words leave of it.
-  assert.match(cssRule('app/(site)/story.css', ".story[data-motion='on'] .step-stage", 'top'), /height: calc\(100vh - 61px\); height: calc\(100svh - 61px\);/);
-  for (const size of ['999x700', '820x1180', '1280x720', '390x844']) for (const phones of [false, true]) {
-    const { R, H, words, at } = await stageOf(size, phones);
-    for (let k = 0; k <= 200; k += 5) for (const s of at(k / 100).filter((x) => x.alpha > 0.2)) {
-      const b = R.box(s.quad);
-      if (Math.abs(s.d) < 0.01) assert.ok(b[3] <= H - 8 && b[1] >= words[3], `${size}: the front screen lies whole between the words and the window's bottom (${b[1].toFixed(0)} to ${b[3].toFixed(0)})`);
-    }
-  }
-  // The screen names are part of the band (its last row), not under the screens.
-  assert.match(siteFile('app/(site)/Story.tsx'), /<ol className="step-screens" aria-hidden="true">[\s\S]*?<\/ol>\n\s*<\/div>\n[\s\S]*?className="step-floor"/);
-});
-
-test('the built landing page loads no 3D code with its first screen; three.js is a chunk of its own', { skip: needsBuild }, async () => {
+test('the built landing page loads no 3D code: no chunk holds a WebGL renderer, and no canvas is drawn', { skip: needsBuild }, async () => {
   const out = await nextBuild();
   const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
-  const first = [...new Set([...html.matchAll(/(?:src|href)="(\/_next\/static\/chunks\/[^"]+\.js)"/g)].map((m) => m[1]))];
-  assert.ok(first.length, 'the page names its scripts');
-  for (const f of first) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /WebGLRenderer/, `${f}: a first-load script holds three.js`);
   const chunks = fs.readdirSync(path.join(out, '_next/static/chunks')).filter((f) => f.endsWith('.js'));
-  assert.ok(chunks.some((f) => /WebGLRenderer/.test(fs.readFileSync(path.join(out, '_next/static/chunks', f), 'utf8'))), 'three.js is in the build, for later');
-  // The canvas is not in the HTML: only the words and the still pictures are.
+  for (const f of chunks) assert.doesNotMatch(fs.readFileSync(path.join(out, '_next/static/chunks', f), 'utf8'), /WebGLRenderer/, f);
   assert.doesNotMatch(html, /<canvas/);
 });
 
@@ -1793,7 +1192,7 @@ test('the landing page\'s first screen keeps to its budget: its HTML, styles, sc
   assert.ok(fs.statSync(path.join(out, picture)).size <= budget.picture, `${picture}: ${fs.statSync(path.join(out, picture)).size} B`);
   // A phone fetches its own first picture instead: within the same budget.
   for (const f of named(/srcSet="(\/story\/home-(?:light|dark)-phone-top\.webp)"/g)) assert.ok(fs.statSync(path.join(out, f)).size <= budget.picture, `${f}: ${fs.statSync(path.join(out, f)).size} B`);
-  assert.equal(named(/srcSet="(\/story\/home-(?:light|dark)-phone-top\.webp)"/g).length, 2, 'the phone pictures are named by the first screen');
+  assert.equal(named(/srcSet="(\/story\/home-(?:light|dark)-phone-top\.webp)"/g).length, 1, 'the phone picture is named by the first screen');
   // The type is the computer's own (a system font stack): nothing to download, no flash of another font.
   assert.deepEqual(builtFiles(out).filter((f) => /\.(woff2?|ttf|otf|eot)$/.test(f)), [], 'no font file is built');
   assert.doesNotMatch(siteFile('design/tokens.css') + siteFile('design/kit.css'), /@font-face/);
@@ -1816,12 +1215,29 @@ test('the built landing page holds every part of its content, the use cases as c
   assert.match(html, /<div class="table table-wide"><table>/, 'the comparison table');
   // The story sits after the three things.
   assert.ok(html.indexOf('id="what-does-hoprig-do"') < html.indexOf('data-story') && html.indexOf('data-story') < html.indexOf('id="who-it-is-for"'), 'the story follows the three things');
-  // Every use case is a card that leads to its page.
-  const cases = fs.readdirSync(path.join(root, 'site/content/use-cases')).filter((f) => f.endsWith('.md') && f !== 'index.md');
-  for (const f of cases) assert.match(html, new RegExp(`<a class="card" href="/use-cases/${f.replace(/\.md$/, '')}/">`), `a card for ${f}`);
+  // The use cases in their four groups: each group's first three as cards that lead to their pages, and a link to
+  // the group in full on /use-cases/, where every use case is a card.
+  const { USE_CASE_GROUPS } = await import('../../site/lib/usecase-groups.mjs');
+  const all = fs.readFileSync(path.join(out, 'use-cases/index.html'), 'utf8');
+  for (const g of USE_CASE_GROUPS) {
+    for (const [i, slug] of g.slugs.entries()) {
+      const card = new RegExp(`<a class="card" href="/use-cases/${slug}/">`);
+      if (i < 3) assert.match(html, card, `a card for ${slug} on the landing page`);
+      else assert.doesNotMatch(html, card, `${slug} only on /use-cases/`);
+      assert.match(all, card, `a card for ${slug} on /use-cases/`);
+    }
+    assert.match(html, new RegExp(`<a href="/use-cases/#${g.id}">All ${g.slugs.length}: `), `${g.name}: a link to all of them`);
+    assert.match(all, new RegExp(`<h2 id="${g.id}">`), `/use-cases/ has the group ${g.name}`);
+  }
   // Every install line copies exactly the install command.
   const copies = [...html.matchAll(/data-copy="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
-  assert.ok(copies.length >= 3, 'the install line at the top, after the steps and at the end');
+  // W-05: the install lines twice, on the first screen and at Start now; How it works points up to them.
+  const groups = [...html.matchAll(/<div class="installs" id="([\w-]+)" data-installs/g)].map((m) => m[1]);
+  assert.equal(groups.length, 2, `the install lines twice: ${groups.join(', ')}`);
+  assert.equal(groups[0], 'install', 'the first is the one the header leads to');
+  assert.ok(html.indexOf(`id="${groups[1]}"`) > html.indexOf('id="start-now"'), 'the second at Start now');
+  assert.match(html, /Paste <a href="#install">the line of your system<\/a> at the top of this page/, 'How it works points up to it');
+  assert.equal(copies.length, 6, 'three systems, twice');
   const { INSTALLS } = await import('../../site/lib/seo.mjs');
   for (const c of copies) assert.ok(INSTALLS.some((s) => s.command === c), `a copy button copies one of the three install lines: ${c}`);
   // Nothing of a paid version: no price, no sign-in or account, no "Pro".

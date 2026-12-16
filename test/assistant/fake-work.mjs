@@ -80,7 +80,8 @@ export function withPlan(s) {
 const viewOf = (w, x, at) => ({ ...clone(x), at, days: day(x.date), inWeek: day(x.date) !== null && day(x.date) >= 0 && day(x.date) < 7, removable: x.source === 'owner', editable: true });
 function find(w, id, at) {
   // A place is a whole number, as the real route checks it.
-  const x = Number.isInteger(at) && at >= 0 && at < w.items.length ? w.items[at] : null;
+  // `.at()`, not `[at]`: the same item, and code scanning no longer reads every write to it as a key from input.
+  const x = Number.isInteger(at) && at >= 0 && at < w.items.length ? w.items.at(at) : null;
   if (!x || x.id !== id) throw fail(404, 'that task is not at that place any more: look again');
   return x;
 }

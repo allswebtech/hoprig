@@ -46,6 +46,7 @@ import { cleanOthers } from '../models/others.mjs';
 import { HELPERS_NEED_LEAD, cleanHelpers, helperNotesOf, providerLabel } from '../models/helpers.mjs';
 import { IMAGE_MAX, IMAGE_TYPES, searchFiles, uploadsReal } from './files.mjs';
 import { listRuns, runsConversation } from '../runs.mjs';
+import { waitingBefore } from './waiting.mjs';
 
 const ID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
 const STREAM = new RegExp(`^/api/chats/${ID}/(stream|attachment)$`);
@@ -154,7 +155,9 @@ export function liveRoutes(ctx, { chatOr404, toolStillOn = () => {}, save, remem
         // A page that starts over learns the coding tool with the events, before its state: what it draws first is
         // said in that tool's words ("OpenCode wants to…"), not the default's.
         const tool = w.reset ? { engine: { id: c.engine.id, label: c.engine.label, capabilities: c.engine.capabilities } } : {};
-        if (w.reset || w.events.length) send('events', { epoch: c.epoch, reset: w.reset, events: w.events, next: c.next, ...tool });
+        // A question or an OK older than the window still waits: it comes with it (waiting.mjs).
+        const waiting = w.reset ? { waiting: waitingBefore(c, w.events.length ? w.events[0].i : c.next) } : {};
+        if (w.reset || w.events.length) send('events', { epoch: c.epoch, reset: w.reset, events: w.events, next: c.next, ...tool, ...waiting });
         from = c.next;
         epoch = c.epoch;
       }

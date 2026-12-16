@@ -1,5 +1,6 @@
-// How far the editor reaches is the dashboard's one setting (server.reach, folders.mjs reachRoots), shared with Files
-// and new sessions: the allowed folders, or the whole disk. Either way the workspace's credentials folder, the system's
+// How far Files reaches is the dashboard's setting (server.reach, folders.mjs reachRoots): the allowed folders, or the
+// whole disk. The editor on the owner's own page opens every folder this user can open whatever the setting says
+// (src/editor/reach.mjs; test/editor/outside.test.mjs for who else). Either way the workspace's credentials folder, the system's
 // views of processes and devices and Hoprig's own folders stay locked. locate() (paths.mjs) turns the full paths Files
 // sends into the editor's (root, path inside it) and refuses what the editor refuses.
 import assert from 'node:assert/strict';
@@ -56,10 +57,13 @@ test('the workspace\'s credentials folder is locked for the editor, read and wri
   assert.equal(fs.readFileSync(path.join(ws, 'credentials', 'key.env'), 'utf8'), 'KEY=fake-key-123\n');
 });
 
-test('the reach setting: the allowed folders by default, the whole disk on request, and back', async () => {
-  assert.equal((await get('/api/code/file', { root: outside, path: 'notes.txt' })).status, 403, 'outside the allowed folders');
+test('the reach setting: Files keeps to the allowed folders by default, the whole disk on request, and back; the owner\'s editor opens outside either way', async () => {
+  const files = async () => (await get('/api/files/raw', { path: path.join(outside, 'notes.txt'), download: '1' })).status;
+  assert.equal(await files(), 403, 'Files: outside the allowed folders');
+  assert.equal((await get('/api/code/file', { root: outside, path: 'notes.txt' })).status, 200, 'the owner\'s editor');
   assert.equal((await reach('anything')).status, 400);
   assert.equal((await reach('everything')).status, 200);
+  assert.equal(await files(), 200);
   const r = await get('/api/code/file', { root: outside, path: 'notes.txt' });
   assert.equal(r.status, 200);
   assert.equal(r.json.text, 'outside\n');
@@ -71,7 +75,8 @@ test('the reach setting: the allowed folders by default, the whole disk on reque
     assert.equal((await get('/api/code/tree', { root: '/sys', dir: '' })).status, 403);
   }
   assert.equal((await reach('home')).status, 200);
-  assert.equal((await get('/api/code/file', { root: outside, path: 'notes.txt' })).status, 403, 'back to the allowed folders');
+  assert.equal(await files(), 403, 'Files: back to the allowed folders');
+  assert.equal((await get('/api/code/file', { root: outside, path: 'notes.txt' })).status, 200, 'the owner\'s editor still opens it');
 });
 
 test('reachRoots: the allowed folders, or the top of every disk', () => {

@@ -17,7 +17,7 @@ const move = (rule, at = NOW - 3600_000) => ({ v: 1, at: new Date(at).toISOStrin
 
 test('the weekly line ends with the moves of the week and their tokens without cache', () => {
   const v = U.homeView([work], NOW, [move('W'), move('L')]);
-  assert.match(v.line, /^This week: 1 task, .* 2 moves, 364k tokens without cache\.$/);
+  assert.match(v.line, /^This week: 1 task done, .* 2 moves, 364k tokens without cache\.$/);
   assert.equal(v.moves, 'Moves by reason: wall ahead 1, limit 1.');
 });
 

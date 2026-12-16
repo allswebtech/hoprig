@@ -142,11 +142,14 @@ function computerCard(a, result, now) {
   const d = result.data || {};
   if (a.providers) {
     const rows = [];
+    // A limit of one model says which (the provider works on the others).
+    const only = (l) => (typeof l.model === 'string' ? l.model.split(',').filter(Boolean).map((f) => f.charAt(0).toUpperCase() + f.slice(1)).join(' and ') : '');
+    const atLimit = (p) => (!p.limited ? {} : { note: only(p.limited) ? `${only(p.limited)} at its limit now` : 'At its limit now' });
     for (const p of d.accounts || []) {
       const name = shortText(p.label || p.account, 40);
-      if (p.usage && p.usage.fiveHour && Number.isFinite(p.usage.fiveHour.pct)) rows.push({ label: `${name}: 5-hour limit`, value: p.usage.fiveHour.pct, unit: '%', of: 100, ...(p.limited ? { note: 'At its limit now' } : {}) });
+      if (p.usage && p.usage.fiveHour && Number.isFinite(p.usage.fiveHour.pct)) rows.push({ label: `${name}: 5-hour limit`, value: p.usage.fiveHour.pct, unit: '%', of: 100, ...atLimit(p) });
       if (p.usage && p.usage.week && Number.isFinite(p.usage.week.pct)) rows.push({ label: `${name}: weekly limit`, value: p.usage.week.pct, unit: '%', of: 100 });
-      if (!p.usage) rows.push({ label: name, value: p.in_use || 0, unit: 'sessions', ...(p.limited ? { note: 'At its limit now' } : {}) });
+      if (!p.usage) rows.push({ label: name, value: p.in_use || 0, unit: 'sessions', ...atLimit(p) });
     }
     return rows.length ? { kind: 'numbers', fields: { title: 'Providers: what is used', rows: rows.slice(0, 8), asOf: Math.floor(now) } } : null;
   }

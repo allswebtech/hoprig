@@ -37,3 +37,12 @@ test('SETTINGS-2: the sign-in page says sign in, never log in', () => {
   const seen = [page.replace(/<[^>]+>/g, ' '), ...(js.match(/'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g) || []).filter((x) => !/^['`]api\//.test(x))];
   for (const text of seen) assert.doesNotMatch(text, /\blog ?in\b/i, text);
 });
+
+// M2 of the round of 16 Dec 2026 (walk F14): a person on a phone at this page had no word on how to get in without
+// the password. One line under the password's line, always shown, also before any script runs.
+test('M2: the sign-in page says how a phone gets in: Settings → Phones on the computer, and the code', () => {
+  const line = /<p class="hint login-phone">([^<]*)<\/p>/.exec(page);
+  assert.ok(line, 'the line is on the page itself');
+  assert.equal(line[1], 'On a phone? Open Hoprig on the computer, go to Settings → Phones, and scan the code.');
+  assert.ok(page.indexOf('login-phone') > page.indexOf('login-where'), 'under the line about the password');
+});

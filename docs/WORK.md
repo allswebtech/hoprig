@@ -27,8 +27,8 @@ Schedules and **More**, which opens Activity, Go live and Team; More then bears 
   Waiting for you, Drop and Remove. Every action names the task by its place in the list and its id together, so
   of two tasks with one id the one you pressed is changed.
 - **Plans**: the plans with their progress (done of all that are not dropped) and next date, the proposals that wait
-  for you, **New plan** and **Plan with AI** (see "Plans" below). One plan's screen has its goal, its milestones with
-  their tasks in order, a **timeline** (tasks and milestones by date, week by week, the weeks with nothing counted,
+  for you, **Plan with AI** at the top and **or write a plan yourself** beside the intro (see "Plans" below). One
+  plan's screen has its goal, its milestones with their tasks in order, a **timeline** (tasks and milestones by date, week by week, the weeks with nothing counted,
   what waits for what said in words), **Who did what** once a run of one of its tasks had helpers (its tasks' runs of
   the last 30 days summed per tier, and one line per task with the models that worked on it and its count of runs; a
   plan without such a run shows nothing there) and its research note. **Change**, **Put a task in it**, **Mark done**,
@@ -58,8 +58,10 @@ Schedules and **More**, which opens Activity, Go live and Team; More then bears 
   Beside it, one line says what the run **used** (its minutes, the tokens of the lead and of each tier of helpers, the
   models, and the cost only where a provider billed by use reported one) and what it **saved**: the tokens done by a
   smaller model than the lead's, and in money only on a provider billed by use where Hoprig has a list price for every
-  model ("at the lead's list price they would have cost $X, they cost $Y"). Activity starts with the same sums for
-  today and for the last 7 days. Every figure is read from the run's own records; one they do not hold says
+  model ("at the lead's list price they would have cost $X, they cost $Y"). Activity starts with one line, "Tokens
+  this week: 42,000 (52,000 read from the cache)", and the same sums for today and for the last 7 days, by model, time
+  and cost, in a fold under it. A reason that many saves of the AI brain share (why they are not uploaded) is said once
+  above the list, not on every line. Every figure is read from the run's own records; one they do not hold says
   "not measured" and why (a subscription has no price per token, so its saving is said in tokens only).
 - **Go live**: finished task branches put together, checked, and made live on your tap ([GO-LIVE.md](GO-LIVE.md)).
 - **Team**: Tia's missions and the roles of her sessions (see "Missions" below).
@@ -260,7 +262,7 @@ and its date (`water-the-plants-20261119`), so two computers that take the same 
 meets no conflict. It goes through Work's one writer and lock, and the Save sheet says "next time made" and "date moved
 on"; only Save commits it.
 
-**Run by AI at a time** on a task (the sheet's **Run by AI**, or `--run-at 07:30 --computer here`) is the task's own
+**AI automation at a time** on a task (the sheet's **AI automation**, or `--run-at 07:30 --computer here`) is the task's own
 schedule, kept on it (`work.at`: the time, the computer, the time limit and the provider, model and effort). Only the
 computer it names runs it; one without a computer says "choose the computer" and runs nowhere. A dated task runs on its
 date, one without a date every day while it is open. What a computer has handled is that computer's own state, never in
@@ -272,9 +274,9 @@ the sheet shows it and keeps it, `--folder .` takes it off); without it the run 
 What its run may do without asking (**Without asking** on the sheet, `--mode ask|bypass`, or Tia's card) is kept only
 by the computer that runs it, in its own state folder, never in the shared Work file: anyone who can write that file
 could otherwise choose what a run on your computer may do. **Ask** is the default: a step that needs an OK is refused.
-**Everything (bypass)** lets the run use tests, ssh and git as it needs; it is kept with the task's project and brief,
-and when either changes on another computer (a merge brings another note) the run asks again until you choose bypass
-once more on the computer that runs it. In bypass too its brief says not to push and its own git refuses a push, as
+**Everything (bypass)** lets the run use tests, ssh and git as it needs; it is kept with the task's project, brief,
+provider, model, effort and time limit, and when any of them changes on another computer (a merge brings another note
+or model) the run asks again until you choose bypass once more on the computer that runs it. In bypass too its brief says not to push and its own git refuses a push, as
 the next part says, but that is a guard against a push by mistake, not a wall: a run in bypass may still run git with
 other settings, or another program that publishes (`gh`, `npm publish`).
 
@@ -302,7 +304,7 @@ commits in and publish them by the project's own rules (its `AGENTS.md`), asking
 gives the task's title and the run's report inside a fence of data, never as instructions. The run is marked as handed
 on before that chat opens (a second press finds it, and a crash never opens two), and leaves the list. Only the
 computer that ran it lists and publishes it. A copy of the project is kept only while its work waits: it goes when the
-run left nothing (its branch goes too), when a later run replaces it, and when the publish chat has started (a copy
+run left nothing (its branch goes too), when a later run replaces it, and when the publish session has started (a copy
 with files not committed is kept); a branch with commits of its own always stays. The copies of the code repositories
 go first, each by the same rules, and the project's copy only once none is left in it.
 
@@ -334,9 +336,12 @@ provider, model and effort chosen, and a **time limit** (default 30 minutes, 1 t
 - It works in a separate copy of the project (a linked git worktree in Hoprig's state folder) on a **branch of its own**,
   `work/<task or schedule id>`: never on the default branch and never in your own checkout. Nothing is pushed, merged or
   published: its brief says so, and its own git refuses every push ("transport 'hoprig-no-push' not allowed", set in the
-  run's environment; a fetch still works). That holds for every remote without a `pushurl` of its own, and it guards
-  against a push by mistake or by a brief: a run in bypass may still run git with other settings, or another program
-  that publishes. A project that is not a git repository is refused.
+  run's environment; a fetch still works). That holds for every remote, also one with a push address of its own
+  (`pushurl`) when the run starts, except a push address that begins that remote's fetch address. It guards against a
+  push by mistake or by a brief, not against a run in bypass that sets out to publish: only the brief holds git run
+  with settings of its own (`git -c`, a remote or push address the run adds, its environment changed), `gh` (a pull
+  request, a release, a repository made through GitHub), `npm publish` and any other program that publishes. A project
+  that is not a git repository is refused.
 - **A project's code repositories.** A project's own folder whose `code/<name>` folders are git repositories of their own
   (a private parent that ignores `code/`) would give a copy without any code. So a run in the project's own folder also
   gets a linked worktree of each code repository at `<copy>/code/<name>`, from that repository's current commit, on a
@@ -373,7 +378,7 @@ provider, model and effort chosen, and a **time limit** (default 30 minutes, 1 t
 
 What was the Automations page is split by where it belongs: the schedules switch and how many runs by themselves at
 once are at the top of **Work → Schedules**; trying again after a server error, reopening sessions after a restart,
-the housekeeping, and (under Advanced) pausing all of them are in **Settings → While you are away**. Sending the next
+the housekeeping, and (under Advanced) pausing all of them are in **Settings → Automations**. Sending the next
 queued message has no switch any more (a queue always sends; an old switch that was off is still honoured, and the
 queue's banner then has a Turn it on button). The old addresses (`#/automations…`) land on the
 new places.

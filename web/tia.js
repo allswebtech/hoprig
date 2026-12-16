@@ -7,9 +7,9 @@
 // and, once decided, shows what happened. Styles: page-automations.css (every class starts with "tia-").
 import { money } from './chat/words.js';
 import { icon } from './icons.js';
-import { BARE, add, api, askChanged, btn, confirmSheet, copyText, decodePart, fill, h, link, prefs, toast, url } from './lib.js';
+import { BARE, add, api, askChanged, btn, confirmSheet, copyText, decodePart, fill, h, link, prefs, toast, url, dateOf, timeOf } from './lib.js';
 import { navChanged, registerHeadTool, registerPage, registerSessionAction, registerSettingsPage } from './registry.js';
-import { fold, saveBar, tabBar, toggle } from './shell.js';
+import { fold, radioCards, saveBar, tabBar, toggle } from './shell.js';
 import { modelPicker } from './modelpicker.js';
 import { leadSwitch } from './leadswitch.js';
 import { splitHelp } from './helpline.js';
@@ -17,7 +17,6 @@ import { every, store } from './store.js';
 import { knownChatTools } from './chat/start.js';
 import { keepTabIn } from './tabwrap.js';
 import { composerControls, micButton, speech, touchScreen } from './voice.js';
-import { kindBadge } from './kinds.js';
 import { DONE_ALONE_LINE, activityRows, activityWords, continuesOf, sessionWords, stamp, workCardWords } from './tiaactivity.js';
 import { DID, TOOL_WORDS, doingLine, jobChip, wordFor } from './tiawords.js';
 import { cardElement, closeChoice, formFields } from './tiacards.js';
@@ -38,10 +37,10 @@ export const EXAMPLES = [
 ];
 // The line under her page's title, for a person who is not a programmer. Paid use asks him first except at On her own
 // within the daily limit he set (levelShort.handsoff, src/assistant/spend.mjs): the line says so, never "always asks".
-export const SUBTITLE = `Tell ${NAME} what you want done, in your own words. She asks you before anything risky, and before paid use unless you chose On her own with a daily limit for it (Settings → ${NAME}).`;
+export const SUBTITLE = `Tell ${NAME} what you want done, in your own words (she is experimental). She asks you before anything risky, and before paid use unless you chose On her own with a daily limit for it (Settings → ${NAME}).`;
 /** Her **bold** words as bold, everything else as plain text (never as HTML). */
 export const boldText = (text) => String(text).split(/\*\*([^*\n]+)\*\*/).map((part, i) => (i % 2 ? h('strong', part) : part));
-const when = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const when = (t) => timeOf(t);
 // At zero the same words as the line under the buttons ("This ran out"): one state, one word. A time that is not a
 // number (a card with no expiresAt) is ran out too, as expireCard takes it: never "NaN:NaN left" beside "This ran out".
 export const mmss = (ms) => (!(ms > 0) ? 'ran out' : `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')} left`);
@@ -791,7 +790,7 @@ function chatBox() {
   };
   box.panel = h('section.tia-box.hidden', { role: 'dialog', 'aria-label': NAME },
     h('header.tia-boxhead',
-      h('span.tia-boxname', NAME, h('span.badge.soft.tag', 'experimental')),
+      h('span.tia-boxname', NAME),
       btn('icon ghost small', { icon: 'plus', title: 'New chat', onclick: () => { convSet(''); restart(true); } }),
       h('a.btn.icon.ghost.small', { href: '#/tia', title: 'Open the full page', 'aria-label': 'Open the full page', onclick: () => setBox(false) }, icon('external', { size: 16 })),
       btn('icon ghost small', { icon: 'x', title: 'Close', onclick: closeBox })),
@@ -915,7 +914,7 @@ function viewTia({ frame, sub }) {
     else chatView({ fresh: true });
   } });
   frame({
-    title: [NAME, h('span.badge.soft.tag', 'experimental')],
+    title: NAME,
     page: 'tia',
     actions: [newChat],
     intro: SUBTITLE,
@@ -941,13 +940,12 @@ function viewTia({ frame, sub }) {
       fill(body, h('div.tia-off',
         h('span.tia-off-icon', icon('sparkle', { size: 28 })),
         h('h2.tia-off-title', `${NAME} is off`),
-        h('p', `${NAME} is a built-in assistant (experimental) that starts coding sessions for you, watches them and asks you before anything risky.`),
+        h('p', `${NAME} is a built-in assistant that starts coding sessions for you, watches them and asks you before anything risky.`),
         h('a.btn.primary', { href: '#/settings/tia' }, icon('power', { size: 18 }), h('span', `Turn on ${NAME} in Settings`))));
       return false;
     }
     fill(top,
       fullHeadBanner(rightsLevel),
-      kindLine(o && o.ready),
       // Every subscription at its limit is said once: here until her notice in the chat says it (render removes this).
       o && o.ready && !o.ready.ok && !(o.ready.code === 'subs-limited' && saidInChat(body, o.ready.code))
         ? h('p.banner.warn.tia-ready', { dataset: { code: o.ready.code || '' } }, icon('alert', { size: 18 }), h('span', `${pageTime(o.ready.problem, o.ready)} `, bannerLink(o.ready)))
@@ -1293,15 +1291,15 @@ function tiaSettings({ isAlive }) {
       }
     }, { line: 'When a Work task she started asks for an OK, she answers it, only to look inside the project or run its checks.', more: v.help.answersHers }, { key: 'tia-answers-hers' }) : null;
     const levelWords = { ask: ['Ask me', v.help.levelAsk], work: ['Do the work', v.help.levelWork], handsoff: ['On her own', v.help.levelHandsoff] };
-    // What each level means in one short line; the full text of the chosen one under a closed "More".
-    const short = v.help.levelShort || {};
-    const levelLines = h('ul.tia-level-lines', v.levels.map((l) => h('li', h('strong', levelWords[l][0]), ` — ${short[l] || ''}`)));
+    // The three levels as three cards, each with its one short line; the full text of the chosen one under a closed
+    // "More". The chosen card is marked in place, so the keyboard's focus stays on the radio just chosen.
+    const levelOpts = levelOptions(v.levels, v.help.levelShort);
     const levelHelp = h('p.hint.tia-level-help');
-    const levelSeg = h('div.segmented', { role: 'radiogroup', 'aria-label': 'How far she may go' });
     const paintLevel = () => {
-      fill(levelSeg, v.levels.map((l) => h('button.seg', { type: 'button', role: 'radio', 'aria-checked': String(st.level === l), onclick: () => { st.level = l; paintLevel(); dirty(true); } }, h('span', levelWords[l][0]))));
+      [...levelCards.children].forEach((card, i) => card.classList.toggle('on', levelOpts[i].value === st.level));
       levelHelp.textContent = levelWords[st.level][1];
     };
+    const levelCards = radioCards('tia-level', levelOpts, st.level, (l) => { st.level = l; paintLevel(); dirty(true); }, { labelledBy: 'tia-level-label' });
     paintLevel();
     const real = v.accounts.filter((a) => !a.virtual);
     const choices = [...(v.autoOn ? [{ name: 'auto', label: 'Auto mode', kind: 'auto' }] : []), ...real];
@@ -1402,7 +1400,7 @@ function tiaSettings({ isAlive }) {
     const acts = h('p.hint.tia-acts', 'What she does by herself: ', h('a', { href: link('#/operator') }, 'Operator'), ' (what stopped) and ',
       h('a', { href: link('#/work/team') }, 'Work → Team'), ' (goals).');
     const pending = h('div.tia-pending',
-        h('div.fieldrow', h('span.field-label', 'How far she may go'), levelSeg, levelLines, fold('tia-level-more', 'What each level means', levelHelp)),
+        h('div.fieldrow', h('span.field-label', { id: 'tia-level-label' }, 'How far she may go'), levelCards, fold('tia-level-more', 'More', levelHelp)),
         answersHers,
         // The field, its Save when he was sent here, what is used today; the long text of what counts under "More".
         h('div.fieldrow', h('label.field-label', { for: 'tia-daily-cap' }, 'Daily limit for paid use (US $)'), cap, capSave, backSlot, spentLine, fold('tia-cap-more', 'What counts against the limit', h('p.hint', v.help.dailyCapUsd))),
@@ -1431,7 +1429,7 @@ function tiaSettings({ isAlive }) {
       h('h3.section-title', 'Let my own Claude Code use these tools'),
       h('p.hint', v.help.client),
       s.enabled ? null : h('p.hint.tia-client-off', `Only while ${NAME} is on: turn her on above first.`),
-      v.client ? h('p.hint', `A token was made ${new Date(v.client.created).toLocaleDateString()}.`) : null,
+      v.client ? h('p.hint', `A token was made ${dateOf(new Date(v.client.created).getTime())}.`) : null,
       h('div.savebar',
         s.enabled && btn('secondary', { icon: 'key', label: v.client ? 'Make a new token' : 'Make a token', onclick: async () => {
           try {
@@ -1457,15 +1455,9 @@ function tiaSettings({ isAlive }) {
  * its session ended. "Reached" only when it is.
  */
 export const LEVEL_NAMES = { ask: 'Ask me', work: 'Do the work', handsoff: 'On her own' };
-/**
- * The one line under her title: what kind of work she is, how far she may go, and her paid use of today against
- * the daily limit (`ready`, GET /api/assistant: level, cap, spent). It opens Settings → Tia. Null while not ready.
- */
-export function kindLine(ready) {
-  if (!ready || !ready.level) return null;
-  const paid = ready.cap ? `${money(ready.spent || 0)} of ${money(ready.cap)} paid use today` : 'no daily limit for paid use';
-  return h('a.tia-kind-line', { href: link('#/settings/tia') }, kindBadge('agent'), ` ${[LEVEL_NAMES[ready.level] || ready.level, paid].join(' · ')}`);
-}
+
+/** The level cards of Settings → Tia: each level's name and its one short line (the server's levelShort). */
+export const levelOptions = (levels, short = {}) => levels.map((l) => ({ value: l, title: LEVEL_NAMES[l] || l, sub: (short && short[l]) || '' }));
 
 export function spentWords(sp) {
   const t = (sp && sp.today) || { spent: 0, held: 0, unmeasured: 0 };
@@ -1507,13 +1499,13 @@ export const savedSpend = (answer, before, cap) => (answer && answer.spend ? ans
 
 /**
  * A line of the server with a time in it ("can be used again at 21:05"): that time written the way this page writes
- * its other times (the browser's own clock form, as when()), with the day when it is not today. `atText` is the
+ * its other times (lib.js timeOf, as when()), with the day (dateOf) when it is not today. `atText` is the
  * server's words for `until`; a line without them is shown as it came.
  */
 export function pageTime(text, { atText, until } = {}, now = Date.now()) {
   if (typeof text !== 'string' || typeof atText !== 'string' || !atText || !Number.isFinite(until) || !text.includes(atText)) return text;
   const d = new Date(until);
-  const day = new Date(now).toDateString() === d.toDateString() ? '' : ` on ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  const day = new Date(now).toDateString() === d.toDateString() ? '' : ` on ${dateOf(until, now)}`;
   return text.replace(atText, `${when(until)}${day}`);
 }
 
@@ -1673,8 +1665,8 @@ export const providerWords = (a) => (a.name === 'auto' ? 'Auto mode'
   : `${a.label || a.name}${a.kind === 'api' && a.billing === 'plan' ? ' · coding plan' : a.kind === 'api' && !/\b(pay|paid|billed)\b/i.test(a.label || a.name) ? ' · billed by use' : ''}`);
 
 registerSettingsPage({
-  id: 'tia', title: NAME, icon: 'sparkle', order: 50, onlyHere: true, tag: 'experimental',
-  desc: `${NAME} is the assistant: she gets coding work done through sessions with your coding tools and tells you when it is done. Choose how far she may go and which providers she may use.`,
+  id: 'tia', title: NAME, icon: 'sparkle', order: 50, onlyHere: true,
+  desc: `${NAME} is the assistant (experimental): she gets coding work done through sessions with your coding tools and tells you when it is done. Choose how far she may go and which providers she may use.`,
   summary: async () => {
     const v = await api(`${A}/settings`);
     return v.settings.enabled ? `On · ${{ ask: 'asks first', work: 'does the work', handsoff: 'on her own' }[v.settings.level] || v.settings.level}` : 'Off';

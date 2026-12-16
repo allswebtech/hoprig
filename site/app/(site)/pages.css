@@ -178,3 +178,14 @@ a.shot-link:hover .enlarge { color: var(--text); }
 .doclist a:hover { border-color: var(--border-strong); box-shadow: var(--shadow-1); color: var(--text); }
 .doclist a strong { display: block; }
 .doclist a span { display: block; margin-top: 4px; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
+
+/* The changelog: each release its heading, its top in a few lines, the rest folded, its own page under it. */
+.release { margin-top: 2.2em; padding-top: 1.4em; border-top: 1px solid var(--border); }
+.release:first-of-type { border-top: 0; }
+.release > h2 { margin-top: 0; }
+.release-top { margin: .6em 0 0; }
+.release-top li { margin: .3em 0; color: var(--text); }
+.release-all { margin-top: .8em; }
+.release-all > summary { cursor: pointer; font-weight: 600; color: var(--accent-soft-text); min-height: var(--tap); display: flex; align-items: center; }
+.release-own { margin: .4em 0 0; font-size: 15px; }
+.release-own a { min-height: var(--tap); display: inline-flex; align-items: center; }

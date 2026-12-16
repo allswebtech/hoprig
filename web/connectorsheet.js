@@ -1,22 +1,17 @@
 // A connector's sheet (#/connectors/c/<name>): what it runs or calls, where it came from, what it brings and costs,
 // what it can reach, its key or sign-in, and the presses it allows (Test, Turn off for this project, Remove, Move to
 // Hoprig). Opened from a row of the Connectors page and from a chat's Connectors row (then also "Turn off in this chat").
-import { api, btn, chooseSheet, confirmSheet, fill, h, openSheet, TOOL_NAMES, toast } from './lib.js';
+import { api, btn, chooseSheet, confirmSheet, fill, h, openSheet, TOOL_NAMES, toast, dateOf, dayMs, fullTime } from './lib.js';
 import { copyConfig, copyToComputer, reviewCards } from './connectoradd.js';
 
 const enc = encodeURIComponent;
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** "4 Dec 2026" from a time in ms or a "2026-12-04" day. */
+/** "Fri 4 Dec" (the year when it is another one) from a time in ms or a "2026-12-04" day. */
 export function dayWords(v) {
-  const m = typeof v === 'string' ? /^(\d{4})-(\d\d)-(\d\d)/.exec(v) : null;
-  if (m) return `${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}`;
-  const d = new Date(v);
-  return Number.isFinite(d.getTime()) ? `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}` : '';
+  const m = typeof v === 'string' ? /^\d{4}-\d\d-\d\d/.exec(v) : null;
+  const t = m ? dayMs(m[0]) : new Date(v).getTime();
+  return Number.isFinite(t) ? dateOf(t) : '';
 }
-const clock = (ms) => {
-  const d = new Date(ms);
-  return `${d.getDate()} ${MON[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
+const clock = (ms) => fullTime(ms);
 export const num = (n) => Number(n).toLocaleString('en-US');
 export const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -44,7 +39,7 @@ export function sheetRows(c, { projectName = '' } = {}) {
   const tok = Number.isFinite(b.tokens) ? `${b.how === 'measured' ? '' : 'about '}${num(b.tokens)} tokens` : null;
   const brings = Number.isFinite(b.tools)
     ? `${plural(b.tools, 'tool')}${tok ? `, ${tok}` : ''}${tok ? (b.how === 'measured' ? ' (measured in a chat)' : ' (estimated from its tool list)') : ''}`
-    : 'Not known yet: Test shows it.';
+    : c.can && c.can.test ? 'Not known yet: Test shows it.' : 'Not known yet.';
   const key = c.secret === 'key' ? (c.state === 'key' ? 'It needs a key, kept on this computer once you type it.' : 'A key, kept on this computer.')
     : c.secret === 'signin' ? (c.signedIn ? 'Signed in through a browser.' : 'A sign-in through a browser: not signed in yet.') : null;
   const at = c.added && c.added.at ? ` on ${dayWords(c.added.at)}` : '';
@@ -333,7 +328,7 @@ export function connectorSheet(c, ctx) {
     };
     const acts = sheetActions(c, ctx);
     const first = acts[0];
-    const buttons = acts.map((a) => btn(a.id === 'remove' ? 'danger' : a === first ? 'primary' : a.id === 'config' || a.id === 'copy' ? 'ghost' : 'secondary', { label: a.label, onclick: (e) => act[a.id](e.currentTarget) }));
+    const buttons = acts.map((a) => btn(a.id === 'remove' ? 'danger' : a === first ? 'primary' : 'secondary', { label: a.label, onclick: (e) => act[a.id](e.currentTarget) }));
     return h('div.cn-sheet',
       c.for ? h('p.sheet-text', c.for) : null,
       note ? h('p.hint.cn-note', note) : null,

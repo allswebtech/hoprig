@@ -3,17 +3,21 @@
 // workflow (its phases and agents, see agents.js). Long output shows its first lines and a "Show all". Whether a
 // call worked is said by an icon and a word as well as a colour. Everything from Claude is set as text.
 import { icon } from '../icons.js';
-import { fill, fullTime, h, tipWords } from '../lib.js';
+import { fill, chatFullTime as fullTime, h, tipWords } from '../lib.js';
 import { mdView } from '../mdtext.js';
 import { taskLine, taskStop, workflowView } from './agents.js';
 import { addedView, diffView, hunkCounts, hunksOf } from './diff.js';
+import { findingsView } from './findings.js';
 import { pathButton, repathButton } from './pathmenu.js';
+import { imageButton } from './imageview.js';
 import { exitCode, inFolder, lineCount, notRun, toolLine, took } from './words.js';
 
 const SHOW_LINES = 12;
 // The small picture at the start of a call's line: what kind of call it is (the state is the colour and the words).
 const KIND_ICON = { shell: 'terminal', read: 'book', edit: 'pencil', search: 'search', web: 'external', agent: 'user', workflow: 'grid', plan: 'clipboard', question: 'comment', todo: 'tasks' };
 const OPEN_KINDS = new Set(['edit', 'agent', 'workflow', 'plan', 'question']); // open by default: what they did is the point
+// Open in every view: the call is the whole answer (a code review's findings, findings.js).
+const ALWAYS_OPEN = new Set(['ReportFindings']);
 
 /** Text shown by its first lines, with a "Show all" that opens the rest in place (no scroll box inside the list). */
 export function outputView(text, { err = false, lines = SHOW_LINES, cls = 'chat-out' } = {}) {
@@ -42,9 +46,12 @@ function editInput(name, i) {
  */
 /** A folder (a search's "in"): the text only, not a button (the editor opens files). */
 export const pathPlain = (p, cwd) => h('span.chat-p', { dataset: { path: String(p || '') } }, inFolder(p, cwd));
-export const pathText = (p, cwd, line = 0) => pathButton(p, { cwd, line, shown: inFolder(p, cwd) }) || h('span.chat-p', { dataset: { path: String(p || '') } }, inFolder(p, cwd));
+// A picture file opens in the chat's popup (imageview.js); its words are said again like a path's (rePaths).
+export const pathText = (p, cwd, line = 0) => imageButton(p, { cwd, shown: h('span.chat-p', { dataset: { path: String(p || '') } }, inFolder(p, cwd)) })
+  || pathButton(p, { cwd, line, shown: inFolder(p, cwd) }) || h('span.chat-p', { dataset: { path: String(p || '') } }, inFolder(p, cwd));
 /** Every path drawn under `root`, said again relative to `cwd`. */
 export function rePaths(root, cwd) {
+  if (cwd) for (const b of root.querySelectorAll('.chat-imgbtn')) b.dataset.cwd = cwd; // a picture (imageview.js): its popup says it in the folder
   for (const el of root.querySelectorAll('[data-path], [data-pathfile]')) {
     if (el.dataset.pathfile !== undefined) {
       repathButton(el, cwd);
@@ -53,8 +60,8 @@ export function rePaths(root, cwd) {
   }
 }
 
-/** What a tool call was given, as a person reads it. */
-export function inputView(ev, cwd) {
+/** What a tool call was given, as a person reads it. `put(text)`: puts words in the message box (a finding's Fix). */
+export function inputView(ev, cwd, put = null) {
   const i = ev.input || {};
   const path = (p) => (p ? h('p.chat-path', pathText(p, cwd)) : null);
   switch (ev.toolKind) {
@@ -89,15 +96,17 @@ export function inputView(ev, cwd) {
       return i.script ? h('details.chat-prompt', h('summary', 'Its script'), outputView(i.script, { cls: 'chat-code' })) : null;
     default:
       if (ev.name === 'Skill') return i.args ? h('p.chat-path', i.args) : null;
+      // The findings of /code-review as a list (findings.js); Fix this one and Fix all write into the message box.
+      if (ev.name === 'ReportFindings') return findingsView(i, { cwd, ...(put ? { fill: put } : {}) });
       return Object.keys(i).length ? outputView(JSON.stringify(i, null, 2), { cls: 'chat-code' }) : null;
   }
 }
 
 /**
  * A tool call's card. ev: the `tool` event, or a `tool-start` while its input is still written. o: { cwd, stopTask,
- * view() (the transcript view: normal, thinking or verbose) }.
+ * view() (the transcript view: normal, thinking or verbose), fill(text) (puts words in the message box) }.
  * The card has: .finish(toolEvent), .result(resultEvent), .progress(elapsedS), .task(task), and .steps (where a
- * subagent's own events go).
+ * subagent's own events go); for its group's line (toolgroup.js) .call(), .fate() and .counts().
  */
 export function toolCard(ev, o = {}) {
   const path = (p) => (p ? h('p.chat-path', pathText(p, o.cwd)) : null);
@@ -121,8 +130,10 @@ export function toolCard(ev, o = {}) {
   let added = null;
   let quiet = false; // a card that waits for the owner shows the input (a question, a plan): not twice
   let now = 'running'; // running → asking (an OK card is open) → done | refused (the owner said no) | failed (an edit)
+  let fate = null; // how it ended, for its group's line: ok | failed | notrun (null while it runs or waits)
+  let shown = null; // the +/- counts its line shows
 
-  const counts = (c) => fill(end, h('span.chat-plus', `+${c.added}`), ' ', h('span.chat-minus', `−${c.removed}`));
+  const counts = (c) => ((shown = c), fill(end, h('span.chat-plus', `+${c.added}`), ' ', h('span.chat-minus', `−${c.removed}`)));
   const head = (e) => {
     fill(state, icon(KIND_ICON[e.toolKind] || 'zap', { size: 16 }));
     const line = e.input ? toolLine(e.name, e.input, now) : { verb: toolLine(e.name, {}, now).verb, detail: e.title || '', mono: e.toolKind !== 'agent' };
@@ -133,7 +144,7 @@ export function toolCard(ev, o = {}) {
     // when the owner said no: nothing changed).
     if (e.toolKind === 'edit' && e.input) {
       fill(detail, pathText(i.file_path || i.notebook_path, o.cwd));
-      if (now === 'refused' || now === 'stopped' || now === 'failed') fill(end);
+      if (now === 'refused' || now === 'stopped' || now === 'failed') fill(end, (shown = null));
       else if (!added && e.name !== 'NotebookEdit') counts(e.name === 'Write' ? { added: lineCount(i.content), removed: 0 } : hunkCounts((Array.isArray(i.edits) ? i.edits : [i]).flatMap((x) => hunksOf(x.old_string || '', x.new_string || ''))));
     } else fill(detail, line.detail || e.title || '');
   };
@@ -142,17 +153,17 @@ export function toolCard(ev, o = {}) {
   // Open by default: in the transcript view Verbose every call; in Normal and Thinking none (collapsed into its
   // summary line). Without a view (an older caller): the kinds whose content is the point.
   const view = () => (o.view ? o.view() : null);
-  const wantsOpen = (e) => (view() ? view() === 'verbose' : OPEN_KINDS.has(e.toolKind) && (e.toolKind !== 'agent' || !e.agent));
+  const wantsOpen = (e) => ALWAYS_OPEN.has(e.name) || (view() ? view() === 'verbose' : OPEN_KINDS.has(e.toolKind) && (e.toolKind !== 'agent' || !e.agent));
   el.finish = (e) => {
     last = e;
     el.dataset.kind = e.toolKind || 'other';
     head(e);
-    if (!quiet) fill(input, inputView(e, o.cwd));
+    if (!quiet) fill(input, inputView(e, o.cwd, o.fill));
     if (!el.dataset.touched) el.open = wantsOpen(e);
   };
-  /** The transcript view changed: every call opens (Verbose) or folds to its line; one that failed stays open. */
+  /** The transcript view changed: every call opens (Verbose) or folds to its line (its group's line says a failure). */
   el.applyView = (v) => {
-    el.open = v === 'verbose' || el.classList.contains('chat-is-err');
+    el.open = v === 'verbose' || ALWAYS_OPEN.has(last.name);
   };
   el.addEventListener('toggle', () => (el.dataset.touched = '1'));
   if (ev.input) el.finish(ev);
@@ -174,6 +185,7 @@ export function toolCard(ev, o = {}) {
       const cutQuestion = r.restart && last.toolKind === 'question';
       const never = now === 'asking' || now === 'refused' || last.toolKind === 'edit' || cutQuestion;
       now = r.denied ? 'refused' : never ? 'stopped' : 'done';
+      fate = now === 'done' ? 'ok' : 'notrun';
       head(last);
       el.classList.add('chat-is-stopped');
       fill(said, r.denied ? 'you said no' : r.restart ? 'ended by the dashboard\'s restart' : 'stopped by you');
@@ -187,6 +199,7 @@ export function toolCard(ev, o = {}) {
     const no = r.ok ? null : notRun(r.text);
     if (no) {
       now = 'refused';
+      fate = 'notrun';
       head(last);
       el.classList.add('chat-is-stopped');
       fill(said, no.why);
@@ -198,12 +211,15 @@ export function toolCard(ev, o = {}) {
     // "Wrote … failed +1"; its head says so ("Could not write"), without counts or a diff.
     const unwritten = !r.ok && last.toolKind === 'edit';
     now = unwritten ? 'failed' : 'done';
+    fate = r.ok ? 'ok' : 'failed';
     head(last);
     el.classList.add(r.ok ? 'chat-is-ok' : 'chat-is-err');
     const code = last.toolKind === 'shell' ? exitCode(r.text) : null;
     fill(said, r.ok || unwritten ? null : code !== null ? `failed · exit ${code}` : 'failed');
     if (unwritten) fill(input);
-    if (!r.ok) el.open = true;
+    // A failure opens by itself in Verbose only (and for an older caller without a view): in Normal and Thinking its
+    // group's line says it ("· 1 failed"), and its own head in red.
+    if (!r.ok && (!view() || view() === 'verbose')) el.open = true;
     const kind = last.toolKind;
     if (kind === 'edit' && r.ok) {
       if (r.diff && r.diff.length) {
@@ -215,7 +231,8 @@ export function toolCard(ev, o = {}) {
       return fill(out);
     }
     // The to-do list is in the dock; a question's answers and a plan's approval are on their own card.
-    if ((kind === 'todo' || kind === 'plan' || kind === 'question') && r.ok) return fill(out);
+    // A code review's own result ("1 finding reported.") says only what its list shows.
+    if ((kind === 'todo' || kind === 'plan' || kind === 'question' || ALWAYS_OPEN.has(last.name)) && r.ok) return fill(out);
     if (kind === 'read' && r.ok) {
       fill(end, (n => `${n} ${n === 1 ? 'line' : 'lines'}`)(lineCount(r.text)));
       return fill(out, h('details.chat-prompt', h('summary', 'What it read'), outputView(r.text, { cls: 'chat-code' })));
@@ -257,6 +274,7 @@ export function toolCard(ev, o = {}) {
       t.type === 'workflow' ? workflowView(t) : null);
     // The call itself went well (it started the task); how the task ended is told by the icon and in words too.
     if (t.status === 'failed' || t.status === 'stopped') {
+      if (t.status === 'failed') fate = 'failed';
       fill(said, t.status);
       el.classList.add(t.status === 'failed' ? 'chat-is-taskfail' : 'chat-is-taskstop');
     }
@@ -280,7 +298,7 @@ export function toolCard(ev, o = {}) {
       quiet = false;
       fill(okd, fold === 'allowed-always' ? 'allowed for this session' : fold === 'allowed-all' ? 'allowed by Allow everything' : allowed ? 'allowed by you' : '');
       if (allowed && now === 'asking') {
-        fill(input, inputView(last, o.cwd));
+        fill(input, inputView(last, o.cwd, o.fill));
         if (wantsOpen(last) && !el.dataset.touched) el.open = true;
       }
       if (!allowed && !said.textContent) fill(said, 'you said no');
@@ -289,11 +307,22 @@ export function toolCard(ev, o = {}) {
     now = allowed ? 'running' : 'refused';
     head(last);
   };
+  /**
+   * Hoprig let it through without asking (src/chat/asks.mjs `allowed`): by Allow everything (`by` all), else by
+   * Hoprig in bypass mode; `tip`: what it held, as the words' tip.
+   */
+  el.allowedBy = (by, tip = '') => {
+    const words = by === 'all' ? 'allowed by Allow everything' : 'allowed by Hoprig (bypass)';
+    fill(okd, tip ? tipWords(words, tip, '.chat-tool-okdtip') : words);
+  };
   /** Its result came: the card says how the call ended (ran, failed, "stopped by you"). */
   el.ended = () => ended;
   /** Whether the call runs now: not while its OK waits, not after a no, and a start in the background is no run. */
   el.runs = () => !ended && now !== 'asking' && now !== 'refused' && !((last.input || {}).run_in_background);
   el.kindOf = () => last.toolKind;
+  el.call = () => ({ id: ev.id, name: last.name || ev.name, input: last.input || {} });
+  el.fate = () => fate;
+  el.counts = () => (fate === 'ok' ? added || shown : null);
   el.added = () => added;
   return el;
 }

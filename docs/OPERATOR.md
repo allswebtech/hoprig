@@ -8,7 +8,7 @@ have to look at every page in turn. It recommends one step for each thing; nothi
 
 **Operator** is in the sidebar's second group, **More**, with the number of things that need you next to it.
 
-![The Operator page: a list of sessions, providers and repositories that need you, each with one button for the recommended step, and beside it the switches for what Tia may do, all off](screenshots/operator-desktop-light.webp)
+![The Operator page: a list of sessions, providers and repositories that need you, each with one button for the recommended step, the computers beside it, and below it what Tia may do by herself](screenshots/operator-desktop-light.webp)
 
 - **Needs you**: the attention list. Each item says what it is about, since when, a few facts, and why the step it
   recommends is the right one. The recommended step is the one button; the other steps and **Not now** are under
@@ -95,7 +95,7 @@ listed as a session not started by Hoprig.
 ## What Tia does by herself (her rules)
 
 Hoprig mends by itself what costs nothing, with no model: the rules marked "costs nothing" below are on from the first
-run under **Settings → While you are away → Mend problems by itself**, whether or not Tia is on, and each step is one line under
+run under **Settings → Automations → Mend known problems**, whether or not Tia is on, and each step is one line under
 **Done by Tia**. Tia may do any other step by herself only by a rule you switched on or by **Tia decides** (below), and only
 while **Tia acts on what stopped** is on and Tia herself is on (Settings → Tia): those are off after an install and after an
 update. No model is asked: a rule is code that does the item's recommended step, and it reads only what the Operator
@@ -105,7 +105,7 @@ only these:
 
 | Rule | What it does | Undo |
 |---|---|---|
-| limit | When a session stops at a usage limit, continue it on the next provider of my order (the **Order of providers** under **When an account reaches its limit** on Providers) (a chat is not moved: its item says to open the chat and press **Move to another provider**). Only when Claude Code itself reported the limit (a limit line that only shows on the screen stays yours), only to a provider Tia may use (Settings → Tia), to a provider billed by use only when her level is On her own, never while Auto mode is on (Auto mode does it then), never back to a provider the session left within the hour, whoever moved it then (your tap, Auto mode, the rule, or you by hand in a terminal). | Move it back with one tap under Done by Tia, once the old provider is free again; refused in plain words when the session ended, moved since, or the old provider is still at its limit. |
+| limit | When a session stops at a usage limit, continue it on the next provider of my order (the **Order of providers** under **When a provider reaches its limit** on Providers) (a chat is not moved: its item says to open the chat and press **Move to another provider**). Only when Claude Code itself reported the limit (a limit line that only shows on the screen stays yours), only to a provider Tia may use (Settings → Tia), to a provider billed by use only when her level is On her own, never while Auto mode is on (Auto mode does it then), never back to a provider the session left within the hour, whoever moved it then (your tap, Auto mode, the rule, or you by hand in a terminal). | Move it back with one tap under Done by Tia, once the old provider is free again; refused in plain words when the session ended, moved since, or the old provider is still at its limit. |
 | gateway | When a gateway that open sessions go through does not answer, or answers with server errors, restart it (costs nothing). Not a gateway that is only not started yet, never another program that holds its port (that is said, never ended), never one you stopped yourself (Settings → Add-ons → Stop, or `hoprig addons stop`) until it is started again, and never while it is being stopped or started or in the minute after: it asks again right before it acts. A restart that cannot start it again is said as a card with **Start**. | none |
 | link | When the public link is on and does not answer, restart it (costs nothing). | none |
 | leftover | End a test's left-over processes (costs nothing): only what this page calls left over, once older than an hour, and only a test's: an idle tmux server that a test or a try of Hoprig started (its state folder is in the temporary folder), or a test's dashboard. Your own tmux servers stay yours, also one started in the temporary folder. | none: an ended process cannot be undone |
@@ -129,7 +129,7 @@ in one line, with the button **Set a daily limit for paid use**. Your own tap on
   computer's page these switches are only shown: they are changed on that computer's own dashboard.
 - **Tia OFF.** One press on this page stops her: no new step starts after it,
   a step on its way ends and is written first, and the page says in one sentence what is off. Your rules stay as you
-  set them for the next time. It does not stop what Hoprig mends by itself: that is **Mend problems by itself**. It is
+  set them for the next time. It does not stop what Hoprig mends by itself: that is **Mend known problems**. It is
   the same Tia OFF as the one on Work → Team and in Today's sheet **What runs by itself**: each one turns her team off
   too, and each says "Tia is off: her decisions, her team and her rules that use your providers start nothing new."
 - Every step of a rule goes through the same checks as your tap: the list is built again, the item must still be as
@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 472 in all (48 commands, 397 changes in the dashboard, 7 skills). Tia does 123 of them with a tool of hers, 6 more by another route of the same effect, and 343 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 473 in all (48 commands, 397 changes in the dashboard, 8 skills). Tia does 123 of them with a tool of hers, 6 more by another route of the same effect, and 344 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -809,7 +809,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 472 in all (48
 - `POST /api/work/missions/off`: Tia OFF is your own press on the switch of her work by herself.
 - `POST /api/chat-preview/<id>/answer`: Your Start it or Not now on a preview's card in a chat is your own tap; Tia has no way to it.
 
-**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (59):
+**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (60):
 
 - `hoprig preview`: Listing and stopping the previews of this computer from the terminal is your own command; the page does the same on All previews.
 - `hoprig adopt`: Adopting is your yes to the plan per project you read; its apply copies outside any session's folder and its retire removes the originals.
@@ -848,7 +848,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 472 in all (48
 - `POST /api/adopt/plan`: A plan per project is made for you to read on your own page before anything is copied.
 - `POST /api/adopt/apply`: Applying a plan copies a project into the workspace after you read that plan on your own page.
 - `skill plan-work`: It is the method of Work's planning session, whose proposal you read and accept.
-- `POST /api/onboarding/first-chat`: The first project is your own press on the first card of Home, a new empty folder that you then talk to.
+- `skill ui-ux-design`: It is the method coding sessions follow for the design and flow of a UI; you see its screens and its report in the session.
+- `POST /api/onboarding/first-chat`: A first project made as a new empty folder that you then talk to, only on your own press; the welcome card of Home no longer calls it, its New project opens the New project page of Workspace.
 - `POST /api/workspace/instep/credentials`: Getting the credentials repository sets your folder aside and clones it: your own press on the page, never hers.
 - `POST /api/workspace/instep/look`: Looking now fetches the projects and moves a clean one: your own press on the page.
 - `POST /api/workspace/credmove/expect`: Receiving credentials from another computer of yours is your own press on the Workspace page: the receiving computer makes its one-time number only for your page.

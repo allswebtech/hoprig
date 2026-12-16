@@ -6,6 +6,7 @@ import { icon } from './icons.js';
 import { keepTabIn } from './tabwrap.js';
 import { chrome } from './sessionchrome.js';
 import { wayOf } from './errorways.js';
+import { fullTime, timeOf } from './timeform.js';
 
 // ---------- DOM ----------
 
@@ -669,8 +670,11 @@ export function ago(ms, now = Date.now(), { dates = false } = {}) {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) });
 }
 
-/** The full date and time, in the person's own format and time zone: "Dec 4, 2026, 2:53 PM". */
-export const fullTime = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+/**
+ * The full date and time of the chat, in the person's own format and time zone: "Dec 4, 2026, 2:53 PM". The chat keeps
+ * its design (the owner's word, 16 Dec 2026); every other page writes fullTime ("Fri 4 Dec 14:53").
+ */
+export const chatFullTime = (ms) => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
 /** The line between messages when the day changes: "Today", "Yesterday", "December 3" (with its year when not this year's). */
 export function dayWords(ms, now = Date.now()) {
@@ -689,7 +693,7 @@ export function dayWords(ms, now = Date.now()) {
  * the tip as its title. It moves on by itself (liveTimes).
  */
 export function timeTip(ms, { said = '', inside = false } = {}) {
-  const full = fullTime(ms);
+  const full = chatFullTime(ms);
   const t = h('time', { datetime: new Date(ms).toISOString() }, ago(ms, Date.now(), { dates: true }));
   liveTimes();
   if (inside) return (t.className = 'when', t.dataset.when = String(ms), t.setAttribute('title', full), t);
@@ -843,7 +847,44 @@ export function statusPill(s, { time = true, text = true } = {}) {
   return h(cls, h('span.dot'), st.text, when ? h('span.pill-time', { dataset: { at }, title: fullTime(at) }, ` · ${when}`) : null);
 }
 
-export const KIND = { login: 'Subscription', subscription: 'Subscription', api: 'API', openai: 'OpenAI API', chatgpt: 'Codex sign-in', auto: 'Auto mode', unknown: 'Provider' };
+/**
+ * The status set: one word per state, the same on every page that shows one (Home's session cards, Providers' rows,
+ * Computers' rows). The word has a dot in its colour (style.css `.st.st-<word>`); colour alone never says a state.
+ * The detail goes on the line under the word. A session nobody wrote to yet is Ready: it has done nothing, so it is
+ * not Done. "Sign in" is a provider's button, not a chip.
+ */
+export const STATUS = {
+  session: ['Working', 'Needs you', 'At its limit', 'Stopped', 'Done', 'Ready'],
+  computer: ['Online', 'Offline', 'Setting up'],
+  provider: ['Ready', 'At its limit', 'Sign in'],
+};
+const STATUS_WORDS = new Set(Object.values(STATUS).flat());
+/** The class of a word of the set: "Needs you" → "st-needs-you". */
+export const statusClass = (word) => `st-${String(word).toLowerCase().replace(/[^a-z]+/g, '-')}`;
+/** A word of the set with its dot: "● Online", with "· 2 min ago" when `at` is given. A word outside the set has no colour. */
+export function statusMark(word, { at = null, title = null } = {}) {
+  const when = at ? ago(at) : '';
+  return h(`span.st${STATUS_WORDS.has(word) ? `.${statusClass(word)}` : ''}`, title ? { title } : {}, word,
+    when ? h('span.pill-time', { dataset: { at }, title: fullTime(at) }, ` · ${when}`) : null);
+}
+// stateOf's key → the word of the set. The words stateOf gives stay the detail, when they say more than the word.
+const SESSION_WORD = { attention: 'Needs you', limit: 'At its limit', failed: 'Stopped', starting: 'Working', working: 'Working', ended: 'Stopped' };
+/**
+ * A session's word of the set and its detail ({ word, detail }), or null for a terminal (a kind, not a state).
+ * The words of the session page and the chat stay stateOf's.
+ */
+export function sessionStatus(s) {
+  const st = stateOf(s);
+  if (st.key === 'shell') return null;
+  let word = SESSION_WORD[st.key] || 'Done';
+  if (st.key === 'limit' && s.limit && s.limit.error === 'auth') word = 'Needs you'; // a sign-in to give, not a wait
+  if (st.key === 'waiting') word = s.endedInError ? 'Stopped' : st.text === 'Ready' ? 'Ready' : 'Done';
+  if (st.done) word = 'Done'; // answered a moment ago ("Allowed")
+  const same = st.text === word || (word === 'Stopped' && st.text === 'Stopped with an error') || (word === 'At its limit' && st.text === 'Limit reached') || (word === 'Needs you' && st.text === 'Needs your OK');
+  return { word, detail: same ? null : st.text };
+}
+
+export const KIND = { login: 'Plan', subscription: 'Plan', api: 'API', openai: 'OpenAI API', chatgpt: 'Codex sign-in', auto: 'Auto mode', unknown: 'Provider' };
 /**
  * What a provider is, in words. The server's data decides, not a list in the page: a sign-in of a coding tool that
  * computer's Hoprig does not offer comes with `unusable` (src/profiles.mjs publicProfile) and is named without the
@@ -901,10 +942,13 @@ export function speedWords(speed) {
   return speed.verdict === 'fast' ? `Answers in about ${secs}` : null;
 }
 
+// The one time and date form of the pages ("14:02", "Fri 18 Dec"): web/timeform.js, taken by every page from here.
+export { DAYS, dateOf, dayMs, fullTime, timeAndDate, timeOf } from './timeform.js';
+
 /** A clock time for a moment that is not soon: "14:30" today, "Thu 04:30" on another day. */
 export function clockAt(ms) {
   const d = new Date(ms);
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const hm = timeOf(ms);
   return d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString([], { weekday: 'short' })} ${hm}`;
 }
 
@@ -919,6 +963,21 @@ export function limitWindow(p) {
   return null;
 }
 
+/**
+ * The models a limit of ONE model holds, in words ("Fable", "Fable and Opus"), or '' for a limit of the whole provider.
+ * The server names them in the mark's `model` (src/autoswitch.mjs markModels: "fable" or "fable,opus").
+ */
+export function limitModels(l) {
+  const names = (l && typeof l.model === 'string' ? l.model.split(',') : []).filter(Boolean).map((f) => f.charAt(0).toUpperCase() + f.slice(1));
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
+}
+
+/** "Fable at its limit", "Fable and Opus at their limits" (`verb`: "Fable is at its limit"): every line about such a limit. */
+export const modelLimitWords = (models, verb = false) => {
+  const two = models.includes(' and ');
+  return `${models}${verb ? (two ? ' are' : ' is') : ''} at ${two ? 'their limits' : 'its limit'}`;
+};
+
 export function profileState(p) {
   if (p.virtual) return { key: 'free', text: 'Uses your providers in order; never stops at a limit' };
   // A provider with its own key that was signed out here: the key is gone, Sign in puts one back.
@@ -931,7 +990,7 @@ export function profileState(p) {
   // A sign-in provider whose sign-in is gone (or never finished): it cannot be used until someone signs in again.
   if (p.signedIn === false) return { key: 'signin', text: 'Not signed in' };
   // A hub's provider while that computer cannot be reached (src/hubprov): said in words, with the computer's name.
-  if (p.hub && p.hubOffline) return { key: 'unusable', text: `${p.hubLabel || 'Your hub'} is offline` };
+  if (p.hub && p.hubOffline) return { key: 'unusable', text: `${p.hubLabel || 'Your main computer'} is offline` };
   // A provider that serves no coding tool this computer's Hoprig offers (src/profiles.mjs): kept, never used.
   if (p.unusable) return { key: 'unusable', text: 'Not used by this version of Hoprig' };
   // Its PRERUN starts a gateway that was removed (src/server/accounts.mjs): its sessions end at the start.
@@ -946,10 +1005,14 @@ export function profileState(p) {
   if (p.kind === 'chatgpt' && p.signedIn == null) return { key: 'signin', text: 'Codex is not installed' };
   if (p.limited) {
     const l = p.limited;
+    const when = l.until ? (l.exact === false ? `back about ${clockAt(l.until)}` : `back ${until(l.until)}`) : '';
+    // A limit of one model ("Fable requires usage credits" too): the provider still works on the others, so it is not in
+    // the group at a limit.
+    const models = limitModels(l);
+    if (models) return { key: p.inUse ? 'inuse' : 'free', text: `${modelLimitWords(models)}${when ? ` · ${when}` : ''} · other models free` };
     if (l.reason === 'billing_error') return { key: 'limit', text: l.until ? `Out of credit · try again ${clockAt(l.until)}` : 'Out of credit' };
     const win = limitWindow(p);
     const name = win === 'week' ? 'Weekly limit' : win === 'fiveHour' ? '5-hour limit' : 'At its limit';
-    const when = l.until ? (l.exact === false ? `back about ${clockAt(l.until)}` : `back ${until(l.until)}`) : '';
     return { key: 'limit', text: when ? `${name} · ${when}` : name };
   }
   if (p.inUse) return { key: 'inuse', text: `In use · ${p.inUse} session${p.inUse > 1 ? 's' : ''}` };
@@ -1205,30 +1268,6 @@ export async function switchProfile(s, p) {
   }
 }
 
-/** The switch sheet: every profile with its state; the current one marked. */
-export async function chooseProfileFor(s, profiles) {
-  if (!s.canSwitch) {
-    toast('The session has not reported its conversation yet. Try again in a moment.', { kind: 'error' });
-    return false;
-  }
-  const tool = cardTool(s) || 'claude';
-  const pick = await chooseSheet({
-    title: 'Run this session on…',
-    // Only the providers that serve its coding tool: a conversation stays in the tool it was started in.
-    subtitle: tool === 'claude' ? 'The conversation continues where it is.' : `The conversation stays in ${TOOL_NAMES[tool] || tool} and continues where it is.`,
-    items: profiles.filter((p) => servesTool(p, tool)).map((p) => ({
-      value: p.name,
-      label: p.label,
-      sub: p.virtual ? profileState(p).text : `${kindLabel(p)} · ${profileState(p).text}`,
-      icon: profileIcon(p),
-      current: s.profile && p.name === s.profile.name,
-      disabled: s.profile && p.name === s.profile.name,
-    })),
-  });
-  const p = profiles.find((x) => x.name === pick);
-  return p ? switchProfile(s, p) : false;
-}
-
 // Paid per use: the server says so (`paid`, src/profiles.mjs isPayPerUse). A computer too old to say it: an API
 // provider counts as paid, the safe side.
 export const isPaid = (p) => p.paid === true || (p.paid === undefined && p.kind === 'api');
@@ -1248,11 +1287,14 @@ export function startOrder(accounts, payPerUse = false) {
  * near-limit line (home.js accountsLine), so one screen never names two ways on. Providers that are signed in, real
  * (not Auto mode), not at a limit and serve Claude Code, in the order Auto mode uses (`autoPlace`); outside that
  * order, subscriptions before gateways, as Auto's own order starts. Not one almost used up (`nearLimit`): it would
- * stop the session again soon. `skip` leaves more out (the session's own one).
+ * stop the session again soon. `skip` leaves more out (the session's own one). `family`: the model family of the work that
+ * stopped, where its own provider's mark says it ("fable"): a provider at the limit of another model only is a way on
+ * for it. Without one, a provider at the limit of any model is no way on: the work may be on that very model.
  */
-export function waysOn(profiles, skip = () => false) {
+export function waysOn(profiles, skip = () => false, family = '') {
   const place = (p) => (Number.isInteger(p.autoPlace) ? p.autoPlace : 1000 + (SUBSCRIPTION_KINDS.has(p.kind) ? 0 : 1));
-  return profiles.filter((p) => !skip(p) && p.signedIn !== false && !p.virtual && !p.limited && !nearLimit(p) && servesClaude(p)).sort((a, b) => place(a) - place(b));
+  const free = (p) => !p.limited || (!!family && !!limitModels(p.limited) && !p.limited.model.split(',').includes(family));
+  return profiles.filter((p) => !skip(p) && p.signedIn !== false && !p.virtual && free(p) && !nearLimit(p) && servesClaude(p)).sort((a, b) => place(a) - place(b));
 }
 /** From this share of a limit a provider is "almost used up": Home's line warns, and it is no way on. */
 export const NEAR = 90;
@@ -1302,7 +1344,10 @@ export function limitBox(s, profiles, after) {
   const text = (s.limit && s.limit.text) || (s.runLimit && s.runLimit.error) || '';
   // Not one that is not signed in: the session would stop there at once.
   const others = profiles.filter((p) => (!s.profile || p.name !== s.profile.name) && p.signedIn !== false && servesClaude(p));
-  const free = waysOn(others);
+  // A session stopped at its own provider's limit of one model (its row's mark names one family) is work on that model.
+  const own = s.profile ? profiles.find((p) => p.name === s.profile.name) : null;
+  const family = own && own.limited && typeof own.limited.model === 'string' && !own.limited.model.includes(',') ? own.limited.model : '';
+  const free = waysOn(others, undefined, family);
   const main = free.find((p) => !isPaid(p)) || null;
   // Auto runs as the first free subscription of its order, else the router uses the first free provider of it.
   const inAuto = free.filter((p) => Number.isInteger(p.autoPlace));
@@ -1577,7 +1622,7 @@ export const manySubscriptions = (accounts) => accounts.filter((a) => a && SUBSC
 export function subscriptionsNote(accounts, readme = REPO_URL) {
   if (!manySubscriptions(accounts)) return null;
   return h('p.banner.muted.subs-note', icon('info', { size: 18 }), h('span',
-    'Going from one subscription to another restarts Claude as the next one. Whether continuing past a limit on a second subscription of yours is acceptable is yours to judge against Anthropic\'s terms — the surest order is one subscription, then an API provider. ',
+    'Going from one Claude plan to another restarts Claude as the next one. Whether continuing past a limit on a second Claude plan of yours is acceptable is yours to judge against Anthropic\'s terms — the surest order is one Claude plan, then an API provider. ',
     h('a', { href: `${readme}#is-this-allowed`, target: '_blank', rel: 'noopener' }, 'Is this allowed?')));
 }
 

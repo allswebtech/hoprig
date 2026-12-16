@@ -179,10 +179,13 @@ test('a rule that left an item to him says so on its card; Done by Tia shows Und
 test('the sidebar and the tab bar give a page\'s number the same words for a screen reader', async () => {
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../../web/shell.js', import.meta.url), 'utf8');
-  assert.equal(src.match(/'aria-label': badgeLabel\(/g).length, 2, 'both places use badgeLabel');
+  // One helper draws every number (A5): Home's says it needs you, the others their own words (test/web/badge-meaning).
+  assert.equal(src.match(/'aria-label': pageBadgeLabel\(/g).length, 1, 'one place makes the words');
+  assert.equal(src.match(/navBadge\(/g).length, 2, 'every item of the sidebar and the tab bar, and More, use it');
   assert.doesNotMatch(src, /waiting for you` \}/);
-  const { badgeLabel } = await import('../../web/shell.js');
+  const { badgeLabel, pageBadgeLabel } = await import('../../web/shell.js');
   assert.deepEqual([badgeLabel(1), badgeLabel(3)], ['1 thing needs you', '3 things need you']);
+  assert.equal(pageBadgeLabel('operator', 3), '3 to look at');
 });
 
 // The Tia panel as the server sends it (GET /api/operator/settings), with one rule.
@@ -318,10 +321,12 @@ test('the rules\' words: what a limit counts, what "two tries" means, a switch n
   assert.ok(failed.includes('the gateway rule tried, and it failed'), failed.join('|'));
 });
 
-test('the page\'s first sentence is short and names the rules, "Tia decides" and the looks', () => {
-  assert.match(page.INTRO, /^What stopped or is about to, and its step\. /);
-  assert.match(page.INTRO, /only by a rule, "Tia decides" or a look you turned on\.$/);
+test('the page\'s first sentence is short; her part names the rules, "Tia decides" and the looks (T4)', async () => {
+  assert.equal(page.INTRO, 'What stopped or is about to on your computers, with one step for each.');
   assert.ok(page.INTRO.length <= 116, String(page.INTRO.length));
+  const tia = await import('../../web/operator-tia.js');
+  const words = texts(tia.tiaPanel(tiaView(), () => {})).join(' ');
+  assert.ok(words.includes('Tia acts alone only by a rule, "Tia decides" or a look you turned on.'), words.slice(0, 300));
 });
 
 test('a chat title keeps its id out of the title: the id goes to the muted line', () => {
@@ -418,7 +423,7 @@ test('a look: its switch says what it does, what one costs as an estimate with i
 });
 
 test('a look\'s finding is a card part for him: the session\'s words as such, its cost, and "Make it a task" only when it counts', async () => {
-  const unknownItem = { id: 'unknown-aaaaaaaaaaaa', rev: 'bbbbbbbbbbbb', kind: 'unknown', class: 'stopped', subject: 'Work run 20261119-120000-a1b2c3d4', since: null, facts: ['"Cart" failed 3 min ago'], acts: [{ id: 'open', href: '#/work/activity', label: 'Open the runs' }], recommended: 'open', why: 'It failed for a reason no check of Hoprig knows.' };
+  const unknownItem = { id: 'unknown-aaaaaaaaaaaa', rev: 'bbbbbbbbbbbb', kind: 'unknown', class: 'stopped', subject: 'Work run 20261119-120000-a1b2c3d4', since: null, facts: ['"Cart" failed 3 min ago'], acts: [{ id: 'open', href: '#/work/activity', label: 'Open the runs' }], recommended: 'open', why: 'Hoprig does not know why this failed. Open the runs to see its log.' };
   const finding = { state: 'done', counted: true, cost: 0.31, tokens: 25000, task: null, finding: { cause: 'total() adds the price, not price times qty', where: [{ file: 'src/cart.mjs', line: 3 }], mend: 'Multiply by qty', sure: 'fairly sure' } };
   const card = page.itemCard(unknownItem, catalog, () => {}, { finding });
   const words = texts(card).join(' ');
@@ -670,15 +675,10 @@ test('K5: the said line names the switch by its new label; Settings → Tia has 
   assert.deepEqual(answers.calls.map(([u]) => u), ['/api/operator/settings', '/api/operator/off']);
 });
 
-test('K5: under Tia title one line says she is an AI agent, her level and her paid use today, and opens Settings → Tia', async () => {
-  globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-  globalThis.location ??= { hash: '', pathname: '/', search: '' };
-  const { kindLine } = await import('../../web/tia.js');
-  const { KINDS } = await import('../../web/kinds.js');
-  const words = (n) => texts(n).join('').replace(/\s+/g, ' ').trim();
-  const line = kindLine({ ok: true, level: 'work', cap: 2, spent: 0.4 });
-  assert.equal(words(line), `${KINDS.agent.name} Do the work · $0.40 of $2.00 paid use today`);
-  assert.equal(line.attrs.href, '#/settings/tia');
-  assert.equal(words(kindLine({ ok: true, level: 'ask', cap: null })), `${KINDS.agent.name} Ask me · no daily limit for paid use`);
-  assert.equal(kindLine({ ok: false, problem: 'off' }), null, 'not ready: no line');
+test('K5, redesign of 16 Dec (T3): no kind line above her tabs; her level and paid use today stay on Settings → Tia', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../../web/tia.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /kindLine|tia-kind-line/);
+  assert.match(src, /'How far she may go'/);
+  assert.match(src, /const spentLine = h\('span\.hint\.tia-spent', spentWords\(sp\)\);/);
 });

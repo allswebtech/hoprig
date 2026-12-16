@@ -44,7 +44,7 @@ test('Stop is a neutral circle, never red; Send is the accent circle and goes gr
 });
 
 test('the field is 16 px on a phone (a phone zooms the page on a smaller one), with a one-line placeholder', () => {
-  assert.match(css('page-session.css'), /@media \(max-width: 599px\) \{ \.chat-composer textarea\.msg \{[^}]*font-size: 16px/);
+  assert.match(css('page-session.css'), /@media \(max-width: 599px\) \{ \.chat-composer textarea\.msg \{[^}]*font-size: var\(--fs-md\)/);
   assert.match(chat, /textarea\.chat-input::placeholder \{ font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/);
 });
 

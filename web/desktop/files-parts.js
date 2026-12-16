@@ -37,7 +37,7 @@ export const promptOpen = (e, text, actions) => openSheet({ title: e.name, subti
  */
 export function findBox({ find, clear }) {
   let timer = null;
-  return h('input.field.dapp-filter', { type: 'search', placeholder: 'Find by name in this folder', 'aria-label': 'Find by name in this folder', autocomplete: 'off', spellcheck: 'false',
+  return h('input.field.dapp-filter', { type: 'search', placeholder: 'Find by name', 'aria-label': 'Find by name in this folder', title: 'Find by name in this folder', autocomplete: 'off', spellcheck: 'false',
     oninput: (e) => {
       clearTimeout(timer);
       const v = e.target.value;

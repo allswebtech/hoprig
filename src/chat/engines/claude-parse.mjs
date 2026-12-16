@@ -15,8 +15,10 @@
 //   command_lifecycle {command_uuid, state: queued | started | completed | cancelled} (our messages, by our uuid) ·
 //   tool_progress · rate_limit_event (a subscription sign-in) · control_request can_use_tool · control_cancel_request ·
 //   control_response (the answers to our requests) · result (a turn ended; a background task's end starts another).
+// A task_notification gives a `task-ended` event as well, and each reply of the main conversation names its model
+// (`text.model`): both read back the same from the transcript (claude-transcript.mjs; seen again on 2.1.347).
 import { clipInput, clipText, plainText } from '../events.mjs';
-import { localNotice, localOutput, newTodos, ownMessage, todoStep, toolResults } from './claude-content.mjs';
+import { localNotice, localOutput, newTodos, ownMessage, taskEnded, todoStep, toolResults } from './claude-content.mjs';
 import { askWhy, ownerOnly, sessionGrant, settledByRule } from './claude-lines.mjs';
 import { mcpAsk } from '../mcpask.mjs';
 
@@ -111,6 +113,13 @@ const str = (x, max = 300) => (typeof x === 'string' ? x.slice(0, max) : null);
 
 // The model name of a message Claude Code writes itself (a local command's answer, an error it reports).
 const SYNTHETIC = '<synthetic>';
+/** The model that wrote an assistant message (its `message.model`), or null for one Claude Code wrote itself. */
+export const replyModel = (message) => (message && typeof message.model === 'string' && message.model !== SYNTHETIC ? plainText(message.model, 100) || null : null);
+/** A reply of the main conversation says the model that wrote it (the transcript view's Verbose shows it). */
+export function withModel(events, model, agent) {
+  if (model && !agent) for (const e of events) if (e.kind === 'text') e.model = model;
+  return events;
+}
 
 const BLOCKS = new Set(['text', 'thinking', 'redacted_thinking', 'tool_use']);
 
@@ -189,6 +198,7 @@ export class ClaudeParser {
     this.started = new Map(); // message id → ids of its blocks not yet given whole (its assistant lines come in that order)
     this.calls = new Map(); // tool use id → { name, input } (the newest 2000)
     this.taskTool = new Map(); // task id → the tool call that started it (a subagent's ask names its task)
+    this.taskInfo = new Map(); // task id → { title, type, background } from its task_started (the newest 500)
     this.thinking = null; // the thinking block being streamed (its token count comes on its own line)
     this.thinkAt = new Map(); // thinking block id → when it started (how long it thought)
     this.usageOf = null; // the message whose prompt size was told last
@@ -257,7 +267,7 @@ export class ClaudeParser {
         if (!m.message) return [];
         const id = m.message.id || `m${++this.n}`;
         if (!agent && typeof m.message.model === 'string' && m.message.model !== SYNTHETIC) this.mainModel = m.message.model;
-        const out = assistantEvents(m.message.content, this.#blockId(id), agent);
+        const out = withModel(assistantEvents(m.message.content, this.#blockId(id), agent), replyModel(m.message), agent);
         // What Claude Code answers by itself (/cost, /context, /model …) is no reply of the model: a notice.
         if (m.message.model === SYNTHETIC && !m.error && !m.isApiErrorMessage) return out.filter((e) => e.kind === 'text').map((e) => localNotice(e.text));
         // An API error Claude Code writes as a reply (a usage limit, a refusal): the turn's end says it (the limit
@@ -417,7 +427,11 @@ export class ClaudeParser {
           if (typeof call.input.model === 'string') ev.model = call.input.model.slice(0, 60);
           if (typeof call.input.effort === 'string') ev.effort = call.input.effort.slice(0, 20);
         }
-        return [ev];
+        if (m.subtype === 'task_started') {
+          this.taskInfo.set(ev.taskId, { title: ev.title || '', type: ev.type || null, background: ev.background });
+          if (this.taskInfo.size > 500) this.taskInfo.delete(this.taskInfo.keys().next().value);
+        }
+        return m.subtype === 'task_notification' ? [ev, ...this.#ended(m, ev)] : [ev];
       }
       case 'background_tasks_changed':
         return [{ kind: 'tasks-running', ids: (Array.isArray(m.tasks) ? m.tasks : []).map((t) => String(t && t.task_id)).filter(Boolean) }];
@@ -436,6 +450,21 @@ export class ClaudeParser {
       default:
         return [];
     }
+  }
+
+  /**
+   * A background task ended: one `task-ended` event (claude-content.mjs taskEnded), as its transcript line reads back.
+   * A task that ran in the foreground (task_started said so) ended inside its own call: its card says it.
+   */
+  #ended(m, ev) {
+    const task = this.taskInfo.get(ev.taskId);
+    if (task && task.background === false) return [];
+    const toolId = ev.toolId || this.taskTool.get(ev.taskId) || null;
+    const call = toolId && this.calls.get(toolId);
+    return [taskEnded({
+      taskId: ev.taskId, toolId, status: typeof m.status === 'string' ? m.status : null, summary: typeof m.summary === 'string' ? m.summary : null,
+      report: m.summary_is_report === true, call: call ? { name: call.name, title: toolTitle(call.input) } : null, task,
+    })];
   }
 
   #ask(request, r) {

@@ -1,4 +1,4 @@
-// The "Not in step" block (web/instep.js): nothing at all when everything is in step; each state is exactly one row with
+// The "Not synced" block (web/instep.js): nothing at all when everything is in step; each state is exactly one row with
 // exactly one button; a press sends only what the row names.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -72,7 +72,7 @@ test('each state is one row with one button', () => {
   assert.equal(rows.find((r) => r.id === 'credentials').action, 'credentials');
   assert.equal(rows.find((r) => r.id === 'shop/code/behind').action, 'get');
   assert.equal(rows.find((r) => r.id === 'shop/code/dirty').action, 'show');
-  assert.match(textOf(block), /Not in step/);
+  assert.match(textOf(block), /Not synced/);
 });
 
 test('a press names only its project; the credentials row sends nothing else', () => {

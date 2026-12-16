@@ -13,6 +13,7 @@ import { shellLine } from './shell.mjs';
 import { prefixBytes, prefixDoubler } from './tmuxprefix.mjs';
 import { assertFront, assertScreen, notInFront, FRONT_GONE } from './front.mjs';
 import { stateDir } from '../../paths.mjs';
+import { codeBin, withCodeBin } from '../../editor/codebin.mjs';
 
 const FIELDS = [
   'session_name', 'session_id', 'session_created', 'session_attached', 'session_activity', 'window_activity',
@@ -88,9 +89,11 @@ export class TmuxBackend {
    * @param {string} [o.bin]         tmux executable
    * @param {Function} [o.descendants] pid → its descendants' pids (proctree.mjs), replaceable in tests
    * @param {object} [o.ident]        who a process is beyond its pid (procid.mjs), replaceable in tests
+   * @param {Function} [o.codeBin]    () → the folder of Hoprig's `code` for new panes, or null (src/editor/codebin.mjs)
    */
-  constructor({ socket = '', configFile = '', bin = 'tmux', descendants: below = descendants, ident = system } = {}) {
+  constructor({ socket = '', configFile = '', bin = 'tmux', descendants: below = descendants, ident = system, codeBin: codeDir = () => codeBin() } = {}) {
     this.bin = bin;
+    this.codeBin = codeDir;
     this.descendants = below;
     this.ident = ident;
     // -u on every call: this client speaks UTF-8 even when the dashboard runs without a UTF-8 locale (a service, a
@@ -133,20 +136,22 @@ export class TmuxBackend {
     return [...this.base, ...args];
   }
 
-  #env() {
+  #env(pathValue = null) {
     const env = { ...process.env };
     delete env.TMUX; // the dashboard may itself run inside tmux; tmux refuses a nested attach otherwise
+    if (pathValue) env.PATH = pathValue;
     return env;
   }
 
   // `now`: start at once, not in the queue. Typing (sendText, sendKey) and its checks (#live, #inFront, #screenIs) use
   // it: the owner waits for the keys, which must go right after the check's answer, and never behind a tick's starts.
-  run(args, { input, now = false } = {}) {
+  // `path`: the PATH of this call (a new pane takes it: #codePath).
+  run(args, { input, now = false, path: pathValue = null } = {}) {
     if (!READS.has(args[0])) this.gen++; // a change: the next list() asks tmux again
     // One program start per turn of the server's thread (oneturn.mjs startInTurn), in the order asked.
     const start = now ? (fn) => Promise.resolve().then(fn) : startInTurn;
     return new Promise((resolve, reject) => start(() => {
-      const child = execFile(this.bin, this.argv(...args), { env: this.#env(), timeout: 10_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+      const child = execFile(this.bin, this.argv(...args), { env: this.#env(pathValue), timeout: 10_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
         if (err) {
           const e = new Error((stderr || err.message).trim());
           e.noServer = NO_SERVER.test(stderr || '');
@@ -181,7 +186,7 @@ export class TmuxBackend {
 
   async create({ name, dir, argv = null, mark = null }) {
     const start = argv ? shellLine(argv, { mark }) : null; // refused (plainly) before anything is made
-    const id = (await this.run(['new-session', '-d', '-s', name, '-c', tmuxDir(dir), ...paneEnv(start), '-P', '-F', '#{pane_id}'])).trim();
+    const id = (await this.run(['new-session', '-d', '-s', name, '-c', tmuxDir(dir), ...paneEnv(start), '-P', '-F', '#{pane_id}'], { path: this.#codePath() })).trim();
     if (start) await this.#type(id, start.line);
     // In the browser tmux's own status line is noise (the page shows the session's name and state), and Claude
     // Code asks for focus events to know when its window is looked at. Neither may stop a session from starting.
@@ -193,6 +198,16 @@ export class TmuxBackend {
     await this.run(['set-option', '-t', id, 'set-titles', 'on']).catch(() => {});
     await this.run(['set-option', '-t', id, 'set-titles-string', TITLE_FORMAT]).catch(() => {});
     return { name, id };
+  }
+
+  /**
+   * PATH for a new pane, with Hoprig's `code` first (src/editor/codebin.mjs), or null: PATH as it is. tmux gives a
+   * new pane (new-session, respawn-pane) the PATH of the client that asked for it, never one of -e: so it goes in
+   * that call's environment.
+   */
+  #codePath() {
+    const dir = this.codeBin();
+    return dir ? withCodeBin(this.#env().PATH, dir) : null;
   }
 
   async #type(id, line) {
@@ -287,7 +302,7 @@ export class TmuxBackend {
     const start = shellLine(argv, { mark });
     const shell = await this.#shellCommand(id);
     await this.#endPrograms(['display-message', '-p', '-t', id, SHELL_FORMAT], hold);
-    await this.run(['respawn-pane', '-k', '-t', id, '-c', tmuxDir(dir), ...paneEnv(start), ...shell]);
+    await this.run(['respawn-pane', '-k', '-t', id, '-c', tmuxDir(dir), ...paneEnv(start), ...shell], { path: this.#codePath() });
     // The old program's lines (a usage-limit message among them) would otherwise stay in the history and keep
     // the card in "limit hit". The conversation itself is in Claude's transcript, which --resume shows again.
     await this.run(['clear-history', '-t', id]);
@@ -358,7 +373,7 @@ export class TmuxBackend {
    * question, so the attach answers it once, for tmux only.
    */
   attach(name, { cols = 80, rows = 24 } = {}) {
-    const env = { ...this.#env(), TERM: 'xterm-256color' };
+    const env = { ...this.#env(this.#codePath()), TERM: 'xterm-256color' }; // a pane split from the page gets `code` too
     ensureSpawnHelper();
     const term = ptySpawn(this.bin, this.attachArgv(name), { name: 'xterm-256color', cols, rows, cwd: os.homedir(), env });
     let answered = false;

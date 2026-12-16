@@ -37,15 +37,11 @@ export function Hero({ page }: { page: Landing }) {
       <figure className="stage">
         <div className="window">
           <div className="chrome" aria-hidden="true"><i /><i /><i /><b>{WORDS.heroWindow}</b></div>
-          {/* The system's theme picks the picture with no script (one fetch); a theme chosen on the switch sets the
-              source's media before the picture is chosen (the head's script, as the page is read), so a chosen dark
-              never paints the light picture first. */}
-          {/* On a phone, Home at phone width from its top (story-shots.mjs home-*-phone-top.webp): the desktop screen
-              shrunk to 356 px left every word about 4 px tall. data-width keeps the width for a chosen theme. */}
+          {/* The light picture in both themes: it shows the dashboard's current design (story-shots.mjs --hero). */}
+          {/* On a phone, Home at phone width from its top (story-shots.mjs home-light-phone-top.webp): the desktop
+              screen shrunk to 356 px left every word about 4 px tall. */}
           <picture>
-            <source data-dark data-width="(max-width: 699px)" media="(max-width: 699px) and (prefers-color-scheme: dark)" srcSet="/story/home-dark-phone-top.webp" width={780} height={1040} />
             <source media="(max-width: 699px)" srcSet="/story/home-light-phone-top.webp" width={780} height={1040} />
-            <source data-dark media="(prefers-color-scheme: dark)" srcSet="/story/home-dark-640.webp 640w, /story/home-dark.webp 1280w" sizes="(max-width: 1080px) 92vw, 1030px" width={1280} height={800} />
             <img className="shot" src="/story/home-light.webp" srcSet="/story/home-light-640.webp 640w, /story/home-light.webp 1280w" sizes="(max-width: 1080px) 92vw, 1030px" width={1280} height={800} alt={WORDS.heroAlt} fetchPriority="high" decoding="async" />
           </picture>
         </div>

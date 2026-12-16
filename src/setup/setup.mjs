@@ -31,9 +31,9 @@ import {
   APP, DEFAULT_HOST, DEFAULT_PORT, appRoot, appVersion, hasBuildTools, nodeCheck, passwordCheck, probe, ptyCause, ptyFix,
   ptyRepairArgv, ptyState, ptyWorks, ptyWorksNow, serviceInstalled, sysInfo, systemdUser, tailscaleState,
 } from './checks.mjs';
-import { lingerOutcome, lingerPlan, runLingerAlone } from './linger.mjs';
+import { firstRunLinger, lingerOutcome, lingerPlan, runLingerAlone } from './linger.mjs';
 import { LOCALE_VARS, installedLocales, localeWords, missingLocale, withWorkingLocale } from './locale.mjs';
-import { dormantReason, dormantWords, forgetServer, forwardLine, liveReason, notOnServer, openHost, rememberServer, serverReason, serverWays } from './server.mjs';
+import { MAIN_WAY, dormantReason, dormantWords, forgetServer, forwardLine, liveReason, notOnServer, openHost, rememberServer, serverReason, serverWays } from './server.mjs';
 import { stepHttps, stepHttpsVerify } from './hubsetup.mjs';
 import { PARTS, isFirstRun, openFirstRun, quietUi, reportParts, runParts } from './firstrun.mjs';
 import { ensureCommand } from './localbin.mjs';
@@ -643,7 +643,7 @@ export async function stepSummary(ui, state, sys = {}) {
   // A server (server.mjs): no QR code and no link to an address nobody outside can open, but how to reach it.
   if (state.server && !state.phoneUrl) {
     ui.out('  How to open the dashboard:');
-    for (const w of serverWays(port).slice(state.fromMain ? 1 : 0)) ui.out(`    · ${w}`);
+    for (const w of serverWays(port).filter((x) => !state.fromMain || x !== MAIN_WAY)) ui.out(`    · ${w}`);
     // The command alone on its line, so it can be copied without the words around it.
     ui.out(`        ${forwardLine(port, { sshPort: state.server.sshPort, ...sys, workUser: state.workUser || null })}`);
     if (state.passwordFile) ui.out(`  Password, if asked: in ${tilde(state.passwordFile)}`);
@@ -845,7 +845,7 @@ export async function setup(args = [], { ui: givenUi, sys = sysInfo(), parts: pa
   }
   if (!first) reportParts(ui, parts);
   state.hub = hub;
-  if (first && doBase && !state.serviceLeft) await openFirstRun(ui, state, sys, { open, link: loginLink, forward: (port) => forwardLine(port, { sshPort: state.server && state.server.sshPort, ...sys, workUser: state.workUser || null }), ways: serverWays });
+  if (first && doBase && !state.serviceLeft) await openFirstRun(ui, state, sys, { open, link: loginLink, forward: (port) => forwardLine(port, { sshPort: state.server && state.server.sshPort, ...sys, workUser: state.workUser || null }), ways: serverWays, linger: opts.service && !state.rootRefused && sys.platform === 'linux' && (await serviceSupported(sys)) ? () => firstRunLinger(ui, sys) : null });
   else if (first && doBase) await stepSummary(ui, state, sys);
   else if (doBase) await stepSummary(ui, state, sys);
   if (state.elevated) {

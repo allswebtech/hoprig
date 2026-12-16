@@ -276,6 +276,8 @@ test('the allowed line names the folder it ran in when not the chat\'s, and is t
   await until('the allowed line', () => c.events.some((e) => e.kind === 'allowed'), 3000);
   const line = c.events.find((e) => e.kind === 'allowed');
   assert.deepEqual([line.tool, line.what, line.folder], ['Bash', 'rm -rf t1/*/*', 'sub']);
+  const call = c.events.filter((e) => e.kind === 'tool' && e.name === 'Bash').at(-1);
+  assert.equal(line.toolId, call.id, 'it names the call it let through');
   await c.stopAndWait();
   // The same conversation opened again (a dashboard restart): the line is back, after its tool call.
   const again = newChat({ cwd: c.cwd, id: c.id, conversationId: c.conversationId, turnsDir, permissionMode: 'bypassPermissions', hookWaitMs: 30_000, ...hooked('2.1.326') });
@@ -284,6 +286,7 @@ test('the allowed line names the folder it ran in when not the chat\'s, and is t
   assert.ok(i > 0, 'kept');
   assert.equal(again.events[i - 1].kind, 'tool');
   assert.deepEqual([again.events[i].what, again.events[i].folder], ['rm -rf t1/*/*', 'sub']);
+  assert.equal(again.events[i].toolId, again.events[i - 1].id, 'and names it again after the restart');
 });
 
 test('after the process starts again (a new record, numbered from 1), the next allow is shown too', () => {

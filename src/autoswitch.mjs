@@ -36,6 +36,10 @@ import { replaceFile } from './replacefile.mjs';
 import { busyText } from './providers/table.mjs';
 import { KINDS, TIERS, servedTier } from './models/tiers.mjs';
 import { lastChecks } from './router/facts.mjs';
+import { holdsModel, limitFamily, markModels } from './server/limits.mjs';
+
+// The rule of a limit of one model lives with the words it is read from (server/limits.mjs); here for the readers.
+export { holdsModel, markModels };
 
 export const DEFAULTS = {
   enabled: false,
@@ -156,13 +160,24 @@ function writeLimits(data) {
   replaceFile(tmp, limitsFile());
 }
 
-/** Profiles that are at their limit right now: { name: { at, until, reason, text } }. Expired entries are dropped. */
-export function limitedProfiles(now = Date.now()) {
+/** The models of a limit of one model in words ("Fable", "Fable and Opus"), '' for a limit of the whole provider. */
+export const limitModelNames = (l) => markModels(l).map((f) => f.charAt(0).toUpperCase() + f.slice(1)).join(' and ');
+
+/**
+ * Profiles that are at their limit right now: { name: { at, until, reason, text, model? } }. Expired entries are dropped.
+ * `model`: only the marks that hold work on that model (holdsModel); without it every mark, as for work of a model not
+ * known. A mark of one model carries `model` (its families, comma-separated), also one an older version wrote.
+ */
+export function limitedProfiles(now = Date.now(), model = '') {
   const out = {};
   for (const [name, l] of Object.entries(readLimits())) {
     // A refused sign-in's pause ends as its token is renewed: it was about the token it names (routerstate.mjs authGone).
     // A mark an older version wrote for a busy gateway's refusal is no limit (providers/table.mjs busyText): dropped.
-    if (l && Number.isFinite(l.until) && l.until > now && !(l.reason === 'auth' && authGone(name, l)) && !busyText(l.text)) out[name] = l;
+    if (!(l && Number.isFinite(l.until) && l.until > now && !(l.reason === 'auth' && authGone(name, l)) && !busyText(l.text))) continue;
+    if (!holdsModel(l, model)) continue;
+    const fams = markModels(l);
+    const { model: _, ...rest } = l;
+    out[name] = fams.length ? { ...rest, model: fams.join(',') } : rest;
   }
   return out;
 }
@@ -171,9 +186,10 @@ export function limitedProfiles(now = Date.now()) {
  * Profiles that cannot take work now: the ones at their limit and, as the same kind of unusable, those Claude refused
  * the sign-in of, until the token is renewed. Every chooser reads this list so that none moves onto them; a refused
  * sign-in is not a limit, so what shows or counts limits reads limitedProfiles ("needs a sign-in" is the provider page's).
+ * `model`: the model of the work, as for limitedProfiles (a refused sign-in holds every model).
  */
-export function unavailableProfiles(now = Date.now()) {
-  const out = limitedProfiles(now);
+export function unavailableProfiles(now = Date.now(), model = '') {
+  const out = limitedProfiles(now, model);
   // A provider Claude refused the sign-in of is as unusable as one at its limit, until its token is renewed: every
   // chooser reads this one list, so none moves onto it ("needs a sign-in" is shown by the provider's own page).
   for (const name of Object.keys(refusedAll())) {
@@ -185,21 +201,29 @@ export function unavailableProfiles(now = Date.now()) {
 
 /**
  * Remember that `name` reached its limit. `until` (epoch ms) is when it is usable again; when it is not known the
- * cooldown from the settings applies. `text` is the line Claude Code showed, for display.
+ * cooldown from the settings applies. `text` is the line Claude Code showed, for display. A limit of one model (its
+ * words name the family, limits.mjs limitFamily) is kept as that, with `model`; one of another family while the first
+ * still holds is added to it, until the later of the two ends (one mark per provider).
  */
 export function markLimited(name, { until = null, reason = 'limit', text = '', tag = null } = {}, now = Date.now()) {
   if (!validName(name)) return null;
   const about = reason === 'auth' ? tag || fileTag(name) : ''; // a refused sign-in names the token it refused (by its tag)
   const good = Number.isFinite(until) && until > now && until < now + 8 * 24 * 3600 * 1000;
+  const all = limitedProfiles(now);
+  const family = reason === 'auth' ? null : limitFamily(String(text || ''));
+  const before = family && all[name] ? markModels(all[name]) : [];
+  const also = before.length && !before.includes(family) ? all[name] : null;
+  const end = good ? until : now + getAutoSwitch().cooldownMinutes * 60_000;
   const entry = {
     at: now,
-    until: good ? until : now + getAutoSwitch().cooldownMinutes * 60_000,
+    until: also ? Math.max(end, also.until) : end,
     reason: String(reason).slice(0, 40),
     text: String(text || '').slice(0, 300),
-    exact: good, // false: the end is our estimate, not what Claude Code said
+    exact: also ? good && also.exact !== false : good, // false: the end is our estimate, not what Claude Code said
+    ...(family ? { model: (also ? [...before, family] : [family]).join(',') } : {}),
     ...(about ? { tag: about } : {}),
   };
-  writeLimits({ ...limitedProfiles(now), [name]: entry });
+  writeLimits({ ...all, [name]: entry });
   return entry;
 }
 
@@ -274,23 +298,24 @@ function splitOrder(names) {
 
 /**
  * The profile to continue on when `current` is at its limit: the next one in the order after `current` (going
- * round), skipping profiles that are themselves at their limit. null when there is none.
+ * round), skipping profiles that are themselves at their limit. null when there is none. `model`: the model of the
+ * work (a provider at the limit of another model takes it, unavailableProfiles).
  */
-export function nextProfile(current, now = Date.now()) {
+export function nextProfile(current, now = Date.now(), model = '') {
   const order = usableOrder();
   if (!order.length) return null;
-  const limited = unavailableProfiles(now);
+  const limited = unavailableProfiles(now, model);
   const i = order.indexOf(current);
   const ring = i < 0 ? order : [...order.slice(i + 1), ...order.slice(0, i)];
   return ring.find((n) => n !== current && !(n in limited)) || null;
 }
 
-/** A profile that comes before `current` in the order and is not at its limit, or null. */
-export function preferredAvailable(current, now = Date.now()) {
+/** A profile that comes before `current` in the order and is not at its limit (for work on `model`), or null. */
+export function preferredAvailable(current, now = Date.now(), model = '') {
   const order = usableOrder();
   const i = order.indexOf(current);
   if (i <= 0) return null;
-  const limited = unavailableProfiles(now);
+  const limited = unavailableProfiles(now, model);
   return order.slice(0, i).find((n) => !(n in limited)) || null;
 }
 
@@ -306,7 +331,7 @@ const MODE_WORDS = { chooses: 'Hoprig chooses', order: 'My order' };
 function whyFacts(now, as) {
   const profiles = listProfiles();
   const usage = profileUsage(now);
-  const limited = unavailableProfiles(now); // a refused sign-in is marked as refused below, not as a limit
+  const limited = unavailableProfiles(now, whyModel()); // a refused sign-in is marked as refused below, not as a limit
   const speed = speedVerdicts(now);
   const providers = [];
   for (const name of as.order) {
@@ -351,7 +376,7 @@ export function autoWhy({ now = Date.now(), fmtTime = localTime, fmtDay = localD
   const out = { mode: as.mode, chosen: null, sentence: '', left_out: [] };
   if (!providers.length) return out;
   const r = choose({ now, providers, fmtTime, fmtDay }, { tier: whyKind().tier, paidOn: as.payPerUse === true });
-  const limited = unavailableProfiles(now);
+  const limited = unavailableProfiles(now, whyModel());
   const names = usableOrder().filter((n) => providers.some((p) => p.id === n));
   // Hoprig chooses, and its rule names nobody only because the first provider that is free serves a weaker model than
   // the work asks for: the router and a start then go by the order alone (router.mjs autoIdentityChosen, router/sticky.mjs
@@ -482,6 +507,8 @@ export function parseResets(text, now = Date.now()) {
 // about that kind's tier (Opus), by the model each provider really sends for it (its map and its last check).
 // Read when asked, not when the module loads (the modules of the models and of the router load each other).
 const whyKind = () => KINDS.kinds.find((k) => k.id === 'coder');
+// The model of that work ("Opus"): a provider at the limit of another model (Fable) still takes it.
+const whyModel = () => KINDS.names[whyKind().tier];
 function whyModels(p) {
   const s = servedTier(KINDS.names[whyKind().tier].toLowerCase(), p, { check: lastChecks()[p.name] });
   return s ? { [s.tier]: s.model } : {};

@@ -37,7 +37,7 @@ test('Operator: Tia acts on what stopped by a rule you switched on or by Tia dec
   assert.equal(readOperator({ operator: { acts: true }, assistant: { enabled: true } }).active, true);
   assert.match(read('src/operator/decider.mjs'), /return readOperator\(cfg\)\.active && readDecide\(cfg\)\.on;/, 'Tia decides runs only while active');
   const rules = flat(part(OPERATOR, 'What Tia does by herself (her rules)')).trim();
-  assert.match(rules, /^Hoprig mends by itself what costs nothing, with no model: the rules marked "costs nothing" below are on from the first run under \*\*Settings → While you are away → Mend problems by itself\*\*/);
+  assert.match(rules, /^Hoprig mends by itself what costs nothing, with no model: the rules marked "costs nothing" below are on from the first run under \*\*Settings → Automations → Mend known problems\*\*/);
   assert.match(rules, /Tia may do any other step by herself only by a rule you switched on or by \*\*Tia decides\*\* \(below\), and only while \*\*Tia acts on what stopped\*\* is on and Tia herself is on \(Settings → Tia\): those are off after an install and after an update\./);
   assert.doesNotMatch(rules, /only by a rule you switched on, and only while/);
 });

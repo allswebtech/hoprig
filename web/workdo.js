@@ -5,7 +5,7 @@
 import { taskProgress } from './workpulse.js';
 import { drawRows, partRows } from './chat/parts.js';
 import { icon } from './icons.js';
-import { api, btn, fill, h, link, openSheet, promptSheet, toast, wayLink } from './lib.js';
+import { api, btn, fill, h, link, openSheet, promptSheet, toast, wayLink, fullTime } from './lib.js';
 import { modelPicker } from './modelpicker.js';
 import { emptyState, errorBox, fold, skeletonRows } from './shell.js';
 import { learningOn } from './skilllearned.js';
@@ -15,7 +15,6 @@ const enc = encodeURIComponent;
 // The product's own words: "Limit reached", as Home and Today say it (lib.js stateOf), with the icon of a limit.
 export const RUN_WORDS = { running: 'Working', done: 'Done', failed: 'Failed', limit: 'Limit reached', stopped: 'Stopped' };
 const RUN_ICONS = { running: 'clock', done: 'check', failed: 'alert', limit: 'zap', stopped: 'stop' };
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const KIND_WORDS = { changed: 'changed', added: 'added', deleted: 'deleted', renamed: 'renamed', new: 'new' };
 
 /** Where a run's session works, in words: "shop" or "shop/code/web". */
@@ -25,11 +24,10 @@ export const sessionLink = (id) => link(`#/chat/${id}`);
 /** A run's session can be opened here only when it ran on this computer (here): another computer's is not here. */
 export const openable = (r) => !!(r && r.session && r.here);
 
-/** "17 Nov, 14:05" for an ISO time (this browser's clock). */
+/** "Mon 17 Nov 14:05" for an ISO time (this browser's clock). */
 export function timeText(iso) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? '' : fullTime(t);
 }
 
 /** A run's state as a small badge (`words`: a badge of its own words, such as a stop that needed his OK). */

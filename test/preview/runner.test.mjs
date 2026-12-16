@@ -249,11 +249,26 @@ test('the words of a project.json block are checked: a string, a bad port or a s
 test('while it starts the program is asked often, so a slow regular tick does not slow Open', { skip }, async () => {
   const dir = site({ 'project.json': { preview: { run: [NODE, 'server.js', '{port}'] } } });
   allow(dir, 'preview', cleanPreview({ run: [NODE, 'server.js', '{port}'] }).block);
-  const r = makeRunner({ backend, ...ownPorts(), every: 5000, readySeconds: 60 });
-  const t0 = Date.now();
-  const v = await r.start({ dir });
-  await until(() => r.get(v.id).state === 'running', 4000);
-  assert.ok(Date.now() - t0 < 2500, `ready in ${Date.now() - t0} ms, long before the next regular tick`);
-  await r.stop(v.id);
-  r.close();
+  // Measured by the waits the runner asks for between its looks, not by a wall clock (a loaded computer starts the
+  // program slowly, which says nothing of the pace): a quarter second while it starts, the regular pace once it runs.
+  const EVERY = 4321; // no other wait of the runner or the backend is this long
+  const waits = [];
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = function (fn, ms, ...more) {
+    if (ms === EVERY || ms === 250) waits.push(ms);
+    return real.call(this, fn, ms, ...more);
+  };
+  try {
+    const r = makeRunner({ backend, ...ownPorts(), every: EVERY, readySeconds: 60 });
+    const v = await r.start({ dir });
+    await until(() => waits.includes(EVERY));
+    assert.equal(r.get(v.id).state, 'running', 'the regular pace comes only once it runs');
+    const first = waits.indexOf(EVERY);
+    assert.ok(first >= 1, 'it was looked at while it started');
+    assert.deepEqual(waits.slice(0, first), Array(first).fill(250), 'every look while it starts is a quarter second after the last');
+    await r.stop(v.id);
+    r.close();
+  } finally {
+    globalThis.setTimeout = real;
+  }
 });
