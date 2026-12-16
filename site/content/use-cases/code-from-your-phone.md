@@ -1,12 +1,13 @@
 ---
-order: 3
 who: Coding from a phone
 short: The dashboard from anywhere, no server: a chat per project, the OKs and the real terminal.
 ---
 
 # How do I code on my own PC from my phone with Claude Code?
 
-Install Hoprig on the PC, let your phone reach it and scan a QR code: your phone opens the dashboard, with a chat for every project, the OK buttons and the real terminal. On the same Wi-Fi that is all; from anywhere, one switch turns on a public link through Cloudflare, with no server of your own.
+Install Hoprig on the PC and scan its QR code with your phone: the dashboard opens there, with a chat per project, the OK buttons and the real terminal. No server of your own.
+
+<p align="center"><img src="/screenshots/chat-phone-light.webp" alt="A chat on a phone: the OK card with its answers and the message box with its chips" width="250"> <img src="/screenshots/session-phone-light.webp" alt="A terminal session on a phone: the real terminal, a key bar and a message box" width="250"></p>
 
 ## Who this is for
 
@@ -23,8 +24,6 @@ You want "Claude Code from my phone" without renting a server, opening ports on 
 3. On the phone, **New session**, pick the project: a chat opens. Replies appear as they are written, each change as a diff, with **Allow**, **Allow in this session** and **Do not allow** (and **Always allow in this project** where Claude Code offers it). The real terminal is one tap away.
 4. From anywhere: **Settings → Public link → On**, or in a terminal `hop public on`. *Temporary* gives a new https address at each start, with nothing to set up. *Custom* keeps your own address, on a domain in a free Cloudflare account. It turns on only with a strong dashboard password, and a visitor sees only the sign-in page.
 5. Turn on **Notifications**: a push to your phone when a session waits for you, needs your OK or reaches a limit.
-
-<p align="center"><img src="/screenshots/chat-phone-light.webp" alt="A chat on a phone: the OK card with its answers and the message box with its chips" width="250"> <img src="/screenshots/session-phone-light.webp" alt="A terminal session on a phone: the real terminal, a key bar and a message box" width="250"></p>
 
 ## What you need
 

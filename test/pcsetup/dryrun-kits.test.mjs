@@ -18,7 +18,8 @@ const { showCommand, which } = await import('../../src/setup/system.mjs');
 // and Windows has a pc setup of its own (winget-start.test.mjs and the kit tests with platform win32).
 const LINUX_HOME = { skip: process.platform === 'win32' && 'a Linux pc setup reads and writes a real Linux home; a Windows computer has none' };
 // What this computer may have for real is hidden, so the world decides: no Java, database or Composer of the system.
-const HIDE = new Set(['java', 'mariadbd', 'mysqld', 'mariadb', 'mysql', 'composer', 'fvm', 'brew', 'docker']);
+// Flutter too: a computer whose PATH has its own Flutter (one set up by these kits) gave a plan without the shell line.
+const HIDE = new Set(['java', 'mariadbd', 'mysqld', 'mariadb', 'mysql', 'composer', 'fvm', 'brew', 'docker', 'flutter']);
 const inWorld = (w, p) => p === w.root || p.startsWith(`${w.root}/`);
 // Asking npm its version (the Node kit's detection) makes npm write its compile cache into TMPDIR the first time: npm's
 // own, not Hoprig's. It is made once before the snapshot, so the snapshot still sees anything else.

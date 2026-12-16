@@ -18,7 +18,7 @@
 // macOS reads them only when the agent is loaded again, so there a detached `service install` does it after the answer.
 //
 // The dashboard's own look (2 minutes after it starts, then every 6 hours) is followed by the *by itself* fixes it
-// found (Settings → Version and updates → "Fix by itself at quiet moments", on unless turned off): a "now" fix at once,
+// found (Settings → Version and updates → "Fix at quiet moments", on unless turned off): a "now" fix at once,
 // a "quiet" one only when nothing it restarts is in use (else it waits for the next look). Never an *asks once* or an
 // *only you* fix, never a start or restart of the service (NOT_BY_ITSELF), and nothing while Health's Fix or an update
 // runs. One Activity line for each fix that ran. A restart of the dashboard goes through the same held restart (the
@@ -93,7 +93,7 @@ export function doctorFeature(ctx, opts = {}) {
   const name = opts.name || defaultHubLabel;
   const log = opts.log || createActivityLog(path.join(stateDir(), 'automation.log'));
   const now = opts.now || Date.now;
-  // Settings → Version and updates: "Fix by itself at quiet moments" (src/automation/updates.mjs fixesOn).
+  // Settings → Version and updates: "Fix at quiet moments" (src/automation/updates.mjs fixesOn).
   const fixesOn = opts.fixesOn || (async () => {
     const [{ loadConfig }, { fixesOn: on, readUpdateSettings }] = await Promise.all([import('../config.mjs'), import('../automation/updates.mjs')]);
     return on(readUpdateSettings(loadConfig()));

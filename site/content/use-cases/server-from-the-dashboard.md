@@ -1,12 +1,13 @@
 ---
-order: 16
 who: A new server
 short: Add it with its address and key file on the Computers page, let the page install Hoprig there, see its health and run its gateway as a service.
 ---
 
 # How do I put a new server to work from my dashboard?
 
-With the server's address and the key file its provider gave you, add it on **Computers → Add a computer**. The page checks the server's host key with you, installs Hoprig there, shows its health with a **Fix** for each problem, and runs a gateway on it as a service. Adding it, its host key, the install, its health and its gateway happen on the dashboard. A few of its checks can still only be fixed in a terminal on the server (running its dashboard as a service, `hoprig setup`): Health shows each as the one line to type there. A suggested skill is added on that computer's **Skills** page, and a restart is on its page under **Advanced → Power → Restart** where the system lets your user restart it without a password.
+On **Computers → Add a computer**, give the server's address and key file: the page checks its host key with you, installs Hoprig there, shows its health and runs a gateway on it.
+
+![The Computers page: every computer in one list, with its state](/screenshots/computers-desktop-light.webp)
 
 ## Who this is for
 
@@ -26,7 +27,7 @@ People ask "how do I run Claude Code on a VPS" and "how do I manage several codi
 6. **Open its page**: from a browser on the computer your dashboard runs on, a forward on that computer's own address leads to the gateway's page, with a **Stop**.
 7. **Setup**, **Workspace** and **New session** work for the server as for any computer: choose it under **Computer**.
 
-![The Computers page: every computer in one list, with its state](/screenshots/computers-desktop-light.webp)
+A few of its checks can still only be fixed in a terminal on the server (running its dashboard as a service, `hoprig setup`): Health shows each as the one line to type there. A suggested skill is added on that computer's **Skills** page, and a restart is on its page under **Advanced → Power → Restart** where the system lets your user restart it without a password.
 
 ## What you need
 

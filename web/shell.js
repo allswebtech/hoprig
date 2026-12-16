@@ -12,7 +12,7 @@
 import { APP_NAME, COMMAND } from './brand.js';
 import { icon } from './icons.js';
 import { helpParts } from './helpline.js';
-import { BARE, MACHINE_STATE, api, applyPageTheme, errorWords, fill, h, link, machine, prefs, press, toast, wayLink } from './lib.js';
+import { BARE, MACHINE_STATE, api, applyPageTheme, errorWords, fill, h, link, machine, needsYou, prefs, press, toast, wayLink } from './lib.js';
 import { barPages, morePages, navPages, pageById, registeredHeadTools } from './registry.js';
 import { store } from './store.js';
 import { cameFrom, named, startOver, wayBack, windowWay } from './trail.js';
@@ -27,14 +27,32 @@ const currentItem = (pageId) => (pageById(pageId) || {}).navAs || pageId;
 
 const hrefOf = (p) => (p.id === 'home' ? '#/' : p.perComputer ? link(`#/${p.id}`) : `#/${p.id}`);
 
-/** What a screen reader says for a page's number in the sidebar and the tab bar: the same words in both places. */
+/** What a screen reader says for Home's number in the sidebar and the tab bar: the one "Needs you" number. */
 export const badgeLabel = (n) => `${n} ${n === 1 ? 'thing needs' : 'things need'} you`;
+/**
+ * The other pages' numbers say their own thing, in a neutral colour: only Home's number is "Needs you" (the sessions
+ * that cannot go on without you, the same as Home's Needs you group).
+ */
+export const BADGE_WORDS = Object.freeze({ operator: 'to look at', tia: 'to look at', connectors: 'to fix' });
+export const pageBadgeLabel = (id, n) => (id === 'home' ? badgeLabel(n) : `${n} ${BADGE_WORDS[id] || 'to look at'}`);
+/** Home's number: the sessions of every computer that need you (lib.js needsYou). */
+export const needsCount = (all = store.all) => (all || []).reduce((n, m) => n + (m.sessions || []).filter(needsYou).length, 0);
+// A first run (Home's welcome card, getstarted.js) shows no numbers in the menu: nothing is there to look at yet.
+let quiet = false;
+export function quietNav(on) {
+  if (quiet === !!on) return;
+  quiet = !!on;
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('nav-changed'));
+}
+export const navBadge = (id, n) => (n && !quiet
+  ? h(`span.nav-badge${id === 'home' ? '' : '.soft'}`, { 'aria-label': pageBadgeLabel(id, n) }, String(n))
+  : null);
 
 function navItem(p, current, cls) {
   return h(`a.${cls}`, { href: hrefOf(p), 'aria-current': current === p.id ? 'page' : null, onclick: startOver },
     icon(p.icon, { size: cls === 'side-item' ? 18 : 22 }),
     h('span', p.title),
-    p.count ? h('span.nav-badge', { 'aria-label': badgeLabel(p.count) }, String(p.count)) : null);
+    navBadge(p.id, p.id === 'home' ? needsCount() : p.count));
 }
 
 /**
@@ -88,11 +106,12 @@ function paintNav(side, bottom, pageId) {
     h('div.side-group', h('div.side-group-title', 'More'), more.map((p) => navItem(p, current, 'side-item'))));
   const rest = morePages();
   const inMore = current === 'more' || rest.some((p) => p.id === current);
+  // More's number is the sum of its rows' numbers (each row shows its own: app.js viewMore).
   const waiting = rest.reduce((n, p) => n + p.count, 0);
   fill(bottom,
     [HOME, ...barPages()].map((p) => navItem(p, current, 'tab')),
     h('a.tab', { href: '#/more', 'aria-current': inMore ? 'page' : null, onclick: startOver }, icon('grid', { size: 22 }), h('span', 'More'),
-      waiting ? h('span.nav-badge', { 'aria-label': badgeLabel(waiting) }, String(waiting)) : null));
+      navBadge('more', waiting)));
 }
 
 /** The label of the open computer for titles ("Providers · laptop"), or null on this computer. */
@@ -194,8 +213,15 @@ export function frame({ title, place = null, intro = null, page = null, back: pa
   const paint = () => paintNav(side, bottom, page);
   paint();
   paintSwitcher();
-  // The list of computers may arrive after the first paint.
-  const unsubscribe = store.subscribe(paintSwitcher);
+  // The list of computers may arrive after the first paint; Home's number changes with the sessions.
+  let needs = needsCount();
+  const unsubscribe = store.subscribe(() => {
+    paintSwitcher();
+    if (needsCount() !== needs) {
+      needs = needsCount();
+      paint();
+    }
+  });
   window.addEventListener('nav-changed', paint);
   stopFrame = () => {
     unsubscribe();

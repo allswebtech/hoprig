@@ -176,10 +176,10 @@ test('DOCTOR: the dashboard\'s own look makes the by-itself fixes; two failures 
   const routes = read('src/server/doctorroutes.mjs');
   // No yes: an asks-once fix is never run by itself; no wait: a quiet fix is left for the next look.
   assert.ok(routes.includes('(opts.runFixes || runFixes)(go, { yes: false, results, ops: dashboardOps({ ...sys, tmux }, held), sys, wait: false });'));
-  assert.ok(read('web/updates.js').includes("toggle('Fix by itself at quiet moments'"));
+  assert.ok(read('web/updates.js').includes("toggle('Fix at quiet moments'"));
   assert.ok(doc.includes('The dashboard also looks by itself, 2 minutes after it starts and then every 6 hours, and then makes the fixes of the first group'));
   assert.ok(doc.includes('It never starts or restarts its own background service by itself, since that ends a dashboard started in a terminal: **Fix** on Health and `hoprig doctor` do that.'));
   assert.ok(routes.includes("const NOT_BY_ITSELF = new Set(['service-start', 'dashboard-restart']);"));
   assert.ok(doc.includes('A fix that fails twice in a row is not tried again until the dashboard starts again, and Needs you shows it with what it said.'));
-  assert.ok(doc.includes('The switch **Fix by itself at quiet moments** in **Settings → Version and updates** turns this off.'));
+  assert.ok(doc.includes('The switch **Fix at quiet moments** in **Settings → Version and updates** turns this off.'));
 });

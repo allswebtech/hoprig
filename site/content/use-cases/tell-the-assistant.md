@@ -1,12 +1,13 @@
 ---
-order: 14
 who: Talking instead of clicking
 short: Say or type what you want; Tia shows one card with the task, the brief, the provider and the model, and starts nothing before your yes.
 ---
 
 # How do I tell an AI assistant what to do, by voice or text, and approve just one step?
 
-Turn on Tia, the dashboard's assistant, and tell her, in words or through the microphone, what you want: what needs you today, a task to add or change, or a task for a session to do. Before a session starts she shows one card with everything it will get, and nothing happens until you press **Confirm**.
+Turn on Tia and tell her, by voice or text, what you want. Before a session starts she shows one card with everything it will get, and nothing happens until you press **Confirm**.
+
+![Tia: a conversation, the work she did, and a card that waits for your OK](/screenshots/tia-desktop-light.webp)
 
 ## Who this is for
 
@@ -24,8 +25,6 @@ People ask "can I just tell Claude Code what to do from my phone" or "an AI assi
 4. The card shows exactly what is sent. Every text she passes on is cleaned once of characters nobody can see, and that one value is what the card shows and what the session gets; the card says "Hidden characters were removed from this text." when that happened.
 5. She follows the run and tells you in two lines what was done and what waits for you. Accepting the result stays yours: she never accepts one by herself, and a stop or a message she would send to that session is a card too. **Tia decides** on the Operator page, once you turn it on, may still do two things to that session without a card when it is stuck: type one fixed line of Hoprig's into it to nudge it, once while it makes no progress, and end it, but only in a project where you ticked **Tia may end a stuck session in this project** on the project's page ([the Operator guide](/docs/operator/)). Typing into a session that runs on a provider paid per use, the nudge too, is money: **Tia decides** does it only at **On her own** and within her daily limit for paid use (Settings → Tia), and it counts against it.
 6. Her last change to a task in a conversation can be undone: ask her, while the task is still as she left it.
-
-![Tia: a conversation, the work she did, and a card that waits for your OK](/screenshots/tia-desktop-light.webp)
 
 ## What you need
 

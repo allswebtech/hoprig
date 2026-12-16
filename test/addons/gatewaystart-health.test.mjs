@@ -24,6 +24,7 @@ const { definedGateways } = await import('../../src/addons/gateways.mjs');
 const { localGateway } = await import('../../src/addons/localgateway.mjs');
 const { traps } = await import('../machines/traps.mjs');
 const { knock } = await import('../../src/knock.mjs');
+const { stateDir } = await import('../../src/paths.mjs');
 
 // A stand-in ended by SIGKILL holds its port until it has really exited: the next test waits for that.
 const gone = async (c) => {
@@ -236,10 +237,15 @@ test('Health\'s Stop of a gateway made a service stops the copy started outside 
   const route = hostRoutes();
   fs.rmSync(path.join(box.root, 'fail'), { force: true });
   fs.writeFileSync(mainPid, '0\n');
+  let outside = null;
   try {
     assert.equal((await route('POST', '/api/gatewayhost/relay/service')({ on: true, confirm: 'box2' })).ok, true);
-    // The service runs nothing; Settings → Add-ons (or Tia, a session) starts a copy of its own.
-    assert.equal((await relay().start()).ok, true);
+    // The service runs nothing; a copy started outside it (an older version, a terminal) holds the port. Hoprig's own
+    // start goes through the service now (test/addons/gatewayonestarter-hold.test.mjs), so the test starts that copy.
+    outside = spawn(program, ['--port', String(port)], { stdio: 'ignore', env: { ...process.env, HOST: '127.0.0.1' } });
+    await serviceRuns(outside);
+    fs.mkdirSync(path.join(stateDir(), 'addons'), { recursive: true });
+    fs.writeFileSync(path.join(stateDir(), 'addons', 'relay.pid'), JSON.stringify({ pid: outside.pid }), { mode: 0o600 });
     assert.equal((await relay().status()).byService, undefined, 'that copy is not its service\'s');
     const st = await route('POST', '/api/gatewayhost/relay/start')({ confirm: 'box2' });
     assert.equal(st.outside, true);
@@ -248,6 +254,7 @@ test('Health\'s Stop of a gateway made a service stops the copy started outside 
     assert.deepEqual(sp.lines, ['Stopped Relay\'s service', 'Stopped the copy of Relay that was started outside its service']);
     assert.equal((await relay().status()).running, false, 'nothing of it runs after Stop');
   } finally {
+    if (outside) await gone(outside);
     await relay().stop().catch(() => {});
     await route('POST', '/api/gatewayhost/relay/service')({ on: false, confirm: 'box2' });
     trap.check();

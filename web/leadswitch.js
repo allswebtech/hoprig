@@ -3,10 +3,13 @@
 // (GET /api/models/lead): which models it uses on the chosen provider, or why it cannot lead there. Under it, while Lead
 // is on, "Use other providers": on, the lead may hand a part to a provider ticked in the list right under it
 // (GET /api/models/others: its coding tools, billed by use or not, its limit as last known).
-import { api, fill, h, link } from './lib.js';
+import { api, fill, h, limitModels, link, modelLimitWords } from './lib.js';
 import { MODE } from './chat/words.js';
 import { helpParts } from './helpline.js';
 import { modelPicker } from './modelpicker.js';
+
+// " · at its limit", or " · Fable at its limit" for a limit of one model (the provider still works on the others).
+const limitWord = (p) => (!p.limited ? '' : limitModels(p.limited) ? ` · ${modelLimitWords(limitModels(p.limited))}` : ' · at its limit');
 
 export const LEAD_LABEL = 'Lead model';
 export const OTHERS_LABEL = 'Use other providers';
@@ -14,10 +17,10 @@ export const OTHERS_HELP = 'The lead may also hand a part to a provider you tick
 export const OTHERS_NONE = 'Tick at least one provider: with none ticked, this stays off.';
 // "Helpers run on" (src/models/helpers.mjs): Lead's helpers on an API key or gateway provider other than the lead's.
 export const HELPERS_LABEL = 'Helpers run on';
-export const HELPERS_OWN = 'This chat\'s provider';
+export const HELPERS_OWN = 'This session\'s provider';
 export const HELPERS_OWN_SETTINGS = 'The session\'s own provider';
 // Shown under the line of helpers on another provider: where they may go at its limit, and where never (the lead's rule).
-export const HELPERS_FALL = 'Helpers never fall to a subscription, this chat\'s own sign-in neither: a subscription\'s limit is spent only by your choice, so with no API key or gateway left to fall to, the helper gets its provider\'s own answer and the lead goes on.';
+export const HELPERS_FALL = 'Helpers never fall to a Claude plan, this session\'s own sign-in neither: a Claude plan\'s limit is spent only by your choice, so with no API key or gateway left to fall to, the helper gets its provider\'s own answer and the lead goes on.';
 const KIND_OF_LINE = { 'Running and recording': 'runner', 'Writing and reviewing code': 'coder', 'Hard thinking': 'thinker' };
 // What Lead costs, as measured on a small task of three parts: 3.3 times the tokens of the same task without it, and
 // 5.7 times with one part handed to another provider. The cost stands in the one line under the switch (never folded
@@ -25,6 +28,10 @@ const KIND_OF_LINE = { 'Running and recording': 'runner', 'Writing and reviewing
 export const LEAD_COST = 'on a small task it costs 3 to 6 times more, so leave it off unless the work is big.';
 export const LEAD_HELP = `Hands smaller parts to other models; ${LEAD_COST}`;
 export const LEAD_MORE = 'The model you chose plans the work and hands easy parts to a faster model, code to a strong one. It pays on work with parts that can be done apart.';
+// Settings → New sessions says it plainly first, for a person who does not know the words; the cost goes in its More
+// (REDESIGN G3). The chat's sheet keeps LEAD_HELP, with the cost in sight where a session's own switch is turned on.
+export const LEAD_PLAIN = 'One model plans the work and hands parts of it to other models.';
+export const LEAD_PLAIN_MORE = `${LEAD_COST.charAt(0).toUpperCase()}${LEAD_COST.slice(1)} ${LEAD_MORE}`;
 // A terminal session of Claude Code: Hoprig sees a part's model and tokens in Claude Code's records, but not what it
 // cost (only the App reads Claude Code's cost), and a part on another provider is an App session of the lead's App
 // session. So it shows Lead off there, with this line, rather than half of it.
@@ -70,7 +77,7 @@ function switchRow(label, hint, o) {
  * others (the ticked names; null: not offered here), onothers(list), only (the names that may be ticked; null: every
  * other provider), billed(p) (whether a provider is billed by use here; default: its `paid`), noProvider (the line
  * without a provider), partMode (the mode the session runs in; null: its own, not known here), modes (the modes offered
- * now) } → a node.
+ * now), help ({ line, more }: the words under the switch; default LEAD_HELP and LEAD_MORE) } → a node.
  */
 export function leadSwitch(o) {
   const tool = o.tool || 'claude';
@@ -80,7 +87,7 @@ export function leadSwitch(o) {
   const line = h('span.hint.lead-line', { role: 'status', style: { whiteSpace: 'pre-line' } }); // one short line per tier
   const othersSlot = h('div.lead-others');
   const helpersSlot = h('div.lead-helpers');
-  const lead = switchRow(LEAD_LABEL, { line: LEAD_HELP, more: LEAD_MORE }, { checked: o.value && !o.off, disabled: tool !== 'claude' || !!o.off, key, onchange: (on) => {
+  const lead = switchRow(LEAD_LABEL, o.help || { line: LEAD_HELP, more: LEAD_MORE }, { checked: o.value && !o.off, disabled: tool !== 'claude' || !!o.off, key, onchange: (on) => {
     o.onchange(on);
     say();
     drawOthers(on);
@@ -167,7 +174,7 @@ export function helpersPart(o, kept) {
       kept.helpers = null;
       o.onhelpers(null);
     }
-    fill(sel, h('option', { value: '' }, own), can.map((p) => h('option', { value: p.name, selected: !!kept.helpers && kept.helpers.provider === p.name }, `${p.label}${p.paid ? ' · billed by use' : ''}${p.limited ? ' · at its limit' : ''}`)));
+    fill(sel, h('option', { value: '' }, own), can.map((p) => h('option', { value: p.name, selected: !!kept.helpers && kept.helpers.provider === p.name }, `${p.label}${p.paid ? ' · billed by use' : ''}${limitWord(p)}`)));
     sel.value = kept.helpers && !ownChoice ? kept.helpers.provider : '';
     sel.disabled = !can.length;
     fill(why, r.helpersNone ? h('span.hint', r.helpersNone) : null, list.filter((p) => !p.can).map((p) => h('span.hint', `${p.label} · ${p.why}`)));
@@ -218,7 +225,7 @@ export function othersPart(o, kept) {
         o.onothers(kept.ticks, true);
         sayNone();
       } }),
-      h('span', p.label, h('span.hint', ` · ${p.tools.map((t) => TOOL_WORD[t] || t).join(', ')}${billed(p) ? ' · billed by use' : ''}${p.limited ? ' · at its limit' : ''}`)))));
+      h('span', p.label, h('span.hint', ` · ${p.tools.map((t) => TOOL_WORD[t] || t).join(', ')}${billed(p) ? ' · billed by use' : ''}${limitWord(p)}`)))));
   }).catch(() => fill(list, h('span.hint', 'Your providers could not be listed.'))); // an answer without a list too
   return [sw.el, mode, list, none];
 }

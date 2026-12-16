@@ -2,10 +2,10 @@
 // tasks and read their results, webhooks that tell it when such a task is done, has a result or needs you, and the
 // limits per token. Making a token or a webhook asks first (the server's question, then `confirmed: true`, as
 // gatewaydefine.js does); the token and a webhook's secret are shown once, in a sheet of their own.
-import { api, btn, confirmSheet, copyText, fill, h, openSheet, toast } from './lib.js';
+import { api, btn, confirmSheet, copyText, fill, h, openSheet, toast, fullTime } from './lib.js';
 import { errorBox, field, panel, saveBar } from './shell.js';
 
-const when = (ms) => (ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
+const when = (ms) => (ms ? fullTime(ms) : 'never');
 
 /**
  * The one showing of a token or a secret: copy it now, it is not shown again. It closes only with "I have copied it"

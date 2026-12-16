@@ -47,10 +47,11 @@ test('a typed name still goes through Next to its check', async () => {
   assert.equal(named(box, /^Get it$/).length, 1);
 });
 
-test('each row on Computers has a Health link that goes straight to that computer\'s checks', async () => {
+// C4 of 16 Dec 2026 (walk F49): a row has one target, the computer; its Health is a tab of the computer's page.
+test('each row on Computers has one target: the computer, whose page has Health as a tab', async () => {
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../../web/computers.js', import.meta.url), 'utf8');
-  assert.match(src, /link\('#\/computer\/health', s\.machine\)/);
-  assert.match(src, /'aria-label': `Health of \$\{s\.machineLabel\}`/);
-  assert.ok(!/h\(`a\.row\.cp-row/.test(src), 'no link nested in a link: the row is a div with two links');
+  assert.match(src, /h\('a\.cp-rowlink', \{ href: link\('#\/computer', s\.machine\) \}/);
+  assert.doesNotMatch(src, /'aria-label': `Health of \$\{s\.machineLabel\}`/, 'no second link beside the row');
+  assert.ok(!/h\(`a\.row\.cp-row/.test(src), 'no link nested in a link');
 });

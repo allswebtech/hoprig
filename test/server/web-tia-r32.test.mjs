@@ -128,7 +128,7 @@ test('TIA-21: a choice that waits for Save says so, and its Save stays in sight 
   // Every field that waits for Save sits in one part; a change there (not a switch kept at once) marks it.
   assert.match(settings, /const pending = h\('div\.tia-pending'/);
   assert.match(settings, /pending\.addEventListener\(ev, \(e\) => \{ if \(!e\.target\.closest\('\.switchrow'\) \|\| e\.target\.closest\('\.lead-ticks, \[data-key\^="tia-lead"\]'\)\) dirty\(true\); \}\)/);
-  assert.match(settings, /onclick: \(\) => \{ st\.level = l; paintLevel\(\); dirty\(true\); \}/, 'a level press marks it too');
+  assert.match(settings, /\(l\) => \{ st\.level = l; paintLevel\(\); dirty\(true\); \}/, 'a level press marks it too');
   // Marked: the line and the Save stick to the bottom of the window; saved: both go back in place.
   assert.match(settings, /notSaved\.textContent = on \? NOT_SAVED : '';/);
   assert.match(settings, /saveWrap\.style\.position = on \? 'sticky' : '';/);

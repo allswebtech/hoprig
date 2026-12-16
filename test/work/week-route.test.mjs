@@ -26,7 +26,7 @@ test('a week of work gives the line, the table and, at 10 tasks 15 points down, 
   for (let i = 0; i < 6; i += 1) keep(1);
   for (let i = 0; i < 4; i += 1) keep(1, { first: false });
   const j = (await route('GET', '/api/work/week')[2](owner, null, new URLSearchParams())).week;
-  assert.match(j.line, /^This week: 10 tasks, 4k tokens and 5 min each, 6 right first time\./);
+  assert.match(j.line, /^This week: 10 tasks done, 4k tokens and about 5 min each, 6 right first time\./);
   assert.equal(j.table.rows[0].kind, 'coder');
   assert.equal(j.alarm.model, 'fable');
   assert.match(j.alarm.text, /Use Fable for code\?$/);

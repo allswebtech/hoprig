@@ -171,6 +171,7 @@ export function hear(chat, ev) {
       exited(chat, ev);
       return;
     case 'notice':
+    case 'task-ended': // a background task ended: one line where it happened (read back the same, claude-transcript.mjs)
       chat.push(ev);
       return;
     default:

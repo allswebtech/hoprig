@@ -75,7 +75,7 @@ test('the work-while-you-sleep use case shows Work → Schedules, and the screen
   const demo = read('src/demo/index.mjs');
   assert.equal([...demo.matchAll(/await api\('\/api\/automation\/schedules', \{/g)].length, 2, 'the demo makes two schedules');
   assert.doesNotMatch(demo, /\brepeat: \{/, 'the demo makes no repeating task');
-  assert.match(read(SLEEP), /!\[Work → Schedules: two schedules, with the queued messages below\]/);
+  assert.match(read(SLEEP), /!\[Work → Schedules: two schedules, each with its next run, and one fixed rule below\]/);
 });
 
 test('with tmux, Reopen sessions after a restart is on at first, and the pages say so; tmux is explained where it first stands', async () => {
@@ -95,7 +95,7 @@ test('with tmux, Reopen sessions after a restart is on at first, and the pages s
 test('what starts by itself: fixed rules start things, and what they start can be an AI run; no page says "no AI"', async () => {
   // The dashboard offers both: a schedule that lets the AI work by itself, and a task run by AI at a time.
   assert.match(read('web/automation.js'), /'Let the AI work by itself'/);
-  assert.match(read('web/workitems.js'), /'Run by AI'/);
+  assert.match(read('web/workitems.js'), /h\('span\.field-label', KINDS\.job\.name\)/);
   const readme = flat(section('It keeps going without you'));
   const sleep = flat(read(SLEEP));
   for (const text of [readme, sleep]) {
@@ -109,7 +109,7 @@ test('what starts by itself: fixed rules start things, and what they start can b
   const { missionSettings } = await import('../src/mission/settings.mjs');
   assert.equal(missionSettings({}).on, false, 'missions are off at first');
   assert.match(read('web/mission.js'), /'Missions and the team'/);
-  assert.match(sleep, /A task of Work starts on your \*\*Do it\*\*, on your yes to Tia's card, at the time you set on it with \*\*Run by AI\*\*, or, in a mission whose plan you accepted, by Tia \(missions are off until you turn them on, on Work → Team\)\./);
+  assert.match(sleep, /A task of Work starts on your \*\*Do it\*\*, on your yes to Tia's card, at the time you set on it with \*\*AI automation\*\*, or, in a mission whose plan you accepted, by Tia \(missions are off until you turn them on, on Work → Team\)\./);
 });
 
 /**
@@ -226,7 +226,12 @@ test('the Operator line: one recommended step, nothing without a tap unless a ru
   fs.rmSync(lookDir, { recursive: true, force: true });
   // The page's whole sentence (web/operator.js cannot be imported without a browser: its INTRO line is read).
   const intro = /\nexport const INTRO = '((?:[^'\\]|\\.)*)';\n/.exec(read('web/operator.js'))[1];
-  assert.equal(intro, 'What stopped or is about to, and its step. Tia acts alone only by a rule, "Tia decides" or a look you turned on.');
+  assert.equal(intro, 'What stopped or is about to on your computers, with one step for each.');
+  // How Tia acts without a tap is said word for word under the head of her part, What Tia does by herself.
+  const tiaPart = read('web/operator-tia.js');
+  const alone = /\nexport const TIA_ALONE = '((?:[^'\\]|\\.)*)';\n/.exec(tiaPart)[1];
+  assert.equal(alone, 'Tia acts alone only by a rule, "Tia decides" or a look you turned on.');
+  assert.equal(tiaPart.match(/h\('h2\.op-h', 'What Tia does by herself'\)[^\n]*\n\s*h\('p\.hint\.op-tia-alone', TIA_ALONE\)/g).length, 2, 'on this computer and on another');
   const what = flat(section('What it does'));
   const op = /- \*\*Operator\*\*:[^\n]*?(?= - \*\*Updates\*\*)/.exec(what)[0];
   assert.match(op, /one recommended step for each/);
@@ -286,7 +291,7 @@ test('the automations have the dashboard\'s own names: the queue switch, and no 
   const oldName = /\bRestore\b(?! code| conversation)/;
   for (const f of ['site/content/use-cases/always-on-coding-machine.md', SLEEP]) assert.doesNotMatch(read(f), oldName, f);
   assert.doesNotMatch(section('Not built, or not proven yet'), oldName);
-  assert.match(flat(read('site/content/use-cases/always-on-coding-machine.md')), /\*\*Reopen sessions after a restart\*\* \(Settings → While you are away\)/);
+  assert.match(flat(read('site/content/use-cases/always-on-coding-machine.md')), /\*\*Reopen sessions after a restart\*\* \(Settings → Automations\)/);
 });
 
 test('the commands table: a row with subcommands lists all of them, and the table says it is a short list', async () => {
@@ -975,7 +980,7 @@ test('HANDS-OFF says when the first-time sheet shows, where it is kept, how to r
   assert.match(sheet, /openSheet\(\{ title: 'What Hands-off does'/, 'the sheet\'s title');
   assert.match(sheet, /if \(!always && !takeFirstConsent\(store\)\) return null;/, 'shown once unless asked for again');
   assert.match(read('web/lib.js'), /localStorage\.getItem\(`pref:\$\{k\}`\)/, 'kept in the browser\'s own storage');
-  assert.match(read('web/handsoffsettings.js'), /openConsentSheet\(\{ always: true \}\) \}, 'Read the first-time summary again'\)/);
+  assert.match(read('web/handsoffsettings.js'), /openConsentSheet\(\{ always: true \}\); \} \}, 'Read the first-time summary again'\)/, 'a link that opens it again');
   // Each of the three switches opens it when it is turned on.
   for (const f of ['web/session.js', 'web/chat/page.js', 'web/handsoffsettings.js']) assert.match(read(f), /openConsentSheet\(\)/, f);
   assert.match(read('src/handsoff.mjs'), /with no model/);

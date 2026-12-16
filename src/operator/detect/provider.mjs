@@ -1,4 +1,5 @@
-// A provider that is near its limit (80 % or more of a window), at it (100 %), whose sign-in is gone, or a gateway
+// A provider that is near its limit (80 % or more of a window), at it (100 %), not signed in (never, or no longer:
+// the same words fit both, a first run included), or a gateway
 // add-on that does not answer its port: one that runs and hangs, or one that providers go through and that stopped.
 //
 // Reads board.providers[]: { name, label, usage: { fiveHour: { pct, resetsAt }, week: { pct, resetsAt } } | null,
@@ -38,7 +39,7 @@ export function detectProvider(board, { now = Date.now() } = {}) {
     }
     if (p.usage?.at) since = ms(p.usage.at);
     const gone = p.signedIn === false;
-    if (gone) facts.unshift('its sign-in is gone: new sessions on it cannot start');
+    if (gone) facts.unshift('it is not signed in: new sessions on it cannot start');
     // Its address does not answer: every open session on it fails, whatever its usage says.
     if (p.reach && p.reach.answers === false) {
       const n = Number.isInteger(p.reach.sessions) && p.reach.sessions > 0 ? p.reach.sessions : 0;
@@ -67,7 +68,7 @@ export function detectProvider(board, { now = Date.now() } = {}) {
       state: [gone ? 'signed out' : 'signed in', reached ? 'reached' : worst ? 'near' : 'fine'],
       facts,
       acts: [act('open', gone ? { href: `#/providers/${encodeURIComponent(p.name)}`, label: 'Open Providers to sign in' } : { href: '#/providers', label: 'Open Providers' })],
-      why: gone ? 'Sign in again on the Providers page.' : reached ? 'Sessions on it stop until the reset; another provider can take them.' : 'It is near its limit: plan the next work on another provider.',
+      why: gone ? 'Sign in on the Providers page.' : reached ? 'Sessions on it stop until the reset; another provider can take them.' : 'It is near its limit: plan the next work on another provider.',
       target: { provider: p.name },
     }));
   }

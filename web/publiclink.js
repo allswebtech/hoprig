@@ -6,7 +6,7 @@
 // the page asks for that in place (linkforms.js). The rarer things are under Advanced.
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
-import { add, api, btn, confirmSheet, copyText, fill, h, link, openSheet, qrSvg, toast, wayLink } from './lib.js';
+import { add, api, btn, confirmSheet, copyText, fill, h, link, openSheet, qrSvg, toast, wayLink, timeOf } from './lib.js';
 import { customBody, forgetText, makePassword, needBox, strongForm, tokenForm } from './linkforms.js';
 import { registerSettingsPage } from './registry.js';
 import { panel } from './shell.js';
@@ -78,7 +78,7 @@ async function qrSheet(url) {
   }
 }
 
-function render({ here, isAlive }) {
+function render({ here, isAlive, only = null, onState = null }) {
   // What was typed, kept while the page is drawn again; it goes with the page. Passwords are kept as typed (never
   // trimmed) and only until they are sent.
   const draft = { hostname: '', token: '', tokenHost: '', svcPort: '', svcHost: '', quickPort: '' };
@@ -138,6 +138,7 @@ function render({ here, isAlive }) {
     const key = `${s.on}/${s.kind}/${s.state}`;
     if (lastKey !== null && key !== lastKey && !ui.busy) clearOutput();
     lastKey = key;
+    onState?.(s);
     paint();
     if (!ui.busy) timer = setTimeout(load, needsPoll(s) ? 1500 : s.on ? 10000 : 30000);
   }
@@ -167,7 +168,8 @@ function render({ here, isAlive }) {
     // refused turn-on does.
     const need = ui.need || s.need || null;
     const why = ui.need ? ui.error : s.state === 'blocked' ? s.error : null;
-    return panel({ id: 'public-link-switch' },
+    // Inline on Phones: the same parts, inside that page's own card.
+    return (only === 'switch' ? (...parts) => h('div', ...parts) : (...parts) => panel({ id: 'public-link-switch' }, ...parts))(
       h('label.switchrow.pl-switch',
         h('span.switchrow-text', h('span.switchrow-label', 'Public link'), h('span', pill(statePill(s)))),
         sw),
@@ -263,7 +265,7 @@ function render({ here, isAlive }) {
         if (!c.line) throw new Error('The address is not ready yet. Try again in a moment.');
         fill(box, h('div.cmdline', h('code', c.line), btn('icon ghost', { icon: 'copy', title: 'Copy', onclick: async () => toast((await copyText(c.line)) ? 'Copied: it works once, for 10 minutes' : 'Select and copy it by hand') })),
           c.note ? h('p.hint', c.note) : null,
-          h('p.hint', `It works once, until ${new Date(c.expires).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`));
+          h('p.hint', `It works once, until ${timeOf(c.expires)}.`));
       } catch (e) {
         fill(box, h('p.form-error', e.message));
       }
@@ -404,7 +406,8 @@ function render({ here, isAlive }) {
     // A redraw replaces every control: the one that had the focus (or the one to go to next) gets it back.
     const a = document.activeElement;
     const had = a && root.contains(a) ? a.dataset.fk || null : null;
-    fill(root,
+    if (only === 'switch') fill(root, switchCard(), h('p.hint', h('a', { href: link('#/settings/public-link') }, 'Public link settings'), ': the address, the kind and the rest.'));
+    else fill(root,
       switchCard(),
       // While it is on, the address comes first: it is what the page is opened for.
       addressCard(),
@@ -426,6 +429,12 @@ function render({ here, isAlive }) {
   load();
   return [root];
 }
+
+/**
+ * The switch of this page alone, for Settings → Phones (step 2, a phone on another network): the same switch, its
+ * state and what a turn-on needs, with a link here for the rest. `onState(s)`: each state the page reads.
+ */
+export const publicLinkSwitch = ({ isAlive, onState = null }) => render({ here: true, isAlive, only: 'switch', onState });
 
 registerSettingsPage({
   id: 'public-link', title: 'Public link', icon: 'external', order: 45,

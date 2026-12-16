@@ -224,21 +224,27 @@ const windows = (list, now) => ({
 });
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const eachWords = (s) => `${s.tokens === null ? 'tokens not reported' : `${shortCount(s.tokens)} tokens`}${s.minutes === null ? '' : ` and ${s.minutes} min each`}`;
+// "380k tokens and about 11 min each": each part only when it was reported (a provider that reports no tokens is not
+// named: the line says what is known).
+const eachWords = (s) => {
+  const parts = [s.tokens === null ? null : `${shortCount(s.tokens)} tokens`, s.minutes === null ? null : `about ${s.minutes} min`].filter(Boolean);
+  return parts.length ? `${parts.join(' and ')} each` : '';
+};
+// "4 tasks done, about 28 min each, 3 right first time" for one week's sums.
+const weekWords = (s, done) => [`${plural(s.tasks, 'task')}${done}`, eachWords(s), s.judged ? `${s.right} right first time` : ''].filter(Boolean).join(', ');
 
 /**
- * "This week: 41 tasks, 380k tokens and 11 min each, 34 right first time. Last week: 520k, 15 min, 30." → { line, now,
- * last } (the sums), or null when neither week has any work.
+ * "This week: 4 tasks done, about 28 min each." and, only when last week had work, "Last week: 3 tasks, about 15 min
+ * each." → { line, now, last } (the sums), or null when neither week has any work.
  */
 export function weekLine(list, now = Date.now()) {
   const w = windows(list, now);
   const a = sumOf(w.now);
   const b = sumOf(w.last);
   if (!a.tasks && !b.tasks) return null;
-  const right = (s) => (s.judged ? `, ${s.right}` : '');
-  const head = a.tasks ? `This week: ${plural(a.tasks, 'task')}, ${eachWords(a)}${a.judged ? `, ${a.right} right first time` : ''}` : 'This week: nothing yet';
-  const tail = b.tasks ? `Last week: ${[b.tokens === null ? null : shortCount(b.tokens), b.minutes === null ? null : `${b.minutes} min`].filter(Boolean).join(', ')}${right(b)}` : 'Nothing last week';
-  return { line: `${head}. ${tail}.`, now: a, last: b };
+  const head = a.tasks ? `This week: ${weekWords(a, ' done')}.` : 'This week: nothing yet.';
+  const tail = b.tasks ? ` Last week: ${weekWords(b, '')}.` : '';
+  return { line: `${head}${tail}`, now: a, last: b };
 }
 
 /** One cell of the table: "12 tasks · 380k · 11 min · 9 right", or a dash where there was no work. */

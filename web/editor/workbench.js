@@ -17,7 +17,9 @@ import { createTerminal } from './terminal.js';
 import { createQuickOpen, createSearch } from './search.js';
 import { folderName, forget, refused, remember } from './places.js';
 import { createTabs } from './tabs.js';
+import { openBox } from './openbox.js';
 import { focusLost } from './tabops.js';
+import { alsoOf } from '../termopen.js';
 
 const VIEWS = [
   { id: 'explorer', label: 'Explorer', short: 'Files', icon: 'folder', keys: 'Ctrl+Shift+E' },
@@ -330,6 +332,8 @@ export function viewCode({ query }, onCurrent) {
       subtitle: tildePath(root),
       items: [
         { value: 'quick', label: 'Go to file', sub: 'Ctrl+P', icon: 'search' },
+        { value: 'openFolder', label: 'Open folder', sub: 'Any folder of this computer', icon: 'folder' },
+        { value: 'openFile', label: 'Open file', sub: 'Any file of this computer', icon: 'text' },
         { value: 'find', label: 'Find in files', sub: 'Ctrl+Shift+F', icon: 'search' },
         { value: 'line', label: 'Go to line', sub: 'Ctrl+G', icon: 'chevronRight' },
         { value: 'plain', label: plain ? 'Use the code editor' : 'Plain text editing', sub: plain ? 'Colours, find and the rest of VS Code\'s editor' : 'A plain text box, for a phone where the code editor cannot be typed into', icon: 'text' },
@@ -339,6 +343,7 @@ export function viewCode({ query }, onCurrent) {
       ],
     });
     if (what === 'quick') quick.open();
+    else if (what === 'openFolder' || what === 'openFile') openBox(what === 'openFolder' ? 'folder' : 'file');
     else if (what === 'find') findInFiles();
     else if (what === 'line') goToLine();
     else if (what === 'settings') location.hash = link('#/settings/appearance?show=code-editor', null);
@@ -529,6 +534,9 @@ export function viewCode({ query }, onCurrent) {
       return address();
     }
     const line = Number(q.get('line')) || 0;
+    const col = Number(q.get('col')) || 1;
+    // Files opened together from a terminal's `code a b` (web/termopen.js): as tabs before the one shown.
+    for (const a of q.getAll('also').map(alsoOf).filter(Boolean)) await tabs.open(a.file, { line: a.line, col: a.col || 1, preview: false, focus: false }).catch(() => {});
     if (v === 'changes') {
       // "Show changes" for a file: its unstaged changes, else its staged ones, else the file.
       await scm.refresh();
@@ -537,7 +545,7 @@ export function viewCode({ query }, onCurrent) {
       if (st && has([...st.changes, ...st.untracked])) return tabs.openDiff(file);
       if (st && has(st.staged)) return tabs.openDiff(file, { staged: true });
     }
-    await tabs.open(file, { line, preview: false });
+    await tabs.open(file, { line, col, preview: false });
     explorer.reveal(file);
   }
 

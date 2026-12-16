@@ -1,7 +1,7 @@
 // The terminal menus: choose a profile, continue a session elsewhere, add a profile.
 import { spawnSync } from 'node:child_process';
 import readline from 'node:readline';
-import { getAutoSwitch, limitedProfiles, usableOrder } from './autoswitch.mjs';
+import { getAutoSwitch, limitModelNames, limitedProfiles, usableOrder } from './autoswitch.mjs';
 import { isOffered } from './codetools/offered.mjs';
 import { loadConfig } from './config.mjs';
 import { chooseDefault, lastProviderIn } from './defaultprovider.mjs';
@@ -81,7 +81,8 @@ export function clock(ms, now = Date.now()) {
 // "limit reached · until about 5:10 pm" for a profile that is at its limit, else ''.
 function limitNote(name, limited) {
   const l = limited[name];
-  return l ? `limit reached · until ${l.exact ? '' : 'about '}${clock(l.until)}` : '';
+  const only = l ? limitModelNames(l) : ''; // a limit of one model: the others work
+  return l ? `${only ? `${only} limit reached` : 'limit reached'} · until ${l.exact ? '' : 'about '}${clock(l.until)}${only ? ' · other models free' : ''}` : '';
 }
 
 function table(profiles, mark) {

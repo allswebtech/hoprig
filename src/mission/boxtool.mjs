@@ -36,8 +36,6 @@ export const KIND_ROUTES = Object.freeze({
   '/api/mission-tool/run-build': { kind: 'build', field: null },
   '/api/mission-tool/run-script': { kind: 'scripts', field: 'name' },
 });
-export const TOOL_NAME = 'mcp__hoprig__run_tests';
-
 // One run may take as long as the gate's own (GATE_MS): a test run the gate would let finish is not cut short here.
 export const RUN_MS = GATE_MS;
 // Runs per session: enough to run the tests after each change of a session's work, few enough that a session that

@@ -464,7 +464,7 @@ async function dropLocked(t, res, { ctx, mode, ask, run, ui, onStep, share, chec
   }
   delete res.pending;
   if (!notDeleted.length) res.did.push(`removed ${again.tops.map((x) => repoLabel(x, ctx)).join(', ')}`);
-  // Not in step lists what is on this computer only: the project's rows go with it.
+  // Not synced lists what is on this computer only: the project's rows go with it.
   (await import('./instep.mjs')).forgetProject(t.ref);
   if (share) res.shared = await share();
   if (notDeleted.length) return { ...res, ok: false, result: 'left over', refusals: notDeleted };

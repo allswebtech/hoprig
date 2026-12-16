@@ -3,9 +3,9 @@
 // Routes: #/  #/new  #/s/<session>  #/more  #/chat (Code)  #/<page>  #/<page>/<sub>  #/<page>?<query> (the code editor's deep links)
 //         #/m/<computer>/...   the same pages for another computer (Home is always every computer at once)
 // Addresses from before the pages were split keep working: ALIASES sends them to where the thing lives now.
-import { applyPageTheme, decodePart, h, link, machine } from './lib.js';
+import { applyPageTheme, decodePart, fill, h, link, machine } from './lib.js';
 import { allPages, morePages } from './registry.js';
-import { connectionBanner, endFrame, frame, listRow, moreVersion } from './shell.js';
+import { connectionBanner, endFrame, frame, listRow, moreVersion, pageBadgeLabel } from './shell.js';
 import { openSession } from './session.js';
 import { arrive } from './trail.js';
 import { viewHome } from './home.js';
@@ -117,14 +117,22 @@ export const renamed = (path) => {
 };
 
 /** More (#/more): the main pages not in the phone's bar, then the second group, as a list: the phone's last item. */
+// Each row shows its own number, in its own words (shell.js pageBadgeLabel); the More tab's number is their sum. The
+// numbers come after the first paint (each page asks its own), so the rows are drawn again when they change.
 function viewMore() {
   store.viewing = null;
+  const rows = h('div.rows');
+  const paint = () => fill(rows, morePages().map((p) => listRow({ href: p.perComputer ? link(`#/${p.id}`) : `#/${p.id}`, icon: p.icon, title: p.title, sub: p.sub || null,
+    end: p.count ? h('span.badge.soft', { 'aria-label': pageBadgeLabel(p.id, p.count) }, String(p.count)) : null })));
+  paint();
   frame({
     title: 'More',
     page: 'more',
-    intro: 'Everything else: your projects, providers, computers and their desktop, then the Operator, skills, connectors, the AI brain, the assistant and the settings.',
-    body: [h('div.rows', morePages().map((p) => listRow({ href: p.perComputer ? link(`#/${p.id}`) : `#/${p.id}`, icon: p.icon, title: p.title, sub: p.sub || null, end: p.count ? h('span.badge', String(p.count)) : null }))), moreVersion()],
+    intro: 'Everything that is not in the bar below.',
+    body: [rows, moreVersion()],
   });
+  window.addEventListener('nav-changed', paint);
+  return () => window.removeEventListener('nav-changed', paint);
 }
 
 // The pages that belong to a computer that codes. On a hub (`setup --hub`: it only links the others) they open on

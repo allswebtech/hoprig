@@ -507,18 +507,25 @@ test('TIA-19: the switch Run schedules says what each state does, not only Off',
   assert.ok(!/[.!?]\s+\S/.test(words.replace(/^Run schedules\s*/, '').trim()), 'one sentence, as every switch\'s first line (test/switchhelp.test.mjs)');
 });
 
-test('PROJECTS-29: Plans has one Plan with AI (the page head\'s), New plan as the quieter choice, and Give Tia a goal only on Team', async () => {
+test('PROJECTS-29: Plans has one Plan with AI (the page head\'s), a plan by hand as a quiet link, and Give Tia a goal only on Team', async () => {
   const { paintPlans } = await import('../../web/workplans.js');
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ plans: [], unreadable: [], today: '2026-12-02' }) });
-  const content = document.createElement('div');
-  paintPlans(content, { sub: '', data: { projects: ['shop'], planWithAi: true, proposals: [] }, ctx: {}, reload: () => {} });
-  await settle();
-  await settle();
-  const buttons = findAll(content, (n) => n.tag === 'button').map((b) => [texts(b).join(''), b.className]);
+  const drawn = async (planWithAi) => {
+    const content = document.createElement('div');
+    paintPlans(content, { sub: '', data: { projects: ['shop'], planWithAi, proposals: [] }, ctx: {}, reload: () => {} });
+    await settle();
+    await settle();
+    return [content, findAll(content, (n) => n.tag === 'button').map((b) => [texts(b).join(''), b.className])];
+  };
+  const [content, buttons] = await drawn(true);
   assert.ok(!buttons.some(([t]) => t === 'Give Tia a goal'), JSON.stringify(buttons));
   assert.ok(!buttons.some(([t]) => t === 'Plan with AI'), 'the head has it once; not again below');
-  assert.ok(buttons.some(([t, c]) => t === 'New plan' && /secondary/.test(c)), JSON.stringify(buttons));
+  assert.ok(!buttons.some(([t]) => t === 'New plan'), 'no second button beside the head\'s');
+  assert.ok(buttons.some(([t, c]) => t === 'or write a plan yourself' && /\bwk-link\b/.test(c)), JSON.stringify(buttons));
   assert.match(texts(content).join(' '), /Plan with AI[^.]*at the top/);
+  // Without Plan with AI on this dashboard, New plan is the one way in and stays a button.
+  const [, alone] = await drawn(false);
+  assert.ok(alone.some(([t, c]) => t === 'New plan' && /secondary/.test(c)), JSON.stringify(alone));
 });
 
 test('PROJECTS-42: the Plan with AI sheet folds its choices into one Options line as Do it does; an answer without a plan says so plainly', async () => {

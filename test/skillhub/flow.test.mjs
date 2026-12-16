@@ -178,11 +178,11 @@ test('--yes only for catalog entries at their reviewed commit: a git URL is refu
 test('the bundled hoprig skill: suggested first, added for the user by runSkillsStep --yes, no network', async () => {
   const project = writeTree(path.join(box.root, 'proj-step'), { 'README.md': 'x' });
   const dry = await hub.runSkillsStep({ ui: fakeUi(), project, dryRun: true });
-  assert.deepEqual(dry, { ok: true, added: [], skipped: [{ id: 'hoprig', why: 'dry run' }, { id: 'adopt-projects', why: 'dry run' }, { id: 'plan-work', why: 'dry run' }] });
+  assert.deepEqual(dry, { ok: true, added: [], skipped: [{ id: 'hoprig', why: 'dry run' }, { id: 'adopt-projects', why: 'dry run' }, { id: 'plan-work', why: 'dry run' }, { id: 'ui-ux-design', why: 'dry run' }] });
   assert.equal(fs.existsSync(path.join(userSkills, 'hoprig')), false);
   const ui = fakeUi();
   const r = await hub.runSkillsStep({ ui, project, yes: true });
-  assert.deepEqual(r, { ok: true, added: ['hoprig', 'adopt-projects', 'plan-work'], skipped: [] });
+  assert.deepEqual(r, { ok: true, added: ['hoprig', 'adopt-projects', 'plan-work', 'ui-ux-design'], skipped: [] });
   assert.ok(fs.existsSync(path.join(userSkills, 'hoprig', 'SKILL.md')));
   // plan-work is copied exactly as it ships.
   assert.equal(fs.readFileSync(path.join(userSkills, 'plan-work', 'SKILL.md'), 'utf8'), fs.readFileSync(new URL('../../skills/plan-work/SKILL.md', import.meta.url), 'utf8'));
@@ -241,7 +241,8 @@ test('SKILLS-19: rm and tools --update with no terminal say why nothing was done
     assert.equal(await cli.main('skills', ['rm', 'other', '--project', project, '--yes'], { ui: yes }), 0);
     assert.equal(fs.existsSync(dir), false, '--yes removes it');
     const ran = [];
-    const toolRun = async (argv) => (ran.push(argv.join(' ')), { ok: true, code: 0, stdout: '9.9.9\n', stderr: '' });
+    // npm's newest is 9.9.9; a rea this computer has (on its PATH) says an older version, so the update is due either way.
+    const toolRun = async (argv) => (ran.push(argv.join(' ')), { ok: true, code: 0, stdout: argv.includes('view') ? '9.9.9\n' : '0.0.1\n', stderr: '' });
     const tui = fakeUi();
     assert.equal(await cli.main('skills', ['tools', '--update', 'rea'], { ui: tui, toolRun }), 1);
     assert.match(tui.said.at(-1), /^No terminal to ask in: nothing was run\. Run it in a terminal, or run the command above yourself\.$/);

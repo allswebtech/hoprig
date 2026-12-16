@@ -34,6 +34,7 @@ import { createPreviewPane } from './previewpane.js';
 import { deletePreviews } from './previewlist.js';
 import { follow } from './stream.js';
 import { createTimeline } from './timeline.js';
+import { keepView, keptView } from './transcript.js';
 import { opensAsChat } from './start.js';
 import { backWords, beforeState, billed, canCompact, caps as capsOf, chatState, failText, goBackSheet, goneWords, liveWords, planModes, toolWord, turnRuns, viewChoices } from './words.js';
 
@@ -222,12 +223,13 @@ function viewChat(ctx) {
   };
 
   // ---------- layout ----------
-  // The session menu's Transcript view sets the timeline's (drawn below); the status line and the rail say the cost in
-  // Verbose only. The rail's Hide / Show is in the head (the rail is drawn below).
+  // The session menu's Transcript view sets the timeline's (drawn below) and is kept for this chat (transcript.js); the
+  // status line and the rail say the cost in Verbose only. The rail's Hide / Show is in the head (the rail is drawn below).
   const view = {
     now: () => timeline.view(), thought: () => timeline.thought(),
     set(x) {
       timeline.setView(x);
+      keepView(id, timeline.view());
       if (v) state({});
     },
   };
@@ -268,6 +270,7 @@ function viewChat(ctx) {
     scroll, A, cwd: () => (v ? v.cwd : ''), stopTask: act.stopTask, moveProvider: () => header.providerMenu(), // the timeout box's move (LBL-20)
     goBack: () => (v && v.backWait ? act.moveTo(v.backWait.name, v.backWait.label) : toast('Nothing waits any more')), after: () => store.refresh(), who: () => toolWord(v), provider: () => (v ? { profile: v.profile || null, tool: v.engine && v.engine.id, remote: !!machine.current } : null), canStopTask: () => !v || caps().stopTask !== false,
     modes: () => planModes(v), // a plan's answers: auto mode only once the session showed it has it
+    fill: (t) => composer.putBack(t), // a card's words into the message box (a code review's Fix this one, Fix all)
     // The jump-down button says the step while a turn runs (Thinking, Writing, Running) and where an OK waits.
     down: () => {
       if (!v) return null;
@@ -282,6 +285,7 @@ function viewChat(ctx) {
     // Why a sign under a message cannot run now (it is greyed with these words as its tip), or null.
     why: () => (!v ? null : v.terminal ? 'a terminal runs this chat now; press Continue here first' : turnRuns(v) ? 'not while a turn works; wait for its end, or press Stop' : null),
   });
+  timeline.setView(keptView(id)); // this chat's own view, else Normal
   add(scroll, timeline.el);
   const todos = h('div.chat-todos');
   const strip = agentsStrip({ stop: (taskId) => act.stopTask(taskId), canStop: () => !v || caps().stopTask !== false, jump: (toolId) => timeline.jump(toolId), output: (taskId) => api(`${A}/tasks/${taskId}/output`),
@@ -326,7 +330,9 @@ function viewChat(ctx) {
   let turnAt = null; // when the turn began, as this page saw it (a page opened mid-turn counts from its opening)
   // The limit banner sits right above the box, where the eye is when a message does not go (limit.js).
   const limitSlot = h('div.chat-limitslot');
-  const dock = h('div.chat-dock', h('div.chat-col', todos, limitSlot, statusLine.el, composer.el));
+  // A card that waits for the person (a question, an OK, a plan) sits over the status line and the box while it waits
+  // (waitdock.js).
+  const dock = h('div.chat-dock', h('div.chat-col', todos, limitSlot, timeline.waitEl, statusLine.el, composer.el));
   const rail = createRail({
     A, view: () => timeline.view(), computer: () => (store.data && store.data.machineLabel) || 'This computer',
     stop: (taskId) => act.stopTask(taskId), canStop: () => !v || caps().stopTask !== false, jump: (toolId) => timeline.jump(toolId),

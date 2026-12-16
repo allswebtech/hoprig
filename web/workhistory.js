@@ -5,7 +5,7 @@
 // run's card as Activity showed it before (workdo.js runCard: its session, its task's runs, and for a schedule's run
 // "Done with it"), an open App session's line opens the session.
 import { icon } from './icons.js';
-import { api, btn, fill, h, link, openSheet, toast } from './lib.js';
+import { api, btn, fill, h, link, openSheet, toast, dateOf, dayMs, timeOf } from './lib.js';
 import { emptyState, errorBox, groupHead, skeletonRows } from './shell.js';
 import { runCard } from './workdo.js';
 import { useSummaryCard } from './workuse.js';
@@ -21,21 +21,35 @@ export const KINDS = {
 };
 export const WHO_WORDS = { owner: 'You', tia: 'Tia', schedule: 'A schedule' };
 const WHO_CHOICES = [['', 'Everyone'], ['owner', 'You'], ['tia', 'Tia'], ['schedule', 'A schedule']];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const FIRST_USE = 'Nothing has happened here yet. The sessions you and Tia start, what a schedule runs, "Do it" runs, the commits and saves of your projects and errors show here, newest first. Sessions show from this version of Hoprig on: earlier ones are not in this list.';
 
-/** "Today", "Yesterday" or "16 Nov" for a day (`today`: Work's today, the server's word for it). */
+/** "Today", "Yesterday" or "Sun 16 Nov" for a day (`today`: Work's today, the server's word for it). */
 export function dayWords(ymd, today) {
-  const [y, m, d] = ymd.split('-').map(Number);
   if (today && ymd === today) return 'Today';
   if (today && Date.parse(`${today}T00:00:00Z`) - Date.parse(`${ymd}T00:00:00Z`) === 86_400_000) return 'Yesterday';
-  return `${d} ${MONTHS[m - 1]}${today && y !== Number(today.slice(0, 4)) ? ` ${y}` : ''}`;
+  return dateOf(dayMs(ymd), today ? dayMs(today) : dayMs(ymd)); // the year only when it is not today's
 }
 
-const timeOf = (iso) => {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
+// A save of the map that could not be uploaded says why on its line (src/automation/workspacesync.mjs): one reason for
+// many lines is said once at the top, and the lines keep "saved in the brain".
+const NOT_UPLOADED = /^saved in the brain; not uploaded: (.+)$/;
+
+/** The lines with a reason they share taken out, and those reasons as sentences. → { lines, notes } */
+export function sharedNotes(lines) {
+  const count = new Map();
+  for (const l of lines) for (const part of String(l.detail || '').split(' · ')) {
+    const m = NOT_UPLOADED.exec(part);
+    if (m) count.set(m[1], (count.get(m[1]) || 0) + 1);
+  }
+  const shared = new Set([...count].filter(([, n]) => n > 1).map(([why]) => why));
+  if (!shared.size) return { lines, notes: [] };
+  const out = lines.map((l) => {
+    const parts = String(l.detail || '').split(' · ');
+    const kept = parts.map((p) => (shared.has((NOT_UPLOADED.exec(p) || [])[1]) ? 'saved in the brain' : p));
+    return kept.join(' · ') === l.detail ? l : { ...l, detail: kept.join(' · ') };
+  });
+  return { lines: out, notes: [...shared].map((why) => `The saves below are in your AI brain, not uploaded yet: ${why}.`) };
+}
 
 /** The address of the history with filter `f` and the page before `before`. */
 export function historyUrl(f, before = null) {
@@ -117,11 +131,13 @@ export function paintHistory(slot, { prefs, onTask = null, today = null, isAlive
     // A filter's value the answer no longer lists (a day past 30 days) stays a choice, so the select shows it.
     const projects = [...new Set([...page.projects, ...(f.project ? [f.project] : [])])].sort();
     const days = [...new Set([...page.days, ...(f.day ? [f.day] : [])])].sort().reverse();
+    const { lines, notes } = sharedNotes(page.lines);
     const byDay = new Map();
-    for (const l of page.lines) byDay.set(l.day, [...(byDay.get(l.day) || []), l]);
+    for (const l of lines) byDay.set(l.day, [...(byDay.get(l.day) || []), l]);
     const more = page.more ? btn('secondary.wk-show-more', { label: 'Show more', dataset: { key: 'history-more' }, onclick: () => showMore(more) }) : null;
     fill(slot, h('div.wk-history',
       page.use ? useSummaryCard(page.use) : null, // today's and the last 7 days' use of Work's runs (workuse.js)
+      notes.map((n) => h('p.hint.wk-hist-note', icon('info', { size: 14 }), h('span', n))),
       h('div.wk-filters',
         sel('Project', 'project', [['', 'All projects'], ...projects.map((p) => [p, p])]),
         sel('Day', 'day', [['', 'Every day'], ...days.map((d) => [d, dayWords(d, today)])]),

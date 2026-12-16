@@ -15,6 +15,7 @@ import { replaceFile } from '../replacefile.mjs';
 import { serverReason } from '../setup/server.mjs';
 // A cycle (localgateway.mjs imports servicePid from here): only functions, called after both are loaded.
 import { keepsLocal } from './localgateway.mjs';
+import { portTwins, removeOwnDropIn, takeOver } from './servicetakeover.mjs';
 
 const ID_RE = /^[a-z][a-z0-9-]{0,30}$/;
 export const unitName = (id) => `${APP_NAME}-gateway-${id}.service`;
@@ -57,10 +58,14 @@ export function removalPlan(id, title = id, { platform = process.platform, env =
  * The command of the unit's ExecCondition: this Node knocks on the gateway's port and ends with 1 (skip the start)
  * when something answers there, 0 when nothing does (or nothing answers within 3 seconds). Null without a port.
  */
-export function portFreeCheck(addon, node = process.execPath) {
+const portOf = (addon) => {
   const p = addon.gateway?.port;
   const port = Number(typeof p === 'function' ? p() : p);
-  if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : null;
+};
+export function portFreeCheck(addon, node = process.execPath) {
+  const port = portOf(addon);
+  if (port === null) return null;
   const js = `const s=require('net').connect(${port},'127.0.0.1');s.on('connect',()=>process.exit(1));s.on('error',()=>process.exit(0));setTimeout(()=>process.exit(0),3000)`;
   return [node, '-e', js];
 }
@@ -118,7 +123,7 @@ export function servicePlan(addon, { platform = process.platform, env = process.
       '',
     ].join('\n');
     return {
-      kind: 'systemd', unit, file, text, logFile,
+      kind: 'systemd', unit, file, text, logFile, port: portOf(addon),
       commands: [['systemctl', '--user', 'daemon-reload'], ['systemctl', '--user', 'enable', '--now', unit]],
       undo: [['systemctl', '--user', 'disable', '--now', unit], ['systemctl', '--user', 'daemon-reload']],
     };
@@ -207,17 +212,25 @@ export async function serviceNow(plan, action, { run = capture } = {}) {
   return { ok: true };
 }
 
-/** Write the file and run the commands; { ok, lines } with what each command said. A second make changes nothing. */
+const readOr = (file) => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+};
+const twinsOf = (plan) => (plan.kind === 'systemd' ? portTwins(plan.file, plan.port) : []);
+
+/**
+ * Write the file and run the commands; { ok, lines } with what each command said. A second make changes nothing: a
+ * file the same in effect (sameService: another PATH or Node of the process that makes it) is left as it is while its
+ * service runs. A file Hoprig did not write is taken over (servicetakeover.mjs), with nothing of it lost.
+ */
 export async function makeService(plan, { run = capture } = {}) {
   if (plan.kind !== 'systemd' && plan.kind !== 'launchd') return { ok: false, lines: [plan.sentence] };
-  const same = (() => {
-    try {
-      return fs.readFileSync(plan.file, 'utf8') === plan.text;
-    } catch {
-      return false;
-    }
-  })();
-  if (same && (await serviceState(plan, { run })).active !== false) return { ok: true, already: true, lines: [`${plan.file} is there already, unchanged.`] };
+  const had = readOr(plan.file);
+  const same = had !== null && sameService(had, plan.text);
+  if (same && !twinsOf(plan).length && (await serviceState(plan, { run })).active !== false) return { ok: true, already: true, lines: [`${plan.file} is there already, unchanged.`] };
   fs.mkdirSync(path.dirname(plan.file), { recursive: true });
   // The log file is made here, for this user alone: the service manager would make it readable by everyone.
   if (plan.logFile) {
@@ -225,8 +238,11 @@ export async function makeService(plan, { run = capture } = {}) {
     fs.closeSync(fs.openSync(plan.logFile, 'a', 0o600));
     fs.chmodSync(plan.logFile, 0o600);
   }
-  fs.writeFileSync(plan.file, plan.text, { mode: 0o644 });
-  const lines = [`Wrote ${plan.file}`];
+  const lines = takeOver(plan, had);
+  if (!same) {
+    fs.writeFileSync(plan.file, plan.text, { mode: 0o644 });
+    lines.push(`Wrote ${plan.file}`);
+  }
   for (const argv of plan.commands) {
     const r = await run(argv);
     lines.push(`${argv.join(' ')}: ${r.ok ? 'done' : (r.stderr || r.stdout || 'failed').trim().split('\n').pop()}`);
@@ -242,24 +258,26 @@ export async function makeService(plan, { run = capture } = {}) {
  */
 export async function rewriteService(plan, { run = capture } = {}) {
   if (plan.kind !== 'systemd' && plan.kind !== 'launchd') return { ok: false, changed: false, lines: [plan.sentence] };
-  let same = false;
-  try {
-    same = sameService(fs.readFileSync(plan.file, 'utf8'), plan.text);
-  } catch {
-    return { ok: false, changed: false, lines: [`${plan.file} is not there: the service is not made`] };
-  }
+  const had = readOr(plan.file);
+  if (had === null) return { ok: false, changed: false, lines: [`${plan.file} is not there: the service is not made`] };
+  const same = sameService(had, plan.text);
   // Only the PATH or the Node of the process that looks differs (sameService): nothing is written, nothing restarted.
-  if (same) return { ok: true, changed: false, lines: [`${plan.file} is as this version writes it.`] };
-  const tmp = `${plan.file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, plan.text, { mode: 0o644 });
-  replaceFile(tmp, plan.file);
-  const lines = [`Wrote ${plan.file}`];
+  if (same && !twinsOf(plan).length) return { ok: true, changed: false, lines: [`${plan.file} is as this version writes it.`] };
+  // A file Hoprig did not write, or a hand-made port-free drop-in beside it: taken over first (servicetakeover.mjs).
+  const lines = takeOver(plan, had);
+  if (!same) {
+    const tmp = `${plan.file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, plan.text, { mode: 0o644 });
+    replaceFile(tmp, plan.file);
+    lines.push(`Wrote ${plan.file}`);
+  }
   if (plan.kind === 'systemd') {
     const r = await run(['systemctl', '--user', 'daemon-reload']);
     lines.push(`systemctl --user daemon-reload: ${r?.ok ? 'done' : ((r && (r.stderr || r.stdout)) || 'failed').trim().split('\n').pop()}`);
-    if (!r?.ok) return { ok: false, changed: true, lines };
+    if (!r?.ok) return { ok: false, changed: !same, lines };
   }
-  return { ok: true, changed: true, lines };
+  // changed: the unit's own text was written (a restart runs what it says); a port-free twin taken over alone is not.
+  return { ok: true, changed: !same, lines };
 }
 
 /** Is the service's file the one this version writes (sameService)? null where no service is made. */
@@ -287,13 +305,35 @@ const PROGRAM = '<the program>';
 const unSd = (word) => word.slice(1, -1).replace(/\\(.)/g, '$1').replace(/%%/g, '%').replace(/\$\$/g, '$');
 const unXml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
+const SD_EXEC = /^(Exec(?:Start|Condition)=)("(?:[^"\\]|\\.)*")(.*)$/;
+const PL_WORD = /^(\s*<string>)(.*)(<\/string>)$/;
+const firstArgument = (lines, i) => lines[i - 1]?.trim() === '<array>' && lines[i - 2]?.trim() === '<key>ProgramArguments</key>';
+
+/**
+ * Which programs of this version's text `want` are this process's own Node (`node`): the keys 'ExecStart' and
+ * 'ExecCondition' (systemd) or 'ProgramArguments' (the plist's first string). Only those are the looker's own word; a
+ * program of any other kind (the shipped gateway's global program in its old form, a program the owner defined) is compared as it is.
+ */
+function ownNodeWords(want, node) {
+  const keys = new Set();
+  const lines = String(want).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const sd = SD_EXEC.exec(lines[i]);
+    if (sd && unSd(sd[2]) === node) keys.add(sd[1].slice(0, -1));
+    const pl = PL_WORD.exec(lines[i]);
+    if (pl && firstArgument(lines, i) && unXml(pl[2]) === node) keys.add('ProgramArguments');
+  }
+  return keys;
+}
+
 /**
  * A service text without what only the process that made it carries: its PATH (the Environment line, the plist's
- * key) is left out, and the program of ExecStart and ExecCondition (the first ProgramArguments string on macOS) is
- * one mark, where `runs` says the file there runs (no `runs`: always). Everything else stays: the header, the entry
- * file and so the folder that runs, the port, the data folder, the listen words, the other variables, the log file.
+ * key) is left out, and the program of the lines where this version runs its own Node (`keys`, ownNodeWords) is one
+ * mark, where `runs` says the file there runs (no `runs`: always). Everything else stays: the header, the entry file
+ * and so the folder that runs, the port, the data folder, the listen words, the other variables, the log file, and
+ * any other program as it is written.
  */
-function shapeOf(text, runs) {
+function shapeOf(text, runs, keys) {
   const lines = String(text).split('\n');
   const out = [];
   for (let i = 0; i < lines.length; i++) {
@@ -303,13 +343,13 @@ function shapeOf(text, runs) {
       i++;
       continue;
     }
-    const sd = /^(Exec(?:Start|Condition)=)("(?:[^"\\]|\\.)*")(.*)$/.exec(l);
-    if (sd && (!runs || runs(unSd(sd[2])))) {
+    const sd = SD_EXEC.exec(l);
+    if (sd && keys.has(sd[1].slice(0, -1)) && (!runs || runs(unSd(sd[2])))) {
       out.push(`${sd[1]}${PROGRAM}${sd[3]}`);
       continue;
     }
-    const pl = /^(\s*<string>)(.*)(<\/string>)$/.exec(l);
-    if (pl && lines[i - 1]?.trim() === '<array>' && lines[i - 2]?.trim() === '<key>ProgramArguments</key>' && (!runs || runs(unXml(pl[2])))) {
+    const pl = PL_WORD.exec(l);
+    if (pl && keys.has('ProgramArguments') && firstArgument(lines, i) && (!runs || runs(unXml(pl[2])))) {
       out.push(`${pl[1]}${PROGRAM}${pl[3]}`);
       continue;
     }
@@ -321,11 +361,14 @@ function shapeOf(text, runs) {
 /**
  * Does the service file's text `had` run what this version's text `want` runs? The text is made with the PATH and
  * the Node of the process that makes it (servicePlan: env.PATH, process.execPath), and a doctor in a terminal, a chat
- * and the dashboard's service each have their own: so those two are not compared. A Node the file names that is not
- * there any more is a difference; any other line is compared as it is.
+ * and the dashboard's service each have their own: so the PATH is not compared, nor the Node of `had` where `want`
+ * runs this process's Node (`node`). A Node the file names that is not there any more is a difference; any other line,
+ * and any other program (the shipped gateway's global program in its old form, a program the owner defined), is compared as it is.
  */
-export function sameService(had, want, { runs = isProgram } = {}) {
-  return had === want || shapeOf(had, runs) === shapeOf(want, null);
+export function sameService(had, want, { runs = isProgram, node = process.execPath } = {}) {
+  if (had === want) return true;
+  const keys = ownNodeWords(want, node);
+  return shapeOf(had, runs, keys) === shapeOf(want, null, keys);
 }
 
 /** Stop it, run the undo commands and remove the file. */
@@ -337,6 +380,7 @@ export async function removeService(plan, { run = capture } = {}) {
     lines.push(`${argv.join(' ')}: ${r.ok ? 'done' : 'nothing to stop'}`);
   }
   fs.rmSync(plan.file, { force: true });
+  if (plan.kind === 'systemd') removeOwnDropIn(plan.file);
   lines.push(`Removed ${plan.file}`);
   return { ok: true, lines };
 }

@@ -1,6 +1,6 @@
 ---
 name: adopt-projects
-description: Brings the projects a computer already has into the Hoprig workspace layout - looks only in the folders the owner names, suggests one plan per project, and arranges each by a proved copy after his yes. The commands do the mechanical part (hoprig adopt scan, plan, apply, verify); this skill does the reading and the asking. Use when the owner says his computer already has projects, asks to bring, arrange, adopt or move existing projects or folders into the workspace, or names a folder such as ~/code or D:\work that holds them.
+description: Brings the projects a computer already has into the Hoprig workspace layout - looks only in the folders you name, suggests one plan per project, and arranges each by a proved copy after your yes. The commands do the mechanical part (hoprig adopt scan, plan, apply, verify); this skill does the reading and the asking. Use when the owner says his computer already has projects, asks to bring, arrange, adopt or move existing projects or folders into the workspace, or names a folder such as ~/code or D:\work that holds them.
 ---
 
 # Adopt the projects a computer already has
@@ -35,7 +35,7 @@ what needs reading and ask him what is his to decide. You never decide for him w
    - a note (`ai_brain/notes/…`): is it the plan the project came from (then it belongs in `docs/` or the brain), or
      a log of one piece of work, perhaps with secrets in it (then it stays out of the brain, or goes to `test-data/`)?
    - a rules file of another tool: which part is about him (his ways of working: it may go into the brain's rules,
-     with his yes) and which is about the project (it stays with the project);
+     with the owner's yes) and which is about the project (it stays with the project);
    - a hook of another tool: what it guards. If it guards something (a folder no tool may read, a command that must
      not run), say that Claude Code needs its equal; it was not brought over by itself;
    - the files and lines that name an old folder: each one, and what it would need to say after the move;
@@ -46,7 +46,7 @@ what needs reading and ask him what is his to decide. You never decide for him w
    You may edit the plan file with his agreement (where a neighbour goes, a repository's name under `code/`). Keep
    every place inside the new project folder; `apply` refuses anything else.
 4. **One yes per project.** Show him the plan in short: what goes where, what stays, what would break, what needs his
-   word. Ask: "Arrange <name> like this?" Nothing happens before his yes. Ask also under which name and e-mail the
+   word. Ask: "Arrange <name> like this?" Nothing happens before the owner's yes. Ask also under which name and e-mail the
    new folder's first commit is made (only for this command: `--name` and `--email`).
 5. **Dry run, then a second yes, then arrange.** `hoprig adopt apply <name> --dry-run --name … --email …` (the name
    and e-mail he gave, so the dry run shows who the commit will be by), and show him its lines as

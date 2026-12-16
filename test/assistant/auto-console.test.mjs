@@ -177,12 +177,13 @@ test('the Providers page says what Auto mode does with a provider billed by use'
   // yet in the order are added at its end.
   assert.match(PAY_PER_USE_HELP, /take part in Auto mode only while this is on\. Turning it on puts them at the end of the order, if they are not in it yet\./);
   assert.doesNotMatch(PAY_PER_USE_HELP, /go at the end of the order/);
-  // A sign-in billed by use is named so once, never "Subscription".
+  // A sign-in billed by use says "Pay per use" once, never "Plan" (R-05: the money word first, then the kind).
   const signIn = { name: 'acct', label: 'Account', kind: 'login', paid: true, signedIn: true };
-  assert.equal(orderRowSub(signIn, false), 'Claude sign-in billed by use (Console account) · Not used while pay-per-use is off');
-  assert.equal(orderRowSub(signIn, true), 'Claude sign-in billed by use (Console account) · Available');
-  assert.equal(orderRowSub({ name: 'plan', label: 'Plan', kind: 'subscription' }, false), 'Subscription · Available');
-  assert.equal(orderRowSub({ name: 'key', label: 'Key', kind: 'api', paid: true }, false), 'API · Billed by use · not used while pay-per-use is off');
+  assert.equal(orderRowSub(signIn, false), 'Pay per use · sign-in · Console account · Not used while pay-per-use is off');
+  assert.equal(orderRowSub(signIn, true), 'Pay per use · sign-in · Console account · Available');
+  assert.equal(orderRowSub({ name: 'plan', label: 'Plan', kind: 'subscription' }, false), 'Plan · sign-in · Available');
+  assert.equal(orderRowSub({ name: 'key', label: 'Work', kind: 'api', paid: true }, false), 'Pay per use · key · Not used while pay-per-use is off');
+  assert.equal(orderRowSub({ name: 'key', label: 'Key', kind: 'api', paid: true }, false), 'Pay per use · Not used while pay-per-use is off', 'a word the name says is left out');
   // The list under the order says the same as the order's row.
   assert.equal(listRowSub(signIn, false), orderRowSub(signIn, false));
   assert.equal(listRowSub(signIn, true), orderRowSub(signIn, true));

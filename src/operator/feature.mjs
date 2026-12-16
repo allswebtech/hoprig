@@ -173,8 +173,8 @@ const firstUnder = (root, dir) => {
  * the other acts (tests pass stand-ins).
  */
 // What Tia OFF does, said the same on the Operator page and on Work → Team (both buttons do the same: tiaOff below).
-// The rules that cost nothing are "Mend problems by itself" (their own switch, src/operator/rules.mjs ruleOn).
-export const TIA_OFF_SAID = 'Tia is off: her decisions, her team and her rules that use your providers start nothing new. Mends that cost nothing go on (Settings → While you are away). Her chat still answers you.';
+// The rules that cost nothing are "Mend known problems" (their own switch, src/operator/rules.mjs ruleOn).
+export const TIA_OFF_SAID = 'Tia is off: her decisions, her team and her rules that use your providers start nothing new. Mends that cost nothing go on (Settings → Automations). Her chat still answers you.';
 
 export function operatorFeature(ctx, { sources = null, session = {}, acts = {}, now = Date.now, cacheMs, timeoutMs = 4000, accounts = null, keepLeftover, gateways = null, asks = asksAdapter(), turn, rooms = null, work = null, team = null, lookModel, watches = null } = {}) {
   const fail = (status, message, details) => Object.assign(new ctx.HttpError(status, message), details ? { details } : {});

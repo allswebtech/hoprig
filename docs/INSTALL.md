@@ -66,7 +66,10 @@ asks nothing, shows one tick line for each thing it does, and does only what a f
    Start menu entry **Hoprig**, on Linux with an app-menu entry **Hoprig**).
 3. **Your browser opens**, signed in by a link that works once, and says "You can close this window". If it did not
    open, the line above it is the link. Coming back another day, use the **Hoprig** entry of the Start menu or the
-   app menu.
+   app menu. On a server (reached over SSH, no desktop) nothing opens: the last lines name the ways to reach the
+   dashboard, the SSH forward to type on your own computer, and the one-time link at that forward's port
+   (`http://localhost:17433/login#…` for the dashboard's port 7433). There the run also keeps the dashboard running
+   after you log out (lingering) where `sudo` asks no password; otherwise it prints the one line to type once.
 
 Everything that used to be asked in the terminal is on a page now, when you want it:
 

@@ -9,7 +9,7 @@ import { mapPreview } from './sessionmap.mjs';
 export const USAGE = 'usage: hoprig profiles map <name> [on|off] [--yes]';
 
 /** What turning the map on changes, in the words the page uses too. */
-export const MAP_CHANGES = 'New sessions and chats on this provider, and the agents inside them, send these names instead. Sessions already open keep what they have, and Auto mode is not changed by it.';
+export const MAP_CHANGES = 'New sessions on this provider, and the agents inside them, send these names instead. Sessions already open keep what they have, and Auto mode is not changed by it.';
 
 export async function mapCommand(args, { out = console.log, err = console.error } = {}) {
   const yes = args.includes('--yes') || args.includes('-y');
@@ -29,7 +29,7 @@ export async function mapCommand(args, { out = console.log, err = console.error 
       out(`"${p.label}" has no model map (MODELS): sessions send the names Claude Code chooses.`);
       return 0;
     }
-    out(`The model map of "${p.label}" is ${p.mapSessions ? 'ON for every session and chat on it' : 'OFF for sessions and chats (Auto mode uses it all the same)'}.`);
+    out(`The model map of "${p.label}" is ${p.mapSessions ? 'ON for every session on it' : 'OFF for sessions (Auto mode uses it all the same)'}.`);
     out(p.mapSessions ? 'Sessions send:' : 'With it on, sessions would send:');
     for (const r of rules) out(`  ${r.from} -> ${r.to}${r.by === 'yours' ? '  (from your own Claude Code settings)' : ''}`);
     if (!rules.length) out('  (nothing: its rules rename no name Claude Code sends)');
@@ -52,6 +52,6 @@ export async function mapCommand(args, { out = console.log, err = console.error 
     if (no !== null) return no;
   }
   writeProfile(p.name, { ...metaOf(p), mapSessions: on, env: p.env });
-  out(on ? `The model map of "${p.label}" is on: new sessions and chats on it send these names.` : `The model map of "${p.label}" is off: new sessions and chats on it send the names Claude Code chooses.`);
+  out(on ? `The model map of "${p.label}" is on: new sessions on it send these names.` : `The model map of "${p.label}" is off: new sessions on it send the names Claude Code chooses.`);
   return 0;
 }

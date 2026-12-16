@@ -18,14 +18,15 @@ const css = fs.readFileSync(new URL('../../web/page-connectors.css', import.meta
 test('K10: the groups come in their order, only those that hold something; Off here and Hoprig\'s own are folded', () => {
   const g = page.groupsOf(LIST.connectors, '/w/acme');
   assert.deepEqual(g.map((x) => [x.title, x.folded, x.rows.map((c) => c.name)]), [
-    ['Needs you', false, ['tickets-web', 'tracker', 'broken', 'shared', 'from-tool']],
+    ['Needs you', false, ['tickets-web', 'tracker', 'broken', 'shared']],
+    ['New', false, ['from-tool']],
     ['For this project', false, ['tickets']],
     ['For every project', false, ['fresh-one', 'local-tool', 'oc-own', 'brought']],
     ['Off here', true, ['quiet']],
     ['Hoprig\'s own', true, ['hoprig-setup']],
   ]);
   assert.deepEqual(page.groupsOf([by('tickets')], '/w/acme').map((x) => x.title), ['For this project'], 'an empty group is not drawn');
-  assert.equal(page.needsCount(LIST.connectors), 5);
+  assert.equal(page.needsCount(LIST.connectors), 4, 'a new one has nothing to press: not counted');
 });
 
 test('K10: a row says what it is, its tools and their cost on one line, then its origin when it is not Hoprig\'s', () => {
@@ -53,7 +54,10 @@ test('K10: the list draws each row as one button that opens its sheet, the sente
   const all = texts(el).join(' ');
   for (const w of ['Needs you', 'For this project', 'For every project', 'Off here', 'Hoprig\'s own']) assert.ok(all.includes(w), w);
   const empty = texts(page.addedPart({ connectors: [], cost: null }, { project: null, projectName: '', open: () => {}, suggested: true })).join(' ');
-  assert.ok(empty.includes('No connector yet. Suggested shows what fits your projects.'));
+  // E1: one sentence on what the list is for, and one button on (a new install).
+  assert.ok(empty.includes('No connector yet. Suggested shows what fits your projects.'), empty);
+  const ways = byClass(page.addedPart({ connectors: [], cost: null }, { project: null, projectName: '', open: () => {}, suggested: true }), 'btn');
+  assert.deepEqual(ways.map((b) => [b.tag, texts(b).join(''), b.getAttribute('href')]), [['a', 'See suggested', '#/connectors/suggested']]);
   const before = texts(page.addedPart({ connectors: [], cost: null }, { project: null, projectName: '', open: () => {} })).join(' ');
   assert.ok(before.includes('No connector yet.') && !before.includes('Suggested'), 'no pointer to a part that is not shown yet');
   assert.ok(!empty.includes('tokens'), 'no connector: no cost line');
@@ -78,19 +82,20 @@ test('K10: the sheet\'s rows, each in its words', () => {
   assert.equal(t.For, 'acme');
   assert.equal(t.Brings, '2 tools, about 310 tokens (estimated from its tool list)');
   assert.equal(t['Can reach'], 'Everything your account on this computer can: files, the network, other programs.');
-  assert.match(t.Added, /^By you on \d{1,2} [A-Z][a-z]{2} 2025$/);
+  assert.match(t.Added, /^By you on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} 2025$/);
   const w = rows(by('tickets-web'));
   assert.equal(w.Runs, 'An address on the internet | https://mcp.example.com/tickets-web');
-  assert.equal(w.Source, 'github.com/example/tickets-web-mcp | Reviewed for Hoprig\'s list on 2 Dec 2026');
+  assert.match(w.Source, /^github\.com\/example\/tickets-web-mcp \| Reviewed for Hoprig's list on Wed 2 Dec( 2026)?$/, 'the year only once it is another year');
   assert.equal(w.For, 'Every project');
   assert.equal(w.Brings, 'Not known yet: Test shows it.');
+  assert.equal(rows({ ...by('tickets-web'), can: { test: false } }).Brings, 'Not known yet.', 'no Test button: the sheet does not send him to one');
   assert.equal(w['Can reach'], 'Only what your coding tool sends it, and the account you sign in with.');
   assert.equal(w.Key, 'A sign-in through a browser: not signed in yet.');
   assert.equal(rows({ ...by('tickets-web'), signedIn: true, state: 'works' }).Key, 'Signed in through a browser.');
   assert.equal(rows(by('tracker')).Key, 'It needs a key, kept on this computer once you type it.');
   assert.equal(rows({ ...by('tracker'), state: 'works' }).Key, 'A key, kept on this computer.');
   assert.equal(rows({ ...by('tracker'), runs: { address: 'https://mcp.example.com/t?token=abc' } }).Runs, 'An address on the internet | https://mcp.example.com/t?…', 'a query is never shown');
-  assert.match(rows(by('broken'))['Last error'], /^\d{1,2} [A-Z][a-z]{2}, \d\d:\d\d: the program ended at once: no such file$/);
+  assert.match(rows(by('broken'))['Last error'], /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}( \d{4})? \d\d:\d\d: the program ended at once: no such file$/);
   assert.equal(rows(by('broken')).Source, '@example/broken-mcp 1.4.2 from npm · github.com/example/broken-mcp | From your own list');
   assert.equal(rows(by('local-tool')).Source, '@example/local-tool-mcp 1.4.2 from npm · github.com/example/local-tool-mcp | Added in Claude Code');
   assert.match(rows(by('local-tool')).Added, /^Outside Hoprig, first seen on /);

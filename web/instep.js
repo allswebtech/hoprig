@@ -1,4 +1,4 @@
-// "Not in step": the block on the Workspace page that lists what is NOT in step between this
+// "Not synced": the block on the Workspace page that lists what is NOT in step between this
 // computer and its git servers, and shows nothing at all when everything is. One row and one button each (src/workspace/
 // instep.mjs, GET /api/workspace/instep): Get it brings what the git server has, Sort it out in the App opens a session
 // in the repository where a decision is needed, Upload sends commits only here up (asked once first); a row of an
@@ -102,12 +102,12 @@ async function press(row, reload) {
 /** The button's name for a screen reader and for the one-door rule: its words and its project, so rows do not repeat. */
 const named = (r) => (r.project ? `${r.button} ${r.project}` : r.button);
 
-/** The block, or null when everything is in step. `reload()` draws the page again after a press. */
+/** The block, or null when everything is synced. `reload()` draws the page again after a press. */
 export function instepBlock(list, { reload = async () => {} } = {}) {
   const rows = instepRows(list);
   if (!rows.length) return null;
-  return h('section.instep', { 'aria-label': 'Not in step' },
-    h('div.instep-head', h('strong', 'Not in step'),
+  return h('section.instep', { 'aria-label': 'Not synced' },
+    h('div.instep-head', h('strong', 'Not synced'),
       btn('ghost small', { label: 'Look now', onclick: async () => {
         await api('/api/workspace/instep/look', {}).catch((e) => toast(e.message));
         await reload();

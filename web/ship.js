@@ -2,7 +2,7 @@
 // live on the owner's tap (docs/GO-LIVE.md, src/ship/feature.mjs). One project at a time, chosen at the top. The page
 // shows every command in full before it asks for a yes, and says after each step what happened and how to take it back.
 import { icon } from './icons.js';
-import { api, btn, fill, h, machine, openSheet, prefs, toast } from './lib.js';
+import { api, btn, fill, h, machine, openSheet, prefs, toast, timeOf } from './lib.js';
 import { emptyState, errorBox, fold, skeletonRows } from './shell.js';
 import { startChat } from './chat/start.js';
 import { codeOf, wayOf } from './errorways.js';
@@ -18,7 +18,7 @@ const OUTCOME = { 'taken-back': 'Taken back', 'back-failed': 'Taking back failed
  * live" would hide from someone who is not a programmer.
  */
 export function outcomeTitle(s) {
-  const at = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '');
+  const at = (iso) => (iso ? timeOf(Date.parse(iso)) : '');
   if (s.outcome === 'live') return `Live since ${at(s.liveSince)}: ${s.name}`;
   if (s.outcome === 'not-verified') return s.updateFailed ? `The update of ${s.name} failed: the project may be part-way updated` : `${s.name} is running now, but it does not answer as it should`;
   if (s.outcome === 'changed') return `${s.name} is running now, and files you keep changed`;
@@ -28,7 +28,7 @@ export function outcomeTitle(s) {
 /** Whether the go-live commands get the owner's GitHub token: said on the block and on the tap. */
 export const githubWords = (on) => (on ? 'These commands get your GitHub token (the project\'s file asks for it with "github": true).' : 'These commands do not get your GitHub token.');
 const PART = { picture: 'Taking a picture of the files you keep', update: 'Updating', verify: 'Checking that it answers', again: 'Comparing the files you keep', back: 'Taking it back' };
-const hm = (iso) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '');
+const hm = (iso) => (iso ? timeOf(Date.parse(iso)) : '');
 const enc = encodeURIComponent;
 // A refusal (403: this page, or the computer it is reached through, may not ship) stays one: no Try again under it.
 const againUnlessRefused = (e, again) => (e && e.status === 403 ? null : again);
@@ -263,7 +263,7 @@ export function paintShip(slot) {
       v.branches.length
         ? [h('p.hint', `Branches with work that is not in ${v.base} yet. They are put together, in the order you pick, on a branch of their own: ${v.base} and your own folder do not change.`), h('div.rows', rows), listBox,
           h('div.sp-actions', h('label.sp-inline', h('span', 'Name'), name), go)]
-        : h('p.hint', `There is no branch with work that is not in ${v.base} yet.`));
+        : h('p.hint', `Nothing to go live yet: every branch is in ${v.base}.`));
   }
 
   // A put-together's own commands (its branch may have changed them); the project's own before there is one.
@@ -559,8 +559,8 @@ function limiterPage() {
       }
     };
     // Folded: most people never need it, and without a check it does nothing.
-    fill(box, fold('ship-limiter', `The limiter: ${lim.run ? (lim.confirmed ? 'on' : 'not confirmed yet') : 'optional, for programmers'}`,
-      h('p.hint', 'A program every check runs behind, so that checks do not slow your other heavy work. If you are not sure, leave it empty: checks then run one at a time, at low priority.'),
+    fill(box, fold('ship-limiter', `Advanced${lim.run ? ` · the limiter is ${lim.confirmed ? 'on' : 'not confirmed yet'}` : ''}`,
+      h('p.hint', 'The limiter: a program every check runs behind, so that checks do not slow your other heavy work. If you are not sure, leave it empty: checks then run one at a time, at low priority.'),
       h('label.field-label', { for: 'sp-limiter' }, 'Words before each check command'),
       field,
       h('p.hint', { id: 'sp-limiter-hint' }, 'The command split into words in square brackets, such as ["nice", "-n", "15"] or ["bash", "/path/to/limit.sh"]. They run without a shell.'),

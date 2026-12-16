@@ -23,12 +23,12 @@ globalThis.window ??= { addEventListener() {}, removeEventListener() {}, dispatc
 const { gitWords, jobOutcome, placeOfLabel, placesOf, projectWords, projectsOf } = await import('../../web/projects.js');
 const { pcsetupFeature, tildeText, todoKind } = await import('../../src/pcsetup/feature.mjs');
 
-test('git state in plain words: branch, changes not saved to git, not on GitHub yet, to upload / download, up to date', () => {
+test('git state in plain words: branch, changes to save, not on GitHub yet, to upload / download, up to date', () => {
   const s = (o) => ({ ok: true, branch: 'main', changes: 0, ahead: 0, behind: 0, upstream: true, ...o });
   assert.equal(gitWords(s({ upstream: false })), 'branch main · not on GitHub yet');
-  assert.equal(gitWords(s({ changes: 3, upstream: false })), 'branch main · 3 changes not saved to git · not on GitHub yet');
+  assert.equal(gitWords(s({ changes: 3, upstream: false })), 'branch main · 3 changes to save · not on GitHub yet');
   assert.equal(gitWords(s({})), 'branch main · up to date');
-  assert.equal(gitWords(s({ ahead: 1, behind: 2 })), 'branch main · 1 saved change to upload · 2 new changes to download');
+  assert.equal(gitWords(s({ ahead: 1, behind: 2 })), 'branch main · 1 to upload · 2 new changes to download');
   assert.equal(gitWords({ ok: false, error: 'not cloned' }), 'not downloaded to this computer yet');
   for (const w of [gitWords(s({ upstream: false })), gitWords(s({ ahead: 1 }))]) assert.doesNotMatch(w, /upstream|push|pull|ahead|behind/, 'no git jargon');
 
@@ -38,7 +38,7 @@ test('git state in plain words: branch, changes not saved to git, not on GitHub 
   };
   const list = projectsOf(d);
   assert.deepEqual(list.map((p) => [p.id, p.workspace, p.repos.map((r) => r.label)]), [['blog', false, ['blog']], ['shop', true, ['shop', 'shop-web']]]);
-  assert.equal(projectWords(list[1]), '2 repositories · 2 changes not saved to git');
+  assert.equal(projectWords(list[1]), '2 repositories · 2 changes to save');
   assert.equal(projectWords({ repos: [s({ upstream: false }), s({ upstream: false })] }), '2 repositories · not on GitHub yet');
   assert.equal(projectWords({ repos: [s({}), s({})] }), '2 repositories · all up to date');
 });

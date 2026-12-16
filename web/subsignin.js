@@ -26,13 +26,22 @@ const stillWaits = (r, s) => !!s && s.state === 'link' && (!s.id || !r.id || s.i
 /** The dashboard that answers `s` is another run than the one that started `r`: it restarted. */
 const restarted = (r, s) => !!(s && s.boot && r.boot && s.boot !== r.boot);
 
+// The server ends a sentence of a failed sign-in with "Use the terminal instead."; the sheet draws that way as a link
+// under it, so the sentence loses those words there: the way is said once.
+const TERMINAL_WORDS = /\s*Use the terminal instead\.?\s*$/;
+/** `e` (an Error or a sentence) without the closing "Use the terminal instead.". An Error keeps its status and data. */
+export function oneTerminal(e) {
+  if (e instanceof Error) return TERMINAL_WORDS.test(e.message) ? Object.assign(new Error(e.message.replace(TERMINAL_WORDS, '')), { status: e.status, data: e.data }) : e;
+  return String(e ?? '').replace(TERMINAL_WORDS, '');
+}
+
 /**
  * What a refused start shows: its sentence and, where a sign-in started earlier is still open (code signin-open), the
  * one press that ends it and starts this one. `retry()`: start again. `extra`: the hint under it.
  */
 export function startRefused(e, { path, retry, extra = null }) {
   const open = !!e && e.status === 409 && !!e.data && e.data.code === 'signin-open';
-  return [errorBox(e),
+  return [errorBox(extra ? oneTerminal(e) : e),
     open ? h('div.savebar.start', btn('secondary', { icon: 'x', label: CANCEL_OPEN, onclick: async (ev) => {
       ev.currentTarget.disabled = true;
       await api(path('/subscription/cancel'), {}).catch(() => {});

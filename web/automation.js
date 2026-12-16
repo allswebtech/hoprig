@@ -2,12 +2,12 @@
 // their own any more (fewer pages): their parts live where a person looks for them.
 //   Schedules  Work → Schedules (#/work/schedules, web/workschedules.js): the list, "Add schedule" (this file's form,
 //              a sentence that says what will happen), and the queue below it
-//   Rules      Settings → While you are away (#/settings/automations, below): one switch per automation; "Pause all
+//   Rules      Settings → Automations (#/settings/automations, below): one switch per automation; "Pause all
 //              automations", rarely used, under Advanced. The schedules' own two settings are on top of Work → Schedules.
 //   Activity   Work → Activity (#/work/activity): what the automations did, under the runs of the tasks
 // The same file brings the session view's "Queue" button and the "3 queued" badge on Home's session cards.
 import { icon } from './icons.js';
-import { TOOL_NAMES, add, ago, api, btn, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, needsYouFirst, openSheet, press, servesTool, stateOf, tildePath, toast } from './lib.js';
+import { DAYS, TOOL_NAMES, add, ago, api, btn, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, needsYouFirst, openSheet, press, servesTool, stateOf, tildePath, toast, dateOf, dayMs } from './lib.js';
 
 import { chatTools } from './chat/start.js';
 import { registerCardBadge, registerSessionAction, registerSettingsPage } from './registry.js';
@@ -21,7 +21,6 @@ import { KINDS } from './kinds.js';
 import { money } from './chat/words.js';
 import { modelPicker } from './modelpicker.js';
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const folderName = (dir) => String(dir || '').split(/[\\/]/).filter(Boolean).pop() || dir || '';
@@ -42,7 +41,7 @@ export function whenText(w) {
     return `${[...w.days].sort().map((x) => DAYS[x]).join(', ')} at ${w.time}`;
   }
   if (w.kind === 'monthly') return `Every month on the ${nth(w.day)}${w.day > 28 ? ' (or its last day)' : ''} at ${w.time}`;
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(w.date || '') ? new Date(`${w.date}T00:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : 'a day to pick';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(w.date || '') ? dateOf(dayMs(w.date)) : 'a day to pick';
   return `Once, ${date} at ${w.time}`;
 }
 
@@ -156,7 +155,7 @@ const loading = (text = 'Loading…') => h('div.empty.compact.au-loading', h('di
  * each schedule's runs did, by its id ({ last, week }, GET /api/work/schedules).
  */
 export function schedulesPart(st, { reload, addSchedule, rows = null, aiRows = null, runs = {}, computers = [] }) {
-  // The two settings of the schedules, on top of the list they are about (they were in Settings → While you are away).
+  // The two settings of the schedules, on top of the list they are about (they were in Settings → Automations).
   const settings = h('div.card.au-sched-settings',
     toggle('Run schedules', st.settings.schedules.enabled, async (v) => {
       await saveSettings({ schedules: { enabled: v } });
@@ -206,8 +205,8 @@ export function nextRunText(ms, now = Date.now(), timeZone = undefined) {
   const dayNo = (p) => Date.UTC(p.year, p.month - 1, p.day) / 86_400_000;
   const days = dayNo(a) - dayNo(parts(now));
   const two = (n) => String(n).padStart(2, '0');
-  const name = (o) => new Date(ms).toLocaleDateString([], { ...o, timeZone: zone });
-  const day = days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : days > 1 && days < 7 ? name({ weekday: 'short' }) : name({ day: 'numeric', month: 'short' });
+  const name = (o) => new Date(ms).toLocaleDateString('en-GB', { ...o, timeZone: zone }); // the form of lib.js dateOf, in that zone
+  const day = days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : days > 1 && days < 7 ? name({ weekday: 'short' }) : name({ weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
   return `${day} ${two(a.hour % 24)}:${two(a.minute)}`; // % 24: an engine that writes midnight as 24
 }
 
@@ -632,7 +631,7 @@ function choiceRow(label, value, options, onchange, hint) {
 }
 
 /**
- * "Mend problems by itself": the operator's own setting (operator.mends, on unless turned off), so it is read and written
+ * "Mend known problems": the operator's own setting (operator.mends, on unless turned off), so it is read and written
  * through the operator's route; the automation route knows only the automation settings. `st.mends` holds it.
  */
 // Which lines of the activity log (src/automation/store.mjs) are a switch's: Close idle terminals and Stop an unused
@@ -666,7 +665,7 @@ const withLast = (row, log, key) => {
 };
 
 function mendsRow(st) {
-  const row = toggle('Mend problems by itself', st.mends !== false, async (v) => {
+  const row = toggle('Mend known problems', st.mends !== false, async (v) => {
     try {
       await api('/api/operator/settings', { mends: v });
       st.mends = v;
@@ -674,8 +673,8 @@ function mendsRow(st) {
       toast(`${e.message}. Nothing was changed; try again.`, { kind: 'error', ms: 6000 });
       throw e; // the switch goes back (shell.js keepSwitch)
     }
-  }, { line: 'Restarts a gateway or the public link that stops answering, reopens a session whose tool died, and clears its own leftovers.',
-    more: 'No AI and no usage. Each mend is a line in Activity; one that did not help becomes a row in Needs you.' });
+  }, { line: 'When a gateway or the public link stops answering, or a session\'s tool dies, Hoprig starts it again.',
+    more: 'It also clears its own leftovers. No AI and no usage. Each mend is a line in Activity; one that did not help becomes a row in Needs you.' });
   return withLast(row, st.log, 'mend');
 }
 
@@ -686,7 +685,8 @@ export function rulesPart(st, after) {
     after(next);
     return next;
   };
-  // A switch that says "Saved" when the change is kept, and goes back when it was not (shell.js keepSwitch); its Last
+  // Each switch's line is one sentence of what will happen ("When …, Hoprig …"; REDESIGN G6). A switch that says
+  // "Saved" when the change is kept, and goes back when it was not (shell.js keepSwitch); its Last
   // line from the log.
   const KEY_OF = { 'Try again after a server error': 'retry', 'Reopen sessions after a restart': 'restore', 'Close idle terminals': 'shells', 'Stop an unused gateway': 'gateway' };
   const rule = (label, on, patch, hint, done = () => {}) => {
@@ -706,18 +706,18 @@ export function rulesPart(st, after) {
     panel({ icon: 'clock', title: 'Keep the work going', desc: 'What happens when you are not watching.' },
       mendsRow(st),
       rule('Try again after a server error', s.retry.enabled, (v) => ({ retry: { enabled: v } }),
-        { line: 'In a Claude Code session: when the provider\'s servers are busy or the connection breaks, it sends "continue" after a short wait.',
+        { line: 'In a Claude Code session: when the provider\'s servers are busy or the connection breaks, Hoprig waits, then sends "continue".',
           more: 'Up to three times; never at a usage limit. Other coding tools\' sessions are left as they are.' }),
       rule('Reopen sessions after a restart', !!st.restoreOn, (v) => ({ restore: { enabled: v } }),
-        { line: 'Claude Code and OpenCode sessions lost when the computer or the dashboard restarts come back with their conversation.',
+        { line: 'When the computer or the dashboard restarts, Hoprig reopens the Claude Code and OpenCode sessions it lost, conversation and all.',
           more: 'Nothing is typed into them. Another coding tool\'s session is not reopened.' })),
     panel({ icon: 'settings', title: 'Housekeeping', desc: ['Keep the computer tidy. New versions have a page of their own: ', h('a', { href: link('#/settings/updates') }, 'Settings → Version and updates'), '.'] },
       rule('Close idle terminals', s.idle.shells, (v) => ({ idle: { shells: v } }),
-        { line: 'Closes a plain terminal that has been quiet for a while; a coding tool\'s session is never closed.',
+        { line: 'When a plain terminal has been quiet for the time below, Hoprig closes it; a coding tool\'s session is never closed.',
           more: 'Only a terminal that nobody uses.' }, (v) => (idleShells.hidden = !v)),
       idleShells,
       rule('Stop an unused gateway', s.idle.gateway, (v) => ({ idle: { gateway: v } }),
-        { line: 'Stops an add-on gateway that no session has used for a while, to free memory.',
+        { line: 'When no session has used an add-on gateway for the time below, Hoprig stops it to free memory.',
           more: 'It starts again when a session needs it.' }, (v) => (idleGateway.hidden = !v)),
       idleGateway),
   ];
@@ -725,7 +725,7 @@ export function rulesPart(st, after) {
 
 /** The rare switch, under Advanced. `after(next)`: the status as saved. */
 function pauseRow(st, after) {
-  const row = toggle('Pause all automations', !!st.settings.paused, async (v) => after(await saveSettings({ paused: v })), { line: 'Nothing is sent, started, closed or updated by itself while this is on.', more: 'Your schedules and queues are kept.' });
+  const row = toggle('Pause all automations', !!st.settings.paused, async (v) => after(await saveSettings({ paused: v })), { line: 'While this is on, nothing is sent, started, closed or updated by itself.', more: 'Your schedules and queues are kept.' });
   return row;
 }
 
@@ -744,12 +744,12 @@ function atOnceRow(st, after) {
     'Never two of one project; a run that has to wait starts when a place is free.');
 }
 
-/** The foot of While you are away: why the schedules are elsewhere, and where everything that runs by itself is. */
+/** The foot of Automations: why the schedules are elsewhere, and where everything that runs by itself is. */
 export const awayFoot = () => h('p.hint.au-away-foot',
   'Schedules put an AI to work, so they are not on this page: ', h('a', { href: link('#/work/schedules') }, 'Work → Schedules'),
   '. Everything that runs by itself: ', h('a', { href: link('#/work') }, 'Work → Today'), '.');
 
-// Settings → While you are away: the switches of what the dashboard does by itself (the schedules' own two settings are
+// Settings → Automations: the switches of what the dashboard does by itself (the schedules' own two settings are
 // on top of Work → Schedules).
 function automationSettings() {
   const box = h('div.au-settings', loading());
@@ -773,7 +773,7 @@ function automationSettings() {
   return box;
 }
 registerSettingsPage({
-  id: 'automations', title: 'While you are away', icon: 'zap', order: 18, desc: 'What the dashboard does by itself, by fixed rules, without AI: trying again, reopening sessions, housekeeping.',
+  id: 'automations', title: 'Automations', icon: 'zap', order: 18, desc: 'Fixed rules that run by themselves while you are away. No AI, no tokens.',
   summary: () => (cache.get(keyOf()) && cache.get(keyOf()).settings.paused ? 'Paused' : 'Retry, restart, housekeeping'), render: automationSettings,
 });
 

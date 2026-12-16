@@ -2,6 +2,7 @@
 // and on which computer. A coding tool shows its state on the chosen computer; one that is not ready says in plain
 // words what is missing and where it is fixed, and cannot be chosen. The computers are small chips, only where two or
 // more are linked.
+import { icon } from './icons.js';
 import { h, link, servesTool } from './lib.js';
 
 /** The two ways to work in a session. The App is the chat page (web/chat/), the Terminal the tool's own screen. */
@@ -70,9 +71,9 @@ export function arrows(e) {
   next.focus();
 }
 
-/** One chip: a radio button with the name only (the chosen one filled). */
+/** One chip, Home's computer chip (home.js .chip): a radio button with the computer's mark and name, the chosen one on. */
 export function chip({ id, name, chosen, onpick, disabled = false }) {
-  return h(`button.ns-chip${chosen ? '.ns-is-chosen' : ''}`, { type: 'button', role: 'radio', 'aria-checked': String(chosen), 'data-choice': id, disabled, onclick: onpick }, name);
+  return h(`button.chip${chosen ? '.on' : ''}`, { type: 'button', role: 'radio', 'aria-checked': String(chosen), 'data-choice': id, disabled, onclick: onpick }, icon('cpu', { size: 15 }), h('span', name));
 }
 
 /**

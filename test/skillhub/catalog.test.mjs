@@ -29,10 +29,11 @@ test('the shipped catalog is valid and complete', () => {
   // Bundled with Hoprig: its own skill (for the user) and the new-project skill (put into each new project).
   assert.equal(cat.entries.find((e) => e.id === 'hoprig').scope, 'user');
   assert.equal(cat.entries.find((e) => e.id === 'new-project').scope, 'project');
-  // …and plan-work (the method Work's Plan with AI asks its sessions to follow), and adopt-projects (the judging part
-  // of hoprig adopt: a computer that already has projects).
-  assert.deepEqual(cat.entries.filter((e) => e.bundled).map((e) => e.id).sort(), ['adopt-projects', 'hoprig', 'new-project', 'plan-work']);
+  // …and plan-work (the method Work's Plan with AI asks its sessions to follow), adopt-projects (the judging part
+  // of hoprig adopt: a computer that already has projects), and ui-ux-design (design and flow of a UI).
+  assert.deepEqual(cat.entries.filter((e) => e.bundled).map((e) => e.id).sort(), ['adopt-projects', 'hoprig', 'new-project', 'plan-work', 'ui-ux-design']);
   assert.equal(cat.entries.find((e) => e.id === 'adopt-projects').scope, 'user');
+  assert.equal(cat.entries.find((e) => e.id === 'ui-ux-design').scope, 'user');
 });
 
 test('a bundled skill says only what a skill is: its front matter holds a name and a description, nothing about where it was made', () => {

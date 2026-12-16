@@ -258,6 +258,13 @@ nothing of Hoprig's wall is held and nothing asks, also while Hands-off is on: a
 inside or outside the session's folder, a push, a merge, a release, a publish, a command with sudo. Each one runs. When
 Hoprig would have held it (or the coding tool asked for it), one quiet line says so in the session: "Allowed without
 asking (Allow everything)" with the command, so you can read afterwards what ran. It is for work you watch or trust.
+In the App, Claude's questions are answered too while **Questions in Allow everything** (Settings → New sessions, under
+Bypass permissions) is **Answer by itself**, the default: for each question the option whose label ends with
+"(Recommended)" (a question that takes several answers: every such option); with none marked, the answer tells Claude
+that you left the choice to it, to pick the option it would recommend, say in one line which and why, and go on. The
+answer goes back exactly as your own click on the card would send it, and the card closes as "Answered by Hoprig
+(Allow everything)" with what was chosen, so you can say otherwise in your next message. **Ask me** keeps the
+questions yours. A terminal session's questions stay on its own screen.
 Hands-off's holds stay exactly as they are for every session that is not in this mode. In the mode only this is held:
 
 - a delete Hoprig reads **for certain** as removing your whole home folder, your workspace, a folder that holds

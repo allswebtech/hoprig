@@ -39,6 +39,7 @@ const BAD_NAME = /[\0-\x1f\x7f\\/]/;
 const PRIVATE_MSG = 'that folder is private: the dashboard never opens it';
 const GIT_MSG = 'git\'s own folder is not opened in the editor';
 const SECRET_MSG = 'that file holds a sign-in: the dashboard never shows it';
+const OWN_MSG = 'the dashboard\'s own folders are not opened in the editor';
 
 /** A name as it may be on the disk: a plain name, at most 255 bytes (it may start with "-"). */
 function checkPart(name) {
@@ -155,7 +156,7 @@ export function rootOf(root, roots) {
     if (path.isAbsolute(root) && !root.includes('\0') && roots.some((r) => within(realNearest(root), r)) && !fs.existsSync(root)) throw fail(404, 'there is no such folder');
     throw fail(403, 'that folder is not one the dashboard may show');
   }
-  if (isOwnFolder(real)) throw fail(403, 'the dashboard\'s own folders are not opened in the editor');
+  if (isOwnFolder(real)) throw fail(403, OWN_MSG);
   const parts = real.split(path.sep);
   if (parts.some((s) => isPrivateName(s))) throw fail(403, PRIVATE_MSG);
   if (parts.some((s) => isGitName(s)) || inGitDir(real, path.parse(real).root)) throw fail(403, GIT_MSG);
@@ -165,7 +166,8 @@ export function rootOf(root, roots) {
 
 /** The real `p` must still be inside the opened folder, the roots, outside the own folders, the private ones and git's. */
 function guard(real, rootReal, roots) {
-  if (!within(real, rootReal) || !roots.some((r) => within(real, r)) || isOwnFolder(real)) throw fail(403, 'that path leads out of the opened folder');
+  if (!within(real, rootReal) || !roots.some((r) => within(real, r))) throw fail(403, 'that path leads out of the opened folder');
+  if (isOwnFolder(real)) throw fail(403, OWN_MSG);
   const rest = path.relative(rootReal, real).split(path.sep).filter(Boolean);
   if (rest.some((s) => isPrivateName(s))) throw fail(403, PRIVATE_MSG);
   if (rest.some((s) => isGitName(s)) || inGitDir(real, rootReal)) throw fail(403, GIT_MSG);

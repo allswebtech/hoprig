@@ -10,8 +10,12 @@ const body = page.slice(page.indexOf('  frame({\n    title: \'Skills\''), page.i
 test('the tabs come before every other part of the page body', () => {
   const at = (s) => body.indexOf(s);
   assert.ok(at('tabs,') > 0, 'the tabs are in the body');
-  for (const later of ['sk-for', 'linkBrainNote', 'proposalsBox, partBox', 'partBox']) assert.ok(at('tabs,') < at(later), `tabs before ${later}`);
+  for (const later of ['sk-for', 'proposalsBox, partBox', 'partBox']) assert.ok(at('tabs,') < at(later), `tabs before ${later}`);
   assert.ok(body.indexOf('body: [tabs') > 0, 'tabs are the first item of the body');
+  // X2: the brain note is no part of the body; Installed draws it as its first row (test/skillhub/find-examples).
+  assert.equal(at('brainNote'), -1, 'no brain note in the body');
+  const installed = page.slice(page.indexOf('function paintInstalled()'), page.indexOf('// ---------- Suggested'));
+  assert.match(installed, /fill\(partBox, brainNote, banner,/);
 });
 
 test('Worth adding is drawn inside the Suggested tab, not after the proposals above the tabs', () => {

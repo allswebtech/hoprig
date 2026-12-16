@@ -70,7 +70,7 @@ test('beside it the switch of the fixes by itself: on unless turned off, its one
   const isOn = (x) => x.checked ?? 'checked' in x.attrs; // the stand-in DOM keeps a switch drawn on as an attribute
   let nodes = await render(true);
   const t = flat(nodes);
-  assert.match(t, /Update by itself at quiet moments[^]*Fix by itself at quiet moments/, 'right under the updates switch');
+  assert.match(t, /Update by itself at quiet moments[^]*Fix at quiet moments/, 'right under the updates switch');
   assert.match(t, /Hoprig checks after each start and every 6 hours and fixes what it may fix by itself; a restart waits until no work uses it\./);
   const on = sw(nodes, 'upd-fixes');
   assert.equal(isOn(on), true, 'never chosen: on');

@@ -11,7 +11,7 @@ test('the badge keeps a gap between its icon and its words', () => {
   const rule = /^\.badge \{([^}]*)\}/m.exec(css);
   assert.ok(rule, 'the .badge rule');
   assert.match(rule[1], /display: inline-flex/);
-  assert.match(rule[1], /(^|;)\s*gap: [1-9]\d*px/);
+  assert.match(rule[1], /(^|;)\s*gap: (?:[1-9]\d*px|var\(--sp-\d+\))/);
 });
 
 test('the queued badge is an icon, then its words', () => {

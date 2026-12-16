@@ -1,7 +1,7 @@
 ---
 title: Use cases
 kind: list
-description: Who Hoprig is for, in nineteen cases, each with the problem, what Hoprig does step by step, what you need and what it does not do.
+description: Who Hoprig is for, in nineteen cases in four groups, each with the problem, what Hoprig does step by step, what you need and what it does not do.
 ---
 
 # Use cases
@@ -12,7 +12,7 @@ Each page answers one question that people ask, in plain words: who it is for, w
 
 - [Can the AI write the code for me?](/use-cases/review-ai-changes/#what-hoprig-does): Yes, in a chat: you say what you want in plain words, and you see each change and allow it before it is made.
 - [How do I keep an AI-built project in order from day one?](/use-cases/messy-ai-project/#what-hoprig-does): Every project gets the same folder from the first day: the rules for the AI, its memory, the docs and the code, all in git.
-- [Who sets up my computer for coding with AI?](/use-cases/not-a-developer/#what-hoprig-does): Hoprig does: one line installs it, and its setup installs and checks what is missing, after asking you once.
+- [Who sets up my computer for coding with AI?](/use-cases/not-a-developer/#what-hoprig-does): Hoprig does: one line installs it, and its setup installs and checks what is missing, without a question.
 - [Can I code on several computers?](/use-cases/team-machines/#what-hoprig-does): Yes: each computer set up the same way from one recipe, and all of them on one page of the dashboard.
 - [Can I code on my own computer from my phone?](/use-cases/code-from-your-phone/#what-hoprig-does): Yes: the dashboard opens in your phone's browser, with a chat per project and the real terminal, and no server of anyone else's.
 - [Can AI-built code be ready for real use?](/use-cases/production-ready/#what-hoprig-does): Hoprig adds working rules that make the coding tool prove its work, and suggests reviewed skills for security, performance and tests.
@@ -25,7 +25,5 @@ Each page answers one question that people ask, in plain words: who it is for, w
 - [Do my computers stay in step?](/use-cases/two-computers-one-workspace/#what-hoprig-does): Yes: the same rules, skills and memory through git, every repository brought up to date, and every computer's sessions on one page.
 - [Can I run an AI team under one assistant?](/use-cases/ai-team/#what-exists-today): In part, today: Tia takes a goal, and sessions with six roles (developer, tester, reviewer, researcher, writer, ops) do its tasks, each checked before it comes back to you.
 - [Coming: one dashboard for a whole business?](/use-cases/ai-team/#coming): Coming, not built yet: roles beyond code such as sales, posts sent only after your approval, and one dashboard for a whole business.
-
-## Every case
 
 <!-- usecases -->

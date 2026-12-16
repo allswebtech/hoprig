@@ -225,9 +225,6 @@ export function open(sealed, { me, peerOf, now = Date.now(), purpose = PURPOSE, 
   }
 }
 
-/** The header of a sealed message, only to read who it is from (before it is opened); never trusted by itself. */
-export const headerOf = (sealed, purpose = PURPOSE) => parts(sealed, purpose).header;
-
 // ---- a plain signature (the follow notice and its grant, src/machines/follow.mjs) ----
 
 const signDomain = (domain) => Buffer.from(`hoprig ${domain} signature\0`);

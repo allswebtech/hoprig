@@ -23,6 +23,10 @@ If a skill named hoprig-learned is installed, read it too: it holds what was lea
 - **Skills**: `hop skills suggest` and `hop skills list`; `hop skills update` brings newer versions of the skills
   Hoprig installed, this one too when Hoprig installed it. A copy from `npx hoprig-skill` is updated by running that
   command again (`npx hoprig-skill --claude`, or the place it was put).
+- **Deploying or hosting on a server**: the `sixpanel` skill, from Hoprig's catalog (the set-up adds it where SixPanel
+  is used). It installs the SixPanel panel on a server and deploys and runs websites there (git or a zip, domains and
+  HTTPS, logs, rollback), asking before every risky step. Use it when the server runs SixPanel or the user wants it
+  there; `hop skills list` shows whether it is here, `hop skills add sixpanel --user` adds it.
 
 ## Order of steps
 

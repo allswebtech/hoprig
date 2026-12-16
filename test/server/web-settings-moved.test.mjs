@@ -1,5 +1,5 @@
 // Settings that moved to where their work is (lane "settings-b" of the easier-settings list): Work's settings at the foot of
-// Work > Tasks, the schedules switch on top of Work > Schedules, Automations as "While you are away", the Workspace
+// Work > Tasks, the schedules switch on top of Work > Schedules, Automations as "Automations", the Workspace
 // page shorter, the Hands-off and Tia pages with their long paragraphs folded. An old settings file keeps working.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -94,9 +94,9 @@ test('Schedules: the master switch and "at most this many at once" are on top of
   assert.ok(w.indexOf('Run schedules') < w.indexOf('No schedules yet'), 'above the list');
 });
 
-test('While you are away: the page is renamed, has no queue switch and no schedule switch', async () => {
+test('Automations: the page is renamed, has no queue switch and no schedule switch', async () => {
   const p = page('automations');
-  assert.equal(p.title, 'While you are away');
+  assert.equal(p.title, 'Automations');
   const box = new FakeElement('div');
   box.append(...[].concat(p.render()));
   await settle();
@@ -143,7 +143,7 @@ test('Settings > Workspace: four switches open, the rest in a More, no "Your com
   assert.match(words(more), /Every how many hours/);
 });
 
-test('Hands-off: the net and the wall are in one More, the first paragraph stays', async () => {
+test('Hands-off: three short lines stay in sight; the whole answer, the net and the wall are in one More (G4)', async () => {
   const p = page('handsoff');
   const box = new FakeElement('div');
   box.append(...[].concat(p.render()));
@@ -152,9 +152,13 @@ test('Hands-off: the net and the wall are in one More, the first paragraph stays
   assert.ok(f, 'one fold');
   assert.match(words(f), /the net, reads a question/);
   assert.match(words(f), /the wall, reads what a session is about to do/);
+  assert.match(words(f), /With Hands-off on, Hoprig answers by itself/);
   const outside = words(box).replace(words(f), '');
-  assert.match(outside, /With Hands-off on, Hoprig answers by itself/);
-  assert.doesNotMatch(outside, /the net, reads|the wall, reads/);
+  assert.match(outside, /by fixed rules, with no AI\./);
+  assert.match(outside, /the option the tool marked as recommended, or gives your note for the project\./);
+  assert.match(outside, /is left to you\./);
+  assert.doesNotMatch(outside, /the net, reads|the wall, reads|With Hands-off on/);
+  assert.equal((outside.match(/off until you turn it on/g) || []).length, 1, 'said once');
 });
 
 test('Tia: the OK switch keeps its first sentence, the rest is folded; the git token is under Advanced', () => {

@@ -95,7 +95,7 @@ test('Improve Tia says what it does, what it costs and that nothing changes with
 
 test('New project\'s two boxes and the project\'s "Fits its technology" say the same words on the page and in the guides', () => {
   const page = read('web/newproject.js');
-  const fitWords = 'Add skills that fit its technology: text-only skills from your own and from the reviewed catalog go in by themselves, with Undo; anything else waits for you.';
+  const fitWords = 'Add skills that fit its technology: skills that are only text, your own or checked by Hoprig, go in by themselves, with Undo; anything else waits for you.';
   assert.ok(page.includes(`export const FIT_WORDS = '${fitWords}'`), 'the box\'s words, exactly');
   assert.ok(page.includes("h('strong', 'Add the New Project skill')"));
   const skills = read('web/skillhub.js');

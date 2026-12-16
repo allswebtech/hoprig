@@ -3,7 +3,11 @@
 // Ignore, "Check it again", the last line and the press. Made-up values only.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { texts } from '../chat/fakedom.mjs';
+import { FakeElement, texts } from '../chat/fakedom.mjs';
+
+// The question before the push is a sheet (a dialog): the stand-in closes it like a browser does.
+FakeElement.prototype.close ??= function () { this.open = false; this.listeners?.close?.({ target: this }); };
+FakeElement.prototype.showModal ??= function () { this.open = true; };
 
 globalThis.location ||= { hash: '', search: '', pathname: '/', protocol: 'http:', hostname: 'localhost' };
 globalThis.window.dispatchEvent ||= () => true;
@@ -42,7 +46,7 @@ test('the page: groups, the command to copy, Keep and Ignore, Check it again, th
   let shown = null;
   page.render({ frame: (o) => (shown = o), sub: '' });
   await settle();
-  assert.match(shown.intro, /only reads: it never uploads, moves or deletes anything/);
+  assert.match(shown.intro, /Looking only reads\. The one button that changes anything is Push my other branches, and it asks first\./);
   const root = { children: shown.body, className: '' };
   shown.primary.onclick();
   await settle();
@@ -57,7 +61,12 @@ test('the page: groups, the command to copy, Keep and Ignore, Check it again, th
   await press('Keep (I back it up)');
   await settle();
   assert.deepEqual(asked.find((a) => a.u.endsWith('/leave/mark')).body, { kind: 'keep', what: '~/.toolx' });
-  await press('Push my other branches');
+  press('Push my other branches');
+  await settle();
+  assert.ok(!asked.some((a) => a.u.endsWith('/onlyhere/push')), 'it asks first (C3, 16 Dec 2026)');
+  const yes = all(document.body, (n) => n.tag === 'button').find((b) => texts(b).join('') === 'Push them');
+  assert.ok(yes, 'the question names the press');
+  yes.listeners.click();
   await settle();
   assert.ok(asked.some((a) => a.u.endsWith('/onlyhere/push')));
   assert.match(texts(root).join('\n'), /Pushed: feature\/x/);

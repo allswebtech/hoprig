@@ -16,7 +16,6 @@
 // "Use the terminal instead" stays for when the page flow does not work. Accounts are added on the computer whose
 // page this is (this dashboard's own): a key or a sign-in never travels to another computer through this page.
 import { COMMAND } from './brand.js';
-import { kindBadge } from './kinds.js';
 import { accountText, loadAccount, signOut, switchAccount, usesStoredLogin } from './claudeaccount.js';
 import { askedByRefresh, barsOf, figuresAt, groupRows, readLine, resultOf, rowButton, summaryLine } from './providerwords.js';
 import { claudeSignIn } from './claudelogin.js';
@@ -26,9 +25,9 @@ import {
   add, ago, api, at, btn, speedWords, confirmSheet, decodePart, fill, h, insecure, isPaid, kindLabel, link, machine, openSheet, press, profileState, promptSheet,
   servesClaude, clockAt, startOrder, subscriptionsNote, toast, toolsText, until,
 } from './lib.js';
-import { presetChips, presetSheet } from './addsheet.js';
-import { gatewayPageLink, gatewaysPanel, programFacts, setupBlock } from './gateways.js';
-import { viewTrouteai } from './trouteai.js';
+import { presetChips, presetSheet, readyRows } from './addsheet.js';
+import { gatewayPageLink, gatewaysPanel, programFacts } from './gateways.js';
+import { SHIPPED_PAGE, viewTrouteai } from './trouteai.js';
 import { ownBackupPanel, ownEndpointPanel, ownNote } from './ownendpoint.js';
 import { providerHealth } from './providerhealth.js';
 import { registerPage } from './registry.js';
@@ -36,7 +35,7 @@ import { partOf, showPart } from './showpart.js';
 import { emptyState, errorBox, fold, groupHead, listRow, openLabel, panel, radioCards, savedMark, steps, toggle } from './shell.js';
 import { store } from './store.js';
 import { undoToast } from './chat/deletes.js';
-import { choiceWords, linkStep as subLinkStep, startRefused } from './subsignin.js';
+import { choiceWords, oneTerminal, linkStep as subLinkStep, startRefused } from './subsignin.js';
 
 const A = (p) => at(machine.current, `/api/accounts${p}`); // the accounts of the computer whose page is open
 
@@ -48,15 +47,29 @@ const kindIcon = (k) => (KEYED.includes(k) ? 'key' : 'user');
 /** "Works with Claude Code · OpenCode", or null for a computer too old to say. */
 const worksWith = (a) => (toolsText(a) ? `Works with ${toolsText(a)}` : null);
 const CLAUDE_SIGNIN = ['login', 'subscription'];
-// What a provider is, in words: a sign-in reads "Subscription" whether the computer's stored sign-in or its own
+// What a provider is, in words: a sign-in reads "Plan" whether the computer's stored sign-in or its own
 // (after "Sign in again" the kind changes from one to the other: the row must not change), with its plan.
 const PLAN = (p) => p.charAt(0).toUpperCase() + p.slice(1);
 // A provider that uses another computer's gateway: where it is, or why it cannot be used now (src/gateway).
 const remoteText = (a) => (!a.remote ? null : a.remote.state === 'online' ? `${a.remote.title || 'Gateway'} on ${a.remote.computer}` : a.remote.text);
-// A Claude sign-in on a Console account is billed by use (src/routerstate.mjs billedLogin): it is named so, never
-// "Subscription", in the list, in Auto mode's order and on its own page.
-const BILLED_SIGNIN = 'Claude sign-in billed by use (Console account)';
-const kindText = (a) => [CLAUDE_SIGNIN.includes(a.kind) && isPaid(a) ? BILLED_SIGNIN : kindLabel(a), a.plan ? PLAN(a.plan) : null].filter(Boolean).join(' · ');
+// How a provider is paid, said one way everywhere (R-05): "Plan" or "Pay per use". A Claude sign-in on a Console
+// account is billed by use (src/routerstate.mjs billedLogin): it says "Pay per use", never "Plan", in the list, in Auto
+// mode's order and on its own page.
+export const moneyWord = (a) => (isPaid(a) ? 'Pay per use' : 'Plan');
+// A word the provider's name says already is left out ("Claude Max" is not followed by "Max" again).
+const inName = (a, w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(a.label || '');
+/**
+ * The plan name and the kind of a provider (sign-in, key, gateway), for the second line of its row: ["Max", "sign-in"],
+ * ["key"], ["gateway", "TRouteAI"], ["sign-in", "Console account"]. Words its name says already are left out.
+ */
+export const kindWords = (a) => {
+  const w = CLAUDE_SIGNIN.includes(a.kind) ? [a.plan ? PLAN(a.plan) : null, 'sign-in', isPaid(a) ? 'Console account' : null]
+    : a.kind === 'api' ? (a.viaGateway ? ['gateway', a.viaGateway.title] : a.remote ? ['gateway'] : ['key'])
+      : a.kind === 'openai' ? ['OpenAI key'] : a.kind === 'chatgpt' && !a.unusable ? ['Codex sign-in'] : [kindLabel(a)];
+  return w.filter((x) => x && !inName(a, x));
+};
+const kindLine = (a) => { const t = kindWords(a).join(' · '); return t && t.charAt(0).toUpperCase() + t.slice(1); };
+const kindText = (a) => [moneyWord(a), ...kindWords(a)].join(' · ');
 
 async function terminalWay() {
   try {
@@ -120,9 +133,9 @@ async function loadAccounts() {
   }
 }
 
-/** The line under a Claude sign-in: a sign-in billed by use (a Console account) is never called a subscription. */
+/** The line under a Claude sign-in: a sign-in billed by use (a Console account) is never called a plan. */
 export const signinHint = (a) => (!CLAUDE_SIGNIN.includes(a.kind) ? null
-  : isPaid(a) ? 'A Claude sign-in works with Claude Code only.' : 'A Claude subscription works with Claude Code only.');
+  : isPaid(a) ? 'A Claude sign-in works with Claude Code only.' : 'A Claude plan works with Claude Code only.');
 
 /** The help of "Also use pay-per-use providers": what src/autoswitch.mjs usableOrder leaves out while it is off. */
 export const PAY_PER_USE_HELP = 'API keys billed for every use, and a Claude sign-in on a Console account (billed by use too), take part in Auto mode only while this is on. Turning it on puts them at the end of the order, if they are not in it yet.';
@@ -139,10 +152,8 @@ export const leftOut = (p, payPerUse) => !payPerUse && isPaid(p);
  * something else first (a sign-in, a limit) keeps saying that.
  */
 export const unusedByAuto = (p, autoOn, payPerUse, ps) => !!autoOn && leftOut(p, payPerUse) && ps.key === 'free';
-// Left out: the kind of a billed sign-in says "billed by use" already, so its row says it once.
-const stateWords = (p, payPerUse) =>
-  !leftOut(p, payPerUse) ? profileState(p).text
-    : CLAUDE_SIGNIN.includes(p.kind) ? 'Not used while pay-per-use is off' : 'Billed by use · not used while pay-per-use is off';
+// Left out: the kind before it says "Pay per use" already, so its row says it once.
+const stateWords = (p, payPerUse) => (!leftOut(p, payPerUse) ? profileState(p).text : 'Not used while pay-per-use is off');
 export const orderRowSub = (p, payPerUse) => `${kindText(p)} · ${stateWords(p, payPerUse)}`;
 
 /** The second line of a provider in the list under the order: the same words as its row in the order. */
@@ -154,7 +165,7 @@ export const listRowSub = (a, payPerUse, remote = null) => [kindText(a), remote,
  */
 export const autoHelp = (a, payPerUse) =>
   `When on, Auto mode moves a session here when the providers above it in the order are at their limit.${!a.inAuto && !payPerUse && isPaid(a)
-    ? ' This provider is billed by use: turning this on also turns on "Also use pay-per-use providers" on the Providers page, so Auto mode can spend money here.'
+    ? ' This provider is paid per use: turning this on also turns on "Also use pay-per-use providers" on the Providers page, so Auto mode can spend money here.'
     : ''}`;
 
 /** The toast after "Use in Auto mode": it names "Also use pay-per-use providers" when the press turned that on. */
@@ -210,8 +221,8 @@ function limitBody(start, accounts, onSaved, startWhy = null, startMoves = []) {
     const choice = auto.enabled ? 'carry' : 'stop';
     fill(box,
       radioCards('at-limit', [
-        { value: 'stop', title: 'Stop and ask me', sub: 'The session waits. You pick another account, or wait.' },
-        { value: 'carry', title: 'Carry on with the next provider', sub: ['The work moves to the next provider in the order. This is called Auto mode. ', kindBadge('rule')] },
+        { value: 'stop', title: 'Stop and ask me', sub: 'The session waits. You pick another provider, or wait.' },
+        { value: 'carry', title: 'Carry on with the next provider', sub: 'The work moves to the next provider in the order. This is called Auto mode.' },
       ], choice, (v) => save({ enabled: v === 'carry', ...(v === 'carry' && !rows.length ? { order: startOrder(accounts, auto.payPerUse === true) } : {}) })),
       restartToggle(auto.carryRestart === true, (v) => save({ carryRestart: v })),
       flash ? mark : null,
@@ -219,9 +230,9 @@ function limitBody(start, accounts, onSaved, startWhy = null, startMoves = []) {
       choice === 'carry' ? [
         fold('auto-how', 'How it works',
           h('ul.howlist',
-            auto.mode === 'chooses' ? h('li', 'Hoprig chooses at the start of work, when a conversation has paused, and before a limit at the end of a reply, so that the cache is kept.') : null,
+            auto.mode === 'chooses' ? h('li', 'Hoprig chooses at the start of work, when a session has paused, and before a limit at the end of a reply, so that the cache is kept.') : null,
             h('li', 'On an API provider the session goes on without stopping.'),
-            h('li', 'On another subscription, Claude Code restarts on that provider and carries on with the same conversation.'),
+            h('li', 'On another Claude plan, Claude Code restarts on that provider and carries on with the same session.'),
             auto.mode === 'order' ? h('li', 'Providers lower in the order are used only while the ones above are at their limit.') : null,
             h('li', 'While Auto mode\'s provider is slow or refusing, a new session starts on another provider that is free of charge and signed in, also one not in this order.'),
             h('li', 'Auto mode works with Claude Code only: a session of another coding tool is never moved.')),
@@ -296,15 +307,11 @@ function fixedPanel(auto, save) {
       h('span.hint', 'Typed into the session after it moved to another provider, so Claude Code carries on with the work. Saved when you leave the field.')));
 }
 
-/** The word after a row's name, or null when the name says it already ("Claude API", not "Claude API · API"). */
-export const rowPlan = (a) => {
-  const w = planWord(a);
-  return w && !new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(a.label || '') ? w : null;
-};
-
-// What a provider is in one word for its row: the plan of a Claude sign-in (a key has none: Subscription), API, OpenAI API, Codex.
-const planWord = (a) => (CLAUDE_SIGNIN.includes(a.kind) ? (isPaid(a) ? 'Billed by use' : a.plan ? PLAN(a.plan) : 'Subscription')
-  : a.kind === 'api' ? (a.viaGateway ? '' : 'API') : a.kind === 'openai' ? 'OpenAI API' : a.kind === 'chatgpt' ? 'Codex' : kindLabel(a));
+/**
+ * The word after a row's name, in the same place on every row: "Plan" or "Pay per use" (R-05); null only when the name
+ * says it already. The plan name and the kind go on the row's second line (kindLine).
+ */
+export const rowPlan = (a) => (inName(a, moneyWord(a)) ? null : moneyWord(a));
 
 /** The two limit bars of a row, side by side; each 5-hour or Week with its figure, and `back …` from 80%. */
 function acctBars(a) {
@@ -319,9 +326,10 @@ function acctBars(a) {
 /**
  * One provider in the list: its name and plan, its state in words with a dot, its two limits, and the ONE button its
  * state asks for. `signIn(a)`: sign in (again); `another(a)`: sign in with another Claude account; `reading`: the
- * limits of a subscription are being read (a small spinner in place of its bars).
+ * limits of a subscription are being read (a small spinner in place of its bars); `filled`: its Sign in is the page's
+ * one filled button (F44: only the first is, the others are secondary).
  */
-function accountRow(a, place, autoOn, signIn, another, own = null, payPerUse = false, reading = false) {
+function accountRow(a, place, autoOn, signIn, another, own = null, payPerUse = false, reading = false, filled = true) {
   const ps = profileState(a);
   // Pay-per-use is Auto mode's switch: only a provider in Auto mode's order is left out by it, never one he picks himself.
   const off = autoOn && place && leftOut(a, payPerUse);
@@ -344,13 +352,14 @@ function accountRow(a, place, autoOn, signIn, another, own = null, payPerUse = f
       // The round number is the place in the order Auto mode takes; it shows only while Auto mode carries on.
       autoOn && place && !off ? h('span.order-n', { title: `${ORDINAL(place)} in Auto mode's order` }, String(place)) : null,
       h('span.row-name', a.label), plan ? h('span.row-plan', ` · ${plan}`) : null, a.hub ? h('span.hub-word.muted', ' hub') : null),
+    kindLine(a) ? h('span.row-sub.acct-kind', kindLine(a)) : null,
     h('span.row-sub.state', h('span.dot'), h('span', extra ? `${sub} · ${extra}` : sub)),
     worksWith(a) && !servesClaude(a) ? h('span.row-sub.acct-tools', worksWith(a)) : null,
     slow ? h('span.row-sub.acct-speed', slow) : null,
     own && servesClaude(a) ? h('span.row-sub.own-note', icon('alert', { size: 14 }), h('span', ownNote(own))) : null,
     reading && askedByRefresh(a) ? h('span.acct-reading', h('span.spinner.small', { 'aria-hidden': 'true' }), h('span', 'Reading…'))
       : ps.key === 'signin' || ps.key === 'unusable' ? null : acctBars(a),
-    button ? h(`button.btn.small.${button.kind === 'signin' ? 'primary' : 'secondary'}.acct-btn`, { type: 'button', onclick: press(button.kind === 'signin' ? signIn : another) }, icon('user', { size: 15 }), h('span', button.label)) : null),
+    button ? h(`button.btn.small.${button.kind === 'signin' && filled ? 'primary' : 'secondary'}.acct-btn`, { type: 'button', onclick: press(button.kind === 'signin' ? signIn : another) }, icon('user', { size: 15 }), h('span', button.label)) : null),
   h('span.row-end', icon('chevronRight', { size: 18 })));
 }
 
@@ -383,6 +392,28 @@ export const gatewayWords = (host, accounts = []) => {
   return word;
 };
 
+/** The page's one sentence under its title (F13): what a provider is, in the words of the page. */
+export const PROVIDERS_INTRO = 'The AI accounts, keys and gateways your sessions run on.';
+
+/**
+ * Auto mode as one row (F44), for the phone's first screen: what happens at a limit now, and a tap that brings the
+ * panel where it is changed into view. Wide, the panel itself stands beside the list, so the row is not shown there.
+ */
+export const autoRowWords = (auto) => (auto && auto.enabled
+  ? 'On: at a limit, the session goes on with the next provider'
+  : 'Off: at a limit, the session waits and asks you');
+/**
+ * The one provider whose Sign in is a filled button (F44): the first, in the order the groups are drawn, whose button
+ * is a sign-in; the others are secondary, so three filled buttons in a row never read as one shout. null: none.
+ */
+export function filledSignIn(groups, here) {
+  for (const g of groups) for (const a of g.rows) if ((rowButton(a, here, usesStoredLogin(a)) || {}).kind === 'signin') return a.name;
+  return null;
+}
+function autoRow(auto, alive) {
+  return h('div.rows.prov-autorow', listRow({ onclick: () => showPart('at-limit', { alive }), icon: 'zap', title: 'Auto mode', sub: autoRowWords(auto), end: h('span.prov-change', 'Change') }));
+}
+
 /** The state lines (and the order of the groups) count down once a minute while the page is open. */
 const REDRAW_MS = 60_000;
 
@@ -408,6 +439,7 @@ function viewAccounts({ frame, sub, query }) {
   };
   frame({
     title: 'Providers',
+    intro: PROVIDERS_INTRO,
     page: 'providers',
     primary: here ? { label: 'Add provider', icon: 'plus', onclick: () => data && addWizard(data, refresh) } : null,
     // On a phone in the page head: a floating button sat on the last provider's lines (its sessions, its usage).
@@ -428,7 +460,7 @@ function viewAccounts({ frame, sub, query }) {
       readAt = figuresAt(r) || readAt;
       data = { ...(await loadAccounts()), full: true };
       const bad = (r.results || []).filter((x) => x.ok === false && x.error && x.read !== 'signin');
-      if (bad.length) toast(`${bad.length === 1 ? bad[0].name : `${bad.length} accounts`} could not be read: ${bad[0].error}`, { kind: 'error', ms: 6000 });
+      if (bad.length) toast(`${bad.length === 1 ? bad[0].name : `${bad.length} providers`} could not be read: ${bad[0].error}`, { kind: 'error', ms: 6000 });
     } catch (e) {
       toast(e, { kind: 'error' });
     }
@@ -445,15 +477,18 @@ function viewAccounts({ frame, sub, query }) {
     const place = (a) => order.indexOf(a.name) + 1;
     const line = summaryLine(groups);
     const subs = data.accounts.filter(askedByRefresh).length;
-    const when = reading ? `Asking ${subs} account${subs === 1 ? '' : 's'} one small question…` : readLine(here, readAt || data.limitsReadAt, data.accounts);
-    const rowOf = (a) => accountRow(a, place(a), auto.enabled, here ? signIn : null, here ? () => switchAccount({ done: refresh }) : null, data.ownEndpoint || null, auto.payPerUse === true, reading);
+    const when = reading ? `Asking ${subs} provider${subs === 1 ? '' : 's'} one small question…` : readLine(here, readAt || data.limitsReadAt, data.accounts);
+    const filled = filledSignIn(groups, here);
+    const rowOf = (a) => accountRow(a, place(a), auto.enabled, here ? signIn : null, here ? () => switchAccount({ done: refresh }) : null, data.ownEndpoint || null, auto.payPerUse === true, reading, a.name === filled);
     fill(answer,
       data.accounts.length ? h('div.prov-summary',
         line ? h('p.prov-count', line) : null,
         // Refresh asks subscriptions only: with none there is nothing to press and nothing to say about it.
         when || (here && subs) ? h('div.prov-read', h('span.prov-read-when', when),
-          here && subs ? h('button.btn.small.secondary.prov-refresh', { type: 'button', title: 'Asks each subscription one small question; it uses a very small part of its limit', disabled: reading, 'aria-busy': reading ? 'true' : null, onclick: readNow },
+          here && subs ? h('button.btn.small.secondary.prov-refresh', { type: 'button', title: 'Asks each Claude plan one small question; it uses a very small part of its limit', disabled: reading, 'aria-busy': reading ? 'true' : null, onclick: readNow },
             reading ? h('span.spinner.small', { 'aria-hidden': 'true' }) : icon('refresh', { size: 15 }), h('span', reading ? 'Reading…' : 'Refresh')) : null) : null) : null,
+      // The phone: the status line, then Auto mode as one row, then the providers.
+      data.accounts.length ? autoRow(auto, () => alive) : null,
       groups.map((g) => [groupHead(g.title, g.rows.length), h('div.rows', g.rows.map(rowOf))]),
       // Before a first provider the gateway's row waits: Add provider offers it as Other providers.
       here && data.accounts.length ? [groupHead('Gateway'), h('div.rows.acct-gwrow', listRow({ href: link('#/providers/trouteai'), icon: 'swap', title: 'TRouteAI', sub: gatewayWords(host, data.accounts) }))] : null);
@@ -472,7 +507,7 @@ function viewAccounts({ frame, sub, query }) {
     auto = settings.autoSwitch;
     // The limit rule is on the list itself, open, no press away: after the answer to who can work, because it decides
     // what the numbers on the rows mean. Wide, it is the first card of the right-hand column.
-    const limit = data.accounts.length ? panel({ id: 'at-limit', icon: 'zap', title: 'When an account reaches its limit' }, limitBody(auto, data.accounts.filter(servesClaude), () => store.refresh(), settings.autoWhy, settings.autoMoves)) : null;
+    const limit = data.accounts.length ? panel({ id: 'at-limit', icon: 'zap', title: 'When a provider reaches its limit' }, limitBody(auto, data.accounts.filter(servesClaude), (a) => { auto = a; paint(); store.refresh(); }, settings.autoWhy, settings.autoMoves)) : null;
     paint();
     fill(body,
       h('div.prov-grid',
@@ -480,7 +515,7 @@ function viewAccounts({ frame, sub, query }) {
           here ? ownEndpointPanel(data.ownEndpoint, () => refresh()) : null,
           here ? ownBackupPanel(data.ownBackup, () => refresh()) : null,
           answer,
-          data.accounts.length ? null : emptyState('user', here ? 'No providers yet. Add the subscription, sign-in or API key your coding tools should use.' : `No providers on ${openLabel()} yet. Add one on that computer's own page.`,
+          data.accounts.length ? null : emptyState('user', here ? 'No providers yet. Add the Claude plan, sign-in or API key your coding tools should use.' : `No providers on ${openLabel()} yet. Add one on that computer's own page.`,
             here ? btn('primary', { icon: 'plus', label: 'Add provider', onclick: () => addWizard(data, refresh) }) : null)),
         h('div.prov-side',
           limit,
@@ -690,6 +725,14 @@ function viewAccount(frame, name) {
         row.classList.remove('row-busy');
       }
     } }, h('span.row-icon', icon(ic)), h('span.row-main', h('span.row-title', label), sub ? h('span.row-sub', sub) : null), h('span.row-end', icon('chevronRight', { size: 18 })));
+    // One sign-in row (F48): one line, and its two presses as buttons, Sign in again and Another account. null when
+    // neither applies; a press that does not apply is left out.
+    const signRow = (line, again, other) => (!again && !other ? null : h('div.row.acct-act.acct-signrow',
+      h('span.row-icon', icon('user')),
+      h('span.row-main', h('span.row-title', 'Sign-in'), h('span.row-sub', line),
+        h('span.acct-signbtns',
+          again ? btn('small secondary', { label: 'Sign in again', onclick: () => Promise.resolve().then(again).catch((err) => toast(err, { kind: 'error', ms: 8000 })) }) : null,
+          other ? btn('small secondary', { label: 'Another account', title: 'Sign in with another Claude account', onclick: () => Promise.resolve().then(other).catch((err) => toast(err, { kind: 'error', ms: 8000 })) }) : null))));
     // Claude Code's stored sign-in, on this dashboard's own computer: who is signed in, and the two things to do
     // with it. (A provider with its own account token is signed in again through its wizard.)
     const stored = usesStoredLogin(a) && d.full && !machine.current;
@@ -740,10 +783,10 @@ function viewAccount(frame, name) {
     // Where each press stands, in the order he uses them (a press that is card 1's own button is not repeated below).
     const rowsA = d.full && !a.hub ? [
       a.viaGateway && a.viaGateway.id === 'trouteai' ? act('swap', 'TRouteAI', 'Its accounts and their limits', () => { location.hash = link('#/providers/trouteai'); }) : null,
-      a.kind === 'subscription' && ownPage && !needsSignin && !a.signedOut ? act('user', 'Sign in again', 'This account or another: the old sign-in stays until the new one works', () => signInAgain(a, d, refresh)) : null,
-      (stored && ps.key !== 'signin') || (a.kind === 'subscription' && ownPage && !needsSignin)
-        ? act('user', 'Sign in with another account', a.kind === 'subscription' ? 'The old sign-in stays until the new one works' : 'Sessions keep running, on the new account',
-          () => (a.kind === 'subscription' ? addWizard(d, refresh, { signIn: a, another: true }) : switchAccount({ done: refresh }))) : null,
+      signRow(a.kind === 'subscription' ? 'The old sign-in stays until the new one works.' : 'Sessions keep running, on the new account.',
+        a.kind === 'subscription' && ownPage && !needsSignin && !a.signedOut ? () => signInAgain(a, d, refresh) : null,
+        (stored && ps.key !== 'signin') || (a.kind === 'subscription' && ownPage && !needsSignin)
+          ? () => (a.kind === 'subscription' ? addWizard(d, refresh, { signIn: a, another: true }) : switchAccount({ done: refresh })) : null),
       stored && ps.key !== 'signin' ? act('logout', 'Sign out', 'Claude Code forgets this sign-in', () => signOut({ done: refresh }))
         : a.kind === 'subscription' && ownPage && !a.signedOut ? act('logout', 'Sign out', 'This computer forgets the key', () => signOut({ provider: a, done: refresh })) : null,
     ] : [];
@@ -870,13 +913,15 @@ function modelPicker(probe, current = '', currentSmall = '', { withSmall = true 
  * "Other providers" in Add provider: through the one gateway of this computer (its own title and sentence), or, with
  * more than one, a step that asks which (pick: true). Null when the computer knows no gateway.
  */
-export function otherProvidersChoice(gws) {
+export function otherProvidersChoice(gws, shown = []) {
   if (!gws || !gws.length) return null;
-  if (gws.length === 1) return { pick: false, id: gws[0].id, title: `Other providers through ${gws[0].title} (for Claude Code)`, sub: gws[0].words.choice };
+  // A company that has its own chip above (OpenAI) is not named again here.
+  const unnamed = (t) => shown.reduce((x, label) => x.replace(`${label}, `, ''), t);
+  if (gws.length === 1) return { pick: false, id: gws[0].id, title: `Other providers through ${gws[0].title} (for Claude Code)`, sub: unnamed(gws[0].words.choice) };
   return {
     pick: true,
     title: 'Other providers through a gateway (for Claude Code)',
-    sub: `OpenAI, Gemini, OpenRouter or a local model, translated for Claude Code by a gateway on this computer: ${gws.map((g) => g.title).join(', ')}.`,
+    sub: unnamed(`OpenAI, Gemini, OpenRouter or a local model, translated for Claude Code by a gateway on this computer: ${gws.map((g) => g.title).join(', ')}.`),
   };
 }
 
@@ -897,7 +942,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
     const choose = () =>
       fill(panel,
         h('div.choice-list',
-          choice('user', 'Claude subscription', choiceWords(data.accounts), () => subscription()),
+          choice('user', 'Claude plan', choiceWords(data.accounts), () => subscription()),
           // The ready providers (web/addsheet.js): one chip each; a chip opens its own small sheet.
           presetChips(data, (p) => presetSheet(p, { panel, back, finish, close, openai: () => { const o = otherProvidersChoice(gateways()); return o ? (o.pick ? pickGateway() : viaGateway(o.id)) : null; } })),
           choice('key', 'Key or address', 'Anthropic, OpenAI, or any address that speaks their API.', () => apiForm({ via: 'key' })),
@@ -907,7 +952,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
         terminalLink());
     const gateways = () => data.gateways || [];
     function otherProviders() {
-      const o = otherProvidersChoice(gateways());
+      const o = otherProvidersChoice(gateways(), readyRows(data).map((p) => p.label));
       return o ? choice('sparkle', o.title, o.sub, () => (o.pick ? pickGateway() : viaGateway(o.id))) : null;
     }
     function pickGateway() {
@@ -923,7 +968,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       const d = data.defaults.subscription;
       const n = /(\d+)$/.exec(d.name);
       const name = h('input.field.mono', { value: kept ? kept.name : d.name, autocapitalize: 'off', spellcheck: 'false', maxlength: 32 });
-      const label = h('input.field', { value: kept ? kept.label : `Claude subscription${n ? ` ${n[1]}` : ''}`, maxlength: 60 });
+      const label = h('input.field', { value: kept ? kept.label : `Claude plan${n ? ` ${n[1]}` : ''}`, maxlength: 60 });
       const go = h('button.btn.primary.block', { type: 'button' }, icon('play', { size: 18 }), h('span', 'Get the sign-in link'));
       const out = h('div');
       const start = async () => {
@@ -998,7 +1043,8 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
     // `gw`: the gateway this key is for (via is then its id).
     // via 'key': one row for both. An sk-ant- key starts on Anthropic's address and another key on OpenAI's (until the
     // address is typed over); the address decides at "Check the key": OpenAI's own host is OpenAI's API, any other is Claude's shape.
-    function apiForm({ via, gw = null, baseUrl: fixedBase = null, intro = null }) {
+    // `more`: the gateway's own details, shown under Advanced with the address (R-05).
+    function apiForm({ via, gw = null, baseUrl: fixedBase = null, intro = null, more = null }) {
       const merged = via === 'key';
       if (merged) via = 'api';
       const dApi = data.defaults.api;
@@ -1031,7 +1077,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
           }
           const probe = await api(A('/probe'), { baseUrl: baseUrl.value, key: key.value, ...(via === 'openai' ? { via } : {}) });
           key.value = ''; // sent once; it stays on the computer from here
-          fill(panel, back(), h('div.picked-value', icon('key', { size: 18 }), h('span', probe.baseUrl), btn('small ghost', { label: 'Change', onclick: () => apiForm({ via: merged ? 'key' : via, gw, baseUrl: fixedBase, intro }) })), out);
+          fill(panel, back(), h('div.picked-value', icon('key', { size: 18 }), h('span', probe.baseUrl), btn('small ghost', { label: 'Change', onclick: () => apiForm({ via: merged ? 'key' : via, gw, baseUrl: fixedBase, intro, more }) })), out);
           modelStep(probe, { via, name, label, out, find });
         } catch (e) {
           fill(out, errorBox(e));
@@ -1041,10 +1087,11 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       const addrRow = field('Address of the API', baseUrl, gw ? `${gw.title} on this computer. Change it only if you moved ${gw.title}.` : merged ? 'Leave it for a key from console.anthropic.com or platform.openai.com; change it for any other address that speaks their API.' : via === 'openai' ? 'Leave it for a key from platform.openai.com; change it for a service that speaks OpenAI\'s API.' : 'Leave it for a key from console.anthropic.com; change it for a gateway.');
       const warnRow = insecure() ? h('div.banner.warn', icon('lock', { size: 18 }), h('span', 'This page is not encrypted: the key would travel over the network in plain text. Use it only on a network you trust, or ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); terminalWay(); } }, 'use the terminal instead'), '.')) : null;
       const keyRow = field('API key', key, 'Sent to the computer once, checked, and kept only in its provider file there.');
+      // The key first; the address (it is filled in for the usual keys) and the names under Advanced (R-05).
       fill(panel, back(),
         intro,
-        ...(merged ? [keyRow, addrRow, warnRow] : [addrRow, warnRow, keyRow]),
-        h('details.adv', h('summary', 'Names'), field('Short name', name, 'Used on the command line.'), field('Name to show', label)),
+        warnRow, keyRow,
+        h('details.adv', h('summary', 'Advanced'), addrRow, more, field('Short name', name, 'Used on the command line.'), field('Name to show', label)),
         find, out);
     }
 
@@ -1148,16 +1195,13 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
           add(panel, errorBox(e));
         }
       };
-      // The gateway Hoprig sets up itself: one press does the install, the start, the key and the provider.
+      // The gateway Hoprig sets up itself (TRouteAI) is set up in one place, its own page (F46): this door leads there.
+      // Pasting a key made in it by hand stays here.
       if (g.setup) {
-        const pageLink = () => gatewayPageLink(g.page, { title: g.title, pageHost: location.hostname, signedIn, other: Boolean(machine.current) }); // looked up when it is running
         return fill(panel, back(),
           h('p.sheet-text', g.words.what),
-          setupBlock(g, {
-            done: () => done(),
-            after: () => { const gpSetup = pageLink(); return h('div', h('p', g.words.add), gpSetup && gpSetup.href ? h('div.btnrow', h('a.btn.secondary', { href: gpSetup.href, target: '_blank', rel: 'noopener noreferrer' }, icon('external', { size: 18 }), h('span', `Open ${g.title}`))) : null); },
-            secondary: h('div.savebar.start', btn('small ghost', { label: 'Paste a key you made yourself instead', onclick: () => pasteKey(g, signedIn, again, missing, job, run) })),
-          }));
+          btn('primary block', { icon: 'chevronRight', label: `Set up ${g.title} on its page`, onclick: () => { close(); location.hash = link(SHIPPED_PAGE); } }),
+          h('div.savebar.start', btn('small ghost', { label: 'Paste a key you made yourself instead', onclick: () => pasteKey(g, signedIn, again, missing, job, run) })));
       }
       return pasteKey(g, signedIn, again, missing, job, run);
     }
@@ -1187,10 +1231,13 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
         intro: h('div',
           steps(
             [h('p', g.words.add),
-              pcUrl ? h('div.btnrow', h('a.btn.secondary', { href: pcUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external', { size: 18 }), h('span', `Open ${g.title}`)), h('span.hint.mono', pcUrl)) : null,
+              pcUrl ? h('div.btnrow', h('a.btn.secondary', { href: pcUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('external', { size: 18 }), h('span', `Open ${g.title}`))) : null,
               gp && gp.text ? h('p.hint', gp.text) : null],
             [h('p', g.words.key)],
-            [h('p', 'Come back and paste the key below.')]),
+            [h('p', 'Come back and paste the key below.')])),
+        // The gateway's details: where its page is, and that it starts by itself.
+        more: h('div',
+          pcUrl ? h('p.hint', `${g.title}'s page: `, h('span.mono', pcUrl)) : null,
           h('p.hint', `${g.title} starts by itself whenever a session on this provider needs it.`)),
       });
     }
@@ -1205,7 +1252,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       } catch (e) {
         // One left open (a page closed mid-way, another device): it can be ended here, then this one starts.
         const busy = /in progress/i.test(e.message);
-        fill(panel, errorBox(e, busy ? null : again),
+        fill(panel, errorBox(oneTerminal(e), busy ? null : again),
           busy ? h('div.savebar.start', btn('secondary', { icon: 'x', label: 'Cancel that sign-in and start again', onclick: async () => { await api(A('/subscription/cancel'), {}).catch(() => {}); again(); } })) : null,
           terminalLink());
       }

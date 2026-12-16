@@ -1,0 +1,22 @@
+/* The findings of /code-review as a list (web/chat/findings.js): one row per finding, its severity in a word and a
+   colour, file:line as the chat's path button, the short summary; the rest folded under "More". */
+.chat-findings { display: grid; gap: 6px; min-width: 0; }
+.chat-find-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.chat-find { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); min-width: 0; }
+.chat-find-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: var(--fs-xs); }
+.chat-find-n { flex: none; min-width: 1.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-find-sev { flex: none; padding: 1px 7px; border-radius: 999px; font-weight: 650; }
+.chat-find-sev.chat-find-important { background: var(--danger-soft); color: var(--danger); }
+.chat-find-sev.chat-find-pre_existing { background: var(--warn-soft); color: var(--warn); }
+.chat-find-sev.chat-find-nit { background: var(--chat-well, var(--surface-2)); color: var(--muted); border: 1px solid var(--border); }
+.chat-find-head .chat-pathbtn, .chat-find-head .chat-p { min-width: 0; font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.chat-find-out { margin-left: auto; flex: none; color: var(--muted); font-weight: 600; }
+.chat-find-text { margin: 0; font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; }
+.chat-find-more > summary { cursor: pointer; width: fit-content; color: var(--muted); font-size: var(--fs-xs); min-height: 24px; display: flex; align-items: center; }
+.chat-find-more p { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.chat-find-more .chat-find-label { margin-top: 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.chat-find-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; }
+.chat-find-acts:empty { display: none; }
+.chat-find-more[open] { flex-basis: 100%; }
+.chat-find-foot { display: flex; justify-content: flex-start; }
+@media (pointer: coarse) { .chat-find-fix, .chat-find-fixall, .chat-find-more > summary { min-height: 44px; } }

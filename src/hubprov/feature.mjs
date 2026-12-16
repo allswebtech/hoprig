@@ -54,7 +54,8 @@ const cleanRow = (r) => {
     models: Array.isArray(r.models) ? r.models.map((m) => text(m, 120)).filter(Boolean).slice(0, 8) : [],
     ...(typeof r.map === 'string' && /^[A-Za-z0-9*][A-Za-z0-9._:/@+\-[\]*=,]{0,500}$/.test(r.map) ? { map: r.map } : {}),
     place: Number.isInteger(r.place) && r.place >= 0 && r.place < 100 ? r.place : null,
-    limited: r.limited && Number.isFinite(r.limited.until) ? { until: r.limited.until, reason: text(r.limited.reason, 40) } : null,
+    // `model`: the hub's limit of one model ("fable", "fable,opus"), kept only in that form.
+    limited: r.limited && Number.isFinite(r.limited.until) ? { until: r.limited.until, reason: text(r.limited.reason, 40), ...(typeof r.limited.model === 'string' && /^[a-z]{1,12}(,[a-z]{1,12}){0,4}$/.test(r.limited.model) ? { model: r.limited.model } : {}) } : null,
     ...(r.queued === true && kind === 'api' ? { queued: true } : {}), // the hub's gateway with a queue order (gatewaypriority.mjs)
     // list.mjs accountOf. A hub of a build before the slow mark sent 32 hex characters (a plain hash, in no released
     // version): that row is kept as one of a hub that does not say which account, so it stays listed.

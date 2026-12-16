@@ -202,20 +202,20 @@ test('a session in a code folder makes its project the recent row, once; a folde
   await done;
 });
 
-test('Continue beside a project finds the sessions of its folder and of its code folders', async () => {
+test('Continue on a project row finds the sessions of its folder and of its code folders', async () => {
   const { sheet, done } = await popup();
   const open = find(sheet, (x) => x.attrs['data-open'] === 'shop');
-  assert.equal(text(open).trim(), 'Continue (3)');
+  assert.equal(text(find(open, (x) => /\bns-rowact\b/.test(x.className || ''))).trim(), 'Continue (3)', 'the row is the Continue (N1)');
   assert.equal(open.attrs['aria-label'], 'Continue one of the 3 sessions running in shop');
   assert.equal(find(sheet, (x) => x.attrs['data-open'] === 'blog'), undefined, 'nothing runs in blog');
   sheet.close();
   await done;
 });
 
-test('a tap on a project starts in the project folder, not in its code folder', async () => {
+test('a new session of a project starts in the project folder, not in its code folder', async () => {
   const { sheet, done } = await popup();
   calls.length = 0;
-  sheet.querySelector('button.row[data-name="shop"]').fire('click');
+  sheet.querySelector('[data-key="new:shop"]').fire('click'); // sessions run there: the row continues, its plus starts
   await settle();
   const posts = calls.filter(([m]) => m === 'POST');
   assert.equal(posts.length, 1);

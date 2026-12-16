@@ -128,6 +128,8 @@ function viewWork({ frame, sub, query }) {
     const asks = [...asksRows(pulseAsks), ...missedNow];
     const head = groupHead('Needs you', items.length + sessions + asks.length);
     if (!items.length && !sessions && !asks.length) {
+      // A new install (no task yet): no "Needs you 0" over the one sentence that says what the list is for.
+      if (!data.items.length && !pulseWaits) return fill(needsSlot);
       const [title, sub] = needsNoneWords(pulseWaits);
       fill(needsSlot, head, h('div.rows', h('div.row.static.wk-calm', h('span.row-icon', icon('check')),
         h('span.row-main', h('span.row-title', title), h('span.row-sub', sub)))));
@@ -170,13 +172,13 @@ function viewWork({ frame, sub, query }) {
         : h('p.hint.wk-hint', 'What you mark done in the last seven days shows here.'));
     if (!data.items.length) {
       const pulse0 = h('div.wk-pulse-slot');
-      paintProgress(pulse0).then(afterProgress);
-      fill(content, pulse0, needsSlot, plansToLook(), h('div.card.wk-start', emptyState('tasks', 'No tasks of your own yet. Add your first one: what is to be done and, if it has one, the day it is due. Whatever is due in the next seven days then shows here.', btn('primary', { icon: 'plus', label: 'Add your first task', onclick: add }))));
+      paintProgress(pulse0, { quiet: true }).then(afterProgress);
+      fill(content, pulse0, needsSlot, plansToLook(), h('div.card.wk-start', emptyState('tasks', 'No tasks of your own yet. Add one, and what is due in the next seven days shows here.', btn('primary', { icon: 'plus', label: 'Add your first task', onclick: add }))));
       paintNeeds();
       return;
     }
     // What a session has done: Accept or Send back, right here.
-    const review = t.toReview && t.toReview.length ? h('section.wk-section', groupHead('To review', t.toReview.length), h('div.rows', t.toReview.map((it) => itemRow(it, ctx(), load, { why: 'A session has done it' })))) : null;
+    const review = t.toReview && t.toReview.length ? h('section.wk-section', groupHead('Ready for your review', t.toReview.length), h('div.rows', t.toReview.map((it) => itemRow(it, ctx(), load, { why: 'A session has done it' })))) : null;
     // Progress first: what runs, how far, when it will be done, what waits for you (workpulse.js).
     const pulse = h('div.wk-pulse-slot');
     fill(content, pulse, needsSlot, briefSlot, plansToLook(), review, week, undated, done);
@@ -291,19 +293,16 @@ function viewWork({ frame, sub, query }) {
     const words = saveBand(plan, data.place);
     if (!words) return fill(top, lead);
     const save = () => saveSheet().then(load);
-    // An earlier copy of the Work file not on the server (an older version, or made by hand): said quietly; the button
-    // sends it. A save of this version never leaves one: it reaches the server or stays a change in the file.
-    if (words.quiet) return fill(top, lead, h('p.hint.wk-hint', icon('git', { size: 14 }), ` ${words.text} `, btn('small secondary', { label: words.label, onclick: save })));
-    fill(top, lead, h('div.banner.info.wk-savebar', icon('git', { size: 18 }),
-      h('span', words.text),
-      btn('small primary', { icon: 'upload', label: words.label, onclick: save })));
+    // One quiet line in every state, on every tab (saveBand words it): the list is saved here either way.
+    fill(top, lead, h('p.hint.wk-hint', icon('git', { size: 14 }), ` ${words.text} `, btn('small secondary', { label: words.label, onclick: save })));
   }
 
   // "Work settings" are drawn once, from the answer the page already has (no second request), and only on this
   // computer's own page: they are this computer's. "…?show=work-place" opens the fold at the place.
   let settingsFoot = null;
   function paintFoot() {
-    const where = !data || !data.place ? null : h('p.hint.wk-hint', icon('folder', { size: 14 }), ` Kept in ${data.place.label}/${data.place.fileName}`);
+    const kept = keptLine(data && data.place);
+    const where = kept ? h('p.hint.wk-hint', icon('folder', { size: 14 }), ` ${kept}`) : null;
     if (tab === 'tasks' && !machine.current && data && data.settings && !settingsFoot) {
       settingsFoot = workSettingsPart(data, { onSaved: () => {
         toast('Saved: Work uses this folder');
@@ -333,7 +332,7 @@ function viewWork({ frame, sub, query }) {
     if (tab === 'team') {
       const m = /^mission\/([^/]+)$/.exec(sub);
       if (teamPart) teamPart.refresh();
-      else teamPart = m ? viewMission(content, decodePart(m[1])) : paintTeam(content, { onGoal: () => goalSheet((data && data.projects) || [], { turnOn: (step) => teamPart && teamPart.turnOn && teamPart.turnOn(step) }).then((r) => r && teamPart && teamPart.refresh()) });
+      else teamPart = m ? viewMission(content, decodePart(m[1])) : paintTeam(content);
       paintTop();
       paintFoot();
       return;
@@ -443,19 +442,28 @@ export const watching = (d) => !!(d && ((d.runs && Object.values(d.runs).some((r
 
 /** What is not saved yet, in words: "2 changes and 3 runs" (a run file is a run, not a change of the list). */
 /**
- * The band over Work in plain words, or null for none. The list is saved already (in its file on this computer); the
- * band offers a copy in the AI brain's (or the project's) history on its git server. Where that repository has no
- * server there is no band: the copy would stay on this computer as well. No git words: no commit, push or upstream.
+ * The band over Work in plain words, or null for none: one story in every state. The list is saved already (in its
+ * file on this computer); the band offers a copy in the AI brain's (or the project's) history on its git server.
+ * The state moves by itself (the brain keeps Hoprig's files by itself, workspace/brainkeep.mjs): changes not kept
+ * yet, then earlier copies still to upload while the upload waits. Both start with the same sentence. Where that
+ * repository has no server there is no band: the copy would stay on this computer as well. No git words: no commit,
+ * push or upstream.
  */
 export function saveBand(plan, place) {
   if (!plan || plan.problem || plan.nothing || !plan.repo || !plan.repo.upstream) return null;
-  const where = !place || place.kind === 'brain' ? 'your AI brain' : place.project || place.label;
+  const where = placeWord(place);
+  const text = 'Your list is saved on this computer.';
   if (!plan.files.length) {
     const n = plan.unsent.saves;
-    return { quiet: true, text: `${n === 1 ? 'An earlier copy' : `${n} earlier copies`} of your list ${n === 1 ? 'is' : 'are'} not on the server yet.`, label: 'Upload' };
+    return { text: `${text} ${n === 1 ? 'An earlier copy of it is' : `${n} earlier copies of it are`} still to upload to ${where}.`, label: 'Upload' };
   }
-  return { quiet: false, text: 'Your list is saved on this computer.', label: `Keep a copy in ${where}` };
+  return { text, label: `Keep a copy in ${where}` };
 }
+
+const placeWord = (place) => (!place || place.kind === 'brain' ? 'your AI brain' : place.project || place.label);
+
+/** The foot of every tab: where the list is kept, in words ("Kept in your AI brain"), or null before the answer. */
+export const keptLine = (place) => (place ? `Kept in ${placeWord(place)}` : null);
 
 /**
  * The band for a Work folder in no git repository (the save plan's problem with no repository and no code: not a

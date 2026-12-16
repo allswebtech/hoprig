@@ -154,7 +154,7 @@ export function buildList({ profiles = ownProfiles(), limited = limitedProfiles(
       rows.push({
         name: p.name, label: p.label, kind: p.kind, paid: p.paid === true, account: accountOf(p),
         tools: publicProfile(p).tools, models: cleanModels(p), ...(MAP_RE.test(p.models || '') && p.models ? { map: p.models } : {}),
-        limited: l ? { until: l.until, reason: l.reason } : null,
+        limited: l ? { until: l.until, reason: l.reason, ...(l.model ? { model: l.model } : {}) } : null, // model: a limit of one model only
         // Where this provider stands in the hub's Auto order (null: not in it): the other computer's Auto mode follows it after its own.
         place: order.includes(p.name) ? order.indexOf(p.name) : null,
         // The gateway that orders its queue by a header (addons/gatewaypriority.mjs): the other computer's sessions send it.

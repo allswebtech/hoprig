@@ -3,8 +3,8 @@
 import { heldActCard } from './handsoff.js';
 import { hasCard, runsInBackground } from './homefold.js';
 import { icon } from './icons.js';
-import { api, askNote, askNoteNodes, atOf, bgCommandNote, h, isCodingCard, limitBox, link, liveBasic, longStart, machinePill, permissionActions, profileIcon, profileText, stateOf, statusPill, switchProfile, toast, toolChip, worktreeOf } from './lib.js';
-import { isStarting, markStarting, startingPill } from './newsession.js';
+import { api, askNote, askNoteNodes, atOf, bgCommandNote, cardTool, h, isCodingCard, limitBox, link, liveBasic, longStart, machinePill, permissionActions, profileIcon, profileText, sessionStatus, stateOf, statusMark, statusPill, switchProfile, toast, toolChip, worktreeOf } from './lib.js';
+import { isStarting, markStarting, startingPill, startingWords } from './newsession.js';
 import { registeredCardBadges } from './registry.js';
 
 // A session in the App (chat/page.js) has its own page; every other session is a terminal.
@@ -50,6 +50,10 @@ const longStartNote = (s) => h('p.card-note.card-start-note', `It has been start
 const MOVERS = { tia: 'Tia', auto: 'Auto mode' };
 export const movedByLine = (s) => (s && s.movedBy && MOVERS[s.movedBy.by] && s.profile ? `${MOVERS[s.movedBy.by]} moved it to ${s.profile.label || s.profile.name}.` : null);
 const chip = (s, opts) => (isStarting(s) ? startingPill(s) : longStart(s) ? longStartPill() : statusPill(s, opts));
+// Home's card: one word of the status set (lib.js STATUS) with its time; the detail of the state on the line under it.
+// A terminal is a kind, not a state: it keeps its chip.
+const cardStatus = (s) => (isStarting(s) ? { word: 'Working', detail: startingWords(s) } : sessionStatus(s));
+const cardChip = (s, st) => (st ? statusMark(st.word, { at: s.statusAt || s.activity }) : chip(s));
 
 /**
  * The folder line of a card: only when it says more than the name, i.e. not for <…>/projects/<name> (the folder a
@@ -89,6 +93,23 @@ export function extrasLine(s, cls = 'span.card-extras') {
 const provider = (s) => (s.profile
   ? h(`span.ppill${s.profile.name === 'auto' ? '.auto' : ''}`, icon(profileIcon(s.profile), { size: 14 }), profileText(s))
   : null);
+/**
+ * The provider a new session of `s`'s coding tool would start on in its folder, from what its computer's state already
+ * says (`m`: one computer of GET /api/machines/sessions, with recommended, recommendedIn and toolDefaults from
+ * server.mjs; src/defaultprovider.mjs). null when that computer does not say (an older one): then the card keeps its
+ * provider chip.
+ */
+export function defaultProviderOf(s, m) {
+  if (!s || !m) return null;
+  const tool = cardTool(s) || 'claude';
+  const d = tool === 'claude' ? m : m.toolDefaults && m.toolDefaults[tool];
+  if (!d || typeof d.recommended !== 'string' || !d.recommended) return null;
+  const inDir = d.recommendedIn && typeof d.recommendedIn === 'object' && s.cwd ? d.recommendedIn[s.cwd] : null;
+  return typeof inDir === 'string' && inDir ? inDir : d.recommended;
+}
+// Home's card names the provider only when it is not the one a new session there would start on (R-12): the usual
+// provider says nothing new on every card.
+const cardProvider = (s, def) => (s.profile && def && s.profile.name === def ? null : provider(s));
 // Moved to another provider from here: it restarts, and reads "Starting" until Claude reports again.
 const moved = (s, refresh) => () => {
   markStarting(s.machine, s.name);
@@ -248,20 +269,23 @@ export function whereNow(list, was) {
 }
 
 /**
- * Home: a session as a card, with the computer's name when there are several. Its pill always says the state in words
+ * Home: a session as a card, with the computer's name when there are several, and its provider when it is not
+ * `defaultProvider` (defaultProviderOf). Its pill always says the state in words
  * ("Working · 2 min ago"), the same words as the session's own page, whatever the group's heading says.
  */
-export function sessionCard(s, profiles, refresh, multi) {
+export function sessionCard(s, profiles, refresh, multi, { defaultProvider = null } = {}) {
   const st = stateOf(s);
   const after = moved(s, refresh);
   const back = backButton(s, profiles, after);
+  const word = cardStatus(s);
   return h(`article.card.st-${st.key}`, linkProps(s, `${nameOf(s)}${multi ? ` on ${s.machineLabel}` : ''}: ${st.text}`),
-    h('div.card-top', h(`h3.card-name${shortTitle(nameOf(s)) ? '.short' : ''}`, nameOf(s)), chip(s)),
+    h('div.card-top', h(`h3.card-name${shortTitle(nameOf(s)) ? '.short' : ''}`, nameOf(s)), cardChip(s, word)),
     h('div.card-meta',
+      word && word.detail ? h('span.card-state', word.detail) : null,
       chatTag(s),
       toolChip(s),
       multi ? machinePill(s.machineLabel) : null,
-      provider(s),
+      cardProvider(s, defaultProvider),
       movedByLine(s) ? h('span.card-moved', movedByLine(s)) : null,
       folderWorthShowing(s) ? h('span.card-path', { title: s.short }, icon('folder', { size: 14 }), folderLine(s)) : null,
       extrasLine(s),

@@ -2,7 +2,7 @@
 // for the whole check, which only reads; it shows each command to copy and never runs one. Its presses: "Push my
 // other branches" (never a default branch), Keep / Ignore of a home folder, Check it again.
 import { icon } from './icons.js';
-import { api, btn, bytes, copyText, fill, h, prefs, toast } from './lib.js';
+import { api, btn, bytes, confirmSheet, copyText, fill, h, prefs, toast, fullTime } from './lib.js';
 import { registerPage } from './registry.js';
 import { moveSheet } from './move.js';
 import { emptyState, errorBox, groupHead, okBox, panel } from './shell.js';
@@ -19,7 +19,7 @@ const GROUPS = [
   ['Databases', ['database']],
   ['Hoprig\'s own settings', ['hoprig']],
 ];
-const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const when = (iso) => (iso ? fullTime(Date.parse(iso)) : '');
 
 /** A command shown with a copy button; the page never runs it. */
 const commandLine = (command) => h('div.leave-cmd', h('code', command),
@@ -74,7 +74,7 @@ function viewLeave({ frame }) {
     if (!report) {
       return fill(lookBox, looking
         ? h('div.empty', h('div.spinner', { 'aria-hidden': 'true' }), h('p', 'Looking at the whole computer… this can take a minute.'))
-        : emptyState('search', 'Nothing looked at yet on this page.', btn('primary', { icon: 'search', label: 'Look now', onclick: look })));
+        : emptyState('search', 'Nothing looked at yet. Press Look now.'));
     }
     const r = report;
     const parts = [];
@@ -139,8 +139,10 @@ function viewLeave({ frame }) {
   function paintPush(result = null) {
     pushed = result;
     let pressing = false;
-    const press = btn('primary', { icon: 'upload', label: 'Push my other branches', onclick: async () => {
+    const press = btn('secondary', { icon: 'upload', label: 'Push my other branches', onclick: async () => {
       if (pressing) return;
+      // The one press of this page that changes something (it uploads): asked first.
+      if (!(await confirmSheet({ title: 'Push your other branches?', text: pushWords(report), ok: 'Push them' }))) return;
       pressing = true;
       press.disabled = true;
       try {
@@ -172,7 +174,8 @@ function viewLeave({ frame }) {
     title: TITLE,
     page: 'leave',
     back: '#/computers',
-    intro: 'This page looks at the whole computer for what exists only here: work on no git server, folders in no git, keys, databases and settings. It only reads: it never uploads, moves or deletes anything.',
+    backLabel: 'Computers',
+    intro: 'This page looks at the whole computer for what exists only here: work on no git server, folders in no git, keys, databases and settings. Looking only reads. The one button that changes anything is Push my other branches, and it asks first.',
     primary: { label: 'Look now', icon: 'search', onclick: look },
     actions: [btn('secondary', { label: 'Move Hoprig to another computer', onclick: openMove })],
     body: [hint, moveBox, lookBox, pushBox],

@@ -1,17 +1,42 @@
 // The transcript view of the conversation (the session menu's Transcript view, as the desktop app's): Normal folds
 // every call into its line and hides the thinking, Thinking shows the thinking too, Verbose opens everything with each
-// turn's line. Kept in this browser for every session. The timeline (timeline.js) draws; this decides what is open.
+// turn's line. Kept per chat in this browser (the chat page keeps it, page.js); a chat with no choice of its own opens
+// in Normal. The timeline (timeline.js) draws; this decides what is open.
 import { viewOk } from './words.js';
 
-const VIEW_KEY = 'chat.view';
+const VIEWS_KEY = 'chat.views'; // [[chatId, view], ...], the newest last; Normal is not kept (it is the default)
+const OLD_KEY = 'chat.view'; // the one view for every chat of earlier releases: removed, so every chat starts in Normal
+const KEEP = 300;
 
-/** The view kept in this browser, else Normal. */
-export function keptView() {
+function views() {
   try {
-    const v = localStorage.getItem(VIEW_KEY);
-    return viewOk(v) ? v : 'normal';
+    if (localStorage.getItem(OLD_KEY) !== null) localStorage.removeItem(OLD_KEY);
   } catch {
-    return 'normal';
+    /* a private window */
+  }
+  try {
+    const list = JSON.parse(localStorage.getItem(VIEWS_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((e) => Array.isArray(e) && typeof e[0] === 'string' && viewOk(e[1])) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The view kept in this browser for chat `chatId`, else Normal. */
+export function keptView(chatId) {
+  const hit = chatId ? views().find((e) => e[0] === chatId) : null;
+  return hit ? hit[1] : 'normal';
+}
+
+/** Keeps view `v` for chat `chatId` (the newest 300 chats); Normal takes the chat out, as it is the default. */
+export function keepView(chatId, v) {
+  if (!chatId || !viewOk(v)) return;
+  const list = views().filter((e) => e[0] !== chatId);
+  if (v !== 'normal') list.push([chatId, v]);
+  try {
+    localStorage.setItem(VIEWS_KEY, JSON.stringify(list.slice(-KEEP)));
+  } catch {
+    /* a private window: for this page only */
   }
 }
 
@@ -23,19 +48,14 @@ export const thinkingOpen = (v) => v === 'thinking' || v === 'verbose';
  * (the tool cards and the text and thinking blocks drawn) → { now(), set(v), billed(on) }
  */
 export function transcriptView(root, parts) {
-  let view = keptView();
+  let view = 'normal'; // the chat page sets the chat's own (keptView)
   root.dataset.view = view;
   return {
     now: () => view,
-    /** Another view: kept for every session in this browser; every card and thinking block drawn follows it. */
+    /** Another view, applied only (the chat page keeps it, keepView): every card and thinking block drawn follows it. */
     set(v) {
       if (!viewOk(v)) return;
       view = v;
-      try {
-        localStorage.setItem(VIEW_KEY, v);
-      } catch {
-        /* a private window: for this page only */
-      }
       root.dataset.view = v;
       const { cards, blocks } = parts();
       for (const card of cards) card.applyView(v);

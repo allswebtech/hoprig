@@ -617,6 +617,8 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     // Pay-per-use keys only when the owner allows them; a provider its gateway cannot answer now (no account in it, its
     // copy removed: src/defaultprovider.mjs gatewayLast) last, so it is tried only when no other one can serve.
     const order = gatewayLast(usableOrder());
+    // The account a bare Auto address runs as holds for the whole session, not for this one request: every mark counts
+    // (a model not known, autoswitch.mjs holdsModel). Requests below are chosen by the model each one names.
     const identity = (as && profiles.find((p) => p.name === as[1])) || (probeAs ? null : autoIdentity(order, profiles, unavailableProfiles()));
     if (probeAs && !(identity && isSubscription(identity) && !identity.hub && !identity.virtual)) return notFound(res, 'no such provider'); // a read is of a subscription only
     if (!identity) {
@@ -657,7 +659,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const helperMove = (to) => {
       const from = helpersOwn.name;
       if (to === from) return { from, to };
-      const mark = unavailableProfiles()[from];
+      const mark = unavailableProfiles(Date.now(), helperName)[from];
       return { from, to, why: mark ? mark.reason : paused().has(from) ? 'busy' : 'refused', until: mark ? mark.until : null };
     };
     // A running session whose identity is billed by use while "Also use pay-per-use providers" is off (started before
@@ -704,14 +706,14 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const sticky = live ? {
       mode: autoMode(), current: known ? known.provider : null, turnStart: turn.turnStart && isMain, warm: isWarm(known, startedAt),
       choose: (list, running) => choose(
-        routerFacts(list, { now: startedAt, limited: limitedProfiles(), excluded: refusedBy, model: turn.model, isAnthropic: isAnthropicAccount, mapModel }),
+        routerFacts(list, { now: startedAt, limited: limitedProfiles(Date.now(), turn.model), excluded: refusedBy, model: turn.model, isAnthropic: isAnthropicAccount, mapModel }),
         { tier: tierOfModel(turn.model), paidOn: getAutoSwitch().payPerUse, byClaudeCode: true, running, currentId: known ? known.provider : undefined },
       ),
       // R1 and R2 at this reply's end, over the whole order (so the order decides where), for the main thread only.
       replyEnd: () => {
         if (!known || !known.provider || !isMain) return null;
         const list = [...new Set([...order, known.provider])].map((n) => profiles.find((p) => p.name === n)).filter(Boolean);
-        const facts = routerFacts(list, { now: startedAt, limited: unavailableProfiles(), excluded: refusedBy, model: turn.model, isAnthropic: isAnthropicAccount, mapModel });
+        const facts = routerFacts(list, { now: startedAt, limited: unavailableProfiles(Date.now(), turn.model), excluded: refusedBy, model: turn.model, isAnthropic: isAnthropicAccount, mapModel });
         const walls = wallsNow(startedAt);
         delete walls[known.provider]; // the one in use: replyEnd reads its own windows
         const r = replyEnd({ mode: autoMode(), current: known.provider, order: list.map((p) => p.name), providers: replyProviders(facts, tierOfModel(turn.model), walls), shares: book.shares(sid), size: book.size(sid) });
@@ -735,18 +737,20 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       } else if (helperName) {
         // The first of the helpers' provider and the fall list that is not out; none left: the helpers' provider is
         // asked anyway when it was not, so Claude Code gets its own answer.
-        const out = new Set([...Object.keys(unavailableProfiles()), ...paused(), ...refusedBy]);
+        const out = new Set([...Object.keys(unavailableProfiles(Date.now(), helperName)), ...paused(), ...refusedBy]);
         helperTarget = helperTo.find((t) => !out.has(t.profile.name)) || (!refusedBy.has(helpersOwn.name) ? helperTo[0] : null);
         if (!helperTarget) break;
         profile = helperTarget.profile;
       } else {
         const pause = paused();
-        const choice = pickFor(order, profiles, identity, unavailableProfiles(), pause.size ? new Set([...refusedBy, ...pause]) : refusedBy, sticky);
+        // The marks that hold this request's model: a subscription at the limit of another model (Fable) serves it.
+        const marks = unavailableProfiles(Date.now(), turn.model);
+        const choice = pickFor(order, profiles, identity, marks, pause.size ? new Set([...refusedBy, ...pause]) : refusedBy, sticky);
         ruleOfMove = choice.rule;
         handoff = choice.handoff;
         profile = choice.next;
         // A burst is not a limit: it never restarts Claude Code as another subscription.
-        if (handoff && pause.has(identity.name) && !(identity.name in unavailableProfiles())) handoff = null;
+        if (handoff && pause.has(identity.name) && !(identity.name in marks)) handoff = null;
         if (choice.lower) moveReason = choice.lower; // a provider under the work's tier, from his order: said (E7)
         if (choice.reason) {
           moveReason = `${choice.rule === 'W' ? 'wall ahead' : 'billed by use'}: ${choice.reason}`;
@@ -758,7 +762,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         }
         // R5: at a limit, an exact reset within 3 minutes is waited for rather than a cold start on a provider billed by use.
         if (!waited && profile && choice.rule === 'L' && known && profile.name !== known.provider) {
-          const mark = limitedProfiles()[known.provider];
+          const mark = limitedProfiles(Date.now(), turn.model)[known.provider];
           const w = mark && waitInstead({ until: mark.until, exact: mark.exact === true, now: clock(), nextBilled: profile.paid === true || billedLogin(profile) });
           if (w) {
             waited = true;

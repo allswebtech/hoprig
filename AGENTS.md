@@ -100,6 +100,12 @@ of the page is one file registered through `web/registry.js`.
     process that still carries the run's mark is ended, and one left after the last file is named (`LEFT RUNNING BY
     THE TESTS`); a test still ends what it starts, in `after()` (`endOwnProcesses` in `test/seal.mjs`). A test that
     checks an environment it built compares only the names it set itself.
+  - **Where it runs.** On Linux, a run started inside Hoprig's own dashboard service or a chat's scope (a Work task's
+    run, an App chat) puts its test process into a scope of its own under the chats' slice (`tools/test-scope.mjs`):
+    otherwise every program a test starts sits in that service or scope, and the product's own proof of where a
+    gateway runs refuses it there, as it must on a person's computer. Started from a chat, the scope is bound to the
+    chat's own, so the tests end when the chat does; it has a time limit past the runner's own. A file run again by
+    itself goes into such a scope too. Where the scope cannot be made, the run goes on as before.
   - **Not covered**, each said with what would hold it at the head of `tools/test-seal.mjs`: a program started from
     inside a shell string is found by PATH only, and an `env -i`, `env -u PATH` or `PATH=…` inside such a string
     throws the sealed PATH away (a grep rule over `test/` names that form: `clearedEnvs`, `unsealedPaths`); a

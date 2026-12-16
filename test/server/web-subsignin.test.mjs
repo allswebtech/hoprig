@@ -236,7 +236,7 @@ test('PROVIDERS-2: "Another" only where a Claude sign-in exists already', () => 
 
 test('PROVIDERS-2: Add provider says Another only where a Claude sign-in exists', () => {
   const src = read('web/accounts.js');
-  assert.match(src, /choice\('user', 'Claude subscription', choiceWords\(data\.accounts\),/);
+  assert.match(src, /choice\('user', 'Claude plan', choiceWords\(data\.accounts\),/);
   assert.doesNotMatch(src, /'Another Claude Pro or Max account/);
 });
 

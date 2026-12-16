@@ -7,7 +7,7 @@
 import { icon } from './icons.js';
 import { api, btn, fill, h, link, press } from './lib.js';
 import { registerPage } from './registry.js';
-import { emptyState, errorBox, okBox, panel, stepHeader } from './shell.js';
+import { emptyState, errorBox, fold, okBox, panel, stepHeader } from './shell.js';
 import { AGAIN, RETIRE_LABEL, retireSheet } from './adoptretire.js';
 
 const STEPS = ['Look', 'Suggest', 'Arrange'];
@@ -152,10 +152,12 @@ function viewAdopt({ frame }) {
         if (alive) look(x.message);
       }
     } },
-    panel({ icon: 'folder', title: 'Where are your projects?', desc: 'Hoprig looks only in the folders you choose here. It reads them and changes nothing: no file, no git setting, nothing is fetched. A private folder (no-ai, ignore) is never looked into.' },
+    // One sentence, then its button; how it looks is under the fold (REDESIGN S5).
+    panel({ icon: 'folder', title: 'Where are your projects?', desc: 'Hoprig looks only in the folders you choose here.' },
       state.usual.length ? [h('p.hint', 'Folders where projects are often kept, found on this computer (none was opened):'), h('div.checks.adopt-places', ticks.map((t) => t.el))] : h('p.hint', 'None of the usual folders (code, projects, src, …) is here: type the folder your projects are in.'),
       h('label.fieldrow', h('span.field-label', 'Another folder'), typed),
-      err, h('div.pj-next', go))));
+      err, h('div.pj-next', go),
+      fold('adopt-how-folders', 'How it looks', h('p.hint', 'Hoprig looks only in the folders you choose here. It reads them and changes nothing: no file, no git setting, nothing is fetched. A folder with a private name (such as no-ai) is never looked into.')))));
     (ticks[0] ? ticks[0].input : typed).focus();
   }
 
@@ -178,8 +180,10 @@ function viewAdopt({ frame }) {
         fill(go, icon('search', { size: 18 }), h('span', 'Find the projects on this computer'));
       }
     });
-    return panel({ icon: 'search', title: 'Find them for me', desc: 'Hoprig looks through your home folder, 4 levels down, for at most 20 seconds. It reads only folder names and whether a folder holds .git or a file such as package.json: it opens no file and changes nothing. It never goes into hidden folders, private folders (no-ai, ignore), installed packages, your workspace or the system\'s own folders, and never follows a link.' },
-      err, h('div.pj-next', go));
+    // One sentence, then its button; how it looks is under the fold (REDESIGN S5, F40).
+    return panel({ icon: 'search', title: 'Find them for me', desc: 'Hoprig looks through your home folder for projects; it opens no file and changes nothing.' },
+      err, h('div.pj-next', go),
+      fold('adopt-how-home', 'How it looks', h('p.hint', 'Hoprig looks through your home folder, 4 levels down, for at most 20 seconds. It reads only folder names and whether a folder holds .git or a file such as package.json: it opens no file and changes nothing. It never goes into hidden folders, folders with a private name (such as no-ai), installed packages, your workspace or the system\'s own folders, and never follows a link.')));
   }
 
   /** What the look over the home did, in plain words (null after a look in named folders). */

@@ -6,6 +6,12 @@ import { api, fill, h, toast } from './lib.js';
 import { registerSettingsPage } from './registry.js';
 import { field, fold, panel, saveBar, toggle } from './shell.js';
 
+// The page says it in three short lines (REDESIGN G4); the whole of it, the net and the wall are under the fold.
+const LINES = [
+  'Hoprig answers a coding tool\'s questions for you, by fixed rules, with no AI.',
+  'It picks the option the tool marked as recommended, or gives your note for the project.',
+  'A question about money, a sign-in, a push, a release or a delete is left to you.',
+];
 const WHAT = 'With Hands-off on, Hoprig answers by itself, with no AI: a question gets the option the coding tool marked as recommended; a question with no mark gets your note for the project, where the tool takes a written answer; a plan in the App is approved and the session keeps the mode it had. Tool permissions follow the session\'s mode as always.';
 const NEVER = 'The first check, the net, reads a question\'s words for a fixed list of signs — money or a paid plan, a sign-in, a push or a merge, a release or publishing, sending something out, a delete outside the folder, admin rights, switching a safety rule off, or giving the session more freedom — and leaves those to you, also when an option is marked as recommended. It only ever makes a question wait: it leans towards waiting, so it can hold an ordinary question and an unusual wording can slip past it. Every answer is shown on the session and in Activity; one press on the session or on the project\'s switch stops it; three answers in a row with no work between them, or ten within an hour, stop it too. It is off after an install and after every update.';
 const WALL = 'The second check, the wall, reads what a session is about to do, at the act, and holds it as your card in every permission mode: administrator rights, publishing or a release, a pull or merge request, a push that would move a default branch or a tag, a delete outside the session\'s folder, and a move or write to Hoprig\'s own files. A command it cannot judge with certainty waits for you. This is the part that holds; the net only makes a question wait.';
@@ -48,7 +54,7 @@ function render() {
       fill(list, r.projects.length ? r.projects.map((p) => projectRow(p, reload, drafts.get(p.dir))) : h('p.muted', 'No project has Hands-off yet.'));
       const has = new Set(r.projects.map((p) => p.dir));
       const free = (ws && Array.isArray(ws.repos) ? ws.repos : []).filter((x) => x && typeof x.dir === 'string' && !has.has(x.dir));
-      fill(picks, free.length ? [h('p.hint', 'Your projects: tap one to add it (off until you turn it on).'), h('div.ho-pick-list', free.map((x) => h('button.btn.secondary.small.ho-pick', {
+      fill(picks, free.length ? [h('p.hint', 'Your projects: tap one to add it.'), h('div.ho-pick-list', free.map((x) => h('button.btn.secondary.small.ho-pick', {
         type: 'button',
         onclick: async () => {
           try {
@@ -65,14 +71,15 @@ function render() {
   };
   reload();
   return [
-    panel({ icon: 'sparkle', title: ['What Hands-off answers', kindBadge('rule')], desc: WHAT },
-      fold('handsoff-decides', 'How it decides what to leave to you', h('p.hint', NEVER), h('p.hint', WALL)),
-      h('button.btn.secondary.small', { type: 'button', onclick: () => openConsentSheet({ always: true }) }, 'Read the first-time summary again')),
-    panel({ icon: 'folder', title: 'Projects', desc: 'Turn it on per project. A session can also be turned on or stopped on its own page.' },
+    panel({ icon: 'sparkle', title: ['What Hands-off answers', kindBadge('rule')] },
+      h('ul.ho-lines', LINES.map((l) => h('li', l))),
+      fold('handsoff-decides', 'How it decides what to leave to you', h('p.hint', WHAT), h('p.hint', NEVER), h('p.hint', WALL)),
+      h('p.hint', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openConsentSheet({ always: true }); } }, 'Read the first-time summary again'))),
+    panel({ icon: 'folder', title: 'Projects', desc: 'Turn it on per project; a project you add is off until you turn it on. A session can also be turned on or stopped on its own page.' },
       list,
       picks,
       field('Add a project folder', dir, 'Its full path, or one that starts with ~ for your home folder.'),
-      saveBar('Add (off until you turn it on)', async () => {
+      saveBar('Add a rule', async () => {
         // Thrown, so the save bar shows only this line and no "Saved" (shell.js saveBar).
         if (!dir.value.trim()) throw new Error('Write the folder first');
         await api('/api/handsoff/project', { dir: dir.value.trim(), on: false });

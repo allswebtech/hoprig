@@ -21,6 +21,8 @@ test('every /api/gatewayhost/<id>/<act> the pages call is a route of the server'
   for (const f of ['health.js', 'gateways.js']) {
     for (const m of read(f).matchAll(/\/api\/gatewayhost\/\$\{g\.id\}\/([a-z/]+)/g)) used.add(m[1]);
   }
+  // Set up runs on the gateway's own page, the one place (P8): its calls go through T('/<act>').
+  for (const m of read('trouteaipage.js').matchAll(/T\(['`]\/(setup[a-z/]*)/g)) used.add(m[1]);
   for (const act of ['restart', 'log', 'password', 'setup', 'setup/job']) assert.ok(used.has(act), `the page calls ${act}`);
   assert.ok(!used.has('remove'), 'Remove is the add-on\'s own route (/api/addons/<id>/remove), not a second one here');
   for (const act of used) {
@@ -44,18 +46,18 @@ test('the page keeps no key: it reads none from the server and the new password 
   assert.equal(sends.length, 1);
 });
 
-test('Set up asks its question inside the block, not in a second sheet: a second sheet would take the block and its lines away', () => {
-  const src = read('gateways.js');
-  const block = src.slice(src.indexOf('export function setupBlock'));
-  assert.ok(!/confirmSheet/.test(block.slice(0, block.indexOf('\n}\n'))), 'setupBlock does not open a confirm sheet');
-  assert.match(block, /Set up on \$\{computer\}/);
+test('Set up asks no second question in a second sheet: it runs on the TRouteAI page, the one place (P8)', () => {
+  const page = read('trouteaipage.js');
+  const part = page.slice(page.indexOf('function setupPart('));
+  assert.ok(!/confirmSheet/.test(part.slice(0, part.indexOf('\n}\n'))), 'setupPart does not open a confirm sheet');
+  assert.doesNotMatch(read('gateways.js'), /export function setupBlock/, 'no second set-up flow');
 });
 
-test('the Set up block draws the provider list again with the wizard\'s own done, not a name that is not in its scope', () => {
+test('Add provider leads to that page and keeps its own done for a pasted key', () => {
   const src = read('accounts.js');
-  const at = src.indexOf('setupBlock(g, {');
+  const at = src.indexOf('      if (g.setup) {');
   assert.ok(at > 0);
-  assert.match(src.slice(at, at + 200), /done: \(\) => done\(\)/);
+  assert.match(src.slice(at, at + 500), /location\.hash = link\(SHIPPED_PAGE\)/);
 });
 
 test('"how it listens" is said once on Health, in the gateway\'s row, not again under its log', () => {

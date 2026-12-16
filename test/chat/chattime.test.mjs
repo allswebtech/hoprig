@@ -33,7 +33,7 @@ test('CT-1 the time in words under a message: just now, minutes and hours writte
 test('CT-1 the tip: the full date and time in his own format; a screen reader hears it; a press shows it', () => {
   const at = NOW - 11 * H;
   const full = new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  assert.equal(L.fullTime(at), full);
+  assert.equal(L.chatFullTime(at), full, 'the chat keeps its own form; the other pages write fullTime');
   const t = L.timeTip(at, { said: 'Sent' });
   assert.equal(t.tag, 'button', 'the keyboard reaches it and a phone presses it');
   assert.equal(t.dataset.tip, full);

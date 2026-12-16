@@ -100,6 +100,40 @@ test('a task in bypass runs in bypass, and its push is refused by git itself; a 
   execFileSync('git', ['-C', tree, 'fetch', '-q', 'origin']); // a fetch is not refused
 });
 
+test('H14-1: a remote with a push address of its own (pushurl) is refused too', async () => {
+  const mirror = path.join(path.dirname(t.projects), 'shop-mirror.git');
+  execFileSync('git', ['init', '-q', '--bare', mirror]);
+  execFileSync('git', ['-C', shop, 'remote', 'add', 'mirror', remote]);
+  execFileSync('git', ['-C', shop, 'config', 'remote.mirror.pushurl', mirror]);
+  try {
+    const id = await task('DO:push', { mode: 'bypass' });
+    const fin = await runOnce(id);
+    assert.match(fin.answer, /mirror: fatal: transport 'hoprig-no-push' not allowed/, fin.answer);
+    assert.match(fin.answer, /origin: fatal: transport 'hoprig-no-push' not allowed/);
+    for (const bare of [mirror, remote]) assert.throws(() => execFileSync('git', ['--git-dir', bare, 'rev-parse', '--verify', 'refs/heads/pushed'], { stdio: 'ignore' }), `nothing reached ${path.basename(bare)}`);
+  } finally {
+    execFileSync('git', ['-C', shop, 'remote', 'remove', 'mirror']);
+  }
+});
+
+test('H14-1: the push addresses refused are those written, never one that begins a fetch address (its fetch keeps working)', async () => {
+  const { ownPushUrls, runGitEnv, NO_PUSH } = await import('../../src/work/alonegit.mjs');
+  const r = path.join(path.dirname(t.projects), 'pushurls');
+  execFileSync('git', ['init', '-q', r]);
+  for (const [k, v] of [['remote.a.url', 'https://example.com/a.git'], ['remote.a.pushurl', 'https://example.com/a-push.git'], ['remote.b.url', 'https://example.com/b.git'], ['remote.b.pushurl', 'https://example.com/b']]) execFileSync('git', ['-C', r, 'config', k, v]);
+  const urls = await ownPushUrls([r]);
+  assert.deepEqual(urls, ['https://example.com/a-push.git']);
+  const base = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'x.y', GIT_CONFIG_VALUE_0: 'z' };
+  const env = { ...base, ...runGitEnv(base, { pushUrls: urls }) }; // as the run's start merges it
+  assert.equal(env.GIT_CONFIG_COUNT, '5');
+  assert.equal(env.GIT_CONFIG_KEY_0, 'x.y', 'what the environment had is kept');
+  assert.equal(env.GIT_CONFIG_KEY_4, `url.${NO_PUSH}://.insteadOf`);
+  assert.equal(env.GIT_CONFIG_VALUE_4, 'https://example.com/a-push.git');
+  const said = execFileSync('git', ['-C', r, 'remote', 'get-url', '--push', 'a'], { env, encoding: 'utf8' }).trim();
+  assert.equal(said, `${NO_PUSH}://`);
+  assert.deepEqual(await ownPushUrls([path.join(r, 'not-there')]), []);
+});
+
 test('the mode is never in the shared file; a change made elsewhere makes it ask again, and an edit here without a mode does not bring it back', async () => {
   const id = await task('DO:nothing', { mode: 'bypass' });
   // While bypass fits the task as it is, his edit of the date here keeps it.
@@ -125,6 +159,40 @@ test('the mode is never in the shared file; a change made elsewhere makes it ask
   assert.deepEqual(runModeOf(itemOf(id)), { mode: 'bypass', stale: false }, 'chosen again here, for the note as it is now');
   await store().edit(id, { mode: 'ask' });
   assert.deepEqual(runModeOf(itemOf(id)), { mode: 'ask', stale: false });
+});
+
+test('H14-3: bypass is bound to the run settings too: a provider, model, effort or time limit changed elsewhere makes it ask again', async () => {
+  const id = await task('DO:nothing', { mode: 'bypass' });
+  const file = place().file;
+  const elsewhere = (k, v) => {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+    doc.items.find((x) => x.id === id).work.at[k] = v;
+    fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
+  };
+  for (const [k, v] of [['provider', 'other'], ['model', 'opus'], ['effort', 'high'], ['minutes', 45]]) {
+    await store().edit(id, { mode: 'bypass' }); // chosen here, for the task as it is now
+    assert.deepEqual(runModeOf(itemOf(id)), { mode: 'bypass', stale: false }, k);
+    elsewhere(k, v);
+    assert.deepEqual(runModeOf(itemOf(id)), { mode: 'ask', stale: true }, `${k} changed elsewhere`);
+  }
+});
+
+test('H14-3: a bypass kept by an older Hoprig (project and brief only) still fits, and from its first run on the settings count', async () => {
+  const { stateDir } = await import('../../src/paths.mjs');
+  const { briefOf } = await import('../../src/work/model.mjs');
+  const { seriesOf } = await import('../../src/work/repeat.mjs');
+  const id = await task('DO:nothing');
+  const raw = itemOf(id);
+  const modes = path.join(stateDir(), 'work-alone', 'modes.json');
+  const d = fs.existsSync(modes) ? JSON.parse(fs.readFileSync(modes, 'utf8')) : {};
+  d[seriesOf(raw)] = { mode: 'bypass', project: 'shop', brief: crypto.createHash('sha256').update(`shop\0${briefOf(raw)}`).digest('hex') };
+  fs.writeFileSync(modes, JSON.stringify(d));
+  assert.deepEqual(runModeOf(itemOf(id)), { mode: 'bypass', stale: false });
+  assert.equal(JSON.parse(fs.readFileSync(modes, 'utf8'))[seriesOf(raw)].v, 2, 'taken over with the settings it has now');
+  const doc = JSON.parse(fs.readFileSync(place().file, 'utf8'));
+  doc.items.find((x) => x.id === id).work.at.model = 'opus';
+  fs.writeFileSync(place().file, `${JSON.stringify(doc, null, 2)}\n`);
+  assert.deepEqual(runModeOf(itemOf(id)), { mode: 'ask', stale: true });
 });
 
 test('bypass is refused for a task that runs on another computer, and the Work file is not written', async () => {

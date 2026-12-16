@@ -201,7 +201,7 @@ const DEMO_FACTS = {
   sessions: async () => 1,
 };
 const C = (group, id, label, status, detail, extra = {}) => ({ group, id, label, status, detail, fix: '', ...extra });
-const DEMO_CHECKS = [
+export const DEMO_CHECKS = [
   C('system', 'os', 'macOS 15.4', 'ok', 'up to date'),
   C('system', 'disk', 'Free disk space', 'ok', '182 GB free'),
   C('system', 'memory', 'Memory', 'ok', '16 GB'),
@@ -216,10 +216,11 @@ const DEMO_CHECKS = [
   C('claude', 'claude.code', 'Claude Code', 'ok', CLAUDE_VERSION),
   C('claude', 'claude.rules', 'Working rules', 'ok', 'added'),
 ];
-// Health's checks in the demo: the same made-up lines, without a Fix (a Fix there runs the set-up for real), and its
-// service line. The real doctor would run this computer's systemctl, gh and tmux and show what it found.
-const DEMO_HEALTH = [
-  ...DEMO_CHECKS.map(({ fixKit, ...c }) => c),
+// Health's checks in the demo: the same made-up lines, with the same Fix as Setup (the demo's set-up job installs
+// nothing: pcsetup below), and its service line. The real doctor would run this computer's systemctl, gh and tmux and
+// show what it found.
+export const DEMO_HEALTH = [
+  ...DEMO_CHECKS,
   C('dashboard', 'service', 'Background service', 'ok', `installed (${DEMO_SERVICE}, starts with your login)`),
 ];
 // The versions Health names: the same made-up Claude Code as Setup and the Computers page, Hoprig's own and the demo's
@@ -520,8 +521,8 @@ async function demoRouterState() {
   return { ...rs, providerFacts: (p) => (p.name === 'pro' ? stored.facts() : DEMO_SIGNIN[p.name] || (MANY.includes(p.name) ? { ...rs.providerFacts(p), plan: 'max' } : rs.providerFacts(p))) };
 }
 
-// Providers of every state the Providers page can show, with made-up keys (none works anywhere): at a weekly limit, signed
-// in and free, at a five-hour limit, refused by Claude (a revoked sign-in), signed out here.
+// Providers of every state the Providers page can show, with made-up keys (none works anywhere) and labels a person
+// would give (the ids stay, tests name them): at a weekly limit, signed in and free, at a five-hour limit, refused by Claude (a revoked sign-in), signed out here.
 const MANY = ['sub2', 'sub3', 'sub4', 'sub5', 'sub6'];
 async function seedMany(writeProfile, now) {
   const h = 3600_000;
@@ -530,18 +531,18 @@ async function seedMany(writeProfile, now) {
   const { markLimited } = await import('../autoswitch.mjs');
   const key = (n) => ({ CLAUDE_CODE_OAUTH_TOKEN: ['sk-ant-oat01', 'demo-not-a-real-token', n].join('-') });
   const at = now - 12 * 60_000;
-  writeProfile('sub2', { label: 'sub2', env: key('sub2') });
+  writeProfile('sub2', { label: 'Claude Max 2', env: key('sub2') });
   saveProfileUsage('sub2', { fiveHour: { pct: 0, resetsAt: now + 3 * h }, week: { pct: 100, resetsAt: now + 3.4 * 24 * h }, status: 'rejected', at });
   markLimited('sub2', { until: now + 3.4 * 24 * h, reason: 'rate_limit' }, now);
-  writeProfile('sub3', { label: 'sub3', env: key('sub3') });
+  writeProfile('sub3', { label: 'Claude Max 3', env: key('sub3') });
   markLimited('sub3', { until: now + 10 * 60_000, reason: 'auth' }, now); // what the router marks at a 401
   if (rs.noteRefused) rs.noteRefused('sub3', 'Claude answered 401', now - 20 * 60_000);
-  writeProfile('sub4', { label: 'sub4', env: key('sub4') });
+  writeProfile('sub4', { label: 'Claude Max 4', env: key('sub4') });
   saveProfileUsage('sub4', { fiveHour: { pct: 100, resetsAt: now + 1.35 * h }, week: { pct: 52, resetsAt: now + 4 * 24 * h }, status: 'rejected', at });
   markLimited('sub4', { until: now + 1.35 * h, reason: 'rate_limit' }, now);
-  writeProfile('sub5', { label: 'sub5', env: key('sub5') });
+  writeProfile('sub5', { label: 'Claude Max 5', env: key('sub5') });
   saveProfileUsage('sub5', { fiveHour: { pct: 22, resetsAt: now + 2 * h }, week: { pct: 88, resetsAt: now + 2.2 * 24 * h }, status: 'allowed_warning', at });
-  writeProfile('sub6', { label: 'sub6', signin: 'claude', env: {} }); // signed out here: its key line is gone
+  writeProfile('sub6', { label: 'Claude Max 6', signin: 'claude', env: {} }); // signed out here: its key line is gone
 }
 
 /** The made-up read of the Refresh of the demo: after 1.5 seconds, figures by key, kept as the router keeps a real answer. No program runs. */
@@ -573,7 +574,7 @@ export function demoLimitsAsk(now = Date.now) {
 const DEMO_PIN = 'sha256:DemoNotARealFingerprint00000000000000000000';
 
 /** Settings, accounts and usage for a fresh demo. */
-async function seed(home, { secondary, password }) {
+async function seed(home, { secondary, password, few = false }) {
   const { saveConfig } = await import('../config.mjs');
   const { writeProfile } = await import('../profiles.mjs');
   const { hashPassword } = await import('../server/auth.mjs');
@@ -624,10 +625,11 @@ async function seed(home, { secondary, password }) {
   // Made-up values that look like what each kind of account stores; none of them works anywhere.
   writeProfile('max', { label: 'Claude Max', env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-demo-not-a-real-token-000000000000' } });
   writeProfile('team', { label: 'Team plan', env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-demo-not-a-real-token-111111111111' } });
-  writeProfile('api', { label: 'API (pay as you go)', env: { ANTHROPIC_API_KEY: 'demo-not-a-real-key-2222222222' } });
+  writeProfile('api', { label: 'Work key', env: { ANTHROPIC_API_KEY: 'demo-not-a-real-key-2222222222' } });
   // A provider whose sign-in is gone: no token in its file (a stored sign-in), "not signed in" in DEMO_SIGNIN.
   if (!secondary) writeProfile('pro', { label: 'Claude Pro', env: {} });
-  if (!secondary) await seedMany(writeProfile, Date.now());
+  // The public pictures (site/scripts/story-shots.mjs, tools/screenshots.mjs) set HOPRIG_DEMO_FEW=1: four providers.
+  if (!secondary && !few) await seedMany(writeProfile, Date.now());
   const h = 3600_000;
   const now = Date.now();
   saveProfileUsage('max', { fiveHour: { pct: 96, resetsAt: now + 2.4 * h }, week: { pct: 58, resetsAt: now + 3.2 * 24 * h }, status: 'allowed_warning', at: now });
@@ -883,7 +885,7 @@ export async function main(args = [], hooks = {}) {
   if (o.secondary) process.env.HOPRIG_HOSTNAME = 'laptop';
   const password = crypto.randomBytes(18).toString('base64url'); // only this process knows it
   try {
-    const projects = await seed(home, { secondary: o.secondary, password });
+    const projects = await seed(home, { secondary: o.secondary, password, few: ownEnv.HOPRIG_DEMO_FEW === '1' });
     if (!o.secondary) demoOpenCode(root);
     const { createServer } = await import('../server/server.mjs');
     const addon = await demoAddon(await freePort());
@@ -901,7 +903,12 @@ export async function main(args = [], hooks = {}) {
       automation: { updateItems: (await import('./updates.mjs')).demoUpdateItems(), log: (line) => fs.appendFileSync(path.join(root, 'demo.log'), `${line}\n`),
         restarter: { installed: () => true, run: () => fs.appendFileSync(path.join(root, 'demo.log'), '(demo) the dashboard would restart here\n') } },
       onboarding: { facts: DEMO_FACTS },
-      pcsetup: { status: async () => DEMO_CHECKS },
+      // Setup's Fix and Set up this computer: a pretend job that says what it would install and installs nothing, with
+      // no sudo asked.
+      pcsetup: { status: async () => DEMO_CHECKS, sudoNeedsPassword: async () => false, runPcSetup: async ({ ui, kits }) => {
+        ui.line('ok', `(demo) would set up ${kits.join(', ')} here; nothing on this computer changed`);
+        return { ok: true, missing: [], changed: false };
+      } },
       // Tia's administrator-rights page reads whether this computer has sudo and asks a password. The demo must never
       // run the real sudo, so it stands in a sample answer (sudo present, no password, so Full may be offered).
       // HOPRIG_TEST_SUDO (none | password) picks another state for the screenshots; it is the only sudo this page sees.

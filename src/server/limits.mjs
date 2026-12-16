@@ -47,6 +47,51 @@ export const LIMIT_LINES = [
 
 // Typographic apostrophes and the middle dot as a terminal may show them.
 const norm = (s) => s.replace(/[‘’ʼ]/g, "'").replace(/\u00a0/g, ' ');
+// The model families Claude Code names in a limit of ONE model: "You've hit your Fable limit", "You've reached your Fable
+// limit for this week", "Opus limit reached", "Opus 4.8 requires usage credits." The plan itself still has room then
+// (seen 16 Dec 2026: week at 50 %, status "allowed"), so such a limit holds only work on that family. The 5-hour, weekly,
+// usage and credit limits name no family: the whole provider is at its limit.
+export const MODEL_FAMILIES = Object.freeze(['fable', 'haiku', 'mythos', 'opus', 'sonnet']);
+// The family, at most two short words after it (a version, "weekly", "usage"), then the limit's own word.
+const ONE_MODEL = /\b(fable|haiku|mythos|opus|sonnet)\b(?: [\w.-]{1,12}){0,2} (?:limit\b|requires usage credits)/i;
+
+/** The family of a limit of one model ('fable', 'opus', …) read from Claude Code's words, or null for a limit of the plan. */
+export function limitFamily(text) {
+  const m = typeof text === 'string' ? ONE_MODEL.exec(norm(text)) : null;
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** The family a model id or alias names ("claude-opus-4-8", "opus[1m]", "Fable"), or null when it names none or two. */
+export function modelFamily(model) {
+  const s = String(model || '').toLowerCase();
+  const hit = MODEL_FAMILIES.filter((f) => new RegExp(`(^|[^a-z])${f}([^a-z]|$)`).test(s));
+  return hit.length === 1 ? hit[0] : null;
+}
+
+/**
+ * The model families a mark holds ([] for a limit of the whole provider): its own `model` ("fable", or "fable,opus" for
+ * two limits of one model each), else what its words name (limitFamily above), so a mark an older
+ * version wrote ("You've hit your Fable limit", no `model`) is read the same way.
+ */
+export function markModels(l) {
+  const own = typeof (l && l.model) === 'string' ? l.model.split(',').filter((f) => MODEL_FAMILIES.includes(f)) : [];
+  if (own.length) return [...new Set(own)];
+  const f = l ? limitFamily(l.text) : null;
+  return f ? [f] : [];
+}
+
+/**
+ * Does mark `l` hold work on `model`? A mark of the whole provider holds everything. A mark of one model holds work on
+ * that family, and work whose model is not known (no model asked, an alias such as "default" or "opusplan"): the plain
+ * default of a subscription may be the very model at its limit, and a start there would stop at once.
+ */
+export function holdsModel(l, model) {
+  const fams = markModels(l);
+  if (!fams.length) return true;
+  const f = modelFamily(model);
+  return !f || fams.includes(f);
+}
+
 // Decoration Claude Code puts before a line: spaces, bullets (● ⏺ ⎿ ✻ * -), box sides (│ ┃), prompt arrows (❯ >).
 const LEAD = /^[\s│┃⎿●⏺✻❯>*·•-]*/;
 

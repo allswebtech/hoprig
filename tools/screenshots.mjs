@@ -20,12 +20,14 @@ const MAX_BYTES = 300 * 1024;
 fs.mkdirSync(OUT, { recursive: true });
 
 const DESKTOP = { width: 1280, height: 800, mobile: false };
-const PHONE = { width: 390, height: 844, mobile: true };
+const PHONE = { width: 393, height: 852, mobile: true }; // a phone of today (393 by 852 CSS pixels)
 // The pictures added for the pages of 0.3.3 (the Operator, Work's Today, the Workspace page, Tia with a card), and the first run, TRouteAI's page and Skills.
 const WIDE = { width: 1440, height: 900, mobile: false };
 
 
 // ---------- the demo ----------
+// Four providers on the public pictures, not the demo's set of every state (src/demo/index.mjs seedMany).
+process.env.HOPRIG_DEMO_FEW = '1';
 const { main } = await import(path.join(ROOT, 'src/demo/index.mjs'));
 const hooks = { onReady: (i) => (hooks.info = i) };
 if ((await main(['--no-open', '--quiet', ...(opt('--port') ? ['--port', opt('--port')] : [])], hooks)) !== null) throw new Error('the demo did not start');

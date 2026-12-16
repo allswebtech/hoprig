@@ -7,6 +7,7 @@ import { loginSeen, noteWall, profileUsage, routerSessions, signedInAgain, usage
 import { unavailableProfiles, usableOrder } from '../autoswitch.mjs';
 import { FIXED_RESERVE, replyEnd } from './rules.mjs';
 import { tightest } from './moves.mjs';
+import { limitFamily } from '../server/limits.mjs';
 
 /**
  * In an Auto session that runs as `current`: the subscription Claude Code should be restarted as, or null.
@@ -14,11 +15,13 @@ import { tightest } from './moves.mjs';
  * `why` "return": a reply just ended and a more preferred subscription is free again.
  * `out`: the current account cannot serve although it has no mark (a stored sign-in Claude Code says is logged out, or
  * one taken out of the order): "limit" then gives the first usable one other than it.
+ * `model`: the model of the work, where known: a subscription at the limit of another model still takes it (a model not
+ * known is held by every mark, autoswitch.mjs holdsModel).
  */
-export function autoMove(current, why, { out = false, held = true } = {}) {
+export function autoMove(current, why, { out = false, held = true, model = '' } = {}) {
   const profiles = listProfiles();
   const names = usableOrder();
-  const limited = unavailableProfiles();
+  const limited = unavailableProfiles(Date.now(), model);
   // Where Hoprig chooses a conversation stays where it is (its cache is warm at a reply's end): no way back to the first one here.
   if (why !== 'limit' && autoMode() === 'choose') return null;
   const skip = out ? [current] : [];
@@ -68,7 +71,8 @@ export const holdsWork = (run) => !!(run && ((Array.isArray(run.background) && r
 export function terminalStep(run, seen, identity) {
   if (run.limit && run.limit.at !== seen.limit) {
     seen.limit = run.limit.at;
-    return autoMove(identity, 'limit') ? 'limit' : null;
+    // The work that hit the limit of one model is work on that model: the move skips only providers that hold it.
+    return autoMove(identity, 'limit', { model: limitFamily(run.limit.text) || '' }) ? 'limit' : null;
   }
   if (run.stopAt && run.stopAt !== seen.stop) {
     seen.stop = run.stopAt; // used up either way: a prompt typed meanwhile must not make this end a return later
@@ -102,7 +106,7 @@ export function replyEndFor(current, sessionId, { now = Date.now(), model = '', 
     const names = usableOrder();
     if (!names.includes(current)) return null;
     const list = names.map((n) => profiles.find((p) => p.name === n)).filter(Boolean);
-    const facts = routerFacts(list, { now, limited: unavailableProfiles(now), model, isAnthropic: isAnthropicAccount, mapModel });
+    const facts = routerFacts(list, { now, limited: unavailableProfiles(now, model), model, isAnthropic: isAnthropicAccount, mapModel });
     const tier = model ? Object.keys(facts.providers.find((p) => p.id === current)?.models || {})[0] : undefined;
     const shares = (sessionId && routerSessions(now)[sessionId]?.shares) || [];
     const walls = wallsNow(now);

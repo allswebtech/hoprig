@@ -254,10 +254,10 @@ test('the toast of each case: what Auto mode does now, and its one button', () =
   assert.equal(addedToast(ROWS[2], { name: 'deepseek', label: 'DeepSeek', autoOn: false }).action.label, 'Allow');
 });
 
-test('the sheet lists, in this order: the subscription, the chips, one Key or address row, the gateway; the two old key rows are gone', () => {
+test('the sheet lists, in this order: the Claude plan, the chips, one Key or address row, the gateway; the two old key rows are gone', () => {
   const src = fs.readFileSync('web/accounts.js', 'utf8');
   const at = (s) => src.indexOf(s);
-  const order = [at("choice('user', 'Claude subscription'"), at('presetChips(data'), at("choice('key', 'Key or address'"), at('otherProviders()),')];
+  const order = [at("choice('user', 'Claude plan'"), at('presetChips(data'), at("choice('key', 'Key or address'"), at('otherProviders()),')];
   assert.ok(order.every((n) => n > 0) && order.every((n, i) => !i || order[i - 1] < n), order.join());
   assert.doesNotMatch(src, /'Claude API key'|'OpenAI API key'/);
   const css = fs.readFileSync('web/page-providers.css', 'utf8');

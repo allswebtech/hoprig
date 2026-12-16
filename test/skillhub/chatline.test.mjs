@@ -15,7 +15,7 @@ const { BELOW_TOPIC, TOPIC, belowLine, fitLine, skillLine, sayFittingSkills } = 
 
 // Claude Code's own skills and the ones every project is offered (scope "user") are in the session's own list here,
 // so a test names only what it means to.
-const ALWAYS = ['hoprig', 'plan-work', 'adopt-projects'];
+const ALWAYS = ['hoprig', 'plan-work', 'adopt-projects', 'ui-ux-design'];
 let n = 0;
 const project = (files = {}) => {
   const dir = path.join(box.home, `p${++n}`);

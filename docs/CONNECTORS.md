@@ -9,9 +9,9 @@ tools to what the coding tool can call, so keep the ones you use.
 **More → Connectors** (on a phone under **More**, after Skills). Pick a project under **Connectors for:**, or
 **Every project**. The page has two parts:
 
-- **Added**: every connector the coding tool can use here, in groups: **Needs you**, **For this project**, **For every
-  project**, **Off here** and **Hoprig's own** (the last two folded). Each row says what it is ("A program on this
-  computer" or the address's host), its tools and their cost, and where it came from when it is not Hoprig's own
+- **Added**: every connector the coding tool can use here, in groups: **Needs you**, **New**, **For this project**,
+  **For every project**, **Off here** and **Hoprig's own** (the last two folded). **New** holds one seen for the
+  first time, with nothing to press yet. Each row says what it is ("A program on this computer" or the address's host), its tools and their cost, and where it came from when it is not Hoprig's own
   list: "Added in Claude Code", "From this project's file .mcp.json", "OpenCode's own", or "Claude Code brought this
   one itself (a plugin or your Claude account)". At its end its state: **Works**, **Needs a sign-in**, **Needs its
   key**, **Failed**, **Not tested yet**, **Off here**, **Waiting for your yes** or **New**. The number beside

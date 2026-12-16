@@ -1,13 +1,13 @@
 // Home → "Get started": the steps a new owner goes through (GET /api/onboarding, src/setup/onboarding.mjs), as a
 // compact checklist. Done steps are ticked and quiet, the next one is prominent with its one button, optional ones
-// wait under "Later". Once every required step is done it shrinks to one line; closing it is remembered on the
+// wait under "Not needed now". Once every required step is done it shrinks to one line; closing it is remembered on the
 // server (server.getStartedDismissed), so it stays closed on the phone too.
 import { icon } from './icons.js';
 import { add, api, btn, fill, h, link, openSheet, toast } from './lib.js';
 import { linkBrainSheet } from './brainlink.js';
 import { claudeSignIn } from './claudelogin.js';
 import { signIn } from './computers.js';
-import { errorBox, okBox } from './shell.js';
+import { errorBox, okBox, quietNav } from './shell.js';
 import { gitDone, gitRows, openGitSetup } from './gitsetup.js';
 import { firstRunCard, isFirstRun } from './firstrun.js';
 import { store } from './store.js';
@@ -71,11 +71,13 @@ export function isHub(own, onb, computers) {
  */
 export function planGetStarted(onb, { dismissed = false } = {}) {
   if (!onb || !Array.isArray(onb.steps) || !onb.steps.length) return { mode: 'hidden', steps: [], later: [], next: null, done: 0, total: 0, claudeReady: false };
-  const steps = onb.steps.filter((s) => !s.optional);
-  const later = onb.steps.filter((s) => s.optional);
-  const next = steps.find((s) => !s.done) || null;
-  const done = Number.isInteger(onb.done) ? onb.done : steps.filter((s) => s.done).length;
-  const total = Number.isInteger(onb.total) ? onb.total : steps.length;
+  // One list: the steps a first session needs and every step done, ticked; "Not needed now" holds only steps not done.
+  // The count is of that one list, the same closed and open.
+  const steps = onb.steps.filter((s) => !s.optional || s.done);
+  const later = onb.steps.filter((s) => s.optional && !s.done);
+  const next = steps.find((s) => !s.optional && !s.done) || null;
+  const done = steps.filter((s) => s.done).length;
+  const total = steps.length;
   const claude = onb.steps.find((s) => s.id === 'claude');
   return {
     mode: dismissed ? 'hidden' : next ? 'open' : 'collapsed',
@@ -85,7 +87,20 @@ export function planGetStarted(onb, { dismissed = false } = {}) {
 }
 
 /** "provider" said once in plain words, where a newcomer meets it first: the second-provider step. */
-export const PROVIDER_PLAIN = 'A provider is the AI account a session runs on (a Claude subscription, an API key, a gateway).';
+export const PROVIDER_PLAIN = 'A provider is what a session runs on: a Claude plan, an API key or a gateway.';
+
+/** "Working rules" said once in plain words, under the step, done or not. */
+export const RULES_PLAIN = 'Rules every session of Claude Code follows, yours to edit.';
+export function withRulesWords(onb) {
+  if (!onb || !Array.isArray(onb.steps)) return onb;
+  return { ...onb, steps: onb.steps.map((s) => (s.id === 'rules' && s.done ? { ...s, detail: `${s.detail ? `${s.detail[0].toUpperCase()}${s.detail.slice(1).replace(/\.$/, '')}. ` : ''}${RULES_PLAIN}`, always: true } : s)) };
+}
+
+/** After the first session, while no phone is signed in: the card's next line leads to Settings → Phones. */
+export const PHONE_LINE = 'Open it on your phone';
+export const PHONE_PAGE = '#/settings/phones';
+const phoneLine = () => h('a.gs-more.gs-phone', { href: PHONE_PAGE }, PHONE_LINE);
+export const wantsPhone = (onb) => !!(onb && Array.isArray(onb.steps) && onb.steps.some((s) => s.id === 'phone' && !s.done));
 
 /** The second-provider step with the plain words after its own detail (the step's title is the server's). */
 export function withProviderWords(onb) {
@@ -215,18 +230,24 @@ export async function runAction(a, after) {
   }
 }
 
-/** The checklist card, or null. `opts`: { dismissed, expanded, onDismiss, onToggle, refresh, firstRun }. */
+/**
+ * The checklist card, or null. `opts`: { dismissed, expanded, onDismiss, onToggle, refresh, firstRun, phone }.
+ * `phone`: a session exists, so the card's next line is the way to the phone (while none is signed in).
+ */
 export function getStartedCard(onb, opts = {}) {
   const p = planGetStarted(onb, { dismissed: opts.dismissed });
   if (p.mode === 'hidden') return null;
-  // Later: one number, the steps still open, on the button and over the list.
-  const laterOpen = p.later.filter((s) => !s.done).length;
+  const phone = opts.phone && wantsPhone(onb) ? phoneLine() : null;
+  // One count on the card ("N of M done"); the steps for later sit under "Not needed now" without a number of their own.
   const close = h('button.btn.icon.ghost.small', { type: 'button', title: 'Close Get started', 'aria-label': 'Close Get started', onclick: opts.onDismiss }, icon('x', { size: 16 }));
   if (p.mode === 'collapsed' && !opts.expanded) {
     return h('section.getstarted.collapsed', { 'aria-label': 'Get started' },
       h('span.gs-tick', icon('check', { size: 16 })),
-      h('span.gs-line', h('strong', 'Set up'), ` · all ${p.total} done`),
-      p.later.length ? h('button.btn.small.ghost', { type: 'button', onclick: opts.onToggle }, laterOpen ? `${laterOpen} more step${laterOpen === 1 ? '' : 's'}` : 'Later') : null,
+      // The line itself opens the list: on a phone the folded card is this one line and its close mark
+      // (page-home.css), and Open it on your phone and the steps not needed now are in the list it opens.
+      h('button.gs-line', { type: 'button', 'aria-expanded': 'false', title: 'Show the steps', onclick: opts.onToggle }, h('strong', 'Get started'), ` · ${p.done} of ${p.total} done`),
+      phone,
+      p.later.length ? h('button.btn.small.ghost.gs-notnow', { type: 'button', onclick: opts.onToggle }, 'Not needed now') : null,
       close);
   }
   const step = (s) => {
@@ -235,14 +256,14 @@ export function getStartedCard(onb, opts = {}) {
       h('span.gs-mark', s.done ? icon('check', { size: 14 }) : h('span.gs-dot')),
       h('span.gs-body',
         h('span.gs-title', s.title),
-        s.detail && (isNext || !s.done) ? h('span.gs-detail', s.detail) : null),
+        s.detail && (isNext || !s.done || s.always) ? h('span.gs-detail', s.detail) : null),
       // Every open step has its button: a person who comes for one step (the phone) must not wait for the others.
       !s.done && s.action
         ? h(`button.btn.small${isNext ? '.primary' : '.secondary'}`, { type: 'button', onclick: () => runAction(s.action, opts.refresh) }, actionLabel(s.action))
         : null);
   };
   const head = h('header.gs-head',
-    h('h2.gs-heading', 'Get started', h('span.gs-count', ` · ${p.done} of ${p.total}`)),
+    h('h2.gs-heading', 'Get started', h('span.gs-count', ` · ${p.done} of ${p.total} done`)),
     p.mode === 'collapsed' ? h('button.btn.small.ghost', { type: 'button', onclick: opts.onToggle }, 'Less') : null,
     close);
   const meter = h('div.gs-meter', { role: 'progressbar', 'aria-label': 'Steps done', 'aria-valuemin': 0, 'aria-valuemax': p.total, 'aria-valuenow': p.done }, h('i', { style: { width: `${p.total ? Math.round((p.done / p.total) * 100) : 0}%` } }));
@@ -251,16 +272,18 @@ export function getStartedCard(onb, opts = {}) {
     return h('section.getstarted.compact', { 'aria-label': 'Get started' },
       head, meter,
       h('ol.gs-steps', step(p.next)),
-      h('button.gs-more', { type: 'button', onclick: opts.onToggle }, `Show all ${p.total} steps`));
+      phone,
+      h('button.gs-more', { type: 'button', onclick: opts.onToggle }, 'Show all steps'));
   }
   return h('section.getstarted', { 'aria-label': 'Get started' },
     head,
     opts.firstRun && (opts.expanded || p.done === 0) ? h('p.gs-pitch', PITCH) : null,
     meter,
     h('ol.gs-steps', p.steps.map(step)),
+    phone,
     p.later.length
       ? h('details.gs-later', { open: p.mode === 'collapsed' },
-        h('summary', laterOpen ? `Later · ${laterOpen} to do` : 'Later · all done'),
+        h('summary', 'Not needed now'),
         h('ol.gs-steps', p.later.map(step)))
       : null,
     p.mode === 'open' && p.done > 0 ? h('button.gs-more', { type: 'button', onclick: opts.onToggle }, 'Show less') : null);
@@ -279,12 +302,14 @@ export function getStartedArea({ firstRun = () => false, onChange = () => {} } =
   // On a hub the checklist is the hub's own (hubOnboarding); elsewhere the coding one from the server.
   let git = null; // GET /api/workspace/git, for the Git and GitHub step
   let brainOnly = 0; // GET /api/brain skills.brainOnly, for the skills step
-  const steps = () => (onb && hub() ? hubOnboarding(onb, { https: location.protocol === 'https:', joined: store.all.length > 1 }) : withGitStep(withBrainSkills(withProviderWords(onb), brainOnly), git));
+  const steps = () => (onb && hub() ? hubOnboarding(onb, { https: location.protocol === 'https:', joined: store.all.length > 1 }) : withGitStep(withRulesWords(withBrainSkills(withProviderWords(onb), brainOnly)), git));
   // A new install with no session: the first-run card in place of the checklist (firstrun.js). The page's body gets the
   // class "first-run", which hides what an empty Home would show beside it (page-home.css).
   const first = () => isFirstRun({ onb, hub: hub(), dismissed: dismissed(), sessions: (own() && own().sessions ? own().sessions.length : 1) });
   const paint = () => {
     document.body.classList.toggle('first-run', first());
+    // Until the first session the welcome card is all there is: no numbers in the menu.
+    quietNav(first());
     if (first()) {
       fill(el, firstRunCard(onb, {
         refresh: load,
@@ -307,6 +332,7 @@ export function getStartedArea({ firstRun = () => false, onChange = () => {} } =
       dismissed: dismissed(),
       expanded,
       firstRun: firstRun() && !hub(),
+      phone: !firstRun() && !hub(),
       refresh: load,
       onToggle: () => {
         expanded = !expanded;
@@ -349,5 +375,5 @@ export function getStartedArea({ firstRun = () => false, onChange = () => {} } =
       if (onb) paint();
     }
   });
-  return { el, repaint: paint, first, plan: () => planGetStarted(steps(), { dismissed: dismissed() }), stop: () => { stopped = true; clearTimeout(timer); unsubscribe(); document.body.classList.remove('first-run'); } };
+  return { el, repaint: paint, first, plan: () => planGetStarted(steps(), { dismissed: dismissed() }), stop: () => { stopped = true; clearTimeout(timer); unsubscribe(); document.body.classList.remove('first-run'); quietNav(false); } };
 }

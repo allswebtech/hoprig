@@ -1,17 +1,17 @@
 // New session: one popup over the page it was opened on (the kit's sheet: a dialog on a wide screen, a sheet from the
 // foot on a phone). The project is the question: "Tap a project to start". Recent and All projects are big rows, and a
 // tap on one starts an App chat with nothing else sent (the server takes the folder's last chat, else its default
-// provider and Settings → New sessions); where something runs, its own button beside the row opens that. Where two or
-// more computers are linked, small chips over the projects choose one. "More options" holds only what is needed at the
-// start: Open in a terminal, the coding tool (with two or more ready), an earlier conversation, a branch of its own,
-// other projects to read. Opened from a project, the project is set and "Start" starts it. `#/new` shows it over Home.
+// provider and Settings → New sessions); where something runs, a tap on its row continues it and the plus beside it
+// starts a new one. Where two or more computers are linked, Home's computer chips over the projects choose one. One line
+// under the projects says what a tap uses and opens only what is needed at the start: Open in a terminal, the coding
+// tool (with two or more ready), an earlier conversation, a branch of its own, other projects to read. Opened from a project, the project is set and "Start" starts it. `#/new` shows it over Home.
 import { chatTools, knownChatTools, startChat } from './chat/start.js';
 import { icon } from './icons.js';
-import { TOOL_NAMES, ago, api, at, cardTool, chooseSheet, confirmSheet, fill, h, isCodingCard, link, machine, openSheet, prefs, profileText, stateOf, tildePath, toast, wayLink } from './lib.js';
+import { TOOL_NAMES, ago, api, at, cardTool, chooseSheet, confirmSheet, fill, h, isCodingCard, isPaid, link, machine, openSheet, prefs, profileText, stateOf, tildePath, toast, wayLink } from './lib.js';
 import { chooseTool, computerChips, lackLine, openAsDefault, providerState, toolState, wayState } from './newsession-choice.js';
 import { roomHint, roomsById, useHint } from './newsession-room.js';
 import { alsoChoices, alsoOpen } from './newsession-also.js';
-import { moreButton, optionsFor, summaryOf } from './newsession-options.js';
+import { moreButton, optionsFor, startLine } from './newsession-options.js';
 import { folderSub, outsideProjects, projectRows, runningIn } from './newsession-words.js';
 import { atNewAddress, startSession } from './newsession-start.js';
 import { sessionHref } from './sessionitem.js';
@@ -199,6 +199,7 @@ export function openNewSession({ m, project = null, address = false, folder = fa
     readTool();
     paintPassed(); // the provider a start gets, and why another was passed over
     paintOptions();
+    redrawRows(); // a row's own provider is the one of the coding tool chosen
   }
   let toolsLoad = null;
   const loadTools = () => (toolsLoad = readTools());
@@ -237,17 +238,63 @@ export function openNewSession({ m, project = null, address = false, folder = fa
     if (st.preset) paintPreset(); // Start can be pressed now
   }
 
-  // ---------- More options ----------
+  // ---------- the line under the projects, and the options it opens ----------
+  // A start sends no provider: the server takes the folder's own default for the coding tool (the provider used there
+  // last, `recommendedIn`, listed only where it differs), else the computer's (`recommended`); src/defaultprovider.mjs.
+  // An older computer, which has no recommendedIn, gets its recommended one sent (newsession-start.js).
+  const defaults = () => {
+    const pc = where() || {};
+    const tool = st.tool || 'claude';
+    return tool === 'claude' ? pc : (pc.toolDefaults && pc.toolDefaults[tool]) || null;
+  };
+  // The folder's own default where it differs from the computer's, or null.
+  const ownIn = (dir) => {
+    const d = defaults();
+    const n = d && d.recommendedIn && dir ? d.recommendedIn[dir] : null;
+    return typeof n === 'string' && n && n !== d.recommended ? n : null;
+  };
+  // A provider by its Providers name, with "pay per use" said before the tap that would spend money on it.
+  function providerWords(n) {
+    if (!n) return null;
+    if (n === 'auto') return 'Auto mode'; // the word list's one name for it
+    const p = ((where() || {}).profiles || []).find((x) => x.name === n);
+    if (!p || !p.label) return null;
+    return isPaid(p) ? `${p.label} (pay per use)` : p.label;
+  }
+  // "Starts on Key (pay per use)" under a row whose folder has a default of its own, or null.
+  const ownWords = (f) => {
+    const w = providerWords(ownIn(f.path));
+    return w ? `Starts on ${w}` : null;
+  };
+  // The row's lines: its folder words, then its own provider on a line of its own that wraps, never cut (style.css).
+  const rowMain = (f, sub) => {
+    const own = ownWords(f);
+    return h('span.row-main', h('span.row-title', f.name), sub ? h('span.row-sub', sub) : null, own ? h('span.row-sub.ns-own', own) : null);
+  };
+  let ownShown = false; // a row shown starts on a provider of its own: the line names none (it would be false there)
+  let browsing = null; // the folder Another folder shows, where Start here starts
+  let redrawRows = () => {};
+  // The provider the line names: the one a tap starts on; null where taps differ by row or it is not known.
+  function providerName() {
+    const d = defaults();
+    if (!d || !d.recommended) return null;
+    const here = st.preset ? st.preset.path : browsing;
+    if (here) return providerWords(ownIn(here) || d.recommended);
+    return ownShown ? null : providerWords(d.recommended);
+  }
   function paintOptions() {
     const ready = st.toolList.filter((t) => t.state.ready);
-    paint(moreSlot, moreButton({ open: optsOpen, summary: summaryOf(st, ready), onclick: () => {
+    const line = startLine(st, { tool: st.tool ? toolName() : null, provider: providerName(), computer: (where() || {}).machineLabel || null });
+    paint(moreSlot, moreButton({ open: optsOpen, line, onclick: () => {
       optsOpen = !optsOpen;
       paintOptions();
+      if (optsOpen) opts.scrollIntoView?.({ block: 'nearest' }); // they open under the line, below the projects
     } }));
     paint(opts, optsOpen ? optionsFor({
       st, tools: ready.map((t) => ({ id: t.id, name: t.name })), toolName,
       also: alsoOpen({ data: alsoData, chosen: st.also, tool: st.tool, toolName: toolName(), onchange: () => paintOptions(), onallow: st.preset ? allowNeed : null }),
       onchange: (what) => {
+        if (what === 'choice') return paintOptions(); // the line says it
         if (what === 'way') {
           prefs.set('new.openAs', st.openAs);
           paintTools();
@@ -306,28 +353,39 @@ export function openNewSession({ m, project = null, address = false, folder = fa
     status.classList.toggle('ns-is-error', error);
     status.setAttribute('role', error ? 'alert' : 'status');
   };
-  // A project's row: the whole row is the button, and a tap STARTS A NEW session there, also where something runs.
-  // `act`: the row's action said on it (W1-10), where Continue stands beside it and the two would read alike.
-  const row = (f, sub, onclick, act = null) =>
+  // A project's row: the whole row is the button. Where nothing runs, a tap starts a new session there; where something
+  // runs (a Recent row), a tap is Continue, and New session is the small plus button beside it (N1 of 16 Dec: one way
+  // for every row, the row's own word says what a tap does).
+  const row = (f, sub, onclick) =>
     h('button.row', { type: 'button', onclick, 'data-name': f.name, 'data-startctl': '', title: `A new session in ${f.name}` },
       h('span.row-icon', icon('folder')),
-      h('span.row-main', h('span.row-title', f.name), sub ? h('span.row-sub', sub) : null),
-      act ? h('span.ns-rowact', icon('plus', { size: 15 }), h('span', act)) : null);
-  // What runs in a folder stays one tap away, as its own button beside the row (a divider between the two, so a
-  // thumb on a phone cannot take one for the other): the session runningIn() names, or the list where several run.
+      rowMain(f, sub));
+  // What runs in a folder: the session runningIn() names, or the list where several run.
   // A project's row stands for its own folder and its code folders (f.dirs); a plain folder for itself.
   const runningIn_ = (f, dirs) => ((where() || {}).sessions || []).filter((s) => dirs.includes(s.cwd));
   const runningHere = (f) => runningIn_(f, f.dirs || [f.path]);
-  function openRunning(f) {
+  // The row of a folder where something runs: a tap continues it (or picks one of several); the plus beside it, behind a
+  // divider so a thumb on a phone cannot take one for the other, starts a new session there.
+  function runningRow(f, sub) {
     const list = runningHere(f);
     const one = runningIn(f);
     if (!one && !list.length) return null;
     const several = list.length > 1;
-    return h('span.ns-openslot', h('button.btn.small.secondary.ns-open', {
-      type: 'button', 'data-open': f.name,
+    const go = h('button.row', {
+      type: 'button', 'data-name': f.name, 'data-open': f.name,
+      title: several ? `Continue one of the ${list.length} sessions running in ${f.name}` : `Continue the session running in ${f.name}`,
       'aria-label': several ? `Continue one of the ${list.length} sessions running in ${f.name}` : `Continue the session running in ${f.name}`,
       onclick: () => (several ? pickRunning(f, list) : leave(one ? link(one, st.m) : sessionHref(list[0]))),
-    }, icon(several ? 'sessions' : 'chevronRight', { size: 16 }), h('span', 'Continue', several ? h('span.ns-count', ` (${list.length})`) : null))); // the count goes under the word on a phone (style.css)
+    },
+    h('span.row-icon', icon('folder')),
+    rowMain(f, sub),
+    // The word goes on a phone (style.css): the mark at the row's end says it.
+    h('span.ns-rowact', h('span', 'Continue', several ? ` (${list.length})` : ''), icon(several ? 'sessions' : 'chevronRight', { size: 16 })));
+    const plus = h('button.btn.icon.small.secondary.ns-new', {
+      type: 'button', 'data-key': `new:${f.name}`, 'data-startctl': '', title: `A new session in ${f.name}`, 'aria-label': `New session in ${f.name}`,
+      onclick: (e) => start(f, e.currentTarget),
+    }, icon('plus', { size: 16 }));
+    return h('div.ns-runrow', go, h('span.ns-openslot', plus));
   }
   async function pickRunning(f, list) {
     // The kit's list takes the popup's place (one sheet at a time).
@@ -344,11 +402,7 @@ export function openNewSession({ m, project = null, address = false, folder = fa
     }
     location.hash = sessionHref(list[Number(i)]);
   }
-  const recentRow = (f) => {
-    const open = openRunning(f);
-    const start1 = row(f, folderSub(f, projectsShort), (e) => start(f, e.currentTarget), open ? (st.openAs === 'app' ? 'New chat' : 'New session') : null);
-    return open ? h('div.ns-runrow', start1, open) : start1;
-  };
+  const recentRow = (f) => runningRow(f, folderSub(f, projectsShort)) || row(f, folderSub(f, projectsShort), (e) => start(f, e.currentTarget));
   const leave = (hash) => {
     close();
     location.hash = hash;
@@ -401,6 +455,10 @@ export function openNewSession({ m, project = null, address = false, folder = fa
   }
 
   async function projects() {
+    if (browsing) {
+      browsing = null; // back from Another folder: the line is the projects' again
+      paintOptions();
+    }
     paint(actions);
     if (blocked()) return void (gateWas = null, paintProjectsGate());
     gateWas = false;
@@ -450,7 +508,13 @@ export function openNewSession({ m, project = null, address = false, folder = fa
         q && !r.length && !p.length ? h('p.muted', 'No project has that name.') : null,
         r.length ? [groupHead('Recent'), h('div.rows', r.map(recentRow))] : null,
         p.length ? [groupHead('All projects'), h('div.rows', p.map((f) => row(f, f.sub, (e) => start({ ...f, short: f.short || f.name }, e.currentTarget))))] : null);
+      const own = [...r, ...p].some((f) => ownIn(f.path));
+      if (own !== ownShown) {
+        ownShown = own;
+        paintOptions();
+      }
     };
+    redrawRows = draw;
     draw();
     const search = newest.length + more.length >= SEARCH_FROM
       ? h('input.field.ns-search', { type: 'search', 'data-key': 'search', value: st.query, placeholder: 'Search projects', 'aria-label': 'Search projects', autocomplete: 'off', spellcheck: 'false', oninput: (e) => {
@@ -481,10 +545,10 @@ export function openNewSession({ m, project = null, address = false, folder = fa
     }
     if (!alive) return;
     showIntro(false);
-    if (optsOpen) {
-      optsOpen = false; // the folder list gets the screen; More options opens again with one tap
-      paintOptions();
-    }
+    browsing = d.path;
+    redrawRows = () => {};
+    if (optsOpen) optsOpen = false; // the folder list gets the screen; the line opens the options again with one tap
+    paintOptions(); // the line names the provider Start here starts on
     const folder = (x) => h('button.row', { type: 'button', onclick: () => browse(x.path) }, h('span.row-icon', icon('folder')), h('span.row-main', h('span.row-title', x.name)), h('span.row-end', icon('chevronRight', { size: 18 })));
     paint(projSlot,
       h('div.crumbbar',
@@ -568,7 +632,8 @@ export function openNewSession({ m, project = null, address = false, folder = fa
   }
 
   // ---------- the popup ----------
-  const root = h('div.ns-root', intro, moreSlot, opts, pcSlot, status, projSlot, actions);
+  // The question first: the computers, the projects, then the one line of what a tap uses, and the options under it.
+  const root = h('div.ns-root', intro, pcSlot, status, projSlot, moreSlot, opts, actions);
   const done = openSheet({ title: 'New session', tall: true }, (c) => {
     close = c;
     return root;
@@ -578,7 +643,8 @@ export function openNewSession({ m, project = null, address = false, folder = fa
   loadTools();
   paintOptions();
   projects();
-  moreSlot.querySelector('button').focus(); // the focus starts on the first control: More options (no keyboard on a phone)
+  // The focus starts at the projects, the question (no keyboard on a phone); a Tab goes to the first row.
+  projSlot.focus({ preventScroll: true });
   // His look: the sheet opened (where several computers are linked). An older dashboard has no rooms: no words.
   if (store.multi) api('~/api/operator/rooms?look=1').then((v) => {
     if (!alive) return;
@@ -601,7 +667,7 @@ export function openNewSession({ m, project = null, address = false, folder = fa
     preselect();
     paintComputers();
     const pc = where();
-    const now = JSON.stringify([store.all.map((x) => [x.machine, x.status]), pc && pc.profiles.map((p) => p.name), pc && pc.recommended, pc && can(pc).ok]);
+    const now = JSON.stringify([store.all.map((x) => [x.machine, x.status]), pc && pc.profiles.map((p) => p.name), pc && pc.recommended, pc && can(pc).ok, pc && pc.recommendedIn, pc && pc.toolDefaults]);
     if (now === seen) return;
     const before = seen;
     seen = now;

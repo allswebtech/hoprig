@@ -28,7 +28,7 @@ function launchWith(body, { termId = TERM, args = [] } = {}) {
   fs.writeFileSync(fake, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 });
   fs.mkdirSync(process.env.HOPRIG_CONFIG_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.HOPRIG_CONFIG_DIR, 'config.json'), JSON.stringify({ claudeBin: fake }));
-  P.writeProfile('api', { env: { ANTHROPIC_BASE_URL: 'http://localhost:1234', ANTHROPIC_AUTH_TOKEN: 'tok' } });
+  P.writeProfile('api', { env: { ANTHROPIC_BASE_URL: 'http://localhost:1234', ANTHROPIC_AUTH_TOKEN: 'tokv-7qx2m' } });
   const env = { ...process.env, HOPRIG_TERM_ID: termId || '' };
   if (!termId) delete env.HOPRIG_TERM_ID;
   return spawnSync(process.execPath, [binFile(), 'api', ...args], { env, encoding: 'utf8', cwd: tmp });
@@ -96,7 +96,7 @@ test('the card: a terminal back at its shell after a failed start reads "failed"
   assert.deepEqual(card.startFailed, { code: 1, tool: 'claude' });
   assert.equal(card.failure.text, REFUSAL);
   assert.equal(card.profile.name, 'api');
-  assert.equal(JSON.stringify(card).includes('tok'), false, 'no value of the provider');
+  assert.equal(JSON.stringify(card).includes('tokv-7qx2m'), false, 'no value of the provider');
   // A browser attached and the pane grew (or the screen was cleared): the words are not in the capture any more, and
   // the card still says them.
   const tall = new Deck({ backend: { list: async () => terms.slice(), capture: async () => '\n'.repeat(60) + 'root@box2:~# ' }, config: () => ({}), profiles: () => [], now: () => Date.now() });

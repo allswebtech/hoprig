@@ -65,6 +65,8 @@ const P = {
   external: ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'],
   // Files: an upload (the download's arrow the other way) and an eye (hidden files shown).
   upload: ['M12 15V4', 'M7 9l5-5 5 5', 'M5 20h14'],
+  // A picture (a frame, the sun, a hill): a picture in the chat that opens in its popup.
+  image: ['M4 5h16v14H4z', 'M9 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M20 15l-4.5-4.5L6 19'],
   eye: ['M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z', 'M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'],
   // Files: one glyph per action, so a bar of icons alone never shows the same one twice.
   folderPlus: ['M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z', 'M12 11v5', 'M9.5 13.5h5'],
@@ -84,6 +86,8 @@ const P = {
   // A comment on a line of a diff.
   comment: ['M4 5h16v11H9l-5 4z'],
   plug: ['M9 3v5', 'M15 3v5', 'M6 8h12v3a6 6 0 0 1-12 0z', 'M12 17v4'],
+  // A phone: Settings → Phones (the person icon is for an account).
+  phone: ['M8 2.5h8A1.5 1.5 0 0 1 17.5 4v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5z', 'M11 18.5h2'],
 };
 
 const NS = 'http://www.w3.org/2000/svg';

@@ -32,10 +32,10 @@ test('signed out: two steps, the words of the design, nothing else', () => {
   const text = words(card);
   assert.match(text, /Welcome to Hoprig/);
   assert.match(text, /Sign in to Claude/);
-  assert.match(text, /Start your first chat/);
+  assert.match(text, /Start your first session/);
   assert.deepEqual(buttons(card).sort(), ['Have a key, or another AI company? Add provider', 'My own folder', 'New project', 'No Claude plan? Pay as you use', 'Sign in'], 'five things to press, and the close mark');
   for (const gone of ['Show all', 'of 3', 'Later', 'Tools for coding', 'optional', 'phone', 'Skills']) assert.ok(!text.includes(gone), gone);
-  assert.deepEqual(Object.keys(FIRST_WORDS).sort(), ['key', 'own', 'paid', 'project', 'providerReady', 'signIn', 'signInButton', 'signedIn', 'start', 'title']);
+  assert.deepEqual(Object.keys(FIRST_WORDS).sort(), ['key', 'own', 'ownNext', 'paid', 'project', 'projectNext', 'providerReady', 'signIn', 'signInButton', 'signedIn', 'start', 'title']);
 });
 
 test('signed in already: step 1 says so and has no button; New project is the main button', () => {

@@ -231,7 +231,7 @@ export function stripActions(map, s, load = () => {}) {
 }
 
 /**
- * A project of the map that is not on this computer: a quiet card with "Get it". `on`: the computers whose own file
+ * A project of the map that is not on this computer: a quiet card with "Get it here" under its name. `on`: the computers whose own file
  * says they have it (GET /api/workspace/computers).
  */
 export function missingCard(e, on = [], { lastHere = '', unknown = [] } = {}) {
@@ -243,7 +243,7 @@ export function missingCard(e, on = [], { lastHere = '', unknown = [] } = {}) {
           h('span.row-sub', e.url || 'No address in the map: it is not on a git server yet'),
           h('span.row-sub', on.length ? `On ${on.join(', ')}; not on this computer` : unknown.length ? `On none of the computers that wrote their file; ${unknown.join(', ')} ${unknown.length === 1 ? 'has' : 'have'} written no file, so ${unknown.length === 1 ? 'it' : 'they'} may have it` : 'In your map, not on this computer'),
           lastHere ? h('span.row-sub', lastHere) : null)),
-      e.url ? h('span.ws-tools', h('a.btn.small.secondary', { href: link(`#/get-project/${encodeURIComponent(e.url)}`) }, icon('download', { size: 16 }), h('span', 'Get it'))) : null));
+      e.url ? h('span.ws-tools', h('a.btn.small.secondary', { href: link(`#/get-project/${encodeURIComponent(e.url)}`) }, icon('download', { size: 16 }), h('span', 'Get it here'))) : null));
 }
 
 // ======================= a fresh computer =======================

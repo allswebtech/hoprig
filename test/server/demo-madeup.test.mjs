@@ -1,6 +1,7 @@
 // The demo shows made-up figures and pretend services only: the quick actions it offers, the computer's figures in the
 // Operator's Computers part and in Health, the gateway's port, and Tia answering a first message.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import net from 'node:net';
 import test from 'node:test';
 import { sandbox } from './helpers.mjs';
@@ -70,7 +71,9 @@ test('demo: plain quick actions, the made-up computer\'s figures, its own gatewa
     assert.equal(host.gateways[0].service.kind, 'none');
     // Health's checks are the made-up computer's, not what this computer's doctor finds (its systemctl, gh, tmux).
     assert.deepEqual(health.checks.filter((c) => c.group === 'system').map((c) => c.label), ['macOS 15.4', 'Free disk space', 'Memory'], JSON.stringify(health.checks).slice(0, 600));
-    assert.ok(!health.checks.some((c) => c.fixId), 'no Fix that would run the set-up for real');
+    // Health offers the same Fix as Setup (C1 of 16 Dec 2026); the demo's set-up job is a stand-in that installs nothing.
+    assert.ok(health.checks.some((c) => c.fixId === 'node.pnpm'), 'the same Fix as Setup');
+    assert.match(fs.readFileSync(new URL('../../src/demo/index.mjs', import.meta.url), 'utf8'), /pcsetup: \{ status: async \(\) => DEMO_CHECKS, sudoNeedsPassword: async \(\) => false, runPcSetup: async/, 'no Fix runs the set-up for real');
     assert.ok(!knocked.includes(shippedPort), `nothing knocked on port ${shippedPort}`);
 
     // Tia answers his first message: a reply, no spending-cap notice.

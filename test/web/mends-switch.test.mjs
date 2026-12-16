@@ -1,4 +1,4 @@
-// Settings → While you are away: the first line is "Mend problems by itself", on for a fresh config, and its only write is
+// Settings → Automations: the first line is "Mend known problems", on for a fresh config, and its only write is
 // operator.mends, through the operator route (web/automation.js): the automation route has no such setting.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -30,13 +30,13 @@ test('Try again after a failed load draws the switches in the page that shows th
   unreachable = false;
   await again.listeners.click({ preventDefault() {}, stopPropagation() {} });
   await settle();
-  assert.match(texts(rows([box])[0]).join(' '), /^Mend problems by itself/, 'the switches are in the box on the page');
+  assert.match(texts(rows([box])[0]).join(' '), /^Mend known problems/, 'the switches are in the box on the page');
   assert.ok(!byClass(box, 'btn').some((b) => texts(b).includes('Try again')), 'the failure is gone');
 });
 
-test('the first row of While you are away is Mend problems by itself, on for a fresh config', () => {
+test('the first row of Automations is Mend known problems, on for a fresh config', () => {
   const [first] = rows(rulesPart(state(), () => {}));
-  assert.match(texts(first).join(' '), /^Mend problems by itself/);
+  assert.match(texts(first).join(' '), /^Mend known problems/);
   assert.ok('checked' in byClass(first, 'switch')[0].attrs, 'on with nothing saved');
 });
 

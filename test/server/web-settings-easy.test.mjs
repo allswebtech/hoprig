@@ -68,8 +68,14 @@ test('the list: editor, coding tools and about are no pages of their own; the or
   assert.deepEqual(ids.filter((i) => order.includes(i)), order);
   assert.equal(page('new-sessions').title, 'New sessions');
   assert.equal(page('appearance').title, 'Appearance');
-  // The pages that apply only sometimes sit beside what they belong with; the order is one table.
-  assert.ok(SETTINGS_ORDER['public-link'] > SETTINGS_ORDER.security && SETTINGS_ORDER.workspace > SETTINGS_ORDER['public-link']);
+  // R-19: what a new person needs first (New sessions, Phones, Notifications, Public link), then the rest; the pages
+  // that apply only sometimes sit beside what they belong with; the order is one table.
+  const first = ['new-sessions', 'phones', 'notifications', 'public-link'];
+  assert.deepEqual(first.map((id) => SETTINGS_ORDER[id]), first.map((id) => SETTINGS_ORDER[id]).sort((a, b) => a - b));
+  for (const rest of ['appearance', 'security', 'workspace', 'automations', 'tia', 'updates', 'addons']) assert.ok(SETTINGS_ORDER[rest] > SETTINGS_ORDER['public-link'], `${rest} after the first four`);
+  assert.ok(SETTINGS_ORDER.root > SETTINGS_ORDER['new-sessions'] && SETTINGS_ORDER.root < SETTINGS_ORDER.phones, 'Runs as root beside New sessions');
+  assert.ok(SETTINGS_ORDER.handsoff > SETTINGS_ORDER['public-link'] && SETTINGS_ORDER.handsoff < SETTINGS_ORDER.appearance, 'Hands-off where it was, after Public link');
+  assert.ok(SETTINGS_ORDER.workspace > SETTINGS_ORDER.security);
   assert.ok(SETTINGS_ORDER.automations > SETTINGS_ORDER.workspace && SETTINGS_ORDER.tia > SETTINGS_ORDER.automations && SETTINGS_ORDER.updates > SETTINGS_ORDER.tia);
 });
 
@@ -107,7 +113,8 @@ test('New sessions: a choice is kept when it is made, with a Saved line; no Save
   assert.match(words, /How new sessions start/);
   assert.match(words, /What it may do without asking/);
   assert.match(words, /How hard it thinks/);
-  assert.match(words, /More thinking: better on hard problems, slower, uses more of your plan\./);
+  assert.match(words, /How long it thinks before it answers\./, 'a plain line (G3)');
+  assert.match(words, /More thinking: better on hard problems, slower, uses more of your plan\./, 'what it costs, under More');
   assert.match(words, /Which Claude model answers in Claude Code\. A provider that names its own model keeps it\./);
   const effort = all(el).find((x) => x instanceof FakeElement && x.tag === 'select' && x.attrs['data-key'] === 'effort');
   assert.ok(effort, 'the effort choice');
@@ -120,13 +127,15 @@ test('New sessions: a choice is kept when it is made, with a Saved line; no Save
   assert.equal(mark.textContent, 'Saved: new sessions start this way');
 });
 
-test('SETTINGS-14: New sessions names the Lead model as the README and the chat do, its switch in sight, its cost in one line', async () => {
+test('SETTINGS-14: New sessions names the Lead model as the README and the chat do, its switch in sight, a plain line and its cost under More (G3)', async () => {
   const el = render('new-sessions');
   await tick();
   const words = text(el);
   assert.match(words, /Lead model/);
   assert.doesNotMatch(words, /Split work across models/);
-  assert.match(words, /Hands smaller parts to other models; on a small task it costs 3 to 6 times more, so leave it off unless the work is big\./);
+  assert.match(words, /One model plans the work and hands parts of it to other models\./, 'the plain line');
+  const more = all(el).filter((x) => x instanceof FakeElement && x.tag === 'details' && /help-more/.test(x.className));
+  assert.ok(more.some((d) => /On a small task it costs 3 to 6 times more, so leave it off unless the work is big\./.test(text(d)) && d.open !== true), 'the cost under a closed More');
   const lead = all(el).find((x) => x instanceof FakeElement && x.attrs['data-key'] === 'lead');
   assert.ok(lead, 'the Lead model switch');
   for (let p = lead.parentNode; p; p = p.parentNode) assert.notEqual(p.tag, 'details', 'the switch is on its own row, not inside a fold');
@@ -148,10 +157,11 @@ test('New sessions: Coding tools is a card here, one switch per tool', async () 
   assert.equal(switches[0].attrs['aria-label'], 'Offer Claude Code in New session', 'a name for a screen reader');
 });
 
-test('Appearance: Code editor is a card here, in plain names; the desktop keys are folded under Keys', () => {
+test('Appearance: Editor is a card here, in plain names; the desktop keys are folded under Keys', () => {
   const el = render('appearance');
   const words = text(el);
-  assert.match(words, /Code editor/);
+  assert.match(words, /Editor/);
+  assert.doesNotMatch(words, /Code editor/, 'one name for the built-in editor; the menu\'s Code is the chat (F3)');
   for (const plain of ['Text size', 'Tab width', 'Wrap long lines']) assert.match(words, new RegExp(plain));
   for (const vscode of ['Font Size', 'Tab Size', 'Word Wrap']) assert.doesNotMatch(words, new RegExp(vscode));
   assert.match(words, /Desktop keys/);
@@ -164,7 +174,7 @@ test('Security: the folders Hoprig may open, with the reach choice, and Log out,
   const el = render('security');
   const words = text(el);
   assert.match(words, /Folders Hoprig may open/);
-  assert.match(words, /Sessions, Tia and automations always stay inside these folders; the choice below is only for Files and the editor\./);
+  assert.match(words, /Sessions, Tia and automations always stay inside these folders; the choice below is only for Files\. The editor opens any folder your user can open\./);
   assert.match(words, /Only these folders/);
   assert.match(words, /Every folder my user can open/);
   assert.match(words, /Sign out on this device/, 'LBL-48: the words of the sign-in page');

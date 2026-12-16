@@ -44,7 +44,7 @@ test('SETTINGS-20: after signing in, the page that was asked for: its #part come
 test('SETTINGS-2: a wrong password says so in one short line, then the way in without it', () => {
   const said = refusalText(401, { error: 'Wrong password.' });
   assert.ok(said.startsWith('Wrong password. Forgot it? On the computer Hoprig runs on, type hoprig link'), said);
-  assert.match(said, /on a device that is signed in, open Settings → Phones and press Connect a phone\.$/);
+  assert.match(said, /on a device that is signed in, open Settings → Phones: Connect a phone shows a code to scan\.$/);
   assert.doesNotMatch(said, /Signed in on another device/);
   assert.ok(said.length <= 220, `${said.length} characters`);
   assert.equal(refusalText(500, {}), 'Signing in failed (500).');
@@ -53,7 +53,7 @@ test('SETTINGS-2: a wrong password says so in one short line, then the way in wi
 test('SETTINGS-1: too many tries says when the password may be tried again, and the way in without it', () => {
   const now = new Date(2026, 11, 2, 17, 0, 10);
   const said = refusalText(429, { error: 'Too many tries. Wait 15 min.' }, 870, now);
-  const at = new Date(2026, 11, 2, 17, 15).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const at = '17:15'; // the 24-hour form of every page (A9)
   assert.equal(said, `Too many wrong passwords. Try again at ${at}. ${NO_PASSWORD_WAY}`);
   assert.match(refusalText(429, { error: 'Too many tries. Wait 15 min.' }), /^Too many tries\. Wait 15 min\. Forgot it\?/, 'without the time from the server, its own words');
 });

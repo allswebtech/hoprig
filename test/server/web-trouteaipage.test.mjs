@@ -72,7 +72,7 @@ test('the folds are closed at first and nothing polls, except a set-up that runs
 
 test('each state of the page: not set up, not running, running with a problem', () => {
   assert.match(page, /TRouteAI is not set up on this computer\./);
-  assert.match(page, /setupPart\(\{ computer: host\.computer, job: failedJob, lead: SETUP_LEAD, done: load, alive: \(\) => alive \}\)/, 'not set up: the one-press set-up');
+  assert.match(page, /setupPart\(\{ computer: host\.computer, job: failedJob, lead: SETUP_LEAD, done: load, alive: \(\) => alive, head \}\)/, 'not set up: the one-press set-up, with the heading it keeps in step (P6)');
   assert.match(page, /'Not running'/);
   assert.match(page, /label: 'Start'/);
   assert.match(page, /g\.problem \? btn\('small secondary', \{ label: 'Update'[^]*label: 'Restart'/, 'a problem line has its one button');
@@ -180,7 +180,7 @@ test('PROVIDERS-18, 19 and 20: one press sets it up, its step in plain words, th
   assert.match(part, /`Tried \$\{ago\(failed\.endedAt\)\}\.`/);
   const load = page.slice(page.indexOf('async function load()'));
   assert.ok(load.indexOf("api(T('/setup/job?from=0'))") > -1 && load.indexOf("api(T('/setup/job?from=0'))") < load.indexOf('if (!g.installed)'), 'the job is asked before the page is drawn');
-  assert.match(load, /if \(job && job\.running\) return fill\(body/);
+  assert.match(load, /if \(job && job\.running\) \{\n\s*const head = h\('p\.tr-state-text', SETTING_UP\);\n\s*return fill\(body/);
   assert.match(load, /'Or use a gateway that another computer of yours shares:'/);
   assert.equal(stepOf(['Installing TRouteAI… Two of its parts (a, b) build a helper program each on this computer while it installs.', '$ npm install --prefix /x trouteai@1.1.2', 'added 51 packages in 18s']), 'Installing TRouteAI…');
   assert.equal(stepOf(['Installing TRouteAI…', 'TRouteAI 1.1.2 is installed in Hoprig\'s tools folder.', 'Starting TRouteAI…']), 'Starting TRouteAI…');

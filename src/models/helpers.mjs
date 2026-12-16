@@ -46,7 +46,7 @@ export function helperProviders(own, { now = Date.now() } = {}) {
   return list.map((p) => {
     const can = takesHelpers(p);
     const l = limited[p.name];
-    return { name: p.name, label: labels.get(p.name), paid: p.paid === true || billedLogin(p), limited: l ? { until: l.until || null } : null, can, why: can ? null : SIGNIN_WHY };
+    return { name: p.name, label: labels.get(p.name), paid: p.paid === true || billedLogin(p), limited: l ? { until: l.until || null, ...(l.model ? { model: l.model } : {}) } : null, can, why: can ? null : SIGNIN_WHY };
   });
 }
 

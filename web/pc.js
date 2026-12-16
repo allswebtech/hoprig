@@ -8,6 +8,7 @@ import { icon } from './icons.js';
 import { MACHINE_STATE, add, api, at, btn, bytes, clockAt, confirmSheet, fill, h, link, machine, openSheet, prefs, promptSheet, span, stateOf, toast, wayLink } from './lib.js';
 import { registerPage } from './registry.js';
 import { errorBox, groupHead, okBox, tabBar } from './shell.js';
+import { sessionHref } from './sessionitem.js';
 import { store } from './store.js';
 import { setupSection } from './pcsetup.js';
 import { healthSection } from './health.js';
@@ -187,6 +188,11 @@ function overview(ctx) {
     const hasSwap = Number.isFinite(d.mem.swapTotal) && Number.isFinite(d.mem.swapFree);
     const swapUsed = hasSwap ? d.mem.swapTotal - d.mem.swapFree : 0;
     const load = Array.isArray(d.load) && d.load.every(Number.isFinite) ? d.load : null;
+    // One count with one meaning (C2): the sessions the Computers list counts for this computer, its terminals and its
+    // App chats; the computer's own list of terminals is the answer until the session poll knows it.
+    const known = (store.all.find((m) => m.machine === machine.current) || {}).sessions;
+    const others = (known || []).filter((x) => !d.sessions.some((t) => t.name === x.name));
+    const count = d.sessions.length + others.length;
     fill(root,
       c.failed ? ctx.connectionBanner(c.failed) : null,
       h('p.cp-status',
@@ -196,14 +202,14 @@ function overview(ctx) {
         load ? busyTile(load, d.cpus) : tile('CPUs', String(d.cpus || '—'), 'no load figure on this system', null),
         tile('Memory', bytes(used), `of ${bytes(d.mem.total)}`, used / d.mem.total),
         hasSwap ? tile('Swap', bytes(swapUsed), d.mem.swapTotal ? `of ${bytes(d.mem.swapTotal)}` : 'none', d.mem.swapTotal ? swapUsed / d.mem.swapTotal : 0) : null,
-        tile('Sessions', String(d.sessions.length), 'running', null)),
+        tile('Sessions', String(count), 'on it now', null)),
       section('Disks', undefined, h('div.rows', d.disks.map((x) =>
         h('div.row.static.col',
           h('span.row-main', h('span.row-title', diskName(x.mount)), h('span.row-sub', `${bytes(x.avail)} free · ${bytes(x.used)} of ${bytes(x.size)} used${diskName(x.mount) === x.mount ? '' : ` · ${x.mount}`}`)),
           meter(x.used / x.size))))),
       section('Claude Code', undefined, h('div.rows', claudeRow(ctx, c))),
-      section('Sessions', d.sessions.length, d.sessions.length
-        ? h('div.rows', d.sessions.map((t) => sessionRow(t)))
+      section('Sessions', count, count
+        ? h('div.rows', d.sessions.map((t) => sessionRow(t)), others.map((x) => otherRow(x)))
         : h('div.rows', h('div.row.static', h('span.row-main', h('span.row-sub', 'No sessions on it right now.'))))),
       section('Reach it from anywhere', undefined, h('div.rows', reachRow(c.reach))),
       d.errors && d.errors.length ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', `Some figures could not be read: ${d.errors.join(' · ')}`)) : null);
@@ -214,6 +220,14 @@ function overview(ctx) {
 }
 
 /** A session on this computer: what it is doing and its folder, from the session poll when it knows it. */
+/** A session of this computer that is not one of its terminals (an App chat), as Home shows it: to its page. */
+function otherRow(s) {
+  return h('a.row', { href: sessionHref(s) },
+    h('span.row-icon', icon(s.kind === 'chat' ? 'comment' : 'terminal')),
+    h('span.row-main', h('span.row-title', s.display || (s.kind === 'chat' ? 'Chat' : s.name)), h('span.row-sub', [stateOf(s).text, s.short].filter(Boolean).join(' · '))),
+    h('span.row-end', icon('chevronRight', { size: 18 })));
+}
+
 function sessionRow(t) {
   const s = ((store.all.find((m) => m.machine === machine.current) || {}).sessions || []).find((x) => x.name === t.name);
   const sub = s ? [stateOf(s).text, s.short].filter(Boolean).join(' · ') : t.attached ? 'Also open in a terminal' : 'Open it to follow or type';

@@ -1,32 +1,32 @@
 /* A provider's page: its check, its model map and what is left (providerhealth.js). */
-.ph { display: grid; gap: 12px; margin: 12px 0; }
-.ph-check { display: grid; gap: 10px; justify-items: start; }
+.ph { display: grid; gap: var(--sp-6); margin: var(--sp-6) 0; }
+.ph-check { display: grid; gap: var(--sp-5); justify-items: start; }
 .ph-check > .btn { max-width: 100%; white-space: normal; text-align: left; }
-.ph-sum { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-weight: 600; }
-.ph-sum svg { flex: none; margin-top: 2px; }
+.ph-sum { display: flex; align-items: flex-start; gap: var(--sp-3); margin: 0; font-weight: 600; }
+.ph-sum svg { flex: none; margin-top: var(--sp-1); }
 .ph-sum.ph-ok { color: var(--ok); }
 .ph-sum.ph-bad { color: var(--danger); }
 .ph-sum .hint { font-weight: 400; }
-.ph-result { display: grid; gap: 8px; width: 100%; }
-.ph-list, .ph-map, .ph-left { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.ph-row { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.ph-result { display: grid; gap: var(--sp-4); width: 100%; }
+.ph-list, .ph-map, .ph-left { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-4); }
+.ph-row { border: 1px solid var(--border); border-radius: var(--r); padding: var(--sp-5) var(--sp-6); display: grid; gap: var(--sp-2); min-width: 0; }
 .ph-row p { margin: 0; }
-.ph-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ph-tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); }
+.ph-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
+.ph-tag { font-size: var(--fs-xs); font-weight: 600; padding: 1px var(--sp-4); border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn); }
 .ph-tag.ph-refused, .ph-tag.ph-key { background: var(--danger-soft); color: var(--danger); }
 .ph-said { font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
-.ph-mends { display: grid; gap: 6px; margin-top: 4px; }
+.ph-mends { display: grid; gap: var(--sp-3); margin-top: var(--sp-2); }
 .ph-do, .ph-or { font-size: var(--fs-sm); color: var(--text-2); }
-.ph-mend { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ph-code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 8px; background: var(--ok-soft); color: var(--text-2); }
-.ph-map li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.ph-mend { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.ph-code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-sm); background: var(--ok-soft); color: var(--text-2); }
+.ph-map li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); overflow-wrap: anywhere; }
 .ph-map .ph-fold { width: 100%; }
-.ph-map .ph-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; cursor: pointer; list-style: none; }
+.ph-map .ph-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); cursor: pointer; list-style: none; }
 .ph-map .ph-fold > summary::-webkit-details-marker { display: none; }
 .ph-map .ph-fold[open] > summary > code + svg { transform: rotate(180deg); }
-.ph-names { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; display: grid; gap: 4px; }
-.ph-left li { font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
-.ph-use { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.ph-names { list-style: none; margin: var(--sp-4) 0 0; padding: 0 0 0 var(--sp-6); display: grid; gap: var(--sp-2); }
+.ph-left li { font-size: var(--fs); color: var(--text-2); overflow-wrap: anywhere; }
+.ph-use { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); margin-top: var(--sp-3); }
 .ph-by::before { content: ' '; }
 @media (max-width: 560px) { .ph-map .ph-by { flex-basis: 100%; } }
 
@@ -37,7 +37,7 @@
 }
 
 /* At a limit: the panel on the list. */
-.limitsheet { display: grid; gap: 14px; }
+.limitsheet { display: grid; gap: var(--sp-7); }
 
 /* The page of one provider on a phone: lines wrap (a model id, an address, a hint), a warning's words take the whole
    width with its button under them, and nothing pushes the page wider than the screen. */
@@ -54,26 +54,26 @@
 }
 
 /* The list: the answer first (who can work, who is at a limit, who needs a sign-in), in groups of rows. */
-.prov-main, .prov-side, .prov-answer { display: grid; gap: 12px; min-width: 0; align-content: start; }
-.prov-summary { display: grid; gap: 4px; margin: 0 2px 4px; }
-.prov-count { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
-.prov-read { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); }
+.prov-main, .prov-side, .prov-answer { display: grid; gap: var(--sp-6); min-width: 0; align-content: start; }
+.prov-summary { display: grid; gap: var(--sp-2); margin: 0 var(--sp-1) var(--sp-2); }
+.prov-count { margin: 0; font-size: var(--fs); font-weight: 600; color: var(--text); }
+.prov-read { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-5); font-size: var(--fs-sm); color: var(--muted); }
 .prov-read-when { min-width: 0; overflow-wrap: anywhere; }
 .prov-refresh { flex: none; }
 @media (min-width: 900px) {
-  .prov-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+  .prov-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--sp-9); align-items: start; }
 }
-@media (max-width: 899px) { .prov-grid { display: grid; gap: 12px; } }
-.acct-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+@media (max-width: 899px) { .prov-grid { display: grid; gap: var(--sp-6); } }
+.acct-bars { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-5); margin-top: var(--sp-3); }
 .acct-bar { display: grid; gap: 3px; min-width: 0; }
-.acct-bar-top { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
+.acct-bar-top { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); }
 .acct-bar-pct { font-weight: 600; color: var(--text); }
 .acct-bar .meter { height: 6px; display: block; }
 .acct-bar-back { font-size: 11.5px; color: var(--muted); }
 .meter.warm > i { background: var(--warn-solid); }
-.acct-reading { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 6px; }
-.acct .order-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; background: var(--surface-3); margin-right: 6px; flex: none; }
-.acct .row-sub.state { display: flex; align-items: baseline; gap: 6px; white-space: normal; }
+.acct-reading { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); margin-top: var(--sp-3); }
+.acct .order-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: var(--fs-2xs); font-weight: 700; background: var(--surface-3); margin-right: var(--sp-3); flex: none; }
+.acct .row-sub.state { display: flex; align-items: baseline; gap: var(--sp-3); white-space: normal; }
 .acct .row-sub.state .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; transform: translateY(-1px); }
 .acct.ps-free .row-sub.state, .acct.ps-inuse .row-sub.state { color: var(--ok); }
 .acct.ps-inuse .row-sub.state { color: var(--accent); }
@@ -81,21 +81,29 @@
 .acct.ps-signin .row-sub.state { color: var(--warn); font-weight: 600; }
 .acct.ps-unusable .row-sub.state { color: var(--muted); }
 .acct .row-main { min-width: 0; }
-.acct-btn { margin-top: 8px; align-self: flex-start; width: auto; }
-.acct-read { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.acct-btn { margin-top: var(--sp-4); align-self: flex-start; width: auto; }
+.acct-read { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-5); margin-top: var(--sp-4); }
 .acct-read .hint { margin: 0; }
-.pasterow { display: flex; gap: 8px; align-items: center; }
+.pasterow { display: flex; gap: var(--sp-4); align-items: center; }
 .pasterow .field { flex: 1; min-width: 0; }
 /* Add provider: the ready providers as chips that wrap, each a 44 px press (web/addsheet.js) */
-.add-ready { display: grid; gap: 8px; padding: 6px 0; }
+.add-ready { display: grid; gap: var(--sp-4); padding: var(--sp-3) 0; }
 .add-ready-head { margin: 0; font-size: var(--fs-sm); font-weight: 650; color: var(--text-2); }
-.add-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.add-chip { min-height: 44px; padding: 0 16px; font-size: var(--fs-sm); }
-.add-ready-title { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.add-chips { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+.add-chip { min-height: 44px; padding: 0 var(--sp-8); font-size: var(--fs-sm); }
+.add-ready-title { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-2); }
 
-/* Auto mode's choice: two cards side by side, one sentence under them (design E4). */
-.modechoice { display: grid; gap: 8px; }
-.modechoice .radiocards { grid-template-columns: 1fr 1fr; }
+/* Auto mode's choice: two cards stacked, each the panel's full width so its words do not wrap one to a line (F43),
+   one sentence under them. */
+.modechoice { display: grid; gap: var(--sp-4); }
+.modechoice .radiocards { grid-template-columns: 1fr; }
 .mode-why { margin: 0; font-size: 0.9rem; color: var(--muted, inherit); overflow-wrap: anywhere; }
+/* A provider's page: one sign-in row, its line and its two buttons under it (F48). */
+.acct-signbtns { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin-top: var(--sp-4); }
+
+/* Auto mode as one row on the phone's first screen (F44); wide, its panel stands beside the list. */
+.prov-autorow .row-sub { white-space: normal; }
+.prov-change { flex: none; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); }
+@media (min-width: 900px) { .prov-autorow { display: none; } }
 /* The gateway's row: its line says what the gateway is for, so it wraps instead of being cut on a phone. */
 .acct-gwrow .row-sub { white-space: normal; overflow-wrap: anywhere; }

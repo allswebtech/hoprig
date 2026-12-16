@@ -1,15 +1,15 @@
-// New session's More options names the way to open with the same words as Home's cards: "Terminal" (web/newsession-options.js
-// summaryOf), the App being the plain start that needs no words.
+// New session's line under the projects names the way to open with the same words as Home's cards: "App" or "Terminal"
+// (web/newsession-options.js startLine), never "as a chat".
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 globalThis.document = { createElement: () => ({}), createElementNS: () => ({}), createTextNode: () => ({}), getElementById: () => null, addEventListener: () => {}, visibilityState: 'visible' };
-const { summaryOf } = await import('../../web/newsession-options.js');
+const { startLine } = await import('../../web/newsession-options.js');
 
-test('the summary beside More options says only what is not the plain start, never "as a chat"', () => {
-  assert.equal(summaryOf({ openAs: 'app', tool: 'claude' }), '', 'the plain start: nothing');
-  assert.equal(summaryOf({ openAs: 'terminal', tool: 'claude' }), 'Opens in a terminal');
-  assert.equal(summaryOf({ openAs: 'terminal', tool: 'opencode' }, [{ id: 'opencode', name: 'OpenCode' }]), 'Opens in a terminal · OpenCode');
-  assert.equal(summaryOf({ openAs: 'app', tool: 'opencode' }, [{ id: 'opencode', name: 'OpenCode' }]), 'OpenCode');
-  assert.doesNotMatch(summaryOf({ openAs: 'terminal', tool: 'claude' }), /as a chat/);
+test('the line says the way to open as Home says it: App or Terminal, never "as a chat"', () => {
+  const uses = { tool: 'Claude Code', provider: 'Claude Max', computer: 'Workstation' };
+  assert.equal(startLine({ openAs: 'app', tool: 'claude' }, uses), 'Claude Code · Claude Max · Workstation · App');
+  assert.equal(startLine({ openAs: 'terminal', tool: 'claude' }, uses), 'Claude Code · Claude Max · Workstation · Terminal');
+  assert.equal(startLine({ openAs: 'terminal', tool: 'opencode' }, { ...uses, tool: 'OpenCode' }), 'OpenCode · Claude Max · Workstation · Terminal');
+  assert.doesNotMatch(startLine({ openAs: 'terminal', tool: 'claude' }, uses), /as a chat/);
 });

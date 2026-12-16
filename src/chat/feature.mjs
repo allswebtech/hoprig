@@ -64,6 +64,7 @@ import { Chat } from './chat.mjs';
 import { makeWorktree } from './worktree.mjs';
 import { engineOf } from './engines/index.mjs';
 import { askNote, previewText } from './events.mjs';
+import { waitingBefore } from './waiting.mjs';
 import { searchChats, searchWords } from './search.mjs';
 import { askRisky } from '../assistant/askrisk.mjs';
 import { readTurns } from './turns.mjs';
@@ -75,7 +76,7 @@ import { liveRoutes, stateOf } from './live.mjs';
 import { RESTART_GAP_MS, carryAll, markRestartCut, noteWorking, restartWay } from './restart.mjs';
 import { noteChat } from '../movelog.mjs';
 import { busyOn, busyWaiting, carryOn, backTo, clearWait, lookOn, moveDue, noteAnswer, noteExit, resumeWait, signinFirst, wakeIfFree, withEnded, workWords } from './automove.mjs';
-import { limitMark, tokenRenewed } from './providerlimit.mjs';
+import { chatModel, limitMark, tokenRenewed } from './providerlimit.mjs';
 import { readTitles } from '../titles.mjs';
 import { ALL, ALL_ROOT_LINE, BYPASS, allAllowed, bypassAllowed, gateModes, ownerModes, ROOT_BYPASS_LINE, runsAsRoot } from '../bypassgate.mjs';
 import { allError, allRefusal } from '../allguard.mjs';
@@ -251,7 +252,7 @@ export function chatFeature(ctx, o = {}) {
     const engineOpts = paid ? { ...(o.engineOpts || {}), maxBudgetUsd: partBudget(rec.maxBudgetUsd, () => c) } : o.engineOpts;
     // Its process ended (hear.mjs exited, run.mjs stop): its budget hold is settled, so what it cost counts, no more.
     const ended = paid ? { processEnded: ({ cut = false } = {}) => settleChat(c, { cut }) } : {};
-    const c = new Chat({ ...rec, ...ended, handsOffConfig: () => cfg(), allowBypass: () => bypassAllowed(cfg(), asRoot), allEverything: () => allAllowed(cfg(), asRoot), titles: () => cfg().sessionTitles !== false, turnsDir: path.join(path.dirname(file()), 'chat-turns'), command: o.command, resolveEnv: o.resolveEnv, spawnImpl: o.spawnImpl, engineOpts, idleMs: o.idleMs, stopGraceMs: o.stopGraceMs, owedMs: o.owedMs , partsConfig: (x) => (partsConfig ? partsConfig(x) : null), startMore: (x) => (startMore ? startMore(x) : null) });
+    const c = new Chat({ ...rec, ...ended, handsOffConfig: () => cfg(), allowBypass: () => bypassAllowed(cfg(), asRoot), allEverything: () => allAllowed(cfg(), asRoot), allQuestions: () => cfg().allQuestions, titles: () => cfg().sessionTitles !== false, turnsDir: path.join(path.dirname(file()), 'chat-turns'), command: o.command, resolveEnv: o.resolveEnv, spawnImpl: o.spawnImpl, engineOpts, idleMs: o.idleMs, stopGraceMs: o.stopGraceMs, owedMs: o.owedMs , partsConfig: (x) => (partsConfig ? partsConfig(x) : null), startMore: (x) => (startMore ? startMore(x) : null) });
     // Tia's, or one that came back as hers, never holds Allow everything (its saved mode, a dashboard that started again).
     if (c.permissionMode === ALL && (c.byTia || c.hers || c.restoredMark)) c.permissionMode = BYPASS;
     c.setMaxListeners(200); // one per page that waits for news
@@ -545,6 +546,7 @@ export function chatFeature(ctx, o = {}) {
     const { reset, events } = c.window(from, epoch);
     return {
       id: c.id, epoch: c.epoch, reset, events, next: c.next, first: events.length ? events[0].i : c.next, older: (events.length ? events[0].i : c.next) > c.base || !!c.partial,
+      ...(reset ? { waiting: waitingBefore(c, events.length ? events[0].i : c.next) } : {}),
       ...stateOf(c), ...about(c), terminal: await terminalView(c),
     };
   }
@@ -612,7 +614,10 @@ export function chatFeature(ctx, o = {}) {
       // the folder's own provider while it serves the tool; without one, the provider that tool last started on here.
       // Either goes through the same tests as every other: not at its limit, not a pay-per-use key while another can
       // work (the owner may still choose one).
-      profile = await ctx.defaultProvider(dir, last.profile && serves(last.profile, tool) ? last.profile : null, tool);
+      // The model the start names (the chat's, else the folder's last one), so a provider at the limit of another model only is no
+      // reason to pass over its own provider; none named: every limit counts.
+      const model = typeof b.model === 'string' && b.model ? b.model : typeof last.model === 'string' ? last.model : '';
+      profile = await ctx.defaultProvider(dir, last.profile && serves(last.profile, tool) ? last.profile : null, tool, model);
       if (!profile) throw Object.assign(bad(tool === 'claude' ? 'there is no provider yet: add one under Providers first' : 'there is no provider for this coding tool yet: add one under Providers first'), { details: { code: 'no-provider' } });
     }
     if (typeof profile !== 'string' || !profileOk(profile, tool)) throw bad('there is no such provider');
@@ -955,7 +960,7 @@ export function chatFeature(ctx, o = {}) {
       const b = await ctx.readJson(req);
       if (typeof b.profile !== 'string' || !profileOk(b.profile, c.engine.id)) throw bad('there is no such provider');
       // His tap on Auto while Auto runs as a later provider than the first free one: "Go back now" (automove.mjs backTo).
-      const first = b.profile === AUTO.name && c.profile === AUTO.name && c.autoAs ? autoMove(c.autoAs, 'return') : null;
+      const first = b.profile === AUTO.name && c.profile === AUTO.name && c.autoAs ? autoMove(c.autoAs, 'return', { model: chatModel(c) }) : null;
       const old = c.profile;
       const ended = c.setProfile(b.profile, profileView(b.profile).label, { end: b.end === true, quiet: !!first }); // the owner's name for it in the timeline, not its id
       if (old !== b.profile) noteChat({ chat: c.id, from: old, to: b.profile, cause: 'hand' }); // the record of moves (src/movelog.mjs); the same provider tapped is no move

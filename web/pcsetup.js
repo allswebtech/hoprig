@@ -9,6 +9,7 @@ import { fold } from './shell.js';
 import { gitPanel, identitySheet, signinSheet } from './gitsetup.js';
 import { setupJobCard, startSetup } from './setupjob.js';
 import { claudeLoginButton } from './claudelogin.js';
+import { CLASS_WORD } from './health.js';
 
 const MARK = { ok: '✓', fail: '✗', warn: '!', info: '·' };
 export const GROUP_TITLES = { system: 'System', 'kit:basics': 'Basics', 'kit:node': 'Node.js', 'kit:python': 'Python', 'kit:github': 'GitHub', 'kit:extras': 'Terminal extras', 'kit:docker': 'Docker', 'kit:php': 'PHP + database', 'kit:fvm': 'Flutter versions (fvm)', 'kit:flutter': 'Flutter', 'kit:android': 'Android', 'kit:browser': 'Light browser', java: 'Java', claude: 'Claude Code', codetools: 'Coding tools', projects: 'Projects' };
@@ -267,6 +268,8 @@ export function setupSection() {
     h('span.row-main.cp-wrap',
       h('span.row-title', c.label, h('span.badge.soft', GROUP_TITLES[c.group] || c.group)),
       h('span.row-sub', c.detail),
+      // The class of its fix, the word Health says for the same line (src/machines/health.mjs fixClasses).
+      c.fixClass && CLASS_WORD[c.fixClass] ? h('span.row-sub.hint', CLASS_WORD[c.fixClass]) : null,
       c.fix && !c.fixKit && !c.setupKit && c.action !== 'claude-login' ? h('span.row-sub.mono', c.fix) : null), // the sign-in has its own button: no command to type
     // An optional kit (PHP + database, fvm, Docker): the Set up sheet with that kit ticked shows its commands first.
     c.setupKit ? btn('small secondary', { icon: 'download', label: 'Install…', title: `Shows what ${GROUP_TITLES[c.group] || c.setupKit} installs, then asks once`, onclick: () => setupSheet(started, c.setupKit) }) : null,
@@ -345,7 +348,7 @@ export function setupSection() {
   // The workspace's folders, its map and syncing live in Settings → Workspace; linking the brain to the coding tools
   // on the AI brain page (and in Get started and Skills while something is not linked).
   const wsLink = h('div.rows.ws-link', h('a.row', { href: link('#/settings/workspace') }, h('span.row-icon', icon('folder')),
-    h('span.row-main', h('span.row-title', 'Workspace folders and the map'), h('span.row-sub', 'Settings → Workspace: the folder tree, every repository by its address, keeping it in step')),
+    h('span.row-main', h('span.row-title', 'Workspace folders and the list of your projects'), h('span.row-sub', 'Settings → Workspace: the folder tree, every repository by its address, keeping it in step')),
     h('span.row-end', icon('chevronRight', { size: 18 }))));
   // Used once per new computer: closed until opened.
   const recipe = fold('computer-recipe', 'Advanced: recipe for another computer',

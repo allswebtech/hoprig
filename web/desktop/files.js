@@ -12,7 +12,7 @@ import { store } from '../store.js';
 import { ARCHIVE, crumbsOf, download, findBox, joinPath, kindWord, openKind, openText, promptOpen, splitPath, trashView, viewPicture } from './files-parts.js';
 import { fileOps } from './files-ops.js';
 import { openMenu, withMenu } from './menu.js';
-import { errorLine, errorText, poll, sortBy, table, when } from './native.js';
+import { changedAt, errorLine, errorText, poll, sortBy, table } from './native.js';
 
 /** The home folder of computer `machine` (null: this one), as its entry in the session poll says; '' when not known. */
 const homeOf = (machine) => String((store.all.find((x) => x.machine === (machine || null)) || {}).home || '');
@@ -30,6 +30,7 @@ export function mount(root, { machine, query = new URLSearchParams(), open = () 
   let hidden = prefs.get('files.hidden', false) === true;
   let mode = 'folder'; // 'folder' | 'find' | 'trash'
   let found = null; // the answer of a find
+  let saidHome = ''; // the home the reach line was said with: the session poll can name it later (walk F71), then again
   let sel = new Set(); // names (folder) or full paths (find) chosen
   let anchor = null; // where a Shift press reaches from
   let stopTrash = null;
@@ -107,16 +108,15 @@ export function mount(root, { machine, query = new URLSearchParams(), open = () 
     if (moved) place(new URLSearchParams({ path: r.path }).toString(), splitPath(r.path).name || r.path);
     draw();
   }
-
   function paintCrumbs() {
     fill(crumbs, crumbsOf(cur, (to) => go(to)), iconBtn('pencil', 'Type a path', () => typePath()));
     backBtn.disabled = !back.length;
     upBtn.disabled = !cur.parent;
     // The words give way (…) in a narrow window, the link stays whole; on a phone the line wraps (desktop.css).
+    saidHome = homeOf(machine);
     const words = reachWords(cur.reach, homeOf(machine));
     fill(reach, h('span.dfiles-reach-text', { title: words }, words), h('a', { href: link('#/settings/security', machine) }, 'Change in Settings'));
   }
-
   async function typePath() {
     const asked = promptSheet({ title: 'Go to a folder', text: 'Its full path on this computer.', value: cur ? cur.path : '', ok: 'Go', label: 'Folder path', check: (v) => (v.trim() ? '' : 'Type a path.') });
     // The folder shown is there to change, not to add to: it is chosen, so what is typed replaces it.
@@ -153,7 +153,7 @@ export function mount(root, { machine, query = new URLSearchParams(), open = () 
           h('span.dfiles-label', e.name), e.link ? h('span.badge.soft', 'link') : null,
           e.where ? h('span.dfiles-where', { title: splitPath(e.path).dir }, e.where) : null),
         h('span.dapp-dim', e.kind === 'dir' ? '–' : bytes(e.size)),
-        h('span.dapp-dim', e.mtime ? when(e.mtime) : ''),
+        h('span.dapp-dim', e.mtime ? changedAt(e.mtime) : ''),
         h('span.dapp-dim', e.kindWord),
         h('button.dapp-btn.dfiles-more', { type: 'button', title: `More for ${e.name}`, 'aria-label': `More for ${e.name}`, dataset: { key: e.key } }, icon('more', { size: 15 })),
       ],
@@ -408,8 +408,10 @@ export function mount(root, { machine, query = new URLSearchParams(), open = () 
   root.classList.add('dapp-files');
   show();
   const live = poll(root, () => (mode === 'folder' ? load() : null), 15000);
+  const offHome = store.subscribe(() => cur && homeOf(machine) !== saidHome && paintCrumbs()); // "~/…", not the full path
   return () => {
     live.stop();
+    offHome();
     sizer.disconnect();
     t.stop();
     if (stopTrash) stopTrash();

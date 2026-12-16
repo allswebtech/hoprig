@@ -5,22 +5,18 @@
 // done or dropped; a task is put into a plan and taken out. "Plan with AI" and its proposals are workpropose.js.
 import { drawRows, partRows } from './chat/parts.js';
 import { icon } from './icons.js';
-import { add, api, btn, fill, h, openSheet, toast } from './lib.js';
+import { add, api, btn, fill, h, openSheet, toast, dateOf, dayMs } from './lib.js';
 import { mdView } from './mdtext.js';
 import { emptyState, errorBox, fold, groupHead, skeletonRows } from './shell.js';
 import { dayName, itemRow, setPlanChooser, whoText } from './workitems.js';
 import { goalField, proposalSections, setNoteView, takeFocusFor, viewProposal } from './workpropose.js';
 
 const enc = encodeURIComponent;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const STATUS = { active: 'Active', done: 'Done', dropped: 'Dropped' };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const yearOf = (today) => Number(String(today || '').slice(0, 4)) || null;
-/** A day as "3 Dec", with its year when that is not this year (`year`; none given: always without). */
-const short = (date, year = null) => {
-  const [y, m, d] = date.split('-').map(Number);
-  return `${d} ${MONTHS[m - 1]}${year && y !== year ? ` ${y}` : ''}`;
-};
+/** A day as "Thu 3 Dec", with its year when that is not this year (`year`; none given: always without). */
+const short = (date, year = null, o = {}) => dateOf(dayMs(date), year ? new Date(year, 0, 1).getTime() : dayMs(date), o);
 
 /** A research note as text: Markdown's own marks (mdtext.js), and a link as its words with its address after them. */
 export function noteView(text) {
@@ -77,10 +73,14 @@ function viewList(content, { data, reload }) {
   let alive = true;
   const draw = (r) => {
     if (!alive) return;
+    // Plan with AI is the page's one way in (the head's button); writing one by hand is a quiet link beside it. Without
+    // Plan with AI on this dashboard, New plan is the one way and stays a button.
+    const byHand = () => planSheet(null, data).then((p) => p && (location.hash = `#/work/plans/${enc(p.id)}`));
     const head = h('div.wk-plans-head',
       h('p.hint.wk-plans-intro', 'A plan is a goal with milestones and the tasks that reach it. Its tasks are ordinary tasks of your list.'),
-      h('div.wk-plans-actions',
-        btn('secondary', { icon: 'plus', label: 'New plan', onclick: () => planSheet(null, data).then((p) => p && (location.hash = `#/work/plans/${enc(p.id)}`)) })));
+      h('div.wk-plans-actions', data.planWithAi
+        ? h('button.wk-link', { type: 'button', onclick: byHand }, 'or write a plan yourself')
+        : btn('secondary', { icon: 'plus', label: 'New plan', onclick: byHand })));
     const waiting = proposalSections(data.proposals || []);
     const row = (p) => h('a.row.wk-plan-row', { href: `#/work/plans/${enc(p.id)}` },
       h('span.row-icon', icon(p.status === 'done' ? 'check' : p.status === 'dropped' ? 'x' : 'stack')),
@@ -99,7 +99,7 @@ function viewList(content, { data, reload }) {
     const broken = r.unreadable.length ? h('div.banner.warn', icon('alert', { size: 18 }), h('span', `${plural(r.unreadable.length, 'file')} in the plans folder ${r.unreadable.length === 1 ? 'is' : 'are'} not read as a plan: ${r.unreadable.map((u) => `${u.name} (${u.why})`).join('; ')}.`)) : null;
     // Plan with AI is the page's one main button, at the top (work.js); here it is only named, not offered again.
     const empty = !r.plans.length ? h('div.card.wk-start', emptyState('stack', data.planWithAi
-      ? 'No plans yet. Press Plan with AI at the top: a session researches your goal and proposes milestones and dated tasks. Or make a plan yourself with New plan.'
+      ? 'No plans yet. Press Plan with AI at the top: a session researches your goal and proposes milestones and dated tasks.'
       : 'No plans yet. Make one with New plan: a goal, its milestones and the tasks that reach it.')) : null;
     fill(content, head, waiting, broken, empty,
       active.length ? h('section.wk-section', groupHead('Active', active.length), h('div.rows', active.map(row))) : null,
@@ -203,7 +203,7 @@ export function timeline(t, year) {
   const weeks = t.weeks.map((w) => [
     w.gap > 0 ? h('li.wk-tl-gap', `${plural(w.gap, 'week')} with nothing`) : null,
     h(`li.wk-tl-week${w.now ? '.wk-tl-now' : ''}`,
-      h('div.wk-tl-label', h('strong', w.now ? 'This week' : `Week of ${short(w.start, year)}`), h('span', `${short(w.start, year)} – ${short(w.end, year)}`)),
+      h('div.wk-tl-label', h('strong', w.now ? 'This week' : `Week of ${short(w.start, year, { weekday: false })}`), h('span', `${short(w.start, year, { weekday: false })} – ${short(w.end, year, { weekday: false })}`)),
       w.entries.length ? h('ul.wk-tl-entries', w.entries.map(entry)) : h('p.hint.wk-tl-empty', 'Nothing due this week')),
   ]);
   return h('section.wk-section', groupHead('Timeline'),

@@ -11,7 +11,6 @@ import { createSaving } from './saving.js';
 import { withMenu } from '../desktop/menu.js';
 import { editorKeys, monacoKey, paletteLabel } from './commands.js';
 import { closesBy, dragPath, focusLost, moveBefore, regroup, stepFrom, tabTakes, toClose, wrapOf, wraps } from './tabops.js';
-import { inside } from './scm.js';
 
 // The languages Monaco formats itself (no program of the project is started to format).
 const FORMATS = new Set(['json', 'css', 'scss', 'less', 'html', 'javascript', 'typescript']);
@@ -20,8 +19,18 @@ const base = (p) => p.split('/').pop();
 const keyOf = (t) => (t.kind === 'file' ? `file:${t.path}` : t.kind === 'diff' ? `diff:${t.staged ? 's' : 'w'}:${t.path}` : `compare:${t.path}`);
 const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
-/** The address of a file's bytes as a download: Files' own route (an attachment, never shown as a page). */
-export const downloadUrl = (root, rel) => `/api/files/raw?${new URLSearchParams({ path: inside(root, rel), download: '1' })}`;
+/**
+ * The address of a file's bytes as a download: the editor's own raw route (an attachment, never shown as a page), so
+ * a file of a folder outside the setting's folders downloads too.
+ */
+export const downloadUrl = (root, rel) => `/api/code/raw?${new URLSearchParams({ root, path: rel, download: '1' })}`;
+
+// Shown without being read as text first (the server's look at the bytes still decides: viewers.js, src/editor/raw.mjs).
+export const PICTURE_NAME = /\.(png|jpe?g|gif|webp|bmp|avif|ico)$/i;
+export const PDF_NAME = /\.pdf$/i;
+export const MARKDOWN_NAME = /\.(md|markdown|mdown|mkd)$/i;
+/** How a file is opened by its name: 'image', 'pdf', or null (read it: text, or what the server says it is). */
+export const shownAs = (p) => (PICTURE_NAME.test(p) ? 'image' : PDF_NAME.test(p) ? 'pdf' : null);
 
 /**
  * What a tab says when it cannot show its file as text, and what can be done there: kind 'large' (over the size
@@ -31,7 +40,7 @@ export function tabNote(kind, { path, size, label }) {
   const name = base(path);
   const sub = Number.isFinite(size) ? `${name} · ${bytes(size)}` : name;
   if (kind === 'large') return { text: 'This file is too large to open here (more than 5 MB).', sub, actions: ['download'] };
-  if (kind === 'binary') return { text: 'This is a binary file, so it is not shown as text.', sub, actions: ['download'] };
+  if (kind === 'binary') return { text: 'This file cannot be shown here.', sub, actions: ['download'] };
   return { text: `${name} is not in ${label}: it was deleted or moved, or the address is old.`, sub: null, actions: ['make', 'close'] };
 }
 
@@ -49,10 +58,12 @@ export function createTabs(wb) {
   const host = h('div.ed-host'); // Monaco's code editor
   const diffHost = h('div.ed-host.hidden'); // Monaco's diff editor
   const text = h('textarea.ed-plain.hidden', { spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-label': 'File text' });
-  const note = h('div.ed-note.hidden'); // a binary file, a file too large, a failed load
+  const note = h('div.ed-note.hidden'); // a picture or a PDF (viewers.js), a binary file, a file too large, a failed load
+  const mdHost = h('div.ed-mdhost.hidden'); // a Markdown file's preview
+  const mdToggle = h('button.btn.small.secondary.ed-mdtoggle.hidden', { type: 'button', 'aria-pressed': 'false', onclick: () => togglePreview() });
   const bar = h('div.ed-diffbar.hidden'); // over a diff: what it compares and its buttons
   const empty = h('div.ed-empty', icon('code', { size: 34 }), h('p', 'Open a file from the side panel, or press Ctrl+P to find one by name.'));
-  const body = h('div.ed-body', bar, host, diffHost, text, note, empty);
+  const body = h('div.ed-body', bar, host, diffHost, text, note, mdHost, mdToggle, empty);
   const el = h('section.ed-area', strip, body);
 
   async function needMonaco() {
@@ -97,7 +108,7 @@ export function createTabs(wb) {
     return diff;
   }
 
-  /** The settings of Settings → Appearance → Code editor, again (they changed while the page was open). */
+  /** The settings of Settings → Appearance → Editor, again (they changed while the page was open). */
   function applyPrefs() {
     const p = editorPrefs();
     const o = { fontSize: p.fontSize, wordWrap: p.wordWrap ? 'on' : 'off' };
@@ -280,7 +291,7 @@ export function createTabs(wb) {
 
   // ---------- what the open tab shows ----------
   function hideAll() {
-    for (const x of [host, diffHost, text, note, bar, empty]) x.classList.add('hidden');
+    for (const x of [host, diffHost, text, note, mdHost, mdToggle, bar, empty]) x.classList.add('hidden');
   }
 
   function show(t, { focus = true } = {}) {
@@ -293,21 +304,18 @@ export function createTabs(wb) {
       wb.onActive(null, false);
       return;
     }
+    note.classList.toggle('ed-note-media', Boolean(t.media));
     if (t.note) {
       fill(note, t.note);
       note.classList.remove('hidden');
-    } else if (t.kind === 'file' && t.model) {
-      host.classList.remove('hidden');
-      const ed = codeEditor();
-      ed.setModel(t.model);
-      ed.updateOptions({ wordWrap: wrapOf(t, editorPrefs().wordWrap) });
-      if (t.view) ed.restoreViewState(t.view);
-      if (focus) ed.focus();
+    } else if (isMarkdown(t)) {
+      paintToggle(t);
+      if (t.mdPreview) {
+        paintPreview(t);
+        mdHost.classList.remove('hidden');
+      } else showText(t, focus);
     } else if (t.kind === 'file') {
-      text.classList.remove('hidden');
-      text.wrap = wrapOf(t, editorPrefs().wordWrap) === 'on' ? 'soft' : 'off';
-      text.value = t.text;
-      if (focus && matchMedia('(pointer: fine)').matches) text.focus();
+      showText(t, focus);
     } else {
       bar.classList.remove('hidden');
       fill(bar, t.bar());
@@ -318,6 +326,60 @@ export function createTabs(wb) {
     }
     paintStrip();
     wb.onActive(t, focus);
+  }
+
+  // A file tab's text: in Monaco, or in the plain box.
+  function showText(t, focus) {
+    if (t.model) {
+      host.classList.remove('hidden');
+      const ed = codeEditor();
+      ed.setModel(t.model);
+      ed.updateOptions({ wordWrap: wrapOf(t, editorPrefs().wordWrap) });
+      if (t.view) ed.restoreViewState(t.view);
+      if (focus) ed.focus();
+    } else {
+      text.classList.remove('hidden');
+      text.wrap = wrapOf(t, editorPrefs().wordWrap) === 'on' ? 'soft' : 'off';
+      text.value = t.text;
+      if (focus && matchMedia('(pointer: fine)').matches) text.focus();
+    }
+  }
+
+  // ---------- a Markdown file's preview, a picture, a PDF (viewers.js, loaded the first time one is shown) ----------
+  const isMarkdown = (t) => Boolean(t && t.kind === 'file' && !t.note && MARKDOWN_NAME.test(t.path));
+  let viewers = null;
+  const needViewers = async () => (viewers ||= await import('./viewers.js'));
+  function paintToggle(t) {
+    mdToggle.classList.remove('hidden');
+    mdToggle.setAttribute('aria-pressed', String(Boolean(t.mdPreview)));
+    mdToggle.title = t.mdPreview ? 'Back to the text' : 'See the Markdown as it reads';
+    fill(mdToggle, icon(t.mdPreview ? 'pencil' : 'eye', { size: 16 }), h('span', t.mdPreview ? 'Edit' : 'Preview'));
+  }
+  function paintPreview(t) {
+    if (!viewers) return fill(mdHost, h('p.muted', 'Opening…'));
+    fill(mdHost, viewers.markdownView(value(t), { machine: wb.machine, root: wb.root, path: t.path, openFile: (rel) => open(rel, { preview: false }) }));
+  }
+  /** The preview of the open Markdown file (its text as it is now, unsaved changes too), or back to its text. */
+  async function togglePreview(t = active) {
+    if (!isMarkdown(t)) return;
+    if (!t.mdPreview && t === active) leave(t);
+    t.mdPreview = !t.mdPreview;
+    if (t.mdPreview) await needViewers();
+    if (t === active) show(t, { focus: !t.mdPreview });
+  }
+  /** A picture or a PDF: the browser's own <img> or viewer over the raw route; nothing is read as text first. */
+  async function showMedia(t, kind) {
+    const v = await needViewers();
+    t.binary = true;
+    t.media = kind;
+    t.note = v.mediaView(kind, {
+      machine: wb.machine, root: wb.root, path: t.path,
+      onFail: () => {
+        t.media = null;
+        t.note = noteOf(t, 'binary');
+        if (t === active) show(t, { focus: false });
+      },
+    });
   }
 
   // Keep what the tab looked like (scroll, cursor, folds) and the plain box's text, for when it is shown again.
@@ -407,6 +469,8 @@ export function createTabs(wb) {
 
   // Read the file into the tab: a model in Monaco, or the plain box's text.
   async function load(t) {
+    const byName = shownAs(t.path);
+    if (byName) return showMedia(t, byName);
     let r;
     try {
       r = await wb.get('file', { path: t.path });
@@ -419,6 +483,7 @@ export function createTabs(wb) {
     t.eol = r.eol;
     t.note = null;
     if (r.binary) {
+      if (r.view === 'image' || r.view === 'pdf') return showMedia(t, r.view);
       t.binary = true;
       t.note = noteOf(t, 'binary', r.size);
       return;
@@ -541,7 +606,7 @@ export function createTabs(wb) {
     for (const t of [...tabs]) if (t.path === path || t.path.startsWith(`${path}/`)) close(t, { ask: false });
   }
 
-  // Settings → Appearance → Code editor as they are now, also for the plain box shown first (before any change of them).
+  // Settings → Appearance → Editor as they are now, also for the plain box shown first (before any change of them).
   applyPrefs();
 
   return {

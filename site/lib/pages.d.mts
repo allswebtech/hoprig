@@ -20,6 +20,8 @@ export function mdUrlOf(url: string): string;
 export function pageTitle(page: Page): string;
 export function docGroups(pages: Page[]): [string, Page[]][];
 export function useCasesOf(pages: Page[]): Page[];
+export function useCaseGroups(pages: Page[]): { id: string; name: string; pages: Page[] }[];
+export const USE_CASE_GROUPS: { id: string; name: string; slugs: string[] }[];
 export function installHtml(): string;
 export function sourceOf(root: string, src: string): string;
 export function linkItems(html: string): string;

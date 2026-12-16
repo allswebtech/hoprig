@@ -1,12 +1,13 @@
 ---
-order: 7
 who: API key and gateway users
 short: Where the coding tool's own remote features stop working, the dashboard still does.
 ---
 
 # How do I use Claude Code from my phone with an API key or a gateway?
 
-Claude Code's own Remote Control needs a claude.ai subscription and does not work with an API key or a gateway. Hoprig's dashboard does: add the key or the gateway as a provider, and every chat and terminal on it can be driven from your phone's browser.
+Add the key or the gateway as a provider in Hoprig, and drive every chat and terminal on it from your phone's browser. Claude Code's own Remote Control works only with a claude.ai plan.
+
+![The Providers page: a line that says 3 can work and 1 to sign in, Refresh, the providers in groups, and the panel When a provider reaches its limit](/screenshots/accounts-desktop-light.webp)
 
 ## Who this is for
 
@@ -24,8 +25,6 @@ The official phone and remote features are built for subscriptions. [Claude Code
 4. A gateway on another of your computers: the providers of your main computer, a gateway among them, show on every linked computer with a small muted tag, and a session there uses them without adding anything. The key stays on the main computer.
 5. On **Settings → Add-ons**, press **Install** on an optional add-on gateway that lets Claude Code use other AI providers, and **Settings → Add-ons → Add a gateway** defines another gateway program of your own, which Hoprig runs only after you confirm it. In a terminal: `hop addons`, and `hop gateways add`.
 6. OpenCode, the second coding tool, runs on API keys and gateways that speak its API, with the same rules, skills and memory as Claude Code.
-
-![The Providers page: a line that says 4 can work, 2 are at a limit and 3 need a sign-in, Refresh, the providers in groups with one button each, and the panel When an account reaches its limit](/screenshots/accounts-desktop-light.webp)
 
 ## What you need
 

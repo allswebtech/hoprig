@@ -77,3 +77,22 @@ test('a plan: approved in the App with the mode it had, never a wider one; it wa
 test('HANDSOFF-17: the page says a session that started in Plan goes on in Manual, which asks before each change', () => {
   assert.ok(page().includes('A session that started in Plan goes on in Manual, which asks before each change.'));
 });
+
+test('G4: Settings → Hands-off says it in three short lines that the full text under its fold backs, and "off until you turn it on" once', () => {
+  const src = fs.readFileSync(new URL('../web/handsoffsettings.js', import.meta.url), 'utf8');
+  const lines = [.../const LINES = \[\n([\s\S]*?)\n\];/.exec(src)[1].matchAll(/^\s*'((?:[^'\\]|\\.)*)',$/gm)].map((m) => m[1].replace(/\\'/g, "'"));
+  assert.equal(lines.length, 3, 'three lines');
+  for (const l of lines) assert.ok(l.length <= 90 && !/[.!?]\s+\S/.test(l), `one short sentence: ${l}`);
+  const what = /const WHAT = '((?:[^'\\]|\\.)*)';/.exec(src)[1];
+  const never = /const NEVER = '((?:[^'\\]|\\.)*)';/.exec(src)[1];
+  assert.match(lines[0], /with no AI/);
+  assert.match(what, /with no AI/, 'the whole text says it too');
+  assert.match(lines[1], /recommended/);
+  assert.match(lines[1], /your note for the project/);
+  assert.match(what, /your note for the\s+project/);
+  for (const w of ['money', 'sign-in', 'push', 'release', 'delete']) assert.ok(never.includes(w), `the net's list names ${w}`);
+  assert.match(src, /fold\('handsoff-decides', 'How it decides what to leave to you', h\('p\.hint', WHAT\), h\('p\.hint', NEVER\), h\('p\.hint', WALL\)\)/, 'the whole of it under the fold');
+  assert.match(src, /saveBar\('Add a rule',/);
+  const shown = src.replace(/\/\/.*$/gm, '');
+  assert.equal((shown.match(/off until you turn it on/g) || []).length, 1, 'said once on the page');
+});

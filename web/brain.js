@@ -207,7 +207,8 @@ function viewBrain({ frame, sub }) {
   frame({
     title: 'AI brain',
     page: 'brain',
-    intro: 'What your coding tools know on this computer: the rules they always get, what they remembered, notes and logs.',
+    // Its job in the site's words (REDESIGN X6, R-22).
+    intro: 'Your rules, skills and memory, in git, so they come back on any computer.',
     back: id ? link('#/brain') : null,
     backLabel: 'AI brain',
     backOnPhoneOnly: true,
@@ -227,7 +228,7 @@ function viewBrain({ frame, sub }) {
     split.classList.toggle('pane-only', !b.brain.exists); // nothing to list: the empty state alone, centred
     if (!b.brain.exists) {
       fill(list);
-      return fill(pane, emptyState('book', 'The AI brain is one folder with what your coding tools should know in every project: rules, memory, notes and logs. It is not set up on this computer yet.',
+      return fill(pane, emptyState('book', 'The AI brain is not set up on this computer yet: one folder that the coding tools of every project read.',
         h('button.btn.primary', { type: 'button', onclick: () => setUpWorkspace(load) }, icon('plus', { size: 16 }), h('span', 'Set up the workspace'))));
     }
     const index = (b.memory.home.items || []).find((m) => m.type === 'index');

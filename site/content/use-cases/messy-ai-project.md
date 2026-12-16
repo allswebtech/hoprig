@@ -1,12 +1,13 @@
 ---
-order: 2
 who: Anyone with an AI-built project
 short: A structure from day one: a project's own rules and memory, one AI brain, skills and checks.
 ---
 
 # My AI-built project became a mess after a few weeks. How do I keep it in order?
 
-Give every project the same structure from the first day: one folder with the rules for the AI, the AI's memory and the docs, and the code repositories inside it, all in git (a record of every version of your files). On the **Workspace** page, press **New project** and Hoprig makes that folder, then adds working rules and skills that fit the project; in a terminal, `hop project new` does the same.
+Give every project the same structure from day one: one folder with the AI's rules, memory and docs, and the code inside it, all in git. **New project** on the **Workspace** page makes it.
+
+![A project's page: its sessions, its earlier conversations and its code repositories](/screenshots/project-page-desktop-light.webp)
 
 ## Who this is for
 
@@ -25,7 +26,7 @@ The rules for the AI are in a file nobody updates, the memory is on one computer
 5. On the **Skills** page, open the **Suggested** tab: it reads what the project is made of (its `package.json` and other manifests, no AI) and proposes skills (ready-made instructions for the coding tool) that fit. Press **Review** on one: you see every file and the risky lines before it is added. In a terminal: `hop skills suggest`.
 6. The project's page shows each repository's branch, its changes not saved to git and what is to upload or download. Press **Sync and save the AI memory** there: it commits the memory folders and brings everything in step. In a terminal: `hop project status`, then `hop project sync --memory`.
 
-![A project's page: its sessions, its earlier conversations and its code repositories](/screenshots/project-page-desktop-light.webp)
+In a terminal (the window where you type commands), `hop project new` does the same as **New project**.
 
 ## When the project grows
 
@@ -59,6 +60,6 @@ The brain does not learn by itself from everything: the notes in it are written 
 
 ## What it does not do
 
-- It does not tidy an existing codebase for you. For a project you already have, **Get an existing project** on the Workspace page (in a terminal, `hop project clone`) understands a parent folder with its code in `code/`; moving files into that shape is your step.
+- It does not tidy an existing codebase for you. For a project you already have, getting it with **Add a project** → **From your git server** on the Workspace page (in a terminal, `hop project clone`) understands a parent folder with its code in `code/`; moving files into that shape is your step.
 - It does not review your code. The rules and skills ask the coding tool to check its work; the checks run in your project.
 - The working rules are a starting point, not a guarantee.

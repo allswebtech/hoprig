@@ -10,7 +10,7 @@
 // answer says since when, never that it is fine.
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
-import { MACHINE_STATE, add, ago, api, btn, bytes, confirmSheet, fill, h, link, machine, openSheet, promptSheet, toast, wayLink } from './lib.js';
+import { MACHINE_STATE, add, ago, api, btn, bytes, confirmSheet, fill, h, link, machine, openSheet, promptSheet, toast, wayLink, fullTime } from './lib.js';
 import { errorBox, fold, groupHead, listRow, okBox, panel } from './shell.js';
 import { startSetup } from './setupjob.js';
 import { busy, cmdLine } from './joinlink.js';
@@ -83,7 +83,7 @@ export function firstBox(lines) {
  * The words for a computer that does not answer: its time is when its health was last read here (hub.mjs health), not
  * when it last answered (its sessions may have answered since), so the sentence says which time it is.
  */
-export const notReached = (label, seenAt) => `${label} does not answer now. ${seenAt ? `Its health was last read here on ${new Date(seenAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} (${ago(seenAt)}).` : 'Its health was never read here.'}`;
+export const notReached = (label, seenAt) => `${label} does not answer now. ${seenAt ? `Its health was last read here on ${fullTime(seenAt)} (${ago(seenAt)}).` : 'Its health was never read here.'}`;
 
 /**
  * The red box and the line under the reason when another computer's health could not be read ({ state, seenAt } of
@@ -258,8 +258,14 @@ export function healthSection(ctx) {
   async function fix(c) {
     // Always asked first, with what it runs there (its kit's plan, as that computer read it).
     if (!(await confirmSheet({ title: `Fix "${c.label}" on ${ctx.label()}?`, text: fixText(c, ctx.label()), ok: `Run it on ${ctx.label()}` }))) return;
-    if (!(await startSetup('/api/pcsetup/fix', { id: c.fixId, confirm: computerName }))) return;
-    fill(msg, busy(`The fix runs on ${ctx.label()}…`));
+    if ((await setupFix(c, msg)) !== null) load();
+  }
+
+  // Setup's Fix for one line, once it was said yes to: its job, then its last line in `out`. → whether it ended well,
+  // null when it did not start (a password not given, a terminal not wanted).
+  async function setupFix(c, out) {
+    if (!(await startSetup('/api/pcsetup/fix', { id: c.fixId, confirm: computerName }))) return null;
+    fill(out, busy(`The fix runs on ${ctx.label()}…`));
     // When the job ends: its last line here, and Health read again, so the line shows what is true now.
     let j = null;
     for (let i = 0; i < 900; i++) {
@@ -268,8 +274,9 @@ export function healthSection(ctx) {
       if (!j || !j.running) break;
     }
     const last = j && j.lines && j.lines.length ? j.lines[j.lines.length - 1] : null;
-    fill(msg, j && j.result && j.result.ok ? okBox(`The fix ended on ${ctx.label()}.${last ? ` ${last}` : ''}`) : errorBox(`The fix did not end well on ${ctx.label()}.${last ? ` ${last}` : ''} Its lines are under Setup.`));
-    load();
+    const ok = !!(j && j.result && j.result.ok);
+    fill(out, ok ? okBox(`The fix ended on ${ctx.label()}.${last ? ` ${last}` : ''}`) : errorBox(`The fix did not end well on ${ctx.label()}.${last ? ` ${last}` : ''} Its lines are under Setup.`));
+    return ok;
   }
 
   function checks(all, line = false) {
@@ -381,6 +388,8 @@ export function healthSection(ctx) {
     openSheet({ title: `${c.label} on ${where}` }, (close) => [
       h('p.sheet-text', c.detail),
       h('p.hint', cls === 'self' ? 'Fix does this by itself.' : cls === 'ask' ? 'Fix asks you once for this, together with the others.' : 'Only you can do this.'),
+      // A line Setup installs: the other tab with the same line and the same word.
+      c.fixId ? h('a.btn.small.secondary', { href: link('#/computer/setup'), onclick: () => close() }, 'See it under Setup') : null,
       step,
       h('div.sheet-actions', h('button.btn.secondary', { type: 'button', onclick: () => close() }, 'Close')),
     ]);
@@ -403,14 +412,28 @@ export function healthSection(ctx) {
     if (!t.ask.length) return;
     const ids = fixIds(t.ask);
     const yes = await openSheet({ title: `Fix on ${where}?`, subtitle: 'These need your yes. Nothing else is changed.' }, (close) => [
-      h('div.rows.check-rows', t.ask.map((c) => row(MARK[c.status] || 'alert', c.label, c.detail))), // whole: which file it names
+      // Whole: which file it names. A line Setup's Fix installs says what it runs there, as its own Fix does.
+      h('div.rows.check-rows', t.ask.map((c) => row(MARK[c.status] || 'alert', c.label, c.fixId ? `${c.detail}. ${fixText(c, where)}` : c.detail))),
       h('div.sheet-actions',
         h('button.btn.secondary', { type: 'button', autofocus: true, onclick: () => close(false) }, 'Not now'),
         h('button.btn.primary', { type: 'button', onclick: () => close(true) }, ids.length === 1 ? 'Fix it' : `Fix these ${ids.length}`)),
     ]);
     if (yes !== true) return;
-    const r = await sendFix(ids);
-    if (r) await afterFix(r);
+    const own = t.ask.filter((c) => !c.fixId);
+    if (own.length) {
+      const r = await sendFix(fixIds(own));
+      if (!r || !(await afterFix(r))) return;
+    }
+    // What Setup's Fix installs (machines/health.mjs SETUP_FIX): one job after the other, each as Setup runs it.
+    const kits = t.ask.filter((c) => c.fixId);
+    let done = false;
+    for (const c of kits) {
+      const ok = await setupFix(c, cardMsg);
+      if (ok === null) break;
+      done = true;
+      if (!ok) break;
+    }
+    if (done) await load(); // the card shows what is true now; its line under it stays
   }
 
   async function sendFix(ids) {

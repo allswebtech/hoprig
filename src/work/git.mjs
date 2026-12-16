@@ -4,6 +4,7 @@
 // repository may name: that is a program the owner did not ask a save to start.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { gitRead } from '../gitread.mjs';
 import { capture } from '../setup/system.mjs';
@@ -18,6 +19,9 @@ export const MISSION_FILE_RE = /^m-\d{8}-[0-9a-f]{6}\.json$/;
 export const UNSENT_MAX = 50;
 
 const env = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0' });
+
+/** git's options for a write of the dashboard's own that runs none of the repository's hooks (worktree add, a merge). */
+export const NO_HOOKS = Object.freeze(['-c', `core.hooksPath=${os.devNull}`]);
 
 /** One git write in `top`, the file-system monitor off for this call. Capture's shape: { ok, code, stdout, stderr }. */
 export function gitWrite(top, args, { run = capture, timeout = 120_000 } = {}) {

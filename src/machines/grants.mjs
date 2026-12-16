@@ -127,5 +127,3 @@ export function voidOpenGrants(now = Date.now()) {
   return n;
 }
 
-/** The grants this computer made that nobody used yet (counts only; the page shows who still has to follow). */
-export const grantsOpen = (now = Date.now()) => Object.values(readStore()).filter((g) => g && !g.used && g.exp > now).length;

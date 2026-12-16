@@ -4,6 +4,7 @@
 // prices allow: never rounded up (cut, not rounded), never on a subscription.
 import { moneyCut } from './chat/words.js';
 import { h } from './lib.js';
+import { fold } from './shell.js';
 
 const num = (n) => Math.floor(Number(n) || 0).toLocaleString('en-US');
 /** US dollars, cut (never rounded up): the one place that writes a dollar amount does it (chat/words.js). */
@@ -91,10 +92,23 @@ export function sumWords(label, s) {
 
 export const NOT_MEASURED = 'Read from the runs\' own records only. Not measured: the cost on a subscription (it has no price per token) or where the coding tool reported none, the time of a run still running, the tokens of a run whose tool reported none or whose session went on before or after it. A saving is said in money only on a provider billed by use and where Hoprig has a list price for every model; else in tokens.';
 
-/** The card at the top of Activity (the history answer's `use`). */
+/**
+ * The one line at the top of Activity: "Tokens this week: 42,000 (52,000 read from the cache)"; the runs' tokens the
+ * records hold (new and written), cache reads apart, as Who did what says them.
+ */
+export function weekLine(week) {
+  if (!week.runs) return 'Tokens this week: no run of Work yet.';
+  if (!week.counted) return 'Tokens this week: not measured.';
+  const of = week.counted < week.runs ? `, from ${week.counted} of ${week.runs} runs` : '';
+  return `Tokens this week: ${num(tokensOf(week.tokens))} (${num(week.tokens.cached)} read from the cache)${of}.`;
+}
+
+/** The top of Activity (the history answer's `use`): one line, and the split by model, time and cost in a fold. */
 export function useSummaryCard(sum) {
-  return h('section.card.wk-use-sum', { dataset: { key: 'work-use' } },
-    h('p.wk-use-line', sumWords('Today', sum.today)),
-    h('p.wk-use-line', sumWords('Last 7 days', sum.week)),
-    h('p.hint', NOT_MEASURED));
+  return h('section.wk-use-sum', { dataset: { key: 'work-use' } },
+    h('p.wk-use-line.wk-use-week', weekLine(sum.week)),
+    fold('work-use-more', 'By model, time and cost',
+      h('p.wk-use-line', sumWords('Today', sum.today)),
+      h('p.wk-use-line', sumWords('Last 7 days', sum.week)),
+      h('p.hint', NOT_MEASURED)));
 }

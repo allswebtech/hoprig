@@ -1,4 +1,4 @@
-// What docs/WORKSPACE.md, docs/SKILLS.md and docs/INSTALL.md say about the Not in step rows, a stopped Arrange, Tia's
+// What docs/WORKSPACE.md, docs/SKILLS.md and docs/INSTALL.md say about the Not synced rows, a stopped Arrange, Tia's
 // proposals and a new dashboard password, held to the code that does it. Each claim reads the page and the code as
 // text, so nothing of the product runs here: when the code changes, the sentence has to change with it.
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const flat = (s) => s.replace(/\s+/g, ' ');
 
-test('PROJECTSREST-1/-16: the Not in step rows name their buttons, Upload asks first, and the advice is one merge', () => {
+test('PROJECTSREST-1/-16: the Not synced rows name their buttons, Upload asks first, and the advice is one merge', () => {
   const instep = read('src/workspace/instep.mjs');
   assert.match(instep, /BUTTON = \{ behind: 'Get it', dirty: 'Sort it out in the App', diverged: 'Sort it out in the App', unpushed: 'Upload' \}/);
   const web = read('web/instep.js');
@@ -26,7 +26,7 @@ test('PROJECTSREST-1/-16: the Not in step rows name their buttons, Upload asks f
   assert.match(sheet, /h\('li', h\('span', x\.says\), x\.command \? h\('details\.pj-cmd', h\('summary', 'Show the git command'\), h\('code\.mono', x\.command\)\) : null\)/);
   assert.match(sheet, /export const REFUSED_APP = 'Sort it out in the App';/);
   const ws = flat(read('docs/WORKSPACE.md'));
-  assert.match(ws, /Each row of Not in step has one button: \*\*Get it\*\* where only the git server has new commits, \*\*Sort it out in the App\*\* where both sides moved or the new commits touch files changed here \(a session that shows what differs and asks before a merge or a rebase\), and \*\*Upload\*\* for commits only on this computer, which asks first \(when a site or a server follows that branch, the upload is a release\)\./);
+  assert.match(ws, /Each row of Not synced has one button: \*\*Get it\*\* where only the git server has new commits, \*\*Sort it out in the App\*\* where both sides moved or the new commits touch files changed here \(a session that shows what differs and asks before a merge or a rebase\), and \*\*Upload\*\* for commits only on this computer, which asks first \(when a site or a server follows that branch, the upload is a release\)\./);
   assert.doesNotMatch(ws, /the command Hoprig names \(in Sync's result and on the drop sheet\)/);
   assert.match(ws, /Where a project's repository and its git server have both moved, Sync's result names one merge: `git pull --no-rebase`\. The drop sheet says the branch changed here and on the git server at the same time and that your coding tool can bring the two together, then drop again; its \*\*Sort it out in the App\*\* opens that session, and \*\*Show the git command\*\* holds the same merge \(`git switch` to the branch, then `git pull --no-rebase` from its branch there\)\. `hoprig drop` in a terminal says to bring them together with a merge, then drop again, with that command\./);
 });

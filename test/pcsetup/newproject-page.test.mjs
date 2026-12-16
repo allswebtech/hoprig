@@ -122,7 +122,7 @@ test('"Add skills that fit its technology" is ticked at first, says what it does
   assert.ok(box, 'the checkbox');
   assert.equal(on(box, 'checked'), true, 'ticked by default');
   assert.ok(texts(part).join('').includes(np.FIT_WORDS));
-  assert.equal(np.FIT_WORDS, 'Add skills that fit its technology: text-only skills from your own and from the reviewed catalog go in by themselves, with Undo; anything else waits for you.');
+  assert.equal(np.FIT_WORDS, 'Add skills that fit its technology: skills that are only text, your own or checked by Hoprig, go in by themselves, with Undo; anything else waits for you.');
   assert.equal(np.newBody(st).fit, true);
   box.listeners.change({ target: { checked: false } });
   assert.equal(np.newBody(st).fit, false, 'unticked: the route is told');

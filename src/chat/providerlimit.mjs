@@ -1,13 +1,14 @@
 // A chat at a usage limit marks its provider the way a terminal session's limit does: with markLimited, the one mark
 // the launcher and the watcher write (src/autoswitch.mjs), so Home, the provider lists, Tia and every default that
 // picks a provider see it. The mark goes the same ways: its reset time passes, another Claude account signs in, or a
-// turn on that provider goes well and really answers (here).
+// turn on that provider goes well and really answers (here). A limit of one model ("You've hit your Fable limit") marks
+// the provider for that family only (autoswitch.mjs markLimited); only a good turn on that family clears it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { profilesDir } from '../paths.mjs';
-import { clearLimited, limitedProfiles, markLimited, parseResets } from '../autoswitch.mjs';
+import { clearLimited, limitedProfiles, markLimited, markModels, parseResets } from '../autoswitch.mjs';
 import { clearRefused, fileTag, handoffSince, noteRefused, refusedOf } from '../routerstate.mjs';
-import { detectLimit } from '../server/limits.mjs';
+import { detectLimit, modelFamily } from '../server/limits.mjs';
 
 /**
  * A Claude Code turn that ended on the provider's usage limit, not on another error a chat also shows as a limit (a full context,
@@ -15,7 +16,7 @@ import { detectLimit } from '../server/limits.mjs';
  * (src/server/limits.mjs), or one of Claude Code's -p forms ("Claude AI usage limit reached|<time>", "5-hour limit
  * reached ∙ resets 2am", "Weekly limit reached ∙ …").
  */
-export const usageLimitText = (text) => !!detectLimit(text) || /\b(?:usage|5-hour|weekly|opus|sonnet) limit reached\b/i.test(text);
+export const usageLimitText = (text) => !!detectLimit(text) || /\b(?:usage|5-hour|weekly|fable|haiku|mythos|opus|sonnet) limit reached\b/i.test(text);
 
 // When the plan's windows that refused start again (epoch ms), from what the chat last read.
 const refusedWindows = (c) => Object.values(c.limits || {}).filter((w) => w && w.status === 'rejected' && Number.isFinite(w.resetsAt)).map((w) => w.resetsAt);
@@ -24,6 +25,12 @@ const refusedWindows = (c) => Object.values(c.limits || {}).filter((w) => w && w
 // router may not use a subscription's token itself, so it answers with a limit and writes the hand-off down). The words
 // it answers with are made up, so Hoprig's own record is the fact, not the words.
 const handedOff = (c) => !!(c.conversationId && handoffSince(c.conversationId, ((c.limit && c.limit.at) || Date.now()) - 120_000));
+
+/**
+ * The model chat `c` works on, for the marks of one model (autoswitch.mjs holdsModel): the one the owner chose (a live
+ * change sets it at once), else the one Claude Code said it started on (its own default resolved), else '' (not known).
+ */
+export const chatModel = (c) => (c && (c.model || c.liveModel)) || '';
 
 /** The turn of chat `c` ended at the provider's usage limit (the test above, one place for the marker and the mover). */
 export function endedOnUsageLimit(c) {
@@ -59,7 +66,11 @@ export function limitMark(c, ev, o = {}) {
       markLimited(c.profile, { until: parseResets(text) || (refused.length ? Math.max(...refused) : null), reason: 'chat', text });
       o.poke?.();
     } else if (ev && ev.ok && answered(c, ev) && (limitedProfiles()[c.profile] || refusedOf(c.profile))) {
-      clearLimited(c.profile);
+      // A mark of one model goes only with a good turn on that family: one on another model says nothing of it (and
+      // a model not known neither).
+      const l = limitedProfiles()[c.profile];
+      const fams = l ? markModels(l) : [];
+      if (l && (!fams.length || fams.includes(modelFamily(chatModel(c))))) clearLimited(c.profile);
       clearRefused(c.profile);
       o.poke?.();
     }

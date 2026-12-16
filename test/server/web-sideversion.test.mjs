@@ -74,7 +74,7 @@ test('CSS: muted, never uppercased, the row wraps; shown on a phone (More), not 
     assert.match(rule, /color: var\(--muted\)/, sel);
   }
   assert.match(css, /\.side-sub \{[^}]*flex-wrap: wrap/);
-  assert.match(css, /padding-inline: 58px 10px/, 'logical padding: the same under the name right to left');
+  assert.match(css, /padding-inline: 58px var\(--sp-5\)/, 'logical padding: the same under the name right to left');
   assert.doesNotMatch(css, /\.more-ver[^{]*\{[^}]*display: none/);
 });
 

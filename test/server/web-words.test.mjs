@@ -77,7 +77,7 @@ test('words: what any coding tool does is said without "Claude"; Codex is named 
   assert.match(read('web/sessiondefaults.js'), /'Which Claude model answers in Claude Code\./, 'the model setting is Claude Code\'s only');
   assert.match(read('web/automation.js'), /'In a Claude Code session: when the provider\\'s servers are busy/, 'the retry reads Claude Code\'s own error kinds');
   assert.match(read('web/accounts.js'), /Claude Code restarts on that provider/, 'Auto mode is Claude Code\'s');
-  assert.match(read('web/automation.js'), /'Claude Code and OpenCode sessions lost when the computer or the dashboard restarts/, 'restore brings back Claude Code\'s and OpenCode\'s, not Codex\'s (src/automation/restore.mjs)');
+  assert.match(read('web/automation.js'), /'When the computer or the dashboard restarts, Hoprig reopens the Claude Code and OpenCode sessions it lost/, 'restore brings back Claude Code\'s and OpenCode\'s, not Codex\'s (src/automation/restore.mjs)');
   // The command line and the package say both coding tools, and never Codex.
   const help = read('bin/hoprig.mjs');
   const helpText = help.slice(help.indexOf('const HELP = `'), help.indexOf('`;', help.indexOf('const HELP = `')));
@@ -250,7 +250,7 @@ test('Settings → Workspace: the map is kept by itself only while its switch is
 test('a phone with the floating button: a switch on a card stops left of it, beside its label', () => {
   const css = read('web/style.css');
   const phone = css.slice(css.indexOf('/* A phone with the floating button'));
-  assert.match(phone, /body\.has-fab \.card \.switchrow \{ padding-right: max\(0px, calc\(var\(--fab-w, 150px\) - 10px\)\); align-items: flex-start; \}/);
+  assert.match(phone, /body\.has-fab \.card \.switchrow \{ padding-right: max\(0px, calc\(var\(--fab-w, 150px\) - var\(--sp-5\)\)\); align-items: flex-start; \}/);
 });
 
 test('Settings → Network on a server: an open dashboard is a warning with the fix, never "not opened here"', async () => {

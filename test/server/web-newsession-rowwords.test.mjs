@@ -151,7 +151,7 @@ const tile = (n, id) => find(n, (x) => x.attrs['data-choice'] === id);
 const off = (el) => el.disabled === true || (el.disabled === undefined && 'disabled' in el.attrs);
 const settle = () => new Promise((r) => realTimeout(r, 30));
 
-test('a project row has no Start word; where sessions run, Continue beside it, with their number when several', async () => {
+test('a project row has no Start word; where sessions run, the row says Continue, with their number when several', async () => {
   localStorage.removeItem('pref:new.openAs');
   location.hash = '#/';
   const done = P.openNewSession({ m: null });
@@ -159,15 +159,14 @@ test('a project row has no Start word; where sessions run, Continue beside it, w
   const sheet = body.children.find((x) => x.tag === 'dialog');
   const shop = sheet.querySelector('button.row[data-name="shop"]');
   assert.doesNotMatch(text(shop), /Start/, 'the line over the list says what a tap does, once');
-  assert.equal(find(shop, (x) => /ns-startword|row-end/.test(x.className || '')), undefined, 'and no word or picture at the end of the row');
+  assert.equal(find(shop, (x) => /ns-startword|row-end|ns-rowact/.test(x.className || '')), undefined, 'and no word or picture at the end of the row');
   assert.equal(find(sheet, (x) => x.attrs['data-open'] === 'shop'), undefined, 'nothing runs there: one action');
+  const word = (n) => text(find(n, (x) => /\bns-rowact\b/.test(x.className || ''))).trim();
   const one = find(sheet, (x) => x.attrs['data-open'] === 'api');
-  assert.equal(text(one).trim(), 'Continue');
+  assert.equal(word(one), 'Continue');
   assert.doesNotMatch(text(sheet), /Open running/);
   const two = find(sheet, (x) => x.attrs['data-open'] === 'blog');
-  assert.equal(text(two).trim(), 'Continue (2)');
-  // The count is its own part, so on a phone it goes under the word and the button is no wider than "Continue".
-  assert.ok(find(two, (x) => x.tag === 'span' && /\bns-count\b/.test(x.className || x.attrs?.class || '')), 'the count in span.ns-count');
+  assert.equal(word(two), 'Continue (2)');
   assert.equal(two.attrs['aria-label'], 'Continue one of the 2 sessions running in blog');
   sheet.close();
   await done;

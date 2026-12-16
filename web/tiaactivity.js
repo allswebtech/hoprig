@@ -4,7 +4,7 @@
 // part, a computer by its name. No key of a tool's input and no "null" reaches the page: a value is said in words or
 // left out. A new tool or action reads "made a change" until it has words here (a test checks every one there is).
 import { APP_NAME } from './brand.js';
-import { TOOL_NAMES } from './lib.js';
+import { TOOL_NAMES, timeAndDate } from './lib.js';
 
 /** A folder's last part ("/home/x/projects/shop" → "shop"). */
 export const folderName = (dir) => String(dir || '').split(/[\\/]/).filter(Boolean).pop() || '';
@@ -340,12 +340,8 @@ export function activityRows(entries) {
   });
 }
 
-/** A time as the Tia page shows it: the time alone today, else with its day ("Nov 16, 07:14"). */
-export function stamp(t, now = Date.now()) {
-  const d = new Date(t);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return d.toDateString() === new Date(now).toDateString() ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
-}
+/** A time as the Tia page shows it: the time alone today, else with its day ("Sun 16 Nov 07:14"). */
+export const stamp = (t, now = Date.now()) => timeAndDate(new Date(t).getTime(), now);
 
 /** Every tool and action that has its own words here (for the test that keeps them complete). */
 export const WORDED = { tools: Object.keys(TOOLS), actions: Object.fromEntries(Object.entries(ACTIONS).map(([t, m]) => [t, Object.keys(m)])) };

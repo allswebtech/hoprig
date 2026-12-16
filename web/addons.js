@@ -11,6 +11,7 @@ import { APP_NAME, COMMAND } from './brand.js';
 import { icon } from './icons.js';
 import { confirmGatewayProgram, defineGatewaySheet, needsConfirmText, removeGateway, runsLine } from './gatewaydefine.js';
 import { gatewayPageLink } from './gateways.js';
+import { SHIPPED_ID, SHIPPED_PAGE } from './trouteai.js';
 import { add, api, btn, confirmSheet, fill, h, link, openSheet, toast } from './lib.js';
 import { moreFold } from './helpline.js';
 import { registerSettingsPage } from './registry.js';
@@ -149,6 +150,10 @@ function render({ isAlive, here = true }) {
         act(a, 'start', out);
       },
     });
+    // The gateway Hoprig sets up itself is set up on its own page (F46): on this computer, Install and Set up as a
+    // provider lead there; Start, Stop and Update stay here.
+    const own = here && a.id === SHIPPED_ID && !a.defined;
+    const toPage = (label) => h('a.btn.small.secondary', { href: link(SHIPPED_PAGE), title: 'Install, start and add it as a provider, on its page' }, icon('download', { size: 18 }), h('span', label));
     return h('div.row.static.col.mrow',
       h('div.mrow-top',
         h('span.row-icon', icon('cpu')),
@@ -157,12 +162,12 @@ function render({ isAlive, here = true }) {
           h('span', h(`span.pill.st-${key}`, h('span.dot'), text)))),
       h('p.hint', a.summary),
       h('div.mrow-actions',
-        !a.installed && a.installable !== false ? install() : null,
+        !a.installed && a.installable !== false ? (own ? toPage(`Set up ${a.title}`) : install()) : null,
         a.installed && !a.running && !a.foreign && !a.needsConfirm ? start() : null,
         a.defined && here && a.needsConfirm && a.needsConfirm !== 'gone-old' && !a.running ? btn('small secondary', { icon: 'check', label: a.needsConfirm === 'changed' || a.needsConfirm === 'gone' ? 'Confirm the new program' : 'Confirm the program', disabled: busy, onclick: () => confirmGatewayProgram(a, again) }) : null,
         a.running ? b('stop', 'Stop', 'stop') : null,
         a.installed && a.installable !== false ? b('refresh', 'Update', 'update') : null,
-        !v.showAccount ? null : h('a.btn.small.ghost', { href: link('#/providers'), title: 'Providers → Add provider makes one of this gateway' }, icon('user', { size: 18 }), h('span', 'Set up as a provider')),
+        !v.showAccount || (own && !a.installed) ? null : h('a.btn.small.ghost', { href: link(own ? SHIPPED_PAGE : '#/providers'), title: own ? 'Its page adds it as a provider' : 'Providers → Add provider makes one of this gateway' }, icon('user', { size: 18 }), h('span', 'Set up as a provider')),
         gp && gp.href ? h('a.btn.small.ghost', { href: gp.href, target: '_blank', rel: 'noopener noreferrer' }, icon('chevronRight', { size: 18 }), h('span', 'Open its dashboard')) : null,
         a.homepage ? h('a.btn.small.ghost', { href: a.homepage, target: '_blank', rel: 'noopener' }, h('span', 'About')) : null,
         a.defined && here ? btn('small ghost', { icon: 'trash', label: 'Remove', disabled: busy, onclick: () => removeGateway(a, again) }) : null),

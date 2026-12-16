@@ -3,7 +3,7 @@
 import '../src/nodeguard.mjs'; // first: on a Node.js that is too old, one plain sentence and exit code 1
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { autoStatusLines, getAutoSwitch, limitedProfiles, setAutoSwitch } from '../src/autoswitch.mjs';
+import { autoStatusLines, getAutoSwitch, limitModelNames, limitedProfiles, setAutoSwitch } from '../src/autoswitch.mjs';
 import { exitAfterRun } from '../src/exitwatch.mjs';
 import { hookMain } from '../src/hook.mjs';
 import { launch } from '../src/launch.mjs';
@@ -104,7 +104,9 @@ function autoCommand(args) {
   }
   const limited = limitedProfiles();
   for (const [name, l] of Object.entries(limited)) {
-    console.log(`At its limit: ${name}, until ${l.exact ? '' : 'about '}${clock(l.until)}${l.text ? `  (${l.text})` : ''}`);
+    // A limit of one model: the provider works on the others.
+    const only = limitModelNames(l);
+    console.log(`${only ? `${only} at its limit` : 'At its limit'}: ${name}, until ${l.exact ? '' : 'about '}${clock(l.until)}${only ? ', other models free' : ''}${l.text ? `  (${l.text})` : ''}`);
   }
   for (const line of moveStatusLines()) console.log(line);
   // One provider: with Auto mode on there is nowhere to move to; off, nothing moves at all, whatever the order.

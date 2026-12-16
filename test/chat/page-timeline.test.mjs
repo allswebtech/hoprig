@@ -128,7 +128,7 @@ test('an answered OK folds into the tool card it was about: the step is said onc
   assert.match(texts(tl.asks.get('r4')).join('|'), /No longer waiting/);
 });
 
-test('the transcript view: Normal folds calls and hides thinking, Verbose opens everything with each turn\'s line; remembered', async () => {
+test('the transcript view: Normal folds calls and hides thinking, Verbose opens everything with each turn\'s line', async () => {
   globalThis.window = globalThis.window || { addEventListener() {} };
   globalThis.requestAnimationFrame ||= () => 0;
   const kept = new Map();
@@ -159,9 +159,9 @@ test('the transcript view: Normal folds calls and hides thinking, Verbose opens 
   tl.setView('verbose');
   assert.equal(tl.el.dataset.view, 'verbose');
   assert.equal(card.open, true, 'every call opens');
-  assert.equal(kept.get('chat.view'), 'verbose', 'remembered in this browser');
+  assert.equal(kept.size, 0, 'applied only: the chat page keeps it per chat (test/chat/transcript-view.test.mjs)');
   const again = createTimeline({ scroll, A: '/x', cwd: () => '/p', canRewind: () => false, who: () => 'Claude' });
-  assert.equal(again.view(), 'verbose', 'every session opens in it');
+  assert.equal(again.view(), 'normal', 'another session opens in Normal');
   tl.setView('everything');
   assert.equal(tl.view(), 'verbose', 'an unknown view changes nothing');
   tl.billed(true);

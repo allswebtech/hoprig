@@ -7,6 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import zlib from 'node:zlib';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-moves-'));
 process.env.HOPRIG_CONFIG_DIR = path.join(tmp, 'config');
@@ -76,6 +77,60 @@ test('placeholder zeros in message_start are not a figure: null, or the numbers 
   assert.equal(M.moveText(kept, { fmtTime: fmt }), '12:40 Plan A -> Plan B, wall ahead (4% left), cache not reported, first answer 4 s', 'no "0 tokens sent"');
   const real = rec({ fromLeft: 4, window: null, second: null, first: { input: 12, cacheRead: 0, cacheWrite: null, ms: 4000, medianMs: null, gateway: null } });
   assert.equal(M.moveText(real, { fmtTime: fmt }), '12:40 Plan A -> Plan B, wall ahead (4% left), 12 tokens sent, cache not reported, first answer 4 s');
+});
+
+// Anthropic answers `content-encoding: br` when Claude Code accepts it: before 0.4.37 every such answer read as
+// "not reported" (seen on 15 Dec 2026: all lines of a subscription and of a Claude API key).
+const PACK = { gzip: zlib.gzipSync, deflate: zlib.deflateSync, br: zlib.brotliCompressSync, ...(zlib.zstdCompressSync ? { zstd: zlib.zstdCompressSync } : {}) };
+// A tap and the promise of its one answer (an unpacker answers on a later turn of the event loop).
+const tapped = (contentType, enc) => {
+  let calls = 0;
+  let first = 0;
+  let tap;
+  const answer = new Promise((resolve) => {
+    tap = M.usageTap(contentType, (u) => { calls++; resolve(u); }, () => first++, enc);
+  });
+  return { tap, answer, calls: () => calls, first: () => first };
+};
+test('a packed answer (gzip, deflate, br) is unpacked on the side, also when cut in small chunks; a stream and a JSON body', async () => {
+  for (const [enc, pack] of Object.entries(PACK)) {
+    const s1 = tapped('text/event-stream', enc);
+    const body = pack(Buffer.from(sse({ input_tokens: 12, cache_read_input_tokens: 34_000, cache_creation_input_tokens: 56 }).join('')));
+    for (let i = 0; i < body.length; i += 7) s1.tap.write(body.subarray(i, i + 7));
+    s1.tap.end();
+    assert.deepEqual(await s1.answer, { input: 12, cacheRead: 34_000, cacheWrite: 56 }, enc);
+    assert.equal(s1.first(), 1, 'the first byte is timed once');
+    const s2 = tapped('application/json', ` ${enc.toUpperCase()} `);
+    s2.tap.write(pack(Buffer.from(JSON.stringify({ type: 'message', usage: { input_tokens: 9, cache_read_input_tokens: 0, cache_creation_input_tokens: 90 } }))));
+    s2.tap.end();
+    assert.deepEqual(await s2.answer, { input: 9, cacheRead: 0, cacheWrite: 90 }, `${enc} JSON`);
+  }
+});
+
+test('a packed answer the tap cannot read: not reported, once; a broken one too; a huge one stops at the cap', async () => {
+  const odd = tapped('text/event-stream', 'compress');
+  odd.tap.write(Buffer.from('xx'));
+  odd.tap.write(Buffer.from('yy'));
+  odd.tap.end();
+  assert.equal(await odd.answer, null);
+  assert.equal(odd.calls(), 1, 'done once');
+  assert.equal(odd.first(), 1, 'the first byte is still timed once');
+  for (const name of ['constructor', '__proto__', 'toString', 'gzip, br']) { // names of every object, and two encodings at once
+    const t = tapped('text/event-stream', name);
+    t.tap.write(Buffer.from('x'));
+    t.tap.end();
+    assert.equal(await t.answer, null, name);
+  }
+  const broken = tapped('text/event-stream', 'gzip');
+  broken.tap.write(Buffer.from('not gzip at all'));
+  broken.tap.end();
+  assert.equal(await broken.answer, null, 'a body that does not unpack: not reported');
+  const huge = tapped('text/event-stream', 'gzip');
+  huge.tap.write(zlib.gzipSync(Buffer.alloc(8 << 20, 0x20))); // 8 MB of spaces in a few KB, no message_start
+  huge.tap.end();
+  assert.equal(await huge.answer, null);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(huge.calls(), 1);
 });
 
 test('the gateway header is kept as a short plain word, nothing else of it', () => {
@@ -151,7 +206,14 @@ function streamer(name, usage, headers = {}) {
       seen.push(b);
       const u = typeof usage === 'function' ? usage(seen.length) : usage;
       res.writeHead(200, { 'content-type': 'text/event-stream', ...headers });
-      for (const c of sse(u, 'event: message_stop\ndata: {"type":"message_stop"}\n\n')) res.write(c);
+      const parts = sse(u, 'event: message_stop\ndata: {"type":"message_stop"}\n\n');
+      if (headers['content-encoding'] === 'br') { // packed as Anthropic packs it, sent in two pieces
+        const all = zlib.brotliCompressSync(Buffer.from(parts.join('')));
+        res.write(all.subarray(0, 5));
+        res.end(all.subarray(5));
+        return;
+      }
+      for (const c of parts) res.write(c);
       res.end();
     });
   });
@@ -160,7 +222,7 @@ function streamer(name, usage, headers = {}) {
 
 test('the router records a move: from, to, rule, the size before it, the first two answers on the new provider, the gateway header', async () => {
   const a = streamer('a', { input_tokens: 10, cache_read_input_tokens: 50_000, cache_creation_input_tokens: 100 });
-  const b = streamer('b', (n) => (n === 1 ? { input_tokens: 400, cache_read_input_tokens: 0, cache_creation_input_tokens: 50_000 } : { input_tokens: 300, cache_read_input_tokens: 50_000, cache_creation_input_tokens: 200 }), { 'x-trouteai-prompt-cache': 'miss' });
+  const b = streamer('b', (n) => (n === 1 ? { input_tokens: 400, cache_read_input_tokens: 0, cache_creation_input_tokens: 50_000 } : { input_tokens: 300, cache_read_input_tokens: 50_000, cache_creation_input_tokens: 200 }), { 'x-trouteai-prompt-cache': 'miss', 'content-encoding': 'br' });
   const aPort = await a.listen();
   const bPort = await b.listen();
   const P = await import('../../src/profiles.mjs');
@@ -181,7 +243,8 @@ test('the router records a move: from, to, rule, the size before it, the first t
       headers: { 'content-type': 'application/json', 'x-claude-code-session-id': sid },
       body: JSON.stringify({ model: 'claude-opus-5-5', stream: true, messages: [{ role: 'user', content: [{ type: 'text', text: tail }] }] }),
     });
-    await r.text();
+    const text = await r.text(); // unpacked by fetch: the router passes the packed answer on as it came
+    assert.match(text, /message_stop/);
     return r.status;
   };
   try {

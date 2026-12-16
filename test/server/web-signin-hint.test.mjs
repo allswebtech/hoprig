@@ -20,12 +20,12 @@ globalThis.location ??= { hostname: '127.0.0.1', pathname: '/', hash: '', origin
 
 const { signinHint } = await import('../../web/accounts.js');
 
-test('a Claude sign-in billed by use is not called a subscription; a subscription still is', () => {
+test('a Claude sign-in billed by use is not called a plan; a plan still is', () => {
   for (const kind of ['login', 'subscription']) {
     const billed = signinHint({ name: 'pro', kind, paid: true });
     assert.equal(billed, 'A Claude sign-in works with Claude Code only.');
-    assert.doesNotMatch(billed, /subscription/i);
-    assert.equal(signinHint({ name: 'max', kind }), 'A Claude subscription works with Claude Code only.');
+    assert.doesNotMatch(billed, /plan|subscription/i);
+    assert.equal(signinHint({ name: 'max', kind }), 'A Claude plan works with Claude Code only.');
   }
   assert.equal(signinHint({ name: 'key', kind: 'api', paid: true }), null, 'an API key has no such line');
 });

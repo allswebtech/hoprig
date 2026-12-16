@@ -4,14 +4,16 @@
 // Every number is the server's: GET /api/automation, /api/automation/log, /api/operator/settings, /api/work/missions.
 import { money as moneyOf } from './chat/words.js';
 import { KINDS } from './kinds.js';
+import { icon } from './icons.js';
 import { ago, api, btn, fill, h, link, openSheet, toast } from './lib.js';
+import { sessionHref } from './sessionitem.js';
 import { toggle } from './shell.js';
 import { store } from './store.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 // The page's one cost format (web/chat/words.js).
 const money = (v) => moneyOf(Number(v) || 0);
-// The activity log's lines of a fixed rule (Settings → While you are away), for "last 12 min ago".
+// The activity log's lines of a fixed rule (Settings → Automations), for "last 12 min ago".
 const RULE_LOGS = ['retry', 'restore', 'idle', 'mend'];
 
 /**
@@ -44,19 +46,35 @@ export function stopControl(u, { after = () => {}, sessions = store.all.flatMap(
   }
   if (u.stop === 'mission') return h('a.btn.secondary.small', { href: link('#/work/team') }, 'Stop it on its mission');
   if (u.stop === 'elsewhere') return h('span.hint', 'Started by another dashboard; stop it there');
-  if (u.stop === 'open' && u.type === 'session' && typeof u.id === 'string') {
-    const conv = u.id.slice('session:'.length);
-    const chat = sessions.find((s) => s.kind === 'chat' && s.sessionId === conv && s.chatId);
-    return chat ? h('a.btn.secondary.small', { href: link(`#/chat/${chat.chatId}`) }, 'Open') : null;
-  }
+  if (u.stop === 'open') return openControl(u, { sessions });
   return null;
+}
+
+/**
+ * Open on a running row: a session where it runs (its App chat or its terminal, as Home opens it), a run of Work its
+ * card (its session, its log, its task's runs). Null for a session this dashboard does not know: no button to nowhere.
+ */
+export function openControl(u, { sessions = store.all.flatMap((m) => m.sessions || []) } = {}) {
+  if (u.type === 'session' && typeof u.id === 'string') {
+    const conv = u.id.slice('session:'.length);
+    const s = conv && sessions.find((x) => x.sessionId === conv && (x.kind === 'chat' ? x.chatId : x.name));
+    return s ? h('a.btn.secondary.small', { href: sessionHref(s) }, 'Open') : null;
+  }
+  if (u.type === 'run' && u.run) return btn('secondary small', { label: 'Open', onclick: () => import('./workhistory.js').then((m) => m.runSheet(u.run, u.title)) });
+  return null;
+}
+
+/** What a running row offers: Open, and its Stop where it is stopped from here (stopControl). */
+export function runningControls(u, o = {}) {
+  const stop = stopControl(u, o);
+  return u.stop === 'run' ? [openControl(u, o), stop] : [stop];
 }
 
 /** What is on, counted: { rules, schedules, paused, team } (a part not read counts as nothing on). */
 function onNow({ automation, operator, team }) {
   const st = automation ? automation.settings || {} : null;
   const paused = !!(st && st.paused);
-  // The switches of Settings → While you are away; "Mend problems by itself" has its own switch, which Pause all does not hold.
+  // The switches of Settings → Automations; "Mend known problems" has its own switch, which Pause all does not hold.
   const held = st && !paused ? [st.retry && st.retry.enabled, automation.restoreOn, st.idle && st.idle.shells, st.idle && st.idle.gateway].filter(Boolean).length : 0;
   const rules = held + (operator && operator.mends !== false ? 1 : 0);
   const schedules = st && !paused && st.schedules && st.schedules.enabled ? (automation.schedules || []).filter((x) => x.enabled && Number.isFinite(x.nextAt)) : []; // a past one-time schedule has no next run
@@ -70,12 +88,12 @@ export function byItselfWords(d) {
   return parts.length ? `Runs by itself: ${parts.join(' · ')}` : null;
 }
 
-/** "today 18:00" or "on 5 Dec 08:30", in the computer's time zone. */
+/** "today 18:00" or "on Sat 5 Dec 08:30" (the form of lib.js timeOf and dateOf), in the computer's time zone. */
 function whenWords(ms, now, tz) {
   const o = (x) => ({ timeZone: tz || undefined, ...x });
   const day = (t) => new Intl.DateTimeFormat('en-CA', o({ year: 'numeric', month: '2-digit', day: '2-digit' })).format(new Date(t));
   const time = new Intl.DateTimeFormat('en-GB', o({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })).format(new Date(ms));
-  return day(ms) === day(now) ? `today ${time}` : `on ${new Intl.DateTimeFormat('en-GB', o({ day: 'numeric', month: 'short' })).format(new Date(ms))} ${time}`;
+  return day(ms) === day(now) ? `today ${time}` : `on ${new Intl.DateTimeFormat('en-GB', o({ weekday: 'short', day: 'numeric', month: 'short' })).format(new Date(ms)).replace(',', '')} ${time}`;
 }
 
 const block = (id, lines, control, href, place) => h('section.bi-block', { dataset: { kind: id } },
@@ -101,7 +119,7 @@ export function byItselfBody(d, { after = () => {} } = {}) {
   };
   const rulesLine = n.rules ? `${plural(n.rules, 'rule')} on · ${d.lastAt ? `last ${ago(d.lastAt)}` : 'has not acted yet'}` : 'No rule is on';
   const pause = toggle('Pause all automations', n.paused, (v) => save({ paused: v }),
-    'Holds every automation of this computer: While you are away, the schedules, queued messages, the workspace\'s By itself and updates. Mend problems by itself and Tia\'s team are not held by it.');
+    'Holds every automation of this computer: Automations, the schedules, queued messages, the workspace\'s By itself and updates. Mend known problems and Tia\'s team are not held by it.');
   const next = n.schedules.map((x) => x.nextAt).filter(Number.isFinite).sort((a, b) => a - b)[0];
   const dec = d.operator && d.operator.active && d.operator.decide && d.operator.decide.on ? d.operator.decide : null;
   const jobLine = [n.schedules.length ? `${plural(n.schedules.length, 'schedule')} on` : 'No schedule is on', next ? `next ${whenWords(next, now, tz)}` : null,
@@ -123,7 +141,7 @@ export function byItselfBody(d, { after = () => {} } = {}) {
     after();
   } }) : h('p.hint', 'Tia is off: nothing of hers starts by itself.');
   return h('div.bi-sheet',
-    block('rule', [rulesLine], pause, '#/settings/automations', 'Settings → While you are away'),
+    block('rule', [rulesLine], pause, '#/settings/automations', 'Settings → Automations'),
     block('job', [jobLine], runSchedules, '#/work/schedules', 'Work → Schedules'),
     block('agent', [teamLine], off, '#/work/team', 'Work → Team'));
 }
@@ -148,5 +166,7 @@ export async function paintByItself(slot, { after = () => {} } = {}) {
     paintByItself(slot, { after });
     after();
   };
-  fill(slot, words ? btn('ghost small wk-byitself', { label: words, onclick: () => openSheet({ title: 'What runs by itself' }, () => byItselfBody(d, { after: again })) }) : null);
+  // A row like every other way on to a sheet: its mark, the words and a chevron.
+  fill(slot, words ? h('div.rows', h('button.row.wk-byitself', { type: 'button', onclick: () => openSheet({ title: 'What runs by itself' }, () => byItselfBody(d, { after: again })) },
+    h('span.row-icon', icon('zap')), h('span.row-main', h('span.row-title', words)), h('span.row-end', icon('chevronRight', { size: 18 })))) : null);
 }

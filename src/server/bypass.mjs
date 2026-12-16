@@ -5,6 +5,9 @@
 //                                    terminals (terminal sessions running in bypass now) }
 //   POST /api/settings/bypass        { allow, confirm }   on: only with confirm: true (the page asks first); off: the
 //                                    open App sessions in bypass go to Manual, and New sessions stop naming it
+//                                    { questions: 'auto' | 'ask' } alone: what Allow everything does with Claude Code's
+//                                    questions in the App (src/chat/allanswer.mjs): answer them by itself (the default)
+//                                    or ask you. GET says `questions` while Allow everything is accepted.
 //   POST /api/settings/bypass/everything   { confirm: true }   "Allow everything" accepted once on this computer (the sheet
 //                                    the page shows the first time): only the owner's own page; Tia's door and another
 //                                    computer's token get 403, a switch that is off 409. GET says `everything` (true once accepted) while Bypass is allowed.
@@ -15,6 +18,7 @@ import { NOT_OWNER_LINE, SWITCH_OFF_LINE } from '../allguard.mjs';
 import { fromHerDoor } from './herdoor.mjs';
 import { stateDir } from '../paths.mjs';
 import { listRuns } from '../runs.mjs';
+import { ANSWER_BY_ITSELF, ASK_ME } from '../chat/allanswer.mjs';
 
 /** o: { chat (the chat feature: bypassOff()), chatsFile, runs } (tests) */
 export function bypassFeature(ctx, o = {}) {
@@ -31,7 +35,7 @@ export function bypassFeature(ctx, o = {}) {
   // Root as the dashboard knows it (ctx.root, the same fact as the start sheet's): as root nothing is "kept allowed".
   const root = () => (typeof ctx.root === 'boolean' ? ctx.root : undefined);
   const allowed = () => bypassAllowed(cfg(), root());
-  const view = () => ({ allow: allowed(), kept: allowed() && Number.isFinite(cfg().bypassKept) ? cfg().bypassKept : null, terminals: terminals(), ...(allowed() ? { everything: allAllowed(cfg(), root()) } : {}) });
+  const view = () => ({ allow: allowed(), kept: allowed() && Number.isFinite(cfg().bypassKept) ? cfg().bypassKept : null, terminals: terminals(), ...(allowed() ? { everything: allAllowed(cfg(), root()) } : {}), ...(allAllowed(cfg(), root()) ? { questions: cfg().allQuestions === ASK_ME ? ASK_ME : ANSWER_BY_ITSELF } : {}) });
   return {
     name: 'bypass',
     start() {
@@ -44,6 +48,11 @@ export function bypassFeature(ctx, o = {}) {
         if (fromHerDoor(ctx, req)) throw new ctx.HttpError(403, NOT_OWNER_LINE);
         if (ctx.caller(req) !== 'page') throw new ctx.HttpError(403, NOT_OWNER_LINE);
         const b = await ctx.readJson(req);
+        if (b.questions !== undefined && b.allow === undefined) {
+          if (b.questions !== ANSWER_BY_ITSELF && b.questions !== ASK_ME) throw new ctx.HttpError(400, 'say questions: auto or ask');
+          ctx.saveConfig({ allQuestions: b.questions });
+          return view();
+        }
         if (typeof b.allow !== 'boolean') throw new ctx.HttpError(400, 'say allow: true or false');
         if (b.allow && b.confirm !== true) throw new ctx.HttpError(400, 'turning on bypass permissions mode needs your confirmation');
         if (b.allow) {

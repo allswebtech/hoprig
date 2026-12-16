@@ -54,7 +54,7 @@ export function readAllowed(dir, id) {
     try {
       const x = JSON.parse(l);
       const a = x && x.allowed;
-      if (a && typeof a.toolId === 'string' && typeof a.what === 'string') out.set(a.toolId, { kind: 'allowed', tool: String(a.tool || ''), what: a.what, ...(typeof a.folder === 'string' ? { folder: a.folder } : {}), ...(a.by === 'all' ? { by: 'all' } : {}), at: x.at, agent: null });
+      if (a && typeof a.toolId === 'string' && typeof a.what === 'string') out.set(a.toolId, { kind: 'allowed', toolId: a.toolId, tool: String(a.tool || ''), what: a.what, ...(typeof a.folder === 'string' ? { folder: a.folder } : {}), ...(a.by === 'all' ? { by: 'all' } : {}), at: x.at, agent: null });
     } catch {
       /* the last line may be half written */
     }

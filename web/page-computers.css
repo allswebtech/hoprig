@@ -4,10 +4,10 @@
 /* ---- the list ---- */
 .cp-rowwrap { cursor: default; }
 .cp-rowwrap:hover { background: var(--surface-2); }
-.cp-rowlink { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.cp-rowlink { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-6); color: inherit; text-decoration: none; }
 .cp-health { flex: none; }
 .cp-row .row-title .badge { vertical-align: 1px; }
-.cp-row .row-sub { display: flex; align-items: center; gap: 6px; }
+.cp-row .row-sub { display: flex; align-items: center; gap: var(--sp-3); }
 .cp-row .cp-claude { display: block; }
 .cp-off .row-title { color: var(--text-2); }
 .cp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; display: inline-block; }
@@ -16,33 +16,33 @@
 .cp-ghost .row-sub:empty::after, .cp-ghost .row-title:empty::after { content: '\00a0'; }
 
 /* ---- Add a computer ---- */
-.cp-how { margin-top: 12px; }
+.cp-how { margin-top: var(--sp-6); }
 .cp-how:empty { display: none; }
-.cp-how .panel { gap: 12px; }
-.cp-how .inlineform { margin-top: 2px; }
-.cp-wait { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-sm); margin: 4px 0 0; }
-.radiocards + .cp-how { margin-top: 14px; }
+.cp-how .panel { gap: var(--sp-6); }
+.cp-how .inlineform { margin-top: var(--sp-1); }
+.cp-wait { display: flex; align-items: center; gap: var(--sp-5); color: var(--muted); font-size: var(--fs-sm); margin: var(--sp-2) 0 0; }
+.radiocards + .cp-how { margin-top: var(--sp-7); }
 
 /* ---- one computer: the parts ---- */
-.cp-parttext { font-size: var(--fs-sm); color: var(--muted); margin: 10px 2px 4px; }
+.cp-parttext { font-size: var(--fs-sm); color: var(--muted); margin: var(--sp-5) var(--sp-1) var(--sp-2); }
 .cp-part { min-height: 60vh; } /* the page keeps its height while a part loads: no jump */
 .cp-wrap .row-title, .cp-wrap .row-sub { white-space: normal; overflow-wrap: anywhere; }
 
 /* Overview */
-.cp-status { display: flex; align-items: center; margin: 12px 2px 0; color: var(--text-2); font-size: var(--fs-sm); min-height: 22px; }
-.cp-ghost.tile .tile-value { color: transparent; background: var(--surface-2); border-radius: 6px; }
+.cp-status { display: flex; align-items: center; margin: var(--sp-6) var(--sp-1) 0; color: var(--text-2); font-size: var(--fs-sm); min-height: 22px; }
+.cp-ghost.tile .tile-value { color: transparent; background: var(--surface-2); border-radius: var(--r-xs); }
 .cp-offline .cp-warn { background: var(--warn-soft); color: var(--warn); }
-.cp-next { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-2); font-size: var(--fs-sm); }
+.cp-next { margin: 0; padding-left: var(--sp-10); display: grid; gap: var(--sp-2); color: var(--text-2); font-size: var(--fs-sm); }
 
 /* Setup */
-.cp-resultcard { margin-top: 12px; }
-.cp-result { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.cp-result-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); flex: none; }
+.cp-resultcard { margin-top: var(--sp-6); }
+.cp-result { display: flex; align-items: center; gap: var(--sp-6); flex-wrap: wrap; }
+.cp-result-icon { width: 36px; height: 36px; border-radius: var(--r); display: grid; place-items: center; background: var(--surface-2); color: var(--muted); flex: none; }
 .cp-result-icon.ok { background: var(--ok-soft); color: var(--ok); }
 .cp-result-icon.warn { background: var(--warn-soft); color: var(--warn); }
-.cp-result-text { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
+.cp-result-text { flex: 1 1 220px; min-width: 0; display: grid; gap: var(--sp-1); }
 .cp-result-text strong { font-size: var(--fs-lg); }
-.cp-recheck { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 32px; }
+.cp-recheck { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-4); min-height: 32px; }
 .cp-check { align-items: flex-start; }
 .cp-check .row-title .badge { font-weight: 600; }
 .cp-mark { width: 1.4em; flex: none; text-align: center; font-weight: 700; padding-top: 1px; }
@@ -50,22 +50,22 @@
 .cp-mark.fail { color: var(--danger); }
 .cp-mark.warn { color: var(--warn); }
 .cp-mark.info { color: var(--muted); }
-.pcsetup .rows + div .fold, .pcsetup .fold { margin-top: 12px; }
+.pcsetup .rows + div .fold, .pcsetup .fold { margin-top: var(--sp-6); }
 
 /* Advanced: tables that become rows on a phone */
-.cp-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.cp-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-5); flex-wrap: wrap; margin-bottom: var(--sp-5); }
 .cp-bar .hint { flex: 1 1 240px; }
 .cp-table { border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-1); overflow: hidden; }
-.cp-tr { display: grid; align-items: center; gap: 4px 16px; padding: 10px 14px; border-top: 1px solid var(--border); min-height: 52px; }
+.cp-tr { display: grid; align-items: center; gap: var(--sp-2) var(--sp-8); padding: var(--sp-5) var(--sp-7); border-top: 1px solid var(--border); min-height: 52px; }
 .cp-tr:first-child { border-top: 0; }
-.cp-th { min-height: 0; padding-top: 8px; padding-bottom: 8px; background: var(--surface-2); font-size: var(--fs-xs); font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.cp-th { min-height: 0; padding-top: var(--sp-4); padding-bottom: var(--sp-4); background: var(--surface-2); font-size: var(--fs-xs); font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .cp-procs .cp-tr { grid-template-columns: minmax(0, 1fr) 72px 84px 76px; }
 .cp-ports .cp-tr { grid-template-columns: 90px minmax(0, 1fr) minmax(0, 1fr); }
 .cp-name { min-width: 0; }
 .cp-args { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-n { text-align: right; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
 .cp-act { display: flex; justify-content: flex-end; }
-.cp-stop-none { font-size: var(--fs-xs); white-space: nowrap; padding-right: 8px; }
+.cp-stop-none { font-size: var(--fs-xs); white-space: nowrap; padding-right: var(--sp-4); }
 .cp-danger .row-icon { color: var(--danger); }
 .cp-danger .row-title { color: var(--danger); }
 
@@ -80,32 +80,32 @@
   .cp-tr [data-label]::before { content: attr(data-label) ' '; color: var(--muted); font-size: var(--fs-xs); }
 }
 .cp-nometer { visibility: hidden; }
-.cp-how .bigcode { margin-bottom: 4px; }
-.cp-status { gap: 8px; }
+.cp-how .bigcode { margin-bottom: var(--sp-2); }
+.cp-status { gap: var(--sp-4); }
 /* The buttons of linking computers (joinlink.js): 44 px for a finger on a phone. */
 @media (max-width: 600px) {
   .cp-tap .btn { min-height: 44px; }
 }
 
 /* Add a computer → by SSH with a key file (web/sshkey.js) */
-.cp-keygrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 7rem); gap: 12px; }
+.cp-keygrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 7rem); gap: var(--sp-6); }
 @media (max-width: 640px) { .cp-keygrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .cp-keygrid > :first-child { grid-column: 1 / -1; } }
 .cp-keyfile { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 /* The hidden file input takes the focus: its label button shows it (keyboard). */
 .cp-keybtn:has(.cp-keyfile:focus-visible) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.cp-print { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
-.cp-print p { margin: 0 0 6px; }
-.cp-printcode { display: block; font: 600 14px/1.5 var(--mono); overflow-wrap: anywhere; margin: 4px 0 8px; }
+.cp-print { margin-top: var(--sp-6); padding: var(--sp-6) var(--sp-7); border-radius: var(--r-md); background: var(--surface-2); }
+.cp-print p { margin: 0 0 var(--sp-3); }
+.cp-printcode { display: block; font: 600 14px/1.5 var(--mono); overflow-wrap: anywhere; margin: var(--sp-2) 0 var(--sp-4); }
 
 /* A computer's Health part (web/health.js) */
-.cp-health .rows + .group-head, .cp-health .group-head { margin-top: 18px; }
-.cp-fixline { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
+.cp-health .rows + .group-head, .cp-health .group-head { margin-top: var(--sp-9); }
+.cp-fixline { display: grid; gap: var(--sp-2); min-width: 0; max-width: 100%; }
 .cp-gwrow { flex-wrap: wrap; }
 .cp-gwrow .row-sub { white-space: normal; overflow-wrap: anywhere; }
-.cp-gwacts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.cp-gwacts { display: flex; flex-wrap: wrap; gap: var(--sp-4); justify-content: flex-end; }
 @media (max-width: 640px) { .cp-gwacts { width: 100%; justify-content: flex-start; padding-left: 44px; } }
 .cp-gwacts.many { width: 100%; justify-content: flex-start; padding-left: 44px; }
-.cp-unitpath { display: block; font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; margin: 4px 0 8px; }
+.cp-unitpath { display: block; font: 12.5px/1.5 var(--mono); overflow-wrap: anywhere; margin: var(--sp-2) 0 var(--sp-4); }
 .cp-unit { max-height: 220px; }
 @media (max-width: 640px) { .cp-health .row:has(.cp-fixline) { flex-wrap: wrap; } .cp-fixline { width: 100%; padding-left: 44px; } }
 /* At a phone's width a check's name and reason wrap instead of being cut: nothing else opens the full text. */
@@ -125,7 +125,7 @@
 
 /* A closed fold on these pages ("For the terminal", Advanced, Details) shows that it opens: a chevron before its
    words (details.adv's summary is a flex row, so the browser draws no marker of its own). */
-.cp-fold > summary { gap: 8px; }
+.cp-fold > summary { gap: var(--sp-4); }
 .cp-fold > summary::-webkit-details-marker { display: none; }
 .cp-fold > summary::before { content: ''; flex: none; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s; }
 .cp-fold[open] > summary::before { transform: rotate(45deg); }
@@ -135,7 +135,7 @@
 
 /* A narrow screen: the Health link goes under the row's text so the name and the lines keep their width. */
 @media (max-width: 640px) {
-  .cp-rowwrap { flex-wrap: wrap; row-gap: 4px; }
+  .cp-rowwrap { flex-wrap: wrap; row-gap: var(--sp-2); }
   .cp-rowlink { flex-basis: 100%; }
   .cp-health { margin-left: 46px; }
 }

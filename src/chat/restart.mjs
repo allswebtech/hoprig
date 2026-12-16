@@ -7,6 +7,7 @@
 // when it changes), so a dashboard that ended without its own stop (a crash, a kill) knows it too.
 import { getAutoSwitch, nextProfile, unavailableProfiles } from '../autoswitch.mjs';
 import { WHY, outWhy, promptOf } from './automove.mjs';
+import { chatModel } from './providerlimit.mjs';
 import { noteChat } from '../movelog.mjs';
 import { autoMove } from '../router/back.mjs';
 import { routerSessions } from '../routerstate.mjs';
@@ -137,10 +138,12 @@ export async function carryAfterRestart(c, was, o, hh = null) {
     // line says (c.autoTo, run.mjs) and that answer is not said again (c.lastAnswer, automove.mjs noteAnswer).
     let under = '';
     const as = getAutoSwitch();
-    if (as.enabled && c.profile !== o.auto && c.profile in unavailableProfiles()) {
-      const to = nextProfile(c.profile);
+    const model = chatModel(c); // a provider at the limit of another model than the chat's is not out for it
+    const out = unavailableProfiles(Date.now(), model);
+    if (as.enabled && c.profile !== o.auto && c.profile in out) {
+      const to = nextProfile(c.profile, Date.now(), model);
       if (to) {
-        under = ` under ${o.label(to)}: ${o.label(c.profile)} ${WHY[outWhy(c.profile, false)]}`;
+        under = ` under ${o.label(to)}: ${o.label(c.profile)} ${WHY[outWhy(c.profile, false, out)]}`;
         const from = c.carried ? c.carried.from : c.profile;
         c.setProfile(to, o.label(to), { quiet: true });
         c.carried = { from };
@@ -148,8 +151,8 @@ export async function carryAfterRestart(c, was, o, hh = null) {
       }
     } else if (as.enabled && c.profile === o.auto && c.conversationId) {
       const before = routerSessions()[c.conversationId]?.profile;
-      const why = before ? outWhy(before, true) : null;
-      const to = why ? autoMove(before, 'limit', { out: why === 'signout' || why === 'order' }) : null;
+      const why = before ? outWhy(before, true, out) : null;
+      const to = why ? autoMove(before, 'limit', { out: why === 'signout' || why === 'order', model }) : null;
       if (to && to !== before) {
         under = ` under ${o.label(to)}: ${o.label(before)} ${WHY[why]}`;
         c.autoTo = to;

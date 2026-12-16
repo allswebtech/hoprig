@@ -83,6 +83,7 @@ export async function ContentPage({ page }: { page: Page }) {
     inner = (
       <div className="wrap page page-read">
         {page.kind === 'compare' ? <p className="crumbs"><a href="/compare/">Compare</a></p> : null}
+        {page.kind === 'release' ? <p className="crumbs"><a href="/changelog/">Changelog</a></p> : null}
         <Prose html={page.body} wide={page.kind === 'tools' || page.kind === 'list'} />
       </div>
     );

@@ -11,6 +11,7 @@ import { editorPrefs, setEditorPref } from './monaco.js';
 import { choice } from './saving.js';
 import { folderName, recentFolders } from './places.js';
 import { codeHash, viewCode } from './workbench.js';
+import { openBox } from './openbox.js';
 
 export { codeHash };
 
@@ -74,13 +75,17 @@ function viewLanding({ frame }) {
   // In a window of the desktop, folders are chosen in Files (the desktop has no Workspace).
   const fromFiles = () => h('button.btn.primary', { type: 'button', onclick: () => openApp('files', '#/desktop/files') }, icon('folder', { size: 16 }), h('span', 'Open Files'));
   frame({
-    title: 'Code editor',
+    title: 'Editor',
     page: 'code',
     intro: WINDOW
       ? 'Open a folder from Files: Open in Editor in a folder\'s menu (⋯), or open a text file there.'
       : ['Open a project\'s code from ', h('a', { href: link('#/workspace') }, 'Workspace'), ': the code button (</>) on its row, or Open code on its page.'],
     ...(WINDOW && recent.length ? { primary: { label: 'Open Files', icon: 'folder', onclick: () => openApp('files', '#/desktop/files') } } : {}),
     body: [
+      // Any folder or file of this computer, also outside the projects (openbox.js).
+      h('div.ed-openrow',
+        btn('primary', { icon: 'folder', label: 'Open folder', onclick: () => openBox('folder') }),
+        btn('secondary', { icon: 'text', label: 'Open file', onclick: () => openBox('file') })),
       recent.length
         ? panel({ icon: 'clock', title: 'Opened lately', desc: 'On this device.' }, h('div.rows', recent.map((r) => listRow({ href: codeHash(r.dir), icon: 'code', title: folderName(r.dir), sub: tildePath(r.dir) }))))
         : WINDOW ? emptyState('code', 'No folder is open yet.', fromFiles())
@@ -90,7 +95,7 @@ function viewLanding({ frame }) {
 }
 
 registerPage({
-  id: 'code', title: 'Code editor', icon: 'code', navAs: 'workspace', perComputer: true,
+  id: 'code', title: 'Editor', icon: 'code', navAs: 'workspace', perComputer: true,
   render: (ctx) => {
     leaving = false;
     const q = ctx.query || new URLSearchParams();
@@ -136,9 +141,9 @@ registerSessionAction({
   },
 });
 
-// ---------- Settings → Appearance → Code editor (per browser) ----------
+// ---------- Settings → Appearance → Editor (per browser) ----------
 
-/** The card "Code editor" of Settings → Appearance: text size, tab width and long lines, kept on this device. */
+/** The card "Editor" of Settings → Appearance: text size, tab width and long lines, kept on this device. */
 export function editorPanel() {
   const p = editorPrefs();
   const marks = { font: savedMark(), tab: savedMark() };
@@ -158,7 +163,7 @@ export function editorPanel() {
     marks.tab.show();
   } }, h('span', String(n)))));
   paintTabs();
-  return panel({ id: 'code-editor', icon: 'code', title: 'Code editor', desc: ['Saved on this device only. The colours follow the page\'s light or dark theme (Page colours, at the top of this page).'] },
+  return panel({ id: 'code-editor', icon: 'code', title: 'Editor', desc: ['Saved on this device only. The colours follow the page\'s light or dark theme (Page colours, at the top of this page).'] },
     h('div.fieldrow', h('span.field-label', 'Text size', marks.font),
       h('div.stepper-inline', btn('icon secondary', { icon: 'minus', title: 'Smaller', onclick: () => step(-1) }), size, btn('icon secondary', { icon: 'plus', title: 'Larger', onclick: () => step(1) }))),
     h('div.fieldrow', h('span.field-label', 'Tab width', marks.tab), tabs, h('span.hint', 'Spaces for one Tab or an indent. A project\'s own .editorconfig is not read.')),

@@ -25,9 +25,9 @@ export function weekView(week, { again = () => {} } = {}) {
       open = !open;
       table.hidden = !open;
       more.setAttribute('aria-expanded', String(open));
-      more.textContent = open ? 'Hide' : 'By kind';
+      more.textContent = open ? 'Hide' : 'See by kind';
     },
-  }, 'By kind');
+  }, 'See by kind');
   const a = week.alarm;
   const name = (m) => `${m[0].toUpperCase()}${m.slice(1)}`;
   return h('div.use-week', { role: 'group', 'aria-label': 'This week' },

@@ -5,13 +5,17 @@
 // view stays at the bottom unless the owner scrolled up. A screen reader hears only what is new and whole (a reply,
 // a card), never the list as it streams.
 import { icon } from '../icons.js';
-import { add, ago, api, copyText, dayWords, fill, fullTime, h, link, timeTip, tipWords, toast, wayLink } from '../lib.js';
+import { add, ago, api, copyText, dayWords, fill, chatFullTime as fullTime, h, link, timeTip, tipWords, toast, wayLink } from '../lib.js';
 import { mdView } from '../mdtext.js';
 import { messageFiles } from './attach.js';
 import { OUTCOME, askCard } from './asks.js';
+import { createWaitDock } from './waitdock.js';
 import { pathButton } from './pathmenu.js';
+import { imageButton } from './imageview.js';
 import { previewEvent } from './previewcard.js';
 import { answerLine, waitWords } from '../handsoff.js';
+import { taskEndedLine } from './tasknote.js';
+import { toolGroups } from './toolgroup.js';
 import { outputView, rePaths, toolCard } from './tools.js';
 import { thinkingOpen, transcriptView } from './transcript.js';
 import { askTitle, failText, modelName, ownMessageView, signInWay, startFold, took, turnErrorWords, turnParts } from './words.js';
@@ -214,6 +218,10 @@ export function createTimeline(o) {
   const downBtn = h('button.btn.small.primary.chat-down.hidden', { type: 'button', onclick: () => toBottom(true) }, icon('down', { size: 16 }), h('span', 'New messages'));
   const tools = new Map(); // tool call id → its card
   const asks = new Map(); // request id → its card
+  // A card that waits sits where the person types (waitdock.js) and goes back to its mark here when it is answered.
+  // It grows or shrinks above the box: whoever was at the bottom of the conversation stays there.
+  const dock = createWaitDock({ changed: () => stick && toBottom() });
+  let lastPending = null; // the requests the state last said still wait
   const partAsks = new Map(); // a part's card for the owner, by part id (part-ask)
   const setupAsks = new Map(); // a set-up change that asks first, by its id (setup-ask, src/chat/setupdoor.mjs)
   const setupLines = new Map(); // a set-up change's line, by its id: Undo goes from it
@@ -235,6 +243,7 @@ export function createTimeline(o) {
   let errNote = null; // the newest red line of an error the coding tool wrote: its turn's end says it once, with the ways on
   let asked = false; // a card that waits for the owner came while the view was scrolled up
   let view = null; // the transcript view (transcript.js), made with the root below
+  const groups = toolGroups({ view: () => view.now() }); // runs of tool calls as one line (toolgroup.js)
   // On a touch screen the row of actions shows under the newest sent message and under one that was tapped.
   let marking = false;
   function markNewest() {
@@ -280,7 +289,7 @@ export function createTimeline(o) {
       rows.forEach((r, i) => r.classList.toggle('chat-copy-last', i === rows.length - 1));
     });
   }
-  function copyUnder(el, at, i) {
+  function copyUnder(el, at, i, model = '') {
     const g = el.parentNode;
     if (!g || !el.text.trim()) return;
     if (!g.replies) g.replies = [];
@@ -293,12 +302,15 @@ export function createTimeline(o) {
         sign('chat-copyreply', 'copy', 'Copy', () => copyDone(whole()), null, 'Copy the reply'),
         canBranch() ? sign('chat-branchbtn', 'git', 'Branch from here', () => o.branch({ before: nextMessage(g) }), why) : null,
         readAloud(whole),
-        g.tookSlot = h('span.chat-tookslot'), g.timeSlot = h('span.chat-timeslot'));
+        g.tookSlot = h('span.chat-tookslot'), g.timeSlot = h('span.chat-timeslot'), g.modelSlot = h('span.chat-modelslot'));
     }
     if (Number(at) > 0) {
       g.lastI = Math.max(g.lastI ?? -1, Number(i) || 0);
       fill(g.timeSlot, timeTip(Number(at), { said: 'Answered' }));
     }
+    // The model that wrote it, after its time (Verbose only, chat-cards.css), as Claude Code's transcript viewer does.
+    const m = String(model || '').slice(0, 100);
+    if (m && m !== '<synthetic>') fill(g.modelSlot, h('span.chat-replymodel', { title: m }, modelName(m)));
     after(el, g.copyRow);
     markLastCopy();
   }
@@ -306,15 +318,22 @@ export function createTimeline(o) {
   // the first card of a part, or the first call of the parts tool.
   let restartNote = null;
   function showRestart(el) {
+    el = groups.outer(el); // a Hoprig note is never folded into a group
     if (!restartNote || !el.parentNode) return;
     el.parentNode.insertBefore(h('p.chat-item.chat-note', restartNote), el);
     restartNote = null;
   }
-  const cardOpts = () => ({ cwd: o.cwd(), stopTask: canStop() ? o.stopTask : null, view: view.now });
+  const cardOpts = () => ({ cwd: o.cwd(), stopTask: canStop() ? o.stopTask : null, view: view.now, fill: o.fill || null });
+  // A retry line of the turn got its answer (a reply or a call came after it): Verbose only (chat-cards.css).
+  const gotAnswer = () => {
+    if (retryNote && retryNote.el.parentNode) retryNote.el.classList.add('chat-retried');
+    retryNote = null;
+  };
 
   // ---------- where an event goes ----------
   function group(at, { auto = false } = {}) {
-    at.group = h('section.chat-turn', auto ? h('p.chat-auto', icon('refresh', { size: 13 }), h('span', `${who()} went on by itself: a background task ended`)) : null);
+    // Why it went on is said by the line of the task that ended (task-ended), where it ended.
+    at.group = h('section.chat-turn', auto ? h('p.chat-auto', icon('refresh', { size: 13 }), h('span', `${who()} went on by itself`)) : null);
     add(at.root, at.group);
     return at.group;
   }
@@ -343,8 +362,11 @@ export function createTimeline(o) {
     el.open = thinkingOpen(view.now());
     return el;
   }
-  // A reply's text as Markdown: links, a code block with Copy, a `path` of the folder as a button to the editor.
-  const reply = (text) => mdView(text, { rich: true, code: codeBlock, onCode: (t) => pathButton(t, { cwd: o.cwd() }) });
+  // A reply's text as Markdown: links, a code block with Copy, a `path` or a link to a file of the folder as a button to
+  // the editor, a picture (a Markdown image, a link or a path to a picture file) as a button to the popup that shows it
+  // (imageview.js). A link is a picture first, then a file, then a web link (mdtext.js inline).
+  const reply = (text) => mdView(text, { rich: true, code: codeBlock, onCode: (t) => imageButton(t, { cwd: o.cwd }) || pathButton(t, { cwd: o.cwd() }),
+    onImage: (src, alt) => imageButton(src, { cwd: o.cwd, alt }), onLink: (href, t) => pathButton(href, { cwd: o.cwd(), shown: t }) });
   function textEl() {
     const el = h('div.chat-item.chat-text');
     el.kind = 'text';
@@ -376,7 +398,7 @@ export function createTimeline(o) {
       el.streamedAt = Date.now();
       el.classList.add('chat-is-streaming');
       blocks.set(blockId, el);
-      add(container({ agent }, at), el);
+      groups.place(container({ agent }, at), el);
     }
     return el;
   }
@@ -435,8 +457,9 @@ export function createTimeline(o) {
         if (!el) {
           el = ev.kind === 'thinking' ? thinkingEl(ev.blockId, ev.agent) : textEl();
           blocks.set(ev.blockId, el);
-          add(container(ev, at), el);
+          groups.place(container(ev, at), el);
         }
+        if (ev.kind === 'text') gotAnswer();
         el.classList.remove('chat-is-streaming');
         el.final = true;
         el.text = ev.text || '';
@@ -446,7 +469,7 @@ export function createTimeline(o) {
           fill(el.body, el.text || h('span.chat-hint', `${who()} did not show what it thought.`));
         } else {
           fill(el, reply(el.text));
-          if (!ev.agent) copyUnder(el, ev.at, ev.i);
+          if (!ev.agent) copyUnder(el, ev.at, ev.i, ev.model);
         }
         return el;
       }
@@ -456,9 +479,10 @@ export function createTimeline(o) {
         else {
           card = toolCard(ev, cardOpts());
           tools.set(ev.id, card);
-          add(container(ev, at), card);
+          groups.place(container(ev, at), card);
           if (/^mcp__hoprig-parts__/.test(ev.name || '')) showRestart(card);
         }
+        gotAnswer();
         return card;
       }
       case 'tool-result': {
@@ -469,14 +493,22 @@ export function createTimeline(o) {
         return null;
       }
       case 'ask': {
-        // Always in the main conversation, where it is seen, even when an agent asks.
-        const card = askCard(ev, { A: o.A, cwd: o.cwd(), after: o.after, who: who(), modes: o.modes ? o.modes() : null });
-        card.toolId = ev.toolId || null;
-        asks.set(ev.request, card);
-        if (ev.toolId) tools.get(ev.toolId)?.quiet(); // the card shows what it would do: not twice
-        asked = true;
-        if (ev.agent) add(card, h('p.chat-hint', 'An agent asks this.'));
-        return add(groupOf(at), card);
+        // Always in the main conversation, where it is seen, even when an agent asks: its mark here, the card itself
+        // where the person types while it waits (waitdock.js).
+        const mark = h('span.chat-askplace', { 'aria-hidden': 'true' });
+        add(groupOf(at), mark);
+        const had = asks.get(ev.request);
+        if (had) {
+          // Drawn before its place was: it came with a page that started over (waiting) and this is an earlier chunk.
+          if (!had.done) (had.place?.remove(), (had.place = mark));
+          else if (had.parentNode && !had.dropped) (mark.parentNode.insertBefore(had, mark), mark.remove());
+          else mark.remove();
+          return had;
+        }
+        const card = newAsk(ev);
+        card.place = mark;
+        dock.hold(card);
+        return card;
       }
       case 'ask-closed': {
         const card = asks.get(ev.request);
@@ -491,12 +523,16 @@ export function createTimeline(o) {
         if (tool) {
           card.done = true;
           card.remove();
+          dropAsk(card);
           tool.answered(ok, ev.outcome);
           return null;
         }
         if (ev.outcome === 'cancelled' && !plan && !question && foldCancelled(card)) return null;
-        card.closed(ev.outcome === 'handsoff' ? text : plan ? (ok ? 'You approved the plan' : ev.outcome === 'denied' ? `${who()} keeps planning` : text) : question && ok ? 'You answered' : text, ok);
+        // Answered by Allow everything (src/chat/allanswer.mjs): what it chose, said on the card.
+        const said = ev.outcome === 'answered-all' && ev.said ? `${text}: ${ev.said}` : text;
+        card.closed(ev.outcome === 'handsoff' || ev.outcome === 'answered-all' ? said : plan ? (ok ? 'You approved the plan' : ev.outcome === 'denied' ? `${who()} keeps planning` : text) : question && ok ? 'You answered' : text, ok, ev.outcome === 'answered-all' ? ev.answers : null);
         if (card.toolId && ev.outcome !== 'cancelled') tools.get(card.toolId)?.answered(ok); // "Wants to write" → "Writing"
+        backInPlace(card);
         return null;
       }
       case 'turn-end': {
@@ -559,11 +595,20 @@ export function createTimeline(o) {
       case 'allowed':
         // Allowed by Hoprig itself in bypass mode (a plain delete: src/chat/asks.mjs), in the words of a terminal's page.
         // The command itself for the shell (no tool name), and where it ran when not in the chat's folder; read out.
+        // With the call's card (toolId) the card says it, and the row stands under it for Verbose only.
         {
           const lead = ev.by === 'all' ? 'Allowed without asking (Allow everything): ' : 'Allowed by Hoprig in bypass mode: ';
           const what = `${ev.tool && ev.tool !== 'Bash' ? `${ev.tool}: ` : ''}${ev.what || ev.tool}${ev.folder ? ` · in ${ev.folder}` : ''}`;
-          return add(groupOf(at), h('p.chat-item.chat-note.chat-allowed', { role: 'status' }, h('strong', lead), what));
+          const card = ev.toolId ? tools.get(ev.toolId) : null;
+          if (!card) return add(groupOf(at), h('p.chat-item.chat-note.chat-allowed', { role: 'status' }, h('strong', lead), what));
+          card.allowedBy(ev.by, `${ev.what || ev.tool || ''}${ev.folder ? ` · in ${ev.folder}` : ''}`);
+          after(card, h('p.chat-item.chat-note.chat-allowed.chat-allowed-on-card', h('strong', lead), what));
+          return null;
         }
+      case 'task-ended':
+        // A background task ended (or a watch fired): one line where it happened, with a press to the call that started
+        // it (tasknote.js). It closes the open run of calls.
+        return add(groupOf(at), taskEndedLine(ev, { who: who(), jump }));
       case 'session-changed':
         at.group = null;
         if (ev.by === 'hoprig') return null; // Hoprig's compact: said in the move's one line
@@ -742,7 +787,48 @@ export function createTimeline(o) {
     tool.cancelledAsk = null;
     card.done = true;
     card.remove();
+    dropAsk(card);
     return true;
+  }
+  // ---------- the cards that wait (waitdock.js) ----------
+  function newAsk(ev) {
+    const card = askCard(ev, { A: o.A, cwd: o.cwd(), after: o.after, who: who(), modes: o.modes ? o.modes() : null });
+    card.toolId = ev.toolId || null;
+    asks.set(ev.request, card);
+    if (ev.toolId) tools.get(ev.toolId)?.quiet(); // the card shows what it would do: not twice
+    asked = true;
+    if (ev.agent) add(card, h('p.chat-hint', 'An agent asks this.'));
+    return card;
+  }
+  // A card that no longer waits goes back to its mark in the conversation, answered; one whose place is not drawn
+  // (it came with a page that started over) goes under the newest lines, until an earlier chunk draws its place.
+  function backInPlace(card) {
+    if (!card.done) return;
+    const at = card.place;
+    card.place = null;
+    if (at && at.parentNode) {
+      at.parentNode.insertBefore(card, at);
+      at.remove();
+    } else if (!card.parentNode || dock.el.contains(card)) add(groupOf(main), card);
+    dock.paint();
+  }
+  // A card that went into its tool card (said once there): its mark goes too.
+  function dropAsk(card) {
+    card.dropped = true;
+    card.place?.remove();
+    card.place = null;
+    dock.paint();
+  }
+  // Cards that no longer wait (answered elsewhere, or the turn ended) close.
+  function closeStale(ids) {
+    for (const [r, card] of asks) {
+      if (ids.includes(r) || card.done) continue;
+      const kind = card.classList.contains('chat-ask-plan') || card.classList.contains('chat-ask-question');
+      if (!(!kind && foldCancelled(card))) {
+        card.closed('No longer waiting', false);
+        backInPlace(card);
+      }
+    }
   }
   const drawAll = (events, at) => {
     for (const ev of events) draw(ev, at);
@@ -808,6 +894,7 @@ export function createTimeline(o) {
         drawAll(r.events, { root: chunk, group: null });
         fill(olderBox, chunk, [...olderBox.children]);
         first = r.events[0].i;
+        if (lastPending) closeStale(lastPending); // an ask of the chunk answered later: not one that waits
       }
       paintMore((r.events.length > 0 && first > r.base) || !!r.more);
       o.scroll.scrollTop += o.scroll.scrollHeight - h0; // what was on screen stays where it was
@@ -820,7 +907,18 @@ export function createTimeline(o) {
   const empty = () => h('div.chat-empty', icon('text', { size: 26 }), h('p', `Write what you want, in your own words. ${who()} reads and changes the files of this project, and asks you before anything that needs your OK.`));
 
   const root = h('div.chat-col.chat-timeline', moreSlot, olderBox, list, tail, said);
-  view = transcriptView(root, () => ({ cards: tools.values(), blocks: blocks.values() }));
+  // The groups follow a change of view too: folded again (toolgroup.js).
+  view = transcriptView(root, () => ({ cards: [...tools.values(), ...groups.all()], blocks: blocks.values() }));
+  /** The card of call `toolId` opens, in its group, and is shown. */
+  function jump(toolId) {
+    const card = tools.get(toolId);
+    if (!card) return;
+    groups.reveal(card);
+    card.open = true;
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card.classList.add('chat-is-flash');
+    setTimeout(() => card.classList.remove('chat-is-flash'), 1600);
+  }
   return {
     el: root,
     /** The transcript view now (normal, thinking or verbose), another one (the session menu's), and the dollars. */
@@ -832,6 +930,8 @@ export function createTimeline(o) {
     /** The owner's messages drawn (for the more menu's Rewind): [{ messageId, text }], oldest first. */
     messages: () => [...o.scroll.querySelectorAll('.chat-userrow')].map((e) => ({ messageId: e.dataset.message, text: e.said || '' })),
     downBtn,
+    /** Where a card that waits for the person shows: page.js puts it right above the message box. */
+    waitEl: dock.el,
     /** The end of the conversation: the living line, then the messages waiting to be read. */
     tail,
     /** The tail grew or shrank: stay at the bottom where the owner was. A step changed: the jump button says it. */
@@ -856,6 +956,8 @@ export function createTimeline(o) {
       if (r.reset) {
         starts++;
         for (const m of [tools, asks, blocks, orphans, partAsks, setupAsks, setupLines]) m.clear();
+        dock.clear();
+        groups.clear();
         restartNote = null;
         fill(olderBox);
         fill(list);
@@ -863,6 +965,8 @@ export function createTimeline(o) {
         first = r.events.length ? r.events[0].i : r.next || 0;
         paintMore(r.older ?? first > 0);
         if (!r.events.length && !(r.older ?? first > 0)) add(list, empty());
+        // What still waits and is older than these events (src/chat/waiting.mjs): its card, before theirs.
+        for (const ev of Array.isArray(r.waiting) ? r.waiting : []) if (ev && ev.kind === 'ask' && !asks.has(ev.request)) dock.hold(newAsk(ev));
       } else if (r.events.length) list.querySelector('.chat-empty')?.remove();
       drawAll(r.events, main);
       if (!r.reset) announce(r.events);
@@ -889,6 +993,7 @@ export function createTimeline(o) {
           if (was && was.final && was.kind === (ev.kind === 'text-delta' ? 'text' : 'thinking')) continue;
           list.querySelector('.chat-empty')?.remove();
           const el = liveBlock(ev.blockId, ev.kind === 'text-delta' ? 'text' : 'thinking', ev.agent);
+          if (ev.kind === 'text-delta') gotAnswer();
           el.text += ev.text || '';
           if (ev.tokens) el.tokens = ev.tokens;
           paintBlock(el);
@@ -897,7 +1002,8 @@ export function createTimeline(o) {
           if (!card) {
             card = toolCard(ev, cardOpts());
             tools.set(ev.id, card);
-            add(container(ev, main), card);
+            groups.place(container(ev, main), card);
+            gotAnswer();
             follow();
           }
         } else if (ev.kind === 'tool-progress') tools.get(ev.id)?.progress(ev.elapsedS);
@@ -935,24 +1041,14 @@ export function createTimeline(o) {
     },
     /** Cards that no longer wait (answered elsewhere, or the turn ended) close. */
     pending(ids) {
-      for (const [r, card] of asks) {
-        if (ids.includes(r) || card.done) continue;
-        const kind = card.classList.contains('chat-ask-plan') || card.classList.contains('chat-ask-question');
-        if (!(!kind && foldCancelled(card))) card.closed('No longer waiting', false);
-      }
+      lastPending = ids;
+      closeStale(ids);
     },
-    /** The newest open card (number keys answer it). */
+    /** The card that waits and shows (the number keys answer it). */
     openAsk() {
-      return [...asks.values()].reverse().find((c) => !c.done) || null;
+      return dock.current();
     },
-    jump(toolId) {
-      const card = tools.get(toolId);
-      if (!card) return;
-      card.open = true;
-      card.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      card.classList.add('chat-is-flash');
-      setTimeout(() => card.classList.remove('chat-is-flash'), 1600);
-    },
+    jump,
     toBottom,
   };
 }

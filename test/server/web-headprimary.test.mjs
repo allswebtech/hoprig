@@ -15,6 +15,18 @@ test('Providers keeps Add provider in the page head', () => {
   assert.match(src('accounts.js'), /primary: here \? \{ label: 'Add provider'[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*primaryInHead: true,/);
 });
 
+// S3 (F38): the Workspace page and a project's page too: a floating New project covered the first project card, and
+// a floating New session an earlier conversation's title and the OK buttons of a session waiting.
+test('Workspace and a project page keep New project and New session in the page head', () => {
+  const p = src('projects.js');
+  assert.match(p, /primary: \{ label: 'New project'[^\n]*\n\s*primaryInHead: true,/);
+  assert.match(p, /primary: \{ label: 'New session'[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*primaryInHead: true,/);
+  // On a phone the button shows its icon only there, its word kept as its name (hidden from sight, not removed).
+  const css = src('page-projects.css');
+  assert.match(css, /\.page:has\(> \.pj-page, > \.pj-lead\) \.pagehead-primary\.head-always > span \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/);
+  assert.doesNotMatch(css.slice(css.indexOf('keep their main button in the head on a phone')), /display: none/);
+});
+
 test('a page that keeps it in the head gets no floating button', () => {
   const shell = src('shell.js');
   assert.match(shell, /const fab = primary && !primaryInHead \? go\('fab'\) : null;/);

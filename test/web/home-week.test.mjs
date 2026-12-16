@@ -15,7 +15,7 @@ globalThis.fetch = async (url, o) => {
 const { weekView } = await import('../../web/workweek.js');
 
 const week = (x = {}) => ({
-  line: 'This week: 41 tasks, 380k tokens and 11 min each, 34 right first time. Last week: 520k, 15 min, 30.',
+  line: 'This week: 41 tasks done, 380k tokens and about 11 min each, 34 right first time. Last week: 30 tasks, 520k tokens and about 15 min each, 30 right first time.',
   table: { rows: [{ kind: 'coder', label: 'Code', nowText: '12 tasks · 380k · 11 min · 9 right', beforeText: '10 tasks · 520k · 15 min · 8 right' }] },
   alarm: null, overrides: [], cache: null, ...x,
 });

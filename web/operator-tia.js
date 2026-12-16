@@ -117,6 +117,9 @@ function ruleRow(r, after, corrected = null) {
     limitsForm(r, after));
 }
 
+/** How Tia acts without a tap, under the head of her part: true with every switch as it may be. */
+export const TIA_ALONE = 'Tia acts alone only by a rule, "Tia decides" or a look you turned on.';
+
 /** The fold that holds her rules while she acts on nothing by herself (W1-6): nothing in it is removed, only folded. */
 export const RULES_FOLD = 'Her rules, for when she acts by herself';
 
@@ -125,6 +128,7 @@ export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
   if (remote()) {
     return h('section.op-tia', { 'aria-label': 'What Tia does by herself' },
       h('div.op-tia-head', h('h2.op-h', 'What Tia does by herself')),
+      h('p.hint.op-tia-alone', TIA_ALONE),
       h(`p.op-tia-said${v.active ? '.on' : ''}`, { id: 'op-tia-said', role: 'status' }, v.said),
       placeLinks(v.ways),
       h('p.hint', ELSEWHERE),
@@ -158,6 +162,7 @@ export function tiaPanel(v, after, { confirm = confirmActs } = {}) {
   return h('section.op-tia', { 'aria-label': 'What Tia does by herself' },
     // Tia OFF only while she can act: beside the sentence that she is off in Settings it would stop nothing.
     h('div.op-tia-head', h('h2.op-h', 'What Tia does by herself'), v.tia === false ? null : off),
+    h('p.hint.op-tia-alone', TIA_ALONE),
     h(`p.op-tia-said${v.active ? '.on' : ''}`, { id: 'op-tia-said', role: 'status' }, v.said),
     placeLinks(v.ways),
     master,

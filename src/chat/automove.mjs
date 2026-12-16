@@ -12,7 +12,7 @@
 // - A chat that runs as Auto: the router moves a request inside a turn wherever it may; when the turn still ended at a
 //   limit, the process starts again so that Auto picks the next free account.
 import { getAutoSwitch, nextProfile, unavailableProfiles, usableOrder } from '../autoswitch.mjs';
-import { endedOnUsageLimit, oldSignin, usageLimitText } from './providerlimit.mjs';
+import { chatModel, endedOnUsageLimit, oldSignin, usageLimitText } from './providerlimit.mjs';
 import { billedLogin, handoffSince, isHandoffText, loginSeen, routerSessions, wallsNow } from '../routerstate.mjs';
 import { countWords } from './tasks.mjs';
 import { listProfiles, ownFolder, readProfile } from '../profiles.mjs';
@@ -166,6 +166,10 @@ export function outWhy(as, auto, limited = unavailableProfiles()) {
   return as in limited ? (limited[as].reason === 'auth' ? 'auth' : 'limit') : loggedOut(as) ? 'signout' : auto && !usableOrder().includes(as) ? 'order' : null;
 }
 
+// The marks that hold chat \`c\`'s work: a provider at the limit of another model than the chat's serves it as usual
+// (autoswitch.mjs holdsModel; a model not known is held by every mark).
+const outFor = (c) => unavailableProfiles(Date.now(), chatModel(c));
+
 // The marks as they are now: a move that could not continue is tried again only so often while they stay the same.
 const marksKey = () => Object.entries(unavailableProfiles()).map(([n, v]) => `${n}:${v.at}`).sort().join(',');
 
@@ -191,10 +195,10 @@ export function moveDue(c, o = {}) {
     // last turn was cut by the limit or a refusal): then it carries on.
     if (auto ? c.session && oldSignin(c, as) : c.session ? !(c.handStop && c.busy()) && oldSignin(c, as) : !c.handStop && oldSignin(c, as)) return { kind: 'on', from: as, to: as, why: 'signin' };
     if (!enabled || !(c.session || c.owed)) return null;
-    const limited = unavailableProfiles();
+    const limited = outFor(c);
     const why = outWhy(as, auto, limited);
     if (!why) return o.replyEnd && c.session ? wallDue(c, as, o) : null;
-    const to = auto ? autoMove(as, 'limit', { out: !(as in limited) }) : nextProfile(as);
+    const to = auto ? autoMove(as, 'limit', { out: !(as in limited), model: chatModel(c) }) : nextProfile(as, Date.now(), chatModel(c));
     if (to) return { kind: 'on', from: as, to, why };
     // Nobody to restart as, but another provider of the order is not out (a key the router serves through): it works.
     if (auto && usableOrder().some((n) => n !== as && !(n in limited))) return null;
@@ -345,7 +349,7 @@ export function noteExit(c, info = {}, o = {}) {
     const work = Array.isArray(info.work) ? info.work : [];
     if (!as || !(info.cut === true || work.length)) return false; // at rest, nothing ran: nothing to carry on
     const handed = !!(c.conversationId && handoffSince(c.conversationId, Math.max(c.lastGoodAt || 0, Date.now() - 15 * 60_000)));
-    if (!(as in unavailableProfiles()) && !loggedOut(as) && !handed) return false;
+    if (!(as in outFor(c)) && !loggedOut(as) && !handed) return false;
     c.owed = { as, lost: merge(c.owed?.lost, work.filter(resumable).map(named)), shells: merge(c.owed?.shells, work.filter((w) => !resumable(w) && ID_RE.test(String(w.taskId || ''))).map(named)), at: Date.now(), tries: 0, marks: marksKey() };
     c.emit?.('record');
     return true;
@@ -453,7 +457,7 @@ function waitForFree(c, ev, o, until, idle = false) {
 export function wakeIfFree(c, o = {}) {
   try {
     if (!c.limitWait || c.closed || c.turn || c.moving || (c.queue && c.queue.length) || !getAutoSwitch().enabled) return false;
-    const limited = unavailableProfiles();
+    const limited = outFor(c);
     if (!usableOrder().some((n) => !(n in limited))) return false;
     const idle = !!c.limitWait.idle;
     clearWait(c);
@@ -522,7 +526,7 @@ export function noteAnswer(c, ev, o = {}) {
     const prev = c.lastAnswer || null;
     c.lastAnswer = who;
     if (who === prev && !pend) return false;
-    const limited = unavailableProfiles();
+    const limited = outFor(c);
     const from = pend ? pend.from : prev;
     const paid = billed(who) ? ' (billed by use)' : '';
     let line;
@@ -647,9 +651,9 @@ export async function carryOn(c, ev, o = {}) {
       c.limitOwed = true;
       if (!c.limitSaid) {
         c.limitSaid = true;
-        const lim = unavailableProfiles();
+        const lim = outFor(c);
         const left = c.profile === o.auto ? usableOrder().filter((n) => lim[n]).sort((a, b) => lim[b].at - lim[a].at)[0] : c.profile;
-        const next = nextProfile(c.profile);
+        const next = nextProfile(c.profile, Date.now(), chatModel(c));
         c.push({ kind: 'notice', level: 'info', text: `${left ? o.label(left) : 'The provider'} ${refusedReason(lim, left, c.limit && c.limit.error === 'auth')}. This chat moves${next ? ` to ${o.label(next)}` : ' on'} when its background work has ended: ${workWords(c)}.` });
         c.emit?.('record');
       }
@@ -662,7 +666,7 @@ export async function carryOn(c, ev, o = {}) {
     c.carryTimer = null;
     c.limitOwed = false;
     c.limitSaid = false;
-    const limited = unavailableProfiles();
+    const limited = outFor(c);
     const auto = c.profile === o.auto;
     // A provider that is not marked (the state folder could not be written) is not left: two providers would bounce.
     c.limitRestored = false;
@@ -682,7 +686,7 @@ export async function carryOn(c, ev, o = {}) {
       // Owed work, and the provider it ran on is usable again (or the start picks one): it only goes on.
       hold();
       const owed = { ...c.owed, lost: merge(c.owed.lost, kept(c, 'lost')), shells: merge(c.owed.shells, kept(c, 'shells')) };
-      const target = c.profile === o.auto ? nextProfile(o.auto) || owed.as : c.profile;
+      const target = c.profile === o.auto ? nextProfile(o.auto, Date.now(), chatModel(c)) || owed.as : c.profile;
       const went = await sendOn(c, promptOf(as.prompt, owed.lost, owed.shells), owed, target, o);
       if (went) noteMoved(c, owed.as || target, target, 'limit', true);
       if (went) for (const q of owed.queue || []) await (o.resend ? o.resend(c, q) : o.send(c, q.text));
@@ -699,7 +703,7 @@ export async function carryOn(c, ev, o = {}) {
       noteMoved(c, c.profile, c.profile, 'limit', true);
       return true;
     }
-    const to = due ? due.to || null : nextProfile(c.profile);
+    const to = due ? due.to || null : nextProfile(c.profile, Date.now(), chatModel(c));
     if (!to) {
       // Nothing is free: the card says what each provider of the order waits for, and the chat looks again by itself.
       const order = usableOrder().filter((n) => limited[n]);
@@ -875,9 +879,9 @@ export function backTo(c, o = {}) {
         // A chat that runs as Auto has a process that holds ONE account's sign-in (c.autoAs, from its start): once a more
         // preferred one is free, the process ends, so that the next turn (the owner's, or one a background task
         // starts) begins on the account Auto picks first. Started there or moved there: the same.
-        const first = autoMove(c.autoAs, 'return');
+        const first = autoMove(c.autoAs, 'return', { model: chatModel(c) });
         if (!first || swingHeld(c, first)) {
-          if (!first) heldBack(c, autoMove(c.autoAs, 'return', { held: false }), c.autoAs, o);
+          if (!first) heldBack(c, autoMove(c.autoAs, 'return', { held: false, model: chatModel(c) }), c.autoAs, o);
           c.backWait = null;
           return false;
         }
@@ -907,7 +911,7 @@ export function backTo(c, o = {}) {
       c.carried = null;
       return false;
     }
-    if (from in unavailableProfiles() || !usableOrder().includes(from) || swingHeld(c, from) || from in wallsNow() || heldBack(c, from, c.profile, o)) {
+    if (from in outFor(c) || !usableOrder().includes(from) || swingHeld(c, from) || from in wallsNow() || heldBack(c, from, c.profile, o)) {
       c.backWait = null;
       return false;
     }

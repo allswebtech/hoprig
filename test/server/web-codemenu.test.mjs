@@ -61,8 +61,9 @@ test('C3 the phone bar is Home, the bar pages and More; More is lit and counted 
 test('C3 More lists the other main pages, then the second group, with its new intro; #/chat is a page address', () => {
   const app = src('app.js');
   const more = /function viewMore\(\) \{([\s\S]*?)\n\}/.exec(app)[1];
-  assert.match(more, /intro: 'Everything else: your projects, providers, computers and their desktop, then the Operator, skills, connectors, the AI brain, the assistant and the settings\.',/); // follows on purpose: Connectors joined More
-  assert.match(more, /h\('div\.rows', morePages\(\)\.map\(/);
+  // A10: the intro is one line (it listed every page); each row shows its own number.
+  assert.match(more, /intro: 'Everything that is not in the bar below\.',/);
+  assert.match(more, /fill\(rows, morePages\(\)\.map\(/);
   const list = /export const PAGE_ADDRESSES = \[([\s\S]*?)\];/.exec(app)[1];
   assert.ok(list.includes("'#/chat'"), '#/chat is in PAGE_ADDRESSES');
   assert.match(app, /^\/\/ Routes: #\/ {2}#\/new {2}#\/s\/<session> {2}#\/more {2}#\/chat \(Code\) {2}#\/<page>/m);

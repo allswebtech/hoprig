@@ -4,13 +4,13 @@
 // paste field, and once it is linked, to which computer, whether it is connected, and Leave. Part of Computers.
 import { APP_NAME, COMMAND } from './brand.js';
 import { icon } from './icons.js';
-import { api, btn, confirmSheet, copyText, fill, h, link, openSheet, toast } from './lib.js';
+import { api, btn, confirmSheet, copyText, fill, h, link, openSheet, toast, fullTime, timeOf } from './lib.js';
 import { errorBox, field, okBox, panel, steps } from './shell.js';
 import { store } from './store.js';
 
 export const busy = (text) => h('div.inline-busy', h('div.spinner.small', { 'aria-hidden': 'true' }), h('span', text));
 export const cmdLine = (cmd) => h('div.cmdline', h('code', cmd), btn('icon ghost', { icon: 'copy', title: 'Copy', onclick: async () => toast((await copyText(cmd)) ? 'Copied' : 'Select and copy it by hand') }));
-const since = (t) => (t ? `connected since ${new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}` : 'connected');
+const since = (t) => (t ? `connected since ${fullTime(t)}` : 'connected');
 
 /**
  * How one link to a main computer is, in words: the line under its name, the mark, its colour, and whether the step is
@@ -153,7 +153,7 @@ function keepWaiting(c) {
 export function byCode(isAlive) {
   const box = h('div', { role: 'status' });
   let timer = null;
-  const untilOf = (c) => new Date(c.expires).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const untilOf = (c) => timeOf(c.expires);
   // Asks until the other computer used the code or it expired; `again` draws the line once more (a new code).
   const watch = (c) => {
     const poll = async () => {

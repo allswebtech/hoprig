@@ -347,19 +347,20 @@ test('OPERATOR: a Console sign-in is billed by use, and with the switch off Auto
 
 test('PROVIDERS: Auto mode and providers billed by use, the row, and the message when nothing is left', () => {
   const own = flat(part('docs/PROVIDERS.md', 'Auto mode and providers billed by use'));
-  assert.ok(own.includes('Auto mode (on Providers, **When an account reaches its limit**, **Carry on with the next provider**) uses a provider billed by use only while **Also use pay-per-use providers** is on.'));
-  assert.ok(own.includes('such a sign-in is named "Claude sign-in billed by use (Console account)", never a subscription. While the switch is off, such a provider can stay in the order, but Auto mode leaves it out and its row says so.'));
+  assert.ok(own.includes('Auto mode (on Providers, **When a provider reaches its limit**, **Carry on with the next provider**) uses a provider billed by use only while **Also use pay-per-use providers** is on.'));
+  assert.ok(own.includes('such a sign-in says "Pay per use", with "Console account" beside its kind, never "Plan". While the switch is off, such a provider can stay in the order, but Auto mode leaves it out and its row says so.'));
   assert.ok(own.includes('When that leaves Auto mode nothing it may use, no session starts under Auto mode and nothing is spent; the same holds when the providers of the order are gone or do not serve Claude Code. A start from a terminal (`hoprig auto`), a request of a session that runs under it, a chat of the App and a run of Work then say why: each provider that is left out, with its reason, and the way out. With a provider billed by use that is turning that switch on, or putting a subscription into the order; else putting a provider that serves Claude Code into the order. A chat says that Claude Code could not start, and a run of Work that it did not start. Tia does not choose Auto mode then: she starts or moves the session on the next provider she may use, and with none she says why in the same words. A session that already runs under Auto mode on a provider billed by use gets nothing more while the switch is off: its message says to turn that switch on, or to start the session again under Auto mode.'));
   assert.ok(!own.includes('get a message that names the providers billed by use and the two ways out'), 'the old sentence of two starts only is gone');
   assert.ok(!own.includes('sessions under Auto mode do not start: the message names'), 'no promise of the message for every start');
   assert.match(read('bin/hoprig.mjs'), /case 'auto':[\s\S]{0,300}return start\('auto', rest\);/, '`hoprig auto` starts a session in Auto mode');
   const acc = read('web/accounts.js');
   assert.match(acc, /title: 'Carry on with the next provider'/);
-  assert.match(acc, /title: 'When an account reaches its limit'/);
+  assert.match(acc, /title: 'When a provider reaches its limit'/);
   assert.match(acc, /toggle\('Also use pay-per-use providers',/);
-  assert.match(acc, /const BILLED_SIGNIN = 'Claude sign-in billed by use \(Console account\)';/);
+  assert.match(acc, /export const moneyWord = \(a\) => \(isPaid\(a\) \? 'Pay per use' : 'Plan'\);/);
+  assert.match(acc, /'sign-in', isPaid\(a\) \? 'Console account' : null\]/, 'a Console sign-in says so beside its kind');
   assert.match(acc, /PAY_PER_USE_HELP = 'API keys billed for every use, and a Claude sign-in on a Console account \(billed by use too\), take part in Auto mode only while this is on\./);
-  assert.match(acc, /'Not used while pay-per-use is off' : 'Billed by use · not used while pay-per-use is off'/, 'the row says it is left out');
+  assert.match(acc, /const stateWords = \(p, payPerUse\) => \(!leftOut\(p, payPerUse\) \? profileState\(p\)\.text : 'Not used while pay-per-use is off'\);/, 'the row says it is left out');
   assert.match(read('src/autoswitch.mjs'), /const left = \(n\) => !as\.payPerUse && paid\.has\(n\);/, 'left out only while the switch is off');
   const router = read('src/router.mjs');
   assert.ok(router.includes("const WHY_LEFT = { missing: ['does not exist any more', 'do not exist any more'], tools: ['does not serve Claude Code', 'do not serve Claude Code'], billed: ['is billed by use', 'are billed by use'] };"), 'each provider with its own reason: gone, not Claude Code, billed by use');
@@ -398,10 +399,10 @@ test('OPERATOR: her git sign-in, one truth: gh gets a value that is not a token,
 const readme = () => flat(read('README.md'));
 const notBuilt = () => flat(part('README.md', 'Not built, or not proven yet'));
 
-test('README: New session opens with the projects as rows, one tap starts, More options holds the rest', () => {
+test('README: New session opens with the projects as rows, one tap starts, the line under them opens the rest', () => {
   const page = readme();
-  assert.match(page, /\*\*New session\*\* on Home opens with \*\*Tap a project to start\*\*: the projects as big rows \(\*\*Recent\*\*, then \*\*All projects\*\*, then \*\*Another folder…\*\*\), and one tap on a row starts an App chat there with nothing else asked\./);
-  assert.match(page, /\*\*More options\*\* holds only what must be chosen before the start: \*\*Open in a terminal\*\* \(the coding tool's own screen instead of the chat\), \*\*Coding tool\*\* \(when two or more are ready\), \*\*An earlier conversation\*\*, \*\*On a branch of its own\*\* and \*\*Read other projects too\*\*\./);
+  assert.match(page, /\*\*New session\*\* on Home opens with \*\*Tap a project to start\*\*: the projects as big rows \(\*\*Recent\*\*, then \*\*All projects\*\*, then \*\*Another folder…\*\*\), and one tap on a row starts an App chat there with nothing else asked; where a session runs already, a tap on its row continues it and the \*\*\+\*\* beside it starts a new one\./);
+  assert.match(page, /One line under the projects says what a tap uses, for example "Claude Code · Claude Max · Workstation · App"; a tap on it opens \*\*the options\*\* under it, only what must be chosen before the start: \*\*Open in a terminal\*\* \(the coding tool's own screen instead of the App chat\), \*\*Coding tool\*\* \(when two or more are ready\), \*\*An earlier conversation\*\*, \*\*On a branch of its own\*\* and \*\*Read other projects too\*\*\./);
   assert.doesNotMatch(page, /asks two things at once/);
   const popup = read('web/newsession-popup.js');
   // The computers are chips only where several are linked; a project's New session names no computer.
@@ -409,8 +410,8 @@ test('README: New session opens with the projects as rows, one tap starts, More 
   assert.match(popup, /if \(!key\) return paint\(pcSlot\);/);
   assert.match(popup, /preset: project,/);
   assert.match(popup, /'Tap a project to start'/);
-  // The line and More options come first, the projects below them.
-  assert.match(popup, /h\('div\.ns-root', intro, moreSlot, opts, pcSlot, status, projSlot,/);
+  // The question first, the computers and the projects; the line of what a tap uses and its options under them.
+  assert.match(popup, /h\('div\.ns-root', intro, pcSlot, status, projSlot, moreSlot, opts, actions\)/);
 });
 
 test('README: Tia runs on, Automatic is the first subscription that can answer now, never a paid provider by herself', () => {
@@ -455,7 +456,7 @@ test('README: Tia runs on, Automatic is the first subscription that can answer n
 
 test('README: the Providers picture and the Settings picture say only what they show', () => {
   const page = read('README.md');
-  assert.ok(page.includes('<img src="docs/screenshots/accounts-desktop-light.webp" alt="The Providers page: a line that says 4 can work, 2 are at a limit and 3 need a sign-in, Refresh, the providers in groups with one button each, and the panel When an account reaches its limit"'));
+  assert.ok(page.includes('<img src="docs/screenshots/accounts-desktop-light.webp" alt="The Providers page: a line that says 3 can work and 1 to sign in, Refresh, the providers in groups, and the panel When a provider reaches its limit"'));
 assert.match(page, /<img src="docs\/screenshots\/settings-desktop-light\.webp" alt="Settings: one row per page, most with their current state in one line, and New sessions open beside them"/);
   const acc = read('web/accounts.js');
   // The number is the place in Auto mode's order, drawn only while Auto mode is on, and not for a provider billed by
@@ -467,7 +468,7 @@ assert.match(page, /<img src="docs\/screenshots\/settings-desktop-light\.webp" a
   const demo = read('src/demo/index.mjs');
   assert.match(demo, /autoSwitch: \{ enabled: true, order: \['max', 'api'\], returnToPreferred: true,/);
   assert.doesNotMatch(demo, /payPerUse/);
-  assert.match(demo, /writeProfile\('api', \{ label: 'API \(pay as you go\)', env: \{ ANTHROPIC_API_KEY: /);
+  assert.match(demo, /writeProfile\('api', \{ label: 'Work key', env: \{ ANTHROPIC_API_KEY: /);
   assert.match(read('src/autoswitch.mjs'), /payPerUse: typeof a\.payPerUse === 'boolean' \? a\.payPerUse : orderHasPaid\(order\),/);
   assert.match(read('src/profiles.mjs'), /if \(!env\.ANTHROPIC_BASE_URL\) return true;/);
   assert.match(acc, /bar\('5-hour limit', u\.fiveHour\), bar\('Weekly limit', u\.week\)/);
@@ -586,7 +587,9 @@ test('RELEASING: the checks of a release are those of release.yml and release-no
 test('README: cloudflared is "the helper for the public link", as the Updates list names it', () => {
   const page = readme();
   assert.doesNotMatch(page, /tunnel helper/);
-  assert.match(page, /- \*\*Updates\*\* of Hoprig, the coding tools and the helper for the public link \(cloudflared\) on one page, Manual by default\./);
+  assert.match(page, /- \*\*Updates\*\* of Hoprig, the coding tools and the helper for the public link \(cloudflared\) on one page, Automatic at first\./);
+  // With no choice made the mode is Automatic (src/automation/updates.mjs).
+  assert.match(read('src/automation/updates.mjs'), /With no "updates" at all the mode is 'auto'/);
   assert.match(page, /The helper for the public link \(cloudflared\) installs itself the first time\./);
   assert.match(page, /\*\*Settings → Version and updates\*\* is one page for Hoprig, Claude Code, OpenCode and the helper for the public link \(cloudflared\): each row shows the/);
   assert.match(page, /OpenCode when none of its sessions is open, the helper for the public link when the link is off\./);
@@ -738,7 +741,7 @@ test('README: a part started by your yes counts $0.50 until its turn reports a c
 
 test('README: the New session picture on a phone shows the recent projects, as the sheet draws them', () => {
   const page = read('README.md');
-  assert.ok(page.includes('<img src="docs/screenshots/new-session-phone-light.webp" alt="New session on a phone: one line that names the computer, the App and the coding tool, with Change beside it, and the recent projects"'));
+  assert.ok(page.includes('<img src="docs/screenshots/new-session-phone-light.webp" alt="New session on a phone: the computers, the recent projects, and one line that names the coding tool, its mode, the computer and the App"'));
   const popup = read('web/newsession-popup.js');
   assert.ok(popup.includes("groupHead('Recent')"), 'the recent projects');
 });

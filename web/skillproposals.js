@@ -4,11 +4,11 @@
 // tool's description or a prompt section is kept in Hoprig's state, the code is not changed), Undo, or Not now. An
 // accepted text whose shipped text changed since it was measured no longer applies: its row says so, with Remove. An
 // issue text, for a change to code, is shown with Copy.
-import { api, btn, fill, h, toast } from './lib.js';
+import { api, btn, fill, h, toast, dateOf } from './lib.js';
 import { icon } from './icons.js';
 import { money } from './chat/words.js';
 
-const shortDay = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+const shortDay = (iso) => (iso ? dateOf(Date.parse(iso)) : '');
 const what = (p) => (p.kind === 'skill' ? `Tia's skill "${p.name}"` : p.kind === 'prompt' ? `the part "${p.label || p.name}" of Tia's instructions` : `the description of Tia's tool "${p.name}"`);
 const short = (p) => (p.kind === 'prompt' ? `"${p.label || p.name}"` : `"${p.name}"`);
 const KIND_ICON = { skill: 'sparkle', tool: 'code', prompt: 'text' };

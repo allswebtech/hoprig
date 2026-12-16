@@ -22,13 +22,26 @@ test('her three levels are Ask me, Do the work and On her own; the key handsoff 
   assert.match(src, /handsoff: \['On her own', v\.help\.levelHandsoff\]/, 'the level buttons say the same name');
 });
 
-test('the line under her title, the Settings list and her Activity say On her own', async () => {
-  const words = texts(tia.kindLine({ ok: true, level: 'handsoff', cap: 2, spent: 0 })).join('').replace(/\s+/g, ' ').trim();
-  assert.equal(words, 'AI agent On her own · $0 of $2.00 paid use today');
+test('the level cards, the Settings list and her Activity say On her own', async () => {
+  assert.deepEqual(tia.levelOptions(['ask', 'work', 'handsoff'], { ask: 'a.', work: 'w.', handsoff: 'h.' }).map((o) => [o.value, o.title, o.sub]),
+    [['ask', 'Ask me', 'a.'], ['work', 'Do the work', 'w.'], ['handsoff', 'On her own', 'h.']]);
   assert.equal(await registeredSettingsPages().find((p) => p.id === 'tia').summary(), 'On · on her own');
   const p = { provider: (n) => n, computer: (n) => n };
   assert.equal(activityWords({ tool: 'tia_settings', input: { level: 'handsoff' } }, p).detail, 'how far she may go: On her own');
   assert.match(tia.SUBTITLE, /unless you chose On her own with a daily limit for it/);
+});
+
+test('the three levels are three radio cards with one sentence each; experimental is said once per page', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'web/tia.js'), 'utf8');
+  assert.match(src, /radioCards\('tia-level', levelOpts, st\.level,/, 'cards, not a segmented control');
+  assert.match(src, /levelCards, fold\('tia-level-more', 'More', levelHelp\)/, 'the full text of the chosen one under More');
+  assert.doesNotMatch(src, /What each level means|tia-level-lines/, 'the cards say it: no second list');
+  assert.doesNotMatch(src, /badge\.soft\.tag', 'experimental'|tag: 'experimental'/, 'no experimental tag on her doors');
+  assert.match(tia.SUBTITLE, /\(she is experimental\)/, 'her page says it in its intro');
+  assert.match(registeredSettingsPages().find((p) => p.id === 'tia').desc, /^Tia is the assistant \(experimental\)/, 'Settings → Tia says it in its intro');
+  const { HELP } = await import('../../src/assistant/tia.mjs');
+  assert.doesNotMatch(HELP.enabled, /experimental|off at first/, 'the switch row says what it does');
+  assert.doesNotMatch(src, /tia-kind-line|kindLine/, 'no kind line above her tabs: her level and paid use are on Settings → Tia');
 });
 
 const files = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((d) => (d.isDirectory()

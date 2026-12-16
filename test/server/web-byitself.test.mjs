@@ -69,6 +69,31 @@ test('K3: Stop on a row: a schedule\'s run by its route; a mission\'s on its car
   assert.match(text(B.stopControl(other, {})), /another dashboard; stop it there/);
 });
 
+test('K3 (F28): every running row has Open: a terminal session too, a run its card beside its Stop', () => {
+  const term = B.runningControls(session, { sessions: [{ kind: 'shell', name: 'shop-1', sessionId: '11111111-2222-3333-4444-555555555555' }] });
+  assert.equal(term.length, 1);
+  assert.equal(term[0].tag, 'a');
+  assert.equal(term[0].getAttribute('href'), '#/s/shop-1');
+  assert.equal(text(term[0]), 'Open');
+  const run = B.runningControls(sched, {});
+  assert.deepEqual(run.map(text), ['Open', 'Stop']);
+  const doIt = B.runningControls({ ...sched, stop: 'open', does: null }, { sessions: [] });
+  assert.deepEqual(doIt.map(text), ['Open'], 'a Do it run: Open, its Stop is in its session');
+});
+
+test('K3 (F27): the line Runs by itself is a row with a chevron, as every other way on to a sheet', async () => {
+  answers['/api/automation'] = automation();
+  answers['/api/operator/settings'] = operator();
+  answers['/api/work/missions'] = team();
+  answers['/api/automation/log?limit=50'] = { entries: [] };
+  const slot = new FakeElement('div');
+  await B.paintByItself(slot);
+  const row = all(slot).find((x) => x.tag === 'button');
+  assert.ok(row.className.split(' ').includes('row'), row.className);
+  assert.match(text(row), /^Runs by itself: 3 rules · 2 schedules · Tia's team$/);
+  assert.ok(all(row).some((x) => /\brow-end\b/.test(x.className)), 'a chevron at its end');
+});
+
 const automation = (o = {}) => ({ settings: { paused: false, retry: { enabled: true }, idle: { shells: false, gateway: false }, schedules: { enabled: true, atOnce: 1 }, ...o }, restoreOn: true, schedules: [{ id: 'a', enabled: true, nextAt: Date.parse('2026-12-04T18:00:00Z') }, { id: 'b', enabled: true, nextAt: Date.parse('2026-12-05T08:30:00Z') }, { id: 'c', enabled: false, nextAt: null }] });
 const operator = (o = {}) => ({ mends: true, acts: true, active: true, decide: { on: true, perDay: 30, today: { calls: 4 } }, ...o });
 const team = (o = {}) => ({ settings: { on: true, capUsd: 5 }, missions: [{ face: 'running' }, { face: 'done' }], spent: { usd: 1.2, tokens: 0, unknown: 0 }, ...o });
@@ -95,7 +120,7 @@ test('K3: the sheet: three blocks in the fixed order, each with its sentence, wh
   assert.match(a, /A fixed rule does the same steps every time\. No AI, no tokens\./);
   assert.match(a, /3 rules on · last 12 min ago/);
   assert.match(a, /Pause all automations/);
-  assert.match(a, /Holds every automation of this computer: While you are away, the schedules, queued messages, the workspace's By itself and updates\. Mend problems by itself and Tia's team are not held by it\./);
+  assert.match(a, /Holds every automation of this computer: Automations, the schedules, queued messages, the workspace's By itself and updates\. Mend known problems and Tia's team are not held by it\./);
   assert.match(j, /2 schedules on · next today 18:00 · Tia decides: 4 of 30 calls today/);
   assert.match(j, /Run schedules/);
   assert.match(g, /Tia's team: on, 1 mission working, \$1\.20 of \$5\.00 today/);
@@ -126,6 +151,7 @@ test('K3: a running row on Today carries its kind line and its Stop; the slot fo
   assert.match(text(row), /Since 08:00 · sonnet/, 'the model on the time line');
   assert.match(text(row), /AI automation · by its schedule/);
   assert.ok(all(row).some((x) => x.tag === 'button' && text(x) === 'Stop'), 'its Stop');
+  assert.ok(all(row).some((x) => x.tag === 'button' && text(x) === 'Open'), 'and its Open, as every running row (F28)');
   const kids = el.children;
   assert.ok(kids.indexOf(slot) > -1 && kids.indexOf(slot) < kids.findIndex((x) => x.className && x.className.includes('wk-pulse-part')), 'the line over the rows');
   // A row is at most three lines: its title, its time, its kind line.

@@ -133,6 +133,17 @@ export function askCard(ev, o) {
     fill(actions,
       h('button.btn.primary', { type: 'button', onclick: send }, icon('send', { size: 16 }), h('span', 'Send answers')),
       h('button.btn.secondary', { type: 'button', onclick: () => answer(false, { message: 'the user preferred to answer in a message' }) }, 'Answer in a message'));
+    // The answer as it was sent (question → the labels joined by ", "): those options marked as chosen.
+    el.pickedBy = (answers) => {
+      for (const row of rows) {
+        const a = answers[row.q.question];
+        if (typeof a !== 'string') continue;
+        for (const [i, b] of row.btns.entries()) {
+          const label = String(row.q.options[i].label);
+          b.setAttribute('aria-checked', String(a === label || a.startsWith(`${label}, `) || a.endsWith(`, ${label}`) || a.includes(`, ${label}, `)));
+        }
+      }
+    };
     // Number keys pick a choice of the first question not answered yet (the only one, mostly).
     el.keys = (n) => {
       const row = rows.find((r) => !chosen.get(r.q.question).size) || rows[rows.length - 1];
@@ -189,8 +200,10 @@ export function askCard(ev, o) {
   }
   if (!el.keys) el.keys = (n) => (keys[n - 1] ? (keys[n - 1](), true) : false);
 
-  el.closed = (text, ok) => {
+  el.closed = (text, ok, answers = null) => {
     if (el.done) return;
+    // Answered by Hoprig (Allow everything): the options it chose show as chosen, as a click shows them.
+    if (answers && typeof answers === 'object' && el.pickedBy) el.pickedBy(answers);
     el.done = true;
     el.classList.add('chat-is-decided');
     fill(actions);
@@ -271,6 +284,7 @@ export const OUTCOME = {
   hoprig: ['Allowed by Hoprig in bypass mode', true], // the hook allowed it after the card showed (src/chat/asks.mjs)
   'allowed-all': ['Allowed without asking (Allow everything)', true], // released when the chat was put in Allow everything
   handsoff: ['Answered by Hoprig (Hands-off)', true], // src/chat/handsoff.mjs: the line under it says what and why
+  'answered-all': ['Answered by Hoprig (Allow everything)', true], // src/chat/allanswer.mjs: what it chose follows
   'mcp-accepted': ['You answered the MCP server', true],
   'mcp-declined': ['You declined the MCP server\'s question', false],
 };

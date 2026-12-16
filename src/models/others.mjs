@@ -2,7 +2,7 @@
 // session, through one function of the dashboard (partdoor.mjs), never by itself. The ticks are the server's record
 // (the chat's, the plan's, Tia's settings, the new-session default), never what the model says. Which providers can be
 // ticked, and the one gate every part passes, are here.
-import { limitedProfiles, unavailableProfiles } from '../autoswitch.mjs';
+import { limitModelNames, limitedProfiles, unavailableProfiles } from '../autoswitch.mjs';
 import { billedLogin } from '../routerstate.mjs';
 import { NAME_RE, listProfiles, publicProfile, readProfile, servesTools } from '../profiles.mjs';
 
@@ -31,7 +31,7 @@ export function otherProviders(own, ticks = [], { now = Date.now() } = {}) {
   return list.map((p) => {
     const v = publicProfile(p);
     const l = limited[p.name];
-    return { name: v.name, label: labels.get(p.name), kind: v.kind, tools: v.tools, paid: v.paid === true || billedLogin(p), limited: l ? { until: l.until || null } : null, ticked: ticks.includes(p.name) };
+    return { name: v.name, label: labels.get(p.name), kind: v.kind, tools: v.tools, paid: v.paid === true || billedLogin(p), limited: l ? { until: l.until || null, ...(l.model ? { model: l.model } : {}) } : null, ticked: ticks.includes(p.name) };
   });
 }
 
@@ -67,7 +67,8 @@ export function partGate(s, provider, { tia = null, running = 0, atOnce = 1, pai
   if (!serves(p)) return { refuse: `the provider "${provider}" does not serve Claude Code` };
   if (s.byTia && !(tia && Array.isArray(tia.allowed) && tia.allowed.includes(provider))) return { refuse: `Tia may not use the provider "${provider}" (Settings → Tia)` };
   const l = unavailableProfiles(now)[provider];
-  if (l) return { refuse: l.reason === 'auth' ? `the provider "${provider}" needs a sign-in: skipped` : `the provider "${provider}" is at its limit${l.until ? ` until ${new Date(l.until).toISOString()}` : ''}: skipped` };
+  // A part's model is not known here: a limit of one model holds it too (autoswitch.mjs holdsModel), and says which.
+  if (l) return { refuse: l.reason === 'auth' ? `the provider "${provider}" needs a sign-in: skipped` : `the provider "${provider}" is at its ${limitModelNames(l) ? `${limitModelNames(l)} ` : ''}limit${l.until ? ` until ${new Date(l.until).toISOString()}` : ''}: skipped` };
   if (running >= atOnce) return { refuse: `${running} session${running === 1 ? '' : 's'} run${running === 1 ? 's' : ''} by ${running === 1 ? 'itself' : 'themselves'} now (at most ${atOnce} at once on this computer): wait for one to end` };
   // Her chats follow her own rule (src/assistant/policy.mjs): every API provider is paid per token, as her own start
   // of a session there is; the owner's chats, a key straight to the vendor (profiles.mjs isPayPerUse).

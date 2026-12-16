@@ -7,7 +7,7 @@ import test from 'node:test';
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 // [file, the words of the sentence as the source has them, the link's target beside them]
-// Not here: the Code editor card's colours sentence, which names Page colours on the page it is on (Settings →
+// Not here: the Editor card's colours sentence, which names Page colours on the page it is on (Settings →
 // Appearance) and so links to none (DESKTOP-18, test/editor/page.test.mjs; test/server/web-page-theme-link.test.mjs).
 const PLACES = [
   ['web/workspace.js', '. Get one on ', "link('#/workspace')"],

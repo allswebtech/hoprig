@@ -7,7 +7,7 @@
 import { APP_NAME, COMMAND } from './brand.js';
 import { linkBrainNote, toolNames } from './brainlink.js';
 import { icon } from './icons.js';
-import { api, btn, confirmSheet, decodePart, fill, h, link, openSheet, prefs, promptSheet, tildePath, toast } from './lib.js';
+import { api, btn, confirmSheet, decodePart, fill, h, link, openSheet, prefs, promptSheet, tildePath, toast, dateOf } from './lib.js';
 import { registerPage } from './registry.js';
 import { paintLearned, waitingCount } from './skilllearned.js';
 import { paintProposals } from './skillproposals.js';
@@ -15,6 +15,8 @@ import { emptyState, errorBox, fold, okBox, panel, skeletonRows as skeleton, tab
 import { store } from './store.js';
 
 const SEV = { block: ['var(--danger-soft)', 'var(--danger)'], high: ['var(--danger-soft)', 'var(--danger)'], medium: ['var(--warn-soft)', 'var(--warn)'], low: ['var(--surface-3)', 'var(--text-2)'] };
+// Find's example searches before a search: one word each, kinds of work most people look for.
+export const EXAMPLES = Object.freeze(['flutter', 'testing', 'deploy', 'design']);
 const PARTS = [['installed', 'Installed'], ['suggested', 'Suggested'], ['find', 'Find'], ['learned', 'Learned']];
 const enc = encodeURIComponent;
 // What the project's look saw (detect.mjs stacks), in a person's words; null: said by another word already, or not at all.
@@ -119,7 +121,7 @@ export async function reviewSheet(r, { scopeName = '', home = '' } = {}) {
     return h('div.sk-review',
       h('p.sheet-text', oneLine(r.description, 400) || 'No description.'),
       h('div', tag(line.sev, line.text),
-        r.catalog ? (r.pinned ? tag('low', 'In the reviewed catalog') : tag('medium', 'Newer than the catalog\'s reviewed version')) : tag('medium', 'Not from the catalog: read it all')),
+        r.catalog ? (r.pinned ? tag('low', 'Checked by Hoprig') : tag('medium', 'Newer than the version Hoprig checked')) : tag('medium', 'Not from the catalog: read it all')),
       h('p.hint', 'A skill is instructions (and sometimes scripts) your coding tool follows with your permissions. Read what it says below before you install it.'),
       h('div.rows', h('div.row.static.col',
         h('span.sk-mono', `Source: ${short(s, home)}`),
@@ -184,13 +186,14 @@ function viewSkills({ frame, sub }) {
     panel({ icon: 'terminal', title: 'Tools these skills use', desc: 'Some skills need a program on this computer. It is installed or updated only when you press the button.' }, toolsBox),
     weeklyBox,
     h('p.hint', 'Each skill is first downloaded to a place apart, kept at the exact version you saw, and shown in full before you install it.'));
+  // The brain's skills, not read by Claude Code until its skills folder is linked: the same button as the AI brain page.
+  // One row on Installed only, under the tabs (REDESIGN X2): the other tabs start with their own content.
+  const brainNote = project ? null : linkBrainNote({ only: ['skills'], text: (todo) => `The skills in your AI brain are not used by ${toolNames(todo)} yet.`, after: () => load(), switchOn: true });
   frame({
     title: 'Skills',
     page: 'skills',
     intro: 'A skill teaches your coding tools one kind of work, like testing a web app or writing Flutter code. Add the ones that fit you and your projects.',
     body: [tabs, h('div.sk-for', h('label.sk-for-label', { for: 'sk-for' }, 'Skills for:'), picker),
-      // The brain's skills, not read by Claude Code until its skills folder is linked: the same button as the AI brain page.
-      project ? null : linkBrainNote({ only: ['skills'], text: (todo) => `The skills in your AI brain are not used by ${toolNames(todo)} yet.`, after: () => load(), switchOn: true }),
       project ? null : proposalsBox, partBox, advanced],
   });
 
@@ -358,13 +361,13 @@ function viewSkills({ frame, sub }) {
     const removedRows = [...gone(data.project && data.project.removed, { project }), ...gone(data.user.removed, {})];
     const removed = removedRows.length ? [h('p.field-label', `Removed, can be put back (${removedRows.length})`), h('div.rows', removedRows)] : null;
     if (!here.length && !mine.length) {
-      return fill(partBox, banner, removed, emptyState('book', project ? `No skills for ${scopeName()} yet. Suggested shows the ones that fit it.` : 'No skills yet. Suggested shows the ones that fit you.',
+      return fill(partBox, brainNote, banner, removed, emptyState('book', project ? `No skills for ${scopeName()} yet. Suggested shows the ones that fit it.` : 'No skills yet. Suggested shows the ones that fit you.',
         btn('primary', { icon: 'sparkle', label: 'See suggested', onclick: () => show('suggested') })),
         project ? fitPart(project, { review: startReview, reload: load }) : null);
     }
     const rowsHere = here.map((s) => [s, skillRow(s, 'project')]);
     const rowsMine = mine.map((s) => [s, skillRow(s, 'user')]);
-    fill(partBox, banner,
+    fill(partBox, brainNote, banner,
       h('div.sk-head', h('p.hint', project ? `Used in ${scopeName()}.` : 'Used in every project.'), checkButton()),
       filterField([...rowsHere, ...rowsMine]),
       project ? [h('p.field-label', `In this project (${here.length})`), here.length ? h('div.rows', rowsHere.map(([, r]) => r)) : h('p.hint', 'None yet: Suggested shows the ones that fit it.')] : null,
@@ -380,7 +383,7 @@ function viewSkills({ frame, sub }) {
     if (!suggest) return fill(partBox, skeleton(2));
     if (suggest.error) return fill(partBox, errorBox(suggest.error));
     const seen = seenWords(suggest.stacks);
-    const reviewBtn = (x) => btn('small primary', { icon: 'download', label: 'Review', onclick: (e) => startReview({ spec: x.id, project, scope: x.scope }, e.currentTarget) });
+    const reviewBtn = (x) => btn('small primary', { icon: 'eye', label: 'Review', onclick: (e) => startReview({ spec: x.id, project, scope: x.scope }, e.currentTarget) });
     fill(partBox,
       worthPanel(worth, { startReview, reload: loadWorth }),
       h('p.hint', project ? `Picked for ${scopeName()} from what is in it${seen.length ? `: ${seen.join(', ')}` : ''}.` : 'Useful for you in every project. Pick a project above for the skills that fit it.'),
@@ -412,7 +415,7 @@ function viewSkills({ frame, sub }) {
         h('span.row-main', h('span.row-title', title), sub ? h('span.row-sub.sk-wrap', sub) : null, h('span.row-sub.sk-wrap.sk-mono', meta),
           spec === undefined ? h('span.row-sub.sk-wrap', 'Not on GitHub: cannot be added from here.') : null),
         installed ? h('span.sk-act', h('span.badge.sk-done', 'Installed'))
-          : spec ? h('span.sk-act', btn('small secondary', { icon: 'download', label: 'Review', onclick: (e) => startReview({ spec, project, scope: project ? 'project' : 'user' }, e.currentTarget) })) : null));
+          : spec ? h('span.sk-act', btn('small secondary', { icon: 'eye', label: 'Review', onclick: (e) => startReview({ spec, project, scope: project ? 'project' : 'user' }, e.currentTarget) })) : null));
     const paintFound = () => {
       if (!found) return fill(out);
       if (found.busy) return fill(out, skeleton(2));
@@ -443,7 +446,13 @@ function viewSkills({ frame, sub }) {
       }
       if (alive && part === 'find') paintFoundShown();
     } }, query, btn('primary', { icon: 'search', label: 'Find', type: 'submit' }));
-    fill(partBox, h('p.hint', 'Search the reviewed catalog and skills.sh by a word, or give a skill\'s address (owner/repo).'), form, out);
+    // Before a search: four examples, one tap each searches it (REDESIGN X4); gone once a search was made.
+    const examples = found ? null : h('div.sk-examples', h('span.hint', 'Try:'), EXAMPLES.map((w) => h('button.btn.secondary.small.sk-example', { type: 'button', onclick: () => {
+      query.value = w;
+      examples.remove();
+      form.requestSubmit();
+    } }, w)));
+    fill(partBox, h('p.hint', 'Search the skills checked by Hoprig and skills.sh by a word, or give a skill\'s address (owner/repo).'), form, examples, out);
     paintFound();
     if (findWords && !found) form.requestSubmit();
   }
@@ -501,7 +510,7 @@ function viewSkills({ frame, sub }) {
     fill(weeklyBox, toggle('Look for updates and new skills once a week', data.settings.weekly, (v) => api('/api/skillhub/settings', { weekly: v }).catch((er) => {
       toast(er.message, { kind: 'error' });
       throw er;
-    }), `Once a week, look for updates of your skills and for new skills from the reviewed hubs that fit your projects. It only tells you; nothing is added without you.${data.settings.lastCheck ? ` Last check: ${new Date(data.settings.lastCheck).toLocaleDateString()}.` : ''}`));
+    }), `Once a week, look for updates of your skills and for new skills from the reviewed hubs that fit your projects. It only tells you; nothing is added without you.${data.settings.lastCheck ? ` Last check: ${dateOf(new Date(data.settings.lastCheck).getTime())}.` : ''}`));
     paintTabs();
     paintPart();
     try {
@@ -685,10 +694,10 @@ function worthPanel(w, { startReview, reload }) {
           h('span.row-title', x.name, h('span.badge.soft', `from ${x.hubName}`)),
           x.description ? h('span.row-sub.sk-wrap', x.description) : null,
           h('span.row-sub.sk-wrap.sk-why', `Why: ${x.why.join('; ')}`)),
-        h('span.sk-act', btn('small primary', { icon: 'download', label: 'Review', onclick: (e) => startReview(hubBody(x, x.project), e.currentTarget).then(reload) }))))))
+        h('span.sk-act', btn('small primary', { icon: 'eye', label: 'Review', onclick: (e) => startReview(hubBody(x, x.project), e.currentTarget).then(reload) }))))))
       : null,
     w.lines.length ? h('p.hint.sk-wrap', `Not read this time: ${w.lines.join('; ')}`) : null,
-    h('p.hint', `Only skills are taken from a hub, never its tools or code.${w.at ? ` Last look: ${new Date(w.at).toLocaleDateString()}.` : ''}`));
+    h('p.hint', `Only skills are taken from a hub, never its tools or code.${w.at ? ` Last look: ${dateOf(new Date(w.at).getTime())}.` : ''}`));
 }
 
 /** The hub skills a search found among the ones the last weekly look read, each with Review. */
@@ -698,7 +707,7 @@ function hubFound(list, review) {
     h('div.mrow-top', h('span.row-icon', icon('book')),
       h('span.row-main', h('span.row-title', x.name), x.description ? h('span.row-sub.sk-wrap', x.description) : null,
         h('span.row-sub.sk-wrap.sk-mono', `${x.hubName} · ${x.path} · the hub's licence: ${x.license}`)),
-      h('span.sk-act', btn('small secondary', { icon: 'download', label: 'Review', onclick: (e) => review(hubBody(x, null), e.currentTarget) }))))))];
+      h('span.sk-act', btn('small secondary', { icon: 'eye', label: 'Review', onclick: (e) => review(hubBody(x, null), e.currentTarget) }))))))];
 }
 
 /** In the review sheet of a hub skill: the hub, its licence, and the skill's own licence or the NOTICE it gets. */
@@ -738,7 +747,7 @@ export function fitPart(project, { review, reload, call = api, every = 3000 } = 
       d = await call('/api/skillhub/fit/choice', { project, fit: v });
       paint();
       follow();
-    }, 'Text-only skills from your own and from the reviewed catalog go in by themselves, with Undo; anything else waits for you. Hoprig looks when the project is made and once more when it first has code.');
+    }, 'Skills that are only text, your own or checked by Hoprig, go in by themselves, with Undo; anything else waits for you. Hoprig looks when the project is made and once more when it first has code.');
     const seen = d.at || d.mine.length || d.added.length || d.waiting.length;
     fill(el, h('h2.panel-title', 'Fits its technology'), sw,
       // The truth of what comes: a look that runs now, one that waits for code, or the hourly look.
@@ -747,7 +756,7 @@ export function fitPart(project, { review, reload, call = api, every = 3000 } = 
         ...list('Already yours', d.mine, (x) => row(x, 'One of your own skills, used in every project: nothing was copied.')),
         ...list('Added by itself', d.added, (x) => row(x, x.here ? x.for : `${x.for} Taken out.`, x.here ? press('Undo', 'refresh', '/api/skillhub/remove', x) : press('Put back', 'refresh', '/api/skillhub/undo', x))),
         ...list('Waiting for you', d.waiting, (x) => row(x, [x.for, x.reasons && x.reasons.length ? ` Not added by itself: ${x.reasons.join('; ')}.` : ''].join(''), x.here ? h('span.badge.sk-done', 'Installed')
-          : btn('small primary', { icon: 'download', label: 'Review', onclick: (e) => review({ spec: x.id, project, scope: 'project' }, e.currentTarget) }))),
+          : btn('small primary', { icon: 'eye', label: 'Review', onclick: (e) => review({ spec: x.id, project, scope: 'project' }, e.currentTarget) }))),
       ]);
   }
   /** While its look runs, the part asks again until it is done, then shows what it found. */
