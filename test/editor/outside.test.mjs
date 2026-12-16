@@ -14,6 +14,7 @@ import { sandbox } from '../server/helpers.mjs';
 const box = sandbox('editor-outside');
 test.after(() => box.cleanup());
 process.env.HOME = box.home;
+process.env.USERPROFILE = box.home; // os.homedir() reads this one on Windows (the open box's "~")
 
 const { saveConfig } = await import('../../src/config.mjs');
 const { hashPassword } = await import('../../src/server/auth.mjs');

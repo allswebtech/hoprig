@@ -14,7 +14,7 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codecmd-')));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const none = () => false;
 
-test('arguments: a line and a column, a path relative to the shell, several files, a folder, the shell itself', () => {
+test('arguments: a line and a column, a path relative to the shell, several files, a folder, the shell itself', { skip: process.platform === 'win32' && 'Hoprig\'s code is not put on Windows terminals' }, () => {
   assert.deepEqual(lineOf('src/a.js:12', '/w', none), { file: 'src/a.js', line: 12, col: 0 });
   assert.deepEqual(lineOf('src/a.js:12:5', '/w', none), { file: 'src/a.js', line: 12, col: 5 });
   assert.deepEqual(lineOf('a.js', '/w', none), { file: 'a.js', line: 0, col: 0 });
@@ -25,7 +25,7 @@ test('arguments: a line and a column, a path relative to the shell, several file
   assert.deepEqual(parseArgs([], '/w/p').items.map((x) => x.path), ['/w/p'], 'no argument: the shell\'s folder');
 });
 
-test('options: VS Code\'s -g, -r, -n are taken; --help; -- ends them; another goes to a real code; too many files', () => {
+test('options: VS Code\'s -g, -r, -n are taken; --help; -- ends them; another goes to a real code; too many files', { skip: process.platform === 'win32' && 'Hoprig\'s code is not put on Windows terminals' }, () => {
   assert.deepEqual(parseArgs(['-g', 'a.js:4', '-r', '-n'], '/w', { exists: none }).items.map((x) => [x.path, x.line]), [['/w/a.js', 4]]);
   assert.deepEqual(parseArgs(['--help'], '/w'), { help: true });
   assert.deepEqual(parseArgs(['--wait', 'a.js'], '/w'), { pass: '--wait' });
@@ -51,7 +51,7 @@ test('the dashboard\'s address and key come from its file; a missing or broken f
   assert.equal(dashboardOf(stateWith({ port: 7 })), null);
 });
 
-test('it asks the dashboard with the key in a header, never on a line; what was refused and a missing page are said', async () => {
+test('it asks the dashboard with the key in a header, never on a line; what was refused and a missing page are said', { skip: process.platform === 'win32' && 'Hoprig\'s code is not put on Windows terminals' }, async () => {
   const state = stateWith({ host: '127.0.0.1', port: 9, key: 'the-key' });
   let asked = null;
   const answer = (body, status = 200) => async (url, init) => {

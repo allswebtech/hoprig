@@ -114,7 +114,7 @@ async function codeInTerminal(t, kind) {
   assert.equal(old.frames.length, 0);
 }
 
-test('the terminals get the folder of Hoprig\'s code first in their search path, the built-in one in its environment, tmux by its client', async () => {
+test('the terminals get the folder of Hoprig\'s code first in their search path, the built-in one in its environment, tmux by its client', { skip: process.platform === 'win32' && 'tmux and Hoprig\'s code are not on Windows' }, async () => {
   const { termEnv } = await import('../../src/server/backends/pty.mjs');
   const { TmuxBackend } = await import('../../src/server/backends/tmux.mjs');
   assert.equal(termEnv('pty-1', 'linux', { PATH: '/usr/bin' }, null, '/s/term-bin').PATH, `/s/term-bin${path.delimiter}/usr/bin`); // seal: a value no program is started with
