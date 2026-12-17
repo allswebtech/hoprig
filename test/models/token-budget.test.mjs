@@ -14,6 +14,7 @@ const { chatArgs } = await import('../../src/chat/engines/claude-lines.mjs');
 const { LEAVE_OUT } = await import('../../src/models/leaveout.mjs');
 const { leadPlan } = await import('../../src/models/lead.mjs');
 const { parseFrontMatter } = await import('../../src/skillhub/frontmatter.mjs');
+const { loadCatalog } = await import('../../src/skillhub/catalog.mjs');
 
 // The limits. Raising one is a decision that costs every request of every session: say why in the commit.
 const LIMITS = { rulesBytes: 830, skillDescription: 300, leadWords: 1700 };
@@ -28,7 +29,12 @@ test('the rules file Hoprig installs is at most 830 bytes and points at the chec
 
 test('every skill Hoprig installs has a description of at most 300 characters', () => {
   const files = ['templates/skills/hoprig.src.md', 'packages/hoprig-skill/skill/SKILL.md'];
-  for (const d of fs.readdirSync(path.join(ROOT, 'templates', 'skills'), { withFileTypes: true })) if (d.isDirectory()) files.push(`templates/skills/${d.name}/SKILL.md`);
+  // A copy of another repository's skill at its reviewed tag (the SixPanel skill) keeps that repository's words, byte
+  // for byte (test/skillhub/builtin.test.mjs): its description is held to the Agent Skills limit of 1,024 characters.
+  const copies = new Set(loadCatalog().entries.filter((e) => e.from).map((e) => e.bundled));
+  for (const d of fs.readdirSync(path.join(ROOT, 'templates', 'skills'), { withFileTypes: true })) if (d.isDirectory() && !copies.has(`templates/skills/${d.name}`)) files.push(`templates/skills/${d.name}/SKILL.md`);
+  assert.ok(copies.size >= 1);
+  for (const dir of copies) assert.ok(parseFrontMatter(fs.readFileSync(path.join(ROOT, dir, 'SKILL.md'), 'utf8')).data.description.length <= 1024, dir);
   assert.ok(files.length >= 4);
   for (const f of files) {
     const fm = parseFrontMatter(fs.readFileSync(path.join(ROOT, f), 'utf8'));

@@ -74,6 +74,9 @@ export const binFile = () => path.resolve(path.dirname(fileURLToPath(import.meta
 /** The small program Claude Code starts for a hook event (bin/hoprig-hook.mjs): `hoprig hook` without the rest. */
 export const hookFile = () => path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'hoprig-hook.mjs');
 
+/** The small program Claude Code starts for a chat's own MCP server (bin/hoprig-mcp.mjs): `hoprig mcp` without the rest. */
+export const mcpFile = () => path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'hoprig-mcp.mjs');
+
 // Where Hoprig comes from: the one place the install, the update and the lookup of the newest version all read, so
 // they cannot drift apart (install.sh and install.ps1 carry the same address; a test holds them to it). Today that
 // is the public repository's main branch: npm installs its tarball directly, and the newest version is the one in

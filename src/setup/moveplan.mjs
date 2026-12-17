@@ -26,7 +26,7 @@ export const MARGIN = 0.1;
  * page's job file is root's move, running: a copy of it would read as a move that runs (the switch mirrors the job into
  * the user's state folder itself).
  */
-export const STATE_LEFT = ['runs', 'hook-settings', 'launch', 'dashboard.json', 'router.log', MARK_FILE, 'move-install.log', JOB_FILE];
+export const STATE_LEFT = ['runs', 'hook-settings', 'launch', 'dashboard.json', 'router.log', 'router.log.1', MARK_FILE, 'move-install.log', JOB_FILE];
 const stateLeft = (rel) => {
   const top = rel.split('/')[0];
   if (STATE_LEFT.includes(top)) return true;

@@ -30,7 +30,7 @@ function unitRow(u, kind, after = () => {}) {
   // A row without a basis says nothing of it: the one line under the count says it once (noEstimateLine).
   const est = kind === 'running' && !noBasis(u) ? (u.eta.past ? u.eta.text : `${u.eta.text} (${u.basis.text})`) : null;
   const sub = kind === 'running' ? [u.sinceText ? cap(u.sinceText) : 'Running', u.model, steps, est].filter(Boolean).join(' · ')
-    : kind === 'waiting' ? (u.why === 'review' ? 'Finished: look at it and accept it' : u.why === 'publish' ? `Ready to publish: ${publishText(u.publish)}` : 'Waits for your answer in its session')
+    : kind === 'waiting' ? (u.why === 'review' ? 'Finished: look at it and accept it' : u.why === 'publish' ? `${u.publish.offer === false ? 'Not published from here' : 'Ready to publish'}: ${publishText(u.publish)}` : 'Waits for your answer in its session')
       : kind === 'done' ? `Finished · used ${u.tokensText}`
         : `${cap(u.state === 'limit' ? 'hit a usage limit' : u.state)}${u.reason ? `: ${u.reason}` : ''}`;
   return h(`div.row.static.wk-pulse-row.wk-pulse-${kind}`,
@@ -54,7 +54,8 @@ function runningPart(u, after) {
 export function publishText(p) {
   const one = (x) => {
     const parts = [x.commits ? `${x.commits} commit${x.commits === 1 ? '' : 's'}` : null, x.changed ? `${x.changed} file${x.changed === 1 ? '' : 's'} changed` : null];
-    return `${parts.filter(Boolean).join(', ')}${x.branch ? ` on ${x.branch}` : ''}`;
+    const where = x.state === 'published' ? `on ${x.remote || 'the remote main'} already` : null;
+    return where || `${parts.filter(Boolean).join(', ')}${x.branch ? ` on ${x.branch}` : ''}${x.state === 'held' && x.why ? `, not offered: ${x.why}` : ''}`;
   };
   return Array.isArray(p.repos) && p.repos.length ? p.repos.map((x) => `${x.repo === '.' ? 'the project' : x.repo}: ${one(x)}`).join('; ') : one(p);
 }
@@ -79,7 +80,9 @@ function publishControls(u, after) {
       toast(e.message || 'The publish session did not start', { kind: 'error' });
     }
   } });
-  return h('span.wk-pulse-actions', report, go);
+  // Nothing it can offer (its changes would take commits that are not on the remote main with them): its reason is on
+  // the row, and only the report is here.
+  return u.publish && u.publish.offer === false ? report : h('span.wk-pulse-actions', report, go);
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const noBasis = (u) => !u.basis || u.basis.count < 2;

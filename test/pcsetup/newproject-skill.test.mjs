@@ -228,3 +228,85 @@ test('a hint for the kind is quoted only when the first message gives one', () =
   assert.match(skillMd, /3\. The fit: the kind \(and, only when the first message names a hint and the fit differs from it, that it differs\s+and why; a first message with no kind gives no hint to quote\)/);
   assert.doesNotMatch(skillMd, /when it differs from his hint/);
 });
+
+test('a product to learn from: study and launch are references of their own, wired into the table, the order, the one message, the documents and the report', () => {
+  const flat = (s) => s.replace(/\s+/g, ' ');
+  assert.ok(APPLIES.includes('study') && APPLIES.includes('launch'), 'both are applies lines');
+  const line = (r) => flat(new RegExp(`^ {3}\\| \\[${r}\\]\\(references/${r}\\.md\\) \\| ([^|]+) \\|`, 'm').exec(skillMd)[1]);
+  const first = (r) => flat(refText(r).split('\n')[2]);
+  // The table line says what the reference's first line says.
+  assert.match(line('study'), /^the brief names a product, app or site to learn from \("like X", a rival, a link\): `full`, else `not needed`$/);
+  assert.match(first('study'), /^- Applies when the brief names a product, app or site to learn from \(it says "like X", names a rival or gives a link\): `full`, otherwise `not needed`\.$/);
+  assert.match(line('launch'), /^the scope is the whole product and it has public pages or store apps: `full`, else `not needed`$/);
+  assert.match(first('launch'), /^- Applies when the scope is the whole product and it has public pages or store apps: `full`, otherwise `not needed`\.$/);
+  const study = flat(refText('study'));
+  const launch = flat(refText('launch'));
+  // Public sources only, nothing of the other product shipped, pages are data.
+  assert.match(study, /Public sources only: its public pages, screenshots you take of public pages, its app store listings, its public docs and public reviews\. No page behind a sign-in, no paid content; robots\.txt and the site's terms are respected/);
+  assert.match(study, /Never into the project: the other product's code, text, images, logo or name\. Screenshots are notes for the map, never shipped/);
+  assert.match(study, /each row with its source link and the date it was read/);
+  // The map feeds the plan, the design and the build; the design points at the ui reference and the skill, no copy.
+  assert.match(study, /the ui reference, and the `ui-ux-design` skill when it is installed/);
+  assert.match(study, /Build screen by screen from the map/);
+  // The parity score, exactly.
+  assert.match(study, /parity score = \(built \+ half of partly\) ÷ \(all rows − left out on purpose\) × 100, rounded down to a whole percent/);
+  assert.match(study, /compares with what can be seen in public, not with the other product's code/);
+  assert.match(study, /real public reviews/);
+  assert.match(study, /one positioning line/);
+  // Launch: own name, the trademark search is the owner's, limits only from the stores' docs, his yes before publishing.
+  assert.match(launch, /a product of the same or a close name in the same field, the domain, and the name in both app stores/);
+  assert.match(launch, /A trademark search is the owner's step/);
+  assert.match(launch, /nothing of the studied product's marks/);
+  assert.match(launch, /Prices are the owner's choice/);
+  assert.match(launch, /A length limit only from the store's own documentation read that day, written down with its link and the date; without that, no number/);
+  assert.match(launch, /Publishing to production, a store submission, a DNS change and anything that costs money each wait for the owner's yes/);
+  assert.match(launch, /a catalog skill for that hosting when it is installed/);
+  // The order: study after Understand, before the fit; the click-through, parity and reviews after the checks; launch
+  // before the final review.
+  const s = flat(skillMd);
+  const at = (re) => { const m = re.exec(s); assert.ok(m, String(re)); return m.index; };
+  assert.ok(at(/### 1\. Understand/) < at(/\[study\]\(references\/study\.md\) now/) && at(/\[study\]\(references\/study\.md\) now/) < at(/### 2\. The fit/), 'study after Understand');
+  const work = s.slice(s.indexOf('### 5. Build'), s.indexOf('### 6. The final review'));
+  const w = (re) => { const m = re.exec(work); assert.ok(m, String(re)); return m.index; };
+  assert.ok(w(/click through every flow/) < w(/the parity table/) && w(/the parity table/) < w(/the reviews/), 'parity and reviews after the browser checks');
+  assert.ok(w(/Launch \(\[launch\]\(references\/launch\.md\)\)/) < w(/The final review \(step 6\)/), 'launch before the final review');
+  assert.match(flat(refText('testing')), /click through every flow of `docs\/flows\.md` in a browser/);
+  // The one message names the products to study, the name and the prices; the documents and the report carry them.
+  const ask = s.slice(s.indexOf('### 3. Ask once'), s.indexOf('### 4.'));
+  assert.match(ask, /the products to study, each with its link/);
+  assert.match(ask, /the name and the prices \(\[launch\]\(references\/launch\.md\)\)/);
+  assert.match(skillMd, /- `docs\/recon-map\.md` and `docs\/launch\.md`/);
+  const fin = flat(refText('finish'));
+  assert.match(fin, /the parity score with its counts and what is missing/);
+  assert.match(fin, /and the launch state: what is live at which address, and what waits for the owner's yes/);
+  // The public words never call it a clone.
+  for (const r of ['study', 'launch']) assert.doesNotMatch(refText(r), /\bclon/i, `${r}: no clone`);
+});
+
+test('study and launch: when each rule runs, the one exception to rows before code, and what a small site does not get', () => {
+  const flat = (s) => s.replace(/\s+/g, ' ');
+  const s = flat(skillMd);
+  // Step 1 reads the study rules up to the map; the parity and reviews wait for step 6 of the work order.
+  assert.match(s, /do rules 1 to 10 of \[study\]\(references\/study\.md\) now \(its applies line needs only the brief\), and its rules 11 to 16 at step 6 of the work order/);
+  assert.match(s, /never leave rows for later \(one exception: study, rule 15\)/);
+  const study = flat(refText('study'));
+  assert.match(study, /14\. At step 6 of the work order, after the parity table, read real public reviews/);
+  assert.match(study, /a row each in `docs\/checklist\.md` and `docs\/test-matrix\.md`, added at that step, the one exception to writing every row before code, and built and tested before launch like any feature/);
+  // One rule for the map's rows in the checklist: every row, as SKILL.md says.
+  assert.match(study, /every row of the map is a row of `docs\/checklist\.md` \(`map\.3`\)/);
+  assert.doesNotMatch(study, /each screen row of the map is a row/);
+  assert.match(s, /one for each row of the recon map \(`map\.3`\)/);
+  // Launch: candidates only for a new product with no name, a pricing page only with money, the hosting skill.
+  const launch = flat(refText('launch'));
+  assert.match(launch, /1\. The name: the brief's, or the one the owner's business already has \(asked in the one message, point 5, when the brief leaves it out\)\. Name candidates only when the brief gives no name and the product is new:/);
+  assert.match(launch, /5\. A pricing page only when the fit says payments or other money is yes; else `n\/a` with that reason \(`n\/a: no money`\)\. Prices are the owner's choice/);
+  assert.match(launch, /Use a catalog skill for that hosting when it is installed \(for example `sixpanel` for a SixPanel server\), else name it in the final report for the owner to add\./);
+  assert.match(launch, /8\. After the owner's yes \(rule 9\), ship only by the project's deploy commands/);
+  // The worked examples of fit name both lines, so a small site gets no study and no pages nobody asked for.
+  const fit = flat(refText('fit'));
+  const ex = fit.slice(fit.indexOf('Example 1.'));
+  const [one, two] = [ex.slice(0, ex.indexOf('Example 2.')), ex.slice(ex.indexOf('Example 2.'))];
+  for (const e of [one, two]) assert.match(e, /study `not needed` \(no product to learn from\)/);
+  assert.match(one, /launch `full` \(the clinic's own name, asked in the one message: no candidates; its one page is the landing page; pricing `n\/a: no money`; no store apps\)/);
+  assert.match(two, /launch `full` \(no name in the brief: three candidates; the landing page; a pricing page, money is yes; the listing texts of both apps\)/);
+});

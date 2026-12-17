@@ -906,7 +906,7 @@ export function createTimeline(o) {
 
   const empty = () => h('div.chat-empty', icon('text', { size: 26 }), h('p', `Write what you want, in your own words. ${who()} reads and changes the files of this project, and asks you before anything that needs your OK.`));
 
-  const root = h('div.chat-col.chat-timeline', moreSlot, olderBox, list, tail, said);
+  const root = h('div.chat-col.chat-timeline', { dataset: { chat: o.A || '' } }, moreSlot, olderBox, list, tail, said); // data-chat: imageview.js asks this chat for its pictures
   // The groups follow a change of view too: folded again (toolgroup.js).
   view = transcriptView(root, () => ({ cards: [...tools.values(), ...groups.all()], blocks: blocks.values() }));
   /** The card of call `toolId` opens, in its group, and is shown. */

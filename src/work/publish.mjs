@@ -61,11 +61,14 @@ export const seriesOfView = (x) => (isObj(x.repeat) && typeof x.repeat.series ==
 /**
  * Whether a run (as a run record or a progress unit gives it: by, state, item, commits, changed) is the kind that is
  * published by its owner: a schedule's run of a task that repeats and has a run time, that ended, whose task moved on
- * (done or dropped, not in review) and that left commits or changed files. `item`: the task, as Work's list views it.
+ * (done or dropped), or that ended well and waits in review (a step that needed an OK was refused, alone.mjs: its
+ * Publish accepts the task too, doit.mjs), and that left commits or changed files. `item`: the task, as Work's list
+ * views it.
  */
 export function publishable(r, item) {
   if (!r || r.by !== 'schedule' || !r.item || r.state === 'running' || !item) return false;
-  if (!['done', 'dropped'].includes(item.status) || !isObj(item.repeat) || !isObj(item.work) || !isObj(item.work.at)) return false;
+  const status = item.status === 'review' && r.state === 'done' ? 'done' : item.status;
+  if (!['done', 'dropped'].includes(status) || !isObj(item.repeat) || !isObj(item.work) || !isObj(item.work.at)) return false;
   return Number(r.commits) > 0 || Number(r.changed) > 0;
 }
 
@@ -115,8 +118,11 @@ export function publishBrief(p) {
   const where = Array.isArray(p.repos) && p.repos.length
     ? [
       `A run by itself of a task that repeats, in the project ${p.project}, ${ended} and left work on branches of its own, in these repositories:`,
-      ...p.repos.map((x) => `- ${x.repo === '.' ? 'the project\'s own repository (this folder)' : `${x.repo} (its own repository, in the folder ${x.repo})`}: ${what(x)} on the branch ${x.branch}${x.tree ? `; its copy (a git worktree on that branch, with what is not committed): ${x.tree}` : ''}`),
+      ...p.repos.filter((x) => !x.state).map((x) => `- ${x.repo === '.' ? 'the project\'s own repository (this folder)' : `${x.repo} (its own repository, in the folder ${x.repo})`}: ${what(x)} on the branch ${x.branch}${x.tree ? `; its copy (a git worktree on that branch, with what is not committed): ${x.tree}` : ''}`),
       'Each branch is in that repository itself, beside its checkout here.',
+      // A part whose changes are on the remote main already, or whose branch would publish commits that are not the
+      // run's (pubstate.mjs): named, and left alone.
+      ...p.repos.filter((x) => x.state).map((x) => `Leave ${x.repo === '.' ? 'the project\'s own repository' : x.repo} alone: ${x.state === 'published' ? `its changes are on ${x.remote || 'its remote main'} already` : x.why}.`),
     ]
     : [
       `A run by itself of a task that repeats, in the project ${p.project}, ${ended} and left ${what(p)} on the branch ${p.branch}.`,

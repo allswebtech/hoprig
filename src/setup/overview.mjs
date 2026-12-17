@@ -67,6 +67,19 @@ export async function ownSkillAfterUpdate(hub = null) {
   return `${c.label}: ${r.ok ? r.said : `not brought up to date (${r.said})`}`;
 }
 
+/**
+ * The skills at the end of an update of Hoprig: Hoprig's own skill (ownSkillAfterUpdate), then the built-in skills this
+ * computer never had (skillhub/builtin.mjs: once, never one you removed, not into a skills folder kept in git).
+ * → the line to say, or null.
+ */
+export async function skillsAfterUpdate() {
+  const own = await ownSkillAfterUpdate().catch(() => null);
+  const { giveBuiltIns } = await import('../skillhub/builtin.mjs');
+  const g = await giveBuiltIns({ update: true }).catch(() => null);
+  const built = g && g.added.length ? `Built-in skills added for you: ${g.added.join(', ')}.` : null;
+  return [own, built].filter(Boolean).join(' ') || null;
+}
+
 /** The skills state (skillsStatus) as check lines. */
 export function skillChecks(st) {
   const out = [];

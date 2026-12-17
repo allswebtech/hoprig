@@ -16,7 +16,7 @@ import { stateDir } from '../paths.mjs';
 import { filedProcess, freshAfter, statStart, system } from '../procid.mjs';
 import { compareVersions } from './system.mjs';
 import { otherStarters, placeOf, readyOf, runsFrom, runsInside } from '../addons/gatewaystage.mjs';
-import { lingerOf, serviceFileCurrent, servicePlan, unitName } from '../addons/gatewayservice.mjs';
+import { handMadeElsewhere, lingerOf, serviceFileCurrent, servicePlan, unitName } from '../addons/gatewayservice.mjs';
 import { updateMark } from '../addons/gatewaypress.mjs';
 
 /** A repair field (see the head of this file). */
@@ -222,7 +222,16 @@ function serviceChecks(g, { add, plan = null }) {
   } catch {
     return;
   }
-  if (serviceFileCurrent(p) === false) add('service', 'its service file', 'warn', `${p.file} is not what this version of Hoprig writes (an older version wrote it, it names a folder that does not run, or the Node it names is not there)`, `Health → Gateways → Run as a service, or: hoprig doctor --fix`, repairOf('gateway-service-rewrite', 'self', 'quiet'));
+  if (serviceFileCurrent(p) !== false) return;
+  // Made by hand with another data folder or port: never taken over by itself (its accounts would look gone), only on his yes.
+  let left = null;
+  try {
+    left = handMadeElsewhere(fs.readFileSync(p.file, 'utf8'), p);
+  } catch {
+    /* gone meanwhile */
+  }
+  if (left) add('service', 'its service file', 'warn', left, `Health → Gateways → Run as a service, or: hoprig doctor --fix`, repairOf('gateway-service-takeover', 'ask', 'quiet'));
+  else add('service', 'its service file', 'warn', `${p.file} is not what this version of Hoprig writes (an older version wrote it, it names a folder that does not run, or the Node it names is not there)`, `Health → Gateways → Run as a service, or: hoprig doctor --fix`, repairOf('gateway-service-rewrite', 'self', 'quiet'));
 }
 
 /**

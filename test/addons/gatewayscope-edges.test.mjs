@@ -77,6 +77,21 @@ test('P2: a start inside a chat that then fails says nothing about running in th
   }, fails);
 });
 
+test('P2: a start inside a chat whose scope could not be made (systemd-run failed) and that then fails says nothing about the chat\'s scope', LINUX, async () => {
+  fs.rmSync(f('calls'), { force: true });
+  const runFails = f('run-fails');
+  fs.writeFileSync(runFails, `#!/bin/sh\necho run >> "${f('calls')}"\necho 'Failed to connect to user scope bus via local transport: No such file or directory' >&2\nexit 1\n`, { mode: 0o755 });
+  assert.equal(await probeFrom(CHAT_CG, { systemdRun: runFails }), true, 'scopes are on until a start shows they cannot be made');
+  await withRelay(async (a, said) => {
+    const s = await a.start();
+    assert.equal(s.ok, false);
+    assert.equal(count('calls'), 1, 'the start went to systemd-run first');
+    assert.equal(scopesOn(), false, 'then ran once more without a scope (the fallback)');
+    assert.match(s.error, /stopped at once \(exit code 3\)/);
+    assert.deepEqual(said.filter((l) => /chat's scope/.test(l)), [], said.join(' | '));
+  }, fails);
+});
+
 test('P2: in a chat scope that also holds the terminals\' tmux server, the line says it is kept, not that it ends with the chat', LINUX, async () => {
   await probeFrom(CHAT_CG, { holdsTmux: true });
   await withRelay(async (a, said) => {

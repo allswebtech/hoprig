@@ -14,6 +14,7 @@ import { alsoChoices, alsoOpen } from './newsession-also.js';
 import { moreButton, optionsFor, startLine } from './newsession-options.js';
 import { folderSub, outsideProjects, projectRows, runningIn } from './newsession-words.js';
 import { atNewAddress, startSession } from './newsession-start.js';
+import { putDraft, sharedText } from './share.js';
 import { sessionHref } from './sessionitem.js';
 import { groupHead } from './shell.js';
 import { runsSessions, store } from './store.js';
@@ -31,7 +32,8 @@ async function lastToolIn(m, dir, ids) {
 
 /**
  * Open the popup. o: { m (the computer; left out: the one used last), project ({ path, name, short }: set already,
- * "Start" starts it), address (opened by #/new: closing it goes Home), folder (the folder list first: My own folder) }.
+ * "Start" starts it), address (opened by #/new: closing it goes Home), folder (the folder list first: My own folder),
+ * text (shared words, share.js: shown here, then in the box of the chat it starts, never sent) }.
  */
 
 // Why New session does not start on the provider a person would expect there (the server's passedOver, LBL-54): one
@@ -50,10 +52,11 @@ export function passedOverLine(pc) {
   return `Starts on ${label(pc.recommended)}: ${PASSED_WHY[o.why](label(o.name))}.`;
 }
 
-export function openNewSession({ m, project = null, address = false, folder = false } = {}) {
+export function openNewSession({ m, project = null, address = false, folder = false, text = '' } = {}) {
   const st = {
     m: m === undefined ? machine.current : m,
-    openAs: openAsDefault(prefs.get('new.openAs', 'app')), // remembered: App or Terminal
+    text, // shared words for the chat's box (share.js)
+    openAs: text ? 'app' : openAsDefault(prefs.get('new.openAs', 'app')), // remembered: App or Terminal (shared words: the App, which has a box)
     tool: null, // the coding tool a start uses (chooseTool)
     picked: null, // the one chosen here by the owner
     last: null, // the one the preset project used last
@@ -84,10 +87,11 @@ export function openNewSession({ m, project = null, address = false, folder = fa
   const run = () => (st.openAs === 'app' ? 'chat' : 'claude');
   const toolName = (id = st.tool) => TOOL_NAMES[id] || id;
 
-  const hint = h('p.hint.ns-intro', 'Tap a project to start');
+  const hint = h('p.hint.ns-intro', st.text ? 'Tap a project: its chat opens with these words in the box, not sent.' : 'Tap a project to start');
   const passedSlot = h('p.hint.ns-passed.hidden');
-  // The hint and, under it, the provider passed over: one part at the top; a chosen project hides the hint only.
-  const intro = h('div.stack.ns-lead', hint, passedSlot);
+  // The hint and, under it, the provider passed over: one part at the top; a chosen project hides the hint only. Shared
+  // words are shown over them, as text.
+  const intro = h('div.stack.ns-lead', st.text ? h('blockquote.ns-shared', { 'aria-label': 'Shared with Hoprig' }, st.text) : null, hint, passedSlot);
   // The provider passed over (passedOverLine): Claude Code's default only, the one a start without a choice gets.
   const paintPassed = () => {
     const line = st.tool === 'claude' || !st.tool ? passedOverLine(where()) : null;
@@ -365,8 +369,10 @@ export function openNewSession({ m, project = null, address = false, folder = fa
   const runningIn_ = (f, dirs) => ((where() || {}).sessions || []).filter((s) => dirs.includes(s.cwd));
   const runningHere = (f) => runningIn_(f, f.dirs || [f.path]);
   // The row of a folder where something runs: a tap continues it (or picks one of several); the plus beside it, behind a
-  // divider so a thumb on a phone cannot take one for the other, starts a new session there.
+  // divider so a thumb on a phone cannot take one for the other, starts a new session there. With shared words a tap
+  // starts the chat that gets them in its box, as the line at the top says (a running terminal has no box).
   function runningRow(f, sub) {
+    if (st.text) return null;
     const list = runningHere(f);
     const one = runningIn(f);
     if (!one && !list.length) return null;
@@ -607,7 +613,10 @@ export function openNewSession({ m, project = null, address = false, folder = fa
     try {
       if (!st.tools) await toolsLoad; // tapped before the coding tools were known
       const empty = emptyChatIn(f);
-      if (empty) return leave(sessionHref(empty));
+      if (empty) {
+        if (st.text) putDraft(empty.chatId, st.text);
+        return leave(sessionHref(empty));
+      }
       await startSession(f, {
         st, pc: where(), way: run(), toolName: toolName(), busy: (text) => say(text), leave,
         failed: (e) => {
@@ -691,17 +700,20 @@ export function openNewSession({ m, project = null, address = false, folder = fa
 /**
  * `#/new` (app.js draws Home under it). "#/new?dir=<folder>[&tool=<id>]" (hoprig chat, a link): one question, then
  * the App opens there, set up as the last one in that folder. A link from anywhere never opens one by itself (each
- * open App counts against the open ones, and evicts idle ones).
+ * open App counts against the open ones, and evicts idle ones). "&text=<words>" (a share, share.js; also in a link):
+ * the words wait in the chat's box, never sent.
  */
 export function newFromAddress({ query = new URLSearchParams() } = {}) {
   const m = machine.current;
   const asked = query.get('dir');
-  if (!asked) return openNewSession({ ...(m !== null ? { m } : {}), address: true });
+  const text = sharedText(query.get('text') || '');
+  if (!asked) return openNewSession({ ...(m !== null ? { m } : {}), address: true, text });
   const tool = /^[a-z]{1,20}$/.test(query.get('tool') || '') ? query.get('tool') : '';
   history.replaceState(null, '', '#/'); // a reload or Back shows Home, not the question again
   const with_ = tool && tool !== 'claude' ? ` with ${TOOL_NAMES[tool] || tool}` : '';
-  return confirmSheet({ title: 'Open the App here?', text: `A session in the App${with_} in ${tildePath(asked)}, set up as the last one in that folder. Nothing is sent until you write.`, ok: 'Open the App' }).then((yes) => {
+  const box = text ? ' The shared words wait in its box.' : '';
+  return confirmSheet({ title: 'Open the App here?', text: `A session in the App${with_} in ${tildePath(asked)}, set up as the last one in that folder.${box} Nothing is sent until you write.`, ok: 'Open the App' }).then((yes) => {
     if (!yes) return;
-    startChat(asked, tool ? { tool } : {}, m).catch((e) => toast(e, { kind: 'error', ms: 7000 }));
+    startChat(asked, { ...(tool ? { tool } : {}), ...(text ? { draft: text } : {}) }, m).catch((e) => toast(e, { kind: 'error', ms: 7000 }));
   });
 }

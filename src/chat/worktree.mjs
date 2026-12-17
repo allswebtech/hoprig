@@ -1,11 +1,13 @@
 // A chat on a git worktree of its own ("Worktree" in New session's options): a new branch and a copy of the project's
 // files under <project>/.claude/worktrees/<name> (where Claude Code's own --worktree puts it, branch worktree-<name>),
 // so the chat's changes stay apart from the main checkout. The chat then runs IN that folder, so its history, its
-// Branch row and a later restart all find it there. Made by git itself; nothing is committed.
+// Branch row and a later restart all find it there. Made by git itself; nothing is committed. The project's local files
+// that its .worktreeinclude names are copied in (worktreeinclude.mjs).
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { copiedWords, copyIncluded } from './worktreeinclude.mjs';
 
 const git = (cwd, args) => new Promise((resolve) => {
   execFile('git', ['-C', cwd, ...args], { timeout: 30000, windowsHide: true, maxBuffer: 1 << 20 }, (err, out) => resolve(err ? null : String(out).trim()));
@@ -35,7 +37,7 @@ async function hideFromGit(top) {
   }
 }
 
-/** → { dir, branch, name, note? } of the new worktree, or { why } (a sentence: not a git folder, git said no). */
+/** → { dir, branch, name, copied, note? } of the new worktree (copied: the local files brought in, relative), or { why } (a sentence: not a git folder, git said no). */
 export async function makeWorktree(dir) {
   const top = await git(dir, ['rev-parse', '--show-toplevel']);
   if (!top) return { why: 'this folder is not a git repository, so Worktree was left out' };
@@ -62,5 +64,7 @@ export async function makeWorktree(dir) {
     await git(top, ['branch', '-D', branch]);
     return { why: 'this folder is not among the repository\'s files, so Worktree was left out' };
   }
-  return { dir: target, branch, name, ...(hidden ? {} : { note: 'Hoprig could not keep the worktree folder out of the project\'s git changes: add .claude/worktrees/ to .git/info/exclude yourself.' }) };
+  const copied = await copyIncluded(top, made);
+  const note = [copiedWords(copied), hidden ? '' : 'Hoprig could not keep the worktree folder out of the project\'s git changes: add .claude/worktrees/ to .git/info/exclude yourself.'].filter(Boolean).join(' ');
+  return { dir: target, branch, name, copied, ...(note ? { note } : {}) };
 }

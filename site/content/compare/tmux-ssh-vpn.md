@@ -20,8 +20,13 @@ As people describe it in their own write-ups and on Hacker News: Claude Code run
 
 ## What Hoprig adds
 
+The first three rows were read on 17 Dec 2026: [tmux's page](https://github.com/tmux/tmux) names no models or skills, so in that column it is what Claude Code itself does in a terminal ([subagents](https://code.claude.com/docs/en/sub-agents), [skills](https://code.claude.com/docs/en/skills)).
+
 | | Hoprig | tmux, SSH and a VPN |
 |---|---|---|
+| Picks the model and effort for each part of a task | Yes, with Lead model on, in a chat (not in a terminal session) | Partly: Claude Code's own subagents and its opusplan setting |
+| Takes a project from a brief, or a product to learn from, to live, with skills | Yes, the bundled new-project skill; what publishes or costs money waits for your yes | No |
+| Suggests skills that fit and shows their risky lines before they go in | Yes: from what the project is made of, with a scan of risky lines; anything more than text waits for your yes | Partly: Claude Code uses skills by itself and suggests none; after an install it lists only a plugin's broad permissions |
 | Setup of a fresh computer | One command | By hand, each time |
 | Workspace and AI memory from git on a new computer | Yes | By hand |
 | A session goes on with another provider at a limit | Yes | By hand |

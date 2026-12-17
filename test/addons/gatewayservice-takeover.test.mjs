@@ -33,7 +33,7 @@ const stand = (active = 'inactive') => {
   const calls = [];
   const run = async (argv) => {
     calls.push(argv.join(' '));
-    return { ok: true, stdout: argv.includes('is-active') ? `${active}\n` : '', stderr: '' };
+    return { ok: true, stdout: argv.includes('is-active') ? `${active}\n` : argv.includes('is-enabled') ? 'enabled\n' : '', stderr: '' };
   };
   return { calls, run };
 };
@@ -101,7 +101,7 @@ test('a unit made by hand, with a port-free drop-in: one unit, Hoprig\'s text, n
   const again = stand('active');
   const r2 = await makeService(plan(), { run: again.run });
   assert.equal(r2.already, true, r2.lines.join(' | '));
-  assert.deepEqual(again.calls, ['systemctl --user is-active hoprig-gateway-alpha.service']);
+  assert.deepEqual(again.calls, ['systemctl --user is-active hoprig-gateway-alpha.service', 'systemctl --user is-enabled hoprig-gateway-alpha.service']);
   assert.equal(fs.readFileSync(path.join(dropIns(), KEPT), 'utf8'), kept);
 });
 
@@ -136,7 +136,7 @@ test('Run as a service on a unit the same in effect (another PATH, another Node 
   const r = await makeService(plan(), { run });
   assert.equal(r.already, true, r.lines.join(' | '));
   assert.equal(fs.readFileSync(plan().file, 'utf8'), theirs, 'not written');
-  assert.deepEqual(calls, ['systemctl --user is-active hoprig-gateway-alpha.service'], 'no daemon-reload, no enable');
+  assert.deepEqual(calls, ['systemctl --user is-active hoprig-gateway-alpha.service', 'systemctl --user is-enabled hoprig-gateway-alpha.service'], 'no daemon-reload, no enable');
   // It does not run: started, still not written.
   const off = stand('inactive');
   assert.equal((await makeService(plan(), { run: off.run })).ok, true);

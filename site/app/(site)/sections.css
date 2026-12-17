@@ -72,4 +72,60 @@
   .band .table td, .band .table tbody th { border-bottom: 1px solid var(--border); padding: 10px 14px; }
   .band .table tbody th { background: var(--surface-2); }
   .band .table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 700; color: var(--muted); }
+  /* The tool's name beside its answer, not above it: a row is about half as tall. The name floats in the cell's left
+     padding, so a cell is as tall as a name on two lines. */
+  .band .table td[data-label] { display: flow-root; padding-left: 146px; min-height: 42px; }
+  .band .table td[data-label]::before { float: left; width: 120px; margin: 2px 0 0 -132px; line-height: 1.35; }
 }
+
+/* Why Hoprig, right under the first screen: the three reasons as cards (on a wide screen the first and the third on
+   the left, the second with its chain beside them), the chain as numbered chips (a line of steps on a phone), the
+   advanced lines in two columns, and the page in full. */
+.band-why-hoprig .pillars { counter-reset: pillar; display: grid; gap: var(--s4); margin-top: var(--s6); }
+@media (min-width: 700px) { .band-why-hoprig .pillars { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; } .band-why-hoprig .pillar-chain { grid-column: 1 / -1; grid-row: 2; } }
+@media (min-width: 1000px) {
+  .band-why-hoprig .pillars { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+  .band-why-hoprig .pillar:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .band-why-hoprig .pillar-chain { grid-column: 2; grid-row: 1 / span 2; }
+  .band-why-hoprig .pillar:nth-child(3) { grid-column: 1; grid-row: 2; }
+  /* The second card is as tall as the two beside it: the steps take its spare room, so its note follows them. */
+  .band-why-hoprig .pillar-chain .chain { flex: 1 0 auto; grid-template-rows: repeat(6, 1fr); }
+  .band-why-hoprig .pillar-chain .chain li { padding-top: 11px; padding-bottom: 11px; }
+}
+.band-why-hoprig .pillar { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--s5); box-shadow: var(--shadow-1); }
+.band-why-hoprig .pillar h3 { counter-increment: pillar; margin: 0; font-size: 20px; line-height: 1.25; letter-spacing: -.015em; }
+.band-why-hoprig .pillar h3::before { content: counter(pillar); display: grid; place-items: center; width: 28px; height: 28px; margin-bottom: var(--s3); border-radius: 99px; background: var(--accent); color: var(--accent-text); font-size: 14px; font-weight: 700; letter-spacing: 0; }
+.band-why-hoprig .pillar-chain { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 240px); }
+.band-why-hoprig .pillar .note { margin-top: auto; padding-top: var(--s4); }
+.band-why-hoprig .pillar .note p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+/* The kinds of work of the third reason: one line each. */
+.band-why-hoprig .pillar ul { list-style: none; padding: 0; margin: var(--s4) 0 0; }
+.band-why-hoprig .pillar ul li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s3); margin: 0; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14.5px; color: var(--text-2); }
+.band-why-hoprig .pillar ul li strong { color: var(--text); }
+/* The one line before the steps: which of them need a named product. */
+.band-why-hoprig .chain-note { margin: var(--s3) 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.band-why-hoprig .chain-note + .chain { margin-top: var(--s4); }
+/* The chain: numbered steps read down each column, 1 to 6 and 7 to 11. */
+.band-why-hoprig .chain { list-style: none; padding: 0; margin: var(--s5) 0 0; display: grid; grid-auto-flow: column; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(6, auto); gap: 8px; }
+.band-why-hoprig .chain li { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px 8px 8px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); font-size: 14.5px; font-weight: 600; line-height: 1.3; color: var(--text); }
+.chain-n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-soft-text); font-size: 12px; font-weight: 700; }
+@media (max-width: 599px) {
+  /* On a phone the chain is a line of steps, top to bottom. */
+  .band-why-hoprig .chain { grid-auto-flow: row; grid-template-columns: 1fr; grid-template-rows: none; gap: 0; }
+  .band-why-hoprig .chain li { position: relative; padding: 6px 0; border: 0; border-radius: 0; background: none; font-size: 15px; }
+  .band-why-hoprig .chain li::before { content: ''; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; background: var(--border); }
+  .band-why-hoprig .chain li:first-child::before { top: 50%; }
+  .band-why-hoprig .chain li:last-child::before { bottom: 50%; }
+  .chain-n { position: relative; background: var(--accent); color: var(--accent-text); }
+  .band-why-hoprig .chain li::before { background: var(--border-strong); }
+  /* Each kind of work and its model on two lines, all three alike. */
+  .band-why-hoprig .pillar ul li { display: grid; }
+}
+/* More that sets it apart: short lines, two columns on a wide screen. */
+.band-why-hoprig .more ul { list-style: none; padding: 0; margin: var(--s6) 0 0; display: grid; gap: var(--s3) var(--s6); }
+@media (min-width: 900px) { .band-why-hoprig .more ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.band-why-hoprig .more li { margin: 0; padding-left: 18px; position: relative; font-size: 15px; color: var(--text-2); }
+.band-why-hoprig .more li::before { content: ''; position: absolute; left: 2px; top: .62em; width: 7px; height: 7px; border-radius: 99px; background: var(--accent); }
+.band-why-hoprig .more li strong { color: var(--text); }
+.band-why-hoprig .prose > p:last-child { text-align: center; margin-top: var(--s6); text-wrap: balance; }
+.band-why-hoprig .prose > p:last-child a { display: inline-flex; align-items: center; min-height: var(--tap); }

@@ -29,6 +29,7 @@ import { keepNew, missionRecords, runRecords } from './use.mjs';
 import { publishable, readPublished, repoLabel, repoParts, replaces, seriesOfView, splitParts } from './publish.mjs';
 import { branchOf } from './alone.mjs';
 import { treeBranch } from './alonegit.mjs';
+import { runState } from './pubstate.mjs';
 
 export const REASON_MAX = 80;
 // One formatter for every count: toLocaleString makes a new one at each call, which over thousands of units held the
@@ -264,7 +265,13 @@ export async function workUnits({ place = null, cfg = {}, alive, since = -Infini
             return null; // not on this computer any more: the run's own branch name is said
           }
         });
-        if (splitParts(r, parts)) Object.defineProperty(units[units.length - 1], 'parts', { value: parts });
+        // Not `parts`: that name is the helpers' card of the run (below).
+        if (splitParts(r, parts)) Object.defineProperty(units[units.length - 1], 'repoParts', { value: parts });
+        // Each repository's part with its top folder, for where it stands against its remote main (pubstate.mjs).
+        Object.defineProperty(units[units.length - 1], 'gitParts', { value: () => gitPartsOf(r, parts, () => {
+          if (!byName) byName = projectsByName(projectsIn(cfg));
+          return byName.get(r.project) || null;
+        }) });
       }
       // Who did what: the helpers that did parts of this run, read from Claude Code's own records beside its
       // conversation (models/parts.mjs), never from what a model says. Only where there was a helper.
@@ -402,7 +409,15 @@ export async function readProgress({ cfg = {}, place = null, items = [], now = D
   const w = await workUnits({ place, cfg, since: Number.isFinite(since) ? since : now - SINCE_MS, ...(alive ? { alive } : {}) });
   // One task's or one run's progress: only its units; the estimate's basis stays every finished one of its kind.
   const units = w.units.filter((u) => (!item || u.item === item) && (!run || u.run === run));
-  const p = progress({ units, finished: w.finished, items, now, tz, published: readPublished(), ...(Number.isFinite(since) ? { since } : {}) });
+  const published = readPublished();
+  // A run ready to publish is weighed against its repositories' remote main (pubstate.mjs): only those, so a page
+  // that reads the progress again asks git little.
+  for (const u of readyRuns(units, items, published)) {
+    if (typeof u.gitParts !== 'function') continue;
+    const pub = await runState(await u.gitParts(), { label: repoLabel }).catch(() => null);
+    if (pub) Object.defineProperty(u, 'pub', { value: pub });
+  }
+  const p = progress({ units, finished: w.finished, items, now, tz, published, ...(Number.isFinite(since) ? { since } : {}) });
   return { ...p, lines: progressLines(p) };
 }
 
@@ -413,6 +428,67 @@ export function sinceOf(v, now = Date.now()) {
   if (h) return now - Number(h[1]) * 3_600_000;
   if (/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(String(v)) && Number.isFinite(Date.parse(v))) return Date.parse(v);
   throw Object.assign(new Error('since is a time (2026-11-18T22:00Z) or a number of hours back (12h)'), { status: 400 });
+}
+
+/**
+ * The runs ready to publish (publish.mjs): the newest run of a series by schedule, of this computer, that left work
+ * and was not handed to a publish chat yet; a later run of the series replaces it only when it runs or left work of
+ * its own. Whether its changes are on the remote main already is read apart (pubstate.mjs). → Set of units
+ */
+export function readyRuns(units, items = [], published = new Map()) {
+  const itemById = new Map((items || []).map((x) => [x.id, x]));
+  const latestOfSeries = new Map();
+  for (const u of units) {
+    const x = u.type === 'run' && u.by === 'schedule' && itemById.get(u.item);
+    if (!x || !x.repeat || !replaces(u)) continue;
+    const k = seriesOfView(x);
+    if (!latestOfSeries.has(k) || String(u.startedAt) > String(latestOfSeries.get(k).startedAt)) latestOfSeries.set(k, u);
+  }
+  return new Set(units.filter((u) => {
+    const x = u.type === 'run' && u.mine && itemById.get(u.item);
+    return !!x && latestOfSeries.get(seriesOfView(x)) === u && !published.has(u.run) && publishable(u, x);
+  }));
+}
+
+/**
+ * What a ready run's card says (publishWords): its branch and counts, each repository of a run in more than one,
+ * and where they stand against the remote main (pubstate.mjs): a repository whose changes are there already is
+ * `published`, one whose branch starts from commits not on the remote main is `held` with its reason. Nothing to
+ * offer: `offer: false` and `why`.
+ */
+function publishOf(u) {
+  const out = { branch: u.branch, commits: u.commits, changed: u.changed };
+  const st = u.pub && Array.isArray(u.pub.parts) ? new Map(u.pub.parts.map((x) => [x.repo, x])) : new Map();
+  const mark = (x) => {
+    const s = st.get(x.repo);
+    return s && s.state !== 'ready' ? { ...x, state: s.state, ...(s.remote ? { remote: s.remote } : {}), ...(s.why ? { why: s.why } : {}) } : x;
+  };
+  if (u.repoParts) out.repos = u.repoParts.map(mark);
+  else if (st.size === 1) Object.assign(out, mark({ repo: [...st.keys()][0] }), { repo: undefined });
+  // A run in one repository has its reason above (its part's); one in several says which repository holds it back.
+  if (u.pub && !u.pub.offer) Object.assign(out, { offer: false, ...(u.repoParts && u.pub.why ? { why: u.pub.why } : {}) });
+  return JSON.parse(JSON.stringify(out));
+}
+
+/**
+ * Each repository's part of a run by itself, as pubstate.mjs weighs it: [{ repo, top, branch, shorts, commits, changed }].
+ * parts: repoParts(r) (each with its branch); pdirOf(): the project's folder on this computer, or null.
+ */
+async function gitPartsOf(r, parts, pdirOf) {
+  const pdir = pdirOf();
+  if (!pdir) return [];
+  const out = [];
+  for (const x of parts) {
+    let top = null;
+    try {
+      top = fs.realpathSync(x.repo === '.' ? pdir : path.join(pdir, ...x.repo.split('/')));
+    } catch {
+      top = null; // not on this computer any more
+    }
+    const shorts = (Array.isArray(r.commits) ? r.commits : []).filter((c) => c && c.repo === x.repo).map((c) => c.short);
+    out.push({ repo: x.repo, top, branch: x.branch || r.branch, shorts, commits: x.commits, changed: x.changed });
+  }
+  return out;
 }
 
 /** What waits for him to look at: a Work run that ended well whose task is in review (items: Work's list, viewed). */
@@ -427,20 +503,9 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
   const review = reviewOf(items);
   const latestRun = new Map(); // a task's newest run: an older one of the same task is history, not news
   for (const u of units) if (u.type === 'run' && (!latestRun.has(u.item) || String(u.startedAt) > String(latestRun.get(u.item).startedAt))) latestRun.set(u.item, u);
-  // Ready to publish (publish.mjs): the newest run of a series by schedule, of this computer, that left work and was
-  // not handed to a publish chat yet; a later run of the series replaces it only when it runs or left work of its own.
-  const itemById = new Map((items || []).map((x) => [x.id, x]));
-  const latestOfSeries = new Map();
-  for (const u of units) {
-    const x = u.type === 'run' && u.by === 'schedule' && itemById.get(u.item);
-    if (!x || !x.repeat || !replaces(u)) continue;
-    const k = seriesOfView(x);
-    if (!latestOfSeries.has(k) || String(u.startedAt) > String(latestOfSeries.get(k).startedAt)) latestOfSeries.set(k, u);
-  }
-  const ready = (u) => {
-    const x = u.type === 'run' && u.mine && itemById.get(u.item);
-    return !!x && latestOfSeries.get(seriesOfView(x)) === u && !published.has(u.run) && publishable(u, x);
-  };
+  // Ready to publish (readyRuns), unless its changes are on the remote main already (pubstate.mjs, read before).
+  const readySet = readyRuns(units, items, published);
+  const ready = (u) => readySet.has(u) && !(u.pub && u.pub.published);
   const running = [];
   const waiting = [];
   const done = [];
@@ -455,8 +520,10 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
     } else if (u.state === 'waiting') waiting.push({ ...base, why: 'answer' });
     else {
       // What waits for his look waits however long ago it ended: `since` is for the done and failed lists only.
-      if (u.state === 'done' && u.type === 'run' && review.has(u.item) && latestRun.get(u.item) === u) waiting.push({ ...base, why: 'review' });
-      else if (ready(u)) waiting.push({ ...base, why: 'publish', publish: { branch: u.branch, commits: u.commits, changed: u.changed, ...(u.parts ? { repos: u.parts } : {}) } });
+      // A run of a task that repeats and runs by itself, waiting in review after a step that needed an OK was refused,
+      // is offered for publishing (its Publish accepts the task too, doit.mjs); any other run in review waits for his look.
+      if (ready(u)) waiting.push({ ...base, why: 'publish', publish: publishOf(u) });
+      else if (u.state === 'done' && u.type === 'run' && review.has(u.item) && latestRun.get(u.item) === u) waiting.push({ ...base, why: 'review' });
       const ended = msOf(u.endedAt);
       if (!Number.isFinite(ended) || ended < since || ended > now + 60_000) continue;
       if (u.state === 'done') done.push(base);
@@ -493,7 +560,8 @@ function stopOf(u) {
 export function publishWords(p) {
   const one = (x) => {
     const parts = [x.commits ? `${x.commits} commit${x.commits === 1 ? '' : 's'}` : null, x.changed ? `${x.changed} file${x.changed === 1 ? '' : 's'} changed` : null];
-    return `${parts.filter(Boolean).join(', ')}${x.branch ? ` on ${x.branch}` : ''}`;
+    const where = x.state === 'published' ? `on ${x.remote || 'the remote main'} already` : null;
+    return where || `${parts.filter(Boolean).join(', ')}${x.branch ? ` on ${x.branch}` : ''}${x.state === 'held' && x.why ? `, not offered: ${x.why}` : ''}`;
   };
   return Array.isArray(p.repos) && p.repos.length ? p.repos.map((x) => `${repoLabel(x.repo)}: ${one(x)}`).join('; ') : one(p);
 }
@@ -542,7 +610,7 @@ export function progressLines(p) {
   // The time it was read, so a reader says "now" with the tool's own clock, never one of its own.
   const out = [`${p.line} (as of ${p.atText})`];
   if (p.running.length) out.push('', 'Running', ...p.running.map((u) => `  ${runningText(u)}`));
-  if (p.waiting.length) out.push('', 'Waits for you', ...p.waiting.map((u) => `  ${titleOf(u)}: ${u.why === 'review' ? 'finished, look at it in Work → Today' : u.why === 'publish' ? `ready to publish (${publishWords(u.publish)}): Publish in Work → Today, or ask Tia` : 'waits for your answer'}`));
+  if (p.waiting.length) out.push('', 'Waits for you', ...p.waiting.map((u) => `  ${titleOf(u)}: ${u.why === 'review' ? 'finished, look at it in Work → Today' : u.why === 'publish' ? (u.publish.offer === false ? `not published from here (${publishWords(u.publish)})` : `ready to publish (${publishWords(u.publish)}): Publish in Work → Today, or ask Tia`) : 'waits for your answer'}`));
   if (p.done.length) out.push('', 'Done', ...p.done.map((u) => `  ${titleOf(u)}: used ${u.tokensText}`));
   if (p.failed.length) out.push('', 'Failed or stopped', ...p.failed.map((u) => `  ${titleOf(u)}: ${u.state}${u.reason ? `: ${u.reason}` : ''}`));
   return out;

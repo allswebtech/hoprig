@@ -175,7 +175,7 @@ your coding tool to read `hoprig-learned` too when it is there.
 
 `src/skillhub/catalog.json` lists skills that were opened and read before they were listed, each pinned to the
 commit that was read, with what it is for, its license and the signals that make it relevant
-(`npm:next`, `pub:flutter`, `stack:web`, `artifact:apk`, `file:docker`, `file:brief`, `always`). Five entries are
+(`npm:next`, `pub:flutter`, `stack:web`, `artifact:apk`, `file:docker`, `file:brief`, `always`). Six entries are
 **bundled**, their version the package's: the `hoprig` skill in `templates/skills/hoprig`, which teaches Claude Code
 to use Hoprig, offered first for every project, for you (`--user`): it is made by `node tools/build-skill.mjs` from a
 short hand-written part (`templates/skills/hoprig.src.md`), every command's own help and the version, `skills
@@ -184,30 +184,41 @@ update` brings the newer one after an update of Hoprig, and the doctor does it b
 `src/skillhub/bundles.json` that `node tools/skill-bundles.mjs` keeps at each release), and without Hoprig `npx hoprig-skill --claude` (or
 `--agents`, `--project <dir>`) puts the same skill into a coding tool's skills folder; the `plan-work` skill in
 `skills/plan-work`, the method Work's Plan with AI asks its sessions to follow; the `new-project` skill in
-`templates/skills/new-project`, which sets a new project up from its owner's brief; the `adopt-projects` skill in
+`templates/skills/new-project`, which sets a new project up from its owner's brief, and, when the brief names a
+product to learn from, studies it from public sources only, compares the result with it in a parity score and takes
+it to launch pages and the owner's own domain, each publishing step on your yes; the `adopt-projects` skill in
 `skills/adopt-projects`, which brings the projects a computer already has into the workspace
 ([WORKSPACE.md](WORKSPACE.md)); and the `ui-ux-design` skill in `skills/ui-ux-design`, for you, the method for a UI's
 design and flow: research of similar products, one design file, tokens with computed contrast, the screens built in
-the project's stack and checked in a real browser, and in a redesign the same flow. `hoprig project new` puts the `new-project` skill into every new project made with a brief (docs/PC-SETUP.md, "A new project from a brief"); it is suggested for a project that
+the project's stack and checked in a real browser, and in a redesign the same flow; and the `sixpanel` skill in
+`templates/skills/sixpanel`, for installing the SixPanel server panel and deploying and running websites on it (below).
+`hoprig project new` puts the `new-project` skill into every new project made with a brief (docs/PC-SETUP.md, "A new project from a brief"); it is suggested for a project that
 has a `docs/brief.md`, never for every project. Its `SKILL.md` holds the order and the fit; it always reads four
-references (working, fit, finish, structure) and the others (database, performance, security, ui, search, services,
-mobile, assistant, testing, docs) only when its applies table marks them `full` or `light`. Tests hold its kinds, applies table, tiers and scope to the
+references (working, fit, finish, structure) and the others (study, database, performance, security, ui, search,
+services, mobile, assistant, testing, docs, launch) only when its applies table marks them `full` or `light`. Tests hold its kinds, applies table, tiers and scope to the
 code, and its list of what `project new` makes to what a real run makes. To add an entry: read the skill at a
 commit, add the entry with that full commit id, and run the tests (they validate the catalog).
 
-One entry from another repository is in the catalog for you: `sixpanel` (`allswebtech/sixpanel-skill`, its folder
-`skills/sixpanel`), for installing the SixPanel server panel and deploying and running websites on it; it asks
-before every risky step. It is for you (`--user`) and pinned to a reviewed commit. Claude Code lists every skill for
-you in every session, so the set-up's skills step (`hoprig setup`, `hoprig setup --only skills`) adds it without a
-question only where SixPanel is used on the computer: a project in the projects folder, or a folder Claude Code was
-used in, has a `sixpanel.json` at its top or in one of its `code/<repo>` folders, or the `sixpanel` command is on
-PATH. The doctor's Skills lines (`hoprig doctor`) name it as missing only there too. Everywhere else it is one press away: **Skills →
-Suggested → Just for me** lists it ("add it if you use SixPanel"), and `hoprig skills add sixpanel --user` adds it
-at once. A computer that has it keeps it. Without a network it is left for later with that command, and the step
-still ends well. It is also suggested in a project that has a `sixpanel.json`. Its
-version is the SixPanel release it was checked against: `skills update` offers a newer commit of its repository
-with the diff and the scan, and a newer Hoprig moves the pin. `hoprig skills rm sixpanel` removes it (kept for
-undo); after that the set-up asks before it adds it again, and nothing else adds it.
+Two of them are **built in**: `hoprig` and `sixpanel`. Both go into your own skills folder by themselves, with no
+question and no network: on a fresh set-up (`hoprig setup`, also when it asks nothing), and once at an update of
+Hoprig on a computer that had Hoprig before. An update leaves a skills folder that lies in a git work tree (an AI
+brain kept in step through git) alone, so no computer gets an uncommitted folder by itself: there the set-up adds them
+(`hoprig setup --only skills`), and the doctor names a missing one with its command. Each is given once, and Hoprig's
+state remembers it (`<state>/skillhub/built-in.json`): a built-in skill you removed (**Remove** on the Skills page, or
+`hop skills rm sixpanel`) stays removed. No update, set-up or check puts it back or names it as missing; **Undo** (or
+`hop skills undo sixpanel`) brings it back, and **Skills → Suggested → Just for me** keeps it one press away. A folder
+of your own with that name is never touched, and a copy you edited is never replaced (Updates, above). The Skills
+page and `hop skills list` show both as **Built in**, with **Remove** like every skill. Claude Code lists every skill
+for you in every session, by name and description, so each costs a few tokens in every request.
+
+The `sixpanel` skill asks before every risky step. It is a copy of its public repository (`allswebtech/sixpanel-skill`,
+its folder `skills/sixpanel`) at the tag that was read and reviewed (`v1.5.8`), with that repository's `LICENSE`
+beside it. The catalog's `from` names the tag, its commit, the git tree of the skill folder and the git blob of the
+licence; a test checks the copy against them without a network. `node tools/vendor-skill.mjs sixpanel --tag <tag>`
+takes a newer tag at release time (read its changes before the commit), and `--check` says whether the copy is still
+its pin. Its version is the SixPanel release it was checked against: a newer Hoprig brings a newer copy, `skills
+update` offers it with the diff, and `hop skills list` names the tag. A computer that took it from its repository
+before keeps that copy, and its updates from there. It is also suggested in a project that has a `sixpanel.json`.
 
 The `ui-ux-design` skill is complete on its own. Where the catalog's `ui-ux-pro-max` skill (searchable data of styles,
 palettes, font pairs and UX rules) is installed, it uses its search, and it never installs it. That entry is
@@ -337,8 +348,9 @@ core and the version taken; while it says `null`, no core is pinned and Hoprig's
 
 ## For the guided first run
 
-`hoprig setup` runs this as its skills part ([INSTALL.md](INSTALL.md)): for the project chosen in the same
-run, or, without one, the skill that comes with Hoprig. `hoprig setup --only skills` runs it again.
+`hoprig setup` runs this as its skills part ([INSTALL.md](INSTALL.md)): the built-in skills first, then for the
+project chosen in the same run, or, without one, the skills that come with Hoprig. `hoprig setup --only skills` runs
+it again.
 
 
 `src/skillhub/hub.mjs` exports:
@@ -354,5 +366,9 @@ run, or, without one, the skill that comes with Hoprig. `hoprig setup --only ski
   `ownSkillAfterUpdate()` in `src/setup/overview.mjs` runs it at the end of an update of Hoprig when it would run
   by itself, and gives the one line the update says
 - `runSkillsStep({ ui, project, yes, dryRun })` → `{ ok, added, skipped }`; `ui` is `{ say(line),
-  confirm(question) → Promise<boolean> }`. One review and one question per suggested skill; with `yes`, only
-  bundled or catalog-pinned entries are added.
+  confirm(question) → Promise<boolean> }`. The built-in skills first, with no question; then one review and one
+  question per suggested skill; with `yes`, only bundled or catalog-pinned entries are added.
+
+`src/skillhub/builtin.mjs` exports `giveBuiltIns({ update, dryRun })` → `{ added, removed, failed, waiting }` (each
+built-in skill once; `update`: not into a git work tree), `pinProblems(entry)` (what differs from `from`; [] when
+the copy is the tag's) and `gitTreeId(dir)`.

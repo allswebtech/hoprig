@@ -31,7 +31,8 @@ test('the shipped catalog is valid and complete', () => {
   assert.equal(cat.entries.find((e) => e.id === 'new-project').scope, 'project');
   // …and plan-work (the method Work's Plan with AI asks its sessions to follow), adopt-projects (the judging part
   // of hoprig adopt: a computer that already has projects), and ui-ux-design (design and flow of a UI).
-  assert.deepEqual(cat.entries.filter((e) => e.bundled).map((e) => e.id).sort(), ['adopt-projects', 'hoprig', 'new-project', 'plan-work', 'ui-ux-design']);
+  // …and the SixPanel skill, a copy of its public repository's reviewed tag (test/skillhub/builtin.test.mjs).
+  assert.deepEqual(cat.entries.filter((e) => e.bundled).map((e) => e.id).sort(), ['adopt-projects', 'hoprig', 'new-project', 'plan-work', 'sixpanel', 'ui-ux-design']);
   assert.equal(cat.entries.find((e) => e.id === 'adopt-projects').scope, 'user');
   assert.equal(cat.entries.find((e) => e.id === 'ui-ux-design').scope, 'user');
 });
@@ -50,7 +51,9 @@ test('a bundled skill says only what a skill is: its front matter holds a name a
     // repository that made it (the generated Hoprig skill). Nothing else may be nested, and no other key under it.
     assert.deepEqual(keys.filter((k) => !['name', 'description', 'license', 'compatibility', 'allowed-tools', 'metadata'].includes(k)), [], `${e.id}: only a skill's own keys`);
     const nested = lines.filter((l) => !/^[A-Za-z]/.test(l));
-    assert.deepEqual(nested.filter((l) => !/^  (version|generated-by): /.test(l)), [], `${e.id}: nothing nested but its own version and maker`);
+    // A copy of a public repository's tag (`from`) is that repository's text, byte for byte: its author line stays.
+    const own = e.from ? /^  (version|generated-by|author): / : /^  (version|generated-by): /;
+    assert.deepEqual(nested.filter((l) => !own.test(l)), [], `${e.id}: nothing nested but its own version and maker`);
     if (nested.length) assert.ok(keys.includes('metadata'), `${e.id}: nested lines belong to metadata`);
   }
 });

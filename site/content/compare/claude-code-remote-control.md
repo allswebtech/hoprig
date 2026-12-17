@@ -27,8 +27,13 @@ From Claude Code's documentation, 17 Nov 2026 (Remote Control and the Desktop ap
 
 ## What Hoprig adds
 
+The first three rows were read on 17 Dec 2026 from Claude Code's pages on [subagents](https://code.claude.com/docs/en/sub-agents), [model configuration](https://code.claude.com/docs/en/model-config), [skills](https://code.claude.com/docs/en/skills) and [plugin security](https://code.claude.com/docs/en/plugins/security).
+
 | | Hoprig | Claude Code's own apps |
 |---|---|---|
+| Picks the model and effort for each part of a task | Yes, with Lead model on, in a chat: the kind of work decides | Partly: subagents you set up can have their own model and effort, Claude hands them work by itself, and the opusplan setting plans on Opus and builds on Sonnet |
+| Takes a project from a brief, or a product to learn from, to live, with skills | Yes, the bundled new-project skill; what publishes or costs money waits for your yes | No such flow on its pages |
+| Suggests skills that fit and shows their risky lines before they go in | Yes: from what the project is made of, with a scan of risky lines; anything more than text waits for your yes | Partly: Claude uses skills by itself, and a plugin's details list what it adds; it suggests no skills for a project, after an install it lists only a plugin's broad permissions, and reviewing a plugin is left to you |
 | Sets up a fresh computer for coding | Yes (Linux; macOS partly) | No |
 | Project memory on another computer | Yes: it lives in the project's git repository | Partly: [Projects](https://code.claude.com/docs/en/claude-projects) (public beta) share memory across cloud threads; a project's memory on your own computer stays there ([issue #25739](https://github.com/anthropics/claude-code/issues/25739)) |
 | A session goes on with another provider or account at a limit | Yes, by one tap or Auto mode | No |

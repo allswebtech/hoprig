@@ -10,7 +10,8 @@ import { capture, compareVersions } from '../setup/system.mjs';
 import { patiently, replaceFile } from '../replacefile.mjs';
 import { takeLock } from '../codetools/lock.mjs';
 import { pruneFolders, readPointer, writePointer, pointerFile } from './owncopy.mjs';
-import { inFlight, updateBegin, updateEnd, updateHeld } from './gatewaypress.mjs';
+import { workLimitMs } from './gatewaywork.mjs';
+import { HOLD_MS, UPDATE_STALE_MS, inFlight, updateBegin, updateEnd, updateHeld } from './gatewaypress.mjs';
 
 const GiB = 1024 ** 3;
 const PROOF_MS = 60_000;
@@ -18,10 +19,15 @@ const PROOF_MS = 60_000;
 export const QUIET_IDLE_MS = 20_000;
 /**
  * How long the update waits before its stop for the requests of other computers that this process passes on to the
- * gateway (gateway/forward.mjs): a stream cut at the stop is lost to its session. Held requests wait HOLD_MS (two
- * minutes) at most: this, the stop, the start and the proof stay inside it.
+ * gateway (gateway/forward.mjs): a stream cut at the stop is lost to its session. Held requests wait as long as the
+ * update's mark says it may take (holdMsFor): this, the stop, the start and the proof stay inside it.
  */
 export const DRAIN_MS = 30_000;
+/**
+ * How long an update may take from its mark on, written into the mark (gatewaypress.mjs): the drain, the stop, the new
+ * version's start sized by its database (`dbBytes`, workLimitMs) and the proof. Requests held meanwhile wait as long.
+ */
+export const holdMsFor = (dbBytes) => Math.min(UPDATE_STALE_MS - 60_000, Math.max(HOLD_MS, DRAIN_MS + 30_000 + workLimitMs(dbBytes) + PROOF_MS));
 /** How long the way back waits, after the stop, for what still runs from the new version's folder to end by itself. */
 const LEFT_MS = 10_000;
 
@@ -387,7 +393,7 @@ async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = r
   }
 
   // 3. The mark, then the short stop and the switch.
-  const mark = updateBegin(id, { port: ctx.port() });
+  const mark = updateBegin(id, { port: ctx.port(), holdMs: holdMsFor(dbBytes) });
   if (!mark) {
     drop();
     return { ok: false, from, busy: updateHeld(id) || undefined, error: updateHeld(id) ? `another update of ${title} is running right now. Wait a minute, then try again.` : `${title} was not updated: Hoprig could not write its update mark into its state folder. Nothing was changed.` };

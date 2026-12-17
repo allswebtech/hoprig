@@ -23,7 +23,9 @@ You want "Claude Code from my phone" without renting a server, opening ports on 
 2. Open **Settings → Phones** and press **Connect a phone**: it shows a one-time link and QR code. Scan it with your phone's camera: the phone is signed in, with no password to type. In a terminal: `hop link`.
 3. On the phone, **New session**, pick the project: a chat opens. Replies appear as they are written, each change as a diff, with **Allow**, **Allow in this session** and **Do not allow** (and **Always allow in this project** where Claude Code offers it). The real terminal is one tap away.
 4. From anywhere: **Settings → Public link → On**, or in a terminal `hop public on`. *Temporary* gives a new https address at each start, with nothing to set up. *Custom* keeps your own address, on a domain in a free Cloudflare account. It turns on only with a strong dashboard password, and a visitor sees only the sign-in page.
-5. Turn on **Notifications**: a push to your phone when a session waits for you, needs your OK or reaches a limit.
+5. **Settings → Notifications**: a notification in this browser when a session waits for you, needs your OK or reaches a limit. For a push to your phone while the page is closed, install the free ntfy app and paste its address under **Advanced** there.
+6. On the phone, the browser's menu → **Add to Home screen**: Hoprig opens like an app. A photo or a file goes to the chat with the paperclip in its box.
+7. Once it is on the Home screen of an Android phone, share a text or a link from any app to **Hoprig**: pick the project, and a chat opens with it in its box, not sent.
 
 ## What you need
 

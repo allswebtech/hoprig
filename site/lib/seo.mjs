@@ -108,7 +108,7 @@ export function jsonLd(page, { version }) {
   } else {
     graph.push({ '@type': 'WebPage', name: page.title, description: page.description, url });
   }
-  const faq = page.url === '/' || page.kind === 'compare' ? questions(page.markdown) : page.url === '/docs/questions/' ? questionsPage(page.markdown) : [];
+  const faq = page.url === '/' || page.url === '/why/' || page.kind === 'compare' ? questions(page.markdown) : page.url === '/docs/questions/' ? questionsPage(page.markdown) : [];
   if (faq.length) graph.push({ '@type': 'FAQPage', mainEntity: faq.map((x) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } })) });
   if (page.url !== '/') graph.push(crumbs(page, page.title));
   // "</" inside a string would end the script element early.

@@ -259,7 +259,7 @@ test('signs of work: the CPU time of a process and its child, the files of its d
   assert.ok(still, 'a parent that sleeps uses next to none once its child has ended');
   parent.kill('SIGKILL');
   assert.equal(W.treeCpuMs(0), null);
-  assert.equal(W.treeCpuMs(process.pid, { platform: 'darwin' }), null);
+  assert.equal(W.treeCpuMs(process.pid, { platform: 'win32' }), null);
 
   const data = path.join(box.root, 'look-data');
   fs.mkdirSync(path.join(data, 'db_backups'), { recursive: true });

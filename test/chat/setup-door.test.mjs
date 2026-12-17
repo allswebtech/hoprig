@@ -125,6 +125,7 @@ test('C2: with the setting off a chat starts as today; on, one more MCP file, on
   const conf = JSON.parse(fs.readFileSync(given[given.indexOf('--mcp-config') + 1], 'utf8'));
   const server = conf.mcpServers['hoprig-setup'];
   assert.deepEqual(server.args.slice(-2), ['mcp', '--setup']);
+  assert.equal(server.args[0], (await import('../../src/paths.mjs')).mcpFile(), 'the light program, not the whole of hoprig');
   const tokenFile = server.env.HOPRIG_SETUP_TOKEN_FILE;
   const token = fs.readFileSync(tokenFile, 'utf8').trim();
   assert.match(token, /^hcs_[0-9a-f]{48}$/);

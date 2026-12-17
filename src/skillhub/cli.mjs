@@ -38,7 +38,11 @@ function parseArgs(args) {
   return { flags, pos };
 }
 
-const sourceText = (s) => (!s ? '' : s.type === 'bundled' ? `bundled with Hoprig ${s.version}` : `${s.repo || s.url}${s.path ? `/${s.path}` : ''} @ ${String(s.commit).slice(0, 7)}`);
+const sourceText = (s, builtIn = false) => {
+  if (!s) return '';
+  const where = s.type === 'bundled' ? s.from || `Hoprig ${s.version}` : `${s.repo || s.url}${s.path ? `/${s.path}` : ''} @ ${String(s.commit).slice(0, 7)}`;
+  return builtIn ? `built in (${where})` : s.type === 'bundled' ? `bundled with Hoprig ${s.version}` : where;
+};
 
 async function list(flags, out) {
   const scopes = [hub.installed({}), ...(flags.project ? [hub.installed({ project: flags.project })] : [])];
@@ -51,7 +55,7 @@ async function list(flags, out) {
     for (const s of sc.skills) {
       const c = byName.get(s.name);
       const state = !s.managed ? (s.viaSkillsCli ? `from ${s.viaSkillsCli.source}${s.viaSkillsCli.commit ? ` @ ${s.viaSkillsCli.commit.slice(0, 7)}` : ''} (skills CLI)` : 'source unknown (not installed by Hoprig)')
-        : `${sourceText(s.source)}${c ? (c.state === 'update' ? '  — UPDATE AVAILABLE' : c.state === 'current' ? '  — up to date' : `  — ${c.error || 'could not check'}`) : ''}`;
+        : `${sourceText(s.source, s.builtIn)}${c ? (c.state === 'update' ? '  — UPDATE AVAILABLE' : c.state === 'current' ? '  — up to date' : `  — ${c.error || 'could not check'}`) : ''}`;
       out(`  ${s.name}${s.link ? ' (link)' : ''}`);
       out(`      ${oneLine(s.description, 110) || '(no description)'}`);
       out(`      ${state}${s.edited.length ? `  — EDITED HERE: ${s.edited.join(', ')}` : ''}`);

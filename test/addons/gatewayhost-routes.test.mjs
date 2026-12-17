@@ -106,10 +106,11 @@ test('made on his press, once; a second press changes nothing; removed the same 
   if (process.platform !== 'win32') assert.equal(fs.statSync(unitFile).mode & 0o777, 0o644);
   assert.ok(calls.includes('systemctl --user enable --now hoprig-gateway-relay.service'));
   answers['systemctl --user is-active hoprig-gateway-relay.service'] = { ok: true, stdout: 'active\n' };
-  const n = calls.filter((c) => /enable/.test(c)).length;
+  answers['systemctl --user is-enabled hoprig-gateway-relay.service'] = { ok: true, stdout: 'enabled\n' };
+  const n = calls.filter((c) => /enable --now/.test(c)).length;
   const again = await route('POST', '/api/gatewayhost/relay/service')({ on: true, confirm: 'box2' });
   assert.equal(again.already, true);
-  assert.equal(calls.filter((c) => /enable/.test(c)).length, n, 'twice: not enabled again');
+  assert.equal(calls.filter((c) => /enable --now/.test(c)).length, n, 'twice: not enabled again');
   const list = await route('GET', '/api/gatewayhost')();
   assert.equal(list.computer, 'box2');
   assert.deepEqual(list.gateways[0].service, { kind: 'systemd', made: true, active: true });

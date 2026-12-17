@@ -42,6 +42,7 @@ A project made from the owner's own template has that template's files instead; 
 ```text
 docs/flows.md, docs/test-matrix.md, docs/checklist.md      before any code (the skill's step 4)
 docs/standards.md                                          the owner's own rule book, when his defaults name one
+docs/recon-map.md, docs/study/, docs/launch.md             when the study and launch references apply
 ai_brain/archive/                                          older parts of active_context.md
 ai_brain/scripts/memory-commit.mjs                         commits the memory (below)
 .githooks/                                                 the parent's hooks (Git, below)

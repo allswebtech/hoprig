@@ -114,7 +114,7 @@ export function collect(root) {
   const contentDir = path.join(root, 'site/content');
   for (const e of fs.readdirSync(contentDir, { recursive: true, withFileTypes: true })) {
     if (!e.isFile() || !e.name.endsWith('.md')) continue;
-    const full = path.join(e.parentPath ?? e.path, e.name);
+    const full = path.join(e.parentPath, e.name);
     const rel = path.relative(contentDir, full).split(path.sep).join('/');
     const { data, body } = frontMatter(read(full));
     const url = rel === '404.md' ? '/404.html' : `/${rel.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '/')}`;

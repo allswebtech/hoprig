@@ -10,6 +10,7 @@ import { BARE, api, chooseSheet, fill, h, kindLabel, link, openApp, openSheet, p
 import { closeMenuOf, openMenu } from '../desktop/menu.js'; // the drop-down menu with submenus (also the desktop's)
 import { store } from '../store.js';
 import { copyBranch, railFits } from './rail.js';
+import { BRING_LABEL, BRING_SAID } from './bring.js';
 import { notPickable } from './deletes.js';
 import { sideFits } from './sidebar.js';
 import { VIEWS, canCompact, caps, failText, providerLabel, toolWord, touchScreen, turnRuns, viewChoices } from './words.js';
@@ -122,6 +123,8 @@ export function sessionItems(v, { view = null, phone: onPhone = false, list = !o
     // Where the session list is not drawn (its menu has them), the trash and the pick of several are here.
     !list ? { value: 'pick', label: 'Select to delete', sub: 'Several App sessions of this computer at once', icon: 'checkAll' } : null,
     !list ? { value: 'trash', label: 'Trash', sub: 'Deleted sessions: put one back within 30 days', icon: 'trashBack' } : null,
+    // A branch of its own: Bring into project, which the session rail has on a wide screen (bring.js).
+    onPhone && v && worktreeOf(v.cwd) ? { value: 'bring', label: BRING_LABEL, sub: BRING_SAID, icon: 'download' } : null,
     onPhone ? { value: 'provider', label: 'Provider', sub: `Now ${v && v.profile ? v.profile.label : '…'}: move to another`, icon: 'user' } : null,
   ].filter(Boolean);
 }
@@ -144,7 +147,7 @@ export function sessionTree(v, { view = null, thought = false, who = 'Claude', l
 const GROUP_OF = {
   stop: 'Now', tasks: 'Now', compact: 'Now', rewind: 'Now', fork: 'Now', parts: 'Now',
   terminal: 'Open', files: 'Open', diff: 'Open', changes: 'Open',
-  rename: 'This session', provider: 'This session', clear: 'This session', archive: 'This session', delete: 'This session',
+  rename: 'This session', provider: 'This session', bring: 'This session', clear: 'This session', archive: 'This session', delete: 'This session',
 };
 export const GROUPS = ['Now', 'Open', 'This session', 'More'];
 /** The phone menu's head: the session's name and its project's name (never the machine path); a branch of its own names its project. */
@@ -167,7 +170,7 @@ export function phoneGroups(v, { view = null, rail = null, side = null } = {}) {
   const seen = new Set();
   const all = [...moreItems(v, { rail, wide: false, touch: true, side, sideWide: false }), ...sessionItems(v, { view, phone: true })].filter((x) => !seen.has(x.value) && seen.add(x.value));
   const rank = (x) => (GROUP_OF[x.value] === 'Now' ? ['stop', 'tasks', 'compact', 'rewind', 'fork', 'parts'].indexOf(x.value) : GROUP_OF[x.value] === 'Open' ? ['terminal', 'files', 'diff', 'changes'].indexOf(x.value)
-    : GROUP_OF[x.value] === 'This session' ? ['rename', 'provider', 'clear', 'archive', 'delete'].indexOf(x.value)
+    : GROUP_OF[x.value] === 'This session' ? ['rename', 'provider', 'bring', 'clear', 'archive', 'delete'].indexOf(x.value)
       : ['history', 'view', 'branch', 'handsoff', 'handsoffsettings', 'pick', 'trash'].indexOf(x.value));
   return GROUPS.map((title) => ({ title, items: all.filter((x) => (GROUP_OF[x.value] || 'More') === title).sort((a, b) => rank(a) - rank(b)), ...(title === 'More' ? { fold: true } : {}) })).filter((g) => g.items.length);
 }
@@ -327,6 +330,7 @@ export function createHeader(o) {
     else if (pick === 'pick') o.act.pickDelete();
     else if (pick === 'trash') o.act.trash();
     else if (pick === 'provider') providerMenu();
+    else if (pick === 'bring') o.act.bring?.();
   }
 
   async function viewMenu() {

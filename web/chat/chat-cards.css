@@ -234,6 +234,9 @@ details[open] > summary > .chat-tool-chev { transform: rotate(90deg); }
   .chat-imgview-box .chat-imgview-img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; }
 }
 .chat-imgview-nav { display: flex; align-items: center; justify-content: center; gap: 12px; flex: none; }
+/* A picture that could not be shown: why, and the path it was looked for at, readable on a phone too. */
+.chat-imgview-why { padding: var(--sp-3) var(--sp-4); text-align: center; overflow-wrap: anywhere; }
+.chat-imgview-why .dapp-note { margin: var(--sp-2) 0; }
 .chat-imgview-step { min-width: 44px; min-height: 44px; padding: 0; }
 .chat-imgview .sheet-actions { flex: none; }
 .chat-imgview-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }

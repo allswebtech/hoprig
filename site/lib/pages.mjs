@@ -15,10 +15,11 @@ import { REPO, SITE, collect, describe } from './sources.mjs';
 import { USE_CASE_GROUPS, useCaseRank, useCaseSlug } from './usecase-groups.mjs';
 import { proofMarkdown, proofParts } from './proof.mjs';
 import { releaseMarkdown, releasesOf } from './changelog.mjs';
+import { chainPart } from './why.mjs';
 
 export { USE_CASE_GROUPS };
 
-export const NAV = [['/use-cases/', 'Use cases'], ['/docs/', 'Docs'], ['/compare/', 'Compare'], ['/tools/', 'Tools'], ['/changelog/', 'Changelog']];
+export const NAV = [['/why/', 'Why Hoprig'], ['/use-cases/', 'Use cases'], ['/docs/', 'Docs'], ['/compare/', 'Compare'], ['/tools/', 'Tools'], ['/changelog/', 'Changelog']];
 export const DOC_GROUPS = [
   ['Start and set up', ['install', 'chat', 'computer-setup', 'workspace', 'skills']],
   ['Several computers and the phone', ['computers', 'public-link', 'hub']],
@@ -89,6 +90,8 @@ function parts(ctx) {
       const parts = proofParts(home.data);
       return { html: `<p class="proof">${parts.map((p) => (p.href ? `<a href="${esc(p.href)}">${esc(p.text)}</a>` : esc(p.text))).join(' · ')}</p>`, md: proofMarkdown(home.data) };
     })(),
+    // The chain of the second reason (lib/why.mjs): the landing page and /why/ name the same steps.
+    chain: chainPart(),
     'skill-text': (() => {
       const text = fs.readFileSync(path.join(ctx.root, 'templates/skills/hoprig/SKILL.md'), 'utf8').trim();
       return { html: `<pre><code class="language-markdown">${esc(text)}</code></pre>`, md: `~~~~markdown\n${text}\n~~~~` };
@@ -207,6 +210,6 @@ export function skillFiles(root) {
   const dir = path.join(root, 'templates/skills/hoprig');
   return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
-    .map((e) => path.relative(dir, path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join('/'))
+    .map((e) => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/'))
     .sort();
 }

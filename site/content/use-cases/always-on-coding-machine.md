@@ -30,7 +30,7 @@ The do-it-yourself way works: a VPN, SSH, tmux and a terminal app on the phone. 
 ## What you need
 
 - A machine with Linux (the background service is run and tested there). On macOS the background service is written but not yet installed for real.
-- For a main computer on the internet: a server with a domain or an IP address. A main computer is small: about 80 MB of memory, measured with 20 computers and 20 open terminals.
+- For a main computer on the internet: a server with a domain or an IP address. A main computer is small: about 80 MB of memory, measured with 20 computers and 20 open terminals. To add a rented server from your dashboard instead, see [Put a new server to work](/use-cases/server-from-the-dashboard/).
 
 ## What it does not do
 

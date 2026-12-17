@@ -63,7 +63,7 @@ import { herMarkFile } from './hermark.mjs';
 import { hookSettingsDir, runsDir, stateDir } from './paths.mjs';
 import { stillOwned, system } from './procid.mjs';
 import { rememberUsage, usageForgotten } from './routerstate.mjs';
-import { changeRun, readRun, watchFile, writeRun as write } from './runfile.mjs';
+import { changeRun, clearFile, readRun, watchFile, writeRun as write } from './runfile.mjs';
 import { RUN_ID_RE } from './launchfile.mjs';
 import { noteEnd, noteStart } from './work/sessionlog.mjs';
 import { replaceFile } from './replacefile.mjs';
@@ -315,7 +315,7 @@ export function removeRun(file) {
   noteEnd(file, ending); // Work's history, before Tia's mark goes (never throws)
   // The settings Hoprig handed the run's coding tool (launch.mjs, a chat's: claude.mjs) go with its record, and so
   // does the mark that said the session was Tia's (hermark.mjs: the hold it fed must not outlive the session).
-  for (const f of [file, usageFile(file), watchFile(file), `${file}.lock`, path.join(hookSettingsDir(), path.basename(file)), herMarkFile(file), allMarkFile(file)]) {
+  for (const f of [file, usageFile(file), watchFile(file), clearFile(file), `${file}.lock`, path.join(hookSettingsDir(), path.basename(file)), herMarkFile(file), allMarkFile(file)]) {
     try {
       fs.unlinkSync(f);
     } catch {

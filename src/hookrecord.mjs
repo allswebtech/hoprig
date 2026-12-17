@@ -9,7 +9,7 @@ import path from 'node:path';
 import { redact } from './assistant/secrets.mjs';
 import { configFile } from './paths.mjs';
 import { busyText, cleanLine } from './providers/table.mjs';
-import { changeRun, watchFile } from './runfile.mjs';
+import { changeRun, clearFile, watchFile } from './runfile.mjs';
 
 // The events with an answer (hook.mjs answerEvent); every other event only changes the record.
 const ANSWERED_EVENTS = new Set(['PreToolUse', 'PermissionRequest']);
@@ -399,6 +399,13 @@ export function applyRecord(file, ev, now = Date.now(), answer = null, hands = n
   if (wantsToolNews(next) !== fs.existsSync(mark)) {
     if (wantsToolNews(next)) fs.writeFileSync(mark, '', { mode: 0o600 });
     else fs.rmSync(mark, { force: true });
+  }
+  // A chat's limit or failure waits for the next prompt to clear it: its UserPromptSubmit hook starts only then.
+  const clear = clearFile(file);
+  const toClear = next.kind === 'chat' && !!(next.limit || next.failure);
+  if (toClear !== fs.existsSync(clear)) {
+    if (toClear) fs.writeFileSync(clear, '', { mode: 0o600 });
+    else fs.rmSync(clear, { force: true });
   }
   return next;
 }

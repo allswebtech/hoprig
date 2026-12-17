@@ -18,6 +18,55 @@ Hoprig sets a computer up for coding with AI coding tools (Claude Code, and Open
 
 <!-- install -->
 
+## Why Hoprig
+
+Three reasons to code with AI through Hoprig.
+
+:::pillars
+:::pillar
+### Coding done right, and proven
+
+The AI runs the checks and shows the proof before it says done. You see every change and allow it.
+
+:::note
+Rules and skills make it work in order and show proof. They cannot promise the result is right: read the report and try it.
+:::
+:::
+:::pillar pillar-chain
+### From an idea to a product live on your own domain
+
+Write a brief, or name a product to learn from. Skills (short instructions for the AI) that fit each step take it from research to live on your own domain, and you say yes to each publishing step.
+
+<!-- chain -->
+
+:::note
+Public sources only, never another product's code, text, images or name. Payments, stores, domains and hosting need your own accounts.
+:::
+:::
+:::pillar
+### The right model and effort for each part of the work
+
+Turn on **Lead model**: the model you chose plans, and each part goes to the model and effort that fit it. On work with parts that can be done apart, your limit lasts longer, and you see every part's model and tokens.
+
+- **Running and checking** Sonnet, low effort
+- **Writing and reviewing code** Opus, high effort
+- **Hard problems, the last check** Fable, xhigh effort
+
+:::note
+In chats of Claude Code, not in a terminal session. Off until you turn it on.
+:::
+:::
+:::
+
+:::more
+- **Skills checked before they go in.** Suggested for your project, risky lines shown; text-only ones go in by themselves with Undo, anything more waits for your yes: [Skills](/docs/skills/).
+- **Hands-off while you are away.** It answers some of the coding tool's questions and holds what is yours alone, such as a push to main: [Hands-off](/docs/hands-off/).
+- **Preview.** One press gives a link to your site or app, and a QR code to open it on your phone: [Preview](/docs/preview/).
+- **Lighter checks.** The optional Light browser kit runs browser checks on a smaller Chrome where no full Chrome is installed: [Light browser](/docs/computer-setup/).
+:::
+
+[Why Hoprig in full, with its limits](/why/)
+
 ## What does Hoprig do?
 
 Each of these exists somewhere on its own. Hoprig puts them together, on your own computers.
@@ -45,9 +94,9 @@ Subscriptions, API keys and gateways (one address in front of several AI account
 [What to do at a usage limit](/use-cases/usage-limit/)
 :::
 :::card
-### 4. Coding done right, the same way every time
+### 4. One way of working for every project
 
-You say what you want in a chat, see each change and allow it. A project made on the Workspace page gets the same folder every time, with its rules for the AI, its memory, docs and code, and working rules (one press to add) make the AI prove its work before it says done.
+A project made on the Workspace page gets the same folder every time: its rules for the AI, its memory, its docs and its code, all in git. You and the AI always know where things are, in every project.
 
 [Keep an AI-built project in order](/use-cases/messy-ai-project/)
 :::
@@ -85,17 +134,20 @@ Find your case. Each page says who it is for, what Hoprig does step by step with
 
 ## Compared, honestly
 
-Other tools do some of this, and some of it better. Checked on 17 Nov 2026 from each tool's own pages; the phone rows of Claude Code's own apps were checked again on 16 Dec 2026 (Remote Control still needs a Claude plan, not an API key or a gateway).
+Other tools do some of this, and some of it better. Checked on 17 Nov 2026 from each tool's own pages; the phone rows of Claude Code's own apps were checked again on 16 Dec 2026 (Remote Control still needs a Claude plan, not an API key or a gateway), and the first three rows and Happy's Windows on 17 Dec 2026.
 
 | | Hoprig | Claude Code's own apps | Happy | tmux, SSH and a VPN |
 |---|---|---|---|---|
+| Picks the model and effort for each part of a task | Yes, with Lead model on, in a chat | Partly: subagents with their own model and effort, and a setting where Opus plans and Sonnet builds | Partly: a model per task, and subagents | Partly: what Claude Code does in a terminal |
+| Takes a project from a brief, or a product to learn from, to live, with skills | Yes, the new-project skill; publishing waits for your yes | No such flow on its pages | Not on its page | No |
+| Suggests skills that fit and shows their risky lines before they go in | Yes | Partly: it uses skills by itself and suggests none; after an install it lists only a plugin's broad permissions | Not on its page | Partly: what Claude Code does in a terminal |
 | Sets up a fresh computer for coding | Yes, on Windows, macOS and Linux | No | No | No |
 | Rules, skills and project memory come back on a new computer | Yes, from git | Partly: project memory stays on one computer | No | No |
 | A session goes on with another provider or account at a limit | Yes | No: it waits for the reset, or you pay for extra usage | No | No |
 | From a phone | Yes, in the browser | Yes, an app | Yes, an app | Yes, in a terminal app |
 | From a phone with an API key or a gateway | Yes | No | Not checked | Yes |
 | Goes on with your computer switched off | No | Yes, cloud sessions | No | No |
-| Windows | Yes, new | Yes | Not checked | Depends on the tools |
+| Windows | Yes, new | Yes | Yes, a desktop app | Depends on the tools |
 
 - [Hoprig and Claude Code's own apps and Remote Control](/compare/claude-code-remote-control/)
 - [Hoprig and Happy](/compare/happy/)
@@ -104,6 +156,10 @@ Other tools do some of this, and some of it better. Checked on 17 Nov 2026 from 
 ## Questions and answers
 
 :::faq
+### What makes Hoprig different?
+
+Three things together: the AI proves its work before it says done, skills take a project from a brief or a product to learn from to live on your own domain, and with **Lead model** each part of a task gets the model and effort that fit it. [Why Hoprig](/why/) has each one in full, with its limits.
+
 ### Is Hoprig free?
 
 Yes. It is open source under the [Apache License 2.0](https://github.com/allswebtech/hoprig/blob/main/LICENSE): you may use, change and share the code. It runs on your own computers and has no server of its own, no account and no plan. What can cost money is the provider you choose: a Claude plan, an API key or a gateway.

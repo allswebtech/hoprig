@@ -106,10 +106,14 @@ export function updateMark(id, now = Date.now()) {
   if (d.pid !== process.pid) writeOf(id, 'update', null);
   return null;
 }
-/** The update begins: the mark is written. → the mark, for updateEnd; null when another update holds one, or it could not be written. */
-export function updateBegin(id, { port = null, now = Date.now() } = {}) {
+/**
+ * The update begins: the mark is written, with `holdMs`, how long the update may take from now (gatewaystage.mjs
+ * holdMsFor: its new version may work on a large database for minutes). → the mark, for updateEnd; null when another
+ * update holds one, or it could not be written.
+ */
+export function updateBegin(id, { port = null, holdMs = null, now = Date.now() } = {}) {
   if (updateMark(id, now)) return null;
-  const d = { pid: process.pid, at: now, ...(Number.isInteger(port) ? { port } : {}) };
+  const d = { pid: process.pid, at: now, ...(Number.isInteger(port) ? { port } : {}), ...(Number.isInteger(holdMs) && holdMs > 0 ? { holdMs } : {}) };
   writeOf(id, 'update', d);
   const back = readOf(id, 'update');
   return back && back.pid === d.pid && back.at === d.at ? d : null;
@@ -120,20 +124,29 @@ export function updateEnd(id, d) {
   if (cur && cur.at === d.at && cur.pid === d.pid) writeOf(id, 'update', null);
 }
 /** Is an update of `id` held by another process right now? */
-export const updateHeld = (id) => {
-  const m = updateMark(id);
+export const updateHeld = (id, now = Date.now()) => {
+  const m = updateMark(id, now);
   return Boolean(m && m.pid !== process.pid);
 };
 
 /**
- * Wait while another process updates gateway `id` (`any`: this process too: the forward and the router hold a request
- * whoever updates), `maxMs` at most. → { waited, still }: `waited` when there was an update to wait for, `still` when
- * it has not ended within `maxMs` (the caller then starts nothing).
+ * How long a wait for the update `m` (its mark) lasts from `now`: until the end the update gave in its mark (its new
+ * version's work on a large database), HOLD_MS at least, never past the mark's own life (UPDATE_STALE_MS).
  */
-export async function waitUpdate(id, { maxMs = HOLD_MS, any = false, nap = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
-  const on = () => (any ? Boolean(updateMark(id)) : updateHeld(id));
-  if (!on()) return { waited: false, still: false };
-  const until = now() + maxMs;
+const holdOf = (m, now) => Math.min(Math.max(HOLD_MS, Number.isInteger(m?.holdMs) ? m.at + m.holdMs - now : 0), m ? m.at + UPDATE_STALE_MS - now : HOLD_MS);
+
+/**
+ * Wait while another process updates gateway `id` (`any`: this process too: the forward and the router hold a request
+ * whoever updates), `maxMs` at most (default: as long as the update said it may take, holdOf). → { waited, still }:
+ * `waited` when there was an update to wait for, `still` when it has not ended within that (the caller then starts
+ * nothing).
+ */
+export async function waitUpdate(id, { maxMs = null, any = false, nap = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+  const mark = () => (any ? updateMark(id, now()) : (updateHeld(id, now()) ? updateMark(id, now()) : null));
+  const on = () => Boolean(mark());
+  const first = mark();
+  if (!first) return { waited: false, still: false };
+  const until = now() + (maxMs ?? holdOf(first, now()));
   while (now() < until) {
     await nap(250);
     if (!on()) return { waited: true, still: false };

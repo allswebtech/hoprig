@@ -92,7 +92,8 @@ test('every MCP server of Hoprig loads all its modules at its start: nothing is 
     ];
     for (const [name, args, env] of modes) {
       const r = await serve(args, env);
-      assert.ok(r.before.some((u) => u.endsWith('/src/assistant/mcp.mjs')), `${name}: the hook saw the server's own files`);
+      // The server itself is mcpserve.mjs (mcp.mjs adds Tia's catalog to it).
+      assert.ok(r.before.some((u) => u.endsWith('/src/assistant/mcpserve.mjs')), `${name}: the hook saw the server's own files`);
       assert.deepEqual(r.after.map((u) => u.replace(/^.*\/(src|bin)\//, '$1/')), [], `${name}: loaded after its start (asked tools/list and ${r.tool})`);
     }
   } finally {

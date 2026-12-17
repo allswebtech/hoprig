@@ -216,6 +216,8 @@ export function listInstalled(scope) {
       edited,
       canUndo: Boolean(previousOf(scope, e.name)),
       viaSkillsCli: c ? { source: c.source, commit: c.commit || null, path: c.skillPath || null } : null,
+      // One of the built-in skills (catalog builtIn: Hoprig's own and SixPanel's), put there by Hoprig.
+      builtIn: Boolean(rec && rec.source?.catalogId && catalogEntry(rec.source.catalogId)?.builtIn && rec.source.catalogId === e.name),
       // A skill Hoprig learned from the owner's work (src/skillhub/learned.mjs) says so in its own front matter.
       learned: learnedMark(fm.data.metadata),
     });

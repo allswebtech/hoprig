@@ -106,6 +106,7 @@ const CARD_LET = [
   'POST /api/adopt/home',
   'POST /api/adopt/plan',
   'POST /api/adopt/scan',
+  'POST /api/chats/<id>/bring',
   'POST /api/chats/<id>/pr/merge',
   'POST /api/code/create',
   'POST /api/code/file',

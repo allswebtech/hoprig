@@ -3,9 +3,9 @@
 // llms.txt).
 export const USE_CASE_GROUPS = [
   { id: 'start-and-set-up', name: 'Start and set up', slugs: ['not-a-developer', 'new-computer', 'new-project-from-a-brief', 'messy-ai-project', 'api-key-or-gateway'] },
-  { id: 'several-computers-and-the-phone', name: 'Several computers and the phone', slugs: ['code-from-your-phone', 'two-computers-one-workspace', 'server-from-the-dashboard', 'team-machines'] },
-  { id: 'keep-going', name: 'Keep going', slugs: ['usage-limit', 'work-while-you-sleep', 'always-on-coding-machine', 'what-needs-you', 'tell-the-assistant'] },
-  { id: 'in-order-and-ready-for-real-use', name: 'In order and ready for real use', slugs: ['production-ready', 'review-ai-changes', 'plan-with-ai', 'ai-team', 'freelancer-agency'] },
+  { id: 'several-computers-and-the-phone', name: 'Several computers and the phone', slugs: ['code-from-your-phone', 'two-computers-one-workspace', 'server-from-the-dashboard', 'always-on-coding-machine', 'see-it-on-your-phone', 'team-machines'] },
+  { id: 'keep-going', name: 'Keep going', slugs: ['usage-limit', 'limit-lasts-longer', 'work-while-you-sleep', 'what-needs-you', 'tell-the-assistant', 'ai-team'] },
+  { id: 'in-order-and-ready-for-real-use', name: 'In order and ready for real use', slugs: ['production-ready', 'review-ai-changes', 'ship-it-live', 'parallel-sessions', 'plan-with-ai', 'freelancer-agency'] },
 ];
 const ORDER = USE_CASE_GROUPS.flatMap((g) => g.slugs);
 export const useCaseSlug = (url) => url.split('/')[2];

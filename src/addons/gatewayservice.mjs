@@ -15,7 +15,7 @@ import { replaceFile } from '../replacefile.mjs';
 import { serverReason } from '../setup/server.mjs';
 // A cycle (localgateway.mjs imports servicePid from here): only functions, called after both are loaded.
 import { keepsLocal } from './localgateway.mjs';
-import { portTwins, removeOwnDropIn, takeOver } from './servicetakeover.mjs';
+import { portTwins, removeOwnDropIn, takeOver, writtenByUs } from './servicetakeover.mjs';
 
 const ID_RE = /^[a-z][a-z0-9-]{0,30}$/;
 export const unitName = (id) => `${APP_NAME}-gateway-${id}.service`;
@@ -212,6 +212,13 @@ export async function serviceNow(plan, action, { run = capture } = {}) {
   return { ok: true };
 }
 
+/** Does the service start at boot? systemd: is-enabled says enabled; launchd: its file holds RunAtLoad (always). */
+async function bootEnabled(plan, run) {
+  if (plan.kind !== 'systemd') return true;
+  const r = await run(['systemctl', '--user', 'is-enabled', plan.unit]);
+  return (r?.stdout || '').trim() === 'enabled';
+}
+
 const readOr = (file) => {
   try {
     return fs.readFileSync(file, 'utf8');
@@ -230,7 +237,9 @@ export async function makeService(plan, { run = capture } = {}) {
   if (plan.kind !== 'systemd' && plan.kind !== 'launchd') return { ok: false, lines: [plan.sentence] };
   const had = readOr(plan.file);
   const same = had !== null && sameService(had, plan.text);
-  if (same && !twinsOf(plan).length && (await serviceState(plan, { run })).active !== false) return { ok: true, already: true, lines: [`${plan.file} is there already, unchanged.`] };
+  // Already: the same file, running, and (systemd) enabled, so it starts again after a restart. One that runs but is not
+  // enabled (a unit made by hand and adopted at a start) gets its enable here; the file is not written again.
+  if (same && !twinsOf(plan).length && (await serviceState(plan, { run })).active !== false && (await bootEnabled(plan, run))) return { ok: true, already: true, lines: [`${plan.file} is there already, unchanged.`] };
   fs.mkdirSync(path.dirname(plan.file), { recursive: true });
   // The log file is made here, for this user alone: the service manager would make it readable by everyone.
   if (plan.logFile) {
@@ -251,20 +260,56 @@ export async function makeService(plan, { run = capture } = {}) {
   return { ok: true, lines };
 }
 
+/** The words of a unit text's ExecStart (quoted or plain), or []. */
+function execWords(text) {
+  const m = /^ExecStart=[-@:+!]*(.*)$/m.exec(String(text));
+  return m ? (m[1].match(/"(?:[^"\\]|\\.)*"|\S+/g) || []).map((w) => (w.startsWith('"') ? unSd(w) : w)) : [];
+}
+const optOf = (words, name) => {
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] === name) return words[i + 1] ?? null;
+    if (words[i].startsWith(`${name}=`)) return words[i].slice(name.length + 1);
+  }
+  return null;
+};
+
+/**
+ * A unit made by hand (not Hoprig's first line) whose start line names another data folder or port than this version's
+ * text: taken over, the gateway would run on Hoprig's folder and port, and the owner's accounts would look gone. → the
+ * sentence that says it is left as it is, or null. Only his press (Run as a service) takes such a file over.
+ */
+export function handMadeElsewhere(had, plan) {
+  if (plan.kind !== 'systemd' || had === null || writtenByUs(had)) return null;
+  const h = execWords(had);
+  const w = execWords(plan.text);
+  const diffs = [];
+  const hd = optOf(h, '--data-dir');
+  const wd = optOf(w, '--data-dir');
+  if (hd !== null && (wd === null || path.resolve(hd) !== path.resolve(wd))) diffs.push(`another data folder (${hd}) than ${APP_NAME}'s (${wd ?? "the gateway's own"})`);
+  const hp = optOf(h, '--port');
+  const wp = optOf(w, '--port');
+  if (hp !== null && wp !== null && hp !== wp) diffs.push(`another port (${hp}) than ${APP_NAME}'s (${wp})`);
+  return diffs.length ? `Left ${plan.file} as it is: it was made by hand and names ${diffs.join(' and ')}. Run as a service takes it over (a copy of it is kept).` : null;
+}
+
 /**
  * Write the service's file again as `plan` says, without starting or stopping anything (the update's switch, the
  * doctor's mend of a file an older version wrote): systemd reads it again (daemon-reload); launchd reads its file at
- * the next bootstrap (serviceNow start). → { ok, changed, lines }.
+ * the next bootstrap (serviceNow start). A file made by hand that names another data folder or port is left as it is
+ * (`left`, handMadeElsewhere) unless `adopt` (his yes). → { ok, changed, lines, took, left? }.
  */
-export async function rewriteService(plan, { run = capture } = {}) {
+export async function rewriteService(plan, { run = capture, adopt = false } = {}) {
   if (plan.kind !== 'systemd' && plan.kind !== 'launchd') return { ok: false, changed: false, lines: [plan.sentence] };
   const had = readOr(plan.file);
   if (had === null) return { ok: false, changed: false, lines: [`${plan.file} is not there: the service is not made`] };
+  const left = adopt ? null : handMadeElsewhere(had, plan);
+  if (left) return { ok: true, changed: false, lines: [left], took: [], left };
   const same = sameService(had, plan.text);
   // Only the PATH or the Node of the process that looks differs (sameService): nothing is written, nothing restarted.
   if (same && !twinsOf(plan).length) return { ok: true, changed: false, lines: [`${plan.file} is as this version writes it.`] };
   // A file Hoprig did not write, or a hand-made port-free drop-in beside it: taken over first (servicetakeover.mjs).
-  const lines = takeOver(plan, had);
+  const took = takeOver(plan, had);
+  const lines = [...took];
   if (!same) {
     const tmp = `${plan.file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, plan.text, { mode: 0o644 });
@@ -274,10 +319,11 @@ export async function rewriteService(plan, { run = capture } = {}) {
   if (plan.kind === 'systemd') {
     const r = await run(['systemctl', '--user', 'daemon-reload']);
     lines.push(`systemctl --user daemon-reload: ${r?.ok ? 'done' : ((r && (r.stderr || r.stdout)) || 'failed').trim().split('\n').pop()}`);
-    if (!r?.ok) return { ok: false, changed: !same, lines };
+    if (!r?.ok) return { ok: false, changed: !same, lines, took };
   }
   // changed: the unit's own text was written (a restart runs what it says); a port-free twin taken over alone is not.
-  return { ok: true, changed: !same, lines };
+  // took: what was taken over (empty when nothing was), for the answer of the start that wrote it.
+  return { ok: true, changed: !same, lines, took };
 }
 
 /** Is the service's file the one this version writes (sameService)? null where no service is made. */

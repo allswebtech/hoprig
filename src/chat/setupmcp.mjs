@@ -5,7 +5,7 @@
 // HOPRIG_SETUP_TOOLS (words joined by commas) names the tools the server lists: absent, set_up alone (the same bytes as
 // before); "preview" adds the chat's preview tool (src/preview/chattool.mjs), whose calls go to /api/chat-setup/preview.
 import fs from 'node:fs';
-import { PREVIEW_DESCRIPTION, PREVIEW_SCHEMA, PREVIEW_TOOL } from '../preview/chattool.mjs';
+import { PREVIEW_DESCRIPTION, PREVIEW_SCHEMA, PREVIEW_TOOL } from '../preview/chattooldef.mjs';
 
 export const SETUP_TOOL = 'set_up';
 export const SETUP_SERVER = 'hoprig-setup';

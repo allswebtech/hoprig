@@ -190,6 +190,9 @@ const VERSION = (() => {
   }
 })();
 
+// The parts of a share from another app (web/manifest.webmanifest share_target).
+const SHARE_PARAMS = ['title', 'text', 'url'];
+
 // Files a logged-out browser may load: the login page and what it needs.
 const PUBLIC = new Set([
   '/login', '/login.html', '/login.js', '/brand.js', '/style.css', '/icons.js', '/manifest.webmanifest',
@@ -1527,7 +1530,11 @@ export function createServer(opts = {}) {
     if (method !== 'GET' && method !== 'HEAD') return send(res, 405, { error: 'method not allowed' });
     if (!PUBLIC.has(p) && !authed(req)) {
       if (p === '/' || p === '/index.html') {
-        res.writeHead(302, { Location: '/login' });
+        // Shared to Hoprig from another app while signed out (the manifest's share_target, web/share.js): the sign-in
+        // brings the person back with the shared words, and with nothing else of the address.
+        const shared = new URLSearchParams([...url.searchParams].filter(([k]) => SHARE_PARAMS.includes(k)));
+        if (shared.size) res.writeHead(302, { Location: `/login?back=${encodeURIComponent(`/?${shared}`)}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+        else res.writeHead(302, { Location: '/login' });
         return res.end();
       }
       return send(res, 401, { error: 'log in first' });

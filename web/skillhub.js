@@ -41,7 +41,7 @@ const oneLine = (t, n = 160) => {
 };
 
 /** Where an installed skill came from, in words. */
-export const origin = (s, home) => (s.learned ? `Learned from your work${s.learned.on ? ` on ${s.learned.on}` : ''}` : s.managed ? (s.source && s.source.type === 'bundled' ? `Comes with ${APP_NAME}` : `From ${(s.source && (s.source.repo || place(s.source.url, home))) || 'a reviewed source'}`)
+export const origin = (s, home) => (s.learned ? `Learned from your work${s.learned.on ? ` on ${s.learned.on}` : ''}` : s.builtIn ? 'Built in' : s.managed ? (s.source && s.source.type === 'bundled' ? `Comes with ${APP_NAME}` : `From ${(s.source && (s.source.repo || place(s.source.url, home))) || 'a reviewed source'}`)
   : s.viaSkillsCli ? `From ${s.viaSkillsCli.source} (added with the skills command)` : `Added by hand, not through ${APP_NAME}`);
 
 /** The diff of an update: removed / added / changed files, the changed lines coloured. */

@@ -17,6 +17,8 @@ Hoprig sets up and keeps Claude Code and OpenCode on any computer or server, syn
 </p>
 
 - **Coding with AI, done right.** You say what you want in a chat, see each change and allow it, and working rules (one press to add) make the AI prove its work. At a usage limit the same session goes on with another provider.
+- **From an idea to a product live on your own domain.** Write a brief, or name a product to learn from: skills that fit each step take it from research to live on your own domain, and you say yes to each publishing step. [Why Hoprig](https://www.hoprig.com/why/)
+- **The right model and effort for each part of the work.** Turn on **Lead model**: the model you chose plans, and each part goes to the model and effort that fit it. On work with parts that can be done apart, your limit lasts longer, and you see every part's model and tokens. [Why Hoprig](https://www.hoprig.com/why/)
 - **The set-up is done and kept for you.** One line installs what coding with AI needs, on a laptop or a server, and asks nothing. Hoprig then updates itself and the coding tools, and its Health page checks the computer.
 - **One way of working for every project.** A project made on the Workspace page gets the same folder every time: rules for the AI, its memory, docs and code, all in git, with tasks and plans in Work.
 - **Synced through GitHub.** Your projects, rules, skills and AI memory come back on the next computer, and Sync brings each computer up to date.
@@ -143,15 +145,19 @@ Each case below has its own page with the steps, what you need and what it does 
 What you get, each answered on the page and section it links to:
 
 - [Can the AI write the code for me?](https://www.hoprig.com/use-cases/review-ai-changes/#what-hoprig-does): Yes, in a chat: you say what you want in plain words, and you see each change and allow it before it is made.
+- [Can several AI sessions work on one project at once?](https://www.hoprig.com/use-cases/parallel-sessions/#what-hoprig-does): Yes: each chat on a branch of its own, so their changes do not collide.
 - [How do I keep an AI-built project in order from day one?](https://www.hoprig.com/use-cases/messy-ai-project/#what-hoprig-does): Every project gets the same folder from the first day: the rules for the AI, its memory, the docs and the code, all in git.
 - [Who sets up my computer for coding with AI?](https://www.hoprig.com/use-cases/not-a-developer/#what-hoprig-does): Hoprig does: one line installs it, and its setup installs and checks what is missing, without a question.
 - [Can I code on several computers?](https://www.hoprig.com/use-cases/team-machines/#what-hoprig-does): Yes: each computer set up the same way from one recipe, and all of them on one page of the dashboard.
 - [Can I code on my own computer from my phone?](https://www.hoprig.com/use-cases/code-from-your-phone/#what-hoprig-does): Yes: the dashboard opens in your phone's browser, with a chat per project and the real terminal, and no server of anyone else's.
+- [Can I see what the AI built on my phone?](https://www.hoprig.com/use-cases/see-it-on-your-phone/#what-hoprig-does): Yes: Preview in the chat starts it and shows a QR code for your phone.
 - [Can AI-built code be ready for real use?](https://www.hoprig.com/use-cases/production-ready/#what-hoprig-does): Hoprig adds working rules that make the coding tool prove its work, and suggests reviewed skills for security, performance and tests.
+- [Can I put finished AI work live, with a way back?](https://www.hoprig.com/use-cases/ship-it-live/#what-hoprig-does): Yes: Go live puts finished branches together, runs your checks and, on your tap, updates the project; one press takes it back.
 - [Does it come with skills and tools?](https://www.hoprig.com/use-cases/production-ready/#easy-safe-fast-and-ready-to-grow): Yes: skills that fit what your project is made of, each with a scan of its risky lines before you add it, and a skill that sets up a new project from your brief.
 - [What happens when my project grows large?](https://www.hoprig.com/use-cases/messy-ai-project/#when-the-project-grows): It stays in order: each part has one place, every repository is in one map, and plans are kept in Work. The AI's work still needs your review.
 - [Does the AI brain learn?](https://www.hoprig.com/use-cases/messy-ai-project/#your-ai-brain-and-what-it-learns): There is one memory per project and one main brain, in git. Once you turn it on, it drafts skills from work you corrected or kept, at most three a week, and installs none without you.
 - [Is it easy, safe and fast?](https://www.hoprig.com/use-cases/production-ready/#easy-safe-fast-and-ready-to-grow): The set-up is done for you, the working rules keep secrets out of the code, and skills for security and speed are suggested. It does not measure load for you.
+- [How do I make my Claude limit last longer?](https://www.hoprig.com/use-cases/limit-lasts-longer/#what-hoprig-does): Turn on Lead model: the model you chose plans, and each part goes to the model and effort that fit it.
 - [Can I move my work to another computer?](https://www.hoprig.com/use-cases/new-computer/#what-hoprig-does): Yes: your AI brain lists every repository, so another computer gets the same projects, rules and memory.
 - [Does everything come back from git?](https://www.hoprig.com/use-cases/new-computer/#what-hoprig-does): Yes: install Hoprig, sign in to git, and your AI brain, its map and your projects come back where they were.
 - [Do my computers stay in step?](https://www.hoprig.com/use-cases/two-computers-one-workspace/#what-hoprig-does): Yes: the same rules, skills and memory through git, every repository brought up to date, and every computer's sessions on one page.
@@ -164,19 +170,23 @@ The cases:
 - [How do I turn a spare PC or a small server into an always-on coding machine?](https://www.hoprig.com/use-cases/always-on-coding-machine/): Your always-on coding machine: sessions keep running, and you reach them from any browser.
 - [How do I use Claude Code on two computers with the same skills, rules and memory?](https://www.hoprig.com/use-cases/two-computers-one-workspace/): Home PC, office PC, laptop: the same projects, rules, skills and memory through git, every session on one page.
 - [How do I code on my own PC from my phone with Claude Code?](https://www.hoprig.com/use-cases/code-from-your-phone/): The dashboard from anywhere, no server: a chat per project, the OKs and the real terminal.
+- [How do I see the site the AI built, on my phone?](https://www.hoprig.com/use-cases/see-it-on-your-phone/): One press starts the site the AI built, a QR code opens it on your phone, and a check says what is broken.
 - [How do I put a new server to work from my dashboard?](https://www.hoprig.com/use-cases/server-from-the-dashboard/): Add it by SSH from the Computers page, let the page install Hoprig there, then set it up and start sessions on it.
 - [How do I set up every machine the same way for AI coding?](https://www.hoprig.com/use-cases/team-machines/): Every machine set up the same, from one recipe and one AI brain, all on one page.
 - [My AI-built project became a mess after a few weeks. How do I keep it in order?](https://www.hoprig.com/use-cases/messy-ai-project/): A structure from day one: a project's own rules and memory, one AI brain, skills and checks.
 - [How do I get my whole AI coding setup back on a new, formatted or lost computer?](https://www.hoprig.com/use-cases/new-computer/): Install, sign in to git, and everything comes back where it was.
 - [I hit the Claude Code usage limit in the middle of my work. How do I keep going?](https://www.hoprig.com/use-cases/usage-limit/): The same session goes on with another provider or account, by one tap or by itself.
+- [My Claude limit runs out too fast. How do I get more done with it?](https://www.hoprig.com/use-cases/limit-lasts-longer/): One switch: the model you chose plans, cheaper models do the parts that fit them, and you see every part's tokens.
 - [How do I use Claude Code from my phone with an API key or a gateway?](https://www.hoprig.com/use-cases/api-key-or-gateway/): Where the coding tool's own remote features stop working, the dashboard still does.
 - [How do I keep many client projects apart when I code with AI?](https://www.hoprig.com/use-cases/freelancer-agency/): One folder, one set of rules and one provider per client project; fetch it when work starts, put it away after.
 - [How do I let AI coding work go on while I sleep?](https://www.hoprig.com/use-cases/work-while-you-sleep/): Tasks in a queue, schedules and Auto mode, and the results waiting in the chats in the morning.
 - [How do I make AI-built code ready for real use, not just "it runs"?](https://www.hoprig.com/use-cases/production-ready/): Working rules, checked skills and proof before "done", for code that has to hold up.
 - [How do I plan a piece of work with AI and let sessions do it?](https://www.hoprig.com/use-cases/plan-with-ai/): Write the goal, let a session propose milestones and tasks, accept what you keep, then have sessions do the tasks.
 - [How do I tell an AI assistant what to do, by voice or text, and approve just one step?](https://www.hoprig.com/use-cases/tell-the-assistant/): Say or type what you want; Tia shows one card with the task, the brief, the provider and the model, and starts nothing before your yes.
-- [How do I start a new project with Claude Code from a written brief?](https://www.hoprig.com/use-cases/new-project-from-a-brief/): Write the brief once; the AI fits the work to the project, asks you once, writes the documents, then builds with proof.
+- [How do I start a new project with Claude Code from a written brief?](https://www.hoprig.com/use-cases/new-project-from-a-brief/): Write the brief once, or name a product to learn from; the AI fits the work, asks you once, writes the documents, then builds with proof.
 - [How do I review and comment on Claude Code's changes before they go on?](https://www.hoprig.com/use-cases/review-ai-changes/): The changed files beside the chat, comments on any line sent as one message, rewind, branch and your own checks.
+- [How do I put finished AI work live, with a way back?](https://www.hoprig.com/use-cases/ship-it-live/): Finished branches put together, your checks run on them, the update on your tap, and one press to take it back.
+- [How do I run several AI sessions on one project without them colliding?](https://www.hoprig.com/use-cases/parallel-sessions/): Each chat on a branch of its own, every change seen per chat, and the work brought together when you say so.
 - [Can I run an AI team under one assistant?](https://www.hoprig.com/use-cases/ai-team/): Give Tia a goal; sessions with roles (developer, tester, reviewer and more) do its tasks, each checked before it comes back to you. Roles beyond code are coming.
 - [How do I see on one page what needs me?](https://www.hoprig.com/use-cases/what-needs-you/): One page lists what needs you, most urgent first, with one button for the recommended step; while Tia's switches are off, nothing happens until you tap.
 
@@ -245,8 +255,10 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   only a path inside the session's folder is a button).
   A picture (a Markdown image, or a link or file name of a png, jpeg, gif or webp file, in the text or a tool card,
   and a picture sent with a message) opens in a popup over the chat: fitted to the screen, with its name, arrows to
-  the other pictures of the same message and **Open in new tab**; Escape, a tap outside or **Close** ends it. A file
-  is read through Files, so only a picture Files can open is shown; a picture on the internet stays a link.
+  the other pictures of the same message and **Open in new tab**; Escape, a tap outside or **Close** ends it. It shows
+  a picture Files can open, or one the chat itself named, read or wrote in another folder (a file name alone is looked
+  for there too), also through the public link or your own domain; only a real picture, never one in a folder of keys
+  or a private folder. One that cannot be shown says its path and why; a picture on the internet stays a link.
 - **Transcript view** (in the session menu, or Ctrl+Alt+O for the next one, Ctrl+O on a Mac), as in the Claude Code
   desktop app. It is kept for each chat in this browser, and a chat you have not set opens in **Normal**; a view chosen
   in an earlier release for every chat is not carried over, so each chat starts in Normal once. **Normal**: each run of
@@ -298,6 +310,12 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   has a remote, `gh` is signed in and there is something to send); once there is one, a line `#12 title` with "Checks
   passing", "Checks failing" or "Checks running" (read after each turn and when the rail opens) has a menu: **Open**,
   **Auto-fix** (when checks fail) and **Merge when ready**, which asks you first because others will see it.
+  A chat on a branch of its own also has **Bring into project** beside it (in the session menu on a phone): after one
+  question it merges the branch's commits into the branch your project folder is on, on this computer, with no GitHub
+  and no push. It changes nothing and says why while the chat has changes not committed, your project folder has
+  changed files or a file git does not track that the branch brings its own of (an ignored `.env`), or the two changed
+  the same lines (then **Ask the chat** sends it the request to settle it); the note
+  after it names the commit before, and its **Undo** goes back there.
   A session's state reads as **Waits for your message** (its turn is over: also when it asks you for more), **Ready** (nothing written to it yet), **Ended**
   (closed), **Working**, **Working in the background**, **Needs your OK** or **Limit reached**, the same on Home,
   in the list and in notifications. In the line above a chat's box a provider that refused the sign-in reads **Sign-in
@@ -323,7 +341,9 @@ From a terminal on that computer, `hop chat [folder]` prints the chat's address 
   ("Archive anyway") only for a session that is working, or for one on a branch of its own with changes not committed.
   New session's options (the line under the projects) have **On a branch of its own (worktree)** for Claude Code: Hoprig makes a new branch and a
   separate copy of the project's files under `.claude/worktrees` (which the project's git leaves out of its changes), and the chat works there (a folder that is not a git
-  repository starts as usual and says so; a chat on a branch says its branch in its first line, and its folder is listed under its project). Ctrl+Alt+N (Ctrl+Shift+N on a Mac) opens a new session. A **Home** icon is at the
+  repository starts as usual and says so; a chat on a branch says its branch in its first line, and its folder is listed under its project). Files git leaves out that the project needs to run, such as `.env`,
+  come along when the project's `.worktreeinclude` names them (`.gitignore` syntax, the file Claude Code reads for its own worktrees): each named file that git ignores is copied in, and the first line names
+  them; without that file nothing is copied, a file the copy has already is kept, nothing outside the project is copied, and a link is made again as a link to the same place, never read through. Ctrl+Alt+N (Ctrl+Shift+N on a Mac) opens a new session. A **Home** icon is at the
   top of every chat, and the panel button at the left of the title bar hides and shows the session list (`Ctrl+\`, `Cmd+\` on
   a Mac; remembered in this browser). From
   900 px wide the session list sits at the left (below that, the same button opens it over the chat; a tap outside or Esc closes it): **+ New**, the sessions of every computer,
@@ -809,7 +829,9 @@ nothing else (not Tia, not an automation, not another computer) types into that 
 - **Skills**: suggestions come from what the project is made of. Before anything is installed you see every file
   and a scan for risky lines; updates show the difference. Hoprig's own skills come with it: `hoprig`, `plan-work`,
   `adopt-projects` and `ui-ux-design` (a UI's design and flow, from research of similar products to screens checked
-  in a real browser). Guide: [docs/SKILLS.md](docs/SKILLS.md).
+  in a real browser). Two are **built in**, installed for you by the set-up and once by an update, with no network:
+  `hoprig` and `sixpanel` (SixPanel's own skill at its reviewed release, for hosting sites on a SixPanel server); one
+  you remove stays removed. Guide: [docs/SKILLS.md](docs/SKILLS.md).
 - **Skills worth adding**: once a week, when you turn it on, new skills from the reviewed skill collections (Hermes
   Agent) that fit your projects are offered with the reason; nothing is added without you.
 - **Working rules**: a starting set, such as the right model and effort for the task and "done means proven".
@@ -1332,8 +1354,8 @@ hop demo                         the dashboard with sample data
 hop mcp                          Hoprig's tools as an MCP server
 ```
 
-The Hoprig skill teaches a coding tool to use these commands; it is made from their own help at every version.
-Without Hoprig: `npx hoprig-skill --claude` (or `--agents`, `--project <dir>`) puts it into a coding tool's skills
+The Hoprig skill teaches a coding tool to use these commands; it is made from their own help at every version, and
+Hoprig puts it into your skills folder by itself (it is built in). Without Hoprig: `npx hoprig-skill --claude` (or `--agents`, `--project <dir>`) puts it into a coding tool's skills
 folder ([the skill](https://www.hoprig.com/skill/)).
 
 ## Questions
@@ -1393,7 +1415,9 @@ tunnel); it sends no report to its developers while the address for reports is e
 ### Can I use Hoprig from my phone?
 
 Yes, in the phone's browser: Hoprig has no phone app. The phone reaches your computer on the same Wi-Fi, or from
-anywhere through the public link, with the chats, the OKs, the terminals and the editor.
+anywhere through the public link, with the chats, the OKs, the terminals and the editor. Added to the Home screen (the
+browser's menu → **Add to Home screen**), it opens like an app, and on Android **Share** in any other app offers Hoprig:
+a text or a link opens **New session**, and the chat you start has it in its message box, not sent.
 
 ### What happens in Hoprig when Claude Code reaches its usage limit?
 

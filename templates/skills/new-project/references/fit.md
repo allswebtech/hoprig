@@ -97,17 +97,19 @@ the rest no. database `not needed` (a message goes to the clinic by mail). perfo
 in full; traffic S on one app process: no shared cache store, and no load test because the only server path is the
 rate-limited form). security `full` (one public form with validation, a rate limit and a bot check; headers and CSP;
 privacy and terms pages; no accounts, uploads or webhooks). ui `light` (no lists or records). search `full`. services
-`light` (Env in its light form: the mail key and the form's two addresses are env names; Mail; no storage, payments or
-jobs). mobile, assistant `not needed`. testing `full` (the page, the form's cases, page scores, accessibility; no
-database or scale tests). docs `full`. Stack change: no database, no sign-in library, no storage client, no load-test
-tool.
+`light` (Env in its light form: the mail key and the form's two addresses are env names; Mail; no storage, payments
+or jobs). mobile, assistant `not needed`. study `not needed` (no product to learn from). launch `full` (the clinic's
+own name, asked in the one message: no candidates; its one page is the landing page; pricing `n/a: no money`; no
+store apps). testing `full` (the page, the form's cases, page scores, accessibility; no database or scale tests).
+docs `full`. Stack change: no database, no sign-in library, no storage client, no load-test tool.
 
 Example 2. Brief: "A marketplace where shops sell to customers, with online payments, a customer app and a shop app."
-Kind: multi-tenant, mobile-first. Size (no numbers in the brief, so assumed and asked): rows XL (order events: 200,000
-orders a day x 15 events x 3,650 days, about 11 billion), traffic L (200,000 orders x 50 requests a day, 8 times the
-average at peak, about 900 per second). database `full` (order events XL and orders L, both partitioned by month;
-users M and shops S not partitioned; scale seed, plan test, the ten-billion proof). performance `full` (a shared cache
-store; the load test at 900 per second for 5 minutes). security, ui `full`. search `full` on the public pages, light
-form behind login. services `full` (jobs on a worker with a queue store). mobile `full` (two apps). assistant `not
-needed`. testing `full` with the nightly scale job and the mobile job. docs `full`. Stack change: none (its shop and
-product pages must be found).
+Kind: multi-tenant, mobile-first. Size (no numbers in the brief, so assumed and asked): rows XL (order events:
+200,000 orders a day x 15 events x 3,650 days, about 11 billion), traffic L (200,000 orders x 50 requests a day, 8
+times the average at peak, about 900 per second). database `full` (order events XL and orders L, both partitioned by
+month; users M and shops S not partitioned; scale seed, plan test, the ten-billion proof). performance `full` (a
+shared cache store; the load test at 900 per second for 5 minutes). security, ui `full`. search `full` on the public
+pages, light form behind login. services `full` (jobs on a worker with a queue store). mobile `full` (two apps).
+assistant `not needed`. study `not needed` (no product to learn from). launch `full` (no name in the brief: three
+candidates; the landing page; a pricing page, money is yes; the listing texts of both apps). testing `full` with the
+nightly scale job and the mobile job. docs `full`. Stack change: none (its shop and product pages must be found).

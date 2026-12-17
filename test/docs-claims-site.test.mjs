@@ -166,9 +166,8 @@ test('the Operator use case: the order of the list, and every switch of Tia off 
   assert.ok(USE_CASE_GROUPS.find((g) => g.id === 'keep-going').slugs.includes('what-needs-you'));
   assert.match(page, /While Tia's rules, \*\*Tia decides\*\* and her looks are off, nothing that spends usage happens until you tap\. Hoprig mends by itself what costs nothing, such as a gateway that stopped; everything else is off at first\./);
   assert.match(page, /\*\*Needs you\*\* lists the items in this order: \*\*Can lose work\*\*, \*\*Stopped\*\*, \*\*Waits for you\*\*, \*\*This computer\*\*, then \*\*For your information\*\*\. Inside each group the oldest comes first\./);
-  assert.match(page, /A rule acts at most 3 times an hour and 10 times a day, with 10 minutes between two tries on the same thing/);
-  assert.match(page, /about 3,400 tokens of her provider, at most 30 decisions and 125,000 tokens a day at first/);
-  assert.match(page, /at most 2 looks and \$3 a day at first/);
+  // Tia's switches are told in the Operator guide; the use case names the part and links there (17 Dec 2026).
+  assert.match(page, /Beside the list, \*\*What Tia does by herself\*\* holds switches that let Tia act without your tap\. Each is off at first and none acts while Tia is off\. The \[Operator guide\]\(\/docs\/operator\/\) explains each one and its limits\./);
   assert.match(page, /a session with no progress for 20 minutes/);
   assert.match(page, /!\[The Operator page: [^\]]+\]\(\/screenshots\/operator-desktop-light\.webp\)/);
 });
@@ -182,24 +181,22 @@ test('the Operator use case: the switches in the panel\'s order, what each needs
   const panel = fn.slice(fn.lastIndexOf("return h('section.op-tia'"), fn.indexOf('\n}\n'));
   const order = ['master,', 'decidePart(', 'lookPart(', 'correctionsPart(', "h('ul.op-rules'"].map((w) => panel.indexOf(w));
   assert.ok(order.every((at, i) => at > -1 && (i === 0 || at > order[i - 1])), `the panel's order: ${order}`);
-  const said = ['**Tia acts on what stopped** is the main switch', '- **Tia decides**:', '- **Tia looks into what nobody can explain**:', '- **Tia keeps your corrections**:', '- Last come her seven rules'].map((w) => page.indexOf(w));
-  assert.ok(said.every((at, i) => at > -1 && (i === 0 || at > said[i - 1])), `the page's order: ${said}`);
+  // The use case leaves each switch to the Operator guide (one paragraph and the link), so it lists none of them.
+  for (const w of ['- **Tia decides**:', '- **Tia looks into what nobody can explain**:', '- **Tia keeps your corrections**:', '- Last come her seven rules']) assert.ok(!page.includes(w), w);
+  assert.match(page, /The \[Operator guide\]\(\/docs\/operator\/\) explains each one and its limits\./);
   // Tia OFF is drawn only while she may act and is on in Settings → Tia; turning the main switch on asks first, with
   // what the panel knows (while she is off in Settings the question says to turn her on there).
   assert.match(read('web/operator-tia.js'), /const off = v\.acts \? h\('button\.btn\.danger\.op-off'/);
   assert.match(read('web/operator-tia.js'), /h\('div\.op-tia-head', h\('h2\.op-h', 'What Tia does by herself'\), v\.tia === false \? null : off\)/);
   assert.match(read('web/operator-tia.js'), /if \(on && !\(await confirm\(v\)\)\)/);
-  assert.match(page, /Turning it on asks you to confirm first\. .*While it is on and Tia is on in Settings → Tia, the button \*\*Tia OFF\*\* stands at the top of this part and stops her at once\./);
   // Five rules, and the guide that lists them.
   const { RULES } = await import('../src/operator/rules.mjs');
   assert.equal(RULES.length, 7);
-  assert.match(page, /The \[Operator guide\]\(\/docs\/operator\/\) lists all seven\./);
   // Corrections: off at first, 200 a day, 90 days, kept with the main switch off (only their own switch counts).
   const C = await import('../src/operator/corrections.mjs');
   assert.equal(C.readCorrections({}).on, false);
   assert.deepEqual([C.PER_DAY, C.KEEP_DAYS], [200, 90]);
   assert.equal(C.noteCorrection({ operator: { acts: false, corrections: { on: true } } }, { kind: 'declined', about: { rule: 'limit' } }), true);
-  assert.match(page, /at most 200 a day, for 90 days, on this computer only\..* It only keeps records, so it works also while the main switch is off\./);
   // Look at my other computers too: off at first, at most once a minute.
   const { lookOthersOn } = await import('../src/operator/rooms.mjs');
   assert.equal(lookOthersOn({}), false);

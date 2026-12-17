@@ -86,7 +86,7 @@ test('a page\'s description skips a leading note blockquote and uses the first r
 test('the site has the pages SITE.md names, and the files beside them', () => {
   for (const url of ['/', '/use-cases/', '/docs/', '/docs/install/', '/skill/', '/tools/', '/compare/', '/changelog/', '/404.html']) assert.ok(pageOf(url), `no page ${url}`);
   assert.equal(pages.filter((p) => p.kind === 'compare').length, 4, 'four comparison pages');
-  assert.equal(pages.filter((p) => p.kind === 'usecase').length, 19, 'nineteen use cases');
+  assert.equal(pages.filter((p) => p.kind === 'usecase').length, 23, 'twenty-three use cases');
   assert.ok(pages.filter((p) => p.kind === 'doc').length >= fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).length, 'every docs/*.md is a page');
   for (const f of ['llms.txt', 'llms-full.txt', 'sitemap.xml', 'robots.txt', 'CNAME', '.nojekyll', 'skill/SKILL.md']) assert.ok(written.has(f), `no ${f}`);
   assert.equal(SITE, 'https://www.hoprig.com', 'the site\'s one address has www (GitHub Pages sends the address without www to it)');
@@ -165,7 +165,7 @@ test('llms.txt and the README list every use case, and the sitemap every page', 
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   const sitemap = readWritten('sitemap.xml');
   const cases = fs.readdirSync(path.join(root, 'site/content/use-cases')).filter((f) => f.endsWith('.md') && f !== 'index.md');
-  assert.equal(cases.length, 19);
+  assert.equal(cases.length, 23);
   for (const c of cases) {
     assert.ok(llms.includes(`${SITE}/use-cases/${c.replace(/\.md$/, '')}.md`), `llms.txt does not list ${c}`);
     assert.ok(readme.includes(`(${SITE}/use-cases/${c.replace(/\.md$/, '')}/)`), `the README's "Who it is for" does not list ${c}`);
@@ -1140,7 +1140,8 @@ test('the story and See it work are in the built HTML: words, described pictures
   }
   const see = /<section class="see"[\s\S]*?<\/section>/.exec(html)?.[0];
   assert.ok(see, 'See it work is on the page');
-  assert.ok(html.indexOf('class="hero"') < html.indexOf('class="see"') && html.indexOf('class="see"') < html.indexOf('id="what-does-hoprig-do"'), 'right under the first screen');
+  // Why Hoprig comes right under the first screen (round of 17 Dec 2026), See it work right after it.
+  assert.ok(html.indexOf('class="hero"') < html.indexOf('id="why-hoprig"') && html.indexOf('id="why-hoprig"') < html.indexOf('class="see"') && html.indexOf('class="see"') < html.indexOf('id="what-does-hoprig-do"'), 'under the first screen and Why Hoprig');
   for (const f of SEE) assert.ok(unescape(see).includes(f.caption), `the caption "${f.caption}"`);
   // Each frame is a picture fetched when shown: one shown per device at first, the others hidden, all lazy.
   const frames = [...see.matchAll(/<div class="see-pic" data-at="(\d)"( hidden="")?>/g)];

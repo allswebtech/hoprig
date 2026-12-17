@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getAutoSwitch } from '../autoswitch.mjs';
-import { binFile, stateDir } from '../paths.mjs';
+import { mcpFile, stateDir } from '../paths.mjs';
 import { listProfiles, publicProfile, readProfile } from '../profiles.mjs';
 import { runningDashboard } from '../server/dashboardfile.mjs';
 import { readSettings } from '../automation/settings.mjs';
@@ -380,7 +380,7 @@ export function partDoor(o) {
       const tokenFile = path.join(dirOf(), `${c.id}.token`);
       fs.writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 });
       const file = path.join(dirOf(), `${c.id}.json`);
-      const cfg = { mcpServers: { 'hoprig-parts': { type: 'stdio', command: process.execPath, args: [binFile(), 'mcp', '--parts'], env: { HOPRIG_DASHBOARD_URL: url, HOPRIG_PART_TOKEN_FILE: tokenFile } } } };
+      const cfg = { mcpServers: { 'hoprig-parts': { type: 'stdio', command: process.execPath, args: [mcpFile(), 'mcp', '--parts'], env: { HOPRIG_DASHBOARD_URL: url, HOPRIG_PART_TOKEN_FILE: tokenFile } } } };
       fs.writeFileSync(file, `${JSON.stringify(cfg)}\n`, { mode: 0o600 });
       return file;
     },

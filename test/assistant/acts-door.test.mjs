@@ -49,7 +49,12 @@ test('the door lets through exactly what the door before it let through, route b
     const PUBLISH = /^POST (\/m\/alpha)?\/api\/work\/runs\/[a-z-]+\/publish card0 /;
     const accept = [...is].find((x) => /^POST \/api\/work\/items\/alpha\/accept card0 /.test(x));
     assert.ok(accept && added.filter((x) => PUBLISH.test(x)).length > 0, 'publish passes on manage_work\'s card, as accept does');
-    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x)) && !PUBLISH.test(x)), [], 'the door lets something through that it did not let through at the base');
+    // Bring into project (src/chat/bring.mjs): new since the base, it passes only as the act of its own card, as the merge
+    // of a pull request does; its Undo (a reset) is of a never class and does not pass at all.
+    const BRING = /^POST (\/m\/alpha)?\/api\/chats\/[^/ ]+\/bring card(\S+) /;
+    assert.ok(added.filter((x) => BRING.test(x)).every((x) => BRING.exec(x)[2] === 'a-chats.bring'), 'Bring into project passes only on its own card');
+    assert.ok(!added.some((x) => /\/bring\/undo /.test(x)), 'its Undo never passes her door');
+    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x)) && !PUBLISH.test(x) && !BRING.test(x)), [], 'the door lets something through that it did not let through at the base');
     assert.deepEqual([...was].filter((x) => !is.has(x)), [], 'the door refuses something that it let through at the base');
     // The class of the owner's own routes: the same, or a class where the base had none (stricter).
     const classOf = new Map(now.classes);

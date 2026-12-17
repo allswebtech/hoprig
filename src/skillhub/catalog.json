@@ -8,6 +8,7 @@
       "skill": "hoprig",
       "for": "Teaches your coding tools to use Hoprig itself: check the setup, providers, limits, computers, projects and skills, read-only first, the user decides changes.",
       "bundled": "templates/skills/hoprig",
+      "builtIn": true,
       "scope": "user",
       "license": "same as Hoprig (bundled)",
       "signals": [
@@ -259,15 +260,22 @@
       "id": "sixpanel",
       "skill": "sixpanel",
       "for": "From SixPanel: install the SixPanel server panel, deploy websites and apps on it, add domains and HTTPS, and run and fix the server, with your yes before every risky step.",
-      "repo": "allswebtech/sixpanel-skill",
-      "path": "skills/sixpanel",
-      "commit": "b54244e82302a9ad54bd37515604d6ed6bec1f01",
+      "bundled": "templates/skills/sixpanel",
+      "builtIn": true,
+      "from": {
+        "repo": "allswebtech/sixpanel-skill",
+        "path": "skills/sixpanel",
+        "tag": "v1.5.8",
+        "commit": "b54244e82302a9ad54bd37515604d6ed6bec1f01",
+        "tree": "aa8f27ab865d104b1ad1492deb51851a35fde66b",
+        "license": "0ab6d83777031d9bd7d6aa470118c6209945701a"
+      },
       "scope": "user",
       "license": "MIT",
       "signals": [
         "file:sixpanel"
       ],
-      "notes": "Text only (SKILL.md and references). It teaches sudo sixpanel commands over SSH and asks before deletes, restores, firewall, DNS, updates and anything that sends or costs money. Its version is the SixPanel release it was checked against."
+      "notes": "Text only (SKILL.md and references), with its LICENSE beside it. It teaches sudo sixpanel commands over SSH and asks before deletes, restores, firewall, DNS, updates and anything that sends or costs money. Its version is the SixPanel release it was checked against (from.tag); node tools/vendor-skill.mjs sixpanel --tag <tag> takes a newer one."
     }
   ]
 }

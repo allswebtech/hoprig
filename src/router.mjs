@@ -45,6 +45,7 @@ import { FIXED_RESERVE, replyEnd, waitInstead, waitWords, wallOf } from './route
 import { createConversations, decide, isTurnStart, isWarm, markLifeMs, recordOf } from './router/sticky.mjs';
 import { applyStep, createMendMemory, ERROR_TEXT_MAX, mendsFor, STEPS, tooLongWords } from './router/mend.mjs';
 import { createMoveBook, tightest } from './router/moves.mjs';
+import { rollingLog, rollLog } from './router/logroll.mjs';
 import { billedLogin, clearRefused, fileTag, handoffMessage, noteRefused, tokenTag, noteSpeed, noteWall, profileUsage, wallsNow, routerAddress, routerSessions, routerSpeed, saveProfileUsage, saveRouterSessions, saveRouterSpeed, speedVerdict, usageFromHeaders } from './routerstate.mjs';
 import { isSubscriptionToken } from './secretenv.mjs';
 import { busyText } from './providers/table.mjs';
@@ -1051,8 +1052,7 @@ export async function routerMain(version) {
     return 0;
   }
   fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
-  const out = fs.createWriteStream(routerLog(), { flags: 'a', mode: 0o600 });
-  const server = createRouter({ key: address.key, version, log: (line) => out.write(line + '\n'), gone: keyGone(address.key) });
+  const server = createRouter({ key: address.key, version, log: rollingLog(routerLog()), gone: keyGone(address.key) });
   // The router it replaces (ensureRouter) may still be letting go of the port: tried again for 5 s.
   for (let i = 0; ; i++) {
     try {
@@ -1298,6 +1298,7 @@ export async function ensureRouter({ version = diskVersion(), say = sayOnce, spa
   const chat = await scopesForChat();
   const own = { command: process.execPath, args: [binFile(), 'router'], options: {} };
   const plan = chat ? inScope(own, { gateway: 'router' }) : own;
+  rollLog(routerLog()); // kept under LOG_MAX (router/logroll.mjs) before the child gets it for its output
   const log = fs.openSync(routerLog(), 'a', 0o600);
   const spawnOne = (p, more = []) => spawnImpl(p.command, p.args, { detached: true, stdio: ['ignore', log, log, ...more], windowsHide: true });
   // A start in a scope that cannot reach its program runs once more without it (startInScope): the log stays open till

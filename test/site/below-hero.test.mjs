@@ -24,7 +24,7 @@ test('the use cases are in four groups, each page in exactly one, at the address
   const files = fs.readdirSync(path.join(root, 'site/content/use-cases')).filter((f) => f.endsWith('.md') && f !== 'index.md').map((f) => f.replace(/\.md$/, '')).sort();
   const grouped = USE_CASE_GROUPS.flatMap((g) => g.slugs);
   assert.deepEqual([...grouped].sort(), files, 'every use case once, and no group names a page that is not there');
-  for (const g of USE_CASE_GROUPS) assert.ok(g.slugs.length >= 3 && g.slugs.length <= 5, `${g.name}: 3 to 5 cards`);
+  for (const g of USE_CASE_GROUPS) assert.ok(g.slugs.length >= 3 && g.slugs.length <= 6, `${g.name}: 3 to 6 cards`);
   // The order of the groups is the order everywhere: the pager, llms.txt, the cards.
   const list = useCaseGroups(pages).flatMap((g) => g.pages.map((p) => p.url));
   assert.deepEqual(list, grouped.map((s) => `/use-cases/${s}/`));
