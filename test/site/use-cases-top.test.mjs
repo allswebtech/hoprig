@@ -13,7 +13,7 @@ const PIC = /^(!\[[^\]]{30,}\]\(\/screenshots\/([\w-]+\.webp)\)|<p align="center
 const pages = fs.readdirSync(DIR).filter((f) => f.endsWith('.md') && f !== 'index.md');
 
 test('every use-case page starts with a short answer and one picture under it', () => {
-  assert.equal(pages.length, 19);
+  assert.equal(pages.length, 23);
   for (const f of pages) {
     const lines = fs.readFileSync(path.join(DIR, f), 'utf8').split('\n');
     const h = lines.findIndex((l) => l.startsWith('# '));

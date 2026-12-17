@@ -57,7 +57,7 @@ function helpLines(root) {
 function sourceFiles(dir) {
   return fs.readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith('.mjs'))
-    .map((e) => path.join(e.parentPath ?? e.path, e.name))
+    .map((e) => path.join(e.parentPath, e.name))
     .sort();
 }
 

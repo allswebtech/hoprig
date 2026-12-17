@@ -12,15 +12,12 @@
 // Nothing is pushed. A path that is no file git can keep (a folder with a repository of its own, a pipe) is left
 // out and named.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { gitRead } from '../gitread.mjs';
 import { capture } from '../setup/system.mjs';
 import { sealedCommit } from '../workspace/dropacts.mjs';
 import { idOf, isGitId } from '../workspace/dropcheck.mjs';
-import { gitWrite, lastLine } from './git.mjs';
-
-const NO_HOOKS = ['-c', `core.hooksPath=${os.devNull}`];
+import { NO_HOOKS, gitWrite, lastLine } from './git.mjs';
 
 /**
  * A path that tells a coding tool what to do or which tools it has: the next session in this folder would read it as

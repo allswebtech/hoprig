@@ -182,7 +182,8 @@ test('the bundled hoprig skill: suggested first, added for the user by runSkills
   assert.equal(fs.existsSync(path.join(userSkills, 'hoprig')), false);
   const ui = fakeUi();
   const r = await hub.runSkillsStep({ ui, project, yes: true });
-  assert.deepEqual(r, { ok: true, added: ['hoprig', 'adopt-projects', 'plan-work', 'ui-ux-design'], skipped: [] });
+  // The built-in ones (Hoprig's and SixPanel's) first, without a question (test/skillhub/builtin.test.mjs).
+  assert.deepEqual(r, { ok: true, added: ['hoprig', 'sixpanel', 'adopt-projects', 'plan-work', 'ui-ux-design'], skipped: [] });
   assert.ok(fs.existsSync(path.join(userSkills, 'hoprig', 'SKILL.md')));
   // plan-work is copied exactly as it ships.
   assert.equal(fs.readFileSync(path.join(userSkills, 'plan-work', 'SKILL.md'), 'utf8'), fs.readFileSync(new URL('../../skills/plan-work/SKILL.md', import.meta.url), 'utf8'));
@@ -197,11 +198,16 @@ test('the bundled hoprig skill: suggested first, added for the user by runSkills
   const [c] = await hub.checkUpdates({}, { only: 'hoprig' });
   assert.equal(c.state, 'current');
   // Interactive: a "no" adds nothing.
-  hub.remove('hoprig');
+  hub.remove('plan-work');
   const asked = fakeUi([false]);
   const r2 = await hub.runSkillsStep({ ui: asked, project });
   assert.deepEqual(r2.added, []);
   assert.equal(asked.asked.length, 1);
+  // A built-in skill you removed is not offered again.
+  hub.remove('hoprig');
+  const r3 = await hub.runSkillsStep({ ui: asked, project, yes: true });
+  assert.deepEqual([r3.added, asked.asked.length], [['plan-work'], 1]);
+  assert.equal(fs.existsSync(path.join(userSkills, 'hoprig')), false);
   noMarker();
 });
 

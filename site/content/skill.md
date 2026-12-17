@@ -9,7 +9,7 @@ This page is for AI coding tools that work with Hoprig, and for the people who s
 
 A skill is a short set of instructions that a coding tool such as Claude Code loads when a task fits it. The Hoprig skill teaches your coding tool to use Hoprig on your behalf: look before acting, say what it found, and leave every change to you.
 
-Add it with `npx hoprig-skill --claude` (or `--agents`, or `--project <dir>`), or with Hoprig installed, `hop skills add hoprig --user`. [How to add it](#how-to-add-it) has the details.
+With Hoprig it is built in: the set-up puts it into your skills folder by itself, and `hop skills add hoprig --user` brings it back after you removed it. Without Hoprig, add it with `npx hoprig-skill --claude` (or `--agents`, or `--project <dir>`). [How to add it](#how-to-add-it) has the details.
 
 ## What an AI can do with it
 
@@ -41,7 +41,7 @@ npx hoprig-skill --claude
 
 It keeps a record of what it wrote. Run it again after a new version: a copy it wrote is updated, a copy you edited is left alone and you see what would change (`--force` replaces it anyway). `--remove` takes it away again.
 
-**With Hoprig**, it comes with it. `hoprig setup` offers it first, and you can add it at any time:
+**With Hoprig**, it is built in, like SixPanel's own skill for hosting sites on a SixPanel server: `hoprig setup` puts both into your skills folder without a question and without a network, and an update of Hoprig does it once on a computer that had Hoprig before. Remove one (**Remove** on the Skills page, or `hop skills rm hoprig`) and it stays removed; **Undo** brings it back, and so does:
 
 ```sh
 hop skills add hoprig --user

@@ -4,6 +4,7 @@
 //   DO:commit   writes notes.txt, commits it, leaves draft.txt changed and not committed, ends well
 //   DO:push     commits pushed.txt, then pushes HEAD to every remote; its answer says what git said of each
 //   DO:clean    commits clean.txt and leaves nothing changed
+//   DO:cleanrefuse  as DO:clean, and a step that needed an OK was refused (permission_denials)
 //   DO:nothing  ends well with "Nothing to report."
 //   DO:sleep    says it starts, then waits for ever (the time limit ends it)
 //   DO:refuse   ends well, with a step that needed an OK refused (permission_denials)
@@ -86,6 +87,12 @@ if (prompt.includes('DO:commit')) {
     }
   }
   result({ result: said.join('\n') });
+} else if (prompt.includes('DO:cleanrefuse')) {
+  // as DO:clean, and a step that needed an OK was refused (permission_denials)
+  fs.writeFileSync('clean.txt', 'committed, a step refused\n');
+  execFileSync('git', ['add', 'clean.txt']);
+  execFileSync('git', ['commit', '-q', '-m', 'Add clean, a step refused']);
+  result({ result: 'I committed clean.txt; the tests needed an OK.', permission_denials: [{ tool_name: 'Bash', tool_input: { command: 'npm test' } }] });
 } else if (prompt.includes('DO:clean')) {
   // one commit, nothing left changed
   fs.writeFileSync('clean.txt', 'committed\n');

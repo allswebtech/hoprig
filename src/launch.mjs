@@ -378,7 +378,11 @@ export function chatHooks(version, offered = false, hers = false, floor = false)
   // hers carries it (hookSettings). It gets that hold alone, so nothing answers its OKs by hook.
   if (!p) return hers ? { PreToolUse: holdEntry(hookCommand(version), version) } : null;
   const e = hookEntry(hookCommand(version));
-  const hooks = { ...p, SessionStart: e, UserPromptSubmit: e, Stop: e, StopFailure: e };
+  // A prompt only clears what the record holds of a limit or a failure (hookrecord.mjs CHAT_KEEPS), and Claude Code waits
+  // for this hook before every turn's first request: where a POSIX shell runs it, the record's mark (runfile.mjs
+  // clearFile) is looked for first, so a turn with nothing to clear starts no program.
+  const prompt = process.platform === 'win32' ? e : hookEntry(`if [ -e "$HOPRIG_RUN_FILE.clear" ]; then ${hookCommand(version)}; fi`);
+  const hooks = { ...p, SessionStart: e, UserPromptSubmit: prompt, Stop: e, StopFailure: e };
   // The wall of Hands-off for a coding chat: the same PreToolUse hold a terminal gets (hookSettings), gated by the
   // same cheap state-folder marker, so a chat holds a command that is the owner's alone in bypass mode too. The hook
   // program reads the switch itself and judges by the chat's folder (hook.mjs sessionFacts). Installed only while

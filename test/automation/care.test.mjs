@@ -25,6 +25,19 @@ test('updates: a look every 6 hours in both modes, never while a session works; 
   assert.equal(again.data.retryAt, 0);
 });
 
+test('updates: on a computer whose sessions always work, a look a whole period late goes while they work', () => {
+  // Seen on a main computer: lanes worked day and night, so in nine days it looked twice by itself, and every new
+  // version came from the owner's own Update now. Only the look goes; each install still waits for its quiet moment.
+  const working = [claude('w', { status: 'working' })];
+  const data = { lastCheckAt: 10 * H };
+  assert.deepEqual(updates.decide({ cards: working, data, now: 16 * H }).actions, [], 'due: it waits for a quiet tick first');
+  assert.deepEqual(updates.decide({ cards: working, data, now: 22 * H - 1 }).actions, []);
+  const r = updates.decide({ cards: working, data, now: 22 * H });
+  assert.deepEqual(r.actions, [{ type: 'check' }]);
+  assert.equal(r.data.lastCheckAt, 22 * H);
+  assert.deepEqual(updates.decide({ cards: working, data: r.data, now: 28 * H }).actions, [], 'the next one waits again');
+});
+
 const row = (id, o = {}) => ({ id, title: id, installed: '1.0.0', latest: '1.1.0', updateAvailable: true, canUpdate: true, auto: true, ...o });
 
 test('updates: manual tells once per new version (only with notify on) and never installs; auto updates what may update itself', () => {

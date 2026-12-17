@@ -28,7 +28,7 @@ import { loadConfig } from '../config.mjs';
 import { knock } from '../knock.mjs';
 import { binFile, stateDir } from '../paths.mjs';
 import { alive, filedProcess, sameProcess, startOf, statStart, system } from '../procid.mjs';
-import { HOLD_MS, clearGaveUp, pressBegin, pressEnd, updateMark, waitOtherPress, waitUpdate } from './gatewaypress.mjs';
+import { clearGaveUp, pressBegin, pressEnd, updateMark, waitOtherPress, waitUpdate } from './gatewaypress.mjs';
 import { workspaceDir } from '../workspace/layout.mjs';
 import { belongsTo, groupOf, parentOf } from './proctree.mjs';
 import { capture, npmArgv, ownNodeBin, showCommand, stream, which } from '../setup/system.mjs';
@@ -680,12 +680,12 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
   // session's PRERUN, the dashboard) through the record of gatewaypress.mjs, which also tells the Operator's rule that a
   // stop or start runs. The record is removed when it ends.
   // While an update holds its mark (gatewaypress.mjs; in any process, this one too), a stop or start waits for that update
-  // to end (HOLD_MS at most) instead of acting: the update starts the new version itself, and a start now would run a
-  // copy of its own beside it. Only the update's own stop and start (`byUpdate`, gatewaystage.mjs through ctx) go on.
+  // to end (as long as its mark says it may take) instead of acting: the update starts the new version itself, and a
+  // start now would run a copy of its own beside it. Only the update's own stop and start (`byUpdate`, gatewaystage.mjs through ctx) go on.
   // The wait is before the chain, so a start that waits never holds the update's own stop behind it; asked again once
   // its own record is written, for an update that began meanwhile.
   let chain = Promise.resolve();
-  const updating = (kind, waited = false) => ({ ok: false, url: url(), busy: true, updating: true, error: `${title} is being updated right now${waited ? ` and the update did not end within ${HOLD_MS / 1000} seconds` : ''}, so it was not ${kind === 'stop' ? 'stopped' : 'started'}. Try again in a minute.` });
+  const updating = (kind, waited = false) => ({ ok: false, url: url(), busy: true, updating: true, error: `${title} is being updated right now${waited ? ' and the update did not end while Hoprig waited' : ''}, so it was not ${kind === 'stop' ? 'stopped' : 'started'}. Try again in a minute.` });
   async function exclusive(kind, fn, { byUpdate = false } = {}) {
     if (!byUpdate && (await waitUpdate(id, { any: true })).still) return updating(kind, true);
     const run = chain.then(async () => {
@@ -711,10 +711,16 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
    * it works: gatewaywork.mjs). The service's file is written again first when it names another folder or an older text.
    */
   async function startByService(plan, work = null) {
+    // A file of its name that Hoprig did not write (made by hand) is adopted here, or left as it is where it names another
+    // data folder or port (rewriteService): the answer says which (note).
+    let said = [];
     if (serviceFileCurrent(plan) === false) {
       const w = await rewriteService(plan);
       if (!w.ok) return { ok: false, url: url(), error: `${title}'s service file could not be written again: ${w.lines.at(-1)}` };
+      said = w.left ? [w.left] : w.took || [];
     }
+    const note = said.length ? { note: said.join(' ') } : {};
+    const why = said.length ? ` ${said.join(' ')}` : ''; // a failure says it too: a file left as it is may name another port
     const from = (() => {
       try {
         return fs.statSync(logFile()).size;
@@ -729,11 +735,11 @@ export function localGateway(def, { shipped = false, reason = () => serverReason
       // service is a new process); not told (systemctl did not answer), only its files show its work.
       const pid = await servicePid(id);
       const w = await waitForPort({ answers, work, title, ended: () => pid !== null && !alive(pid), watch: workWatch({ pid: () => pid, look: () => filesLook(dataFolder(), logFile()) }) });
-      if (w.ok) return { ok: true, url: url(), already: false, service: true };
-      return { ok: false, url: url(), error: `${title}'s service was started, but ${title} did not answer on port ${port()}${w.words}. ${saidLines(logFile(), from)}` };
+      if (w.ok) return { ok: true, url: url(), already: false, service: true, ...note };
+      return { ok: false, url: url(), error: `${title}'s service was started, but ${title} did not answer on port ${port()}${w.words}.${why} ${saidLines(logFile(), from)}` };
     }
-    if (await waitUp()) return { ok: true, url: url(), already: false, service: true };
-    return { ok: false, url: url(), error: `${title}'s service was started, but ${title} did not answer on port ${port()} within 30 seconds. ${saidLines(logFile(), from)}` };
+    if (await waitUp()) return { ok: true, url: url(), already: false, service: true, ...note };
+    return { ok: false, url: url(), error: `${title}'s service was started, but ${title} did not answer on port ${port()} within 30 seconds.${why} ${saidLines(logFile(), from)}` };
   }
 
   async function startNow({ work = null } = {}) {

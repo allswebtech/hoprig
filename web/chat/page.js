@@ -20,6 +20,7 @@ import { helpSheet, installKeys, shortcutsSheet } from './keys.js';
 import { limitCard } from './limit.js';
 import { handsOffBar, openConsentSheet } from '../handsoff.js';
 import { createRail, folderNews } from './rail.js';
+import { bringIn } from './bring.js';
 import { partsSheet } from './parts.js';
 import { archiveSession, createSidebar, deletableHere, nameOf, sideFits } from './sidebar.js';
 import { rememberChat, viewCode } from './codepage.js';
@@ -63,6 +64,8 @@ function viewChat(ctx) {
 
   // ---------- actions ----------
   const act = {
+    // Bring into project (the phone's session menu; the rail has its own button): bring.js.
+    bring: () => bringIn({ A, send: (text) => api(`${A}/send`, { text }), done: () => rail.changed() }),
     async stop() {
       try {
         // The messages sent while it worked come back into the box: after Stop nothing starts by itself.

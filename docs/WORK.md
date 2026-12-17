@@ -276,23 +276,29 @@ by the computer that runs it, in its own state folder, never in the shared Work 
 could otherwise choose what a run on your computer may do. **Ask** is the default: a step that needs an OK is refused.
 **Everything (bypass)** lets the run use tests, ssh and git as it needs; it is kept with the task's project, brief,
 provider, model, effort and time limit, and when any of them changes on another computer (a merge brings another note
-or model) the run asks again until you choose bypass once more on the computer that runs it. In bypass too its brief says not to push and its own git refuses a push, as
-the next part says, but that is a guard against a push by mistake, not a wall: a run in bypass may still run git with
-other settings, or another program that publishes (`gh`, `npm publish`).
+or model) the run asks again until you choose bypass once more on the computer that runs it. In bypass too its brief says not to push and its own git refuses a push, and
+a push, a release, a publish or a pull request the run starts (`git -c … push`, a push to another remote or address,
+`gh pr create` or `merge`, any `gh release` step, `npm publish`) is refused before it runs. That is a guard against
+such a step by mistake or by a brief, not a wall: a program that publishes by itself is not seen.
 
 A task that **repeats and runs by itself** does not wait for a review: when its run ends, its occurrence closes and the
 next one is made, as Accept makes it, only while the task is still at work (a change of yours since wins). It closes as
 done when the run finished, and as dropped when the run failed, stopped at its time limit, was stopped by you, or met
 a provider's usage limit; such a run is not tried again the next day: it waits for the next date. A run with a step
 that needed an OK and was refused does not move on: it waits for you as any task's run does (review when it ended, open
-with the reason when it did not). What the run did stays in its run file: `hoprig tasks runs <id>`, Today's progress,
+with the reason when it did not); when it ended and left commits, Today offers its **Publish** at once, and your
+Publish accepts the task too. What the run did stays in its run file: `hoprig tasks runs <id>`, Today's progress,
 Tia's `run` and `progress`. To change what the next run does, change the open task's note or brief. A run you start
 yourself (Do it), and every task that does not repeat or has no run time, waits for your review as before.
 
 **Ready to publish.** The run prepares, you publish. When such a run left commits on its branch or files changed, Today
 lists it under **Waits for you** as "Ready to publish: 3 commits on work/<id>" (a run that worked in code repositories
 too names each: "the project: 1 commit on work/<id>; code/web: 2 commits on work/<id>"), with **Report** (the run's answer,
-commits and files) and **Publish**. It stays there until you publish it or a later run of the same task replaces it; a
+commits and files) and **Publish**. Each repository's branch is first weighed against its remote main, as this computer
+last fetched it: work whose changes are there already (its commits, or the same lines after a squash or a release
+made by hand) no longer waits, and its line says it is on the remote main; a branch that starts from commits that are
+not on the remote main is never offered, because they would be published with it, and the line says so ("not
+offered: its branch starts from 12 commits that are not on origin/main ..."). It stays there until you publish it or a later run of the same task replaces it; a
 later run replaces it only while it runs or when it left work of its own, so a run that left nothing (a provider's
 limit, nothing to change) leaves the earlier one waiting. **Publish** (or Tia's card, which shows the project, the
 branch, the commit count and the brief) opens an App chat that you watch, in the project's own folder, on the project's

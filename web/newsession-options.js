@@ -31,7 +31,8 @@ const toggle = (key, label, line, checked, onchange) => h('div.ns-opt',
  * other projects too (only where the workspace map offers something).
  */
 export function optionsFor({ st, tools, toolName, onchange, also = null }) {
-  const out = [toggle('terminal', 'Open in a terminal', `${toolName(st.tool || 'claude')}'s own screen instead of the App chat`, st.openAs === 'terminal', (on) => {
+  // Shared words (share.js) wait in the App's box: a terminal has none, so it is not offered then.
+  const out = st.text ? [] : [toggle('terminal', 'Open in a terminal', `${toolName(st.tool || 'claude')}'s own screen instead of the App chat`, st.openAs === 'terminal', (on) => {
     st.openAs = on ? 'terminal' : 'app';
     onchange('way');
   })];

@@ -186,6 +186,7 @@ export async function main(command, args) {
       if (r.ok && !r.already && addon.afterStart) await addon.afterStart(r);
       // Written to stderr: this command is a profile's PRERUN, and stdout there belongs to Claude Code.
       process.stderr.write(r.ok ? (r.already ? '' : `${addon.title} started: ${r.url}\n`) : `${r.error || `${addon.title} did not start`}\n`);
+      if (r.ok && r.note) process.stderr.write(`${r.note}\n`); // a service file made by hand, adopted by this start
       return r.ok ? 0 : 1;
     }
     case 'stop': {

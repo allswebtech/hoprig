@@ -10,7 +10,8 @@
 // ran a task, an older computer that has no route for it). Narrower screens and phones have no panel: the status
 // line and the line above the box say these things there.
 import { icon } from '../icons.js';
-import { api, chooseSheet, confirmSheet, copyText, errorWords, fill, h, link, openApp, toast } from '../lib.js';
+import { api, chooseSheet, confirmSheet, copyText, errorWords, fill, h, link, openApp, toast, worktreeOf } from '../lib.js';
+import { BRING_LABEL, BRING_SAID, bringIn } from './bring.js';
 import { place } from './agents.js';
 import { contextBody } from './contextview.js';
 import { CONTEXT_SAID, billed, canCompact, caps, contextPercent, hasPlan, inFolder, limitsLine, money, toolWord } from './words.js';
@@ -206,8 +207,19 @@ export function createRail(o) {
         h('ul.chat-rail-files', c.list.slice(0, 6).map((f) => h('li', h('span.chat-rail-file', inFolder(f.path, '')), f.new ? h('span.chat-rail-new', 'new') : h('span.chat-rail-n', `+${f.added} −${f.removed}`))))]
       : h('p.chat-hint', 'No changes yet since the last save point.'),
     open ? prLine(pr.pr) : null,
-    canCreate ? createButton() : null);
+    // A chat on a branch of its own: Create PR (GitHub) and Bring into project (this computer, no GitHub) side by side.
+    canCreate || canBring() ? h('div.chat-rail-btns', canCreate ? createButton() : null, canBring() ? bringButton() : null) : null);
   }
+  const canBring = () => !!(v && worktreeOf(v.cwd));
+  const bringButton = () => h('button.btn.small.secondary.chat-rail-bring', { type: 'button', title: BRING_SAID, onclick: async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      await bringIn({ A: o.A, send: o.send || null, done: () => loadChanges() });
+    } finally {
+      b.disabled = false;
+    }
+  } }, icon('download', { size: 14 }), h('span', BRING_LABEL));
   const createButton = () => h('button.btn.small.secondary.chat-rail-create', { type: 'button', title: 'Ask the coding tool to commit, push the branch and open a pull request', onclick: async (e) => {
     const b = e.currentTarget;
     b.disabled = true;

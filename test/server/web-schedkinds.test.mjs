@@ -461,7 +461,7 @@ test('Without asking: chosen only for a task that runs on this computer; bypass 
   const mode = findAll(s.sheet, (n) => n.tag === 'select' && n.attrs['aria-label'] === 'What it may do without asking')[0];
   assert.ok(mode, 'the choice is there for this computer');
   mode.listeners.change.forEach((fn) => fn({ target: { value: 'bypass' } }));
-  assert.match(said(s.sheet), /Its brief says not to push, merge or publish, and its own git refuses a push to a remote without a push URL of its own; it could still run git with other settings, or a program that publishes\./);
+  assert.match(said(s.sheet), /It may run anything in its copy of the project, such as tests, ssh and git, but a push, a release, a publish or a pull request is refused before it runs; a program that publishes by itself is not seen\./);
   await s.save();
   const sent = s.posted.find(([u]) => u === '/api/work/items/check-the-logs');
   assert.equal(sent[1].mode, 'bypass');
@@ -505,4 +505,23 @@ test('Today: a run ready to publish says what it left, with its Report and Publi
   for (let i = 0; i < 4; i++) await settle();
   assert.deepEqual(posted[0], ['/api/work/runs/20261220-060000-0a0b0c0d/publish', 'POST', {}]);
   assert.equal(location.hash, '#/chat/11111111-1111-4111-8111-111111111111');
+});
+
+test('Today: work already on the remote main says so; a branch that would publish other commits is not offered, its reason shown', async () => {
+  const { progressParts, publishText } = await import('../../web/workpulse.js');
+  const held = 'its branch starts from 12 commits that are not on origin/main, and publishing it would publish them too';
+  const repos = [
+    { repo: '.', branch: 'work/logs', commits: 1, changed: 0, state: 'published', remote: 'origin/main' },
+    { repo: 'code/core', branch: 'work/logs', commits: 7, changed: 0, state: 'held', why: held },
+    { repo: 'code/app', branch: 'work/logs', commits: 2, changed: 0 },
+  ];
+  assert.equal(publishText({ repos }), `the project: on origin/main already; code/core: 7 commits on work/logs, not offered: ${held}; code/app: 2 commits on work/logs`);
+  const u = (publish) => ({ type: 'run', id: 'run:r1', run: 'r1', item: 'logs', title: 'Logs', project: 'shop', state: 'done', why: 'publish', publish });
+  const page = (publish) => progressParts({ running: [], waiting: [u(publish)], done: [], failed: [], counts: { running: 0, waiting: 1, done: 0, failed: 0 }, line: '1 waits for you' });
+  const some = page({ branch: 'work/logs', commits: 10, changed: 0, repos });
+  assert.match(said(some), /Ready to publish: the project: on origin\/main already; code\/core: 7 commits/);
+  assert.deepEqual(findAll(some, (n) => n.tag === 'button').map((n) => said(n)), ['Report', 'Publish'], 'code/app can still be published');
+  const none = page({ branch: 'work/logs', commits: 7, changed: 0, state: 'held', why: held, offer: false });
+  assert.match(said(none), new RegExp(`Not published from here: 7 commits on work/logs, not offered: ${held}`));
+  assert.deepEqual(findAll(none, (n) => n.tag === 'button').map((n) => said(n)), ['Report'], 'no Publish where nothing can be offered');
 });

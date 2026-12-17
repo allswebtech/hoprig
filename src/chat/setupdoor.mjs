@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getAutoSwitch, setAutoSwitch } from '../autoswitch.mjs';
-import { binFile, stateDir } from '../paths.mjs';
+import { mcpFile, stateDir } from '../paths.mjs';
 import { listProfiles, readProfile, servesTools } from '../profiles.mjs';
 import { billedLogin } from '../routerstate.mjs';
 import { cleanSessionDefaults, saveConfig } from '../config.mjs';
@@ -580,7 +580,7 @@ export function setupDoor(o) {
       const file = path.join(dirOf(), `${c.id}.json`);
       // Without the preview tool the server's environment is that of before: set_up alone, the same bytes.
       const tools = withPreview ? { [SETUP_TOOLS_ENV]: [...(setupOn ? ['set_up'] : []), PREVIEW_TOOL].join(',') } : {};
-      const conf = { mcpServers: { [SETUP_SERVER]: { type: 'stdio', command: process.execPath, args: [binFile(), 'mcp', '--setup'], env: { HOPRIG_DASHBOARD_URL: url, HOPRIG_SETUP_TOKEN_FILE: tokenFile, ...tools } } } };
+      const conf = { mcpServers: { [SETUP_SERVER]: { type: 'stdio', command: process.execPath, args: [mcpFile(), 'mcp', '--setup'], env: { HOPRIG_DASHBOARD_URL: url, HOPRIG_SETUP_TOKEN_FILE: tokenFile, ...tools } } } };
       fs.writeFileSync(file, `${JSON.stringify(conf)}\n`, { mode: 0o600 });
       const previewRule = `mcp__${SETUP_SERVER}__${PREVIEW_TOOL}`;
       return {

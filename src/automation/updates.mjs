@@ -1,5 +1,6 @@
-// Updates: look for new versions of everything Settings → Version and updates lists (./updateitems.mjs) every 6 hours (never
-// while a session is working: it waits for the next quiet tick), and
+// Updates: look for new versions of everything Settings → Version and updates lists (./updateitems.mjs) every 6 hours (at a
+// quiet tick, when no session is working; one a whole 6 hours late goes while they work, so that a computer whose
+// sessions always work still looks), and
 //   auto (the default)    install them in the plan's order (./updater.mjs ORDER), each step only at its quiet moment
 //                         (its item says when: ./updateitems.mjs) and never one that is not installed or not used
 //                         here. Hoprig, the gateway and Claude Code are updated by itself only 24 hours after this
@@ -150,7 +151,7 @@ export function migrateUpdates(cfg, saveConfig) {
 export function decide({ cards = [], data, now, startedAt = -Infinity }) {
   const d = { lastCheckAt: 0, ...(data || {}) };
   const due = Math.max(d.retryAt && d.retryAt < d.lastCheckAt + CHECK_EVERY_MS ? d.retryAt : d.lastCheckAt + CHECK_EVERY_MS, startedAt + FIRST_LOOK_MS);
-  if (now < due || cards.some(busy)) return { actions: [], data: d };
+  if (now < due || (cards.some(busy) && now < due + CHECK_EVERY_MS)) return { actions: [], data: d };
   return { actions: [{ type: 'check' }], data: { ...d, lastCheckAt: now, retryAt: 0 } };
 }
 

@@ -144,11 +144,14 @@ export async function disableOtherStarter(unit, { platform = process.platform, r
   return { ok: false, said: 'on this system no other program starts the gateway at login' };
 }
 
-/** Write the gateway's service file again as this version writes it, then restart it at a quiet moment. */
-export async function rewriteGatewayService(id, { find = findAddon, onLine = () => {}, run = capture } = {}) {
+/**
+ * Write the gateway's service file again as this version writes it, then restart it at a quiet moment. `adopt`: his yes
+ * to take over a file made by hand that names another data folder or port (else it is left as it is).
+ */
+export async function rewriteGatewayService(id, { find = findAddon, onLine = () => {}, run = capture, adopt = false } = {}) {
   const a = ownAddon(id, find);
   if (!a) return { ok: false, said: `there is no gateway "${id}" here` };
-  const w = await rewriteService(servicePlan(a), { run });
+  const w = await rewriteService(servicePlan(a), { run, adopt });
   if (!w.ok) return { ok: false, said: w.lines.at(-1) };
   if (!w.changed) return { ok: true, said: w.lines.at(-1) };
   onLine(w.lines.join(' · '));
@@ -169,6 +172,7 @@ export const GATEWAY_REPAIRS = Object.freeze({
   },
   'gateway-restart-quiet': ({ gateway, onLine }) => restartGatewayQuietly(gateway, { onLine }),
   'gateway-service-rewrite': ({ gateway, onLine }) => rewriteGatewayService(gateway, { onLine }),
+  'gateway-service-takeover': ({ gateway, onLine }) => rewriteGatewayService(gateway, { onLine, adopt: true }),
   'gateway-disable-other': ({ unit }) => disableOtherStarter(unit),
 });
 

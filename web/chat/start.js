@@ -3,6 +3,7 @@
 // (src/chat/folders.mjs), else the folder's default provider for that coding tool (src/defaultprovider.mjs) and
 // Settings → New sessions.
 import { api, at, cardTool, isClaudeCard, link, machine, toast } from '../lib.js';
+import { putDraft } from '../share.js';
 import { store } from '../store.js';
 
 // The coding tools a chat can run on each computer (GET /api/chats/tools; an older computer: Claude Code only).
@@ -50,7 +51,8 @@ export const opensAsChat = (s, m) => isClaudeCard(s) || offersChat(m, cardTool(s
  * Open a chat in `dir` on computer `m` (null: this one) and go to it. o: { tool (the coding tool; left out: the one
  * the last chat in that folder ran), sessionId (a conversation to continue; the chat that already runs it opens
  * instead), text (a first message), profile, permissionMode, model, effort, replace (the address that asked for it
- * is left out of the history: Back must not open another chat) }.
+ * is left out of the history: Back must not open another chat), draft (words for the chat's box, never sent: a share,
+ * share.js) }.
  */
 export async function startChat(dir, o = {}, m = null) {
   const body = { dir };
@@ -62,6 +64,7 @@ export async function startChat(dir, o = {}, m = null) {
   const { id, worktree } = await api(at(m, '/api/chats'), body);
   // A computer on an older version does not know the key and answers without a `worktree` field: the chat runs in the folder itself.
   if (body.worktree && !worktree) toast('That computer does not offer a branch of its own yet: the chat runs in the folder itself.', { kind: 'error', ms: 8000 });
+  if (o.draft) putDraft(id, o.draft); // in the box before the chat opens, for the owner to send
   store.refresh();
   const to = link(`#/chat/${id}`, m);
   if (o.replace) location.replace(to);

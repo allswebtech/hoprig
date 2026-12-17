@@ -29,16 +29,20 @@
 //   POST /api/chats/<id>/shell/stop               stop it (its whole process group)
 //   GET  /api/chats/<id>/history                  the folder's conversations (to continue one in a chat)
 //   GET  /api/chats/<id>/attachment?name=         a picture sent with a message (the timeline's thumbnail)
-// The stream and the pictures are for a page on this computer (behind its login); a chat of another computer is read
-// through the relay with the long poll of feature.mjs, which stays.
+//   GET  /api/chats/<id>/picture?path=            a picture the chat names, for its viewer (picture.mjs): in Files'
+//                                                 reach or named by the chat itself, a real picture by its content
+// The stream is for a page on this computer (behind its login); a chat of another computer is read through the relay with
+// the long poll of feature.mjs, which stays. A message's picture is also given to the main computer that relays it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { chatSwitch } from './handsoff.mjs';
 import { handsOffOffered } from '../handsoff.mjs';
-import { within } from '../server/folders.mjs';
+import { reachRoots, within } from '../server/folders.mjs';
+import { findPicture, sendPicture } from './picture.mjs';
 import { bangCommand, runBang } from './bang.mjs';
 import { changedPath, fileDiff, folderChanges } from './changes.mjs';
 import { mergeWhenReady, prState } from './pr.mjs';
+import { bring, bringState, takeBack } from './bring.mjs';
 import { taskOutput } from './tasks.mjs';
 import { LEAD_ONLY_CLAUDE, leadPlan } from '../models/lead.mjs';
 import { partsOf } from '../models/parts.mjs';
@@ -124,7 +128,8 @@ export function liveRoutes(ctx, { chatOr404, toolStillOn = () => {}, save, remem
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));
     };
-    if (!ctx.authed(req)) {
+    // A message's picture is also asked by the main computer whose page shows this computer's chat (its token).
+    if (!ctx.authed(req) && !(m[2] === 'attachment' && ctx.caller(req) === 'computer')) {
       json(401, { error: 'log in first' });
       return true;
     }
@@ -417,6 +422,27 @@ export function liveRoutes(ctx, { chatOr404, toolStillOn = () => {}, save, remem
       if (!r.ok) throw new HttpError(409, r.error);
       return { ok: true };
     }],
+    // Bring into project: the chat's own branch merged into the project folder's branch on this computer, no GitHub
+    // (bring.mjs). GET says what it would do; POST is the owner's confirmed press; a refusal carries what blocks and,
+    // where the chat can mend it, the message to send it. Never while the chat works (it may be in the middle of a commit).
+    ['GET', new RegExp(`^/api/chats/${ID}/bring$`), async (req, m) => bringState(folderOf(chatOr404(m[1])))],
+    ['POST', new RegExp(`^/api/chats/${ID}/bring$`), async (req, m) => {
+      const c = chatOr404(m[1]);
+      const b = await ctx.readJson(req);
+      if (b.confirm !== true) throw bad('bringing the work in needs the owner\'s confirmation');
+      if (c.busy()) throw new HttpError(409, 'The chat is working: bring its work in when its turn ends.');
+      const r = await bring(folderOf(c));
+      if (!r.ok) throw Object.assign(new HttpError(409, r.error), { details: r.ask ? { ask: r.ask } : {} });
+      return r;
+    }],
+    ['POST', new RegExp(`^/api/chats/${ID}/bring/undo$`), async (req, m) => {
+      const c = chatOr404(m[1]);
+      const b = await ctx.readJson(req);
+      if (b.confirm !== true) throw bad('taking it back needs the owner\'s confirmation');
+      const r = await takeBack(folderOf(c), { before: b.before, after: b.after });
+      if (!r.ok) throw new HttpError(409, r.error);
+      return r;
+    }],
     ['POST', new RegExp(`^/api/chats/${ID}/shell$`), async (req, m) => {
       const c = chatOr404(m[1]);
       const b = await ctx.readJson(req);
@@ -457,6 +483,12 @@ export function liveRoutes(ctx, { chatOr404, toolStillOn = () => {}, save, remem
       const d = await fileDiff(folderOf(c), q.get('path'));
       if (!d) throw new HttpError(404, 'that file has no change in this folder');
       return d;
+    }],
+    // A picture the chat names, for its picture viewer (picture.mjs): Files' reach, or what the chat itself named.
+    ['GET', new RegExp(`^/api/chats/${ID}/picture$`), async (req, m, q, res) => {
+      if (/^Bearer\s+tia_/i.test(String((req.headers && req.headers.authorization) || ''))) throw new HttpError(403, 'pictures are the owner\'s');
+      const c = chatOr404(m[1]);
+      await sendPicture(findPicture(q.get('path'), { cwd: c.cwd, events: c.events, roots: reachRoots(ctx.config().server || {}) }), res);
     }],
   ];
   return { routes, handle };

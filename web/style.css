@@ -429,6 +429,8 @@ article.card:hover { box-shadow: var(--shadow-2); }
 /* New session (newsession-popup.js): one quiet line, the computers as Home's chips, big rows, then the one line of
    what a tap uses, which opens the options under it. */
 .ns-intro { margin: 0; }
+/* Shared words (share.js): shown as they will be in the chat's box, at most five lines here. */
+.ns-shared { margin: 0; padding: var(--sp-3) var(--sp-6); border-left: 3px solid var(--accent); border-radius: var(--r); background: var(--surface-3); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden; }
 .ns-more { display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-4); width: 100%; min-height: 44px; margin-top: var(--sp-4); padding: 0 var(--sp-2); border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; text-align: left; cursor: pointer; }
 .ns-more .icon { flex: none; transition: transform 0.15s; }
 .ns-more[aria-expanded="true"] .icon { transform: rotate(180deg); }

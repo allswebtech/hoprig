@@ -34,12 +34,20 @@ export function validateCatalog(cat) {
       // Shipped inside this package: no repository, no commit; the installed package is its integrity.
       if (e.repo !== undefined || e.commit !== undefined || e.path !== undefined) errs.push(`${at}: a bundled entry has no repo, path or commit`);
       if (!safeRel(e.bundled || '') || !fs.existsSync(path.join(PACKAGE_ROOT, e.bundled, 'SKILL.md'))) errs.push(`${at}: bundled must be a folder of this package with a SKILL.md`);
+      // A copy of another repository's skill at a reviewed tag (builtin.mjs pinProblems checks the copy against it).
+      const f = e.from;
+      if (f !== undefined && (!f || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(f.repo || '') || !safeRel(f.path || '') || !/^v?\d+\.\d+\.\d+$/.test(f.tag || '') || ![f.commit, f.tree, f.license].every((x) => /^[0-9a-f]{40}$/.test(x || '')))) {
+        errs.push(`${at}: from: repo, path, tag, and the full commit, tree and license ids`);
+      }
     } else {
       if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(e.repo || '')) errs.push(`${at}: repo is owner/repo on GitHub`);
       if (e.path !== '' && !safeRel(e.path)) errs.push(`${at}: path must be relative inside the repository`);
       if (!/^[0-9a-f]{40}$/.test(e.commit || '')) errs.push(`${at}: commit must be a full 40-hex commit id`);
     }
     if (e.scope !== undefined && e.scope !== 'user' && e.scope !== 'project') errs.push(`${at}: scope is "user" or "project"`);
+    // Built in: bundled, for you, put into your skills folder by default (builtin.mjs giveBuiltIns).
+    if (e.builtIn !== undefined && e.builtIn !== true) errs.push(`${at}: builtIn is true or left out`);
+    else if (e.builtIn && (!e.bundled || e.scope !== 'user')) errs.push(`${at}: a built-in entry is bundled and for you (scope "user")`);
     if (typeof e.license !== 'string' || !e.license.trim()) errs.push(`${at}: license is required`);
     if (!Array.isArray(e.signals) || !e.signals.length) errs.push(`${at}: at least one signal`);
     else for (const s of e.signals) if (!validSignal(s)) errs.push(`${at}: bad signal "${s}"`);

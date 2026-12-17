@@ -136,3 +136,14 @@ test('the doctor mend on a file that differs only by PATH and Node writes nothin
   assert.equal(fs.readFileSync(file, 'utf8'), servicePlan(a).text);
   assert.deepEqual(calls, ['systemctl --user daemon-reload', 'stop', 'start']);
 });
+
+test('a unit made by hand that names another data folder: its row asks first and is never mended by itself', LINUX, async () => {
+  write(`[Unit]\nDescription=by hand\n\n[Service]\nExecStart=${process.execPath} ${entryOf('1.2.0')} --port 20999 --data-dir ${path.join(s.tmp, 'his-own-data')}\n`);
+  const row = serviceRow(await look(gw(), DASHBOARD));
+  assert.ok(row);
+  assert.deepEqual(row.repair, { id: 'gateway-service-takeover', class: 'ask', when: 'quiet', gateway: 'alpha' });
+  assert.match(JSON.stringify(row), /made by hand and names another data folder/);
+  // The same file without a folder of its own: taken over by itself, as before.
+  write(`[Unit]\nDescription=by hand\n\n[Service]\nExecStart=${process.execPath} ${entryOf('1.2.0')} --port 20999\n`);
+  assert.equal(serviceRow(await look(gw(), DASHBOARD)).repair.id, 'gateway-service-rewrite');
+});

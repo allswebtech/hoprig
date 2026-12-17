@@ -56,7 +56,7 @@ export async function startSession(f, { st, pc, way, toolName, busy, failed, lea
   if (way === 'chat') {
     busy(`Opening the App in ${f.name}…`);
     try {
-      await startChat(f.path, { tool, sessionId, with: own ? [] : withs, ...(!own && !sessionId && st.worktree === true ? { worktree: true } : {}) }, st.m);
+      await startChat(f.path, { tool, sessionId, with: own ? [] : withs, ...(!own && !sessionId && st.worktree === true ? { worktree: true } : {}), ...(st.text ? { draft: st.text } : {}) }, st.m);
     } catch (e) {
       failed(e);
     }

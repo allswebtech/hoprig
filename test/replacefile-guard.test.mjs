@@ -41,6 +41,7 @@ const MOVES = {
   'src/field/settings.mjs': [1, 'a broken record of sent reports set aside as .broken before a fresh one is written'],
   'src/setup/movemark.mjs': [1, 'a part of the move that changed since is set aside beside it (handed in by the tests)'],
   'src/assistant/audit.mjs': [1, 'the audit log turned over to .1 when it is too big'],
+  'src/router/logroll.mjs': [1, 'the router log turned over to .1 when it is too big (at a router start and while it runs)'],
   'src/automation/store.mjs': [1, 'a broken store set aside as .broken'],
   'src/chat/trash.mjs': [1, 'the trash: a conversation\'s files moved in and out (src/chat/deletes.mjs)'],
   'src/editor/archive.mjs': [1, 'an unpacked folder moved into its new place'],

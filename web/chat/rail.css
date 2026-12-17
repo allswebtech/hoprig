@@ -85,4 +85,5 @@
 .chat-pr-passing .chat-pr-dot { background: var(--ok, #2e9d5b); }
 .chat-pr-failing .chat-pr-dot { background: var(--danger, #d03b3b); }
 .chat-pr-running .chat-pr-dot { background: var(--warn, #c98a00); }
-.btn.small.chat-rail-create { justify-self: start; gap: 6px; }
+.btn.small.chat-rail-create, .btn.small.chat-rail-bring { justify-self: start; gap: 6px; }
+.chat-rail-btns { display: flex; flex-wrap: wrap; gap: 6px; }

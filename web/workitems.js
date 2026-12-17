@@ -403,7 +403,7 @@ export function itemSheet(it, ctx) {
           paintRun(shownComputers);
         } },
           [['ask', 'Ask: a step that needs an OK is refused'], ['bypass', 'Everything (bypass)']].map(([x, t]) => h('option', { value: x, selected: x === v.mode }, t)))),
-        v.mode === 'bypass' ? h('p.hint', 'It may run anything in its copy of the project, such as tests, ssh and git. Its brief says not to push, merge or publish, and its own git refuses a push to a remote without a push URL of its own; it could still run git with other settings, or a program that publishes.') : null,
+        v.mode === 'bypass' ? h('p.hint', 'It may run anything in its copy of the project, such as tests, ssh and git, but a push, a release, a publish or a pull request is refused before it runs; a program that publishes by itself is not seen.') : null,
         it && it.runModeStale && v.mode === 'ask' ? h('p.wk-waits', icon('alert', { size: 14 }), h('span', 'Bypass was chosen, then the task changed on another computer: it asks again until you choose bypass here once more.')) : null);
     };
     paintRun([]);

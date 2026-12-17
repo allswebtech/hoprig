@@ -341,7 +341,7 @@ export const KINDS = {
   } },
 };
 // The gateway's fixes (lane A's GATEWAY_REPAIRS), each run through ops.gateway.repair.
-export const GATEWAY_KINDS = ['gateway-install-pin', 'gateway-own-copy', 'gateway-restart', 'gateway-restart-quiet', 'gateway-service-rewrite', 'gateway-disable-other'];
+export const GATEWAY_KINDS = ['gateway-install-pin', 'gateway-own-copy', 'gateway-restart', 'gateway-restart-quiet', 'gateway-service-rewrite', 'gateway-service-takeover', 'gateway-disable-other'];
 for (const k of GATEWAY_KINDS) KINDS[k] = { restarts: false, gateway: true, run: async (arg, { ops, onLine }) => asResult(await ops.gateway.repair(k, arg, onLine), 'done') };
 
 // The order fixes run in: those that restart nothing first, then the build of the terminal module, then the ones that

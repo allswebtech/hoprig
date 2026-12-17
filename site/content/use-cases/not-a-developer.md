@@ -23,7 +23,7 @@ Most guides start with "install Node.js, install git, sign in to GitHub, open a 
 2. `hoprig setup` runs by itself after the install. When Claude Code is missing, it installs it for you. It adds Hoprig's own skills. It asks nothing on a first run, and only this computer can open the dashboard.
 3. At the end your browser opens on Hoprig, already signed in: there is no password to find. On Windows the Start menu entry Hoprig opens it again.
 4. Home says the next step. If you are not signed in to Claude yet, it is **Sign in to Claude** (it opens Claude's sign-in page in your browser); with no Claude plan, **No Claude plan? Pay as you use** signs in with a key.
-5. Then **Start your first chat**: pick **New project** or **My own folder**, and describe what you want in plain words. Every change shows the lines it removes and the lines it adds, with **Allow** and **Do not allow** buttons.
+5. Then **Start your first chat**: pick **New project** or **My own folder**, and describe what you want in plain words. For example: Make a one-page website for my bakery with our opening hours and a contact form. Every change shows the lines it removes and the lines it adds, with **Allow** and **Do not allow** buttons.
 6. You do not need your phone at first. To use Hoprig from your phone, turn that on later in Settings.
 
 Windows:

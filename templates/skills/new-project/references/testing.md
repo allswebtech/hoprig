@@ -54,3 +54,10 @@
 18. A nightly or manual job: scale seed, database plan test and load test (too slow for every push). Only the ones
     this project's tiers call for.
 19. A command-line tool or a library: the suite on every supported runtime version and operating system it names.
+
+## After the build
+
+20. A project with screens: click through every flow of `docs/flows.md` in a browser, against the production build,
+    each step as its role would do it, and fix every bug it finds, each with a test that failed before the fix. A
+    light headless browser (such as Chrome's headless shell) where it gives the same result; a full browser where a
+    check needs one.

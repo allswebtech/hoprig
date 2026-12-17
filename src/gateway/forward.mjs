@@ -49,7 +49,7 @@ const pickRes = (headers) => {
  * catches a gateway that hangs). Resolves when the exchange is over.
  *
  * The hold: a request for a gateway on this computer while an update of it holds its mark (the short stop of
- * gatewaystage.mjs) gets to the gateway only when that update has ended (`hold(port)`, two minutes at most), with the
+ * gatewaystage.mjs) gets to the gateway only when that update has ended (`hold(port)`, as long as its mark says it may take), with the
  * body as it came: so a request of another computer sent inside the stop is answered by the new version (or by the old
  * one after a way back). One that comes while the mark is on waits from the start: the old version is about to stop
  * and the new one may still be undone. One already on its way is held when the gateway refuses it, resets it before

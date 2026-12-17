@@ -36,7 +36,8 @@ import { WAIT_OVER } from './planview.mjs';
 import { resolvePlace } from './place.mjs';
 import { chatFacts, cleanFolder, cleanText, dropStart, endsByItself, keepStart, listRuns, newRunId, pathsOf, readRun, readStart, treePaths, viewRun, writeRun, writerId } from './runs.mjs';
 import { afterClose, changeHeld, readDoc } from './store.mjs';
-import { markPublished, publishBrief, publishable, readPublished, replaces, repoParts, splitParts, unmarkPublished } from './publish.mjs';
+import { markPublished, publishBrief, publishable, readPublished, replaces, repoLabel, repoParts, splitParts, unmarkPublished } from './publish.mjs';
+import { runState } from './pubstate.mjs';
 import { seriesOf } from './repeat.mjs';
 
 // What every brief ends with: the run's answer is the session's last message, so it is asked to be a report.
@@ -538,9 +539,18 @@ export function workRuns(o) {
       const n = nested.find((x) => x.repo === repo);
       return n ? treeBranch(n.top, asked) : null;
     });
+    // Where each part stands against its remote main (pubstate.mjs): changes already there are not published again,
+    // and a branch that starts from commits not on the remote main is never offered (they would go with it).
+    const st = await runState(parts.map((x) => ({
+      repo: x.repo, top: x.repo === r.folder ? top : (nested.find((n) => n.repo === x.repo) || {}).top || null, branch: x.branch,
+      shorts: r.commits.filter((c) => c && c.repo === x.repo).map((c) => c.short), commits: x.commits, changed: x.changed,
+    })), { run, label: repoLabel });
+    if (st.published) throw fail(409, 'its changes are on the remote main already: there is nothing left to publish', 'published');
+    if (!st.offer && st.why) throw fail(409, `it is not published from here: ${st.why}`, 'held');
+    const stateOf = new Map(st.parts.filter((x) => x.state !== 'ready').map((x) => [x.repo, x]));
     // A copy is named only while it holds files not committed: else the commits are on the branch, and the copy goes
     // once the chat has started (the branch stays for that chat).
-    const repos = splitParts(r, parts) ? parts.map((x) => ({ ...x, tree: x.changed ? (x.repo === r.folder ? (top ? keptTree(top, asked) : null) : (inCopy.find((n) => n.repo === x.repo) || {}).dir || null) : null })) : null;
+    const repos = splitParts(r, parts) ? parts.map((x) => ({ ...x, ...(stateOf.has(x.repo) ? { state: stateOf.get(x.repo).state, ...(stateOf.get(x.repo).why ? { why: stateOf.get(x.repo).why } : {}) } : {}), tree: x.changed ? (x.repo === r.folder ? (top ? keptTree(top, asked) : null) : (inCopy.find((n) => n.repo === x.repo) || {}).dir || null) : null })) : null;
     const tree = top && counts.changed ? keptTree(top, asked) : null;
     const brief = publishBrief({ title: r.title, project: r.project, branch: r.branch || asked, tree, commits: counts.commits, changed: counts.changed, state: r.state, answer: r.answer, ...(repos ? { repos } : {}) });
     const provider = c.provider || (await o.defaultProvider(pdir, null, 'claude'));
@@ -563,6 +573,9 @@ export function workRuns(o) {
       throw fail(409, `the publish chat did not start: ${words(opened.why || 'its first message did not go', 300)}`, 'not-sent');
     }
     markPublished(runId, opened.id, now());
+    // A task that waited in review (a step of its run needed an OK and was refused): his Publish is his look, so the
+    // task is accepted too and its next occurrence is made, as Accept does.
+    if (view.status === 'review') await accept(r.item).catch((e) => log(`the task of a published run could not be accepted: ${e.message}`));
     // Each copy that holds nothing uncommitted goes (the code repositories' first); one with files changed stays.
     if (top) await releaseCopy(top, asked, nested, { run }).catch((e) => log(`the copy of a published run could not be removed: ${e.message}`));
     return { chat: opened.id, ...would };

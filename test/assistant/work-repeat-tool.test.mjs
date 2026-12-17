@@ -174,7 +174,7 @@ test('bypass for a task that runs by itself is always his card: it says what cha
   const r = await call({ action: 'edit', task: 'shop-logs', mode: 'bypass' });
   assert.ok(staged(r), r.text);
   const lines = core.cards.pending()[0].lines.join('\n');
-  assert.ok(lines.includes('Without asking: everything (bypass), kept on the computer that runs it; its brief says not to push, merge or publish and its own git refuses a push to a remote without a push URL of its own, but it could still run git with other settings or a program that publishes (new: until now a step that needed an OK was refused)'), lines);
+  assert.ok(lines.includes('Without asking: everything (bypass), kept on the computer that runs it; a push, a release, a publish or a pull request is refused before it runs (a program that publishes by itself is not seen) (new: until now a step that needed an OK was refused)'), lines);
   assert.ok(lines.includes('Runs by itself: at 06:00 on the computer it runs on now'), lines);
   assert.deepEqual(writes(ops), [], 'nothing before his yes');
   const out = await core.confirm(core.cards.pending()[0].id);

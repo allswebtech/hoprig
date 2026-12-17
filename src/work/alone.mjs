@@ -61,6 +61,13 @@ import { priorityEnv } from '../addons/gatewaypriority.mjs';
 // A mission's session that may run the project's tests in the box (src/mission/boxtool.mjs): the one tool server of the
 // product's own, by its file, started with the Node that runs Hoprig; its one tool by the name the coding tool gives it.
 export const TOOL_SERVER = fileURLToPath(new URL('../mission/toolserver.mjs', import.meta.url));
+// The guard of a run in bypass against a push or a publish (pushguard.mjs), as Claude Code's PreToolUse hook for Bash.
+// Named as src/launch.mjs names its hooks: on Windows the program and its file (no shell starts it), elsewhere one line.
+export const GUARD_FILE = fileURLToPath(new URL('./pushguard.mjs', import.meta.url));
+const quote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+export const guardHook = (platform = process.platform) => ({
+  PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', ...(platform === 'win32' ? { command: process.execPath, args: [GUARD_FILE] } : { command: `${quote(process.execPath)} ${quote(GUARD_FILE)}` }), timeout: 30 }] }],
+});
 export const TOOL_SERVER_NAME = 'hoprig';
 export const BOX_TOOL = 'mcp__hoprig__run_tests';
 // What a role may run besides the tests, each one tool of that server (src/mission/toolserver.mjs), by the coding tool's name.
@@ -187,7 +194,7 @@ export function toolPlan(bin, args, { platform = process.platform, env = process
  * never read as an option): stream-json out (the answer so far is kept when
  * the time limit ends it), the permission mode ("manual" is Claude Code's default: a step that needs an OK is refused).
  */
-export function aloneArgs({ mode = 'manual', model = null, effort = null, allowed = null, denied = null, budget = null, restricted = null, dirs = null, tool = null, disabled = null, compact = null } = {}) {
+export function aloneArgs({ mode = 'manual', model = null, effort = null, allowed = null, denied = null, budget = null, restricted = null, dirs = null, tool = null, disabled = null, compact = null, guard = null } = {}) {
   // allowed / denied: the tools a mission's role may use without an OK, and those it may never use (its ROLE.md).
   const tools = (flag, list) => (Array.isArray(list) && list.length ? [flag, list.join(',')] : []);
   const closed = Array.isArray(restricted) && restricted.length ? restricted : null;
@@ -216,7 +223,8 @@ export function aloneArgs({ mode = 'manual', model = null, effort = null, allowe
     // disabled: the folder's .mcp.json entries the person did not approve (src/connectors/outside.mjs folderEntries):
     // never started by a run without a person either.
     // compact: the auto-compact window (src/compactwindow.mjs), in the same settings argument.
-    ...((Array.isArray(disabled) && disabled.length) || (compact && Object.keys(compact).length) ? ['--settings', JSON.stringify({ ...(Array.isArray(disabled) && disabled.length ? { disabledMcpjsonServers: disabled } : {}), ...(compact || {}) })] : []),
+    // guard: the hooks of a run in bypass (launch.mjs workGuardHook): a push or a publish is denied (pushguard.mjs).
+    ...((Array.isArray(disabled) && disabled.length) || (compact && Object.keys(compact).length) || (guard && !closed) ? ['--settings', JSON.stringify({ ...(Array.isArray(disabled) && disabled.length ? { disabledMcpjsonServers: disabled } : {}), ...(compact || {}), ...(guard && !closed ? { hooks: guard } : {}) })] : []),
   ];
 }
 
@@ -938,7 +946,9 @@ export function aloneRunner(o) {
     const bin = cfg().claudeBin ? { bin: cfg().claudeBin } : {};
     const version = o.command ? o.version || null : claudeVersionQuick({ ...bin, env });
     const compact = compactSettings({ cfg: cfg(), version, env, cwd: inTree, provider: startProvider(j.provider, env), ...(o.command ? { knownVersion: () => null } : bin) });
-    const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool, disabled, compact });
+    // A run in bypass gets the guard against a push or a publish by any program (pushguard.mjs), as a hook.
+    const guard = j.mode === 'bypassPermissions' ? guardHook(platform) : null;
+    const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool, disabled, compact, guard });
     // A look answers with its finding only (src/operator/look.mjs parses it strictly): no report is asked of it.
     const prompt = j.by === 'look' ? j.prompt : `${j.prompt}\n\n${hers(j) ? '' : `${copyWords({ dir: inTree, branch, folder: j.folder, nested: j.nested, skipped: j.skipped })}\n\n`}${ALONE_ASK}`;
     const plan = o.command ? { command: o.command.command, args: [...o.command.args, ...args], options: {} } : toolPlan(cfg().claudeBin || 'claude', args, { env, platform, exists: o.exists });

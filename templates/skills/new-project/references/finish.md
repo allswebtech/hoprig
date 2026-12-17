@@ -42,3 +42,7 @@
 17. How to run it locally and how to deploy or publish it.
 18. The choices made for the owner (from `decisions.md`), so that he can change any of them.
 19. What is still open, and what he must do (keys, addresses, store accounts), with exact steps and commands.
+20. With a recon map (the study reference): the parity score with its counts and what is missing, each with its
+    reason, the top complaints of the reviews and the fixes made for them, and the positioning line.
+21. With the launch reference: the name and its checks, the owner's trademark step, the pages and the listing
+    texts, and the launch state: what is live at which address, and what waits for the owner's yes, with exact steps.

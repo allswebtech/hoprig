@@ -57,6 +57,7 @@ import { spawnServiceRestart } from '../server/selfrestart.mjs';
 import * as updates from './updates.mjs';
 import * as workspaceRule from './workspacesync.mjs';
 import { keepBrainDue } from '../workspace/brainkeep.mjs';
+import { KEEP_EVERY_MS, keepAddonLogs } from '../addons/logkeep.mjs';
 
 export const FAST_TICK_MS = 5_000; // while a queue or a retry waits for its moment
 export const SLOW_TICK_MS = 20_000;
@@ -96,6 +97,7 @@ export function createAutomation(ctx) {
   const TMUX_RESTORE_GAP_MS = 10 * 60_000;
   const CLOSE_GRACE_MS = 2 * 60_000;
   let running = null; // the tick in progress
+  let logsAt = -Infinity; // the last look at the add-ons' logs (logkeep.mjs)
   let closed = false;
   let timer = null;
 
@@ -143,7 +145,7 @@ export function createAutomation(ctx) {
   const updater = createUpdater({
     items: ctx.updateItems || realItems(), cards: () => ctx.deck.list(), config: () => ctx.config() || {}, saveConfig, record, notify, now, restarter,
     backend: ctx.backend || null, jobFile: path.join(base, 'automation', 'update-job.json'), keeper: { readUpdate: () => readUpdate(base), dropStaged: () => dropStaged({ state: base }) },
-    afterSwitch: ctx.afterSwitch || (async () => (await import('../setup/overview.mjs')).ownSkillAfterUpdate()),
+    afterSwitch: ctx.afterSwitch || (async () => (await import('../setup/overview.mjs')).skillsAfterUpdate()),
   });
 
   /** Add a message to a session's queue (schedules and the page use this). */
@@ -320,6 +322,10 @@ export function createAutomation(ctx) {
         if (k.committed || k.pushed) record({ automation: 'workspace', did: 'kept the files Hoprig wrote in the AI brain on its git server', outcome: 'done' });
       } catch (e) {
         log(`automation: the brain's own files: ${e.message}`);
+      }
+      if (t - logsAt >= KEEP_EVERY_MS) {
+        logsAt = t;
+        (ctx.keepLogs || keepAddonLogs)({ dir: path.join(base, 'addons') });
       }
       return { plan: Object.fromEntries(plan) };
     })();

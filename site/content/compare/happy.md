@@ -26,8 +26,13 @@ From [its repository](https://github.com/slopus/happy), 17 Nov 2026:
 
 ## What Hoprig adds
 
+The first three rows were read on 17 Dec 2026 from [its repository](https://github.com/slopus/happy), which now also offers a desktop app for macOS, Windows and Linux.
+
 | | Hoprig | Happy |
 |---|---|---|
+| Picks the model and effort for each part of a task | Yes, with Lead model on, in a chat: the kind of work decides | Partly: its page says it gives every task the model that fits and delegates to subagents; effort is not mentioned |
+| Takes a project from a brief, or a product to learn from, to live, with skills | Yes, the bundled new-project skill; what publishes or costs money waits for your yes | Not on its page |
+| Suggests skills that fit and shows their risky lines before they go in | Yes: from what the project is made of, with a scan of risky lines; anything more than text waits for your yes | Not on its page |
 | Sets up a fresh computer for coding | Yes (Linux; macOS partly) | No |
 | Workspace and AI memory that come back from git on a new computer | Yes | No |
 | A session goes on with another provider or account at a limit | Yes | No |

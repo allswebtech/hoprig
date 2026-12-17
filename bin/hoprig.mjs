@@ -345,8 +345,8 @@ async function main(words) {
     }
     case '__own-skill': {
       // Run by `hoprig update` from the new folder right after its switch (src/setup/selfupdate.mjs switchHere).
-      const { ownSkillAfterUpdate } = await import('../src/setup/overview.mjs');
-      const said = await ownSkillAfterUpdate().catch(() => null);
+      const { skillsAfterUpdate } = await import('../src/setup/overview.mjs');
+      const said = await skillsAfterUpdate().catch(() => null);
       if (said) console.log(said);
       return 0;
     }

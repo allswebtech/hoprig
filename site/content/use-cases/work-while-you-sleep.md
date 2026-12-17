@@ -22,7 +22,7 @@ A session finishes its task at 1 a.m. and then sits idle. Or it stops at a usage
 The rules that start things are fixed, with no AI deciding: a schedule starts at its time, the queue sends at the end of a reply. What they start can be an AI session. The schedules and the queue are in **Work → Schedules**; the switches are in **Settings → Automations**.
 
 1. **Queue** (always on: it acts only on messages you queued; its list is **Queued messages** in Work → Schedules): give a session its next messages. Each goes in when a reply ends, and only while the coding tool is the program in front in that terminal; otherwise it waits and its row says why.
-2. **Schedules**: at a set time (once, every day, on some days of the week or every month), let the AI work by itself in a project, start a chat (or a terminal session), or send a message to one. When the AI works by itself, it works on a branch of its own. A task of Work can repeat, and can be run by AI at a set time.
+2. **Schedules**: at a set time (once, every day, on some days of the week or every month), let the AI work by itself in a project, start a chat (or a terminal session), or send a message to one. When the AI works by itself, it works on a branch of its own. A task of Work can repeat, and can be run by AI at a set time. A schedule missed while the computer was off runs once when the dashboard starts again, if it is at most 2 hours late; three missed days run once, not three times.
 3. **Try again after a server error** (on at first): in a Claude Code session, after a server error that is not a limit (never a 4xx, and never on a provider billed by use), wait and continue, three times, then stop and say so in Needs you.
 4. **Reopen sessions after a restart**: Claude Code's and OpenCode's terminal sessions come back where they were. It is on at first, with the built-in terminals (the dashboard's own) and with tmux (a program that keeps terminals running when the dashboard stops): with tmux it matters after a restart of the computer, and when tmux itself dies.
 5. **Auto mode** (Claude Code only) carries a session on to the next provider at a usage limit, without a tap.
@@ -38,7 +38,7 @@ A chat that waits for your OK waits all night. The permission mode chip decides 
 ## What it does not do
 
 - It does not judge whether the work is good. Review it in the morning, as you would a colleague's.
-- No triggers from outside, such as a GitHub event or a webhook: only the queue and schedules.
+- Nothing from outside starts a run. Another program can add a task to your list with a Work token and hear its result by a webhook ([Work guide](/docs/work/#another-program-a-work-token-and-webhooks)); the task then starts as any task does.
 - A task of Work starts on your **Do it**, on your yes to Tia's card, at the time you set on it with **AI automation**, or, in a mission whose plan you accepted, by Tia (missions are off until you turn them on, on Work → Team). Her tasks run one after another at first. **Sessions at once** on Work → Team lets up to four run side by side, never more than **At most this many at once** on Work → Schedules (also one at first).
 - An API key used all night costs money. Auto mode is off until you turn it on.
 - Tia, the assistant, can watch a job and report when it is done, but she is experimental and off by default. Her own thinking runs at first on a Claude subscription of yours that can answer, inside your plan; without one, each message to her costs money.

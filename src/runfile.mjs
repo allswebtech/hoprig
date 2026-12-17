@@ -144,3 +144,10 @@ export function changeRun(file, change) {
  * before it starts the hook after a batch of tool calls, so a session that is plainly working starts nothing.
  */
 export const watchFile = (file) => `${file}.watch`;
+
+/**
+ * A chat's "something to clear" mark: there while its record holds a limit or a failure, which the next prompt clears
+ * (hookrecord.mjs). Claude Code's shell looks for it before it starts a chat's UserPromptSubmit hook (launch.mjs
+ * chatHooks), so a turn of a chat with nothing to clear starts no hook program before its first request.
+ */
+export const clearFile = (file) => `${file}.clear`;

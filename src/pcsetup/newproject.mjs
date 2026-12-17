@@ -43,7 +43,7 @@ export const BRIEF_MAX_BYTES = 24 * 1024;
  * structure), then those the fit's applies table marks (one applies line each, in this order).
  */
 export const ALWAYS_READ = ['working', 'fit', 'finish', 'structure'];
-export const APPLIES = ['database', 'performance', 'security', 'ui', 'search', 'services', 'mobile', 'assistant', 'testing', 'docs'];
+export const APPLIES = ['study', 'database', 'performance', 'security', 'ui', 'search', 'services', 'mobile', 'assistant', 'testing', 'docs', 'launch'];
 export const REFERENCES = [...ALWAYS_READ, ...APPLIES];
 /**
  * The kinds of the skill (its table in step 2), in plain words for the page and the terminal. phrase: the kind inside

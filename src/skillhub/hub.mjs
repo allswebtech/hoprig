@@ -15,6 +15,7 @@ import { bundledDir, catalogEntry, loadCatalog, packageVersion, searchCatalog, s
 import { detectProject } from './detect.mjs';
 import { diffText, folderDiff } from './diff.mjs';
 import { guessLicense, oneLine, parseFrontMatter } from './frontmatter.mjs';
+import { giveBuiltIns, givenBuiltIns } from './builtin.mjs';
 import { addHubNotice, hubOfReview } from './hubs.mjs';
 import { notUsedWhy, usedHere } from './inuse.mjs';
 import { scanSkill } from './scan.mjs';
@@ -101,7 +102,7 @@ export async function prepare(spec, opts = {}) {
       // Shipped with hoprig: copied from the installed package, which is its integrity; no network.
       folder = path.join(qdir, 'skill');
       copyTree(bundledDir(entry), folder, { times: false });
-      source = { type: 'bundled', catalogId: entry.id, path: entry.bundled, version: packageVersion() };
+      source = { type: 'bundled', catalogId: entry.id, path: entry.bundled, version: packageVersion(), ...(entry.from ? { from: `${entry.from.repo} ${entry.from.tag}` } : {}) };
     } else {
       const src = entry
         ? { url: `https://github.com/${entry.repo}.git`, repo: entry.repo, path: entry.path, ref: null, skill: null }
@@ -509,11 +510,15 @@ export async function find(words, { fetchImpl = fetch, licenses = true, limit = 
  * Why a skill for you is offered: a bundled one helps in every project; another one (sixpanel) is for whoever uses its
  * product, and `used` (inuse.mjs usedHere) says where this computer does.
  */
-export const userWhy = (e, used = null) => (e.bundled ? 'it comes with Hoprig and helps in every project' : used || notUsedWhy(e));
+export const userWhy = (e, used = null) => (e.bundled ? (e.signals.includes('always') ? 'it comes with Hoprig and helps in every project' : 'it comes with Hoprig') : used || notUsedWhy(e));
 
-/** The catalog's skills for the user that this computer is without: the bundled ones, and another one only where it is used. */
+/**
+ * The catalog's skills for the user that this computer is without: the bundled ones, and another one only where it is
+ * used. A built-in skill given here once and then removed is the person's choice: not offered again (builtin.mjs).
+ */
 async function missingForUser(have) {
-  const todo = loadCatalog().entries.filter((e) => e.scope === 'user' && !have.has(e.skill));
+  const given = givenBuiltIns();
+  const todo = loadCatalog().entries.filter((e) => e.scope === 'user' && !have.has(e.skill) && !(e.builtIn && given[e.id]));
   const used = await usedHere(todo);
   return todo.filter((e) => e.bundled || used[e.id]).map((e) => ({ id: e.id, name: e.skill, for: e.for, why: [userWhy(e, used[e.id])], command: `hoprig skills add ${e.id} --user` }));
 }
@@ -556,7 +561,7 @@ export function reviewText(r, { full = true } = {}) {
   const where = r.scope.kind === 'user' ? `for you (${r.scope.dir})` : `for the project ${r.scope.project} (${r.scope.dir})`;
   L.push(`Review: ${r.kind === 'update' ? 'update' : 'add'} the skill "${r.name || '?'}" ${where}`);
   const s = r.source;
-  L.push(`  Source:   ${s.type === 'bundled' ? `bundled with Hoprig ${s.version} (${s.path})` : `${s.repo || s.url}${s.path ? `/${s.path}` : ''} at commit ${s.commit}`}`);
+  L.push(`  Source:   ${s.type === 'bundled' ? `bundled with Hoprig ${s.version} (${s.path}${s.from ? `, a copy of ${s.from}` : ''})` : `${s.repo || s.url}${s.path ? `/${s.path}` : ''} at commit ${s.commit}`}`);
   if (r.catalog) L.push(`  Catalog:  ${r.catalog.id}${r.pinned ? ' (the reviewed, pinned version)' : ' (a NEWER commit than the one in the catalog)'}`);
   L.push(`  License:  ${r.license}`);
   L.push(`  About:    ${oneLine(r.description, 300)}`);
@@ -590,6 +595,14 @@ export async function runSkillsStep({ ui = consoleUi(), project = process.cwd(),
   const added = [];
   const skipped = [];
   let ok = true;
+  // The built-in skills first, for you, with no question (builtin.mjs).
+  if (!dryRun) {
+    const g = await giveBuiltIns();
+    for (const id of g.added) ui.say(`Skills: ${id} (for you) is built in: added.`);
+    added.push(...g.added.map((id) => catalogEntry(id).skill));
+    if (g.failed.length) ok = false;
+    skipped.push(...g.failed);
+  }
   let s;
   try {
     s = suggest(project, { allowed });
@@ -597,7 +610,9 @@ export async function runSkillsStep({ ui = consoleUi(), project = process.cwd(),
     ui.say(`Skills: ${e.message}`);
     return { ok: false, added, skipped };
   }
-  const todo = s.suggestions.filter((x) => !x.installed);
+  // A built-in skill you removed stays removed.
+  const given = givenBuiltIns();
+  const todo = s.suggestions.filter((x) => !x.installed && !(catalogEntry(x.id)?.builtIn && given[x.id]));
   if (!todo.length) {
     ui.say('Skills: everything the catalog suggests for this project is installed.');
     return { ok: true, added, skipped };

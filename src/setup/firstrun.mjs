@@ -36,26 +36,34 @@ const real = {
 };
 
 /**
- * The skills meant for the user (scope "user": the bundled ones, and sixpanel at its pinned commit where SixPanel is used
- * on this computer, skillhub/inuse.mjs): added when there is no project to suggest for.
+ * The skills meant for the user (scope "user": the bundled ones, and one from another repository at its pinned commit
+ * where it is used on this computer, skillhub/inuse.mjs): added when there is no project to suggest for. The built-in
+ * ones (Hoprig's and SixPanel's, skillhub/builtin.mjs) go in first, never asked, and never again once removed.
  */
 export async function userSkills({ ui, dryRun = false }) {
   const hub = await import('../skillhub/hub.mjs');
-  const st = await hub.skillsStatus({ check: false });
-  const todo = st.user.suggested;
-  const added = [];
-  const skipped = [];
-  let ok = true;
-  if (!todo.length) {
-    ui.say('Skills: the ones that come with Hoprig are installed.');
-    return { ok: true, added, skipped };
-  }
-  // Without a question only on a first run (none of Hoprig's skills is there yet). On a computer that has some, a missing
-  // bundled one may have been refused or removed on purpose: asked at a terminal, skipped without one. A catalog entry
-  // from another repository (sixpanel) is asked about only when it was removed here (its copy is kept for undo).
   const { catalogEntry, loadCatalog } = await import('../skillhub/catalog.mjs');
-  const bundledFor = (list) => list.filter((x) => catalogEntry(x.id)?.bundled).length;
-  const first = bundledFor(todo) === bundledFor(loadCatalog().entries.filter((e) => e.scope === 'user'));
+  const { giveBuiltIns } = await import('../skillhub/builtin.mjs');
+  // A first run: none of Hoprig's skills for you is there yet (read before the built-in ones go in).
+  const have = new Set(hub.installed({}).skills.map((s) => s.name));
+  const first = !loadCatalog().entries.some((e) => e.scope === 'user' && e.bundled && have.has(e.skill));
+  const built = dryRun ? { added: [], failed: [] } : await giveBuiltIns();
+  const added = [...built.added];
+  const skipped = [...built.failed];
+  let ok = !built.failed.length;
+  for (const id of built.added) ui.say(`  ${id} (for you): ${catalogEntry(id).for}`);
+  const st = await hub.skillsStatus({ check: false });
+  // In a dry run the built-in ones are listed with the rest; otherwise they were handled above.
+  const todo = st.user.suggested.filter((x) => dryRun || !catalogEntry(x.id)?.builtIn);
+  if (!todo.length) {
+    // A built-in one you removed is not there, by your choice: said, not added.
+    const gone = st.user.installed.length ? loadCatalog().entries.filter((e) => e.builtIn && !st.user.installed.some((x) => x.name === e.skill)).map((e) => e.id) : [];
+    if (!added.length) ui.say(`Skills: the ones that come with Hoprig are installed${gone.length ? ` (not ${gone.join(', ')}: you removed ${gone.length > 1 ? 'them' : 'it'})` : ''}.`);
+    return { ok, added, skipped };
+  }
+  // Without a question only on a first run. On a computer that has some, a missing bundled one may have been refused
+  // or removed on purpose: asked at a terminal, skipped without one. A catalog entry from another repository is asked
+  // about only when it was removed here (its copy is kept for undo).
   const removed = new Set(hub.installed({}).removed.map((r) => r.name));
   for (const x of todo) {
     ui.say(`  ${x.id} (for you): ${x.for}`);

@@ -103,8 +103,9 @@ proposes only what is missing; when nothing is missing it says so in one line an
 4. **The workspace.** On a new computer, `~/Workspace` with its AI brain ([WORKSPACE.md](WORKSPACE.md)); where
    it is there, only a report.
 5. **A project.** When you have none: type a new name, `owner/repo` or a Git address, or press Enter to skip.
-6. **Skills for it.** Hoprig's own reviewed skills are added without a question (one with a blocking finding is
-   never added); what fits the project comes after, each shown before it is added ([SKILLS.md](SKILLS.md)).
+6. **Skills for it.** The built-in skills, Hoprig's own and SixPanel's, go into your skills folder first, and Hoprig's
+   other reviewed skills are added without a question (one with a blocking finding is never added); what fits the
+   project comes after, each shown before it is added ([SKILLS.md](SKILLS.md)).
 7. **A QR code.** Scan it with your phone to sign in.
 
 Before all of it, setup makes the `hoprig` and `hop` commands work in every shell, also `ssh <computer> hoprig …`

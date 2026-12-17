@@ -1508,6 +1508,46 @@ export function wallKind(line) {
   return walk(line, (info) => kindOfCommand(info));
 }
 
+/**
+ * A step a run by itself of Work (src/work/alone.mjs) never takes, in bypass too, that a shell line names: a push by
+ * git whatever stands before it (`git -c …`, `-C`, a remote or an address of its own, a variable such as
+ * GIT_CONFIG_COUNT set for it), a release or a publish (npm, pnpm or yarn publish, any `gh release` step, and the
+ * release kinds above), a pull or merge request made or merged. → 'push' | 'release' | 'pr' | null. Where the line
+ * cannot be read with certainty, its plain words are looked at once more. A guard against such a step by mistake or by
+ * a brief: a program that pushes by itself is not seen here (docs/WORK.md).
+ */
+export function publishStep(line) {
+  if (typeof line !== 'string' || !line.trim()) return null;
+  const k = walk(line, (info) => {
+    const c = kindOfCommand(info);
+    if (c === 'release' || c === 'pr') return c;
+    if (info.head === 'gh' && info.positionals.includes('release')) return 'release';
+    if (info.head === 'git') {
+      const sub = gitSubcommand(info.rest || []);
+      if (sub && sub.name === 'push') return 'push';
+    }
+    return null;
+  });
+  if (k && k !== UNREADABLE) return k;
+  if (k !== UNREADABLE) return null;
+  // The words that may run: a here-document's text and a single-quoted text are never commands (a commit message
+  // written with `$(cat <<'EOF' … EOF)` says "push" freely), nor is a double-quoted one without $( or a backtick in it;
+  // a command never goes on past the end of its line.
+  const words = line.slice(0, LINE_MAX)
+    .replace(/<<-?[ \t]*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, ' ')
+    .replace(/'[^'\n]*'/g, ' ')
+    .replace(/"(?:[^"\\$`]|\\.)*"/g, ' ')
+    .replace(/["'`$(){}\\]/g, ' ');
+  // Only options (and the value of git's -c, -C and the like) may stand between the program and its step.
+  const seq = (head, opts, tail) => new RegExp(`(^|[\\s;&|])${head}(${opts})*[ \\t]+${tail}([ \\t;&|]|$)`, 'm').test(words);
+  const OPT = '[ \\t]+-[^\\s;&|]*';
+  // (A value never starts with "-", so each word is read one way only: no backtracking over a long line.)
+  if (seq('git', `[ \\t]+(-c|-C|--git-dir|--work-tree|--namespace|--config-env|--exec-path)[ \\t]+[^\\s;&|-][^\\s;&|]*|${OPT}`, 'push')) return 'push';
+  if (seq('(npm|pnpm|yarn)', OPT, 'publish') || seq('gh', OPT, 'release')) return 'release';
+  if (seq('gh', OPT, 'pr[ \\t]+(create|merge)')) return 'pr';
+  return null;
+}
+
 // git itself, asked locally (git -C cwd): the queries here read refs and config only — they contact no remote. On a
 // failure or where git is not there, null, which the readers above turn into "held" (the default branch is not known).
 function realGit(cwd, args) {

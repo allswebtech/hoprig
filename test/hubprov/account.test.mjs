@@ -56,3 +56,22 @@ test('a row of an older hub: its plain hash is accepted, the row kept as one tha
   ] }).providers;
   assert.deepEqual(rows.map((r) => [r.name, r.account]), [['old', undefined], ['new', `v2:${'b'.repeat(32)}`], ['odd', undefined]]);
 });
+
+// The shipped gateway's keys name the gateway that made them (gateways.mjs keyShape: sk-<its machine id>-<key id>-<check>;
+// made up here, joined, so no line of this file has a key's shape). One gateway is one provider, reached at its own
+// computer's loopback address or at its public address, with any key it made: the main computer shares it as "API via
+// TRouteAI" at 127.0.0.1 and a linked computer has its own "API via TRouteAI" at the gateway's public address. The two
+// marks are one, so the provider menu lists it once (feature.mjs shown). Another gateway (another machine id) is another.
+test('a key of the shipped gateway: one mark for the gateway, at any address and with any key it made', () => {
+  const gwKey = (machine, id) => ['sk', machine, id, 'd4e5f607'].join('-');
+  const gw = (key, base) => ({ name: 'api', label: 'API via TRouteAI', kind: 'api', env: { ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_BASE_URL: base } });
+  const hub = gw(gwKey('0123456789abcdef', 'a1b2c3'), 'http://127.0.0.1:20017');
+  const row = buildList({ profiles: [hub], limited: {}, share: true, keep: [], order: [] }).providers.find((r) => r.name === 'api');
+  assert.match(row.account, ACCOUNT_RE);
+  assert.equal(accountOf(gw(gwKey('0123456789abcdef', 'a1b2c3'), 'https://gateway.example.com')), row.account, 'the same gateway and key at its public address');
+  assert.equal(accountOf(gw(gwKey('0123456789abcdef', 'f0e1d2'), 'https://gateway.example.com/')), row.account, 'another key of the same gateway');
+  assert.notEqual(accountOf(gw(gwKey('fedcba9876543210', 'a1b2c3'), 'http://127.0.0.1:20017')), row.account, 'another gateway: another provider');
+  assert.notEqual(accountOf({ ...gw(gwKey('0123456789abcdef', 'a1b2c3'), 'http://127.0.0.1:20017'), kind: 'openai', env: { OPENAI_API_KEY: gwKey('0123456789abcdef', 'a1b2c3'), OPENAI_BASE_URL: 'http://127.0.0.1:20017' } }), row.account, 'another kind');
+  const text = JSON.stringify(row);
+  assert.ok(!text.includes('0123456789abcdef'), 'the gateway\'s machine id is not in the row');
+});

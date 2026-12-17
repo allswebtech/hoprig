@@ -11,6 +11,7 @@ import { arrive } from './trail.js';
 import { viewHome } from './home.js';
 import { queryAlias } from './addressalias.js';
 import { newFromAddress } from './newsession-popup.js';
+import { takeShare } from './share.js';
 import { hubStandIn, store } from './store.js';
 // Features: one import each; they register their pages and Settings pages (registry.js).
 import './projects.js';
@@ -210,6 +211,8 @@ function route(e) {
 }
 
 applyPageTheme();
+// Shared to Hoprig from another app (the manifest's share_target): New session with the words, read once (share.js).
+takeShare(location, history);
 window.addEventListener('hashchange', route);
 route();
 

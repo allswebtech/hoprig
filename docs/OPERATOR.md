@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 473 in all (48 commands, 397 changes in the dashboard, 8 skills). Tia does 123 of them with a tool of hers, 6 more by another route of the same effect, and 344 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 475 in all (48 commands, 399 changes in the dashboard, 8 skills). Tia does 123 of them with a tool of hers, 6 more by another route of the same effect, and 346 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -683,13 +683,14 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 473 in all (48
 - `POST /api/follow/stop`: Pairing, joining, links and tokens decide who may control a computer.
 - `POST /api/follow/regrant`: Pairing, joining, links and tokens decide who may control a computer.
 
-**A push or a merge into a default branch** (5):
+**A push or a merge into a default branch** (6):
 
 - `POST /api/workspace/map/commit`: Saving the map commits it into the brain's history, which is yours to decide.
 - `POST /api/workspace/onlyhere/push`: Pushing your other branches is your own press on the page Before you format this computer; it never pushes a default branch.
 - `POST /api/work/save`: Save commits the Work file and sends it to its repository.
 - `POST /api/work/save/drop`: Save commits the Work file and sends it to its repository.
 - `POST /api/chats/<id>/pr/merge`: Merging a pull request is seen by others; it is your own press in the chat's rail, behind a confirmation.
+- `POST /api/chats/<id>/bring`: Bringing a chat's branch into your project merges it into the branch your project folder is on: your own press in the chat's rail, behind a confirmation.
 
 **A release** (12):
 
@@ -716,12 +717,13 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 473 in all (48
 - `POST /api/field/report/<id>/(send|dont-send)`: A field report may be sent out of the computer, only by your choice.
 - `POST /api/gatewayhost/<id>/public`: Turning on a gateway's public address opens it to the internet: only your own press, in your browser, on its own page.
 
-**A delete outside a session's own folder** (19):
+**A delete outside a session's own folder** (20):
 
 - `POST /api/addons/<id>/remove`: Removing a gateway's copy deletes a program and its service from this computer: your own press, naming the computer.
 - `POST /api/workspace/drop`: A drop removes a project from the computer; she shows your sheet in words, where you type the name yourself; no card.
 - `POST /api/work/alone/release`: Releasing a schedule's run removes its worktree, outside any session of hers.
 - `POST /api/work/items/<id>/remove-branch`: Removing a task's branch deletes a branch and its worktree, outside any session of hers.
+- `POST /api/chats/<id>/bring/undo`: Taking a brought branch back resets your project folder to the commit before: your own press on the note that said it was brought.
 - `POST /api/chats/<id>/rewind`: A rewind puts files back as they were, which can throw away work you did since.
 - `POST /api/chats/delete`: Deleting a conversation or bringing one back is yours, from the session list.
 - `POST /api/chats/trash/<id>/restore`: Deleting a conversation or bringing one back is yours, from the session list.

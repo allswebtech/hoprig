@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { queuedGateway } from '../addons/gatewaypriority.mjs';
+import { SHIPPED } from '../addons/gateways.mjs';
 import { limitedProfiles, usableOrder } from '../autoswitch.mjs';
 import { configDir } from '../paths.mjs';
 import { ownProfiles, publicProfile } from '../profiles.mjs';
@@ -70,19 +71,27 @@ const ACCOUNT_SALT = 'hoprig provider account v2';
 /** The form of accountOf: its version tag, then 32 hex characters. */
 export const ACCOUNT_RE = /^v2:[a-f0-9]{32}$/;
 const accountMarks = new Map();
+// The shapes of the shipped gateways' own keys (gateways.mjs keyShape).
+const GATEWAY_KEYS = SHIPPED.filter((g) => g.keyShape).map((g) => ({ id: g.id, re: new RegExp(g.keyShape) }));
+const GATEWAY_MACHINE_RE = /^sk-([0-9a-f]{16})-/;
 const ACCOUNT_MARKS_MAX = 256;
 
 /**
  * What makes a provider one account, as a mark that tells nothing of it: its kind, its address and its key (a key or
- * gateway of Claude's API, or OpenAI's). Two computers' providers with the same mark are the same account. Null for
- * a provider without a key (a sign-in is one row of its own).
+ * gateway of Claude's API, or OpenAI's); for a key a shipped gateway made, its kind and that gateway. Two computers'
+ * providers with the same mark are the same account. Null for a provider without a key (a sign-in is one row of its own).
  */
 export function accountOf(p) {
   const e = (p && p.env) || {};
   const key = p && p.kind === 'openai' ? e.OPENAI_API_KEY : e.ANTHROPIC_AUTH_TOKEN || e.ANTHROPIC_API_KEY;
   if (!key) return null;
   const base = (p.kind === 'openai' ? e.OPENAI_BASE_URL : e.ANTHROPIC_BASE_URL) || '';
-  const value = `${p.kind}\0${String(base).replace(/\/+$/, '')}\0${key}`;
+  // A key of a shipped gateway names the gateway that made it (gateways.mjs keyShape: sk-<its machine id>-...): that
+  // gateway is one provider at any address that reaches it (its computer's loopback, its public link) and with any key
+  // it made. Else a computer with its own provider to the main computer's gateway listed it twice, once as the hub's.
+  const gw = GATEWAY_KEYS.find((g) => g.re.test(key));
+  const machine = gw && GATEWAY_MACHINE_RE.exec(key);
+  const value = machine ? `${p.kind}\0gateway:${gw.id}\0${machine[1]}` : `${p.kind}\0${String(base).replace(/\/+$/, '')}\0${key}`;
   let mark = accountMarks.get(value);
   if (!mark) {
     mark = `v2:${crypto.scryptSync(value, ACCOUNT_SALT, 16, { N: 2 ** 14, r: 8, p: 1 }).toString('hex')}`;

@@ -89,6 +89,7 @@ export function addonsFeature(sctx, opts = {}) {
         }
         job.result = { ok: Boolean(r && r.ok), error: (r && r.error) || null, url: (r && r.url) || null, confirm: (r && typeof r.confirm === 'string' && r.confirm) || null, need: (r && typeof r.need === 'string' && r.need) || null, said: (r && typeof r.said === 'string' && r.said) || null };
         if (r && r.error) onLine(r.error);
+        if (r && r.ok && typeof r.note === 'string') onLine(r.note); // a service file made by hand, adopted by this start
       })
       .catch((e) => {
         job.result = { ok: false, error: e.message, url: null, confirm: null, need: null, said: null };

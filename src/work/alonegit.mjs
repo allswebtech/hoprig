@@ -18,11 +18,10 @@ import { clearLink } from '../mission/boxed.mjs';
 import { stateDir } from '../paths.mjs';
 import { capture } from '../setup/system.mjs';
 import { folderChoices, folderOf } from './folders.mjs';
-import { gitWrite, lastLine } from './git.mjs';
+import { NO_HOOKS, gitWrite, lastLine } from './git.mjs';
 
 const treesFile = () => path.join(stateDir(), 'work-alone', 'trees.json');
 const fail = (message, code) => Object.assign(new Error(message), { status: 409, details: { code } });
-const NO_HOOKS = ['-c', `core.hooksPath=${os.devNull}`];
 
 /**
  * The git config a run's own git commands take through the environment: the repository's hooks off. A hook is a

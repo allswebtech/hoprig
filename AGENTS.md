@@ -15,6 +15,7 @@ no framework, no build step. Runtime dependencies are few and pinned.
 |---|---|
 | `bin/hoprig.mjs` | the command: dispatch only |
 | `bin/hoprig-hook.mjs` | what Claude Code starts for a hook event: small on purpose, Claude Code waits for it. A status event loads only `src/hookrecord.mjs` (the run record); `src/hook.mjs` (the wall, the answers) only for PreToolUse and PermissionRequest |
+| `bin/hoprig-mcp.mjs` | what Claude Code starts for a chat's own MCP server (`mcp --setup`, `mcp --parts`): small on purpose, it starts with every chat process; the server is `src/assistant/mcpserve.mjs`, which imports nothing |
 | `src/*.mjs` | the launcher: providers (`profiles`), sessions, run records (`runs`), launch (`launch`), the hook that keeps a session's status (`hook`), Auto mode (`autoswitch`, `router`), menus |
 | `src/server/` | the dashboard: HTTP and WebSocket server, login, terminal backends (`backends/`: tmux and built-in), per-OS information (`platform/`), background service (`service/`) |
 | `src/machines/` | several computers: hub, pairing, tokens, relay, `join` |
