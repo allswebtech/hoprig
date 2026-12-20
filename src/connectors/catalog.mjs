@@ -25,7 +25,7 @@ export function validConnectorSignal(s) {
   if (/^remote:[a-z0-9.-]+\.[a-z]{2,}$/.test(s)) return true;
   if (/^has:[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(s) && !s.split(/[:/]/).includes('..')) return true;
   if (/^project:[A-Za-z0-9._ -]{1,80}$/.test(s)) return true;
-  return validSignal(s) && !s.startsWith('artifact:') && !s.startsWith('file:');
+  return validSignal(s) && s !== 'kit' && !s.startsWith('artifact:') && !s.startsWith('file:');
 }
 
 /** Is `u` an https address (or, for one's own list, an http address of this computer)? */

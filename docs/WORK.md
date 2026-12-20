@@ -286,8 +286,10 @@ next one is made, as Accept makes it, only while the task is still at work (a ch
 done when the run finished, and as dropped when the run failed, stopped at its time limit, was stopped by you, or met
 a provider's usage limit; such a run is not tried again the next day: it waits for the next date. A run with a step
 that needed an OK and was refused does not move on: it waits for you as any task's run does (review when it ended, open
-with the reason when it did not); when it ended and left commits, Today offers its **Publish** at once, and your
-Publish accepts the task too. What the run did stays in its run file: `hoprig tasks runs <id>`, Today's progress,
+with the reason when it did not), Today's **Needs you** names it with the tool ("its run by itself needed your OK
+(Bash)"), and the automations' history says it stopped, never ok. When it ended and left commits, Today offers its
+**Publish** at once, and your Publish accepts the task too. A run stopped at its time limit says where it stood: before
+its first step, in a step that had not ended (a test that hangs), or after how many steps. What the run did stays in its run file: `hoprig tasks runs <id>`, Today's progress,
 Tia's `run` and `progress`. To change what the next run does, change the open task's note or brief. A run you start
 yourself (Do it), and every task that does not repeat or has no run time, waits for your review as before.
 
@@ -298,7 +300,13 @@ commits and files) and **Publish**. Each repository's branch is first weighed ag
 last fetched it: work whose changes are there already (its commits, or the same lines after a squash or a release
 made by hand) no longer waits, and its line says it is on the remote main; a branch that starts from commits that are
 not on the remote main is never offered, because they would be published with it, and the line says so ("not
-offered: its branch starts from 12 commits that are not on origin/main ..."). It stays there until you publish it or a later run of the same task replaces it; a
+offered: its branch starts from 12 commits that are not on origin/main ..."). Work published another way also counts:
+its content in a release on the remote main made since the run started, though a later release changed the same lines,
+or the run's own version on the remote main with at least 95 % of the lines it added (a release reworked on the way).
+After each fetch of the projects' look (every 30 minutes) such a run is kept as published, in this computer's
+`work-alone/published.json` with the commit that holds it (and the lines that were not there), and it does not come
+back when the remote main moves on. For what no git fact shows (a deploy by hand), **Published already** in its
+Report takes it off the list; nothing is pushed or changed. It stays there until you publish it or a later run of the same task replaces it; a
 later run replaces it only while it runs or when it left work of its own, so a run that left nothing (a provider's
 limit, nothing to change) leaves the earlier one waiting. **Publish** (or Tia's card, which shows the project, the
 branch, the commit count and the brief) opens an App chat that you watch, in the project's own folder, on the project's

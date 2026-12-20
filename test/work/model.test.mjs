@@ -215,6 +215,30 @@ test('Today: overdue, due this week and waiting need you; a task in review is in
   assert.deepEqual(t.doneLately.map((i) => i.id), ['call-a003', 'old-quote']);
 });
 
+test('Today: a task whose newest run by itself needed an OK needs you, with the tool, once (not also in To review)', () => {
+  const doc = fixture();
+  setStatus(doc, 'npm-pub', 'review', ctx);
+  setStatus(doc, 'store-gate', 'review', ctx);
+  const items = rawItems(doc).map((x) => viewItem(x, ctx));
+  const asked = { by: 'schedule', state: 'done', reason: 'A step needed an OK and was refused (Bash, Edit): nobody was there to allow it' };
+  const t = todayView(items, ctx.today, { 'npm-pub': asked, 'store-gate': { ...asked, by: 'owner' } });
+  assert.deepEqual(t.needsYou.filter((i) => i.id === 'npm-pub').map((i) => i.why), ['its run by itself needed your OK (Bash, Edit), and nobody was there to allow it']);
+  assert.deepEqual(t.toReview.map((i) => i.id), ['store-gate'], 'a run he started himself waits in To review as before');
+  assert.deepEqual(todayView(items, ctx.today).toReview.map((i) => i.id).sort(), ['npm-pub', 'store-gate'], 'without the runs: as before');
+  const fine = todayView(items, ctx.today, { 'npm-pub': { by: 'schedule', state: 'done', reason: null } });
+  assert.ok(!fine.needsYou.some((i) => i.id === 'npm-pub'), 'a run that asked nothing: To review');
+});
+
+test('Today: after Send back the task is open again and no longer needs you for its run\'s OK', () => {
+  const doc = fixture();
+  setStatus(doc, 'npm-pub', 'review', ctx);
+  setStatus(doc, 'npm-pub', 'open', ctx);
+  const asked = { by: 'schedule', state: 'done', reason: 'A step needed an OK and was refused (Bash): nobody was there to allow it' };
+  const t = todayView(rawItems(doc).map((x) => viewItem(x, ctx)), ctx.today, { 'npm-pub': asked });
+  assert.deepEqual(t.needsYou.filter((i) => i.id === 'npm-pub' && /needed your OK/.test(i.why)), [], 'its run waits for the next one');
+  assert.equal(t.toReview.some((i) => i.id === 'npm-pub'), false);
+});
+
 test('this week is today and the six days after, for Needs you, This week and the Tasks groups alike', () => {
   const doc = { items: [] };
   addItem(doc, { title: 'Due in six days', date: '2026-11-23' }, ctx);

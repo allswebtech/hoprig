@@ -238,8 +238,8 @@ test('hoprig __own-skill, as the update runs it: brings an unchanged copy once, 
   const { dir } = computer('plain');
   let r = run();
   assert.equal(r.status, 0, r.stderr);
-  // The SixPanel skill, built in and never on this computer, goes in once too (test/skillhub/builtin.test.mjs).
-  assert.match(r.stdout, /^Hoprig's skill: brought from 0\.0\.9 to .*hop skills undo hoprig\) Built-in skills added for you: sixpanel\.\n$/);
+  // The SixPanel skill is for projects (test/skillhub/sixpanel-project.test.mjs): nothing more is said for it.
+  assert.match(r.stdout, /^Hoprig's skill: brought from 0\.0\.9 to .*hop skills undo hoprig\)\n$/);
   assert.equal(text(dir), current);
   r = run();
   assert.deepEqual([r.status, r.stdout], [0, ''], 'up to date: nothing');

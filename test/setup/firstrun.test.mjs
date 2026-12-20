@@ -202,9 +202,9 @@ test('Enter skips the project', async () => {
   assert.deepEqual(log.map((x) => x[0]), ['pc', 'userSkills']);
 });
 
-test('the real user skills step: the bundled skills (hoprig, sixpanel, plan-work, adopt-projects, ui-ux-design), without a network, once', async () => {
-  // GitHub is not reached in this test: its address goes to a folder that is not there. The built-in ones (hoprig,
-  // sixpanel) come first (test/skillhub/builtin.test.mjs).
+test('the real user skills step: the bundled skills (hoprig, plan-work, adopt-projects, ui-ux-design, coding-kit), without a network, once', async () => {
+  // GitHub is not reached in this test: its address goes to a folder that is not there. The built-in one for you
+  // (hoprig) comes first (test/skillhub/builtin.test.mjs); the SixPanel skill is for projects with a sixpanel.json.
   const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${path.join(s.tmp, 'no-github')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' };
   Object.assign(process.env, env);
   try {
@@ -213,7 +213,7 @@ test('the real user skills step: the bundled skills (hoprig, sixpanel, plan-work
     const sui = { say: (l) => said.push(l), confirm: async (q) => (asked.push(q), true) };
     const r = await FR.userSkills({ ui: sui, yes: true });
     // A first run: none is asked about.
-    assert.deepEqual([r.added, asked], [['hoprig', 'sixpanel', 'plan-work', 'adopt-projects', 'ui-ux-design'], []], said.join('\n'));
+    assert.deepEqual([r.added, asked], [['hoprig', 'plan-work', 'adopt-projects', 'ui-ux-design', 'coding-kit'], []], said.join('\n'));
     assert.deepEqual([r.ok, r.skipped], [true, []]);
     assert.ok(fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'skills', 'hoprig', 'SKILL.md')));
     assert.ok(fs.existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'skills', 'plan-work', 'SKILL.md')));

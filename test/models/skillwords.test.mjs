@@ -9,7 +9,7 @@ test.after(() => box.cleanup());
 const { KINDS, agentsFor, leadWords, pickTiers } = await import('../../src/models/tiers.mjs');
 const { leadArgs, startArgs } = await import('../../src/models/lead.mjs');
 
-const LEAD = 'Where an installed skill fits a part, name it in that part\'s brief, also in a part you hand to another provider, and use a fitting skill for your own steps.';
+const LEAD = 'Where an installed skill fits a part, name it in that part\'s brief (a review skill, such as code-review or security-review, only in a part that is that review), also in a part you hand to another provider, and use a fitting skill for your own steps.';
 const HELPER = 'Where an installed skill fits this part, or the brief names one, use it before working by hand.';
 const list = (...ids) => ({ models: ids.map((id) => ({ id, label: '' })) });
 const LISTS = [['haiku', 'sonnet', 'opus'], ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5'], ['relay-sonnet-2', 'relay-opus-3']];

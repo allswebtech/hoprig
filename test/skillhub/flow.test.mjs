@@ -178,12 +178,12 @@ test('--yes only for catalog entries at their reviewed commit: a git URL is refu
 test('the bundled hoprig skill: suggested first, added for the user by runSkillsStep --yes, no network', async () => {
   const project = writeTree(path.join(box.root, 'proj-step'), { 'README.md': 'x' });
   const dry = await hub.runSkillsStep({ ui: fakeUi(), project, dryRun: true });
-  assert.deepEqual(dry, { ok: true, added: [], skipped: [{ id: 'hoprig', why: 'dry run' }, { id: 'adopt-projects', why: 'dry run' }, { id: 'plan-work', why: 'dry run' }, { id: 'ui-ux-design', why: 'dry run' }] });
+  assert.deepEqual(dry, { ok: true, added: [], skipped: [{ id: 'hoprig', why: 'dry run' }, { id: 'adopt-projects', why: 'dry run' }, { id: 'coding-kit', why: 'dry run' }, { id: 'plan-work', why: 'dry run' }, { id: 'ui-ux-design', why: 'dry run' }] });
   assert.equal(fs.existsSync(path.join(userSkills, 'hoprig')), false);
   const ui = fakeUi();
   const r = await hub.runSkillsStep({ ui, project, yes: true });
-  // The built-in ones (Hoprig's and SixPanel's) first, without a question (test/skillhub/builtin.test.mjs).
-  assert.deepEqual(r, { ok: true, added: ['hoprig', 'sixpanel', 'adopt-projects', 'plan-work', 'ui-ux-design'], skipped: [] });
+  // The built-in one for you (Hoprig's) first, without a question (test/skillhub/builtin.test.mjs).
+  assert.deepEqual(r, { ok: true, added: ['hoprig', 'adopt-projects', 'coding-kit', 'plan-work', 'ui-ux-design'], skipped: [] });
   assert.ok(fs.existsSync(path.join(userSkills, 'hoprig', 'SKILL.md')));
   // plan-work is copied exactly as it ships.
   assert.equal(fs.readFileSync(path.join(userSkills, 'plan-work', 'SKILL.md'), 'utf8'), fs.readFileSync(new URL('../../skills/plan-work/SKILL.md', import.meta.url), 'utf8'));

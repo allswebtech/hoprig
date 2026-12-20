@@ -18,7 +18,10 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 // test that switches it on and expects an answer or a hold has nothing to see there.
 const OFFERED = { skip: process.platform === 'win32' && 'Hands-off is not offered on Windows' };
 
-const { chatHooks } = await import('../src/launch.mjs');
+const { KEY_MATCHER, chatHooks } = await import('../src/launch.mjs');
+// The hooks of his chat on a Claude Code too old for the exact events (or of a version not known): the key folders'
+// entry only, and none on Windows (no key entry there: SECURITY.md).
+const keysOnly = (h) => (process.platform === 'win32' ? h === null : !!h && Object.keys(h).join() === 'PreToolUse' && h.PreToolUse.map((e) => e.matcher).join() === KEY_MATCHER);
 const { openCodeAllows } = await import('../src/chat/asks.mjs');
 const { hookFile } = await import('../src/paths.mjs');
 
@@ -30,8 +33,8 @@ test('a Claude chat gets the gated PreToolUse hold while Hands-off is offered, a
   assert.equal(on.PreToolUse[0].matcher, 'Bash|Write|Edit|MultiEdit|NotebookEdit');
   assert.ok(on.PermissionRequest, 'the PermissionRequest hook is still there');
   const off = chatHooks('2.1.328', false);
-  assert.equal(off.PreToolUse, undefined, 'no wall hold while Hands-off is not offered');
-  assert.equal(chatHooks('2.1.300', true), null, 'a Claude Code too old for the exact events gets no hooks');
+  assert.equal((off.PreToolUse || []).some((e) => e.matcher === 'Bash|Write|Edit|MultiEdit|NotebookEdit'), false, 'no wall hold while Hands-off is not offered (the key folders\' entry only)');
+  assert.ok(keysOnly(chatHooks('2.1.300', true)), 'a Claude Code too old for the exact events gets the key folders\' entry only');
 });
 
 test('an OpenCode chat does not answer a delete in the installed program folder by itself', () => {
@@ -49,7 +52,7 @@ test('a chat of Tia\'s gets the wall\'s hook with no Hands-off gate, offered or 
     const cmd = hers.PreToolUse[0].hooks[0].command;
     assert.ok(!cmd.includes('handsoff-active'), `no gate (offered: ${offered}): ${cmd}`);
   }
-  assert.equal(chatHooks('2.1.328', false).PreToolUse, undefined, 'his chat with Hands-off not offered: no hold, as before');
+  assert.equal((chatHooks('2.1.328', false).PreToolUse || []).some((e) => e.matcher === 'Bash|Write|Edit|MultiEdit|NotebookEdit'), false, 'his chat with Hands-off not offered: no wall hold, as before');
 });
 
 test('a chat of Tia\'s on a Claude Code too old for the exact events still carries the hold, and nothing else', { skip: process.platform === 'win32' && 'no POSIX gate on Windows' }, () => {
@@ -60,5 +63,5 @@ test('a chat of Tia\'s on a Claude Code too old for the exact events still carri
     assert.equal(hers.PreToolUse[0].matcher, 'Bash|Write|Edit|MultiEdit|NotebookEdit');
     assert.equal(hers.PermissionRequest, undefined, 'no OK answered by hook on that version');
   }
-  assert.equal(chatHooks('2.1.300', true), null, 'his chat on that version: no hooks, as before');
+  assert.ok(keysOnly(chatHooks('2.1.300', true)), 'his chat on that version: the key folders\' entry only');
 });

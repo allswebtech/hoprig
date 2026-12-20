@@ -15,7 +15,7 @@ import { bundledDir, catalogEntry, loadCatalog, packageVersion, searchCatalog, s
 import { detectProject } from './detect.mjs';
 import { diffText, folderDiff } from './diff.mjs';
 import { guessLicense, oneLine, parseFrontMatter } from './frontmatter.mjs';
-import { giveBuiltIns, givenBuiltIns } from './builtin.mjs';
+import { giveBuiltIns, givenBuiltIns, leftWords } from './builtin.mjs';
 import { addHubNotice, hubOfReview } from './hubs.mjs';
 import { notUsedWhy, usedHere } from './inuse.mjs';
 import { scanSkill } from './scan.mjs';
@@ -599,6 +599,7 @@ export async function runSkillsStep({ ui = consoleUi(), project = process.cwd(),
   if (!dryRun) {
     const g = await giveBuiltIns();
     for (const id of g.added) ui.say(`Skills: ${id} (for you) is built in: added.`);
+    for (const id of g.left) ui.say(leftWords(catalogEntry(id)));
     added.push(...g.added.map((id) => catalogEntry(id).skill));
     if (g.failed.length) ok = false;
     skipped.push(...g.failed);

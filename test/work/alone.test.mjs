@@ -13,7 +13,7 @@ const t = tempWork('work-alone');
 const { saveConfig } = await import('../../src/config.mjs');
 const { resolvePlace, projectNames } = await import('../../src/work/place.mjs');
 const { workStore, readDoc } = await import('../../src/work/store.mjs');
-const { aloneRunner, aloneArgs, hasNews, readStream, branchOf, checkMinutes, descendants } = await import('../../src/work/alone.mjs');
+const { aloneRunner, aloneArgs, hasNews, readStream, limitReason, branchOf, checkMinutes, descendants } = await import('../../src/work/alone.mjs');
 const { listRuns, isRunFile } = await import('../../src/work/runs.mjs');
 const { workRuns } = await import('../../src/work/doit.mjs');
 
@@ -194,6 +194,28 @@ test('a task whose run time names no provider runs on the folder\'s default prov
   assert.equal(fin.state, 'done');
   const none = aloneRunner({ config: () => cfg, command: { command: process.execPath, args: [FAKE] }, defaultProvider: async () => null });
   await assert.rejects(none.startAlone({ item: await task('DO:nothing') }), /no provider for Claude Code yet/);
+});
+
+test('the stream says where a run stood: its steps, the last one, and whether that one had ended', () => {
+  const use = (id, name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const done = (id) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }] } });
+  assert.deepEqual(readStream([]).at, { steps: 0, last: null, open: false });
+  const s = readStream([use('a', 'Read', { file_path: '/w/copy/src/b.js' }), done('a'), use('b', 'Bash', { command: 'npm test', description: 'Run the tests' })]);
+  assert.deepEqual(s.at, { steps: 2, last: 'Bash: Run the tests', open: true });
+  assert.deepEqual(readStream([use('a', 'Read', { file_path: '/w/copy/src/b.js' }), done('a')]).at, { steps: 1, last: 'Read: b.js', open: false });
+  assert.equal(limitReason(180, { steps: 0, last: null, open: false }), 'Stopped at the time limit (180 minutes) before its first step; what it had done so far is kept');
+  assert.equal(limitReason(180, { steps: 12, last: 'Bash: Run the tests', open: true }), 'Stopped at the time limit (180 minutes) in its step 12 (Bash: Run the tests), which had not ended; what it had done so far is kept');
+  assert.equal(limitReason(1, { steps: 3, last: 'Read: b.js', open: false }), 'Stopped at the time limit (1 minute) after 3 steps, the last Read: b.js; what it had done so far is kept');
+  const long = readStream([use('c', 'Bash', { command: 'x', description: 'x'.repeat(500) })]).at;
+  assert.equal(long.last.length, 80, 'a long step is cut');
+  assert.ok(limitReason(180, long).length < 200);
+});
+
+test('the time limit says where the run stood: in a step that had not ended', async () => {
+  const id = await task('DO:sleepstep');
+  const fin = await (await runner.startAlone(job(id, { minutes: 1 }))).done;
+  assert.equal(fin.state, 'stopped');
+  assert.match(fin.reason, /^Stopped at the time limit \(1 minute\) in its step 1 \(Bash: Run the tests\), which had not ended; what it had done so far is kept/);
 });
 
 test('the words: stream reading, limits of the time limit', () => {
@@ -492,7 +514,7 @@ test('a run with a refused step is logged and told as one that needs the owner, 
   const before = notes.length;
   await (await runner.startAlone(job(id))).done;
   const e = logged.filter((x) => x.did.includes(itemOf(id).title)).pop();
-  assert.equal(e.outcome, 'ok: a step needed an OK and was refused (Bash)');
+  assert.equal(e.outcome, 'stopped: needed an OK (Bash), and nobody was there to allow it', 'never ok');
   assert.match(notes[before].title, /needs you/);
 });
 
@@ -649,6 +671,25 @@ test('WORKREST-5: a schedule\'s run that has to wait writes no line of its own: 
   assert.deepEqual(logged.slice(before).filter((e) => /waits to run/.test(e.did)), []);
   await runner.stop(first.run.id, 'the test is over');
   await first.done;
+});
+
+test('a run by itself carries the key folders\' guard, in bypass beside the push guard and in the default mode', { skip: process.platform === 'win32' && 'no key entry on Windows (SECURITY.md)' }, async () => {
+  const { KEY_MATCHER } = await import('../../src/launch.mjs');
+  const argsFile = path.join(t.root, 'key-args.jsonl');
+  const r2 = aloneRunner({ config: () => cfg, version: '2.1.339', command: { command: process.execPath, args: [FAKE] }, resolveEnv: async () => ({ ...process.env, FAKE_ALONE_ARGS: argsFile }), record: () => {}, settings: () => ({ atOnce: 4 }), killGraceMs: 200 });
+  try {
+    const pre = (a) => (a.includes('--settings') ? JSON.parse(a[a.indexOf('--settings') + 1]).hooks?.PreToolUse || [] : []);
+    for (const mode of ['bypassPermissions', 'manual']) {
+      await (await r2.startAlone(job(await task('DO:nothing', 'blog'), { project: 'blog', mode }))).done;
+      const hooks = pre(lastArgs(argsFile).args);
+      const keys = hooks.find((e) => e.matcher === KEY_MATCHER);
+      assert.ok(keys, mode);
+      assert.equal(keys.hooks[0].onFailure, 'block', `${mode}: fails closed on a version that knows how`);
+      assert.equal(hooks.some((e) => e.matcher === 'Bash'), mode === 'bypassPermissions', `${mode}: the push guard only in bypass`);
+    }
+  } finally {
+    await r2.close();
+  }
 });
 
 test('a run gets the compact window of the provider it runs on, and a provider without one gets none', async () => {

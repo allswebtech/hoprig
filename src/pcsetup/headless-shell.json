@@ -1,48 +1,49 @@
 {
   "what": "Chrome for Testing, Stable: chrome-headless-shell",
   "list": "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json",
-  "version": "159.0.8154.107",
+  "version": "159.0.8154.112",
+  "pinned": "2026-12-20",
   "platforms": {
     "linux64": {
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chrome-headless-shell-linux64.zip",
-      "size": 131925368,
-      "unpacked": 294152963,
-      "sha256": "1d9dc38e80e56bf5e2924cb884b0a28323657c10def0a600649c95b48a245fad",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chrome-headless-shell-linux64.zip",
+      "size": 131970436,
+      "unpacked": 294196399,
+      "sha256": "698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802",
       "bin": "chrome-headless-shell-linux64/chrome-headless-shell"
     },
     "linux-arm64": {
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux-arm64/chrome-headless-shell-linux-arm64.zip",
-      "size": 130052307,
-      "unpacked": 294893838,
-      "sha256": "d7ed30fd4414c0d0dbd05f2b250f741a3cf78905e1785ad7bfac1b1b59c689a7",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux-arm64/chrome-headless-shell-linux-arm64.zip",
+      "size": 130065932,
+      "unpacked": 294827402,
+      "sha256": "c9133d3f2ab193c266b6b5611e65d30813c8168896e15d00440df4030757bd00",
       "bin": "chrome-headless-shell-linux-arm64/chrome-headless-shell"
     },
     "mac-arm64": {
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/mac-arm64/chrome-headless-shell-mac-arm64.zip",
-      "size": 105902845,
-      "unpacked": 216529370,
-      "sha256": "9a9c2cff56c9ffc05461394b616f8783e4fa78fafc8b25a719f73230589dcc89",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-arm64/chrome-headless-shell-mac-arm64.zip",
+      "size": 105866992,
+      "unpacked": 216445565,
+      "sha256": "8f64b835cbc04ab0a6f6cf014fcf5b1acd97bc386045e96d5e3d8fddc9714a54",
       "bin": "chrome-headless-shell-mac-arm64/chrome-headless-shell"
     },
     "mac-x64": {
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/mac-x64/chrome-headless-shell-mac-x64.zip",
-      "size": 111951406,
-      "unpacked": 219639754,
-      "sha256": "f5e2e42b5e6fcf59c18423fbfee617595a105833b563230ba89490f9029c72f4",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-x64/chrome-headless-shell-mac-x64.zip",
+      "size": 112225692,
+      "unpacked": 220097269,
+      "sha256": "07deeee4d25bd2e561f7c5c215dd777e0d691f2088956f73d473323a8d3075a8",
       "bin": "chrome-headless-shell-mac-x64/chrome-headless-shell"
     },
     "win32": {
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/win32/chrome-headless-shell-win32.zip",
-      "size": 120179453,
-      "unpacked": 265478675,
-      "sha256": "6f71610c696be6049b85397175de30ad5850a8f361d79db86a3b6366133913b9",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/win32/chrome-headless-shell-win32.zip",
+      "size": 119836995,
+      "unpacked": 265072448,
+      "sha256": "05114b94562f38218fcf7fc85ff58f88228f123c73680366206074f2b13dad92",
       "bin": "chrome-headless-shell-win32/chrome-headless-shell.exe"
     },
     "win64": {
-      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/win64/chrome-headless-shell-win64.zip",
-      "size": 130119108,
-      "unpacked": 301661990,
-      "sha256": "e0bdeaf6b4a999e5b88e5ca095a3a9f1d936d67def0af2175559b8b3144b0604",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/win64/chrome-headless-shell-win64.zip",
+      "size": 130120919,
+      "unpacked": 301466195,
+      "sha256": "7ad3b156ffc0c19e6cb6ecb2767c00b4d97496425d1792688e1a98bed58e8ccd",
       "bin": "chrome-headless-shell-win64/chrome-headless-shell.exe"
     }
   }

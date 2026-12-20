@@ -241,7 +241,9 @@ test('model, effort and ultracode of a chat that does not run: its next start ha
   assert.equal(s0[s0.indexOf('--model') + 1], 'sonnet');
   assert.equal(s1[s1.indexOf('--model') + 1], 'haiku');
   assert.equal(s1[s1.indexOf('--effort') + 1], 'low');
-  assert.equal(JSON.parse(s1[s1.indexOf('--settings') + 1]).ultracode, true, 'ultracode is a setting of its own');
+  // In the chat's settings file where it carries the key folders' entry (not on Windows), else as the argument itself.
+  const given = s1[s1.indexOf('--settings') + 1];
+  assert.equal(JSON.parse(path.isAbsolute(given) ? fs.readFileSync(given, 'utf8') : given).ultracode, true, 'ultracode is a setting of its own');
   assert.ok(s1.includes('--resume'));
 });
 

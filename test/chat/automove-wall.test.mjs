@@ -364,6 +364,28 @@ test('E8: from the gateway (700000) back to a subscription named "off": compacte
   assert.ok(words(c).some((w) => /; compacted on gw before the move, so Max 2 starts from the shorter conversation\.$/.test(w)), words(c).join(' | '));
 });
 
+// The window known now is Hoprig's own line for the provider it leaves (its session's settings file carries it): a
+// provider the config does not name gets no such line, so there Claude Code's own window holds, not the one left.
+test('E8: from a gateway Hoprig names (700000) to a subscription it does not name: weighed against Claude Code\'s own', async (t) => {
+  const { A, M } = await setup(t);
+  const { writeProfile } = await import('../../src/profiles.mjs');
+  const { saveConfig } = await import('../../src/config.mjs');
+  const kept = process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+  delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW; // the owner names no window himself
+  t.after(() => { if (kept !== undefined) process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = kept; });
+  writeProfile('gw', { label: 'Gateway', billing: 'metered', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9/k', ANTHROPIC_AUTH_TOKEN: 'made-up' } });
+  A.setAutoSwitch({ order: ['sub2', 'gw'] });
+  saveConfig({ compactWindow: { gw: 700_000 } });
+  const due = (used) => M.moveDue(chat('gw', { auto: false, usage: { contextUsed: used, contextWindow: 1_000_000, compactWindow: 700_000, compactSource: 'settings' } }), opts([], { replyEnd: true }));
+  assert.equal(due(300_000).to, 'sub2');
+  assert.equal(due(300_000).compact, true, 'over half of Claude Code\'s own 400000 on the subscription');
+  assert.equal(due(150_000).compact, false, 'under half of it');
+  assert.equal(due(450_000).compact, false, 'past 400000 a resumed conversation keeps the model\'s 1000000');
+  // The owner's own window (here his variable) reaches the subscription: its number is not read, the known one holds.
+  process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '700000';
+  assert.equal(due(300_000).compact, false, 'his own line: the window known now, as before');
+});
+
 test('E8: out already (a limit), the next named "off": the line says it could not compact, weighed for the next one', async (t) => {
   const { A, M } = await setup(t);
   const { saveConfig } = await import('../../src/config.mjs');

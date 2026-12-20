@@ -192,6 +192,27 @@ test('S3: Tia\'s chat, a part and a folder outside the allowed folders get no li
   assert.deepEqual(skillLine({ ...chat(path.join(box.home, 'gone', 'code')) }), [], 'a folder that is gone');
 });
 
+test('S3: said once per chat, also after a restart of the dashboard; another chat still gets it', async () => {
+  const { code } = withSkill();
+  const first = chat(code);
+  assert.deepEqual(skillLine(first).map((e) => e.topic), [BELOW_TOPIC], 'shown once');
+  assert.equal(belowLine(first), null, 'not again in this run');
+  // A restart: the module afresh (nothing of this run in its memory), the same state folder, the chat by its own id.
+  const fresh = await import(`../../src/skillhub/chatline.mjs?restart=${Date.now()}`);
+  const again = { ...chat(code), id: first.id, said: [] };
+  again.push = (ev) => again.said.push(ev);
+  fresh.sayFittingSkills(again);
+  await settled();
+  assert.deepEqual(again.said, [], 'the same chat does not see it again');
+  assert.equal(fresh.belowLine(again), null);
+  const other = chat(code);
+  const line = heard(other);
+  fresh.sayFittingSkills(other);
+  assert.equal((await line).topic, BELOW_TOPIC, 'a different chat still gets it');
+  const kept = JSON.parse(fs.readFileSync(path.join(box.state, 'skillhub', 'chat-said.json'), 'utf8'));
+  assert.ok(kept.below.includes(first.id) && kept.below.includes(other.id), 'kept by chat id');
+});
+
 test('W1-7: a skill offered only because it comes with Hoprig is never said in a chat: nothing in the project chose it', () => {
   const lead = (dir) => chat(dir, { c: { info: { skills: [] } } });
   assert.deepEqual(skillLine(lead(project())), [], 'an empty project: no line before the first answer');

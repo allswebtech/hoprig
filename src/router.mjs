@@ -18,8 +18,8 @@
 // A profile may map model names for its endpoint: MODELS="claude-fable-*=claude-opus-5-5" (first match wins).
 //
 // It listens on 127.0.0.1 only, under a secret path (routerstate.mjs), keeps no request or answer text, and logs
-// one line per request: which account, which status. Per account it keeps how soon answers start and its refusals
-// (routerstate.mjs noteSpeed), from the requests it passes on.
+// one line per request when its answer ends: which account, which status, how long, how many bytes. Per account it
+// keeps how soon answers start and its refusals (routerstate.mjs noteSpeed), from the requests it passes on.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -346,12 +346,22 @@ function readAnswer(answer, buf) {
   return { ...answer, headers, res: Readable.from([buf]) };
 }
 
+// A chunk of a streamed answer that is only a keep-alive: `event: ping` frames (a gateway sends one while the answer has
+// not begun) or SSE comments. Such a chunk is short; a long one holds more.
+const KEEP_ALIVE = /^(?::.*|event: ?ping|data: ?\{\s*"type"\s*:\s*"ping"\s*\})$/;
+const onlyKeepAlive = (c) => c.length < 512 && String(c).split('\n').every((l) => !l.trim() || KEEP_ALIVE.test(l.trim()));
+
 async function collect(res, max) {
   const chunks = [];
   let size = 0;
-  for await (const c of res) {
-    size += c.length;
-    if (size <= max) chunks.push(c);
+  try {
+    for await (const c of res) {
+      size += c.length;
+      if (size <= max) chunks.push(c);
+    }
+  } catch {
+    // Its connection broke before the answer ended: Claude Code gets a 502 (createRouter's catch), as for one unreachable.
+    throw Object.assign(new Error('the provider\'s connection broke before its answer ended'), { status: 502 });
   }
   return Buffer.concat(chunks);
 }
@@ -554,9 +564,13 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     // (the rest, from the request's arrival until the answer starts back to Claude Code).
     const arrived = Date.now();
     let providerMs = 0;
+    // A provider's connection that closed before its answer ended while Claude Code still waited (Claude Code closing
+    // first is "cut"): said in the log line, and an answer being passed on is cut for Claude Code too (below).
+    let broke = false;
     const timedSend = async (...a) => {
       const r = await send(...a);
       providerMs += r.ms || 0;
+      if (r.res) r.res.once('close', () => { if (!r.res.readableEnded && !abort.signal.aborted) broke = true; });
       return r;
     };
     const times = () => `router=${Math.max(0, Date.now() - arrived - providerMs)}ms provider=${providerMs}ms`;
@@ -676,6 +690,26 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const sid = typeof req.headers['x-claude-code-session-id'] === 'string' ? req.headers['x-claude-code-session-id'] : '';
     let tooLong = null; // a provider's refusal for a conversation longer than it takes: Anthropic's words, if nobody else can
     const tried = [];
+    // The log line is written when the answer ENDS (its 'close', also when Claude Code went away first): one per request,
+    // whichever way it ends. provider= stays the time to the answer's headers (a gateway's keep-alive sends them at 60 s
+    // while the answer goes on), total= is the time to the last byte, bytes= the body passed on, "cut" says Claude Code
+    // closed before that body ended, "broke" that the provider's connection did. `line`: the times and providers, fixed
+    // when the answer starts back.
+    const chain = (why) => `${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ') || '-'}${why ? ` (${why})` : ''}`;
+    let line = null;
+    let bytes = 0;
+    if (routed && !probeAs) {
+      res.once('close', () => {
+        const l = line || { times: times(), chain: chain(moveReason) };
+        try {
+          log(`${new Date().toISOString()} ${l.times} total=${Date.now() - arrived}ms bytes=${bytes}${broke ? ' broke' : res.writableEnded ? '' : ' cut'} ${l.chain}`);
+        } catch { /* a log that cannot be written never ends the router */ }
+      });
+    }
+    const endWith = (body) => {
+      bytes = Buffer.byteLength(body);
+      return res.end(body);
+    };
     const refusedBy = new Set();
     let held = null; // the first refusal, kept in case no account can serve the request
     let handoff = null;
@@ -913,7 +947,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       // What a move costs and how much of a window one reply takes (moves.mjs): main thread, answered, numbers only.
       const measured = live && timed && isMain && !agent && answer.status >= 200 && answer.status < 300 ? measureAnswer(sid, known, profile, profiles, answer, turn.turnStart, ruleOfMove, usageAtStart) : null;
       if (live && timed && mayWrite) convs.note(recordKey, recordOf({ provider: profile.name, model: turn.model, startedAt, lifeMs: turn.lifeMs }));
-      if (routed && !probeAs) log(`${new Date().toISOString()} ${times()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ')}${moveReason ? ` (${moveReason})` : ''}`);
+      line = { times: times(), chain: chain(moveReason) };
       const headers = { ...answer.headers };
       delete headers.connection;
       delete headers['keep-alive'];
@@ -922,14 +956,26 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
         answer.res.on('data', (c) => measured.write(c));
         answer.res.on('end', () => measured.end());
       }
+      answer.res.on('data', (c) => { bytes += c.length; });
       answer.res.pipe(res);
+      // The provider broke off (timedSend's listener, which runs first, said so): the pipe would leave Claude Code
+      // waiting for an end that never comes, and a clean end would read as a whole answer. Cut, so it sees the break.
+      answer.res.once('close', () => { if (broke) res.destroy(); });
       // Only a streamed answer (the session's own turns) is timed: one that is not (a title, a suggestion) sends its
-      // first byte only when the whole answer is made, which says nothing of how soon work starts.
+      // first byte only when the whole answer is made, which says nothing of how soon work starts. A gateway's
+      // keep-alive (`event: ping`, an SSE comment) is no start of work either: the first chunk with more is timed.
       const streamed = /event-stream/i.test(String(answer.headers['content-type'] || ''));
-      if (timed && streamed && answer.status < 400) answer.res.once('data', () => noteAnswer(profile, { ms: Date.now() - answer.sentAt }));
+      if (timed && streamed && answer.status < 400) {
+        const first = (c) => {
+          if (onlyKeepAlive(c)) return;
+          answer.res.off('data', first);
+          noteAnswer(profile, { ms: Date.now() - answer.sentAt });
+        };
+        answer.res.on('data', first);
+      }
       return;
     }
-    if (routed && !probeAs) log(`${new Date().toISOString()} ${times()} ${String(req.headers['x-claude-code-session-id'] || '-').slice(0, 8)} ${tried.join(' > ') || '-'} (${handoff ? `continue as ${handoff}` : 'no account could answer'})`);
+    line = { times: times(), chain: chain(handoff ? `continue as ${handoff}` : 'no account could answer') };
     if (helperName) noteHelper(sid, agentId, helpersOwn.name, helperMove(null), identity.name);
     if (routed && !probeAs && handoff && sid) {
       // An App chat has no launcher to restart it as the next subscription: it reads this (handoffSince) at its turn end.
@@ -943,18 +989,18 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
       // shortens the conversation by itself and asks again.
       const text = JSON.stringify(tooLong);
       res.writeHead(400, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(text)) });
-      return res.end(text);
+      return endWith(text);
     }
     if (!held && handoff) {
       // The identity was already known to be at its limit, so it was not even asked. Claude Code must still hear
       // "limit reached": that is what makes the launcher restart it as the next subscription. Not to be retried.
       const text = JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: handoffMessage(providerName(handoff, profiles.find((p) => p.name === handoff)?.label)) } });
       res.writeHead(429, { 'content-type': 'application/json', 'x-should-retry': 'false', 'content-length': String(Buffer.byteLength(text)) });
-      return res.end(text);
+      return endWith(text);
     }
     if (!held) {
       res.writeHead(503, { 'content-type': 'application/json' });
-      return res.end('{"type":"error","error":{"type":"api_error","message":"hoprig router: no provider in the Auto order can be used from here. Check: hoprig auto status"}}');
+      return endWith('{"type":"error","error":{"type":"api_error","message":"hoprig router: no provider in the Auto order can be used from here. Check: hoprig auto status"}}');
     }
     const headers = { ...held.headers };
     if (probeAs || (handoff && held.status === 429)) headers['x-should-retry'] = 'false'; // asked once: the limit is the answer, and a restart is planned
@@ -963,7 +1009,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     delete headers['transfer-encoding'];
     headers['content-length'] = String(held.body.length);
     res.writeHead(held.status, headers);
-    res.end(held.body);
+    endWith(held.body);
   }
 
   const server = http.createServer((req, res) => {

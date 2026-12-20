@@ -62,7 +62,7 @@ test('SKILLS: the bundled skills the guide counts are the catalog\'s bundled ent
   const list = Array.isArray(cat) ? cat : cat.entries || cat.skills || Object.values(cat);
   const bundled = list.filter((x) => x.bundled);
   const doc = flat(read('docs/SKILLS.md'));
-  assert.ok(doc.includes(`${['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'][bundled.length]} entries are **bundled**`), 'the count');
+  assert.ok(doc.includes(`${['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][bundled.length]} entries are **bundled**`), 'the count');
   for (const x of bundled) assert.ok(doc.includes(`the \`${x.id}\` skill in \`${x.bundled}\``), `${x.id} is named with its folder`);
 });
 

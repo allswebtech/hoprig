@@ -39,7 +39,8 @@ const pre = (command) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', to
 
 test('hookSettings installs the PreToolUse hold only when Hands-off is offered', () => {
   if (process.platform === 'win32') return;
-  assert.equal('PreToolUse' in hookSettings({ version: '2.1.328' }).hooks, false);
+  // Only the key folders' entry (test/keywall.test.mjs) without Hands-off: no wall hold.
+  assert.deepEqual((hookSettings({ version: '2.1.328' }).hooks.PreToolUse || []).map((e) => e.matcher), ['Read|Grep|Glob|Bash']);
   const h = hookSettings({ version: '2.1.328', offered: true }).hooks.PreToolUse;
   assert.ok(Array.isArray(h) && h.length);
   // No mark gate: the hook reads the switch itself, so a file the session can reach never decides whether it runs.

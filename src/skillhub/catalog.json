@@ -1,7 +1,7 @@
 {
   "version": 1,
   "reviewed": "2026-11-14",
-  "about": "Skills a person opened and read before they were listed here. A GitHub entry is pinned to the commit that was read (repo, path, commit). A bundled entry ships inside Hoprig (bundled: a folder of this package); its integrity is the installed package and its version is Hoprig's. Signals say when a project needs one: <ecosystem>:<dependency> (npm, pub, pypi, go, cargo), stack:<name>, artifact:<kind>, file:<kind>, or always.",
+  "about": "Skills a person opened and read before they were listed here. A GitHub entry is pinned to the commit that was read (repo, path, commit). A bundled entry ships inside Hoprig (bundled: a folder of this package); its integrity is the installed package and its version is Hoprig's. Signals say when a project needs one: <ecosystem>:<dependency> (npm, pub, pypi, go, cargo), stack:<name>, artifact:<kind>, file:<kind>, always, or kit (offered only through the coding kit, as one of its companions).",
   "entries": [
     {
       "id": "hoprig",
@@ -60,20 +60,71 @@
       ]
     },
     {
+      "id": "coding-kit",
+      "skill": "coding-kit",
+      "for": "One method for coding work, routed by the task: prove a change works, a security check, an app rebuilt clean-room, a framework's own rules, a UI design; it uses the catalog skills installed for each.",
+      "bundled": "skills/coding-kit",
+      "scope": "user",
+      "license": "same as Hoprig (bundled)",
+      "signals": [
+        "always"
+      ],
+      "companions": {
+        "prove": [
+          "webapp-testing",
+          "next-dev-loop",
+          "flutter-widget-test",
+          "replica-test"
+        ],
+        "security": [
+          "security-audit",
+          "reverse-engineer-anything"
+        ],
+        "rebuild": [
+          "replica-recon",
+          "replica-architect",
+          "replica-design",
+          "replica-build",
+          "replica-backend",
+          "replica-test",
+          "replica-diff",
+          "replica-entrepreneur",
+          "replica-brand",
+          "replica-launch",
+          "replica-deploy"
+        ],
+        "stack": [
+          "react-best-practices",
+          "react-native-skills",
+          "next-bundle-optimizer",
+          "next-dev-loop",
+          "flutter-architecture",
+          "postgres-best-practices",
+          "docker-build-strategies",
+          "mcp-builder"
+        ],
+        "design": [
+          "ui-ux-pro-max",
+          "frontend-design"
+        ]
+      }
+    },
+    {
       "id": "security-audit",
       "skill": "security-audit",
       "for": "A defensive security audit of a codebase: reconnaissance, coverage-led hunting, independent validation, a findings report.",
       "repo": "cloudflare/security-audit-skill",
       "path": "skills/security-audit",
-      "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "commit": "ff8913ca900023b4b50b7d0db54fb9c321d7d29f",
       "license": "MIT",
+      "scripts": true,
       "signals": [
         "stack:web",
         "stack:server",
         "stack:mobile",
         "stack:mcp"
       ],
-      "notes": "Ships two zero-dependency Node validators (validate-findings.cjs, validate-coverage-ledger.cjs) and their tests; it asks for a sandbox before running any target code."
+      "notes": "85 files, 2.0 MB: Markdown guides and 18 zero-dependency Node scripts with 20 test files (plus a read-only Python tool and a shell fixture). The scripts plan and check the audit and its findings. Two reach out, each only with --yes after you agree: run-agents.cjs starts other coding agents (opencode, claude, codex, agy, copilot) as reviewers, and scan-deps.cjs sends public package names and versions to OSV and the package registries. It asks for a sandbox before running any target code."
     },
     {
       "id": "reverse-engineer-anything",
@@ -81,7 +132,7 @@
       "for": "Inspect shipped artefacts you own (APK, IPA, Electron/ASAR, native binaries) with the REA tool: what the built app really contains.",
       "repo": "morluto/rea",
       "path": ".agents/skills/reverse-engineer-anything",
-      "commit": "5b158b2d1d39468c5b17ef9072ca24179d9117fd",
+      "commit": "d92e7774d9a9b68ca707623ce62197ebf265fb1a",
       "license": "MIT",
       "signals": [
         "artifact:apk",
@@ -93,7 +144,7 @@
         "stack:flutter",
         "stack:react-native"
       ],
-      "notes": "Instructions only; the analysis needs the rea command-line tool (npm package rea-agents), which Hoprig checks and updates separately.",
+      "notes": "Instructions only: 10 Markdown files, 292 KB, no scripts. The analysis needs the rea command-line tool (npm package rea-agents), which Hoprig checks and updates separately.",
       "tool": {
         "id": "rea",
         "bin": "rea",
@@ -110,12 +161,13 @@
       "for": "React and Next.js performance rules from Vercel Engineering for writing and reviewing components.",
       "repo": "vercel-labs/agent-skills",
       "path": "skills/react-best-practices",
-      "commit": "1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62",
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
       "license": "MIT",
       "signals": [
         "npm:next",
         "npm:react"
-      ]
+      ],
+      "notes": "Text only: 76 files (Markdown rules, one compiled REFERENCE.md, metadata.json), 230 KB, no scripts."
     },
     {
       "id": "react-native-skills",
@@ -123,12 +175,13 @@
       "for": "React Native and Expo practices: list performance, animations, native modules.",
       "repo": "vercel-labs/agent-skills",
       "path": "skills/react-native-skills",
-      "commit": "1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62",
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
       "license": "MIT",
       "signals": [
         "npm:react-native",
         "npm:expo"
-      ]
+      ],
+      "notes": "Text only: 42 files (Markdown rules, one compiled REFERENCE.md, metadata.json), 159 KB, no scripts."
     },
     {
       "id": "next-bundle-optimizer",
@@ -136,11 +189,12 @@
       "for": "From the Next.js team: audit and cut what the browser loads first (big client bundles, duplicate dependencies).",
       "repo": "vercel/next.js",
       "path": "skills/next-bundle-optimizer",
-      "commit": "cbd8159c02ea96064457f7b654bbb9d4eab45137",
+      "commit": "b8d2bbdb44c5dd597606b08943228ece619bbce7",
       "license": "MIT",
       "signals": [
         "npm:next"
-      ]
+      ],
+      "notes": "Text only: 4 Markdown files, 22 KB, no scripts. It runs next analyze (the bundle analyzer of the installed Next.js) in your app; audit mode changes no source, and it asks before it installs a sibling skill with npx skills add."
     },
     {
       "id": "next-dev-loop",
@@ -148,11 +202,12 @@
       "for": "From the Next.js team: check that a change really works in the running app (next dev's MCP view plus a browser), not only that it compiles.",
       "repo": "vercel/next.js",
       "path": "skills/next-dev-loop",
-      "commit": "cbd8159c02ea96064457f7b654bbb9d4eab45137",
+      "commit": "b8d2bbdb44c5dd597606b08943228ece619bbce7",
       "license": "MIT",
       "signals": [
         "npm:next"
-      ]
+      ],
+      "notes": "Text only: one SKILL.md, 11 KB. It drives your local next dev with the agent-browser command (a global npm install it asks for first) and stays on that origin; its Next.js feedback step runs only where the project turned agent feedback on, and nothing is sent without your press."
     },
     {
       "id": "flutter-architecture",
@@ -196,12 +251,13 @@
       "for": "From Docker: write and review Dockerfiles (multi-stage builds, layer caching, smaller and hardened images).",
       "repo": "docker/skills",
       "path": "skills/docker-build-strategies",
-      "commit": "a65ae5b65d22f0613375d6c3e5ea8bb287698cc0",
+      "commit": "8dda0341f9789928a2bc94d76b5fa822500ad830",
       "license": "Apache-2.0",
+      "scripts": true,
       "signals": [
         "file:docker"
       ],
-      "notes": "Includes scripts/verify-build.sh, which builds an image when the agent runs it."
+      "notes": "11 files, 43 KB: Markdown, Dockerfile templates and scripts/verify-build.sh, which runs docker build in the current folder and prints the image's size and user when the agent runs it."
     },
     {
       "id": "webapp-testing",
@@ -211,6 +267,7 @@
       "path": "skills/webapp-testing",
       "commit": "2c5958ecac7cee2b583967a2c4981d0f4a75c579",
       "license": "Apache-2.0",
+      "scripts": true,
       "signals": [
         "stack:web-ui",
         "npm:@playwright/test",
@@ -236,13 +293,14 @@
       "for": "Searchable UI and UX data (styles, palettes, font pairs, UX rules, notes per stack) that the built-in ui-ux-design skill uses when it is installed.",
       "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
       "path": ".claude/skills/ui-ux-pro-max",
-      "commit": "220148514edcea428b28176f25f9b5e47c702db2",
+      "commit": "b8120d26abb98dd435d8fdc47f780e44475b357b",
       "license": "MIT",
+      "scripts": true,
       "signals": [
         "stack:web-ui",
         "stack:mobile"
       ],
-      "notes": "Ships Python 3 scripts (a search of its own CSV and JSON data, standard library only, no network; files are written only with --persist or --preview) and their tests: 89 files, 3.9 MB."
+      "notes": "Ships Python 3 scripts (a search of its own CSV and JSON data, standard library only, no network; files are written only with --persist or --preview) and their tests: 90 files, 3.9 MB."
     },
     {
       "id": "mcp-builder",
@@ -252,14 +310,164 @@
       "path": "skills/mcp-builder",
       "commit": "2c5958ecac7cee2b583967a2c4981d0f4a75c579",
       "license": "Apache-2.0",
+      "scripts": true,
       "signals": [
         "stack:mcp"
       ]
     },
     {
+      "id": "replica-recon",
+      "skill": "replica-recon",
+      "for": "Maps an app you want to rebuild from its public pages, store listing, help docs and your own account: screens, flows, components, a guessed data model, a feature list. Clean room: no code, assets or scraping.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-recon",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "signals": [
+        "kit"
+      ],
+      "notes": "Text only: 3 files (SKILL.md, a recon-map template, a features.csv template), 8 KB, no scripts. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-architect",
+      "skill": "replica-architect",
+      "for": "Plans the stack, database schema and API for your own version of an app from the replica-recon map, with the core flow built first and official APIs only.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-architect",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "signals": [
+        "kit"
+      ],
+      "notes": "Text only: 2 Markdown files, 5 KB, no scripts. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-design",
+      "skill": "replica-design",
+      "for": "Rebuilds an app's design system as your own tokens and component specs (colour roles, type, spacing), with open fonts and icons in place of the original's, and checks contrast.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-design",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "scripts": true,
+      "signals": [
+        "kit"
+      ],
+      "notes": "3 files, 11 KB: SKILL.md, a tokens.json template and contrast.py, which reads a tokens file and prints WCAG contrast ratios (Python standard library, no network, writes nothing). Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-build",
+      "skill": "replica-build",
+      "for": "Builds your version of an app screen by screen from the replica-recon map, every state included, writing all code and copy fresh, never the original's.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-build",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "signals": [
+        "kit"
+      ],
+      "notes": "Text only: one SKILL.md, 4 KB, no scripts. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-backend",
+      "skill": "replica-backend",
+      "for": "Adds sign-in, database access rules, Stripe payments, email and integrations to your rebuilt app through official APIs and your own keys, with a security checklist.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-backend",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "signals": [
+        "kit"
+      ],
+      "notes": "Text only: one SKILL.md, 4 KB, no scripts. You create the accounts and keys; it writes only .env.example, with names and no values. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-test",
+      "skill": "replica-test",
+      "for": "Tests your rebuilt app, never the original: a test plan from the recon flows, Playwright specs, and bug reports by severity until none blocks the release.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-test",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "scripts": true,
+      "signals": [
+        "kit"
+      ],
+      "notes": "4 files, 6 KB: SKILL.md, two Markdown templates and an example Playwright spec to copy into your project, where it installs @playwright/test. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-diff",
+      "skill": "replica-diff",
+      "for": "Scores your rebuilt app against the original: feature parity from the feature list, and a screenshot layout diff that ignores colour.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-diff",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "scripts": true,
+      "signals": [
+        "kit"
+      ],
+      "notes": "3 files, 30 KB: SKILL.md, imgdiff.py (compares two PNG screenshots; writes a diff image only with --out) and parity.py (scores features.csv); Python standard library, no network. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-entrepreneur",
+      "skill": "replica-entrepreneur",
+      "for": "Reads real public reviews of the app you rebuild and ranks what its users hate and ask for, every quote linked, into fixes and a positioning angle; no invented reviews.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-entrepreneur",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "scripts": true,
+      "signals": [
+        "kit"
+      ],
+      "notes": "3 files, 22 KB: SKILL.md, themes.json and reviews.py, which ranks the review rows you collected in a CSV and drops any without a link (Python standard library, no network; writes only with --out). The agent reads review pages in the browser or official feeds, never scrapers. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-brand",
+      "skill": "replica-brand",
+      "for": "Gives your rebuilt app its own name, palette, logo brief and voice, lists the trademark checks to run, and sweeps the code for anything of the original left.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-brand",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "scripts": true,
+      "signals": [
+        "kit"
+      ],
+      "notes": "2 files, 12 KB: SKILL.md and sweep.py, which searches your project's files for the original's name, domains and colours and changes nothing (Python standard library, no network). It runs ../replica-design/contrast.py. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-launch",
+      "skill": "replica-launch",
+      "for": "Writes the landing page, pricing and App Store and Google Play listing for your rebuilt app, and lints the listing for store limits and the original's name; no fake proof.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-launch",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "scripts": true,
+      "signals": [
+        "kit"
+      ],
+      "notes": "3 files, 13 KB: SKILL.md, an example listing and listing.py, which checks a listing file against the stores' limits (Python standard library, no network, writes nothing; the scan points at its emoji-joiner characters, which it uses to count emoji). Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
+      "id": "replica-deploy",
+      "skill": "replica-deploy",
+      "for": "Puts your rebuilt app live on your own domain after a preflight (tests, parity, rebrand sweep, store listing): production set-up, DNS records and monitoring, only after your go.",
+      "repo": "Jakeschincariol/replica-skill",
+      "path": "replica-deploy",
+      "commit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "license": "MIT",
+      "signals": [
+        "kit"
+      ],
+      "notes": "Text only: 2 Markdown files, 6 KB, no scripts. Its preflight runs your tests and build and the scripts of replica-diff, replica-brand and replica-launch beside it; you buy the domain and enter every key. Part of the 11-skill Replica pack: each reads the replica/ folder of your project that the earlier ones write."
+    },
+    {
       "id": "sixpanel",
       "skill": "sixpanel",
-      "for": "From SixPanel: install the SixPanel server panel, deploy websites and apps on it, add domains and HTTPS, and run and fix the server, with your yes before every risky step.",
+      "for": "From SixPanel, made by the same authors as Hoprig (optional, never required): install the SixPanel server panel, deploy websites and apps on it, add domains and HTTPS, and run and fix the server, with your yes before every risky step.",
       "bundled": "templates/skills/sixpanel",
       "builtIn": true,
       "from": {
@@ -270,7 +478,7 @@
         "tree": "aa8f27ab865d104b1ad1492deb51851a35fde66b",
         "license": "0ab6d83777031d9bd7d6aa470118c6209945701a"
       },
-      "scope": "user",
+      "scope": "project",
       "license": "MIT",
       "signals": [
         "file:sixpanel"

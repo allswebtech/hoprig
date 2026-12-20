@@ -37,6 +37,7 @@ import { ALL } from '../bypassgate.mjs';
 import { sdkMode } from './engines/claude-lines.mjs';
 import { configDir, hookFile, stateDir } from '../paths.mjs';
 import { askedWhat } from '../hook.mjs';
+import { keyHeld } from '../keywall.mjs';
 import { floorLine, wallHeld, wipesWhole } from '../wall.mjs';
 import { readRun } from '../runs.mjs';
 import { chatCard, chatSwitch, handsOffAsk } from './handsoff.mjs';
@@ -133,13 +134,16 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
  * own stop is (a delete it cannot judge, a line it cannot parse, an ask rule, a hook that asks). → { ok: true } to answer,
  * { floor } when the one removal that stays held was read (the card shows with the floor line), else null (as before).
  * Only for a chat of the owner whose process runs in bypass (`mode`), after he accepted the mode on this computer; never a
- * question, a plan or an MCP question (ev.type), and never a chat of Tia's. Nothing of Hoprig's wall is held in the mode,
- * not even while Hands-off is on: the mode is his own choice for this chat.
+ * question, a plan or an MCP question (ev.type), never a read of a key folder (keywall.mjs), and never a chat of Tia's.
+ * Nothing else of Hoprig's wall is held in the mode, not even while Hands-off is on: the mode is his own choice for this
+ * chat.
  */
 export function allAllows(chat, ev, mode) {
   if (chat.permissionMode !== ALL || !chat.bypass || mode !== BYPASS || !isClaude(chat) || ev.type !== 'permission') return null;
   if (chat.byTia || chat.hers || chat.restoredMark) return null;
   if (!(chat.o && typeof chat.o.allEverything === 'function' && chat.o.allEverything())) return null;
+  // A read of a key folder (keywall.mjs): its hook's ask is his alone in every mode, so his card shows.
+  if (keyHeld({ tool: ev.tool, input: ev.full, cwd: chat.cwd })) return null;
   const at = places(chat, true);
   const command = ev.tool === SHELL_TOOL && ev.full && typeof ev.full.command === 'string' ? ev.full.command : null;
   const floor = command ? wipesWhole({ command, places: at }) : null;

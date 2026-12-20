@@ -36,7 +36,7 @@ import { WAIT_OVER } from './planview.mjs';
 import { resolvePlace } from './place.mjs';
 import { chatFacts, cleanFolder, cleanText, dropStart, endsByItself, keepStart, listRuns, newRunId, pathsOf, readRun, readStart, treePaths, viewRun, writeRun, writerId } from './runs.mjs';
 import { afterClose, changeHeld, readDoc } from './store.mjs';
-import { markPublished, publishBrief, publishable, readPublished, replaces, repoLabel, repoParts, splitParts, unmarkPublished } from './publish.mjs';
+import { markPublished, markPublishedAlready, publishBrief, publishable, readPublished, replaces, repoLabel, repoParts, splitParts, unmarkPublished } from './publish.mjs';
 import { runState } from './pubstate.mjs';
 import { seriesOf } from './repeat.mjs';
 
@@ -511,7 +511,8 @@ export function workRuns(o) {
     publishing.set(runId, pr);
     return pr;
   }
-  async function publishBegin(runId, c, { dryRun }) {
+  /** A run of this computer that is the kind its owner publishes, read with its task. → { p, r, raw, view, counts, items } */
+  function publishableRun(runId) {
     const p = place();
     const r = readRun(p, runId);
     if (!r) throw fail(404, 'there is no such run');
@@ -522,7 +523,22 @@ export function workRuns(o) {
     const view = raw ? { id: raw.id, status: statusOf(raw), repeat: raw.repeat, work: raw.work } : null;
     const counts = { by: r.by, item: r.item, state: r.state, commits: r.commits.length, changed: r.changed.length + (r.more || 0) };
     if (!publishable(counts, view)) throw fail(409, 'that run has nothing to publish: only a run by itself of a repeating task that left commits or changed files is published this way', 'not-ready');
+    return { p, r, raw, view, counts, items };
+  }
+  /**
+   * The owner's "Published already" (the Report sheet): the run's work went out another way, so it leaves Waits for
+   * you for good (publish.mjs markPublishedAlready). Nothing is opened, pushed or changed in git. → { run, published }
+   */
+  function publishedAlready(runId) {
+    publishableRun(runId);
+    if (readPublished().has(runId)) throw fail(409, 'it is marked published already, or a publish session was started for it', 'published');
+    markPublishedAlready(runId, now());
+    return { run: runId, published: true };
+  }
+  async function publishBegin(runId, c, { dryRun }) {
+    const { p, r, raw, view, counts, items } = publishableRun(runId);
     const published = readPublished().get(runId);
+    if (published && published.outside) throw fail(409, 'it was published already, another way: there is nothing left to publish here', 'published');
     if (published) return { chat: published.chat, existing: true, project: r.project, branch: r.branch || null };
     // A later run of the same series replaces it, when it still runs or left work of its own (publish.mjs replaces).
     const series = seriesOf(raw);
@@ -543,7 +559,7 @@ export function workRuns(o) {
     // and a branch that starts from commits not on the remote main is never offered (they would go with it).
     const st = await runState(parts.map((x) => ({
       repo: x.repo, top: x.repo === r.folder ? top : (nested.find((n) => n.repo === x.repo) || {}).top || null, branch: x.branch,
-      shorts: r.commits.filter((c) => c && c.repo === x.repo).map((c) => c.short), commits: x.commits, changed: x.changed,
+      shorts: r.commits.filter((c) => c && c.repo === x.repo).map((c) => c.short), commits: x.commits, changed: x.changed, since: r.startedAt || null,
     })), { run, label: repoLabel });
     if (st.published) throw fail(409, 'its changes are on the remote main already: there is nothing left to publish', 'published');
     if (!st.offer && st.why) throw fail(409, `it is not published from here: ${st.why}`, 'held');
@@ -639,13 +655,13 @@ export function workRuns(o) {
       if (out[r.item] || r.by === 'look') continue;
       // project and folder with the session: its chat works in Hoprig's own copy on a branch, and the Workspace page
       // lists that session under its project by them (not under other folders).
-      out[r.item] = { id: r.id, state: r.state, session: r.session, project: r.project, folder: r.folder, startedAt: r.startedAt, endedAt: r.endedAt, reason: r.reason, here: r.writer === me(), answer: r.answer.length > 300 ? `${r.answer.slice(0, 299)}…` : r.answer, statusError: r.statusError };
+      out[r.item] = { id: r.id, by: r.by, state: r.state, session: r.session, project: r.project, folder: r.folder, startedAt: r.startedAt, endedAt: r.endedAt, reason: r.reason, here: r.writer === me(), answer: r.answer.length > 300 ? `${r.answer.slice(0, 299)}…` : r.answer, statusError: r.statusError };
     }
     return out;
   }
 
   return {
-    plan, start, accept, sendBack, removeBranch, publish, list, latest, settleRunning,
+    plan, start, accept, sendBack, removeBranch, publish, publishedAlready, list, latest, settleRunning,
     /** Settle what a restart left, and look at running runs now and then. */
     begin() {
       setTimeout(() => settleRunning(), 0).unref?.();

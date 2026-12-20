@@ -644,11 +644,13 @@ test('twenty hook programs of one session at the same moment: none of their chan
 
 test('hook settings: the exact events only for a Claude Code that surely knows them', () => {
   const basic = ['Notification', 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit'];
-  for (const version of [null, '', 'nonsense', '2.1.318', '2.0.76', '1.0.0']) assert.deepEqual(Object.keys(L.hookSettings({ version }).hooks).sort(), basic, String(version));
+  // The key folders' guard (keywall.mjs) is in every session where a POSIX shell runs its gate (test/keywall.test.mjs).
+  const keys = process.platform === 'win32' ? [] : ['PreToolUse'];
+  for (const version of [null, '', 'nonsense', '2.1.318', '2.0.76', '1.0.0']) assert.deepEqual(Object.keys(L.hookSettings({ version }).hooks).sort(), [...basic, ...keys].sort(), String(version));
   for (const version of [L.EXACT_SINCE, '2.1.325', '2.2.0', '3.0.1']) {
-    assert.deepEqual(Object.keys(L.hookSettings({ version }).hooks).sort(), [...basic, 'PermissionRequest', 'PostToolBatch', 'SubagentStop'].sort(), version);
+    assert.deepEqual(Object.keys(L.hookSettings({ version }).hooks).sort(), [...basic, ...keys, 'PermissionRequest', 'PostToolBatch', 'SubagentStop'].sort(), version);
   }
-  for (const [name, entry] of Object.entries(L.hookSettings({ version: '2.1.325' }).hooks)) {
+  for (const [name, entry] of Object.entries(L.hookSettings({ version: '2.1.325' }).hooks).filter(([n]) => n !== 'PreToolUse')) {
     assert.equal(entry.length, 1, name);
     assert.deepEqual(Object.keys(entry[0]), ['hooks'], `${name}: no matcher, every occurrence`);
     assert.deepEqual([entry[0].hooks[0].type, entry[0].hooks[0].timeout], ['command', 5], name);

@@ -94,7 +94,7 @@ test('a request goes to the preferred account untouched, and its usage and sessi
   assert.deepEqual(S.profileUsage().sub, { at: S.profileUsage().sub.at, fiveHour: { pct: 42, resetsAt: 1800000000000 }, week: { pct: 10, resetsAt: null }, status: 'allowed' });
   await new Promise((r2) => setTimeout(r2, 2200)); // the session map is written every two seconds
   assert.equal(S.routerSessions()[SID].profile, 'sub');
-  assert.match(lines[0], /^\S+ router=\d+ms provider=\d+ms 11111111 sub:200$/, 'the router log carries its own time and the provider time');
+  assert.match(lines[0], /^\S+ router=\d+ms provider=\d+ms total=\d+ms bytes=41 11111111 sub:200$/, 'the router log carries its own time, the provider time, the whole time and the bytes passed on');
 });
 
 test('at a limit with an API account next, the same request goes there; Claude Code only sees the good answer', async () => {
@@ -116,7 +116,7 @@ test('at a limit with an API account next, the same request goes there; Claude C
   const limited = A.limitedProfiles();
   assert.deepEqual(Object.keys(limited), ['sub']);
   assert.equal(limited.sub.exact, true, 'the end of the limit is the one Anthropic gave');
-  assert.match(lines[0], /sub:429 > api:200$/);
+  assert.match(lines.at(-1), /sub:429 > api:200$/, 'the request\'s line comes when its answer ends, after the move\'s cache line');
   // While sub is at its limit, requests do not even try it; a model the map does not mention is left alone.
   anthropic.seen.length = 0; gateway.seen.length = 0;
   await ask('claude-haiku-5-5');

@@ -65,7 +65,7 @@ async function turn(c, text) {
 }
 const hooked = (version) => ({ engineOpts: { version } });
 
-test('the start line: the hook in a settings file for a Claude Code that knows the event, nothing new for an older or unknown one', { skip: POSIX }, async (t) => {
+test('the start line: the hook in a settings file for a Claude Code that knows the event, only the key folders\' entry for an older or unknown one', { skip: POSIX }, async (t) => {
   for (const [version, wants] of [['2.1.326', true], ['2.1.319', true], ['2.1.318', false], [null, false]]) {
     const c = newChat({ permissionMode: 'bypassPermissions', grants: ['rule:Bash:npm view *'], ...hooked(version) });
     t.after(() => c.stopAndWait());
@@ -93,12 +93,17 @@ test('the start line: the hook in a settings file for a Claude Code that knows t
       assert.equal(path.basename(given), path.basename(c.session.hold), 'named after the chat\'s run record');
       assert.equal(c.session.hooked, true);
     } else {
-      assert.deepEqual(JSON.parse(given), { permissions: { allow: ['Bash(npm view *)'] } }, String(version));
+      // The key folders' entry only (keywall.mjs), in the same file: no PermissionRequest, so the chat answers as before.
+      assert.equal(path.dirname(given), hookSettingsDir(), String(version));
+      const s = JSON.parse(fs.readFileSync(given, 'utf8'));
+      assert.deepEqual(s.permissions, { allow: ['Bash(npm view *)'] }, String(version));
+      assert.deepEqual(Object.keys(s.hooks), ['PreToolUse'], String(version));
+      assert.equal(s.hooks.PreToolUse.map((e) => e.matcher).join(), 'Read|Grep|Glob|Bash');
       assert.equal(c.session.hooked, false);
     }
     const file = given;
     await c.stopAndWait();
-    if (wants) assert.ok(!fs.existsSync(file), 'the settings file goes with the process');
+    assert.ok(!fs.existsSync(file), 'the settings file goes with the process');
   }
 });
 

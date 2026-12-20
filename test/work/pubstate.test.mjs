@@ -96,6 +96,19 @@ test('a run that only adds a line the file has already, the remote main not move
   assert.equal((await partState({ repo: '.', top: p.top, branch: 'work/again', shorts: [a] })).state, 'ready', 'its line is only on its branch');
 });
 
+test('a run that adds a second copy of a line, the remote main changed another line of that file: ready, not published', async () => {
+  const p = project();
+  const lock = 'export async function a(lock) {\n  await lock.release();\n}\n\nexport async function b(lock) {\n  return 1;\n}\n';
+  commit(p.dir, { 'lock.js': lock }, 'Lock');
+  t.git(p.dir, 'push', '-q', 'origin', 'HEAD:main');
+  t.git(p.dir, 'fetch', '-q', 'origin');
+  t.git(p.dir, 'switch', '-q', '-c', 'work/release');
+  const a = commit(p.dir, { 'lock.js': lock.replace('  return 1;', '  await lock.release();\n  return 1;') }, 'Release the lock in b too');
+  t.git(p.dir, 'switch', '-q', 'main');
+  remoteMoves(p, { 'lock.js': lock.replace('return 1', 'return 2') }, 'Another line');
+  assert.equal((await partState({ repo: '.', top: p.top, branch: 'work/release', shorts: [a] })).state, 'ready', 'its second copy is not on the remote main');
+});
+
 test('a branch that starts from commits not on the remote main is held, with the reason; its content there: published all the same', async () => {
   const p = project();
   commit(p.dir, { 'private.txt': 'go-live notes\n' }, 'Go-live 1');

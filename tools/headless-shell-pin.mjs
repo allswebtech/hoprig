@@ -7,7 +7,8 @@
 //       zips. Downloads each once from Google's storage into a new folder of its own (in --tmp, else the system's
 //       temporary folder; removed at the end, after a failure too), checks it against the md5 and the size Google's
 //       storage sends with it, reads its entries (one top folder, nothing outside it, no link, the program there), and
-//       writes version, address, size, unpacked size and sha256 into src/pcsetup/headless-shell.json (or --out).
+//       writes version, the day (pinned), address, size, unpacked size and sha256 into src/pcsetup/headless-shell.json (or
+//       --out). The release check refuses a pin that is too old (shellpin.mjs pinAgeError).
 //       About 800 MB come in, one zip at a time; each is removed once it is read.
 //   node tools/headless-shell-pin.mjs --check [<file>]
 //       The pin as the kit takes it (shellpin.mjs checkPin): the six platforms, 64 hex digits each, Google's own https
@@ -81,10 +82,14 @@ async function fetchZip(url, file, get = httpsGet) {
   return { size, sha256: h256.digest('hex') };
 }
 
+/** Stable's version and its six zips, read from Google's list now (chooseStable). */
+export async function readStable({ get = httpsGet } = {}) {
+  return chooseStable(await readList(SHELL.list, { host: SHELL.listHost, prefix: '/chrome-for-testing/', ceiling: 4_000_000, get }));
+}
+
 /** Make the pin: every zip downloaded, checked and read in a folder of its own under `tmp`, which goes at the end. */
-export async function makePin({ tmp = os.tmpdir(), get = httpsGet, say = () => {} } = {}) {
-  const text = await readList(SHELL.list, { host: SHELL.listHost, prefix: '/chrome-for-testing/', ceiling: 4_000_000, get });
-  const { version, urls } = chooseStable(text);
+export async function makePin({ tmp = os.tmpdir(), get = httpsGet, say = () => {}, today = new Date() } = {}) {
+  const { version, urls } = await readStable({ get });
   const work = fs.mkdtempSync(path.join(tmp, 'headless-shell-pin-'));
   const platforms = {};
   try {
@@ -103,7 +108,7 @@ export async function makePin({ tmp = os.tmpdir(), get = httpsGet, say = () => {
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
-  const pin = { what: 'Chrome for Testing, Stable: chrome-headless-shell', list: SHELL.list, version, platforms };
+  const pin = { what: 'Chrome for Testing, Stable: chrome-headless-shell', list: SHELL.list, version, pinned: today.toISOString().slice(0, 10), platforms };
   const errors = checkPin(pin);
   if (errors.length) throw new Error(`the pin made is not right: ${errors.join('; ')}`);
   return pin;

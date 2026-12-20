@@ -77,6 +77,27 @@ export function checkPin(pin) {
   return errors;
 }
 
+/** The most days a release may ship a pin while Chrome for Testing's Stable is another version: Chrome's stable
+ * updates, most of them security fixes, come about once a week, so two of them at most. */
+export const PIN_MAX_DAYS = 14;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Why a release must not ship `pin` (the release check, tools/release-notes.mjs), or null when it may: Google's Stable
+ * is `stable` and the pin is of another version and was made (`pinned`, the day tools/headless-shell-pin.mjs wrote it)
+ * more than `maxDays` days before `today`, or carries no such day. A pin of the current Stable may be any age. Pure.
+ */
+export function pinAgeError(pin, stable, today, maxDays = PIN_MAX_DAYS) {
+  const fix = 'run node tools/headless-shell-pin.mjs (RELEASING.md step 2)';
+  if (!isShellVersion(stable)) return `Chrome for Testing's list names no Stable version, so the age of the headless shell's pin is not known`;
+  if (pin.version === stable) return null;
+  const made = DAY_RE.test(String(pin.pinned || '')) ? Date.parse(`${pin.pinned}T00:00:00Z`) : NaN;
+  if (!Number.isFinite(made)) return `the headless shell's pin (${pin.version}) has no date and Chrome for Testing's Stable is ${stable}: ${fix}`;
+  const days = Math.floor((today.getTime() - made) / 86_400_000);
+  if (days <= maxDays) return null;
+  return `the headless shell's pin (${pin.version}) is ${days} days old and Chrome for Testing's Stable is ${stable}; a release ships a pin at most ${maxDays} days old while Stable is newer: ${fix}`;
+}
+
 let cached;
 /** The pin this Hoprig ships, checked; null when it cannot be read or is not right (the kit then installs nothing). */
 export function loadPin(file = PIN_FILE) {

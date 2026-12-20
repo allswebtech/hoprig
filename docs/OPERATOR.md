@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 475 in all (48 commands, 399 changes in the dashboard, 8 skills). Tia does 123 of them with a tool of hers, 6 more by another route of the same effect, and 346 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48 commands, 400 changes in the dashboard, 9 skills). Tia does 123 of them with a tool of hers, 6 more by another route of the same effect, and 348 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -811,7 +811,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 475 in all (48
 - `POST /api/work/missions/off`: Tia OFF is your own press on the switch of her work by herself.
 - `POST /api/chat-preview/<id>/answer`: Your Start it or Not now on a preview's card in a chat is your own tap; Tia has no way to it.
 
-**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (60):
+**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (62):
 
 - `hoprig preview`: Listing and stopping the previews of this computer from the terminal is your own command; the page does the same on All previews.
 - `hoprig adopt`: Adopting is your yes to the plan per project you read; its apply copies outside any session's folder and its retire removes the originals.
@@ -838,6 +838,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 475 in all (48
 - `POST /api/workspace/credentials`: Making the credentials folder a private repository pushes every key in it, so it is your own typed yes on the Workspace page after you read the cost.
 - `POST /api/workspace/mylink`: Naming a link as your own is your own press on the project's page, after the sheet showed where it leads.
 - `POST /api/workspace/leave/mark`: What the look before a format keeps, ignores or leaves out is your own word on its page, after you read what it found.
+- `POST /api/work/runs/<id>/published`: Saying that a run's work went out another way takes it off your list: it is your press in its Report, after you looked.
 - `POST /api/work/settings`: Tidy, the doubles and where Work lives are your presses after you read the difference.
 - `POST /api/work/alone/stop`: Stopping a run that ends by itself ends its programs outside any session of hers; it is your press on Work, where you see what it did.
 - `POST /api/work/propose`: A plan is written from a proposal you read and accepted on the Work page.
@@ -851,6 +852,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 475 in all (48
 - `POST /api/adopt/apply`: Applying a plan copies a project into the workspace after you read that plan on your own page.
 - `skill plan-work`: It is the method of Work's planning session, whose proposal you read and accept.
 - `skill ui-ux-design`: It is the method coding sessions follow for the design and flow of a UI; you see its screens and its report in the session.
+- `skill coding-kit`: It is the method coding sessions follow for proving a change, a security check, a rebuild and a framework's rules; you see its checks and its report in the session.
 - `POST /api/onboarding/first-chat`: A first project made as a new empty folder that you then talk to, only on your own press; the welcome card of Home no longer calls it, its New project opens the New project page of Workspace.
 - `POST /api/workspace/instep/credentials`: Getting the credentials repository sets your folder aside and clones it: your own press on the page, never hers.
 - `POST /api/workspace/instep/look`: Looking now fetches the projects and moves a clean one: your own press on the page.

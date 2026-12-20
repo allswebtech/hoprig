@@ -26,10 +26,10 @@ import { projectDir } from '../sessions.mjs';
 import { listMissions } from '../mission/file.mjs';
 import { loadRoles } from '../mission/roles.mjs';
 import { keepNew, missionRecords, runRecords } from './use.mjs';
-import { publishable, readPublished, repoLabel, repoParts, replaces, seriesOfView, splitParts } from './publish.mjs';
+import { markPublished, publishable, readPublished, repoLabel, repoParts, replaces, seriesOfView, splitParts } from './publish.mjs';
 import { branchOf } from './alone.mjs';
 import { treeBranch } from './alonegit.mjs';
-import { runState } from './pubstate.mjs';
+import { remoteMain, runState } from './pubstate.mjs';
 
 export const REASON_MAX = 80;
 // One formatter for every count: toLocaleString makes a new one at each call, which over thousands of units held the
@@ -421,6 +421,35 @@ export async function readProgress({ cfg = {}, place = null, items = [], now = D
   return { ...p, lines: progressLines(p) };
 }
 
+/**
+ * Keep each run ready to publish whose every part is on its remote main (pubstate.mjs: its branch, its content in a
+ * release since it started, or its version with nearly all its lines) as published another way (publish.mjs,
+ * published.json): it leaves Waits for you for good, also when the remote main moves on. A run is weighed again only
+ * when the remote main of one of its repositories moved since its last look here (`seen`: run id → those shas).
+ * Git reads only, nothing fetched (pubwatch.mjs calls it after the projects' look fetched). → [the run ids kept]
+ */
+export async function keepPublished({ cfg = {}, place = null, items = [], now = Date.now(), seen = new Map(), run } = {}) {
+  if (!place) return [];
+  const w = await workUnits({ place, cfg, since: now });
+  const out = [];
+  for (const u of readyRuns(w.units, items, readPublished())) {
+    if (typeof u.gitParts !== 'function') continue;
+    const parts = await u.gitParts();
+    if (!parts.length) continue;
+    const mains = [];
+    for (const p of parts) mains.push(p.top ? ((await remoteMain(p.top, ...(run ? [run] : [])).catch(() => null)) || {}).sha || '-' : '-');
+    const key = mains.join(' ');
+    if (seen.get(u.run) === key) continue;
+    seen.set(u.run, key);
+    const pub = await runState(parts, { label: repoLabel, ...(run ? { run } : {}) }).catch(() => null);
+    if (!pub || !pub.published) continue;
+    const proof = (x) => Object.fromEntries(Object.entries({ repo: x.repo, remote: x.remote, how: x.how, commit: x.commit, version: x.version, share: x.share, missing: x.missing }).filter(([, v]) => v !== undefined));
+    markPublished(u.run, null, new Date(now), { how: 'git', parts: pub.parts.map(proof) });
+    out.push(u.run);
+  }
+  return out;
+}
+
 /** A `since` from a route or the command: an ISO time, or a number of hours back ("12h"). → ms, or null; throws on anything else. */
 export function sinceOf(v, now = Date.now()) {
   if (v === undefined || v === null || v === '') return null;
@@ -471,7 +500,8 @@ function publishOf(u) {
 }
 
 /**
- * Each repository's part of a run by itself, as pubstate.mjs weighs it: [{ repo, top, branch, shorts, commits, changed }].
+ * Each repository's part of a run by itself, as pubstate.mjs weighs it: [{ repo, top, branch, shorts, commits, changed,
+ * since (the run's start) }].
  * parts: repoParts(r) (each with its branch); pdirOf(): the project's folder on this computer, or null.
  */
 async function gitPartsOf(r, parts, pdirOf) {
@@ -486,7 +516,7 @@ async function gitPartsOf(r, parts, pdirOf) {
       top = null; // not on this computer any more
     }
     const shorts = (Array.isArray(r.commits) ? r.commits : []).filter((c) => c && c.repo === x.repo).map((c) => c.short);
-    out.push({ repo: x.repo, top, branch: x.branch || r.branch, shorts, commits: x.commits, changed: x.changed });
+    out.push({ repo: x.repo, top, branch: x.branch || r.branch, shorts, commits: x.commits, changed: x.changed, since: r.startedAt || null });
   }
   return out;
 }

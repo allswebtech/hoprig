@@ -12,7 +12,7 @@ import { claudeLoginStatus, claudeVersionQuick } from './claudecode.mjs';
 import { WALL_MATCHER, handsOffOffered } from './handsoff.mjs';
 import { loadConfig, sessionArgs } from './config.mjs';
 import { rememberFolderProvider } from './defaultprovider.mjs';
-import { claudeDir, hookFile, hookSettingsDir } from './paths.mjs';
+import { claudeDir, configDir, hookFile, hookSettingsDir, keyDirs, stateDir } from './paths.mjs';
 import { listProfiles, notServedLines, ownFolder, profileEnv, readProfile, servesTools } from './profiles.mjs';
 import { priorityEnv } from './addons/gatewaypriority.mjs';
 import { fileTag, loginSeen, rememberLogin, tokenTag, wallsNow } from './routerstate.mjs';
@@ -329,6 +329,53 @@ export const FAIL_CLOSED_SINCE = '2.1.330';
 const failsClosed = (version) => !!version && compareVersions(version, FAIL_CLOSED_SINCE) >= 0;
 const holdEntry = (cmd, version) => hookEntry(cmd, WALL_TOOLS, HOLD_TIMEOUT, failsClosed(version) ? { onFailure: 'block' } : null);
 
+/** The plain hook command a POSIX shell runs (a gate's inner command). */
+export const hookCommandText = () => `${shq(process.execPath)} ${shq(hookFile())}`;
+
+// The tools the key folders' guard reads (keywall.mjs): the reads and the shell.
+export const KEY_MATCHER = 'Read|Grep|Glob|Bash';
+/**
+ * The texts an event about a key folder surely holds, each naming only a key place: the last two parts of the config
+ * folder (".config/hoprig", four of the key folders are in it), and each key folder by the name of the folder it is
+ * in and its own first part ("hoprig/profiles", "hoprig/connectors" for <state>/connectors/run; one outside them by
+ * its last two parts). Never the state folder's own: a Do it chat runs in a work tree inside it, and every call of
+ * it would start the hook. Null when one cannot be written in the gate's single quotes (then the hook starts each time).
+ */
+export function keyGateTexts() {
+  const out = new Set();
+  const cfg = path.normalize(configDir());
+  const bases = [cfg, path.normalize(stateDir())];
+  const parts = (d) => d.split(/[\\/]+/).filter(Boolean);
+  for (const d of [cfg, ...keyDirs().map((f) => path.normalize(f))]) {
+    const b = d === cfg ? null : bases.find((x) => d.startsWith(x.endsWith(path.sep) ? x : x + path.sep));
+    const two = (b ? [parts(b).at(-1), parts(path.relative(b, d))[0]] : parts(d).slice(-2)).join('/');
+    if (!two || /['"\\$`*?[\]\0\n]/.test(two)) return null;
+    out.add(two);
+  }
+  return [...out];
+}
+// A gate text as a `case` pattern: quoted, or on a disk that ignores case (macOS) each letter as [xX], so that a call
+// spelled ".Config/Hoprig" starts the hook too (keywall.mjs folds case there as well).
+const gateText = (t, blind) => (blind ? t.replace(/[A-Za-z]|[^A-Za-z]+/g, (c) => (/^[A-Za-z]$/.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : `'${c}'`)) : `'${t}'`);
+/**
+ * The key folders' guard (hook.mjs, keywall.mjs) for EVERY session, whatever Hands-off and the mode: a PreToolUse
+ * entry for the reads and the shell, gated by a shell `case` on the event's text so that a call that names none of
+ * Hoprig's folders starts no node process. A hold's timeout, failing closed where the version surely knows how. Not on
+ * Windows: there no one shell runs the gate, and a node start for every call would slow each session (SECURITY.md).
+ */
+export function keyEntry(version = null, win = process.platform === 'win32', blind = process.platform === 'darwin') {
+  if (win) return [];
+  const texts = keyGateTexts();
+  const cmd = hookCommandText();
+  const gate = texts ? `i=$(cat); case "$i" in ${texts.map((t) => `*${gateText(t, blind)}*`).join('|')}) printf '%s' "$i" | ${cmd};; esac` : cmd;
+  return hookEntry(gate, KEY_MATCHER, HOLD_TIMEOUT, failsClosed(version) ? { onFailure: 'block' } : null);
+}
+const withKeys = (hooks, version) => {
+  const k = keyEntry(version);
+  if (k.length) hooks.PreToolUse = [...(hooks.PreToolUse || []), ...k];
+  return hooks;
+};
+
 /**
  * The PreToolUse command of the wall and of the floor of "Allow everything", gated by cheap shell tests so that an
  * ordinary command starts no node process (about 100 ms each): Hands-off's marker (server/handsoff.mjs) starts the hook as
@@ -376,7 +423,12 @@ export function chatHooks(version, offered = false, hers = false, floor = false)
   const gate = !hers && wallGate(hookCommand(version), { offered, floor });
   // A chat of Tia's holds below Full on every version: PreToolUse is older than the exact events, as a terminal of
   // hers carries it (hookSettings). It gets that hold alone, so nothing answers its OKs by hook.
-  if (!p) return hers ? { PreToolUse: holdEntry(hookCommand(version), version) } : null;
+  // A chat of his on a version not known (or too old for the exact events) still carries the key entry: PreToolUse is
+  // older than every version supported. No PermissionRequest there, so the chat answers its asks as before.
+  if (!p) {
+    const keys = withKeys(hers ? { PreToolUse: holdEntry(hookCommand(version), version) } : {}, version);
+    return Object.keys(keys).length ? keys : null;
+  }
   const e = hookEntry(hookCommand(version));
   // A prompt only clears what the record holds of a limit or a failure (hookrecord.mjs CHAT_KEEPS), and Claude Code waits
   // for this hook before every turn's first request: where a POSIX shell runs it, the record's mark (runfile.mjs
@@ -386,13 +438,13 @@ export function chatHooks(version, offered = false, hers = false, floor = false)
   // The wall of Hands-off for a coding chat: the same PreToolUse hold a terminal gets (hookSettings), gated by the
   // same cheap state-folder marker, so a chat holds a command that is the owner's alone in bypass mode too. The hook
   // program reads the switch itself and judges by the chat's folder (hook.mjs sessionFacts). Installed only while
-  // offered; a chat of his on a Claude Code too old for the exact events has no hooks at all (p is null).
+  // offered; a chat of his on a Claude Code too old for the exact events has only the key entry (p is null).
   // A chat of his may also be in "Allow everything" (the mark, wallGate): the same entry then also pre-checks the floor.
   if (gate) hooks.PreToolUse = holdEntry(gate, version);
   // A chat of Tia's holds what is the owner's alone below Full whatever Hands-off says (hook.mjs sessionHold), as her
   // terminal does (hookSettings): its hook runs for every call the wall reads, with no gate a switch decides.
   if (hers) hooks.PreToolUse = holdEntry(hookCommand(version), version);
-  return hooks;
+  return withKeys(hooks, version);
 }
 
 /**
@@ -428,6 +480,7 @@ export function hookSettings({ statusScript = null, padding = 0, version = null,
   // A session Tia started holds what is the owner's alone below Full whatever Hands-off says, and whether or not it is
   // offered (hook.mjs sessionHold): its hook runs for every call the wall reads, with no gate that a switch decides.
   if (hers) hooks.PreToolUse = holdEntry(command, version);
+  withKeys(hooks, version);
   const settings = { hooks };
   if (statusScript) settings.statusLine = { type: 'command', command: `sh ${shq(statusScript)}`, padding };
   return settings;

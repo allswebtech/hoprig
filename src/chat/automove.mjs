@@ -27,7 +27,7 @@ import { knownModelsFor } from '../models/catalog.mjs';
 import { KINDS, familyOf, modelWords, pickTiers, servedTier } from '../models/tiers.mjs';
 import { lastChecks } from '../router/facts.mjs';
 import { loadConfig } from '../config.mjs';
-import { windowChoice } from '../compactwindow.mjs';
+import { ownWindow, windowChoice } from '../compactwindow.mjs';
 
 const RECHECK_MS = 30_000; // background work still runs at the limit: look again this often
 const TRIES = 3; // a move that could not continue is tried again by the look this often per change of the marks
@@ -216,7 +216,7 @@ function wallDue(c, as, o) {
   if (!('wall' in o)) {
     o.wall = null;
     if (c.handStop || (c.queue && c.queue.length)) return null;
-    const r = replyEndFor(as, c.conversationId, { model: c.model || '', size: finiteOr(c.usage && c.usage.contextUsed), window: (to) => finiteOr(windowAt(c, to)) });
+    const r = replyEndFor(as, c.conversationId, { model: c.model || '', size: finiteOr(c.usage && c.usage.contextUsed), window: (to) => finiteOr(windowAt(c, to, as)) });
     if (r && r.to && r.to !== as && !swingHeld(c, r.to)) {
       const m = / (had \d+% of its .+ limit left)\.$/.exec(String(r.why || ''));
       // R2 (rule 'B'): back to a plan because the one in use is billed by use: no wall, no limit of it is said.
@@ -236,13 +236,17 @@ const windowOf = (u) => (u && Number.isFinite(u.compactWindow) ? u.compactWindow
 // Hoprig's per-provider `compactWindow` names a number for `to`, that number (its session's settings file carries it,
 // compactwindow.mjs); where it names "off", Claude Code's own window, which a conversation already past it keeps at the
 // model's full window when resumed (measured on 2.1.339 and 2.1.340); where it names nothing, the same settings hold
-// there as here, so the window known now. Never throws (replyEndFor asks it for every provider).
-function windowAt(c, to) {
+// there as here, so the window known now, unless the window known now is Hoprig's own line for `from` (the provider it
+// leaves): `to` gets no line of Hoprig's, so Claude Code's own window holds there (the owner's own window, where he set
+// one, is not read: the window known now, as before). Never throws (replyEndFor asks it for every provider).
+function windowAt(c, to, from) {
   const u = c.usage || {};
   const here = windowOf(u);
   let choice = { named: false, n: null };
   try {
-    choice = windowChoice(loadConfig(), to ? readProfile(to) : null);
+    const cfg = loadConfig();
+    choice = windowChoice(cfg, to ? readProfile(to) : null);
+    if (!choice.named && from && windowChoice(cfg, readProfile(from)).named && !ownWindow({ cwd: c.cwd })) choice = { named: true, n: null };
   } catch { /* an unreadable config or provider: the window known now, as before */ }
   if (!choice.named) return here;
   if (choice.n) return choice.n;
@@ -252,9 +256,9 @@ function windowAt(c, to) {
 }
 
 // E8: does the conversation want a compact before it goes to \`to\`? Its size against the window it will have there.
-function compactWanted(c, to) {
+function compactWanted(c, to, from) {
   const u = c.usage || {};
-  return compactFirst({ size: u.contextUsed, nextWindow: windowAt(c, to) }).compact;
+  return compactFirst({ size: u.contextUsed, nextWindow: windowAt(c, to, from) }).compact;
 }
 
 // E8 before a move off a provider that still serves (R1): the tool's own /compact on the old provider, sent as Hoprig's
@@ -744,7 +748,7 @@ export async function carryOn(c, ev, o = {}) {
       const failed = await compactOn(c, o);
       if (c.closed || c.turn) return false; // the person wrote meanwhile: his turn runs; its end decides again
       compactLine = failed ? `The compact on ${o.label(from)} before the move did not work (${failed}): moved without it.` : `Compacted on ${o.label(from)} before the move, so ${o.label(to)} starts from the shorter conversation.`;
-    } else if (on && !wall && from && ['limit', 'auth', 'signout'].includes(due.why) && compactWanted(c, to)) {
+    } else if (on && !wall && from && ['limit', 'auth', 'signout'].includes(due.why) && compactWanted(c, to, from)) {
       // Only a provider that cannot serve any more could not compact (one taken out of the order still serves).
       compactLine = `Moved without a compact first: ${o.label(from)} ${reason}, so it could not compact.`;
     }
