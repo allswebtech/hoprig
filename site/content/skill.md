@@ -41,7 +41,7 @@ npx hoprig-skill --claude
 
 It keeps a record of what it wrote. Run it again after a new version: a copy it wrote is updated, a copy you edited is left alone and you see what would change (`--force` replaces it anyway). `--remove` takes it away again.
 
-**With Hoprig**, it is built in, like SixPanel's own skill for hosting sites on a SixPanel server: `hoprig setup` puts both into your skills folder without a question and without a network, and an update of Hoprig does it once on a computer that had Hoprig before. Remove one (**Remove** on the Skills page, or `hop skills rm hoprig`) and it stays removed; **Undo** brings it back, and so does:
+**With Hoprig**, it is built in: `hoprig setup` puts it into your skills folder without a question and without a network, and an update of Hoprig does it once on a computer that had Hoprig before (SixPanel's own skill for hosting sites on a SixPanel server is built in too, shown only in a project that has a `sixpanel.json`). Remove it (**Remove** on the Skills page, or `hop skills rm hoprig`) and it stays removed; **Undo** brings it back, and so does:
 
 ```sh
 hop skills add hoprig --user

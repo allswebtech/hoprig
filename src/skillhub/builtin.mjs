@@ -1,9 +1,15 @@
 // The built-in skills (catalog entries with `builtIn`): Hoprig's own skill and the SixPanel skill. Both ship inside the
-// package and go into the person's own skills folder by default, with no question and no network: on a fresh set-up,
-// and once at an update of Hoprig on a computer that had it before. Each is given once: a record in Hoprig's state
-// (`<state>/skillhub/built-in.json`) remembers it, so a built-in skill the person removed is never put back by itself
-// (Undo, the Skills page or `hoprig skills add <id> --user` bring it). A folder of the person's own with that name and
-// an installed copy the person edited are never touched.
+// package. One for you (scope "user", Hoprig's) goes into the person's own skills folder by default, with no question
+// and no network: on a fresh set-up, and once at an update of Hoprig on a computer that had it before. Each is given
+// once: a record in Hoprig's state (`<state>/skillhub/built-in.json`) remembers it, so a built-in skill the person
+// removed is never put back by itself (Undo, the Skills page or `hoprig skills add <id> --user` bring it). A folder of
+// the person's own with that name and an installed copy the person edited are never touched.
+//
+// One for projects (scope "project", SixPanel's since 0.4.39) is shown only in a project its signal holds for (a
+// sixpanel.json): suggested there, and added by the project's fit (fit.mjs). Every session lists each skill in the
+// person's own folder, so the copy an earlier Hoprig put there is taken out once, only when it is the shipped folder
+// byte for byte (no file changed, added or taken away); it can be brought back with Undo and then stays. A skills
+// folder that lies in a git work tree keeps it: the set-up says once that the person may remove it (leftWords).
 //
 // A built-in skill from another repository (`from`: repo, path, tag, commit, the git tree of its skill folder and the
 // git blob of the repository's LICENSE) is a copy of that tag, with the LICENSE beside it. pinProblems() checks the copy
@@ -13,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { replaceFile } from '../replacefile.mjs';
 import { bundledDir, loadCatalog } from './catalog.mjs';
-import { hubDir, readManifest, scopeOf } from './store.mjs';
+import { hashFolder, hubDir, readManifest, removeSkill, scopeOf, skillPath } from './store.mjs';
 
 /** The catalog's built-in skills, in catalog order. */
 export const builtInEntries = () => loadCatalog().entries.filter((e) => e.builtIn);
@@ -61,43 +67,106 @@ export function pinProblems(entry, { dir = bundledDir(entry) } = {}) {
 
 const recordFile = () => path.join(hubDir(), 'built-in.json');
 
-/** { id: { at, how } } of the built-in skills given here once ('added', 'there', 'removed'). */
-export function givenBuiltIns() {
+function readRecord() {
   try {
     const j = JSON.parse(fs.readFileSync(recordFile(), 'utf8'));
-    return j && typeof j.given === 'object' && j.given ? j.given : {};
+    const part = (k) => (j && typeof j[k] === 'object' && j[k] && !Array.isArray(j[k]) ? j[k] : {});
+    return { given: part('given'), moved: part('moved') };
   } catch {
-    return {};
+    return { given: {}, moved: {} };
   }
 }
 
-function markGiven(id, how) {
-  const given = { ...givenBuiltIns(), [id]: { at: new Date().toISOString(), how } };
+/** { id: { at, how } } of the built-in skills given here once ('added', 'there', 'removed'). */
+export const givenBuiltIns = () => readRecord().given;
+
+/** `part` 'given' (a built-in skill for you) or 'moved' (a project one's old copy looked at once): { id: { at, how } }. */
+function mark(part, id, how) {
+  const rec = readRecord();
+  rec[part] = { ...rec[part], [id]: { at: new Date().toISOString(), how } };
   fs.mkdirSync(hubDir(), { recursive: true });
   const tmp = `${recordFile()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, given }, null, 2)}\n`);
+  fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, ...rec }, null, 2)}\n`);
   replaceFile(tmp, recordFile());
+}
+const markGiven = (id, how) => mark('given', id, how);
+
+/** Where a built-in skill for projects is shown, in words ("a sixpanel.json"). */
+export const shownWhere = (e) => (e.signals.includes('file:sixpanel') ? 'a sixpanel.json' : 'what it fits');
+
+const sameFiles = (a, b) => {
+  const ka = Object.keys(a).sort();
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+};
+
+/** The set-up's one line for an old copy left in a skills folder kept in git (giveBuiltIns `left`). */
+export const leftWords = (e) => `Skills: ${e.id} is now only in the projects that have ${shownWhere(e)}. Its old copy in your skills folder stays as it is, because that folder is in a git repository: remove it there yourself when you like.`;
+
+/**
+ * The copy of a built-in skill for projects in the person's own skills folder, taken out (kept for Undo) when it is the
+ * shipped folder byte for byte, unless `inGit` (left as it is); looked at once per skill. → 'moved', 'git', 'kept' or
+ * null (not there).
+ */
+function moveOldCopy(scope, e, have, inGit) {
+  if (!have.has(e.skill)) return null;
+  const dir = skillPath(scope, e.skill);
+  let same = false;
+  try {
+    same = !fs.lstatSync(dir).isSymbolicLink() && sameFiles(hashFolder(dir), hashFolder(bundledDir(e)));
+  } catch {
+    same = false;
+  }
+  if (!same) return 'kept';
+  if (inGit) return 'git';
+  removeSkill(scope, e.skill);
+  return 'moved';
 }
 
 /**
- * Put every built-in skill that was never given here into the person's skills folder: offline, no question.
+ * Put every built-in skill for you that was never given here into the person's skills folder: offline, no question;
+ * and take out the untouched old copy of each built-in skill for projects (moveOldCopy), once.
  * `update`: the end of an update of Hoprig; a skills folder that lies in a git work tree (an AI brain kept in step
- * through git) is left alone then, so no computer gets an uncommitted folder by itself: the set-up adds them there.
- * `dryRun`: says what it would add, writes nothing. → { added: [id], removed: [id], failed: [{ id, why }], waiting: [id] }
+ * through git) is left alone then, so no computer gets an uncommitted change by itself: the set-up does it there. An
+ * old copy in such a folder is never taken out, at the set-up neither: it is named once in `left`.
+ * `dryRun`: says what it would add, writes nothing.
+ * → { added: [id], removed: [id], moved: [id], left: [id], failed: [{ id, why }], waiting: [id] }
  */
 export async function giveBuiltIns({ update = false, dryRun = false } = {}) {
   const hub = await import('./hub.mjs');
-  const out = { added: [], removed: [], failed: [], waiting: [] };
-  const given = givenBuiltIns();
-  const todo = builtInEntries().filter((e) => !given[e.id]);
-  if (!todo.length) return out;
+  const out = { added: [], removed: [], moved: [], left: [], failed: [], waiting: [] };
+  const rec = readRecord();
+  const given = rec.given;
+  const todo = builtInEntries().filter((e) => e.scope === 'user' && !given[e.id]);
+  const projects = builtInEntries().filter((e) => e.scope === 'project' && !rec.moved[e.id]);
+  if (!todo.length && !projects.length) return out;
   const scope = scopeOf({});
   const user = hub.installed({});
   const have = new Set(user.skills.map((s) => s.name));
+  let inGit = null;
+  for (const e of projects) {
+    if (!have.has(e.skill)) {
+      if (!dryRun) mark('moved', e.id, 'none');
+      continue;
+    }
+    inGit ??= hub.inGitWorkTree(scope.dir);
+    if (update && inGit) {
+      out.waiting.push(e.id);
+      continue;
+    }
+    if (dryRun) continue;
+    try {
+      const how = moveOldCopy(scope, e, have, inGit);
+      mark('moved', e.id, how);
+      if (how === 'moved') out.moved.push(e.id);
+      if (how === 'git') out.left.push(e.id);
+    } catch (err) {
+      out.failed.push({ id: e.id, why: String(err?.message || err).split('\n')[0] });
+    }
+  }
+  if (!todo.length) return out;
   // Removed here: a copy kept for Undo, or a record of Hoprig's without its folder (taken away by hand).
   const recs = readManifest(scope.dir).skills;
   const removed = new Set([...user.removed.map((r) => r.name), ...Object.keys(recs).filter((n) => !have.has(n))]);
-  let inGit = null;
   for (const e of todo) {
     if (have.has(e.skill)) {
       if (!dryRun) markGiven(e.id, 'there');

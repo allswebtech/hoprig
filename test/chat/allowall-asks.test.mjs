@@ -85,6 +85,33 @@ test('what Claude Code still asks in bypass (its own stop before a delete, an as
   assert.ok(!c.events.some((e) => e.kind === 'status' && e.status === 'attention'));
 });
 
+test('a read of a key folder is never answered by the mode: his card shows, and nothing is allowed (keywall.mjs)', { skip: POSIX }, async (t) => {
+  const { profilesDir } = await import('../../src/paths.mjs');
+  fs.mkdirSync(profilesDir(), { recursive: true });
+  const key = path.join(profilesDir(), 'api.env');
+  fs.writeFileSync(key, 'X=1\n');
+  for (const handsOff of [null, { on: true, version: hoprigVersion(), at: Date.now() }]) {
+    const c = newChat(handsOff ? { handsOff } : {});
+    t.after(() => c.stopAndWait());
+    const done = turnEnd(c);
+    await c.send(`hookread ${key}`);
+    const up = await card(c);
+    assert.equal(up.input.file_path, key);
+    assert.equal(allowed(c).length, 0, 'no quiet line');
+    assert.equal(answers(c).length, 0, 'nothing answered before his press');
+    c.answer(up.request, { allow: false });
+    await done;
+    assert.equal(allowed(c).length, 0);
+    assert.equal(answers(c)[0].behavior, 'deny');
+  }
+  // Another file the same hook asks for is answered at once, as before.
+  const c = newChat();
+  t.after(() => c.stopAndWait());
+  await turn(c, `hookread ${path.join(c.cwd, 'a.txt')}`);
+  assert.equal(asks(c).length, 0);
+  assert.equal(allowed(c).length, 1);
+});
+
 test('with Questions at Ask me a question comes to him (Answer by itself: allowall-questions.test.mjs)', { skip: POSIX }, async (t) => {
   const c = newChat({ allQuestions: () => 'ask' });
   t.after(() => c.stopAndWait());

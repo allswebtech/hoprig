@@ -1,4 +1,4 @@
-# Hoprig 0.4.38: every command
+# Hoprig 0.4.39: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -509,6 +509,9 @@ hoprig skills — Claude Code skills: see, find, suggest, review, add, update
   hoprig skills undo <name> [--project <dir>]     go back to the version before the last update or removal
   hoprig skills rm <name> [--project <dir>] [--yes]   remove a skill (kept for undo)
   hoprig skills tools [--update <id>]             command-line tools catalog skills need: installed, latest, update
+  hoprig skills kit [use case] [--project <dir>] [--json]
+                                                     the coding kit's use cases and the catalog skills each one uses:
+                                                     installed or not, whether the project calls for it, how to add it
 
   Skills are folders with a SKILL.md that Claude Code loads: yours from ~/.claude/skills, a project's from
   <project>/.claude/skills. Hoprig records what it installs: yours in its state folder, a project's in

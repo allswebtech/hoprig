@@ -44,10 +44,22 @@ export function validateCatalog(cat) {
       if (e.path !== '' && !safeRel(e.path)) errs.push(`${at}: path must be relative inside the repository`);
       if (!/^[0-9a-f]{40}$/.test(e.commit || '')) errs.push(`${at}: commit must be a full 40-hex commit id`);
     }
+    // A Hoprig skill's companions: catalog skills it reads and uses when they are installed, by use case
+    // ({ "<use case>": [ids] }; checked below, once every id is known). Hoprig's skill holds the method; each companion
+    // keeps its own updates (`hoprig skills update`; tools/catalog-upstream.mjs before a release).
+    const cm = e.companions;
+    if (cm !== undefined) {
+      const ok = e.bundled && cm && typeof cm === 'object' && !Array.isArray(cm) && Object.keys(cm).length
+        && Object.entries(cm).every(([k, v]) => /^[a-z][a-z0-9-]{1,31}$/.test(k) && Array.isArray(v) && v.length && new Set(v).size === v.length);
+      if (!ok) errs.push(`${at}: companions is { "<use case>": [catalog ids, each once] } on a bundled entry`);
+    }
+    // `scripts: true`: the skill folder at its pin holds files that can be run (read from the folder at review time).
+    if (e.scripts !== undefined && (e.scripts !== true || e.bundled !== undefined)) errs.push(`${at}: scripts is true or left out, on a GitHub entry`);
     if (e.scope !== undefined && e.scope !== 'user' && e.scope !== 'project') errs.push(`${at}: scope is "user" or "project"`);
-    // Built in: bundled, for you, put into your skills folder by default (builtin.mjs giveBuiltIns).
+    // Built in: bundled; for you (scope "user"), put into your skills folder by default, or for projects (scope
+    // "project"), shown only where its signal holds (builtin.mjs giveBuiltIns, fit.mjs).
     if (e.builtIn !== undefined && e.builtIn !== true) errs.push(`${at}: builtIn is true or left out`);
-    else if (e.builtIn && (!e.bundled || e.scope !== 'user')) errs.push(`${at}: a built-in entry is bundled and for you (scope "user")`);
+    else if (e.builtIn && (!e.bundled || (e.scope !== 'user' && e.scope !== 'project'))) errs.push(`${at}: a built-in entry is bundled, for you or for projects (scope "user" or "project")`);
     if (typeof e.license !== 'string' || !e.license.trim()) errs.push(`${at}: license is required`);
     if (!Array.isArray(e.signals) || !e.signals.length) errs.push(`${at}: at least one signal`);
     else for (const s of e.signals) if (!validSignal(s)) errs.push(`${at}: bad signal "${s}"`);
@@ -56,8 +68,26 @@ export function validateCatalog(cat) {
       if (!t || !/^[a-z0-9-]+$/.test(t.id || '') || !/^[A-Za-z0-9._-]+$/.test(t.bin || '') || !/^(@[a-z0-9-]+\/)?[a-z0-9._-]+$/.test(t.npm || '') || !Array.isArray(t.versionArgs)) errs.push(`${at}: tool needs id, bin, npm and versionArgs`);
     }
   }
+  const byId = new Map(cat.entries.filter((e) => e && typeof e === 'object').map((e) => [e.id, e]));
+  for (const e of cat.entries) {
+    if (!e || !e.companions || typeof e.companions !== 'object') continue;
+    for (const ids of Object.values(e.companions)) {
+      for (const c of Array.isArray(ids) ? ids : []) {
+        const o = byId.get(c);
+        if (!o || o.bundled !== undefined) errs.push(`entry ${e.id}: companion "${c}" is not a GitHub entry of this catalog`);
+      }
+    }
+  }
+  // The signal "kit": offered only through the kit, so it must be a companion there (else nothing ever offers it).
+  const used = new Set(cat.entries.flatMap((e) => (e && e.companions && typeof e.companions === 'object' ? Object.values(e.companions).flat() : [])));
+  for (const e of cat.entries) {
+    if (e && Array.isArray(e.signals) && e.signals.includes('kit') && (e.bundled !== undefined || !used.has(e.id))) errs.push(`entry ${e.id}: the signal "kit" is for a GitHub entry that is a companion of a bundled skill`);
+  }
   return errs;
 }
+
+/** Where a catalog entry is a companion: "<bundled id>:<use case>" for each use case that names it. */
+export const companionOf = (id) => loadCatalog().entries.flatMap((e) => Object.entries(e.companions || {}).filter(([, ids]) => ids.includes(id)).map(([use]) => `${e.id}:${use}`));
 
 let cached = null;
 /** The catalog, validated once (a broken catalog is a bug in this repository: it throws). */

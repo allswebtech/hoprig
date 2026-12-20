@@ -82,6 +82,8 @@ test('Activity: one sentence per entry, and what went wrong said plainly', () =>
   assert.match(activityLine({ automation: 'schedules', did: 'skipped "x"', outcome: 'missed: 3 hours late, more than allowed' }).problem, /^Missed: 3 hours late/);
   // a run that ended with a refused step is a problem to see, not a green check (src/work/alone.mjs settle)
   assert.match(activityLine({ automation: 'schedules', did: 'ran "Run the tests" by itself on work/refuse1', outcome: 'ok: a step needed an OK and was refused (Bash)' }).problem, /refused \(Bash\): nobody was there/);
+  // A task's run by itself that met a step needing an OK is logged as stopped, with the tool (never ok)
+  assert.equal(activityLine({ automation: 'schedules', did: 'ran "Logs" by itself on work/logs', outcome: 'stopped: needed an OK (Bash), and nobody was there to allow it' }).problem, 'Stopped: needed an OK (Bash), and nobody was there to allow it.');
   // WORKREST-4: a schedule's run stopped at a refused step is a problem with its fix, never a plain note
   const st = activityLine({ automation: 'schedules', did: 'ran "Readme look" by itself on work/x1', outcome: 'stopped: A step needed an OK and was refused (Bash): nobody was there to allow it. To allow such a step, change "What it may do without asking" on the schedule (Work → Schedules)' });
   assert.equal(st.problem, 'Stopped: A step needed an OK and was refused (Bash): nobody was there to allow it. To allow such a step, change "What it may do without asking" on the schedule (Work → Schedules).');

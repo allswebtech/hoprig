@@ -14,6 +14,22 @@ import { changeRun, clearFile, watchFile } from './runfile.mjs';
 // The events with an answer (hook.mjs answerEvent); every other event only changes the record.
 const ANSWERED_EVENTS = new Set(['PreToolUse', 'PermissionRequest']);
 
+// hookMain with no run file: the "ask" for a PreToolUse event that reads a key folder, else nothing.
+async function keyOnly() {
+  if (process.stdin.isTTY) return;
+  try {
+    let raw = '';
+    for await (const chunk of process.stdin) raw += chunk;
+    const ev = JSON.parse(raw);
+    if (!ev || typeof ev !== 'object' || ev.hook_event_name !== 'PreToolUse') return;
+    const { keyHold } = await import('./keywall.mjs');
+    const held = keyHold(ev);
+    if (held) process.stdout.write(`${JSON.stringify(held.output)}\n`);
+  } catch {
+    /* an event of a shape we do not know: no answer */
+  }
+}
+
 // The dashboard's own continue prompt when the settings name none (autoswitch.mjs DEFAULTS.prompt). A copy, so the
 // hot path does not load Auto mode; test/hook-hotpath.test.mjs holds the two the same.
 export const CONTINUE_PROMPT = 'Continue from where you stopped.';
@@ -425,7 +441,9 @@ function continuePromptFor(ev) {
  */
 export async function hookMain() {
   const file = process.env.HOPRIG_RUN_FILE;
-  if (!file) return; // not a session Hoprig started: nothing to keep, nothing to answer
+  // No run file: a run by itself of Work (alone.mjs starts it with none) or a session Hoprig did not start. Nothing is
+  // kept and nothing else is answered; only a read of a key folder is held (keywall.mjs), whoever started the session.
+  if (!file) return keyOnly();
   let ev = null;
   try {
     let raw = '';

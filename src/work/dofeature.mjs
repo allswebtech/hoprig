@@ -13,6 +13,8 @@
 //   POST /api/work/runs/<id>/publish { provider?, dryRun? }   a run by itself of a repeating task that left work: an
 //                                        App chat in its project's folder brings it in and publishes it (publish.mjs)
 //                                        → { chat, project, branch, provider, commits, changed, brief }
+//   POST /api/work/runs/<id>/published {}               the owner's "Published already": such a run went out another
+//                                        way and leaves Waits for you (publish.mjs) → { run, published }
 //   POST /api/work/command/do            `hoprig tasks do` on this computer: { id, brief? | seen?, project?, folder?,
 //                                        tool?, provider?, model?, effort?, dryRun? } with the command token (below)
 //
@@ -147,6 +149,15 @@ export function doRoutes({ runs, readJson, refOf, ownerOnly, resume, learn = nul
       // Also through Tia's door (manage_work publish, on his yes to her card) the chat is the owner's own, as his press
       // opens it: publishing needs his access (his git sign-in), so it is never marked hers.
       return runs.publish(m[1], c, { dryRun: b.dryRun === true });
+    }],
+    // "Published already" in the Report sheet: the owner says the run's work went out another way (doit.mjs
+    // publishedAlready). His own press, never through her door.
+    ['POST', /^\/api\/work\/runs\/([^/]+)\/published$/, async (req, m) => {
+      ownerOnly(req);
+      keys(await readJson(req), []);
+      if (!RUN_ID_RE.test(m[1])) throw fail(400, 'that is not a run id');
+      await resume();
+      return runs.publishedAlready(m[1]);
     }],
     ['GET', /^\/api\/work\/runs$/, async (req, m, q) => {
       ownerOnly(req);

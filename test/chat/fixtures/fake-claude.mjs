@@ -29,6 +29,7 @@
 //                    mode), ExitPlanMode with the plan (the card is the answer; "allow" gives the first mode back)
 //   "askrule <cmd>"  Bash that an "ask" rule of the settings covers
 //   "hook <file>"    Write on which a hook answered "ask"
+//   "hookread <file>" Read on which a hook answered "ask" (Hoprig's key folders' hold, keywall.mjs)
 //   "rm <dir>"       Bash "rm -rf $DIR/*": Claude Code's stop before a delete that could empty the disk
 //   "rmpath <path>"  Bash "rm -rf <path>": the same stop for a path as written (nothing is ever run)
 //   "cd <dir>"       Bash "cd <dir>": asks nothing and moves the shell's folder for the calls after it
@@ -418,6 +419,16 @@ async function turn(text, content = [{ type: 'text', text }]) {
     } else refused(id, answer);
     if (answer.stopped) return stopped();
     assistant([{ type: 'text', text: answer.behavior === 'allow' ? 'Written.' : 'I did not write it.' }]);
+    return result(true);
+  }
+  if ((m = /^hookread (\S+)/.exec(text))) {
+    const input = { file_path: path.resolve(m[1]) };
+    const id = tool('Read', input);
+    const answer = await ask(id, 'Read', input, { description: path.basename(m[1]), decision_reason: 'Hoprig holds this in every mode', decision_reason_type: 'hook', decision_reason_hook_event: 'PreToolUse', decision_reason_hook_source: 'settings' });
+    if (answer.behavior === 'allow') user([{ type: 'tool_result', tool_use_id: id, content: 'read by the fake' }]);
+    else refused(id, answer);
+    if (answer.stopped) return stopped();
+    assistant([{ type: 'text', text: answer.behavior === 'allow' ? 'Read.' : 'I did not read it.' }]);
     return result(true);
   }
   if ((m = /^denied (\S+)/.exec(text))) {

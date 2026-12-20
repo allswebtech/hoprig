@@ -212,7 +212,9 @@ test('a run with a step that needed an OK and was refused does not move on: it w
   assert.equal(modeArg(), 'default', 'a task without bypass asks');
   assert.equal(lastArgs().includes('pushguard'), false);
   const at = lastArgs().indexOf('--settings');
-  assert.ok(at < 0 || !JSON.parse(lastArgs()[at + 1]).hooks, 'a run that asks needs no guard: a push would need an OK nobody gives');
+  // A run that asks needs no push guard (a push would need an OK nobody gives): only the key folders' entry, not on Windows.
+  const pre = at < 0 ? [] : JSON.parse(lastArgs()[at + 1]).hooks?.PreToolUse || [];
+  assert.deepEqual(pre.map((e) => e.matcher), process.platform === 'win32' ? [] : ['Read|Grep|Glob|Bash'], 'a run that asks needs no guard: a push would need an OK nobody gives');
   assert.equal(itemOf(id).status, 'review');
   assert.equal(nextOf(id), undefined, 'no next occurrence until he looks');
   assert.ok(fin.reason && /needed an OK/.test(fin.reason), fin.reason);
@@ -390,4 +392,85 @@ test('a run whose changes reached the remote main another way (a squash, a relea
   assert.equal(readyOf(p, id).length, 0, 'it no longer waits for him');
   assert.equal(p.waiting.filter((u) => u.item === id).length, 0);
   await assert.rejects(runs.publish(runId), /its changes are on the remote main already/);
+});
+
+/** Another computer's chat released the run's file on the remote main; this one fetched (the 30-minute look). */
+function releasedElsewhere(file = 'clean.txt', body = 'committed\n', version = '1.0.1') {
+  const bare = execFileSync('git', ['-C', shop, 'config', 'remote.origin.url'], { encoding: 'utf8' }).trim();
+  const other = t.otherClone(bare);
+  fs.writeFileSync(path.join(other, file), body);
+  fs.writeFileSync(path.join(other, 'VERSION'), `${version}\n`);
+  execFileSync('git', ['-C', other, 'add', '-A']);
+  execFileSync('git', ['-C', other, 'commit', '-q', '-m', `Release ${version}`]);
+  execFileSync('git', ['-C', other, 'push', '-q', 'origin', 'HEAD:main']);
+  execFileSync('git', ['-C', shop, 'fetch', '-q', 'origin']);
+}
+
+/** The remote main without `file` (an earlier test released one of that name), fetched here. */
+async function mainWithout(file) {
+  const bare = execFileSync('git', ['-C', shop, 'config', 'remote.origin.url'], { encoding: 'utf8' }).trim();
+  const other = t.otherClone(bare);
+  fs.rmSync(path.join(other, file), { force: true });
+  // Commit times are in seconds: the run that follows starts in a later second, so an earlier test's release of the
+  // same file is never a commit "since the run started".
+  execFileSync('git', ['-C', other, 'add', '-A']);
+  execFileSync('git', ['-C', other, 'commit', '-q', '--allow-empty', '-m', `Without ${file}`]);
+  execFileSync('git', ['-C', other, 'push', '-q', 'origin', 'HEAD:main']);
+  execFileSync('git', ['-C', shop, 'fetch', '-q', 'origin']);
+  await new Promise((r) => setTimeout(r, 1100));
+}
+
+test('the watch keeps a run published another way in published.json: it leaves Waits for you for good, and is weighed again only when a remote main moved', async () => {
+  const { keepPublished } = await import('../../src/work/pulse.mjs');
+  const { readPublished } = await import('../../src/work/publish.mjs');
+  const { capture } = await import('../../src/setup/system.mjs');
+  await mainWithout('clean.txt');
+  const id = await task('DO:clean');
+  await runOnce(id);
+  const runId = listRuns(place(), { item: id })[0].id;
+  const seen = new Map();
+  const calls = [];
+  const run = (argv, o) => {
+    calls.push(...argv.filter((a) => ['diff', 'cat-file', 'rev-list'].includes(a)));
+    return capture(argv, o);
+  };
+  const look = () => keepPublished({ cfg, place: place(), items: store().list().items, seen, run });
+  // Earlier tests' runs that reached the remote main are kept by this first look; this one is not.
+  assert.equal((await look()).includes(runId), false, 'not on the remote main: not kept');
+  calls.length = 0;
+  assert.deepEqual(await look(), [], 'the remote main did not move');
+  assert.deepEqual(calls, [], 'only the remote main is read');
+  releasedElsewhere();
+  assert.deepEqual(await look(), [runId]);
+  const kept = readPublished().get(runId);
+  assert.equal(kept.chat, null);
+  assert.equal(kept.outside.how, 'git');
+  assert.deepEqual(kept.outside.parts.map((x) => [x.repo, x.how]), [['.', 'content']]);
+  assert.match(kept.outside.parts[0].commit, /^[0-9a-f]{12}$/);
+  // The next release edits the same file: the record holds, the run does not come back.
+  releasedElsewhere('clean.txt', 'changed again\n', '1.0.2');
+  assert.equal(readyOf(await progressNow(), id).length, 0, 'it does not come back');
+  await assert.rejects(runs.publish(runId), /published already/);
+});
+
+test('Published already: his press in the Report sheet keeps the run off the list; refused for a run with nothing to publish', async () => {
+  const { readPublished } = await import('../../src/work/publish.mjs');
+  const routes = doRoutes({ runs, readJson: async (req) => req.body, refOf: (m, at) => ({ id: m[1], at }), ownerOnly: () => {}, resume: async () => {}, fromTia: () => false });
+  await mainWithout('clean.txt');
+  const id = await task('DO:clean');
+  await runOnce(id);
+  const runId = listRuns(place(), { item: id })[0].id;
+  assert.equal(readyOf(await progressNow(), id).length, 1, 'ready before');
+  const url = `/api/work/runs/${runId}/published`;
+  const [, re, fn] = routes.find(([m, r]) => m === 'POST' && r.test(url));
+  await assert.rejects(fn({ body: { chat: 'x' } }, re.exec(url)), /"chat" is not something this takes/);
+  assert.deepEqual(await fn({ body: {} }, re.exec(url)), { run: runId, published: true });
+  assert.equal(readPublished().get(runId).outside.how, 'owner');
+  assert.equal(readyOf(await progressNow(), id).length, 0, 'it left Waits for you');
+  assert.equal(opened.filter((o) => o.text && o.text.includes(runId)).length, 0, 'no chat opened');
+  await assert.rejects(fn({ body: {} }, re.exec(url)), /published already/);
+  const quiet = await task('DO:nothing');
+  await runOnce(quiet);
+  const q = `/api/work/runs/${listRuns(place(), { item: quiet })[0].id}/published`;
+  await assert.rejects(fn({ body: {} }, re.exec(q)), /nothing to publish/);
 });

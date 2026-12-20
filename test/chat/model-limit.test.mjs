@@ -6,8 +6,10 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { sandbox } from '../server/helpers.mjs';
 
-// The words Claude Code printed on 16 Dec 2026 (the plan itself was at 50 % of its week, "allowed").
-const FABLE = "You've hit your Fable limit · resets Dec 18, 4:30am (Asia/Kolkata). Switch to another model to continue.";
+// The words Claude Code printed on 16 Dec 2026 (the plan itself was at 50 % of its week, "allowed"), with a reset two
+// days ahead: the printed "Dec 18" was read as passed from that morning on, and the test failed by the calendar.
+const RESET = new Date(Date.now() + 2 * 86400_000).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Kolkata' });
+const FABLE = `You've hit your Fable limit · resets ${RESET}, 4:30am (Asia/Kolkata). Switch to another model to continue.`;
 
 async function setup(t) {
   const box = sandbox('mlimit-chat');

@@ -828,10 +828,12 @@ nothing else (not Tia, not an automation, not another computer) types into that 
   `--no-skill` leaves it out), and **Add skills that fit its technology** adds skills that are only text, your own or checked by Hoprig, by themselves, with Undo; anything else waits for you. Guide: [docs/SKILLS.md](docs/SKILLS.md).
 - **Skills**: suggestions come from what the project is made of. Before anything is installed you see every file
   and a scan for risky lines; updates show the difference. Hoprig's own skills come with it: `hoprig`, `plan-work`,
-  `adopt-projects` and `ui-ux-design` (a UI's design and flow, from research of similar products to screens checked
-  in a real browser). Two are **built in**, installed for you by the set-up and once by an update, with no network:
-  `hoprig` and `sixpanel` (SixPanel's own skill at its reviewed release, for hosting sites on a SixPanel server); one
-  you remove stays removed. Guide: [docs/SKILLS.md](docs/SKILLS.md).
+  `adopt-projects`, `ui-ux-design` (a UI's design and flow, from research of similar products to screens checked
+  in a real browser) and `coding-kit` (one method for proving a change, a security check, a clean-room rebuild and a
+  framework's rules, using the catalog skills installed for each step). Two are **built in**, with no network: `hoprig`,
+  installed for you by the set-up and once by an update, and `sixpanel` (SixPanel's own skill at its reviewed release,
+  for hosting sites on a SixPanel server), shown only in a project that has a `sixpanel.json`; one you remove stays
+  removed. Guide: [docs/SKILLS.md](docs/SKILLS.md).
 - **Skills worth adding**: once a week, when you turn it on, new skills from the reviewed skill collections (Hermes
   Agent) that fit your projects are offered with the reason; nothing is added without you.
 - **Working rules**: a starting set, such as the right model and effort for the task and "done means proven".

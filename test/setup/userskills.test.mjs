@@ -12,9 +12,10 @@ const { userSkills } = await import('../../src/setup/firstrun.mjs');
 const { loadCatalog } = await import('../../src/skillhub/catalog.mjs');
 
 test('a computer that has one of the skills: a missing bundled one is not added without a question', async () => {
-  // The built-in ones (Hoprig's and SixPanel's) go in without a question on every computer (test/skillhub/builtin.test.mjs).
+  // The built-in ones for you (Hoprig's) go in without a question on every computer (test/skillhub/builtin.test.mjs).
   const user = loadCatalog().entries.filter((e) => e.scope === 'user' && e.bundled && !e.builtIn);
-  const built = loadCatalog().entries.filter((e) => e.builtIn).map((e) => e.skill);
+  const built = loadCatalog().entries.filter((e) => e.builtIn && e.scope === 'user').map((e) => e.skill);
+  assert.deepEqual(built, ['hoprig']);
   assert.ok(user.length >= 2);
   const dir = path.join(box.claude, 'skills');
   writeTree(dir, { [`${user[0].skill}/SKILL.md`]: skillMd(user[0].skill) });

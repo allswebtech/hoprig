@@ -3,7 +3,8 @@
 //   - a skill that fits the project (hub.suggest: its manifests and the catalog that ships with Hoprig, no AI, nothing
 //     fetched; not one offered only because it comes with Hoprig) and is not installed, said once per project and name in no chat twice (<state>/skillhub/chat-said.json);
 //   - a chat started in a folder below its project that is a git repository of its own (seen on Claude Code 2.1.333:
-//     there it does not read the project's skills; a plain folder below does), said once per chat.
+//     there it does not read the project's skills; a plain folder below does), said once per chat, also across restarts
+//     of the dashboard (the chat's id in the same file).
 // Only for an App chat of Claude Code the owner started himself, in the dashboard's allowed folders. A notice is the
 // page's own: nothing of it goes to the model. It installs nothing, and it never throws into the chat.
 import fs from 'node:fs';
@@ -25,25 +26,33 @@ const ALWAYS_WHY = signalEvidence(null, 'always');
 const readFromProject = (x) => Array.isArray(x.why) && x.why.some((w) => w !== ALWAYS_WHY);
 
 const saidFile = () => path.join(hubDir(), 'chat-said.json');
-function readSaid() {
+// What was said: { said: { <folder or YOU>: [names] }, below: [ids of the chats told the line below the project] }.
+function readKept() {
   try {
     const m = JSON.parse(fs.readFileSync(saidFile(), 'utf8'));
-    if (m && m.said && typeof m.said === 'object') return m.said;
+    return {
+      said: m && m.said && typeof m.said === 'object' ? m.said : {},
+      below: m && Array.isArray(m.below) ? m.below.filter((x) => typeof x === 'string') : [],
+    };
   } catch {
-    /* none yet, or unreadable: nothing said */
+    return { said: {}, below: [] }; // none yet, or unreadable: nothing said
   }
-  return {};
 }
+const readSaid = () => readKept().said;
 // A skill for you in every project is kept under YOU, not a folder (folders are absolute paths): it is said once in all.
 const YOU = 'you';
+const BELOW_MAX = 500; // the newest chats told the line below: a chat older than that may hear it once more
 const saidFor = (said, key) => (Array.isArray(said[key]) ? said[key] : []);
-function keepSaid(folder, names, mine) {
-  const said = readSaid();
+const chatKey = (chat) => (typeof chat.id === 'string' && chat.id && chat.id.length <= 200 ? chat.id : null);
+/** Keep as said: `names` for `folder`, `mine` for you in every project, `told` the id of a chat told the line below. */
+function keepSaid({ folder = '', names = [], mine = [], told = null }) {
+  const { said, below } = readKept();
   if (names.length) said[folder] = [...new Set([...saidFor(said, folder), ...names])];
   if (mine.length) said[YOU] = [...new Set([...saidFor(said, YOU), ...mine])];
+  if (told && !below.includes(told)) below.push(told);
   fs.mkdirSync(hubDir(), { recursive: true, mode: 0o700 });
   const tmp = `${saidFile()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, said }, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, said, ...(below.length ? { below: below.slice(-BELOW_MAX) } : {}) }, null, 2)}\n`, { mode: 0o600 });
   replaceFile(tmp, saidFile());
 }
 
@@ -84,12 +93,15 @@ export function fitLine(chat, allowed = allowedNow()) {
 
 /**
  * The line for a chat started below its project's folder (the nearest folder above with Hoprig's record of the
- * project's skills) whose skills the session's own list does not hold, or null.
+ * project's skills) whose skills the session's own list does not hold, or null; null too for a chat told it before,
+ * also before a restart of the dashboard. Writes nothing.
  */
 export function belowLine(chat, allowed = allowedNow()) {
   if (!owners(chat)) return null;
   const own = ownList(chat);
   if (!own) return null;
+  const id = chatKey(chat);
+  if (id && readKept().below.includes(id)) return null;
   let here;
   try {
     here = fs.realpathSync(chat.cwd);
@@ -124,13 +136,14 @@ export function skillLine(chat) {
     if (below) {
       chat.push(below);
       out.push(below);
+      if (chatKey(chat)) keepSaid({ told: chatKey(chat) });
     }
     const fit = fitLine(chat, allowed);
     if (fit) {
       const { names, mine, project, ...ev } = fit;
       chat.push(ev);
       out.push(ev);
-      keepSaid(project, names, mine);
+      keepSaid({ folder: project, names, mine });
     }
   } catch {
     /* a line is never worth a broken chat */

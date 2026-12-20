@@ -154,7 +154,8 @@ test('session and print flags are recognised', () => {
 
 test('hook settings call the small hook program for the six events; the status line only when a script is given', () => {
   const s = L.hookSettings();
-  assert.deepEqual(Object.keys(s.hooks).sort(), ['Notification', 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit']);
+  // With the key folders' guard where a POSIX shell runs its gate (test/keywall.test.mjs).
+  assert.deepEqual(Object.keys(s.hooks).sort(), ['Notification', ...(process.platform === 'win32' ? [] : ['PreToolUse']), 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit']);
   assert.equal('statusLine' in s, false);
   assert.deepEqual(L.hookSettings({ statusScript: '/x/y.sh', padding: 1 }).statusLine, { type: 'command', command: process.platform === 'win32' ? 'sh "/x/y.sh"' : "sh '/x/y.sh'", padding: 1 });
   const stop = s.hooks.Stop[0].hooks[0];

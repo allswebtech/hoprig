@@ -2,6 +2,8 @@
 //   needsYou   items not closed that are overdue or due this week (today and the six days after: inWeek), and items waiting for him
 //              (`waiting`); overdue first, then waiting, then high priority, then the date. (The sessions that need an
 //              OK are added by the page, which knows them.)
+//              A task in review whose newest run by itself needed an OK that nobody was there to give (alone.mjs) needs
+//              him too, with the tool, once: not also in toReview (its row has Accept and Send back all the same).
 //   toReview   items a session has done (`review`), for his look: Accept or Send back ("Do it", doit.mjs)
 //   week       the next seven days, today first: per day the items dated that day that are not dropped
 //   doneLately items done in the last seven days, newest first
@@ -31,10 +33,22 @@ export function whyNeeded(it) {
   return `due in ${it.days} days`;
 }
 
-/** { today, needsYou: [item + why], toReview: [item], week: [{ date, items }], doneLately: [item], counts } */
-export function todayView(items, today) {
+/** The tools a task's newest run by itself needed an OK for ("Bash, Edit"), or null. run: doit.mjs latest()'s. */
+export function askedOf(run) {
+  if (!run || run.by !== 'schedule' || run.state === 'running') return null;
+  const m = /A step needed an OK and was refused \(([^()]{1,200})\)/.exec(String(run.reason || ''));
+  return m ? m[1] : null;
+}
+
+/**
+ * { today, needsYou: [item + why], toReview: [item], week: [{ date, items }], doneLately: [item], counts }. latest: each
+ * task's newest run (doit.mjs latest(), by task id), for the runs by itself that needed an OK.
+ */
+export function todayView(items, today, latest = {}) {
   const live = items.filter((it) => !CLOSED.has(it.status));
-  const needs = live.filter((it) => it.status !== 'review' && ((typeof it.days === 'number' && it.days < 0) || inWeek(it.days) || it.status === 'waiting'));
+  // Only while the task waits in review: after Send back it is open again, and its run is no longer his to allow.
+  const asked = new Map(live.filter((it) => it.status === 'review').map((it) => [it.id, askedOf(latest && latest[it.id])]).filter(([, a]) => a));
+  const needs = live.filter((it) => asked.has(it.id) || (it.status !== 'review' && ((typeof it.days === 'number' && it.days < 0) || inWeek(it.days) || it.status === 'waiting')));
   const week = [];
   for (let i = 0; i < WEEK_DAYS; i++) {
     const date = addDays(today, i);
@@ -45,8 +59,8 @@ export function todayView(items, today) {
     .sort((a, b) => b.doneAt.localeCompare(a.doneAt) || a.title.localeCompare(b.title));
   return {
     today,
-    needsYou: rankItems(needs).map((it) => ({ ...it, why: whyNeeded(it) })),
-    toReview: rankItems(live.filter((it) => it.status === 'review')),
+    needsYou: rankItems(needs).map((it) => ({ ...it, why: asked.has(it.id) ? `its run by itself needed your OK (${asked.get(it.id)}), and nobody was there to allow it` : whyNeeded(it) })),
+    toReview: rankItems(live.filter((it) => it.status === 'review' && !asked.has(it.id))),
     week,
     doneLately,
     counts: { all: items.length, open: live.length, done: items.length - live.length },

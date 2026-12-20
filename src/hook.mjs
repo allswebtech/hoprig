@@ -48,6 +48,7 @@ import { BECAUSE, HOUR_MAX, LOOP_MAX, answerText, decide, handsOffOffered, hopri
 import { configDir, defaultWorkspaceDir, hookFile, hoprigOwnDirs, stateDir } from './paths.mjs';
 import { applyRecord, askedWhat, readHoprigSettings, recordPatch } from './hookrecord.mjs';
 import { readRun } from './runfile.mjs';
+import { keyHeld, keyHold } from './keywall.mjs';
 import { floorLine, wallHeld, wipesWhole } from './wall.mjs';
 
 // The record's part of the hook (hookrecord.mjs), named here as well, for the files and tests that import it from here.
@@ -442,6 +443,8 @@ export function leadAnswer(ev) {
  */
 export function hookAnswer(ev, facts = sessionFacts(ev), wall = wallHeld) {
   if (!ev || typeof ev !== 'object' || ev.hook_event_name !== 'PermissionRequest' || ev.permission_mode !== BYPASS) return null;
+  // A read of a key folder (keywall.mjs) is never allowed here, in any mode: only the owner answers it.
+  if (keyHeld({ tool: ev.tool_name, input: ev.tool_input, cwd: typeof ev.cwd === 'string' ? ev.cwd : null, home: facts.places().home })) return null;
   if (facts.allOn && facts.allOn()) {
     const all = allAnswer(ev, facts);
     if (all) return all;
@@ -472,7 +475,9 @@ export function answerEvent(file, ev) {
   let quiet = false; // "Allow everything" let a call through that the wall would have held: only a line says so
   try {
     // The answer does not wait on the record: a run file that could not be written must not leave a question open.
-    answer = hookAnswer(ev);
+    // A read of a key folder is held first, in every mode (keywall.mjs): nothing below may answer it otherwise.
+    const keys = keyHold(ev);
+    answer = keys ? keys.output : hookAnswer(ev);
     if (!answer && ev.hook_event_name === 'PreToolUse') {
       // The wall holds a command that is the owner's alone (preToolHold): "ask", so the tool draws his card. The
       // config is read with its failure flag, and whether this session carries the hold, so the wall holds on even if

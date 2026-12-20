@@ -1,8 +1,11 @@
 // `hoprig skills …`: the skills manager on the command line. Every command that changes a skills folder shows
 // what it will do and asks first (a real terminal is needed for the question; elsewhere the review is printed with
 // the command that approves it).
+import os from 'node:os';
+import path from 'node:path';
 import { oneLine } from './frontmatter.mjs';
 import * as hub from './hub.mjs';
+import { kitLines, kitStatus } from './kit.mjs';
 import { catalogTools, checkTool, updateTool } from './tools.mjs';
 
 export const HELP = `hoprig skills — Claude Code skills: see, find, suggest, review, add, update
@@ -19,6 +22,9 @@ export const HELP = `hoprig skills — Claude Code skills: see, find, suggest, r
   hoprig skills undo <name> [--project <dir>]     go back to the version before the last update or removal
   hoprig skills rm <name> [--project <dir>] [--yes]   remove a skill (kept for undo)
   hoprig skills tools [--update <id>]             command-line tools catalog skills need: installed, latest, update
+  hoprig skills kit [use case] [--project <dir>] [--json]
+                                                     the coding kit's use cases and the catalog skills each one uses:
+                                                     installed or not, whether the project calls for it, how to add it
 
   Skills are folders with a SKILL.md that Claude Code loads: yours from ~/.claude/skills, a project's from
   <project>/.claude/skills. Hoprig records what it installs: yours in its state folder, a project's in
@@ -266,6 +272,12 @@ export async function main(command, args = [], { ui = hub.consoleUi(), toolRun =
       }
       case 'tools':
         return await tools(flags, ui, opts);
+      case 'kit': {
+        const here = process.cwd();
+        const st = kitStatus({ use: pos[0] || null, project: flags.project || (here === os.homedir() || here === path.parse(here).root ? null : here) });
+        out(...(flags.json ? [JSON.stringify(st, null, 2)] : kitLines(st)));
+        return 0;
+      }
       default:
         ui.say(`hoprig skills: unknown command "${sub}"\n`);
         ui.say(HELP);

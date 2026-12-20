@@ -97,8 +97,12 @@ export async function apply(actions, ctx) {
       const did = r.repos.flatMap((x) => x.did.map((d) => `${x.label}: ${d}`));
       const todo = r.repos.flatMap((x) => x.todo.map((t) => `${x.label}: ${t.why}`));
       const tools = (r.tools || []).length;
-      ctx.record({ automation: 'workspace', did: `kept the workspace in step${did.length ? ` (${did.join('; ')})` : ''}${tools ? `; ${tools} tool${tools > 1 ? 's' : ''} left alone` : ''}`, outcome: todo.length ? `${todo.length} to decide` : 'ok' });
       const print = todo.join('\n');
+      // What is left to decide and the tools left alone are the same round after round: their line is written when it
+      // changed, or when the round did something (else the log held the same line every 30 minutes).
+      const same = `${tools}\n${print}`;
+      if (did.length || !(todo.length || tools) || same !== data.logged) ctx.record({ automation: 'workspace', did: `kept the workspace in step${did.length ? ` (${did.join('; ')})` : ''}${tools ? `; ${tools} tool${tools > 1 ? 's' : ''} left alone` : ''}`, outcome: todo.length ? `${todo.length} to decide` : 'ok' });
+      data = { ...data, logged: same };
       if (todo.length && print !== data.told) ctx.notify({ title: `Workspace: ${todo.length} thing${todo.length > 1 ? 's' : ''} to decide`, message: todo.slice(0, 5).join('\n'), session: '' });
       data = { ...data, told: print };
     }

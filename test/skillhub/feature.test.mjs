@@ -175,7 +175,6 @@ test('SKILLS-8: the bundled skills for you have one wording wherever they are su
   for (const w of [...mine, ...inProject]) assert.deepEqual(w, WORDS);
   const status = await hubm.skillsStatus({ check: false });
   for (const s of (status.user.suggested || []).filter(bundled)) assert.deepEqual(s.why, WORDS);
-  // Not there: one press away on the page (the set-up puts it in by itself, test/skillhub/builtin.test.mjs).
-  const sp = (await call('GET', '/api/skillhub/suggest')).suggestions.find((x) => x.id === 'sixpanel');
-  assert.deepEqual([sp.why, sp.command], [['it comes with Hoprig'], 'hoprig skills add sixpanel --user']);
+  // Never suggested for you: it is for a project with a sixpanel.json (test/skillhub/sixpanel-project.test.mjs).
+  assert.equal((await call('GET', '/api/skillhub/suggest')).suggestions.some((x) => x.id === 'sixpanel'), false);
 });

@@ -1,0 +1,236 @@
+// The key folders' guard (src/keywall.mjs): a session's own Read, Grep, Glob and plain shell reads of Hoprig's key
+// folders (the profiles, <config>/connectors, <state>/connectors/run, <config>/host, <config>/store) are held in every
+// mode, Hands-off on or off, bypass and "Allow everything" included; Hoprig's own commands and other places are not.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { SHELL_STANDINS } from './seal.mjs';
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-keywall-')));
+const home = path.join(tmp, 'home');
+const cfg = path.join(home, '.config', 'hoprig');
+const state = path.join(home, '.local', 'state', 'hoprig');
+Object.assign(process.env, { HOME: home, USERPROFILE: home, HOPRIG_CONFIG_DIR: cfg, HOPRIG_STATE_DIR: state, CLAUDE_CONFIG_DIR: path.join(tmp, 'claude') });
+delete process.env.HOPRIG_PROFILES_DIR;
+for (const d of [path.join(cfg, 'profiles'), path.join(cfg, 'connectors'), path.join(state, 'connectors', 'run'), path.join(state, 'runs'), path.join(home, 'shop')]) fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(path.join(cfg, 'profiles', 'api.env'), ['ANTHROPIC_API_KEY=sk-ant', 'api03', 'x'].join('-') + '\n');
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const K = await import('../src/keywall.mjs');
+const { hookAnswer } = await import('../src/hook.mjs');
+const L = await import('../src/launch.mjs');
+const { hookFile } = await import('../src/paths.mjs');
+const { createRun } = await import('../src/runs.mjs');
+
+const shop = path.join(home, 'shop');
+const held = (tool, input, cwd = shop) => K.keyHeld({ tool, input, cwd, home });
+const bash = (command, cwd = shop) => held('Bash', { command }, cwd);
+const POSIX = { skip: process.platform === 'win32' && 'POSIX paths and the shell gate (Windows gets no key entry: SECURITY.md)' };
+
+test('the key folders: profiles, connectors, the connectors\' run files, host and store', () => {
+  assert.deepEqual(K.keyFolders().map((f) => path.relative(home, f.dir).split(path.sep).join('/')), ['.config/hoprig/profiles', '.config/hoprig/connectors', '.local/state/hoprig/connectors/run', '.config/hoprig/host', '.config/hoprig/store']);
+});
+
+test('Read, Grep and Glob of a key folder are held, for each kind of folder', () => {
+  for (const f of K.keyFolders()) {
+    const file = path.join(f.dir, 'a.env');
+    assert.equal(held('Read', { file_path: file })?.dir, f.dir, `Read ${file}`);
+    assert.equal(held('Grep', { pattern: 'KEY', path: f.dir })?.dir, f.dir, `Grep ${f.dir}`);
+    assert.equal(held('Glob', { pattern: '*.env', path: f.dir })?.dir, f.dir, `Glob in ${f.dir}`);
+    assert.equal(held('Glob', { pattern: path.join(f.dir, '*') })?.dir, f.dir, `Glob ${f.dir}/*`);
+  }
+  // A search of the config folder searches inside its key folders; a pattern from it can reach into one.
+  assert.ok(held('Grep', { pattern: 'KEY', path: cfg }));
+  assert.ok(held('Glob', { pattern: '*/*.env', path: cfg }));
+  assert.ok(held('Glob', { pattern: '**/*.env', path: cfg }));
+  // Relative to where the call runs.
+  assert.ok(held('Read', { file_path: 'profiles/api.env' }, cfg));
+  assert.ok(held('Grep', { pattern: 'KEY' }, path.join(cfg, 'profiles')), 'no path: the folder it runs in');
+});
+
+test('plain shell reads of a key folder are held: cat, head, tail, less, grep, cp, base64 and the like, any spelling', POSIX, () => {
+  const p = '~/.config/hoprig/profiles/api.env';
+  for (const c of [`cat ${p}`, `head -n 3 ${p}`, `tail ${p}`, `less ${p}`, `grep KEY ${p}`, `cp ${p} /tmp/x`, `base64 ${p}`, `xxd ${p}`, `od -c ${p}`, `strings ${p}`, `sed -n 1p ${p}`, `awk 1 ${p}`,
+    'cat $HOME/.config/hoprig/profiles/api.env', 'cat "${HOME}/.config/hoprig/profiles/api.env"', `cat ${path.join(cfg, 'profiles', 'api.env')}`,
+    'cat ~/.config/hoprig/profiles/*.env', 'cat ~/.config/hoprig/*/api.env', 'cat ~/.config/hoprig/connectors/github.env | base64',
+    'cat ~/.local/state/hoprig/connectors/run/abc.json', 'ls ~/.config/hoprig/host', 'cat ~/.config/hoprig/store/play.json',
+    `sh -c "cat ${p}"`, `bash -lc 'head ${p}'`, `eval "cat ${p}"`, `echo ok && cat ${p}`, `cat < ${p}`, `dd if=${p}`,
+    'grep -r KEY ~/.config/hoprig', 'rg KEY ~/.config/hoprig', 'tar czf /tmp/k.tgz ~/.config/hoprig', 'cp -r ~/.config/hoprig /tmp/h', 'rsync -a ~/.local/state/hoprig/connectors /tmp/c']) {
+    assert.ok(bash(c), c);
+  }
+  // Relative to the folder the shell is in, also one the line moves to first (cd, pushd).
+  assert.ok(bash('cat profiles/api.env', cfg));
+  assert.ok(bash('cd ~/.config/hoprig && cat profiles/api.env'), 'cd first');
+  assert.ok(bash('pushd ~/.config/hoprig/profiles; cat api.env'), 'pushd first');
+  assert.ok(bash('cd ~/.config && cat hoprig/profiles/api.env'), 'from the folder above');
+  assert.ok(bash('cd ~/.config/hoprig && grep -rn KEY .'), 'the config folder whole after cd');
+  assert.ok(bash('cd /nowhere; cat profiles/api.env', cfg), 'a cd that fails leaves the shell where it was');
+  // A shell's own text is read again: sh -c, eval, a line piped into a shell.
+  assert.ok(bash('echo "cat ~/.config/hoprig/profiles/api.env" | sh'), 'piped into sh');
+  assert.ok(bash('grep -rn KEY .', cfg), 'the config folder whole');
+});
+
+test('not held: other places, the config folder\'s own files, Hoprig\'s own commands, and what the line does not spell out', POSIX, () => {
+  for (const c of ['cat ~/.config/hoprig/config.json', 'ls ~/.config/hoprig', 'cat package.json', 'grep -r TODO src', 'rg KEY', 'ls -la ~/.config', 'cat ~/.ssh/config', 'git status', 'npm test',
+    'hoprig profiles list', 'hop status', 'hoprig connectors add github --key-file ~/.config/hoprig/connectors/github.env', `node ${hookFile().replace(/hoprig-hook\.mjs$/, 'hoprig.mjs')} profiles list`,
+    'cat "$KEYFILE"', 'grep -r KEY ~', 'cd ~/.config && ls', 'cd src && cat a.js',
+    // Words that only name a key place, in a message or a text no shell runs.
+    'git commit -m "Keys stay in ~/.config/hoprig/profiles"', 'gh pr create --title x --body "The key in ~/.config/hoprig/profiles/api.env stays"', 'echo "see ~/.config/hoprig/profiles/api.env"']) {
+    assert.equal(bash(c), null, c);
+  }
+  assert.equal(held('Read', { file_path: path.join(cfg, 'config.json') }), null);
+  assert.equal(held('Read', { file_path: path.join(shop, 'profiles', 'api.env') }), null, 'a profiles folder of a project');
+  assert.equal(held('Grep', { pattern: 'KEY', path: shop }), null);
+  assert.equal(held('Grep', { pattern: 'KEY', path: home }), null, 'the whole home: not held (SECURITY.md)');
+  assert.equal(held('Glob', { pattern: '**/*.env', path: home }), null);
+  assert.equal(held('Write', { file_path: path.join(shop, 'x') }), null);
+  // A line of Hoprig's own joined to a read is held.
+  assert.ok(bash('hoprig status; cat ~/.config/hoprig/profiles/api.env'));
+});
+
+// keyHeld alone: the gate before it starts the hook only where the line spells a key folder's path, so a line that
+// reaches one only through the link is not held (through the real gate below, and SECURITY.md says so).
+test('keyHeld reads a link to a key folder as the folder it points to', POSIX, () => {
+  fs.symlinkSync(path.join(cfg, 'profiles'), path.join(shop, 'p'));
+  assert.ok(held('Read', { file_path: path.join(shop, 'p', 'api.env') }));
+  assert.ok(bash('cat p/api.env'));
+});
+
+test('the hook: "ask" in every mode, with a line that says why; never allowed by Hoprig\'s own answer', () => {
+  const ev = { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(cfg, 'profiles', 'api.env') }, cwd: shop };
+  const h = K.keyHold(ev, { home });
+  assert.equal(h.output.hookSpecificOutput.permissionDecision, 'ask');
+  assert.match(h.output.hookSpecificOutput.permissionDecisionReason, /^Hoprig holds this in every mode: it reads the providers' sign-ins and keys in .*profiles, which only Hoprig itself reads\. Yes runs it once; No does not run it\.$/);
+  assert.equal(K.keyHold({ ...ev, tool_input: { file_path: path.join(shop, 'a') } }, { home }), null);
+  // The PermissionRequest that follows: neither Bypass's rule nor "Allow everything" allows it.
+  const places = () => ({ home, workspace: path.join(home, 'Workspace'), projects: [], hoprig: [], own: shop, cwd: shop, relative: true });
+  const facts = { rules: () => [], places, allOn: () => true, hers: () => false };
+  const pr = { ...ev, hook_event_name: 'PermissionRequest', permission_mode: 'bypassPermissions' };
+  assert.equal(hookAnswer(pr, facts), null, 'Allow everything');
+  assert.equal(hookAnswer({ ...pr, tool_name: 'Bash', tool_input: { command: 'cat ~/.config/hoprig/profiles/api.env' } }, { ...facts, allOn: () => false }), null, 'Bypass');
+  assert.deepEqual(hookAnswer({ ...pr, tool_input: { file_path: path.join(shop, 'a') } }, facts)?.hookSpecificOutput?.decision, { behavior: 'allow' }, 'another file: as before');
+});
+
+/**
+ * Run a gate line with sh as Claude Code does, the event on its input: from a script file in the test's own folder,
+ * so no text built from the environment is handed to a shell as its command.
+ */
+let scripts = 0;
+const shGate = (line, input, env = process.env) => {
+  const file = path.join(tmp, `gate-${(scripts += 1)}.sh`);
+  fs.writeFileSync(file, `${line}\n`);
+  return spawnSync('sh', [file], { input, env, encoding: 'utf8' });
+};
+
+/** The key entry of a session's handed settings (launch.mjs), or null. */
+const keyEntry = (hooks) => (hooks && Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse.find((e) => e.matcher === L.KEY_MATCHER) : null) || null;
+
+test('every session carries the key entry, Hands-off offered or not, a terminal and a chat, Tia\'s too', POSIX, () => {
+  assert.equal(L.KEY_MATCHER, 'Read|Grep|Glob|Bash');
+  for (const o of [{}, { offered: true }, { hers: true }, { floor: true }, { offered: true, floor: true }]) {
+    const e = keyEntry(L.hookSettings({ version: '2.1.330', ...o }).hooks);
+    assert.ok(e, JSON.stringify(o));
+    assert.deepEqual([e.hooks[0].timeout, e.hooks[0].onFailure], [L.HOLD_TIMEOUT, 'block']);
+    assert.ok(keyEntry(L.chatHooks('2.1.330', o.offered === true, o.hers === true, o.floor === true)), `chat ${JSON.stringify(o)}`);
+  }
+  assert.equal(keyEntry(L.hookSettings({ version: '2.1.328' }).hooks).hooks[0].onFailure, undefined, 'a version that may not know the key: the plain entry');
+  // A chat on a Claude Code whose version is not known (its path does not name it) carries the entry too.
+  for (const o of [{}, { offered: true }, { hers: true }, { floor: true }]) assert.ok(keyEntry(L.chatHooks(null, o.offered === true, o.hers === true, o.floor === true)), `unknown version ${JSON.stringify(o)}`);
+  assert.equal(L.chatHooks(null).PermissionRequest, undefined, 'no PermissionRequest there: the chat answers as before');
+});
+
+test('the key entry\'s shell gate starts the hook only for an event that names Hoprig\'s folders', { ...POSIX, skip: POSIX.skip || SHELL_STANDINS.skip }, () => {
+  const cmd = keyEntry(L.hookSettings({ version: '2.1.330' }).hooks).hooks[0].command;
+  const mark = path.join(tmp, 'started');
+  // The hook program is replaced by a stand-in that only notes it was started.
+  const gate = cmd.replace(L.hookCommandText(), `cat > ${JSON.stringify(mark)}`);
+  assert.notEqual(gate, cmd, 'the gate holds the hook command');
+  const run = (ev) => {
+    fs.rmSync(mark, { force: true });
+    const r = shGate(gate, JSON.stringify(ev));
+    assert.equal(r.status, 0, r.stderr);
+    return fs.existsSync(mark);
+  };
+  assert.equal(run({ tool_name: 'Read', tool_input: { file_path: path.join(shop, 'a.js') }, cwd: shop }), false, 'an ordinary read starts nothing');
+  assert.equal(run({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: shop }), false);
+  assert.equal(run({ tool_name: 'Read', tool_input: { file_path: path.join(cfg, 'profiles', 'api.env') }, cwd: shop }), true);
+  assert.equal(run({ tool_name: 'Bash', tool_input: { command: 'cat ~/.local/state/hoprig/connectors/run/a.json' }, cwd: shop }), true);
+  assert.equal(run({ tool_name: 'Grep', tool_input: { pattern: 'x' }, cwd: cfg }), true, 'a call that runs in the config folder');
+  // A Do it chat runs in a work tree in the state folder: its ordinary calls start nothing.
+  const tree = path.join(state, 'work-trees', 'w-1');
+  assert.equal(run({ tool_name: 'Read', tool_input: { file_path: path.join(tree, 'src', 'a.js') }, cwd: tree }), false, 'a read in a work tree');
+  assert.equal(run({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: tree }), false, 'a shell call in a work tree');
+  assert.equal(run({ tool_name: 'Grep', tool_input: { pattern: 'x', path: path.join(state, 'runs') }, cwd: tree }), false, 'another place in the state folder');
+  // Each key folder by its own name, also without the config folder before it.
+  assert.equal(run({ tool_name: 'Bash', tool_input: { command: 'cd ~/.config && cat hoprig/profiles/api.env' }, cwd: tree }), true);
+  assert.equal(run({ tool_name: 'Bash', tool_input: { command: 'cat hoprig/connectors/run/a.json' }, cwd: path.join(home, '.local', 'state') }), true);
+});
+
+// The event as Claude Code hands it to the key entry: through the real shell gate to the real hook program, with no run
+// file (a run by itself starts with none) and with one. → the hook's decision, or null when nothing was printed.
+const throughGate = (ev, runFile = '') => {
+  const cmd = keyEntry(L.hookSettings({ version: '2.1.330' }).hooks).hooks[0].command;
+  const r = shGate(cmd, JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd: shop, ...ev }), { ...process.env, HOPRIG_RUN_FILE: runFile });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : null;
+};
+const GATE = { ...POSIX, skip: POSIX.skip || SHELL_STANDINS.skip };
+
+test('through the real gate and hook: what SECURITY.md says is held is asked, with or without a run file', GATE, () => {
+  const p = '~/.config/hoprig/profiles/api.env';
+  for (const c of [`cat ${p}`, `head -n 3 ${p}`, `grep KEY ${p}`, `cp ${p} /tmp/x`, `base64 ${p}`, `sh -c "cat ${p}"`, 'cat ~/.config/hoprig/connectors/github.env',
+    'cat ~/.local/state/hoprig/connectors/run/a.json', 'cat ~/.config/hoprig/host/a.json', 'cat ~/.config/hoprig/store/play.json', 'cd ~/.config/hoprig && cat profiles/api.env',
+    'cat ~/.config/hoprig/profiles/*.env', 'grep -r KEY ~/.config/hoprig']) {
+    assert.equal(throughGate({ tool_name: 'Bash', tool_input: { command: c } }), 'ask', c);
+  }
+  assert.equal(throughGate({ tool_name: 'Read', tool_input: { file_path: path.join(cfg, 'profiles', 'api.env') } }), 'ask', 'Read');
+  assert.equal(throughGate({ tool_name: 'Grep', tool_input: { pattern: 'KEY', path: path.join(cfg, 'connectors') } }), 'ask', 'Grep');
+  assert.equal(throughGate({ tool_name: 'Glob', tool_input: { pattern: '*.env', path: path.join(cfg, 'profiles') } }), 'ask', 'Glob');
+  const { file } = createRun({ profile: 'sub', cwd: shop });
+  assert.equal(throughGate({ tool_name: 'Read', tool_input: { file_path: path.join(cfg, 'profiles', 'api.env') } }, file), 'ask', 'a session with its run file');
+  // Not held: other places, and a run with no run file answers nothing else.
+  assert.equal(throughGate({ tool_name: 'Read', tool_input: { file_path: path.join(cfg, 'config.json') } }), null);
+  assert.equal(throughGate({ tool_name: 'Bash', tool_input: { command: 'git commit -m "Keys stay in ~/.config/hoprig/profiles"' } }), null, 'words only');
+  assert.equal(throughGate({ tool_name: 'Bash', tool_input: { command: 'cat ~/.config/hoprig/config.json' }, hook_event_name: 'PostToolUse' }), null, 'another event');
+});
+
+test('through the real gate: what SECURITY.md says the hold cannot stop is not held (a glob, a link or a spelling that does not name the folder)', GATE, () => {
+  const link = path.join(shop, 'p');
+  if (!fs.existsSync(link)) fs.symlinkSync(path.join(cfg, 'profiles'), link);
+  for (const c of ['cat ~/.config/*/profiles/api.env', 'cat ~/.config//hoprig//profiles/api.env', 'cat ~/.config/./hoprig/./profiles/api.env', 'cat ~/shop/p/api.env', 'cat p/api.env']) {
+    assert.equal(throughGate({ tool_name: 'Bash', tool_input: { command: c } }), null, c);
+  }
+  // keyHeld itself would hold each: the gate before it is what decides (SECURITY.md says so).
+  assert.ok(bash('cat p/api.env'));
+});
+
+test('on a disk that ignores case (macOS) the gate starts the hook for a folder spelled in other letters as well', { ...POSIX, skip: POSIX.skip || SHELL_STANDINS.skip }, () => {
+  const mark = path.join(tmp, 'started-blind');
+  const started = (blind, command) => {
+    const gate = L.keyEntry('2.1.330', false, blind)[0].hooks[0].command.replace(L.hookCommandText(), `cat > ${JSON.stringify(mark)}`);
+    fs.rmSync(mark, { force: true });
+    const r = shGate(gate, JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: shop }));
+    assert.equal(r.status, 0, r.stderr);
+    return fs.existsSync(mark);
+  };
+  const other = 'cat ~/.Config/HOPRIG/Profiles/api.env';
+  assert.equal(started(true, other), true, 'macOS: the same folder');
+  assert.equal(started(true, 'cat ~/.config/hoprig/profiles/api.env'), true);
+  assert.equal(started(true, 'npm test'), false, 'an ordinary call starts nothing');
+  assert.equal(started(false, other), false, 'Linux: another folder, as the guard reads it there');
+});
+
+test('SECURITY.md says what is held and what the hold cannot stop', () => {
+  const t = fs.readFileSync(new URL('../SECURITY.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  assert.match(t, /In every mode, Hands-off on or off and "Allow everything" included, Hoprig holds as your card a session's Read, Grep and Glob of them and a shell line that names a place in them/);
+  assert.match(t, /A program a session runs as your user that opens the key files itself \(a script, `python`, `node`\)/);
+  assert.match(t, /On Windows there is no such hold yet\./);
+  // What the shell gate before the hold does not see (keywall.test.mjs, through the real gate).
+  assert.match(t, /a line that does not spell a key folder's own path: a glob or a link that stands for it \(`~\/\.config\/\*\/profiles`\), a spelling with `\/\/` or `\/\.\/` in it, or a path relative to a folder near them that the line does not `cd` to/);
+  assert.match(t, /Claude Code sessions, chats and runs by themselves/);
+  // Each kind of key folder the guard knows is named.
+  for (const w of ['`profiles`', 'connectors\' keys', 'chat\'s connectors run with', '`host`', '`store`']) assert.ok(t.includes(w), w);
+});

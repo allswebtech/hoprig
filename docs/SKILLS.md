@@ -29,6 +29,7 @@ suggestion, read it, **Install**.
 | `skills undo <name>` | back to the version before the last update or removal (and again: forward) |
 | `skills rm <name> [--yes]` | remove (kept for undo); with no terminal to ask in, only with `--yes` (else nothing is removed and it ends with 1) |
 | `skills tools [--update <id>]` | command-line tools catalog skills need: installed and latest version, the exact update command |
+| `skills kit [use case] [--project <dir>] [--json]` | the coding kit's use cases and the catalog skills each one uses: installed for you, in the project, or not; whether the project calls for one; the command that adds a missing one (installs nothing; [The coding kit](#the-coding-kit)) |
 
 ## How a skill is taken
 
@@ -90,9 +91,10 @@ The coding tool decides, not Hoprig: Claude Code gives the model the name and de
 skills to a chat's start. The chat shows each use ("Used the skill …"), and `/` lists the session's skills.
 
 With **Lead model**, the helpers have the Skill tool and the same skills as the lead, and both are told to use them.
-The lead: "Where an installed skill fits a part, name it in that part's brief, also in a part you hand to another
-provider, and use a fitting skill for your own steps." Each helper: "Where an installed skill fits this part, or the
-brief names one, use it before working by hand." `node tools/skilluse-real-run.mjs` checks this with the real Claude
+The lead: "Where an installed skill fits a part, name it in that part's brief (a review skill, such as code-review or
+security-review, only in a part that is that review), also in a part you hand to another provider, and use a fitting
+skill for your own steps." Each helper: "Where an installed skill fits this part, or the brief names one, use it before
+working by hand." `node tools/skilluse-real-run.mjs` checks this with the real Claude
 Code and a stand-in provider (in the source repository, not the package); on Claude Code 2.1.333 the helper's
 request held the Skill tool, the made-up skill's name and its sentence.
 
@@ -110,7 +112,8 @@ A chat started in a folder below its project that is a git repository of its own
 on Claude Code 2.1.333 the project's `.claude/skills` were read in the project's folder and in a plain folder below
 it, not in such a code folder. Such a chat says once: "This chat started in <folder>, where the project's skills
 (<names>) are not read. Start it in the project's folder to use them." It names the skills Hoprig installed there
-(the project's `.hoprig-skills.json`).
+(the project's `.hoprig-skills.json`). It is said once per chat, also after a restart of the dashboard (the chat is
+kept as told in `<state>/skillhub/chat-said.json`).
 
 Not there yet: a count of each skill's uses (a skill whose description never matches is not seen), the Skill tool in
 a mission's closed session, and OpenCode's list of skills in its chat.
@@ -175,7 +178,7 @@ your coding tool to read `hoprig-learned` too when it is there.
 
 `src/skillhub/catalog.json` lists skills that were opened and read before they were listed, each pinned to the
 commit that was read, with what it is for, its license and the signals that make it relevant
-(`npm:next`, `pub:flutter`, `stack:web`, `artifact:apk`, `file:docker`, `file:brief`, `always`). Six entries are
+(`npm:next`, `pub:flutter`, `stack:web`, `artifact:apk`, `file:docker`, `file:brief`, `always`, and `kit` for a skill offered only through the coding kit). Seven entries are
 **bundled**, their version the package's: the `hoprig` skill in `templates/skills/hoprig`, which teaches Claude Code
 to use Hoprig, offered first for every project, for you (`--user`): it is made by `node tools/build-skill.mjs` from a
 short hand-written part (`templates/skills/hoprig.src.md`), every command's own help and the version, `skills
@@ -190,7 +193,8 @@ it to launch pages and the owner's own domain, each publishing step on your yes;
 `skills/adopt-projects`, which brings the projects a computer already has into the workspace
 ([WORKSPACE.md](WORKSPACE.md)); and the `ui-ux-design` skill in `skills/ui-ux-design`, for you, the method for a UI's
 design and flow: research of similar products, one design file, tokens with computed contrast, the screens built in
-the project's stack and checked in a real browser, and in a redesign the same flow; and the `sixpanel` skill in
+the project's stack and checked in a real browser, and in a redesign the same flow; the `coding-kit` skill in
+`skills/coding-kit`, for you, one method for coding work routed by the task (below); and the `sixpanel` skill in
 `templates/skills/sixpanel`, for installing the SixPanel server panel and deploying and running websites on it (below).
 `hoprig project new` puts the `new-project` skill into every new project made with a brief (docs/PC-SETUP.md, "A new project from a brief"); it is suggested for a project that
 has a `docs/brief.md`, never for every project. Its `SKILL.md` holds the order and the fit; it always reads four
@@ -199,17 +203,25 @@ services, mobile, assistant, testing, docs, launch) only when its applies table 
 code, and its list of what `project new` makes to what a real run makes. To add an entry: read the skill at a
 commit, add the entry with that full commit id, and run the tests (they validate the catalog).
 
-Two of them are **built in**: `hoprig` and `sixpanel`. Both go into your own skills folder by themselves, with no
-question and no network: on a fresh set-up (`hoprig setup`, also when it asks nothing), and once at an update of
-Hoprig on a computer that had Hoprig before. An update leaves a skills folder that lies in a git work tree (an AI
-brain kept in step through git) alone, so no computer gets an uncommitted folder by itself: there the set-up adds them
-(`hoprig setup --only skills`), and the doctor names a missing one with its command. Each is given once, and Hoprig's
-state remembers it (`<state>/skillhub/built-in.json`): a built-in skill you removed (**Remove** on the Skills page, or
-`hop skills rm sixpanel`) stays removed. No update, set-up or check puts it back or names it as missing; **Undo** (or
-`hop skills undo sixpanel`) brings it back, and **Skills → Suggested → Just for me** keeps it one press away. A folder
-of your own with that name is never touched, and a copy you edited is never replaced (Updates, above). The Skills
-page and `hop skills list` show both as **Built in**, with **Remove** like every skill. Claude Code lists every skill
-for you in every session, by name and description, so each costs a few tokens in every request.
+Two of them are **built in**: `hoprig` and `sixpanel`. Claude Code lists every skill for you in every session, by
+name and description, so each costs a few tokens in every request: only `hoprig` is for you. It goes into your own
+skills folder by itself, with no question and no network: on a fresh set-up (`hoprig setup`, also when it asks
+nothing), and once at an update of Hoprig on a computer that had Hoprig before. An update leaves a skills folder that
+lies in a git work tree (an AI brain kept in step through git) alone, so no computer gets an uncommitted change by
+itself: there the set-up does it (`hoprig setup --only skills`), and the doctor names a missing one with its command.
+It is given once, and Hoprig's state remembers it (`<state>/skillhub/built-in.json`): removed (**Remove** on the
+Skills page, or `hop skills rm hoprig`), it stays removed. No update, set-up or check puts it back or names it as
+missing; **Undo** (or `hop skills undo hoprig`) brings it back, and **Skills → Suggested → Just for me** keeps it one
+press away. A folder of your own with that name is never touched, and a copy you edited is never replaced (Updates,
+above). The Skills page and `hop skills list` show both as **Built in**, with **Remove** like every skill.
+
+`sixpanel` is for projects: it is shown only in a project that has a `sixpanel.json` (at its top or in a repository
+below it). There it is suggested on the project's Skills page, and the project's fit (**Add skills that fit its
+technology**) adds it by itself; `hop skills add sixpanel --project <dir>` adds it at once, and `--user` for you.
+Hoprig 0.4.38 and earlier put it into your own skills folder: the set-up, or the first update to 0.4.39, takes that
+copy out once, only when it is the shipped copy byte for byte (no file changed, added or removed; **Undo** brings it
+back, and then it stays). A copy you changed stays where it is, and so does one in a skills folder kept in git at an
+update (the set-up does it there).
 
 The `sixpanel` skill asks before every risky step. It is a copy of its public repository (`allswebtech/sixpanel-skill`,
 its folder `skills/sixpanel`) at the tag that was read and reviewed (`v1.5.8`), with that repository's `LICENSE`
@@ -225,6 +237,35 @@ palettes, font pairs and UX rules) is installed, it uses its search, and it neve
 suggested in projects with web pages or a mobile app. It ships Python scripts, so it is installed only by your
 press, **Install** or `--yes` at its pinned commit, never by itself. Its pin moves at each Hoprig release, after
 the newest version upstream is read and scanned.
+
+## The coding kit
+
+`coding-kit` (`skills/coding-kit`, for you, offered in every project) is one skill for the common kinds of coding
+work. Its `SKILL.md` is a short router: it picks the use case from the task and the session reads only that one file.
+
+| Use case | File | What it holds |
+|---|---|---|
+| prove | `references/prove.md` | a change shown to work: the project's checks, narrow first; a real run; each changed flow with data, empty and failing; the report with what was not checked |
+| security | `references/security.md` | a quick check of your own code (auth, tenants, input, secrets, files, dependencies), every finding proven; a full audit only when asked; your own built artifacts |
+| rebuild | `references/rebuild.md` | your own app that does what another app does, clean-room: public sources only, nothing it owns taken, launch and deploy only on your yes |
+| stack | `references/stack.md` | code written the way its framework recommends, only for the change at hand |
+| design | the `ui-ux-design` skill | a UI's design and flow (above) |
+
+Each use case names catalog skills as its **companions**, each at one step for one purpose (the catalog's
+`companions`, which a test holds equal to each file's Companions table). A companion that is installed is read and
+followed for its step; one that is not is named once in the report, and the session never installs it. The kit's
+rules stay the floor over every companion (scope, the proof, your yes). So the kit gets better when a companion does:
+its updates come through `skills update`, with the diff and the scan, and the kit's text does not change.
+
+`hop skills kit [use case]` lists them: installed for you, in the project, or not, whether the project's manifests
+call for one, and the command that adds a missing one, with a note when that skill ships files that can be run (the
+catalog's `scripts`, read at review time). It reads only this computer and the catalog, and installs nothing. A companion with the signal `kit` (the eleven skills of the Replica pack, for the rebuild) is offered only
+there: it is never in Suggested, in a chat's line or in a new project by itself.
+
+Before each release `node tools/catalog-upstream.mjs` compares the skill folder of every pinned entry with its
+repository's head (the git tree, so a repository that moved elsewhere is "same") and names the kit use cases of a
+moved one with a compare link. A moved entry gets its pin moved after its changes are read and scanned
+([RELEASING.md](../RELEASING.md)); a commit not read keeps the old pin.
 
 ## Proposals for Tia
 

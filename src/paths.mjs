@@ -26,6 +26,9 @@ export const profilesDir = () => env.HOPRIG_PROFILES_DIR || path.join(configDir(
 
 export const configFile = () => path.join(configDir(), 'config.json');
 
+/** Hoprig's key folders, in the order of keywall.mjs keyFolders (which says what each holds and guards them). */
+export const keyDirs = () => [profilesDir(), path.join(configDir(), 'connectors'), path.join(stateDir(), 'connectors', 'run'), path.join(configDir(), 'host'), path.join(configDir(), 'store')];
+
 /**
  * Runtime state (who runs where, last used profile): $HOPRIG_STATE_DIR, else $XDG_STATE_HOME/hoprig, else
  * ~/.local/state/hoprig (on Windows %LOCALAPPDATA%\hoprig\state).

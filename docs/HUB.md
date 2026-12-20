@@ -165,8 +165,9 @@ It still ran correctly with its JavaScript heap capped at 16 MB (at 12 MB it ran
 
 ## On SixPanel
 
-SixPanel is a hosting control panel for your own servers. A Node.js site on it is described by a `sixpanel.json`
-at the root of its files, and Hoprig has one:
+SixPanel is a hosting control panel for your own servers, made by the same authors as Hoprig. It is optional and
+never required: a VPS, Docker or any process manager (below) works the same. A Node.js site on it is described by a
+`sixpanel.json` at the root of its files, and Hoprig has one:
 
 1. In SixPanel, create a Node.js website from this repository (or upload its files).
 2. Deploy. The file already sets everything: Node.js 24, `npm ci` without the terminal module (no build tools
@@ -177,8 +178,8 @@ at the root of its files, and Hoprig has one:
 4. Your password is in `data/dashboard-password.txt` in the website's files. Sign in with it, then sign in your
    phone from **Settings → Phones → Connect a phone**.
 
-Nothing to fill in by hand. What we could not check in SixPanel's schema: which variable carries the port (the main computer
-reads `PORT`), and whether its web server passes WebSockets through (the main computer needs that). See the note at the end.
+Nothing to fill in by hand. SixPanel gives the app its port in `PORT`, which the main computer reads, and its web
+server passes WebSockets through to a Node.js site, which the main computer needs (both checked in SixPanel 1.5.8).
 
 ## With Docker
 

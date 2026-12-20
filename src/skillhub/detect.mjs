@@ -283,6 +283,8 @@ const STACK_WORDS = {
  */
 export function signalEvidence(project, signal) {
   if (signal === 'always') return 'it comes with Hoprig and helps in every project';
+  // Offered through the coding kit only (`hoprig skills kit`): nothing in a project calls for it by itself.
+  if (signal === 'kit') return null;
   const i = signal.indexOf(':');
   const kind = signal.slice(0, i);
   const value = signal.slice(i + 1);
@@ -300,7 +302,7 @@ export function signalEvidence(project, signal) {
 /** Is a signal written the way detectProject can answer it? */
 export function validSignal(s) {
   if (typeof s !== 'string') return false;
-  if (s === 'always') return true;
+  if (s === 'always' || s === 'kit') return true;
   const m = /^([a-z]+):(.+)$/.exec(s);
   if (!m) return false;
   if (ECOSYSTEMS.includes(m[1])) return /^[A-Za-z0-9@][A-Za-z0-9@/._-]*$/.test(m[2]);

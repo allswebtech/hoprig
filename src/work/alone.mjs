@@ -223,16 +223,46 @@ export function aloneArgs({ mode = 'manual', model = null, effort = null, allowe
     // disabled: the folder's .mcp.json entries the person did not approve (src/connectors/outside.mjs folderEntries):
     // never started by a run without a person either.
     // compact: the auto-compact window (src/compactwindow.mjs), in the same settings argument.
-    // guard: the hooks of a run in bypass (launch.mjs workGuardHook): a push or a publish is denied (pushguard.mjs).
+    // guard: the hooks of a run: in bypass a push or a publish is denied (pushguard.mjs), and every run holds a read of
+    // the key folders (launch.mjs keyEntry). A restricted run gets none: its file tools stay in its working folders.
     ...((Array.isArray(disabled) && disabled.length) || (compact && Object.keys(compact).length) || (guard && !closed) ? ['--settings', JSON.stringify({ ...(Array.isArray(disabled) && disabled.length ? { disabledMcpjsonServers: disabled } : {}), ...(compact || {}), ...(guard && !closed ? { hooks: guard } : {}) })] : []),
   ];
 }
 
-/** Read Claude Code's stream-json lines: { text (the last answer so far), result: { ok, text, error, refused, limit, used } | null, session }. */
+/** A step as the reason names it: its tool and what it was about (a command's description, a file's name), cut. */
+function stepOf(b) {
+  const name = typeof b.name === 'string' && b.name ? b.name.slice(0, 40) : 'a tool';
+  const i = isObj(b.input) ? b.input : {};
+  const file = [i.file_path, i.notebook_path, i.path].find((x) => typeof x === 'string' && x);
+  const about = typeof i.description === 'string' && i.description.trim() ? i.description.trim() : file ? path.basename(file) : typeof i.pattern === 'string' ? i.pattern : '';
+  const s = `${name}${about ? `: ${about.replace(/\s+/g, ' ')}` : ''}`;
+  return s.length > STEP_MAX ? `${s.slice(0, STEP_MAX - 1)}…` : s;
+}
+const STEP_MAX = 80;
+
+/**
+ * Why a run was stopped at its time limit, with where it stood (readStream's `at`): before its first step, in a step
+ * that had not ended (it waited there: a test that hangs, a prompt), or after its steps.
+ */
+export function limitReason(minutes, at = {}) {
+  const head = `Stopped at the time limit (${minutes} minute${minutes === 1 ? '' : 's'})`;
+  const where = !at || !at.steps ? ' before its first step'
+    : at.open ? ` in its step ${at.steps} (${at.last}), which had not ended`
+      : ` after ${at.steps} step${at.steps === 1 ? '' : 's'}, the last ${at.last}`;
+  return `${head}${where}; what it had done so far is kept`;
+}
+
+/**
+ * Read Claude Code's stream-json lines: { text (the last answer so far), result: { ok, text, error, refused, limit,
+ * used } | null, session, at: { steps, last (the last step, stepOf), open (that step had no result yet) } }.
+ */
 export function readStream(lines) {
   let text = '';
   let result = null;
   let session = null;
+  let steps = 0;
+  let last = null;
+  const open = new Set(); // the steps asked for that have no result yet
   for (const l of lines) {
     let m;
     try {
@@ -245,6 +275,15 @@ export function readStream(lines) {
     if (m.type === 'assistant' && isObj(m.message) && Array.isArray(m.message.content)) {
       const t = m.message.content.filter((b) => isObj(b) && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
       if (t.trim()) text = t;
+      for (const b of m.message.content) {
+        if (!isObj(b) || b.type !== 'tool_use') continue;
+        steps += 1;
+        last = stepOf(b);
+        if (typeof b.id === 'string') open.add(b.id);
+      }
+    }
+    if (m.type === 'user' && isObj(m.message) && Array.isArray(m.message.content)) {
+      for (const b of m.message.content) if (isObj(b) && b.type === 'tool_result' && typeof b.tool_use_id === 'string') open.delete(b.tool_use_id);
     }
     if (m.type === 'result') {
       const refused = Array.isArray(m.permission_denials) ? [...new Set(m.permission_denials.map((d) => (isObj(d) && typeof d.tool_name === 'string' ? d.tool_name.slice(0, 40) : 'a tool')))] : [];
@@ -252,7 +291,7 @@ export function readStream(lines) {
       result = { ok: m.is_error !== true && m.subtype === 'success', text: words || text, error: m.is_error === true ? words || String(m.subtype || 'error') : null, refused, limit: m.is_error === true && /usage limit|rate limit|limit reached/i.test(words) && !busyText(words), used: usedOf(m.usage, m.total_cost_usd) };
     }
   }
-  return { text: result && result.text ? result.text : text, result, session };
+  return { text: result && result.text ? result.text : text, result, session, at: { steps, last, open: open.size > 0 } };
 }
 
 /** The computer's process table as `ps -A -o pid=,ppid=` prints it (the same on macOS, the BSDs and Linux), or null. */
@@ -946,8 +985,13 @@ export function aloneRunner(o) {
     const bin = cfg().claudeBin ? { bin: cfg().claudeBin } : {};
     const version = o.command ? o.version || null : claudeVersionQuick({ ...bin, env });
     const compact = compactSettings({ cfg: cfg(), version, env, cwd: inTree, provider: startProvider(j.provider, env), ...(o.command ? { knownVersion: () => null } : bin) });
-    // A run in bypass gets the guard against a push or a publish by any program (pushguard.mjs), as a hook.
-    const guard = j.mode === 'bypassPermissions' ? guardHook(platform) : null;
+    // A run in bypass gets the guard against a push or a publish by any program (pushguard.mjs), as a hook. Every run
+    // gets the key folders' guard a session gets (launch.mjs keyEntry: none on Windows); with no person there its
+    // "ask" is a refused step. Loaded here only: launch.mjs is the terminal's launcher.
+    const { keyEntry } = await import('../launch.mjs');
+    const keys = keyEntry(version);
+    const push = j.mode === 'bypassPermissions' ? guardHook(platform).PreToolUse : [];
+    const guard = push.length || keys.length ? { PreToolUse: [...push, ...keys] } : null;
     const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool, disabled, compact, guard });
     // A look answers with its finding only (src/operator/look.mjs parses it strictly): no report is asked of it.
     const prompt = j.by === 'look' ? j.prompt : `${j.prompt}\n\n${hers(j) ? '' : `${copyWords({ dir: inTree, branch, folder: j.folder, nested: j.nested, skipped: j.skipped })}\n\n`}${ALONE_ASK}`;
@@ -1108,7 +1152,7 @@ export function aloneRunner(o) {
         if (firstLine.wrong) end = { state: 'failed', reason: `It was ended at once: it did not start restricted (${firstLine.wrong}). Nothing it did counts`, answer: '', refused: [] };
         else if (j.restricted && !firstLine.seen && s.result && s.result.ok) end = { state: 'failed', reason: 'The coding tool never said which tools the session had, so its result does not count', answer: '', refused: [] };
         else if (entry.stoppedBy) end = { state: 'stopped', reason: entry.stoppedBy, answer: s.text, refused: s.result ? s.result.refused : [], ...(entry.byOwner ? { byOwner: true } : {}) };
-        else if (entry.timedOut) end = { state: 'stopped', reason: `Stopped at the time limit (${j.minutes} minute${j.minutes === 1 ? '' : 's'}); what it had done so far is kept`, answer: s.text, refused: s.result ? s.result.refused : [] };
+        else if (entry.timedOut) end = { state: 'stopped', reason: limitReason(j.minutes, s.at), answer: s.text, refused: s.result ? s.result.refused : [] };
         else if (s.result && s.result.ok) end = { state: 'done', reason: null, answer: s.text, refused: s.result.refused };
         else if (s.result && s.result.limit) end = { state: 'limit', reason: 'The provider reached its usage limit', answer: s.text, refused: s.result.refused };
         else end = { state: 'failed', reason: `The run ended in an error: ${String((s.result && s.result.error) || err.trim().split('\n').pop() || `exit code ${code}`).replace(/\s+/g, ' ').slice(0, 300)}`, answer: s.text, refused: s.result ? s.result.refused : [] };
@@ -1295,8 +1339,10 @@ export function aloneRunner(o) {
     if (moved) await tidySeries(j, left).catch((e) => log(`the copies of a repeating task's runs could not be tidied: ${e.message}`));
     const news = hasNews(fin, end.refused) || !!(end.moved && end.moved.length);
     const refused = end.refused.length ? `a step needed an OK and was refused (${end.refused.join(', ')})` : null;
+    // A run that met a step needing an OK did not do all it was set to do: logged as stopped with the tool, never ok
+    // (its record and its task stay as they are: its task waits for his look; nothing it may do is widened).
     const outcome = fin.state !== 'done' ? `${fin.state}: ${fin.reason || ''}`
-      : refused ? `ok: ${refused}` : end.moved && end.moved.length ? `ok: another branch moved (${end.moved.join('; ')})` : news ? 'ok' : 'ok: nothing to report';
+      : refused ? `stopped: needed an OK (${end.refused.join(', ')}), and nobody was there to allow it` : end.moved && end.moved.length ? `ok: another branch moved (${end.moved.join('; ')})` : news ? 'ok' : 'ok: nothing to report';
     // A look's answer is the session's own words and only its parsed finding counts (look.mjs): it is a card on the
     // Operator page, never a notification or a line of the automations' history.
     const look = j.by === 'look';

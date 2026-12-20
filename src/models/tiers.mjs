@@ -172,7 +172,7 @@ export const withoutDeny = (agents) => Object.fromEntries(Object.entries(agents)
  * connector, which Hoprig starts on the light browser where that gives full Chrome's result, with its sandbox on, and
  * on Chrome everywhere else; one browser for the whole matrix. Only the runner's prompt has it: it runs the checks.
  */
-export const BROWSER_CHECKS = 'Browser checks: the Playwright connector (Hoprig gives it the light browser where it can, sandbox on, else Chrome); one browser for all sizes, themes and languages, a context each; results and pictures to files; Lighthouse one at a time.';
+export const BROWSER_CHECKS = 'Browser checks: a known flow as a Playwright script (sandbox on), exploring by text snapshot, a browser MCP only when asked; one browser, a context per size, theme and language; results and pictures to files; Lighthouse one at a time.';
 
 /**
  * Agent definitions `agents` as 0.4.30 gave them: no deny list (withoutDeny) and the runner's prompt without the browser
@@ -216,7 +216,7 @@ export function leadWords(tiers) {
     'Independent parts: hand them over in one message, so they run at once.',
     `A part that failed its check: give the retry to the next helper up (${names.join(', ')}), never a lower one.`,
     ...(fell ? [`${KINDS.names.top} is not served here: hard thinking runs on ${tiers.top} at ${effortFor(fell, tiers) || fell.effort}.`] : []),
-    'Where an installed skill fits a part, name it in that part\'s brief, also in a part you hand to another provider, and use a fitting skill for your own steps.',
+    'Where an installed skill fits a part, name it in that part\'s brief (a review skill, such as code-review or security-review, only in a part that is that review), also in a part you hand to another provider, and use a fitting skill for your own steps.',
     'A helper reports once, when its part is proven: never message it to ask how far it is (each message sends its whole context again).',
     'End a turn only with proven work, a question only the owner can answer, or what blocks you, said exactly, once everything else is done; read the rules and the memory before asking. Report in the owner\'s plain words, short, one suggestion a point.',
     'Do the planning, the joining of the parts and the answer to the owner yourself.',

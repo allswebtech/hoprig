@@ -53,6 +53,7 @@ import { PassThrough } from 'node:stream';
 import { isBlank } from '../check/blank.mjs';
 import { parseFront } from './devicefront.mjs';
 import { withoutSecrets } from '../secretenv.mjs';
+import { ensureAdbServer } from './adbserver.mjs';
 import { endPgid } from './runner.mjs';
 import { markDir, store } from './store.mjs';
 
@@ -235,11 +236,13 @@ export function makeEmulator(o = {}) {
   const adbOf = (c) => path.join(c.sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
   const childEnv = (sdk) => ({ ...withoutSecrets(env()), ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk });
   /** adb against the running device: { ok, out (a Buffer), err } */
-  const adb = (c, words, { timeout = 15_000 } = {}) => new Promise((resolve) => {
+  // adb's server in a scope of its own under the dashboard's service (adbserver.mjs), before the first command.
+  const server = (sdk, again = false) => ensureAdbServer(path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'), { env: env(), childEnv: childEnv(sdk), again });
+  const adb = (c, words, { timeout = 15_000 } = {}) => server(c.sdk).then(() => new Promise((resolve) => {
     execFile(adbOf(c), ['-s', c.serial, ...words], { encoding: 'buffer', timeout, maxBuffer: 64 * 1024 * 1024, env: childEnv(c.sdk), windowsHide: true }, (e, out, err) => {
       resolve({ ok: !e, out: out || Buffer.alloc(0), err: String(err || ''), code: e ? e.code : 0 });
     });
-  });
+  }));
   const mine = (id) => !!cur && cur.id === id;
   const notRunning = () => fail(409, 'The Android emulator is not running.', 'not-running');
   const touch = () => { if (cur) cur.lastUse = now(); };
@@ -344,7 +347,9 @@ export function makeEmulator(o = {}) {
   }
 
   async function consolePort(sdk) {
-    // A port another emulator holds (it answers adb) is also left alone.
+    // A port another emulator holds (it answers adb) is also left alone. Each start begins adb's server again where it
+    // runs in a scope of its own (adbserver.mjs): one that ended since is not started inside the dashboard's unit.
+    await server(sdk, true);
     const seen = await new Promise((resolve) => {
       execFile(path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'), ['devices'], { timeout: 10_000, env: childEnv(sdk) }, (e, out) => resolve(String(out || '')));
     });

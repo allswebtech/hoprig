@@ -25,7 +25,7 @@ export function unitTitle(u, sessions = store.all.flatMap((m) => m.sessions || [
 const chatKey = () => JSON.stringify(store.all.flatMap((m) => m.sessions || []).filter((s) => s.kind === 'chat').map((s) => [s.sessionId, s.display || s.title]));
 
 /** One unit as a row: its title and project, and what the server says of it; a running one its kind and its Stop. */
-function unitRow(u, kind, after = () => {}) {
+function unitRow(u, kind, after = () => {}, sheet = false) {
   const steps = u.steps && u.steps.agents ? `Step ${u.steps.phase || 1} of ${u.steps.phases || 1} · ${u.steps.done} of ${u.steps.agents} agents done` : null;
   // A row without a basis says nothing of it: the one line under the count says it once (noEstimateLine).
   const est = kind === 'running' && !noBasis(u) ? (u.eta.past ? u.eta.text : `${u.eta.text} (${u.basis.text})`) : null;
@@ -38,7 +38,7 @@ function unitRow(u, kind, after = () => {}) {
     h('span.row-main', h('span.row-title', unitTitle(u), u.type === 'session' ? null : h('span.wk-pulse-project', ` · ${u.project}`)), h('span.row-sub', whole(sub)),
       kind === 'running' && kindLine(u) ? h('span.row-sub.wk-pulse-kind', kindLine(u)) : null),
     kind === 'running' ? runningPart(u, after) : null,
-    kind === 'waiting' && u.why === 'publish' ? publishControls(u, after) : null);
+    kind === 'waiting' && u.why === 'publish' ? publishControls(u, after, sheet) : null);
 }
 
 /** A running row's Open and Stop (byitself.js), side by side as the publish pair; one control stands alone. */
@@ -62,9 +62,10 @@ export function publishText(p) {
 
 /**
  * A run ready to publish (src/work/publish.mjs): its report (the task's runs sheet), and Publish, which opens an App
- * chat in the project's own folder that brings its commits in and publishes them as the project's rules say.
+ * chat in the project's own folder that brings its commits in and publishes them as the project's rules say. In the
+ * Report sheet (`sheet`) also Published already: its work went out another way, and it leaves Waits for you.
  */
-function publishControls(u, after) {
+function publishControls(u, after, sheet = false) {
   const report = btn('small ghost', { label: 'Report', title: 'What the run did: its report, commits and files', onclick: () => {
     import('./workdo.js').then((m) => m.runsSheet({ id: u.item, title: u.title, status: 'done' }, after));
   } });
@@ -80,8 +81,20 @@ function publishControls(u, after) {
       toast(e.message || 'The publish session did not start', { kind: 'error' });
     }
   } });
+  const already = sheet ? btn('small ghost', { icon: 'check', label: 'Published already', title: 'Its work went out another way (from a chat, by hand): take it off Waits for you. Nothing is pushed or changed', onclick: async () => {
+    already.disabled = true;
+    try {
+      await api(`/api/work/runs/${enc(u.run)}/published`, {});
+      toast('Marked published: it left Waits for you');
+      after();
+    } catch (e) {
+      already.disabled = false;
+      toast(e.message || 'It could not be marked published', { kind: 'error' });
+    }
+  } }) : null;
   // Nothing it can offer (its changes would take commits that are not on the remote main with them): its reason is on
-  // the row, and only the report is here.
+  // the row, and only the report is here (and in the sheet Published already).
+  if (sheet) return h('span.wk-pulse-actions', already, u.publish && u.publish.offer === false ? null : go);
   return u.publish && u.publish.offer === false ? report : h('span.wk-pulse-actions', report, go);
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -98,13 +111,13 @@ export function noEstimateLine(running) {
 const whole = (s) => s.replace(/(\d) (h|min)\b/g, '$1\u00a0$2').replace(/\bh (\d{2})\b/g, 'h\u00a0$1');
 
 /** The parts of a progress, as sections of rows (running first). `fold`: done and failed folded in a details. */
-export function progressParts(p, { title = 'Progress', byItself = null, after = () => {} } = {}) {
+export function progressParts(p, { title = 'Progress', byItself = null, after = () => {}, sheet = false } = {}) {
   const total = p.counts.running + p.counts.waiting + p.counts.done + p.counts.failed;
   const head = groupHead(title);
   const line = h('p.wk-pulse-line', { role: 'status' }, p.line);
   if (!total) return h('section.wk-section.wk-pulse', head, line, byItself);
   const none = noEstimateLine(p.running);
-  const part = (label, list, kind) => (list.length ? h('div.wk-pulse-part', h('h3.wk-pulse-label', label), h('div.rows', list.map((u) => unitRow(u, kind, after)))) : null);
+  const part = (label, list, kind) => (list.length ? h('div.wk-pulse-part', h('h3.wk-pulse-label', label), h('div.rows', list.map((u) => unitRow(u, kind, after, sheet)))) : null);
   const ended = p.done.length + p.failed.length;
   return h('section.wk-section.wk-pulse', head, line,
     none ? h('p.wk-pulse-none', none) : null,
@@ -157,11 +170,12 @@ export function needsNoneWords(waiting = 0) {
   return ['Nothing needs you right now', 'Tasks due in the next seven days, waiting for you or ready for your review show here, and sessions that need an OK.'];
 }
 
-/** A task's own progress, for its runs sheet: only when something of it runs or waits. */
+/** A task's own progress, for its runs sheet (the Report): only when something of it runs or waits. */
 export async function taskProgress(slot, id) {
   try {
     const p = await api(`/api/work/progress?item=${enc(id)}`);
-    if (p.counts.running || p.counts.waiting) fill(slot, progressParts(p, { title: 'Now' }));
+    if (p.counts.running || p.counts.waiting) fill(slot, progressParts(p, { title: 'Now', sheet: true, after: () => taskProgress(slot, id) }));
+    else fill(slot);
   } catch {
     /* the runs below stand without it */
   }

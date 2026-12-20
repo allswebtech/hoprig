@@ -84,7 +84,7 @@ test('ui-ux-pro-max is in the catalog at the commit that was read, for web and m
   const e = catalogEntry('ui-ux-pro-max');
   assert.equal(e.repo, 'nextlevelbuilder/ui-ux-pro-max-skill');
   assert.equal(e.path, '.claude/skills/ui-ux-pro-max');
-  assert.equal(e.commit, '220148514edcea428b28176f25f9b5e47c702db2');
+  assert.equal(e.commit, 'b8120d26abb98dd435d8fdc47f780e44475b357b');
   assert.equal(e.license, 'MIT');
   assert.deepEqual(e.signals, ['stack:web-ui', 'stack:mobile']);
   assert.equal(e.scope, undefined, 'a project skill: never offered to every user');

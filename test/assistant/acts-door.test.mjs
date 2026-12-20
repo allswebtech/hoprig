@@ -54,7 +54,11 @@ test('the door lets through exactly what the door before it let through, route b
     const BRING = /^POST (\/m\/alpha)?\/api\/chats\/[^/ ]+\/bring card(\S+) /;
     assert.ok(added.filter((x) => BRING.test(x)).every((x) => BRING.exec(x)[2] === 'a-chats.bring'), 'Bring into project passes only on its own card');
     assert.ok(!added.some((x) => /\/bring\/undo /.test(x)), 'its Undo never passes her door');
-    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x)) && !PUBLISH.test(x) && !BRING.test(x)), [], 'the door lets something through that it did not let through at the base');
+    // Published already (src/work/publish.mjs): new since the base, his own press in a run's Report; it passes only as
+    // the act of its own confirmed card, with no body, as Work's other presses of his own do.
+    const ALREADY = /^POST (\/m\/alpha)?\/api\/work\/runs\/[^/ ]+\/published card(\S+) (\S+)$/;
+    assert.ok(added.filter((x) => ALREADY.test(x)).every((x) => ALREADY.exec(x)[2] === 'a-work.runs.published' && /^10*$/.test(ALREADY.exec(x)[3])), 'Published already passes only on its own card, with no body');
+    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x)) && !PUBLISH.test(x) && !BRING.test(x) && !ALREADY.test(x)), [], 'the door lets something through that it did not let through at the base');
     assert.deepEqual([...was].filter((x) => !is.has(x)), [], 'the door refuses something that it let through at the base');
     // The class of the owner's own routes: the same, or a class where the base had none (stricter).
     const classOf = new Map(now.classes);

@@ -15,7 +15,7 @@ const own = doc.slice(at, doc.indexOf('## ', at + 5));
 test('SKILLS: the part is there, and the two sentences of Lead are the code\'s own', () => {
   assert.ok(at > 0);
   const tiers = read('src/models/tiers.mjs').replace(/\\'/g, "'");
-  for (const s of ['Where an installed skill fits a part, name it in that part\'s brief, also in a part you hand to another provider, and use a fitting skill for your own steps.', 'Where an installed skill fits this part, or the brief names one, use it before working by hand.']) {
+  for (const s of ['Where an installed skill fits a part, name it in that part\'s brief (a review skill, such as code-review or security-review, only in a part that is that review), also in a part you hand to another provider, and use a fitting skill for your own steps.', 'Where an installed skill fits this part, or the brief names one, use it before working by hand.']) {
     assert.ok(tiers.includes(s), `the code says: ${s}`);
     assert.ok(own.includes(s), `the doc says: ${s}`);
   }

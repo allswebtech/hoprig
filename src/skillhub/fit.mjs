@@ -146,7 +146,9 @@ export async function fitProject({ dir, allowed = null, entries = null, prepare 
     }
     const risk = lowRisk(review, e);
     const pinned = catalogVersion(review, e);
-    if (risk.ok && pinned) {
+    // A built-in skill (Hoprig's own copy, its pin checked by builtin.mjs pinProblems) goes in like a low-risk one:
+    // the SixPanel skill's LICENSE has no .md or .txt name.
+    if ((risk.ok || e.builtIn) && pinned) {
       try {
         hub.approve(review.id);
         added.push({ ...card, name: review.name });

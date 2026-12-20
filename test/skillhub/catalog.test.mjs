@@ -30,9 +30,9 @@ test('the shipped catalog is valid and complete', () => {
   assert.equal(cat.entries.find((e) => e.id === 'hoprig').scope, 'user');
   assert.equal(cat.entries.find((e) => e.id === 'new-project').scope, 'project');
   // …and plan-work (the method Work's Plan with AI asks its sessions to follow), adopt-projects (the judging part
-  // of hoprig adopt: a computer that already has projects), and ui-ux-design (design and flow of a UI).
+  // of hoprig adopt: a computer that already has projects), ui-ux-design (design and flow of a UI), and coding-kit (one method routed by the task, with its companions).
   // …and the SixPanel skill, a copy of its public repository's reviewed tag (test/skillhub/builtin.test.mjs).
-  assert.deepEqual(cat.entries.filter((e) => e.bundled).map((e) => e.id).sort(), ['adopt-projects', 'hoprig', 'new-project', 'plan-work', 'sixpanel', 'ui-ux-design']);
+  assert.deepEqual(cat.entries.filter((e) => e.bundled).map((e) => e.id).sort(), ['adopt-projects', 'coding-kit', 'hoprig', 'new-project', 'plan-work', 'sixpanel', 'ui-ux-design']);
   assert.equal(cat.entries.find((e) => e.id === 'adopt-projects').scope, 'user');
   assert.equal(cat.entries.find((e) => e.id === 'ui-ux-design').scope, 'user');
 });

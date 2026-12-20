@@ -1,5 +1,5 @@
-// The sixpanel skill is built in: a copy of its public repository at a reviewed tag, put into your skills by the
-// set-up and once by an update (test/skillhub/builtin.test.mjs), also suggested in a project that has a sixpanel.json.
+// The sixpanel skill is built in: a copy of its public repository at a reviewed tag, for projects: suggested and fitted
+// only in a project that has a sixpanel.json (test/skillhub/sixpanel-project.test.mjs), never put into your skills.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,10 +14,10 @@ const hub = await import('../../src/skillhub/hub.mjs');
 const { usedHere } = await import('../../src/skillhub/inuse.mjs');
 const { userSkills } = await import('../../src/setup/firstrun.mjs');
 
-test('the entry: for you, built in, a copy of its public repository at a reviewed tag, text-only notes', () => {
+test('the entry: for projects, built in, a copy of its public repository at a reviewed tag, text-only notes', () => {
   const e = catalogEntry('sixpanel');
   assert.ok(e);
-  assert.deepEqual([e.skill, e.bundled, e.builtIn, e.scope, e.license, e.repo], ['sixpanel', 'templates/skills/sixpanel', true, 'user', 'MIT', undefined]);
+  assert.deepEqual([e.skill, e.bundled, e.builtIn, e.scope, e.license, e.repo], ['sixpanel', 'templates/skills/sixpanel', true, 'project', 'MIT', undefined]);
   // v1.5.8 of allswebtech/sixpanel-skill (its tag names the commit the catalog pinned before it was bundled).
   assert.deepEqual([e.from.repo, e.from.path, e.from.tag, e.from.commit], ['allswebtech/sixpanel-skill', 'skills/sixpanel', 'v1.5.8', 'b54244e82302a9ad54bd37515604d6ed6bec1f01']);
   assert.deepEqual(e.signals, ['file:sixpanel']);
@@ -48,14 +48,13 @@ const recorder = () => {
 };
 const site = path.join(box.workspace, 'projects', 'site');
 
-test('without any SixPanel sign: built in all the same, listed by a dry run of the set-up, with its plain why', async () => {
+test('without any SixPanel sign: not suggested for you, not in a dry run of the set-up', async () => {
   writeTree(path.join(box.workspace, 'projects', 'plain'), { '.git/HEAD': 'ref: refs/heads/main\n', 'package.json': '{}' });
   const st = await hub.skillsStatus({ check: false });
-  assert.deepEqual(st.user.suggested.find((x) => x.id === 'sixpanel').why, ['it comes with Hoprig']);
+  assert.equal(st.user.suggested.some((x) => x.id === 'sixpanel'), false);
   const { asked, ui } = recorder();
   const r = await offline(() => userSkills({ ui, dryRun: true }));
-  assert.deepEqual([r.skipped.map((x) => x.id), asked], [['hoprig', 'plan-work', 'adopt-projects', 'ui-ux-design', 'sixpanel'], []]);
-  assert.equal(hub.userWhy(catalogEntry('sixpanel')), 'it comes with Hoprig');
+  assert.deepEqual([r.skipped.map((x) => x.id), asked], [['hoprig', 'plan-work', 'adopt-projects', 'ui-ux-design', 'coding-kit'], []]);
 });
 
 test('the sixpanel command on PATH is a sign too; a project file at the top of a folder as well', async () => {

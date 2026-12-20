@@ -51,7 +51,9 @@ import { ID_RE, todayIn } from './model.mjs';
 import { RUN_ID_RE, writerId } from './runs.mjs';
 import { schedPart } from './schedfeature.mjs';
 import { missionPart } from '../mission/feature.mjs';
-import { partsByItem, partsByRun, readProgress, sinceOf, syncUse } from './pulse.mjs';
+import { keepPublished, partsByItem, partsByRun, readProgress, sinceOf, syncUse } from './pulse.mjs';
+import { publishWatch } from './pubwatch.mjs';
+import { instepFile } from '../workspace/instep.mjs';
 import { choose, homeView } from './use.mjs';
 import { teller } from './tell.mjs';
 import { reachableUrl } from '../addons/reach.mjs';
@@ -174,6 +176,8 @@ export function workFeature(sctx, opts = {}) {
       const today = st.today();
       // Each task with what it waits for that is not done (a plan's `after`): it says so and is not offered "Do it".
       const items = withWaits(list.items);
+      // Each task's newest run: the line under a task, and Today's runs by itself that needed an OK (today.mjs).
+      const latest = runs ? runs.latest() : null;
       // Each plan's title by its id, so a task's row names the plan it is in.
       let planTitles = {};
       try {
@@ -182,8 +186,8 @@ export function workFeature(sctx, opts = {}) {
         /* a plans folder Work leaves alone: the Plans part says why */
       }
       return {
-        today, place: { ...where(st.place), exists: list.exists }, settings, projects, items, planTitles, todayView: todayView(items, today),
-        ...(runs ? { runs: runs.latest(), doIt: true } : {}),
+        today, place: { ...where(st.place), exists: list.exists }, settings, projects, items, planTitles, todayView: todayView(items, today, latest || {}),
+        ...(runs ? { runs: latest, doIt: true } : {}),
         // The proposals of "Plan with AI" not answered yet: Today shows each ("a plan to look at").
         ...(planner ? { proposals: planner.list(), planWithAi: true } : {}),
         ...(list.untidy.length ? { untidy: list.untidy.map((a) => ({ kind: a.kind, text: alterText(a) })) } : {}),
@@ -392,6 +396,23 @@ export function workFeature(sctx, opts = {}) {
     log: (s2) => log('notifications', s2),
     ...(opts.now ? { now: () => opts.now().getTime() } : {}), ...(opts.alive ? { alive: opts.alive } : {}), ...(opts.tell || {}),
   });
+  // A run ready to publish whose work reached its remote main another way is kept as published (pubwatch.mjs), after
+  // each fetch of the projects' look.
+  const seenMains = new Map();
+  const pubWatch = publishWatch({
+    file: instepFile,
+    check: async () => {
+      let p = null;
+      try {
+        p = place();
+      } catch {
+        return; // no Work list
+      }
+      const kept = await keepPublished({ cfg: cfg(), place: p, items: store().list().items, seen: seenMains });
+      if (kept.length) log('publish', `${kept.length} run${kept.length === 1 ? '' : 's'} published another way left Waits for you`);
+    },
+    log: (s2) => log('publish', s2),
+  });
   return {
     name: 'work',
     routes: routes.map(([method, re, fn]) => [method, re, plain(fn)]),
@@ -411,6 +432,7 @@ export function workFeature(sctx, opts = {}) {
     looks: { start: (job) => sched.runner.startAlone(job), drop: (id) => sched.runner.dropLook(id), stop: (id, why) => sched.runner.stop(id, why), add: (b) => store().add(b) },
     start() {
       tell.begin();
+      pubWatch.begin();
       hooks.start(); // nothing runs while there is no webhook
       planner?.begin();
       if (!runs) return;
@@ -426,6 +448,7 @@ export function workFeature(sctx, opts = {}) {
     async close() {
       await missions.close();
       await tell.close();
+      await pubWatch.close();
       hooks.close();
       await sched.runner.close();
       runs?.close();

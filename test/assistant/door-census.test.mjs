@@ -156,6 +156,7 @@ const CARD_LET = [
   'POST /api/work/proposals/<id>/clean',
   'POST /api/work/proposals/<id>/dismiss',
   'POST /api/work/propose',
+  'POST /api/work/runs/<id>/published',
   'POST /api/work/save',
   'POST /api/work/save/drop',
   'POST /api/work/settings',

@@ -7,6 +7,7 @@
 //   DO:cleanrefuse  as DO:clean, and a step that needed an OK was refused (permission_denials)
 //   DO:nothing  ends well with "Nothing to report."
 //   DO:sleep    says it starts, then waits for ever (the time limit ends it)
+//   DO:sleepstep  as DO:sleep, inside a Bash step that never ends
 //   DO:refuse   ends well, with a step that needed an OK refused (permission_denials)
 //   DO:fail     ends in an error
 //   DO:movemain moves the branch main to its own HEAD (git update-ref) and says there is nothing to report
@@ -102,6 +103,11 @@ if (prompt.includes('DO:commit')) {
 } else if (prompt.includes('DO:nothing')) {
   text('Nothing to report.\nThe build is green.');
   result({ result: 'Nothing to report.\nThe build is green.' });
+} else if (prompt.includes('DO:sleepstep')) {
+  // as DO:sleep, in a step of its own that never ends (a test that hangs)
+  text('Running the tests.');
+  say({ type: 'assistant', session_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }] } });
+  setInterval(() => {}, 1 << 30);
 } else if (prompt.includes('DO:sleep')) {
   text('Starting the long job.');
   // Its line is said and nothing more is written: a dashboard that dies now (alone-crash.mjs) leaves it running.

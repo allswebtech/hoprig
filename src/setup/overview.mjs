@@ -74,10 +74,12 @@ export async function ownSkillAfterUpdate(hub = null) {
  */
 export async function skillsAfterUpdate() {
   const own = await ownSkillAfterUpdate().catch(() => null);
-  const { giveBuiltIns } = await import('../skillhub/builtin.mjs');
+  const { giveBuiltIns, shownWhere } = await import('../skillhub/builtin.mjs');
   const g = await giveBuiltIns({ update: true }).catch(() => null);
   const built = g && g.added.length ? `Built-in skills added for you: ${g.added.join(', ')}.` : null;
-  return [own, built].filter(Boolean).join(' ') || null;
+  const { catalogEntry } = await import('../skillhub/catalog.mjs');
+  const moved = g && g.moved.length ? g.moved.map((id) => `${id} is now only in the projects that have ${shownWhere(catalogEntry(id))}: the unchanged copy in your skills folder was taken out (Undo on the Skills page).`).join(' ') : null;
+  return [own, built, moved].filter(Boolean).join(' ') || null;
 }
 
 /** The skills state (skillsStatus) as check lines. */

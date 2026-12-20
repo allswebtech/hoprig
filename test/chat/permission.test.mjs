@@ -260,7 +260,9 @@ test('"Allow in this chat" holds when the process starts again, and is kept with
   assert.equal(asks(c).length, before, 'answered from what the owner allowed in this chat: no card');
   assert.ok(fs.existsSync(path.join(c.cwd, 'e2.txt')));
   const start = logged(c).filter(Array.isArray).at(-1);
-  assert.equal(start[start.indexOf('--settings') + 1], JSON.stringify({ permissions: { allow: ['Bash(npm view *)'] } }), 'the new process starts with the rule');
+  // In the chat's settings file where it carries the key folders' entry (not on Windows), else as the argument itself.
+  const given = start[start.indexOf('--settings') + 1];
+  assert.deepEqual(JSON.parse(path.isAbsolute(given) ? fs.readFileSync(given, 'utf8') : given).permissions, { allow: ['Bash(npm view *)'] }, 'the new process starts with the rule');
   assert.equal(answers(c).length, 3, 'only the edit was asked');
   assert.deepEqual(answers(c).at(-1).updatedPermissions, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], 'the new process gets "all edits" again');
   await turn(c, 'write e3.txt');

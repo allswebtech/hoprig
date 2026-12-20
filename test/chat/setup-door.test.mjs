@@ -114,6 +114,12 @@ test('C2: with the setting off a chat starts as today; on, one more MCP file, on
     const out = [];
     for (let i = 0; i < args.length; i++) {
       if (['--mcp-config', '--allowedTools', '--append-system-prompt', '--session-id'].includes(args[i])) i++;
+      // The chat's own settings file (the key folders' entry): named after its run record and gated on its dashboard's
+      // folders, so each start's differs; what it holds is compared by its events and their matchers.
+      else if (args[i - 1] === '--settings' && path.isAbsolute(args[i])) {
+        const { hooks = {}, ...rest } = JSON.parse(fs.readFileSync(args[i], 'utf8'));
+        out.push({ ...rest, hooks: Object.fromEntries(Object.entries(hooks).map(([k, v]) => [k, v.map((e) => e.matcher || null)])) });
+      }
       else out.push(args[i]);
     }
     return out;

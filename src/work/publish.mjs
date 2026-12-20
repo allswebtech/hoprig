@@ -21,7 +21,7 @@ const file = () => path.join(stateDir(), 'work-alone', 'published.json');
 const ANSWER_MAX = 3000; // of the run's report in the first message (the whole report is on the run)
 const KEEP = 500; // the newest marks kept: a run older than that is long replaced by its series' next run
 
-/** The runs handed to a publish chat here: Map run id → { at, chat }. */
+/** The runs handed to a publish chat here, or published another way: Map run id → { at, chat, outside? }. */
 export function readPublished() {
   try {
     const d = JSON.parse(fs.readFileSync(file(), 'utf8'));
@@ -33,17 +33,22 @@ export function readPublished() {
 
 /**
  * Keep that run `id` was handed to the chat `chat` (its App chat id) now; `chat` null: it is being handed on (kept
- * before the chat opens, so a second press or one after a crash never opens a second publish chat).
+ * before the chat opens, so a second press or one after a crash never opens a second publish chat). `outside`: it was
+ * published another way, not from this page: { how: 'git', parts } (pubstate.mjs proved every part is on its remote
+ * main, pulse.mjs keepPublished) or { how: 'owner' } (his Published already).
  */
-export function markPublished(id, chat, now = new Date()) {
+export function markPublished(id, chat, now = new Date(), outside = null) {
   const m = readPublished();
-  m.set(id, { at: now.toISOString(), chat: typeof chat === 'string' ? chat : null });
+  m.set(id, { at: now.toISOString(), chat: typeof chat === 'string' ? chat : null, ...(isObj(outside) ? { outside } : {}) });
   const out = Object.fromEntries([...m].sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, KEEP));
   fs.mkdirSync(path.dirname(file()), { recursive: true, mode: 0o700 });
   const tmp = `${file()}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(out, null, 2)}\n`, { mode: 0o600 });
   replaceFile(tmp, file());
 }
+
+/** The owner's "Published already": the run's work went out another way (a deploy by hand, a chat of his), kept as such. */
+export const markPublishedAlready = (id, now = new Date()) => markPublished(id, null, now, { how: 'owner' });
 
 /** Take back a mark of a hand-on whose chat did not start (doit.mjs publish). */
 export function unmarkPublished(id) {

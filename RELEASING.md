@@ -17,10 +17,13 @@ A release is one tag on a commit of main. Everything else follows from it in `.g
    its six headless-shell zips once from Google's storage into a folder of its own (removed afterwards), checks each
    against the md5 Google's storage gives, and writes version, address, size and sha256 into
    `src/pcsetup/headless-shell.json`, the pin Set up's light browser kit downloads by (Google publishes no sha256 for
-   them); `node tools/headless-shell-pin.mjs --check` reads it back, and a test does the same.
+   them), with the day it was made; `node tools/headless-shell-pin.mjs --check` reads it back, and a test does the
+   same. `tools/release-notes.mjs` refuses a release whose pin is more than 14 days old while Chrome for Testing's
+   Stable is another version (it reads Stable's version from Google's list, and refuses when it cannot).
    Then move the pin of `ui-ux-pro-max` in `src/skillhub/catalog.json` (and in `test/skillhub/uxskill.test.mjs`) to
    the newest commit of its repository, after reading what changed and Hoprig's scan of that commit; a commit not
-   read keeps the old pin. Commit all of it, push main, and wait until the `test` workflow
+   read keeps the old pin. The same for every other entry that `node tools/catalog-upstream.mjs` names as moved
+   (it gives the compare link, and the coding-kit use cases that use the entry: read their Companions rows again). Commit all of it, push main, and wait until the `test` workflow
    has passed on that commit: on Linux and macOS with Node.js 24 (the lowest Hoprig runs on, `src/nodefloor.mjs`)
    and 26. Its Windows jobs, on the same two versions, may fail: Windows is experimental, and its jobs do not hold a release back.
    Before a tag, the release job's own order and limits (the tests run as the `test` workflow runs them, within 55 minutes) are what counts.

@@ -525,3 +525,24 @@ test('Today: work already on the remote main says so; a branch that would publis
   assert.match(said(none), new RegExp(`Not published from here: 7 commits on work/logs, not offered: ${held}`));
   assert.deepEqual(findAll(none, (n) => n.tag === 'button').map((n) => said(n)), ['Report'], 'no Publish where nothing can be offered');
 });
+
+test('the Report sheet: Published already takes a run off Waits for you; the row on Today keeps Report and Publish only', async () => {
+  const { progressParts } = await import('../../web/workpulse.js');
+  const u = { type: 'run', id: 'run:r2', run: '20261220-060000-0a0b0c0e', item: 'logs', title: 'Logs', project: 'shop', state: 'done', why: 'publish', publish: { branch: 'work/logs', commits: 2, changed: 0 } };
+  const p = { running: [], waiting: [u], done: [], failed: [], counts: { running: 0, waiting: 1, done: 0, failed: 0 }, line: '1 waits for you' };
+  assert.deepEqual(findAll(progressParts(p), (n) => n.tag === 'button').map((n) => said(n)), ['Report', 'Publish']);
+  let again = 0;
+  const sheet = progressParts(p, { title: 'Now', sheet: true, after: () => (again += 1) });
+  assert.deepEqual(findAll(sheet, (n) => n.tag === 'button').map((n) => said(n)), ['Published already', 'Publish']);
+  const posted = [];
+  globalThis.fetch = async (url, o = {}) => {
+    posted.push([url, o.method, o.body ? JSON.parse(o.body) : null]);
+    return { ok: true, status: 200, json: async () => ({ run: u.run, published: true }) };
+  };
+  findAll(sheet, (n) => n.tag === 'button' && said(n) === 'Published already')[0].fire('click');
+  for (let i = 0; i < 4; i++) await settle();
+  assert.deepEqual(posted[0], ['/api/work/runs/20261220-060000-0a0b0c0e/published', 'POST', {}]);
+  assert.equal(again, 1, 'the sheet reads its progress again');
+  const held = progressParts({ ...p, waiting: [{ ...u, publish: { ...u.publish, offer: false } }] }, { sheet: true });
+  assert.deepEqual(findAll(held, (n) => n.tag === 'button').map((n) => said(n)), ['Published already'], 'nothing offered: only the mark');
+});
