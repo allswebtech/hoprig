@@ -18,10 +18,13 @@ import { keepsLocal } from './localgateway.mjs';
 import { portTwins, removeOwnDropIn, takeOver, writtenByUs } from './servicetakeover.mjs';
 
 const ID_RE = /^[a-z][a-z0-9-]{0,30}$/;
-export const unitName = (id) => `${APP_NAME}-gateway-${id}.service`;
-export const agentLabel = (id) => `local.${APP_NAME}.gateway.${id}`;
-const unitFile = (id, env, home) => path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'systemd', 'user', unitName(id));
-const agentFile = (id, home) => path.join(home, 'Library', 'LaunchAgents', `${agentLabel(id)}.plist`);
+// The service's names: a gateway's carry "gateway" (hoprig-gateway-<id>.service); an add-on of Hoprig's own that is no
+// gateway (Desk, src/addons/desk.mjs: `ownService: true`) has its plain id (hoprig-desk.service, local.hoprig.desk).
+export const unitName = (id, own = false) => (own ? `${APP_NAME}-${id}.service` : `${APP_NAME}-gateway-${id}.service`);
+export const agentLabel = (id, own = false) => (own ? `local.${APP_NAME}.${id}` : `local.${APP_NAME}.gateway.${id}`);
+const unitFile = (id, env, home, own = false) => path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'systemd', 'user', unitName(id, own));
+const agentFile = (id, home, own = false) => path.join(home, 'Library', 'LaunchAgents', `${agentLabel(id, own)}.plist`);
+const ownOf = (addon) => addon.ownService === true;
 
 /** Where its service listens: what every start of the gateway gets (localgateway.mjs listenRule), so all go one way. */
 export function listenHere(addon) {
@@ -41,15 +44,15 @@ const logOf = (addon) => (typeof addon.logPath === 'function' && !addon.marksFir
  * What taking the service of gateway `id` away needs, without its program being there: { kind, file, undo } or null where
  * a service cannot be made.
  */
-export function removalPlan(id, title = id, { platform = process.platform, env = process.env, home = os.homedir(), uid = process.getuid?.() } = {}) {
+export function removalPlan(id, title = id, { platform = process.platform, env = process.env, home = os.homedir(), uid = process.getuid?.(), own = false } = {}) {
   if (!ID_RE.test(id)) return null;
   if (platform === 'linux') {
-    const unit = unitName(id);
-    return { kind: 'systemd', unit, file: unitFile(id, env, home), undo: [['systemctl', '--user', 'disable', '--now', unit], ['systemctl', '--user', 'daemon-reload']] };
+    const unit = unitName(id, own);
+    return { kind: 'systemd', unit, file: unitFile(id, env, home, own), undo: [['systemctl', '--user', 'disable', '--now', unit], ['systemctl', '--user', 'daemon-reload']] };
   }
   if (platform === 'darwin') {
-    const label = agentLabel(id);
-    return { kind: 'launchd', label, file: agentFile(id, home), undo: [['launchctl', 'bootout', `gui/${uid}/${label}`]] };
+    const label = agentLabel(id, own);
+    return { kind: 'launchd', label, file: agentFile(id, home, own), undo: [['launchctl', 'bootout', `gui/${uid}/${label}`]] };
   }
   return null;
 }
@@ -59,7 +62,7 @@ export function removalPlan(id, title = id, { platform = process.platform, env =
  * when something answers there, 0 when nothing does (or nothing answers within 3 seconds). Null without a port.
  */
 const portOf = (addon) => {
-  const p = addon.gateway?.port;
+  const p = addon.gateway ? addon.gateway.port : addon.servicePort;
   const port = Number(typeof p === 'function' ? p() : p);
   return Number.isInteger(port) && port > 0 && port <= 65535 ? port : null;
 };
@@ -89,18 +92,19 @@ const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  */
 export function servicePlan(addon, { platform = process.platform, env = process.env, home = os.homedir(), uid = process.getuid?.(), lookup = which } = {}) {
   if (!ID_RE.test(addon.id)) return { kind: 'none', sentence: 'That gateway cannot run as a service.' };
+  const own = ownOf(addon);
   const argv = programOf(addon, lookup);
   if (!argv) return { kind: 'missing', sentence: `${addon.title} is not installed on this computer: install it first.` };
   const vars = { PATH: env.PATH || '/usr/bin:/bin', ...listenHere(addon).env };
   const logFile = logOf(addon);
   const portFree = portFreeCheck(addon);
   if (platform === 'linux') {
-    const unit = unitName(addon.id);
-    const file = unitFile(addon.id, env, home);
+    const unit = unitName(addon.id, own);
+    const file = unitFile(addon.id, env, home, own);
     const text = [
-      `# Written by ${APP_NAME} (Health → Gateways → Run as a service). Removed there too.`,
+      own ? `# Written by ${APP_NAME} (Settings → Add-ons → ${addon.title}). Removed when it is turned off.` : `# Written by ${APP_NAME} (Health → Gateways → Run as a service). Removed there too.`,
       '[Unit]',
-      `Description=${addon.title} (a gateway, set up by ${APP_NAME})`,
+      own ? `Description=${addon.title} (set up by ${APP_NAME})` : `Description=${addon.title} (a gateway, set up by ${APP_NAME})`,
       'After=network-online.target',
       'Wants=network-online.target',
       '',
@@ -129,8 +133,8 @@ export function servicePlan(addon, { platform = process.platform, env = process.
     };
   }
   if (platform === 'darwin') {
-    const label = agentLabel(addon.id);
-    const file = agentFile(addon.id, home);
+    const label = agentLabel(addon.id, own);
+    const file = agentFile(addon.id, home, own);
     const text = [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
@@ -173,17 +177,17 @@ export async function serviceState(plan, { run = capture } = {}) {
  * or it cannot be told. What listens on the gateway's port is the gateway when it is this process or its descendant
  * (localgateway.mjs ours): the service runs the program Hoprig wrote into its file, on the owner's press.
  */
-export async function servicePid(id, { platform = process.platform, env = process.env, home = os.homedir(), uid = process.getuid?.(), run = capture } = {}) {
+export async function servicePid(id, { platform = process.platform, env = process.env, home = os.homedir(), uid = process.getuid?.(), run = capture, own = false } = {}) {
   if (!ID_RE.test(id)) return null;
   let r;
   let m;
   if (platform === 'linux') {
-    if (!fs.existsSync(unitFile(id, env, home))) return null;
-    r = await run(['systemctl', '--user', 'show', '--property=MainPID', '--value', unitName(id)]);
+    if (!fs.existsSync(unitFile(id, env, home, own))) return null;
+    r = await run(['systemctl', '--user', 'show', '--property=MainPID', '--value', unitName(id, own)]);
     m = r && r.ok ? /^(\d+)\s*$/.exec(r.stdout || '') : null;
   } else if (platform === 'darwin') {
-    if (!fs.existsSync(agentFile(id, home))) return null;
-    r = await run(['launchctl', 'print', `gui/${uid}/${agentLabel(id)}`]);
+    if (!fs.existsSync(agentFile(id, home, own))) return null;
+    r = await run(['launchctl', 'print', `gui/${uid}/${agentLabel(id, own)}`]);
     m = r && r.ok ? /^\s*pid = (\d+)\s*$/m.exec(r.stdout || '') : null;
   }
   const pid = m ? Number(m[1]) : 0;

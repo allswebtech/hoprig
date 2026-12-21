@@ -72,3 +72,30 @@ export function todayView(items, today, latest = {}, held = new Map()) {
     counts: { all: items.length, open: live.length, done: items.length - live.length },
   };
 }
+
+/** An API number's token counts under Needs you this many days before it ends (Meta proposes tokens of 60 days). */
+export const DESK_TOKEN_DAYS = 7;
+const DAY_MS = 24 * 3_600_000;
+const count = (x) => (Number.isInteger(x) && x > 0 ? x : 0);
+const many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
+
+/**
+ * Desk's one row under Needs you, from Desk's summary (src/addons/desk.mjs: { on, running, waiting, rulesToApprove,
+ * numbers, tokenEnds }), or null when nothing of Desk waits for the owner: "Desk: 3 chats wait, 1 rule to approve".
+ * Counts only, never a customer's name or words. → { kind: 'desk', title, sub } | null
+ */
+export function deskRow(s, now = Date.now()) {
+  if (!s || s.on !== true) return null;
+  if (!s.running) return { kind: 'desk', title: 'Desk is on but does not answer', sub: 'Turn it on again: Settings, Add-ons, Desk.' };
+  const numbers = Array.isArray(s.numbers) ? s.numbers : [];
+  const relink = numbers.filter((x) => x && (x.state === 'relink' || x.state === 'ended')).length;
+  const tokens = new Set(numbers.filter((x) => x && x.state === 'token').map((x) => x.id));
+  for (const t of Array.isArray(s.tokenEnds) ? s.tokenEnds : []) if (t && Number.isFinite(t.at) && t.at - now < DESK_TOKEN_DAYS * DAY_MS) tokens.add(t.number);
+  const parts = [
+    count(s.waiting) ? many(count(s.waiting), 'chat waits', 'chats wait') : null,
+    count(s.rulesToApprove) ? many(count(s.rulesToApprove), 'rule to approve', 'rules to approve') : null,
+    relink ? many(relink, 'number to link again', 'numbers to link again') : null,
+    tokens.size ? many(tokens.size, 'API token ends soon', 'API tokens end soon') : null,
+  ].filter(Boolean);
+  return parts.length ? { kind: 'desk', title: `Desk: ${parts.join(', ')}`, sub: 'Open Desk to see them.' } : null;
+}

@@ -88,6 +88,8 @@ import { assistantFeature } from '../assistant/feature.mjs';
 import { forgetProvider } from '../assistant/tia.mjs';
 import { automationFeature } from '../automation/feature.mjs';
 import { addonsFeature } from '../addons/feature.mjs';
+import { desk as deskAddon } from '../addons/desk.mjs';
+import { deskFeature } from '../desk/dashfeature.mjs';
 import { reachableUrl } from '../addons/reach.mjs';
 import { accountsFeature } from './accounts.mjs';
 import { claudeLoginFeature, sameComputer } from './claudelogin.mjs';
@@ -448,7 +450,7 @@ export function createServer(opts = {}) {
   const learn = learnFeature(ctx, opts.learn);
   // A mission's choices go through the Operator's one decision door (src/mission/seam.mjs); the Operator is built below.
   const door = (item) => features.find((f) => f.name === 'operator')?.decide?.mission(item) ?? null;
-  work = workFeature(ctx, { chat, learn, hub: machines.machines.hub, door, othersRunning: () => parts.running(), tiaOff: () => features.find((f) => f.name === 'operator')?.off(), ...opts.work });
+  work = workFeature(ctx, { chat, learn, hub: machines.machines.hub, door, othersRunning: () => parts.running(), tiaOff: () => features.find((f) => f.name === 'operator')?.off(), desk: () => deskAddon.summary(), ...opts.work });
   // Each computer's room for new work (src/operator/rooms.mjs): read on his look; by itself only with his switch.
   const rooms = roomsFeature(ctx, { hub: machines.machines.hub, running: () => (work.sched && work.sched.running ? work.sched.running() : 0), machine: () => features.find((f) => f.name === 'operator')?.machine(), changed: () => features.find((f) => f.name === 'operator')?.forget(), undone: () => features.find((f) => f.name === 'operator')?.elsewhereUndone(), ...opts.rooms });
   const previewProxy = previewProxyFeature(ctx, { wanted: previewsWanted, status: proxyStatus(() => features.find((f) => f.name === 'preview')?.previews), ...opts.previewProxy });
@@ -458,6 +460,7 @@ export function createServer(opts = {}) {
   const features = [
     work.boxTool, // a mission session's tool token (src/mission/boxtool.mjs): its one route, and refused everywhere else; first, before any feature that takes a bearer as its own
     work.tokens, // a Work token (another program, src/work/tokenfeature.mjs): answered here and nowhere else; first, before any other door
+    deskFeature(ctx, { work: () => work.store, ...opts.desk }), // Desk's calls to the dashboard (/api/desk/*, the local key only) and Open Desk (src/desk/dashfeature.mjs)
     helloFeature(ctx), // GET /api/hello: "are you Hoprig?" for the phone app, before any sign-in; says only what the design allows (src/server/hello.mjs)
     bypassFeature(ctx, { chat, ...opts.bypass }), // Settings → Allow bypass permissions mode; first: its one-time step at the start comes before any session starts
     moveFeature(ctx, opts.move), // Settings → Runs as root: move Hoprig to an ordinary user, as a job, from this server's own page only

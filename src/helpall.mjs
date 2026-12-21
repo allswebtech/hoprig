@@ -109,6 +109,8 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
   hoprig addons               optional companions, such as an AI gateway that lets Claude Code use
                                  other providers (addons setup <id>)
   hoprig gateways             the gateways Hoprig knows; gateways add | confirm | remove: one of your own
+  hoprig desk                 Desk, the WhatsApp inbox add-on: desk on | off, desk link [--phone <number>],
+                                 desk unlink <number>, desk export [--contact <id>]
   hoprig mcp                  Hoprig's tools as an MCP server (for the dashboard's assistant and
                                  for any MCP client, such as your own Claude Code)
 

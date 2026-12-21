@@ -69,6 +69,7 @@ export const PROBES = [
   ['hoprig addons', ['addons', 'help']],
   ['hoprig gateways', ['gateways', 'help']],
   ['hoprig public', ['public', 'help']],
+  ['hoprig desk', ['desk', 'help']],
   ['hoprig open', ['open', '--help']],
   ['hoprig link', ['link', '--help']],
   ['hoprig pair', ['pair', '--help']],

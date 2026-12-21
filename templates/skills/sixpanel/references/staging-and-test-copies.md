@@ -220,14 +220,15 @@ this server. **also delete the branch** is offered only when the panel made the 
 The code is written on the user's own computer in **Hoprig**; it runs on SixPanel. Since
 SixPanel 1.6.0 this needs no SixPanel Pro (a server on 1.5.8 needs Pro for MCP).
 
-**Connect once.** On the project's **AI agent** page in the panel the user picks **Hoprig** and
-presses **Connect Hoprig** (a link ending `/agent?client=hoprig` opens it with Hoprig picked).
-It confirms it is them. Then the card offers **Make a link code**: one line the user pastes into
-Hoprig's **Link with a code** (it works once, within 10 minutes). Or, folded below it, a block to
-paste in Hoprig: **Connectors → Add a connector → Paste a config**, paste, **Review**, add. The connection reaches **that one
-project**, may make changes the server can take back, sends a change that cannot be taken back
-to the owner's approval in the panel, lists the compact tools (find the rest with
-`find_tools`), and lasts 90 days. The code and the token are the user's to paste, never yours in
+**Connect once.** On the project's **AI agent** page in the panel the user picks **Hoprig** (a
+link ending `/agent?client=hoprig` opens it with Hoprig picked) and presses **Make a link code**,
+confirming it is them: one line the user pastes into Hoprig's **Link with a code** (it works
+once, within 10 minutes). Or, folded below it, **Connect Hoprig** makes the connection at once and
+shows a block to paste in Hoprig: **Connectors → Add a connector → Paste a config**, paste,
+**Review**, add. The connection reaches **that one project**, may make changes the server can take
+back, may ask for one that cannot be taken back (a promote to production), which waits each time
+for the owner's approval in the panel, lists the compact tools (find the rest with `find_tools`),
+and lasts 90 days. The code and the token are the user's to paste, never yours in
 a chat.
 
 **Read whether the project is live first.** `list_projects` and `project_details` give every

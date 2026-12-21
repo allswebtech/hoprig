@@ -111,7 +111,7 @@ export const CACHE_HEADERS = SHIPPED.flatMap((g) => g.cacheHeaders || []);
 
 // Ids a definition may not take: the other add-ons (index.mjs; a test keeps this in step), the words the routes use
 // after /gateway/ and /api/gateways/, and the ways of the accounts route's `via`.
-export const NOT_IDS = ['public-link', 'm', 'all', 'use', 'add', 'keys', 'defined', 'api', 'openai'];
+export const NOT_IDS = ['public-link', 'desk', 'm', 'all', 'use', 'add', 'keys', 'defined', 'api', 'openai'];
 
 const ARG_RE = /^[A-Za-z0-9._=:,@/+-]{1,200}$/;
 const PLAIN_BIN_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;

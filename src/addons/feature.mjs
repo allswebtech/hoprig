@@ -107,8 +107,9 @@ export function addonsFeature(sctx, opts = {}) {
     if (!ACTIONS.includes(action)) throw fail(400, 'unknown action');
     if (action === 'remove' && typeof a.remove !== 'function') throw fail(404, `${a.title} has nothing here to remove`);
     // A gateway's install, update, remove, start and stop change what is installed or what works here: the owner's press, or his card for her.
-    if (a.gateway && ACTIONS.includes(action)) {
-      ownersPress(sctx, req, b, { name: computer(), what: `${{ install: 'Installing', update: 'Updating', remove: 'Removing', start: 'Starting', stop: 'Stopping' }[action]} ${a.title}`, plain: action === 'start' || action === 'stop', card: (c) => c.tool === 'manage_computer' && c.input.action === 'addon' && c.input.addon === a.id && c.input.addon_action === action });
+    // Desk (ownerPress): the same, each a plain press of his (Turn on installs and starts it), never Tia's on her own.
+    if ((a.gateway || a.ownerPress) && ACTIONS.includes(action)) {
+      ownersPress(sctx, req, b, { name: computer(), what: `${{ install: 'Installing', update: 'Updating', remove: 'Removing', start: 'Starting', stop: 'Stopping' }[action]} ${a.title}`, plain: action === 'start' || action === 'stop' || a.ownerPress === true, card: (c) => c.tool === 'manage_computer' && c.input.action === 'addon' && c.input.addon === a.id && c.input.addon_action === action });
     }
     if (jobs.get(a.id)?.running || (a.gateway && gatewayBusy(a.id))) throw fail(409, `${a.title} is busy with something else; wait until it finishes`);
     run(a, action, {}, tokenIdOf(req));

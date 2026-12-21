@@ -15,6 +15,7 @@ import { SHIPPED_ID, SHIPPED_PAGE } from './trouteai.js';
 import { add, api, btn, confirmSheet, fill, h, link, openSheet, toast } from './lib.js';
 import { moreFold } from './helpline.js';
 import { registerSettingsPage } from './registry.js';
+import { deskButtons, deskLine } from './deskaddon.js';
 
 /**
  * What an add-on's row offers, from its status: "Set up as a provider" only for AI gateways (account !== false);
@@ -92,7 +93,7 @@ function render({ isAlive, here = true }) {
     painted = true;
   }
 
-  /** Run an action (install, start, stop, update) and show its output under the add-on until it ends. */
+  /** Run an action (install, start, stop, update) and show its output under the add-on until it ends. → its result */
   async function act(a, action, out) {
     // Installing or updating a gateway changes what is installed here: asked first, naming this computer.
     const owners = a.gateway && (action === 'install' || action === 'update');
@@ -118,13 +119,32 @@ function render({ isAlive, here = true }) {
         const res = j.result || {};
         toast(res.ok ? `${a.title}: done` : `${a.title}: ${res.error || 'that did not work'}`, { kind: res.ok ? 'info' : 'error', from: res.ok ? null : res });
         paint();
-        return;
+        return res;
       }
       await new Promise((r) => setTimeout(r, 1000));
     }
   }
 
+  const notesOf = (a) => (Array.isArray(a.notes) && a.notes.length ? h('ul.addon-notes', a.notes.map((n) => h('li', n))) : null);
+  /** Desk (src/addons/desk.mjs): Turn on, Open Desk, Turn off, and where it is; no Install, Start or Update of its own. */
+  function deskRow(a) {
+    const out = h('pre.output', { hidden: true, 'aria-live': 'polite' });
+    const busy = !!(a.job && a.job.running);
+    const [key, text] = busy ? ['working', 'Busy…'] : a.on && a.running ? ['waiting', 'On'] : a.on ? ['ended', 'On, not answering'] : ['shell', 'Off'];
+    return h('div.row.static.col.mrow',
+      h('div.mrow-top',
+        h('span.row-icon', icon('comment')),
+        h('span.row-main', h('span.row-title', a.title), h('span', h(`span.pill.st-${key}`, h('span.dot'), text)))),
+      h('p.hint', a.summary),
+      h('div.mrow-actions', ...deskButtons(a, (action) => act(a, action, out), busy),
+        a.homepage ? h('a.btn.small.ghost', { href: a.homepage, target: '_blank', rel: 'noopener' }, h('span', 'About')) : null),
+      h('p.hint', deskLine(a)),
+      notesOf(a),
+      out);
+  }
+
   function row(a) {
+    if (a.id === 'desk') return deskRow(a);
     const [key, text] = STATE(a);
     const out = h('pre.output', { hidden: true, 'aria-live': 'polite' });
     const busy = a.job && a.job.running;
