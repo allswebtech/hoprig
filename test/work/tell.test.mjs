@@ -14,6 +14,7 @@ const t = tempWork('work-tell');
 test.after(() => t.cleanup());
 const { newRunId, writeRun, writerId } = await import('../../src/work/runs.mjs');
 const { inQuiet, ledgerFile, readLedger, teller } = await import('../../src/work/tell.mjs');
+const { markPublishedAlready } = await import('../../src/work/publish.mjs');
 const { LINE_MAX, TITLE_MAX, digestMessage, digestTemplate, groupMessage, oneMessage } = await import('../../src/work/tellmsg.mjs');
 const { cleanTell, tellOn, tellSettings } = await import('../../src/work/tellsettings.mjs');
 const { cleanNotify, sendNotification } = await import('../../src/server/notify.mjs');
@@ -252,6 +253,29 @@ test('a digest every N hours while work runs, never one with nothing new', async
   NOW += 4 * H;
   await a.tick();
   assert.equal(sent.length, 1, 'the same running job and nothing ended: nothing new, no digest');
+});
+
+test('a run ready to publish that was published already is not counted as waiting in a digest', async () => {
+  clear();
+  on({ digest: true, digestHours: 4 });
+  const a = mk();
+  await a.tick();
+  sent.length = 0;
+  start('Long job', 30 * M);
+  k += 1;
+  const item = `task-${k}`;
+  const id = newRunId(new Date(NOW - 40 * M));
+  writeRun(place, {
+    v: 1, id, item, title: 'Nightly fix', writer: writerId(), by: 'schedule', startedAt: new Date(NOW - 40 * M).toISOString(), endedAt: new Date(NOW - 20 * M).toISOString(),
+    project: 'shop', folder: '.', tool: 'claude', provider: 'sub', model: 'opus', effort: 'medium', session: null, conversation: null, message: null, brief: 'Do it',
+    state: 'done', reason: null, answer: '', commits: [{ repo: '.', short: 'abc1234', subject: 'Fix it' }], changed: [], more: 0, was: 'open', statusError: null,
+  });
+  items.push({ id: item, status: 'done', repeat: { every: 'day' }, work: { at: { time: '02:00' } } });
+  markPublishedAlready(id, new Date(NOW));
+  NOW += 4 * H;
+  await a.tick();
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0].title, /waits for you/, 'his Published already took it out of Waits for you, as Today shows it');
 });
 
 test('a receiver that fails: tried again after 1, 5 and 30 minutes, then given up once', async () => {

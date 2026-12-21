@@ -49,6 +49,7 @@ import { configDir, defaultWorkspaceDir, hookFile, hoprigOwnDirs, stateDir } fro
 import { applyRecord, askedWhat, readHoprigSettings, recordPatch } from './hookrecord.mjs';
 import { readRun } from './runfile.mjs';
 import { keyHeld, keyHold } from './keywall.mjs';
+import { postHeld, postHold } from './posthold.mjs';
 import { floorLine, wallHeld, wipesWhole } from './wall.mjs';
 
 // The record's part of the hook (hookrecord.mjs), named here as well, for the files and tests that import it from here.
@@ -117,9 +118,13 @@ export function handsOffFor(ev, run, { cfg = {}, version = hoprigVersion(), now 
  * the switch comes from the config, never from the record the session can write. This is a HOLD, not an answer: it
  * never carries the loop or the hour's stop (those count answers Hoprig gave, and a hold is the owner answering).
  * The same wall reads the PermissionRequest side (hookAnswer), so what the hold held is never allowed by the hook.
+ * First of all, and whatever Hands-off says: a call that posts or sends through a posting service (posthold.mjs) is
+ * held as his card in every mode, "Allow everything" included (answerEvent); its result carries `post`.
  */
-export function preToolHold(ev, run, { cfg = {}, version = hoprigVersion(), runId = null, project = null, places = null, cfgReadFailed = false, handed = false, byTia = false, chat = null } = {}) {
+export function preToolHold(ev, run, { cfg = {}, version = hoprigVersion(), runId = null, project = null, places = null, cfgReadFailed = false, handed = false, byTia = false, chat = null, defs = null } = {}) {
   if (!ev || ev.hook_event_name !== 'PreToolUse') return null;
+  const post = postHold(ev, { defs });
+  if (post) return post;
   const ask = () => {
     const held = wallHeld({ tool: ev.tool_name, input: ev.tool_input, cwd: typeof ev.cwd === 'string' ? ev.cwd : null, places });
     // The reason in the tool's dialog says the card in one line: what is held, why it is his, what Yes and No do.
@@ -445,6 +450,8 @@ export function hookAnswer(ev, facts = sessionFacts(ev), wall = wallHeld) {
   if (!ev || typeof ev !== 'object' || ev.hook_event_name !== 'PermissionRequest' || ev.permission_mode !== BYPASS) return null;
   // A read of a key folder (keywall.mjs) is never allowed here, in any mode: only the owner answers it.
   if (keyHeld({ tool: ev.tool_name, input: ev.tool_input, cwd: typeof ev.cwd === 'string' ? ev.cwd : null, home: facts.places().home })) return null;
+  // A call that posts or sends through a posting service (posthold.mjs) is his card in every mode, this one included.
+  if (postHeld({ tool: ev.tool_name })) return null;
   if (facts.allOn && facts.allOn()) {
     const all = allAnswer(ev, facts);
     if (all) return all;
@@ -478,6 +485,7 @@ export function answerEvent(file, ev) {
     // A read of a key folder is held first, in every mode (keywall.mjs): nothing below may answer it otherwise.
     const keys = keyHold(ev);
     answer = keys ? keys.output : hookAnswer(ev);
+    if (keys) held = heldRecord(keys.act, ev.tool_name);
     if (!answer && ev.hook_event_name === 'PreToolUse') {
       // The wall holds a command that is the owner's alone (preToolHold): "ask", so the tool draws his card. The
       // config is read with its failure flag, and whether this session carries the hold, so the wall holds on even if
@@ -487,13 +495,14 @@ export function answerEvent(file, ev) {
       const run = readRun(file);
       const hold = preToolHold(ev, run, { cfg, cfgReadFailed: readFailed, handed: sessionCanHold(file), byTia: sessionByTia(file), places: () => facts.places(), chat: chatSwitchOf(run, ev), ...handsOffKeys(file) });
       // In "Allow everything" (his own choice for this session) nothing of the wall is held but the removal of the whole
-      // home, workspace, projects folder or disk; what it would have held runs, with one quiet line (allPre).
-      const all = allPre(ev, facts, hold);
+      // home, workspace, projects folder or disk; what it would have held runs, with one quiet line (allPre). A post
+      // through a posting service is held in the mode too (posthold.mjs).
+      const all = hold && hold.post ? null : allPre(ev, facts, hold);
       if (all && all.output) answer = all.output;
       else if (all && all.note) quiet = true;
       else if (!all && hold) {
         answer = hold.output;
-        held = heldRecord(hold.held, ev.tool_name);
+        if (!hold.post) held = heldRecord(hold.held, ev.tool_name);
       }
     }
     // A Lead session's helper call: its model and effort are its kind's (leadAnswer); the wall comes first.

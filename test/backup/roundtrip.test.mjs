@@ -36,6 +36,14 @@ saveConfig({ claudeArgs: ['--verbose'], sessionDefaults: { effort: 'high' }, aut
 w(path.join(cfgOf(A), 'connectors.json'), `${JSON.stringify({ v: 1, list: [{ name: 'shopdb', kind: 'program', command: 'shop-mcp', args: [], secrets: [{ name: 'TOKEN', env: 'SHOP_TOKEN' }], scope: { project: path.join(A.home, 'Workspace', 'projects', 'shop') }, off: [] }], removed: [] })}\n`);
 w(path.join(cfgOf(A), 'connectors', 'shopdb.env'), `TOKEN="${MARK}-connector"\n`);
 w(path.join(cfgOf(A), 'hubprov.json'), '{"on":true}\n');
+// the team (its bot, people and linked chats), what was sent to whom and approved, and the calendar's private address
+const TEAM = [['team', 'bot.json'], ['team', 'team.json'], ['calendar', 'ical.json']];
+w(path.join(cfgOf(A), 'team', 'bot.json'), `{"token":"${MARK}-bot","username":"desk_bot","id":1}\n`);
+w(path.join(cfgOf(A), 'team', 'team.json'), '{"v":1,"people":[{"id":"ravi","name":"Ravi","role":"","chat":{"id":"5","user":"5","name":"Ravi","at":"2026-12-20"}}],"code":null,"offset":7}\n');
+w(path.join(cfgOf(A), 'team', 'team.json.9.tmp'), 'a cut write\n');
+w(path.join(cfgOf(A), 'calendar', 'ical.json'), `{"url":"https://calendar.example.com/${MARK}-ical.ics"}\n`);
+w(path.join(stOf(A), 'team-sent.json'), '{"v":1,"sent":[{"item":"t1","person":"ravi","chat":"5","msg":4,"key":"0123456789"}]}\n');
+w(path.join(stOf(A), 'team-ok.json'), '{"v":1,"ok":[{"item":"t1","by":"ravi"}]}\n');
 // the server and store keys: carried, sealed (a .p8 cannot be downloaded from Apple twice)
 const APPLE = ['AuthKey_', 'ABCDE', '12345', '.p8'].join('');
 w(path.join(cfgOf(A), 'host', 'links.json'), '{"links":[{"name":"shop","panel":"cpanel"}]}\n');
@@ -145,6 +153,14 @@ test('the restore on beta: every carried file comes back, rewritten for beta\'s 
   same('assistant-audit.jsonl', stOf);
   same(path.join('work-alone', 'modes.json'), stOf);
   same(path.join('work-history', 'h1.json'), stOf);
+  for (const f of TEAM) {
+    same(path.join(...f), cfgOf);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(cfgOf(B), ...f)).mode & 0o777, 0o600, f.join('/'));
+  }
+  if (process.platform !== 'win32') for (const d of ['team', 'calendar']) assert.equal(fs.statSync(path.join(cfgOf(B), d)).mode & 0o777, 0o700, d);
+  assert.ok(!fs.existsSync(path.join(cfgOf(B), 'team', 'team.json.9.tmp')), 'a cut write is not carried');
+  same('team-sent.json', stOf);
+  same('team-ok.json', stOf);
   assert.ok(!fs.existsSync(path.join(stOf(B), 'assistant', 'jobs')), 'running jobs stay');
   assert.ok(!fs.existsSync(path.join(stOf(B), 'work-alone', 'trees.json')), 'work trees stay');
   // rewritten for beta's home
@@ -236,4 +252,24 @@ test('two names that differ only in case: on a disk that takes them as one, the 
   assert.ok(!fs.existsSync(path.join(stOf(B), 'backup-in')), 'no stage left');
   // A disk that tells them apart takes the backup as it is.
   assert.ok((await lookBackup({ ...o, foldsCase: false })).groups.some((g) => g.id === 'records'));
+});
+
+test('a restore on the same computer never sends a task again: its newer ledger lines stay, its approvals stay; the dry run names the team bot', async () => {
+  A.use();
+  const sentA = path.join(stOf(A), 'team-sent.json');
+  const okA = path.join(stOf(A), 'team-ok.json');
+  // Since the backup alpha sent t2 too, and its approvals changed.
+  const newer = { v: 1, sent: [{ item: 't1', person: 'ravi', chat: '5', msg: 4, key: '0123456789' }, { item: 't2', person: 'ravi', chat: '5', msg: 9, key: '9876543210' }] };
+  w(sentA, `${JSON.stringify(newer)}\n`);
+  const okNow = '{"v":1,"ok":[{"item":"t2","by":"ravi","m":"x","sig":"y"}]}\n';
+  w(okA, okNow);
+  const v = await lookBackup({ file: out, secret: 'correct horse battery', dir: A.ws, home: A.home });
+  assert.equal(v.bot, true, 'the backup holds the team bot');
+  const { lookLines } = await import('../../src/backup/cli.mjs');
+  assert.ok(lookLines(v).some((l) => /only one computer reads a bot: stop Hoprig on the computer that runs it now, or remove the bot there \(Settings, Team chat\)/.test(l)), lookLines(v).join('\n'));
+  const r = await restoreBackup({ file: out, secret: 'correct horse battery', dir: A.ws, home: A.home, now, gateway: null });
+  assert.equal(r.ok, true);
+  const sent = JSON.parse(fs.readFileSync(sentA, 'utf8')).sent;
+  assert.deepEqual(sent.map((s) => `${s.item}|${s.person}`).sort(), ['t1|ravi', 't2|ravi'], 'the line sent after the backup stays');
+  assert.equal(fs.readFileSync(okA, 'utf8'), okNow, 'this computer\'s approvals stay as they are');
 });

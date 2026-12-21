@@ -1348,6 +1348,7 @@ hop store doctor | key | upload | promote | submit | review | status   Stores: a
 hop ios doctor | test | build | publish | key | runs   an iPhone app: on your Mac, a linked Mac, or GitHub's Mac through your gh (docs/PREVIEW.md)
 hop host link | list | look | probe | unlink   Hosting panels: a cPanel account or a WHM server, each change on a card (docs/HOST.md)
 hop backup setup | now | list | export | import   Backup: Hoprig's own state in one sealed file, every day, off this computer (docs/BACKUP.md)
+hop hisab add | paid | owes | month | list   Hisab: shared money in a plain CSV file, every total worked out by code (docs/WORK.md)
 hop check [--base <commit>] [--look <address>]   before you say done: tests, leftovers, secrets, copies, new dependencies (docs/CHECK.md)
 hop box check | run              run a command in a box: no network, and it cannot see your home folder (docs/BOX.md)
 hop skills suggest | find | add | list | update  skills

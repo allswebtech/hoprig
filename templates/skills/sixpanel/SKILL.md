@@ -1,6 +1,6 @@
 ---
 name: sixpanel
-description: "SixPanel is a self-hosted server and hosting control panel for Ubuntu and Debian. This skill lets an agent install SixPanel on a VPS, deploy websites and apps (static, PHP, WordPress, Node.js, Python, Java, Docker, reverse proxy, 6amMart) from git or a zip, write sixpanel.json, add domains and free HTTPS, manage Cloudflare DNS, databases, backups and restores, staging copies, email, the firewall and SSH, accounts and resellers, the sixpanel command line, the API and MCP, updates, migrations from cPanel or another server, and fix a broken site (502, disk full, failed deploy). Use when the user mentions SixPanel, a sixpanel command, a SixPanel panel or server, or asks to host, deploy or operate something on a server that runs SixPanel. Not for other control panels (cPanel, Plesk, aaPanel) except moving a site from them to SixPanel."
+description: "SixPanel, a self-hosted hosting panel for Ubuntu and Debian: install it, deploy sites and apps, run, secure and fix the server. Use when the user names SixPanel or a sixpanel command, or works on a server that runs it. Not for other panels, except moving a site to SixPanel."
 license: MIT
 metadata:
   author: "AllsWeb"
@@ -28,8 +28,7 @@ There are two places an agent with this skill can be, and they give different co
   connection the owner made in the panel or an API key. Every reference file applies here. All `sudo sixpanel …` lines in this skill are
   this case.
 - **(b) In one project's own account on the server** (the owner opened it with **Let an agent work on the
-  server itself** and installed this skill there). SixPanel's AI Coding also works in such an account but
-  carries its own built-in project skills, not this one. The agent works in ONE project's own account (`six-<name>` or
+  server itself** and installed this skill there). The agent works in ONE project's own account (`six-<name>` or
   `site-<name>`). There is no root and no `sudo`; only the project-account verbs exist: `sixpanel status`,
   `logs`, `deploy`, `restart`, `jobs`, `job <id>`, `changes`, `commit`, `sync`, `docs`, `appfile`,
   `mcp`, `whoami` and `help`. Every other verb answers that it is for the server's administrator.
@@ -66,7 +65,7 @@ into the panel, into a hidden prompt, or into an environment variable on their o
 | Access | What it gives you | Use it for |
 |---|---|---|
 | **SSH + `sudo sixpanel …`** | The whole server as root. Works with the panel stopped for most commands. | Installing, diagnosing, logs, lockout recovery, backups and restores, database work, server updates. The first choice when the panel itself is broken. |
-| **MCP** (panel: **AI → Connect**, or a project's **AI agent** page) | The same tools as Tia, under the panel's checks; every change on the **Activity** page. Permission: *look + changes that can be undone* (default, 90 days) or **Full access** (30 days). A project's page limits it to that one project. Needs SixPanel Pro. | Day-to-day operating from the user's own computer when SSH is not wanted, or when the user wants panel approvals and an activity trail. |
+| **MCP** (panel: **AI → Connect**, or a project's **AI agent** page) | The same tools as Tia, under the panel's checks; every change on the **Activity** page. Permission: *look + changes that can be undone* (default, 90 days) or **Full access** (30 days). A project's page limits it to that one project. Needs no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it). | Day-to-day operating from the user's own computer when SSH is not wanted, or when the user wants panel approvals and an activity trail. |
 | **MCP over SSH** (`ssh root@<server-ip> sixpanel mcp`) | The same tools, as root, no token. Changes run without the panel asking. | An agent that only speaks MCP but the user already gave SSH. |
 | **HTTP API** (`https://<panel domain>/api/v1/…`, `Authorization: Bearer <key>`) | What the key's scopes allow. A key the owner makes that only reads and deploys the owner's own websites is free; a key that reaches accounts (an account, package or transfer scope, or reach `created`/`all`) and every reseller's key need Pro+. | Scripts, CI deploys, billing systems. |
 | **The panel in a browser** | Everything, with on-screen warnings. | Anything that shows a secret once (new passwords, tokens, keys), activation and purchases, and any step the CLI marks **[panel]**. |
@@ -111,7 +110,7 @@ Read the one file, follow it top to bottom. Each file is self-contained.
 | The panel's Terminal, SSH keys for a project, let an agent work inside a project, FTP/SFTP users | [ftp-sftp-and-terminal.md](references/ftp-sftp-and-terminal.md) |
 | Make a site faster, clear caches, find what uses CPU, memory or disk | [caching-and-performance.md](references/caching-and-performance.md) |
 | Hosting customers: accounts, packages, resellers, give a website to an account | [accounts-and-resellers.md](references/accounts-and-resellers.md) |
-| Use Tia, connect an outside agent (MCP), AI Coding on the server | [ai-assistant-mcp-ai-coding.md](references/ai-assistant-mcp-ai-coding.md) |
+| Use Tia, connect an outside agent (MCP), an agent inside one project on the server | [ai-assistant-mcp-ai-coding.md](references/ai-assistant-mcp-ai-coding.md) |
 | Look up an exact command or flag | [cli-reference.md](references/cli-reference.md) |
 | Call the API, make an API key, billing-system provisioning, webhooks | [api-reference.md](references/api-reference.md) |
 | Update SixPanel, update Ubuntu, reboot, PHP/Node versions, software, monitoring, uninstall | [updates-and-server-maintenance.md](references/updates-and-server-maintenance.md) |

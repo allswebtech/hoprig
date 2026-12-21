@@ -4,10 +4,13 @@
 //              OK are added by the page, which knows them.)
 //              A task in review whose newest run by itself needed an OK that nobody was there to give (alone.mjs) needs
 //              him too, with the tool, once: not also in toReview (its row has Accept and Send back all the same).
+//              A task given to a person of the team that he did not give on his own page waits for his Send before it
+//              goes to that person's chat (src/team/door.mjs held): "Send to Ravi on Telegram?", with `send` (the names).
 //   toReview   items a session has done (`review`), for his look: Accept or Send back ("Do it", doit.mjs)
 //   week       the next seven days, today first: per day the items dated that day that are not dropped
 //   doneLately items done in the last seven days, newest first
 import { CLOSED, WEEK_DAYS, addDays, inWeek } from './model.mjs';
+import { askSend, taskMessage } from '../team/assign.mjs';
 
 export { WEEK_DAYS, inWeek };
 
@@ -42,13 +45,14 @@ export function askedOf(run) {
 
 /**
  * { today, needsYou: [item + why], toReview: [item], week: [{ date, items }], doneLately: [item], counts }. latest: each
- * task's newest run (doit.mjs latest(), by task id), for the runs by itself that needed an OK.
+ * task's newest run (doit.mjs latest(), by task id), for the runs by itself that needed an OK. held: Map task id → the
+ * names its send waits for his yes for.
  */
-export function todayView(items, today, latest = {}) {
+export function todayView(items, today, latest = {}, held = new Map()) {
   const live = items.filter((it) => !CLOSED.has(it.status));
   // Only while the task waits in review: after Send back it is open again, and its run is no longer his to allow.
   const asked = new Map(live.filter((it) => it.status === 'review').map((it) => [it.id, askedOf(latest && latest[it.id])]).filter(([, a]) => a));
-  const needs = live.filter((it) => asked.has(it.id) || (it.status !== 'review' && ((typeof it.days === 'number' && it.days < 0) || inWeek(it.days) || it.status === 'waiting')));
+  const needs = live.filter((it) => held.has(it.id) || asked.has(it.id) || (it.status !== 'review' && ((typeof it.days === 'number' && it.days < 0) || inWeek(it.days) || it.status === 'waiting')));
   const week = [];
   for (let i = 0; i < WEEK_DAYS; i++) {
     const date = addDays(today, i);
@@ -59,8 +63,10 @@ export function todayView(items, today, latest = {}) {
     .sort((a, b) => b.doneAt.localeCompare(a.doneAt) || a.title.localeCompare(b.title));
   return {
     today,
-    needsYou: rankItems(needs).map((it) => ({ ...it, why: asked.has(it.id) ? `its run by itself needed your OK (${asked.get(it.id)}), and nobody was there to allow it` : whyNeeded(it) })),
-    toReview: rankItems(live.filter((it) => it.status === 'review' && !asked.has(it.id))),
+    needsYou: rankItems(needs).map((it) => (held.has(it.id)
+      ? { ...it, why: askSend(held.get(it.id)), send: held.get(it.id), message: taskMessage(it) }
+      : { ...it, why: asked.has(it.id) ? `its run by itself needed your OK (${asked.get(it.id)}), and nobody was there to allow it` : whyNeeded(it) })),
+    toReview: rankItems(live.filter((it) => it.status === 'review' && !asked.has(it.id) && !held.has(it.id))),
     week,
     doneLately,
     counts: { all: items.length, open: live.length, done: items.length - live.length },

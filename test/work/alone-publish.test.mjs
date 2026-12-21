@@ -212,9 +212,11 @@ test('a run with a step that needed an OK and was refused does not move on: it w
   assert.equal(modeArg(), 'default', 'a task without bypass asks');
   assert.equal(lastArgs().includes('pushguard'), false);
   const at = lastArgs().indexOf('--settings');
-  // A run that asks needs no push guard (a push would need an OK nobody gives): only the key folders' entry, not on Windows.
+  // A run that asks needs no push guard (a push would need an OK nobody gives): only the key folders' entry (not on
+  // Windows) and the posting hold's (posthold.mjs), which a run in every mode carries.
   const pre = at < 0 ? [] : JSON.parse(lastArgs()[at + 1]).hooks?.PreToolUse || [];
-  assert.deepEqual(pre.map((e) => e.matcher), process.platform === 'win32' ? [] : ['Read|Grep|Glob|Bash'], 'a run that asks needs no guard: a push would need an OK nobody gives');
+  const { postMatcher } = await import('../../src/posthold.mjs');
+  assert.deepEqual(pre.map((e) => e.matcher), [...(process.platform === 'win32' ? [] : ['Read|Grep|Glob|Bash']), postMatcher()], 'a run that asks needs no guard: a push would need an OK nobody gives');
   assert.equal(itemOf(id).status, 'review');
   assert.equal(nextOf(id), undefined, 'no next occurrence until he looks');
   assert.ok(fin.reason && /needed an OK/.test(fin.reason), fin.reason);
@@ -473,4 +475,72 @@ test('Published already: his press in the Report sheet keeps the run off the lis
   await runOnce(quiet);
   const q = `/api/work/runs/${listRuns(place(), { item: quiet })[0].id}/published`;
   await assert.rejects(fn({ body: {} }, re.exec(q)), /nothing to publish/);
+});
+
+// H6-16: a task that waits in review on a run by itself whose work is on the remote main leaves Waits for you, by the
+// watch and by his Published already, and is accepted as Publish accepts it (its review is over: the work is out).
+const waitsOf = async (item) => (await progressNow()).waiting.filter((u) => u.item === item);
+
+test('a repeating task waiting in review, marked Published already, leaves Waits for you and is accepted as Publish does', async () => {
+  await mainWithout('clean.txt');
+  const id = await task('DO:cleanrefuse');
+  await runOnce(id);
+  assert.equal(itemOf(id).status, 'review');
+  const runId = listRuns(place(), { item: id })[0].id;
+  assert.deepEqual(await runs.publishedAlready(runId), { run: runId, published: true });
+  assert.deepEqual(await waitsOf(id), [], 'nothing of it waits any more');
+  assert.equal(itemOf(id).status, 'done', 'his press was his look: the task is accepted');
+  assert.ok(nextOf(id), 'and its next occurrence is made');
+});
+
+test('a task that does not repeat, waiting in review on a run by itself: Published already takes it off Waits for you', async () => {
+  await mainWithout('clean.txt');
+  const once = await task('DO:clean', { repeat: null });
+  await runOnce(once);
+  assert.deepEqual((await waitsOf(once)).map((u) => u.why), ['review']);
+  const runId = listRuns(place(), { item: once })[0].id;
+  assert.deepEqual(await runs.publishedAlready(runId), { run: runId, published: true });
+  assert.deepEqual(await waitsOf(once), []);
+  assert.equal(itemOf(once).status, 'done');
+  // A Do it press's run with nothing on its branch is still refused.
+  const quiet = await task('DO:nothing', { repeat: null });
+  await runOnce(quiet);
+  await assert.rejects(runs.publishedAlready(listRuns(place(), { item: quiet })[0].id), /nothing to publish/);
+});
+
+test('a task that does not repeat, waiting in review: once its work reaches the remote main, the watch takes it off Waits for you', async () => {
+  const { keepPublished } = await import('../../src/work/pulse.mjs');
+  const { readPublished } = await import('../../src/work/publish.mjs');
+  await mainWithout('clean.txt');
+  const once = await task('DO:clean', { repeat: null });
+  await runOnce(once);
+  const runId = listRuns(place(), { item: once })[0].id;
+  const seen = new Map();
+  const accepted = [];
+  const look = () => keepPublished({ cfg, place: place(), items: store().list().items, seen, accept: async (item) => {
+    accepted.push(item);
+    await runs.accept(item);
+  } });
+  assert.equal((await look()).includes(runId), false, 'not on the remote main: not kept');
+  assert.deepEqual((await waitsOf(once)).map((u) => u.why), ['review']);
+  releasedElsewhere('clean.txt', 'committed\n', '1.0.3');
+  assert.ok((await look()).includes(runId));
+  assert.equal(readPublished().get(runId).outside.how, 'git');
+  assert.deepEqual(accepted, [once]);
+  assert.deepEqual(await waitsOf(once), []);
+  assert.equal(itemOf(once).status, 'done');
+});
+
+test('a run kept as published carries how on its run, with the lines a reworked release did not take (its Report shows them)', async () => {
+  const { markPublished } = await import('../../src/work/publish.mjs');
+  await mainWithout('clean.txt');
+  const id = await task('DO:clean');
+  await runOnce(id);
+  const runId = listRuns(place(), { item: id })[0].id;
+  assert.equal(runs.list({ id: runId })[0].published, undefined, 'not kept: nothing said');
+  const parts = [{ repo: '.', remote: 'origin/main', how: 'version', commit: 'abcdef012345', version: '1.0.9', share: 0.968, missing: ['src/sum.mjs: return a + b;'] }];
+  markPublished(runId, null, new Date(), { how: 'git', parts });
+  const seen = runs.list({ id: runId })[0].published;
+  assert.equal(seen.how, 'git');
+  assert.deepEqual(seen.parts, [{ repo: '.', how: 'version', version: '1.0.9', share: 0.968, missing: ['src/sum.mjs: return a + b;'] }]);
 });

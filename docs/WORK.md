@@ -304,9 +304,11 @@ offered: its branch starts from 12 commits that are not on origin/main ..."). Wo
 its content in a release on the remote main made since the run started, though a later release changed the same lines,
 or the run's own version on the remote main with at least 95 % of the lines it added (a release reworked on the way).
 After each fetch of the projects' look (every 30 minutes) such a run is kept as published, in this computer's
-`work-alone/published.json` with the commit that holds it (and the lines that were not there), and it does not come
-back when the remote main moves on. For what no git fact shows (a deploy by hand), **Published already** in its
-Report takes it off the list; nothing is pushed or changed. It stays there until you publish it or a later run of the same task replaces it; a
+`work-alone/published.json` with the commit that holds it (and the lines that were not there, which its Report names
+under "Published another way"), and it does not come back when the remote main moves on. For what no git fact shows (a deploy by hand), **Published already** in its
+Report takes it off the list; nothing is pushed or changed. A task that waits in review on a run by itself (a task that
+does not repeat, or one whose run had a step refused) is weighed the same way: once its work is on the remote main, or
+after **Published already**, it leaves Waits for you and is accepted, as **Publish** accepts it. It stays there until you publish it or a later run of the same task replaces it; a
 later run replaces it only while it runs or when it left work of its own, so a run that left nothing (a provider's
 limit, nothing to change) leaves the earlier one waiting. **Publish** (or Tia's card, which shows the project, the
 branch, the commit count and the brief) opens an App chat that you watch, in the project's own folder, on the project's
@@ -810,6 +812,84 @@ Her sessions never wait for an OK (a role asks nothing, above), and a usage limi
 (Providers, above). For a mission's session at a limit, with no progress, ended or asking, the Operator page's rules
 and Tia's decisions there do nothing: only the mission moves its own tasks.
 
+## People: a task for someone on your team
+
+**Work → Team → People** lists the people you give tasks to: a name, and a role if you like (one word: `design`,
+`sales`). A task's **Who does it** then offers each person and each role. A task given to a person goes to his
+Telegram chat once; a task given to a role goes to everyone who has it. He answers there:
+
+- **Done** (the button, or a message "done"): the task is done.
+- **Working on it**: the task is doing.
+- A reply to the task's message: his words go into the task's note, with his name and the day. A reply that ends with
+  `?` is a question: the task waits for you and shows under **Needs you** on Today. Other words are a note, and an
+  open task becomes doing. Each of his answers is one paragraph of the note (an empty line in it is taken out). Your own
+  words of the note, above his lines or below them, are never cut: when a new line does not fit, the oldest lines of
+  the team go, and when even that leaves no room, the note stays as it is and he is told to write to you directly.
+
+What he writes is his words in the note, cleaned of anything that is not text. It is never an instruction to Tia or
+to a session: a session of the task gets the team's lines inside a fence of data from outside, and your own words,
+above or below them, outside it.
+
+**Only on your own press.** A task goes to a person's chat when you set its **Who does it** on the Work page. One given
+any other way (`hoprig tasks add --by` in your own terminal, a program or a hand edit of the Work file, Tia, a task of a
+plan with a role word) waits under **Needs you** on Today as "Send to Ravi on Telegram?": **Send** sends it once. In a
+session or a terminal of the dashboard, `hoprig tasks add|edit --by` with a person or a role of the team is refused, and
+Tia gives such a task only by a card.
+
+**Set up once.** In Telegram, open BotFather and send `/newbot`; paste the token it gives into **Settings → Team
+chat**. Hoprig checks it with Telegram and keeps it in its key folder, `<config>/team`, which a session's own tools are
+not let read; no page shows it again. Then on each person, **Link his Telegram** gives a one-time code and a
+`t.me` address with it: he opens the address on his phone and presses Start. The code is good for ten minutes and one
+use; only its hash is kept, and five wrong codes burn it. Only a private chat is linked, by its chat and its user
+together: a group, a channel or another bot is never answered. Anybody else who writes to the bot gets no answer at
+all, except a link code, which is told whether it worked (five a chat in ten minutes).
+
+**How it reaches Telegram.** One long poll from this computer (Telegram's getUpdates, about one request a minute
+while nothing happens), and nothing without a bot. The dashboard has no address for Telegram to call: nothing of it is
+opened to the internet. What was sent where is kept in the state folder (`team-sent.json`), so a task goes once, also
+after a restart; the sends you approved are kept beside it (`team-ok.json`), each signed with a key in the team's key
+folder and bound to the message you saw, so a line written by hand, or a message changed after your yes, waits for your
+Send again. Two computers cannot read one bot (Telegram allows one reader): give each its own.
+
+## Meetings on Today
+
+Today shows your meetings of today and tomorrow, above **This week**, once you give your calendar's private address:
+**Work settings → More → Meetings on Today** (at the foot of Tasks). In Google Calendar it is **Settings → your
+calendar → Integrate calendar → Secret address in iCal format**; any calendar with an `.ics` address works. Hoprig
+only reads it, every quarter of an hour at most, and never writes to the calendar. The address is a key to your
+calendar: it is kept in Hoprig's key folder `<config>/calendar` and the page shows only its host. Only `https`
+addresses on the internet are taken, and a redirect to plain `http` is refused.
+
+The reading is done by code (no model): one-time and repeating events (daily, weekly on some days, monthly on a day or
+a weekday such as the second Tuesday, yearly, with an end or a count), a day taken out of a series, a moved or
+cancelled single meeting, all-day events and time zones. A rule it does not read (by set position, by week number)
+shows its first time only.
+
+Google ships a Calendar MCP server of its own (`calendarmcp.googleapis.com`), which lets a coding tool also add and
+change events. It needs a Google sign-in client you make yourself in Google Cloud (it has no automatic registration),
+which a connector of Hoprig cannot carry yet; until it can, the iCal address is the one step.
+
+## Hisab: shared money in a file
+
+`hoprig hisab` keeps an account of shared money (a hisab) in a plain CSV file you may also open and change by hand:
+`hisab.csv` in the folder you run it in, else `hisab/ledger.csv` in your AI brain (`--file` names another). The
+totals come from the tool, in whole paise, never from a model:
+
+```sh
+hoprig hisab add 1200 dinner --by Asha --split Asha,Ravi,Ana   an expense, shared equally (without --split: the payer's own)
+hoprig hisab paid Ravi Asha 400                                 a payment between two
+hoprig hisab owes                                                who owes whom, and the few payments that settle it
+hoprig hisab month [2026-12]                                     what a month cost, who paid it, each one's share
+hoprig hisab list [--month 2026-12]                              the entries
+```
+
+Each takes `--json`, and `--date YYYY-MM-DD` for another day than today. A line of the file that cannot be read is
+named and left out of every total. An amount has a point before its paise (`1200.50`); a comma only groups thousands
+or lakhs (`1,200`, `1,00,000`), so `12,50` is refused and never read as 1250. A new line follows the order of the
+columns in the file's own first line. The skill `hisab` (Skills, found by search, and offered in a project that has a
+`hisab.csv`) has a coding session turn your words ("I paid 1200 for dinner with Ravi and Ana", "kaun kisko kitna
+dega") into these commands and say the numbers they print.
+
 ## Where the data lives
 
 One file, in the AI brain or in a project of your workspace, chosen in **Work settings** (the fold at the foot of
@@ -975,9 +1055,9 @@ page is one plain sentence with a short code. The commit subject is a setting (d
 
 ```sh
 hoprig tasks [today]                       what needs you, this week, done lately
-hoprig tasks list [--all] [--project P] [--by me|ai|<role>]
+hoprig tasks list [--all] [--project P] [--by me|ai|<person>|<role>]
 hoprig tasks add "<title>" [--date YYYY-MM-DD] [--project P] [--priority high|normal|low]
-                  [--by me|ai|<role>] [--note "..."] [--kind task|deadline|gate|opportunity] [--approx]
+                  [--by me|ai|<person>|<role>] [--note "..."] [--kind task|deadline|gate|opportunity] [--approx]
 hoprig tasks edit <id> [--title "..."] [--date D|none] [--project P|none] [--priority P|none]
                   [--by W] [--note "..."|none] [--kind K] [--status S]
 hoprig tasks done | open | drop <id>
@@ -1020,3 +1100,7 @@ Tia carrying a Work run of hers on to another provider by herself after a usage 
 does it for sessions when you turn it on), Tia answering the OKs of a session of hers that no job follows, Hoprig
 writing a note into a session to take the option it recommends, a token that starts a run or accepts a result, a webhook for all tasks, deliveries kept over a restart, a run that ends by itself with another coding tool than Claude
 Code. Plans are made and accepted on the dashboard; the command shows them.
+The team chat: your answer to a person's question going back to his chat by itself (answer him in Telegram), a
+chat app other than Telegram, a task's change after it was sent (it is sent once). Meetings: writing to the calendar,
+and Google's Calendar MCP server as a connector (it needs a sign-in client of your own, which a connector cannot
+carry yet).

@@ -35,6 +35,7 @@ import './publiclink.js';
 import './editor/index.js';
 import './settings.js';
 import './phones.js';
+import './teamchat.js';
 import './handsoffsettings.js';
 import './rootsettings.js';
 import './updates.js';

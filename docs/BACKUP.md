@@ -44,6 +44,7 @@ One rule: what is in git is pointed to, what is in no git is carried, what can b
 | Tia: her conversations, watches, accepted texts, her own skills, her audit | | Tools, add-ons and work trees: Set up this computer installs them |
 | App chats, chat turns, Work's history and local side, what each schedule handled last | | The gateway's database, logs and backups |
 | The gateway's own settings export, asked of the running gateway | | |
+| Work's team (the people, their linked Telegram chats, the bot's token, which tasks went to whom and which sends you approved) and the calendar's private address | | |
 | Claude Code's conversations, as chosen | | |
 
 What has no git server is carried instead: the map and Work's tasks when the AI brain has none, the credentials
@@ -53,6 +54,9 @@ The gateway is asked for its settings while it runs; it is never stopped and its
 accounts and keys come sealed by the gateway under a random passphrase Hoprig makes for that one backup; the passphrase
 is kept only inside the sealed backup file, nowhere else. A gateway that does not answer, or whose version cannot give
 its settings yet (older than 1.3.0), is listed as **not included** with the reason, and the backup is made without it.
+The gateway part is its settings only: its settings, accounts, nodes, combos, teams and keys. The gateway's own file
+does not carry its model-to-combo mappings, reasoning routing rules, key groups, model aliases, custom models, pricing,
+proxy settings or usage; after a restore on a new computer, set those again on the gateway's own page.
 
 A backup holds at most 2 GB. Above that the oldest conversations are left out first, then the oldest chat turns and
 Work history. Every backup lists what it left out and why; `hoprig backup` and the row of the page say it too, never

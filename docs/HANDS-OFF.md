@@ -264,13 +264,18 @@ Bypass permissions) is **Answer by itself**, the default: for each question the 
 that you left the choice to it, to pick the option it would recommend, say in one line which and why, and go on. The
 answer goes back exactly as your own click on the card would send it, and the card closes as "Answered by Hoprig
 (Allow everything)" with what was chosen, so you can say otherwise in your next message. **Ask me** keeps the
-questions yours. A terminal session's questions stay on its own screen.
+questions yours. A question whose header is Publish (the card of the posts skill before a post goes out) is never
+answered by itself. A terminal session's questions stay on its own screen.
 Hands-off's holds stay exactly as they are for every session that is not in this mode. In the mode only this is held:
 
 - a delete Hoprig reads **for certain** as removing your whole home folder, your workspace, a folder that holds
   your projects, or the root of the disk (`rm -rf ~`, `rm -rf $HOME`, `sudo rm -rf /`, `cd ~/Workspace && rm -rf projects`); its card says "Held even in Allow everything". It is checked before a shell command runs, whether or not anything asks, in a terminal session and in a chat, with Hands-off on or off. Only `rm` is read (not `find -delete`), and only a target that can be
   told from the line: a variable, a command substitution or a delete inside a script is not read, so it
   is not held;
+- a post going out: a call that posts, schedules, edits, cancels, deletes or sends through a posting service of
+  Connectors (Zernio, Buffer, AllsWeb Social; each one's tools are listed in the catalog), held as your card with the
+  call's input whole (the text, the accounts and the time). It is held so in every permission mode, with Hands-off on
+  or off;
 - a question the coding tool puts to you, a plan it wants approved, a sign-in and a usage limit: they are your answers, not permissions;
 - every session that is not your own choice: one Tia started or that carries her mark, a schedule, Work, a part of a split session, a start by a token or by another computer. They never get the mode and keep their holds.
 

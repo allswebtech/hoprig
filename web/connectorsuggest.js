@@ -3,7 +3,7 @@
 // Add connector. The public registry is asked only on a press. Nothing here adds anything by itself.
 //
 // GET /api/connectors/suggest?project=&q= → { fits, every, yours, known, note }; a row: { id, name, for, kind, needs,
-// why, added, yours? }. POST /api/connectors/registry { q } → { results: [rows of the same shape], note }.
+// why, added, yours?, several? }. POST /api/connectors/registry { q } → { results: [rows of the same shape], note }.
 import { btn, fill, h } from './lib.js';
 import { emptyState, fold, groupHead } from './shell.js';
 
@@ -25,11 +25,14 @@ export const pickLines = (x) => [x.for, x.why, `${NEEDS[x.needs] || NEEDS.none} 
 
 export const registryWords = (q) => `Asks registry.modelcontextprotocol.io for ${q ? q : 'connectors that fit what you type above'}.`;
 
-/** One row: name, lines, Review or the badge Added. */
+/** The button of a row: Review, or Add another for one added whose vendor takes several accounts (catalog `several`). */
+export const pickLabel = (x) => (x.added && x.several ? 'Add another' : 'Review');
+
+/** One row: name, lines, Review or the badge Added (an entry that takes several accounts keeps a button). */
 export const pickRow = (x, review) => h('div.row.static.col.mrow.cn-pick',
   h('div.mrow-top',
     h('span.row-main', h('span.row-title', x.name), pickLines(x).map((l) => h('span.row-sub.cn-wrap', l))),
-    x.added ? h('span.badge.sk-done', 'Added') : h('span.cn-act', btn('small primary', { label: 'Review', onclick: (e) => review(x, e.currentTarget) }))));
+    x.added && !x.several ? h('span.badge.sk-done', 'Added') : h('span.cn-act', btn('small primary', { label: pickLabel(x), onclick: (e) => review(x, e.currentTarget) }))));
 
 /** The part Suggested. ctx: { projectName, q, review(x, button), registry(button) }. */
 export function suggestedPart(d, ctx) {

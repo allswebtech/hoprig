@@ -28,6 +28,8 @@ import { planWithAiSheet, proposalSections } from './workpropose.js';
 import { paintSchedules } from './workschedules.js';
 import { addByKind } from './whatdoes.js';
 import { goalSheet, paintBrief, paintTeam, viewMission } from './mission.js';
+import { paintPeople } from './workteam.js';
+import { calendarPanel, paintMeetings } from './workmeetings.js';
 import { needsNoneWords, paintProgress } from './workpulse.js';
 import { paintShip } from './ship.js';
 import { nextRunText, scheduleSentence, wasMissed } from './automation.js';
@@ -74,7 +76,7 @@ function viewWork({ frame, sub, query }) {
   setTimeout(() => tabs.querySelector?.('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }), 0);
   // Tasks' filter, per device.
   const filter = { project: prefs.get('work.project', ''), by: prefs.get('work.by', '') };
-  const ctx = () => ({ projects: (data && data.projects) || [], today: data && data.today, project: tab === 'tasks' && filter.project !== '-' ? filter.project || '' : '', runs: (data && data.runs) || {}, doIt: !!(data && data.doIt), planTitles: (data && data.planTitles) || {} });
+  const ctx = () => ({ projects: (data && data.projects) || [], today: data && data.today, project: tab === 'tasks' && filter.project !== '-' ? filter.project || '' : '', runs: (data && data.runs) || {}, doIt: !!(data && data.doIt), planTitles: (data && data.planTitles) || {}, people: (data && data.people) || [] });
   const add = () => itemSheet(null, ctx()).then((ok) => ok && load());
   // The Plans part reads the page's data as it is now (it stays drawn while the page looks again: a proposal being
   // changed is not drawn anew under the owner's hands).
@@ -173,7 +175,9 @@ function viewWork({ frame, sub, query }) {
     if (!data.items.length) {
       const pulse0 = h('div.wk-pulse-slot');
       paintProgress(pulse0, { quiet: true }).then(afterProgress);
-      fill(content, pulse0, needsSlot, plansToLook(), h('div.card.wk-start', emptyState('tasks', 'No tasks of your own yet. Add one, and what is due in the next seven days shows here.', btn('primary', { icon: 'plus', label: 'Add your first task', onclick: add }))));
+      const meet0 = h('div.wm-slot');
+      paintMeetings(meet0, { alive: () => alive });
+      fill(content, pulse0, needsSlot, meet0, plansToLook(), h('div.card.wk-start', emptyState('tasks', 'No tasks of your own yet. Add one, and what is due in the next seven days shows here.', btn('primary', { icon: 'plus', label: 'Add your first task', onclick: add }))));
       paintNeeds();
       return;
     }
@@ -181,7 +185,10 @@ function viewWork({ frame, sub, query }) {
     const review = t.toReview && t.toReview.length ? h('section.wk-section', groupHead('Ready for your review', t.toReview.length), h('div.rows', t.toReview.map((it) => itemRow(it, ctx(), load, { why: 'A session has done it' })))) : null;
     // Progress first: what runs, how far, when it will be done, what waits for you (workpulse.js).
     const pulse = h('div.wk-pulse-slot');
-    fill(content, pulse, needsSlot, briefSlot, plansToLook(), review, week, undated, done);
+    // His meetings of today and tomorrow, once he gave his calendar's address (workmeetings.js); nothing otherwise.
+    const meet = h('div.wm-slot');
+    paintMeetings(meet, { alive: () => alive });
+    fill(content, pulse, needsSlot, meet, briefSlot, plansToLook(), review, week, undated, done);
     paintProgress(pulse).then(afterProgress);
     paintBrief(briefSlot);
     paintNeeds();
@@ -332,7 +339,16 @@ function viewWork({ frame, sub, query }) {
     if (tab === 'team') {
       const m = /^mission\/([^/]+)$/.exec(sub);
       if (teamPart) teamPart.refresh();
-      else teamPart = m ? viewMission(content, decodePart(m[1])) : paintTeam(content);
+      else if (m) teamPart = viewMission(content, decodePart(m[1]));
+      else {
+        // People first (workteam.js: a task given to a person goes to his chat), then Tia's team of AI agents.
+        const peopleSlot = h('div.wt-people');
+        const tiaSlot = h('div');
+        fill(content, peopleSlot, tiaSlot);
+        const people = paintPeople(peopleSlot);
+        const tia = paintTeam(tiaSlot);
+        teamPart = { ...tia, refresh: () => (people.refresh(), tia.refresh()) };
+      }
       paintTop();
       paintFoot();
       return;
@@ -756,5 +772,5 @@ export function workSettingsPart(w, { onSaved = () => {} } = {}) {
     field('Time zone', h('input.field', { value: s.timeZone, placeholder: 'This computer\'s own', autocapitalize: 'off', spellcheck: 'false', oninput: (e) => (s.timeZone = e.target.value.trim()) }), 'What "today" means for due dates. Empty: this computer\'s clock. Or a name such as Europe/Berlin.'),
     field('Your id in a planning file', h('input.field.mono', { id: 'owner-id', value: s.ownerId, autocapitalize: 'off', spellcheck: 'false', oninput: (e) => (s.ownerId = e.target.value.trim()) }), 'A planning tool\'s list names who does an item; this is the word it uses for you. Items with it are yours, and only the ones you added can be removed.'),
     saveBar('Save', () => api('/api/work/settings', { timeZone: s.timeZone, ownerId: s.ownerId })));
-  return fold('work-settings', 'Work settings', where, fold('work-settings-more', 'More', more, accessPanel({ noList: !!w.problem })));
+  return fold('work-settings', 'Work settings', where, fold('work-settings-more', 'More', more, calendarPanel(), accessPanel({ noList: !!w.problem })));
 }

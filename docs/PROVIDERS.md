@@ -177,9 +177,12 @@ A combo without such a step (Gemini not connected in TRouteAI, or its step remov
 
 **Use free models** makes the key "Hoprig free models (<computer>)" in the gateway (an old key of that name is removed
 first) and the provider `free` ("Free models"), which sends every model name Claude Code asks for to the combo. A
-press again writes that same provider anew, also after the gateway's address changed. It is free of charge, so a new session may start on it when it is the provider that can work; Auto mode uses it only when you
-add it to Auto's order. A TRouteAI older than 1.3.0, one that is stopped, or one that does not answer shows none of this,
-and no error.
+press again writes that same provider anew, also after the gateway's address changed. It is free of charge, so a new
+session may start on it when it is the provider that can work; Auto mode uses it only when you add it to Auto's order.
+Where TRouteAI is not installed on this computer, the same card and **Add provider** still offer **Free models**, and
+its step is **Set up TRouteAI**, which opens TRouteAI's own page in Providers: set it up there, add the free tiers, press
+**Free** under Combos, then come back. A TRouteAI older than 1.3.0, one that is stopped, or one that does not answer
+shows none of this, and no error.
 
 ## The model map for sessions (off until you turn it on)
 

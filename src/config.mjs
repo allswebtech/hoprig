@@ -9,11 +9,13 @@
 //   launcher    command the dashboard types into a tmux pane to start a session, as an array; the profile name
 //               and the session arguments are appended. Default: this hoprig. Set it when you start Claude
 //               through your own wrapper script.
-//   server      dashboard settings (see src/server)
+//   server      dashboard settings (see src/server); server.notify's push address and headers are kept in a key file
+//               of their own (src/notifypush.mjs) and given back here
 import fs from 'node:fs';
 import { configDir, configFile } from './paths.mjs';
 import { ALL } from './bypassgate.mjs';
 import { patiently, replaceFile } from './replacefile.mjs';
+import { hasPush, joinPush, withoutPush, writePush } from './notifypush.mjs';
 
 export const DEFAULTS = { claudeBin: 'claude', claudeArgs: [], sessionDefaults: {}, launcher: null, server: {} };
 
@@ -94,7 +96,20 @@ export function loadConfig() {
   } catch (e) {
     if (e.code !== 'ENOENT') throw new Error(`${configFile()}: ${e.message}`);
   }
+  // A config.json an older Hoprig wrote holds the push address itself: it moves to its key file, once (a failed move
+  // is tried again at the next load; the address is used as it is meanwhile).
+  if (raw.server && hasPush(raw.server.notify)) {
+    try {
+      raw = saveConfig({ server: { notify: raw.server.notify } }, raw);
+    } catch {
+      /* read-only for now: the next load tries again */
+    }
+  }
   const cfg = { ...DEFAULTS, ...raw, server: { ...DEFAULTS.server, ...(raw.server || {}) } };
+  if (!hasPush(cfg.server.notify)) {
+    const n = joinPush(cfg.server.notify);
+    if (n !== undefined) cfg.server.notify = n;
+  }
   if (!Array.isArray(cfg.claudeArgs) || cfg.claudeArgs.some((a) => typeof a !== 'string')) {
     throw new Error(`${configFile()}: "claudeArgs" must be an array of strings`);
   }
@@ -104,16 +119,26 @@ export function loadConfig() {
   return cfg;
 }
 
-/** Merge `patch` into config.json (top-level keys; `server` is merged one level deep). File mode 600. */
-export function saveConfig(patch) {
-  let raw = {};
-  try {
-    raw = JSON.parse(patiently(() => fs.readFileSync(configFile(), 'utf8')));
-  } catch (e) {
-    if (e.code !== 'ENOENT') throw new Error(`${configFile()}: ${e.message}`);
+/**
+ * Merge `patch` into config.json (top-level keys; `server` is merged one level deep). File mode 600. A server.notify in
+ * the patch replaces the whole setting: its push address and headers go to their key file (notifypush.mjs), the rest
+ * to config.json. `was`: config.json as just read (loadConfig's move of an older file). → config.json as written
+ */
+export function saveConfig(patch, was = null) {
+  let raw = was || {};
+  if (!was) {
+    try {
+      raw = JSON.parse(patiently(() => fs.readFileSync(configFile(), 'utf8')));
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw new Error(`${configFile()}: ${e.message}`);
+    }
   }
   const next = { ...raw, ...patch };
   if (patch.server) next.server = { ...(raw.server || {}), ...patch.server };
+  if (patch.server && Object.hasOwn(patch.server, 'notify')) {
+    writePush(patch.server.notify); // the key file first: a stop in between leaves the address in both, never in none
+    next.server.notify = withoutPush(patch.server.notify);
+  }
   fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
   const tmp = `${configFile()}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });

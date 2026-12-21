@@ -78,9 +78,9 @@ export const procStatus = (pid) => fs.readFileSync(`/proc/${pid}/status`, 'utf8'
 
 /**
  * The default system calls of the switch for `user` (a passwdEntry with `home`). The lowest calls (`run`, `isSocket`,
- * `has`, `chown`, `spawn`, `readProc`, `sleep`, `freePort`, `fetch`) are handed in by tests; the defaults are the real ones.
+ * `has`, `chown`, `spawn`, `readProc`, `sleep`, `freePort`, `portFree`, `fetch`) are handed in by tests; the defaults are the real ones.
  */
-export function realSwitchSys(user, { run = capture, env = process.env, has = (c) => !!which(c), fetch: ask = fetch, isSocket, chown = fs.lchownSync, spawn: start = spawn, readProc = procStatus, sleep: nap = sleep, freePort: pickPort = freePort } = {}) {
+export function realSwitchSys(user, { run = capture, env = process.env, has = (c) => !!which(c), fetch: ask = fetch, isSocket, chown = fs.lchownSync, spawn: start = spawn, readProc = procStatus, sleep: nap = sleep, freePort: pickPort = freePort, portFree: isFree = portFree } = {}) {
   ordinaryUser(user);
   const asUser = (argv, o = {}) => runAsUser(user, argv, { run, env, has, ...o });
   const stateOf = path.posix.join(user.home, '.local/state/hoprig');
@@ -156,7 +156,7 @@ export function realSwitchSys(user, { run = capture, env = process.env, has = (c
         return null;
       }
     },
-    portFree: (port) => portFree(port),
+    portFree: (port) => isFree(port),
     freePort: pickPort,
     writeFile: (file, text) => fs.writeFileSync(file, text, { mode: 0o644 }),
     sleep: nap,

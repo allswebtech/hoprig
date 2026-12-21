@@ -36,7 +36,7 @@ panel's own (hidden) fields, typed by the user.
 | SSH + `sixpanel` CLI | Everything in this skill's runbooks; rescue when the panel is down | Root/sudo. `sixpanel help`, `sixpanel help <cmd>`, `man sixpanel`. |
 | Panel pages | Wizard, Pro/AllsWeb account, addons, anything visual | The user's browser. |
 | SixPanel API | A billing system or script | Keys made on **Settings → API keys** (shown once). |
-| MCP | The user's own AI agent connected to the server | **AI → Connect**, or one project only on the project's **AI agent** page. Needs SixPanel Pro. |
+| MCP | The user's own AI agent connected to the server | **AI → Connect**, or one project only on the project's **AI agent** page. Needs no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it). |
 
 ## Steps — first login and the setup wizard
 
@@ -155,7 +155,7 @@ updates.
 
 **SixPanel Pro** (price on allsweb.com is the one that counts; the manual names
 $5 a month): Tia the AI assistant (chat, **Ask Tia**, automations), AI analysis
-of incidents, Create/Build with AI, AI Coding, AI providers (AllsWeb AI or the
+of incidents, Create/Build with AI, AI providers (AllsWeb AI or the
 user's own), MCP for the user's own AI agent, Tia on Telegram and WhatsApp, and
 the project-account `sixpanel` command set. AI requests are paid from the
 account's **AI credit** (AllsWeb AI) or the user's own provider. One Pro covers
@@ -266,7 +266,7 @@ page, tab, setting, project or manual section by common words (e.g. *cron*,
 | **Backups** | Destinations, schedule, restore, restore test |
 | **Activity** | Everything that happened (below) |
 | **Security** | Sign-in, Access, SSH, Brute-force protection, Security score, Sharing, Deploy keys, Activity log |
-| **AI** (Pro) | Tia, AI Coding, Skills, Automations, Monitoring, Connect, Chat apps, Providers, Settings |
+| **AI** (Pro) | Tia, AI Coding (the notice of its removal), Skills, Automations, Monitoring, Connect, Chat apps, Providers, Settings |
 | **Accounts** (Pro+) | Packages, resellers, users |
 | **Migration** | Servers, One project, Bring here, Everything, Import from cPanel |
 | **Addons** | Installed and available addons |
@@ -274,14 +274,14 @@ page, tab, setting, project or manual section by common words (e.g. *cron*,
 
 **A 6amMart project's pages:** Overview (incl. maintenance mode), Deploys,
 Domain & SSL, Database, App .env, Logs, Web Rules, SSH/FTP, Vhost, Staging &
-Testing, AI agent, AI Coding, SixChecker, Advanced (Files, Cron jobs, Services,
+Testing, AI agent, SixChecker, Advanced (Files, Cron jobs, Services,
 PHP, Terminal).
 
 **A website's or app's pages** (only those its kind uses): Overview, the kind's
 own page (Docker app, Build with AI, WordPress, Reverse proxy), Deploys,
 Domain & SSL, SaaS domains, Database, Environment, Logs, Web Rules, Vhost, PHP,
 Caching, Cron jobs, Files, Terminal, SSH/FTP, Backups, Staging & Testing,
-AI agent, AI Coding, Settings.
+AI agent, Settings.
 
 Three different "updates", often confused:
 

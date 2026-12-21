@@ -18,6 +18,9 @@ const { Chat } = await import('../../src/chat/chat.mjs');
 const { writeProfile } = await import('../../src/profiles.mjs');
 const { leadAnswer } = await import('../../src/hook.mjs');
 const { KEY_MATCHER } = await import('../../src/launch.mjs');
+const { postMatcher } = await import('../../src/posthold.mjs');
+// Every session carries the key folders' entry (launch.mjs keyEntry, none on Windows) and the posting hold (postEntry).
+const everySession = (e) => e.matcher === KEY_MATCHER || e.matcher === postMatcher();
 const FAKE = path.join(import.meta.dirname, '..', 'chat', 'fixtures', 'fake-claude.mjs');
 writeProfile('team', { label: 'Team', env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-test-abcdefghij' } });
 
@@ -50,8 +53,8 @@ const call = (input) => ({ hook_event_name: 'PreToolUse', session_id: 'S1', tool
 test('Lead on: the start\'s settings hold the hook, and the real hook program takes the lead\'s model and effort out of a helper call', { skip: SHELL_STANDINS.skip }, async (t) => {
   const on = await startOf(t, { lead: true }, 'on');
   assert.ok(on.args.includes('--agents'), 'it leads');
-  // Beside it only the key folders' entry every session carries (launch.mjs keyEntry, none on Windows).
-  const entry = ((on.settings && on.settings.hooks && on.settings.hooks.PreToolUse) || []).filter((e) => e.matcher !== KEY_MATCHER);
+  // Beside it only the entries every session carries.
+  const entry = ((on.settings && on.settings.hooks && on.settings.hooks.PreToolUse) || []).filter((e) => !everySession(e));
   assert.ok(entry.length === 1, `a PreToolUse hook: ${JSON.stringify(on.settings)}`);
   assert.equal(entry[0].matcher, 'Agent|Task', 'only Claude Code\'s agent tool');
   const command = entry[0].hooks[0];
@@ -70,7 +73,7 @@ test('Lead on: the start\'s settings hold the hook, and the real hook program ta
 test('Lead off, and an old record without the switch: no such hook in the start\'s settings', { skip: SHELL_STANDINS.skip }, async (t) => {
   const off = await startOf(t, {}, 'off');
   assert.ok(!off.args.includes('--agents'));
-  assert.equal(((off.settings && off.settings.hooks && off.settings.hooks.PreToolUse) || []).some((e) => e.matcher !== KEY_MATCHER), false, JSON.stringify(off.settings));
+  assert.equal(((off.settings && off.settings.hooks && off.settings.hooks.PreToolUse) || []).some((e) => !everySession(e)), false, JSON.stringify(off.settings));
 });
 
 test('the rule itself: only the agent tool, only model and effort, the rest of the call as it was', () => {

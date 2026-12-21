@@ -64,6 +64,7 @@ export const PROBES = [
   ['hoprig ship', ['ship', 'help']],
   ['hoprig host', ['host', 'help']],
   ['hoprig store', ['store', 'help']],
+  ['hoprig hisab', ['hisab', 'help']],
   ['hoprig skills', ['skills', 'help']],
   ['hoprig addons', ['addons', 'help']],
   ['hoprig gateways', ['gateways', 'help']],

@@ -317,6 +317,22 @@ export function whoDidWhat(p, { key = null, open = key && partsOpen.has(key) ? p
   return el;
 }
 
+/**
+ * How a run was kept as published another way (src/work/doit.mjs publishedOf): found on the remote main, or marked by
+ * his Published already. A part found in a release reworked on the way names its release, its share of the lines the
+ * run added, and each line the release does not hold, so a line it dropped is never left unsaid.
+ */
+function publishedBlock(p) {
+  if (p.how === 'owner') return h('p.hint.wk-run-published', 'Marked Published already: its work went out another way.');
+  const parts = (p.parts || []).filter((x) => x.version && Array.isArray(x.missing) && x.missing.length);
+  const several = (p.parts || []).length > 1;
+  return h('div.wk-run-list.wk-run-published', h('span.wk-run-label', icon('check', { size: 13 }), 'Published another way: found on the remote main.'),
+    parts.map((x) => {
+      const head = `in release ${x.version} with ${Math.floor((x.share || 0) * 100)} % of the lines it added. Not there:`;
+      return h('div', h('span', several && x.repo !== '.' ? `${x.repo}: ${head}` : head.charAt(0).toUpperCase() + head.slice(1)), h('ul', x.missing.map((l) => h('li', h('code', l)))));
+    }));
+}
+
 export function runCard(r, { title = false, onTask = null, onRelease = null, onLearn = null, onRemoveBranch = null } = {}) {
   const repoOf = (x) => (x.repo === '.' || x.repo === r.folder ? '' : `${x.repo}/`);
   // "Learn from this" says its answer here, in the card (a toast would lie behind the open sheet).
@@ -343,6 +359,7 @@ export function runCard(r, { title = false, onTask = null, onRelease = null, onL
     r.answer ? answerBox(r.answer) : r.state === 'running' ? h('p.hint', 'The answer comes when the session\'s turn ends.') : null,
     r.commits.length ? h('div.wk-run-list', h('span.wk-run-label', icon('git', { size: 13 }), `${r.commits.length === 1 ? '1 commit' : `${r.commits.length} commits`}`),
       h('ul', r.commits.map((c) => h('li', h('code', `${repoOf(c)}${c.short}`), ' ', c.subject)))) : null,
+    r.published ? publishedBlock(r.published) : null,
     files ? h('div.wk-run-list', h('span.wk-run-label', icon('pencil', { size: 13 }), `${files === 1 ? '1 file' : `${files} files`} changed, not committed`),
       h('ul', r.changed.map((f) => h('li', h('code', `${repoOf(f)}${f.path}`), ` ${KIND_WORDS[f.kind] || f.kind}`)), r.more ? h('li.wk-more-files', `and ${r.more} more`) : null)) : null,
     // A schedule's run has no task: its schedule, and once it ended, the worktree it keeps until he is done with it.

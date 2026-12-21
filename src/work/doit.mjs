@@ -511,8 +511,12 @@ export function workRuns(o) {
     publishing.set(runId, pr);
     return pr;
   }
-  /** A run of this computer that is the kind its owner publishes, read with its task. → { p, r, raw, view, counts, items } */
-  function publishableRun(runId) {
+  /**
+   * A run of this computer that is the kind its owner publishes, read with its task. `review`: also the newest run of
+   * a task that waits in review on it, when it left commits or changed files (his Published already). → { p, r, raw,
+   * view, counts, items }
+   */
+  function publishableRun(runId, { review = false } = {}) {
     const p = place();
     const r = readRun(p, runId);
     if (!r) throw fail(404, 'there is no such run');
@@ -522,17 +526,21 @@ export function workRuns(o) {
     const raw = items.find((x) => x.id === r.item) || null;
     const view = raw ? { id: raw.id, status: statusOf(raw), repeat: raw.repeat, work: raw.work } : null;
     const counts = { by: r.by, item: r.item, state: r.state, commits: r.commits.length, changed: r.changed.length + (r.more || 0) };
-    if (!publishable(counts, view)) throw fail(409, 'that run has nothing to publish: only a run by itself of a repeating task that left commits or changed files is published this way', 'not-ready');
+    const inReview = review && view && view.status === 'review' && r.state === 'done' && (counts.commits > 0 || counts.changed > 0)
+      && !listRuns(p, { item: r.item }).some((x) => x.id !== r.id && String(x.startedAt) > String(r.startedAt));
+    if (!inReview && !publishable(counts, view)) throw fail(409, 'that run has nothing to publish: only a run by itself of a repeating task that left commits or changed files is published this way', 'not-ready');
     return { p, r, raw, view, counts, items };
   }
   /**
    * The owner's "Published already" (the Report sheet): the run's work went out another way, so it leaves Waits for
-   * you for good (publish.mjs markPublishedAlready). Nothing is opened, pushed or changed in git. → { run, published }
+   * you for good (publish.mjs markPublishedAlready). Nothing is opened, pushed or changed in git. A task that waited in
+   * review on it is accepted, as his Publish accepts it. → { run, published }
    */
-  function publishedAlready(runId) {
-    publishableRun(runId);
+  async function publishedAlready(runId) {
+    const { r, view } = publishableRun(runId, { review: true });
     if (readPublished().has(runId)) throw fail(409, 'it is marked published already, or a publish session was started for it', 'published');
     markPublishedAlready(runId, now());
+    if (view.status === 'review') await accept(r.item).catch((e) => log(`the task of a run published already could not be accepted: ${e.message}`));
     return { run: runId, published: true };
   }
   async function publishBegin(runId, c, { dryRun }) {
@@ -635,11 +643,27 @@ export function workRuns(o) {
       const fr = fromById.get(r.item);
       return fr && (!fr.at || String(r.startedAt || '') >= fr.at) ? { from: fr.name } : {};
     };
+    const marks = readPublished();
     // A look of Tia's (src/operator/look.mjs) is no run of Work's: its record stays in the folder, not in the list.
     return (f.id ? (one ? [one] : []) : listRuns(p, f.item ? { item: f.item } : {}))
       .filter((r) => r.by !== 'look' && (!f.item || r.item === f.item))
       .filter((r) => (!f.project || r.project === f.project) && (!f.day || todayIn(tz, new Date(r.startedAt)) === f.day))
-      .map((r) => ({ ...shown(r, label), billing: billing(r.provider), day: todayIn(tz, new Date(r.startedAt)), where: where(r), ...fromOfRun(r) }));
+      .map((r) => ({ ...shown(r, label), billing: billing(r.provider), day: todayIn(tz, new Date(r.startedAt)), where: where(r), ...fromOfRun(r), ...publishedOf(marks.get(r.id)) }));
+  }
+
+  /**
+   * How a run was kept as published another way (publish.mjs markPublished `outside`), for its Report: { published:
+   * { how, parts? } } with each part's release, share and the lines of the run the release does not hold, or {}.
+   */
+  function publishedOf(m) {
+    const o = m && isObj(m.outside) ? m.outside : null;
+    if (!o || (o.how !== 'git' && o.how !== 'owner')) return {};
+    const str = (v) => (typeof v === 'string' ? v : undefined);
+    const parts = Array.isArray(o.parts) ? o.parts.filter(isObj).map((x) => JSON.parse(JSON.stringify({
+      repo: str(x.repo), how: str(x.how), version: str(x.version), share: Number.isFinite(x.share) ? x.share : undefined,
+      missing: Array.isArray(x.missing) ? x.missing.filter((l) => typeof l === 'string') : undefined,
+    }))) : null;
+    return { published: { how: o.how, ...(parts ? { parts } : {}) } };
   }
 
   /** The newest run of each item: { [item id]: { id, state, session, startedAt, endedAt, reason, here, answer } }. */

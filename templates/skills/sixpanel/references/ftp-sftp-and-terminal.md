@@ -77,7 +77,7 @@ Use this when the user wants Claude Code, Codex or another shell agent to edit o
 
 **Verify:** as the account, `sixpanel status` prints the project and `cat ~/AGENTS.md` prints the guide. `sixpanel whoami` names the account and its project.
 
-The account's `sixpanel` command (the panel refuses it without **SixPanel Pro**, except `whoami` and `help`; the shell, guide and SSH access are on every plan):
+The account's `sixpanel` command (no Pro since SixPanel 1.6.0; a server on 1.5.8 refuses it without **SixPanel Pro**, except `whoami` and `help`; the shell, guide and SSH access are on every plan):
 
 ```
 sixpanel status                  what this project is, whether it is live, recent errors
@@ -88,7 +88,6 @@ sixpanel jobs                    recent panel jobs for this project
 sixpanel job <id>                one job: steps, error, last lines
 sixpanel changes                 staging site on a branch: what changed on the server
 sixpanel commit -m "<message>"   staging site on a branch: commit and push
-sixpanel commit --workspace -m "<message>"   save the project's notes for AI Coding
 sixpanel sync                    staging site on a branch: bring production's commits in
 sixpanel docs <words>            search the manual; sixpanel docs read <page> [<section>]
 sixpanel mcp                     the same tools as an MCP server on stdio
@@ -171,7 +170,7 @@ Row actions: **Change password** (ends the old session), **Change folder**, **Sw
 - Terminal idle close: 15 minutes; max 3 open terminals.
 - SSH keys: up to 20 per account; RSA ≥ 2048 bits; DSA refused.
 - Project accounts: `six-<name>` (6amMart), `site-<name>` (website). Their home and caches are under `/var/cache/sixpanel`.
-- Agent guide files: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/AGENTS.md`. Without SixPanel Pro the panel refuses the account's `sixpanel` commands, except `whoami` and `help`.
+- Agent guide files: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/AGENTS.md`. Since SixPanel 1.6.0 the account's `sixpanel` commands need no Pro; a server on 1.5.8 refuses them without Pro, except `whoami` and `help`.
 - FTP: TLS 1.2/1.3 required; ports 21, 40000–40100, 2222 by default; up to 20 FTP users per website; 5 connections per user (1–20 configurable), 40 total; 15-minute idle close; at most 256 MB memory; fail2ban 5 failures/10 min → 1 hour.
 - FTP users and SSH access are never copied to another server by a move; add them again there.
 - Deleting a website deletes its FTP users.

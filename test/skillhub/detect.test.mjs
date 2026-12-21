@@ -115,3 +115,14 @@ test('SKILLS-9: a skill picked by a stack says the stack in plain words, the fil
   const react = suggestFor(web).find((s) => s.entry.id === 'react-best-practices').why;
   assert.ok(react.length && react.every((w) => /^package\.json has /.test(w)), 'a dependency signal keeps its file words');
 });
+
+// WIN-0600: on a case-blind disk (Windows, macOS) `Hisab.csv` is the ledger `hoprig hisab` reads as hisab.csv, so the
+// hisab skill's signal folds the case too; a ledger deeper in the project is not the signal.
+test('WIN-0600: Hisab.csv at the top is the hisab signal, in any case; one deeper is not', () => {
+  // one folder per name by its place in the list: names that differ only in case are ONE folder on such a disk
+  for (const [i, name] of ['hisab.csv', 'Hisab.csv', 'HISAB.CSV'].entries()) {
+    const d = detectProject(project(`hisab-case-${i}`, { [name]: 'date,kind,amount,paid_by,split,note\n' }));
+    assert.deepEqual(d.files.hisab, [name], name);
+  }
+  assert.equal(detectProject(project('hisab-deep', { 'money/hisab.csv': 'date\n' })).files.hisab, undefined);
+});

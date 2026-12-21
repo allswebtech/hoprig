@@ -22,6 +22,7 @@ const OFFERED = { skip: process.platform === 'win32' && 'Hands-off is not offere
 const { preToolHold } = await import('../src/hook.mjs');
 const { hookSettings } = await import('../src/launch.mjs');
 const { sessionHasHold } = await import('../src/server/handsoff.mjs');
+const { postMatcher } = await import('../src/posthold.mjs');
 const { hoprigVersion } = await import('../src/handsoff.mjs');
 const R = await import('../src/runs.mjs');
 const { readRun } = await import('../src/runfile.mjs');
@@ -39,8 +40,9 @@ const pre = (command) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', to
 
 test('hookSettings installs the PreToolUse hold only when Hands-off is offered', () => {
   if (process.platform === 'win32') return;
-  // Only the key folders' entry (test/keywall.test.mjs) without Hands-off: no wall hold.
-  assert.deepEqual((hookSettings({ version: '2.1.328' }).hooks.PreToolUse || []).map((e) => e.matcher), ['Read|Grep|Glob|Bash']);
+  // Only the key folders' entry (test/keywall.test.mjs) and the posting hold's (test/hook-posthold.test.mjs) without
+  // Hands-off: no wall hold.
+  assert.deepEqual((hookSettings({ version: '2.1.328' }).hooks.PreToolUse || []).map((e) => e.matcher), ['Read|Grep|Glob|Bash', postMatcher()]);
   const h = hookSettings({ version: '2.1.328', offered: true }).hooks.PreToolUse;
   assert.ok(Array.isArray(h) && h.length);
   // No mark gate: the hook reads the switch itself, so a file the session can reach never decides whether it runs.

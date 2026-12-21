@@ -1,0 +1,659 @@
+{
+ "server": "https://mcp.buffer.com/mcp",
+ "read": "2026-12-20",
+ "from": "https://developers.buffer.com/guides/integrations/mcp.md: the 20 tools and the parameters of each, as its tables say them; the descriptions are short own words, the annotations from what each tool does there",
+ "result": {
+  "tools": [
+   {
+    "name": "get_account",
+    "description": "The signed-in account, its timezone and current time, and its organizations with their plan limits.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_channels",
+    "description": "The social accounts connected to an organization, with each channel id, service and connection status.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "organizationId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_channel",
+    "description": "One channel in detail: its posting schedule, queue status, timezone and service data.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "channelId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "channelId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_posts",
+    "description": "Posts of an organization with status, text, times, channel and allowedActions.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "channelIds": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "status": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "enum": [
+         "draft",
+         "needs_approval",
+         "scheduled",
+         "sending",
+         "sent",
+         "error"
+        ]
+       }
+      },
+      "tagIds": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "dueAt": {
+       "type": "object"
+      },
+      "createdAt": {
+       "type": "object"
+      },
+      "sort": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "first": {
+       "type": "integer"
+      },
+      "after": {
+       "type": "string"
+      },
+      "includeMetrics": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "organizationId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_post",
+    "description": "One post in full, with allowedActions and, on error, the failure message.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postId": {
+       "type": "string"
+      },
+      "includeMetrics": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "postId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_post",
+    "description": "Schedule or publish a post on one channel.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "channelId": {
+       "type": "string"
+      },
+      "schedulingType": {
+       "type": "string",
+       "enum": [
+        "automatic",
+        "notification"
+       ]
+      },
+      "mode": {
+       "type": "string",
+       "enum": [
+        "addToQueue",
+        "shareNow",
+        "shareNext",
+        "customScheduled"
+       ]
+      },
+      "text": {
+       "type": "string"
+      },
+      "dueAt": {
+       "type": "string"
+      },
+      "tagIds": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "assets": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "metadata": {
+       "type": "object"
+      },
+      "saveToDraft": {
+       "type": "boolean"
+      },
+      "ideaId": {
+       "type": "string"
+      },
+      "draftId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "channelId",
+      "schedulingType"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "edit_post",
+    "description": "Change an existing post; what is left out is kept.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postId": {
+       "type": "string"
+      },
+      "schedulingType": {
+       "type": "string",
+       "enum": [
+        "automatic",
+        "notification"
+       ]
+      },
+      "mode": {
+       "type": "string",
+       "enum": [
+        "addToQueue",
+        "shareNow",
+        "shareNext",
+        "customScheduled"
+       ]
+      },
+      "text": {
+       "type": "string"
+      },
+      "dueAt": {
+       "type": "string"
+      },
+      "tagIds": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "assets": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "metadata": {
+       "type": "object"
+      },
+      "saveToDraft": {
+       "type": "boolean"
+      },
+      "ideaId": {
+       "type": "string"
+      },
+      "draftId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "postId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "delete_post",
+    "description": "Delete a post for good.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "postId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_aggregated_post_metrics",
+    "description": "Totals and averages of post analytics over a date range.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "startDateTime": {
+       "type": "string"
+      },
+      "endDateTime": {
+       "type": "string"
+      },
+      "channelIds": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "tags": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "organizationId",
+      "startDateTime",
+      "endDateTime"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_ideas",
+    "description": "The ideas of an organization.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "tagIds": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "includeUntagged": {
+       "type": "boolean"
+      },
+      "first": {
+       "type": "integer"
+      },
+      "after": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "organizationId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_idea_groups",
+    "description": "The columns of the ideas board.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "organizationId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_idea",
+    "description": "Save a new idea; nothing is scheduled.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "content": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "organizationId",
+      "content"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "upload_asset",
+    "description": "Upload an image, GIF, video or PDF from a public URL, a file on disk or a chat attachment.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "file": {
+       "type": "object"
+      },
+      "attachment": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "organizationId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "upload_client_file",
+    "description": "Upload a file the client holds, through the MCP file uploads extension.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "file": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "organizationId",
+      "file"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_assets",
+    "description": "Read assets by id: type, status and details.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "ids": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "organizationId",
+      "ids"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_post_templates",
+    "description": "The post templates of an organization.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "visibility": {
+       "type": "string",
+       "enum": [
+        "private",
+        "internal",
+        "public"
+       ]
+      },
+      "first": {
+       "type": "integer"
+      },
+      "after": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "organizationId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_post_template",
+    "description": "One post template.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postTemplateId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "postTemplateId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_post_template",
+    "description": "Create a post template.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "organizationId": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "body": {
+       "type": "string"
+      },
+      "description": {
+       "type": "string"
+      },
+      "emoji": {
+       "type": "string"
+      },
+      "visibility": {
+       "type": "string",
+       "enum": [
+        "private",
+        "internal"
+       ]
+      }
+     },
+     "required": [
+      "organizationId",
+      "title",
+      "body",
+      "description"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "update_post_template",
+    "description": "Change a post template; only the fields sent change.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postTemplateId": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "body": {
+       "type": "string"
+      },
+      "description": {
+       "type": "string"
+      },
+      "emoji": {
+       "type": "string"
+      },
+      "visibility": {
+       "type": "string",
+       "enum": [
+        "private",
+        "internal"
+       ]
+      }
+     },
+     "required": [
+      "postTemplateId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "delete_post_template",
+    "description": "Delete a post template for good.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postTemplateId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "postTemplateId"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": true,
+     "openWorldHint": true
+    }
+   }
+  ]
+ }
+}

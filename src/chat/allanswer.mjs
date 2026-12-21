@@ -7,7 +7,9 @@
 //   - no option marked (or two marked where only one may be chosen): an own answer that leaves the choice to the model,
 //     as a person writes one in "Or write your own answer" (LEFT_TO_IT).
 // Only Claude Code's AskUserQuestion: a plan to approve, an MCP server's question and OpenCode's questions (which mark no
-// option) still come to the person. asks.mjs decides when (the chat in Allow everything, the setting on).
+// option) still come to the person, and so does a question with the header Publish (the posts skill's one card before
+// anything goes out, skills/posts/SKILL.md), whatever it marks. asks.mjs decides when (the chat in Allow everything, the
+// setting on).
 import { MARK } from '../askcard.mjs';
 
 /** The own answer that leaves the choice to the model, word for word what it reads. */
@@ -18,14 +20,18 @@ export const ASK_ME = 'ask';
 
 const marked = (o) => !!o && typeof o.label === 'string' && o.label.length > MARK.length && o.label.endsWith(MARK);
 
+/** The header of a question that is never answered by itself: a post going out (any case, spaces around it). */
+export const OWNERS_HEADER = 'publish';
+const ownersOnly = (q) => !!q && typeof q.header === 'string' && q.header.trim().toLowerCase() === OWNERS_HEADER;
+
 /**
  * The answers for AskUserQuestion's input (the tool's own, whole): { answers (question → answer, as the card sends),
  * lines ([{ question, answer, left }]: what the chat says was chosen; `left` where the choice went to the model) }, or
- * null when the input holds no question to answer.
+ * null when the input holds no question to answer, or a question whose header is Publish (the owner's alone).
  */
 export function answersFor(input) {
   const qs = input && Array.isArray(input.questions) ? input.questions.filter((q) => q && typeof q.question === 'string' && q.question) : [];
-  if (!qs.length) return null;
+  if (!qs.length || qs.some(ownersOnly)) return null;
   const answers = {};
   const lines = [];
   for (const q of qs) {

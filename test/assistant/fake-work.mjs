@@ -123,7 +123,7 @@ export const WORK_OPS = {
     const w = this.s.work;
     if (!w) return { problem: 'Work keeps its list in a folder of your workspace: choose where in Work → Tasks → Work settings (at the foot).', items: [] };
     const items = w.items.map((x, i) => viewOf(w, x, i));
-    return { today: w.today, items, projects: [...w.projects], todayView: todayView(items, w.today), runs: {}, doIt: true, ...(w.interrupted ? { interrupted: clone(w.interrupted) } : {}), ...(w.recovered ? { recovered: w.recovered } : {}) };
+    return { today: w.today, items, projects: [...w.projects], todayView: todayView(items, w.today), runs: {}, doIt: true, ...(w.people ? { people: clone(w.people) } : {}), ...(w.interrupted ? { interrupted: clone(w.interrupted) } : {}), ...(w.recovered ? { recovered: w.recovered } : {}) };
   },
   async workAdd({ computer, item: input }) {
     this.calls.push({ op: 'workAdd', args: clone({ computer, item: input }) });

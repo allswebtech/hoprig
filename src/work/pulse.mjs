@@ -431,15 +431,18 @@ export async function readProgress({ cfg = {}, place = null, items = [], now = D
 /**
  * Keep each run ready to publish whose every part is on its remote main (pubstate.mjs: its branch, its content in a
  * release since it started, or its version with nearly all its lines) as published another way (publish.mjs,
- * published.json): it leaves Waits for you for good, also when the remote main moves on. A run is weighed again only
+ * published.json), and each run a task waits in review on (reviewRuns): it leaves Waits for you for good, also when the
+ * remote main moves on; `accept(item)` then accepts a task that waited in review on it. A run is weighed again only
  * when the remote main of one of its repositories moved since its last look here (`seen`: run id → those shas).
  * Git reads only, nothing fetched (pubwatch.mjs calls it after the projects' look fetched). → [the run ids kept]
  */
-export async function keepPublished({ cfg = {}, place = null, items = [], now = Date.now(), seen = new Map(), run } = {}) {
+export async function keepPublished({ cfg = {}, place = null, items = [], now = Date.now(), seen = new Map(), run, accept = null } = {}) {
   if (!place) return [];
   const w = await workUnits({ place, cfg, since: now });
   const out = [];
-  for (const u of readyRuns(w.units, items, readPublished())) {
+  const published = readPublished();
+  const inReview = reviewOf(items);
+  for (const u of new Set([...readyRuns(w.units, items, published), ...reviewRuns(w.units, items, published)])) {
     if (typeof u.gitParts !== 'function') continue;
     const parts = await u.gitParts();
     if (!parts.length) continue;
@@ -453,8 +456,22 @@ export async function keepPublished({ cfg = {}, place = null, items = [], now = 
     const proof = (x) => Object.fromEntries(Object.entries({ repo: x.repo, remote: x.remote, how: x.how, commit: x.commit, version: x.version, share: x.share, missing: x.missing }).filter(([, v]) => v !== undefined));
     markPublished(u.run, null, new Date(now), { how: 'git', parts: pub.parts.map(proof) });
     out.push(u.run);
+    // Its task waited in review on it: the work is out, so its review is over, as a Publish accepts it (doit.mjs).
+    if (accept && inReview.has(u.item)) await accept(u.item).catch(() => {});
   }
   return out;
+}
+
+/**
+ * The runs by themselves of this computer that a task waits in review on (its newest run, ended well, with commits or
+ * changed files on its branch), not kept as published: the watch weighs them beside the runs ready to publish
+ * (keepPublished), so one whose work reached the remote main another way leaves Waits for you too. → Set of units
+ */
+function reviewRuns(units, items = [], published = new Map()) {
+  const review = reviewOf(items);
+  const latest = new Map();
+  for (const u of units) if (u.type === 'run' && (!latest.has(u.item) || String(u.startedAt) > String(latest.get(u.item).startedAt))) latest.set(u.item, u);
+  return new Set([...latest.values()].filter((u) => u.mine && u.state === 'done' && review.has(u.item) && !published.has(u.run) && typeof u.gitParts === 'function' && (u.commits > 0 || u.changed > 0)));
 }
 
 /** A `since` from a route or the command: an ISO time, or a number of hours back ("12h"). → ms, or null; throws on anything else. */
@@ -560,7 +577,9 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
       // A run of a task that repeats and runs by itself, waiting in review after a step that needed an OK was refused,
       // is offered for publishing (its Publish accepts the task too, doit.mjs); any other run in review waits for his look.
       if (ready(u)) waiting.push({ ...base, why: 'publish', publish: publishOf(u) });
-      else if (u.state === 'done' && u.type === 'run' && review.has(u.item) && latestRun.get(u.item) === u) waiting.push({ ...base, why: 'review' });
+      // A run kept as published (his Published already, the watch, a publish chat) waits no more, also while its task
+      // is still in review (its accept is on the way, or was refused because the list moved on).
+      else if (u.state === 'done' && u.type === 'run' && review.has(u.item) && latestRun.get(u.item) === u && !published.has(u.run)) waiting.push({ ...base, why: 'review' });
       const ended = msOf(u.endedAt);
       if (!Number.isFinite(ended) || ended < since || ended > now + 60_000) continue;
       if (u.state === 'done') done.push(base);

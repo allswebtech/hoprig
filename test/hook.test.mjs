@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { withPlatform } from './pin-platform.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-hook-'));
 process.env.HOPRIG_CONFIG_DIR = path.join(tmp, 'config');
@@ -642,13 +643,21 @@ test('twenty hook programs of one session at the same moment: none of their chan
   R.removeRun(file);
 });
 
-test('hook settings: the exact events only for a Claude Code that surely knows them', () => {
+test('hook settings: the exact events only for a Claude Code that surely knows them', async () => {
   const basic = ['Notification', 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit'];
-  // The key folders' guard (keywall.mjs) is in every session where a POSIX shell runs its gate (test/keywall.test.mjs).
-  const keys = process.platform === 'win32' ? [] : ['PreToolUse'];
-  for (const version of [null, '', 'nonsense', '2.1.318', '2.0.76', '1.0.0']) assert.deepEqual(Object.keys(L.hookSettings({ version }).hooks).sort(), [...basic, ...keys].sort(), String(version));
-  for (const version of [L.EXACT_SINCE, '2.1.325', '2.2.0', '3.0.1']) {
-    assert.deepEqual(Object.keys(L.hookSettings({ version }).hooks).sort(), [...basic, ...keys, 'PermissionRequest', 'PostToolBatch', 'SubagentStop'].sort(), version);
+  // PreToolUse is in every session on every system: the posting hold (posthold.mjs, test/hook-posthold.test.mjs), and
+  // beside it the key folders' guard where a POSIX shell runs its gate (test/keywall.test.mjs). On Windows the posting
+  // hold is its only entry.
+  const keys = ['PreToolUse'];
+  const { postMatcher } = await import('../src/posthold.mjs');
+  for (const platform of ['linux', 'win32']) {
+    await withPlatform(platform, () => {
+      if (platform === 'win32') assert.deepEqual(L.hookSettings({}).hooks.PreToolUse.map((e) => e.matcher), [postMatcher()]);
+      for (const version of [null, '', 'nonsense', '2.1.318', '2.0.76', '1.0.0']) assert.deepEqual(Object.keys(L.hookSettings({ version }).hooks).sort(), [...basic, ...keys].sort(), `${platform} ${version}`);
+      for (const version of [L.EXACT_SINCE, '2.1.325', '2.2.0', '3.0.1']) {
+        assert.deepEqual(Object.keys(L.hookSettings({ version }).hooks).sort(), [...basic, ...keys, 'PermissionRequest', 'PostToolBatch', 'SubagentStop'].sort(), `${platform} ${version}`);
+      }
+    });
   }
   for (const [name, entry] of Object.entries(L.hookSettings({ version: '2.1.325' }).hooks).filter(([n]) => n !== 'PreToolUse')) {
     assert.equal(entry.length, 1, name);

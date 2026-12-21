@@ -1,0 +1,5 @@
+{"ok":true,"result":[
+{"update_id":900001,"message":{"message_id":3,"from":{"id":555000111,"is_bot":false,"first_name":"Ravi","language_code":"en"},"chat":{"id":555000111,"first_name":"Ravi","type":"private"},"date":1766224800,"text":"/start CODE","entities":[{"offset":0,"length":6,"type":"bot_command"}]}},
+{"update_id":900002,"message":{"message_id":9,"from":{"id":555000222,"is_bot":false,"first_name":"Someone"},"chat":{"id":-100777,"title":"A group","type":"supergroup"},"date":1766224801,"text":"/start CODE"}},
+{"update_id":900003,"message":{"message_id":4,"from":{"id":7000000099,"is_bot":true,"first_name":"Other bot"},"chat":{"id":7000000099,"first_name":"Other bot","type":"private"},"date":1766224802,"text":"/start CODE"}}
+]}

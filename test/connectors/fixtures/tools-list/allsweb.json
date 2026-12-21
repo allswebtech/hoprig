@@ -1,0 +1,458 @@
+{
+ "server": "https://www.allsweb.com/api/social/mcp",
+ "read": "2026-12-20",
+ "from": "AllsWeb Social's own tool list (lib/ai/tools/social.ts and lib/social/api/schemas.ts of its slice 1, 20 Dec 2026): the 12 tools a token with all three social scopes gets, their descriptions as written there, their inputs one level deep, the annotations of socialAnnotations. Not served yet on 20 Dec 2026 (the address answered 404).",
+ "result": {
+  "tools": [
+   {
+    "name": "social_status",
+    "description": "The AllsWeb Social plan, its limits and what is used this month (posts, accounts, media, calls today), the workspaces, the networks open now, the scopes of this key, the events_cursor to start the event feed from, and next_steps. Call it first in a session; not for each post.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {},
+     "additionalProperties": false
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": false,
+     "idempotentHint": true
+    }
+   },
+   {
+    "name": "social_accounts",
+    "description": "The connected social accounts with their ids, network, handle, what each can take (text length, images) and a health line that says whether it can post now and what to do when not. Call it before create_post to get account_ids.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": false,
+     "idempotentHint": true
+    }
+   },
+   {
+    "name": "connect_account",
+    "description": "A link the person opens on allsweb.com to connect a social account (for Telegram also a /link message to post in the channel). Never ask the person for a network password or app password: they type it on allsweb.com only. Disconnecting is done on allsweb.com, not here.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "network": {
+       "type": "string",
+       "enum": [
+        "telegram",
+        "bluesky",
+        "mastodon",
+        "linkedin",
+        "youtube",
+        "x",
+        "facebook",
+        "instagram",
+        "threads",
+        "tiktok",
+        "pinterest",
+        "google_business",
+        "mock"
+       ]
+      },
+      "instance": {
+       "type": "string"
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "network"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": false,
+     "idempotentHint": false
+    }
+   },
+   {
+    "name": "upload_media",
+    "description": "Upload an image for a post in three steps: file (name, type, bytes) gives a media_id and an upload address to PUT the bytes to; finish (the media_id) after the PUT; the file is then checked, and the media.ready event or media_id says when it is ready. Images only (JPEG, PNG, WebP, GIF).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "file": {
+       "type": "object",
+       "required": [
+        "name",
+        "type",
+        "bytes"
+       ],
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "type": {
+         "type": "string"
+        },
+        "bytes": {
+         "type": "integer"
+        },
+        "alt_text": {
+         "type": "string"
+        }
+       }
+      },
+      "finish": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "media_id": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "idempotency_key": {
+       "type": "string",
+       "description": "Your own key: the same key and body again answers the first result."
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": false,
+     "idempotentHint": false
+    }
+   },
+   {
+    "name": "create_post",
+    "description": "Make a post for one or more accounts. Without when it is a draft (nothing goes out). With when (now, queue, or a time) it goes out in public: first call it with dry_run true, show the person the text, accounts, time and issues, and only after their yes call it again with the same fields and the confirm_token. Do not call it to test a draft; dry_run does that.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string"
+      },
+      "account_ids": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "minItems": 1,
+       "maxItems": 20
+      },
+      "media_ids": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "format": "uuid"
+       }
+      },
+      "per_account": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "required": [
+         "account_id",
+         "text"
+        ],
+        "properties": {
+         "account_id": {
+          "type": "string",
+          "format": "uuid"
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "link_url": {
+       "type": "string"
+      },
+      "when": {
+       "type": "string",
+       "description": "Leave out for a draft; \"now\"; \"queue\" for the next free queue time; or an ISO 8601 time with its offset."
+      },
+      "dry_run": {
+       "type": "boolean",
+       "description": "true: check only, write nothing, and get a confirm_token."
+      },
+      "confirm_token": {
+       "type": "string",
+       "description": "The confirm_token that the same call with dry_run true gave."
+      },
+      "idempotency_key": {
+       "type": "string",
+       "description": "Your own key: the same key and body again answers the first result."
+      },
+      "ai_generated": {
+       "type": "boolean"
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "account_ids"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true,
+     "idempotentHint": false
+    }
+   },
+   {
+    "name": "schedule_post",
+    "description": "Schedule a draft, or move a post that has not started, to a time (ISO 8601 with its offset). First with dry_run true, show the person, then again with the confirm_token after their yes.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "post_id": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "at": {
+       "type": "string"
+      },
+      "dry_run": {
+       "type": "boolean",
+       "description": "true: check only, write nothing, and get a confirm_token."
+      },
+      "confirm_token": {
+       "type": "string",
+       "description": "The confirm_token that the same call with dry_run true gave."
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "post_id",
+      "at"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true,
+     "idempotentHint": false
+    }
+   },
+   {
+    "name": "queue_post",
+    "description": "Put a draft, or a post that has not started, in the next free queue time of its accounts (the weekly times set on allsweb.com). First with dry_run true, show the person the time, then again with the confirm_token after their yes.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "post_id": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "dry_run": {
+       "type": "boolean",
+       "description": "true: check only, write nothing, and get a confirm_token."
+      },
+      "confirm_token": {
+       "type": "string",
+       "description": "The confirm_token that the same call with dry_run true gave."
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "post_id"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "openWorldHint": true,
+     "idempotentHint": false
+    }
+   },
+   {
+    "name": "list_posts",
+    "description": "Posts, newest first, with their state, time, networks and, for each account that waits or failed, why and who must act. Filters: status, account_id, from, to; page with cursor.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "status": {
+       "type": "string",
+       "enum": [
+        "draft",
+        "held",
+        "scheduled",
+        "publishing",
+        "published",
+        "partly_published",
+        "failed",
+        "cancelled"
+       ]
+      },
+      "account_id": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "from": {
+       "type": "string"
+      },
+      "to": {
+       "type": "string"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": false,
+     "idempotentHint": true
+    }
+   },
+   {
+    "name": "post_status",
+    "description": "One post: the state of each account, the link on the network once published, the reason and next step when it waits or failed, and its latest numbers.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "post_id": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "post_id"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": false,
+     "idempotentHint": true
+    }
+   },
+   {
+    "name": "cancel_post",
+    "description": "Cancel a post: every account it has not gone to yet is stopped. It cannot remove what is already published (that is done by the owner on allsweb.com). Confirm with the person before calling it.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "post_id": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false,
+     "required": [
+      "post_id"
+     ]
+    },
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": true,
+     "openWorldHint": false,
+     "idempotentHint": true
+    }
+   },
+   {
+    "name": "social_numbers",
+    "description": "Numbers per account (followers, impressions, engagements) and the top posts for a time range; no_numbers_from lists the networks that gave none (null means not given, never zero).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "account_id": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "from": {
+       "type": "string"
+      },
+      "to": {
+       "type": "string"
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": false,
+     "idempotentHint": true
+    }
+   },
+   {
+    "name": "social_events",
+    "description": "What happened since an event id (posts published or failed, accounts to reconnect, media ready), oldest first; pass next_cursor as after next time. Poll at most every 10 seconds; cheaper than social_status.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "after": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "workspace": {
+       "type": "string",
+       "description": "Your workspace id or your own external_ref for it; leave out when you have one workspace."
+      }
+     },
+     "additionalProperties": false
+    },
+    "annotations": {
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "openWorldHint": false,
+     "idempotentHint": true
+    }
+   }
+  ]
+ }
+}

@@ -13,7 +13,7 @@ const t = tempWork('work-alone');
 const { saveConfig } = await import('../../src/config.mjs');
 const { resolvePlace, projectNames } = await import('../../src/work/place.mjs');
 const { workStore, readDoc } = await import('../../src/work/store.mjs');
-const { aloneRunner, aloneArgs, hasNews, readStream, limitReason, branchOf, checkMinutes, descendants } = await import('../../src/work/alone.mjs');
+const { aloneRunner, aloneArgs, hasNews, readStream, limitReason, branchOf, checkMinutes, descendants, ALLOW_SENTENCE } = await import('../../src/work/alone.mjs');
 const { listRuns, isRunFile } = await import('../../src/work/runs.mjs');
 const { workRuns } = await import('../../src/work/doit.mjs');
 
@@ -708,4 +708,44 @@ test('a run gets the compact window of the provider it runs on, and a provider w
   } finally {
     await r2.close();
   }
+});
+
+test('MF2: a run by itself carries the posting hold in every mode, beside the key guard and the push guard', async () => {
+  const { postMatcher } = await import('../../src/posthold.mjs');
+  const argsFile = path.join(t.root, 'post-args.jsonl');
+  const r2 = aloneRunner({ config: () => cfg, version: '2.1.353', command: { command: process.execPath, args: [FAKE] }, resolveEnv: async () => ({ ...process.env, FAKE_ALONE_ARGS: argsFile }), record: () => {}, settings: () => ({ atOnce: 4 }), killGraceMs: 200 });
+  try {
+    const pre = (a) => (a.includes('--settings') ? JSON.parse(a[a.indexOf('--settings') + 1]).hooks?.PreToolUse || [] : []);
+    for (const mode of ['bypassPermissions', 'manual', 'acceptEdits']) {
+      await (await r2.startAlone(job(await task('DO:nothing', 'blog'), { project: 'blog', mode }))).done;
+      const e = pre(lastArgs(argsFile).args).find((x) => x.matcher === postMatcher());
+      assert.ok(e, `${mode}: the posting hold's entry`);
+      assert.ok(['mcp__zernio__create_post', 'mcp__zernio__create_post_retry', 'mcp__social__create_post'].every((x) => new RegExp(e.matcher).test(x)) && !new RegExp(e.matcher).test('mcp__github__list_issues'), mode);
+      assert.equal(e.hooks[0].onFailure, 'block', `${mode}: fails closed`);
+    }
+  } finally {
+    await r2.close();
+  }
+});
+
+test('MF2: a post the hold kept back is said plainly: held for you, not sent; a schedule run is stopped and needs you', async () => {
+  const before = notes.length;
+  const fin = await (await runner.startAlone({ schedule: { id: 'post00001', label: 'Release post' }, project: 'blog', prompt: 'DO:posthold', provider: 'sub', by: 'schedule' })).done;
+  assert.equal(fin.state, 'stopped', 'never a green Done');
+  assert.equal(fin.reason, 'A post was held for you and not sent (create_post through Zernio): nobody was there to answer your card, so nothing went out');
+  const e = logged.filter((x) => x.did.includes('Release post')).pop();
+  assert.equal(e.outcome, `stopped: ${fin.reason}`);
+  assert.equal(notes[before].title, '"Release post" needs you');
+  assert.match(notes[before].message, /^A post was held for you and not sent/);
+  await runner.releaseRun(fin.id);
+  // With another refused step beside it, each is said, and only the other one points at what the schedule may allow.
+  const both = await (await runner.startAlone({ schedule: { id: 'post00002', label: 'Release post two' }, project: 'blog', prompt: 'DO:postholdbash', provider: 'sub', by: 'schedule' })).done;
+  assert.equal(both.reason, `A post was held for you and not sent (create_post through Zernio): nobody was there to answer your card, so nothing went out. A step needed an OK and was refused (Bash): nobody was there to allow it${ALLOW_SENTENCE}`);
+  await runner.releaseRun(both.id);
+  // A task's run: the same words, and it is told as one that needs the owner.
+  const id = await task('DO:posthold');
+  const n = notes.length;
+  const f3 = await (await runner.startAlone(job(id))).done;
+  assert.match(f3.reason, /^A post was held for you and not sent \(create_post through Zernio\)/);
+  assert.match(notes[n].title, /needs you/);
 });

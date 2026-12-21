@@ -1,4 +1,4 @@
-# Hoprig 0.5.0: every command
+# Hoprig 0.6.0: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -43,7 +43,7 @@ The dashboard and this computer
   hoprig setup                install what is missing and set everything up, step by step
   hoprig machines             Computers: the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, store, check, preview, ios, box, backup, field, skills,
+More: workspace, project, pc, drop, adopt, sessions, ship, store, hisab, check, preview, ios, box, backup, field, skills,
   addons, gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
   passwd, service, move-to-user, tools, claude, demo, host, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
@@ -546,6 +546,20 @@ usage: hoprig store doctor [<app>] [--online] [--json]
        hoprig store submit [<app>] [--version <v>]
        hoprig store review [<app>] [--version <v>]
   <app>: a folder, or a project's or app's name in the workspace (none: this folder). docs/STORES.md
+```
+
+## hoprig hisab
+
+`hoprig hisab help` prints:
+
+```text
+usage: hoprig hisab add <amount> <what> [--by <name>] [--split <a,b,c>] [--date YYYY-MM-DD]
+       hoprig hisab paid <from> <to> <amount> [--date YYYY-MM-DD] [--note <words>]
+       hoprig hisab owes [--json]
+       hoprig hisab month [YYYY-MM] [--json]
+       hoprig hisab list [--month YYYY-MM] [--json]
+  Every command takes --file <ledger.csv>; without it: hisab.csv here, else hisab/ledger.csv in your AI brain.
+  A plain CSV file you may also change by hand: date,kind,amount,paid_by,split,note
 ```
 
 ## hoprig skills

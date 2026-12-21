@@ -4,11 +4,16 @@
 // no brain), written by the person, never by Hoprig. validateCatalog holds both to one shape:
 //   { id, name, for, kind: 'address' | 'program', url | command + args + package { registry, name, version },
 //     source, docs, domains?, needs: 'none' | 'key' | 'signin' | 'code', secrets: [{ name, label, where?, header + prefix? | env }],
-//     scope: 'all' | 'project', signals, requires?, caution?, reviewed?, tools?, tokens?, authors?, panel? }
+//     scope: 'all' | 'project', signals, requires?, caution?, reviewed?, tools?, tokens?, authors?, panel?, several?, shown?, sends?, reads? }
 // An address whose host the person gives (a panel on his own server): `host: 'yours'` and a `path` instead of `url`;
 // he types the panel's address on the card (addressFor), or pastes the panel's line with a one-time code (needs
 // "code", pair.mjs). `authors`: made by the authors of Hoprig (the card says so). `panel`: a hosting panel Hoprig reads
-// for the project page's Hosting block and a chat's deploy recipe (hosting.mjs): "sixpanel".
+// for the project page's Hosting block and a chat's deploy recipe (hosting.mjs): "sixpanel". `several`: more than one
+// account of the vendor may be linked, each under a name he gives (accounts.mjs). `shown: 'search'`: listed only for a
+// search, never in a project's lists by itself (a service only some projects use, such as posting to social networks).
+// `reads` and `sends`: a posting service's tools, each in one of the two. `reads` names the tools that only read; every
+// other tool of the service is the owner's card, in every mode (src/posthold.mjs), a tool the vendor adds later too.
+// `sends` names the vendor's other published tools (its tools/list), so a tool of that name is held on any server.
 // Kept true: https only; a program from a registry pinned to an exact version; for the shipped catalog the address,
 // the source and the docs on the vendor's own site (one of its `domains`; for an address whose host he gives, the
 // source and the docs). tools/connectors-catalog-check.mjs looks at every address and package again by hand before a
@@ -132,6 +137,13 @@ export function validateCatalog(cat, { shipped = false } = {}) {
     if (!['none', 'key', 'signin', 'code'].includes(e.needs)) errs.push(`${at}: needs is "none", "key", "signin" or "code"`);
     else if (e.needs === 'code' && (e.host !== 'yours' || (Array.isArray(e.secrets) && e.secrets.length))) errs.push(`${at}: a code is traded at the address you give: "host": "yours" and no secrets`);
     if (e.authors !== undefined && e.authors !== true) errs.push(`${at}: authors is true or left out`);
+    if (e.several !== undefined && e.several !== true) errs.push(`${at}: several is true or left out`);
+    if (e.shown !== undefined && e.shown !== 'search') errs.push(`${at}: shown is "search" or left out`);
+    const toolNames = (v) => Array.isArray(v) && v.length && v.every((t) => typeof t === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(t));
+    if (e.sends !== undefined && !toolNames(e.sends)) errs.push(`${at}: sends lists the tool names that send, or is left out`);
+    if (e.reads !== undefined && !toolNames(e.reads)) errs.push(`${at}: reads lists the tool names that only read, or is left out`);
+    if ((e.sends === undefined) !== (e.reads === undefined)) errs.push(`${at}: a posting service has both sends and reads`);
+    else if (toolNames(e.sends) && toolNames(e.reads) && e.sends.some((t) => e.reads.includes(t))) errs.push(`${at}: a tool is in sends or in reads, never in both`);
     if (e.panel !== undefined && !PANELS.includes(e.panel)) errs.push(`${at}: panel is one Hoprig reads (${PANELS.join(', ')})`);
     if (!Array.isArray(e.secrets)) errs.push(`${at}: secrets is a list (empty when it needs nothing)`);
     else {

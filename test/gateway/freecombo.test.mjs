@@ -27,11 +27,11 @@ const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-free-'));
 fs.writeFileSync(path.join(folder, 'cli-token'), `${CLI_TOKEN}\n`, { mode: 0o600 });
 const T = '/api/gatewayhost/trouteai';
 
-async function setup(fakeOpts = {}, { sameUser = 'own' } = {}) {
+async function setup(fakeOpts = {}, { sameUser = 'own', status = null } = {}) {
   for (const f of fs.readdirSync(box.profiles)) fs.rmSync(path.join(box.profiles, f), { force: true }); // each test from no provider
   saveConfig({ freeModels: undefined }); // and no consent (the sandbox's own settings stay)
   const gw = await fakeManage(fakeOpts);
-  const addon = { id: 'trouteai', title: 'TRouteAI', gateway: { port: () => gw.port }, profile: () => ({ name: 'trouteai', label: 'TRouteAI', prerun: 'hoprig addons start trouteai', tokenVar: 'ANTHROPIC_AUTH_TOKEN', env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${gw.port}` } }) };
+  const addon = { id: 'trouteai', title: 'TRouteAI', ...(status ? { status } : {}), gateway: { port: () => gw.port }, profile: () => ({ name: 'trouteai', label: 'TRouteAI', prerun: 'hoprig addons start trouteai', tokenVar: 'ANTHROPIC_AUTH_TOKEN', env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${gw.port}` } }) };
   const feature = gatewayManageFeature({ HttpError, readJson: async (req) => req.body, caller: (req) => req.caller || 'page' }, { addons: () => [addon], computer: () => 'box2', folder: () => folder, deps: { sameUser: async () => sameUser } });
   const route = (method, p) => {
     for (const [m, re, fn] of feature.routes) {
@@ -141,6 +141,28 @@ test('Use: no tick where no free tier of the combo may use prompts; a provider o
     await assert.rejects(s.post(`${T}/free/use`, {}), (e) => e.status === 409 && /TRouteAI/.test(e.message));
   } finally {
     await s.close();
+  }
+});
+
+// HG17 (H6-21): a computer without TRouteAI was offered nothing. It is offered TRouteAI's set-up from the same Free
+// models card; one that is installed but older or stopped still gets no offer, and Use is refused until it is set up.
+test('no TRouteAI on this computer: the offer is its set-up; installed but stopped or older: still no offer', async () => {
+  const none = await setup({ free: null }, { sameUser: 'none', status: async () => ({ installed: false, running: false }) });
+  try {
+    const r = await none.get(`${T}/free`);
+    assert.deepEqual(r, { offer: { state: 'install', comboId: null, steps: 0, figure: null, trains: [], consented: false, provider: null, port: none.gw.port } });
+    await assert.rejects(none.post(`${T}/free/use`, {}), (e) => e.status === 409 && /not set up on this computer/.test(e.message) && e.details.code === 'install');
+    assert.equal(readProfile('free'), null);
+  } finally {
+    await none.close();
+  }
+  for (const opts of [{ free: '1.2.2' }, { free: null }]) {
+    const s = await setup(opts, { sameUser: 'none', status: async () => ({ installed: true, running: false }) });
+    try {
+      assert.deepEqual(await s.get(`${T}/free`), { offer: null }, JSON.stringify(opts));
+    } finally {
+      await s.close();
+    }
   }
 });
 

@@ -151,7 +151,7 @@ test('structure: the main pages, the second group, the Settings pages, and old a
   const rank = Object.fromEntries([...order.matchAll(/'?([a-z-]+)'?: (\d+)/g)].map((m) => [m[1], Number(m[2])]));
   const fileOrder = [...pageFiles().map(src).join('\n').matchAll(/registerSettingsPage\(\{\s*id: '([a-z-]+)', title: ([^,]+), icon: '[a-z]+', order: (\d+)/g)].map((m) => [m[1], Number(m[3])]);
   const settingsPages = fileOrder.map(([id, o]) => [id, rank[id] ?? o]).sort((a, b) => a[1] - b[1]).map((m) => m[0]);
-  assert.deepEqual(settingsPages, ['new-sessions', 'root', 'phones', 'notifications', 'public-link', 'handsoff', 'appearance', 'security', 'workspace', 'backup', 'automations', 'tia', 'updates', 'addons']);
+  assert.deepEqual(settingsPages, ['new-sessions', 'root', 'phones', 'notifications', 'public-link', 'handsoff', 'appearance', 'security', 'workspace', 'backup', 'team-chat', 'automations', 'tia', 'updates', 'addons']);
   for (const gone of ['editor', 'codingtools', 'about', 'work', 'field', 'golive', 'learn']) assert.ok(!settingsPages.includes(gone), `${gone} is not a page of its own`);
   const app = src('app.js');
   for (const [from, to] of [['/pc', '/computer'], ['/pc/projects', '/workspace'], ['/settings/accounts', '/providers'], ['/settings/computers', '/computers'], ['/settings/skills', '/skills'], ['/settings/signin', '/settings/security'], ['/settings/auto', '/providers'], ['/tia-settings', '/settings/tia'], ['/settings/claude', '/settings/updates'], ['/settings/golive', '/work/golive'], ['/settings/learn', '/skills/learned']]) {
