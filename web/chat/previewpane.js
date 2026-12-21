@@ -7,7 +7,7 @@
 // own tab, as the sheet does. A device preview (an emulator) shows the device's screen here instead (devicescreen.js).
 import { icon } from '../icons.js';
 import { api, at as atOf, fill, h, machine, prefs, toast } from '../lib.js';
-import { FRAME_REFUSED, FRAME_TEMPORARY, OPEN_NEW_TAB, PANE_MIN_WIDTH, PANE_RELOAD, PANE_WIDTHS, failedMessage, fitFrame, paneShows, reloadToast, reloadWords, screenName, stateWords, webBuildWords, widthOffered } from './previewwords.js';
+import { FRAME_REFUSED, FRAME_TEMPORARY, IPHONE_SCREEN, OPEN_NEW_TAB, PANE_MIN_WIDTH, PANE_RELOAD, PANE_WIDTHS, failedMessage, fitFrame, isIphoneScreen, paneShows, reloadToast, reloadWords, screenName, stateWords, webBuildWords, widthOffered } from './previewwords.js';
 import { createDeviceScreen } from './devicescreen.js';
 import { failText } from './words.js';
 
@@ -102,13 +102,15 @@ export function createPreviewPane(o) {
     src = null;
     frame = null;
     box = null;
-    // The viewer's Reload is the app's hot reload on the emulator (`r` of flutter run: src/preview/emuapp.mjs).
-    const v = createDeviceScreen({ id, name: screenName(s), reload: reloadApp });
+    // The viewer's Reload is the app's hot reload on the emulator or the iPhone simulator (`r` of flutter run:
+    // src/preview/emuapp.mjs); the iPhone's screen is pictures, with Home its one key.
+    const iphone = isIphoneScreen({ id });
+    const v = createDeviceScreen({ id, name: screenName(s), reload: () => reloadApp(iphone), ...(iphone ? IPHONE_SCREEN : {}) });
     screen = { id, v };
     fill(stage, v.el);
   }
-  const reloadApp = () => run(async () => {
-    const r = await papi('/api/preview/emulator/reload', { chat: o.id, how: 'reload' });
+  const reloadApp = (iphone = false) => run(async () => {
+    const r = await papi(`/api/preview/${iphone ? 'iphone' : 'emulator'}/reload`, { chat: o.id, how: 'reload' });
     toast(reloadWords(r.app && r.app.reload) || 'Reloaded.', { kind: r.reloaded === 'done' ? 'info' : 'error' });
   });
 

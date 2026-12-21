@@ -38,7 +38,7 @@ test(`settings, notifications, auto-switch safety net, password change (${kind})
   const { createServer } = await import('../../src/server/server.mjs');
   saveConfig({ launcher: [process.execPath, FAKE], server: { backend: kind, roots: [box.root], passwordHash: await hashPassword('first-password') } });
   writeProfile('work', { label: 'Work' });
-  writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
+  writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
   writeProfile('spare', { label: 'Spare' });
 
   // a local stand-in for a webhook / ntfy receiver
@@ -71,7 +71,7 @@ test(`settings, notifications, auto-switch safety net, password change (${kind})
   console.log = (...a) => logs.push(a.join(' '));
   const SID = '0b6c3c9e-1f7e-4e4b-9b1a-3f6a1e2d4c5b'; // the fake launcher's session id
   const routerstate = {
-    routerSessions: () => ({ [SID]: { profile: 'backup', at: Date.now() } }),
+    routerSessions: () => ({ [SID]: { profile: 'reserve', at: Date.now() } }),
     profileUsage: () => ({ work: { fiveHour: { pct: 84, resetsAt: Date.now() + 3600e3 }, week: { pct: 30 }, status: 'allowed' } }),
   };
   const app = createServer({ tmuxSocket: socket, tmuxConfigFile: emptyConf, claudecode, routerstate, autoSwitchGraceMs: 1000, watchTickMs: 300 });
@@ -133,12 +133,12 @@ test(`settings, notifications, auto-switch safety net, password change (${kind})
     cookie: A,
     body: {
       server: { quickActions: [{ label: 'go on', text: 'continue please' }], notify: { url: hookUrl, format: 'json' }, publicUrl: 'https://pc.example/' },
-      autoSwitch: { enabled: true, order: ['work', 'backup'], prompt: 'please continue', returnToPreferred: true },
+      autoSwitch: { enabled: true, order: ['work', 'reserve'], prompt: 'please continue', returnToPreferred: true },
     },
   });
   assert.equal(good.status, 200, good.text);
   assert.deepEqual(good.json.server.quickActions, [{ label: 'go on', text: 'continue please' }]);
-  assert.deepEqual(good.json.autoSwitch.order, ['work', 'backup']);
+  assert.deepEqual(good.json.autoSwitch.order, ['work', 'reserve']);
   assert.equal(loadConfig().server.publicUrl, 'https://pc.example');
 
   // --- notification test endpoint reaches the receiver ---
@@ -158,7 +158,7 @@ test(`settings, notifications, auto-switch safety net, password change (${kind})
   });
   assert.deepEqual(st.quickActions, [{ label: 'go on', text: 'continue please' }]);
   assert.equal(st.recommended, 'auto', 'Auto mode on: Auto is the first choice');
-  assert.deepEqual(st.profiles.map((p) => p.name), ['auto', 'backup', 'spare', 'work']);
+  assert.deepEqual(st.profiles.map((p) => p.name), ['auto', 'reserve', 'spare', 'work']);
   assert.equal(st.profiles.find((p) => p.name === 'work').usage.fiveHour.pct, 84, 'usage from the router');
   assert.equal(st.profiles.find((p) => p.name === 'work').inUse, 1);
   assert.equal(st.backend.kind, kind);
@@ -182,9 +182,9 @@ test(`settings, notifications, auto-switch safety net, password change (${kind})
     process.stderr.write(JSON.stringify((await call(`/api/sessions/${name}/history?lines=60`, { cookie: A })).json.text.slice(-600)) + '\n');
     process.stderr.write(JSON.stringify((await call('/api/state', { cookie: A })).json.sessions.find((x) => x.name === name)) + '\n');
   }
-  const moved = await until('the server moving the session to backup', async () => {
+  const moved = await until('the server moving the session to reserve', async () => {
     const c = (await call('/api/state', { cookie: A })).json.sessions.find((x) => x.name === name);
-    return c && c.profile && c.profile.name === 'backup' ? c : null;
+    return c && c.profile && c.profile.name === 'reserve' ? c : null;
   });
   assert.ok(moved);
   await until('the continue prompt in the new run', async () => (await call(`/api/sessions/${name}/history?lines=200`, { cookie: A })).json.text.includes('GOT: please continue'));
@@ -233,7 +233,7 @@ test(`settings, notifications, auto-switch safety net, password change (${kind})
     return c && c.kind === 'claude' && c.status === 'waiting' ? c : null;
   });
   assert.deepEqual(autoCard.profile, { name: 'auto', label: 'Auto', kind: 'auto' });
-  assert.equal(autoCard.autoOn.label, 'Backup');
+  assert.equal(autoCard.autoOn.label, 'Reserve');
   // The card's state and the terminal's screen arrive on separate paths: wait for the line, as the steps below do.
   await until('the Auto launch line', async () => (await call(`/api/sessions/${an}/history?lines=100`, { cookie: A })).json.text.includes('FAKE-LAUNCH profile=auto args=["--permission-mode","manual"]'));
   assert.equal((await call(`/api/sessions/${an}/switch`, { cookie: A, body: { profile: 'work' } })).status, 200);

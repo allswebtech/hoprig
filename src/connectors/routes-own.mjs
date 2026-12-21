@@ -4,7 +4,9 @@
 import { NAME_RE } from './model.mjs';
 import { reviewCard, useCard } from './reviews.mjs';
 import { badValue, deleteSecrets, writeSecrets } from './secrets.mjs';
-import { addDef, brokenArg, droppedVar, forFolder, getDef, offFor, removeDef, switchChat, switchProject, undoRemove } from './store.mjs';
+import { addDef, brokenArg, droppedVar, forFolder, getDef, offFor, removeDef, switchChat, switchProject, undoRemove, updateDef } from './store.mjs';
+import { TOKEN_SECRET, exchange, parseLinkLine } from './pair.mjs';
+import { forgetHosting } from './hosting.mjs';
 
 const ONE = /^\/api\/connectors\/([a-z0-9-]{1,32})\//;
 export const CHANGED = (what) => `Connectors changed: ${what}. It takes effect with the next reply.`;
@@ -69,8 +71,18 @@ export function ownRoutes(k) {
       }
       if (getDef(name)) throw fail(409, `a connector named ${name} is already set up in Hoprig`);
       // A key the card marks optional ("Its key, if it needs one") and that was not typed is not a key it needs.
-      const needed = (card.secrets || []).filter((x) => !x.optional || typeof secrets[x.name] === 'string');
-      const def = addDef({ ...card.def, name, secrets: needed, signin: card.signin === true, scope, title: !card.title || card.title === card.name ? name : card.title, for: card.for, source: card.source }); // a title that was only the suggested name follows the name he typed
+      let needed = (card.secrets || []).filter((x) => !x.optional || typeof secrets[x.name] === 'string');
+      let link = null;
+      if (card.pair) {
+        // A panel's one-time code (pair.mjs): traded now for the panel's key, which goes only into the key file.
+        const got = await exchange(card.pair, { fetchImpl: opts.pairFetch });
+        if (got.error) throw fail(400, got.error);
+        useCard(b.review, b.card); // the code is used up at the panel, whatever happens next
+        needed = [TOKEN_SECRET];
+        secrets.token = got.token;
+        link = { expires: got.expires, reach: got.reach };
+      }
+      const def = addDef({ ...card.def, name, secrets: needed, signin: card.signin === true, scope, title: !card.title || card.title === card.name ? name : card.title, for: card.for, source: card.source, ...(link ? { link } : {}), ...(card.panel ? { panel: card.panel } : {}) }); // a title that was only the suggested name follows the name he typed
       if (Object.keys(secrets).length) writeSecrets(name, secrets);
       useCard(b.review, b.card); // the other cards of a paste of several stay to be added
       return { ok: true, name: def.name, when: reach(uses(def), `${def.name} added`) };
@@ -115,6 +127,24 @@ export function ownRoutes(k) {
       }
       writeSecrets(d.name, secrets);
       return { ok: true, when: reach(uses(d), `the key of ${d.name} replaced`) };
+    }],
+    // Link again: a new line from the same panel (its Connect Hoprig card) replaces the key that ends. Only for a
+    // connector that was linked with a code, and only with a line of the panel it calls.
+    ['POST', new RegExp(`${ONE.source}pair$`), async (req, m) => {
+      const b = await body(req);
+      ownerOnly(req, 'Linking a connector again');
+      const d = defOr404(nameOf(m));
+      if (!d.link || d.kind !== 'address') throw fail(400, 'this connector was not linked with a code: replace its key instead');
+      const l = parseLinkLine(typeof b.line === 'string' ? b.line : '');
+      if (l.error) throw fail(400, l.error);
+      const u = new URL(d.url);
+      if (l.origin !== u.origin) throw fail(400, `that line is for ${new URL(l.origin).host}, and ${d.name} calls ${u.host}: paste the line of that panel`);
+      const got = await exchange({ origin: l.origin, door: `${u.pathname.replace(/\/+$/, '')}/pair`, code: l.code }, { fetchImpl: opts.pairFetch });
+      if (got.error) throw fail(400, got.error);
+      writeSecrets(d.name, { token: got.token });
+      updateDef(d.name, { link: { expires: got.expires, reach: got.reach } });
+      forgetHosting();
+      return { ok: true, expires: got.expires, when: reach(uses(d), `${d.name} linked again`) };
     }],
     ['POST', new RegExp(`${ONE.source}signin$`), async (req, m) => {
       const b = await body(req);

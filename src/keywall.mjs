@@ -1,8 +1,14 @@
 // The key folders' guard: a session's own tools never read Hoprig's key folders, in any mode (Hands-off on or off,
 // bypass, "Allow everything"). Those folders hold what signs in or pays: the providers' sign-ins and API keys
 // (profiles), the connectors' keys (<config>/connectors and the run files <state>/connectors/run that carry them for a
-// chat), and the server and store keys (<config>/host, <config>/store). Hoprig itself reads them in its own process
-// (the dashboard, the router, `hoprig` commands): none of that is a tool call of a session, so none of it is held.
+// chat), the server and store keys (<config>/host, <config>/store), the backup's key and the bucket's key
+// (<config>/backup), the SSH keys of the computers linked with a key file (<config>/ssh-keys), and a restore's and a
+// move's own folders, which hold keys in clear for a while (<state>/backup-in, move-kept, move-in, move-out,
+// move-backup), the tokens of a lead's parts and a chat's set-up door, the fixed link's tunnel key and the gateway's
+// database copies. Single files beside others that hold no key are held as files (paths.mjs keyFiles): the dashboard
+// password, the other computers' tokens, Tia's token, the transfer keys, the coding tools' sign-ins, the gateway's
+// command token, keys and database, and the like. Hoprig itself reads them in its own process (the dashboard, the hub,
+// the router, `hoprig` commands and the ssh they start): none of that is a tool call of a session, so none of it is held.
 //
 // What is held (PreToolUse "ask": the coding tool draws the owner's card; the PermissionRequest that follows is never
 // allowed by Hoprig's hook, so no mode answers it for him):
@@ -27,7 +33,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { binFile, keyDirs, tilde } from './paths.mjs';
+import { binFile, keyDirs, keyFiles, tilde } from './paths.mjs';
 import { shellWords } from './shellwords.mjs';
 import { readCommands } from './wall.mjs';
 
@@ -35,9 +41,19 @@ const CASE_BLIND = process.platform === 'darwin' || process.platform === 'win32'
 const fold = (p) => (CASE_BLIND ? p.toLowerCase() : p);
 
 /** The key folders, each with what it holds in the words the card says. */
-const WHAT = ['the providers\' sign-ins and keys', 'the connectors\' keys', 'the keys a chat\'s connectors run with', 'the server keys', 'the store keys'];
+const WHAT = ['the providers\' sign-ins and keys', 'the connectors\' keys', 'the keys a chat\'s connectors run with', 'the server keys', 'the store keys',
+  'the backup\'s key and the bucket\'s key', 'the files of a restore while it runs', 'the files a move or a restore replaced', 'the SSH keys of your linked computers',
+  'the files of a move coming in', 'the files of a move going out', 'what a move took off this computer',
+  'the tokens of the lead sessions\' parts', 'the tokens of the chats\' set-up doors', 'the fixed link\'s tunnel key', 'the gateway\'s database copies',
+  // the single files (paths.mjs keyFiles)
+  'the dashboard password', 'the tokens of your other computers', 'the link to the hub this computer joined', 'the Work webhooks\' secrets',
+  'Tia\'s token', 'this computer\'s transfer keys', 'the key that signs your yes for a project\'s commands', 'the hubs\' relay secrets',
+  'the phones\' push addresses', 'the Codex server\'s password', 'the OpenCode server\'s password',
+  'the coding tool\'s sign-in', 'Codex\'s sign-in', 'the Cloudflare account\'s certificate',
+  'the gateway\'s command token', 'the gateway\'s keys', 'the gateway\'s accounts and keys', 'the gateway\'s accounts and keys', 'the gateway\'s accounts and keys'];
+/** The key places: the folders (keyDirs), then the single files (keyFiles); `dir` is the place, a folder or a file. */
 export function keyFolders() {
-  return keyDirs().map((dir, i) => ({ dir, what: WHAT[i] }));
+  return [...keyDirs(), ...keyFiles()].map((dir, i) => ({ dir, what: WHAT[i] }));
 }
 
 const within = (a, b) => a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);

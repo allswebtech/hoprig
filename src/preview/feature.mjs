@@ -27,6 +27,7 @@ import { makeApk } from './apk.mjs';
 import { emulator as theEmulator } from './emulator.mjs';
 import { makeEmuApp } from './emuapp.mjs';
 import { makeEmuSetup } from './emusetup.mjs';
+import { makeSimulator } from '../ios/simulator.mjs';
 import { makeRunner } from './runner.mjs';
 import { makeUnits, realTunnels } from './unit.mjs';
 import { store } from './store.mjs';
@@ -72,6 +73,9 @@ export function previewFeature(ctx, o = {}) {
     app: makeEmuApp({ backend: ctx.backend, emulator, madeShell: o.madeShell || (() => {}) }),
     setup: makeEmuSetup({ stopEmulator: () => emulator.stopAny('Stopped to remove its set-up.') }),
   };
+  // The iPhone simulator, on a Mac only (src/ios/simulator.mjs): the app on it the same way as on the emulator.
+  const simulator = o.simulator !== undefined ? o.simulator : process.platform === 'darwin' ? makeSimulator() : null;
+  const sim = o.sim || (simulator ? { simulator, app: makeEmuApp({ backend: ctx.backend, emulator: simulator, madeShell: o.madeShell || (() => {}), kind: 'iphone' }) } : null);
   const ownerOnly = (req) => {
     if (ctx.caller && ctx.caller(req) === 'self') throw fail(403, 'A preview is started from the owner\'s own page', 'owner-only');
   };
@@ -192,11 +196,16 @@ export function previewFeature(ctx, o = {}) {
       emu.app.close();
       if (emu.setup && emu.setup.close) await emu.setup.close(); // a set-up that runs ends, what it put there is recorded
       await emu.emulator.close(); // the emulator goes with Hoprig
+      if (sim) {
+        sim.app.close();
+        await sim.simulator.close(); // and so does the iPhone simulator
+      }
     },
     previews: runner, // for the proxy: get(id), list(), byDir(dir), onEnd(fn)
     adapter: previewAdapter(runner), // for the Check's routes: state(dir), start(dir, { command }), stop(dir), reload(dir), portOf(dir)
     units, // one preview as one unit (unit.mjs): the Check's routes, the chat's tool and hoprig preview
     apk, // for the sheet's APK routes (src/check/feature.mjs): start(dir), view(dir), stop(dir), file(id)
     emu, // for the sheet's emulator routes: { emulator, app (open, view, reload, stop), setup (view, prepare, run, cancel, remove) }
+    sim, // on a Mac, for the sheet's iPhone simulator routes: { simulator, app (open, view, reload, stop) }; else null
   };
 }

@@ -1,0 +1,41 @@
+{
+  "what": "asc 7.21.2 when App Store Connect refuses the key (exit 3, its authentication failure), then the same upload after the key is given again",
+  "calls": [
+    {
+      "match": [
+        "publish",
+        "testflight"
+      ],
+      "exit": 3,
+      "stderr": "Error: authentication failed: 401 NOT_AUTHORIZED"
+    },
+    {
+      "match": [
+        "publish",
+        "testflight"
+      ],
+      "stdout": {
+        "status": "ok",
+        "mode": "upload-only",
+        "buildId": "6a1f2c3d-0000-4000-8000-00000000b002",
+        "buildVersion": "1.4.0",
+        "buildNumber": "46",
+        "uploaded": true,
+        "uploadOnly": true
+      }
+    },
+    {
+      "match": [
+        "builds",
+        "add-groups"
+      ],
+      "stdout": {
+        "buildId": "6a1f2c3d-0000-4000-8000-00000000b002",
+        "groupIds": [
+          "g1"
+        ],
+        "added": true
+      }
+    }
+  ]
+}

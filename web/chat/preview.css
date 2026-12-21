@@ -50,6 +50,12 @@
 .pv-emu { display: grid; gap: 8px; }
 .pv-emu .pv-pics { grid-template-columns: 1fr; justify-items: center; }
 .pv-emushot { width: 100%; max-width: 280px; max-height: 60vh; object-fit: contain; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
+/* The iPhone block under the device rows: GitHub's Mac, its last run's pictures at a phone's shape, side by side. */
+.pv-ios { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.pv-iospics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pv-iosshot { width: 100%; aspect-ratio: 390 / 844; object-fit: cover; object-position: top; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
+.pv-iosvideo { width: 100%; max-height: 50vh; border-radius: 12px; background: var(--surface-2); }
+.pv-ios .btn { min-height: 44px; }
 .pv-qr { justify-self: start; }
 .pv-qr .qrbox { background: #fff; padding: 8px; border-radius: var(--r-sm); }
 /* The pane beside the chat (previewpane.js): the diff pane's frame and head (diffpane.css); under the head the widths

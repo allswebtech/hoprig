@@ -7,7 +7,8 @@
 //     recommended: an id, or null; nothing: the one line when no row is marked; ask: what [Ask the chat] puts in the box
 //
 // facts: {
-//   project:  { kind: 'flutter' | 'expo' | 'android' | 'ios', platforms: { android, ios, web }, noWeb: [plugin names] },
+//   project:  { kind: 'flutter' | 'expo' | 'android' | 'ios', platforms: { android, ios, web }, noWeb: [plugin names],
+//               lookIgnored (a Flutter app's .gitignore leaves .dart_tool out: where the iPhone look writes) },
 //   computer: { os: 'linux' | 'darwin' | 'win32', arch, virt: true | false | null (cannot tell), kvm (Linux: 'ok' |
 //               'noaccess' | 'none'), memFreeGB, cpus, load,
 //               diskFreeGB, hub (other computers are linked to this one) },
@@ -25,8 +26,20 @@
 // A device that is not set up says what the set-up would take; the Android emulator's row has [Set up] (its press,
 // src/preview/emusetup.mjs) when this version can open it and the SDK's command-line tools are here.
 
-export const DEVICES = ['android', 'iphone', 'web', 'phone'];
-export const NAMES = { android: 'Android emulator', iphone: 'iPhone simulator', web: 'Web look', phone: 'My own phone' };
+export const DEVICES = ['android', 'iphone', 'web', 'look', 'phone'];
+export const NAMES = { android: 'Android emulator', iphone: 'iPhone simulator', web: 'Web look', look: 'iPhone look', phone: 'My own phone' };
+
+// The iPhone look (src/ios/look.mjs): the Web look of a Flutter app built for iPhone, with Flutter's iOS widgets,
+// scrolling and text style. Listed only for such an app; never Recommended by a rule of its own (his last pick may be
+// it). Its line says the one file it writes before he presses.
+export const LOOK_LINE = 'the web version with iPhone widgets and scrolling, not a real iPhone';
+export const LOOK_WRITES = 'Open writes .dart_tool/hoprig/iphone_look.dart into the app';
+export const LOOK_NOT_IGNORED = 'this app\'s .gitignore does not leave .dart_tool out, so git would see the file';
+
+// The iPhone simulator's set-up is PC setup's iPhone kit (src/pcsetup/kits.mjs): Xcode is never downloaded by Hoprig
+// (Apple's download needs an Apple ID, which no tool of Hoprig's asks for), the iOS runtime is.
+export const IPHONE_XCODE = 'Needs Xcode: from the App Store, or Xcode.xip from Apple\'s download page in your browser; then Set up this computer, its iPhone kit.';
+export const IPHONE_RUNTIME = 'Not on this computer yet: the iOS simulator (about 8 GB, 10 to 30 min) comes with Set up this computer, its iPhone kit.';
 
 /** What each device needs free, and the targets a measured start must meet (part 6, items 1 and 4). */
 export const NEED = { android: { memGB: 4, cpus: 4, diskGB: 8 }, iphone: { memGB: 3 } };
@@ -99,10 +112,16 @@ function judge(id, f) {
   if (id === 'iphone') {
     if (c.os !== 'darwin') return { state: 'away', line: 'Needs a Mac (your Mac can, when it is on).' };
     if (!pl.ios) return { state: 'away', line: 'This app is not built for iPhone.' };
-    if (!h.xcode) return { state: 'away', line: 'Needs Xcode from the App Store; Hoprig cannot install it.' };
+    if (!h.xcode) return { state: 'away', line: IPHONE_XCODE };
     if (c.memFreeGB < NEED.iphone.memGB) return { state: 'away', line: `Needs ${NEED.iphone.memGB} GB free, this computer has ${gb(c.memFreeGB)}.` };
     if (h.iosRuntime) return { state: 'offered' };
-    return { state: 'setup', line: 'Not on this computer yet: setting up the iPhone simulator takes about 8 GB, 10 to 30 min.' };
+    return { state: 'setup', line: IPHONE_RUNTIME };
+  }
+  if (id === 'look') {
+    // Only a Flutter app built for iPhone that has a web version: the Web look's own row says the rest.
+    if (p.kind !== 'flutter' || !pl.ios || !pl.web) return null;
+    if (!h.flutter) return { state: 'setup', line: 'Not on this computer yet: it needs Flutter (about 1 GB, from PC setup).' };
+    return { state: 'offered' };
   }
   if (id === 'web') {
     if (p.kind === 'android' || p.kind === 'ios') return { state: 'away', line: 'Native Android or iPhone code has no web look.' };
@@ -132,6 +151,10 @@ function offeredLine(id, j, f) {
     const no = (f.project.noWeb || []).length ? ` · ${andList(f.project.noWeb)} ${f.project.noWeb.length > 1 ? 'do' : 'does'} not work in the web look` : '';
     return `${time} · the web version, in a phone frame${no}`;
   }
+  if (id === 'look') {
+    const git = f.project.lookIgnored === false ? ` (${LOOK_NOT_IGNORED})` : '';
+    return `${time} · ${LOOK_LINE} · ${LOOK_WRITES}${git}`;
+  }
   if (id === 'android') {
     if (firstBuild && !m) return `first build about 5 min, uses all ${n} processors, about 1-2 GB download; then about 3 GB and 2 of ${n} processors`;
     return `${time} · about 3 GB and 2 of ${n} processors while it runs`;
@@ -150,7 +173,7 @@ export function chooseDevices(f) {
   if (!f || !f.project || !MOBILE.has(f.project.kind)) return { mobile: false };
   const opens = new Set(f.opens || []);
   const measured = f.measured || {};
-  const js = Object.fromEntries(DEVICES.map((id) => [id, judge(id, f)]));
+  const js = Object.fromEntries(DEVICES.map((id) => [id, judge(id, f)]).filter(([, j]) => j));
   const heavy = (id) => id === 'android' || id === 'iphone';
   // My own phone opens here only as the APK: the iPhone app is built on the Mac by another lane.
   const opened = (id) => opens.has(id) && (id !== 'phone' || js.phone.apk === true);
@@ -161,7 +184,7 @@ export function chooseDevices(f) {
     if (!heavy(id)) return null;
     return slowLine(measured[id]) || liveLine(id, f.computer, measured[id]);
   };
-  const can = (id) => js[id].state === 'offered' && notNow(id) === null;
+  const can = (id) => !!js[id] && js[id].state === 'offered' && notNow(id) === null;
   const noWeb = (f.project.noWeb || []).length > 0;
   const rules = [
     () => (f.pick && DEVICES.includes(f.pick) && can(f.pick) ? f.pick : null), // 1. his last pick here
@@ -179,6 +202,7 @@ export function chooseDevices(f) {
   const away = [];
   for (const id of DEVICES) {
     const j = js[id];
+    if (!j) continue; // not listed for this app (the iPhone look of an app not built for iPhone)
     if (j.state === 'away') {
       away.push({ id, name: NAMES[id], line: j.line, ...(j.ask === 'add-web' ? { ask: ADD_WEB } : {}) });
       continue;

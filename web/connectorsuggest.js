@@ -7,7 +7,7 @@
 import { btn, fill, h } from './lib.js';
 import { emptyState, fold, groupHead } from './shell.js';
 
-const NEEDS = { key: 'Needs a key', signin: 'Needs a sign-in', none: 'Needs nothing' };
+const NEEDS = { key: 'Needs a key', signin: 'Needs a sign-in', code: 'Needs a code from your panel', none: 'Needs nothing' };
 const KIND = { program: 'A program', address: 'An address' };
 
 /** The groups of Suggested in their order, only those that hold something: [{ key, title, folded, rows }]. */
@@ -21,7 +21,7 @@ export function suggestGroups(d, projectName) {
 }
 
 /** A row's lines under its name: the sentence, the why, then what it needs and what it is. */
-export const pickLines = (x) => [x.for, x.why, `${NEEDS[x.needs] || NEEDS.none} · ${KIND[x.kind] || KIND.program}`].filter(Boolean);
+export const pickLines = (x) => [x.for, x.why, `${NEEDS[x.needs] || NEEDS.none} · ${KIND[x.kind] || KIND.program}`, x.authors ? 'Made by the authors of Hoprig' : null].filter(Boolean);
 
 export const registryWords = (q) => `Asks registry.modelcontextprotocol.io for ${q ? q : 'connectors that fit what you type above'}.`;
 

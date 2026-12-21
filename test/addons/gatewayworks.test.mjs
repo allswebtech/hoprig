@@ -174,7 +174,7 @@ test('Update installs the tested version (the pin), never the newest', async () 
 });
 
 test('Update leaves a copy at or above the pin alone and says so', async () => {
-  for (const v of [GATEWAY_PIN, '1.2.3']) {
+  for (const v of [GATEWAY_PIN, GATEWAY_PIN.replace(/\d+$/, (n) => String(Number(n) + 1))]) { // the pin, and one above it
     const { g, npm } = await make(v);
     const lines = [];
     const r = await g.update({ onLine: (l) => lines.push(l) });

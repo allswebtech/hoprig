@@ -3,7 +3,7 @@ name: hoprig
 description: "Use Hoprig on this computer: check the setup, sessions, providers and usage limits, continue a session on another provider, keep tasks, manage projects, computers and skills. Use when the user mentions Hoprig, hop, a usage limit or another provider, or a file or command names hoprig."
 license: Apache-2.0
 metadata:
-  version: "0.4.39"
+  version: "0.5.0"
   generated-by: "tools/build-skill.mjs in the Hoprig repository"
 ---
 
@@ -58,6 +58,29 @@ Common jobs:
 - **Hoprig's MCP tools** (`hop mcp`), when connected: prefer them; the dashboard checks each call and shows the
   user a card to confirm anything risky.
 
+## A site on cPanel
+
+`hop host look <link>` shows a linked cPanel account: domains, databases, SSL, PHP, cron jobs, backups (`hop host
+list` names the links; linking is the user's own step, `hop host link`). Every change is one card the user confirms
+on the dashboard, and nothing changes before that yes. With Hoprig's MCP tools: `find_acts` with "host", `look` the
+fact `host.list` for the link's name, then `do_act` with the act and its `args` (`target` is the link's name). The
+fact `host.journal` shows each change and how to go back. A password Hoprig makes (a database user's) stays in its key
+folder: never ask for one, and never write one into a file or a commit.
+
+- **Git deploy with `.cpanel.yml`**: commit a `.cpanel.yml` at the top of the repository (`deployment:` then
+  `tasks:`, with `- export DEPLOYPATH=` and the account's `public_html` folder, then one `- /bin/cp -R <file or
+  folder> $DEPLOYPATH` line each; never a `*`, which copies `.git` too) and push. Then `host.git-repo` once (repo, dir, url)
+  and `host.deploy` (dir, branch): it makes a full backup first, waits for it, then pulls and deploys.
+- **Backup, then edit**: `host.backup` first; change the files in the project and deploy them, not on the server.
+- **Database copy**: `host.database` makes the new database and its user; the rows are copied by the user in
+  phpMyAdmin (Export from the old one, Import into the new one). The new password is in Hoprig's key folder: the user
+  puts it into the site's settings.
+- **SSL**: `host.autossl`; a few minutes later `hop host look <link>` shows what AutoSSL could not do (a domain
+  whose DNS does not point to the server is the usual cause).
+- **Move a site to SixPanel**: `host.backup` makes `backup-<date>_<account>.tar.gz` in the account's home folder;
+  the user downloads it (cPanel » Backup), and SixPanel imports that file (the `sixpanel` skill, its cPanel import).
+  Check the site on SixPanel before its DNS moves.
+
 ## `/hoprig doctor` and `/hoprig update`
 
 When the user types `/hoprig doctor` or `/hoprig update`, do this. Claude Code's own `/doctor` is another command and
@@ -96,7 +119,7 @@ Skills → Learned and installs or discards; nothing is used before that, and th
 
 ## Every command and option
 
-This skill is Hoprig 0.4.39's. The commands: `hop profiles`, `hop add`, `hop rm`, `hop auto`, `hop chat`, `hop preview`, `hop opencode`, `hop setup`, `hop doctor`, `hop claude`, `hop update`, `hop tools`, `hop pc`, `hop get`, `hop project`, `hop drop`, `hop adopt`, `hop sessions`, `hop workspace`, `hop sync`, `hop tasks`, `hop ship`, `hop skills`, `hop addons`, `hop gateways`, `hop public`, `hop open`, `hop link`, `hop pair`, `hop tokens`, `hop machines`, `hop join`, `hop serve`, `hop stop`, `hop passwd`, `hop service`, `hop mcp`, `hop field`, `hop move-to-user`, `hop check`, `hop box`, `hop demo`.
+This skill is Hoprig 0.5.0's. The commands: `hop profiles`, `hop add`, `hop rm`, `hop auto`, `hop chat`, `hop preview`, `hop ios`, `hop opencode`, `hop setup`, `hop doctor`, `hop claude`, `hop update`, `hop tools`, `hop pc`, `hop get`, `hop project`, `hop drop`, `hop adopt`, `hop sessions`, `hop workspace`, `hop sync`, `hop tasks`, `hop ship`, `hop host`, `hop store`, `hop skills`, `hop addons`, `hop gateways`, `hop public`, `hop open`, `hop link`, `hop pair`, `hop tokens`, `hop machines`, `hop join`, `hop serve`, `hop stop`, `hop passwd`, `hop service`, `hop mcp`, `hop field`, `hop backup`, `hop move-to-user`, `hop check`, `hop box`, `hop demo`.
 Read [references/commands.md](references/commands.md) before you type a command you have not used here, when a
 command answers with "usage", or when the user asks what an option does: it is every command's own help as this
 version prints it. On this computer `hop help`, and `hop <command> --help` for each command above, print the same.

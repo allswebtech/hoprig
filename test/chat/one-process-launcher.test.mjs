@@ -64,8 +64,8 @@ async function run(t, kind) {
   const { sessionsIn } = await import('../../src/sessions.mjs');
   saveConfig({ claudeBin, usage: false, router: { port: routerPort }, server: { backend: kind, roots: [box.root], passwordHash: await hashPassword('pw-for-tests') } });
   writeProfile('work', { label: 'Work', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
-  writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
-  setAutoSwitch({ enabled: true, order: ['work', 'backup'] });
+  writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
+  setAutoSwitch({ enabled: true, order: ['work', 'reserve'] });
   const late = (ms) => fs.writeFileSync(path.join(box.state, 'fake-claude-late-ms'), String(ms));
 
   const options = {
@@ -137,7 +137,7 @@ async function run(t, kind) {
     assert.equal(chat.status, 200, chat.text);
     assert.equal(chat.json.sent, false, `${what}: a new chat with text is not sent into a second process`);
     here(await req('/api/sessions', { dir: work, profile: 'work', mode: 'resume', sessionId: id }), 'a resume');
-    const tia = await req('/api/sessions', { dir: work, profile: 'backup', mode: 'resume', sessionId: id, prompt: 'from the assistant' });
+    const tia = await req('/api/sessions', { dir: work, profile: 'reserve', mode: 'resume', sessionId: id, prompt: 'from the assistant' });
     here(tia, 'the assistant\'s start');
     if (term) assert.equal(tia.json.sent, false);
     if (sessionsIn(work)[0]?.id === id) here(await req('/api/sessions', { dir: work, profile: 'work', mode: 'continue' }), 'a continue of the folder');
@@ -197,12 +197,12 @@ async function run(t, kind) {
 
   // ---- a move to another provider: at once, everything else on that conversation ----
   late(LATE);
-  assert.equal((await req(`/api/sessions/${term}/switch`, { profile: 'backup' })).status, 200);
+  assert.equal((await req(`/api/sessions/${term}/switch`, { profile: 'reserve' })).status, 200);
   await moved(id, term, 'a move to another provider');
-  assert.ok(listRuns().some((r) => r.conversation === id && !r.sessionId && r.profile === 'backup'), 'not reported yet: the record names it');
-  await reported(term, 'backup', id);
+  assert.ok(listRuns().some((r) => r.conversation === id && !r.sessionId && r.profile === 'reserve'), 'not reported yet: the record names it');
+  await reported(term, 'reserve', id);
 
-  // ---- the launcher's own move at a usage limit (backup → work): its record never goes away in between ----
+  // ---- the launcher's own move at a usage limit (reserve → work): its record never goes away in between ----
   const before = listRuns().find((r) => r.sessionId === id);
   assert.equal((await req(`/api/sessions/${term}/send`, { text: 'FAIL-LIMIT' })).status, 200);
   const wrong = [];
@@ -218,7 +218,7 @@ async function run(t, kind) {
   assert.deepEqual(wrong, [], 'never a chat process, never a moment without the record');
   await attempts(id, term, 'the launcher\'s own move');
   await reported(term, 'work', id);
-  clearLimited('backup');
+  clearLimited('reserve');
 
   // ---- a move to Auto mode ----
   late(LATE);
@@ -296,8 +296,8 @@ async function run(t, kind) {
   const term3 = await endIn(opened2.json.name, 'Claude Code ended after a start from the page');
   await reported(term3, 'work', id);
   late(2000);
-  assert.equal((await req(`/api/sessions/${term3}/switch`, { profile: 'backup' })).status, 200);
-  await reported(term3, 'backup', id);
+  assert.equal((await req(`/api/sessions/${term3}/switch`, { profile: 'reserve' })).status, 200);
+  await reported(term3, 'reserve', id);
   const term4 = await endIn(term3, 'Claude Code ended after a move');
   await reported(term4, 'work', id);
   const last = listRuns().find((r) => r.sessionId === id);

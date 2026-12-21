@@ -23,7 +23,8 @@
 //   GET  /api/preview/devices?chat=<id>      a mobile app's devices (src/preview/devices.mjs): the rows this computer
 //                                            offers, the Recommended one, why the rest cannot here; { mobile: false }
 //                                            for a website. The probe (deviceprobe.mjs) is read at most once a minute
-//   POST /api/preview/device { chat, device }    remember the device he opens the app on, for this project here
+//   POST /api/preview/device { chat, device }    remember the device he opens the app on, for this project here (the
+//                                            iPhone look also writes its entry file: src/ios/look.mjs)
 //   POST /api/preview/reload { chat }        a Flutter web look's hot restart (R typed into its terminal; remembered until a page connects)
 //   GET  /api/preview/apk?chat=<id>          My own phone: the APK of the chat's project (src/preview/apk.mjs): none,
 //                                            building (seconds, progress line), ready (size, time, link, QR), failed
@@ -44,6 +45,19 @@
 //   POST /api/preview/emulator/setup/stop { chat }    end a set-up that runs
 //   POST /api/preview/emulator/remove { chat }   take away only what Hoprig set up for the emulator
 //   GET  /api/preview/emulator/shot?chat=<id>    a picture of the emulator's screen (PNG, answered by handle())
+//   GET  /api/preview/iphone?chat=<id>       on a Mac, the iPhone simulator of the chat's project: { app (emuapp.mjs, kind
+//                                            iphone), screen (its socket's id is the preview's id with -ios) }
+//   POST /api/preview/iphone/open { chat }   start the simulator (one per computer, src/ios/simulator.mjs) and run the
+//                                            app on it with `flutter run -d <simulator>`; only where the device list
+//                                            offers it
+//   POST /api/preview/iphone/reload { chat, how }   the tool's own r and R
+//   POST /api/preview/iphone/stop { chat }   the app and the simulator end
+//   GET  /api/preview/iphone/shot?chat=<id>  a picture of its screen (PNG, answered by handle())
+//   GET  /api/preview/ios?chat=<id>          an app built for iPhone: the cloud route's state, its one press, the cost,
+//                                            the last run on GitHub's Mac with its pictures and video (src/ios/sheet.mjs)
+//   POST /api/preview/ios/workflow { chat }  write the workflow into the app (his press is his yes)
+//   POST /api/preview/ios/run { chat }       the Simulator test on GitHub's Mac, through his own gh sign-in
+//   GET  /api/preview/ios/file/<run>/<name>?chat=<id>   a picture or the video of a run (answered by handle())
 //   GET  /api/preview/candidates?chat=<id>   what this chat can preview (src/preview/candidates.mjs): { show, project,
 //                                            picked, standing, list: [{ id, name, rel, kind, label, mobile, state, branch }] }
 //   POST /api/preview/pick { chat, at }      the candidate this chat previews from now on
@@ -88,6 +102,9 @@ import { frameHeaders, framing } from '../preview/framing.mjs';
 import { DEVICE_BLANK, DEVICE_FRONT, DEVICE_FRONT_UNKNOWN, DEVICE_FRONT_UNTOLD, lastLine, verdict } from './verdict.mjs';
 import { appPackage, readFront, sdkHere, whatIsInFront } from '../preview/devicefront.mjs';
 import { isBlank } from './blank.mjs';
+import { writeLook } from '../ios/look.mjs';
+import { makeIosSheet } from '../ios/sheet.mjs';
+import { IOS_ID } from '../ios/simulator.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -100,13 +117,15 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 const PROBE_MS = 60_000; // the device probe is read again after a minute
 
 /**
- * What this version of Hoprig can open, for a project of `kind`: the Web look of a Flutter app (its web-server start),
+ * What this version of Hoprig can open, for a project of `kind`: the Web look of a Flutter app (its web-server start)
+ * and its iPhone look (the same start with the entry file of src/ios/look.mjs),
  * its APK for his own phone and the Android emulator (`flutter run -d <emulator>`); not the last two on Windows, where
  * the build job and the emulator's process group cannot start yet.
  */
-export const opensFor = (kind, os = process.platform) => (kind === 'flutter' ? (os === 'win32' ? ['web'] : ['web', 'phone', 'android']) : []);
+export const opensFor = (kind, os = process.platform) => (kind === 'flutter' ? (os === 'win32' ? ['web', 'look'] : ['web', 'look', 'phone', 'android', ...(os === 'darwin' ? ['iphone'] : [])]) : []);
 const APK_TYPE = 'application/vnd.android.package-archive';
 const APK_PATH = /^\/api\/preview\/apk\/([0-9a-f]{12})\/([A-Za-z0-9._-]{1,80}\.apk)$/;
+const IOS_FILE = /^\/api\/preview\/ios\/file\/(\d{1,20})\/([A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(?:png|mp4))$/;
 
 /** The real probe: Flutter and the SDK as PC setup finds them; a hub is a computer other computers are linked to. */
 const realProbe = (dir) => probeDevices(dir, {
@@ -354,12 +373,15 @@ export function checkFeature(ctx, o = {}) {
     const pick = previewStore.pick(dir);
     const measured = previewStore.measured();
     // noWeb: the app's plugins with no web version (from the probe), for the running Web look's one line
-    return { ...chooseDevices({ ...f, pick, measured, opens: opensFor(f.project.kind) }), pick, noWeb: f.project.noWeb || [] };
+    return { ...chooseDevices({ ...f, pick, measured, opens: opensFor(f.project.kind, (f.computer && f.computer.os) || process.platform) }), pick, noWeb: f.project.noWeb || [] };
   };
 
   // My own phone: the APK jobs, and the link and QR code a phone opens. The QR is drawn only for an address a phone can
   // reach (not a loopback one); the link is the dashboard's own, so it asks for the same sign-in.
   const apkNow = () => (typeof o.apk === 'function' ? o.apk() : o.apk) || null;
+  // Preview's iPhone block (src/ios/sheet.mjs): given by a test, else made on its first use.
+  let ownIos = null;
+  const iosNow = () => o.ios || (ownIos ||= makeIosSheet());
   const apkJobs = () => {
     const a = apkNow();
     if (!a) throw fail(501, 'Make an APK is not available here');
@@ -388,6 +410,18 @@ export function checkFeature(ctx, o = {}) {
     return v ? { ...v, id } : null;
   };
   const emuView = (dir) => ({ app: emu().app.view(dir), setup: emu().setup.view(), screen: screenOf(dir) });
+  // The iPhone simulator (a Mac only): given by the preview feature like the emulator; its screen's id ends in -ios.
+  const simNow = () => (typeof o.sim === 'function' ? o.sim() : o.sim) || null;
+  const sim = () => {
+    const v = simNow();
+    if (!v) throw fail(501, 'The iPhone simulator needs a Mac.', 'not-a-mac');
+    return v;
+  };
+  const simView = (dir) => {
+    const id = IOS_ID(idOf(dir));
+    const v = o.screen ? o.screen(id) : null;
+    return { app: sim().app.view(dir), screen: v ? { ...v, id } : null };
+  };
   /** The emulator of this project when it is ready, for a device Check; else null. */
   const readyDevice = (dir) => {
     const e = emuNow();
@@ -503,6 +537,54 @@ export function checkFeature(ctx, o = {}) {
       probed.delete(dir);
       return emuView(dir);
     }],
+    ['GET', /^\/api\/preview\/iphone$/, async (req) => {
+      await ownerOnly(req);
+      return simView(await chatOf(req));
+    }],
+    ['POST', /^\/api\/preview\/iphone\/open$/, async (req) => {
+      await ownerOnly(req);
+      const b = await body(req, ['chat', 'at']);
+      const dir = await folderOf(b.chat, b.at);
+      const own = sim().simulator.status(idOf(dir));
+      const joins = own.state === 'starting' || own.state === 'ready';
+      if (!joins) {
+        probed.delete(dir);
+        const d = await devicesOf(dir);
+        const row = d.mobile ? d.rows.find((r) => r.id === 'iphone') : null;
+        if (!row || row.state !== 'offered' || !row.press) throw fail(409, 'The iPhone simulator cannot open this app on this computer.', 'not-offered');
+      }
+      previewStore.setPick(dir, 'iphone');
+      await sim().app.open(dir, { chat: b.chat });
+      return simView(dir);
+    }],
+    ['POST', /^\/api\/preview\/iphone\/reload$/, async (req) => {
+      await ownerOnly(req);
+      const b = await body(req, ['chat', 'at', 'how']);
+      const dir = await folderOf(b.chat, b.at);
+      const r = await sim().app.reload(dir, b.how);
+      return { ...simView(dir), reloaded: r.reloaded };
+    }],
+    ['POST', /^\/api\/preview\/iphone\/stop$/, async (req) => {
+      await ownerOnly(req);
+      const b = await body(req, ['chat', 'at']);
+      const dir = await folderOf(b.chat, b.at);
+      await sim().app.stop(dir);
+      return simView(dir);
+    }],
+    ['GET', /^\/api\/preview\/ios$/, async (req) => {
+      await ownerOnly(req);
+      return iosNow().view(await chatOf(req));
+    }],
+    ['POST', /^\/api\/preview\/ios\/workflow$/, async (req) => {
+      await ownerOnly(req);
+      const b = await body(req, ['chat', 'at']);
+      return iosNow().write(await folderOf(b.chat, b.at));
+    }],
+    ['POST', /^\/api\/preview\/ios\/run$/, async (req) => {
+      await ownerOnly(req);
+      const b = await body(req, ['chat', 'at']);
+      return iosNow().run(await folderOf(b.chat, b.at));
+    }],
     ['GET', /^\/api\/preview$/, async (req) => {
       await ownerOnly(req);
       const dir = await chatOf(req);
@@ -526,6 +608,11 @@ export function checkFeature(ctx, o = {}) {
       const d = await devicesOf(dir);
       const row = d.mobile ? d.rows.find((r) => r.id === b.device) : null;
       if (!row || !row.press) throw fail(409, 'That device cannot open this app on this computer.', 'not-offered');
+      // The iPhone look: its row said the one file it writes; his press is his yes to it (src/ios/look.mjs).
+      if (b.device === 'look') {
+        const w = writeLook(dir);
+        if (w.error) throw fail(409, w.error, 'look-file');
+      }
       previewStore.setPick(dir, b.device);
       return devicesOf(dir);
     }],
@@ -751,7 +838,7 @@ export function checkFeature(ctx, o = {}) {
     return true;
   };
   // The emulator's screen as one picture, for the sheet until the live screen shows it: the owner's page only.
-  const sendShot = async (req, res) => {
+  const sendShot = async (req, res, iphone = false) => {
     try {
       await ownerOnly(req);
     } catch {
@@ -762,7 +849,7 @@ export function checkFeature(ctx, o = {}) {
     let png = null;
     try {
       const dir = await chatOf(req);
-      png = await emu().emulator.shot(idOf(dir));
+      png = iphone ? await sim().simulator.shot(idOf(dir)) : await emu().emulator.shot(idOf(dir));
     } catch (e) {
       res.writeHead(e && e.status ? e.status : 500, { 'content-type': 'text/plain; charset=utf-8' }).end(String((e && e.message) || 'no picture'));
       return true;
@@ -771,11 +858,46 @@ export function checkFeature(ctx, o = {}) {
     res.end(png);
     return true;
   };
+  // A picture or the video of a run on GitHub's Mac: the owner's page only; only a file the run listed.
+  const sendIosFile = async (req, res, m) => {
+    try {
+      await ownerOnly(req);
+    } catch {
+      res.writeHead(403).end();
+      return true;
+    }
+    if (!ctx.authed || !ctx.authed(req)) return false; // the login gate answers
+    let file = null;
+    try {
+      file = iosNow().file(await chatOf(req), Number(m[1]), m[2]);
+    } catch (e) {
+      res.writeHead(e && e.status ? e.status : 404).end();
+      return true;
+    }
+    if (!file) {
+      res.writeHead(404).end();
+      return true;
+    }
+    // Two pictures and a video of about ten seconds: read whole (a few MB at most).
+    let bytes;
+    try {
+      bytes = fs.readFileSync(file);
+    } catch {
+      res.writeHead(404).end();
+      return true;
+    }
+    res.writeHead(200, { 'content-type': m[2].endsWith('.png') ? 'image/png' : 'video/mp4', 'content-length': String(bytes.length), 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'" });
+    res.end(bytes);
+    return true;
+  };
   // A picture: served as bytes by handle() (a route returns JSON).
   const handle = async (req, res) => {
     const am = APK_PATH.exec((req.url || '').split('?')[0]);
     if (am && (req.method === 'GET' || req.method === 'HEAD')) return sendApk(req, res, am);
     if ((req.url || '').split('?')[0] === '/api/preview/emulator/shot' && req.method === 'GET') return sendShot(req, res);
+    if ((req.url || '').split('?')[0] === '/api/preview/iphone/shot' && req.method === 'GET') return sendShot(req, res, true);
+    const im = IOS_FILE.exec((req.url || '').split('?')[0]);
+    if (im && req.method === 'GET') return sendIosFile(req, res, im);
     const m = /^\/api\/preview\/check\/([0-9a-f]{22})\/([a-z]+-[a-z]+\.(?:webp|png))$/.exec((req.url || '').split('?')[0]);
     if (!m || req.method !== 'GET') return false;
     try {

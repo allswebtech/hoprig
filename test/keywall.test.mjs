@@ -1,5 +1,6 @@
 // The key folders' guard (src/keywall.mjs): a session's own Read, Grep, Glob and plain shell reads of Hoprig's key
-// folders (the profiles, <config>/connectors, <state>/connectors/run, <config>/host, <config>/store) are held in every
+// folders (the profiles, <config>/connectors, <state>/connectors/run, <config>/host, <config>/store, <config>/backup,
+// <state>/backup-in, <state>/move-kept, <config>/ssh-keys, <state>/move-in, move-out and move-backup) are held in every
 // mode, Hands-off on or off, bypass and "Allow everything" included; Hoprig's own commands and other places are not.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -13,7 +14,8 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-keywal
 const home = path.join(tmp, 'home');
 const cfg = path.join(home, '.config', 'hoprig');
 const state = path.join(home, '.local', 'state', 'hoprig');
-Object.assign(process.env, { HOME: home, USERPROFILE: home, HOPRIG_CONFIG_DIR: cfg, HOPRIG_STATE_DIR: state, CLAUDE_CONFIG_DIR: path.join(tmp, 'claude') });
+Object.assign(process.env, { HOME: home, USERPROFILE: home, HOPRIG_CONFIG_DIR: cfg, HOPRIG_STATE_DIR: state, CLAUDE_CONFIG_DIR: path.join(tmp, 'claude'), DATA_DIR: path.join(home, '.trouteai') });
+delete process.env.CODEX_HOME;
 delete process.env.HOPRIG_PROFILES_DIR;
 for (const d of [path.join(cfg, 'profiles'), path.join(cfg, 'connectors'), path.join(state, 'connectors', 'run'), path.join(state, 'runs'), path.join(home, 'shop')]) fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(path.join(cfg, 'profiles', 'api.env'), ['ANTHROPIC_API_KEY=sk-ant', 'api03', 'x'].join('-') + '\n');
@@ -31,7 +33,58 @@ const bash = (command, cwd = shop) => held('Bash', { command }, cwd);
 const POSIX = { skip: process.platform === 'win32' && 'POSIX paths and the shell gate (Windows gets no key entry: SECURITY.md)' };
 
 test('the key folders: profiles, connectors, the connectors\' run files, host and store', () => {
-  assert.deepEqual(K.keyFolders().map((f) => path.relative(home, f.dir).split(path.sep).join('/')), ['.config/hoprig/profiles', '.config/hoprig/connectors', '.local/state/hoprig/connectors/run', '.config/hoprig/host', '.config/hoprig/store']);
+  assert.deepEqual(K.keyFolders().map((f) => path.relative(home, f.dir).split(path.sep).join('/')), ['.config/hoprig/profiles', '.config/hoprig/connectors', '.local/state/hoprig/connectors/run', '.config/hoprig/host', '.config/hoprig/store', '.config/hoprig/backup', '.local/state/hoprig/backup-in', '.local/state/hoprig/move-kept', '.config/hoprig/ssh-keys', '.local/state/hoprig/move-in', '.local/state/hoprig/move-out', '.local/state/hoprig/move-backup',
+    '.local/state/hoprig/part-servers', '.local/state/hoprig/setup-servers', '.local/state/hoprig/addons/fixed-link', '.trouteai/db_backups',
+    // single files
+    '.config/hoprig/dashboard-password.txt', '.config/hoprig/machines.json', '.config/hoprig/joined.json', '.config/hoprig/work-access.json',
+    '.local/state/hoprig/assistant-token', '.local/state/hoprig/transfer-keys.json', '.local/state/hoprig/ship/computer.key', '.local/state/hoprig/hubprov-hubs.json',
+    '.local/state/hoprig/devices.json', '.local/state/hoprig/codetools/codex-server.secret', '.local/state/hoprig/codetools/opencode-server.secret',
+    '../claude/.credentials.json', '.codex/auth.json', '.cloudflared/cert.pem', '.trouteai/cli-token', '.trouteai/server.env', '.trouteai/storage.sqlite',
+    '.trouteai/storage.sqlite-wal', '.trouteai/storage.sqlite-shm']);
+});
+
+test('single files that hold a key are held: the dashboard password, the computers\' tokens, Tia\'s token, the transfer keys, the sign-ins, the gateway\'s keys', POSIX, () => {
+  const files = [path.join(cfg, 'dashboard-password.txt'), path.join(cfg, 'machines.json'), path.join(state, 'transfer-keys.json'), path.join(tmp, 'claude', '.credentials.json'), path.join(home, '.trouteai', 'storage.sqlite')];
+  for (const f of files) {
+    assert.equal(held('Read', { file_path: f })?.dir, f, `Read ${f}`);
+    assert.equal(held('Grep', { pattern: 'x', path: f })?.dir, f, `Grep ${f}`);
+  }
+  for (const c of ['cat ~/.config/hoprig/dashboard-password.txt', 'cat ~/.config/hoprig/machines.json', 'cat ~/.config/hoprig/joined.json', 'cat ~/.config/hoprig/work-access.json',
+    'cat ~/.local/state/hoprig/assistant-token', 'base64 ~/.local/state/hoprig/transfer-keys.json', 'cat ~/.local/state/hoprig/ship/computer.key', 'cat ~/.local/state/hoprig/hubprov-hubs.json',
+    'cat ~/.local/state/hoprig/devices.json', 'cat ~/.local/state/hoprig/codetools/codex-server.secret', 'cat ~/.local/state/hoprig/part-servers/a.json', 'cat ~/.local/state/hoprig/setup-servers/a.json',
+    'cat ~/.local/state/hoprig/addons/fixed-link/tunnel.json', 'cat ~/.codex/auth.json', 'cat ~/.cloudflared/cert.pem', 'cat ~/.trouteai/cli-token', 'cat ~/.trouteai/server.env',
+    'sqlite3 ~/.trouteai/storage.sqlite .dump', 'ls ~/.trouteai/db_backups', 'grep -r KEY ~/.trouteai', 'cat ~/.local/state/hoprig/*.json', `cat ${path.join(tmp, 'claude', '.credentials.json')}`]) {
+    assert.ok(bash(c), c);
+  }
+  // Not held: what holds no key, or a key every session has already or gets from a hoprig command.
+  for (const c of ['cat ~/.config/hoprig/config.json', 'cat ~/.local/state/hoprig/router-key.json', 'cat ~/.local/state/hoprig/dashboard.json', 'cat ~/.local/state/hoprig/work-command-token',
+    'cat ~/.local/state/hoprig/web-sessions.json', 'cat ~/.local/state/hoprig/transfer-pins.json', 'cat ~/.local/state/hoprig/codetools/opencode-server.log', 'tail ~/.trouteai/logs/app.log',
+    'ls ~/.trouteai', 'cat ~/.codex/config.toml', `cat ${path.join(tmp, 'claude', 'settings.json')}`, 'hoprig gateway status']) {
+    assert.equal(bash(c), null, c);
+  }
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(state, 'transfer-keys.json') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /this computer's transfer keys/);
+});
+
+test('the backup\'s key, the bucket\'s key and what a restore stages or replaces are held like the other keys', POSIX, () => {
+  const k = path.join(cfg, 'backup', 'key.json');
+  assert.equal(held('Read', { file_path: k })?.dir, path.join(cfg, 'backup'), 'the master key');
+  for (const c of ['cat ~/.config/hoprig/backup/key.json', 'cat ~/.config/hoprig/backup/s3.env', 'base64 ~/.config/hoprig/backup/s3.env',
+    'cat ~/.local/state/hoprig/backup-in/stage/providers/api.env', 'cat ~/.local/state/hoprig/move-kept/kept-20261220/providers/api.env', 'grep -r KEY ~/.local/state/hoprig/move-kept']) {
+    assert.ok(bash(c), c);
+  }
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: k }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /the backup's key and the bucket's key/);
+});
+
+test('the SSH keys of linked computers and a move\'s files coming in, going out or kept on the old computer are held; Hoprig\'s own commands are not', POSIX, () => {
+  const ssh = path.join(cfg, 'ssh-keys', 'box2');
+  assert.equal(held('Read', { file_path: ssh })?.dir, path.join(cfg, 'ssh-keys'), 'a linked computer\'s key');
+  for (const c of ['cat ~/.config/hoprig/ssh-keys/box2', 'ssh -i ~/.config/hoprig/ssh-keys/box2 me@box2.example', 'cp ~/.config/hoprig/ssh-keys/box2 /tmp/k',
+    'cat ~/.local/state/hoprig/move-in/stage/providers/api.env', 'cat ~/.local/state/hoprig/move-out/bundle-ab12cd34', 'cat ~/.local/state/hoprig/move-backup/bundle-ab12cd34.tmp',
+    'tar czf /tmp/m.tgz ~/.local/state/hoprig/move-backup']) {
+    assert.ok(bash(c), c);
+  }
+  for (const c of ['hoprig machines list', 'hop machines add box2 --key-file ~/.config/hoprig/ssh-keys/box2', 'hoprig move status']) assert.equal(bash(c), null, c);
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: ssh }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /the SSH keys of your linked computers/);
 });
 
 test('Read, Grep and Glob of a key folder are held, for each kind of folder', () => {
@@ -89,6 +142,15 @@ test('not held: other places, the config folder\'s own files, Hoprig\'s own comm
   assert.equal(held('Write', { file_path: path.join(shop, 'x') }), null);
   // A line of Hoprig's own joined to a read is held.
   assert.ok(bash('hoprig status; cat ~/.config/hoprig/profiles/api.env'));
+});
+
+test('a session\'s Write or Edit of a key place is not held, and SECURITY.md says so', () => {
+  const f = path.join(cfg, 'profiles', 'api.env');
+  assert.equal(held('Write', { file_path: f, content: 'x' }), null);
+  assert.equal(held('Edit', { file_path: f, old_string: 'a', new_string: 'b' }), null);
+  const doc = fs.readFileSync(new URL('../SECURITY.md', import.meta.url), 'utf8');
+  const notProtected = doc.slice(doc.indexOf('## What Hoprig does not protect against'));
+  assert.match(notProtected, /- A session's Write or Edit of a key file: the hold of the key folders is for reads only/);
 });
 
 // keyHeld alone: the gate before it starts the hook only where the line spells a key folder's path, so a line that
@@ -183,10 +245,16 @@ test('through the real gate and hook: what SECURITY.md says is held is asked, wi
   const p = '~/.config/hoprig/profiles/api.env';
   for (const c of [`cat ${p}`, `head -n 3 ${p}`, `grep KEY ${p}`, `cp ${p} /tmp/x`, `base64 ${p}`, `sh -c "cat ${p}"`, 'cat ~/.config/hoprig/connectors/github.env',
     'cat ~/.local/state/hoprig/connectors/run/a.json', 'cat ~/.config/hoprig/host/a.json', 'cat ~/.config/hoprig/store/play.json', 'cd ~/.config/hoprig && cat profiles/api.env',
-    'cat ~/.config/hoprig/profiles/*.env', 'grep -r KEY ~/.config/hoprig']) {
+    'cat ~/.config/hoprig/profiles/*.env', 'grep -r KEY ~/.config/hoprig', 'cat ~/.config/hoprig/backup/key.json', 'cat ~/.config/hoprig/backup/s3.env',
+    'cat ~/.local/state/hoprig/backup-in/stage/providers/api.env', 'cat ~/.local/state/hoprig/move-kept/kept-20261220/providers/api.env',
+    'cat ~/.config/hoprig/ssh-keys/box2', 'cat ~/.local/state/hoprig/move-in/stage/providers/api.env', 'cat ~/.local/state/hoprig/move-out/bundle-ab12cd34',
+    'cat ~/.local/state/hoprig/move-backup/bundle-ab12cd34.tmp', 'cat ~/.config/hoprig/dashboard-password.txt', 'cat ~/.local/state/hoprig/transfer-keys.json',
+    'cat ~/.local/state/hoprig/ship/computer.key', 'cat ~/.trouteai/cli-token', 'cat ~/.codex/auth.json', 'cat ~/.cloudflared/cert.pem']) {
     assert.equal(throughGate({ tool_name: 'Bash', tool_input: { command: c } }), 'ask', c);
   }
   assert.equal(throughGate({ tool_name: 'Read', tool_input: { file_path: path.join(cfg, 'profiles', 'api.env') } }), 'ask', 'Read');
+  assert.equal(throughGate({ tool_name: 'Read', tool_input: { file_path: path.join(tmp, 'claude', '.credentials.json') } }), 'ask', 'Read of the coding tool\'s sign-in');
+  assert.equal(throughGate({ tool_name: 'Read', tool_input: { file_path: path.join(state, 'transfer-keys.json') } }), 'ask', 'Read of a single key file');
   assert.equal(throughGate({ tool_name: 'Grep', tool_input: { pattern: 'KEY', path: path.join(cfg, 'connectors') } }), 'ask', 'Grep');
   assert.equal(throughGate({ tool_name: 'Glob', tool_input: { pattern: '*.env', path: path.join(cfg, 'profiles') } }), 'ask', 'Glob');
   const { file } = createRun({ profile: 'sub', cwd: shop });
@@ -232,5 +300,5 @@ test('SECURITY.md says what is held and what the hold cannot stop', () => {
   assert.match(t, /a line that does not spell a key folder's own path: a glob or a link that stands for it \(`~\/\.config\/\*\/profiles`\), a spelling with `\/\/` or `\/\.\/` in it, or a path relative to a folder near them that the line does not `cd` to/);
   assert.match(t, /Claude Code sessions, chats and runs by themselves/);
   // Each kind of key folder the guard knows is named.
-  for (const w of ['`profiles`', 'connectors\' keys', 'chat\'s connectors run with', '`host`', '`store`']) assert.ok(t.includes(w), w);
+  for (const w of ['`profiles`', 'connectors\' keys', 'chat\'s connectors run with', '`host`', '`store`', '`backup`', '`backup-in`', '`move-kept`', '`ssh-keys`', '`move-in`', '`move-out`', '`move-backup`', '`dashboard-password.txt`', '`machines.json`', '`transfer-keys.json`', '`assistant-token`', '`cli-token`', '`.credentials.json`']) assert.ok(t.includes(w), w);
 });

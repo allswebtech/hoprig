@@ -3,6 +3,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dataFolder } from './gateway/datafolder.mjs';
 
 const env = process.env;
 const home = () => os.homedir();
@@ -26,8 +27,31 @@ export const profilesDir = () => env.HOPRIG_PROFILES_DIR || path.join(configDir(
 
 export const configFile = () => path.join(configDir(), 'config.json');
 
-/** Hoprig's key folders, in the order of keywall.mjs keyFolders (which says what each holds and guards them). */
-export const keyDirs = () => [profilesDir(), path.join(configDir(), 'connectors'), path.join(stateDir(), 'connectors', 'run'), path.join(configDir(), 'host'), path.join(configDir(), 'store')];
+/**
+ * Hoprig's key folders, in the order of keywall.mjs keyFolders (which says what each holds and guards them). Beside
+ * the keys themselves: a restore's stage (<state>/backup-in), the files a move or a restore replaced (<state>/move-kept),
+ * and a move's own folders, each of which holds a plain bundle with the providers' keys for a while (move-in: the
+ * stage on the new computer; move-out: the bundle before it is sealed; move-backup: the bundle before it is sealed to
+ * this computer's own key).
+ */
+export const keyDirs = () => [profilesDir(), path.join(configDir(), 'connectors'), path.join(stateDir(), 'connectors', 'run'), path.join(configDir(), 'host'), path.join(configDir(), 'store'),
+  path.join(configDir(), 'backup'), path.join(stateDir(), 'backup-in'), path.join(stateDir(), 'move-kept'), path.join(configDir(), 'ssh-keys'),
+  path.join(stateDir(), 'move-in'), path.join(stateDir(), 'move-out'), path.join(stateDir(), 'move-backup'),
+  path.join(stateDir(), 'part-servers'), path.join(stateDir(), 'setup-servers'), path.join(stateDir(), 'addons', 'fixed-link'), path.join(dataFolder(env, home()), 'db_backups')];
+
+/**
+ * Hoprig's single key files, after keyDirs in keywall.mjs keyFolders (which says what each holds): each lies beside
+ * files that hold no key, so its folder stays readable. Also the sign-ins Hoprig moves for the coding tools and the
+ * gateway's own keys and database, which Hoprig moves and restores. SECURITY.md names them.
+ */
+export const keyFiles = () => {
+  const gw = dataFolder(env, home());
+  return [path.join(configDir(), 'dashboard-password.txt'), path.join(configDir(), 'machines.json'), path.join(configDir(), 'joined.json'), path.join(configDir(), 'work-access.json'),
+    path.join(stateDir(), 'assistant-token'), path.join(stateDir(), 'transfer-keys.json'), path.join(stateDir(), 'ship', 'computer.key'), path.join(stateDir(), 'hubprov-hubs.json'),
+    path.join(stateDir(), 'devices.json'), path.join(stateDir(), 'codetools', 'codex-server.secret'), path.join(stateDir(), 'codetools', 'opencode-server.secret'),
+    path.join(claudeDir(), '.credentials.json'), path.join(env.CODEX_HOME || path.join(home(), '.codex'), 'auth.json'), path.join(home(), '.cloudflared', 'cert.pem'),
+    ...['cli-token', 'server.env', 'storage.sqlite', 'storage.sqlite-wal', 'storage.sqlite-shm'].map((n) => path.join(gw, n))];
+};
 
 /**
  * Runtime state (who runs where, last used profile): $HOPRIG_STATE_DIR, else $XDG_STATE_HOME/hoprig, else

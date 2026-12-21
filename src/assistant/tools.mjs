@@ -257,7 +257,7 @@ async function settingsOf(ops, a, ctx) {
     summary: `Settings of ${comp(a)}; ${ASSISTANT_NAME}'s level: ${LEVEL_WORDS[tia.level]}.`,
     data: {
       quick_actions: sv.quickActions || [], folder_roots: sv.roots || [], public_url: sv.publicUrl || '',
-      notifications: sv.notify ? 'configured' : 'not configured',
+      notifications: sv.notify && sv.notify.url ? 'configured' : 'not configured', // { work } alone is kept without an address
       uploads: s.uploads || null, auto_mode: s.autoSwitch || null,
       addons: ad && Array.isArray(ad.addons) ? ad.addons.map((x) => ({ addon: x.id, title: x.title, installed: !!x.installed, running: !!x.running })) : 'not known',
       tia: { level: tia.level, level_means: LEVEL_WORDS[tia.level], allowed_accounts: tia.allowed, runs_on: tia.runsOn, max_steps: tia.maxSteps, max_minutes: tia.maxMinutes },

@@ -98,7 +98,7 @@ export class Watcher {
    * @param {() => Promise<object[]>} o.cards   enriched session cards
    * @param {object} o.deck                     find(name), move(term, run, profile), send(termId, text)
    * @param {object} o.auto                     { getAutoSwitch, nextProfile, markLimited }
-   * @param {() => object} o.settings           returns { notify, publicUrl }
+   * @param {() => object} o.settings           returns { notify, publicUrl, phones (how many phones have push) }
    */
   constructor({ cards, deck, auto, settings, log = console.log, now = Date.now, send = sendNotification, graceMs = GRACE_MS, tickMs = 5000 }) {
     Object.assign(this, { cards, deck, auto, settings, log, now, send, graceMs, tickMs });
@@ -186,8 +186,9 @@ export class Watcher {
   }
 
   emit(status, name, message = '', label = name, error = false) {
-    const { notify } = this.settings();
-    if (!notify || !notify.url) return;
+    // `phones`: how many phones gave a push address of their own (devices.mjs): they get it with no address of his.
+    const { notify, phones = 0 } = this.settings();
+    if ((!notify || !notify.url) && !phones) return;
     const d = describe(status, label, message, { error });
     // Not awaited: a slow receiver never holds up the loop.
     this.send(notify, { ...d, status, session: name, url: this.#link(name) }).catch(() => {});

@@ -67,6 +67,7 @@ export const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubuserco
 import { DEV_PLACES } from '../workspace/layout.mjs';
 import { shellValue } from '../setup/localbin.mjs';
 import { stateDir } from '../paths.mjs';
+import { xcodeAppOf } from '../ios/mackit.mjs';
 import { SHELL, loadPin, shellPlace, shellPlatform } from './shellpin.mjs';
 
 const GH_KEYRING = '/etc/apt/keyrings/githubcli-archive-keyring.gpg';
@@ -296,6 +297,48 @@ export const KITS = [
     ],
   },
   {
+    // A Mac's iPhone work (src/ios/mackit.mjs finds each part): one yes for what Hoprig may set up, and the one step
+    // that stays his named. Xcode is found, never downloaded: Apple's download needs an Apple ID, and no step of Hoprig
+    // asks for one. Its command line tools are Xcode's own, chosen with xcode-select, its licence accepted and its first
+    // start done (one password for sudo); the iOS simulator comes from Apple without a sign-in (xcodebuild
+    // -downloadPlatform iOS); CocoaPods from Homebrew. idb (Meta's, MIT) is only found: it comes from Meta's own
+    // Homebrew source, which Hoprig does not add.
+    id: 'ios',
+    title: 'iPhone (Mac)',
+    summary: 'What this Mac needs to build, run and test an iPhone app: Xcode (found, never downloaded: no step asks for your Apple ID), its command line tools, licence and first start, the iOS simulator and CocoaPods. Optional.',
+    defaultOn: false,
+    windows: false,
+    platforms: ['darwin'],
+    after: 'Open the app\'s Preview and choose the iPhone simulator. For publish, give the App Store Connect API key once: hoprig ios key.',
+    items: [
+      {
+        id: 'xcode', name: 'Xcode', foundOnly: true,
+        detect: (sys) => import('../ios/mackit.mjs').then((d) => d.detectXcode(sys)),
+        cannot: () => XCODE_GET,
+      },
+      {
+        id: 'xcode-ready', name: 'Xcode\'s command line tools, licence and first start',
+        detect: (sys) => import('../ios/mackit.mjs').then((d) => d.detectXcodeReady(sys)),
+        steps: (sys) => [
+          { argv: ['sudo', 'xcode-select', '-s', XCODE_DEVELOPER(sys)], admin: true, why: 'Xcode\'s own command line tools' },
+          { argv: ['sudo', 'xcodebuild', '-license', 'accept'], admin: true, why: 'Xcode\'s licence (read it in Xcode, About Xcode, or at the end of Xcode\'s own install)' },
+          { argv: ['sudo', 'xcodebuild', '-runFirstLaunch'], admin: true, why: 'what Xcode installs at its first start' },
+        ],
+      },
+      {
+        id: 'ios-runtime', name: 'iOS simulator',
+        detect: (sys) => import('../ios/mackit.mjs').then((d) => d.detectIosRuntime(sys)),
+        steps: () => [{ argv: ['xcodebuild', '-downloadPlatform', 'iOS'], admin: false, why: 'about 8 GB from Apple, no sign-in' }],
+      },
+      { id: 'cocoapods', name: 'CocoaPods', bins: ['pod'], version: ['pod', '--version'], packages: { brew: ['cocoapods'] } },
+      {
+        id: 'idb', name: 'idb (taps and typing in the simulator)', foundOnly: true, bins: ['idb'],
+        detect: (sys) => import('../ios/mackit.mjs').then((d) => d.detectIdb(sys)),
+        cannot: () => IDB_GET,
+      },
+    ],
+  },
+  {
     id: 'browser',
     title: 'Light browser',
     summary: 'Chrome\'s headless shell (Chrome for Testing), where Playwright has not put one: the Check\'s look uses it where no full Chrome, Chromium or Edge is installed, and the Playwright connector on a Linux without a display and without Google Chrome, with its sandbox on. Everywhere else both keep the full browser, since on some pages the shell gives other results, and Set up suggests the kit only where one of them would use it. It goes into Hoprig\'s own folder, never the workspace. Optional.',
@@ -312,6 +355,10 @@ export const KITS = [
 ];
 
 export const KIT_IDS = KITS.map((k) => k.id);
+export const XCODE_GET = 'Hoprig does not download Xcode (Apple\'s download needs your Apple ID, which Hoprig never asks for): install it from the App Store, or download Xcode.xip in your browser from https://developer.apple.com/download/ and open it; Hoprig finds it in Applications.';
+export const IDB_GET = 'idb comes from Meta\'s own Homebrew source, which Hoprig does not add: brew tap facebook/fb, brew trust facebook/fb, brew install idb-companion, then pipx install fb-idb. Without it the simulator still shows its screen; taps and typing need it.';
+/** Where Xcode's command line tools are: the Xcode found in Applications (mackit.mjs xcodeAppOf), else the usual place. */
+export const XCODE_DEVELOPER = (sys) => `${(sys && sys.exists && xcodeAppOf(sys)) || '/Applications/Xcode.app'}/Contents/Developer`;
 export const kitById = (id) => KITS.find((k) => k.id === id) || null;
 
 export const majorOf = (v) => (/(\d+)\./.exec(String(v || '')) || [])[1] || null;
@@ -611,8 +658,12 @@ export function mariadbStart(sys) {
 
 /** A kit's `after` sentence on this computer (it may depend on the package manager). */
 export const afterText = (kit, sys) => (typeof kit.after === 'function' ? kit.after(sys) : kit.after || null);
-/** False where Hoprig does not set the kit up (the new optional kits on Windows). */
-export const kitCovered = (kit, platform) => !(kit.windows === false && platform === 'win32');
+/** False for a kit of another OS only (the iPhone kit is a Mac's): it is not shown at all there. */
+export const kitShown = (kit, platform) => !kit.platforms || kit.platforms.includes(platform);
+/** False where Hoprig does not set the kit up (the new optional kits on Windows, a kit of another OS). */
+export const kitCovered = (kit, platform) => kitShown(kit, platform) && !(kit.windows === false && platform === 'win32');
+/** The kits that are left out on this OS by name ("not covered on Windows"): not those of another OS only. */
+export const notCoveredHere = (platform) => KITS.filter((k) => kitShown(k, platform) && !kitCovered(k, platform));
 
 /** True when the item is meant for this OS. */
 export const itemHere = (item, platform) => !item.platforms || item.platforms.includes(platform);

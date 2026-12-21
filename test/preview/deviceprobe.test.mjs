@@ -93,7 +93,7 @@ test('a pubspec\'s nested keys and a lock\'s direct packages are read plainly', 
 test('a Flutter app: its platforms from its folders, the plugins with no web side from the lock and the pub cache', () => {
   const { home, dir } = flutterApp();
   const p = readProject(dir, io(home));
-  assert.deepEqual(p, { kind: 'flutter', platforms: { android: true, ios: true, web: true }, noWeb: ['flutter_blue_plus'] });
+  assert.deepEqual(p, { kind: 'flutter', platforms: { android: true, ios: true, web: true }, noWeb: ['flutter_blue_plus'], lookIgnored: false });
   fs.rmSync(path.join(dir, 'web'), { recursive: true });
   assert.equal(readProject(dir, io(home)).platforms.web, false);
   // PUB_CACHE moves the cache; a package missing from it is not named.

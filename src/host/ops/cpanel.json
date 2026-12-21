@@ -1,0 +1,917 @@
+{
+ "panel": "cpanel",
+ "spec": {
+  "source": "https://api.docs.cpanel.net/_spec/specifications/cpanel.openapi.json",
+  "version": "11.140.0.0",
+  "sha256": "8bb2e0b1d04f9fe8a1462166755567fcd774cb7d3515f0d058596a7f63e0ce6f"
+ },
+ "ops": {
+  "token-list": {
+   "call": "Tokens/list",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel API tokens",
+   "since": "cPanel 80",
+   "params": {},
+   "fields": [
+    "create_time",
+    "expires_at",
+    "features",
+    "has_full_access",
+    "name",
+    "readonly"
+   ]
+  },
+  "user": {
+   "call": "Variables/get_user_information",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel account's configuration settings",
+   "since": "cPanel 86",
+   "params": {
+    "name": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fields": [
+    "backup_enabled",
+    "bandwidth_limit",
+    "cgi_enabled",
+    "contact_email",
+    "contact_email_2",
+    "cpanel_root_directory",
+    "created",
+    "created_in_version",
+    "database_owner",
+    "dead_domains",
+    "demo_mode",
+    "disk_block_limit",
+    "dkim_enabled",
+    "domain",
+    "domains",
+    "feature",
+    "feature_list",
+    "gid",
+    "home",
+    "home_directory_links",
+    "ip",
+    "lang",
+    "last_modified",
+    "legacy_backup_enabled",
+    "locale",
+    "mailbox_format",
+    "maximum_addon_domains",
+    "maximum_databases",
+    "maximum_defer_fail_percentage",
+    "maximum_email_account_disk_quota",
+    "maximum_emails_per_hour",
+    "maximum_ftp_accounts",
+    "maximum_mail_accounts",
+    "maximum_mailing_lists",
+    "maximum_parked_domains",
+    "maximum_passenger_apps",
+    "maximum_subdomains",
+    "mxcheck",
+    "notify_account_authn_link",
+    "notify_account_authn_link_notification_disabled",
+    "notify_account_login",
+    "notify_account_login_for_known_netblock",
+    "notify_account_login_notification_disabled",
+    "notify_autossl_expiry",
+    "notify_autossl_expiry_coverage",
+    "notify_autossl_renewal_coverage",
+    "notify_autossl_renewal_coverage_reduced",
+    "notify_autossl_renewal_uncovered_domains",
+    "notify_bandwidth_limit",
+    "notify_contact_address_change",
+    "notify_contact_address_change_notification_disabled",
+    "notify_disk_limit",
+    "notify_password_change",
+    "notify_password_change_notification_disabled",
+    "notify_ssl_expiry",
+    "notify_twofactorauth_change",
+    "notify_twofactorauth_change_notification_disabled",
+    "owner",
+    "package_extensions",
+    "plan",
+    "pushbullet_access_token",
+    "shell",
+    "spf_enabled",
+    "ssl_default_key_type",
+    "theme",
+    "uid",
+    "user",
+    "utf8_mailbox"
+   ]
+  },
+  "features": {
+   "call": "Features/list_features",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel account's features",
+   "since": "cPanel 11.42",
+   "params": {},
+   "fields": []
+  },
+  "shell": {
+   "call": "SSH/get_shell",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return whether cPanel account has shell access",
+   "since": "cPanel 11.42",
+   "params": {},
+   "fields": [
+    "has_terminal_access",
+    "shell"
+   ]
+  },
+  "domains": {
+   "call": "DomainInfo/list_domains",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel account's domains",
+   "since": "cPanel 11.42",
+   "params": {
+    "hide_temporary_domains": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      1,
+      0
+     ]
+    }
+   },
+   "fields": [
+    "addon_domains",
+    "main_domain",
+    "parked_domains",
+    "sub_domains",
+    "is_temporary"
+   ]
+  },
+  "docroots": {
+   "call": "DomainInfo/domains_data",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return all domains' hosting configuration",
+   "since": "cPanel 11.42",
+   "params": {
+    "format": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "hash",
+      "list"
+     ]
+    },
+    "hide_temporary_domains": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      1,
+      0
+     ]
+    },
+    "return_https_redirects_status": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      1,
+      0
+     ]
+    }
+   },
+   "fields": [
+    "addon_domains",
+    "main_domain",
+    "parked_domains",
+    "sub_domains"
+   ]
+  },
+  "disk": {
+   "call": "Quota/get_quota_info",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return disk quota information",
+   "since": "cPanel 56",
+   "params": {},
+   "fields": [
+    "inode_limit",
+    "inodes_remain",
+    "inodes_used",
+    "megabyte_limit",
+    "megabytes_remain",
+    "megabytes_used",
+    "under_inode_limit",
+    "under_megabyte_limit",
+    "under_quota_overall"
+   ]
+  },
+  "bandwidth": {
+   "call": "Stats/get_bandwidth",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return bandwidth statistics for all domains",
+   "since": "cPanel 84",
+   "params": {
+    "timezone": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fields": [
+    "bytes",
+    "domain",
+    "month_start",
+    "protocol"
+   ]
+  },
+  "usage": {
+   "call": "ResourceUsage/get_usages",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return resource usage and custom statistics",
+   "since": "cPanel 70",
+   "params": {},
+   "fields": [
+    "description",
+    "error",
+    "formatter",
+    "id",
+    "maximum",
+    "url",
+    "usage"
+   ]
+  },
+  "mysql": {
+   "call": "Mysql/list_databases",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return MySQL databases",
+   "since": "cPanel 82",
+   "params": {},
+   "fields": [
+    "database",
+    "disk_usage",
+    "users"
+   ]
+  },
+  "postgres": {
+   "call": "Postgresql/list_databases",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return PostgreSQL databases",
+   "since": "cPanel 84",
+   "params": {},
+   "fields": [
+    "database",
+    "disk_usage",
+    "users"
+   ]
+  },
+  "email-count": {
+   "call": "Email/count_pops",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel account's email account total",
+   "since": "cPanel 82",
+   "params": {},
+   "fields": []
+  },
+  "ssl": {
+   "call": "SSL/installed_hosts",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return domains with SSL certificate information",
+   "since": "cPanel 11.42",
+   "params": {},
+   "fields": [
+    "certificate",
+    "certificate_text",
+    "docroot",
+    "domains",
+    "fqdns",
+    "ip",
+    "is_primary_on_ip",
+    "mail_sni_status",
+    "needs_sni",
+    "servername"
+   ]
+  },
+  "autossl-problems": {
+   "call": "SSL/get_autossl_problems",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return domains with AutoSSL problems",
+   "since": "cPanel 68",
+   "params": {},
+   "fields": [
+    "domain",
+    "problem",
+    "time"
+   ]
+  },
+  "php": {
+   "call": "LangPHP/php_get_vhost_versions",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return virtual host's PHP version",
+   "since": "cPanel 11.52",
+   "params": {
+    "vhost": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fields": [
+    "account",
+    "account_owner",
+    "documentroot",
+    "homedir",
+    "main_domain",
+    "php_fpm",
+    "php_fpm_pool_parms",
+    "phpversion_source",
+    "version",
+    "vhost"
+   ]
+  },
+  "backups": {
+   "call": "Backup/list_backups",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return backup files",
+   "since": "cPanel 11.42",
+   "params": {},
+   "fields": []
+  },
+  "webapp-feature": {
+   "call": "WebApp/has_feature",
+   "method": "GET",
+   "kind": "read",
+   "marked": false,
+   "title": "Report whether the Web Apps feature is available.",
+   "since": "cPanel 138",
+   "params": {},
+   "fields": [
+    "has_feature"
+   ]
+  },
+  "webapps": {
+   "call": "WebApp/list",
+   "method": "GET",
+   "kind": "read",
+   "marked": false,
+   "title": "List the account's web applications.",
+   "since": "cPanel 138",
+   "params": {},
+   "fields": [
+    "auto_recovery",
+    "build_command",
+    "category",
+    "container_name",
+    "db",
+    "deployed",
+    "deployname",
+    "domain",
+    "env",
+    "env_editable",
+    "env_status",
+    "framework",
+    "health",
+    "last_deploy",
+    "mode",
+    "name",
+    "package_manager",
+    "runtime",
+    "runtime_range",
+    "runtime_tag",
+    "source",
+    "staged",
+    "startup_command",
+    "status",
+    "url",
+    "use_existing_domain"
+   ]
+  },
+  "make-token": {
+   "call": "Tokens/create_full_access",
+   "method": "GET",
+   "kind": "link",
+   "marked": true,
+   "title": "Create cPanel API token",
+   "since": "cPanel 80",
+   "params": {
+    "name": {
+     "type": "string",
+     "required": true,
+     "maxLength": 50
+    },
+    "expires_at": {
+     "type": "integer",
+     "required": false
+    },
+    "readonly": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      1,
+      0
+     ]
+    }
+   },
+   "fields": [
+    "create_time",
+    "token"
+   ]
+  },
+  "php-installed": {
+   "call": "LangPHP/php_get_installed_versions",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return installed PHP versions",
+   "since": "cPanel 11.52",
+   "params": {},
+   "fields": [
+    "versions"
+   ]
+  },
+  "db-users": {
+   "call": "Mysql/list_users",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return MySQL users",
+   "since": "cPanel 82",
+   "params": {},
+   "fields": [
+    "databases",
+    "shortuser",
+    "user"
+   ]
+  },
+  "add-subdomain": {
+   "call": "SubDomain/addsubdomain",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Create subdomain",
+   "since": "cPanel 70",
+   "params": {
+    "domain": {
+     "type": "string",
+     "required": true
+    },
+    "rootdomain": {
+     "type": "string",
+     "required": true
+    },
+    "canoff": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "dir": {
+     "type": "string",
+     "required": false
+    },
+    "disallowdot": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    }
+   },
+   "fields": []
+  },
+  "add-addon": {
+   "call": "AddonDomain/addaddondomain",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Create an addon domain",
+   "since": "cPanel 138",
+   "params": {
+    "newdomain": {
+     "type": "string",
+     "required": true
+    },
+    "subdomain": {
+     "type": "string",
+     "required": true
+    },
+    "create_temporary_domain": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "dir": {
+     "type": "string",
+     "required": false
+    },
+    "disallowdot": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "force": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    }
+   },
+   "fields": []
+  },
+  "docroot": {
+   "call": "SubDomain/changedocroot",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Change a subdomain or addon domain document root",
+   "since": "11",
+   "params": {
+    "docroot": {
+     "type": "string",
+     "required": true
+    },
+    "domain": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "fields": []
+  },
+  "php-set": {
+   "call": "LangPHP/php_set_vhost_versions",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Update virtual host's PHP version",
+   "since": "cPanel 11.52",
+   "params": {
+    "version": {
+     "type": "string",
+     "required": true
+    },
+    "vhost": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "fields": [
+    "vhosts"
+   ]
+  },
+  "autossl": {
+   "call": "SSL/start_autossl_check",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Start AutoSSL for current user",
+   "since": "cPanel 68",
+   "params": {},
+   "fields": []
+  },
+  "db-create": {
+   "call": "Mysql/create_database",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Create MySQL database",
+   "since": "cPanel 11.44",
+   "params": {
+    "name": {
+     "type": "string",
+     "required": true
+    },
+    "prefix-size": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      8,
+      16
+     ]
+    }
+   },
+   "fields": []
+  },
+  "db-user": {
+   "call": "Mysql/create_user",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Create MySQL user",
+   "since": "cPanel 11.44",
+   "params": {
+    "name": {
+     "type": "string",
+     "required": true
+    },
+    "password": {
+     "type": "string",
+     "required": true
+    },
+    "prefix-size": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      8,
+      16
+     ]
+    }
+   },
+   "fields": []
+  },
+  "db-grant": {
+   "call": "Mysql/set_privileges_on_database",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Update MySQL user privileges",
+   "since": "cPanel 11.44",
+   "params": {
+    "database": {
+     "type": "string",
+     "required": true
+    },
+    "user": {
+     "type": "string",
+     "required": true
+    },
+    "privileges": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fields": []
+  },
+  "db-reset": {
+   "call": "Mysql/set_password",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Update MySQL user password",
+   "since": "cPanel 11.44",
+   "params": {
+    "password": {
+     "type": "string",
+     "required": true
+    },
+    "user": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "fields": [
+    "failures"
+   ]
+  },
+  "backup": {
+   "call": "Backup/fullbackup_to_homedir",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Back up cPanel account to home directory",
+   "since": "cPanel 78",
+   "params": {
+    "email": {
+     "type": "string",
+     "required": false
+    },
+    "homedir": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "include",
+      "skip"
+     ]
+    }
+   },
+   "fixed": {
+    "homedir": "include"
+   },
+   "fields": [
+    "pid"
+   ]
+  },
+  "git-create": {
+   "call": "VersionControl/create",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Create Git repository",
+   "since": "cPanel 72",
+   "params": {
+    "name": {
+     "type": "string",
+     "required": true
+    },
+    "repository_root": {
+     "type": "string",
+     "required": true
+    },
+    "type": {
+     "type": "string",
+     "required": true,
+     "enum": [
+      "git"
+     ]
+    },
+    "source_repository": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fixed": {
+    "type": "git"
+   },
+   "fields": [
+    "available_branches",
+    "branch",
+    "clone_urls",
+    "last_update",
+    "name",
+    "repository_root",
+    "source_repository",
+    "tasks",
+    "type"
+   ]
+  },
+  "git-update": {
+   "call": "VersionControl/update",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Update Git repository settings",
+   "since": "cPanel 72",
+   "params": {
+    "repository_root": {
+     "type": "string",
+     "required": true
+    },
+    "branch": {
+     "type": "string",
+     "required": false
+    },
+    "name": {
+     "type": "string",
+     "required": false
+    },
+    "source_repository": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fields": [
+    "available_branches",
+    "branch",
+    "clone_urls",
+    "deployable",
+    "last_deployment",
+    "last_update",
+    "name",
+    "repository_root",
+    "source_repository",
+    "tasks",
+    "type"
+   ]
+  },
+  "git-deploy": {
+   "call": "VersionControlDeployment/create",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Create Git deployment task",
+   "since": "cPanel 74",
+   "params": {
+    "repository_root": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "fields": [
+    "deploy_id",
+    "log_path",
+    "repository_root",
+    "sse_url",
+    "task_id",
+    "timestamps"
+   ]
+  },
+  "cron": {
+   "method": "GET",
+   "call": "api2:Cron/listcron",
+   "kind": "read",
+   "marked": false,
+   "title": "Return cron jobs (cPanel API 2: UAPI has no Cron module)",
+   "since": "cPanel API 2",
+   "params": {},
+   "fields": [
+    "command",
+    "minute",
+    "hour",
+    "day",
+    "month",
+    "weekday",
+    "linekey",
+    "count"
+   ]
+  },
+  "cron-add": {
+   "method": "POST",
+   "call": "api2:Cron/add_line",
+   "kind": "change",
+   "marked": false,
+   "title": "Add a cron job (cPanel API 2)",
+   "since": "cPanel API 2",
+   "params": {
+    "command": {
+     "type": "string",
+     "required": true,
+     "maxLength": 1000
+    },
+    "minute": {
+     "type": "string",
+     "required": true,
+     "maxLength": 40
+    },
+    "hour": {
+     "type": "string",
+     "required": true,
+     "maxLength": 40
+    },
+    "day": {
+     "type": "string",
+     "required": true,
+     "maxLength": 40
+    },
+    "month": {
+     "type": "string",
+     "required": true,
+     "maxLength": 40
+    },
+    "weekday": {
+     "type": "string",
+     "required": true,
+     "maxLength": 40
+    }
+   },
+   "fields": [
+    "linekey",
+    "status",
+    "statusmsg"
+   ]
+  },
+  "cron-remove": {
+   "method": "POST",
+   "call": "api2:Cron/remove_line",
+   "kind": "change",
+   "marked": false,
+   "title": "Remove a cron job (cPanel API 2)",
+   "since": "cPanel API 2",
+   "params": {
+    "line": {
+     "type": "string",
+     "required": true,
+     "maxLength": 64
+    }
+   },
+   "fields": [
+    "status",
+    "statusmsg"
+   ]
+  }
+ }
+}

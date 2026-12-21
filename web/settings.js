@@ -17,7 +17,7 @@ import { field, fold, info, openLabel, panel, saveBar, savedMark, toggle } from 
 import { pageNotify, store } from './store.js';
 import { WIDE, deskStyle, desktopSettings, reachRow } from './desktop/index.js';
 import { editorPanel } from './editor/index.js';
-import { workTellParts } from './worktell.js';
+import { notifySetting, workTellParts } from './worktell.js';
 import { partOf, showPart } from './showpart.js';
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -93,7 +93,7 @@ function notifyPage({ settings: s }) {
         saveBar('Save', async () => {
           tell.check(); // a number under More that its field does not take: its sentence, nothing saved
           await api('/api/settings', {
-            server: { notify: st.url ? { url: st.url, events: st.events, ...(st.format !== 'auto' ? { format: st.format } : {}), ...(Object.keys(st.work).length ? { work: st.work } : {}) } : null, publicUrl: st.publicUrl },
+            server: { notify: notifySetting(st), publicUrl: st.publicUrl },
           });
           if (st.newVersion !== null && st.newVersion !== st.newVersionSaved) {
             await api('/api/updates/settings', { notify: st.newVersion });

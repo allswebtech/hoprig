@@ -80,7 +80,7 @@ test('test, off and on, and remove act on the account, each only on a press that
 test('Tia\'s caller is refused on every route and nothing reaches the gateway; another gateway is not managed', async () => {
   const s = await setup();
   try {
-    const paths = [['GET', 'accounts'], ['GET', 'limits'], ['GET', 'providers'], ['GET', 'combos'], ['GET', 'combos/options'], ['GET', 'keys'], ['POST', 'accounts/p1/test'], ['POST', 'accounts/p1/on'], ['POST', 'accounts/p1/remove'], ['POST', 'add/key'], ['POST', 'add/code'], ['POST', 'add/poll'], ['POST', 'add/link'], ['POST', 'add/finish'], ['POST', 'add/cancel'], ['POST', 'combos/make'], ['POST', 'combos/c1/remove'], ['POST', 'keys/k1/remove'], ['POST', 'open']];
+    const paths = [['GET', 'accounts'], ['GET', 'limits'], ['GET', 'providers'], ['GET', 'combos'], ['GET', 'combos/options'], ['GET', 'keys'], ['POST', 'accounts/p1/test'], ['POST', 'accounts/p1/on'], ['POST', 'accounts/p1/remove'], ['POST', 'add/key'], ['POST', 'add/code'], ['POST', 'add/poll'], ['POST', 'add/link'], ['POST', 'add/finish'], ['POST', 'add/cancel'], ['POST', 'combos/make'], ['POST', 'combos/c1/remove'], ['POST', 'keys/k1/remove'], ['POST', 'open'], ['GET', 'free'], ['POST', 'free/use']];
     const count = s.gw.state.calls.length;
     for (const [m, p] of paths) await assert.rejects(s.route(m, `${T}/${p}`)({ confirm: 'box2', on: true }, 'self'), (e) => e.status === 403, `${m} ${p}`);
     assert.equal(s.gw.state.calls.length, count);

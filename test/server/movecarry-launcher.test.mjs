@@ -26,7 +26,7 @@ import fs from 'node:fs';
 fs.writeFileSync(process.env.FAKE_OUT, JSON.stringify({ run: JSON.parse(fs.readFileSync(process.env.HOPRIG_RUN_FILE, 'utf8')), file: process.env.HOPRIG_RUN_FILE, env: process.env, args: process.argv.slice(2) }));
 `, { mode: 0o755 });
 saveConfig({ claudeBin: fake, usage: false });
-writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
+writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
 
 const CONV = crypto.randomUUID();
 const DONE = [{ at: Date.now() - 60_000, kind: 'question', question: 'Which runner?', text: 'node:test (Recommended)', because: 'recommended' }];
@@ -34,7 +34,7 @@ const hop = (args) => spawnSync(process.execPath, [binFile(), ...args], { encodi
 
 test('a launch file with a hand-over starts a run under the dashboard\'s id with the stops', { skip: !POSIX && 'the stand-in is started by its #! line' }, () => {
   const hand = { from: 'mabc123-111', runId: 'mabc124-222', conversation: CONV, carry: { stop: 'loop', row: 3, done: DONE } };
-  const file = L.writeLaunch({ cwd: work, argv: ['backup', '--session-id', CONV], hand });
+  const file = L.writeLaunch({ cwd: work, argv: ['reserve', '--session-id', CONV], hand });
   const r = hop([L.LAUNCH_FLAG, file]);
   assert.equal(r.status, 0, r.stderr);
   const got = JSON.parse(fs.readFileSync(out, 'utf8'));
@@ -50,7 +50,7 @@ test('a launch file with a hand-over starts a run under the dashboard\'s id with
 });
 
 test('the same start without a hand-over writes a run of its own id, with nothing carried', { skip: !POSIX && 'the stand-in is started by its #! line' }, () => {
-  const file = L.writeLaunch({ cwd: work, argv: ['backup', '--session-id', CONV] });
+  const file = L.writeLaunch({ cwd: work, argv: ['reserve', '--session-id', CONV] });
   const r = hop([L.LAUNCH_FLAG, file]);
   assert.equal(r.status, 0, r.stderr);
   const got = JSON.parse(fs.readFileSync(out, 'utf8'));
@@ -61,7 +61,7 @@ test('the same start without a hand-over writes a run of its own id, with nothin
 test('a hand-over of a bad shape refuses the start with the one sentence; nothing starts', () => {
   const file = path.join(L.launchDir(), `${crypto.randomBytes(16).toString('hex')}.json`);
   fs.mkdirSync(L.launchDir(), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, JSON.stringify({ v: 1, cwd: work, argv: ['backup'], at: 1, hand: { from: 'mabc123-111', runId: 'mabc124-222', conversation: CONV, carry: { on: true } } }), { mode: 0o600 });
+  fs.writeFileSync(file, JSON.stringify({ v: 1, cwd: work, argv: ['reserve'], at: 1, hand: { from: 'mabc123-111', runId: 'mabc124-222', conversation: CONV, carry: { on: true } } }), { mode: 0o600 });
   fs.rmSync(out, { force: true });
   const r = hop([L.LAUNCH_FLAG, file]);
   assert.equal(r.status, 2);
@@ -72,7 +72,7 @@ test('a hand-over of a bad shape refuses the start with the one sentence; nothin
 test('a launch file with a reset hand starts the resumed run with its answers stopped', { skip: !POSIX && 'the stand-in is started by its #! line' }, () => {
   // A restore after a reboot, or a chat opened in a terminal: the dashboard could not carry Hands-off, so the new
   // run starts with its answers stopped ('reset'). The wall still holds by the switch (hook.mjs preToolHold).
-  const file = L.writeLaunch({ cwd: work, argv: ['backup', '--resume', CONV], hand: { reset: true } });
+  const file = L.writeLaunch({ cwd: work, argv: ['reserve', '--resume', CONV], hand: { reset: true } });
   const r = hop([L.LAUNCH_FLAG, file]);
   assert.equal(r.status, 0, r.stderr);
   const got = JSON.parse(fs.readFileSync(out, 'utf8'));

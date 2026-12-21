@@ -160,6 +160,27 @@ does, and says so when it does not start. How many accounts a gateway held when 
 not installed or holds no account turned on is marked in `<state>/gateway-needs.json`, and Auto mode passes over it while
 another provider of its order works.
 
+### Free models: TRouteAI's Free combo
+
+From TRouteAI 1.3.0 the gateway has a built-in Free combo: the official free tiers you connected in it, tried one after
+the other, each until its own reset. When this computer's TRouteAI runs and has it, **Add provider** offers **Free
+models** ("Free, slower, for trying"), and the first-run card on Home links there under its first step ("No plan and no
+key? Free models"). The sheet shows TRouteAI's own free-token sentence with the day it was counted for, as the gateway
+says it (`GET /api/free-tier/summary`); Hoprig adds no figure of its own. Hoprig never asks for a provider key for it:
+the free keys are added in TRouteAI's own page (**Open TRouteAI**), and the combo is made there under Combos, **Free**.
+
+A step of the combo whose free tier may use your prompts to improve its company's products (TRouteAI's catalog marks
+them; today Gemini's) is named in the sheet, and **Use free models** waits until you tick "I agree that these free tiers
+may use my prompts". The tick is kept in `config.json` (`freeModels.promptsOk`, the time you ticked it, and
+`freeModels.promptsFor`, the free tiers it was given for); such a free tier that is not among them asks for it again.
+A combo without such a step (Gemini not connected in TRouteAI, or its step removed there) needs no tick.
+
+**Use free models** makes the key "Hoprig free models (<computer>)" in the gateway (an old key of that name is removed
+first) and the provider `free` ("Free models"), which sends every model name Claude Code asks for to the combo. A
+press again writes that same provider anew, also after the gateway's address changed. It is free of charge, so a new session may start on it when it is the provider that can work; Auto mode uses it only when you
+add it to Auto's order. A TRouteAI older than 1.3.0, one that is stopped, or one that does not answer shows none of this,
+and no error.
+
 ## The model map for sessions (off until you turn it on)
 
 A provider's `MODELS` rules rename models for Auto mode's router, as they always did. They reach a plain session or chat

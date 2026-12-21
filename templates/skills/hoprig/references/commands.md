@@ -1,4 +1,4 @@
-# Hoprig 0.4.39: every command
+# Hoprig 0.5.0: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -43,9 +43,9 @@ The dashboard and this computer
   hoprig setup                install what is missing and set everything up, step by step
   hoprig machines             Computers: the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, check, preview, box, field, skills, addons,
-  gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
-  passwd, service, move-to-user, tools, claude, demo, version, help.
+More: workspace, project, pc, drop, adopt, sessions, ship, store, check, preview, ios, box, backup, field, skills,
+  addons, gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
+  passwd, service, move-to-user, tools, claude, demo, host, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
 
 Your providers are files in ~/.config/hoprig/profiles
@@ -112,6 +112,29 @@ usage:
   hoprig preview                 the previews of this computer: name, state, link, project
   hoprig preview stop <name>     stop one (<project>/<name> when two have the same name)
   hoprig preview stop --all      stop every preview that runs or starts
+```
+
+## hoprig ios
+
+`hoprig ios --help` prints:
+
+```text
+usage:
+  hoprig ios doctor            what this computer can do for the iPhone app in this folder, which route a run takes, the cost
+  hoprig ios test              the Simulator tests and two pictures of the app (on GitHub's Mac also a short video)
+  hoprig ios build             an unsigned build of the app
+  hoprig ios publish           an App Store build signed with your API key, then the upload
+  test, build and publish run on this Mac, else on a linked Mac (woken first when it sleeps), else on GitHub's Mac
+  hoprig ios key <AuthKey_<key id>.p8> --issuer <issuer id>    give the App Store Connect API key once (for publish);
+                               the same key as hoprig store key apple: give it to one of them
+  hoprig ios runs              the last runs of this app and where their files are
+options of test, build and publish:
+  --yes                        yes to writing .github/workflows/hoprig-ios.yml into the app, and (publish) to putting the key
+                               into the repository's secrets on GitHub; without it Hoprig asks on a terminal
+  --runner <label>             GitHub's runner (default xcode-27; a larger one is billed also in a public repository)
+  --ref <branch>               the branch to build (default: the branch you are on)
+  --team <team id>             the Apple team id of the signed build, when the project names none
+  --on <this | github | computer>   run there and nowhere else (a computer: its name under hoprig machines)
 ```
 
 ## hoprig opencode
@@ -185,7 +208,7 @@ usage:
 ```text
 usage:
   hoprig pc status [--json] [--offline]       what this computer has, what is missing, what needs attention
-  hoprig pc setup [--yes] [--dry-run] [--kits basics,node,python,github,extras,docker,php,fvm,flutter,android,browser] [--recipe <file|https address>]
+  hoprig pc setup [--yes] [--dry-run] [--kits basics,node,python,github,extras,docker,php,fvm,flutter,android,ios,browser] [--recipe <file|https address>]
   hoprig pc recipe save [file] [--with-email]  write a recipe to set up another computer like this one
   hoprig pc clone <git address | owner/repo>…  clone into the projects folder
   hoprig pc leave --check [--also <folder>]… [--json]  what exists only on this computer, before a format (reads only)
@@ -196,7 +219,7 @@ usage:
 `hoprig pc setup --help` prints:
 
 ```text
-usage: hoprig pc setup [--yes] [--dry-run] [--kits basics,node,python,github,extras,docker,php,fvm,flutter,android,browser] [--recipe <file or https address>] [--no-projects] [--rules | --remove-rules] [--remove-browser]
+usage: hoprig pc setup [--yes] [--dry-run] [--kits basics,node,python,github,extras,docker,php,fvm,flutter,android,ios,browser] [--recipe <file or https address>] [--no-projects] [--rules | --remove-rules] [--remove-browser]
 ```
 
 ## hoprig pc leave
@@ -490,6 +513,41 @@ usage: hoprig ship status <project> [--json]
        hoprig ship drop <project> <name>
 ```
 
+## hoprig host
+
+`hoprig host help` prints:
+
+```text
+usage: hoprig host link <address> [--user <name>] [--name <name>] [--whm] [--pin <fingerprint>]
+                         [--token-name <name>] [--can-change]
+                              link a cPanel account (or a WHM server with --whm): Hoprig asks for a token, or
+                                 makes a read-only one from the account's password, once; it keeps the token in
+                                 its key folder and never shows it
+       hoprig host list [--json]       the panels this computer is linked to
+       hoprig host look <name> [<domain or account>] [--json]
+                              a site's domains, disk, bandwidth, databases, e-mail, SSL, PHP, cron, backups
+                                 and web apps; a WHM link: the server's accounts, or one account inside
+       hoprig host probe <address> [--json]
+                              what answers there: cPanel, WHM or neither, and its certificate (no key is sent)
+       hoprig host unlink <name>       forget a link and its token on this computer
+```
+
+## hoprig store
+
+`hoprig store help` prints:
+
+```text
+usage: hoprig store doctor [<app>] [--online] [--json]
+       hoprig store key play <file>
+       hoprig store key apple <AuthKey_ID.p8> --issuer <issuer id>
+       hoprig store status [<app>] [--json]
+       hoprig store upload [<app>] [--play | --apple] [--track internal|closed|open] [--listing] [--aab <file>] [--ipa <file>] [--version <v>]
+       hoprig store promote [<app>] --share <1-100> [--version <v>]
+       hoprig store submit [<app>] [--version <v>]
+       hoprig store review [<app>] [--version <v>]
+  <app>: a folder, or a project's or app's name in the workspace (none: this folder). docs/STORES.md
+```
+
 ## hoprig skills
 
 `hoprig skills help` prints:
@@ -724,6 +782,32 @@ usage:
                                              for a coding session: what needed a way round, as a skill draft
                                              the owner installs or discards in Skills → Learned
 Field reports: docs/FIELD-REPORTS.md
+```
+
+## hoprig backup
+
+`hoprig backup --help` prints:
+
+```text
+usage:
+  hoprig backup [--json]                      where backups go, when, and the last one
+  hoprig backup setup [where] [when] [what]   set it up or change it; without a key yet a recovery code is made and
+                                              shown once
+      where:  --folder <path> | --github [<owner/name>] | --s3 <endpoint> --bucket <name> [--prefix <p/>] [--region <r>]
+              (a private GitHub repository only; the bucket's key is asked for, or read from HOPRIG_S3_KEY_ID and
+              HOPRIG_S3_SECRET)
+      when:   --daily <HH:MM> | --off         (every day at 03:30 if not said) [--keep <n>] the newest n stay (7)
+      what:   --conversations none|recent|all (recent: the last 7 days)
+      seal:   --passphrase (asked twice) | --new-code
+  hoprig backup now                           one backup now, to the place set up
+  hoprig backup list [--json]                 the backups there, newest first
+  hoprig backup export [-o <file>]            one sealed backup into a file
+  hoprig backup export --only tasks|connectors|providers|skills|settings [--project <name>] [-o <file>]
+                                              one kind of thing as plain JSON, without any key
+  hoprig backup import <file | name | latest | github:<owner/name>> [--dry-run] [--yes] [--secret-stdin]
+                                              what it brings back, always first; then, on your yes, the restore
+                                              (hoprig backup restore is the same)
+Backups: docs/BACKUP.md
 ```
 
 ## hoprig move-to-user

@@ -8,6 +8,7 @@
 // null means "I cannot tell": the page asks once, and what he answers is remembered (src/preview/store.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
+import { lookArgs } from '../ios/look.mjs';
 import { showWords } from '../ship/project.mjs';
 
 export const LOCAL = '127.0.0.1';
@@ -53,9 +54,10 @@ const done = (dir, kind, argv, env, readPort = false) => ({ kind, dir, argv, env
 
 /**
  * The start of the project in `dir` on port `port`, or null. `platform` is for tests (the virtual environment's python
- * is at Scripts/python.exe on Windows).
+ * is at Scripts/python.exe on Windows). `look`: 'iphone' starts a Flutter app's web version with the iPhone look's
+ * entry file (src/ios/look.mjs), when it is written; its kind stays flutter.
  */
-export function detect(dir, port, { platform = process.platform } = {}) {
+export function detect(dir, port, { platform = process.platform, look = null } = {}) {
   const p = String(port);
   if (has(dir, 'artisan') && has(dir, 'composer.json')) return done(dir, 'laravel', ['php', 'artisan', 'serve', `--host=${LOCAL}`, `--port=${p}`], {});
   if (has(dir, 'manage.py')) {
@@ -65,7 +67,8 @@ export function detect(dir, port, { platform = process.platform } = {}) {
   }
   const pubspec = read(dir, 'pubspec.yaml');
   if (pubspec !== null && /^flutter:/m.test(pubspec)) {
-    return done(dir, 'flutter', ['flutter', 'run', '-d', 'web-server', '--web-hostname', LOCAL, '--web-port', p], {});
+    const t = look === 'iphone' ? lookArgs(dir) : [];
+    return done(dir, 'flutter', ['flutter', 'run', '-d', 'web-server', '--web-hostname', LOCAL, '--web-port', p, ...t], {});
   }
   const text = read(dir, 'package.json');
   if (text === null) return null;

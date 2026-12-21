@@ -10,13 +10,14 @@
 //     address that is not this computer), needs: 'key' | 'signin' | 'none', secrets: [{ name, label, where, optional,
 //     found }] (found: a value was in the pasted text: kept by the server for this review, never sent back),
 //     source: { how, reviewed }, taken (a name the coding tool holds already) }
-import { add, api, at, btn, copyText, fill, h, openSheet, toast } from './lib.js';
+import { add, api, at, btn, copyText, fill, h, openSheet, promptSheet, toast } from './lib.js';
 
 const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const enc = encodeURIComponent;
 
 export const RUN_WORDS = 'It runs as you, with what the coding tool can read. It starts with every chat that uses it and can do what you can: read files, use the network, start programs.';
 export const CALL_WORDS = 'Your coding tool sends this service what a task needs. It runs on someone else\'s computers and cannot read this computer by itself.';
+export const OWN_CALL_WORDS = 'Your coding tool sends your panel what a task needs. The panel runs on your own server and cannot read this computer by itself.';
 export const PLAIN_WORDS = 'This address is not encrypted: anyone on the way can read what is sent, the key too.';
 export const KEY_WORDS = 'Typed here, kept on this computer in a file only you can read, given only to this connector. Never shown again.';
 export const NAME_HINT = 'a-z, 0-9, hyphen, 32 at most: it is part of every tool\'s name';
@@ -25,6 +26,25 @@ export const PASTE_HINT = 'Paste the part of another tool\'s config that names t
 export const ALLOW_WORDS = 'This one comes with the project, in its file .mcp.json. Allow it to let chats and terminal sessions in this project start exactly what is shown here; when the file changes it, it waits for your yes again.';
 export const ARG_WORDS = 'An argument is kept as you typed it, in Hoprig\'s list on this computer: a key belongs in a key field, not in the command.';
 export const COPIED = 'Copied, without its key.';
+// A panel on his own server (an entry whose host he gives): its address, or its line with a one-time code.
+export const AUTHORS_WORDS = 'Made by the authors of Hoprig. Any other panel with a connector works too: Plesk, Hostinger, or one of your own from its address.';
+export const LINE_WORDS = 'On your panel, open Connect Hoprig and copy its line: the panel\'s address and a one-time code (it works once, for 10 minutes).';
+export const LINE_HINT = 'https://panel.example.com K7QM-4XPA';
+export const CODE_WORDS = 'The code you pasted. At Add, Hoprig gives it to your panel once and gets the panel\'s key back, kept on this computer in a file only you can read. The key never reaches a chat.';
+export const HOST_WORDS = 'The address of your panel, as you open it in a browser.';
+
+/**
+ * What Review of a row of Hoprig's list sends; for an entry whose host he gives, first his panel's line (or its
+ * address) in a small sheet. null when he cancels. Exported for tests.
+ */
+export async function pickBody(x, ask = promptSheet) {
+  const body = { from: x.registry ? 'registry' : x.yours ? 'yours' : 'catalog', id: x.id };
+  if (x.host !== 'yours') return body;
+  const code = x.needs === 'code';
+  const typed = await ask({ title: code ? `Link ${x.name}` : `Add ${x.name}`, text: code ? LINE_WORDS : HOST_WORDS, placeholder: code ? LINE_HINT : 'https://panel.example.com', label: code ? 'The line from your panel' : 'The address of your panel', ok: 'Review', check: (v) => (v.trim() ? '' : code ? 'Paste the line first.' : 'Type the address first.') });
+  if (typed === null || typed === undefined) return null;
+  return code ? { ...body, line: typed.trim() } : { ...body, address: typed.trim() };
+}
 export const COPY_THERE = 'Its key is not copied: type it there once.';
 
 /** The program's line of the card: where it is downloaded from, and whether the version is kept. */
@@ -37,11 +57,11 @@ export function packageWords(card) {
 
 /** The parts of the review card, in order: [heading, …lines]. The fields (key, for, name) are drawn beside them. */
 export function reviewParts(card) {
-  const needs = card.needs === 'signin' ? 'A sign-in: after adding, press Sign in.' : card.needs === 'key' || (card.secrets || []).length ? null : 'Nothing.';
+  const needs = card.pair ? CODE_WORDS : card.needs === 'signin' ? 'A sign-in: after adding, press Sign in.' : card.needs === 'key' || (card.secrets || []).length ? null : 'Nothing.';
   return [
     card.for ? ['What it does', card.for] : null,
     card.kind === 'address'
-      ? ['What is called', card.runs && card.runs.address, CALL_WORDS, card.plain ? PLAIN_WORDS : null]
+      ? ['What is called', card.runs && card.runs.address, card.ownHost ? OWN_CALL_WORDS : CALL_WORDS, card.plain ? PLAIN_WORDS : null]
       : ['What will run', card.runs && card.runs.command, ...(card.vars || []).map((v) => `With ${v.name}=${v.value}`), RUN_WORDS, packageWords(card), card.argKept ? ARG_WORDS : null],
     ['What it needs', needs],
   ].filter(Boolean).map((p) => p.filter((x, i) => i === 0 || x));
@@ -86,10 +106,11 @@ export function reviewBody(review, card, ctx) {
     return { s, input };
   });
   ctx.values && ctx.values.clear();
-  let scope = 'all';
+  // A panel on his own server holds a project's sites: it is for the picked project unless he says every project.
+  let scope = ctx.project && card.ownHost ? 'project' : 'all';
   const scopeBox = ctx.project ? h('div.cn-scope', { role: 'radiogroup', 'aria-label': 'For' },
     [['all', 'Every project'], ['project', `Only ${ctx.projectName || 'this project'}`]].map(([v, label]) => h('label.toggle-line',
-      h('input', { type: 'radio', name: `cn-scope-${card.id}`, value: v, checked: v === 'all', onchange: () => {
+      h('input', { type: 'radio', name: `cn-scope-${card.id}`, value: v, checked: v === scope, onchange: () => {
         scope = v;
       } }), label))) : h('p.cn-line', 'Every project');
   const nameField = h('input.field.mono', { type: 'text', value: card.name || '', maxlength: 32, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Name' });
@@ -120,6 +141,8 @@ export function reviewBody(review, card, ctx) {
   } });
   return h('div.cn-review',
     card.source && card.source.how === 'registry' ? h('p.hint.cn-note', 'Not reviewed for Hoprig\'s list.') : null,
+    card.authors ? h('p.hint.cn-note.cn-authors', AUTHORS_WORDS) : null,
+    card.requires ? h('p.hint.cn-note', card.requires) : null,
     h('dl.cn-facts', reviewParts(card).map(([head, ...lines]) => h('div.cn-fact', h('dt', head),
       h('dd', lines.map((l, i) => (i === 0 && head !== 'What it does' && head !== 'What it needs' ? h('code.cn-mono', l) : h('span.cn-line', l))),
         head === 'What it needs' ? keyFields.map(({ s, input }) => h('label.fieldrow', h('span.field-label', `${s.label || 'Key'}${s.optional ? ', if it needs one' : ''}`), input,
@@ -192,10 +215,12 @@ export function ownWays(go) {
     }));
 }
 
-/** A row of step 1's list: name, sentence, why; Review. */
-const pickRow = (x, review) => h('div.row.static.col.mrow.cn-pick',
-  h('div.mrow-top', h('span.row-main', h('span.row-title', x.name), x.for ? h('span.row-sub.cn-wrap', x.for) : null, x.why ? h('span.row-sub.cn-wrap', x.why) : null),
-    x.added ? h('span.badge.sk-done', 'Added') : btn('small primary', { label: 'Review', onclick: (e) => review(x, e.currentTarget) })));
+/** A row of step 1's list: name, sentence, why; Review, or for a panel that gives a code Link with a code (the words
+ * of SixPanel's Connect Hoprig card: "In Hoprig, press Link with a code"). Exported for tests. */
+export const pickRow = (x, review) => h('div.row.static.col.mrow.cn-pick',
+  h('div.mrow-top', h('span.row-main', h('span.row-title', x.name), x.for ? h('span.row-sub.cn-wrap', x.for) : null, x.why ? h('span.row-sub.cn-wrap', x.why) : null,
+    x.authors ? h('span.row-sub.cn-wrap', 'Made by the authors of Hoprig') : null),
+    x.added ? h('span.badge.sk-done', 'Added') : btn('small primary', { label: x.needs === 'code' ? 'Link with a code' : 'Review', onclick: (e) => review(x, e.currentTarget) })));
 
 /**
  * Add connector. ctx: { project, projectName, reload(), openByName(name) }. Step 1 in a sheet, then the cards.
@@ -210,7 +235,7 @@ export async function addConnector(ctx) {
   };
   const review = (x, b) => {
     if (b) b.disabled = true;
-    return go({ from: x.yours ? 'yours' : 'catalog', id: x.id }, null).catch((e) => toast(e, { kind: 'error' })).finally(() => {
+    return pickBody(x).then((body) => body && go(body, null)).catch((e) => toast(e, { kind: 'error' })).finally(() => {
       if (b && b.isConnected) b.disabled = false;
     });
   };

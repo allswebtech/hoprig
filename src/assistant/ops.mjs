@@ -17,6 +17,10 @@ import { withoutSecrets } from '../secretenv.mjs';
 import { endTree } from '../cmdtree.mjs';
 import { LOCAL } from './shown.mjs';
 import { tiaRaw } from './tia.mjs';
+import { reachableUrl } from '../addons/reach.mjs';
+
+/** The push of a new card (cardPush): these words only, never what the card holds (its lines, its input, a value). */
+export const CARD_PUSH = Object.freeze({ title: 'Tia asks for your OK', message: 'A card waits for you: open Tia to read it and confirm or decline.' });
 
 export const OUTPUT_MAX = 64 * 1024;
 const JOB_WAIT_MS = 120_000;
@@ -362,6 +366,16 @@ export function createOps(o) {
     async notify({ title, message, session, own = false }) {
       // Tia's notes always go out (force): the owner chose the channel, and she only writes when it matters.
       const r = await ctx.notify({ ...(own ? {} : { force: true }), status: 'waiting', session: session || 'tia', title, message }).catch(() => ({ sent: false }));
+      return { sent: !!(r && r.sent) };
+    },
+
+    // A new card of hers: one push to the owner's address and to each paired phone (ctx.notify sends to both), with
+    // the title and line above only. A tap opens her page where this dashboard can be reached from anywhere. It is the
+    // event "attention" (needs your OK), so an address or a phone that left that event out gets no card push.
+    async cardPush() {
+      if (typeof ctx.notify !== 'function') return { sent: false };
+      const base = reachableUrl(cfg() || {});
+      const r = await ctx.notify({ status: 'attention', session: 'tia', ...CARD_PUSH, url: base ? `${base.replace(/\/+$/, '')}/#/tia` : '' }).catch(() => ({ sent: false }));
       return { sent: !!(r && r.sent) };
     },
 

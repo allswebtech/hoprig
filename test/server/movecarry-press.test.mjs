@@ -36,7 +36,7 @@ const CONV = crypto.randomUUID();
 const BASE = { launcher: ['launcher'], usage: false, server: { roots: [box.home], passwordHash: await hashPassword('right-password') } };
 saveConfig(BASE);
 writeProfile('work', { label: 'Work', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
-writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
+writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
 
 let oldOutlives = false; // the old launcher's record stays (its coding tool outlives the respawn)
 let gapMs = 0; // the new launcher's record lands this many ms after respawn returns (a window with no record)
@@ -104,7 +104,7 @@ test('Off pressed while the move waits reaches the new run, which then answers n
     pressed = r.status;
   };
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally { during = null; }
   assert.equal(pressed, 200, 'the press was accepted during the move');
   const now = current();
@@ -122,7 +122,7 @@ test('while the old launcher\'s record is still there, its entry and the moving 
   assert.equal(asks(from), '', 'before the move its own Off keeps it unanswered');
   oldOutlives = true;
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally { oldOutlives = false; }
   const ho = loadConfig().handsOff;
   assert.equal(ho.sessions[from].on, false, 'the old id\'s Off entry is kept while its record is still there');
@@ -137,7 +137,7 @@ test('Off pressed after the move returned, while the old record is still there, 
   const from = session({ on: true });
   oldOutlives = true;
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally { oldOutlives = false; }
   assert.equal(current().runId, from, 'the page still finds the old record');
   const press = await call('POST', '/api/handsoff/session', { name: 'shop', on: false });
@@ -160,7 +160,7 @@ test('a moving mark whose old record has gone is dropped at the next press on a 
   const from = session({ on: false }, true);
   oldOutlives = true;
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally { oldOutlives = false; }
   assert.ok(from in loadConfig().handsOff.moving, 'kept while the old record is there');
   R.removeRun(path.join(runsDir(), `${from}.json`));
@@ -180,7 +180,7 @@ test('a press during the move window, where no run record exists yet, waits for 
   const from = session({ on: true });
   gapMs = 600; // the new launcher's record lands 600 ms after respawn returns: a window with no record
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
     assert.equal(current(), null, 'no run record during the move window');
     const press = await call('POST', '/api/handsoff/session', { name: 'shop', on: false });
     assert.equal(press.status, 200, 'the press waits for the new run instead of answering 404');
@@ -200,7 +200,7 @@ test('Off pressed once the new record exists but before the move is done reaches
     pressed = (await call('POST', '/api/handsoff/session', { name: 'shop', on: false })).status;
   };
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally { duringAfterNew = null; }
   assert.equal(pressed, 200, 'the press was accepted');
   const now = current();
@@ -224,7 +224,7 @@ test('Off pressed in the window, before the new record, waits then reaches the n
     await p;
   };
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally { duringWindow = null; }
   assert.equal(status, 200, 'the press waited for the new run, not 404');
   const now = current();
@@ -250,7 +250,7 @@ test('two presses in one move: the last press wins when it equals the carried va
     saveConfig({ handsOff: { ...ho, sessions: { ...ho.sessions, [from]: { on: false, version: V, at: 1_700_000_001_000 }, [newId]: { on: true, version: V, at: 1_700_000_002_000 } } } });
   };
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally { duringAfterNew = null; }
   const now = current();
   assert.equal(now.runId, newId, 'the new run');
@@ -268,7 +268,7 @@ test('two presses in one move, the other way: the last press wins (On on the old
     saveConfig({ handsOff: { ...ho, sessions: { ...ho.sessions, [from]: { on: true, version: V, at: 1_700_000_001_000 }, [newId]: { on: false, version: V, at: 1_700_000_002_000 } } } });
   };
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally { duringAfterNew = null; }
   const ho = loadConfig().handsOff;
   assert.equal(ho.sessions[current().runId].on, false, 'the new run carries Off — his last press — not the earlier On');

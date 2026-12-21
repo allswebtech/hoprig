@@ -17,6 +17,7 @@ import path from 'node:path';
 import { detectAndroidSdk, detectFlutter, sdkManagerAt } from '../pcsetup/devplaces.mjs';
 import { OWN_AVD, avdHome } from './emulator.mjs';
 import { capture } from '../setup/system.mjs';
+import { ignoredByGit } from '../ios/look.mjs';
 
 const FILE_MAX = 512 * 1024;
 const PLUGINS_MAX = 200; // direct plugins looked up in the pub cache, at most
@@ -155,7 +156,9 @@ export function readProject(dir, io = realIo()) {
   const sub = (n) => io.isDir(path.join(dir, n));
   const pubspec = io.read(path.join(dir, 'pubspec.yaml'));
   if (pubspec !== null && /^flutter:/m.test(pubspec)) {
-    return { kind: 'flutter', platforms: { android: sub('android'), ios: sub('ios'), web: sub('web') }, noWeb: pluginsWithoutWeb(dir, io) };
+    // lookIgnored: the app's .gitignore leaves .dart_tool out (where the iPhone look writes its file), or not.
+    const lookIgnored = ignoredByGit(io.read(path.join(dir, '.gitignore')) || '');
+    return { kind: 'flutter', platforms: { android: sub('android'), ios: sub('ios'), web: sub('web') }, noWeb: pluginsWithoutWeb(dir, io), lookIgnored };
   }
   const pkg = json(io.read(path.join(dir, 'package.json')) || '');
   if (pkg) {

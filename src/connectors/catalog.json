@@ -93,6 +93,31 @@
    "source": "https://linear.app/docs/mcp", "docs": "https://linear.app/docs/mcp",
    "domains": ["linear.app"],
    "needs": "signin", "secrets": [], "scope": "project", "signals": [], "reviewed": "2026-12-04"
+  },
+  {
+   "id": "sixpanel", "name": "SixPanel", "kind": "address", "host": "yours", "path": "/mcp",
+   "for": "Put this project live on your own SixPanel server: a new site is deployed, a live one gets a staging copy first.",
+   "requires": "SixPanel 1.6.0 or newer on your server: its Connect Hoprig card shows the line to paste here.",
+   "source": "https://github.com/allswebtech/sixpanel-skill", "docs": "https://github.com/allswebtech/sixpanel-skill/blob/v1.5.8/skills/sixpanel/references/ai-assistant-mcp-ai-coding.md",
+   "domains": ["github.com/allswebtech"],
+   "needs": "code", "secrets": [], "scope": "project", "signals": ["has:sixpanel.json"], "authors": true, "panel": "sixpanel", "reviewed": "2026-12-20"
+  },
+  {
+   "id": "plesk", "name": "Plesk", "kind": "address", "url": "https://mcp.webpros.com/api/mcp",
+   "for": "Look at and manage the sites of your Plesk servers: domains, files, databases.",
+   "requires": "Your Plesk server added to your WebPros Dashboard account, where its MCP key is made.",
+   "caution": "A key for the whole server reaches every site on it: make one for a single subscription if that is enough.",
+   "source": "https://docs.plesk.com/en/administrator-documentation/server-administration/mcp-in-plesk/", "docs": "https://docs.dashboard.webpros.com/docs/mcp/connect-to-the-mcp-server/",
+   "domains": ["webpros.com", "plesk.com"],
+   "needs": "key", "secrets": [{ "name": "key", "label": "A WebPros Dashboard MCP key", "where": "https://dashboard.webpros.com/", "header": "Authorization", "prefix": "Bearer " }],
+   "scope": "project", "signals": [], "reviewed": "2026-12-20"
+  },
+  {
+   "id": "hostinger", "name": "Hostinger", "kind": "address", "url": "https://mcp.hostinger.com",
+   "for": "Look at and manage your Hostinger websites, domains, DNS and servers.",
+   "source": "https://github.com/hostinger/mcp", "docs": "https://docs.hostinger.com/getting-started/hostinger-mcp-server",
+   "domains": ["hostinger.com", "github.com/hostinger"],
+   "needs": "signin", "secrets": [], "scope": "project", "signals": [], "reviewed": "2026-12-20"
   }
  ]
 }

@@ -33,6 +33,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../config.mjs';
 import { filedProcess, system } from '../procid.mjs';
+import { stateDir } from '../paths.mjs';
+import { phonePushes } from '../server/devices.mjs';
 import { sendNotification } from '../server/notify.mjs';
 import { showCommand, stream, which } from '../setup/system.mjs';
 import { addonsDir, alive, binDir, dashboardPort, findBin, patchFor, readJsonFile, restoreFor, writeAtomic } from './cloudflared.mjs';
@@ -129,12 +131,17 @@ export function newAddressEvent(url, what = 'this dashboard') {
   return { status: 'link', force: true, session: '', title: `New public link for ${what}`, message: url, url };
 }
 
-/** Send it through the owner's notifications when he chose them (and the event "link"). Never throws. */
-export function notifyNewAddress(url, what, { send = sendNotification, config = loadConfig } = {}) {
+/** The phones that gave the app's push address (src/server/devices.mjs), read from the dashboard's file. */
+const filePhones = (c) => phonePushes(path.join(stateDir(), 'devices.json'), c);
+
+/** Send it through the owner's notifications when he chose them (and the event "link"), and to each phone with push. Never throws. */
+export function notifyNewAddress(url, what, { send = sendNotification, config = loadConfig, phones = filePhones } = {}) {
   try {
-    const n = config().server.notify;
-    if (!n || !n.url) return Promise.resolve({ sent: false });
-    return Promise.resolve(send(n, newAddressEvent(url, what))).catch(() => ({ sent: false }));
+    const c = config();
+    const n = c.server.notify;
+    const ph = phones(c);
+    if ((!n || !n.url) && !ph.length) return Promise.resolve({ sent: false });
+    return Promise.resolve(send(n || null, newAddressEvent(url, what), { phones: ph })).catch(() => ({ sent: false }));
   } catch {
     return Promise.resolve({ sent: false });
   }

@@ -34,7 +34,7 @@ let clock = 1_000_000;
 const mk = (probe, caller) => checkFeature(ctxOf(caller), { chat, now: () => clock, probe, dir: () => path.join(box.state, 'checks') });
 
 test('this version opens a Flutter app\'s Web look, its APK and the Android emulator', () => {
-  assert.deepEqual(opensFor('flutter', 'linux'), ['web', 'phone', 'android']);
+  assert.deepEqual(opensFor('flutter', 'linux'), ['web', 'look', 'phone', 'android']);
   assert.deepEqual(opensFor('expo'), []);
   assert.deepEqual(opensFor('android'), []);
 });
@@ -55,7 +55,7 @@ test('a mobile app gets its rows, one Recommended, and why the rest cannot here;
   assert.equal(r.mobile, true);
   assert.equal(r.recommended, 'web');
   assert.equal(r.pick, null);
-  assert.deepEqual(r.rows.map((x) => [x.id, x.press]), [['web', 'Open'], ['phone', process.platform === 'win32' ? null : 'Get']]);
+  assert.deepEqual(r.rows.map((x) => [x.id, x.press]), [['web', 'Open'], ['look', 'Open'], ['phone', process.platform === 'win32' ? null : 'Get']]);
   assert.equal(r.rows[0].line, 'Recommended · not measured here yet · the web version, in a phone frame');
   assert.deepEqual(r.away.map((x) => x.line), ['This computer cannot run it (no hardware virtualisation).', 'Needs a Mac (your Mac can, when it is on).']);
   await call(f, 'GET', '/api/preview/devices?chat=a');
@@ -85,6 +85,25 @@ test('his pick is kept per project, only for a row he can open; a measured start
   assert.deepEqual(store.command('/x').run, ['npm', 'run', 'dev']);
   assert.equal(store.pick(fs.realpathSync(app)), 'web');
   assert.equal(store.measured().web.readyS, 42);
+});
+
+test('the iPhone look: his press writes its one entry file into the app, then it is his pick; nothing before', async () => {
+  const f = mk(async () => SERVER);
+  const look = path.join(app, '.dart_tool', 'hoprig', 'iphone_look.dart');
+  await call(f, 'GET', '/api/preview/devices?chat=a');
+  assert.equal(fs.existsSync(look), false, 'reading the rows writes nothing');
+  // No pubspec yet: it says why and keeps nothing.
+  await assert.rejects(() => call(f, 'POST', '/api/preview/device', { chat: 'a', device: 'look' }), (e) => e.status === 409 && e.details.code === 'look-file');
+  assert.notEqual(store.pick(fs.realpathSync(app)), 'look');
+  fs.writeFileSync(path.join(app, 'pubspec.yaml'), 'name: shop_app\nflutter:\n');
+  fs.mkdirSync(path.join(app, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(app, 'lib', 'main.dart'), 'void main() {}\n');
+  const r = await call(f, 'POST', '/api/preview/device', { chat: 'a', device: 'look' });
+  assert.equal(r.pick, 'look');
+  assert.match(fs.readFileSync(look, 'utf8'), /debugDefaultTargetPlatformOverride = TargetPlatform\.iOS;/);
+  await call(f, 'POST', '/api/preview/device', { chat: 'a', device: 'web' });
+  fs.rmSync(path.join(app, '.dart_tool'), { recursive: true });
+  for (const n of ['pubspec.yaml', 'lib']) fs.rmSync(path.join(app, n), { recursive: true });
 });
 
 test('the device routes are the owner\'s page only', async () => {

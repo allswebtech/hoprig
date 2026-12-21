@@ -35,7 +35,7 @@ import { firstRunLinger, lingerOutcome, lingerPlan, runLingerAlone } from './lin
 import { LOCALE_VARS, installedLocales, localeWords, missingLocale, withWorkingLocale } from './locale.mjs';
 import { MAIN_WAY, dormantReason, dormantWords, forgetServer, forwardLine, liveReason, notOnServer, openHost, rememberServer, serverReason, serverWays } from './server.mjs';
 import { stepHttps, stepHttpsVerify } from './hubsetup.mjs';
-import { PARTS, isFirstRun, openFirstRun, quietUi, reportParts, runParts } from './firstrun.mjs';
+import { PARTS, hostingServerLine, isFirstRun, openFirstRun, quietUi, reportParts, runParts } from './firstrun.mjs';
 import { ensureCommand } from './localbin.mjs';
 import { elevatedEnd, elevatedStart } from './winowner.mjs';
 import { listensOtherwise, runningFacts, whereWords } from './running.mjs';
@@ -829,6 +829,8 @@ export async function setup(args = [], { ui: givenUi, sys = sysInfo(), parts: pa
     // Not for root when no service was made for root (stepService said why).
     if (!first && opts.service && !state.rootRefused && sys.platform === 'linux' && (await serviceSupported(sys))) state.linger = await lingerPlan(sys);
   }
+  // On a computer that runs SixPanel, once: it is a hosting server, the code belongs on another computer (HG6).
+  if (doBase && !hub) await hostingServerLine(ui, { env: sys.env, platform: sys.platform });
   // Then, in the same run: this computer for coding, a project, skills. A hub stops here: it codes nothing itself.
   let parts = [];
   // The computer step takes set-up's own facts (a fresh look would read this process's platform and package manager).

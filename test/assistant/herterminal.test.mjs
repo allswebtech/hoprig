@@ -75,11 +75,11 @@ test('a terminal session she starts is hers: held below Full and signed in with 
     claudeBin,
     usage: false,
     server: { backend: 'pty', roots: [work], passwordHash: await hashPassword('pw-for-tests'), herGitSignin: { file: 'tia-token', at: 1 } },
-    assistant: { enabled: true, level: 'handsoff', accounts: ['work', 'backup'], dailyCapUsd: 5 }, operator: { acts: true },
+    assistant: { enabled: true, level: 'handsoff', accounts: ['work', 'reserve'], dailyCapUsd: 5 }, operator: { acts: true },
     sessionDefaults: { permissionMode: 'default' },
   });
   writeProfile('work', { label: 'Work', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
-  writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
+  writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
 
   const app = createServer({ watch: false, dashboardFile: false });
   const base = `http://127.0.0.1:${(await app.listen(0, '127.0.0.1')).port}`;
@@ -169,7 +169,7 @@ test('a terminal session she starts is hers: held below Full and signed in with 
   // ---- the mark follows a move to another provider (switch): the new run is hers, with her sign-in ----
   await until('her session to report its conversation', async () => (await owner('GET', '/api/state')).json.sessions.find((s) => s.cwd === a && s.sessionId));
   const card = (await owner('GET', '/api/state')).json.sessions.find((s) => s.cwd === a);
-  const moved = await owner('POST', `/api/sessions/${encodeURIComponent(card.name)}/switch`, { profile: 'backup' });
+  const moved = await owner('POST', `/api/sessions/${encodeURIComponent(card.name)}/switch`, { profile: 'reserve' });
   assert.equal(moved.status, 200, moved.text);
   const p1b = await probeOf(a, 2);
   assert.notEqual(p1b.runFile, p1.runFile, 'the move started a new run');
@@ -177,7 +177,7 @@ test('a terminal session she starts is hers: held below Full and signed in with 
   assert.equal(p1b.ghToken, HER_TOKEN);
   // His session moved stays his.
   const hisCard = await until('his session to report its conversation', async () => (await owner('GET', '/api/state')).json.sessions.find((s) => s.cwd === c && s.sessionId));
-  assert.equal((await owner('POST', `/api/sessions/${encodeURIComponent(hisCard.name)}/switch`, { profile: 'backup' })).status, 200);
+  assert.equal((await owner('POST', `/api/sessions/${encodeURIComponent(hisCard.name)}/switch`, { profile: 'reserve' })).status, 200);
   const p3b = await probeOf(c, 2);
   notHeld(p3b, 'his session after a move');
   assert.equal(p3b.ghToken, HIS_TOKEN);

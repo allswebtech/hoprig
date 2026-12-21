@@ -1,0 +1,32 @@
+{
+  "what": "asc, the App Store Connect command line (github.com/rorkai/App-Store-Connect-CLI, MIT): one program per platform from the project's own GitHub release",
+  "repo": "rorkai/App-Store-Connect-CLI",
+  "version": "7.21.2",
+  "platforms": {
+    "linux-x64": {
+      "url": "https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.21.2/asc_7.21.2_linux_amd64",
+      "size": 54730912,
+      "sha256": "7e6a80c002bbb7013f667e45f3d1129cc16353969f28acd4b67691edbdcc3d19"
+    },
+    "linux-arm64": {
+      "url": "https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.21.2/asc_7.21.2_linux_arm64",
+      "size": 48890016,
+      "sha256": "b969ab99b4126d74f9c01e675966b04e5082e8cbf84d9c5824b5b86397fadaaf"
+    },
+    "darwin-x64": {
+      "url": "https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.21.2/asc_7.21.2_macOS_amd64",
+      "size": 61229568,
+      "sha256": "4616d6688263907b684015e8b3ba68b891f0baad80b12ce061489b73befc8bc2"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.21.2/asc_7.21.2_macOS_arm64",
+      "size": 54235232,
+      "sha256": "f37eefefbbc6ebcc4238fc01bc8f8d696c190a68939350c1aab97c7f6d5bfd44"
+    },
+    "win32-x64": {
+      "url": "https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.21.2/asc_7.21.2_windows_amd64.exe",
+      "size": 55454208,
+      "sha256": "f7f4610b0c8829c09e90516306951eef40ed60334862c1adf5b25e32c9d07fc7"
+    }
+  }
+}

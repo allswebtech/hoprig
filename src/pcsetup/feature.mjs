@@ -46,7 +46,7 @@ import { stateDir } from '../paths.mjs';
 import { uniqueName } from '../server/validate.mjs';
 import { capture, stream } from '../setup/system.mjs';
 import { detectKits, ghAuth, sysFacts } from './detect.mjs';
-import { KITS, KIT_IDS, afterText, buildPlan, kitCovered, stepLine } from './kits.mjs';
+import { KITS, KIT_IDS, afterText, buildPlan, kitCovered, notCoveredHere, stepLine } from './kits.mjs';
 import { kitInfo } from './kitinfo.mjs';
 import { leftOutText } from './suggest.mjs';
 import { extraSteps, optionalExtras } from './optional.mjs';
@@ -295,7 +295,7 @@ export function pcsetupFeature(sctx, opts = {}) {
             notes: k.id === 'php' ? extras.php.map((n) => ({ verdict: n.verdict, text: n.text })) : [],
           };
         }),
-        notCovered: KITS.filter((k) => !kitCovered(k, sys.platform)).map((k) => k.title),
+        notCovered: notCoveredHere(sys.platform).map((k) => k.title),
         leftOut: extras.leftOut ? leftOutText(extras.leftOut) : null,
         java: extras.java ? { state: extras.java.state, text: t(extras.java.text), broken: extras.java.broken.map((b) => ({ place: t(b.place), why: b.why })), javaHome: extras.java.javaHome || null, javaHomeHint: extras.java.javaHomeHint || null } : null,
       };

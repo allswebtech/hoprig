@@ -24,9 +24,12 @@ const ALLOWED = {
   'src/addons/gateways.mjs': 'its entry in SHIPPED',
   'src/gateway/trouteai.mjs': 'its set-up, log and first password',
   'src/gateway/trouteaibase.mjs': 'where its data folder, command token and listener are read',
+  'src/gateway/datafolder.mjs': 'its data folder rule alone, small enough for the key folders\' guard to load',
   'src/gateway/trouteaimanage.mjs': 'its management interface: the routes it answers, by name',
+  'src/gateway/freecombo.mjs': 'its Free combo (from its 1.3.0) as a provider: the combo\'s name and its free-tier summary are its own',
   'src/gateway/trouteaimove.mjs': 'its data folder in a move to another computer: what is collected, checked and swapped in',
   'src/setup/movegateway.mjs': 'the import of the base file',
+  'src/backup/gateway.mjs': 'a backup asks the running gateway for its settings export, never a stop',
   'src/move/bundle.mjs': 'the import of where its data folder is, for the move of Hoprig',
   'src/move/gw.mjs': 'the move of Hoprig starts a copy of its data on a free port to count its accounts',
   'src/server/accounts.mjs': 'imports its set-up',
@@ -39,6 +42,8 @@ const ALLOWED = {
   'web/publiclink.js': 'the name of its public address in Settings, Public link, with its page as the place to change it',
   'web/providerhealth.js': 'the import of its combo sheet',
   'web/trouteai.js': 'its panel on Providers',
+  'web/freewords.js': 'the words and the one read of its Free combo, a feature of its own',
+  'web/freemodels.js': 'the step of its Free combo in Add provider, which opens its own page for the free keys',
   'web/trouteaipage.js': 'its own page',
 };
 

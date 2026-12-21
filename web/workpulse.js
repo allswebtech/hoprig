@@ -30,8 +30,8 @@ function unitRow(u, kind, after = () => {}, sheet = false) {
   // A row without a basis says nothing of it: the one line under the count says it once (noEstimateLine).
   const est = kind === 'running' && !noBasis(u) ? (u.eta.past ? u.eta.text : `${u.eta.text} (${u.basis.text})`) : null;
   const sub = kind === 'running' ? [u.sinceText ? cap(u.sinceText) : 'Running', u.model, steps, est].filter(Boolean).join(' · ')
-    : kind === 'waiting' ? (u.why === 'review' ? 'Finished: look at it and accept it' : u.why === 'publish' ? `${u.publish.offer === false ? 'Not published from here' : 'Ready to publish'}: ${publishText(u.publish)}` : 'Waits for your answer in its session')
-      : kind === 'done' ? `Finished · used ${u.tokensText}`
+    : kind === 'waiting' ? (u.why === 'store' ? u.reason : u.why === 'review' ? 'Finished: look at it and accept it' : u.why === 'publish' ? `${u.publish.offer === false ? 'Not published from here' : 'Ready to publish'}: ${publishText(u.publish)}` : 'Waits for your answer in its session')
+      : kind === 'done' ? (u.type === 'store' ? u.reason : `Finished · used ${u.tokensText}`)
         : `${cap(u.state === 'limit' ? 'hit a usage limit' : u.state)}${u.reason ? `: ${u.reason}` : ''}`;
   return h(`div.row.static.wk-pulse-row.wk-pulse-${kind}`,
     h('span.row-icon', icon(STATE_ICON[kind === 'waiting' ? 'waiting' : kind === 'failed' ? 'failed' : kind] || 'clock')),

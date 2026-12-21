@@ -20,7 +20,7 @@ test('the notes are the changelog section of the tag\'s version, with full addre
   const { notes } = releaseNotes(ok);
   assert.ok(notes.length > 100);
   assert.doesNotMatch(notes, /^## /m, 'only that section, without its heading');
-  assert.ok(changelog.includes(notes.trim().split('\n')[0]));
+  assert.ok(changelog.includes(notes.trim().split('\n')[0].replaceAll(`](${SITE}/`, '](/')), 'the first line, its site links put back as the changelog writes them');
   assert.doesNotMatch(notes, /\]\(\/[^)]/, 'no site-relative link');
   const one = releaseNotes({ ...ok, tag: 'v1.2.3', version: '1.2.3', skillVersion: '1.2.3', changelog: '# Changelog\n\n## 1.2.3 (1 May 2027)\n\nSee [Work](/docs/work/).\n\n## 1.2.2\n\nolder\n' });
   assert.equal(one.notes, `See [Work](${SITE}/docs/work/).\n`);

@@ -11,6 +11,8 @@
 //     GET  /api/assistant/chat/<id>?from=N     { events, next, busy }   events since N (the page polls / streams)
 //     GET  /api/assistant/stream?conversation=<id>&from=N   the same as Server-Sent Events
 //     GET  /api/assistant/cards                POST /api/assistant/cards/<id>/confirm { values? } | /reject
+//     GET  /api/assistant/cardkinds            what a card is (cardkinds.mjs cardKindsDoc), for the phone app
+//                                              (these three take a phone's device key too: read and answer a card)
 //     POST /api/assistant/views  { ids }       the dynamic cards in view, as they are now (cardkinds.mjs)
 //     POST /api/assistant/views/<id>/undo      Undo on a result card
 //     GET  /api/assistant/jobs                 POST /api/assistant/jobs/<id>/stop
@@ -32,7 +34,7 @@ import { AuditLog, endLeftCards } from './audit.mjs';
 import { CONVERSATION_HEADER, tokenFile } from './client.mjs';
 import { dashboardActs } from './actsrun.mjs';
 import { VIEW_LINE, createAssistantCore } from './core.mjs';
-import { DYNAMIC } from './cardkinds.mjs';
+import { DYNAMIC, cardKindsDoc } from './cardkinds.mjs';
 import { Engine, REFUSED } from './engine.mjs';
 import { createOps, runShell as realRunShell } from './ops.mjs';
 import { tiaPrompt } from './accepted.mjs';
@@ -504,6 +506,12 @@ export function assistantFeature(ctx, o = {}) {
   const ownerOnly = (req) => {
     if (bearerOf(req) !== null) throw new HttpError(403, `${ASSISTANT_NAME}'s screens need the owner's login`);
   };
+  // A phone signed in with the app (its device key, src/server/devices.mjs) is the owner as well, but reaches only her
+  // cards: it reads them, confirms or declines one, and reads what a card is. Every other route of hers stays the
+  // browser's; a computer's token or hers is refused here as in ownerOnly.
+  const ownerOrPhone = (req) => {
+    if (bearerOf(req) !== null && !(ctx.deviceOf && ctx.deviceOf(req))) throw new HttpError(403, `${ASSISTANT_NAME}'s screens need the owner's login`);
+  };
 
   const routes = [
     ['GET', /^\/api\/assistant$/, async (req) => {
@@ -578,11 +586,15 @@ export function assistantFeature(ctx, o = {}) {
       return { events: since(c, from), next: c.events.length ? c.events[c.events.length - 1].i + 1 : 0, busy: c.busy };
     }],
     ['GET', /^\/api\/assistant\/cards$/, async (req) => {
-      ownerOnly(req);
+      ownerOrPhone(req);
       return { cards: core.cards.pending() };
     }],
+    ['GET', /^\/api\/assistant\/cardkinds$/, async (req) => {
+      ownerOrPhone(req);
+      return cardKindsDoc();
+    }],
     ['POST', /^\/api\/assistant\/cards\/(c_[0-9a-f]{12})\/(confirm|reject)$/, async (req, m) => {
-      ownerOnly(req);
+      ownerOrPhone(req);
       const b = await ctx.readJson(req);
       // Cards live in this running dashboard only: one the page shows from before a restart (`made`: when the page says
       // it was made, earlier than this dashboard's start) is unknown here and runs nothing; he is told so plainly. The

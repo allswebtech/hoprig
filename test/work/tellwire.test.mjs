@@ -25,7 +25,8 @@ test('today\'s settings: the dashboard tells nothing and writes no ledger', asyn
   assert.equal(fs.existsSync(ledgerFile()), false);
 });
 
-test('an item on: what waits for his look goes through the push channel, forced, as one message', async () => {
+// Forced for his own address only ('own'): each phone keeps its own events (last review of 0.5.0, should-fix 3).
+test('an item on: what waits for his look goes through the push channel, forced for his address, as one message', async () => {
   cfg = { ...cfg, server: { notify: { ...cfg.server.notify, events: ['waiting'], work: { finished: true, gapMinutes: 0 } } } };
   await f.tell.tick(); // starts from now
   assert.equal(got.length, 0);
@@ -39,7 +40,7 @@ test('an item on: what waits for his look goes through the push channel, forced,
   });
   await f.tell.tick();
   assert.equal(got.length, 1);
-  assert.deepEqual(got[0], { force: true, status: 'automation', session: 'work', title: 'Done: Add the cart', message: 'Open Work → Today to look at it and accept it.', url: '' });
+  assert.deepEqual(got[0], { force: 'own', status: 'automation', session: 'work', title: 'Done: Add the cart', message: 'Open Work → Today to look at it and accept it.', url: '' });
 });
 
 test('the sample of his language is kept only while "Tia writes my digest" is on', () => {
