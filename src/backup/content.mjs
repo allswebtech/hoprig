@@ -11,6 +11,8 @@
 //                the people and their linked chats), what was sent to whom and approved, the calendar's address
 //   gateway      the gateway's own settings export, asked of the running gateway (gateway.mjs); never a copy of its
 //                database, never a stop
+//   desk         Desk's store as a copy the running Desk makes (desk.mjs), its media and each API number's key file;
+//                never a QR number's WhatsApp link, Desk's local key or the sign-ins of its people's devices
 //   map, credentials  only when they are in no git (the map with Work's lists when the AI brain has no git server)
 // Never in a backup: what NEVER_COPIED names, the links to other computers (they are made again with a code), the
 // Claude sign-in, the gateway's database, logs and backups, tools, add-ons and work trees.
@@ -32,12 +34,16 @@ import { gather, walk } from '../move/bundle.mjs';
 import { GROUPS, MAX_TOTAL } from '../move/parts.mjs';
 import { allowedEntry, placeOf as movePlaceOf } from '../move/place.mjs';
 import { CONVERSATIONS } from './settings.mjs';
+import { deskSeam } from './desk.mjs';
+import { apiKeysDir, mediaDir, storeFile } from '../desk/paths.mjs';
 
 export { CONVERSATIONS };
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code, details: { code } });
 
-export const BACKUP_GROUPS = Object.freeze([...GROUPS, 'connectors', 'host', 'store', 'assistant', 'work', 'backup']);
+export const BACKUP_GROUPS = Object.freeze([...GROUPS, 'connectors', 'host', 'store', 'assistant', 'work', 'backup', 'desk']);
+// Desk's names (src/desk/paths.mjs): an API number's key file `n_<id>.env`; media under media/, named by Desk.
+const DESK_KEY = /^n_[A-Za-z0-9_-]{4,40}\.env$/;
 // The names the key folders of the server and the store keep (host/links.mjs, store/keys.mjs): one level, no other.
 const HOST_NAME = /^(?:links\.json|[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?(?:\.[a-z0-9][a-z0-9_-]{0,63})?\.env)$/;
 const STORE_NAME = /^(?:play\.json|apple\.json|AuthKey_[A-Z0-9]{10}\.p8)$/;
@@ -83,10 +89,11 @@ async function pointerOf(what, folder, { name = null, run } = {}) {
 
 /**
  * Everything a backup holds now. `conversations`: 'none' | 'recent' | 'all'. `gateway()`: the seam (gateway.mjs) →
- * { included: true, data } | { included: false, why } | { none: true }. `limit`: the most it carries (tests pass less).
+ * { included: true, data } | { included: false, why } | { none: true }. `desk()`: Desk's seam (desk.mjs deskSeam, the
+ * default; null for none), the same answers. `limit`: the most it carries (tests pass less).
  * → { files: [{ g, p, size, file | data }], manifest }
  */
-export async function gatherBackup({ dir, projects, conversations = 'recent', gateway = null, now = Date.now(), home = os.homedir(), run, limit = MAX_TOTAL, version = null } = {}) {
+export async function gatherBackup({ dir, projects, conversations = 'recent', gateway = null, desk, now = Date.now(), home = os.homedir(), run, limit = MAX_TOTAL, version = null } = {}) {
   if (!CONVERSATIONS.includes(conversations)) throw fail(400, 'the conversations in a backup are none, recent or all', 'options');
   const g = await gather({ dir, projects, options: { signIn: false, gatewayLogs: false, conversations: conversations !== 'none', credentials: false }, gw: { folder: () => '' }, run, home });
   const left = [];
@@ -180,12 +187,34 @@ export async function gatherBackup({ dir, projects, conversations = 'recent', ga
     }
   }
 
+  // Desk: its store as the copy the running Desk made, its media and its API numbers' keys (never a QR link, never a sign-in)
+  let dk = { included: false, none: true };
+  const askDesk = desk === undefined ? deskSeam() : desk;
+  if (askDesk) {
+    let r;
+    try {
+      r = await askDesk();
+    } catch (e) {
+      r = { included: false, why: String(e.message || e).slice(0, 160) };
+    }
+    if (r && r.included && Buffer.isBuffer(r.data)) {
+      files.push({ g: 'desk', p: 'desk.sqlite', size: r.data.length, data: r.data, mode: 0o600 });
+      addTree('desk', 'media/', mediaDir(), () => false);
+      addTree('desk', 'api/', apiKeysDir(), (rel) => !DESK_KEY.test(rel));
+      dk = { included: true };
+    } else if (!(r && r.none)) {
+      dk = { included: false, why: (r && r.why) || 'Desk did not give its store' };
+      left.push(leftRow('Desk\'s chats, contacts and numbers', null, null, dk.why));
+    }
+  }
+
   // the limit: the oldest first, each left-out kind said
   const total = () => files.reduce((a, f) => a + f.size, 0);
   const shed = [
     ['Claude Code conversations', isConv],
     ['Chat turns', (f) => f.g === 'records' && f.p.startsWith('state/chat-turns/')],
     ['Work history', (f) => f.g === 'records' && f.p.startsWith('state/work-history/')],
+    ['Desk media', (f) => f.g === 'desk' && f.p.startsWith('media/')],
   ];
   for (const [what, pick] of shed) {
     if (total() <= limit) break;
@@ -203,11 +232,11 @@ export async function gatherBackup({ dir, projects, conversations = 'recent', ga
       files = files.filter((f) => !gone.has(f));
     }
   }
-  if (total() > limit) throw fail(413, `Hoprig's own state is more than a backup holds (${Math.round(limit / 1024 ** 3) || 2} GB) even without conversations, chat turns and Work history`, 'too-big');
+  if (total() > limit) throw fail(413, `Hoprig's own state is more than a backup holds (${Math.round(limit / 1024 ** 3) || 2} GB) even without conversations, chat turns, Work history and Desk media`, 'too-big');
 
   const counts = {};
   for (const f of files) counts[f.g] = (counts[f.g] || 0) + 1;
-  const manifest = { v: 1, made: now, home, version, conversations, counts, files: files.length, size: total(), pointers, gateway: gw, left, chats: g.facts.chats, schedules: g.facts.schedules, providers: g.facts.providers.map((p) => p.name) };
+  const manifest = { v: 1, made: now, home, version, conversations, counts, files: files.length, size: total(), pointers, gateway: gw, desk: dk, left, chats: g.facts.chats, schedules: g.facts.schedules, providers: g.facts.providers.map((p) => p.name) };
   for (const f of files) delete f.at;
   return { files, manifest };
 }
@@ -232,6 +261,8 @@ export function allowedBackupEntry(g, p) {
       return allowedEntry(g, p);
     case 'gateway':
       return p === 'export.json' || p === 'passphrase';
+    case 'desk':
+      return p === 'desk.sqlite' || (first === 'media' && rest.length > 0) || (first === 'api' && rest.length === 1 && DESK_KEY.test(rest[0]));
     case 'connectors':
       return p === 'connectors.json' || p === 'chats.json' || (first === 'keys' && rest.length === 1 && NAME_ENV.test(rest[0]));
     case 'host':
@@ -262,6 +293,9 @@ export function placeOfBackup(g, p, { dir, home = os.homedir(), from = null, to 
       return movePlaceOf(g, p, { dir, home, from, to });
     case 'gateway':
       return { kind: p === 'passphrase' ? 'gateway-passphrase' : 'gateway-export' };
+    case 'desk':
+      if (p === 'desk.sqlite') return { kind: 'file', abs: storeFile(), text: false, sqlite: true };
+      return { kind: 'file', abs: path.join(first === 'media' ? mediaDir() : apiKeysDir(), ...rest), text: false };
     case 'connectors':
       if (first === 'keys') return { kind: 'file', abs: path.join(configDir(), 'connectors', ...rest), text: false };
       if (p === 'chats.json') return { kind: 'file', abs: path.join(stateDir(), 'connectors', 'chats.json'), text: true };

@@ -63,6 +63,10 @@ test('COMPUTERS-23: every plain word the server starts an error with still gets 
   const files = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.mjs')) files.push(p); } };
   walk(fileURLToPath(new URL('../../src', import.meta.url)));
+  // Desk's own process (src/desk, but for the dashboard's side of it, dashfeature.mjs) answers Desk's own page
+  // (web/desk/desk.js), which turns its code words into words of its own: none of its errors reaches web/lib.js.
+  const deskDir = fileURLToPath(new URL('../../src/desk', import.meta.url)) + path.sep;
+  files.splice(0, files.length, ...files.filter((f) => !f.startsWith(deskDir) || path.basename(f) === 'dashfeature.mjs'));
   // Also a fallback (e.message || 'server error') and an error made with its sentence first (new Error('…')).
   const lead = /(?:error: |Error\(\s*(?:\d+|'[a-z-]+'),\s*|\bbad\(|\bfail\(\d+,\s*|new [A-Za-z]*Error\(\s*|(?:message|error) \|\| )['`]([a-z]+)[ ,:'`]/g;
   const words = new Set(files.flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(lead)].map((m) => m[1])));

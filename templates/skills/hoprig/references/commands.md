@@ -1,4 +1,4 @@
-# Hoprig 0.6.0: every command
+# Hoprig 0.7.0: every command
 
 Each command's own help, as the program prints it (`hoprig` and `hop` are the same command). Made by
 tools/build-skill.mjs at every build of the skill, so it matches this version.
@@ -43,7 +43,7 @@ The dashboard and this computer
   hoprig setup                install what is missing and set everything up, step by step
   hoprig machines             Computers: the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, store, hisab, check, preview, ios, box, backup, field, skills,
+More: workspace, project, pc, drop, adopt, sessions, ship, store, hisab, check, preview, ios, box, backup, field, skills, desk,
   addons, gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
   passwd, service, move-to-user, tools, claude, demo, host, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
@@ -601,7 +601,7 @@ usage: hoprig addons                     list the add-ons and their state
        hoprig addons update <id> --version <x> [--yes]
                                          another version than the one this Hoprig was tested with (asks first)
        hoprig addons remove <id>         take its copy out of Hoprig's folder (its data is kept)
-add-ons: trouteai, public-link
+add-ons: trouteai, public-link, desk
 ```
 
 ## hoprig gateways
@@ -630,6 +630,23 @@ usage: hoprig public [status] [--json]        whether this dashboard can be reac
                                                 turn the public link on (Temporary: a new address at each start,
                                                 nothing to set up; Custom: your own address, set up in the page)
        hoprig public off                        turn it off
+```
+
+## hoprig desk
+
+`hoprig desk help` prints:
+
+```text
+usage: hoprig desk                    Desk, the WhatsApp inbox: on or off, its address, each number, what waits
+       hoprig desk on | off           turn Desk on (it installs its libraries the first time) or off (its chats stay)
+       hoprig desk link [--phone <number>]
+                                      link a WhatsApp number: a QR code to scan here, or with --phone (the number
+                                      with its country code) an 8-character code to type on the phone
+       hoprig desk unlink <number>    log that number out on WhatsApp and delete its keys
+       hoprig desk export [--contact <id>]
+                                      one JSON file of everything in Desk, or of one contact
+       hoprig desk api-check [off]    for a check only: allow Connect the WhatsApp API on Desk's temporary
+                                      address until that address changes (real use needs the Custom public link)
 ```
 
 ## hoprig open

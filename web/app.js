@@ -31,6 +31,7 @@ import './adopt.js';
 import './tia.js';
 import './chat/page.js';
 import './addons.js';
+import './deskaddon.js';
 import './publiclink.js';
 import './editor/index.js';
 import './settings.js';

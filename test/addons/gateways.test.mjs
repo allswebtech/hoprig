@@ -138,7 +138,7 @@ test('definitions live next to the sharing state and leave it as it was; a broke
 test('Relay is an add-on like the shipped one: nothing to install, started with exactly its arguments, a profile, stopped', async () => {
   const a = findAddon('relay');
   assert.ok(a && a.gateway && a.defined && a.installable === false);
-  assert.deepEqual(allAddons().map((x) => x.id), ['trouteai', 'relay', 'public-link']);
+  assert.deepEqual(allAddons().map((x) => x.id), ['trouteai', 'relay', 'public-link', 'desk']);
   let st = await a.status();
   assert.deepEqual([st.installed, st.version, st.running, st.url], [true, null, false, `http://localhost:${RELAY_PORT}`], 'a program is never asked for a version');
   const lines = [];

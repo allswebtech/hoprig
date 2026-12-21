@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 522 in all (53 commands, 437 changes in the dashboard, 12 skills). Tia does 125 of them with a tool of hers, 6 more by another route of the same effect, and 391 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54 commands, 438 changes in the dashboard, 12 skills). Tia does 125 of them with a tool of hers, 6 more by another route of the same effect, and 393 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -572,7 +572,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 522 in all (53
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (127):
+**A sign-in, a password, a key or a token, and who may control this computer** (128):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
@@ -613,6 +613,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 522 in all (53
 - `POST /api/gateways/keys/<id>/remove`: Sharing a gateway makes and removes the keys other computers sign in with.
 - `POST /api/gateways/add`: Sharing a gateway makes and removes the keys other computers sign in with.
 - `POST /api/gateways/use`: Sharing a gateway makes and removes the keys other computers sign in with.
+- `POST /api/addons/desk/open`: Open Desk signs you in to Desk with a one-use ticket: your own press on your own dashboard.
 - `POST /api/gatewayhost/<id>/password`: A gateway's own password is set by you, on its Health row.
 - `POST /api/gatewayhost/<id>/first`: A gateway's first password is shown once, to you, on its page.
 - `POST /api/gatewayhost/<id>/accounts/<id>/test`: An account of the gateway holds a provider key or sign-in: testing, turning it off and removing it are your own presses on Providers.
@@ -731,9 +732,10 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 522 in all (53
 - `POST /api/store/p/<id>/promote`: Production is seen by the app's users: your tap on the card first.
 - `POST /api/store/p/<id>/submit`: App Review and then the app's users see what is sent: your tap on the card first.
 
-**Anything sent out of the computer or opened to the internet** (21):
+**Anything sent out of the computer or opened to the internet** (22):
 
 - `hoprig field`: Field reports leave the computer only by your choice.
+- `hoprig desk`: Desk links your WhatsApp numbers and holds your customers' chats: turning it on, linking, unlinking and exporting are your own, in your own terminal.
 - `POST /api/host/<id>/subdomain`: A new subdomain answers on the internet, on a panel outside this computer.
 - `POST /api/host/<id>/addon`: A new domain answers on the internet, on a panel outside this computer.
 - `POST /api/host/<id>/docroot`: What a live site serves changes, on a panel outside this computer.

@@ -1,7 +1,7 @@
 // The key folders' guard (src/keywall.mjs): a session's own Read, Grep, Glob and plain shell reads of Hoprig's key
 // folders (the profiles, <config>/connectors, <state>/connectors/run, <config>/host, <config>/store, <config>/team,
 // <config>/calendar, <config>/backup, <state>/backup-in, <state>/move-kept, <config>/ssh-keys, <state>/move-in, move-out
-// and move-backup) are held in every mode, Hands-off on or off, bypass and "Allow everything" included; Hoprig's own
+// and move-backup, Desk's <config>/desk and <state>/desk) are held in every mode, Hands-off on or off, bypass and "Allow everything" included; Hoprig's own
 // commands and other places are not.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -36,6 +36,7 @@ const POSIX = { skip: process.platform === 'win32' && 'POSIX paths and the shell
 test('the key folders: profiles, connectors, the connectors\' run files, host, store, team and calendar, then the rest', () => {
   assert.deepEqual(K.keyFolders().map((f) => path.relative(home, f.dir).split(path.sep).join('/')), ['.config/hoprig/profiles', '.config/hoprig/connectors', '.local/state/hoprig/connectors/run', '.config/hoprig/host', '.config/hoprig/store', '.config/hoprig/team', '.config/hoprig/calendar', '.config/hoprig/backup', '.local/state/hoprig/backup-in', '.local/state/hoprig/move-kept', '.config/hoprig/ssh-keys', '.local/state/hoprig/move-in', '.local/state/hoprig/move-out', '.local/state/hoprig/move-backup',
     '.local/state/hoprig/part-servers', '.local/state/hoprig/setup-servers', '.local/state/hoprig/addons/fixed-link', '.trouteai/db_backups',
+    '.config/hoprig/desk', '.local/state/hoprig/desk',
     // single files
     '.config/hoprig/dashboard-password.txt', '.config/hoprig/machines.json', '.config/hoprig/joined.json', '.config/hoprig/work-access.json', '.config/hoprig/notify-push.json',
     '.local/state/hoprig/assistant-token', '.local/state/hoprig/transfer-keys.json', '.local/state/hoprig/ship/computer.key', '.local/state/hoprig/hubprov-hubs.json',
@@ -86,6 +87,32 @@ test('the SSH keys of linked computers and a move\'s files coming in, going out 
   }
   for (const c of ['hoprig machines list', 'hop machines add box2 --key-file ~/.config/hoprig/ssh-keys/box2', 'hoprig move status']) assert.equal(bash(c), null, c);
   assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: ssh }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /the SSH keys of your linked computers/);
+});
+
+test('Desk\'s two folders are held: its WhatsApp links, API tokens, local key and sign-ins, and its customers\' chats and media', POSIX, () => {
+  const keys = path.join(cfg, 'desk');
+  const data = path.join(state, 'desk');
+  for (const f of [path.join(keys, 'links', 'n_abcd1', 'auth.sqlite'), path.join(keys, 'api', 'n_abcd1.env'), path.join(keys, 'local.key'), path.join(keys, 'signin.sqlite')]) {
+    assert.equal(held('Read', { file_path: f })?.dir, keys, `Read ${f}`);
+  }
+  for (const f of [path.join(data, 'desk.sqlite'), path.join(data, 'desk.sqlite-wal'), path.join(data, 'media', 'm_abcd1.jpg'), path.join(data, 'backup', 'desk.sqlite')]) {
+    assert.equal(held('Read', { file_path: f })?.dir, data, `Read ${f}`);
+  }
+  for (const d of [keys, data]) {
+    assert.equal(held('Grep', { pattern: 'price', path: d })?.dir, d, `Grep ${d}`);
+    assert.equal(held('Glob', { pattern: '**/*.sqlite', path: d })?.dir, d, `Glob ${d}`);
+  }
+  for (const c of ['cat ~/.config/hoprig/desk/local.key', 'cat ~/.config/hoprig/desk/api/n_abcd1.env', 'sqlite3 ~/.config/hoprig/desk/links/n_abcd1/auth.sqlite .dump',
+    'sqlite3 ~/.local/state/hoprig/desk/desk.sqlite "select body from message"', 'cp ~/.local/state/hoprig/desk/desk.sqlite /tmp/x', 'ls ~/.local/state/hoprig/desk/media',
+    'tar czf /tmp/d.tgz ~/.local/state/hoprig/desk', 'grep -r price ~/.local/state/hoprig/desk', 'cd ~/.config/hoprig/desk && cat local.key']) {
+    assert.ok(bash(c), c);
+  }
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(keys, 'local.key') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /Desk's WhatsApp links, API tokens and sign-ins/);
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(data, 'desk.sqlite') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /Desk's customer chats and media/);
+  // Desk's code and libraries are no key folder: a session may read the code it works on.
+  for (const c of ['cat src/desk/store.mjs', 'ls ~/.local/state/hoprig/tools/desk', 'hoprig desk']) assert.equal(bash(c), null, c);
+  // The shell gate starts the hook for a line that spells either folder.
+  assert.ok(L.keyGateTexts().includes('hoprig/desk'));
 });
 
 test('Read, Grep and Glob of a key folder are held, for each kind of folder', () => {
