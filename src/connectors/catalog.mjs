@@ -3,18 +3,25 @@
 // ("Yours": the same format in <AI brain>/connectors/catalog.json, or <config>/connectors/catalog.json where there is
 // no brain), written by the person, never by Hoprig. validateCatalog holds both to one shape:
 //   { id, name, for, kind: 'address' | 'program', url | command + args + package { registry, name, version },
-//     source, docs, domains?, needs: 'none' | 'key' | 'signin', secrets: [{ name, label, where?, header + prefix? | env }],
-//     scope: 'all' | 'project', signals, requires?, caution?, reviewed?, tools?, tokens? }
+//     source, docs, domains?, needs: 'none' | 'key' | 'signin' | 'code', secrets: [{ name, label, where?, header + prefix? | env }],
+//     scope: 'all' | 'project', signals, requires?, caution?, reviewed?, tools?, tokens?, authors?, panel? }
+// An address whose host the person gives (a panel on his own server): `host: 'yours'` and a `path` instead of `url`;
+// he types the panel's address on the card (addressFor), or pastes the panel's line with a one-time code (needs
+// "code", pair.mjs). `authors`: made by the authors of Hoprig (the card says so). `panel`: a hosting panel Hoprig reads
+// for the project page's Hosting block and a chat's deploy recipe (hosting.mjs): "sixpanel".
 // Kept true: https only; a program from a registry pinned to an exact version; for the shipped catalog the address,
-// the source and the docs on the vendor's own site (one of its `domains`). tools/connectors-catalog-check.mjs looks
-// at every address and package again by hand before a release.
+// the source and the docs on the vendor's own site (one of its `domains`; for an address whose host he gives, the
+// source and the docs). tools/connectors-catalog-check.mjs looks at every address and package again by hand before a
+// release.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validSignal } from '../skillhub/detect.mjs';
 import { configDir } from '../paths.mjs';
 import { brainDir } from '../workspace/layout.mjs';
-import { NAME_RE } from './model.mjs';
+import { NAME_RE, PANELS } from './model.mjs';
+
+export { PANELS };
 
 const FILE = fileURLToPath(new URL('./catalog.json', import.meta.url));
 const MAX_YOURS = 1024 * 1024;
@@ -55,6 +62,35 @@ export function onDomains(u, domains) {
   });
 }
 
+const PATH_RE = /^\/[A-Za-z0-9._~/-]{0,200}$/;
+const HOST_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+/**
+ * The address of an entry whose host he gives (`host: 'yours'`), from what he typed: "panel.example.com",
+ * "https://panel.example.com:8443" or the whole address of its connector. → { url } or { error } (one sentence).
+ * https only, no user name or password, no query; a host is a name or an IP address. Only the host and port are
+ * taken: the path is the entry's own.
+ */
+export function addressFor(entry, typed) {
+  const t = String(typed || '').trim();
+  if (!t) return { error: 'Type the address of your panel.' };
+  if (t.length > 300 || /\s/.test(t)) return { error: 'An address is one word: https://panel.example.com' };
+  if (/^http:\/\//i.test(t)) return { error: 'The address starts with https://: the key would be readable on the way over http.' };
+  let u;
+  try {
+    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`);
+  } catch {
+    return { error: 'That is not an address: type it as https://panel.example.com' };
+  }
+  if (u.protocol !== 'https:') return { error: 'The address starts with https://' };
+  if (u.username || u.password) return { error: 'An address holds no user name or password.' };
+  if (u.search || u.hash) return { error: 'Type the address without anything after a ? or a #.' };
+  const h = u.hostname;
+  const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.startsWith('[');
+  if (!ip && !HOST_RE.test(h)) return { error: 'That host name cannot be right: type it as panel.example.com' };
+  return { url: `https://${u.host}${entry.path}` };
+}
+
 const EXACT = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 /** Problems with a catalog object, as plain sentences; [] when it is whole. `shipped`: the vendor's own pages are required. */
 export function validateCatalog(cat, { shipped = false } = {}) {
@@ -72,7 +108,10 @@ export function validateCatalog(cat, { shipped = false } = {}) {
     ids.add(e.id);
     if (typeof e.name !== 'string' || !e.name.trim() || e.name.length > 80) errs.push(`${at}: name is 1 to 80 characters`);
     if (typeof e.for !== 'string' || e.for.length < 10 || e.for.length > 300) errs.push(`${at}: "for" is one sentence of 10 to 300 characters`);
-    if (e.kind === 'address') {
+    if (e.kind === 'address' && e.host !== undefined) {
+      if (e.host !== 'yours' || e.url !== undefined || typeof e.path !== 'string' || !PATH_RE.test(e.path)) errs.push(`${at}: an address whose host you give has "host": "yours" and a path (/mcp), no url`);
+      if (e.command !== undefined || e.args !== undefined || e.package !== undefined) errs.push(`${at}: an address has no command, args or package`);
+    } else if (e.kind === 'address') {
       if (!httpsUrl(e.url, !shipped)) errs.push(`${at}: url is an https address`);
       if (e.command !== undefined || e.args !== undefined || e.package !== undefined) errs.push(`${at}: an address has no command, args or package`);
     } else if (e.kind === 'program') {
@@ -90,7 +129,10 @@ export function validateCatalog(cat, { shipped = false } = {}) {
       else for (const [k, u] of [['url', e.url], ['source', e.source], ['docs', e.docs]]) if (u && !onDomains(u, e.domains)) errs.push(`${at}: ${k} is not on the vendor's own site`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.reviewed || ''))) errs.push(`${at}: reviewed is the day it was confirmed (YYYY-MM-DD)`);
     }
-    if (!['none', 'key', 'signin'].includes(e.needs)) errs.push(`${at}: needs is "none", "key" or "signin"`);
+    if (!['none', 'key', 'signin', 'code'].includes(e.needs)) errs.push(`${at}: needs is "none", "key", "signin" or "code"`);
+    else if (e.needs === 'code' && (e.host !== 'yours' || (Array.isArray(e.secrets) && e.secrets.length))) errs.push(`${at}: a code is traded at the address you give: "host": "yours" and no secrets`);
+    if (e.authors !== undefined && e.authors !== true) errs.push(`${at}: authors is true or left out`);
+    if (e.panel !== undefined && !PANELS.includes(e.panel)) errs.push(`${at}: panel is one Hoprig reads (${PANELS.join(', ')})`);
     if (!Array.isArray(e.secrets)) errs.push(`${at}: secrets is a list (empty when it needs nothing)`);
     else {
       for (const s of e.secrets) {

@@ -125,7 +125,8 @@ const pageOf = (evs) => (evs.length && evs.every((e) => e.what === 'failed' || (
 
 /**
  * The teller of one dashboard. o: { cfg(), place() (Work's place, or throws), items() (Work's list), send({ title,
- * body }) → { sent }, word (Tia's wording of a digest, tellwords.mjs; only called when tiaWords is on), now(), log,
+ * body }) → { sent }, phones() (the paired phones with a push address: somewhere to tell too), word (Tia's wording
+ * of a digest, tellwords.mjs; only called when tiaWords is on), now(), log,
  * alive, file }. → { tick() → what it did, begin(), close() }.
  */
 export function teller(o) {
@@ -140,7 +141,7 @@ export function teller(o) {
 
   async function tickOnce() {
     const cfg = o.cfg() || {};
-    const s = tellSettings(cfg);
+    const s = tellSettings(cfg, { phones: o.phones ? o.phones().length : 0 });
     if (!tellOn(s)) {
       // Turned off (or the push address removed) while a ledger exists: it says nothing is on, once, so turning it
       // back on starts from now and is not read as a down time. Without a ledger nothing is read or written.

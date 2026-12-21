@@ -53,8 +53,12 @@ function checkPrefix(u, prefix, host) {
   return u;
 }
 
-/** Ask `url`, following at most three redirects that stay on `host` over https, under `prefix`. → the 200 response. */
-async function ask(url, { host, prefix = null, get, signal }) {
+/**
+ * Ask `url`, following at most three redirects that stay on `host` over https, under `prefix`, or go to one of
+ * `redirectHosts` (a vendor that serves its files from a host of its own, such as GitHub's release files). → the 200
+ * response.
+ */
+async function ask(url, { host, prefix = null, redirectHosts = [], get, signal }) {
   let at = checkPrefix(checkAddress(url, host), prefix, host);
   for (let n = 0; ; n++) {
     let res;
@@ -73,8 +77,9 @@ async function ask(url, { host, prefix = null, get, signal }) {
       } catch {
         throw new FetchError('redirect', `${host} sent a redirect that is not an address`);
       }
-      if (next.protocol !== 'https:' || next.hostname !== host || next.port || next.username || next.password) throw new FetchError('redirect', `${host} sent the download on to ${next.host || next.protocol}, which is not its own host over https: refused`);
-      at = checkPrefix(next, prefix, host);
+      const own = next.hostname === host;
+      if (next.protocol !== 'https:' || !(own || redirectHosts.includes(next.hostname)) || next.port || next.username || next.password) throw new FetchError('redirect', `${host} sent the download on to ${next.host || next.protocol}, which is not its own host over https: refused`);
+      at = own ? checkPrefix(next, prefix, host) : next;
       continue;
     }
     if (res.status !== 200) {
@@ -104,10 +109,10 @@ export function sizeWords(n, about = true) {
  * `{ type: 'sha256' | 'sha1', hex }` checked at the end. A failure leaves the part that came in `file`: the caller
  * removes it with its temporary folder. → { bytes }
  */
-export async function download(url, { host, prefix = null, ceiling, size = null, checksum, file, get = httpsGet, signal, onProgress = () => {} }) {
+export async function download(url, { host, prefix = null, redirectHosts = [], ceiling, size = null, checksum, file, get = httpsGet, signal, onProgress = () => {} }) {
   if (!checksum || !['sha256', 'sha1'].includes(checksum.type) || !/^[0-9a-f]+$/.test(checksum.hex || '')) throw new FetchError('checksum', 'the list gives no checksum for it: nothing is downloaded without one');
   if (size !== null && size > ceiling) throw new FetchError('size', `the list says it is ${sizeWords(size, false)}, more than Hoprig's ceiling of ${sizeWords(ceiling, false)} for it: refused`);
-  const res = await ask(url, { host, prefix, get, signal });
+  const res = await ask(url, { host, prefix, redirectHosts, get, signal });
   const told = lengthOf(res.headers);
   const refuse = (e) => {
     if (res.body && res.body.destroy) res.body.destroy();

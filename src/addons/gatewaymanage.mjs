@@ -29,6 +29,13 @@
 //   POST /api/gatewayhost/<id>/combos/<id>/remove { confirm }
 //   GET  /api/gatewayhost/<id>/keys                { keys: [{ id, name }] }   only the keys Hoprig made
 //   POST /api/gatewayhost/<id>/keys/<id>/remove { confirm }
+//   GET  /api/gatewayhost/<id>/free                { offer: null } or { offer: { state: ready | empty | make, comboId, steps,
+//                                                      figure: { line, asOf }, trains, consented, provider, port } }: TRouteAI's
+//                                                      Free combo (src/gateway/freecombo.mjs); null for an older gateway or one
+//                                                      that does not answer, never an error
+//   POST /api/gatewayhost/<id>/free/use { confirm, consent? }   { ok, name, label }: a key and the provider for it (the
+//                                                      key: never returned); 409 code consent while a step may use prompts
+//                                                      and the tick is neither given nor kept
 //   POST /api/gatewayhost/<id>/open { confirm, where, host }   { url, says }: a one-time sign-in link built here on this computer's own
 //                                                      name (where local) or its public name (where public: the owner's own browser only,
 //                                                      while that name is on); or url null with the line about its password
@@ -43,6 +50,7 @@ import * as autoswitch from '../autoswitch.mjs';
 import { readProfile, validName } from '../profiles.mjs';
 import { getPreset } from '../providers/presets.mjs';
 import { addGatewayKey, removeGatewayKey } from '../gateway/trouteai.mjs';
+import { consented, freeOffer, freeProvider, keepConsent, useFreeCombo } from '../gateway/freecombo.mjs';
 import { callGateway, ManageError, plain, withManageKey } from '../gateway/trouteaimanage.mjs';
 import { dataFolder } from '../gateway/trouteaibase.mjs';
 import { defaultHubLabel } from '../machines/hub.mjs';
@@ -159,6 +167,16 @@ export function gatewayManageFeature(ctx, opts = {}) {
   const tooOld = async (addon) => {
     const v = addon.status ? (await Promise.resolve(addon.status({ version: false })).catch(() => ({}))).version : null;
     return Boolean(v) && !atLeast(v, GATEWAY_NEEDS);
+  };
+  /** The Free combo's offer (freecombo.mjs freeOffer), or null when the gateway does not run, is older or refuses. */
+  const freeOf = async (o) => {
+    try {
+      const [combos, summary] = await Promise.all([call('GET', '/api/combos', o), call('GET', '/api/free-tier/summary', o)]);
+      return freeOffer(combos, summary);
+    } catch (e) {
+      if (e instanceof ManageError) return null;
+      throw e;
+    }
   };
   const flowOf = async (o, provider) => (await catalogOf(o))?.find((p) => p.id === provider)?.flow || null;
   const https = (u) => (typeof u === 'string' && /^https:\/\/[^\s]+$/.test(u) ? u : null);
@@ -357,6 +375,27 @@ export function gatewayManageFeature(ctx, opts = {}) {
         const { opts: o } = await post(req, m[1]);
         await run(() => call('DELETE', `/api/combos/${m[2]}`, o));
         return { ok: true };
+      }],
+      // Free models: offered only where the gateway answers as 1.3.0 or newer; any refusal or silence is no offer.
+      ['GET', new RegExp(`^/api/gatewayhost/(${URLS})/free$`), async (req, m) => {
+        const { addon, opts: o } = await get(req, m[1]);
+        const offer = await freeOf(o);
+        if (!offer) return { offer: null };
+        const mine = addon.profile ? freeProvider(addon.profile()) : null;
+        return { offer: { ...offer, consented: consented(offer.trains), provider: mine ? mine.name : null, port: o.port } };
+      }],
+      ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/free/use$`), async (req, m) => {
+        const { b, addon, opts: o } = await post(req, m[1]);
+        const offer = await freeOf(o);
+        if (!offer) throw fail(409, `This ${addon.title} has no Free combo. Update it (Providers → ${addon.title}, Manage, Update).`, { details: { code: 'absent' } });
+        if (offer.state !== 'ready') throw fail(409, `${addon.title}'s Free combo has no free tier yet. Open ${addon.title}, add a free key, then in Combos press Free.`, { details: { code: offer.state } });
+        if (offer.trains.length && !consented(offer.trains)) {
+          if (b.consent !== true) throw fail(409, `Tick the line first: the free tier of ${offer.trains.join(', ')} may use your prompts to improve its company's products.`, { details: { code: 'consent' } });
+          keepConsent(offer.trains, new Date(now()));
+        }
+        const bound = (method, p, extra = {}) => call(method, p, { ...o, ...extra });
+        const r = await run(() => useFreeCombo({ call: bound, gateway: addon.profile(), computer: name(), ManageError }));
+        return { ok: true, name: r.name, label: r.label };
       }],
       ['GET', new RegExp(`^/api/gatewayhost/(${URLS})/keys$`), async (req, m) => {
         const { opts: o } = await get(req, m[1]);

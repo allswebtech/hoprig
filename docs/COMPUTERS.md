@@ -71,6 +71,10 @@ On the main computer: **Computers → Add a computer →** "I can reach it by SS
 press **Add**.
 Or on the command line: `hoprig machines add user@server`.
 
+A Mac added this way also tells the addresses of its network cards, and the main computer keeps them with it: an
+iPhone build, test or publish (`hoprig ios`, Preview's iPhone block) can then wake that Mac with one Wake on LAN packet
+when it sleeps, and waits up to a minute for it ([PREVIEW.md](PREVIEW.md), "An iPhone app on a Mac").
+
 Nothing has to be opened in a firewall: the main computer connects through SSH, and the dashboard on the server keeps
 listening on its own `127.0.0.1` only. If Hoprig is not installed there yet, the page shows the one line to
 install it, and can run the installer for you. No password-free SSH login yet? Once, on the main computer:
@@ -89,7 +93,7 @@ user, the SSH port, and paste the private key or pick its file, then press **Nex
 - The key is kept only in Hoprig's own folder for keys (`ssh-keys/` in its settings folder, the folder readable by you
   alone, the file mode 600), never in the settings file, a log, an error or Activity, and the page never shows it
   again. It is used with `IdentitiesOnly`, so ssh offers no other key. It is removed with the computer, and when an add
-  fails.
+  fails. It is one of Hoprig's key folders: a session's own tools do not read it, in any mode (SECURITY.md).
 - A key with a passphrase is refused: Hoprig never asks for a passphrase or keeps one. Use a key without one for this
   server, or a name ssh already knows.
 - When Hoprig is not on the server yet, **Install Hoprig on 203.0.113.7** runs the installer there with the same key and

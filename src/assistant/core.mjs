@@ -656,6 +656,8 @@ export function createAssistantCore({
       // A value the owner may change before his OK (change_setting): a form, checked again at the tap.
       const form = tool.cardForm ? tool.cardForm(args, read) : null;
       const card = cards.stage({ tool: name, input: args, lines, before, conversation, ...(view ? { view } : {}), ...(form && validForm(form) ? { form } : {}) });
+      // One push for the new card, its title only (ops.mjs cardPush); never awaited: a slow or failed push holds nothing.
+      if (typeof ops.cardPush === 'function') Promise.resolve().then(() => ops.cardPush(card)).catch(() => {});
       // A card about a task (Work) names it by its title in Activity, as the card does: its id may be cut off.
       log('staged', { card: card.id, level: 'L2', ...(view && typeof view.title === 'string' && view.title ? { result: { title: view.title } } : {}) });
       return {

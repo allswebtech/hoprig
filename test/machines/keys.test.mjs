@@ -11,6 +11,7 @@ import { sandbox } from '../server/helpers.mjs';
 const box = sandbox('machines-keys');
 test.after(() => box.cleanup());
 const { KeyError, checkKey, dropKey, hasKey, keepKey, keyFile, keysDir, knownHostsFile } = await import('../../src/machines/keys.mjs');
+const KW = await import('../../src/keywall.mjs');
 
 const str = (s) => {
   const b = Buffer.from(s, 'latin1');
@@ -68,4 +69,17 @@ test('dropKey removes the key and its host keys; a missing one is fine', () => {
   assert.equal(hasKey('gone'), false);
   assert.equal(fs.existsSync(knownHostsFile('gone')), false);
   dropKey('never-was');
+});
+
+test('the kept keys are in a key folder: a session\'s Read or shell line of one is held, a hoprig command line is not', () => {
+  const k = openssh('none');
+  const file = keepKey('box3', k.text);
+  const home = box.home;
+  assert.equal(KW.keyHeld({ tool: 'Read', input: { file_path: file }, cwd: box.home, home })?.dir, keysDir());
+  assert.equal(KW.keyHeld({ tool: 'Read', input: { file_path: knownHostsFile('box3') }, cwd: box.home, home })?.dir, keysDir(), 'its host keys too');
+  if (process.platform !== 'win32') {
+    assert.ok(KW.keyHeld({ tool: 'Bash', input: { command: `ssh -i ${file} me@box3.example` }, cwd: box.home, home }), 'ssh with the key, from a session');
+    assert.equal(KW.keyHeld({ tool: 'Bash', input: { command: 'hoprig machines list' }, cwd: box.home, home }), null);
+  }
+  dropKey('box3');
 });

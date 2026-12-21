@@ -392,4 +392,65 @@ export const OPEN_SCREEN = 'Open';
 /** While a device's Check runs (one picture of its screen and the blank test). */
 export const DEVICE_CHECKING = 'Checking the device… one picture of its screen';
 /** The device's name for the viewer's bar: "Android emulator · 1080 × 2400". */
-export const screenName = (s) => (s && s.screen && s.screen.width && s.screen.height ? `Android emulator · ${s.screen.width} × ${s.screen.height}` : 'Android emulator');
+export const screenName = (s) => {
+  const n = isIphoneScreen(s && s.screen) ? 'iPhone simulator' : 'Android emulator';
+  return s && s.screen && s.screen.width && s.screen.height ? `${n} · ${s.screen.width} × ${s.screen.height}` : n;
+};
+/** The iPhone simulator's screen: its socket's id is the preview's with -ios (src/ios/simulator.mjs IOS_ID). */
+export const isIphoneScreen = (sc) => !!sc && /-ios$/.test(String(sc.id || ''));
+/** The device screen's options for an iPhone: pictures, and its one key (Home). */
+export const IPHONE_SCREEN = Object.freeze({ pictures: true, keys: ['home'] });
+
+// The iPhone simulator of a Mac in the sheet (src/check/feature.mjs /api/preview/iphone, src/ios/simulator.mjs).
+export const SIM_PICTURE = 'The iPhone simulator\'s screen, a new picture every 2 seconds';
+/** What the iPhone simulator's block says for the app on it (GET /api/preview/iphone .app): { head, tone, line, note }. */
+export function simWords(a) {
+  if (!a || a.state === 'none' || !a.state) return null;
+  if (a.state === 'starting') return { head: 'Starting the iPhone simulator…', tone: 'busy', line: `${duration(a.seconds)} so far. The first start makes Hoprig's own iPhone; later starts are quicker.`, note: 'No Simulator window opens: its screen shows here.' };
+  if (a.state === 'building') return { head: 'Building the app for the iPhone simulator…', tone: 'busy', line: [`${duration(a.seconds)} so far`, a.line].filter(Boolean).join(' · '), note: `Hoprig runs ${a.command || 'flutter run'} in a terminal tab of this chat. The first build can take several minutes (CocoaPods and Xcode).` };
+  if (a.state === 'running') return { head: 'Running on the iPhone simulator', tone: 'ok', line: reloadWords(a.reload), note: 'Reload puts your change in and keeps the screen you are on; Restart starts the app again from its first screen.' };
+  if (a.state === 'stopped') return { head: 'Stopped', tone: 'idle', line: a.why || '', note: '' };
+  return { head: 'It did not start', tone: 'bad', line: a.why || '', note: '' };
+}
+
+// The iPhone part of the sheet (src/ios/sheet.mjs, docs/PREVIEW.md "An iPhone app without a Mac"): the iPhone look is
+// a device row; under the rows one block for GitHub's Mac, with its one press, the last run, its pictures and video.
+export const LOOK_RUNNING = 'iPhone look: the web version with Flutter\'s iPhone widgets, scrolling and text style. It is not a real iPhone.';
+export const IOS_HEAD = 'iPhone on GitHub\'s Mac';
+export const IOS_READY = 'A build and the Simulator tests on GitHub\'s Mac, through your own gh sign-in; two pictures and a short video come back here. About 10 to 20 minutes.';
+export const IOS_WRITE_LINE = 'Write the workflow puts .github/workflows/hoprig-ios.yml into the app. Then commit and push it; GitHub starts it only from there.';
+export const IOS_WRITE = 'Write the workflow';
+export const IOS_RUN = 'Run on GitHub\'s Mac';
+export const IOS_ON_GITHUB = 'Open on GitHub';
+export const IOS_PICTURE = 'The app on the iPhone simulator of GitHub\'s Mac';
+export const IOS_VIDEO = 'A short video of the app starting on the iPhone simulator';
+const CONCLUSION = {
+  success: { tone: 'ok', head: 'Tested on GitHub\'s Mac', line: 'The tests went through. The pictures and the video are from the iPhone simulator.' },
+  failure: { tone: 'bad', head: 'It failed on GitHub\'s Mac', line: 'Open it on GitHub for the log; the pictures below are what it made before it stopped.' },
+  cancelled: { tone: 'idle', head: 'Cancelled on GitHub', line: null },
+  timed_out: { tone: 'bad', head: 'GitHub stopped it at its time limit', line: null },
+};
+/** What the cloud route misses, as one sentence of the page: "Not ready: <the doctor's line>. <its next step>" */
+export const iosMissing = (c) => `Not ready: ${c.line}.${c.next ? ` ${c.next}` : ''}`;
+// On a Mac of his (this one, or a linked one): the same block, its own words.
+export const iosMacHead = (name) => `iPhone on ${name}`;
+export const iosMacRun = (name) => `Test on ${name}`;
+export const IOS_MAC_READY = 'The Simulator tests and two pictures of the app, on your own Mac; the pictures come back here.';
+export const iosMacPicture = (name) => `The app on the iPhone simulator of ${name}`;
+/** A run on a Mac of his in words: { tone, head, line }. */
+function macRunWords(r) {
+  const on = r.where === 'this Mac' ? 'this Mac' : r.where;
+  if (r.state === 'running') return { tone: 'busy', head: `Running on ${on}`, line: r.step ? `Now: ${r.step}` : null };
+  if (r.conclusion === 'success') return { tone: 'ok', head: `Tested on ${on}`, line: 'The pictures are from the iPhone simulator.' };
+  if (r.conclusion === 'cancelled') return { tone: 'idle', head: 'Cut off', line: r.why || null };
+  return { tone: 'bad', head: `It failed on ${on}`, line: r.why || null };
+}
+/** A run of GitHub's Mac in words: { tone, head, line }. */
+export function iosRunWords(r) {
+  if (!r) return null;
+  if (r.where) return macRunWords(r);
+  if (r.state === 'running') return { tone: 'busy', head: 'Running on GitHub\'s Mac', line: r.step ? `Now: ${r.step}` : 'Waiting for a Mac of GitHub\'s.' };
+  if (r.state === 'fetching') return { tone: 'busy', head: 'Fetching the pictures and the video', line: null };
+  if (r.state === 'failed') return { tone: 'bad', head: 'Hoprig could not follow the run', line: r.why || null };
+  return CONCLUSION[r.conclusion] || { tone: 'idle', head: `Ended on GitHub: ${r.conclusion || 'no answer'}`, line: null };
+}

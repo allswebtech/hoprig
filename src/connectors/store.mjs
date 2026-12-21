@@ -2,14 +2,15 @@
 // tools' own lists are never written here. A definition:
 //   { name, kind: 'program', command, args } | { name, kind: 'address', url, transport: 'http' | 'sse' }
 //   + { secrets: [{ name, header, prefix } | { name, env }], signin, scope: 'all' | { project }, off: [project folders],
-//       title, for, source: { how, package, version, repo, reviewed }, added: { at } }
+//       title, for, source: { how, package, version, repo, reviewed }, added: { at },
+//       link?: { expires, reach } (linked with a panel's code, pair.mjs: when its key ends), panel?: 'sixpanel' }
 // Removed ones are kept 30 days WITHOUT their keys, for Undo. Off in one chat: <state>/connectors/chats.json.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { configDir, stateDir } from '../paths.mjs';
 import { replaceFile } from '../replacefile.mjs';
-import { NAME_RE } from './model.mjs';
+import { NAME_RE, PANELS } from './model.mjs';
 import { SECRET_NAME_RE, deleteSecrets } from './secrets.mjs';
 
 export const KEEP_REMOVED_MS = 30 * 24 * 3600_000;
@@ -89,6 +90,8 @@ export function cleanDef(d) {
     for: typeof d.for === 'string' ? d.for.slice(0, 300) : '',
     source: d.source && typeof d.source === 'object' ? { how: String(d.source.how || 'typed'), package: d.source.package || null, version: d.source.version || null, repo: d.source.repo || null, reviewed: d.source.reviewed || null } : { how: 'typed', package: null, version: null, repo: null, reviewed: null },
     added: { at: Number(d.added && d.added.at) || 0 },
+    ...(d.link && typeof d.link === 'object' ? { link: { expires: Number.isFinite(d.link.expires) && d.link.expires > 0 ? d.link.expires : null, reach: typeof d.link.reach === 'string' ? d.link.reach.slice(0, 200) : '' } } : {}),
+    ...(PANELS.includes(d.panel) ? { panel: d.panel } : {}),
   };
   if (d.kind === 'address' && typeof d.url === 'string' && /^https?:\/\//.test(d.url)) return { ...base, kind: 'address', url: d.url, transport: d.transport === 'sse' ? 'sse' : 'http' };
   if (d.kind === 'program' && typeof d.command === 'string' && d.command && !/[\r\n\0]/.test(d.command)) {

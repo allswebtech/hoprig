@@ -30,6 +30,7 @@ import { markPublished, publishable, readPublished, repoLabel, repoParts, replac
 import { branchOf } from './alone.mjs';
 import { treeBranch } from './alonegit.mjs';
 import { remoteMain, runState } from './pubstate.mjs';
+import { storeUnits } from '../store/watch.mjs';
 
 export const REASON_MAX = 80;
 // One formatter for every count: toLocaleString makes a new one at each call, which over thousands of units held the
@@ -351,6 +352,12 @@ export async function workUnits({ place = null, cfg = {}, alive, since = -Infini
       units.push(u);
     }
   }
+  // The stores' reviews of the workspace's apps (src/store/watch.mjs): a row each, from their release files only.
+  try {
+    units.push(...storeUnits(projectsIn(cfg)));
+  } catch {
+    /* no projects folder */
+  }
   return { units, finished };
 }
 
@@ -547,7 +554,7 @@ export function progress({ units, finished, items = [], now = Date.now(), tz = '
       const basis = basisOf(u.kind, finished);
       const eta = etaOf(basis, msOf(u.startedAt), now, tz);
       running.push({ ...base, sinceText: u.startedAt ? sinceText(msOf(u.startedAt), now, tz) : null, basis: { count: basis.count, shortestMs: basis.shortestMs, longestMs: basis.longestMs, text: basis.text }, eta });
-    } else if (u.state === 'waiting') waiting.push({ ...base, why: 'answer' });
+    } else if (u.state === 'waiting') waiting.push({ ...base, why: u.type === 'store' ? 'store' : 'answer' });
     else {
       // What waits for his look waits however long ago it ended: `since` is for the done and failed lists only.
       // A run of a task that repeats and runs by itself, waiting in review after a step that needed an OK was refused,
@@ -640,8 +647,8 @@ export function progressLines(p) {
   // The time it was read, so a reader says "now" with the tool's own clock, never one of its own.
   const out = [`${p.line} (as of ${p.atText})`];
   if (p.running.length) out.push('', 'Running', ...p.running.map((u) => `  ${runningText(u)}`));
-  if (p.waiting.length) out.push('', 'Waits for you', ...p.waiting.map((u) => `  ${titleOf(u)}: ${u.why === 'review' ? 'finished, look at it in Work → Today' : u.why === 'publish' ? (u.publish.offer === false ? `not published from here (${publishWords(u.publish)})` : `ready to publish (${publishWords(u.publish)}): Publish in Work → Today, or ask Tia`) : 'waits for your answer'}`));
-  if (p.done.length) out.push('', 'Done', ...p.done.map((u) => `  ${titleOf(u)}: used ${u.tokensText}`));
+  if (p.waiting.length) out.push('', 'Waits for you', ...p.waiting.map((u) => `  ${titleOf(u)}: ${u.why === 'store' ? u.reason : u.why === 'review' ? 'finished, look at it in Work → Today' : u.why === 'publish' ? (u.publish.offer === false ? `not published from here (${publishWords(u.publish)})` : `ready to publish (${publishWords(u.publish)}): Publish in Work → Today, or ask Tia`) : 'waits for your answer'}`));
+  if (p.done.length) out.push('', 'Done', ...p.done.map((u) => `  ${titleOf(u)}: ${u.type === 'store' ? u.reason : `used ${u.tokensText}`}`));
   if (p.failed.length) out.push('', 'Failed or stopped', ...p.failed.map((u) => `  ${titleOf(u)}: ${u.state}${u.reason ? `: ${u.reason}` : ''}`));
   return out;
 }

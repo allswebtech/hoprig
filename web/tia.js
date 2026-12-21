@@ -98,7 +98,7 @@ if (typeof window !== 'undefined' && typeof location !== 'undefined' && !locatio
  * nothing changes for Tia herself). `accounts`: [{ name, label, kind }] of the computer the card is about;
  * `computerLabel`: its name, or null for this computer; `tools`: how many coding tools are on there; `chat(name)`: a
  * session in words (a chat by its title or folder). Returns { question, quote, quoteBy (what the quote is, or null),
- * notes: [sentences], why, details }.
+ * notes: [sentences], why, details, steps, danger (red words for a change that cannot be taken back, or null) }.
  */
 export function plainCard(card, { accounts = [], computerLabel = null, tools = 1, chat = (n) => sessionWords(n) } = {}) {
   const a = card.input || {};
@@ -115,6 +115,7 @@ export function plainCard(card, { accounts = [], computerLabel = null, tools = 1
   let quoteBy = null;
   let steps = null;
   let target = null;
+  let danger = null; // a change that cannot be taken back, in its own words: shown in red
   const work = card.tool === 'manage_work' && card.view ? workCardWords(card.view, a, { provider: label, on }) : null;
   if (work) {
     ({ question, quote, quoteBy } = work);
@@ -182,6 +183,12 @@ export function plainCard(card, { accounts = [], computerLabel = null, tools = 1
     notes.push('It stops at the first step that fails, and takes back the steps done, last first.');
   } else if (card.tool === 'draft_skill') {
     question = `Add the skill "${a.name}"?`;
+  } else if (card.tool === 'do_act' && card.view && card.view.host && typeof card.view.host.question === 'string') {
+    // A change on a hosting panel (src/host/change.mjs cardWords): the panel and account, what changes, and a danger.
+    const v = card.view.host;
+    question = v.question;
+    steps = Array.isArray(v.changes) ? v.changes.map(String) : [];
+    if (typeof v.danger === 'string' && v.danger) danger = v.danger;
   } else {
     question = words !== 'make a change' ? `${cap(words)}?` : `${cap(wordFor(TOOL_WORDS, card.tool, a.action) || 'make a change')}${on}?`;
   }
@@ -199,13 +206,15 @@ export function plainCard(card, { accounts = [], computerLabel = null, tools = 1
         : whyRaw ? `${NAME} asks because ${whyRaw.replace(/\.$/, '')}.`
           : `${NAME} asks before anything risky.`;
   // What the plain words above do not already say (other tools' own lines), for "Details".
+  // A panel change's question, list and danger already say its On, Changes and Danger lines.
+  const hostCard = card.tool === 'do_act' && !!(card.view && card.view.host);
   const said = ['plan_acts', 'switch_account', 'start_session', 'start_chat', 'send_to_session', 'send_to_chat', 'press_key', 'run_command'].includes(card.tool);
   // The id of the conversation a start goes on with stays in Details: the question says only "an earlier conversation".
   // A Work card's quote (the brief, the session's report, the owner's words of a send-back) is not said twice there (the
   // send-back's words are their own line, the same value as the quote: her input is cleaned once, at the door).
   const details = said ? lines.filter((l) => l.startsWith('Continuing conversation '))
-    : lines.filter((l) => l !== HIDDEN && !l.startsWith('Why a card: ') && !l.startsWith('The session asks: ') && !(work && l.startsWith('This task was added by another program, the Work token ')) && !(work && quote && (l.startsWith('Brief: ') || l.startsWith('The session wrote: ') || l === quote)));
-  return { question, quote, quoteBy, notes, why, details, steps };
+    : lines.filter((l) => l !== HIDDEN && !l.startsWith('Why a card: ') && !(hostCard && /^(On|Changes|Danger): /.test(l)) && !l.startsWith('The session asks: ') && !(work && l.startsWith('This task was added by another program, the Work token ')) && !(work && quote && (l.startsWith('Brief: ') || l.startsWith('The session wrote: ') || l === quote)));
+  return { question, quote, quoteBy, notes, why, details, steps, danger };
 }
 
 /**
@@ -298,6 +307,7 @@ export function cardView(card, decided) {
     p.quote ? h('blockquote.tia-card-quote', p.quote) : null,
     form ? form.el : null,
     p.steps ? h('ol.tia-card-steps', p.steps.map((x) => h('li', x))) : null,
+    p.danger ? h('p.tia-card-danger', { role: 'alert' }, icon('alert', { size: 16 }), h('span', p.danger)) : null,
     p.notes.length ? h('p.tia-card-text', p.notes.join(' ')) : null,
     h('p.tia-card-why', p.why, wait),
     p.details.length ? h('details.tia-card-details', h('summary', 'Details'), h('ul', p.details.map((l) => h('li', l)))) : null,

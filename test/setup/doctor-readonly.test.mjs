@@ -174,7 +174,7 @@ test('no terminal: the text says what --fix would do, and changes nothing', () =
   const r = doctor(['--offline']);
   assert.match(r.out, /Hoprig can fix these by itself \(hop doctor --fix\):/);
   assert.match(r.out, /Need your yes \(hop doctor --fix --yes [^)]*ownendpoint/);
-  assert.match(r.out, /^Hoprig 0\.4\.\d+\S* [✓!✗] {3}TRouteAI/m);
+  assert.match(r.out, /^Hoprig \d+\.\d+\.\d+\S* [✓!✗] {3}TRouteAI/m);
   assert.equal(doctor(['--check', '--fix']).code, 2, '--check and --fix together are refused');
   assert.equal(doctor(['--yes', 'not an id']).code, 2);
 });

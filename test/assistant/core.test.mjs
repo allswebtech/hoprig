@@ -453,6 +453,14 @@ test('results fence untrusted text and mask secrets; summaries carry none of it'
   assert.match(s.text, /"addons":\[\{"addon":"trouteai","title":"TRouteAI","installed":true,"running":false\}\]/, 'its add-ons, as the addon action says');
 });
 
+// Last review of 0.5.0, should-fix 8: since Work's choices are kept without an address, server.notify can be { work } only.
+test('her view of the settings says notifications are configured only with a push address', async () => {
+  assert.match((await setup({ state: baseState() }).call('get_computer_status', { settings: true })).text, /"notifications":"configured"/);
+  const state = baseState();
+  state.settings.server.notify = { work: { finished: true } };
+  assert.match((await setup({ state }).call('get_computer_status', { settings: true })).text, /"notifications":"not configured"/);
+});
+
 test('job wake-ups: act only on the job\'s sessions, within the step cap; cards still allowed', async () => {
   const state = baseState();
   state.assistant = { enabled: true, actAlone: true, level: 'work', maxSteps: 3 };

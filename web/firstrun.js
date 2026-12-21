@@ -6,7 +6,8 @@
 import { claudeSignIn } from './claudelogin.js';
 import { markFirstChat } from './chat/firstchat.js';
 import { icon } from './icons.js';
-import { api, btn, h, link, toast } from './lib.js';
+import { api, btn, fill, h, link, toast } from './lib.js';
+import { FREE_LINK, FREE_WORDS, loadFreeOffer } from './freewords.js';
 
 /** The words of the card (a test holds them). */
 export const FIRST_WORDS = {
@@ -59,12 +60,16 @@ export function firstRunCard(onb, o = {}) {
   const one = signInStep(onb);
   const w = FIRST_WORDS;
   const mark = (done) => h('span.gs-mark', done ? icon('check', { size: 14 }) : h('span.gs-dot'));
+  // No plan and no key: the shipped gateway's Free combo, only where this computer's copy has it (web/freewords.js).
+  const free = h('span.gs-free');
+  if (!one.done) loadFreeOffer().then((offer) => offer && !offer.provider && fill(free, h('a.gs-paid', { href: link(FREE_LINK) }, FREE_WORDS.first)));
   const signIn = h('li.gs-step' + (one.done ? '.done' : '.next'),
     mark(one.done),
     h('span.gs-body', h('span.gs-title', !one.done ? w.signIn : one.by ? `${w.providerReady}: ${one.by}` : w.signedIn),
       one.done ? null : h('a.gs-paid', { href: '#', onclick: (e) => { e.preventDefault(); claudeSignIn({ done: o.refresh, console: true }); } }, w.paid),
       // A key, or Kimi, GLM, DeepSeek, OpenAI and the rest: Providers with its Add provider sheet open.
-      one.done ? null : h('a.gs-paid', { href: link('#/providers?show=add') }, w.key)),
+      one.done ? null : h('a.gs-paid', { href: link('#/providers?show=add') }, w.key),
+      one.done ? null : free),
     one.done ? null : h('button.btn.small.primary', { type: 'button', onclick: () => (one.action && one.action.kind === 'install-claude' && o.run ? o.run(one.action) : claudeSignIn({ done: o.refresh })) },
       one.action && one.action.kind === 'install-claude' ? one.action.label || 'Install Claude Code' : w.signInButton));
   // Each choice says what happens next, one line each under the step's title.

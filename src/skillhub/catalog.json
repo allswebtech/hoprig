@@ -27,6 +27,17 @@
       ]
     },
     {
+      "id": "store-release",
+      "skill": "store-release",
+      "for": "Publishes an app to Google Play and the App Store with hoprig store: the doctor's next steps, the listing as files, an upload to testing, production and App Review each on your yes; tools do the work, not a model.",
+      "bundled": "skills/store-release",
+      "scope": "project",
+      "license": "same as Hoprig (bundled)",
+      "signals": [
+        "stack:mobile"
+      ]
+    },
+    {
       "id": "plan-work",
       "skill": "plan-work",
       "for": "Turns a goal into a short research note and a proposed plan with milestones and dated tasks, and creates nothing before a yes; Work's Plan with AI follows it.",

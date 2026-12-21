@@ -42,6 +42,7 @@ import { alterText } from './jsontext.mjs';
 import { workRuns } from './doit.mjs';
 import { commandHandle, doRoutes, dropCommandToken, writeCommandToken } from './dofeature.mjs';
 import { fromHerDoor } from '../server/herdoor.mjs';
+import { phoneTakes } from '../server/notify.mjs';
 import { planRunner } from './planai.mjs';
 import { planRoutes } from './planfeature.mjs';
 import { historyRoutes } from './historyfeature.mjs';
@@ -383,14 +384,16 @@ export function workFeature(sctx, opts = {}) {
   routes.push(...accessRoutes({ sctx, readJson: (req) => sctx.readJson(req), ownerOnly, hooks, ...(opts.hooks && opts.hooks.lookup ? { lookup: opts.hooks.lookup } : {}) }));
   routes.push(...planRoutes({ place, store, ctx: planCtx, planner: missions.planner, readJson: (req) => sctx.readJson(req), refOf, ownerOnly, resume: () => resume(place()), corrected, partsByItem: () => partsByItem({ place: place(), cfg: cfg(), since: Date.now() - 30 * 24 * 3_600_000 }) }));
   routes.push(...historyRoutes({ ownerOnly, cfg, places, place, runs, partsByRun: () => partsByRun({ place: place(), cfg: cfg(), since: Date.now() - 8 * 24 * 3_600_000 }) })); // Work → Activity: the one history (historyfeature.mjs)
-  // What Work tells the owner by itself (tell.mjs): off until he turns an item on; then through the push address.
+  // What Work tells the owner by itself (tell.mjs): off until he turns an item on; then through the push address and
+  // to each paired phone that gave one and whose events hold "automation" (sctx.notify sends to both). His own address
+  // takes the items he turned on whatever its events (force 'own'); a phone keeps its own choice.
   const tell = teller({
-    cfg, place, items: () => store().list().items,
+    cfg, place, items: () => store().list().items, phones: () => (sctx.phones ? sctx.phones() : []).filter((p) => phoneTakes(p, 'automation')),
     // A tap opens the screen the message names, when this dashboard has an address to reach it by (as a session's push).
     send: (m, { page = 'work' } = {}) => {
       const base = reachableUrl(cfg() || {});
       const url = base ? `${base.replace(/\/+$/, '')}/#/${page}` : '';
-      return sctx.notify ? sctx.notify({ force: true, status: 'automation', session: 'work', title: m.title, message: m.body, url }) : Promise.resolve({ sent: false });
+      return sctx.notify ? sctx.notify({ force: 'own', status: 'automation', session: 'work', title: m.title, message: m.body, url }) : Promise.resolve({ sent: false });
     },
     word: opts.word || tiaWorder({ cfg, log: (s2) => log('notifications', s2) }),
     log: (s2) => log('notifications', s2),

@@ -107,6 +107,7 @@ import { improveFeature } from '../assistant/improvefeature.mjs';
 import { WatchStore } from '../assistant/watches.mjs';
 import { workspaceFeature } from '../workspace/feature.mjs';
 import { leaveFeature } from '../workspace/leavefeature.mjs';
+import { backupFeature } from '../backup/feature.mjs';
 import { movedGate, refuseIfMoved } from '../move/mode.mjs';
 import { hubMoveFeature } from '../move/routes.mjs';
 import { projectsIn, workspaceDir } from '../workspace/layout.mjs';
@@ -130,6 +131,7 @@ import { localKey, removeDashboardFile, stateKey, writeDashboardFile } from './d
 import { cancelLoginLink, createLoginLink, loginLinkStatus, qrRows, useLoginLink } from './loginlink.mjs';
 import { DeviceStore, deviceKeyOf, meStatus, platformOf } from './devices.mjs';
 import { devicesFeature } from './devicesfeature.mjs';
+import { hostFeature } from '../host/feature.mjs';
 import { installId } from './installid.mjs';
 import { recordHubActivity } from '../machines/tokenaudit.mjs';
 import { defaultHubLabel } from '../machines/hub.mjs';
@@ -138,7 +140,7 @@ import { notePassword, passwordProblem } from './strength.mjs';
 import { monacoManifest, resolveStatic, sendFile } from './static.mjs';
 import { sendJson } from './compress.mjs';
 import { attachTerminal } from './terminal.mjs';
-import { EVENTS, keepHeaders, sendNotification } from './notify.mjs';
+import { EVENTS, cleanPhonePush, keepHeaders, sendNotification } from './notify.mjs';
 import { AUTO, DEFAULT_QUICK_ACTIONS, cleanServerPatch } from './settings.mjs';
 import { DEFAULT_UPLOADS_DIR, DEFAULT_UPLOAD_MAX_MB, dropsFolder, pruneDrops, saveUpload, uploadsDirName } from './uploads.mjs';
 import * as v from './validate.mjs';
@@ -155,9 +157,11 @@ import { heldError, heldUntil } from '../operator/decide-store.mjs';
 import { asksAdapter } from '../operator/decide-asks.mjs';
 import { previewFeature } from '../preview/feature.mjs';
 import { shipFeature } from '../ship/feature.mjs';
+import { storeFeature } from '../store/feature.mjs';
 import { previewAddressFeature } from '../preview/addressfeature.mjs';
 import { previewProxyFeature } from '../preview/proxyfeature.mjs';
 import { previewScreenFeature } from '../preview/screenfeature.mjs';
+import { bothDevices } from '../ios/simulator.mjs';
 import { proxyStatus } from '../preview/adapter.mjs';
 import { checkFeature } from '../check/feature.mjs';
 import { previewsWanted } from '../addons/fixedlink.mjs';
@@ -281,13 +285,15 @@ export function createServer(opts = {}) {
   let signInTimer = null; // the look every 10 s at whether the stored sign-in changed (claudecode.mjs signInWatch)
   const system = { snapshot, killProcess, power, ...opts.system };
   const notifyFetch = opts.fetch || fetch;
+  // The phones that gave a push address (devices.mjs): every push goes to them too, each with its own events.
+  const phones = () => devices.pushes(passwordTag());
   const watcher = new Watcher({
     cards: () => cards(),
     deck,
     auto: autoswitch,
     // Click links in a push lead to where this dashboard is reached from anywhere: the set address, else the public link's.
-    settings: () => ({ notify: cfg().server.notify || null, publicUrl: reachableUrl(cfg()) || '' }),
-    send: (n, ev) => sendNotification(n, ev, { fetchImpl: notifyFetch }),
+    settings: () => ({ notify: cfg().server.notify || null, publicUrl: reachableUrl(cfg()) || '', phones: phones().length }),
+    send: (n, ev) => sendNotification(n, ev, { fetchImpl: notifyFetch, phones: phones() }),
     ...(opts.autoSwitchGraceMs !== undefined ? { graceMs: opts.autoSwitchGraceMs } : {}),
     ...(opts.watchTickMs !== undefined ? { tickMs: opts.watchTickMs } : {}),
   });
@@ -373,10 +379,10 @@ export function createServer(opts = {}) {
     clientIp: (req) => clientIp(req, proxyOpts()),
     onTick: (fn) => watcher.onTick(fn),
     poke: () => watcher.poke(), // look at the sessions soon (a feature just started or typed into one)
-    notify: (ev) => {
-      const n = cfg().server.notify;
-      return n && n.url ? sendNotification(n, ev, { fetchImpl: notifyFetch }) : Promise.resolve({ sent: false });
-    },
+    // The owner's push address and every phone's (notify.mjs sendNotification); nothing set: { sent: false }.
+    notify: (ev) => sendNotification(cfg().server.notify || null, ev, { fetchImpl: notifyFetch, phones: phones() }),
+    phones, // the phones that gave a push address (devicesfeature.mjs)
+    notifyFetch,
     readJson: (req) => readJson(req),
     // The provider a new session or chat of coding tool `tool` in `dir` starts on when nobody chose one
     // (src/defaultprovider.mjs). `last`: the provider the caller's own record says ran there last (a chat's); else
@@ -446,7 +452,7 @@ export function createServer(opts = {}) {
   // Each computer's room for new work (src/operator/rooms.mjs): read on his look; by itself only with his switch.
   const rooms = roomsFeature(ctx, { hub: machines.machines.hub, running: () => (work.sched && work.sched.running ? work.sched.running() : 0), machine: () => features.find((f) => f.name === 'operator')?.machine(), changed: () => features.find((f) => f.name === 'operator')?.forget(), undone: () => features.find((f) => f.name === 'operator')?.elsewhereUndone(), ...opts.rooms });
   const previewProxy = previewProxyFeature(ctx, { wanted: previewsWanted, status: proxyStatus(() => features.find((f) => f.name === 'preview')?.previews), ...opts.previewProxy });
-  const previewScreen = previewScreenFeature(ctx, { emulator: () => features.find((f) => f.name === 'preview')?.emu?.emulator, ...opts.previewScreen });
+  const previewScreen = previewScreenFeature(ctx, { emulator: () => { const p = features.find((f) => f.name === 'preview'); return bothDevices(p?.emu?.emulator, p?.sim?.simulator); }, ...opts.previewScreen });
   const previewAddress = previewAddressFeature(ctx, opts.previewAddress, { proxy: previewProxy, runner: () => features.find((f) => f.name === 'preview')?.previews });
   const pages = termPages(); // the pages that show a terminal and open the editor for its `code` (termpages.mjs)
   const features = [
@@ -482,10 +488,12 @@ export function createServer(opts = {}) {
     newProjectFeature(ctx, { chat, ...opts.newproject }), // New project's "Start with AI": a session with the new-project skill and the brief
     skillhubFeature(ctx, opts.skillhub), // Skills: installed, suggested for a project, find, review → approve, updates
     connectors, // Connectors: the list, Test, Add with a review, suggested by project (src/connectors)
+    hostFeature(ctx, opts.host), // hosting panels (cPanel, WHM): the links, the journal of changes, one route per change, each run on his press or his yes on Tia's card (src/host)
     onboardingFeature(ctx, opts.onboarding), // Home → Get started: the steps a new user goes through, done or not
     workspaceFeature(ctx, opts.workspace), // Workspace: the tree, its map, restore and sync, Git and GitHub, the AI brain (read-only)
     hubMoveFeature(ctx, { places: () => ({ dir: workspaceDir(cfg()), projects: projectsIn(cfg()) }), hub: () => machines.machines.hub, follow: () => machines.machines.follow, followWire: true, ...opts.hubmove }), // Computers → Before you format → Move Hoprig to another computer: the dry run, the sealed move, Make this my hub, the way back
     leaveFeature(ctx, opts.leave), // Computers → Before you format this computer: the whole check (read only), the daily line on Home, the one press that pushes the other branches
+    backupFeature(ctx, opts.backup), // Settings → Backup and Before you format: where backups go, when, Back up now (the restore is the terminal's: hoprig backup import)
     adoptFeature(ctx, opts.adopt), // Workspace → Projects found on this computer: look, suggest, arrange (the owner's own page only)
     learn, // Skills → Learned: drafts of skills from the owner's own work (off by default), Install, Discard, Undo
     fieldFeature(ctx, opts.field), // Settings → Version and updates → Field reports and their Home lines: nothing is sent, shown or learned without the owner's choice
@@ -506,8 +514,9 @@ export function createServer(opts = {}) {
     // `reserved`: the ports this dashboard's own process holds for previews (the proxy's, each local preview's): never a
     // preview's port, and never freed by "Stop it" (POST /api/preview/free would end the dashboard itself).
     previewFeature(ctx, { madeShell: (id, name) => chat.madeShell(id, name), addresses: () => previewAddress.addresses, reserved: () => [previewProxy.port(), ...(previewProxy.proxy?.byListen?.keys() || [])].filter(Number.isInteger), ...opts.preview }), // the Preview button: start a project's website or app in a terminal, say when it answers, stop it (docs/PREVIEW.md)
-    checkFeature(ctx, { chat, sessionCwd: async (name) => { const f = await deck.find(name); return f ? (f.run && f.run.cwd) || f.term.cwd || null : null; }, previews: () => features.find((f) => f.name === 'preview')?.adapter, units: () => features.find((f) => f.name === 'preview')?.units, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
+    checkFeature(ctx, { chat, sessionCwd: async (name) => { const f = await deck.find(name); return f ? (f.run && f.run.cwd) || f.term.cwd || null : null; }, previews: () => features.find((f) => f.name === 'preview')?.adapter, units: () => features.find((f) => f.name === 'preview')?.units, addresses: () => features.find((f) => f.name === 'preview-address')?.addresses, apk: () => features.find((f) => f.name === 'preview')?.apk, emu: () => features.find((f) => f.name === 'preview')?.emu, sim: () => features.find((f) => f.name === 'preview')?.sim, screen: (id) => previewScreen.screen(id), phoneBase: (req) => { const host = requestHost(req, proxyOpts()); return reachableUrl(cfg()) || (host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null); }, pageOrigin: (req) => { const host = requestHost(req, proxyOpts()); return host ? `${isHttps(req, proxyOpts()) ? 'https' : 'http'}://${host}` : null; }, ...opts.check }), // Chat → Preview: start the project, open it, and the Check (pictures, page errors, failed requests, sideways scroll)
     shipFeature(ctx, { chat, assistant: () => features.find((f) => f.name === 'assistant'), ...opts.ship }), // Work → Go live: put finished task branches together, check them, go live on the owner's tap
+    storeFeature(ctx, opts.store), // Stores: upload, promote and submit an app on the owner's tap or card, and the stores' review in Work (docs/STORES.md)
     previewProxy, // Preview: the private proxy that shows a project's dev server to the signed-in owner only (its own listener, never the dashboard's)
     previewAddress, // Preview: the address of a preview follows how the owner opened Hoprig (this computer, his own domain, a random address): the rest goes through the private proxy
     previewScreen, // Preview: a device's screen inside Hoprig, its socket /api/preview/<id>/screen (after the machines gate: the hub's relay of it carries a token)
@@ -1251,6 +1260,7 @@ export function createServer(opts = {}) {
       await readJson(req);
       const n = cfg().server.notify;
       if (!n || !n.url) throw bad('Set a push address first.');
+      // The owner's own address only: a phone tests its own from the app (devicesfeature.mjs).
       const r = await sendNotification(n, { force: true, status: 'waiting', session: 'test', title: 'Test notification', message: 'Notifications from your sessions will look like this.' }, { fetchImpl: notifyFetch });
       if (!r.sent) throw new HttpError(502, `not delivered: ${r.error}`);
       return r;
@@ -1417,7 +1427,8 @@ export function createServer(opts = {}) {
   }
 
   /**
-   * A phone signs in: { link | password, name, platform } → { key, device, computer }. The password is checked and counted
+   * A phone signs in: { link | password, name, platform, push? } → { key, device, computer }. `push`: the app's push
+   * address (notify.mjs cleanPhonePush), checked before the code or the password is. The password is checked and counted
    * as the login's (one visitor's five tries and the overall cap), a one-time code as the sign-in link's (a count of its
    * own, never the overall cap). It sets no cookie. The key is in this answer only: never stored, logged or listed.
    */
@@ -1426,6 +1437,12 @@ export function createServer(opts = {}) {
     const byLink = typeof b.link === 'string';
     const byPassword = typeof b.password === 'string';
     if (byLink === byPassword) return send(res, 400, { error: 'send a sign-in code or the password', code: 'bad-request' });
+    let push = null;
+    try {
+      push = cleanPhonePush(b.push);
+    } catch (e) {
+      return send(res, 400, { error: e.message, code: 'bad-push' });
+    }
     const { ip, lim } = visitorFor(req);
     const guard = byLink ? linkLimiter : limiter;
     const where = byLink ? { overall: false } : lim;
@@ -1442,7 +1459,7 @@ export function createServer(opts = {}) {
       notePassword(b.password, hash);
     }
     guard.succeed(ip, where);
-    const { key, device } = devices.create({ name: b.name, platform: platformOf(b.platform), tag: passwordTag() });
+    const { key, device } = devices.create({ name: b.name, platform: platformOf(b.platform), tag: passwordTag(), push });
     recordHubActivity(`${device.name} signed in`);
     return send(res, 200, { key, device: { id: device.id, name: device.name }, computer: { id: installId(), name: defaultHubLabel(), version: VERSION } });
   }

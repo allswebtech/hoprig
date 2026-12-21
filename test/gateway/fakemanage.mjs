@@ -17,7 +17,24 @@ export const LINK_CODE = 'Ab3dEf6hIj9lMn2pQr5tUv8xYz1BcDe4GhJkLmN7pQr';
 export const CHALLENGE = 'Zy9wVu6sTr3qPo0nMl7kJi4hGf1eDc8bAz5YxWvUtSr';
 // `openaiModels`: the OpenAI models the combo builder lists (the ids of the gateway's own catalog).
 export const REFUSED_KEY = 'refused-key-for-the-stand-in';
-export async function fakeManage({ catalog = null, authLink = false, pendingPolls = 1, quota = true, openaiModels = null, failDelete = false } = {}) {
+// `free`: the version whose free-tier answers it gives. '1.3.0': GET /api/free-tier/summary with the one figure and its date
+// (headline, headlineAsOf) and its rows' trainsOnPrompts, and a combo "free" made by its Free template (steps as the
+// gateway stores them, ComboStep objects; `freeSteps` replaces them, null leaves the combo out). '1.2.2': the summary of
+// that version (no headline, no Free combo). null: the summary answers 404. The summary is public there, as here.
+export const FREE_HEADLINE = '61.5M free tokens a month from the free tiers of 5 providers, one account each, no card, deposit or ID check, counted from the providers\' own pages as of 2026-12-20. Each provider sets its own limits and can change them.';
+export const FREE_STEPS = ['ovh/gpt-oss-120b', 'groq/openai/gpt-oss-120b', 'gemini/gemini-3.8-flash', 'openrouter/google/gemma-4-31b-it:free'];
+const FREE_ROWS = [
+  { provider: 'ovhcloud', modelId: 'gpt-oss-120b', displayName: 'GPT-OSS 120B', monthlyTokens: 0, creditTokens: 0, freeType: 'recurring-uncapped', poolKey: null, tos: 'caution', inRelease: true, routable: true },
+  { provider: 'groq', modelId: 'openai/gpt-oss-120b', displayName: 'GPT-OSS 120B', monthlyTokens: 6000000, creditTokens: 0, freeType: 'recurring-daily', poolKey: null, tos: 'caution', hardStopGuaranteed: true, inRelease: true, routable: true },
+  { provider: 'gemini', modelId: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', monthlyTokens: 0, creditTokens: 0, freeType: 'recurring-uncapped', poolKey: 'gemini-free', tos: 'caution', trainsOnPrompts: true, inRelease: true, routable: true },
+  { provider: 'nvidia', modelId: 'meta/llama-3.3-70b-instruct', displayName: 'Llama 3.3 70B', monthlyTokens: 0, creditTokens: 0, freeType: 'recurring-uncapped', poolKey: null, tos: 'caution', trainsOnPrompts: true, inRelease: true, routable: true },
+];
+function freeSummary(version) {
+  const common = { perModel: FREE_ROWS, usedThisMonth: null, remaining: null, catalogUpdatedAt: '2026-12-20', catalogSource: 'baseline', noCredentialProviders: ['ovhcloud'], source: { kind: 'release', version: null, generatedAt: '2026-12-20', servedAt: '2026-12-20T10:00:00.000Z' }, realTokens: 61500000, socialGatedTokens: 0, uncappedProviders: ['gemini', 'ovhcloud'] };
+  if (version === '1.2.2') return { ...common, rowSumSource: 'release', rowSum: { method: 'sum', liveTokens: 61500000, retiredTokens: 0, totalTokens: 61500000, retiredShare: 0 } };
+  return { ...common, headline: FREE_HEADLINE, headlineAsOf: '2026-12-20', headlineProviders: ['cloudflare-ai', 'groq', 'openrouter', 'sambanova', 'ovhcloud'] };
+}
+export async function fakeManage({ catalog = null, authLink = false, pendingPolls = 1, quota = true, openaiModels = null, failDelete = false, free = null, freeSteps = FREE_STEPS } = {}) {
   let n = 0;
   const state = {
     calls: [],
@@ -25,7 +42,8 @@ export async function fakeManage({ catalog = null, authLink = false, pendingPoll
       { id: 'p1', provider: 'openai', name: 'My OpenAI', apiKey: SECRET, accessToken: SECRET, refreshToken: SECRET, isActive: true, testStatus: 'active', lastTested: '2026-11-27T08:00:00Z', lastError: null, authType: 'apikey', providerSpecificData: { cookie: SECRET } },
       { id: 'p2', provider: 'gemini', name: 'Work Gemini', email: 'me@example.com', isActive: false, testStatus: 'error', lastError: `401 invalid key ${SECRET}`, errorCode: '401', authType: 'apikey' },
     ],
-    combos: [{ id: 'c1', name: 'claude-sonnet', strategy: 'priority', models: ['openai/gpt-5', { model: 'gemini/gemini-3' }] }],
+    combos: [{ id: 'c1', name: 'claude-sonnet', strategy: 'priority', models: ['openai/gpt-5', { model: 'gemini/gemini-3' }] },
+      ...(free === '1.3.0' && freeSteps ? [{ id: 'cf1', name: 'free', strategy: 'priority', version: 2, config: { maxRetries: 1, retryDelayMs: 500 }, models: freeSteps.map((model, i) => ({ id: `free-step-${i + 1}`, kind: 'model', model, providerId: null, weight: 0 })), computed_context_length: 131072 }] : [])],
     keys: [{ id: 'k1', name: 'Hoprig sessions (box)', key: 'sk-masked****', scopes: [] }, { id: 'k2', name: 'My laptop', key: 'sk-masked****', scopes: ['manage'] }],
     bearers: new Map(),
     polls: 0,
@@ -47,6 +65,8 @@ export async function fakeManage({ catalog = null, authLink = false, pendingPoll
       };
       const url = new URL(req.url, 'http://x');
       const p = url.pathname;
+      // Public in the gateway (wildcard CORS; only the owner's own usage needs a sign-in): answered without any check.
+      if (req.method === 'GET' && p === '/api/free-tier/summary') return free ? out(200, freeSummary(free)) : out(404, { error: 'no route' });
       const tokenOk = req.headers['x-trouteai-cli-token'] === CLI_TOKEN && !req.headers.forwarded && !req.headers['x-real-ip'];
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
       const manageOk = !!bearer && state.bearers.has(bearer);

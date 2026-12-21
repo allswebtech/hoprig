@@ -1,0 +1,1005 @@
+{
+ "what": "Android Publisher v3, trimmed by tools/play-discovery-trim.mjs",
+ "revision": "20261216",
+ "rootUrl": "https://androidpublisher.googleapis.com/",
+ "version": "v3",
+ "methods": {
+  "edits.insert": {
+   "id": "androidpublisher.edits.insert",
+   "path": "androidpublisher/v3/applications/{packageName}/edits",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits",
+   "httpMethod": "POST",
+   "parameters": {
+    "packageName": {
+     "description": "Package name of the app.",
+     "type": "string",
+     "location": "path",
+     "required": true
+    }
+   },
+   "request": {
+    "$ref": "AppEdit"
+   },
+   "response": {
+    "$ref": "AppEdit"
+   },
+   "mediaUpload": null
+  },
+  "edits.get": {
+   "id": "androidpublisher.edits.get",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}",
+   "httpMethod": "GET",
+   "parameters": {
+    "editId": {
+     "required": true,
+     "location": "path",
+     "description": "Identifier of the edit.",
+     "type": "string"
+    },
+    "packageName": {
+     "location": "path",
+     "required": true,
+     "type": "string",
+     "description": "Package name of the app."
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "AppEdit"
+   },
+   "mediaUpload": null
+  },
+  "edits.delete": {
+   "id": "androidpublisher.edits.delete",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}",
+   "httpMethod": "DELETE",
+   "parameters": {
+    "editId": {
+     "required": true,
+     "type": "string",
+     "location": "path",
+     "description": "Identifier of the edit."
+    },
+    "packageName": {
+     "description": "Package name of the app.",
+     "location": "path",
+     "type": "string",
+     "required": true
+    }
+   },
+   "request": null,
+   "response": null,
+   "mediaUpload": null
+  },
+  "edits.commit": {
+   "id": "androidpublisher.edits.commit",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}:commit",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}:commit",
+   "httpMethod": "POST",
+   "parameters": {
+    "changesInReviewBehavior": {
+     "type": "string",
+     "enumDescriptions": [
+      "Defaults to CANCEL_IN_REVIEW_AND_SUBMIT.",
+      "If there are changes already in review, then this will cancel that review first and then send all the changes for publishing.",
+      "If there are changes in review, then this will return an error. Please refer to the error message sample that is returned when this happens. Note that this won't invalidate the edit. If there aren't any changes in review, then this will continue and send the new changes for publishing."
+     ],
+     "location": "query",
+     "description": "Optional. Specify how the API should behave if there are changes currently in review. If this value is not set, it will default to \"CANCEL_IN_REVIEW_AND_SUBMIT\", which will cancel the changes in review and then send all the changes for publishing.",
+     "enum": [
+      "CHANGES_IN_REVIEW_BEHAVIOR_TYPE_UNSPECIFIED",
+      "CANCEL_IN_REVIEW_AND_SUBMIT",
+      "ERROR_IF_IN_REVIEW"
+     ]
+    },
+    "packageName": {
+     "required": true,
+     "location": "path",
+     "description": "Package name of the app.",
+     "type": "string"
+    },
+    "editId": {
+     "location": "path",
+     "type": "string",
+     "required": true,
+     "description": "Identifier of the edit."
+    },
+    "changesNotSentForReview": {
+     "location": "query",
+     "type": "boolean",
+     "description": "When a rejection happens, the parameter will make sure that the changes in this edit won't be reviewed until they are explicitly sent for review from within the Google Play Console UI. These changes will be added to any other changes that are not yet sent for review."
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "AppEdit"
+   },
+   "mediaUpload": null
+  },
+  "edits.validate": {
+   "id": "androidpublisher.edits.validate",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}:validate",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}:validate",
+   "httpMethod": "POST",
+   "parameters": {
+    "editId": {
+     "description": "Identifier of the edit.",
+     "type": "string",
+     "required": true,
+     "location": "path"
+    },
+    "packageName": {
+     "required": true,
+     "location": "path",
+     "description": "Package name of the app.",
+     "type": "string"
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "AppEdit"
+   },
+   "mediaUpload": null
+  },
+  "edits.bundles.upload": {
+   "id": "androidpublisher.edits.bundles.upload",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/bundles",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/bundles",
+   "httpMethod": "POST",
+   "parameters": {
+    "packageName": {
+     "required": true,
+     "description": "Package name of the app.",
+     "type": "string",
+     "location": "path"
+    },
+    "deviceTierConfigId": {
+     "description": "Device tier config (DTC) to be used for generating deliverables (APKs). Contains id of the DTC or \"LATEST\" for last uploaded DTC.",
+     "type": "string",
+     "location": "query"
+    },
+    "editId": {
+     "required": true,
+     "location": "path",
+     "description": "Identifier of the edit.",
+     "type": "string"
+    },
+    "ackBundleInstallationWarning": {
+     "deprecated": true,
+     "description": "Deprecated. The installation warning has been removed, it's not necessary to set this field anymore.",
+     "location": "query",
+     "type": "boolean"
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "Bundle"
+   },
+   "mediaUpload": {
+    "protocols": {
+     "simple": {
+      "path": "/upload/androidpublisher/v3/applications/{packageName}/edits/{editId}/bundles",
+      "multipart": true
+     },
+     "resumable": {
+      "path": "/resumable/upload/androidpublisher/v3/applications/{packageName}/edits/{editId}/bundles",
+      "multipart": true
+     }
+    },
+    "maxSize": "53687091200",
+    "accept": [
+     "application/octet-stream"
+    ]
+   }
+  },
+  "edits.bundles.list": {
+   "id": "androidpublisher.edits.bundles.list",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/bundles",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/bundles",
+   "httpMethod": "GET",
+   "parameters": {
+    "packageName": {
+     "location": "path",
+     "required": true,
+     "description": "Package name of the app.",
+     "type": "string"
+    },
+    "editId": {
+     "location": "path",
+     "description": "Identifier of the edit.",
+     "type": "string",
+     "required": true
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "BundlesListResponse"
+   },
+   "mediaUpload": null
+  },
+  "edits.tracks.get": {
+   "id": "androidpublisher.edits.tracks.get",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/tracks/{track}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/tracks/{track}",
+   "httpMethod": "GET",
+   "parameters": {
+    "packageName": {
+     "description": "Package name of the app.",
+     "type": "string",
+     "required": true,
+     "location": "path"
+    },
+    "track": {
+     "description": "Identifier of the track. [More on track name](https://developers.google.com/android-publisher/tracks#ff-track-name)",
+     "location": "path",
+     "type": "string",
+     "required": true
+    },
+    "editId": {
+     "type": "string",
+     "description": "Identifier of the edit.",
+     "required": true,
+     "location": "path"
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "Track"
+   },
+   "mediaUpload": null
+  },
+  "edits.tracks.update": {
+   "id": "androidpublisher.edits.tracks.update",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/tracks/{track}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/tracks/{track}",
+   "httpMethod": "PUT",
+   "parameters": {
+    "editId": {
+     "type": "string",
+     "location": "path",
+     "required": true,
+     "description": "Identifier of the edit."
+    },
+    "track": {
+     "description": "Identifier of the track. [More on track name](https://developers.google.com/android-publisher/tracks#ff-track-name)",
+     "required": true,
+     "location": "path",
+     "type": "string"
+    },
+    "packageName": {
+     "type": "string",
+     "required": true,
+     "location": "path",
+     "description": "Package name of the app."
+    }
+   },
+   "request": {
+    "$ref": "Track"
+   },
+   "response": {
+    "$ref": "Track"
+   },
+   "mediaUpload": null
+  },
+  "edits.tracks.list": {
+   "id": "androidpublisher.edits.tracks.list",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/tracks",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/tracks",
+   "httpMethod": "GET",
+   "parameters": {
+    "editId": {
+     "location": "path",
+     "required": true,
+     "description": "Identifier of the edit.",
+     "type": "string"
+    },
+    "packageName": {
+     "required": true,
+     "type": "string",
+     "location": "path",
+     "description": "Package name of the app."
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "TracksListResponse"
+   },
+   "mediaUpload": null
+  },
+  "edits.listings.get": {
+   "id": "androidpublisher.edits.listings.get",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}",
+   "httpMethod": "GET",
+   "parameters": {
+    "editId": {
+     "type": "string",
+     "required": true,
+     "location": "path",
+     "description": "Identifier of the edit."
+    },
+    "packageName": {
+     "description": "Package name of the app.",
+     "type": "string",
+     "required": true,
+     "location": "path"
+    },
+    "language": {
+     "location": "path",
+     "description": "Language localization code (a BCP-47 language tag; for example, \"de-AT\" for Austrian German).",
+     "required": true,
+     "type": "string"
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "Listing"
+   },
+   "mediaUpload": null
+  },
+  "edits.listings.update": {
+   "id": "androidpublisher.edits.listings.update",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}",
+   "httpMethod": "PUT",
+   "parameters": {
+    "language": {
+     "description": "Language localization code (a BCP-47 language tag; for example, \"de-AT\" for Austrian German).",
+     "type": "string",
+     "required": true,
+     "location": "path"
+    },
+    "editId": {
+     "description": "Identifier of the edit.",
+     "location": "path",
+     "required": true,
+     "type": "string"
+    },
+    "packageName": {
+     "description": "Package name of the app.",
+     "required": true,
+     "location": "path",
+     "type": "string"
+    }
+   },
+   "request": {
+    "$ref": "Listing"
+   },
+   "response": {
+    "$ref": "Listing"
+   },
+   "mediaUpload": null
+  },
+  "edits.listings.list": {
+   "id": "androidpublisher.edits.listings.list",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings",
+   "httpMethod": "GET",
+   "parameters": {
+    "editId": {
+     "type": "string",
+     "description": "Identifier of the edit.",
+     "location": "path",
+     "required": true
+    },
+    "packageName": {
+     "required": true,
+     "location": "path",
+     "type": "string",
+     "description": "Package name of the app."
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "ListingsListResponse"
+   },
+   "mediaUpload": null
+  },
+  "edits.images.upload": {
+   "id": "androidpublisher.edits.images.upload",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}/{imageType}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}/{imageType}",
+   "httpMethod": "POST",
+   "parameters": {
+    "language": {
+     "description": "Language localization code (a BCP-47 language tag; for example, \"de-AT\" for Austrian German). Providing a language that is not supported by the App is a no-op.",
+     "type": "string",
+     "location": "path",
+     "required": true
+    },
+    "aiGeneratedState": {
+     "location": "query",
+     "enum": [
+      "aiGeneratedStateUnspecified",
+      "aiGeneratedStateNotAiGenerated",
+      "aiGeneratedStateAiGeneratedDeveloperAttested"
+     ],
+     "enumDescriptions": [
+      "Unspecified AI generated state.",
+      "The content is not generated by AI.",
+      "The content is generated by AI and attested by the developer."
+     ],
+     "description": "Optional. Whether the image was generated by AI. Attested by the developer.",
+     "type": "string"
+    },
+    "editId": {
+     "description": "Identifier of the edit.",
+     "required": true,
+     "type": "string",
+     "location": "path"
+    },
+    "packageName": {
+     "description": "Package name of the app.",
+     "type": "string",
+     "required": true,
+     "location": "path"
+    },
+    "imageType": {
+     "enumDescriptions": [
+      "Unspecified type. Do not use.",
+      "Phone screenshot.",
+      "Seven inch screenshot.",
+      "Ten inch screenshot.",
+      "TV screenshot.",
+      "Wear screenshot.",
+      "Icon.",
+      "Feature graphic.",
+      "TV banner."
+     ],
+     "description": "Type of the Image.",
+     "required": true,
+     "enum": [
+      "appImageTypeUnspecified",
+      "phoneScreenshots",
+      "sevenInchScreenshots",
+      "tenInchScreenshots",
+      "tvScreenshots",
+      "wearScreenshots",
+      "icon",
+      "featureGraphic",
+      "tvBanner"
+     ],
+     "type": "string",
+     "location": "path"
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "ImagesUploadResponse"
+   },
+   "mediaUpload": {
+    "accept": [
+     "image/*"
+    ],
+    "protocols": {
+     "resumable": {
+      "multipart": true,
+      "path": "/resumable/upload/androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}/{imageType}"
+     },
+     "simple": {
+      "multipart": true,
+      "path": "/upload/androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}/{imageType}"
+     }
+    },
+    "maxSize": "15728640"
+   }
+  },
+  "edits.images.deleteall": {
+   "id": "androidpublisher.edits.images.deleteall",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}/{imageType}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}/{imageType}",
+   "httpMethod": "DELETE",
+   "parameters": {
+    "imageType": {
+     "description": "Type of the Image. Providing an image type that refers to no images is a no-op.",
+     "location": "path",
+     "type": "string",
+     "enumDescriptions": [
+      "Unspecified type. Do not use.",
+      "Phone screenshot.",
+      "Seven inch screenshot.",
+      "Ten inch screenshot.",
+      "TV screenshot.",
+      "Wear screenshot.",
+      "Icon.",
+      "Feature graphic.",
+      "TV banner."
+     ],
+     "enum": [
+      "appImageTypeUnspecified",
+      "phoneScreenshots",
+      "sevenInchScreenshots",
+      "tenInchScreenshots",
+      "tvScreenshots",
+      "wearScreenshots",
+      "icon",
+      "featureGraphic",
+      "tvBanner"
+     ],
+     "required": true
+    },
+    "language": {
+     "type": "string",
+     "required": true,
+     "description": "Language localization code (a BCP-47 language tag; for example, \"de-AT\" for Austrian German). Providing a language that is not supported by the App is a no-op.",
+     "location": "path"
+    },
+    "editId": {
+     "description": "Identifier of the edit.",
+     "required": true,
+     "location": "path",
+     "type": "string"
+    },
+    "packageName": {
+     "description": "Package name of the app.",
+     "location": "path",
+     "type": "string",
+     "required": true
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "ImagesDeleteAllResponse"
+   },
+   "mediaUpload": null
+  },
+  "edits.images.list": {
+   "id": "androidpublisher.edits.images.list",
+   "path": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}/{imageType}",
+   "flatPath": "androidpublisher/v3/applications/{packageName}/edits/{editId}/listings/{language}/{imageType}",
+   "httpMethod": "GET",
+   "parameters": {
+    "imageType": {
+     "description": "Type of the Image. Providing an image type that refers to no images will return an empty response.",
+     "type": "string",
+     "location": "path",
+     "enum": [
+      "appImageTypeUnspecified",
+      "phoneScreenshots",
+      "sevenInchScreenshots",
+      "tenInchScreenshots",
+      "tvScreenshots",
+      "wearScreenshots",
+      "icon",
+      "featureGraphic",
+      "tvBanner"
+     ],
+     "enumDescriptions": [
+      "Unspecified type. Do not use.",
+      "Phone screenshot.",
+      "Seven inch screenshot.",
+      "Ten inch screenshot.",
+      "TV screenshot.",
+      "Wear screenshot.",
+      "Icon.",
+      "Feature graphic.",
+      "TV banner."
+     ],
+     "required": true
+    },
+    "packageName": {
+     "type": "string",
+     "description": "Package name of the app.",
+     "required": true,
+     "location": "path"
+    },
+    "language": {
+     "location": "path",
+     "description": "Language localization code (a BCP-47 language tag; for example, \"de-AT\" for Austrian German). There must be a store listing for the specified language.",
+     "required": true,
+     "type": "string"
+    },
+    "editId": {
+     "location": "path",
+     "required": true,
+     "description": "Identifier of the edit.",
+     "type": "string"
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "ImagesListResponse"
+   },
+   "mediaUpload": null
+  },
+  "applications.tracks.releases.list": {
+   "id": "androidpublisher.applications.tracks.releases.list",
+   "path": "androidpublisher/v3/{+parent}/releases",
+   "flatPath": "androidpublisher/v3/applications/{applicationsId}/tracks/{tracksId}/releases",
+   "httpMethod": "GET",
+   "parameters": {
+    "parent": {
+     "pattern": "^applications/[^/]+/tracks/[^/]+$",
+     "location": "path",
+     "required": true,
+     "type": "string",
+     "description": "Required. The parent track, which owns this collection of releases. Format: applications/{package_name}/tracks/{track}"
+    }
+   },
+   "request": null,
+   "response": {
+    "$ref": "ListReleaseSummariesResponse"
+   },
+   "mediaUpload": null
+  }
+ },
+ "schemas": {
+  "ListReleaseSummariesResponse": {
+   "id": "ListReleaseSummariesResponse",
+   "properties": {
+    "releases": {
+     "type": "array",
+     "description": "List of releases for this track. A maximum of 20 releases can be returned.",
+     "items": {
+      "$ref": "ReleaseSummary"
+     }
+    }
+   },
+   "type": "object",
+   "description": "Response listing all releases for a given track that are either ready to be sent for review, queued for review, in review, approved, not approved or available."
+  },
+  "ReleaseSummary": {
+   "properties": {
+    "activeArtifacts": {
+     "description": "List of active artifacts on this release",
+     "items": {
+      "$ref": "ArtifactSummary"
+     },
+     "type": "array"
+    },
+    "releaseLifecycleState": {
+     "type": "string",
+     "enum": [
+      "RELEASE_LIFECYCLE_STATE_UNSPECIFIED",
+      "RELEASE_LIFECYCLE_STATE_DRAFT",
+      "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW",
+      "RELEASE_LIFECYCLE_STATE_IN_REVIEW",
+      "RELEASE_LIFECYCLE_STATE_APPROVED_NOT_PUBLISHED",
+      "RELEASE_LIFECYCLE_STATE_NOT_APPROVED",
+      "RELEASE_LIFECYCLE_STATE_PUBLISHED",
+      "RELEASE_LIFECYCLE_STATE_QUEUED"
+     ],
+     "description": "The lifecycle state of a release.",
+     "enumDescriptions": [
+      "Not specified.",
+      "The release is not yet ready and can still be edited.",
+      "The release is ready to be sent for review and an action is required from developer",
+      "Submitted and in review",
+      "Passed review and is ready to be published manually by developer",
+      "App was rejected in review",
+      "Available to users on the track. This includes fully- or partially-rolled out releases and any halted release that can be resumed.",
+      "Queued to be sent for review once the release in review gets a review decision."
+     ]
+    },
+    "track": {
+     "description": "Identifier for the track. [Learn more about track names.](https://developers.google.com/android-publisher/tracks).",
+     "type": "string"
+    },
+    "releaseName": {
+     "type": "string",
+     "description": "Name of the release."
+    }
+   },
+   "type": "object",
+   "id": "ReleaseSummary",
+   "description": "Summary of a release."
+  },
+  "ArtifactSummary": {
+   "id": "ArtifactSummary",
+   "type": "object",
+   "properties": {
+    "versionCode": {
+     "type": "integer",
+     "format": "int32",
+     "description": "Artifact's version code"
+    }
+   },
+   "description": "Summary of an artifact."
+  },
+  "ImagesListResponse": {
+   "type": "object",
+   "description": "Response listing all images.",
+   "properties": {
+    "images": {
+     "items": {
+      "$ref": "Image"
+     },
+     "description": "All listed Images.",
+     "type": "array"
+    }
+   },
+   "id": "ImagesListResponse"
+  },
+  "Image": {
+   "properties": {
+    "sha256": {
+     "type": "string",
+     "description": "A sha256 hash of the image."
+    },
+    "url": {
+     "description": "A URL that will serve a preview of the image.",
+     "type": "string"
+    },
+    "sha1": {
+     "description": "A sha1 hash of the image.",
+     "type": "string"
+    },
+    "id": {
+     "description": "A unique id representing this image.",
+     "type": "string"
+    },
+    "aiGeneratedState": {
+     "enumDescriptions": [
+      "Unspecified AI generated state.",
+      "The content is not generated by AI.",
+      "The content is generated by AI and attested by the developer."
+     ],
+     "type": "string",
+     "enum": [
+      "aiGeneratedStateUnspecified",
+      "aiGeneratedStateNotAiGenerated",
+      "aiGeneratedStateAiGeneratedDeveloperAttested"
+     ],
+     "description": "Optional. Whether the image was generated by AI. Attested by the developer."
+    }
+   },
+   "description": "An uploaded image. The resource for ImagesService.",
+   "type": "object",
+   "id": "Image"
+  },
+  "ImagesDeleteAllResponse": {
+   "properties": {
+    "deleted": {
+     "description": "The deleted images.",
+     "type": "array",
+     "items": {
+      "$ref": "Image"
+     }
+    }
+   },
+   "type": "object",
+   "id": "ImagesDeleteAllResponse",
+   "description": "Response for deleting all images."
+  },
+  "ImagesUploadResponse": {
+   "type": "object",
+   "id": "ImagesUploadResponse",
+   "properties": {
+    "image": {
+     "description": "The uploaded image.",
+     "$ref": "Image"
+    }
+   },
+   "description": "Response for uploading an image."
+  },
+  "ListingsListResponse": {
+   "properties": {
+    "listings": {
+     "type": "array",
+     "description": "All localized listings.",
+     "items": {
+      "$ref": "Listing"
+     }
+    },
+    "kind": {
+     "type": "string",
+     "description": "The kind of this response (\"androidpublisher#listingsListResponse\")."
+    }
+   },
+   "description": "Response listing all localized listings.",
+   "type": "object",
+   "id": "ListingsListResponse"
+  },
+  "Listing": {
+   "id": "Listing",
+   "description": "A localized store listing. The resource for ListingsService.",
+   "type": "object",
+   "properties": {
+    "title": {
+     "description": "Localized title of the app.",
+     "type": "string"
+    },
+    "fullDescription": {
+     "description": "Full description of the app.",
+     "type": "string"
+    },
+    "shortDescription": {
+     "type": "string",
+     "description": "Short description of the app."
+    },
+    "language": {
+     "type": "string",
+     "description": "Language localization code (a BCP-47 language tag; for example, \"de-AT\" for Austrian German)."
+    },
+    "video": {
+     "description": "URL of a promotional YouTube video for the app.",
+     "type": "string"
+    }
+   }
+  },
+  "TracksListResponse": {
+   "id": "TracksListResponse",
+   "properties": {
+    "tracks": {
+     "description": "All tracks (including tracks with no releases).",
+     "type": "array",
+     "items": {
+      "$ref": "Track"
+     }
+    },
+    "kind": {
+     "description": "The kind of this response (\"androidpublisher#tracksListResponse\").",
+     "type": "string"
+    }
+   },
+   "description": "Response listing all tracks.",
+   "type": "object"
+  },
+  "Track": {
+   "description": "A track configuration. The resource for TracksService.",
+   "id": "Track",
+   "type": "object",
+   "properties": {
+    "releases": {
+     "items": {
+      "$ref": "TrackRelease"
+     },
+     "description": "In a read request, represents all active releases in the track. In an update request, represents desired changes.",
+     "type": "array"
+    },
+    "track": {
+     "type": "string",
+     "description": "Identifier of the track. Form factor tracks have a special prefix as an identifier, for example `wear:production`, `automotive:production`. [More on track name](https://developers.google.com/android-publisher/tracks#ff-track-name)"
+    }
+   }
+  },
+  "TrackRelease": {
+   "id": "TrackRelease",
+   "properties": {
+    "name": {
+     "description": "The release name. Not required to be unique. If not set, the name is generated from the APK's version_name. If the release contains multiple APKs, the name is generated from the date.",
+     "type": "string"
+    },
+    "inAppUpdatePriority": {
+     "type": "integer",
+     "format": "int32",
+     "description": "In-app update priority of the release. All newly added APKs in the release will be considered at this priority. Can take values in the range [0, 5], with 5 the highest priority. Defaults to 0. in_app_update_priority can not be updated once the release is rolled out. See https://developer.android.com/guide/playcore/in-app-updates."
+    },
+    "countryTargeting": {
+     "description": "Restricts a release to a specific set of countries. Note this is only allowed to be set for inProgress releases in the production track.",
+     "$ref": "CountryTargeting"
+    },
+    "versionCodes": {
+     "items": {
+      "type": "string",
+      "format": "int64"
+     },
+     "description": "Version codes of all APKs in the release. Must include version codes to retain from previous releases.",
+     "type": "array"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "statusUnspecified",
+      "draft",
+      "inProgress",
+      "halted",
+      "completed"
+     ],
+     "description": "The status of the release.",
+     "enumDescriptions": [
+      "Unspecified status.",
+      "The release's APKs are not being served to users.",
+      "The release's APKs are being served to a fraction of users, determined by 'user_fraction'.",
+      "The release's APKs will no longer be served to users. Users who already have these APKs are unaffected.",
+      "The release will have no further changes. Its APKs are being served to all users, unless they are eligible to APKs of a more recent release."
+     ]
+    },
+    "releaseNotes": {
+     "type": "array",
+     "description": "A description of what is new in this release.",
+     "items": {
+      "$ref": "LocalizedText"
+     }
+    },
+    "userFraction": {
+     "format": "double",
+     "description": "Fraction of users who are eligible for a staged release. 0 < fraction < 1. Can only be set when status is \"inProgress\" or \"halted\".",
+     "type": "number"
+    }
+   },
+   "type": "object",
+   "description": "A release within a track."
+  },
+  "LocalizedText": {
+   "description": "Localized text in given language.",
+   "id": "LocalizedText",
+   "type": "object",
+   "properties": {
+    "language": {
+     "type": "string",
+     "description": "Language localization code (a BCP-47 language tag; for example, \"de-AT\" for Austrian German)."
+    },
+    "text": {
+     "type": "string",
+     "description": "The text in the given language."
+    }
+   }
+  },
+  "CountryTargeting": {
+   "type": "object",
+   "properties": {
+    "includeRestOfWorld": {
+     "type": "boolean",
+     "description": "Include \"rest of world\" as well as explicitly targeted countries."
+    },
+    "countries": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Countries to target, specified as two letter [CLDR codes](https://unicode.org/cldr/charts/latest/supplemental/territory_containment_un_m_49.html)."
+    }
+   },
+   "description": "Country targeting specification.",
+   "id": "CountryTargeting"
+  },
+  "BundlesListResponse": {
+   "id": "BundlesListResponse",
+   "description": "Response listing all app bundles.",
+   "type": "object",
+   "properties": {
+    "kind": {
+     "description": "The kind of this response (\"androidpublisher#bundlesListResponse\").",
+     "type": "string"
+    },
+    "bundles": {
+     "items": {
+      "$ref": "Bundle"
+     },
+     "description": "All app bundles.",
+     "type": "array"
+    }
+   }
+  },
+  "Bundle": {
+   "properties": {
+    "versionCode": {
+     "type": "integer",
+     "format": "int32",
+     "description": "The version code of the Android App Bundle, as specified in the Android App Bundle's base module APK manifest file."
+    },
+    "sha256": {
+     "description": "A sha256 hash of the upload payload, encoded as a hex string and matching the output of the sha256sum command.",
+     "type": "string"
+    },
+    "sha1": {
+     "type": "string",
+     "description": "A sha1 hash of the upload payload, encoded as a hex string and matching the output of the sha1sum command."
+    }
+   },
+   "id": "Bundle",
+   "type": "object",
+   "description": "Information about an app bundle. The resource for BundlesService."
+  },
+  "AppEdit": {
+   "type": "object",
+   "id": "AppEdit",
+   "properties": {
+    "expiryTimeSeconds": {
+     "description": "Output only. The time (as seconds since Epoch) at which the edit will expire and will be no longer valid for use.",
+     "type": "string",
+     "readOnly": true
+    },
+    "id": {
+     "description": "Output only. Identifier of the edit. Can be used in subsequent API calls.",
+     "readOnly": true,
+     "type": "string"
+    }
+   },
+   "description": "An app edit. The resource for EditsService."
+  }
+ }
+}

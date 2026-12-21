@@ -15,6 +15,8 @@
 //   POST /api/connectors/<name>/move
 //   POST /api/connectors/<name>/signin { step: 'start' | 'finish' | 'out', address? }
 //   GET  /api/connectors/<name>/config         → { text }
+//   POST /api/connectors/<name>/pair { line }  link again with a panel's new code (pair.mjs)
+//   GET  /api/connectors/hosting?project=<dir> the project page's Hosting block (hosting.mjs): { panels }
 //   POST /api/connectors/registry { q }        POST /api/connectors/seen
 //
 // The routes of Hoprig's own list are in routes-own.mjs, the ones of what is known in routes-look.mjs; this file
@@ -28,6 +30,9 @@ import { dropRunFile, forChat, sweepRunFiles } from './runfile.mjs';
 import { hasSecrets, readSecrets } from './secrets.mjs';
 import { folderOf, isSignedIn, signinDoor } from './signin.mjs';
 import { forFolder, getDef, listDefs, offFor } from './store.mjs';
+import { renewDue } from './pair.mjs';
+import { hostingOf } from './hosting.mjs';
+import { panelWordsFor } from './panelwords.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const hostOf = (url) => {
@@ -58,7 +63,7 @@ export function liveDef(d) {
 }
 
 /** A definition of Hoprig's list as a listed connector (model.mjs) for `project` (null: every project). */
-export function ownRow(d, project) {
+export function ownRow(d, project, now = Date.now()) {
   const off = !!project && offFor(d, project);
   const keyed = hasSecrets(d.name, d.secrets.map((s) => s.name));
   const signed = isSignedIn(d.name, folderOf(project)); // in the Claude Code folder this project's chats use
@@ -77,7 +82,9 @@ export function ownRow(d, project) {
     brings: t && t.state === 'works' ? { tools: t.tools, tokens: t.tokens, how: 'estimated', at: t.at, names: t.names || [] } : { tools: null, tokens: null, how: null, at: null, names: [] },
     secret: d.secrets.length ? 'key' : d.signin || signed || !!(t0 && t0.state === 'signin') ? 'signin' : 'none', signedIn: signed, // a Test that asked for a sign-in makes it one
     added: { at: d.added.at || null, by: 'you' }, fresh: false,
-    can: { test: true, signin: d.kind === 'address' && (d.signin || signed || !!(t0 && t0.state === 'signin')), switch: true, remove: true, move: false },
+    can: { test: true, signin: d.kind === 'address' && (d.signin || signed || !!(t0 && t0.state === 'signin')), switch: true, remove: true, move: false, ...(d.link ? { link: true } : {}) },
+    // Linked with a panel's code: its key ends on link.expires; from seven days before, the row is under Needs you.
+    ...(d.link ? { link: { expires: d.link.expires, ends: off ? null : renewDue(d.link, now), reach: d.link.reach || '' } } : {}),
   };
 }
 
@@ -148,6 +155,13 @@ export function connectorsFeature(ctx, opts = {}) {
       const project = projectOf(q.get('project'));
       return listOf({ ...kit, ownRows: (p) => listDefs().filter((d) => !p || forFolder(d, p)).map((d) => ownRow(d, p)) }, project);
     }],
+    // The project page's Hosting block: only a project with a panel connector on gets an answer that holds anything.
+    ['GET', /^\/api\/connectors\/hosting$/, async (req, m, q) => {
+      ownerOnly(req);
+      const project = projectOf(q.get('project'));
+      if (!project) throw fail(400, 'say the project');
+      return hostingOf(project, { defs: listDefs(), uses: (d) => forFolder(d, project) && !offFor(d, project), liveDef, fetchImpl: opts.panelFetch, fresh: q.get('fresh') === '1' });
+    }],
     ...lookRoutes(kit),
     ...ownRoutes(kit),
   ];
@@ -177,7 +191,9 @@ export function connectorsFeature(ctx, opts = {}) {
       }
       if (file) follow(c);
       if (!file && !seen.disabled.length) return null;
-      return { words: [], mcp: file ? [file] : [], allowed: [], ...off };
+      // A panel connector given to this chat brings its deploy recipe (panelwords.mjs); no panel, no words.
+      const words = file ? panelWordsFor(listDefs(), c) : [];
+      return { words, mcp: file ? [file] : [], allowed: [], ...off };
     },
     start() {
       sweepRunFiles();

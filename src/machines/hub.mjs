@@ -17,6 +17,8 @@ import { Tunnels } from './tunnels.mjs';
 // when it is a label). Absent, never null, so an older computer's entry is not written again for it.
 export const workspaceOf = (j) => (j && typeof j.workspace === 'string' && MACHINE_RE.test(j.workspace) ? { workspace: j.workspace } : {});
 // The other dashboard's install id (src/server/installid.mjs), as it said: how one dashboard reached two ways is told.
+// A Mac's network card addresses from its pair answer, to wake it for an iPhone build (src/ios/wake.mjs).
+export const wakeOf = (j) => (j && j.platform === 'darwin' && cleanMacs(j.wake).length ? { wake: cleanMacs(j.wake) } : {});
 export const idOf = (j) => (j && typeof j.id === 'string' && /^[0-9a-f]{32}$/.test(j.id) ? { id: j.id } : {});
 
 /**
@@ -33,6 +35,7 @@ import { acceptKnownKey, hostKeyRefused, keptAgainst, keptHostKey, knownHost, kn
 import { hostName } from '../paths.mjs';
 import { thisComputer } from '../workspace/computer.mjs';
 import { LOOK_MS, pickHealth } from './health.mjs';
+import { cleanMacs } from '../ios/wake.mjs';
 
 export class HubError extends Error {
   constructor(status, message, extra = {}) {
@@ -154,7 +157,8 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
       const j = r.json;
       Object.assign(out, { state: 'online', hostname: j.hostname || null, platform: j.platform || null, version: j.version || null, claude: j.claude || null });
       // Keep what it told us, so the list shows it while the machine is offline later.
-      const info = { hostname: out.hostname, platform: out.platform, version: out.version, ...workspaceOf(j), ...idOf(j) };
+      // The wake addresses came with its pair answer only, and stay while it is a Mac.
+      const info = { hostname: out.hostname, platform: out.platform, version: out.version, ...workspaceOf(j), ...idOf(j), ...wakeOf({ platform: out.platform, wake: m.info && m.info.wake }) };
       if (JSON.stringify(info) !== JSON.stringify(m.info || null)) {
         const list = loadMachines();
         const cur = list.find((x) => x.name === m.name && x.token === m.token);
@@ -323,7 +327,7 @@ export function createHub({ ssh = {}, tunnels = new Tunnels({ ...Object.fromEntr
       token: info.token,
       tokenId: info.tokenId || null,
       added: now(),
-      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info) },
+      info: { hostname: info.hostname || null, platform: info.platform || null, version: info.version || null, ...workspaceOf(info), ...idOf(info), ...wakeOf(info) },
       ...(key ? { key: true } : {}),
     };
     // The same dashboard already under another name (another way, another address): refused, its new right given back.

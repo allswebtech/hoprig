@@ -28,7 +28,14 @@
 //
 // The message is at most one short line Claude wrote last (300 characters); terminal text is never sent. A send
 // times out after 5 s and never blocks or fails the server; errors are logged as one line.
+//
+// The phones: each phone signed in with the app (src/server/devices.mjs) may give an address of its own (the app's
+// UnifiedPush endpoint on Android, or an ntfy topic the ntfy app on an iPhone follows). An event goes to the owner's
+// address above AND to every such phone, each with its own events. What a phone gets is shorter and plainer
+// (phoneEvent): the title, at most one short line with no code and no secret, and the link. The owner's headers
+// (a token for his own receiver) are never sent to a phone's address.
 
+import { looksSecret, redact } from '../assistant/secrets.mjs';
 import { cleanTell } from '../work/tellsettings.mjs';
 
 // What a message keeps (Work's digest is made to fit in it whole: src/work/tellmsg.mjs).
@@ -154,19 +161,53 @@ export function buildRequest(cfg, ev) {
   return { format, headers, body: JSON.stringify(payload), payload };
 }
 
+/** What a phone gets when its app did not choose: what needs the owner (the app's "When a session needs you"). */
+export const PHONE_EVENTS = Object.freeze(['attention', 'limit', 'automation']);
+export const PHONE_LINE_MAX = 140;
+
 /**
- * Send one event when server.notify asks for it. Never throws; resolves { sent, status?, error? }.
- * `fetchImpl` is for tests.
+ * A phone's push address from the app: { url, format?, events? } → { url, format, events }, or null for none.
+ * Throws an Error with a plain message. format: "json" (the default: a UnifiedPush endpoint hands the body to the app)
+ * or "ntfy" (a topic the ntfy app follows, which shows the Title header).
  */
-export async function sendNotification(cfg, ev, { fetchImpl = fetch, timeoutMs = 5000, log = console.error } = {}) {
-  if (!cfg || !cfg.url) return { sent: false, error: 'no URL set' };
-  const events = Array.isArray(cfg.events) && cfg.events.length ? cfg.events : EVENTS;
-  if (!ev.force && !events.includes(ev.status)) return { sent: false, error: 'event not selected' };
+export function cleanPhonePush(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new Error('the push address must be an object: { url, format, events }');
+  for (const k of Object.keys(v)) if (!['url', 'format', 'events'].includes(k)) throw new Error(`"${String(k).slice(0, 30)}" is not something push takes`);
+  if (v.url === null || v.url === '') return null;
+  const n = cleanNotify({ url: v.url, ...(v.format !== undefined ? { format: v.format } : {}), ...(v.events !== undefined ? { events: v.events } : {}) });
+  if (!n || !n.url) throw new Error('the push address is not an address (it starts with https://)');
+  // A phone's push carries what a session asks of the owner: never in the clear (the owner's own address may be http).
+  if (!n.url.startsWith('https://')) throw new Error("a phone's push address must start with https://");
+  return { url: n.url, format: n.format || 'json', events: n.events || [...PHONE_EVENTS] };
+}
+
+/** One line of `s` for a phone: code taken out (a fenced block, a `span`), a secret masked, cut at `max`; '' when unsure. */
+function phoneLine(s, max) {
+  const t = String(s || '').replace(/```[\s\S]*?(?:```|$)/g, ' ').replace(/`[^`\n]*`/g, '…').split(/\r?\n/).map((x) => x.replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+  const one = redact(t).replace(/#link=\S*/g, '');
+  if (looksSecret(one)) return '';
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+/** The event as a phone gets it: the title, one short line with no code or secret, and the link (a page address). */
+export function phoneEvent(ev) {
+  return { ...ev, title: phoneLine(ev.title, 120), message: ev.status === 'link' ? String(ev.message || '') : phoneLine(ev.message, PHONE_LINE_MAX) };
+}
+
+/** Whether paired phone `p` takes event `status`: it has a push address and its events (else PHONE_EVENTS) hold it, or `forced`. */
+export function phoneTakes(p, status, forced = false) {
+  if (!p || !p.push || !p.push.url) return false;
+  const events = p.push.events ? (Array.isArray(p.push.events) && p.push.events.length ? p.push.events : EVENTS) : PHONE_EVENTS;
+  return forced || events.includes(status);
+}
+
+async function sendTo(cfg, ev, { fetchImpl, timeoutMs, log, who = '' }) {
   const { headers, body } = buildRequest(cfg, ev);
   try {
     const r = await fetchImpl(cfg.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
     if (!r.ok) {
-      log(`notify: ${ev.status} for ${ev.session}: the receiver answered ${r.status}`);
+      log(`notify: ${ev.status} for ${ev.session}${who}: the receiver answered ${r.status}`);
       return { sent: false, status: r.status, error: `the receiver answered ${r.status}` };
     }
     return { sent: true, status: r.status };
@@ -174,9 +215,34 @@ export async function sendNotification(cfg, ev, { fetchImpl = fetch, timeoutMs =
     // The page says this after "Not delivered:"; the words of the code (fetch failed) stay out of it.
     const why = e.name === 'TimeoutError' ? 'timed out' : e.message !== 'fetch failed' ? e.message
       : /CERT|SSL|TLS/i.test(String(e.cause && e.cause.code)) ? 'the address answered, but its certificate is not valid' : 'nothing answered at that address';
-    log(`notify: ${ev.status} for ${ev.session}: ${why}`);
+    log(`notify: ${ev.status} for ${ev.session}${who}: ${why}`);
     return { sent: false, error: why };
   }
+}
+
+/**
+ * Send one event to the owner's address (when server.notify asks for it) and to every phone in `phones`
+ * ([{ id, name, push: { url, format, events } }], devices.mjs pushes) whose events hold it. Never throws; resolves
+ * { sent, status?, error? } (sent: some address took it; status and error: the owner's address, or the first phone's
+ * when he has none) and, when there are phones, `phones`: [{ id, sent, error? }]. `fetchImpl` is for tests.
+ * `ev.force`: true (a test, the keeper, a new public link, a note Tia writes on purpose) goes to his address and every
+ * phone whatever their events; 'own' (Work's messages, which he chose item by item) only to his address so, each phone
+ * keeping its own events.
+ */
+export async function sendNotification(cfg, ev, { fetchImpl = fetch, timeoutMs = 5000, log = console.error, phones = [] } = {}) {
+  const opts = { fetchImpl, timeoutMs, log };
+  const takes = (events) => !!ev.force || (Array.isArray(events) && events.length ? events : EVENTS).includes(ev.status);
+  const own = !cfg || !cfg.url ? { sent: false, error: 'no URL set' } : takes(cfg.events) ? sendTo(cfg, ev, opts) : { sent: false, error: 'event not selected' };
+  const list = (Array.isArray(phones) ? phones : []).filter((p) => phoneTakes(p, ev.status, ev.force === true));
+  if (!list.length) return await own;
+  const pev = phoneEvent(ev);
+  const [mine, ...theirs] = await Promise.all([own, ...list.map((p) => sendTo({ url: p.push.url, format: p.push.format || 'json' }, pev, { ...opts, who: ` (phone ${p.name || p.id})` }))]);
+  const out = { ...(cfg && cfg.url ? mine : theirs[0]), phones: list.map((p, i) => ({ id: p.id, ...theirs[i] })) };
+  if (mine.sent || theirs.some((r) => r.sent)) {
+    out.sent = true;
+    delete out.error;
+  }
+  return out;
 }
 
 const WORDS = {

@@ -68,6 +68,7 @@ export function previewAdapter(runner) {
         state: v ? v.state : 'none',
         port: v ? v.port : null,
         appKind: v ? v.kind : null, // 'flutter': the sheet offers Reload (the hot restart) and Open at phone size
+        look: v ? v.look || null : null, // 'iphone': the web version runs as the iPhone look (src/ios/look.mjs)
         command: v ? v.text : null,
         guess: text,
         needCommand: !v && !!pl.ask && pl.ask.kind === 'command',

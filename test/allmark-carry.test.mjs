@@ -49,7 +49,7 @@ const backend = {
 const BASE = { launcher: ['launcher'], usage: false, server: { roots: [box.home], passwordHash: await hashPassword('right-password') } };
 saveConfig(BASE);
 writeProfile('work', { label: 'Work', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
-writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
+writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
 const app = createServer({ backend, watch: false, dashboardFile: false, autoSwitchGraceMs: 0 });
 const { port } = await app.listen(0, '127.0.0.1');
 const base = `http://127.0.0.1:${port}`;
@@ -70,7 +70,7 @@ function session({ all = true, hers = false } = {}) {
   launches.length = 0;
 }
 const move = async () => {
-  const r = await call('POST', '/api/sessions/shop/switch', { profile: 'backup' });
+  const r = await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(launches.length, 1);
   return launches[0];

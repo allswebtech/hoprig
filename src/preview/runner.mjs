@@ -33,6 +33,7 @@ import { isSecretVar } from '../secretenv.mjs';
 import { blockHash, isAllowed } from '../ship/allow.mjs';
 import { showWords } from '../ship/project.mjs';
 import { detect } from './detect.mjs';
+import { LOOK_REL } from '../ios/look.mjs';
 import { readPreview, PORT_WORD } from './manifest.mjs';
 import { readyRule, reloadRule } from './adapter.mjs';
 import { answers, flutterBuilt, flutterServed, freePort, listeners, listening, ownerOfPort, portsFromOutput, processFacts, programName } from './port.mjs';
@@ -298,7 +299,10 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
     const now = gitHead(r.dir).branch;
     return now && now !== r.branch ? { was: r.branch, now } : null;
   };
-  const view = (r) => ({ id: r.id, name: path.basename(r.dir), dir: r.dir, state: r.state, port: r.port, kind: r.kind, text: r.text, source: r.source, why: r.why || null, tail: r.tail || [], exit: r.exit ?? null, shell: r.shell, startedAt: r.startedAt, chat: r.chat || null, connected: !!r.connected, again: !!r.again, restart: r.restart ? { state: r.restart.state, at: r.restart.at, why: r.restart.why || null } : null, phase: r.state === 'starting' ? r.phase || 'app' : null, branch: r.branch || null, commit: r.commit || null, moved: movedOf(r), envKeys: r.envKeys || [] });
+  // A Flutter web version started with the iPhone look's entry file (src/ios/look.mjs): read from its own words, so a
+  // preview taken up after a restart says it too.
+  const lookOf = (r) => (r.kind === 'flutter' && String(r.text || '').includes(LOOK_REL) ? 'iphone' : null);
+  const view = (r) => ({ id: r.id, name: path.basename(r.dir), dir: r.dir, state: r.state, port: r.port, kind: r.kind, text: r.text, source: r.source, why: r.why || null, tail: r.tail || [], exit: r.exit ?? null, shell: r.shell, startedAt: r.startedAt, chat: r.chat || null, connected: !!r.connected, again: !!r.again, restart: r.restart ? { state: r.restart.state, at: r.restart.at, why: r.restart.why || null } : null, phase: r.state === 'starting' ? r.phase || 'app' : null, branch: r.branch || null, commit: r.commit || null, moved: movedOf(r), envKeys: r.envKeys || [], look: lookOf(r) });
   // The record: never a value of the preview's own settings, only their names (envKeys).
   const save = (r) => store.put({ id: r.id, dir: r.dir, shell: r.shell, mark: r.mark, port: r.port, kind: r.kind, text: r.text, source: r.source, state: r.state, why: r.why || null, startedAt: r.startedAt, chat: r.chat || null, readPort: !!r.readPort, pgid: r.pgid ?? null, proc: r.proc ?? null, branch: r.branch || null, commit: r.commit || null, envKeys: r.envKeys || [], phase: r.phase || null, ...(r.unit || {}) });
 
@@ -643,7 +647,8 @@ export function makeRunner({ backend, madeShell = () => {}, reserved = () => [],
       if (isAllowed(dir, 'preview', pj.block)) return from(pj.block.run, Number.isInteger(pj.block.port) ? pj.block.port : null, 'project', 'custom');
       return { ask: { kind: 'confirm', words: pj.block.run, text: showWords(pj.block.run), seen: blockHash(pj.block), port: pj.block.port } };
     }
-    const d = find(dir, p);
+    // The device he picked for this project: the iPhone look starts the web version with its entry file.
+    const d = find(dir, p, { look: store.pick(dir) === 'look' ? 'iphone' : null });
     if (d) {
       return { argv: d.argv, env: d.env, port: p, number: null, kind: d.kind, text: d.text, source: 'detected', readPort: d.readPort };
     }

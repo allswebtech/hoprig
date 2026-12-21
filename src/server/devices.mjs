@@ -6,10 +6,15 @@
 // its name, platform, when it was made and last used, and the tag of the password it was made under: a new password
 // changes the tag, so every key ends at once, also while the server runs (as for the browser sessions, auth.mjs).
 // A key unused for 30 days ends too.
+//
+// A phone may also keep its push address here (`push`: { url, format, events }, notify.mjs cleanPhonePush): the app
+// gives it when it signs in or later (POST /api/devices/self/push), and it goes with the phone: a sign-out, a new
+// password or 30 days unused end it with the key. The list never shows it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { replaceFile } from '../replacefile.mjs';
+import { cleanPhonePush } from './notify.mjs';
 
 export const DEVICE_PREFIX = 'hpd_';
 const KEY_RE = /^hpd_[A-Za-z0-9_-]{43}$/;
@@ -41,6 +46,15 @@ export function deviceKeyOf(req) {
 export const meStatus = (authed, req) => (!authed && deviceKeyOf(req) !== null ? 401 : 200);
 
 const valid = (e) => e && typeof e === 'object' && ID_RE.test(e.id) && /^[0-9a-f]{64}$/.test(e.hash) && typeof e.name === 'string';
+const pushOf = (v) => {
+  try {
+    return cleanPhonePush(v);
+  } catch {
+    return null; // a push address the file holds in a shape no longer taken: none, the app gives it again
+  }
+};
+/** The tag of the password a key is made under (server.mjs passwordTag): a new password hash, a new tag. */
+export const passwordTagOf = (hash) => crypto.createHash('sha256').update(String(hash || '')).digest('hex').slice(0, 16);
 const publicOf = (e) => ({ id: e.id, name: e.name, platform: e.platform, created: e.created, lastUsed: e.lastUsed });
 
 export class DeviceStore {
@@ -59,7 +73,7 @@ export class DeviceStore {
       const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       for (const e of Array.isArray(data) ? data : []) {
         if (!valid(e)) continue;
-        this.byHash.set(e.hash, { id: e.id, hash: e.hash, name: e.name, platform: platformOf(e.platform), created: Number(e.created) || 0, lastUsed: Number(e.lastUsed) || Number(e.created) || 0, tag: String(e.tag || '') });
+        this.byHash.set(e.hash, { id: e.id, hash: e.hash, name: e.name, platform: platformOf(e.platform), created: Number(e.created) || 0, lastUsed: Number(e.lastUsed) || Number(e.created) || 0, tag: String(e.tag || ''), ...(pushOf(e.push) ? { push: pushOf(e.push) } : {}) });
       }
     } catch {
       /* no file yet, or unreadable: no phone is signed in (each signs in again) */
@@ -79,13 +93,16 @@ export class DeviceStore {
     return (e.tag || '') === tag && this.now() - e.lastUsed < UNUSED_DAYS * 24 * 3600 * 1000;
   }
 
-  /** A new key for a phone; returns { key, device }. The key is shown once and never stored. Ended entries are dropped. */
-  create({ name, platform, tag = '' }) {
+  /**
+   * A new key for a phone; returns { key, device }. The key is shown once and never stored. Ended entries are dropped.
+   * `push`: its push address, already clean (cleanPhonePush), or null.
+   */
+  create({ name, platform, tag = '', push = null }) {
     const plat = platformOf(platform);
     const key = DEVICE_PREFIX + crypto.randomBytes(32).toString('base64url');
     const t = this.now();
     for (const [h, e] of this.byHash) if (!this.#live(e, tag)) this.byHash.delete(h);
-    const e = { id: crypto.randomBytes(6).toString('hex'), hash: sha256(key), name: deviceName(name, plat), platform: plat, created: t, lastUsed: t, tag };
+    const e = { id: crypto.randomBytes(6).toString('hex'), hash: sha256(key), name: deviceName(name, plat), platform: plat, created: t, lastUsed: t, tag, ...(push ? { push } : {}) };
     this.byHash.set(e.hash, e);
     this.#save();
     return { key, device: publicOf(e) };
@@ -127,6 +144,21 @@ export class DeviceStore {
     return publicOf(e);
   }
 
+  /** Set or clear (null) the push address of a phone, already clean (cleanPhonePush). → its public entry, or null. */
+  setPush(id, push) {
+    const e = this.#byId(id);
+    if (!e) return null;
+    if (push) e.push = push;
+    else delete e.push;
+    this.#save();
+    return publicOf(e);
+  }
+
+  /** The phones of the current password that gave a push address: [{ id, name, push }] (for notify.mjs). */
+  pushes(tag = '') {
+    return [...this.byHash.values()].filter((e) => e.push && this.#live(e, tag)).map((e) => ({ id: e.id, name: e.name, push: e.push }));
+  }
+
   /** Give a phone a new name (made fit). → its public entry, or null. */
   rename(id, name) {
     const e = this.#byId(id);
@@ -134,5 +166,17 @@ export class DeviceStore {
     e.name = deviceName(name, e.platform);
     this.#save();
     return publicOf(e);
+  }
+}
+
+/**
+ * The phones with a push address, read from the file (for a sender outside the dashboard's own store: the public
+ * link's new address, the keeper). `config`: Hoprig's config (its password hash). Never throws: none on any error.
+ */
+export function phonePushes(file, config) {
+  try {
+    return new DeviceStore(file).pushes(passwordTagOf(config && config.server && config.server.passwordHash));
+  } catch {
+    return [];
   }
 }

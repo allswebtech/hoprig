@@ -28,6 +28,8 @@ import {
 import { presetChips, presetSheet, readyRows } from './addsheet.js';
 import { gatewayPageLink, gatewaysPanel, programFacts } from './gateways.js';
 import { SHIPPED_PAGE, viewTrouteai } from './trouteai.js';
+import { freeSheet } from './freemodels.js';
+import { FREE_PART, FREE_WORDS, loadFreeOffer } from './freewords.js';
 import { ownBackupPanel, ownEndpointPanel, ownNote } from './ownendpoint.js';
 import { providerHealth } from './providerhealth.js';
 import { registerPage } from './registry.js';
@@ -530,6 +532,7 @@ function viewAccounts({ frame, sub, query }) {
     shownOnce = true;
     if (LIMIT_PARTS.includes(part)) showPart('at-limit', { alive: () => alive });
     if (here && part === ADD_PART) addWizard(data, refresh);
+    if (here && part === FREE_PART) addWizard(data, refresh, { free: true });
     if (!timer) timer = setInterval(() => { if (alive && document.visibilityState !== 'hidden') paint(); }, REDRAW_MS);
   }
   load();
@@ -929,7 +932,7 @@ export function otherProvidersChoice(gws, shown = []) {
 export const notRunningText = (g) => `${g.title} is ${g.installable ? 'installed' : 'on this computer'} but not running. Start it, then add your provider ${g.page ? 'in its page' : 'in it'} and come back with a key.`;
 
 /** Add a provider; with `signIn` (a provider), sign that one in again: straight to the sign-in link. */
-function addWizard(data, done, { signIn = null, start = null, another = false } = {}) {
+function addWizard(data, done, { signIn = null, start = null, another = false, free = false } = {}) {
   let cleanup = null;
   openSheet(signIn ? { title: another ? `Sign in to ${signIn.label} with another account` : `Sign in again to ${signIn.label}`, subtitle: 'With the Claude account this provider uses. Until the code is accepted, nothing changes.' } : { title: 'Add provider', subtitle: 'Choose what you want to add' }, (close) => {
     const panel = h('div.wizard');
@@ -943,6 +946,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
       fill(panel,
         h('div.choice-list',
           choice('user', 'Claude plan', choiceWords(data.accounts), () => subscription()),
+          freeSlot(),
           // The ready providers (web/addsheet.js): one chip each; a chip opens its own small sheet.
           presetChips(data, (p) => presetSheet(p, { panel, back, finish, close, openai: () => { const o = otherProvidersChoice(gateways()); return o ? (o.pick ? pickGateway() : viaGateway(o.id)) : null; } })),
           choice('key', 'Key or address', 'Anthropic, OpenAI, or any address that speaks their API.', () => apiForm({ via: 'key' })),
@@ -951,6 +955,18 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
           otherProviders()),
         terminalLink());
     const gateways = () => data.gateways || [];
+    // Free models (web/freemodels.js): a row only when this computer's TRouteAI has the Free combo; asked once per sheet.
+    let freeAsked = null;
+    function freeSlot() {
+      const slot = h('div.free-slot');
+      freeAsked = freeAsked || loadFreeOffer();
+      freeAsked.then((offer) => offer && slot.isConnected && fill(slot, choice('sparkle', FREE_WORDS.title, FREE_WORDS.tag, () => freeSheet(offer, { panel, back, finish }))));
+      return slot;
+    }
+    async function freeStart() {
+      const offer = await (freeAsked = freeAsked || loadFreeOffer());
+      return offer ? freeSheet(offer, { panel, back, finish }) : choose();
+    }
     function otherProviders() {
       const o = otherProvidersChoice(gateways(), readyRows(data).map((p) => p.label));
       return o ? choice('sparkle', o.title, o.sub, () => (o.pick ? pickGateway() : viaGateway(o.id))) : null;
@@ -1260,6 +1276,7 @@ function addWizard(data, done, { signIn = null, start = null, another = false } 
 
     if (signIn) again();
     else if (start) viaGateway(start); // one of this computer's gateways: straight to its steps
+    else if (free) freeStart(); // the first-run card's Free models: straight to its step, or all choices when none is offered
     else choose();
     return panel;
   }).then(() => cleanup?.());

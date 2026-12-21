@@ -19,12 +19,14 @@ export const hasDecoder = () => typeof VideoDecoder === 'function' && typeof Enc
 
 /**
  * o: { id (the preview's id), name (the device's name), full (a phone: the whole screen, with a way back), onClose(),
- *      reload() (the app's Reload: the sheet's hot restart; none: a fresh stream) }
+ *      reload() (the app's Reload: the sheet's hot restart; none: a fresh stream), pictures (the device sends pictures
+ *      only: the iPhone simulator), keys (the device's keys of Back, Home and Recents; default all three) }
  * → { el, close(), stats() ({ pressMs, fps, decoder: 'video' | 'pictures' }) }
  */
 export function createDeviceScreen(o) {
-  const video = hasDecoder();
+  const video = !o.pictures && hasDecoder();
   let mode = video ? 'video' : 'pictures';
+  const keys = new Set(o.keys || ['back', 'home', 'recents']);
   let ws = null;
   let ended = false; // closed by its owner: nothing connects again
   let tries = 0;
@@ -67,9 +69,9 @@ export function createDeviceScreen(o) {
     o.full ? press('Back to the chat', 'back', () => close()) : null,
     nameEl(),
     h('span.dscr-gap'),
-    press('Back', 'undo', () => key('back')),
-    press('Home', 'home', () => key('home')),
-    press('Recents', 'grid', () => key('recents')),
+    keys.has('back') ? press('Back', 'undo', () => key('back')) : null,
+    keys.has('home') ? press('Home', 'home', () => key('home')) : null,
+    keys.has('recents') ? press('Recents', 'grid', () => key('recents')) : null,
     press('Keyboard', 'text', () => typing.focus()),
     press('Reload', 'refresh', () => (o.reload ? o.reload() : send({ t: 'again' }))),
     press('Picture', 'download', () => {
@@ -91,7 +93,7 @@ export function createDeviceScreen(o) {
   function sayState() {
     if (!status) return say(SCREEN_WORDS.waiting, 'busy', '');
     if (status.state === 'ready') {
-      const note = mode === 'pictures' ? `${SCREEN_WORDS.noDecoder} ${SCREEN_WORDS.pictures}` : '';
+      const note = o.pictures ? SCREEN_WORDS.iphone : mode === 'pictures' ? `${SCREEN_WORDS.noDecoder} ${SCREEN_WORDS.pictures}` : '';
       return picture ? say(null, '', note) : say(SCREEN_WORDS.waiting, 'busy', note);
     }
     const w = screenStateWords(status, startingFor(status.since, Date.now()));

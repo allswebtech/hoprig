@@ -14,3 +14,5 @@
 .move-row { padding: var(--sp-1) 0; font-size: var(--fs-sm); color: var(--text); }
 .move-card:empty { display: none; }
 .move-card > * + * { margin-top: var(--sp-4); }
+/* the backup (web/backup.js): the recovery code once, large enough to copy by hand on a phone */
+.backup-code { margin: var(--sp-5) 0; padding: var(--sp-5); border-radius: var(--r-md); background: var(--surface-3); font-size: var(--fs-lg); letter-spacing: .04em; text-align: center; overflow-wrap: anywhere; user-select: all; }

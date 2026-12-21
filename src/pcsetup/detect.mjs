@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { capture, detectPackageManager, isRoot, npmArgv, showCommand, which, wingetState } from '../setup/system.mjs';
-import { KITS, PY_INSTALL, askingInstall, itemHere, kitById, kitCovered, noDesktop } from './kits.mjs';
+import { KITS, PY_INSTALL, askingInstall, itemHere, kitById, kitCovered, kitShown, noDesktop } from './kits.mjs';
 import { pathNow } from '../setup/winpath.mjs';
 import { kitsBlockHas } from '../setup/localbin.mjs';
 import { isDir, workspaceDir } from '../workspace/layout.mjs';
@@ -239,7 +239,7 @@ export async function detectKits(sys, kitIds = KITS.map((k) => k.id)) {
     const kit = KITS.find((k) => k.id === id);
     if (!kit) return;
     // A kit Hoprig does not set up on this OS (the PHP and fvm kits on Windows): nothing is looked for or offered.
-    if (!kitCovered(kit, sys.platform)) out[id] = kit.items.map((i) => ({ id: i.id, name: i.name, state: 'na', version: null, detail: 'not covered on Windows' }));
+    if (!kitCovered(kit, sys.platform)) out[id] = kit.items.map((i) => ({ id: i.id, name: i.name, state: 'na', version: null, detail: kitShown(kit, sys.platform) ? 'not covered on Windows' : 'only on a Mac' }));
     else out[id] = await Promise.all(kit.items.map((i) => detectItem(i, sys)));
   }));
   return out;

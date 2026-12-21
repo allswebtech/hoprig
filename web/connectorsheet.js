@@ -40,7 +40,8 @@ export function sheetRows(c, { projectName = '' } = {}) {
   const brings = Number.isFinite(b.tools)
     ? `${plural(b.tools, 'tool')}${tok ? `, ${tok}` : ''}${tok ? (b.how === 'measured' ? ' (measured in a chat)' : ' (estimated from its tool list)') : ''}`
     : c.can && c.can.test ? 'Not known yet: Test shows it.' : 'Not known yet.';
-  const key = c.secret === 'key' ? (c.state === 'key' ? 'It needs a key, kept on this computer once you type it.' : 'A key, kept on this computer.')
+  const key = c.link ? linkWords(c)
+    : c.secret === 'key' ? (c.state === 'key' ? 'It needs a key, kept on this computer once you type it.' : 'A key, kept on this computer.')
     : c.secret === 'signin' ? (c.signedIn ? 'Signed in through a browser.' : 'A sign-in through a browser: not signed in yet.') : null;
   const at = c.added && c.added.at ? ` on ${dayWords(c.added.at)}` : '';
   return [
@@ -49,11 +50,19 @@ export function sheetRows(c, { projectName = '' } = {}) {
     Array.isArray(c.tools) && c.tools.length > 1 ? ['Used by', c.tools.map((t) => TOOL_NAMES[t] || t).join(', ')] : null,
     ['For', c.scope === 'project' ? projectName || 'This project' : 'Every project'],
     ['Brings', brings],
-    c.held === 'own' ? null : ['Can reach', c.kind === 'address' ? 'Only what your coding tool sends it, and the account you sign in with.' : 'Everything your account on this computer can: files, the network, other programs.'],
+    c.held === 'own' ? null : ['Can reach', c.link && c.link.reach ? `What your panel gave its key: ${c.link.reach}.` : c.kind === 'address' ? 'Only what your coding tool sends it, and the account you sign in with.' : 'Everything your account on this computer can: files, the network, other programs.'],
     key ? ['Key', key] : null,
     ['Added', c.added && c.added.by === 'outside' ? `Outside Hoprig, first seen${at}` : `By you${at}`],
     c.error && c.error.text ? ['Last error', `${c.error.at ? `${clock(c.error.at)}: ` : ''}${c.error.text}`] : null,
   ].filter((r) => r && r.slice(1).some(Boolean));
+}
+
+/** The key of a connector linked with a panel's code (HG6): from the panel, and when it ends. */
+export function linkWords(c) {
+  const day = c.link && c.link.expires ? dayWords(c.link.expires) : '';
+  if (c.link && c.link.ends === 'ended') return `The key your panel gave ended${day ? ` on ${day}` : ''}: make a new code on the panel's Connect Hoprig card, then press Link again.`;
+  if (c.link && c.link.ends === 'soon') return `The key your panel gave ends on ${day}: make a new code on the panel's Connect Hoprig card, then press Link again.`;
+  return `A key your panel gave for a code, kept on this computer${day ? `. It ends on ${day}; Hoprig says so a week before` : ''}.`;
 }
 
 /** The fold under Brings: the tools by name and what each does; null when none is known. */
@@ -71,12 +80,15 @@ export function sheetActions(c, { project = null, chat = null, computers = null 
   const mine = c.held === 'hoprig';
   const signin = c.secret === 'signin' && can.signin;
   const key = c.secret === 'key' && mine;
+  const link = mine && can.link === true;
   return [
+    link && c.link && c.link.ends ? { id: 'link', label: 'Link again' } : null,
     signin && !c.signedIn ? { id: 'signin', label: 'Sign in' } : null,
     key && c.state === 'key' ? { id: 'key', label: 'Add its key' } : null,
     can.test ? { id: 'test', label: 'Test' } : null,
     signin && c.signedIn ? { id: 'signout', label: 'Sign out' } : null,
-    key && c.state !== 'key' ? { id: 'key', label: 'Replace its key' } : null,
+    link && !(c.link && c.link.ends) ? { id: 'link', label: 'Link again' } : null,
+    key && c.state !== 'key' && !link ? { id: 'key', label: 'Replace its key' } : null,
     can.switch && project ? { id: 'switch', label: c.offHere ? 'Turn on for this project' : 'Turn off for this project' } : null,
     can.switch && chat ? { id: 'chat', label: 'Turn off in this chat' } : null,
     c.held !== 'own' && computers && computers.length ? { id: 'copy', label: 'Copy to another computer' } : null,
@@ -186,6 +198,26 @@ export async function signinSheet(c, ctx) {
   return ok === true;
 }
 
+/** Link again: the panel's new line in one field, sent once to its route and cleared. opts: { done() }. */
+export function linkForm(c, { done }) {
+  const said = h('p.form-error', { role: 'alert' });
+  const field = h('input.field.mono', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'https://panel.example.com K7QM-4XPA', 'aria-label': 'The line from your panel' });
+  const go = btn('primary', { label: 'Link', onclick: async () => {
+    if (!field.value.trim()) return fill(said, 'Paste the line first.');
+    go.disabled = true;
+    try {
+      await api(`/api/connectors/${enc(c.name)}/pair`, { line: field.value.trim() });
+      done();
+    } catch (e) {
+      fill(said, e.message);
+    } finally {
+      field.value = '';
+      if (go.isConnected) go.disabled = false;
+    }
+  } });
+  return h('div.cn-keyform', h('label.fieldrow', h('span.field-label', 'The line from your panel'), field, h('span.hint', 'On your panel, open Connect Hoprig and copy its line: the panel\'s address and a new one-time code.')), said, go);
+}
+
 /** The key's form on the sheet: a password field, sent once to its route and cleared. opts: { done() }. */
 export function keyForm(c, { done }) {
   const said = h('p.form-error', { role: 'alert' });
@@ -293,6 +325,11 @@ export function connectorSheet(c, ctx) {
         close(true);
         ctx.reload();
       }),
+      link: () => fill(keyBox, linkForm(c, { done: () => {
+        fill(keyBox);
+        fill(said, 'Linked again: the new key is kept.');
+        ctx.reload();
+      } })),
       key: () => fill(keyBox, keyForm(c, { done: () => {
         fill(keyBox);
         fill(said, 'Its key is kept.');

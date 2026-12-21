@@ -56,9 +56,9 @@ The dashboard and this computer
   hoprig setup                install what is missing and set everything up, step by step
   hoprig machines             Computers: the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, check, preview, box, field, skills, addons,
-  gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
-  passwd, service, move-to-user, tools, claude, demo, version, help.
+More: workspace, project, pc, drop, adopt, sessions, ship, store, check, preview, ios, box, backup, field, skills,
+  addons, gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
+  passwd, service, move-to-user, tools, claude, demo, host, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
 
 Your providers are files in ${profilesDir()}
@@ -221,6 +221,10 @@ async function main(words) {
       const preview = await import('../src/preview/cli.mjs');
       return preview.main(rest);
     }
+    case 'ios': {
+      const ios = await import('../src/ios/cli.mjs');
+      return ios.main(rest);
+    }
     case 'router-url':
       console.log(routerAddress().url.replace(/\/[0-9a-f]{32,}$/, '/<key>'));
       return 0;
@@ -286,6 +290,14 @@ async function main(words) {
       const ship = await import('../src/ship/cli.mjs');
       return ship.main(rest);
     }
+    case 'host': {
+      const host = await import('../src/host/cli.mjs');
+      return host.main(rest);
+    }
+    case 'store': {
+      const store = await import('../src/store/cli.mjs');
+      return store.main(rest);
+    }
     case 'demo': {
       const demo = await import('../src/demo/cli.mjs');
       const code = await demo.main(cmd, rest);
@@ -302,6 +314,10 @@ async function main(words) {
     case 'field': {
       const field = await import('../src/field/cli.mjs');
       return field.main(rest);
+    }
+    case 'backup': {
+      const backup = await import('../src/backup/cli.mjs');
+      return backup.main(rest);
     }
     case 'skills': {
       const hub = await import('../src/skillhub/cli.mjs');

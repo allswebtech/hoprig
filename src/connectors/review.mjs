@@ -10,6 +10,8 @@
 // needs, secrets: [{ name, label, where, optional, found }], scope, requires, caution, reviewed (true only for the
 // shipped catalog), taken (set by the route: the name, when Claude Code holds it already) }. A key found in a pasted
 // config stays with the kept card (`found`, for Add) and is never sent back to the page: its field says it was found.
+// A panel's one-time code (needs "code", pair.mjs) stays with the kept card too (`pair`: { origin, door, code }), for
+// Add to trade; the page's card says only `pair: true`. `authors` and `panel` come from the catalog entry.
 import { HOW, NAME_RE } from './model.mjs';
 import { maskAddress, maskArgs, packageOf } from './outside.mjs';
 
@@ -111,9 +113,10 @@ export function cardOf(raw, meta = {}) {
     }
   }
   const pkg = kind === 'program' ? meta.package || packageOf(def) : null;
-  const needs = ['none', 'key', 'signin'].includes(meta.needs) ? meta.needs : secrets.some((s) => !s.optional) ? 'key' : 'none';
+  const needs = ['none', 'key', 'signin', 'code'].includes(meta.needs) ? meta.needs : secrets.some((s) => !s.optional) ? 'key' : 'none';
   const source = { how, package: pkg ? pkg.name : null, version: pkg ? pkg.version || null : null, repo: meta.source || null, reviewed: meta.reviewed || null };
-  const kept = { def, secrets: secrets.map((s) => ({ name: s.name, label: s.label, where: s.where || null, ...(s.header ? { header: s.header, prefix: s.prefix || '' } : { env: s.env }), ...(s.optional ? { optional: true } : {}) })), signin: needs === 'signin', title: String(meta.title || name).slice(0, 80), for: meta.for ? String(meta.for).slice(0, 300) : '', source, name, ...(Object.keys(found).length ? { found } : {}) };
+  const kept = { def, secrets: secrets.map((s) => ({ name: s.name, label: s.label, where: s.where || null, ...(s.header ? { header: s.header, prefix: s.prefix || '' } : { env: s.env }), ...(s.optional ? { optional: true } : {}) })), signin: needs === 'signin', title: String(meta.title || name).slice(0, 80), for: meta.for ? String(meta.for).slice(0, 300) : '', source, name, ...(Object.keys(found).length ? { found } : {}),
+    ...(meta.pair ? { pair: meta.pair } : {}), ...(meta.panel ? { panel: meta.panel } : {}) };
   const card = {
     name, title: String(meta.title || name).slice(0, 80), for: meta.for ? String(meta.for).slice(0, 300) : null, kind,
     runs: kind === 'address' ? { address: maskAddress(raw.url) } : { command: [raw.command, ...maskArgs(raw.args || [])].map(quoteWord).join(' ') },
@@ -128,6 +131,7 @@ export function cardOf(raw, meta = {}) {
     // An argument that looks like a key is kept as typed (Hoprig's list), masked wherever it is shown: the card says so.
     vars: Object.entries(vars).map(([name, value]) => ({ name, value })),
     argKept: kind === 'program' && maskArgs(raw.args || []).some((a, i) => a !== String((raw.args || [])[i])),
+    ...(meta.pair ? { pair: true } : {}), ...(meta.authors === true ? { authors: true } : {}), ...(meta.ownHost ? { ownHost: true } : {}),
   };
   return { card, kept };
 }

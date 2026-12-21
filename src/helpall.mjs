@@ -10,6 +10,10 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
                                  --tool opencode: a chat with OpenCode, where the dashboard offers it)
   hoprig preview              the previews of this computer: name, state, link, project
                                  (hoprig preview stop <name> | stop --all: stop one, or all)
+  hoprig ios doctor | test | build | publish | key | runs
+                              an iPhone app without a Mac: GitHub's Mac builds and tests it
+                                 through your gh sign-in (test: pictures and a video in Preview;
+                                 publish: signed with your App Store Connect API key, no Apple ID)
   hoprig <profile> [args]     start under that profile; args go to Claude Code
                                 hoprig api -c            continue the last session of this folder
                                 hoprig sub2 --resume ID  continue one session
@@ -66,6 +70,10 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
                                  "hoprig tasks help" has the rest)
   hoprig ship status <project>  Go live: put finished task branches together, check them, go live on your yes
                                  (status | together | check | allow | live | back | auto; docs/GO-LIVE.md)
+  hoprig host link <address>  Hosting panels: link a cPanel account or a WHM server, then look at its sites
+                                 (link | list | look | probe | unlink; reads only; docs/HOST.md)
+  hoprig store doctor [<app>]  Stores: publish an app to Google Play and the App Store with tools, on your yes
+                                 (doctor | key | status | upload | promote | submit | review; docs/STORES.md)
 
   hoprig setup                install what is missing and set everything up, step by step
   hoprig doctor               check that everything works
@@ -76,6 +84,8 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
                                  (box run --write DIR -- <command>; docs/BOX.md)
   hoprig field                field reports: what Hoprig's own work showed, kept on this computer
                                  (field show <id> | inbox <folder> | way-round; docs/FIELD-REPORTS.md)
+  hoprig backup               Hoprig's own state in one sealed file, every day, kept off this computer
+                                 (backup setup | now | list | export | import; docs/BACKUP.md)
   hoprig claude status        Claude Code's version (also: claude update, claude install <version>)
   hoprig tools                the coding tools: Claude Code, OpenCode (tools install <tool>,
                                  tools update <tool | all>, tools on | off <tool>)

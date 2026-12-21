@@ -59,7 +59,7 @@ test('rule 4: on a Mac the iPhone simulator, when it passes', () => {
 test('rule 5: elsewhere the Android emulator, when it passes the live test', () => {
   const r = chooseDevices(facts());
   assert.equal(r.recommended, 'android');
-  assert.deepEqual(ids(r), ['android', 'web', 'phone']);
+  assert.deepEqual(ids(r), ['android', 'web', 'look', 'phone']);
   assert.match(row(r, 'android').line, /^Recommended · not measured here yet · about 3 GB and 2 of 8 processors while it runs$/);
   assert.equal(row(r, 'android').press, 'Open');
   // Busy now: offered with its line, never Recommended.
@@ -109,7 +109,7 @@ test('fast and stable there, by numbers: a device slow or unstable here is offer
 test('a device this version cannot open yet is listed with its line, has no button and is never Recommended', () => {
   const r = chooseDevices(facts({ opens: ['web'] }));
   assert.equal(r.recommended, 'web');
-  assert.deepEqual(ids(r), ['web', 'android', 'phone']);
+  assert.deepEqual(ids(r), ['web', 'android', 'look', 'phone']);
   assert.equal(row(r, 'android').press, null);
   assert.match(row(r, 'android').line, /Hoprig cannot open it from here yet\.$/);
   assert.equal(row(r, 'web').press, 'Open');
@@ -132,8 +132,8 @@ test('what is missing is said with what its set-up would take; the Android emula
   const disk = chooseDevices(facts({ have: { emulator: false, image: false }, computer: { diskFreeGB: 3.14 } }));
   assert.equal(away(disk, 'android'), 'Needs 8 GB of free disk to be set up, this computer has 3.1.');
   const mac = chooseDevices(facts({ computer: { os: 'darwin', arch: 'arm64' }, have: { xcode: true, iosRuntime: false } }));
-  assert.equal(row(mac, 'iphone').line, 'Not on this computer yet: setting up the iPhone simulator takes about 8 GB, 10 to 30 min.');
-  assert.equal(away(chooseDevices(facts({ computer: { os: 'darwin', arch: 'arm64' } })), 'iphone'), 'Needs Xcode from the App Store; Hoprig cannot install it.');
+  assert.equal(row(mac, 'iphone').line, 'Not on this computer yet: the iOS simulator (about 8 GB, 10 to 30 min) comes with Set up this computer, its iPhone kit.');
+  assert.equal(away(chooseDevices(facts({ computer: { os: 'darwin', arch: 'arm64' } })), 'iphone'), 'Needs Xcode: from the App Store, or Xcode.xip from Apple\'s download page in your browser; then Set up this computer, its iPhone kit.');
   assert.equal(row(chooseDevices(facts({ have: { flutter: false } })), 'web').line, 'Not on this computer yet: it needs Flutter (about 1 GB, from PC setup).');
   assert.equal(row(chooseDevices(facts({ have: { sdk: false, emulator: false, image: false } })), 'phone').line, 'Not on this computer yet: the APK needs the Android SDK (from PC setup).');
   const noFlutter = chooseDevices(facts({ have: { flutter: false }, opens: ['web', 'phone'] }));
@@ -166,13 +166,13 @@ test('a Linux server without virtualisation: the web look Recommended, the emula
   assert.equal(r.recommended, 'web');
   assert.equal(away(r, 'android'), 'This computer cannot run it (no hardware virtualisation).');
   assert.equal(away(r, 'iphone'), 'Needs a Mac (your Mac can, when it is on).');
-  assert.deepEqual(ids(r), ['web', 'phone']);
+  assert.deepEqual(ids(r), ['web', 'look', 'phone']);
   assert.equal(row(r, 'web').line, 'Recommended · not measured here yet · the web version, in a phone frame');
   // An ARM server: no APK either.
   const arm = chooseDevices(facts({ computer: { virt: false, arch: 'arm64', cpus: 8, memFreeGB: 12 }, have: { sdk: false, emulator: false, image: false } }));
   assert.equal(arm.recommended, 'web');
   assert.equal(away(arm, 'phone'), 'An APK cannot be built on this computer (Linux on ARM). Your other computers can.');
-  assert.deepEqual(ids(arm), ['web']);
+  assert.deepEqual(ids(arm), ['web', 'look']);
 });
 
 test('a Linux desktop with virtualisation and memory: the emulator; the same as a busy small hub: the web look', () => {

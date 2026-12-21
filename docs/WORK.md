@@ -425,8 +425,9 @@ pieces.
   (a finished task to look at, a session that waits for your answer), and, folded, what finished and failed in the
   last 24 hours. A task's **Runs** shows its own part above its runs.
 
-**Being told** (Settings → Notifications → **Work, by itself**), through the push address set above it. Each item is
-off until you turn it on; what was there before you turned it on is not told:
+**Being told** (Settings → Notifications → **Work, by itself**), through the push address set above it and to each
+phone paired with the app that gave its own push address (also when you set none). Each item is off until you turn it
+on; what was there before you turned it on is not told:
 
 - something finished and waits for your look;
 - something you accepted is done;
