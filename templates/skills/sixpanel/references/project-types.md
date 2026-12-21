@@ -153,8 +153,7 @@ yarn or bun) and fills the install, build and start commands; all three are edit
 - "this version of the site was built with Node.js x, which is no longer installed": install
   that version again, or deploy again.
 
-**Staging:** not made on the Staging & Testing page; **AI Coding** (SixPanel Pro) can make one,
-or set up a second website by hand.
+**Staging:** not made on the Staging & Testing page; set up a second website by hand.
 
 ---
 
@@ -517,7 +516,7 @@ rollback runs on the version that release was built with.
 - Docker app ports 7100–7999 on `127.0.0.1`; container logs capped 10 MB × 3.
 - Redis per website: 16–1024 MB (starts at 64 MB); unix socket only.
 - Staging sites: WordPress, Laravel app, static website only (not Python, Java, Docker, reverse
-  proxy; Node.js/other PHP only through AI Coding, SixPanel Pro).
+  proxy; for Node.js and other PHP apps a second website set up by hand).
 - Move to another server (**Migration**): static, Node.js, PHP, WordPress. Not Create with AI
   or staging sites.
 - A website is deleted at once (no seven-day window, unlike a 6amMart project).

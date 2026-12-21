@@ -960,12 +960,12 @@ function addWizard(data, done, { signIn = null, start = null, another = false, f
     function freeSlot() {
       const slot = h('div.free-slot');
       freeAsked = freeAsked || loadFreeOffer();
-      freeAsked.then((offer) => offer && slot.isConnected && fill(slot, choice('sparkle', FREE_WORDS.title, FREE_WORDS.tag, () => freeSheet(offer, { panel, back, finish }))));
+      freeAsked.then((offer) => offer && slot.isConnected && fill(slot, choice('sparkle', FREE_WORDS.title, FREE_WORDS.tag, () => freeSheet(offer, { panel, back, finish, close }))));
       return slot;
     }
     async function freeStart() {
       const offer = await (freeAsked = freeAsked || loadFreeOffer());
-      return offer ? freeSheet(offer, { panel, back, finish }) : choose();
+      return offer ? freeSheet(offer, { panel, back, finish, close }) : choose();
     }
     function otherProviders() {
       const o = otherProvidersChoice(gateways(), readyRows(data).map((p) => p.label));

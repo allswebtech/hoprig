@@ -1,10 +1,10 @@
-# Tia, MCP connections and AI Coding
+# Tia and MCP connections
 
 ## When to use this
 
 - The user wants their own agent (you: Claude Code, Codex, Cursor, VS Code, Windsurf, Claude Desktop, Hermes Agent, another MCP client) to operate a SixPanel server through SixPanel's tools.
 - The user asks about Tia (the panel's built-in assistant), her approvals, Telegram/WhatsApp, or AI providers and local models.
-- The user wants code changed on the server by AI Coding, or an agent working inside one project on the server.
+- The user wants an agent working inside one project on the server, or asks where AI Coding went (section 10: removed in SixPanel 1.6.0).
 
 ## Which connection should an outside agent use?
 
@@ -12,26 +12,27 @@
 |---|---|---|---|---|
 | **SSH + `sixpanel` CLI** (root) | the whole server | the CLI's own confirmations (`--yes` skips most; deletes still need the typed name) | root SSH (or `sudo`) | rescue when the panel is down, logins/locks, services, logs, backups, db, scripted ops |
 | **SSH + `sixpanel mcp`** (MCP over stdio) | the whole server, as root | changes run without the panel asking; a root command still needs **Root commands** on and the owner's password in the panel | SSH as root or `sudo -n`; `python3` and the panel running on the server | an agent on the user's computer when the panel has no domain yet, or no token is wanted |
-| **HTTP MCP with a token** (**AI → Connect**) | whole server, or chosen projects | per connection: look only, look + undoable changes, everything Tia can (with approvals), or **Full access** | **SixPanel Pro**, a **panel domain** with a real certificate | day-to-day agent work with the panel's approval cards, project-scoped access |
-| **HTTP MCP from a project's AI agent page** | that one project | as above | Pro, panel domain | an agent that must never touch other projects |
-| **Project account on the server** (`sixpanel` as `six-<name>` / `site-<name>`) | one project | irreversible actions wait for owner approval | **Let an agent work on the server itself** switched on (no plan needed); its `sixpanel` commands need **SixPanel Pro** (`whoami`, `help` excepted) | an agent running in a shell on the server, editing files in place |
+| **HTTP MCP with a token** (**AI → Connect**) | whole server, or chosen projects | per connection: look only, look + undoable changes, everything Tia can (with approvals), or **Full access** | a **panel domain** with a real certificate; no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it) | day-to-day agent work with the panel's approval cards, project-scoped access |
+| **HTTP MCP from a project's AI agent page** | that one project | as above | panel domain (no Pro since 1.6.0) | an agent that must never touch other projects |
+| **Project account on the server** (`sixpanel` as `six-<name>` / `site-<name>`) | one project | irreversible actions wait for owner approval | **Let an agent work on the server itself** switched on (no plan needed); its `sixpanel` commands need no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it) | an agent running in a shell on the server, editing files in place |
 | **API key** (`/api/v1`) | accounts, packages, websites, jobs, webhooks, usage | scope-limited; no approval cards (`confirm_required` when a person must act) | Pro+ for accounts/packages; free for own websites | billing systems, CI deploys, scripts. See `api-reference.md` |
 
 Rule of thumb: prefer **HTTP MCP with the narrowest permission and project list** for agent work; use **SSH** when the panel is down or there is no panel domain; use the **API** for programs, not for interactive agent work.
 
 ## Before you start
 
-- **AI features need SixPanel Pro** (bought on allsweb.com): Tia, AI Coding, Automations, AI analysis, MCP connections, the project-account `sixpanel` command (all but `whoami` and `help`). Monitoring itself and its alert emails stay free. Without Pro each AI tab shows an upgrade card and no AI request is made.
-- AI belongs to the **owner's login**. A temporary login and the demo do not see **AI**. Reseller and user accounts cannot use AI Coding.
-- Everything is under **AI** in the main menu: **Tia**, **AI Coding**, **Automations**, **Monitoring**, **Connect**, **Chat apps**, **Providers**, **Settings**, **Skills**. The **Ask Tia** button sits at the bottom corner of every other page.
+- **AI features need SixPanel Pro** (bought on allsweb.com): Tia, Automations, AI analysis, AI providers. Monitoring itself and its alert emails stay free.
+- **MCP needs no Pro since SixPanel 1.6.0**: MCP connections (a token, `sixpanel mcp` over SSH, a project's AI agent page), their approvals and the project-account `sixpanel` command work on every panel, because the agent runs on the user's own AI. A server still on **1.5.8** needs Pro for them: read the version on the panel (or `sudo sixpanel version`). A tool that reaches a Pro feature (Create with AI, an automation) answers that this one part needs Pro; tell the user, do not retry, carry on with the rest. Without Pro each AI tab shows an upgrade card and no AI request is made.
+- AI belongs to the **owner's login**. A temporary login and the demo do not see **AI**.
+- Everything is under **AI** in the main menu: **Tia**, **AI Coding** (only the notice that it was removed, and its archive), **Automations**, **Monitoring**, **Connect**, **Chat apps**, **Providers**, **Settings**, **Skills**. The **Ask Tia** button sits at the bottom corner of every other page.
 - Tokens and keys: never ask the user to paste a token, provider key or bot token into this chat. They paste it into the panel, or into their own shell/config.
 
 ## Steps
 
-### 1. Add an AI provider (needed before Tia, monitoring or AI Coding work)
+### 1. Add an AI provider (needed before Tia, monitoring or Create with AI work)
 
 1. **AI → Providers → Add a provider.** Choose the way:
-   - **Subscription** (Claude Pro/Max/Team or ChatGPT plan): works for **AI Coding and Create with AI only**, never Tia or monitoring.
+   - A Claude or ChatGPT **subscription** can no longer be added since SixPanel 1.6.0 (a plan works only inside the vendor's own coding program); the update removed a saved one with its sign-in.
    - **API key** (Anthropic, OpenAI, OpenRouter, Google Gemini, DeepSeek, Groq, Mistral, xAI, Nous Portal): works everywhere.
    - **Your own endpoint** (OmniRoute, LiteLLM, or Ollama/LM Studio on another machine behind HTTPS, address ending in `/v1`): works everywhere.
 2. Pick the provider card, the user pastes the key in the panel, press **Connect**. It checks the key (lists models), chooses the newest strong model, and sends one short test question.
@@ -48,12 +49,12 @@ Rule of thumb: prefer **HTTP MCP with the narrowest permission and project list*
 4. Set **Context** to at least **16,384** for Tia (**32,768** for monitoring), **Save**.
 5. **Use for Tia**, or **AI → Settings → Use a different provider for Tia** → **This server**.
 6. **Verify:** **Test** on the model answers with timings; **This server** on **AI → Providers** is no longer greyed out. **Server → Health** has a **Local AI** row.
-- Never used for AI Coding or Create with AI; never the default.
+- Never used for Create with AI; never the default.
 
-### 3. Connect your agent over HTTP MCP (needs Pro and a panel domain)
+### 3. Connect your agent over HTTP MCP (needs a panel domain; Pro only on a server before 1.6.0)
 
 1. Ask the user where the agent should reach: **AI → Connect** (whole server) or a project's **AI agent** page (that project only; also present for staging sites).
-2. **Pick your agent**: **Claude Code**, **Claude Desktop**, **Cursor**, **VS Code**, **Windsurf**, **Codex**, **Hermes Agent** or **Other**.
+2. **Pick your agent**: **Claude Code**, **Claude Desktop**, **Cursor**, **VS Code**, **Windsurf**, **Codex**, **Hermes Agent**, **Hoprig** (since 1.6.0) or **Other**.
 3. Choose **Permission**: *look + changes that can be undone* (default, 90 days) or **Full access** (30 days; see below). For other limits use **AI → Connect → Custom connection**.
 4. Press **Connect <agent>** (e.g. **Connect Claude Code**). The user confirms it is them (6-digit code or admin password).
 5. The page shows numbered steps with the exact thing to paste: for Claude Code a `claude mcp add --transport http …` command; for Codex lines for `~/.codex/config.toml`; JSON for Claude Desktop, Cursor, VS Code, Windsurf; YAML for Hermes Agent; address and token for others. **The token is shown once.** Have the user run/paste it themselves, in the folder where they work on that project (Claude Code keeps a connection per folder; add `--scope user` for every folder).
@@ -100,7 +101,7 @@ mcp_servers:
 
 - **No approval card** for anything, including irreversible changes, database reads, external address checks and commands that run later. **No second confirmation.**
 - For a whole-server connection: **root commands** with nobody asked, whatever the **Root commands** switch says. Equivalent to handing over root.
-- **Every tool**, including Tia's notes, automations, AllsWeb public info and the hand-off to AI Coding.
+- **Every tool**, including Tia's notes, automations and AllsWeb public info.
 - Still true: secrets stay masked; no tool changes who gets in (admin password, 2FA, allowlist, temporary logins, entry code, SSH access) or makes/widens/approves a connection; ticked projects stay the limit (a project-limited Full access connection never runs root commands); composer, artisan and npm never run as root; everything is on **Activity** marked *was not asked* and *full access*; rate and size limits apply.
 - Lasts 30 days by default. Making, raising or widening it asks for confirmation every time.
 - On a Full access connection, **tell the user what you are about to do before doing it**. Nothing on the panel side will stop you.
@@ -129,7 +130,7 @@ mcp_servers:
 - Secrets: she asks in a **secure field**; she only ever gets a placeholder.
 - She **never**: changes who gets into the panel, reads secrets back, opens `.env` / `wp-config.php` / `.git/config` / key files, reads SixPanel's own folders, approves her own request, turns on her own root commands or makes herself a token, makes API keys. She can list and revoke API keys on an approved card.
 - **Root commands**: off by default; **AI → Settings → Root commands** (asks for confirmation), then every command asks again.
-- Code changes are handed to **AI Coding** on a staging site; she never claims a change is live.
+- She does not change an app's code: she reads it to explain it and can write a brief for the coding tool on the user's own computer; she never claims a change is live.
 - **Fast / Balanced / Deep** buttons set thinking depth. Slash commands: `/checkup`, `/backup`, `/logs`, `/deploy`, `/automate`, `/new`.
 - **Automations** (**AI → Automations**): scheduled instructions; runs only read unless **May make safe changes** is ticked (and Tia is in Auto mode); irreversible actions never run unattended; root commands never available to a run; two runs at a time.
 - **Notes** (**AI → Settings → What Tia remembers**) and **Skills** (**AI → Settings → Skills**: up to 40 own skills, 8,000 characters each) cannot hold a password, key or token.
@@ -146,25 +147,13 @@ Everything is on **AI → Chat apps**.
 - Approvals arrive with **Approve** / **Decline** in the chat and in the bell; they wait 30 minutes. Panel-only approvals: anything needing a 2FA code or admin password (root commands), a typed confirmation word, or too long to show. **Changes that cannot be taken back may be approved here** (on by default) can be switched off.
 - No secrets in chats; messages arriving more than 10 minutes late are not acted on; 20 messages per 10 minutes per chat.
 
-### 10. AI Coding (Pro, owner only)
+### 10. AI Coding (removed in SixPanel 1.6.0)
 
-- Open **AI Coding** in the menu (server overview) or inside a 6amMart project or a static/Node.js/PHP/WordPress website. A **Create with AI** website uses its **Build with AI** page instead.
-- Server needs: amd64 or arm64 with enough memory and free disk on `/opt`; the page refuses a server that is too small and says what to add.
-- Runs **Claude Code**, or **Codex** when the provider is a ChatGPT plan. **Install Claude Code** on the page (one job); Codex needs `bubblewrap` (`sudo apt-get install -y bubblewrap` if the job asks) and user namespaces.
-- Works as the **project's own account**, never root, no `sudo`, one project only. With Claude Code, `sudo`, `migrate:fresh`, `db:wipe`, `config:cache`, `wp db reset` and the like are never allowed. Codex: its sandbox is the limit (no network in *Plan only* / *Edit files*).
-- **Where it runs**: **Staging site** first (made automatically when missing). **Production, directly** only where the code does not come from git, behind a ticked agreement and a confirmation; the DB is saved first.
-- Modes (Claude Code): **Ask before changes**, **Edit files, ask before commands**, **Plan only**, **Bypass permissions**. Codex: **Plan only**, **Edit files and run commands in the project**, **Bypass the sandbox**. Effort: **Low** … **Max**, plus **Ultracode** (Claude Code only; many times the tokens).
-- One turn per project; one to four turns per server by memory; Codex one turn per server. A turn that cannot start is refused, not queued.
-- Instruction files: only the **committed** `AGENTS.md` / `CLAUDE.md` in the repository are handed to the program; uncommitted ones are not read. **Rules for this project** holds allow/deny lists and standing instructions (Claude Code only).
-- **Move to production** (staging on a branch): backs up production's DB, merges, deploys, checks, rolls back on failure.
-- Tia and connected agents may send messages only into a session on a staging site.
-- Skills: **AI → Skills**; from the CLI `sudo sixpanel aicode skills` and `sudo sixpanel aicode skills repair`.
+- AI Coding (coding sessions on the server) was removed in SixPanel 1.6.0. Write code on your own computer, best with Hoprig (www.hoprig.com), and deploy it from git.
+- The **AI Coding** page now shows only that line and, for the owner, a download of what the old feature kept (sessions, notes, settings), made once by the update.
+- **Create with AI** websites keep their **Build with AI** page.
 
-**Project notes** (each project's brief and memory, outside the code, at `/opt/sixpanel/data/agents/<account>/workspace`): `docs/brief.md`, `docs/flows.md`, `docs/test-matrix.md`, `docs/checklist.md`, `decisions.md`, `ai_brain/learnings.md`, `ai_brain/active_context.md`, `ai_brain/projects/<name>.md`, `ai_brain/daily_logs/`, `AGENTS.md`. Open them at AI Coding → right side → **Project notes** → **Open the notes**. Saves are refused if a line holds a secret. Type `FLUSH` in a session to update the memory files. `sixpanel commit --workspace -m "<message>"` saves them from a project shell. Optional private **Docs repository** (SSH address, deploy key with write access, **Push now**).
-
-**Start a new app:** **AI → AI Coding → Start a new app** → describe it → **Plan it** → answer the one question card → **OK, build it** → read `docs/report.md` → the user sets `APP_SECRET` (at least 32 characters) on **Environment**, types the domain and presses **Go live**. Only the user presses Go live.
-
-### 11. An agent working on the server inside one project (Pro)
+### 11. An agent working on the server inside one project (Pro only before 1.6.0)
 
 1. Project's **AI agent** page → card **Let an agent work on the server itself** → **Turn it on** (the user confirms it is them).
 2. Sign in as the project account: the project's **Terminal**, or SSH with the line the card shows once **SSH access** is on with the user's key (key only, server IP not panel domain, e.g. `ssh six-myshop@203.0.113.10 -p 22`).
@@ -182,7 +171,6 @@ sixpanel jobs                    the panel's recent jobs for this project
 sixpanel job <id>                one job: its steps, its error, its last lines
 sixpanel changes                 staging on a branch: what changed on the server
 sixpanel commit -m "<message>"   staging on a branch: commit and push to the copy's branch
-sixpanel commit --workspace -m "<message>"   save the project's notes for AI Coding
 sixpanel sync                    staging on a branch: bring production's commits in and deploy the copy
 sixpanel docs <words>            search the manual of this server's release; sixpanel docs read <page> [<section>]
 sixpanel appfile check [<file>]  check sixpanel.json as the next deploy would read it (--committed for the committed one)
@@ -218,8 +206,6 @@ sixpanel help                    this list
 | `sixpanel` (project account): "not switched on for …" | **Turn it on** on the card **Let an agent work on the server itself**. |
 | "only from an SSH session or the panel's Terminal" | Run it in an SSH session as the account or in the Terminal, not from cron, the website or `su`. |
 | Card says the panel is not answering the `sixpanel` command | Wait half a minute; then `sudo sixpanel panel restart`. Needs `python3`. |
-| AI Coding "Upgrade the server first" | Too little memory or free disk on `/opt`; add what the card names. |
-| AI Coding "… is not ready for coding" | Plan not signed in or provider check failed: **AI → Providers**. |
 | Turn "Stopped with an error" | Read the sentence; **Try again**, then **Send**. |
 | Notes "Not saved: this looks like a secret" | Remove the named line; secrets belong in the website's settings. |
 | Telegram "this bot already sends its messages to another address" | Make a new bot with `/newbot`, or remove that bot's webhook. |
@@ -242,9 +228,8 @@ sixpanel help                    this list
 - MCP connection names: `sixpanel-<project>`, `sixpanel-<server>`.
 - HTTP MCP needs the panel's own domain; tokens are shown once and only a fingerprint is kept.
 - SSH MCP: needs `python3` and the running panel; 60 KB per message; recorded as `ai:mcp:ssh`.
-- `launch_website`: 200 files, 5 MB per call. DB dump upload: 3 MB pieces, 1 GB total. `job_status` waits up to 90 s per call.
+- `launch_website`: 200 files, 5 MB per call. DB dump upload: 3 MB pieces, 1 GB total. `job_status` waits up to 45 s per call.
 - Tia: at most 25 tools handed up front; newest 50 conversations kept.
 - Telegram/WhatsApp: link code 10 min; 5 chats per app; 20 messages per 10 min; messages >10 min late ignored.
-- AI Coding: the page says when the server is too small for it, and what to add.
 - Local AI: Tia context 16,384, monitoring 32,768; listens on 127.0.0.1:11434 for the panel only; one question at a time.
 - Every AI change is on **Activity**, marked **AI** with who asked (Tia, monitoring, or the MCP token's name).

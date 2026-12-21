@@ -75,3 +75,80 @@ test('K3: a folder\'s .mcp.json entry without a yes is disabled in a terminal se
   assert.match(r.stderr, /This folder brings 1 connector that waits for your yes: see Connectors on the dashboard\./);
   assert.equal(start(OTHER).disabled, null, 'no file there: nothing of it');
 });
+
+// HG6 (H6-20): the deploy recipe came only to App chats (feature.mjs startMore). A terminal session of a project with a
+// panel connector on gets the same words at its start, beside the run file; his own --append-system-prompt keeps his
+// words first; a folder with no panel, or the panel off there, gets no words.
+test('HG6: a terminal session of a project with a panel connector gets the deploy recipe; elsewhere none', async () => {
+  const { TOKEN_SECRET } = await import('../../src/connectors/pair.mjs');
+  const { panelWords } = await import('../../src/connectors/panelwords.mjs');
+  const { switchProject } = await import('../../src/connectors/store.mjs');
+  const SITE = path.join(box.workspace, 'site');
+  fs.mkdirSync(SITE, { recursive: true });
+  const def = { name: 'sixpanel', kind: 'address', url: 'https://panel.example.com/mcp', secrets: [TOKEN_SECRET], scope: { project: SITE }, panel: 'sixpanel', link: { expires: null, reach: '' } };
+  addDef(def);
+  writeSecrets('sixpanel', { token: 'standin-' + 'panel-term-77' });
+  const recipe = panelWords(def);
+  const words = (got) => {
+    const i = got.args.indexOf('--append-system-prompt');
+    return i < 0 ? null : got.args[i + 1];
+  };
+  const got = start(SITE);
+  assert.ok(got.servers && got.servers.sixpanel, 'the panel connector is given');
+  assert.equal(words(got), recipe);
+  assert.equal(got.args.filter((a) => a === '--append-system-prompt').length, 1);
+  const own = start(SITE, ['--append-system-prompt', 'Answer in short lines.']);
+  assert.equal(words(own), `Answer in short lines.\n\n${recipe}`, 'his words first, the recipe after them, in one flag');
+  assert.equal(own.args.filter((a) => a === '--append-system-prompt').length, 1);
+  assert.equal(words(start(PROJ)), null, 'a connector that is not a panel: no words');
+  assert.equal(words(start(OTHER)), null, 'no connector: no words');
+  switchProject('sixpanel', SITE, false);
+  assert.equal(words(start(SITE)), null, 'the panel off for the project: no words');
+});
+
+test('his own --settings: the posting hold goes into a copy of his settings with the connectors; settings Hoprig cannot read get no connectors', async () => {
+  const { postMatcher } = await import('../../src/posthold.mjs');
+  const fake2 = path.join(box.root, 'fake-claude-own');
+  fs.writeFileSync(fake2, `#!/usr/bin/env node
+import fs from 'node:fs';
+const a = process.argv.slice(2);
+const i = a.indexOf('--settings');
+let settings = null;
+try {
+  settings = JSON.parse(fs.readFileSync(a[i + 1], 'utf8'));
+} catch {
+  /* none, or his file is not there */
+}
+fs.writeFileSync(process.env.FAKE_OUT, JSON.stringify({ args: a, settings }));
+`, { mode: 0o755 });
+  const cfgFile = path.join(box.config, 'config.json');
+  const before = fs.readFileSync(cfgFile, 'utf8');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(before), claudeBin: fake2 }));
+  try {
+    const his = path.join(box.root, 'his-settings.json');
+    const own = { model: 'his-model', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'true' }] }] } };
+    fs.writeFileSync(his, JSON.stringify(own));
+    const run = (args) => {
+      fs.rmSync(out, { force: true });
+      const r = spawnSync(process.execPath, [binFile(), 'api', ...args], { cwd: PROJ, env: { ...process.env, FAKE_OUT: out }, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return { err: r.stderr, got: JSON.parse(fs.readFileSync(out, 'utf8')) };
+    };
+    for (const args of [['--settings', his], [`--settings=${his}`], ['--settings', JSON.stringify(own)]]) {
+      const { got } = run(args);
+      assert.equal(got.args.filter((x) => x === '--settings' || x.startsWith('--settings=')).length, 1, 'one settings flag');
+      assert.equal(got.settings.model, 'his-model', 'his own settings, kept');
+      const pre = got.settings.hooks.PreToolUse;
+      assert.equal(pre[0].matcher, 'Bash', 'his entries first');
+      assert.ok(pre.some((e) => e.matcher === postMatcher()), 'and the posting hold');
+      assert.ok(got.args.includes('--mcp-config'), 'the connectors of the folder, with the hold');
+      assert.deepEqual(JSON.parse(fs.readFileSync(his, 'utf8')), own, 'his file is not changed');
+    }
+    // Settings Hoprig cannot read: Claude Code is left to say so, and the session gets none of Hoprig's connectors.
+    const { got, err } = run(['--settings', path.join(box.root, 'no-such-settings.json')]);
+    assert.ok(!got.args.includes('--mcp-config'), 'no connectors');
+    assert.match(err, /posting hold/);
+  } finally {
+    fs.writeFileSync(cfgFile, before);
+  }
+});

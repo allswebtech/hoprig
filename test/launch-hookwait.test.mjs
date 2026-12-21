@@ -1,6 +1,6 @@
 // A hold must not let a call through on a loaded computer. Claude Code runs a tool call WITHOUT a hook's answer once
 // the hook's timeout is past, so the PreToolUse entries that hold (the wall of Hands-off, the floor of Allow
-// everything, a session or chat of Tia's, the key folders' guard) wait 60 s; every other entry keeps 5 s, on every system. On a Claude Code
+// everything, a session or chat of Tia's, the key folders' guard, the posting hold) wait 60 s; every other entry keeps 5 s, on every system. On a Claude Code
 // that surely knows it, a hold also fails closed (onFailure block): a hold that times out or fails blocks the call.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,6 +17,8 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const L = await import('../src/launch.mjs');
 const { WALL_MATCHER } = await import('../src/handsoff.mjs');
+const { postMatcher } = await import('../src/posthold.mjs');
+const HOLDS = new Set([WALL_MATCHER, L.KEY_MATCHER, postMatcher()]);
 
 // Every entry of a hooks object: [event, matcher, timeout].
 const entries = (hooks) => Object.entries(hooks || {}).flatMap(([ev, list]) => list.flatMap((e) => e.hooks.map((h) => [ev, e.matcher ?? null, h.timeout])));
@@ -25,11 +27,11 @@ const failures = (hooks) => Object.entries(hooks || {}).flatMap(([ev, list]) => 
 const knows = (v) => ['2.1.330', '2.1.337', '2.1.339', '2.2.0'].includes(v);
 const check = (hooks, label, version) => {
   for (const [ev, matcher, timeout] of entries(hooks)) {
-    const hold = ev === 'PreToolUse' && (matcher === WALL_MATCHER || matcher === L.KEY_MATCHER);
+    const hold = ev === 'PreToolUse' && HOLDS.has(matcher);
     assert.equal(timeout, hold ? 60 : 5, `${label}: ${ev} ${matcher ?? ''}`);
   }
   for (const [ev, matcher, onFailure] of failures(hooks)) {
-    const hold = ev === 'PreToolUse' && (matcher === WALL_MATCHER || matcher === L.KEY_MATCHER);
+    const hold = ev === 'PreToolUse' && HOLDS.has(matcher);
     assert.equal(onFailure, hold && knows(version) ? 'block' : null, `${label}: ${ev} ${matcher ?? ''} onFailure`);
   }
 };

@@ -1,7 +1,8 @@
 // The key folders' guard (src/keywall.mjs): a session's own Read, Grep, Glob and plain shell reads of Hoprig's key
-// folders (the profiles, <config>/connectors, <state>/connectors/run, <config>/host, <config>/store, <config>/backup,
-// <state>/backup-in, <state>/move-kept, <config>/ssh-keys, <state>/move-in, move-out and move-backup) are held in every
-// mode, Hands-off on or off, bypass and "Allow everything" included; Hoprig's own commands and other places are not.
+// folders (the profiles, <config>/connectors, <state>/connectors/run, <config>/host, <config>/store, <config>/team,
+// <config>/calendar, <config>/backup, <state>/backup-in, <state>/move-kept, <config>/ssh-keys, <state>/move-in, move-out
+// and move-backup) are held in every mode, Hands-off on or off, bypass and "Allow everything" included; Hoprig's own
+// commands and other places are not.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,7 +23,7 @@ fs.writeFileSync(path.join(cfg, 'profiles', 'api.env'), ['ANTHROPIC_API_KEY=sk-a
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const K = await import('../src/keywall.mjs');
-const { hookAnswer } = await import('../src/hook.mjs');
+const { hookAnswer, answerEvent } = await import('../src/hook.mjs');
 const L = await import('../src/launch.mjs');
 const { hookFile } = await import('../src/paths.mjs');
 const { createRun } = await import('../src/runs.mjs');
@@ -32,11 +33,11 @@ const held = (tool, input, cwd = shop) => K.keyHeld({ tool, input, cwd, home });
 const bash = (command, cwd = shop) => held('Bash', { command }, cwd);
 const POSIX = { skip: process.platform === 'win32' && 'POSIX paths and the shell gate (Windows gets no key entry: SECURITY.md)' };
 
-test('the key folders: profiles, connectors, the connectors\' run files, host and store', () => {
-  assert.deepEqual(K.keyFolders().map((f) => path.relative(home, f.dir).split(path.sep).join('/')), ['.config/hoprig/profiles', '.config/hoprig/connectors', '.local/state/hoprig/connectors/run', '.config/hoprig/host', '.config/hoprig/store', '.config/hoprig/backup', '.local/state/hoprig/backup-in', '.local/state/hoprig/move-kept', '.config/hoprig/ssh-keys', '.local/state/hoprig/move-in', '.local/state/hoprig/move-out', '.local/state/hoprig/move-backup',
+test('the key folders: profiles, connectors, the connectors\' run files, host, store, team and calendar, then the rest', () => {
+  assert.deepEqual(K.keyFolders().map((f) => path.relative(home, f.dir).split(path.sep).join('/')), ['.config/hoprig/profiles', '.config/hoprig/connectors', '.local/state/hoprig/connectors/run', '.config/hoprig/host', '.config/hoprig/store', '.config/hoprig/team', '.config/hoprig/calendar', '.config/hoprig/backup', '.local/state/hoprig/backup-in', '.local/state/hoprig/move-kept', '.config/hoprig/ssh-keys', '.local/state/hoprig/move-in', '.local/state/hoprig/move-out', '.local/state/hoprig/move-backup',
     '.local/state/hoprig/part-servers', '.local/state/hoprig/setup-servers', '.local/state/hoprig/addons/fixed-link', '.trouteai/db_backups',
     // single files
-    '.config/hoprig/dashboard-password.txt', '.config/hoprig/machines.json', '.config/hoprig/joined.json', '.config/hoprig/work-access.json',
+    '.config/hoprig/dashboard-password.txt', '.config/hoprig/machines.json', '.config/hoprig/joined.json', '.config/hoprig/work-access.json', '.config/hoprig/notify-push.json',
     '.local/state/hoprig/assistant-token', '.local/state/hoprig/transfer-keys.json', '.local/state/hoprig/ship/computer.key', '.local/state/hoprig/hubprov-hubs.json',
     '.local/state/hoprig/devices.json', '.local/state/hoprig/codetools/codex-server.secret', '.local/state/hoprig/codetools/opencode-server.secret',
     '../claude/.credentials.json', '.codex/auth.json', '.cloudflared/cert.pem', '.trouteai/cli-token', '.trouteai/server.env', '.trouteai/storage.sqlite',
@@ -102,6 +103,19 @@ test('Read, Grep and Glob of a key folder are held, for each kind of folder', ()
   // Relative to where the call runs.
   assert.ok(held('Read', { file_path: 'profiles/api.env' }, cfg));
   assert.ok(held('Grep', { pattern: 'KEY' }, path.join(cfg, 'profiles')), 'no path: the folder it runs in');
+});
+
+test('a Read, Grep or Glob path written with ~ is the home folder, never a folder named ~ where the call runs', () => {
+  const rel = path.relative(home, path.join(cfg, 'profiles'));
+  for (const sep of ['/', path.sep]) {
+    const p = `~${sep}${rel.split(path.sep).join(sep)}`;
+    assert.equal(held('Read', { file_path: `${p}${sep}api.env` })?.dir, path.join(cfg, 'profiles'), `Read ${p}`);
+    assert.equal(held('Grep', { pattern: 'KEY', path: p })?.dir, path.join(cfg, 'profiles'), `Grep ${p}`);
+    assert.equal(held('Glob', { pattern: '*.env', path: p })?.dir, path.join(cfg, 'profiles'), `Glob in ${p}`);
+    assert.equal(held('Glob', { pattern: `${p}${sep}*` })?.dir, path.join(cfg, 'profiles'), `Glob ${p}/*`);
+  }
+  assert.equal(held('Read', { file_path: '~other/x' }), null, 'another user\'s ~ is not this home');
+  assert.equal(held('Read', { file_path: path.join('~', 'x.txt') }), null, 'an ordinary file in the home');
 });
 
 test('plain shell reads of a key folder are held: cat, head, tail, less, grep, cp, base64 and the like, any spelling', POSIX, () => {
@@ -174,6 +188,25 @@ test('the hook: "ask" in every mode, with a line that says why; never allowed by
   assert.equal(hookAnswer(pr, facts), null, 'Allow everything');
   assert.equal(hookAnswer({ ...pr, tool_name: 'Bash', tool_input: { command: 'cat ~/.config/hoprig/profiles/api.env' } }, { ...facts, allOn: () => false }), null, 'Bypass');
   assert.deepEqual(hookAnswer({ ...pr, tool_input: { file_path: path.join(shop, 'a') } }, facts)?.hookSpecificOutput?.decision, { behavior: 'allow' }, 'another file: as before');
+});
+
+test('the run record names a key hold as held, so the card of a terminal says why (Hoprig\'s own files)', () => {
+  const { file } = createRun({ profile: 'p', cwd: shop });
+  const out = [];
+  const write = process.stdout.write;
+  process.stdout.write = (s) => out.push(String(s)) > 0;
+  const key = path.join(cfg, 'profiles', 'api.env');
+  try {
+    answerEvent(file, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: key }, cwd: shop, session_id: 's1', permission_mode: 'bypassPermissions' });
+  } finally {
+    process.stdout.write = write;
+  }
+  assert.equal(JSON.parse(out.join('').trim()).hookSpecificOutput.permissionDecision, 'ask');
+  const rec = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(rec.held, 'held is not null');
+  assert.equal(rec.held.why, 'settings');
+  assert.equal(rec.held.tool, 'Read');
+  assert.ok(rec.held.part.endsWith('api.env'), rec.held.part);
 });
 
 /**

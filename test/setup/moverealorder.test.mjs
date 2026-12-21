@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
 import { scratch } from './helpers.mjs';
@@ -29,7 +30,13 @@ const projectSlug = (p) => slugOf(path.join(fs.realpathSync(s.tmp), path.relativ
 const { gatewayAddons } = await import('../../src/addons/gateways.mjs');
 
 const UID = 1234;
-const PORT = 8442; // the dashboard's port of this test (never the product's default)
+// The dashboard's port of this test: one the system hands out, and HELD by the test while it runs, so a step that asked
+// the real network whether the port is free (and not this test's play, portFree below) would always be told no. Under
+// load another program once held a fixed 8442 and the move stopped with "port 8442 is still held".
+const holder = net.createServer();
+await new Promise((r) => holder.listen(0, '127.0.0.1', r));
+test.after(() => holder.close());
+const PORT = holder.address().port;
 const TRIAL = 8441;
 const root = path.join(s.tmp, 'root');
 const madeHome = path.join(s.tmp, 'srv', 'people', 'hoprig'); // where the system made it: not /home/hoprig
@@ -130,6 +137,8 @@ const low = {
     return { kill: () => (trial = false) };
   },
   freePort: async () => TRIAL,
+  // Whether a port is free, as the test plays it: the dashboard's port is held while a dashboard of the play listens.
+  portFree: async (port) => (port === PORT ? !dash : true),
   // The network look of the move's real step: every host answers (never the real network).
   reachFetch: async () => ({ ok: true, status: 200 }),
   fetch: async (url) => {

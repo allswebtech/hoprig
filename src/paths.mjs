@@ -35,6 +35,7 @@ export const configFile = () => path.join(configDir(), 'config.json');
  * this computer's own key).
  */
 export const keyDirs = () => [profilesDir(), path.join(configDir(), 'connectors'), path.join(stateDir(), 'connectors', 'run'), path.join(configDir(), 'host'), path.join(configDir(), 'store'),
+  path.join(configDir(), 'team'), path.join(configDir(), 'calendar'),
   path.join(configDir(), 'backup'), path.join(stateDir(), 'backup-in'), path.join(stateDir(), 'move-kept'), path.join(configDir(), 'ssh-keys'),
   path.join(stateDir(), 'move-in'), path.join(stateDir(), 'move-out'), path.join(stateDir(), 'move-backup'),
   path.join(stateDir(), 'part-servers'), path.join(stateDir(), 'setup-servers'), path.join(stateDir(), 'addons', 'fixed-link'), path.join(dataFolder(env, home()), 'db_backups')];
@@ -46,7 +47,7 @@ export const keyDirs = () => [profilesDir(), path.join(configDir(), 'connectors'
  */
 export const keyFiles = () => {
   const gw = dataFolder(env, home());
-  return [path.join(configDir(), 'dashboard-password.txt'), path.join(configDir(), 'machines.json'), path.join(configDir(), 'joined.json'), path.join(configDir(), 'work-access.json'),
+  return [path.join(configDir(), 'dashboard-password.txt'), path.join(configDir(), 'machines.json'), path.join(configDir(), 'joined.json'), path.join(configDir(), 'work-access.json'), path.join(configDir(), 'notify-push.json'),
     path.join(stateDir(), 'assistant-token'), path.join(stateDir(), 'transfer-keys.json'), path.join(stateDir(), 'ship', 'computer.key'), path.join(stateDir(), 'hubprov-hubs.json'),
     path.join(stateDir(), 'devices.json'), path.join(stateDir(), 'codetools', 'codex-server.secret'), path.join(stateDir(), 'codetools', 'opencode-server.secret'),
     path.join(claudeDir(), '.credentials.json'), path.join(env.CODEX_HOME || path.join(home(), '.codex'), 'auth.json'), path.join(home(), '.cloudflared', 'cert.pem'),

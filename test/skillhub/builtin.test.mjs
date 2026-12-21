@@ -48,10 +48,10 @@ test('the catalog: Hoprig and SixPanel are the built-in skills, Hoprig\'s for yo
   const e = catalogEntry('sixpanel');
   assert.deepEqual([e.skill, e.bundled, e.scope, e.license, e.repo, e.commit], ['sixpanel', 'templates/skills/sixpanel', 'project', 'MIT', undefined, undefined]);
   assert.equal(catalogEntry('hoprig').scope, 'user');
-  // v1.5.8 of the skill's own repository: its tag, the commit it names and the tree of its skill folder.
+  // v1.6.0 of the skill's own repository: its tag, the commit it names and the tree of its skill folder.
   assert.deepEqual(e.from, {
-    repo: 'allswebtech/sixpanel-skill', path: 'skills/sixpanel', tag: 'v1.5.8', commit: 'b54244e82302a9ad54bd37515604d6ed6bec1f01',
-    tree: 'aa8f27ab865d104b1ad1492deb51851a35fde66b', license: '0ab6d83777031d9bd7d6aa470118c6209945701a',
+    repo: 'allswebtech/sixpanel-skill', path: 'skills/sixpanel', tag: 'v1.6.0', commit: '60ccf1d53d92f673d4682a6dfbd25ca5bd9e57fe',
+    tree: '46c83055c6e07f665013ae6a55849d51ff13ae4e', license: '0ab6d83777031d9bd7d6aa470118c6209945701a',
   });
   const v = (o) => validateCatalog({ version: 1, entries: [{ id: 'x1', skill: 'x1', for: 'ten letters at least', license: 'MIT', signals: ['always'], bundled: 'templates/skills/hoprig', ...o }] });
   assert.deepEqual(v({}), []);
@@ -67,7 +67,7 @@ test('the SixPanel bundle equals its pin: the tag\'s skill folder, byte for byte
   const copy = path.join(box.root, 'bundle-copy');
   fs.cpSync(bundledDir(e), copy, { recursive: true });
   fs.appendFileSync(path.join(copy, 'references', 'faq.md'), ' ');
-  assert.match(B.pinProblems(e, { dir: copy }).join(), /differs from allswebtech\/sixpanel-skill v1\.5\.8/);
+  assert.match(B.pinProblems(e, { dir: copy }).join(), /differs from allswebtech\/sixpanel-skill v1\.6\.0/);
   fs.cpSync(path.join(bundledDir(e), 'references', 'faq.md'), path.join(copy, 'references', 'faq.md'));
   assert.deepEqual(B.pinProblems(e, { dir: copy }), []);
   fs.writeFileSync(path.join(copy, 'extra.md'), 'x\n');
@@ -210,7 +210,7 @@ test('hop skills list and the Skills page say Built in for both, with Remove and
   assert.equal(await cli.main('skills', ['list', '--offline'], { ui }), 0);
   assert.equal(await cli.main('skills', ['list', '--offline', '--project', site], { ui }), 0);
   const text = out.join('\n');
-  assert.match(text, /\n {2}sixpanel\n.*\n {6}built in \(allswebtech\/sixpanel-skill v1\.5\.8\)/);
+  assert.match(text, /\n {2}sixpanel\n.*\n {6}built in \(allswebtech\/sixpanel-skill v1\.6\.0\)/);
   assert.match(text, /\n {2}hoprig\n.*\n {6}built in \(Hoprig \d+\.\d+\.\d+\)/);
   const page = fs.readFileSync(fileURLToPath(new URL('../../web/skillhub.js', import.meta.url)), 'utf8');
   assert.match(page, /s\.builtIn \? 'Built in'/);

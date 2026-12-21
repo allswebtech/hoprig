@@ -45,6 +45,18 @@ export const STAYS = Object.freeze([
 ]);
 
 const MERGED = { 'state/chats.json': 'id', 'state/chat-archived.json': 'conversationId', 'state/session-names.json': 'map' };
+// The team's ledger and approvals (team/door.mjs): a restore never sends a task again. This computer's own ledger lines
+// stay and the backup's are added (one line per task and person); its own approvals stay as they are. On another
+// computer both come back, and the approvals hold nothing there (their key stays on the computer that signed them).
+const TEAM_SENT = 'state/team-sent.json';
+const TEAM_OK = 'state/team-ok.json';
+const TEAM_BOT = 'config/team/bot.json';
+function mergeSent(mine, theirs) {
+  const own = mine && Array.isArray(mine.sent) ? mine.sent.filter((x) => x && typeof x === 'object') : [];
+  const have = new Set(own.map((x) => `${x.item}|${x.person}`));
+  const add = (theirs && Array.isArray(theirs.sent) ? theirs.sent : []).filter((x) => x && typeof x === 'object' && !have.has(`${x.item}|${x.person}`));
+  return { v: 1, sent: [...add, ...own] };
+}
 const inDir = () => path.join(stateDir(), 'backup-in');
 const stageDir = () => path.join(inDir(), 'stage');
 const stateFile = () => path.join(inDir(), 'state.json');
@@ -136,8 +148,10 @@ export async function lookBackup({ file, secret = null, key = null, dir, home = 
   let manifest = null;
   let meta = null;
   let settings = null;
+  let bot = false;
   await readContainer(o.frames(), (h) => {
     if (!allowedBackupEntry(h.g, h.p)) throw fail(400, 'the backup holds a file that a backup never carries: it was not read further', 'bundle');
+    if (h.g === 'work' && h.p === TEAM_BOT) bot = true;
     const two = clash && clash(h.g, h.p);
     if (two) throw clashFail(two);
     const keepText = (set) => {
@@ -172,6 +186,8 @@ export async function lookBackup({ file, secret = null, key = null, dir, home = 
     pointers: Array.isArray(manifest.pointers) ? manifest.pointers : [],
     gateway: manifest.gateway || { included: false },
     stays: STAYS,
+    // The team bot comes back and reads its chats here: Telegram lets one computer read a bot (the dry run says so).
+    bot,
   };
 }
 
@@ -279,11 +295,13 @@ export async function restoreBackup({ file, secret = null, key = null, dir, home
       } else if (at.kind === 'gateway-export') gatewayFile = src;
       else if (at.kind === 'gateway-passphrase') gatewayPass = fs.readFileSync(src, 'utf8');
       else if (at.kind === 'file') {
+        if (g === 'work' && p === TEAM_OK && fs.existsSync(at.abs)) continue;
         keep(at.abs, f);
         const existed = fs.existsSync(at.abs);
         for (const d of mkParents(at.abs)) mark(d);
         let data = at.text && from ? Buffer.from(rewriteHome(fs.readFileSync(src, 'utf8'), from, home)) : fs.readFileSync(src);
         if (g === 'records' && MERGED[p] && existed) data = Buffer.from(`${JSON.stringify(mergeRecords(MERGED[p], readJson(at.abs), parse(data.toString('utf8'))))}\n`);
+        if (g === 'work' && p === TEAM_SENT && existed) data = Buffer.from(`${JSON.stringify(mergeSent(readJson(at.abs), parse(data.toString('utf8'))))}\n`);
         writeOwner(at.abs, data);
         if (!existed) mark(at.abs);
       }

@@ -1,11 +1,11 @@
 // The key folders' guard: a session's own tools never read Hoprig's key folders, in any mode (Hands-off on or off,
 // bypass, "Allow everything"). Those folders hold what signs in or pays: the providers' sign-ins and API keys
 // (profiles), the connectors' keys (<config>/connectors and the run files <state>/connectors/run that carry them for a
-// chat), the server and store keys (<config>/host, <config>/store), the backup's key and the bucket's key
-// (<config>/backup), the SSH keys of the computers linked with a key file (<config>/ssh-keys), and a restore's and a
-// move's own folders, which hold keys in clear for a while (<state>/backup-in, move-kept, move-in, move-out,
-// move-backup), the tokens of a lead's parts and a chat's set-up door, the fixed link's tunnel key and the gateway's
-// database copies. Single files beside others that hold no key are held as files (paths.mjs keyFiles): the dashboard
+// chat), the server and store keys (<config>/host, <config>/store), the team chat's bot token (<config>/team), the
+// calendar's private address (<config>/calendar), the backup's key and the bucket's key (<config>/backup), the SSH
+// keys of the computers linked with a key file (<config>/ssh-keys), and a restore's and a move's own folders, which
+// hold keys in clear for a while (<state>/backup-in, move-kept, move-in, move-out, move-backup), the tokens of a
+// lead's parts and a chat's set-up door, the fixed link's tunnel key and the gateway's database copies. Single files beside others that hold no key are held as files (paths.mjs keyFiles): the dashboard
 // password, the other computers' tokens, Tia's token, the transfer keys, the coding tools' sign-ins, the gateway's
 // command token, keys and database, and the like. Hoprig itself reads them in its own process (the dashboard, the hub,
 // the router, `hoprig` commands and the ssh they start): none of that is a tool call of a session, so none of it is held.
@@ -42,11 +42,12 @@ const fold = (p) => (CASE_BLIND ? p.toLowerCase() : p);
 
 /** The key folders, each with what it holds in the words the card says. */
 const WHAT = ['the providers\' sign-ins and keys', 'the connectors\' keys', 'the keys a chat\'s connectors run with', 'the server keys', 'the store keys',
+  'the team chat\'s bot token and its linked chats', 'the private address of your calendar',
   'the backup\'s key and the bucket\'s key', 'the files of a restore while it runs', 'the files a move or a restore replaced', 'the SSH keys of your linked computers',
   'the files of a move coming in', 'the files of a move going out', 'what a move took off this computer',
   'the tokens of the lead sessions\' parts', 'the tokens of the chats\' set-up doors', 'the fixed link\'s tunnel key', 'the gateway\'s database copies',
   // the single files (paths.mjs keyFiles)
-  'the dashboard password', 'the tokens of your other computers', 'the link to the hub this computer joined', 'the Work webhooks\' secrets',
+  'the dashboard password', 'the tokens of your other computers', 'the link to the hub this computer joined', 'the Work webhooks\' secrets', 'your push address and its headers',
   'Tia\'s token', 'this computer\'s transfer keys', 'the key that signs your yes for a project\'s commands', 'the hubs\' relay secrets',
   'the phones\' push addresses', 'the Codex server\'s password', 'the OpenCode server\'s password',
   'the coding tool\'s sign-in', 'Codex\'s sign-in', 'the Cloudflare account\'s certificate',
@@ -197,7 +198,9 @@ function wordPlace(text, cwd) {
  */
 export function keyHeld({ tool, input, cwd = null, home = os.homedir(), folders = keyFolders() } = {}) {
   const i = input && typeof input === 'object' ? input : {};
-  const at = (p) => (typeof p === 'string' && p ? (path.isAbsolute(p) ? p : typeof cwd === 'string' && path.isAbsolute(cwd) ? path.join(cwd, p) : null) : null);
+  // A `~` path is the home folder (Claude Code hands hooks the expanded path today; this does not rest on it).
+  const homeOf = (p) => (p === '~' ? home : /^~[\\/]/.test(p) ? path.join(home, p.slice(2)) : p);
+  const at = (p) => (typeof p === 'string' && p ? (p = homeOf(p), path.isAbsolute(p) ? p : typeof cwd === 'string' && path.isAbsolute(cwd) ? path.join(cwd, p) : null) : null);
   const hit = (f) => (f ? { tool, dir: f.dir, what: f.what } : null);
   const o = { folders, home };
   if (tool === 'Read' || tool === 'NotebookRead') {
@@ -212,7 +215,7 @@ export function keyHeld({ tool, input, cwd = null, home = os.homedir(), folders 
     const where = at(i.path) || at(cwd);
     const p = keyPlace(where, o);
     if (p && p.inside) return hit(p.inside);
-    const pat = typeof i.pattern === 'string' ? (path.isAbsolute(i.pattern) ? i.pattern : where ? path.join(where, i.pattern) : null) : null;
+    const pat = typeof i.pattern === 'string' ? (path.isAbsolute(homeOf(i.pattern)) ? homeOf(i.pattern) : where ? path.join(where, i.pattern) : null) : null;
     if (!pat) return null;
     const fixed = pat.split(/[*?[]/)[0];
     const fp = keyPlace(fixed.endsWith(path.sep) || fixed.endsWith('/') ? fixed.slice(0, -1) || fixed : path.dirname(fixed), o);
@@ -284,9 +287,16 @@ function wordHit(w, cwd, whole, o) {
 /** The line in the coding tool's dialog for a held read. */
 export const keyLine = (h) => `Hoprig holds this in every mode: it reads ${h.what} in ${tilde(h.dir)}, which only Hoprig itself reads. Yes runs it once; No does not run it.`;
 
-/** The hook's answer for a PreToolUse event that reads a key folder: { output, held } or null. */
+/**
+ * The hook's answer for a PreToolUse event that reads a key folder: { output, held, act } or null. `act` is the hold as
+ * the wall's own kind of Hoprig's own files (wall.mjs WALL_TITLE settings), what the run record keeps (askcard.mjs
+ * heldRecord), so a terminal's card says why it waits: the call's path or command is its part.
+ */
 export function keyHold(ev, { home = os.homedir(), folders = keyFolders() } = {}) {
   if (!ev || ev.hook_event_name !== 'PreToolUse') return null;
   const held = keyHeld({ tool: ev.tool_name, input: ev.tool_input, cwd: typeof ev.cwd === 'string' ? ev.cwd : null, home, folders });
-  return held ? { output: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: keyLine(held) } }, held } : null;
+  if (!held) return null;
+  const i = ev.tool_input && typeof ev.tool_input === 'object' ? ev.tool_input : {};
+  const part = [i.command, i.file_path, i.notebook_path, i.path, i.pattern].find((v) => typeof v === 'string' && v) || held.dir;
+  return { output: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: keyLine(held) } }, held, act: { kind: 'settings', why: 'settings', part } };
 }

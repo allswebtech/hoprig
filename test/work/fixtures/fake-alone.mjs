@@ -9,6 +9,7 @@
 //   DO:sleep    says it starts, then waits for ever (the time limit ends it)
 //   DO:sleepstep  as DO:sleep, inside a Bash step that never ends
 //   DO:refuse   ends well, with a step that needed an OK refused (permission_denials)
+//   DO:posthold ends well, with a post the posting hold kept back (create_post in permission_denials) and a Bash step
 //   DO:fail     ends in an error
 //   DO:movemain moves the branch main to its own HEAD (git update-ref) and says there is nothing to report
 //   DO:ignoreterm  ignores SIGTERM and waits for ever
@@ -145,6 +146,10 @@ if (prompt.includes('DO:commit')) {
   });
   text('Starting the long job.');
   setInterval(() => {}, 1 << 30);
+} else if (prompt.includes('DO:posthold')) {
+  // As Claude Code 2.1.353 ends a -p run whose create_post the hook held (tools/posthold-real-run.mjs).
+  text('I could not post the release note: the call was refused.');
+  result({ result: 'I could not post the release note: the call was refused.', permission_denials: [{ tool_name: 'mcp__zernio__create_post', tool_input: { content: 'Hoprig 0.6.0 is out' } }, ...(prompt.includes('DO:postholdbash') ? [{ tool_name: 'Bash', tool_input: { command: 'npm test' } }] : [])] });
 } else if (prompt.includes('DO:refuse')) {
   text('I could not run the tests: the command needed an OK.');
   result({ result: 'I could not run the tests: the command needed an OK.', permission_denials: [{ tool_name: 'Bash', tool_input: { command: 'npm test' } }] });

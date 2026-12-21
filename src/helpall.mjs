@@ -74,6 +74,8 @@ export const HELP_ALL = `Hoprig — Claude Code and OpenCode under several provi
                                  (link | list | look | probe | unlink; reads only; docs/HOST.md)
   hoprig store doctor [<app>]  Stores: publish an app to Google Play and the App Store with tools, on your yes
                                  (doctor | key | status | upload | promote | submit | review; docs/STORES.md)
+  hoprig hisab owes           Hisab: shared money in a plain CSV file, its totals worked out by the tool
+                                 (add | paid | owes | month | list; docs/WORK.md)
 
   hoprig setup                install what is missing and set everything up, step by step
   hoprig doctor               check that everything works

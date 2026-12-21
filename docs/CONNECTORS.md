@@ -79,6 +79,37 @@ production when you approve it on the panel (the panel pushes the copy's branch 
 access to the repository, which you give on the site's Deploys page there); a private repository on GitHub gets the
 panel's deploy key with your own `gh`, read-only, after a question that names the repository.
 
+## Posting to social networks
+
+Three posting services are in Hoprig's list, each for one project only and found only by a search (type "post"):
+no project's list shows them by itself.
+
+- **AllsWeb Social** (`https://www.allsweb.com/api/social/mcp`, a sign-in that asks only for posting), made by the
+  authors of Hoprig, and optional: Zernio or Buffer post the same way with your own account there.
+- **Zernio** (`https://mcp.zernio.com/v2/mcp`, with an API key of your own Zernio account).
+- **Buffer** (`https://mcp.buffer.com/mcp`, a sign-in through a browser; it reaches every organization and channel
+  of the Buffer account).
+
+You link Zernio and Buffer with your own account there; they have nothing to do with AllsWeb. More than one account
+of a service can be added, each under its own name (one for each brand or client): a row added once keeps **Add
+another**, and from the second account on the card proposes the next name (`zernio-2`) and says "Zernio's terms do
+not allow using more accounts to get around a plan limit: link another one for a separate brand or client." Each
+account keeps its own key or sign-in.
+
+The `posts` skill ([SKILLS.md](SKILLS.md)) is the method: the coding tool's own model writes the draft from a file,
+a feed or a release note, one card shows the text per network and the time before anything goes out, and the time is
+given to the service, which publishes then: Hoprig runs no scheduler.
+
+Nothing goes out without your card. Every call of one of these three services is held as your card, but the reads the
+catalog names for each (`reads` in its entry: the accounts, the posts, their numbers and status, the documentation),
+in every permission mode, with Hands-off on or off and in Allow everything too. So a post, a schedule, an edit, a
+retry, a delete, a message, an upload, a feedback note to the vendor, and a tool the vendor adds later are all held.
+The card shows the call's input whole: the text, the accounts and the time. **Yes** sends it once; **No** does not.
+This holds for every account of the service, under whatever name you linked it: a tool with the name of one of the
+services' other tools (`sends` in its entry) is held on any server, a project's own `.mcp.json` and Claude Code's own
+config included. A session you start with your own `--settings` gets the hold in a copy of them; settings Hoprig cannot
+read get none of its connectors. Allow everything never answers the skill's `Publish` question by itself.
+
 ## A project's own file waits for your yes
 
 A project can bring connectors of its own in a file `.mcp.json`, for example in a repository you cloned. Such an

@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { withLock } from './lock.mjs';
+import { readPublished } from './publish.mjs';
 import { SINCE_MS, progress, workUnits } from './pulse.mjs';
 import { digestMessage, digestTemplate, groupMessage } from './tellmsg.mjs';
 import { TELL_ITEMS, tellOn, tellSettings } from './tellsettings.mjs';
@@ -195,7 +196,10 @@ export function teller(o) {
       for (const k of ['lastSent', 'lastTick', 'lastDigest']) if (d[k] > t) d[k] = t;
       const down = !fresh && t - (d.lastTick || 0) > DOWN_MS;
       // What ended since the last tick counts, also after a down time longer than a day (seven days at most).
-      const p = progress({ ...w, items, now: t, tz, since: Math.min(t - SINCE_MS, Math.max(d.lastTick || t, t - NEWS_MS)) });
+      // What was published already (his Published already, a publish chat, its changes found on main) waits no more,
+      // as Today shows it (pulse.mjs readProgress).
+      const published = readPublished();
+      const p = progress({ ...w, items, now: t, tz, published, since: Math.min(t - SINCE_MS, Math.max(d.lastTick || t, t - NEWS_MS)) });
       const evs = eventsOf(p, s, { items, now: t, units: w.units });
       // An item that was off until now starts from now: what is there already is marked told, not told.
       const newly = new Set(fresh ? on : on.filter((k) => !(d.on || []).includes(k)));
@@ -229,7 +233,7 @@ export function teller(o) {
         } else if (waits.length) sends.push({ evs: waits, msg: groupMessage(waits), page: 'work' });
         // The digest: due, while work runs or something ended since the last one, and never the same as the last.
         if (s.digest && t - (d.lastDigest || 0) >= s.digestHours * 3_600_000) {
-          const since = progress({ ...w, items, now: t, tz, since: d.lastDigest || t - s.digestHours * 3_600_000 });
+          const since = progress({ ...w, items, now: t, tz, published, since: d.lastDigest || t - s.digestHours * 3_600_000 });
           const mine = (l) => l.filter((u) => u.mine);
           const dd = { done: mine(since.done), failed: mine(since.failed), running: mine(since.running), waiting: mine(since.waiting) };
           const key = JSON.stringify([dd.done, dd.failed, dd.running, dd.waiting].map((l) => l.map((u) => u.id).sort()));

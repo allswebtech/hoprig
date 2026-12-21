@@ -15,6 +15,7 @@ import { listProposals, rowOf } from './proposals.mjs';
 import { repeatOf, runAtOf, schedulesCommand } from './clisched.mjs';
 import { progressLines, readProgress, sinceOf } from './pulse.mjs';
 import { tokensCommand } from './clitokens.mjs';
+import { peopleFor, readTeam } from '../team/people.mjs';
 
 export const USAGE = `usage: hoprig tasks [today]                      what needs you, this week, done lately
        hoprig tasks list [--all] [--project P] [--by me|ai|<role>]
@@ -220,7 +221,7 @@ function askOnTerminal() {
   };
 }
 
-export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => process.stderr.write(`${s}\n`), cfg = null, places = {}, run, ask = askOnTerminal(), dashboard = null, fetchImpl, now = null } = {}) {
+export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), err = (s) => process.stderr.write(`${s}\n`), cfg = null, places = {}, run, ask = askOnTerminal(), dashboard = null, fetchImpl, now = null, env = process.env } = {}) {
   const json = args.includes('--json');
   // A refusal: with --json one JSON object on standard output ({ ok: false, code, message }), else a line on standard
   // error; the same exit code either way (2: not understood, 1: refused or failed).
@@ -323,6 +324,10 @@ export async function main(args, { out = (s) => process.stdout.write(`${s}\n`), 
       show({ place: where, today: store.today(), items: shown }, shown.length ? shown.map(itemLine).join('\n') : `tasks: nothing to show (${where.label})`);
       return 0;
     }
+    // A task for a person of the team goes to his chat (src/team): never given from a shell a coding tool or Hoprig
+    // started, where a page the session read could ask for it. In his own terminal it waits for his Send on Today.
+    const tool = ['add', 'edit'].includes(sub) && flags.by !== undefined && (await import('../addons/gatewaycli.mjs')).CODING_TOOL_VARS.find((k) => env[k]);
+    if (tool && peopleFor(readTeam(), flags.by).length) throw Object.assign(new Error(`a task for a person of your team is yours to give: in your own terminal or on the Work page, not in a session or a terminal of the dashboard (${tool} is set here)`), { status: 403 });
     if (sub === 'add') {
       const r = await store.add({ ...fieldsOf(flags, { dryRun }), title: id }, o);
       show({ ...r, dryRun }, `Added ${r.item.id}${r.item.repeat ? ` (repeats; first ${r.item.date})` : ''}${dry}`);

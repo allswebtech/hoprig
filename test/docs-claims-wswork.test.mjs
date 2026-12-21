@@ -117,7 +117,7 @@ test('LBL-35: the Plan with AI sheet folds tool, provider, model, effort and Lea
 test('LBL-36: Today has a line for the open tasks without a date, as a way to Tasks', () => {
   const wj = read('web/work.js');
   assert.match(wj, /return n \? `\$\{plural\(n, 'task'\)\} without a date` : null;/);
-  assert.match(wj, /fill\(content, pulse, needsSlot, briefSlot, plansToLook\(\), review, week, undated, done\)/);
+  assert.match(wj, /fill\(content, pulse, needsSlot, meet, briefSlot, plansToLook\(\), review, week, undated, done\)/);
   const w = WORK();
   assert.match(w, /\*\*This week\*\* \(today and the six days after, day by day\), a line such as "2 tasks without a date" for the open tasks with no date \(it leads to them under No date in Tasks\)/);
 });

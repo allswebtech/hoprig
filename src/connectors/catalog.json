@@ -98,7 +98,7 @@
    "id": "sixpanel", "name": "SixPanel", "kind": "address", "host": "yours", "path": "/mcp",
    "for": "Put this project live on your own SixPanel server: a new site is deployed, a live one gets a staging copy first.",
    "requires": "SixPanel 1.6.0 or newer on your server: its Connect Hoprig card shows the line to paste here.",
-   "source": "https://github.com/allswebtech/sixpanel-skill", "docs": "https://github.com/allswebtech/sixpanel-skill/blob/v1.5.8/skills/sixpanel/references/ai-assistant-mcp-ai-coding.md",
+   "source": "https://github.com/allswebtech/sixpanel-skill", "docs": "https://github.com/allswebtech/sixpanel-skill/blob/v1.6.0/skills/sixpanel/references/ai-assistant-mcp-ai-coding.md",
    "domains": ["github.com/allswebtech"],
    "needs": "code", "secrets": [], "scope": "project", "signals": ["has:sixpanel.json"], "authors": true, "panel": "sixpanel", "reviewed": "2026-12-20"
   },
@@ -118,6 +118,36 @@
    "source": "https://github.com/hostinger/mcp", "docs": "https://docs.hostinger.com/getting-started/hostinger-mcp-server",
    "domains": ["hostinger.com", "github.com/hostinger"],
    "needs": "signin", "secrets": [], "scope": "project", "signals": [], "reviewed": "2026-12-20"
+  },
+  {
+   "id": "allsweb", "name": "AllsWeb Social", "kind": "address", "url": "https://www.allsweb.com/api/social/mcp",
+   "for": "Post and schedule to your social accounts through AllsWeb Social, the posting service of the authors of Hoprig.",
+   "requires": "An AllsWeb account with Social; the sign-in asks only for posting, nothing else of the account.",
+   "source": "https://www.allsweb.com/social-api.md", "docs": "https://www.allsweb.com/social-api.md",
+   "domains": ["allsweb.com"],
+   "needs": "signin", "secrets": [], "scope": "project", "signals": [], "shown": "search", "several": true, "authors": true,
+   "sends": ["create_post", "schedule_post", "queue_post", "cancel_post", "upload_media", "connect_account"],
+   "reads": ["social_status", "social_accounts", "list_posts", "post_status", "social_numbers", "social_events"], "reviewed": "2026-12-20"
+  },
+  {
+   "id": "zernio", "name": "Zernio", "kind": "address", "url": "https://mcp.zernio.com/v2/mcp",
+   "for": "Post, schedule and answer comments on your social accounts through your own Zernio account.",
+   "source": "https://docs.zernio.com/mcp/setup", "docs": "https://docs.zernio.com/mcp/tools",
+   "domains": ["zernio.com"],
+   "needs": "key", "secrets": [{ "name": "key", "label": "A Zernio API key", "where": "https://zernio.com/dashboard/api-keys", "header": "Authorization", "prefix": "Bearer " }],
+   "scope": "project", "signals": [], "shown": "search", "several": true,
+   "sends": ["create_post", "delete_post", "create_post_retry", "send_message", "create_comment_reply", "call_operation", "create_media_upload", "complete_media_upload", "create_media_upload_link", "create_feedback", "support_ask"],
+   "reads": ["search_operations", "list_posts", "get_post", "validate_post_job", "list_profiles", "list_accounts", "get_account", "list_conversations", "list_conversation_messages", "list_post_comments", "list_commented_posts", "get_post_metrics", "get_account_metrics", "get_metrics_catalog", "get_job", "get_job_result", "validate_media", "get_media_upload_link", "docs_search", "zernio_overview"], "reviewed": "2026-12-20"
+  },
+  {
+   "id": "buffer", "name": "Buffer", "kind": "address", "url": "https://mcp.buffer.com/mcp",
+   "for": "Post and schedule to your social channels through your own Buffer account.",
+   "caution": "A sign-in reaches every organization and channel of the Buffer account.",
+   "source": "https://developers.buffer.com/guides/integrations/mcp.html", "docs": "https://developers.buffer.com/guides/integrations/mcp.html",
+   "domains": ["buffer.com"],
+   "needs": "signin", "secrets": [], "scope": "project", "signals": [], "shown": "search", "several": true,
+   "sends": ["create_post", "edit_post", "delete_post", "create_idea", "upload_asset", "upload_client_file", "create_post_template", "update_post_template", "delete_post_template"],
+   "reads": ["get_account", "list_channels", "get_channel", "list_posts", "get_post", "get_aggregated_post_metrics", "list_ideas", "list_idea_groups", "list_assets", "list_post_templates", "get_post_template"], "reviewed": "2026-12-20"
   }
  ]
 }

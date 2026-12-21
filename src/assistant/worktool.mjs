@@ -34,6 +34,7 @@ import { ROLE_NAMES } from '../mission/roles.mjs';
 import { KINDS, TIERS, effortFor, familyOf, kindUp, pickTiers, servedTier, tierOf } from '../models/tiers.mjs';
 import { readProfile } from '../profiles.mjs';
 import { mapModel } from '../router.mjs';
+import { namesOf } from '../team/assign.mjs';
 import { AFTER_RUN, ID_RE, PROJECT_RE, TITLE_MAX } from '../work/model.mjs';
 import { checkRepeat, repeatText, ruleOf } from '../work/repeat.mjs';
 import { RUN_ID_RE } from '../work/runs.mjs';
@@ -401,9 +402,19 @@ async function runFacts(ops, a) {
 function addEditPolicy(a, f, tia) {
   if (a.account && !(tia.allowed || []).includes(a.account)) return { refuse: `provider "${a.account}" is not one Tia may use (allowed: ${(tia.allowed || []).join(', ') || 'none'})`, next: "leave account out: the run takes the project's default provider; only the owner can allow more providers (open_screen \"settings/tia\")" };
   if (f.extra && f.extra.runs) return { level: 'L2', why: f.extra.runs };
+  // A task for a person of the team goes to his chat, out of the computer (acts.json: "other" for such a `by`).
+  if (f.extra && f.extra.team) return { level: 'L2', why: `a task for ${f.extra.team} goes to his Telegram chat, out of this computer: the owner's card, and after his yes it waits for his Send under Needs you on Today` };
   return planPolicy(a, f, tia);
 }
-const addEditFacts = async (ops, a, ctx) => ({ ...(await planFacts(ops, a, ctx)), runs: await runFacts(ops, a) });
+/** The people of the team a `by` of hers names (the Work answer's `people`: a person's id or his role), in words, or null. */
+async function teamFacts(ops, a) {
+  if (a.by === undefined) return null;
+  const people = (await workOf(ops, comp(a))).people || [];
+  const one = people.filter((p) => p.id === a.by);
+  const named = one.length ? one : people.filter((p) => p.role && p.role === a.by);
+  return named.length ? namesOf(named) : null;
+}
+const addEditFacts = async (ops, a, ctx) => ({ ...(await planFacts(ops, a, ctx)), runs: await runFacts(ops, a), team: await teamFacts(ops, a) });
 
 /** Every plan's title by its id (for a card and for the owner's words); none when the plans do not read. */
 async function planTitles(ops, c) {
