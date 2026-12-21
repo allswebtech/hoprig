@@ -190,10 +190,14 @@ export function itemRow(it, ctx, after, { why = null } = {}) {
     h('div.wk-main',
       h('button.wk-title', { type: 'button', disabled: !it.editable, onclick: () => itemSheet(it, ctx).then((ok) => ok && after()) }, it.title),
       h('div.wk-sub', bits),
-      it.note ? h('p.wk-note', it.note) : null,
+      // A Send card shows the message whole, as it goes to the person: his Send is for exactly these words.
+      it.send && it.message ? h('p.wk-note.wk-sends', it.message) : it.note ? h('p.wk-note', it.note) : null,
       waits,
       runLine(it, ctx, after)),
     it.priority === 'high' ? h('span.badge.wk-high', 'High') : it.priority === 'low' ? h('span.badge.soft', 'Low') : null,
+    // A task given to a person of the team not on this page (a session, a program, Tia): it goes to his chat only on
+    // this press, which sets its Who does it again as the owner's own (src/team/door.mjs).
+    it.send ? btn('small primary', { icon: 'send', label: 'Send', title: `Send to ${it.send} on Telegram: ${it.title}`, 'aria-label': `Send to ${it.send} on Telegram: ${it.title}`, onclick: () => act(`/api/work/items/${enc(it.id)}`, { at: it.at, by: it.by }, `Sent to ${it.send}`, after) }) : null,
     canDoIt(it, ctx) && it.status !== 'doing' ? btn('small secondary.wk-doit', { icon: 'play', label: 'Do it', title: `Do it with a session: ${it.title}`, 'aria-label': `Do it with a session: ${it.title}`, onclick: () => doItSheet(it).then((r) => r && after()) }) : null,
     btn('icon small ghost', { icon: 'more', title: `More for ${it.title}`, disabled: !it.editable, onclick: () => moreActions(it, ctx, after) }));
 }
@@ -325,7 +329,11 @@ export function itemSheet(it, ctx) {
     } },
       h('option', { value: '' }, 'No project'), projects.map((p) => h('option', { value: p, selected: p === v.project }, p)));
     const whoOptions = [['me', 'Me'], ['ai', 'The AI']];
-    if (!['me', 'ai'].includes(v.by)) whoOptions.push([v.by, whoText(v.by)]);
+    // The people of Work → Team, then their roles: a task given to one goes to his chat (src/team).
+    const people = (ctx && ctx.people) || [];
+    for (const p of people) whoOptions.push([p.id, p.name]);
+    for (const r of [...new Set(people.map((p) => p.role).filter(Boolean))]) if (!whoOptions.some(([x]) => x === r)) whoOptions.push([r, `Role: ${r}`]);
+    if (!whoOptions.some(([x]) => x === v.by)) whoOptions.push([v.by, whoText(v.by)]);
     const status = it ? h('select.field', { onchange: (e) => (v.status = e.target.value) },
       Object.entries(STATUS_WORDS).map(([s, text]) => h('option', { value: s, selected: s === v.status }, text))) : null;
     // Repeats: never, every day, on some weekdays, every month on a day, every N days from its date.

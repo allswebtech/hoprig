@@ -14,10 +14,10 @@ const C = await import('../../src/connectors/catalog.mjs');
 
 const ACME = { id: 'acme-panel', name: 'Acme Panel', kind: 'program', command: 'npx', args: ['-y', '@example/acme-panel-mcp@2.1.0'], package: { registry: 'npm', name: '@example/acme-panel-mcp', version: '2.1.0' }, for: 'Look at the Acme Panel of your team.', needs: 'key', secrets: [{ name: 'key', label: 'An Acme Panel key', env: 'ACME_KEY' }], scope: 'project', signals: ['project:acme', 'remote:git.example.com'] };
 
-test('K8: the shipped catalog is whole: fifteen entries, each pinned, each on its vendor\'s own site', () => {
+test('K8: the shipped catalog is whole: eighteen entries, each pinned, each on its vendor\'s own site', () => {
   const cat = C.loadCatalog();
   assert.deepEqual(C.validateCatalog(cat, { shipped: true }), []);
-  assert.deepEqual(cat.entries.map((e) => e.id), ['github', 'playwright', 'context7', 'sentry', 'supabase', 'firebase', 'dart', 'figma', 'vercel', 'cloudflare', 'stripe', 'linear', 'sixpanel', 'plesk', 'hostinger']);
+  assert.deepEqual(cat.entries.map((e) => e.id), ['github', 'playwright', 'context7', 'sentry', 'supabase', 'firebase', 'dart', 'figma', 'vercel', 'cloudflare', 'stripe', 'linear', 'sixpanel', 'plesk', 'hostinger', 'allsweb', 'zernio', 'buffer']);
   for (const e of cat.entries) {
     if (e.kind === 'address' && e.host !== 'yours') assert.match(e.url, /^https:\/\//, e.id);
     if (e.package) assert.ok(e.args.includes(`${e.package.name}@${e.package.version}`), e.id);

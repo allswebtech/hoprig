@@ -262,7 +262,7 @@ Docker app goes back whole with **Restore**.
 ### 11. After a lost server (restore onto a new one)
 
 What a backup holds: every project's database, uploads and settings files, every website's
-database and files, AI Coding's project notes, and a copy of the panel's own settings at
+database and files, and a copy of the panel's own settings at
 `/opt/sixpanel/data/panel/state-copy/panel.json` (without sign-in sessions or the cookie
 secret). 6amMart application **code** is not in it: it comes back from git or the CodeCanyon
 zip.

@@ -14,7 +14,8 @@ import { changeRun, clearFile, watchFile } from './runfile.mjs';
 // The events with an answer (hook.mjs answerEvent); every other event only changes the record.
 const ANSWERED_EVENTS = new Set(['PreToolUse', 'PermissionRequest']);
 
-// hookMain with no run file: the "ask" for a PreToolUse event that reads a key folder, else nothing.
+// hookMain with no run file: the "ask" for a PreToolUse event that posts through a posting service (posthold.mjs) or
+// reads a key folder (keywall.mjs), else nothing.
 async function keyOnly() {
   if (process.stdin.isTTY) return;
   try {
@@ -22,8 +23,8 @@ async function keyOnly() {
     for await (const chunk of process.stdin) raw += chunk;
     const ev = JSON.parse(raw);
     if (!ev || typeof ev !== 'object' || ev.hook_event_name !== 'PreToolUse') return;
-    const { keyHold } = await import('./keywall.mjs');
-    const held = keyHold(ev);
+    const { postHold } = await import('./posthold.mjs');
+    const held = postHold(ev) || (await import('./keywall.mjs')).keyHold(ev);
     if (held) process.stdout.write(`${JSON.stringify(held.output)}\n`);
   } catch {
     /* an event of a shape we do not know: no answer */
@@ -442,7 +443,8 @@ function continuePromptFor(ev) {
 export async function hookMain() {
   const file = process.env.HOPRIG_RUN_FILE;
   // No run file: a run by itself of Work (alone.mjs starts it with none) or a session Hoprig did not start. Nothing is
-  // kept and nothing else is answered; only a read of a key folder is held (keywall.mjs), whoever started the session.
+  // kept and nothing else is answered; only a post (posthold.mjs) and a read of a key folder (keywall.mjs) are held,
+  // whoever started the session.
   if (!file) return keyOnly();
   let ev = null;
   try {

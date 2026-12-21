@@ -29,10 +29,11 @@
 //   POST /api/gatewayhost/<id>/combos/<id>/remove { confirm }
 //   GET  /api/gatewayhost/<id>/keys                { keys: [{ id, name }] }   only the keys Hoprig made
 //   POST /api/gatewayhost/<id>/keys/<id>/remove { confirm }
-//   GET  /api/gatewayhost/<id>/free                { offer: null } or { offer: { state: ready | empty | make, comboId, steps,
-//                                                      figure: { line, asOf }, trains, consented, provider, port } }: TRouteAI's
-//                                                      Free combo (src/gateway/freecombo.mjs); null for an older gateway or one
-//                                                      that does not answer, never an error
+//   GET  /api/gatewayhost/<id>/free                { offer: null } or { offer: { state: ready | empty | make | install, comboId,
+//                                                      steps, figure: { line, asOf } (null for install), trains, consented,
+//                                                      provider, port } }: TRouteAI's Free combo (src/gateway/freecombo.mjs);
+//                                                      install where it is not installed here (its set-up is offered); null
+//                                                      for an older gateway or one that does not answer, never an error
 //   POST /api/gatewayhost/<id>/free/use { confirm, consent? }   { ok, name, label }: a key and the provider for it (the
 //                                                      key: never returned); 409 code consent while a step may use prompts
 //                                                      and the tick is neither given nor kept
@@ -177,6 +178,12 @@ export function gatewayManageFeature(ctx, opts = {}) {
       if (e instanceof ManageError) return null;
       throw e;
     }
+  };
+  /** True only when the add-on says it is not installed on this computer (a status that cannot be read is not that). */
+  const absentHere = async (addon) => {
+    if (typeof addon.status !== 'function') return false;
+    const st = await Promise.resolve(addon.status({ version: false })).catch(() => null);
+    return Boolean(st) && st.installed === false;
   };
   const flowOf = async (o, provider) => (await catalogOf(o))?.find((p) => p.id === provider)?.flow || null;
   const https = (u) => (typeof u === 'string' && /^https:\/\/[^\s]+$/.test(u) ? u : null);
@@ -376,10 +383,13 @@ export function gatewayManageFeature(ctx, opts = {}) {
         await run(() => call('DELETE', `/api/combos/${m[2]}`, o));
         return { ok: true };
       }],
-      // Free models: offered only where the gateway answers as 1.3.0 or newer; any refusal or silence is no offer.
+      // Free models: offered where the gateway answers as 1.3.0 or newer, and as its set-up where it is not installed;
+      // any other refusal or silence (an older or stopped gateway) is no offer.
       ['GET', new RegExp(`^/api/gatewayhost/(${URLS})/free$`), async (req, m) => {
         const { addon, opts: o } = await get(req, m[1]);
         const offer = await freeOf(o);
+        // No TRouteAI on this computer: the offer is its set-up (on its own page), so free models are one step away.
+        if (!offer && (await absentHere(addon))) return { offer: { state: 'install', comboId: null, steps: 0, figure: null, trains: [], consented: consented(), provider: null, port: o.port } };
         if (!offer) return { offer: null };
         const mine = addon.profile ? freeProvider(addon.profile()) : null;
         return { offer: { ...offer, consented: consented(offer.trains), provider: mine ? mine.name : null, port: o.port } };
@@ -387,6 +397,7 @@ export function gatewayManageFeature(ctx, opts = {}) {
       ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/free/use$`), async (req, m) => {
         const { b, addon, opts: o } = await post(req, m[1]);
         const offer = await freeOf(o);
+        if (!offer && (await absentHere(addon))) throw fail(409, `${addon.title} is not set up on this computer. Set it up first (Providers → ${addon.title}).`, { details: { code: 'install' } });
         if (!offer) throw fail(409, `This ${addon.title} has no Free combo. Update it (Providers → ${addon.title}, Manage, Update).`, { details: { code: 'absent' } });
         if (offer.state !== 'ready') throw fail(409, `${addon.title}'s Free combo has no free tier yet. Open ${addon.title}, add a free key, then in Combos press Free.`, { details: { code: offer.state } });
         if (offer.trains.length && !consented(offer.trains)) {

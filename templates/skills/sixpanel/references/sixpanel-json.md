@@ -41,7 +41,7 @@ Access, by task:
 | Read releases and recent jobs | `sudo sixpanel site <slug> history [-n N]` |
 | Read logs | `sudo sixpanel site <slug> logs [app\|access\|error\|php\|slow\|applog\|wpdebug] [-n N] [--since 15m] [--grep RE]` |
 | Set a secret value | Panel: website **Environment** page, or `sixpanel site <slug> env set NAME` with the value on stdin (below) |
-| Check an uncommitted file | `sixpanel appfile check` as the project's own account (SixPanel Pro, see step 3), or the MCP tool `check_sixpanel_json` |
+| Check an uncommitted file | `sixpanel appfile check` as the project's own account (Pro only on a server before 1.6.0, see step 3), or the MCP tool `check_sixpanel_json` |
 
 ## Where the file lives and its format
 

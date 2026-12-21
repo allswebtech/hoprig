@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 510 in all (52 commands, 428 changes in the dashboard, 10 skills). Tia does 124 of them with a tool of hers, 6 more by another route of the same effect, and 380 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 522 in all (53 commands, 437 changes in the dashboard, 12 skills). Tia does 125 of them with a tool of hers, 6 more by another route of the same effect, and 391 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -526,6 +526,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 510 in all (52
 | `skill morning-status` | manage_procedures find | does it |
 | `skill triage-sessions` | manage_procedures find | does it |
 | `skill store-release` | manage_procedures find | does it (the rest is yours: each upload, the move to production and the submission for review stay your yes, on a card or in your own terminal) |
+| `skill posts` | manage_procedures find | does it (the rest is yours: each post and each schedule stays your Publish on its card, and the posting service keeps the time) |
 | `act restart-gateway` | hoprig_act restart-gateway | always asks you |
 | `act stop-gateway` | hoprig_act stop-gateway | always asks you |
 | `act restart-hoprig` | hoprig_act restart-hoprig | always asks you |
@@ -571,7 +572,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 510 in all (52
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (118):
+**A sign-in, a password, a key or a token, and who may control this computer** (127):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
@@ -654,6 +655,15 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 510 in all (52
 - `POST /api/work/access/tokens/revoke`: Work tokens and webhooks let another program in, which is yours alone.
 - `POST /api/work/access/webhooks`: Work tokens and webhooks let another program in, which is yours alone.
 - `POST /api/work/access/webhooks/remove`: Work tokens and webhooks let another program in, which is yours alone.
+- `POST /api/work/team/people`: Who may reach your tasks from a chat, the bot's token and the link codes are yours alone.
+- `POST /api/work/team/people/<id>`: Who may reach your tasks from a chat, the bot's token and the link codes are yours alone.
+- `POST /api/work/team/people/<id>/remove`: Who may reach your tasks from a chat, the bot's token and the link codes are yours alone.
+- `POST /api/work/team/people/<id>/link`: Who may reach your tasks from a chat, the bot's token and the link codes are yours alone.
+- `POST /api/work/team/people/<id>/unlink`: Who may reach your tasks from a chat, the bot's token and the link codes are yours alone.
+- `POST /api/work/team/bot`: Who may reach your tasks from a chat, the bot's token and the link codes are yours alone.
+- `POST /api/work/team/bot/remove`: Who may reach your tasks from a chat, the bot's token and the link codes are yours alone.
+- `POST /api/work/calendar`: Your calendar's private address is a key to it, and it is yours alone.
+- `POST /api/work/calendar/remove`: Your calendar's private address is a key to it, and it is yours alone.
 - `POST /api/work/access/limits`: Work tokens and webhooks let another program in, which is yours alone.
 - `POST /api/codetools/codex/signin`: Another coding tool's sign-in is yours alone.
 - `POST /api/machines/ssh`: Adding a computer by SSH pairs it and stores a new token for it; she refuses in words and shows Computers, Add a computer; no card.
@@ -839,7 +849,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 510 in all (52
 - `POST /api/work/missions/off`: Tia OFF is your own press on the switch of her work by herself.
 - `POST /api/chat-preview/<id>/answer`: Your Start it or Not now on a preview's card in a chat is your own tap; Tia has no way to it.
 
-**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (62):
+**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (63):
 
 - `hoprig preview`: Listing and stopping the previews of this computer from the terminal is your own command; the page does the same on All previews.
 - `hoprig adopt`: Adopting is your yes to the plan per project you read; its apply copies outside any session's folder and its retire removes the originals.
@@ -881,6 +891,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 510 in all (52
 - `skill plan-work`: It is the method of Work's planning session, whose proposal you read and accept.
 - `skill ui-ux-design`: It is the method coding sessions follow for the design and flow of a UI; you see its screens and its report in the session.
 - `skill coding-kit`: It is the method coding sessions follow for proving a change, a security check, a rebuild and a framework's rules; you see its checks and its report in the session.
+- `skill hisab`: It is the method coding sessions follow to keep your account of shared money; the totals come from hoprig hisab, and you read them in the session.
 - `POST /api/onboarding/first-chat`: A first project made as a new empty folder that you then talk to, only on your own press; the welcome card of Home no longer calls it, its New project opens the New project page of Workspace.
 - `POST /api/workspace/instep/credentials`: Getting the credentials repository sets your folder aside and clones it: your own press on the page, never hers.
 - `POST /api/workspace/instep/look`: Looking now fetches the projects and moves a clean one: your own press on the page.
@@ -904,8 +915,9 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 510 in all (52
 - `POST /api/move/back/ask`: The old hub asks for Hoprig back with its back right only, for seven days: it only puts a card on this computer's page.
 - `POST /api/move/back/step`: The steps of a move back come from the old hub's back right only, and only after your press of Move it back here.
 
-**Work in a project's files and git, which a coding session she starts does inside its folder** (9):
+**Work in a project's files and git, which a coding session she starts does inside its folder** (10):
 
+- `hoprig hisab`: The ledger is a file of a project or of your AI brain, which a coding session changes inside its folder with the hisab skill.
 - `POST /api/code/file`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 - `POST /api/code/create`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 - `POST /api/code/rename`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.

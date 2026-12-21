@@ -82,7 +82,9 @@ export function ownRoutes(k) {
         secrets.token = got.token;
         link = { expires: got.expires, reach: got.reach };
       }
-      const def = addDef({ ...card.def, name, secrets: needed, signin: card.signin === true, scope, title: !card.title || card.title === card.name ? name : card.title, for: card.for, source: card.source, ...(link ? { link } : {}), ...(card.panel ? { panel: card.panel } : {}) }); // a title that was only the suggested name follows the name he typed
+      // An account of a vendor that may be linked several times is titled by its name, so two of them read apart.
+      const title = card.several && card.title && name !== card.several ? `${card.title} (${name})` : !card.title || card.title === card.name ? name : card.title;
+      const def = addDef({ ...card.def, name, secrets: needed, signin: card.signin === true, scope, title, for: card.for, source: card.source, ...(link ? { link } : {}), ...(card.panel ? { panel: card.panel } : {}) }); // a title that was only the suggested name follows the name he typed
       if (Object.keys(secrets).length) writeSecrets(name, secrets);
       useCard(b.review, b.card); // the other cards of a paste of several stay to be added
       return { ok: true, name: def.name, when: reach(uses(def), `${def.name} added`) };

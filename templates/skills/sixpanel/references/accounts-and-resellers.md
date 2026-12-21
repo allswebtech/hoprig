@@ -11,7 +11,7 @@
 ## Before you start
 
 - **SixPanel Pro+** is needed to make new accounts (Pro+ = SixPanel Pro plus accounts). When Pro+ ends, existing accounts keep working; only making new ones stops.
-- Work happens on the **Accounts** page (in the menu after AI Coding), as the owner. Tia can do most of it with an approval card for each change. An MCP connection limited to some projects does not get accounts at all.
+- Work happens on the **Accounts** page (in the menu after AI), as the owner. Tia can do most of it with an approval card for each change. An MCP connection limited to some projects does not get accounts at all.
 - Billing systems: provisioning and usage go through the SixPanel API. See `api-reference.md`; do not guess endpoints here.
 - **Passwords:** you never set or read an account's password for the user. Use **Send a link to choose its own password** (default) or let the panel generate one, which the user copies from the screen. Never put a password in chat or on a command line.
 
@@ -25,11 +25,11 @@ Two levels only: owner → reseller → user. A reseller cannot sit under anothe
 
 ### What an account sees and can do
 
-An account's menu is **Projects**, **Email**, **Accounts**. It never sees Home, DNS, Server, Backups, Activity, Security, AI, AI Coding, Migration, Addons, Settings, the owner's websites, the owner's 6amMart shops (unless handed over), or other accounts.
+An account's menu is **Projects**, **Email**, **Accounts**. It never sees Home, DNS, Server, Backups, Activity, Security, AI, Migration, Addons, Settings, the owner's websites, the owner's 6amMart shops (unless handed over), or other accounts.
 
 It can: make websites (static, Node.js, PHP, WordPress, Python, Java) within its package; everything on its websites' pages (deploys, domains and HTTPS, environment, logs, scheduled tasks, files, Redis if its package allows, backups of its website, WordPress, web rules, PHP/Node.js version among installed ones); databases; FTP users; Caching page and **Purge cache**; mailboxes and forwarders on its websites' mail domains; turn PHP mail()/sendmail **off**; its own password and two-factor.
 
-It cannot: a website's terminal and SSH users, staging sites, the AI agent and AI Coding, Apache, Vhost page, moving a website to another server, PHP extensions/server PHP settings, Docker apps, reverse proxies, Create with AI websites. Adding a mail domain, the mail server's settings and the FTP server's settings stay with the owner. Domains: only under a domain no other website on the server uses, never under the panel's domain, the owner's shops' domains, or SixPanel Email names; its websites never use the owner's Cloudflare accounts (HTTPS over HTTP, DNS made where its domain is managed).
+It cannot: a website's terminal and SSH users, staging sites, the AI agent, Apache, Vhost page, moving a website to another server, PHP extensions/server PHP settings, Docker apps, reverse proxies, Create with AI websites. Adding a mail domain, the mail server's settings and the FTP server's settings stay with the owner. Domains: only under a domain no other website on the server uses, never under the panel's domain, the owner's shops' domains, or SixPanel Email names; its websites never use the owner's Cloudflare accounts (HTTPS over HTTP, DNS made where its domain is managed).
 
 ## Steps
 
@@ -91,7 +91,7 @@ Directions: owner → account, account → owner, account → account (resellers
 
 Panel:
 1. The website → **Settings** → **Owner** card → **Transfer website** (or the account's **Websites** tab → **Hand a website to this account** / **Transfer** / **Take back**).
-2. Pick the receiver. Read the checks (✓ / ✗ / !): package room for website, databases, mailboxes, FTP users and disk (`used → after of limit`); domain names under a domain another website uses (refused for a reseller, a warning the owner may accept); staging sites; a running job or AI Coding turn; a suspended account.
+2. Pick the receiver. Read the checks (✓ / ✗ / !): package room for website, databases, mailboxes, FTP users and disk (`used → after of limit`); domain names under a domain another website uses (refused for a reseller, a warning the owner may accept); staging sites; a running job; a suspended account.
 3. Read what is closed for the losing account (unless **Close the previous owner's access** is unticked, only when both sides are the same customer): FTP/SFTP users switched off with a new password; database and Redis passwords changed and handed to the app; new deploy webhook secret; MCP tokens limited to the website revoked; SSH keys removed; on WordPress the admin password is reset and salts shuffled (everyone signs in again).
 4. Repository: stays connected; tick **Remove the saved repository token** if the new owner should connect their own.
 5. Type the website's short name → **Transfer**. The website keeps serving.
@@ -142,7 +142,7 @@ A shop counts as one website and one database; its workers, builds and composer/
 
 ## Usage and bandwidth
 
-**Usage** card on the Accounts page, per month: bandwidth, requests, CPU time, peak memory, AI tokens (AI Coding, by model). **Download CSV** gives the same rows a billing system reads through the API.
+**Usage** card on the Accounts page, per month: bandwidth, requests, CPU time, peak memory, AI tokens (what AI Coding used before it was removed, by model). **Download CSV** gives the same rows a billing system reads through the API.
 - Bandwidth/requests: from each website's visit log every 10 minutes; year-cached static files are not logged.
 - CPU/memory: only for accounts whose package sets a CPU, memory, disk I/O or process limit (otherwise "—").
 - AI tokens: counted, not priced.

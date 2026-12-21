@@ -262,7 +262,7 @@ yes before changes. **See:** ai-assistant-mcp-ai-coding.md
 **Can an AI agent work on one project without root?**
 Yes, when **Let an agent work on the server itself** is on, on the project's **AI
 agent** page. The project's own account then gets a short `sixpanel` (status, logs,
-deploy, restart, jobs, mcp, …). Without SixPanel Pro the panel refuses them; `whoami` and `help` still answer. **See:** ai-assistant-mcp-ai-coding.md
+deploy, restart, jobs, mcp, …). Since SixPanel 1.6.0 they need no Pro; a server on 1.5.8 refuses them without Pro (`whoami` and `help` still answer). **See:** ai-assistant-mcp-ai-coding.md
 
 **Where is every command listed?**
 `sixpanel help`, `sixpanel cheatsheet`, `man sixpanel`. **See:** cli-reference.md

@@ -19,9 +19,10 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const OFFERED = { skip: process.platform === 'win32' && 'Hands-off is not offered on Windows' };
 
 const { KEY_MATCHER, chatHooks } = await import('../src/launch.mjs');
+const { postMatcher } = await import('../src/posthold.mjs');
 // The hooks of his chat on a Claude Code too old for the exact events (or of a version not known): the key folders'
-// entry only, and none on Windows (no key entry there: SECURITY.md).
-const keysOnly = (h) => (process.platform === 'win32' ? h === null : !!h && Object.keys(h).join() === 'PreToolUse' && h.PreToolUse.map((e) => e.matcher).join() === KEY_MATCHER);
+// entry (none on Windows: SECURITY.md) and the posting hold's, only.
+const keysOnly = (h) => !!h && Object.keys(h).join() === 'PreToolUse' && h.PreToolUse.map((e) => e.matcher).join('\n') === [...(process.platform === 'win32' ? [] : [KEY_MATCHER]), postMatcher()].join('\n');
 const { openCodeAllows } = await import('../src/chat/asks.mjs');
 const { hookFile } = await import('../src/paths.mjs');
 

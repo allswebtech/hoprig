@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHELL_STANDINS } from './seal.mjs';
+import { withPlatform } from './pin-platform.mjs';
 
 // Every location goes to a scratch folder BEFORE the modules read the environment.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-test-'));
@@ -152,10 +153,13 @@ test('session and print flags are recognised', () => {
   assert.equal(L.isPrintMode(['hi']), false);
 });
 
-test('hook settings call the small hook program for the six events; the status line only when a script is given', () => {
+test('hook settings call the small hook program for the six events; the status line only when a script is given', async () => {
   const s = L.hookSettings();
-  // With the key folders' guard where a POSIX shell runs its gate (test/keywall.test.mjs).
-  assert.deepEqual(Object.keys(s.hooks).sort(), ['Notification', ...(process.platform === 'win32' ? [] : ['PreToolUse']), 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit']);
+  // PreToolUse on every system: the posting hold (posthold.mjs), with the key folders' guard where a POSIX shell runs
+  // its gate (test/keywall.test.mjs).
+  for (const platform of ['linux', 'win32']) {
+    await withPlatform(platform, () => assert.deepEqual(Object.keys(L.hookSettings().hooks).sort(), ['Notification', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit'], platform));
+  }
   assert.equal('statusLine' in s, false);
   assert.deepEqual(L.hookSettings({ statusScript: '/x/y.sh', padding: 1 }).statusLine, { type: 'command', command: process.platform === 'win32' ? 'sh "/x/y.sh"' : "sh '/x/y.sh'", padding: 1 });
   const stop = s.hooks.Stop[0].hooks[0];

@@ -62,8 +62,14 @@ import { tiaWorder } from './tellwire.mjs';
 import { tokenDoor } from './tokenfeature.mjs';
 import { accessRoutes } from './accessfeature.mjs';
 import { workHooks } from './hooks.mjs';
+import { teamDoor } from '../team/door.mjs';
+import { teamRoutes } from '../team/feature.mjs';
+import { peopleFor, readTeam } from '../team/people.mjs';
+import { namesOf } from '../team/assign.mjs';
+import { calendarRoutes } from './calendarfeature.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
+const teamPeople = () => readTeam().people.map((p) => ({ id: p.id, name: p.name, role: p.role || '' }));
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const keys = (b, allowed) => {
   if (!isObj(b)) throw fail(400, 'the body must be a JSON object');
@@ -187,7 +193,9 @@ export function workFeature(sctx, opts = {}) {
         /* a plans folder Work leaves alone: the Plans part says why */
       }
       return {
-        today, place: { ...where(st.place), exists: list.exists }, settings, projects, items, planTitles, todayView: todayView(items, today, latest || {}),
+        today, place: { ...where(st.place), exists: list.exists }, settings, projects, items, planTitles, todayView: todayView(items, today, latest || {}, heldOf(items)),
+        // The people a task can be given to (src/team), for its "Who does it": names and roles only.
+        ...(teamPeople().length ? { people: teamPeople() } : {}),
         ...(runs ? { runs: latest, doIt: true } : {}),
         // The proposals of "Plan with AI" not answered yet: Today shows each ("a plan to look at").
         ...(planner ? { proposals: planner.list(), planWithAi: true } : {}),
@@ -203,7 +211,9 @@ export function workFeature(sctx, opts = {}) {
       const b = await sctx.readJson(req);
       keys(b, ['title', 'date', 'approx', 'kind', 'priority', 'note', 'project', 'by', 'repeat', 'runAt', 'mode']);
       await resume(place());
-      return store().add(hereIn(b));
+      const r = await store().add(hereIn(b));
+      if (b.by !== undefined) await ownPress(req, r.item);
+      return r;
     }],
     ['POST', /^\/api\/work\/items\/([^/]+)$/, async (req, m) => {
       ownerOnly(req);
@@ -211,7 +221,10 @@ export function workFeature(sctx, opts = {}) {
       keys(b, ['at', 'title', 'date', 'approx', 'kind', 'priority', 'note', 'project', 'by', 'status', 'repeat', 'runAt', 'brief', 'mode']);
       const { at, ...changes } = b;
       await resume(place());
-      return store().edit(refOf(m, at), hereIn(changes));
+      const r = await store().edit(refOf(m, at), hereIn(changes));
+      // His Send on a held task's card is this same press: `by` set again by him, on his page. It goes at once.
+      if (changes.by !== undefined && (await ownPress(req, r.item))) await team.sendDue().catch(() => {});
+      return r;
     }],
     ['POST', /^\/api\/work\/items\/([^/]+)\/status$/, async (req, m) => {
       ownerOnly(req);
@@ -383,6 +396,22 @@ export function workFeature(sctx, opts = {}) {
   const tokens = tokenDoor({ place, store, readJson: (req) => sctx.readJson(req), resume: () => resume(place()), log, clientIp: (req) => (sctx.clientIp ? sctx.clientIp(req) : 'unknown'), ...(opts.now ? { now: () => opts.now().getTime() } : {}) });
   routes.push(...accessRoutes({ sctx, readJson: (req) => sctx.readJson(req), ownerOnly, hooks, ...(opts.hooks && opts.hooks.lookup ? { lookup: opts.hooks.lookup } : {}) }));
   routes.push(...planRoutes({ place, store, ctx: planCtx, planner: missions.planner, readJson: (req) => sctx.readJson(req), refOf, ownerOnly, resume: () => resume(place()), corrected, partsByItem: () => partsByItem({ place: place(), cfg: cfg(), since: Date.now() - 30 * 24 * 3_600_000 }) }));
+  // The team (src/team): people a task is given to, told on their chat by one Telegram bot; their answers set the task.
+  // A task goes to a person's chat only when the owner set its `by` with his own press on this page (never through Tia's
+  // door); every other one waits under Today's Needs you as "Send to <name> on Telegram?" until he presses Send.
+  const ownPress = async (req, item) => (!fromHerDoor(sctx, req) && peopleFor(readTeam(), item.by).length ? team.approve(item.id, item.by) : false);
+  const heldOf = (items) => {
+    try {
+      return new Map([...team.held(items)].map(([id, people]) => [id, namesOf(people)]));
+    } catch (e) {
+      log('team', e.message);
+      return new Map();
+    }
+  };
+  const team = teamDoor({ store, today: () => store().today(), log: (s2) => log('team', s2), ...(opts.now ? { now: () => opts.now().getTime() } : {}), ...(opts.team || {}) });
+  routes.push(...teamRoutes({ door: team, readJson: (req) => sctx.readJson(req), ownerOnly, ...(opts.team || {}), ...(opts.now ? { now: () => opts.now().getTime() } : {}) }));
+  // Today's meetings from his calendar's private iCal address (calendarfeature.mjs): read only, no model.
+  routes.push(...calendarRoutes({ readJson: (req) => sctx.readJson(req), ownerOnly, tz: () => workSettings(cfg()).timeZone, ...(opts.now ? { now: () => opts.now().getTime() } : {}), ...(opts.calendar || {}) }));
   routes.push(...historyRoutes({ ownerOnly, cfg, places, place, runs, partsByRun: () => partsByRun({ place: place(), cfg: cfg(), since: Date.now() - 8 * 24 * 3_600_000 }) })); // Work → Activity: the one history (historyfeature.mjs)
   // What Work tells the owner by itself (tell.mjs): off until he turns an item on; then through the push address and
   // to each paired phone that gave one and whose events hold "automation" (sctx.notify sends to both). His own address
@@ -411,7 +440,8 @@ export function workFeature(sctx, opts = {}) {
       } catch {
         return; // no Work list
       }
-      const kept = await keepPublished({ cfg: cfg(), place: p, items: store().list().items, seen: seenMains });
+      // A task that waited in review on such a run is accepted: its work is out (pulse.mjs keepPublished).
+      const kept = await keepPublished({ cfg: cfg(), place: p, items: store().list().items, seen: seenMains, ...(runs ? { accept: (item) => runs.accept(item) } : {}) });
       if (kept.length) log('publish', `${kept.length} run${kept.length === 1 ? '' : 's'} published another way left Waits for you`);
     },
     log: (s2) => log('publish', s2),
@@ -433,8 +463,10 @@ export function workFeature(sctx, opts = {}) {
     // A look of Tia's (src/operator/look.mjs) starts through the same door as every session of hers, and "Make it a
     // task" adds a task as the owner's own add does.
     looks: { start: (job) => sched.runner.startAlone(job), drop: (id) => sched.runner.dropLook(id), stop: (id, why) => sched.runner.stop(id, why), add: (b) => store().add(b) },
+    team, // for tests: handle(update), sendDue()
     start() {
       tell.begin();
+      team.start(); // nothing runs while no bot is kept
       pubWatch.begin();
       hooks.start(); // nothing runs while there is no webhook
       planner?.begin();
@@ -451,6 +483,7 @@ export function workFeature(sctx, opts = {}) {
     async close() {
       await missions.close();
       await tell.close();
+      await team.close();
       await pubWatch.close();
       hooks.close();
       await sched.runner.close();

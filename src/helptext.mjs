@@ -98,6 +98,7 @@ const COMMAND = {
   ship: async () => (await import('./ship/cli.mjs')).USAGE,
   host: async () => (await import('./host/cli.mjs')).USAGE,
   store: async () => (await import('./store/cli.mjs')).USAGE,
+  hisab: async () => (await import('./hisab/cli.mjs')).USAGE,
   demo: async () => (await import('./demo/cli.mjs')).DEMO_USAGE,
   check: async () => (await import('./check/index.mjs')).USAGE,
   box: async () => (await import('./box/cli.mjs')).USAGE,

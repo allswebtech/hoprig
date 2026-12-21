@@ -56,7 +56,7 @@ The dashboard and this computer
   hoprig setup                install what is missing and set everything up, step by step
   hoprig machines             Computers: the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, store, check, preview, ios, box, backup, field, skills,
+More: workspace, project, pc, drop, adopt, sessions, ship, store, hisab, check, preview, ios, box, backup, field, skills,
   addons, gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
   passwd, service, move-to-user, tools, claude, demo, host, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
@@ -297,6 +297,10 @@ async function main(words) {
     case 'store': {
       const store = await import('../src/store/cli.mjs');
       return store.main(rest);
+    }
+    case 'hisab': {
+      const hisab = await import('../src/hisab/cli.mjs');
+      return hisab.main(rest);
     }
     case 'demo': {
       const demo = await import('../src/demo/cli.mjs');

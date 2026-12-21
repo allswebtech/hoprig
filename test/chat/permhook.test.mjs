@@ -23,6 +23,7 @@ test.after(() => box.cleanup());
 const POSIX = process.platform === 'win32' ? 'the hook command is written for a POSIX shell here' : false;
 
 const { Chat } = await import('../../src/chat/chat.mjs');
+const { postMatcher } = await import('../../src/posthold.mjs');
 const P = await import('./protocol.mjs');
 const A = await import('../../src/chat/asks.mjs');
 const { hookSettingsDir } = await import('../../src/paths.mjs');
@@ -93,12 +94,13 @@ test('the start line: the hook in a settings file for a Claude Code that knows t
       assert.equal(path.basename(given), path.basename(c.session.hold), 'named after the chat\'s run record');
       assert.equal(c.session.hooked, true);
     } else {
-      // The key folders' entry only (keywall.mjs), in the same file: no PermissionRequest, so the chat answers as before.
+      // The key folders' entry and the posting hold's only (keywall.mjs, posthold.mjs), in the same file: no
+      // PermissionRequest, so the chat answers as before.
       assert.equal(path.dirname(given), hookSettingsDir(), String(version));
       const s = JSON.parse(fs.readFileSync(given, 'utf8'));
       assert.deepEqual(s.permissions, { allow: ['Bash(npm view *)'] }, String(version));
       assert.deepEqual(Object.keys(s.hooks), ['PreToolUse'], String(version));
-      assert.equal(s.hooks.PreToolUse.map((e) => e.matcher).join(), 'Read|Grep|Glob|Bash');
+      assert.deepEqual(s.hooks.PreToolUse.map((e) => e.matcher), ['Read|Grep|Glob|Bash', postMatcher()]);
       assert.equal(c.session.hooked, false);
     }
     const file = given;

@@ -5,6 +5,7 @@
 // Hoprig's own list (builder A's store) joins through the kit: `k.ownRows(project)` → listed connectors of Hoprig's
 // list, `k.ownDef(name, project)` → the definition of one with its key in (for Test). Both are optional: without them
 // the page lists what the tools hold and Hoprig's own tool servers.
+import { linkOf } from './accounts.mjs';
 import { addressFor, loadCatalog, loadYours } from './catalog.mjs';
 import { parseLinkLine } from './pair.mjs';
 import { testConnector } from './client.mjs';
@@ -141,8 +142,10 @@ export function lookRoutes(k) {
   };
   const fromEntry = (e, how, project, b = {}) => {
     const at = e.kind === 'address' ? placeOf(e, b) : null;
+    // Another account of a vendor he linked already (accounts.mjs): the next free name and the vendor's terms line.
+    const again = how === 'catalog' ? linkOf(e, listDefs(), takenOf(project)) : null;
     return cardOf(e.kind === 'address' ? { kind: 'address', url: at.url, transport: 'http', headers: {} } : { kind: 'program', command: e.command, args: e.args, env: {} },
-      { how, project, name: e.id, title: e.name, for: e.for, source: e.source, docs: e.docs, reviewed: how === 'catalog' ? e.reviewed : null, needs: e.needs, secrets: e.secrets, scope: e.scope, requires: e.requires, caution: e.caution, package: e.package || null,
+      { how, project, name: again ? again.name : e.id, title: e.name, ...(e.several === true ? { several: e.id } : {}), ...(again ? { terms: again.terms } : {}), for: e.for, source: e.source, docs: e.docs, reviewed: how === 'catalog' ? e.reviewed : null, needs: e.needs, secrets: e.secrets, scope: e.scope, requires: e.requires, caution: e.caution, package: e.package || null,
         ...(at && at.pair ? { pair: at.pair } : {}), authors: e.authors === true, panel: e.panel || null, ownHost: e.host === 'yours' });
   };
 

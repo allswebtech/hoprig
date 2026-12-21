@@ -122,3 +122,33 @@ test('the step: the gateway\'s sentence as it is, the free tier that may use pro
   assert.equal(byClass(p2, 'free-tick').length, 0);
   p2.remove();
 });
+
+// HG17 (H6-21): no TRouteAI on this computer. The first-run card still offers Free models, and its step sets TRouteAI up
+// on its own page (the one place it is set up): no figure, no Use, no Open TRouteAI.
+const INSTALL = { state: 'install', comboId: null, steps: 0, figure: null, trains: [], consented: false, provider: null, port: 8411 };
+
+test('no TRouteAI: offered, and the step leads to its set-up page', async () => {
+  assert.equal(offered({ offer: INSTALL }), true);
+  assert.deepEqual(freeStep(INSTALL), { text: FREE_WORDS.install, use: false, tick: false, setup: true });
+  answers = { '/api/gatewayhost/trouteai/free': { body: { offer: INSTALL } }, '/api/gatewayhost': { body: { computer: 'box2', signedIn: [] } } };
+  const card = firstRunCard(signedOut, {});
+  document.body.append(card);
+  await settle();
+  assert.ok(find(card, (n) => n.tag === 'a' && texts(n).join('') === FREE_WORDS.first), words(card));
+  card.remove();
+  const panel = document.createElement('div');
+  document.body.append(panel);
+  let closed = 0;
+  await freeSheet(INSTALL, { panel, back: () => null, finish() {}, close: () => closed++ });
+  const text = words(panel);
+  assert.ok(text.includes(FREE_WORDS.install), text);
+  assert.ok(!text.includes(FREE_WORDS.figure), 'no figure without a gateway');
+  assert.equal(find(panel, (n) => n.tag === 'button' && texts(n).join('') === FREE_WORDS.use), null);
+  assert.equal(find(panel, (n) => n.tag === 'button' && texts(n).join('') === FREE_WORDS.open), null);
+  const set = find(panel, (n) => n.tag === 'button' && texts(n).join('') === FREE_WORDS.setUp);
+  assert.ok(set, text);
+  set.listeners.click({ currentTarget: set, preventDefault() {} });
+  assert.equal(closed, 1);
+  assert.equal(location.hash, '#/providers/trouteai');
+  panel.remove();
+});

@@ -6,9 +6,10 @@
 //   yours  the person's own list (catalog.mjs loadYours), each with its why when it fits
 //   known  the rest of the shipped catalog (the page folds it above six)
 //   note   one sentence when the person's own list could not be read
-// A row: { id, name, for, kind, needs, why, added, yours?, requires?, caution?, host?, authors? } (host: "yours" when
-// he gives the panel's address; authors: made by the authors of Hoprig). `q` keeps only the entries whose
-// name, id or sentence holds every word.
+// A row: { id, name, for, kind, needs, why, added, yours?, requires?, caution?, host?, authors?, several? } (host:
+// "yours" when he gives the panel's address; authors: made by the authors of Hoprig; several: another account of it
+// can be added). `q` keeps only the entries whose name, id or sentence holds every word; an entry shown only for a
+// search (catalog.mjs `shown`) is in no list without one.
 import { loadCatalog, loadYours } from './catalog.mjs';
 import { connectorEvidence, readProject } from './signals.mjs';
 
@@ -31,8 +32,10 @@ export function fitOf(p, entry) {
   return best;
 }
 
+const wordsOf = (q) => String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
 const matches = (e, q) => {
-  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const words = wordsOf(q);
+  if (e.shown === 'search' && !words.length) return false;
   const text = `${e.id} ${e.name} ${e.for}`.toLowerCase();
   return words.every((w) => text.includes(w));
 };
@@ -54,7 +57,7 @@ export function suggest(project, o = {}) {
   const row = (e, why = '') => ({
     id: e.id, name: e.name, for: e.for, kind: e.kind, needs: e.needs, why, added: added(e) === true,
     ...(e.yours ? { yours: true } : {}), ...(e.requires ? { requires: e.requires } : {}), ...(e.caution ? { caution: e.caution } : {}),
-    ...(e.host === 'yours' ? { host: 'yours' } : {}), ...(e.authors === true ? { authors: true } : {}),
+    ...(e.host === 'yours' ? { host: 'yours' } : {}), ...(e.authors === true ? { authors: true } : {}), ...(e.several === true ? { several: true } : {}),
   });
   const shipped = cat.entries.filter((e) => matches(e, o.q));
   const fitting = shipped.map((e, i) => ({ e, i, f: fitOf(p, e) })).filter((x) => x.f).sort((a, b) => a.f.weight - b.f.weight || a.i - b.i).slice(0, MAX_FITS);

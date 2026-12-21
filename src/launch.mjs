@@ -10,6 +10,7 @@ import path from 'node:path';
 import { getAutoSwitch, leftOutOfOrder, markLimited, nextProfile, parseResets, preferredAvailable, unavailableProfiles, usableOrder } from './autoswitch.mjs';
 import { claudeLoginStatus, claudeVersionQuick } from './claudecode.mjs';
 import { WALL_MATCHER, handsOffOffered } from './handsoff.mjs';
+import { postMatcher } from './posthold.mjs';
 import { loadConfig, sessionArgs } from './config.mjs';
 import { rememberFolderProvider } from './defaultprovider.mjs';
 import { claudeDir, configDir, hookFile, hookSettingsDir, keyDirs, keyFiles, stateDir } from './paths.mjs';
@@ -38,6 +39,8 @@ import { endedAtStart, endedLine, noteStartFailure } from './startfail.mjs';
 import { replaceFile } from './replacefile.mjs';
 import { revokeSessionKeys } from './hubprov/localkeys.mjs';
 import { dropRunFile as dropConnectors, forChat as connectorsFile } from './connectors/runfile.mjs';
+import { panelWordsFor } from './connectors/panelwords.mjs';
+import { listDefs } from './connectors/store.mjs';
 import { WAITING_LINE, folderEntries } from './connectors/outside.mjs';
 import { limitFamily } from './server/limits.mjs';
 
@@ -218,6 +221,19 @@ export function takeWith(args) {
 const flagName = (a) => (a.startsWith('--') ? a.split('=')[0] : a);
 const hasFlag = (args, name) => args.some((a) => flagName(a) === name);
 
+/**
+ * `args` with `words` added to its one --append-system-prompt: after his own words (a blank line between), or as a flag
+ * of its own when he gave none.
+ */
+function withPromptWords(args, words) {
+  const name = '--append-system-prompt';
+  const i = args.findIndex((a) => flagName(a) === name);
+  if (i < 0) return [...args, name, words];
+  if (args[i] !== name) return [...args.slice(0, i), `${args[i]}\n\n${words}`, ...args.slice(i + 1)];
+  if (i + 1 >= args.length) return [...args, words];
+  return [...args.slice(0, i + 1), `${args[i + 1]}\n\n${words}`, ...args.slice(i + 2)];
+}
+
 function dropValueFlag(args, name) {
   const out = [];
   for (let i = 0; i < args.length; i++) {
@@ -370,8 +386,41 @@ export function keyEntry(version = null, win = process.platform === 'win32', bli
   const gate = texts ? `i=$(cat); case "$i" in ${texts.map((t) => `*${gateText(t, blind)}*`).join('|')}) printf '%s' "$i" | ${cmd};; esac` : cmd;
   return hookEntry(gate, KEY_MATCHER, HOLD_TIMEOUT, failsClosed(version) ? { onFailure: 'block' } : null);
 }
+/**
+ * The posting hold (posthold.mjs) for EVERY session and chat, whatever Hands-off and the mode: a PreToolUse entry matched
+ * to the sending tools of the posting services only, so no other call starts the hook (Windows included). A hold's
+ * timeout, failing closed where the version surely knows how.
+ */
+export function postEntry(version = null) {
+  const m = postMatcher();
+  return m ? hookEntry(hookCommand(version), m, HOLD_TIMEOUT, failsClosed(version) ? { onFailure: 'block' } : null) : [];
+}
+/**
+ * His own --settings (a file or a JSON text) with the posting hold added to its PreToolUse, after his entries, nothing
+ * of his changed: → { settings, args } (`args` without his flag: the start hands the copy instead), or null when Hoprig
+ * cannot read them.
+ */
+export function ownSettingsWithHold(args, version = null, cwd = process.cwd()) {
+  const i = args.findIndex((a) => flagName(a) === '--settings');
+  if (i < 0) return null;
+  const eq = args[i] !== '--settings';
+  const v = eq ? args[i].slice('--settings='.length) : args[i + 1];
+  if (typeof v !== 'string' || !v.trim()) return null;
+  let his;
+  try {
+    his = JSON.parse(v.trim().startsWith('{') ? v : fs.readFileSync(path.resolve(cwd, v), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!his || typeof his !== 'object' || Array.isArray(his)) return null;
+  const hooks = his.hooks && typeof his.hooks === 'object' && !Array.isArray(his.hooks) ? his.hooks : {};
+  const settings = { ...his, hooks: { ...hooks, PreToolUse: [...(Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []), ...postEntry(version)] } };
+  return { settings, args: [...args.slice(0, i), ...args.slice(i + (eq ? 1 : 2))] };
+}
+
+// The key folders' entry and the posting hold's, added to every session's and chat's PreToolUse.
 const withKeys = (hooks, version) => {
-  const k = keyEntry(version);
+  const k = [...keyEntry(version), ...postEntry(version)];
   if (k.length) hooks.PreToolUse = [...(hooks.PreToolUse || []), ...k];
   return hooks;
 };
@@ -611,17 +660,31 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
     /* the folder's file could not be read: Claude Code's own rules hold */
   }
   // Our hooks ride on --settings, as a file (a JSON argument would need different quoting on every platform).
-  // When the caller passes their own --settings we leave it alone: no live status then.
+  // When the caller passes their own --settings only the posting hold is added to a copy of them: no live status then.
   // A first message after "--" (the dashboard's start with a prompt, deck.mjs) stays last: flags added below
   // must come before it, or Claude Code would read them as part of the prompt.
   const taken = takeWith(dedupeFlags([...sessionArgs(cfg), ...cfg.claudeArgs, ...args]));
   const all = taken.rest;
   const cut = all.indexOf('--');
-  const given = cut < 0 ? all : all.slice(0, cut);
+  let given = cut < 0 ? all : all.slice(0, cut);
   const promptTail = cut < 0 ? [] : all.slice(cut);
   let settingsFile = null;
   let scriptFile = null;
-  if (!hasFlag(given, '--settings')) {
+  // His own --settings get the posting hold in a copy that this start hands instead (ownSettingsWithHold); settings
+  // Hoprig cannot read go to Claude Code as they are, and then the session gets none of Hoprig's connectors.
+  let unheld = false;
+  if (hasFlag(given, '--settings')) {
+    const own = ownSettingsWithHold(given, claudeVersionQuick({ bin: cfg.claudeBin, env }));
+    if (own) {
+      settingsFile = path.join(hookSettingsDir(), `${path.basename(file)}`);
+      fs.mkdirSync(hookSettingsDir(), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(settingsFile, `${JSON.stringify(own.settings)}\n`, { mode: 0o600 });
+      given = own.args;
+    } else {
+      unheld = true;
+      console.error('hoprig: your --settings could not be read, so the posting hold could not be added to them: this session gets none of Hoprig\'s connectors');
+    }
+  } else {
     settingsFile = path.join(hookSettingsDir(), `${path.basename(file)}`);
     fs.mkdirSync(hookSettingsDir(), { recursive: true, mode: 0o700 });
     let status = {};
@@ -652,14 +715,18 @@ function runOnce(profile, args, cfg, { interactive = false, fallback = false, fi
   // carried into a move (each run writes its own), none for Tia's session or with his own --strict-mcp-config.
   const connectorsId = `t-${path.basename(file, '.json')}`;
   let connectors = null;
-  if (!hers && !hasFlag(given, '--strict-mcp-config')) {
+  if (!hers && !unheld && !hasFlag(given, '--strict-mcp-config')) {
     try {
       connectors = connectorsFile({ id: connectorsId, cwd: process.cwd() }, { allowed: () => mcpFiles.allowed });
     } catch (e) {
       console.error(`hoprig: the connectors of this folder could not be given to this session (${String(e.code || e.message).slice(0, 80)})`);
     }
   }
-  const full = [...given, ...modelArgs(profile, given), ...(addDirs.length ? ['--add-dir', ...addDirs] : []), ...(settingsFile ? ['--settings', settingsFile] : []), ...(connectors ? ['--mcp-config', connectors] : []), ...promptTail];
+  // A panel connector given to this session brings its deploy recipe (panelwords.mjs), as an App chat's start does
+  // (connectors/feature.mjs startMore): no panel, no words.
+  const recipe = connectors ? panelWordsFor(listDefs(), { id: connectorsId, cwd: process.cwd() }) : [];
+  const told = recipe.length ? withPromptWords(given, recipe.join('\n\n')) : given;
+  const full = [...told, ...modelArgs(profile, given), ...(addDirs.length ? ['--add-dir', ...addDirs] : []), ...(settingsFile ? ['--settings', settingsFile] : []), ...(connectors ? ['--mcp-config', connectors] : []), ...promptTail];
   // `keep`: this launcher moves the conversation on by itself. Its record stays, naming the conversation, until the
   // next run writes it anew: no moment without one, in which something else could start a process on it.
   // Returns true when the record went and something was typed for Claude during the run (typinglock.mjs).

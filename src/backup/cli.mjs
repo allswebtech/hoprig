@@ -97,6 +97,7 @@ export function lookLines(v) {
   }
   out.push('', 'Never in a backup:');
   for (const s of v.stays) out.push(`  ${s.what}: ${s.why.charAt(0).toLowerCase()}${s.why.slice(1)}`);
+  if (v.bot) out.push('', 'The team bot comes back and reads its chats here, and only one computer reads a bot: stop Hoprig on the computer that runs it now, or remove the bot there (Settings, Team chat).');
   return out;
 }
 

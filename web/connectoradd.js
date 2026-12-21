@@ -9,8 +9,10 @@
 //     package: { registry, name, version, repo } | null, pinned (a program with an exact version), plain (an http
 //     address that is not this computer), needs: 'key' | 'signin' | 'none', secrets: [{ name, label, where, optional,
 //     found }] (found: a value was in the pasted text: kept by the server for this review, never sent back),
-//     source: { how, reviewed }, taken (a name the coding tool holds already) }
+//     source: { how, reviewed }, taken (a name the coding tool holds already), several (another account of its vendor
+//     can be added under another name), terms (the vendor's terms line, from its second account on) }
 import { add, api, at, btn, copyText, fill, h, openSheet, promptSheet, toast } from './lib.js';
+import { pickLabel } from './connectorsuggest.js';
 
 const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const enc = encodeURIComponent;
@@ -28,6 +30,10 @@ export const ARG_WORDS = 'An argument is kept as you typed it, in Hoprig\'s list
 export const COPIED = 'Copied, without its key.';
 // A panel on his own server (an entry whose host he gives): its address, or its line with a one-time code.
 export const AUTHORS_WORDS = 'Made by the authors of Hoprig. Any other panel with a connector works too: Plesk, Hostinger, or one of your own from its address.';
+// A posting service of the authors' (several accounts): optional, the others named.
+export const AUTHORS_POST_WORDS = 'Made by the authors of Hoprig, and optional: Zernio or Buffer post the same way with your own account there.';
+// A vendor whose accounts may be linked several times: a name for each brand or client.
+export const SEVERAL_HINT = 'More than one account can be added, each under its own name: one for each brand or client.';
 export const LINE_WORDS = 'On your panel, open Connect Hoprig and copy its line: the panel\'s address and a one-time code (it works once, for 10 minutes).';
 export const LINE_HINT = 'https://panel.example.com K7QM-4XPA';
 export const CODE_WORDS = 'The code you pasted. At Add, Hoprig gives it to your panel once and gets the panel\'s key back, kept on this computer in a file only you can read. The key never reaches a chat.';
@@ -141,14 +147,15 @@ export function reviewBody(review, card, ctx) {
   } });
   return h('div.cn-review',
     card.source && card.source.how === 'registry' ? h('p.hint.cn-note', 'Not reviewed for Hoprig\'s list.') : null,
-    card.authors ? h('p.hint.cn-note.cn-authors', AUTHORS_WORDS) : null,
+    card.authors ? h('p.hint.cn-note.cn-authors', card.several ? AUTHORS_POST_WORDS : AUTHORS_WORDS) : null,
+    card.terms ? h('p.hint.cn-note.cn-terms', card.terms) : null,
     card.requires ? h('p.hint.cn-note', card.requires) : null,
     h('dl.cn-facts', reviewParts(card).map(([head, ...lines]) => h('div.cn-fact', h('dt', head),
       h('dd', lines.map((l, i) => (i === 0 && head !== 'What it does' && head !== 'What it needs' ? h('code.cn-mono', l) : h('span.cn-line', l))),
         head === 'What it needs' ? keyFields.map(({ s, input }) => h('label.fieldrow', h('span.field-label', `${s.label || 'Key'}${s.optional ? ', if it needs one' : ''}`), input,
           h('span.hint', KEY_WORDS, s.where && /^https:\/\//.test(s.where) ? [' ', h('a', { href: s.where, target: '_blank', rel: 'noopener noreferrer' }, 'Where to get it')] : null))) : null))),
       h('div.cn-fact', h('dt', 'For'), h('dd', scopeBox)),
-      h('div.cn-fact', h('dt', 'Name'), h('dd', h('label.fieldrow', nameField, h('span.hint', NAME_HINT)), nameSaid))),
+      h('div.cn-fact', h('dt', 'Name'), h('dd', h('label.fieldrow', nameField, h('span.hint', NAME_HINT)), card.several ? h('p.hint', SEVERAL_HINT) : null, nameSaid))),
     h('div.sheet-actions', err, btn('secondary', { label: 'Cancel', onclick: () => ctx.close(false) }), addBtn));
 }
 
@@ -215,12 +222,13 @@ export function ownWays(go) {
     }));
 }
 
-/** A row of step 1's list: name, sentence, why; Review, or for a panel that gives a code Link with a code (the words
- * of SixPanel's Connect Hoprig card: "In Hoprig, press Link with a code"). Exported for tests. */
+/** A row of step 1's list: name, sentence, why; Review (Add another for one added whose vendor takes several accounts),
+ * or for a panel that gives a code Link with a code (the words of SixPanel's Connect Hoprig card: "In Hoprig, press
+ * Link with a code"). Exported for tests. */
 export const pickRow = (x, review) => h('div.row.static.col.mrow.cn-pick',
   h('div.mrow-top', h('span.row-main', h('span.row-title', x.name), x.for ? h('span.row-sub.cn-wrap', x.for) : null, x.why ? h('span.row-sub.cn-wrap', x.why) : null,
     x.authors ? h('span.row-sub.cn-wrap', 'Made by the authors of Hoprig') : null),
-    x.added ? h('span.badge.sk-done', 'Added') : btn('small primary', { label: x.needs === 'code' ? 'Link with a code' : 'Review', onclick: (e) => review(x, e.currentTarget) })));
+    x.added && !x.several ? h('span.badge.sk-done', 'Added') : btn('small primary', { label: x.needs === 'code' ? 'Link with a code' : pickLabel(x), onclick: (e) => review(x, e.currentTarget) })));
 
 /**
  * Add connector. ctx: { project, projectName, reload(), openByName(name) }. Step 1 in a sheet, then the cards.

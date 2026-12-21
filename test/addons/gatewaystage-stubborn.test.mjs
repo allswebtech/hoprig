@@ -18,7 +18,7 @@ test('a new version that ignores SIGTERM: ended with SIGKILL before its database
   const g = await W.running();
   const r = await g.update({ target: '1.1.92', onLine: () => {}, proofMs: 3000 });
   assert.deepEqual([r.ok, r.rolledBack], [false, true], JSON.stringify(r));
-  assert.match(r.error, new RegExp(`did not answer on port ${W.port} within 30 seconds\\.`));
+  assert.match(r.error, new RegExp(`did not answer on port ${W.port} within \\d+ seconds[.,]`)); // 30 s, or longer on a slow computer where the gateway still showed signs of work
   assert.ok(r.error.endsWith(`${W.GATEWAY_PIN} and its database are back and ready.`), r.error);
   const mine = W.starts().filter((s) => s.version === '1.1.92');
   assert.deepEqual(mine.map((s) => s.role), ['main']);
@@ -36,7 +36,7 @@ test('a child that left the group Hoprig started still runs from the new folder:
   try {
     assert.ok(away, 'the child that left the group was started');
     assert.deepEqual([r.ok, r.rolledBack], [false, false], JSON.stringify(r));
-    assert.match(r.error, new RegExp(`^TRouteAI 1\\.1\\.93 did not pass its check \\(TRouteAI did not answer on port ${W.port} within 30 seconds\\..*\\) and its process ${away.pid} still runs from ${W.stageDir('1.1.93').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, so ${W.GATEWAY_PIN.replaceAll('.', '\\.')} was not put back: 1\\.1\\.93 and its database are left as they are\\.$`, 's'));
+    assert.match(r.error, new RegExp(`^TRouteAI 1\\.1\\.93 did not pass its check \\(TRouteAI did not answer on port ${W.port} within \\d+ seconds[.,].*\\) and its process ${away.pid} still runs from ${W.stageDir('1.1.93').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, so ${W.GATEWAY_PIN.replaceAll('.', '\\.')} was not put back: 1\\.1\\.93 and its database are left as they are\\.$`, 's'));
     assert.equal(await W.ended(away.pid, 300), false, 'Hoprig sent it no signal');
     const main = W.starts().find((s) => s.version === '1.1.93' && s.role === 'main');
     assert.equal(await W.ended(main.pid), true, 'what Hoprig started was ended');

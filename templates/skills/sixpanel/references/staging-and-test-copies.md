@@ -9,7 +9,8 @@ Use this file when the user asks you to:
   new commits in, and promote to production;
 - refresh a copy with production's newest data, import data into it, or delete it;
 - work **inside** a staging site from its own account with `sixpanel changes`,
-  `sixpanel commit` and `sixpanel sync`.
+  `sixpanel commit` and `sixpanel sync`;
+- code on their own computer in **Hoprig** and put the change live on SixPanel (section 10).
 
 Older pages and versions call a staging site a *test copy*; the page was called *Staging*.
 
@@ -23,7 +24,7 @@ Older pages and versions call a staging site a *test copy*; the page was called 
 | WordPress website | Yes |
 | Laravel app (PHP website with `artisan` and its packages) | Yes, when its database is on this panel |
 | Static website | Yes |
-| Another PHP app, a Node.js app | Not from **Staging & Testing**. **AI Coding** (SixPanel Pro) can make one, and the **user** starts it. Or a second website by hand |
+| Another PHP app, a Node.js app | No staging site: a second website of the user's own, set up by hand. One made on an earlier version is kept, and the **user** starts it |
 | Create with AI website | No (use its **Build with AI** preview) |
 
 **What you need:**
@@ -98,7 +99,7 @@ database if needed. Cron jobs, queue worker and scheduler can be switched on fro
 files with production's. Everything changed on the copy is lost. The address and switches stay.
 On a branch, the branch's code is put back on top and its migrations run. Refresh is refused
 while the copy holds uncommitted changes, unless **throw the copy's changes away** is ticked
-(ask the user). It is refused while an AI Coding turn works on the copy.
+(ask the user).
 
 **Verify:** the card shows a new *last refreshed* time and **Started by the panel**.
 
@@ -214,6 +215,54 @@ this server. **also delete the branch** is offered only when the panel made the 
 
 **Verify:** the copy is gone from **Staging & Testing** and from the project's card.
 
+### 10. Code locally in Hoprig, live on SixPanel (SixPanel 1.6.0 and later)
+
+The code is written on the user's own computer in **Hoprig**; it runs on SixPanel. Since
+SixPanel 1.6.0 this needs no SixPanel Pro (a server on 1.5.8 needs Pro for MCP).
+
+**Connect once.** On the project's **AI agent** page in the panel the user picks **Hoprig** and
+presses **Connect Hoprig** (a link ending `/agent?client=hoprig` opens it with Hoprig picked).
+It confirms it is them. Then the card offers **Make a link code**: one line the user pastes into
+Hoprig's **Link with a code** (it works once, within 10 minutes). Or, folded below it, a block to
+paste in Hoprig: **Connectors → Add a connector → Paste a config**, paste, **Review**, add. The connection reaches **that one
+project**, may make changes the server can take back, sends a change that cannot be taken back
+to the owner's approval in the panel, lists the compact tools (find the rest with
+`find_tools`), and lasts 90 days. The code and the token are the user's to paste, never yours in
+a chat.
+
+**Read whether the project is live first.** `list_projects` and `project_details` give every
+project and website `live`:
+
+| `live` | What it means | How a change goes |
+|---|---|---|
+| `true` | visitors are served by it now | **staging first**: the steps below |
+| `false`, not a copy | not live yet (no release, or a shop not installed) | deploy to it directly |
+| `false`, with `testCopy` | it is a staging site | deploy to it; its move to production is step 6 below |
+
+**A live project, step by step (git):**
+
+1. Code and test in Hoprig; commit and push to a branch of the repository (never straight to
+   production's branch).
+2. Find its staging site: `test_copy` `list` for the project. None yet: ask the user, then
+   `test_copy` `create` with `git {branch}` set to that branch. A kind with no staging site here
+   (another PHP app, a Node.js app, a Create with AI website): stop and ask the user how the
+   change may go live; never deploy it to the live site on your own.
+3. Put the branch on the copy: `test_copy_flow` `pull` (the copy's build, deploy commands and
+   migrations run, as in step 5 above).
+4. Check the copy: its address answers, `health_check`, `read_logs` with no new errors, and the
+   project's own checks in Hoprig. Show the user the copy's address.
+5. `test_copy_flow` `status` until it says the copy can be promoted; do first what it names
+   (commit, pull, sync).
+6. `test_copy_flow` `promote`. It **waits for the owner's approval in the panel** (the bell at
+   the top of every page, and the project's AI agent page): tell the user what is waiting and
+   where. Never approve it yourself and never ask for the password. A decline is the answer:
+   stop.
+7. **Verify:** the promote job ends with production answering, and the live site shows the
+   change.
+
+A project with no git source has no promote (section 7): the same change goes to production
+by the user's own upload.
+
 ## From the command line (SixPanel 1.5.8 and later)
 
 The panel's **Staging & Testing** page works on any version and stays the main way. From SixPanel
@@ -264,7 +313,7 @@ sudo sixpanel staging promote <copy> [--message T]      # backup, then productio
 | Customer website of the copy not started | Storefront built with production's address | Update the copy's storefront, or **Refresh** |
 | Import refused | A job is changing the copy, or panel not running for `db import` | Wait; start the panel |
 | `db migrate` refused on a not-started copy | Only allowed when the app could not be asked | Fix the named reason first |
-| Refresh refused | AI Coding turn running, or uncommitted changes | Stop/finish the turn; commit, or tick throw away (user decides) |
+| Refresh refused | uncommitted changes on the copy | commit, or tick throw away (user decides) |
 | Account command: "the panel is not answering" (exit 3) | Panel restarting | Try again in a moment |
 | Account command: "is for the server's administrator" (exit 1) | Not an account verb | Use the panel or ask the user |
 
@@ -303,5 +352,5 @@ sudo sixpanel staging promote <copy> [--message T]      # backup, then productio
   when production has automatic deploys on.
 - A staging site is made with the website's **first** database only.
 - Project-account commands (`status`, `logs`, `deploy`, `restart`, `jobs`, `job`, `changes`,
-  `commit`, `sync`, `docs`, `appfile`, `mcp`, `whoami`, `help`) are part of SixPanel Pro. AI Coding needs
-  SixPanel Pro.
+  `commit`, `sync`, `docs`, `appfile`, `mcp`, `whoami`, `help`) need no Pro since SixPanel 1.6.0 (a server on 1.5.8
+  still needs Pro for them).

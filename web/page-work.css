@@ -37,6 +37,7 @@
 .wk-tag-freed { color: var(--warn); }
 .wk-late { color: var(--danger); font-weight: 650; }
 .wk-note { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wk-note.wk-sends { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .wk-high { margin: 3px 0 0; background: var(--warn-soft); color: var(--warn); }
 .wk-item .badge.soft { margin: 3px 0 0; }
 .wk-item > .btn { margin: -3px -8px 0 0; }
@@ -439,3 +440,13 @@ button.row.wk-repeat { width: 100%; text-align: left; font: inherit; color: inhe
 .bi-way { display: inline-block; margin-top: var(--sp-3); font-size: var(--fs-sm); }
 /* What should do the work? (web/whatdoes.js): each card's sentence is read whole, never cut at two lines */
 .wd-card .choice-sub { -webkit-line-clamp: unset; display: block; }
+
+/* Work → Team → People (workteam.js) and Today's Meetings (workmeetings.js). */
+.wt-actions { margin-top: var(--sp-6); }
+.wt-nobot { margin-top: var(--sp-5); }
+.wt-steps { padding-left: 1.2em; display: grid; gap: var(--sp-6); }
+.wt-copy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); margin-top: var(--sp-3); }
+.wt-copy code { word-break: break-all; }
+.wt-code { font-size: 1.15em; letter-spacing: 0.04em; }
+.wm-day + .wm-day { margin-top: var(--sp-6); }
+.wm-day-name { margin: var(--sp-2) 0 var(--sp-3); }

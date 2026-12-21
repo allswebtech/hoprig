@@ -178,7 +178,7 @@ your coding tool to read `hoprig-learned` too when it is there.
 
 `src/skillhub/catalog.json` lists skills that were opened and read before they were listed, each pinned to the
 commit that was read, with what it is for, its license and the signals that make it relevant
-(`npm:next`, `pub:flutter`, `stack:web`, `artifact:apk`, `file:docker`, `file:brief`, `always`, and `kit` for a skill offered only through the coding kit). Eight entries are
+(`npm:next`, `pub:flutter`, `stack:web`, `artifact:apk`, `file:docker`, `file:brief`, `file:posts`, `file:hisab`, `always`, and `kit` for a skill offered only through the coding kit). Ten entries are
 **bundled**, their version the package's: the `hoprig` skill in `templates/skills/hoprig`, which teaches Claude Code
 to use Hoprig, offered first for every project, for you (`--user`): it is made by `node tools/build-skill.mjs` from a
 short hand-written part (`templates/skills/hoprig.src.md`), every command's own help and the version, `skills
@@ -195,7 +195,11 @@ it to launch pages and the owner's own domain, each publishing step on your yes;
 design and flow: research of similar products, one design file, tokens with computed contrast, the screens built in
 the project's stack and checked in a real browser, and in a redesign the same flow; the `coding-kit` skill in
 `skills/coding-kit`, for you, one method for coding work routed by the task (below); the `store-release` skill in
-`skills/store-release`, suggested for a project with a mobile app, the method of `hoprig store` ([STORES.md](STORES.md)); and the `sixpanel` skill in
+`skills/store-release`, suggested for a project with a mobile app, the method of `hoprig store` ([STORES.md](STORES.md)); the `posts` skill in `skills/posts`, suggested for a project
+that keeps drafts in a `posts/` folder and found by search before that, the method of the posting connectors
+([CONNECTORS.md](CONNECTORS.md)); the `hisab` skill in `skills/hisab`, suggested for a project with a `hisab.csv`
+and found by search, which keeps an account of shared money with `hoprig hisab` ([WORK.md](WORK.md)); and the
+`sixpanel` skill in
 `templates/skills/sixpanel`, for installing the SixPanel server panel and deploying and running websites on it (below).
 `hoprig project new` puts the `new-project` skill into every new project made with a brief (docs/PC-SETUP.md, "A new project from a brief"); it is suggested for a project that
 has a `docs/brief.md`, never for every project. Its `SKILL.md` holds the order and the fit; it always reads four
@@ -225,7 +229,7 @@ back, and then it stays). A copy you changed stays where it is, and so does one 
 update (the set-up does it there).
 
 The `sixpanel` skill asks before every risky step. It is a copy of its public repository (`allswebtech/sixpanel-skill`,
-its folder `skills/sixpanel`) at the tag that was read and reviewed (`v1.5.8`), with that repository's `LICENSE`
+its folder `skills/sixpanel`) at the tag that was read and reviewed (`v1.6.0`), with that repository's `LICENSE`
 beside it. The catalog's `from` names the tag, its commit, the git tree of the skill folder and the git blob of the
 licence; a test checks the copy against them without a network. `node tools/vendor-skill.mjs sixpanel --tag <tag>`
 takes a newer tag at release time (read its changes before the commit), and `--check` says whether the copy is still

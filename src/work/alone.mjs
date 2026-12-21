@@ -57,6 +57,7 @@ import { resolveWindowsBin, windowsSpawnPlan } from '../winspawn.mjs';
 import { endWith } from '../hubprov/localkeys.mjs';
 import { busyText } from '../providers/table.mjs';
 import { priorityEnv } from '../addons/gatewaypriority.mjs';
+import { postHeld } from '../posthold.mjs';
 
 // A mission's session that may run the project's tests in the box (src/mission/boxtool.mjs): the one tool server of the
 // product's own, by its file, started with the Node that runs Hoprig; its one tool by the name the coding tool gives it.
@@ -106,6 +107,18 @@ const fitTo = (s, room, min = 20) => {
 // What a person changes to let such a run do a step that needs an OK (web/automation.js, the schedule's sheet).
 export const ALLOW_SENTENCE = '. To allow such a step, change "What it may do without asking" on the schedule (Work → Schedules)';
 const refusedSentence = (tools) => `A step needed an OK and was refused (${tools.join(', ')}): nobody was there to allow it`;
+// A post the posting hold kept back (posthold.mjs: the owner's card in every mode, which a run by itself has nobody to
+// answer, so Claude Code refuses the call). No setting of the schedule allows it, so no ALLOW_SENTENCE follows.
+const postSentence = (posts) => `A post was held for you and not sent (${posts.map((x) => `${x.tool} through ${x.service}`).join(', ')}): nobody was there to answer your card, so nothing went out`;
+/** What a run's refused steps say: the held posts first (`posts`, readStream), then the other refused tools. */
+export function refusedWordsOf(refused, posts, allow) {
+  const held = new Set((posts || []).map((x) => x.name));
+  const others = refused.filter((x) => !held.has(x));
+  const said = [];
+  if (posts && posts.length) said.push(postSentence(posts));
+  if (others.length) said.push(`${refusedSentence(others)}${allow ? ALLOW_SENTENCE : ''}`);
+  return said.join('. ');
+}
 // The sentence before it already says the coding tool may still be running: this one says what was done and what to do.
 const offSentence = (name) => `. The schedule "${name}" was switched off: switch it on again in Work → Schedules once that program has ended`;
 /**
@@ -190,6 +203,17 @@ export function toolPlan(bin, args, { platform = process.platform, env = process
 }
 
 /**
+ * The hooks of a run by itself (aloneArgs `guard`): the push guard in bypass, the key folders' guard and the posting
+ * hold in every mode (tools/posthold-real-run.mjs starts the real Claude Code with them). → { PreToolUse } or null.
+ */
+export async function runGuard({ mode = 'manual', version = null, platform = process.platform } = {}) {
+  const { keyEntry, postEntry } = await import('../launch.mjs');
+  const keys = [...keyEntry(version), ...postEntry(version)];
+  const push = mode === 'bypassPermissions' ? guardHook(platform).PreToolUse : [];
+  return push.length || keys.length ? { PreToolUse: [...push, ...keys] } : null;
+}
+
+/**
  * Claude Code's arguments for one turn without a person (the prompt goes on stdin, so a brief that starts with "-" is
  * never read as an option): stream-json out (the answer so far is kept when
  * the time limit ends it), the permission mode ("manual" is Claude Code's default: a step that needs an OK is refused).
@@ -224,7 +248,8 @@ export function aloneArgs({ mode = 'manual', model = null, effort = null, allowe
     // never started by a run without a person either.
     // compact: the auto-compact window (src/compactwindow.mjs), in the same settings argument.
     // guard: the hooks of a run: in bypass a push or a publish is denied (pushguard.mjs), and every run holds a read of
-    // the key folders (launch.mjs keyEntry). A restricted run gets none: its file tools stay in its working folders.
+    // the key folders (launch.mjs keyEntry) and a post (launch.mjs postEntry). A restricted run gets none: its file
+    // tools stay in its working folders and it loads no tool server of anyone's.
     ...((Array.isArray(disabled) && disabled.length) || (compact && Object.keys(compact).length) || (guard && !closed) ? ['--settings', JSON.stringify({ ...(Array.isArray(disabled) && disabled.length ? { disabledMcpjsonServers: disabled } : {}), ...(compact || {}), ...(guard && !closed ? { hooks: guard } : {}) })] : []),
   ];
 }
@@ -253,8 +278,9 @@ export function limitReason(minutes, at = {}) {
 }
 
 /**
- * Read Claude Code's stream-json lines: { text (the last answer so far), result: { ok, text, error, refused, limit,
- * used } | null, session, at: { steps, last (the last step, stepOf), open (that step had no result yet) } }.
+ * Read Claude Code's stream-json lines: { text (the last answer so far), result: { ok, text, error, refused, posts (the
+ * refused calls the posting hold kept back: { name, service, tool }), limit, used } | null, session, at: { steps, last
+ * (the last step, stepOf), open (that step had no result yet) } }.
  */
 export function readStream(lines) {
   let text = '';
@@ -287,8 +313,13 @@ export function readStream(lines) {
     }
     if (m.type === 'result') {
       const refused = Array.isArray(m.permission_denials) ? [...new Set(m.permission_denials.map((d) => (isObj(d) && typeof d.tool_name === 'string' ? d.tool_name.slice(0, 40) : 'a tool')))] : [];
+      const posts = [];
+      for (const d of Array.isArray(m.permission_denials) ? m.permission_denials : []) {
+        const held = isObj(d) ? postHeld({ tool: d.tool_name }) : null;
+        if (held && !posts.some((x) => x.name === d.tool_name.slice(0, 40))) posts.push({ name: d.tool_name.slice(0, 40), service: held.service, tool: held.tool });
+      }
       const words = typeof m.result === 'string' ? m.result : '';
-      result = { ok: m.is_error !== true && m.subtype === 'success', text: words || text, error: m.is_error === true ? words || String(m.subtype || 'error') : null, refused, limit: m.is_error === true && /usage limit|rate limit|limit reached/i.test(words) && !busyText(words), used: usedOf(m.usage, m.total_cost_usd) };
+      result = { ok: m.is_error !== true && m.subtype === 'success', text: words || text, error: m.is_error === true ? words || String(m.subtype || 'error') : null, refused, posts, limit: m.is_error === true && /usage limit|rate limit|limit reached/i.test(words) && !busyText(words), used: usedOf(m.usage, m.total_cost_usd) };
     }
   }
   return { text: result && result.text ? result.text : text, result, session, at: { steps, last, open: open.size > 0 } };
@@ -986,12 +1017,10 @@ export function aloneRunner(o) {
     const version = o.command ? o.version || null : claudeVersionQuick({ ...bin, env });
     const compact = compactSettings({ cfg: cfg(), version, env, cwd: inTree, provider: startProvider(j.provider, env), ...(o.command ? { knownVersion: () => null } : bin) });
     // A run in bypass gets the guard against a push or a publish by any program (pushguard.mjs), as a hook. Every run
-    // gets the key folders' guard a session gets (launch.mjs keyEntry: none on Windows); with no person there its
-    // "ask" is a refused step. Loaded here only: launch.mjs is the terminal's launcher.
-    const { keyEntry } = await import('../launch.mjs');
-    const keys = keyEntry(version);
-    const push = j.mode === 'bypassPermissions' ? guardHook(platform).PreToolUse : [];
-    const guard = push.length || keys.length ? { PreToolUse: [...push, ...keys] } : null;
+    // gets the key folders' guard a session gets (launch.mjs keyEntry: none on Windows) and the posting hold (launch.mjs
+    // postEntry, Windows too: a server of the folder's .mcp.json he approved would else post in bypass with no card);
+    // with no person there its "ask" is a refused step. Loaded here only: launch.mjs is the terminal's launcher.
+    const guard = await runGuard({ mode: j.mode, version, platform });
     const args = aloneArgs({ mode: j.mode, model: j.model, effort: j.effort, allowed: j.allowed, denied: j.denied, budget: j.budget, restricted: j.restricted, dirs: j.dirs, tool: j.tool, disabled, compact, guard });
     // A look answers with its finding only (src/operator/look.mjs parses it strictly): no report is asked of it.
     const prompt = j.by === 'look' ? j.prompt : `${j.prompt}\n\n${hers(j) ? '' : `${copyWords({ dir: inTree, branch, folder: j.folder, nested: j.nested, skipped: j.skipped })}\n\n`}${ALONE_ASK}`;
@@ -1157,6 +1186,7 @@ export function aloneRunner(o) {
         else if (s.result && s.result.limit) end = { state: 'limit', reason: 'The provider reached its usage limit', answer: s.text, refused: s.result.refused };
         else end = { state: 'failed', reason: `The run ended in an error: ${String((s.result && s.result.error) || err.trim().split('\n').pop() || `exit code ${code}`).replace(/\s+/g, ' ').slice(0, 300)}`, answer: s.text, refused: s.result ? s.result.refused : [] };
         end.used = used;
+        end.posts = (s.result && s.result.posts) || [];
         if (ending) {
           // Two tries of a tree end can take longer than this wait: one not finished by then may have left the tool.
           const late = await Promise.race([ending.then(() => false), new Promise((res) => setTimeout(() => res(true), o.closeWaitMs ?? CLOSE_WAIT_MS).unref?.())]);
@@ -1167,7 +1197,7 @@ export function aloneRunner(o) {
         // Done), and its reason says where such a step is allowed (WORKREST-4). A task's run goes to review as before.
         const ownRun = !!(j.schedule && !j.raw && j.by === 'schedule');
         if (ownRun && end.state === 'done' && end.refused.length) Object.assign(end, { state: 'stopped', refusedStop: true });
-        const refusedWords = end.refused.length ? `${refusedSentence(end.refused)}${end.refusedStop ? ALLOW_SENTENCE : ''}` : '';
+        const refusedWords = end.refused.length ? refusedWordsOf(end.refused, end.posts, end.refusedStop) : '';
         if (notEnded) {
           const name = await offWords(j.schedule, j.project, notEnded);
           const head = `${end.reason ? `${end.reason}. ` : ''}${MAY_STILL_RUN} (it could not be ended: `;
@@ -1342,7 +1372,7 @@ export function aloneRunner(o) {
     // A run that met a step needing an OK did not do all it was set to do: logged as stopped with the tool, never ok
     // (its record and its task stay as they are: its task waits for his look; nothing it may do is widened).
     const outcome = fin.state !== 'done' ? `${fin.state}: ${fin.reason || ''}`
-      : refused ? `stopped: needed an OK (${end.refused.join(', ')}), and nobody was there to allow it` : end.moved && end.moved.length ? `ok: another branch moved (${end.moved.join('; ')})` : news ? 'ok' : 'ok: nothing to report';
+      : refused ? (end.posts && end.posts.length ? `stopped: ${refusedWordsOf(end.refused, end.posts, false)}` : `stopped: needed an OK (${end.refused.join(', ')}), and nobody was there to allow it`) : end.moved && end.moved.length ? `ok: another branch moved (${end.moved.join('; ')})` : news ? 'ok' : 'ok: nothing to report';
     // A look's answer is the session's own words and only its parsed finding counts (look.mjs): it is a card on the
     // Operator page, never a notification or a line of the automations' history.
     const look = j.by === 'look';

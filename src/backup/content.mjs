@@ -7,7 +7,8 @@
 //   host, store  the server keys (<config>/host: the panel links, their tokens, the passwords Hoprig made there) and
 //                the store keys (<config>/store: the Play key, the App Store Connect key, which Apple gives only once)
 //   assistant    Tia's conversations, watches, accepted texts, her usage and spend, her audit and her owner skills
-//   work         Work's local side: what ran alone, the proposals, what was told
+//   work         Work's local side: what ran alone, the proposals, what was told; the team (<config>/team: the bot,
+//                the people and their linked chats), what was sent to whom and approved, the calendar's address
 //   gateway      the gateway's own settings export, asked of the running gateway (gateway.mjs); never a copy of its
 //                database, never a stop
 //   map, credentials  only when they are in no git (the map with Work's lists when the AI brain has no git server)
@@ -45,7 +46,9 @@ const DAY = 24 * 3600_000;
 // Tia's state folder: what is made again by itself stays out (her running jobs, the digest's working folder).
 const ASSISTANT_LEFT = new Set(['jobs', 'digest']);
 const WORK_STATE = ['work-alone', 'work-proposals'];
-const WORK_FILES = ['work-told.json'];
+const WORK_FILES = ['work-told.json', 'team-sent.json', 'team-ok.json'];
+// The key files of Work's team and its meetings (team/people.mjs, calendar.mjs), carried as they are: one level, no other.
+const WORK_KEYS = { team: ['bot.json', 'team.json'], calendar: ['ical.json'] };
 const WORK_LEFT = new Set(['work-alone/trees.json']); // the work trees it names are not in a backup
 
 const lst = (p) => {
@@ -121,6 +124,7 @@ export async function gatherBackup({ dir, projects, conversations = 'recent', ga
   addTree('assistant', 'config/', path.join(cfg, 'assistant'), () => false);
   for (const d of WORK_STATE) addTree('work', `state/${d}/`, path.join(st, d), (r) => WORK_LEFT.has(`${d}/${r}`));
   for (const n of WORK_FILES) add('work', `state/${n}`, path.join(st, n));
+  for (const [d, names] of Object.entries(WORK_KEYS)) for (const n of names) add('work', `config/${d}/${n}`, path.join(cfg, d, n));
 
   // git: pointers; what is in no git: carried
   const pointers = [];
@@ -238,6 +242,7 @@ export function allowedBackupEntry(g, p) {
       return p === 'audit.jsonl' || ((first === 'state' || first === 'config') && rest.length > 0 && !(first === 'state' && ASSISTANT_LEFT.has(rest[0])));
     case 'work':
       if (first === 'brain') return rest.length > 0;
+      if (first === 'config') return rest.length === 2 && Object.hasOwn(WORK_KEYS, rest[0]) && WORK_KEYS[rest[0]].includes(rest[1]);
       if (first !== 'state' || !rest.length) return false;
       return (WORK_STATE.includes(rest[0]) && rest.length > 1 && !WORK_LEFT.has(rest.join('/'))) || (rest.length === 1 && WORK_FILES.includes(rest[0]));
     default:
@@ -269,6 +274,7 @@ export function placeOfBackup(g, p, { dir, home = os.homedir(), from = null, to 
       return { kind: 'file', abs: path.join(first === 'state' ? stateDir() : configDir(), 'assistant', ...rest), text: json(p) };
     case 'work':
       if (first === 'brain') return { kind: 'file', abs: path.join(brainDir(dir), 'work', ...rest), text: false };
+      if (first === 'config') return { kind: 'file', abs: path.join(configDir(), ...rest), text: false };
       return { kind: 'file', abs: path.join(stateDir(), ...rest), text: json(p) };
     default:
       return movePlaceOf(g, p, { dir, home, from, to });

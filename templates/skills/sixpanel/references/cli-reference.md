@@ -264,7 +264,6 @@ connection from their own computer and run `sudo sixpanel server firewall keep <
 **Keep** in the panel.
 | `sixpanel origin-lock [status\|off]` | Show, or lift, the block on visitors who skip Cloudflare. It cannot be switched **on** from here | `off` asks; (row not in the manual's table; described in its prose) |
 | `sixpanel server uninstall [--purge-data]` | Stop and remove SixPanel. Databases, `/var/www` and `/etc/letsencrypt` are never deleted. `--purge-data` deletes the panel's folder, including **every local backup**. Save `backup password` first | asks; `--purge-data` is typed (stack path), destructive, cannot be undone |
-| `sixpanel aicode skills [repair]` | The AI Coding skills: on or off, source, intact or not. `repair` copies them again from the signed release | needs panel; `repair` asks; (not in manual) |
 
 A bare `sixpanel server` prints the group's help.
 
@@ -329,7 +328,7 @@ These are for people who already know Linux, Laravel and SQL. A wrong command ca
 | `sixpanel artisan <args...>` | `php artisan` for the project, as the project user | destructive artisan commands are typed (section 1) |
 | `sixpanel sql [-e "SQL"] [--root]` | Run SQL against the project database. No `-e` = interactive prompt | `--root` asks |
 | `sixpanel --site <slug> run [--stdin] -- <cmd...>` (also `sixpanel run --site <slug> -- …`) | One command as a website's own user, in its live release, with its deploy variables. No shell is involved; the exit code is the command's | needs panel; `--stdin` (wait for slow input) is in the CLI, not in the manual |
-| `sixpanel mcp` | SixPanel as an MCP server on stdin/stdout, for an agent connecting over SSH: `ssh root@<server-ip> sixpanel mcp` or `ssh ubuntu@<server-ip> sudo -n sixpanel mcp` | needs panel and `python3`; SixPanel Pro (refused without it) |
+| `sixpanel mcp` | SixPanel as an MCP server on stdin/stdout, for an agent connecting over SSH: `ssh root@<server-ip> sixpanel mcp` or `ssh ubuntu@<server-ip> sudo -n sixpanel mcp` | needs panel and `python3`; no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it) |
 
 `exec` and `artisan` keep tool caches and history under `/var/cache/sixpanel`, one set per project, never in the code folder.
 
@@ -366,7 +365,7 @@ From the manual: `info`, `url`, `version`, `logs`, every `service` command, `ssl
   - Every other verb answers that it is for the server's administrator (exit `1`).
 - **Approvals.** A change that cannot be taken back (promote, delete, restore) waits for the owner's approval in the panel (the bell / AI approval card).
 - **Where it works.** Only in an SSH session or the panel's Terminal, never from the website's own processes.
-- **Pro.** Without SixPanel Pro the panel refuses these commands; `sixpanel whoami` and `sixpanel help` still answer. Turning the access on needs no plan.
+- **Pro.** None since SixPanel 1.6.0. A server on 1.5.8 refuses these commands without SixPanel Pro (`sixpanel whoami` and `sixpanel help` still answer). Turning the access on needs no plan.
 
 | Command | What it does | Notes |
 |---|---|---|
@@ -378,7 +377,6 @@ From the manual: `info`, `url`, `version`, `logs`, every `service` command, `ssl
 | `sixpanel job <id>` | One job: steps, error, last log lines | |
 | `sixpanel changes` | Staging site on a branch: what changed, and how far the branch is from production | |
 | `sixpanel commit -m "<message>"` | Staging site: commit what changed and push it to the copy's branch | |
-| `sixpanel commit --workspace -m "<message>"` | Save the project's AI Coding notes (brief and memory) after a secret check | |
 | `sixpanel sync` | Staging site: bring production's new commits in and deploy the copy | |
 | `sixpanel docs <words>` / `sixpanel docs read <page> [<section>]` | Search the manual of the release this server runs, or print a page | |
 | `sixpanel appfile check [<file>\|--committed]` | Check a `sixpanel.json` (max 64 KB) as the next deploy would read it. Nothing is deployed | (in the account's `sixpanel help`, not in the manual) |

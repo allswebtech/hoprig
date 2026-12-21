@@ -9,6 +9,8 @@ export const FREE_WORDS = {
   line: 'The free tiers of several AI companies, one after the other through TRouteAI: when one is at its limit, the next one answers until the first starts again. Slower than a plan, and for trying.',
   figure: 'TRouteAI counts:',
   make: 'TRouteAI makes the Free combo from the free tiers you connect there. Open TRouteAI, add the free providers its Free tiers page lists (under Providers), then press Free under Combos. Then come back here.',
+  install: 'TRouteAI, the free gateway that makes the Free combo, is not set up on this computer yet. Set it up on its page, add the free providers its Free tiers page lists, press Free under Combos, then come back here.',
+  setUp: 'Set up TRouteAI',
   empty: 'TRouteAI\'s Free combo has no free tier yet. Open TRouteAI, add a free key, then press Free under Combos again.',
   trains: (names) => `The free tier of ${names.join(', ')} may use your prompts to improve its company's products.`,
   consent: 'I agree that these free tiers may use my prompts',
@@ -25,11 +27,12 @@ export const FREE_WORDS = {
 export const FREE_PART = 'free';
 export const FREE_LINK = `#/providers?show=${FREE_PART}`;
 
-/** Whether an offer (GET …/free) is shown at all: only an offer of a gateway that has the Free combo feature. */
-export const offered = (r) => Boolean(r && r.offer && ['ready', 'empty', 'make'].includes(r.offer.state));
+/** Whether an offer (GET …/free) is shown at all: a gateway that has the Free combo feature, or none installed here. */
+export const offered = (r) => Boolean(r && r.offer && ['ready', 'empty', 'make', 'install'].includes(r.offer.state));
 
-/** What the sheet shows for an offer: { text, use (the Use button), tick (the consent line) }. */
+/** What the sheet shows for an offer: { text, use (the Use button), tick (the consent line), setup (TRouteAI's page) }. */
 export function freeStep(offer) {
+  if (offer.state === 'install') return { text: FREE_WORDS.install, use: false, tick: false, setup: true };
   if (offer.provider) return { text: FREE_WORDS.inUse(offer.provider), use: false, tick: false };
   if (offer.state === 'make') return { text: FREE_WORDS.make, use: false, tick: false };
   if (offer.state === 'empty') return { text: FREE_WORDS.empty, use: false, tick: false };

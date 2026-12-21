@@ -1,0 +1,1467 @@
+{
+ "server": "https://mcp.zernio.com/v2/mcp",
+ "read": "2026-12-20",
+ "from": "https://docs.zernio.com/mcp/tools.md (the 31 names) and https://zernio.com/openapi-v2.json 2.20261220.32954 (each pinned operation: its summary and its parameters, one level deep); the arguments of the five tools that are not operations as the tools page says them",
+ "result": {
+  "tools": [
+   {
+    "name": "call_operation",
+    "description": "Call any v2 operation by its operation_id with its arguments (path and query parameters by name, body for the JSON body), checked against its schema first.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "operation_id": {
+       "type": "string"
+      },
+      "arguments": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "operation_id"
+     ]
+    },
+    "annotations": {
+     "title": "Call operation",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "search_operations",
+    "description": "Find any other v2 operation by a few words; up to 25 matches with their operationId, method, path, summary and cost class.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query"
+     ]
+    },
+    "annotations": {
+     "title": "Search operations",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_posts",
+    "description": "List posts. GET /v2/posts.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "draft",
+        "pending_approval",
+        "scheduled",
+        "publishing",
+        "published",
+        "partial",
+        "failed",
+        "cancelled"
+       ]
+      },
+      "profileId": {
+       "type": "string"
+      },
+      "accountId": {
+       "type": "string"
+      },
+      "fromDate": {
+       "type": "string"
+      },
+      "toDate": {
+       "type": "string"
+      },
+      "externalId": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      },
+      "sort": {
+       "type": "string",
+       "enum": [
+        "scheduled-desc",
+        "scheduled-asc",
+        "created-desc",
+        "created-asc",
+        "status-asc",
+        "platform-asc"
+       ]
+      },
+      "createdBy": {
+       "type": "string"
+      },
+      "includeHidden": {
+       "type": "boolean"
+      },
+      "fields": {
+       "type": "string"
+      },
+      "search": {
+       "type": "string"
+      },
+      "tags": {
+       "type": "string"
+      },
+      "updatedSince": {
+       "type": "string"
+      },
+      "include": {
+       "type": "string"
+      }
+     }
+    },
+    "annotations": {
+     "title": "List posts",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_post",
+    "description": "Get a post. GET /v2/posts/{postId}.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postId": {
+       "type": "string"
+      },
+      "include": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "postId"
+     ]
+    },
+    "annotations": {
+     "title": "Get a post",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_post",
+    "description": "Create a post. POST /v2/posts.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "idempotencyKey": {
+       "type": "string"
+      },
+      "content": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "mediaItems": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "platforms": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "required": [
+         "platform",
+         "accountId"
+        ],
+        "properties": {
+         "platform": {
+          "type": "string"
+         },
+         "accountId": {
+          "type": "string"
+         },
+         "customContent": {
+          "type": "string"
+         },
+         "customMedia": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "scheduledFor": {
+          "type": "string"
+         },
+         "platformOptions": {
+          "type": "object"
+         }
+        }
+       }
+      },
+      "scheduledFor": {
+       "type": "string"
+      },
+      "publishNow": {
+       "type": "boolean"
+      },
+      "isDraft": {
+       "type": "boolean"
+      },
+      "requiresApproval": {
+       "type": "boolean"
+      },
+      "timezone": {
+       "type": "string"
+      },
+      "visibility": {
+       "type": "string",
+       "enum": [
+        "public",
+        "private",
+        "unlisted"
+       ]
+      },
+      "tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "hashtags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "mentions": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "metadata": {
+       "type": "object"
+      },
+      "recycling": {
+       "type": "object"
+      },
+      "queuedFromProfile": {
+       "type": "string"
+      },
+      "queueId": {
+       "type": "string"
+      },
+      "profileId": {
+       "type": "string"
+      },
+      "externalId": {
+       "type": "string"
+      }
+     }
+    },
+    "annotations": {
+     "title": "Create a post",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "delete_post",
+    "description": "Delete a post that is not published. DELETE /v2/posts/{postId}.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "postId"
+     ]
+    },
+    "annotations": {
+     "title": "Delete a post that is not published",
+     "readOnlyHint": false,
+     "destructiveHint": true,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "validate_post_job",
+    "description": "Check a CSV of posts without creating any, answered by a job whose result has one outcome per row. POST /v2/post-jobs/validations.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "idempotencyKey": {
+       "type": "string"
+      },
+      "csv": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "csv"
+     ]
+    },
+    "annotations": {
+     "title": "Check a CSV of posts without creating any, answered by a job whose result has one outcome per row",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_post_retry",
+    "description": "Retry the failed platforms of a post. POST /v2/posts/{postId}/retries.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postId": {
+       "type": "string"
+      },
+      "platforms": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      }
+     },
+     "required": [
+      "postId"
+     ]
+    },
+    "annotations": {
+     "title": "Retry the failed platforms of a post",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_profiles",
+    "description": "List profiles. GET /v2/profiles.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "externalId": {
+       "type": "string"
+      },
+      "includeOverLimit": {
+       "type": "boolean"
+      },
+      "include": {
+       "type": "string"
+      }
+     }
+    },
+    "annotations": {
+     "title": "List profiles",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_accounts",
+    "description": "List accounts. GET /v2/accounts.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "profileId": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      },
+      "platforms": {
+       "type": "string"
+      },
+      "search": {
+       "type": "string"
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "connected",
+        "disconnected",
+        "parked"
+       ]
+      },
+      "category": {
+       "type": "string",
+       "enum": [
+        "social",
+        "ads",
+        "communication",
+        "blogs",
+        "crm",
+        "analytics",
+        "workspace"
+       ]
+      },
+      "excludeHidden": {
+       "type": "boolean"
+      },
+      "includeOverLimit": {
+       "type": "boolean"
+      },
+      "includeCreatorAccounts": {
+       "type": "boolean"
+      },
+      "includeSandbox": {
+       "type": "boolean"
+      },
+      "sort": {
+       "type": "string",
+       "enum": [
+        "account-asc",
+        "account-desc",
+        "platform-asc",
+        "platform-desc",
+        "profile-asc",
+        "profile-desc",
+        "status-asc",
+        "status-desc",
+        "connected-asc",
+        "connected-desc"
+       ]
+      },
+      "profileIds": {
+       "type": "string"
+      },
+      "perProfile": {
+       "type": "integer"
+      },
+      "include": {
+       "type": "string"
+      }
+     }
+    },
+    "annotations": {
+     "title": "List accounts",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_account",
+    "description": "Get an account. GET /v2/accounts/{accountId}.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "accountId": {
+       "type": "string"
+      },
+      "include": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "accountId"
+     ]
+    },
+    "annotations": {
+     "title": "Get an account",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_conversations",
+    "description": "List conversations, newest message first. GET /v2/conversations.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "profileId": {
+       "type": "string"
+      },
+      "accountId": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string",
+       "enum": [
+        "facebook",
+        "instagram",
+        "twitter",
+        "bluesky",
+        "reddit",
+        "telegram",
+        "whatsapp",
+        "sms",
+        "rcs",
+        "slack",
+        "tiktok",
+        "imessage",
+        "line",
+        "wechat",
+        "google",
+        "microsoft",
+        "imap"
+       ]
+      },
+      "status": {
+       "type": "string",
+       "enum": [
+        "active",
+        "archived"
+       ]
+      },
+      "folder": {
+       "type": "string",
+       "enum": [
+        "inbox",
+        "requests"
+       ]
+      },
+      "tags": {
+       "type": "string"
+      },
+      "unread": {
+       "type": "boolean"
+      },
+      "updatedSince": {
+       "type": "string"
+      },
+      "sort": {
+       "type": "string",
+       "enum": [
+        "last-message-desc",
+        "last-message-asc"
+       ]
+      },
+      "include": {
+       "type": "string"
+      }
+     }
+    },
+    "annotations": {
+     "title": "List conversations, newest message first",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_conversation_messages",
+    "description": "List the messages of a conversation. GET /v2/conversations/{conversationId}/messages.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "conversationId": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "accountId": {
+       "type": "string"
+      },
+      "sort": {
+       "type": "string",
+       "enum": [
+        "sent-asc",
+        "sent-desc"
+       ]
+      },
+      "include": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "conversationId"
+     ]
+    },
+    "annotations": {
+     "title": "List the messages of a conversation",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "send_message",
+    "description": "Send a message in a conversation, or start a conversation with a recipient. POST /v2/messages.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "idempotencyKey": {
+       "type": "string"
+      },
+      "conversationId": {
+       "type": "string"
+      },
+      "accountId": {
+       "type": "string"
+      },
+      "platformConversationId": {
+       "type": "string"
+      },
+      "to": {
+       "type": "string"
+      },
+      "toUsername": {
+       "type": "string"
+      },
+      "skipDmCheck": {
+       "type": "boolean"
+      },
+      "message": {
+       "type": "string"
+      },
+      "attachmentUrl": {
+       "type": "string"
+      },
+      "attachmentType": {
+       "type": "string",
+       "enum": [
+        "image",
+        "video",
+        "audio",
+        "file",
+        "sticker"
+       ]
+      },
+      "attachmentName": {
+       "type": "string"
+      },
+      "quickReplies": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "buttons": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "template": {
+       "type": "object"
+      },
+      "sharedMediaId": {
+       "type": "string"
+      },
+      "sticker": {
+       "type": "string"
+      },
+      "replyMarkup": {
+       "type": "object"
+      },
+      "interactive": {
+       "type": "object"
+      },
+      "location": {
+       "type": "object"
+      },
+      "contacts": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "messagingType": {
+       "type": "string"
+      },
+      "messageTag": {
+       "type": "string"
+      },
+      "replyTo": {
+       "type": "string"
+      },
+      "category": {
+       "type": "string"
+      },
+      "linkPreview": {
+       "type": "boolean"
+      },
+      "voiceNote": {
+       "type": "boolean"
+      },
+      "subject": {
+       "type": "string"
+      },
+      "effect": {
+       "type": "string"
+      },
+      "contactCard": {
+       "type": "boolean"
+      },
+      "channel": {
+       "type": "string"
+      },
+      "cc": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "flow": {
+       "type": "object"
+      },
+      "mediaUrls": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "sendAt": {
+       "type": "string"
+      },
+      "rcs": {
+       "type": "object"
+      }
+     }
+    },
+    "annotations": {
+     "title": "Send a message in a conversation, or start a conversation with a recipient",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_post_comments",
+    "description": "List the comments of a post or of an ad, read live from the platform. GET /v2/comments.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "accountId": {
+       "type": "string"
+      },
+      "postId": {
+       "type": "string"
+      },
+      "adId": {
+       "type": "string"
+      },
+      "placement": {
+       "type": "string",
+       "enum": [
+        "facebook",
+        "instagram"
+       ]
+      },
+      "since": {
+       "type": "string"
+      },
+      "until": {
+       "type": "string"
+      },
+      "parentCommentId": {
+       "type": "string"
+      },
+      "view": {
+       "type": "string",
+       "enum": [
+        "full",
+        "summary"
+       ]
+      },
+      "subreddit": {
+       "type": "string"
+      }
+     }
+    },
+    "annotations": {
+     "title": "List the comments of a post or of an ad, read live from the platform",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "list_commented_posts",
+    "description": "List posts with comments across accounts, read live from the platforms. GET /v2/comments/posts.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "profileId": {
+       "type": "string"
+      },
+      "accountId": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string",
+       "enum": [
+        "facebook",
+        "instagram",
+        "twitter",
+        "bluesky",
+        "threads",
+        "youtube",
+        "linkedin",
+        "reddit",
+        "tiktok",
+        "metaads"
+       ]
+      },
+      "minComments": {
+       "type": "integer"
+      },
+      "since": {
+       "type": "string"
+      },
+      "sort": {
+       "type": "string",
+       "enum": [
+        "created-desc",
+        "created-asc",
+        "comments-desc",
+        "comments-asc"
+       ]
+      },
+      "view": {
+       "type": "string",
+       "enum": [
+        "full",
+        "summary"
+       ]
+      }
+     }
+    },
+    "annotations": {
+     "title": "List posts with comments across accounts, read live from the platforms",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_comment_reply",
+    "description": "Reply to a comment in its thread. POST /v2/comments/{commentId}/replies.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "commentId": {
+       "type": "string"
+      },
+      "since": {
+       "type": "string"
+      },
+      "until": {
+       "type": "string"
+      },
+      "idempotencyKey": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "attachmentUrl": {
+       "type": "string"
+      },
+      "attachmentType": {
+       "type": "string",
+       "enum": [
+        "image",
+        "gif"
+       ]
+      },
+      "mentionAuthor": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "commentId",
+      "text"
+     ]
+    },
+    "annotations": {
+     "title": "Reply to a comment in its thread",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_post_metrics",
+    "description": "Read the stored metrics of posts by id, one post day by day, or a list of posts by account, by profile or of every profile. GET /v2/metrics/posts.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "postId": {
+       "type": "string"
+      },
+      "platformPostId": {
+       "type": "string"
+      },
+      "accountId": {
+       "type": "string"
+      },
+      "profileId": {
+       "type": "string"
+      },
+      "metrics": {
+       "type": "string"
+      },
+      "groupBy": {
+       "type": "string"
+      },
+      "fromDate": {
+       "type": "string"
+      },
+      "toDate": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      },
+      "granularity": {
+       "type": "string",
+       "enum": [
+        "total",
+        "day"
+       ]
+      },
+      "origin": {
+       "type": "string",
+       "enum": [
+        "all",
+        "zernio",
+        "external"
+       ]
+      },
+      "tags": {
+       "type": "string"
+      },
+      "sort": {
+       "type": "string"
+      },
+      "include": {
+       "type": "string"
+      },
+      "changedSince": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "syncStatus": {
+       "type": "string",
+       "enum": [
+        "synced"
+       ]
+      },
+      "samplesLimit": {
+       "type": "integer"
+      },
+      "minAuthenticityScore": {
+       "type": "integer"
+      },
+      "maxAuthenticityScore": {
+       "type": "integer"
+      },
+      "scoredFrom": {
+       "type": "string"
+      },
+      "scoredTo": {
+       "type": "string"
+      }
+     }
+    },
+    "annotations": {
+     "title": "Read the stored metrics of posts by id, one post day by day, or a list of posts by account, by profile or of every profile",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_account_metrics",
+    "description": "Read followers, account counters and post totals per account, platform or scope, by day, week, month or for the whole range. GET /v2/metrics/accounts.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "accountId": {
+       "type": "string"
+      },
+      "profileId": {
+       "type": "string"
+      },
+      "metrics": {
+       "type": "string"
+      },
+      "groupBy": {
+       "type": "string"
+      },
+      "fromDate": {
+       "type": "string"
+      },
+      "toDate": {
+       "type": "string"
+      },
+      "platform": {
+       "type": "string"
+      },
+      "granularity": {
+       "type": "string",
+       "enum": [
+        "total",
+        "day",
+        "week",
+        "month"
+       ]
+      },
+      "attribution": {
+       "type": "string",
+       "enum": [
+        "publish",
+        "received"
+       ]
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      },
+      "origin": {
+       "type": "string",
+       "enum": [
+        "all",
+        "zernio",
+        "external"
+       ]
+      }
+     }
+    },
+    "annotations": {
+     "title": "Read followers, account counters and post totals per account, platform or scope, by day, week, month or for the whole range",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_metrics_catalog",
+    "description": "List the metrics, groupings and limits of each /v2/metrics/{entity} operation. GET /v2/metrics/catalog.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "entity": {
+       "type": "string",
+       "enum": [
+        "posts",
+        "accounts",
+        "insights",
+        "inbox",
+        "ads",
+        "campaigns",
+        "ad-sets",
+        "ad-accounts",
+        "tracking"
+       ]
+      },
+      "platform": {
+       "type": "string",
+       "enum": [
+        "tiktok",
+        "instagram",
+        "facebook",
+        "youtube",
+        "linkedin",
+        "twitter",
+        "threads",
+        "pinterest",
+        "reddit",
+        "bluesky",
+        "googlebusiness",
+        "telegram",
+        "snapchat",
+        "whatsapp",
+        "discord",
+        "slack",
+        "google",
+        "microsoft",
+        "openai",
+        "applovin"
+       ]
+      }
+     }
+    },
+    "annotations": {
+     "title": "List the metrics, groupings and limits of each /v2/metrics/{entity} operation",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_job",
+    "description": "Get a job. GET /v2/jobs/{jobId}.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "jobId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "jobId"
+     ]
+    },
+    "annotations": {
+     "title": "Get a job",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_job_result",
+    "description": "Read the rows of a succeeded metric report job, page by page, as Meta returns them. GET /v2/jobs/{jobId}/result.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "jobId": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer"
+      },
+      "cursor": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "jobId"
+     ]
+    },
+    "annotations": {
+     "title": "Read the rows of a succeeded metric report job, page by page, as Meta returns them",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "validate_media",
+    "description": "Fetch a media URL and check it against each platform size limit. POST /v2/media/validations.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "url": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "url"
+     ]
+    },
+    "annotations": {
+     "title": "Fetch a media URL and check it against each platform size limit",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_media_upload",
+    "description": "Start a media upload. POST /v2/media/uploads.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "idempotencyKey": {
+       "type": "string"
+      },
+      "filename": {
+       "type": "string"
+      },
+      "contentType": {
+       "type": "string",
+       "enum": [
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "video/mp4",
+        "video/mpeg",
+        "video/quicktime",
+        "video/avi",
+        "video/x-msvideo",
+        "video/webm",
+        "video/x-m4v",
+        "application/pdf",
+        "audio/mpeg",
+        "audio/mp4",
+        "audio/aac",
+        "audio/ogg",
+        "audio/wav",
+        "audio/webm",
+        "audio/x-m4a"
+       ]
+      },
+      "size": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "filename",
+      "contentType"
+     ]
+    },
+    "annotations": {
+     "title": "Start a media upload",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "complete_media_upload",
+    "description": "Confirm a media upload. POST /v2/media/uploads/{uploadId}/complete.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "uploadId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "uploadId"
+     ]
+    },
+    "annotations": {
+     "title": "Confirm a media upload",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_media_upload_link",
+    "description": "Create a link where a person uploads media. POST /v2/media/upload-links.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "idempotencyKey": {
+       "type": "string"
+      }
+     }
+    },
+    "annotations": {
+     "title": "Create a link where a person uploads media",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "get_media_upload_link",
+    "description": "Get an upload link and its uploaded files. GET /v2/media/upload-links/{uploadLinkId}.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "uploadLinkId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "uploadLinkId"
+     ]
+    },
+    "annotations": {
+     "title": "Get an upload link and its uploaded files",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "create_feedback",
+    "description": "Send feedback or a bug report to Zernio. POST /v2/feedback.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "type": {
+       "type": "string",
+       "enum": [
+        "bug",
+        "missing_feature",
+        "docs",
+        "other"
+       ]
+      },
+      "summary": {
+       "type": "string"
+      },
+      "details": {
+       "type": "string"
+      },
+      "endpoint": {
+       "type": "string"
+      },
+      "requestId": {
+       "type": "string"
+      },
+      "expected": {
+       "type": "string"
+      },
+      "actual": {
+       "type": "string"
+      },
+      "agent": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "type",
+      "summary"
+     ]
+    },
+    "annotations": {
+     "title": "Send feedback or a bug report to Zernio",
+     "readOnlyHint": false,
+     "destructiveHint": false,
+     "idempotentHint": false,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "docs_search",
+    "description": "Search the Zernio documentation.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query"
+     ]
+    },
+    "annotations": {
+     "title": "Docs search",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "zernio_overview",
+    "description": "What Zernio is and how its API is organised.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    },
+    "annotations": {
+     "title": "Zernio overview",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   },
+   {
+    "name": "support_ask",
+    "description": "Ask the Zernio support assistant a question.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "question": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "question"
+     ]
+    },
+    "annotations": {
+     "title": "Support ask",
+     "readOnlyHint": true,
+     "destructiveHint": false,
+     "idempotentHint": true,
+     "openWorldHint": true
+    }
+   }
+  ]
+ }
+}

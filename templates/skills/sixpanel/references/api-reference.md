@@ -220,7 +220,7 @@ curl -X POST "$SIXPANEL_API/webhooks" -H "Authorization: Bearer $SIXPANEL_API_KE
 
 ## Usage
 
-`GET /usage?month=YYYY-MM` (default this month) for every account the key reaches; `&format=csv` answers a CSV file. Bandwidth and requests come from each website's visit log (read every 10 minutes); CPU seconds and memory from the account's slice (`null` for an account without process limits); AI is tokens AI Coding counted, by model (not priced).
+`GET /usage?month=YYYY-MM` (default this month) for every account the key reaches; `&format=csv` answers a CSV file. Bandwidth and requests come from each website's visit log (read every 10 minutes); CPU seconds and memory from the account's slice (`null` for an account without process limits); AI is tokens AI Coding counted before it was removed in 1.6.0, by model (not priced).
 
 ```bash
 curl "$SIXPANEL_API/usage?month=2026-11&format=csv" -H "Authorization: Bearer $SIXPANEL_API_KEY" -o usage-2026-11.csv
