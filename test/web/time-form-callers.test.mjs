@@ -39,6 +39,10 @@ const ALLOWED = [
   ['web/automation.js', 'new Intl.DateTimeFormat', 'the next run in the computer\'s own time zone, which the helper does not take; the same form'],
   ['web/automation.js', 'toLocaleDateString', 'the next run\'s day in the computer\'s own time zone; the form of dateOf'],
   ['web/byitself.js', 'new Intl.DateTimeFormat', 'a time in the computer\'s own time zone; the form of timeOf and dateOf'],
+  ['web/desk/desk.js', "['Sun', 'Mon'", 'Desk\'s page is its own origin and loads only /desk.js: a copy of the helper, held equal in test/desk/pages-contract.test.mjs'],
+  ['web/desk/desk.js', "['Jan', 'Feb'", 'the same copy of the helper in Desk\'s page'],
+  ['web/desk/desk.js', 'two(d.getHours())', 'the same copy of the helper in Desk\'s page'],
+  ['web/desk/desk.js', 'new Intl.DateTimeFormat().resolvedOptions().timeZone', 'the browser\'s time zone as the default of Desk\'s opening hours, not a time shown'],
   ['web/ship.js', "toLocaleDateString('en-GB', { weekday: 'long' })", 'the day\'s name as the default name of a put-together, not a date shown'],
 ];
 

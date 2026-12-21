@@ -33,6 +33,10 @@ import { checkPort, exposureQuestion, serviceLogin } from './localservice.mjs';
 import { GATEWAY, OWN_PAGE, gatewayPort } from './trouteaipublic.mjs';
 import { RECONNECT_WORDS, previewLabels, previewPort, tokenWords, zoneOf } from './previewdomain.mjs';
 
+/** Desk's entry on the Custom address (src/addons/desk.mjs): made and taken away only with Desk's Turn on and Turn off. */
+export const DESK_ADDON = 'desk';
+const DESK_OWN = 'Desk\'s address is turned on and off with Desk (Settings, Add-ons).';
+
 const homeDir = () => path.join(fixedDir(), 'home');
 const emptyDir = () => path.join(fixedDir(), 'empty');
 export const certFile = () => path.join(homeDir(), '.cloudflared', 'cert.pem');
@@ -446,6 +450,7 @@ async function forget(_body, { onLine = () => {} } = {}) {
 async function addService({ port, hostname, confirmed } = {}, { onLine = () => {}, fetchImpl, by = null, internal = null } = {}) {
   // The shipped gateway's name is made only by its own page (trouteaipublic.mjs, which passes `internal`): never by this generic step.
   const own = internal === GATEWAY;
+  const desk = internal === DESK_ADDON;
   const st = readFixed();
   if (!st || st.mode !== 'named') return fail(st && st.mode === 'token' ? 'With a tunnel token, add the name in the Cloudflare dashboard (your tunnel → Public hostnames).' : 'Set up the Custom address first.');
   const p = checkPort(port, dashboardPort(), { own });
@@ -472,7 +477,7 @@ async function addService({ port, hostname, confirmed } = {}, { onLine = () => {
   if (route && route.taken) return fail(`There is already a DNS record for ${host} in Cloudflare. Pick another name, or delete that record in Cloudflare first.`);
   if (!d.ok || !made) return fail(`cloudflared could not point ${host} to the tunnel: ${d.last}`);
   if (made !== host) return fail(`Cloudflare made the record ${made} instead: use a name under the same domain as ${st.hostname}. Delete ${made} in Cloudflare (DNS → Records).`);
-  writeState({ ...readFixed(), extra: [...(st.extra || []), { hostname: host, port: p.port, ...(own ? { gateway: GATEWAY } : {}), ...(by ? { openedBy: by } : {}) }] });
+  writeState({ ...readFixed(), extra: [...(st.extra || []), { hostname: host, port: p.port, ...(own ? { gateway: GATEWAY } : {}), ...(desk ? { addon: DESK_ADDON } : {}), ...(by ? { openedBy: by } : {}) }] });
   return { ok: true, url: `https://${host}`, changed: true };
 }
 
@@ -481,6 +486,7 @@ async function removeService({ hostname } = {}, { onLine = () => {}, internal = 
   const found = st && (st.extra || []).find((x) => x.hostname === hostname);
   if (!found) return fail('There is no such service.');
   if (found.gateway === GATEWAY && internal !== GATEWAY) return fail(OWN_PAGE);
+  if (found.addon === DESK_ADDON && internal !== DESK_ADDON) return fail(DESK_OWN);
   writeState({ ...st, extra: st.extra.filter((x) => x.hostname !== hostname) });
   onLine(`${hostname} no longer leads here. Its DNS record stays in Cloudflare (cloudflared cannot remove it): delete it under your domain → DNS → Records.`);
   return { ok: true, changed: true };
@@ -667,7 +673,7 @@ export function fixedStatus() {
     mode: st.mode || null,
     hostname: st.hostname || null,
     url: st.hostname ? `https://${st.hostname}` : null,
-    extra: (st.extra || []).map((x) => ({ hostname: x.hostname, port: x.port, url: `https://${x.hostname}`, ...(x.gateway === GATEWAY ? { gateway: GATEWAY } : {}) })),
+    extra: (st.extra || []).map((x) => ({ hostname: x.hostname, port: x.port, url: `https://${x.hostname}`, ...(x.gateway === GATEWAY ? { gateway: GATEWAY } : {}), ...(x.addon === DESK_ADDON ? { addon: DESK_ADDON } : {}) })),
     suggested: suggestName(),
     port: dashboardPort(),
     previews: previewStatus(st),

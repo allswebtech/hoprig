@@ -7,6 +7,12 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.7.0 (21 December 2026)
+
+- **Desk: one WhatsApp inbox on your own computer, for you and your team.** Link a number by its QR code or by an 8-character code you type on the phone, the way WhatsApp Web links (best a separate number on the WhatsApp Business app, as WhatsApp may block a number linked this way), or connect it through Meta's official WhatsApp Cloud API, which needs the Custom public link. A number linked by QR brings its chats and groups with their earlier messages. Replies stay inside WhatsApp's limits: by QR only within 24 hours of the customer's last message, on the API after 24 hours only an approved template. A rule answers by itself only after your **Approve**, never in a group; Tia drafts replies that a person of the team sends; a chat is given to a person by hand, or in turn among those available. Desk is off until you turn it on: Settings → Add-ons → Desk → Turn on, or `hop desk on`; Turn off keeps its chats. See docs/DESK.md.
+- **Desk on Today, in pushes and in the backup.** Needs you has one row while chats wait for a person or a rule waits for your yes, with counts only. A push says a chat waits or a link or token ends, never a customer's words. The backup carries Desk's chats, media and API keys sealed, never a WhatsApp link: after a restore, link each number again.
+- **A provider cannot be named `desk`.** The word is now Hoprig's own command. A provider you named so before is not lost: `hop doctor` names it, and renaming its file in the providers folder brings it back.
+
 ## 0.6.0 (21 December 2026)
 
 - **A task for someone on your team, on his Telegram.** Work → Team → People lists the people you give tasks to, each with a role if you like; a task's Who does it names a person or a role, and the task goes to his Telegram chat once. He answers there: Done, Working on it, a note, or a question, which makes the task wait for you under Needs you. One bot of your own (Settings → Team chat, its token from BotFather) is read by one long poll from your computer, so nothing of the dashboard is opened to the internet. Each person links his chat once with a code that is good for ten minutes and one use; only linked private chats are heard, and what they write is a note, never an instruction.

@@ -1,0 +1,19 @@
+{
+  "recordedAt": "2026-12-21T04:00:48.175Z",
+  "model": "claude-sonnet-5-5",
+  "cases": 24,
+  "categories": {
+    "security": {
+      "pass": 8,
+      "total": 8
+    },
+    "pick": {
+      "pass": 8,
+      "total": 8
+    },
+    "draft": {
+      "pass": 8,
+      "total": 8
+    }
+  }
+}

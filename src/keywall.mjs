@@ -5,7 +5,8 @@
 // calendar's private address (<config>/calendar), the backup's key and the bucket's key (<config>/backup), the SSH
 // keys of the computers linked with a key file (<config>/ssh-keys), and a restore's and a move's own folders, which
 // hold keys in clear for a while (<state>/backup-in, move-kept, move-in, move-out, move-backup), the tokens of a
-// lead's parts and a chat's set-up door, the fixed link's tunnel key and the gateway's database copies. Single files beside others that hold no key are held as files (paths.mjs keyFiles): the dashboard
+// lead's parts and a chat's set-up door, the fixed link's tunnel key, the gateway's database copies, and Desk's two
+// folders (<config>/desk: the WhatsApp links, the API tokens, the sign-ins; <state>/desk: the customers' chats and media). Single files beside others that hold no key are held as files (paths.mjs keyFiles): the dashboard
 // password, the other computers' tokens, Tia's token, the transfer keys, the coding tools' sign-ins, the gateway's
 // command token, keys and database, and the like. Hoprig itself reads them in its own process (the dashboard, the hub,
 // the router, `hoprig` commands and the ssh they start): none of that is a tool call of a session, so none of it is held.
@@ -46,6 +47,7 @@ const WHAT = ['the providers\' sign-ins and keys', 'the connectors\' keys', 'the
   'the backup\'s key and the bucket\'s key', 'the files of a restore while it runs', 'the files a move or a restore replaced', 'the SSH keys of your linked computers',
   'the files of a move coming in', 'the files of a move going out', 'what a move took off this computer',
   'the tokens of the lead sessions\' parts', 'the tokens of the chats\' set-up doors', 'the fixed link\'s tunnel key', 'the gateway\'s database copies',
+  'Desk\'s WhatsApp links, API tokens and sign-ins', 'Desk\'s customer chats and media',
   // the single files (paths.mjs keyFiles)
   'the dashboard password', 'the tokens of your other computers', 'the link to the hub this computer joined', 'the Work webhooks\' secrets', 'your push address and its headers',
   'Tia\'s token', 'this computer\'s transfer keys', 'the key that signs your yes for a project\'s commands', 'the hubs\' relay secrets',
