@@ -45,17 +45,20 @@ export function shortText(v, max) {
 }
 
 // ---- the checks: each returns true when the value has the right type and size ----
-const str = (max, opt = false) => (v) => (v === undefined ? opt : typeof v === 'string' && v.length > 0 && v.length <= max && stripped(v) === v && !looksPrivate(v));
-const int = (min, max, opt = false) => (v) => (v === undefined ? opt : Number.isInteger(v) && v >= min && v <= max);
-const num = (opt = false) => (v) => (v === undefined ? opt : typeof v === 'number' && Number.isFinite(v));
-const bool = (opt = false) => (v) => (v === undefined ? opt : typeof v === 'boolean');
-const oneOf = (list, opt = false) => (v) => (v === undefined ? opt : list.includes(v));
-const time = (opt = true) => (v) => (v === undefined || v === null ? opt : Number.isInteger(v) && v > 0 && v < 1e13);
-const href = (opt = true) => (v) => (v === undefined || v === null ? opt : typeof v === 'string' && HREF.test(v));
-const list = (item, min, max, opt = false) => (v) => (v === undefined ? opt : Array.isArray(v) && v.length >= min && v.length <= max && v.every(item));
-const value = (v) => v === null || (typeof v === 'string' && v.length <= 500 && stripped(v) === v && !looksPrivate(v)) || (typeof v === 'number' && Number.isFinite(v));
-const obj = (spec, opt = false) => (v) => (v === undefined || v === null ? opt
-  : typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every((k) => Object.hasOwn(spec, k)) && Object.entries(spec).every(([k, c]) => c(v[k])));
+// Each check also carries what it takes (`t`), so the description another program reads (cardKindsDoc, the phone
+// app's cardkinds.json) is made from these same checks and never drifts from them.
+const typed = (check, t, opt = false) => Object.assign(check, { t: opt ? { ...t, optional: true } : t });
+const str = (max, opt = false) => typed((v) => (v === undefined ? opt : typeof v === 'string' && v.length > 0 && v.length <= max && stripped(v) === v && !looksPrivate(v)), { type: 'text', max }, opt);
+const int = (min, max, opt = false) => typed((v) => (v === undefined ? opt : Number.isInteger(v) && v >= min && v <= max), { type: 'integer', min, max }, opt);
+const num = (opt = false) => typed((v) => (v === undefined ? opt : typeof v === 'number' && Number.isFinite(v)), { type: 'number' }, opt);
+const bool = (opt = false) => typed((v) => (v === undefined ? opt : typeof v === 'boolean'), { type: 'boolean' }, opt);
+const oneOf = (list, opt = false) => typed((v) => (v === undefined ? opt : list.includes(v)), { type: 'oneOf', values: [...list] }, opt);
+const time = (opt = true) => typed((v) => (v === undefined || v === null ? opt : Number.isInteger(v) && v > 0 && v < 1e13), { type: 'time' }, opt);
+const href = (opt = true) => typed((v) => (v === undefined || v === null ? opt : typeof v === 'string' && HREF.test(v)), { type: 'link' }, opt);
+const list = (item, min, max, opt = false) => typed((v) => (v === undefined ? opt : Array.isArray(v) && v.length >= min && v.length <= max && v.every(item)), { type: 'list', of: item.t, min, max }, opt);
+const value = typed((v) => v === null || (typeof v === 'string' && v.length <= 500 && stripped(v) === v && !looksPrivate(v)) || (typeof v === 'number' && Number.isFinite(v)), { type: 'value' });
+const obj = (spec, opt = false) => typed((v) => (v === undefined || v === null ? opt
+  : typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every((k) => Object.hasOwn(spec, k)) && Object.entries(spec).every(([k, c]) => c(v[k]))), { type: 'object', fields: Object.fromEntries(Object.entries(spec).map(([k, c]) => [k, c.t])) }, opt);
 
 const step = obj({ label: str(40), href: href(false) }, true);
 // `term`: the terminal's own id, which a rename keeps, so a card follows the session and not its name. `created`: when
@@ -90,6 +93,32 @@ export const SHAPES = Object.freeze({
   }),
   open: obj({ label: str(80), href: href(false) }),
 });
+
+/** The confirm card as the dashboard lists it (cards.mjs publicCard): the fields another program reads of it. */
+export const CONFIRM_STATES = Object.freeze(['pending', 'running', 'done', 'failed', 'rejected', 'expired', 'stale']);
+// Its lines are what the owner reads (every value, core.mjs cardText cuts each at 4100); `form` only on a form card.
+const CONFIRM_FIELDS = Object.freeze({
+  id: { type: 'text', max: 14 }, tool: { type: 'text', max: 60 }, lines: { type: 'list', of: { type: 'text', max: 4100 } },
+  form: { ...SHAPES.form.t, optional: true }, status: oneOf(CONFIRM_STATES).t, createdAt: time(false).t, expiresAt: time(false).t,
+});
+
+/**
+ * What a card is, for another program that draws cards (the phone app): the kinds, the ones that follow their subject,
+ * the state words' keys, and every kind's fields with their types and sizes, made from the checks above. Written to
+ * src/assistant/cardkinds.json by tools/cardkinds-json.mjs and served at GET /api/assistant/cardkinds (a test holds
+ * the two the same). It holds no words: a program says each kind and state in words of its own.
+ */
+export function cardKindsDoc() {
+  return {
+    version: 1,
+    kinds: [...KINDS],
+    dynamic: [...DYNAMIC],
+    states: { session: [...STATES], run: [...RUN_STATES], plan: [...PLAN_STATES], planStep: [...PLAN_STEP_STATES], confirm: [...CONFIRM_STATES] },
+    units: [...UNITS],
+    confirm: CONFIRM_FIELDS,
+    shapes: Object.fromEntries(Object.entries(SHAPES).map(([k, c]) => [k, c.t.fields])),
+  };
+}
 
 /** Whether `card` is a card of a kind this module knows, of exactly its shape. */
 export function validCard(card) {

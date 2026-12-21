@@ -11,7 +11,7 @@ import { PRESSURE_FILE, pressureHigh } from '../server/memwatch.mjs';
 import { claudeCheck, loginCheck } from '../setup/checks.mjs';
 import { osName, showCommand } from '../setup/system.mjs';
 import { detectKits, ghAuth, gitIdentity, sshKeys } from './detect.mjs';
-import { KITS, buildPlan, kitCovered, listWords, stepLine } from './kits.mjs';
+import { KITS, buildPlan, kitCovered, listWords, notCoveredHere, stepLine } from './kits.mjs';
 import { brokenText, javaHomeText } from './java.mjs';
 import { extraSteps, optionalExtras } from './optional.mjs';
 import { leftOutText } from './suggest.mjs';
@@ -249,7 +249,7 @@ export function extraChecks(extras, platform) {
     out.push(r('kit:php', `php.note-${i}`, `PHP for ${n.where ? `${n.project}/${n.where}` : n.project}`, n.verdict === 'fits' ? 'ok' : bad ? 'warn' : 'info', n.text, n.offer ? showCommand(n.offer.argv) : '', { note: true }));
   }
   if (extras && extras.leftOut) out.push(r('system', 'projects-left-out', 'Projects read', 'info', leftOutText(extras.leftOut), '', { note: true }));
-  const not = KITS.filter((k) => !kitCovered(k, platform)).map((k) => k.title);
+  const not = notCoveredHere(platform).map((k) => k.title);
   if (not.length) out.push(r('system', 'optional-windows', 'Optional kits', 'info', `${listWords(not)}: not covered on Windows (Hoprig does not set them up there)`));
   const j = extras && extras.java;
   // A Java that works beside a JAVA_HOME that does not is a warning, so what to do is shown on the Setup tab and in pc

@@ -75,7 +75,7 @@ const readJsonFile = (p) => {
 };
 
 /** Every plain file under `root` (a link or a special file is skipped and counted): [{ p, file, size, mode }]. */
-function walk(root, skip = () => false, out = { files: [], skipped: 0 }, rel = '') {
+export function walk(root, skip = () => false, out = { files: [], skipped: 0 }, rel = '') {
   const here = rel ? path.join(root, ...rel.split('/')) : root;
   let names;
   try {

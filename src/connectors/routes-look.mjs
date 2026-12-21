@@ -5,7 +5,8 @@
 // Hoprig's own list (builder A's store) joins through the kit: `k.ownRows(project)` → listed connectors of Hoprig's
 // list, `k.ownDef(name, project)` → the definition of one with its key in (for Test). Both are optional: without them
 // the page lists what the tools hold and Hoprig's own tool servers.
-import { loadCatalog, loadYours } from './catalog.mjs';
+import { addressFor, loadCatalog, loadYours } from './catalog.mjs';
+import { parseLinkLine } from './pair.mjs';
 import { testConnector } from './client.mjs';
 import { costOf, measuredOf } from './cost.mjs';
 import { allow, defHash, disallow, maskArgs, keepTest, markSeen, outsideEntries, outsideList, removeFromTool } from './outside.mjs';
@@ -49,7 +50,7 @@ export function listOf(k, project) {
   const connectors = [...own, ...outside.map((r) => r.row), ...hoprig];
   // The measured sum: the newest context report of a running chat in this project that has one.
   const measured = project ? chats.map((c) => measuredOf(c.usage, c.at || null)).find(Boolean) || null : null;
-  return { project, connectors, cost: costOf(connectors, measured), needs: connectors.filter((c) => NEEDS.has(c.state)).length };
+  return { project, connectors, cost: costOf(connectors, measured), needs: connectors.filter((c) => NEEDS.has(c.state) || !!(c.link && c.link.ends)).length };
 }
 
 /**
@@ -125,8 +126,25 @@ export function lookRoutes(k) {
     const claude = new Set(outsideEntries(project, k.opts.places || {}).filter((e) => e.how.startsWith('claude') || e.how === 'project-file').map((e) => e.def.name));
     return (name) => (hoprig.has(name) || getDef(name) ? 'hoprig' : claude.has(name) ? 'claude' : null);
   };
-  const fromEntry = (e, how, project) => cardOf(e.kind === 'address' ? { kind: 'address', url: e.url, transport: 'http', headers: {} } : { kind: 'program', command: e.command, args: e.args, env: {} },
-    { how, project, name: e.id, title: e.name, for: e.for, source: e.source, docs: e.docs, reviewed: how === 'catalog' ? e.reviewed : null, needs: e.needs, secrets: e.secrets, scope: e.scope, requires: e.requires, caution: e.caution, package: e.package || null });
+  // An entry whose host he gives (a panel on his own server): its address from what he typed, or from the panel's line
+  // with a one-time code, which the kept card holds for Add to trade (pair.mjs). Nothing is asked of the panel here.
+  const placeOf = (e, b) => {
+    if (e.host !== 'yours') return { url: e.url };
+    if (e.needs === 'code') {
+      const l = parseLinkLine(b.line);
+      if (l.error) throw k.fail(400, l.error);
+      return { url: `${l.origin}${e.path}`, pair: { origin: l.origin, door: `${e.path}/pair`, code: l.code } };
+    }
+    const a = addressFor(e, b.address);
+    if (a.error) throw k.fail(400, a.error);
+    return a;
+  };
+  const fromEntry = (e, how, project, b = {}) => {
+    const at = e.kind === 'address' ? placeOf(e, b) : null;
+    return cardOf(e.kind === 'address' ? { kind: 'address', url: at.url, transport: 'http', headers: {} } : { kind: 'program', command: e.command, args: e.args, env: {} },
+      { how, project, name: e.id, title: e.name, for: e.for, source: e.source, docs: e.docs, reviewed: how === 'catalog' ? e.reviewed : null, needs: e.needs, secrets: e.secrets, scope: e.scope, requires: e.requires, caution: e.caution, package: e.package || null,
+        ...(at && at.pair ? { pair: at.pair } : {}), authors: e.authors === true, panel: e.panel || null, ownHost: e.host === 'yours' });
+  };
 
   /** The cards of one review body (nothing runs, nothing is fetched): [{ card, kept }]. */
   const cardsOf = (b, project) => {
@@ -137,7 +155,7 @@ export function lookRoutes(k) {
         const list = b.from === 'catalog' ? loadCatalog().entries : ((k.opts.suggest && k.opts.suggest.yours) || loadYours()).entries; // the same list Suggested showed
         const e = list.find((x) => x.id === b.id);
         if (!e) throw k.fail(404, b.from === 'catalog' ? 'that connector is not in Hoprig\'s list' : 'that connector is not in your own list');
-        return [fromEntry(e, b.from, project)];
+        return [fromEntry(e, b.from, project, b)];
       }
       case 'registry': {
         const ref = typeof b.id === 'string' ? b.id : b.ref; // the page sends a result's id

@@ -237,9 +237,12 @@ class Stop extends Error {
   }
 }
 
-/** An address connector: one POST per message. `o`: { fetchImpl, limitMs }. */
-export async function testAddress(def, o = {}) {
-  if (def.transport === 'sse') return { state: 'untested', error: null, tools: null, tokens: null, names: [], note: OLD_KIND };
+/**
+ * One conversation with an address connector: one POST per message, its own headers (its key) only, no redirect
+ * followed, `limitMs` for all of it. `run(post)` gets `post(message) → answer | null` (a notification: null) and
+ * returns the result; a refusal, a timeout or a broken answer ends it with `failed(…)`'s shape. `o`: { fetchImpl, limitMs }.
+ */
+async function withAddress(def, o, run) {
   const limitMs = o.limitMs || LIMIT_MS;
   const doFetch = o.fetchImpl || fetch;
   const ac = new AbortController();
@@ -277,12 +280,34 @@ export async function testAddress(def, o = {}) {
     return a;
   };
   try {
-    return await talk(post, post);
+    return await run(post);
   } catch (e) {
     return e instanceof Stop ? e.answer : failed(REASON.notConnector);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** An address connector: one POST per message. `o`: { fetchImpl, limitMs }. */
+export async function testAddress(def, o = {}) {
+  if (def.transport === 'sse') return { state: 'untested', error: null, tools: null, tokens: null, names: [], note: OLD_KIND };
+  return withAddress(def, o, (post) => talk(post, post));
+}
+
+/**
+ * Call one tool of an address connector, as Hoprig itself (the Hosting block reads a panel's list_projects): initialize,
+ * then tools/call. → { state: 'works', result } (the tool's own result: data) or Test's answer of why not.
+ */
+export async function callTool(def, name, args = {}, o = {}) {
+  if (!def || def.kind !== 'address' || def.transport === 'sse') return failed(REASON.notConnector);
+  return withAddress(def, o, async (post) => {
+    const init = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: INIT });
+    if (!init || !init.result || typeof init.result !== 'object') return failed(REASON.notConnector);
+    await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    const a = await post({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } });
+    if (!a || !a.result || typeof a.result !== 'object' || a.result.isError) return failed(REASON.notConnector);
+    return { state: 'works', error: null, result: a.result };
+  });
 }
 
 /** Test one definition (outside.mjs's or Hoprig's own list's): `o.cwd` the picked project. */

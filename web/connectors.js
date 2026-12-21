@@ -3,7 +3,7 @@
 // its state and its cost; Add connector with a review; Suggested by project. A connector is "something outside the
 // project your coding tool can use". The sheet of one connector is web/connectorsheet.js.
 import { api, btn, closeSheet, fill, h, link, machine, toast } from './lib.js';
-import { addConnector, reviewCards } from './connectoradd.js';
+import { addConnector, pickBody, reviewCards } from './connectoradd.js';
 import { registryResults, suggestedPart } from './connectorsuggest.js';
 import { connectorSheet, KIND_WORDS, bareAddress, num, originOf, plural } from './connectorsheet.js';
 import { navChanged, registerPage } from './registry.js';
@@ -19,9 +19,12 @@ const otherComputers = () => store.all.filter((m) => m.machine !== (machine.curr
 
 /** A row's state at its end, in the page's words. */
 const STATE = { works: 'Works', signin: 'Needs a sign-in', key: 'Needs its key', failed: 'Failed', untested: 'Not tested yet', off: 'Off here', waiting: 'Waiting for your yes', fresh: 'New' };
-export const stateWord = (c) => STATE[c.state] || STATE.untested;
+// A row linked with a panel's code whose key ends within seven days, or ended: under Needs you, whatever its state.
+const renewing = (c) => !!(c.link && c.link.ends);
+export const RENEW_WORD = 'Needs a new code';
+export const stateWord = (c) => (renewing(c) ? RENEW_WORD : STATE[c.state] || STATE.untested);
 const NEEDS = ['signin', 'key', 'failed', 'waiting'];
-const needsYou = (c) => c.held !== 'own' && NEEDS.includes(c.state);
+const needsYou = (c) => c.held !== 'own' && (NEEDS.includes(c.state) || renewing(c));
 // A connector added outside Hoprig and seen for the first time: nothing to press, so it is New, not Needs you.
 const isNew = (c) => c.held !== 'own' && c.state === 'fresh';
 const isOff = (c) => c.offHere || c.state === 'off';
@@ -176,7 +179,9 @@ function viewConnectors({ frame, sub, query }) {
   const reviewPick = async (x, b) => {
     if (b) b.disabled = true;
     try {
-      const names = await reviewCards(x.from ? x : { from: x.registry ? 'registry' : x.yours ? 'yours' : 'catalog', id: x.id }, ctx());
+      const body = x.from ? x : await pickBody(x);
+      if (!body) return;
+      const names = await reviewCards(body, ctx());
       if (names.length) {
         await load();
         openByName(names[0]);

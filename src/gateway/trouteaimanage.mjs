@@ -140,6 +140,13 @@ const pickCatalog = (j) => {
 // The gateway sign-in state (a public route of its own): only these three yes-or-no answers are kept. Its hasPassword is named
 // signInSet here: the filter above drops any field with "password" in its name.
 const pickSignIn = (j) => ({ requireLogin: rec(j).requireLogin === true, signInSet: rec(j).hasPassword === true, oidcEnabled: rec(j).oidcEnabled === true });
+// The free-tier summary (a public route of its own, from 1.3.0 with the one figure): the gateway's sentence of the figure
+// and the day it is counted for, and the catalog rows whose free tier may use prompts. Nothing else (no usage figure).
+const pickFreeSummary = (j) => ({
+  headline: str(rec(j).headline, 600),
+  asOf: typeof rec(j).headlineAsOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.headlineAsOf) ? j.headlineAsOf : null,
+  trains: arr(rec(j).perModel).filter((r) => rec(r).trainsOnPrompts === true).slice(0, 400).map((r) => ({ provider: refOf(r.provider, 80), modelId: refOf(r.modelId, 160), name: str(r.displayName || r.modelId, 120) })).filter((r) => r.modelId),
+});
 const pickLink = (j) => ({ url: urlOf(rec(j).url || rec(j).link || rec(j).href, 600) });
 // For Hoprig's own use only (never returned to a page): what a sign-in act needs to go on.
 const pickDevice = (j) => ({ userCode: str(rec(j).user_code, 60), link: urlOf(rec(j).verification_uri_complete || rec(j).verification_uri, 500), deviceCode: typeof rec(j).device_code === 'string' ? j.device_code : null, codeVerifier: typeof rec(j).codeVerifier === 'string' ? j.codeVerifier : null, interval: Number.isFinite(rec(j).interval) ? j.interval : 5, expiresIn: Number.isFinite(rec(j).expires_in) ? j.expires_in : 600, extraData: rec(j).extraData ?? null });
@@ -172,6 +179,7 @@ export const ALLOWED = [
   { id: 'key-remove', method: 'DELETE', re: new RegExp(`^/api/keys/${ID}$`), pick: pickMessage },
   { id: 'key-make', method: 'POST', re: /^\/api\/keys$/, pick: pickMadeKey, secret: true },
   { id: 'sign-in-state', method: 'GET', re: /^\/api\/settings\/require-login$/, pick: pickSignIn, plain: true },
+  { id: 'free-summary', method: 'GET', re: /^\/api\/free-tier\/summary$/, pick: pickFreeSummary, plain: true },
   { id: 'open-link', method: 'POST', re: /^\/api\/auth\/link$/, pick: pickLink },
   { id: 'device-code', method: 'GET', re: new RegExp(`^/api/oauth/${PROVIDER}/device-code$`), pick: pickDevice, inner: true, bearer: true, ms: 20_000 },
   { id: 'device-poll', method: 'POST', re: new RegExp(`^/api/oauth/${PROVIDER}/poll$`), pick: pickPoll, bearer: true, ms: 20_000 },

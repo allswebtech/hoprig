@@ -58,7 +58,7 @@ test('SETTINGS-20: a page that finds itself signed out goes to the sign-in page 
 
 // The words the server starts a sentence with in small letters (every literal error of src/): each gets its capital,
 // except a program or a field name, which is shown as written.
-const NAMES = new Set(['approx', 'cloudflared', 'cpu', 'do', 'git', 'github', 'http', 'ids', 'n', 'op', 'sudo', 'tar', 'tls', 'unzip', 'ultracode']);
+const NAMES = new Set(['approx', 'asc', 'cloudflared', 'cpu', 'do', 'gh', 'git', 'github', 'http', 'ids', 'n', 'op', 'sudo', 'tar', 'tls', 'unzip', 'ultracode']);
 test('COMPUTERS-23: every plain word the server starts an error with still gets its capital', async () => {
   const files = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.mjs')) files.push(p); } };

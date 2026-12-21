@@ -13,7 +13,7 @@ import path from 'node:path';
 import { capture, forThisUser, osName, showCommand, stream, wingetWords } from '../setup/system.mjs';
 import { bold, dim, yours } from '../setup/ui.mjs';
 import { detectKits, preselect, sysFacts } from './detect.mjs';
-import { KITS, KIT_IDS, PY_INSTALL, afterText, buildPlan, kitById, kitCovered, noDesktop, sshSession, stepLine } from './kits.mjs';
+import { KITS, KIT_IDS, PY_INSTALL, afterText, buildPlan, kitById, kitCovered, kitShown, noDesktop, sshSession, stepLine } from './kits.mjs';
 import { progressWords, runInside } from './devinstall.mjs';
 import { brokenText, javaHomeText } from './java.mjs';
 import { extraSteps, optionalExtras } from './optional.mjs';
@@ -369,7 +369,7 @@ export async function runPcSetup({ ui, yes = false, dryRun = false, kits = null,
   ui.out(`\n${bold('This computer')}  ${dim(`${osName(sys.platform, sys.release)}${sys.pm ? ` · ${sys.pm}` : ''}${sys.root ? ' · root' : ''}`)}`);
   const personal = !!ui.todo && !(ui.interactive && !ui.dryRun);
   ui.out(formatKits(found, chosen, extras, { personal }));
-  for (const k of chosen.filter((id) => kitById(id) && !kitCovered(kitById(id), sys.platform))) ui.line('warn', `${kitById(k).title}: not covered on Windows, so nothing of it is installed here`);
+  for (const k of chosen.filter((id) => kitById(id) && !kitCovered(kitById(id), sys.platform))) ui.line('warn', `${kitById(k).title}: ${kitShown(kitById(k), sys.platform) ? 'not covered on Windows' : 'only on a Mac'}, so nothing of it is installed here`);
   const plan = buildPlan(chosen, found, sys, { extra: extraSteps(extras), named: kits || (recipe && recipe.kits) || [] });
   // Steps of `hoprig setup` that need sudo too (lingering, setup/linger.mjs): in the same list, under the same yes.
   if (ownSteps.length) {

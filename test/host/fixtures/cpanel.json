@@ -1,0 +1,611 @@
+{
+ "panel": "cpanel",
+ "spec": {
+  "source": "https://api.docs.cpanel.net/_spec/specifications/cpanel.openapi.json",
+  "version": "11.140.0.0",
+  "sha256": "8bb2e0b1d04f9fe8a1462166755567fcd774cb7d3515f0d058596a7f63e0ce6f"
+ },
+ "examples": {
+  "token-list": [
+   {
+    "create_time": 1549471343,
+    "expires_at": 1609372800,
+    "features": [],
+    "has_full_access": 1,
+    "name": "exampletoken",
+    "readonly": 0
+   }
+  ],
+  "user": {
+   "backup_enabled": 1,
+   "bandwidth_limit": 0,
+   "cgi_enabled": 1,
+   "contact_email": "user@example.com",
+   "contact_email_2": "user2@example.com",
+   "cpanel_root_directory": "/usr/local/cpanel",
+   "created": 1432220941,
+   "created_in_version": "11.94.0.0",
+   "database_owner": "root",
+   "dead_domains": [
+    "example.example.com"
+   ],
+   "demo_mode": 1,
+   "disk_block_limit": 100000000,
+   "dkim_enabled": 1,
+   "domain": "example.com",
+   "domains": [
+    "example.com"
+   ],
+   "feature": {
+    "additionalProperties": 1
+   },
+   "feature_list": "feature_list",
+   "gid": 5678,
+   "home": "/home/user",
+   "home_directory_links": [
+    "symlink"
+   ],
+   "ip": "192.0.2.0",
+   "lang": "english",
+   "last_modified": 1416586493,
+   "legacy_backup_enabled": 1,
+   "locale": "en",
+   "mailbox_format": "maildir",
+   "maximum_addon_domains": "",
+   "maximum_databases": "",
+   "maximum_defer_fail_percentage": "",
+   "maximum_email_account_disk_quota": "",
+   "maximum_emails_per_hour": "",
+   "maximum_ftp_accounts": "",
+   "maximum_mail_accounts": "",
+   "maximum_mailing_lists": "",
+   "maximum_parked_domains": "",
+   "maximum_passenger_apps": "",
+   "maximum_subdomains": "",
+   "mxcheck": {
+    "additionalProperties": "local"
+   },
+   "notify_account_authn_link": 1,
+   "notify_account_authn_link_notification_disabled": 1,
+   "notify_account_login": 1,
+   "notify_account_login_for_known_netblock": 1,
+   "notify_account_login_notification_disabled": 1,
+   "notify_autossl_expiry": 1,
+   "notify_autossl_expiry_coverage": 1,
+   "notify_autossl_renewal_coverage": 1,
+   "notify_autossl_renewal_coverage_reduced": 1,
+   "notify_autossl_renewal_uncovered_domains": 1,
+   "notify_bandwidth_limit": 1,
+   "notify_contact_address_change": 1,
+   "notify_contact_address_change_notification_disabled": 1,
+   "notify_disk_limit": 1,
+   "notify_password_change": 1,
+   "notify_password_change_notification_disabled": 1,
+   "notify_ssl_expiry": 1,
+   "notify_twofactorauth_change": 1,
+   "notify_twofactorauth_change_notification_disabled": 1,
+   "owner": "root",
+   "package_extensions": [
+    "ext1",
+    "ext2",
+    "ext3"
+   ],
+   "plan": "packagename",
+   "pushbullet_access_token": "example-sensitive-value",
+   "shell": "/bin/bash",
+   "spf_enabled": 1,
+   "ssl_default_key_type": "rsa-2048",
+   "theme": "jupiter",
+   "uid": 1234,
+   "user": "username",
+   "utf8_mailbox": 1
+  },
+  "features": {
+   "bbs": 0,
+   "blockers": 1,
+   "boxtrapper": 1,
+   "changemx": 1,
+   "chat": 0,
+   "defaultaddress": 1,
+   "email_disk_usage": 1,
+   "emailarchive": 1,
+   "emailauth": 1,
+   "emaildomainfwd": 1,
+   "emailtrace": 1,
+   "popaccts": 1,
+   "spamassassin": 1,
+   "spambox": 1,
+   "traceaddy": 1,
+   "updatecontact": 1,
+   "webmail": 1
+  },
+  "shell": {
+   "has_terminal_access": true,
+   "shell": "/bin/bash"
+  },
+  "domains": {
+   "addon_domains": [
+    "addondomain.com"
+   ],
+   "main_domain": "example.com",
+   "parked_domains": [
+    "parkeddomain.com"
+   ],
+   "sub_domains": [
+    "subdomain.example.com"
+   ],
+   "is_temporary": {}
+  },
+  "docroots": {
+   "addon_domains": [
+    {
+     "all_aliases_valid": 0,
+     "can_https_redirect": 0,
+     "documentroot": "",
+     "domain": "",
+     "group": "",
+     "hascgi": 0,
+     "homedir": "",
+     "ip": "",
+     "ipv6": "",
+     "is_https_redirecting": 0,
+     "is_temporary": 0,
+     "no_cache_update": 0,
+     "owner": "",
+     "serveradmin": "",
+     "serveralias": "",
+     "servername": "",
+     "type": "",
+     "usecanonicalname": "",
+     "user": "",
+     "userdirprotect": 0
+    }
+   ],
+   "main_domain": [
+    {
+     "all_aliases_valid": 0,
+     "can_https_redirect": 0,
+     "customlog": {
+      "format": "",
+      "target": ""
+     },
+     "documentroot": "",
+     "domain": "",
+     "group": "",
+     "hascgi": 0,
+     "homedir": "",
+     "ifmodulemodsuphpc": {
+      "group": ""
+     },
+     "ip": "",
+     "ipv6": "",
+     "is_https_redirecting": 0,
+     "no_cache_update": 0,
+     "owner": "",
+     "scriptalias": {
+      "path": "",
+      "url": ""
+     },
+     "serveradmin": "",
+     "serveralias": "",
+     "servername": "",
+     "type": "",
+     "usecanonicalname": "",
+     "user": "",
+     "userdirprotect": 0
+    }
+   ],
+   "parked_domains": [
+    {
+     "all_aliases_valid": 0,
+     "can_https_redirect": 0,
+     "documentroot": "",
+     "domain": "",
+     "group": "",
+     "hascgi": 0,
+     "homedir": "",
+     "ip": "",
+     "ipv6": "",
+     "is_https_redirecting": 0,
+     "is_temporary": 0,
+     "no_cache_update": 0,
+     "owner": "",
+     "serveradmin": "",
+     "serveralias": "",
+     "servername": "",
+     "type": "",
+     "usecanonicalname": "",
+     "user": "",
+     "userdirprotect": 0
+    }
+   ],
+   "sub_domains": [
+    {
+     "all_aliases_valid": 0,
+     "can_https_redirect": 0,
+     "documentroot": "",
+     "domain": "",
+     "group": "",
+     "hascgi": 0,
+     "homedir": "",
+     "ip": "",
+     "ipv6": "",
+     "is_https_redirecting": 0,
+     "is_temporary": 0,
+     "no_cache_update": 0,
+     "owner": "",
+     "serveradmin": "",
+     "serveralias": "",
+     "servername": "",
+     "type": "",
+     "usecanonicalname": "",
+     "user": "",
+     "userdirprotect": 0
+    }
+   ]
+  },
+  "disk": {
+   "inode_limit": 0,
+   "inodes_remain": 0,
+   "inodes_used": 0,
+   "megabyte_limit": 0,
+   "megabytes_remain": 0,
+   "megabytes_used": 0,
+   "under_inode_limit": 0,
+   "under_megabyte_limit": 1,
+   "under_quota_overall": 1
+  },
+  "bandwidth": [
+   {
+    "bytes": 74845,
+    "domain": "example.com",
+    "month_start": 1561957200,
+    "protocol": "imap"
+   }
+  ],
+  "usage": [
+   {
+    "description": "MySQL® Databases",
+    "error": null,
+    "formatter": "",
+    "id": "mysql_databases",
+    "maximum": 15,
+    "url": "sql/index.html",
+    "usage": 0
+   }
+  ],
+  "mysql": [
+   {
+    "database": "user_db",
+    "disk_usage": 673,
+    "users": [
+     "db_user",
+     "db2_user"
+    ]
+   }
+  ],
+  "postgres": [
+   {
+    "database": "user_db",
+    "disk_usage": 673,
+    "users": [
+     "db_user"
+    ]
+   }
+  ],
+  "email-count": 1,
+  "ssl": [
+   {
+    "certificate": {
+     "auto_ssl_provider": "cPanel",
+     "auto_ssl_provider_display_name": "Sectigo",
+     "domains": [
+      "example.com"
+     ],
+     "ecdsa_curve_name": "prime256v1",
+     "ecdsa_public": null,
+     "id": "example-long-value",
+     "is_autossl": 1,
+     "is_self_signed": 1,
+     "issuer.commonName": "example.com",
+     "issuer.organizationName": "The Example Organization",
+     "issuer_text": "example.com\ncountryName\nUS\nemailAddress\nusername@example.com\norganizationName\nExample\nstateOrProvinceName\nTexas\nlocalityName\nHouston",
+     "key_algorithm": "rsaEncryption",
+     "modulus": "example-long-value",
+     "modulus_length": 2048,
+     "not_after": 1446659822,
+     "not_before": 1415123822,
+     "signature_algorithm": "sha256WithRSAEncryption",
+     "subject.commonName": "example.com",
+     "subject_text": "commonName\nexample.com",
+     "validation_type": "dv"
+    },
+    "certificate_text": "example-long-value",
+    "docroot": "/home/username/public_html",
+    "domains": [
+     "example.com"
+    ],
+    "fqdns": [
+     "www.example.com"
+    ],
+    "ip": "",
+    "is_primary_on_ip": 1,
+    "mail_sni_status": 1,
+    "needs_sni": 0,
+    "servername": "example.com"
+   }
+  ],
+  "autossl-problems": [
+   {
+    "domain": "example.com",
+    "problem": "example.com contains 400 domains, which exceeds the maximum number (200) of domains allowed for the \"Sectigo\" AutoSSL provider. This system will include those 200 domains on the certificate that appear to be the website's most important. To allow AutoSSL to secure each domain, divide the 400 domains among separate websites. (The websites can all serve the same content from the same document root.)",
+    "time": "2018-06-07T05:30:09.000Z"
+   }
+  ],
+  "php": [
+   {
+    "account": "blee",
+    "account_owner": "blee",
+    "documentroot": "/home/blee/public_html",
+    "homedir": "/home/blee",
+    "main_domain": 1,
+    "php_fpm": 1,
+    "php_fpm_pool_parms": {
+     "pm_max_children": 5,
+     "pm_max_requests": 20,
+     "pm_process_idle_timeout": 10
+    },
+    "phpversion_source": [
+     {
+      "domain": "blee.com",
+      "system_default": 1
+     }
+    ],
+    "version": "ea-php72",
+    "vhost": "blee.com"
+   }
+  ],
+  "backups": [
+   "2014-12-02T00:00:00.000Z"
+  ],
+  "webapp-feature": {
+   "has_feature": 1
+  },
+  "webapps": [
+   {
+    "auto_recovery": 0,
+    "build_command": "npm run build",
+    "category": "server",
+    "container_name": "my-app.bob.01",
+    "db": {
+     "env_keys": [
+      "DB_NAME",
+      "DB_HOST",
+      "DB_PORT",
+      "DB_USER",
+      "DB_PASSWORD"
+     ],
+     "engine": "mysql",
+     "host": "localhost",
+     "name": "example_my_app",
+     "origin": "create",
+     "port": 3306
+    },
+    "deployed": false,
+    "deployname": "my-site",
+    "domain": "my-app.example.com",
+    "env": {
+     "NODE_ENV": "production"
+    },
+    "env_editable": true,
+    "env_status": "ok",
+    "framework": "nextjs",
+    "health": {
+     "action": "restart",
+     "cause": "out_of_memory",
+     "checked_at": "2026-06-12T14:03:22.000Z",
+     "healthy_at": "2026-06-12T13:58:04.000Z",
+     "incidents": 3,
+     "memory": {
+      "limit_bytes": 536870912,
+      "oom_kills": 1,
+      "peak_bytes": 186912768
+     },
+     "oom_incidents": 3,
+     "restarts": 3,
+     "state": "recovering"
+    },
+    "last_deploy": {
+     "deploy_id": "dp-20260612-0001",
+     "error_category": "build_failed",
+     "error_detail": "The build command exited with code 1.",
+     "error_phase": "build",
+     "error_reason": "oom_suspected",
+     "runtime_requirement": {
+      "from_app": 1,
+      "package": "legacy-dep",
+      "range": ">=20 <21"
+     },
+     "result": "success",
+     "timestamp": "2026-06-12T14:03:22.000Z"
+    },
+    "mode": "production",
+    "name": "my-app",
+    "package_manager": "npm",
+    "runtime": "nodejs",
+    "runtime_range": ">=20 <21",
+    "runtime_tag": "22",
+    "source": {
+     "branch": "main",
+     "type": "git",
+     "url": "https://github.com/example/my-app.git"
+    },
+    "staged": true,
+    "startup_command": "npm run start",
+    "status": "running",
+    "url": "https://my-app.example.com",
+    "use_existing_domain": 0
+   }
+  ],
+  "make-token": {
+   "create_time": 1549467298,
+   "token": "example-sensitive-value"
+  },
+  "php-installed": {
+   "versions": [
+    "ea-php72"
+   ]
+  },
+  "db-users": [
+   {
+    "databases": [
+     "user_database1",
+     "user_database2"
+    ],
+    "shortuser": "user1",
+    "user": "example_user1"
+   }
+  ],
+  "add-subdomain": {},
+  "add-addon": null,
+  "docroot": null,
+  "php-set": {
+   "vhosts": [
+    "example.com"
+   ]
+  },
+  "autossl": {},
+  "db-create": {},
+  "db-user": {},
+  "db-grant": {},
+  "db-reset": {
+   "failures": [
+    {
+     "error": "",
+     "host": ""
+    }
+   ]
+  },
+  "backup": {
+   "pid": "2857"
+  },
+  "git-create": {
+   "available_branches": [
+    "master",
+    "olive"
+   ],
+   "branch": "master",
+   "clone_urls": {
+    "read_only": [
+     "https://user@example.com/home/user/example"
+    ],
+    "read_write": [
+     "ssh://user@example.com/home/user/example"
+    ]
+   },
+   "last_update": null,
+   "name": "example",
+   "repository_root": "/home/user/public_html/example",
+   "source_repository": {
+    "remote_name": "remote",
+    "url": "http://user@domain.com/home/user/domain"
+   },
+   "tasks": [
+    {
+     "action": "create",
+     "args": {
+      "log_file": "/home/username/.cpanel/logs/vc_1234567890.123456_git_deploy.log",
+      "repository_root": "/home/user/example"
+     },
+     "id": "00000000/5a9ec8dd4c345d",
+     "sse_url": "example-long-value",
+     "subsystem": "VersionControl"
+    }
+   ],
+   "type": "git"
+  },
+  "git-update": {
+   "available_branches": [
+    ""
+   ],
+   "branch": "",
+   "clone_urls": {
+    "read_only": [
+     ""
+    ],
+    "read_write": [
+     ""
+    ]
+   },
+   "deployable": 0,
+   "last_deployment": {
+    "deployment_date": 0,
+    "repository_state": {
+     "author": "",
+     "date": 0,
+     "identifier": "",
+     "message": ""
+    }
+   },
+   "last_update": {
+    "author": "",
+    "date": 0,
+    "identifier": "",
+    "message": ""
+   },
+   "name": "",
+   "repository_root": "",
+   "source_repository": {
+    "remote_name": "",
+    "url": ""
+   },
+   "tasks": [
+    {
+     "action": "",
+     "args": {
+      "log_file": "",
+      "repository_root": ""
+     },
+     "id": "",
+     "subsystem": ""
+    }
+   ],
+   "type": ""
+  },
+  "git-deploy": {
+   "deploy_id": "12",
+   "log_path": "/home/user/.cpanel/logs/vc_1525289545.785367_git_deploy.log",
+   "repository_root": "/home/username/example",
+   "sse_url": "example-long-value",
+   "task_id": "00000000/5a9ec8dd4c345d",
+   "timestamps": {
+    "queued": "1525289545.16293"
+   }
+  },
+  "cron": [
+   {
+    "command": "php /home/example/public_html/cron.php",
+    "minute": "0",
+    "hour": "*",
+    "day": "*",
+    "month": "*",
+    "weekday": "*",
+    "linekey": "1",
+    "count": 1
+   }
+  ],
+  "cron-add": [
+   {
+    "linekey": "2",
+    "status": 1,
+    "statusmsg": "crontab installed"
+   }
+  ],
+  "cron-remove": [
+   {
+    "status": 1,
+    "statusmsg": "crontab installed"
+   }
+  ]
+ }
+}

@@ -58,7 +58,14 @@ test('the door lets through exactly what the door before it let through, route b
     // the act of its own confirmed card, with no body, as Work's other presses of his own do.
     const ALREADY = /^POST (\/m\/alpha)?\/api\/work\/runs\/[^/ ]+\/published card(\S+) (\S+)$/;
     assert.ok(added.filter((x) => ALREADY.test(x)).every((x) => ALREADY.exec(x)[2] === 'a-work.runs.published' && /^10*$/.test(ALREADY.exec(x)[3])), 'Published already passes only on its own card, with no body');
-    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x)) && !PUBLISH.test(x) && !BRING.test(x) && !ALREADY.test(x)), [], 'the door lets something through that it did not let through at the base');
+    // A change on a hosting panel (src/host/feature.mjs): new since the base, each act passes only as the act of its own
+    // confirmed card (do_act), for the link and the values the card shows.
+    const HOST = /^POST (\/m\/alpha)?\/api\/host\/[^/ ]+\/([a-z-]+) carda-host\.([a-z-]+) /;
+    assert.ok(added.filter((x) => HOST.test(x)).length > 0 && added.filter((x) => HOST.test(x)).every((x) => HOST.exec(x)[2] === HOST.exec(x)[3]), 'a panel change passes only on its own card');
+    // Stores (src/store/feature.mjs): new since the base, upload, promote and submit each pass only as the act of its own card.
+    const STORE = /^POST (\/m\/alpha)?\/api\/store\/p\/[^/ ]+\/(upload|promote|submit) card(\S+) /;
+    assert.ok(added.filter((x) => STORE.test(x)).length > 0 && added.filter((x) => STORE.test(x)).every((x) => STORE.exec(x)[3] === `a-store.p.${STORE.exec(x)[2]}`), 'a store act passes only on its own card');
+    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x)) && !PUBLISH.test(x) && !BRING.test(x) && !ALREADY.test(x) && !HOST.test(x) && !STORE.test(x)), [], 'the door lets something through that it did not let through at the base');
     assert.deepEqual([...was].filter((x) => !is.has(x)), [], 'the door refuses something that it let through at the base');
     // The class of the owner's own routes: the same, or a class where the base had none (stricter).
     const classOf = new Map(now.classes);

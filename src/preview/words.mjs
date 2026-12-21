@@ -148,6 +148,7 @@ export const SCREEN_WORDS = Object.freeze({
   takeOver: 'Take over',
   noDecoder: 'This browser cannot play the screen: use Chrome, or Safari 17 or later.',
   pictures: 'Showing a picture every second instead. Presses still work.',
+  iphone: 'The iPhone simulator shows a new picture every second. Taps, swipes and typing work.',
   waiting: 'Waiting for the first picture…',
   again: 'Connecting again…',
   reconnect: 'Reconnect',

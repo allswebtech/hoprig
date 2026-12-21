@@ -52,6 +52,33 @@ what the page keeps, or in a copied config. A program connector runs with your c
 provider's key among it. The coding tool that uses a connector can read its key too: give a key only the rights it
 needs.
 
+## A hosting panel: put the project live
+
+Three panels are in Hoprig's list, each for one project only and never one for every project:
+
+- **SixPanel** (made by the authors of Hoprig; any other panel with a connector works too). It fits a project with a
+  `sixpanel.json`. Its **Link with a code** asks for the line of your panel's **Connect Hoprig** card (SixPanel
+  1.6.0 or newer): the panel's address and a one-time code that works once, for 10 minutes. The card shows the address it
+  calls and "The code you pasted. At Add, Hoprig gives it to your panel once and gets the panel's key back, kept on
+  this computer in a file only you can read. The key never reaches a chat." Hoprig gives the code to the panel at
+  **Add** (a POST to `<panel>/mcp/pair`), never before; a wrong or old code adds nothing. A week before the key ends
+  its row is under **Needs you** as **Needs a new code**: make a new code on the panel and press **Link again** on
+  the connector's sheet (it takes only a line of the same panel).
+- **Plesk**, through the WebPros Dashboard (`https://mcp.webpros.com/api/mcp`, with an MCP key made there; a key
+  for one subscription reaches less than one for the whole server).
+- **Hostinger** (`https://mcp.hostinger.com`, a sign-in through a browser).
+
+An entry of your own list can name a panel on your own server the same way: `"host": "yours"` and a `"path"`
+instead of a `"url"`; its **Review** then asks for the panel's address (https only).
+
+With SixPanel on for a project, the project's page shows **Hosting**: the panel, the project's site there, whether
+it is **Live**, a **Staging copy** or **Not live yet**, and its last deploy (Hoprig asks the panel once a minute at
+most, while the page is open). A project without a panel shows nothing. A chat in that project gets the steps to put
+it live: a new site is deployed; a live site is changed only on a staging copy, checked there, and moved to
+production when you approve it on the panel (the panel pushes the copy's branch and the merge, so it needs write
+access to the repository, which you give on the site's Deploys page there); a private repository on GitHub gets the
+panel's deploy key with your own `gh`, read-only, after a question that names the repository.
+
 ## A project's own file waits for your yes
 
 A project can bring connectors of its own in a file `.mcp.json`, for example in a repository you cloned. Such an

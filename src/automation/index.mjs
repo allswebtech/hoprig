@@ -8,6 +8,7 @@
 //              tell, or (Automatic) update each at a safe moment                      ./updater.mjs
 //   idle       close idle plain shells, stop an unused gateway add-on                  ./idle.mjs
 //   workspace  the map keeps building itself; keep the workspace in step (if chosen)   ./workspacesync.mjs
+//   backup     the daily sealed backup of Hoprig's own state (if set up)                ../backup/schedule.mjs
 //
 // Each automation is a pair: decide(state, now) → actions (pure, tested without a server) and apply(actions, ctx)
 // (does them). One tick: read the sessions once, let every automation that is on decide and save what it
@@ -56,6 +57,8 @@ import { serviceInstalled } from '../server/service/index.mjs';
 import { spawnServiceRestart } from '../server/selfrestart.mjs';
 import * as updates from './updates.mjs';
 import * as workspaceRule from './workspacesync.mjs';
+import * as backupRule from '../backup/schedule.mjs';
+import { backupSettings } from '../backup/settings.mjs';
 import { keepBrainDue } from '../workspace/brainkeep.mjs';
 import { KEEP_EVERY_MS, keepAddonLogs } from '../addons/logkeep.mjs';
 
@@ -288,6 +291,13 @@ export function createAutomation(ctx) {
         plan.push(['workspace', d.actions]);
       }
 
+      const bs = backupSettings(ctx.config() || {});
+      if (bs.daily && bs.target && !moved) {
+        const d = backupRule.decide({ settings: bs, data: store.read('backup', {}), now: t });
+        if (d.actions.length) store.write('backup', d.data);
+        plan.push(['backup', d.actions]);
+      }
+
       // Work's runs that wait for a place start first, oldest first: after a pause or with schedules switched back
       // on, nothing else starts them until another run ends (src/work/alone.mjs drain checks the switches itself).
       if (ctx.work && ctx.work.drain && !closed) {
@@ -307,6 +317,7 @@ export function createAutomation(ctx) {
           else if (name === 'schedules') await schedules.apply(actions, { ...common, enqueue, label: ctx.label, alone: ctx.alone });
           else if (name === 'items') await itemRuns.apply(actions, { ...common, startItem: ctx.work.startItem });
           else if (name === 'idle') await idleCare.apply(actions, { ...common, addons });
+          else if (name === 'backup') backupRule.apply(actions, { ...common, backupNow: ctx.backupNow || (async () => (await import('../backup/run.mjs')).backupNow()) });
           else if (name === 'workspace') {
             await workspaceRule.apply(actions, { ...common, workspaceSync: ctx.workspaceSync || workspaceRule.realWorkspaceSync, workspaceMap: ctx.workspaceMap || workspaceRule.realWorkspaceMap, workspaceBranches: ctx.workspaceBranches || workspaceRule.realWorkspaceBranches, workspaceLook: ctx.workspaceLook || workspaceRule.realWorkspaceLook, workspaceCredentials: ctx.workspaceCredentials || workspaceRule.realWorkspaceCredentials, workspaceOnlyHere: ctx.workspaceOnlyHere || workspaceRule.realWorkspaceOnlyHere, workspaceServers: ctx.workspaceServers || workspaceRule.realWorkspaceServers, data: store.read('workspace', {}), save: (d) => store.write('workspace', d) });
           } else if (name === 'updates') {

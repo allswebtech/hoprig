@@ -454,7 +454,7 @@ export function wayLink(err) {
  */
 const PLAIN_START = new Set((
   'a accept accepting accounts act action acts add adding address after again also always amend an ' +
-  'bringing pictures taking ' +
+  'bringing pictures taking listing share stores track ' +
   'another anyway argument asked at automations bad before billed budgets busy bypass call cancelled cannot chats ' +
   'check checksum choose computers confirm confirmed conflict corrections could demo description did ' +
   'duplicate each effort empty enabled ended ending entries error evaluate event events every expect ' +

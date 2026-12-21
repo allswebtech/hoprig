@@ -12,7 +12,7 @@ import { claudeLoginStatus, claudeVersionQuick } from './claudecode.mjs';
 import { WALL_MATCHER, handsOffOffered } from './handsoff.mjs';
 import { loadConfig, sessionArgs } from './config.mjs';
 import { rememberFolderProvider } from './defaultprovider.mjs';
-import { claudeDir, configDir, hookFile, hookSettingsDir, keyDirs, stateDir } from './paths.mjs';
+import { claudeDir, configDir, hookFile, hookSettingsDir, keyDirs, keyFiles, stateDir } from './paths.mjs';
 import { listProfiles, notServedLines, ownFolder, profileEnv, readProfile, servesTools } from './profiles.mjs';
 import { priorityEnv } from './addons/gatewaypriority.mjs';
 import { fileTag, loginSeen, rememberLogin, tokenTag, wallsNow } from './routerstate.mjs';
@@ -336,7 +336,7 @@ export const hookCommandText = () => `${shq(process.execPath)} ${shq(hookFile())
 export const KEY_MATCHER = 'Read|Grep|Glob|Bash';
 /**
  * The texts an event about a key folder surely holds, each naming only a key place: the last two parts of the config
- * folder (".config/hoprig", four of the key folders are in it), and each key folder by the name of the folder it is
+ * folder (".config/hoprig", six of the key folders are in it), and each key folder by the name of the folder it is
  * in and its own first part ("hoprig/profiles", "hoprig/connectors" for <state>/connectors/run; one outside them by
  * its last two parts). Never the state folder's own: a Do it chat runs in a work tree inside it, and every call of
  * it would start the hook. Null when one cannot be written in the gate's single quotes (then the hook starts each time).
@@ -346,7 +346,7 @@ export function keyGateTexts() {
   const cfg = path.normalize(configDir());
   const bases = [cfg, path.normalize(stateDir())];
   const parts = (d) => d.split(/[\\/]+/).filter(Boolean);
-  for (const d of [cfg, ...keyDirs().map((f) => path.normalize(f))]) {
+  for (const d of [cfg, ...[...keyDirs(), ...keyFiles()].map((f) => path.normalize(f))]) {
     const b = d === cfg ? null : bases.find((x) => d.startsWith(x.endsWith(path.sep) ? x : x + path.sep));
     const two = (b ? [parts(b).at(-1), parts(path.relative(b, d))[0]] : parts(d).slice(-2)).join('/');
     if (!two || /['"\\$`*?[\]\0\n]/.test(two)) return null;

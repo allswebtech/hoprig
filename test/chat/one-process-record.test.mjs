@@ -68,8 +68,8 @@ async function run(t, kind) {
   const conf = (bin) => saveConfig({ claudeBin: bin, usage: false, router: { port: routerPort }, server: { backend: kind, roots: [box.root], passwordHash: pw } });
   conf(claudeBin);
   writeProfile('work', { label: 'Work', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
-  writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
-  setAutoSwitch({ enabled: true, order: ['work', 'backup'] });
+  writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
+  setAutoSwitch({ enabled: true, order: ['work', 'reserve'] });
   const late = (ms) => fs.writeFileSync(path.join(box.state, 'fake-claude-late-ms'), String(ms));
 
   const app = createServer({
@@ -161,7 +161,7 @@ async function run(t, kind) {
     const id = await newConv('f1');
     const T = await opened(id);
     conf(crashBin);
-    assert.equal((await req(`/api/sessions/${T}/switch`, { profile: 'backup' })).status, 200);
+    assert.equal((await req(`/api/sessions/${T}/switch`, { profile: 'reserve' })).status, 200);
     await backAtShell(T, 'claude crashed at start');
     conf(claudeBin);
     await free(id, 'F1 a move whose Claude Code ended at once');
@@ -194,7 +194,7 @@ async function run(t, kind) {
     setAutoSwitch({ enabled: true, order: [] });
     assert.equal((await req(`/api/sessions/${T}/switch`, { profile: 'auto' })).status, 200);
     await backAtShell(T, 'Auto mode needs the order of providers first');
-    setAutoSwitch({ enabled: true, order: ['work', 'backup'] });
+    setAutoSwitch({ enabled: true, order: ['work', 'reserve'] });
     await free(id, 'F3 a move to Auto mode the launcher refused');
     await kill(T);
   }
@@ -204,7 +204,7 @@ async function run(t, kind) {
     const id = await newConv('b2');
     const T = await opened(id);
     late(2000);
-    const out = await Promise.all([req(`/api/sessions/${T}/switch`, { profile: 'backup' }), req(`/api/sessions/${T}/switch`, { profile: 'work' })]);
+    const out = await Promise.all([req(`/api/sessions/${T}/switch`, { profile: 'reserve' }), req(`/api/sessions/${T}/switch`, { profile: 'work' })]);
     // Both read the same record before either moved it: one moves it, the other is late (it restarts nothing).
     assert.deepEqual(out.map((o) => o.status).sort(), [200, 409], out.map((o) => o.text).join(' | '));
     await until('reported after the move', async () => {
@@ -239,7 +239,7 @@ async function run(t, kind) {
     await until('the chat\'s answer', async () => (await req(`/api/chats/${c.id}`)).json.events.some((e) => e.kind === 'turn-end' && e.ok !== false));
     // The owner answers the menu (his own typing, owner: true; the launcher's menu takes no one else's text): the
     // launcher starts nothing, says where the conversation is open, asks again.
-    assert.equal((await req(`/api/sessions/${T}/send`, { text: 'backup', owner: true })).status, 200);
+    assert.equal((await req(`/api/sessions/${T}/send`, { text: 'reserve', owner: true })).status, 200);
     await until('the menu again', async () => (await menus()) === 2);
     assert.match(await screen(T), /this conversation is open in a chat in the dashboard\. Archive that session, or choose "Open in", then "Terminal", in its session menu\./);
     assert.deepEqual(await count(id), { term: 0, chat: 1, runs: 0 }, 'A1: the chat is the one process');
@@ -249,10 +249,10 @@ async function run(t, kind) {
     await close(c.id);
     await until('the chat process gone', async () => (await count(id)).chat === 0);
     late(0);
-    assert.equal((await req(`/api/sessions/${T}/send`, { text: 'backup', owner: true })).status, 200);
-    await until('reported on backup', async () => {
+    assert.equal((await req(`/api/sessions/${T}/send`, { text: 'reserve', owner: true })).status, 200);
+    await until('reported on reserve', async () => {
       const k = await card(T);
-      return k && k.sessionId === id && k.profile && k.profile.name === 'backup';
+      return k && k.sessionId === id && k.profile && k.profile.name === 'reserve';
     });
     assert.deepEqual(await count(id), { term: 1, chat: 0, runs: 1 }, 'A1: then the terminal is the one process');
     await kill(T);

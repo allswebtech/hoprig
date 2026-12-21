@@ -41,8 +41,11 @@ export function cleanTell(v) {
   return out;
 }
 
-/** The Work notification settings of a config, the defaults filled in. Read tolerantly: a bad value is its default. */
-export function tellSettings(cfg) {
+/**
+ * The Work notification settings of a config, the defaults filled in. Read tolerantly: a bad value is its default.
+ * `push`: somewhere to tell, his own push address or a paired phone's (`phones`: how many gave one, devices.mjs).
+ */
+export function tellSettings(cfg, { phones = 0 } = {}) {
   const n = cfg && cfg.server && isObj(cfg.server.notify) ? cfg.server.notify : null;
   let w = {};
   try {
@@ -50,7 +53,7 @@ export function tellSettings(cfg) {
   } catch {
     w = {};
   }
-  return { ...TELL_DEFAULTS, ...w, push: !!(n && typeof n.url === 'string' && n.url) };
+  return { ...TELL_DEFAULTS, ...w, push: !!(n && typeof n.url === 'string' && n.url) || phones > 0 };
 }
 
 /** True when anything of it is on and can go somewhere: else Work tells nothing, reads nothing and writes nothing. */

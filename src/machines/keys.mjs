@@ -1,5 +1,6 @@
 // The SSH keys this dashboard keeps for computers added with a key file (Computers → Add a computer → by SSH, "a key
-// file"): <configDir>/ssh-keys/<computer>, one file per computer, the folder mode 700 and each file mode 600. Nothing
+// file"): <configDir>/ssh-keys/<computer>, one file per computer, the folder mode 700 and each file mode 600, one of the
+// key folders a session's own tools do not read (keywall.mjs; Hoprig's own process and the ssh it starts do). Nothing
 // else in Hoprig holds a key's text: machines.json records only that a key is kept (`key: true`), and no route,
 // log, error or Activity line ever carries it. A key is removed with its computer and after an add that failed.
 //

@@ -38,7 +38,8 @@ for (const e of errs) console.log(`FAIL  ${e}`);
 for (const e of cat.entries) {
   const notes = [];
   let ok = true;
-  if (e.kind === 'address') {
+  if (e.kind === 'address' && e.host === 'yours') notes.push('its address is the person\'s own panel');
+  else if (e.kind === 'address') {
     const a = await answers(e.url, 'POST');
     if (!a.ok) {
       ok = false;

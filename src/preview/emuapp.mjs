@@ -12,6 +12,9 @@
 //   await a.reload(dir, how)          -> how 'reload' | 'restart': the view with reloaded 'done' | 'failed'
 //   await a.stop(dir)                 -> the app's tab ends and the emulator is asked to end, side by side (the emulator
 //                                        saves the phone's state and ends behind it: emulator.mjs)
+//
+// The same for the iPhone simulator of a Mac (kind 'iphone', src/ios/simulator.mjs has the same seam): its tab is
+// "iphone-…", `flutter run -d <the simulator's id>` builds and installs the app, and no Java is looked for.
 import fs from 'node:fs';
 import { showWords } from '../ship/project.mjs';
 import { buildEnv, foundJavaHome, javaEnv, progressLine } from './apk.mjs';
@@ -89,9 +92,16 @@ export const runWords = (serial) => ['flutter', 'run', '-d', serial];
 // not responding: on Linux and macOS the build runs at a lower priority (nice, its own word, where it is there).
 export const NICE = ['nice', '-n', '10'];
 
+// The words and names of each kind of device.
+const KINDS = {
+  android: { tag: 'emu', tab: 'android', name: 'the Android emulator', on: 'the emulator', java: true },
+  iphone: { tag: 'sim', tab: 'iphone', name: 'the iPhone simulator', on: 'the iPhone simulator', java: false },
+};
+
 /** o: { backend, emulator, madeShell(chat, name), env(), java() (a Java home, or null), platform, has(command), every (ms),
- *  now(), buildMinutes, reloadWaitMs } */
-export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () => process.env, java = foundJavaHome, platform = process.platform, has = (c) => !!which(c), every = 1000, now = Date.now, buildMinutes = BUILD_MINUTES, reloadWaitMs = RELOAD_WAIT_MS } = {}) {
+ *  now(), buildMinutes, reloadWaitMs, kind ('android' | 'iphone') } */
+export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () => process.env, java = foundJavaHome, platform = process.platform, has = (c) => !!which(c), every = 1000, now = Date.now, buildMinutes = BUILD_MINUTES, reloadWaitMs = RELOAD_WAIT_MS, kind = 'android' } = {}) {
+  const K = KINDS[kind];
   const jobs = new Map(); // id → { id, dir, chat, avd, state, shell, termId, mark, group, startedAt, line, why, tail, reload, timer }
 
   const view = (dir) => {
@@ -119,26 +129,26 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
   async function endTab(j) {
     if (j.shell) await backend.kill(j.shell).catch(() => {});
     await endGroup(j.group);
-    dropTemp(`emu-${j.id}`);
+    dropTemp(`${K.tag}-${j.id}`);
   }
 
   async function launch(j, serial) {
     // Gradle gets a Java as the APK build's own way finds one: a dashboard started without JAVA_HOME (a service, a
     // desktop start) still builds with Android Studio's Java. One that JAVA_HOME names already is left as it is.
     const e = env();
-    const add = await javaEnv(e, java);
+    const add = K.java ? await javaEnv(e, java) : {};
     if (j.state !== 'starting') return; // stopped meanwhile: nothing is made
     // No Gradle daemon and no Kotlin daemon outlives the run (apk.mjs buildEnv): Stop leaves no Java process behind.
     const lower = platform !== 'win32' && has('nice') ? NICE : [];
-    const { mark, line, group } = launchLine(`emu-${j.id}`, [...lower, ...runWords(serial)], { ...buildEnv(e), ...add, ...ownTemp(`emu-${j.id}`) }, e, { group: true });
-    const name = await freeName(backend, `android-${j.id.slice(0, 6)}`);
+    const { mark, line, group } = launchLine(`${K.tag}-${j.id}`, [...lower, ...runWords(serial)], { ...buildEnv(e), ...add, ...ownTemp(`${K.tag}-${j.id}`) }, e, { group: true });
+    const name = await freeName(backend, `${K.tab}-${j.id.slice(0, 6)}`);
     // Stopped while its terminal was made: what was made for this run goes again (the files are a new Open's, if any).
     const dropped = async (tab) => {
       if (tab) await backend.kill(tab).catch(() => {});
       if (jobs.get(j.id) && jobs.get(j.id) !== j) return;
       await endGroup(group);
       fs.rmSync(mark, { force: true });
-      dropTemp(`emu-${j.id}`);
+      dropTemp(`${K.tag}-${j.id}`);
     };
     if (j.state !== 'starting') return dropped(null);
     let made;
@@ -147,7 +157,7 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
     } catch (e) {
       j.state = 'failed';
       j.why = `The terminal could not be made: ${String(e.message).slice(0, 200)}`;
-      dropTemp(`emu-${j.id}`);
+      dropTemp(`${K.tag}-${j.id}`);
       return;
     }
     if (j.state !== 'starting') return dropped(made.name || name);
@@ -166,7 +176,7 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
       if (em.state === 'ready') return launch(j, em.serial);
       if (em.state === 'failed' || (em.state === 'off' && !j.waits)) {
         j.state = 'failed';
-        j.why = em.error || em.note || 'The emulator stopped.';
+        j.why = em.error || em.note || (kind === 'iphone' ? 'The iPhone simulator stopped.' : 'The emulator stopped.');
       }
       return undefined;
     }
@@ -176,10 +186,10 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
       const e = endOf(lines);
       j.tail = failLines(e.lines);
       await endGroup(j.group);
-      dropTemp(`emu-${j.id}`);
+      dropTemp(`${K.tag}-${j.id}`);
       if (j.state === 'building') {
         j.state = 'failed';
-        j.why = e.exit === null ? 'The app was ended before it started.' : `The app did not start on the emulator: exit code ${e.exit}.`;
+        j.why = e.exit === null ? 'The app was ended before it started.' : `The app did not start on ${K.on}: exit code ${e.exit}.`;
       } else {
         j.state = 'stopped';
         j.why = e.exit === null ? 'The app was ended.' : `The app ended: exit code ${e.exit}.`;
@@ -195,7 +205,7 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
     if (j.state === 'building') {
       if (RUNNING.test(lines.map(plain).join('\n'))) {
         j.state = 'running';
-        j.line = 'The app runs on the emulator.';
+        j.line = `The app runs on ${K.on}.`;
       } else if (now() - j.built > buildMinutes * 60_000) {
         j.tail = failLines(lines);
         await endTab(j);
@@ -217,12 +227,13 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
   }
 
   async function open(dir, { chat = null, avd = OWN_AVD } = {}) {
+    if (kind === 'iphone' && platform !== 'darwin') throw fail(501, 'The iPhone simulator needs a Mac.', 'platform');
     if (process.platform === 'win32') throw fail(501, 'The Android emulator needs Linux or macOS for now.', 'platform');
     const id = idOf(dir);
     const was = jobs.get(id);
     if (was && ['starting', 'building', 'running'].includes(was.state)) return view(dir);
     if (was) clearTimeout(was.timer);
-    const j = { id, dir, chat, avd, state: 'starting', startedAt: now(), line: 'Starting the Android emulator…', why: null, tail: [], reload: null };
+    const j = { id, dir, chat, avd, state: 'starting', startedAt: now(), line: `Starting ${K.name}…`, why: null, tail: [], reload: null };
     if (emulator.stopping && emulator.stopping()) {
       // The last run's emulator still saves the phone's state: the start waits for it behind this answer (the sheet says
       // so), and a start refused then says its own line.
@@ -241,7 +252,7 @@ export function makeEmuApp({ backend, emulator, madeShell = () => {}, env = () =
   async function reload(dir, how) {
     if (how !== 'reload' && how !== 'restart') throw fail(400, 'Reload or Restart');
     const j = jobs.get(idOf(dir));
-    if (!j || j.state !== 'running') throw fail(409, 'The app is not running on the emulator.', 'not-running');
+    if (!j || j.state !== 'running') throw fail(409, `The app is not running on ${K.on}.`, 'not-running');
     if (j.reload && j.reload.state === 'busy') return { ...view(dir), reloaded: 'busy' };
     const done = how === 'reload' ? RELOADED : RESTARTED;
     const base = (await screen(j)).join('\n');

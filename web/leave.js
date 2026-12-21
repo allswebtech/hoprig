@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { api, btn, bytes, confirmSheet, copyText, fill, h, prefs, toast, fullTime } from './lib.js';
 import { registerPage } from './registry.js';
 import { moveSheet } from './move.js';
+import { backupRow } from './backup.js';
 import { emptyState, errorBox, groupHead, okBox, panel } from './shell.js';
 
 export const TITLE = 'Before you format this computer';
@@ -54,6 +55,7 @@ function viewLeave({ frame }) {
   let sheet = null;
   let report = null;
   let looking = false;
+  const backup = backupRow();
 
   const paintHint = () => fill(hint, prefs.get('leave.hintSeen', false) ? null
     : h('div.banner.muted', { role: 'note' }, icon('info', { size: 18 }),
@@ -178,7 +180,7 @@ function viewLeave({ frame }) {
     intro: 'This page looks at the whole computer for what exists only here: work on no git server, folders in no git, keys, databases and settings. Looking only reads. The one button that changes anything is Push my other branches, and it asks first.',
     primary: { label: 'Look now', icon: 'search', onclick: look },
     actions: [btn('secondary', { label: 'Move Hoprig to another computer', onclick: openMove })],
-    body: [hint, moveBox, lookBox, pushBox],
+    body: [hint, backup.el, moveBox, lookBox, pushBox],
   });
   paintHint();
   paintReport();
@@ -186,6 +188,7 @@ function viewLeave({ frame }) {
   return () => {
     alive = false;
     clearTimeout(timer);
+    backup.stop();
     if (sheet) sheet.close();
   };
 }

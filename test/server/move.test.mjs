@@ -45,7 +45,7 @@ async function run(t, kind) {
   const { hasConversation, projectDir } = await import('../../src/sessions.mjs');
   saveConfig({ claudeBin, usage: false, server: { backend: kind, roots: [box.root], passwordHash: await hashPassword('test-password-1') } });
   writeProfile('work', { label: 'Work', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
-  writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
+  writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
 
   const app = createServer({ tmuxSocket: `move-test-${process.pid}`, tmuxConfigFile: emptyConf, watch: false, dashboardFile: false });
   const { port } = await app.listen(0, '127.0.0.1');
@@ -92,8 +92,8 @@ async function run(t, kind) {
   assert.equal(hasConversation(work, id), false);
 
   // ---- moved before the first message: it starts on the other provider under the same id ----
-  assert.equal((await req(`/api/sessions/${name}/switch`, { profile: 'backup' })).status, 200);
-  const moved = await waitsOn(name, 'backup');
+  assert.equal((await req(`/api/sessions/${name}/switch`, { profile: 'reserve' })).status, 200);
+  const moved = await waitsOn(name, 'reserve');
   assert.equal(moved.sessionId, id, 'the same session');
   const s1 = await until('the new command line', async () => {
     const l = lastStart(await screen(name));
@@ -130,10 +130,10 @@ async function run(t, kind) {
   assert.ok(!menu.includes('is saved'));
   // The menu is the launcher's, not the coding tool's: only the owner answers it (the page's message box, owner: true).
   // Text from anyone else is not typed while no coding tool is in front (src/server/typing.mjs).
-  const refused = await req(`/api/sessions/${name2}/send`, { text: 'backup' });
+  const refused = await req(`/api/sessions/${name2}/send`, { text: 'reserve' });
   assert.equal(refused.status, 409, refused.text);
   assert.equal(refused.json.code, 'not_in_front');
-  assert.equal((await req(`/api/sessions/${name2}/send`, { text: 'backup', owner: true })).status, 200);
-  assert.equal((await waitsOn(name2, 'backup')).sessionId, id2, 'started on the chosen provider, the same session');
+  assert.equal((await req(`/api/sessions/${name2}/send`, { text: 'reserve', owner: true })).status, 200);
+  assert.equal((await waitsOn(name2, 'reserve')).sessionId, id2, 'started on the chosen provider, the same session');
   assert.ok(lastStart(await screen(name2)).includes(`"--session-id","${id2}"`));
 }

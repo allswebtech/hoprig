@@ -6,10 +6,17 @@
 //   POST /api/devices/<id>/revoke       sign one phone out: { revoked: <the phone> }
 //   POST /api/devices/<id>/rename       { name } → { device }
 //   POST /api/devices/self/signout      from the app: its own key ends; a browser has none (409 not-a-device)
+//   POST /api/devices/self/push         from the app: { url, format?, events? } its push address (notify.mjs
+//                                       cleanPhonePush), or { url: null } for none → { push: { format, events } | null }
+//   POST /api/devices/self/push/test    from the app: one test push to this phone's own address → { sent }, or 502
 //
 // A phone is the owner, so a signed-in phone or browser may press each. Never a computer's token (the machines gate
 // refuses /api/devices) and never Tia: signing a phone in or out is the person's own press (her door, acts.json).
 import { recordHubActivity } from '../machines/tokenaudit.mjs';
+import { cleanPhonePush, sendNotification } from './notify.mjs';
+
+/** What the app reads back of its push address: never the address itself (it has it). */
+const pushView = (p) => (p ? { format: p.format, events: p.events } : null);
 
 export function devicesFeature(ctx) {
   const { HttpError } = ctx;
@@ -35,6 +42,29 @@ export function devicesFeature(ctx) {
         ctx.devices.revoke(me.id);
         recordHubActivity(`${me.name} signed out`);
         return { ok: true };
+      }],
+      ['POST', /^\/api\/devices\/self\/push$/, async (req) => {
+        const me = ctx.deviceOf(req);
+        if (!me) throw Object.assign(new HttpError(409, 'only the app gives a push address of its own; a browser uses Settings → Notifications'), { details: { code: 'not-a-device' } });
+        let push;
+        try {
+          push = cleanPhonePush(await ctx.readJson(req));
+        } catch (e) {
+          if (e.status) throw e;
+          throw new HttpError(400, e.message);
+        }
+        ctx.devices.setPush(me.id, push);
+        return { push: pushView(push) };
+      }],
+      ['POST', /^\/api\/devices\/self\/push\/test$/, async (req) => {
+        await ctx.readJson(req);
+        const me = ctx.deviceOf(req);
+        if (!me) throw Object.assign(new HttpError(409, 'only the app tests its own push address'), { details: { code: 'not-a-device' } });
+        const mine = ctx.phones().filter((p) => p.id === me.id);
+        if (!mine.length) throw Object.assign(new HttpError(409, 'this phone gave no push address yet'), { details: { code: 'no-push' } });
+        const r = await sendNotification(null, { force: true, status: 'waiting', session: 'test', title: 'Test notification', message: 'Notifications from your sessions will look like this.' }, { fetchImpl: ctx.notifyFetch, phones: mine });
+        if (!r.sent) throw new HttpError(502, `not delivered: ${r.error}`);
+        return { sent: true };
       }],
       ['POST', /^\/api\/devices\/([0-9a-f]{12})\/revoke$/, async (req, m) => {
         const d = idOf(m[1]);

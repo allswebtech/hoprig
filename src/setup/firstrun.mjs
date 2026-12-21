@@ -100,6 +100,29 @@ export async function userSkills({ ui, dryRun = false }) {
 
 const heading = (ui, title) => ui.out(`\n${bold(title)}`);
 
+// A computer that runs SixPanel is a hosting server (its `sixpanel` command is on PATH, the sign skillhub/inuse.mjs
+// reads): code is written on another computer and the panel linked there (Connectors → SixPanel). Said once, in the
+// set-up of a computer that codes; a mark in the state folder keeps it from being said again.
+export const HOSTING_SERVER_LINE = 'This computer is a hosting server: code on another computer and link this panel.';
+
+/** Say HOSTING_SERVER_LINE once where SixPanel runs. `o`: { env, platform, stateDir, which } (tests give their own). → said */
+export async function hostingServerLine(ui, o = {}) {
+  const { which } = o.which ? o : await import('./system.mjs');
+  if (!which('sixpanel', o.env || process.env, o.platform || process.platform)) return false;
+  const dir = o.stateDir || (await import('../paths.mjs')).stateDir();
+  const mark = path.join(dir, 'setup', 'hosting-server-said');
+  if (fs.existsSync(mark)) return false;
+  ui.line('info', HOSTING_SERVER_LINE);
+  if (ui.dryRun) return true;
+  try {
+    fs.mkdirSync(path.dirname(mark), { recursive: true });
+    fs.writeFileSync(mark, `${new Date().toISOString()}\n`);
+  } catch {
+    /* a state folder that cannot be written: said again next time, nothing else changes */
+  }
+  return true;
+}
+
 /** "Workspace": the folder tree, before the projects folder is chosen (a new install keeps projects in it). */
 export async function partWorkspace(ui, opts, p = real) {
   try {

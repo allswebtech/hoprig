@@ -18,6 +18,7 @@ import { runningDashboard } from '../server/dashboardfile.mjs';
 import { OneTimeStore } from './onetime.mjs';
 import { hostName } from '../paths.mjs';
 import { MACHINE_RE } from './names.mjs';
+import { macsOf } from '../ios/wake.mjs';
 
 export const API_VERSION = 1;
 export const CODE_TTL_MS = 10 * 60_000;
@@ -127,9 +128,14 @@ export const machineInfo = () => ({
   workspace: workspaceLabel(),
 });
 
-/** `hoprig pair --json`: a fresh token for `name`, plus how to reach this dashboard. */
-export async function pairInfo(name, { createToken, hub = false }) {
+/**
+ * `hoprig pair --json`: a fresh token for `name`, plus how to reach this dashboard. A Mac adds the addresses of its
+ * network cards (`wake`), so that the hub can wake it for an iPhone build when it sleeps (src/ios/wake.mjs). Only here,
+ * never in GET /api/machine.
+ */
+export async function pairInfo(name, { createToken, hub = false, platform = process.platform, interfaces } = {}) {
   const addr = dashboardAddress();
   const { id, token } = createToken(name, { hub });
-  return { hoprig: 'pair', ...machineInfo(), host: addr.host, port: addr.port, running: await listening(addr), token, tokenId: id };
+  const wake = platform === 'darwin' ? macsOf(interfaces) : [];
+  return { hoprig: 'pair', ...machineInfo(), host: addr.host, port: addr.port, running: await listening(addr), token, tokenId: id, ...(wake.length ? { wake } : {}) };
 }

@@ -18,6 +18,8 @@ import { ALONE_ROWS } from './takeback.mjs';
 import { LOCAL } from './shown.mjs';
 import { ASSISTANT_NAME } from './tia.mjs';
 import { comp, computer, short, tool, toolError } from './toolkit.mjs';
+import { getLink } from '../host/links.mjs';
+import { cardWords, linkFacts } from '../host/change.mjs';
 
 /** The arguments of an act: an object that the SERVER checks against the act's own rules before anything runs. */
 export const argsObj = (desc) => ({
@@ -51,6 +53,25 @@ export function legacyCall(row, args = {}, computerName = null) {
   const action = t.name === 'hoprig_act' ? t.action : actionOf(row, toolDef(t.name));
   const base = t.name === 'hoprig_act' ? { act: action } : action ? { action } : {};
   return { tool: t.name, args: { ...args, ...base, ...(computerName && computerName !== LOCAL ? { computer: computerName } : {}) } };
+}
+
+// A change on a hosting panel (src/host): its card says what will change, on which panel and account, and a danger in its
+// own words. The link is read on this computer only (another computer's links are its own: the card names the link).
+const HOST_ACT = /^host\.(.+)$/;
+const hostActOf = (row) => (row && row.kind === 'route' && !row.source.startsWith('GET ') && HOST_ACT.test(row.id) ? row.id.slice(5) : null);
+const hostLinkOf = (a) => (comp(a) === LOCAL && a.args && typeof a.args.target === 'string' ? linkFacts(getLink(a.args.target)) : null);
+// A store card (upload, promote, submit) rests on the release as it is at the card: its version and, for an upload, the
+// build files' sha256 (store/feature.mjs cardRests). Read on this computer only, as a panel link is.
+const STORE_ACT = /^store\.p\.(upload|promote|submit)$/;
+const storeRestsOf = (row, a) => {
+  const m = row && comp(a) === LOCAL && a.args && typeof a.args.target === 'string' ? STORE_ACT.exec(row.id) : null;
+  // Loaded at a store card only: the stores' modules stay out of every other card.
+  return m ? import('../store/feature.mjs').then((f) => f.cardRests(a.args.target, { version: typeof a.args.version === 'string' ? a.args.version : null, upload: m[1] === 'upload' })) : null;
+};
+/** The host words of a card of `a`, from the link facts read when it was staged (`b.host`), or null for another act. */
+function hostWordsOf(a, b) {
+  const act = hostActOf(rowById(a.act));
+  return act ? cardWords(act, a.args || {}, b && b.host ? b.host : null) : null;
 }
 
 /** An act id counts only when find_acts showed it in this conversation (the core gives ctx.shownHas at a call, not at a tap). */
@@ -227,19 +248,31 @@ export const do_act = tool({
   },
   async before(ops, a) {
     const row = rowById(a.act);
-    return { act: a.act, source: row.source, args: a.args || {}, computer: comp(a) };
+    // A panel change is staged on the link as it is now: a link changed before the tap makes the card stale.
+    const host = hostActOf(row) ? { host: hostLinkOf(a) } : {};
+    // A store card goes stale when the release moved under it (a rebuild, a new version).
+    const rests = storeRestsOf(row, a);
+    const store = rests ? { store: await rests } : {};
+    return { act: a.act, source: row.source, args: a.args || {}, computer: comp(a), ...host, ...store };
   },
-  cardLines(a) {
+  cardLines(a, b) {
     const row = rowById(a.act);
     const args = a.args || {};
+    const host = hostWordsOf(a, b);
     return [
       `${short(row.what, 140)} (${row.id})`,
+      ...(host ? [host.panel ? `On: ${host.panel} account ${host.account} at ${host.at}` : `On: ${host.question}`, ...host.changes.map((l) => `Changes: ${l}`), ...(host.danger ? [`Danger: ${host.danger}`] : [])] : []),
       ...(a.why ? [`Why: ${short(a.why, 200)}`] : []),
       // Every value whole, as the run sends it (a value is at most 2000 characters: the card cuts at its own line limit).
       ...Object.entries(args).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`),
       `Computer: ${comp(a)}`,
       `Press: ${row.press}`,
     ];
+  },
+  // The page says a panel change in its own words: the question, what changes, and a danger in red (web/tia.js plainCard).
+  cardView: (a, b) => {
+    const host = hostWordsOf(a, b);
+    return host ? { host } : null;
   },
   async run(ops, a) {
     const row = rowById(a.act);

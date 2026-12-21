@@ -23,6 +23,8 @@ import { FORM, askDemo, envNames, needBlock, needPresses } from './previewwords.
 import { allPreviews, readAll } from './previewlist.js';
 import { allEntry } from './previewwords.js';
 import { keepPut } from './previewcard.js';
+import { IOS_MAC_READY, IPHONE_SCREEN, SIM_PICTURE, iosMacHead, iosMacPicture, iosMacRun, isIphoneScreen, simWords } from './previewwords.js';
+import { IOS_HEAD, IOS_ON_GITHUB, IOS_PICTURE, IOS_READY, IOS_RUN, IOS_VIDEO, IOS_WRITE, IOS_WRITE_LINE, LOOK_RUNNING, iosMissing, iosRunWords } from './previewwords.js';
 import { ASK_AGAIN, DATA_AGAIN_PRESS, DATA_WORDS, DETAILS, DEV_SERVER, DOMAIN_LINE, EDIT_PRESS, PHONE_MAKES, PHONE_NEW, PHONE_ONCE, PHONE_PRESS, PHONE_SCAN, RESTART_PRESS, STANDING_ON, WHO_PRIVATE, WHO_PUBLIC, allWords, candidateName, dataWords, envWords, hintWords, idleWords, localAddress, movedWords, signinWords } from './previewwords.js';
 
 export { previewSetUp };
@@ -132,6 +134,9 @@ export function createPreview(o) {
     let choosing = false; // the Device list is shown
     let apk = null; // My own phone's APK (GET /api/preview/apk), for a mobile app
     let emu = null; // the Android emulator: { app, setup } (GET /api/preview/emulator), for a mobile app that offers it
+    let ios = null; // an app built for iPhone: its block for GitHub's Mac (GET /api/preview/ios), or { show: false }
+    let sim = null; // on a Mac, the iPhone simulator: { app, screen } (GET /api/preview/iphone)
+    let simShotAt = 0;
     let shotAt = 0; // the emulator picture's turn (a new address every 2 s: the browser fetches it again)
     const onPhone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     let timer = null;
@@ -204,6 +209,13 @@ export function createPreview(o) {
       devices = await papi(`/api/preview/devices?${qs()}`).catch(() => ({ mobile: false })); // a computer without the route: a website's sheet
     };
     const mobile = () => !!devices && devices.mobile === true;
+    const readIos = async () => {
+      if (mobile()) ios = await papi(`/api/preview/ios?${qs()}`).catch(() => ios); // a computer without the route: no block
+    };
+    const iosPost = (what) => run(async () => {
+      ios = await papi(`/api/preview/ios/${what}`, { ...who() });
+    });
+    const iosBusy = () => !!ios && !!ios.run && (ios.run.state === 'running' || ios.run.state === 'fetching');
     const apkHere = () => mobile() && devices.rows.some((r) => r.id === 'phone' && r.press);
     // The APK as it stands; on a phone, a build that just finished downloads at once (the design: "as soon as it is built").
     const setApk = (v) => {
@@ -241,6 +253,22 @@ export function createPreview(o) {
       }
       if (emu.reloaded) toast(emuWords(emu.app).line, { kind: emu.reloaded === 'done' ? 'info' : 'error' });
     });
+    // The iPhone simulator (a Mac): read where the device list offers it, or while something of it runs.
+    const simHere = () => mobile() && devices.rows.some((r) => r.id === 'iphone' && r.press);
+    const readSim = async () => {
+      if (simHere() || (sim && sim.app && sim.app.state !== 'none')) sim = await papi(`/api/preview/iphone?${qs()}`).catch(() => sim);
+    };
+    const simPost = (what, extra = {}) => run(async () => {
+      choosing = false;
+      sim = await papi(`/api/preview/iphone/${what}`, { ...who(), ...extra });
+      if (what === 'stop' && !(now && now.state === 'running')) pane?.close();
+      if (what === 'stop' && mobile() && !(now && (now.state === 'running' || now.state === 'starting'))) {
+        await readDevices();
+        choosing = mobile();
+      }
+      if (sim.reloaded) toast(simWords(sim.app).line, { kind: sim.reloaded === 'done' ? 'info' : 'error' });
+    });
+    const simBusy = () => !!sim && !!sim.app && (['starting', 'building'].includes(sim.app.state) || (sim.app.reload && sim.app.reload.state === 'busy'));
     const emuOpen = () => run(async () => {
       choosing = false;
       emu = await papi('/api/preview/emulator/open', { ...who() });
@@ -253,12 +281,19 @@ export function createPreview(o) {
         choosing = false;
         return r.state === 'setup' ? emuPost('setup') : emuOpen();
       }
+      if (r.id === 'iphone') return simPost('open');
       return pickWeb(r);
     };
     const pickWeb = (r) => run(async () => {
       devices = await papi('/api/preview/device', { ...who(), device: r.id });
       choosing = false;
-      if (r.id === 'web' && now.state !== 'running' && now.state !== 'starting') {
+      // The Web look and the iPhone look are one web version started two ways: the other one running starts again.
+      const web = r.id === 'web' || r.id === 'look';
+      const going = now.state === 'running' || now.state === 'starting';
+      if (web && going && (now.look === 'iphone') !== (r.id === 'look')) {
+        now = await papi('/api/preview/restart', { ...who() });
+        paintButton();
+      } else if (web && !going) {
         now = await papi('/api/preview/start', { ...who() });
         paintButton();
       }
@@ -274,6 +309,7 @@ export function createPreview(o) {
           press ? h(`button.btn.${r.recommended ? 'primary' : 'secondary'}`, { type: 'button', onclick: () => pickDevice(r) }, press) : null);
       };
       const kids = [h('p.pv-state', DEVICE_TITLE), ...d.rows.map(row)];
+      if (ios && ios.show) kids.push(iosBlock(ios));
       if (d.nothing) kids.push(h('p.pv-line', d.nothing), h('div.pv-actions', h('button.btn.primary', { type: 'button', onclick: () => ask(d.ask) }, NOTHING_PRESS)));
       if (d.away.length) {
         kids.push(h('details.pv-away', h('summary', awayWords(d.away.length)),
@@ -281,6 +317,30 @@ export function createPreview(o) {
             a.ask ? h('button.btn.secondary', { type: 'button', onclick: () => ask(a.ask) }, ADD_WEB_PRESS) : null)))));
       }
       return kids;
+    };
+    // The iPhone block: GitHub's Mac in one line, its one press, the last run with its pictures and video.
+    const iosBlock = (i) => {
+      // What it does first; then what is missing (the doctor's line), or what Write writes. On a Mac of his: the Mac,
+      // and why that route holds.
+      const kids = i.mac ? [h('p.pv-devname', iosMacHead(i.mac.name)), h('p.pv-line', IOS_MAC_READY), h('p.pv-note', i.mac.line)] : [h('p.pv-devname', IOS_HEAD), h('p.pv-line', IOS_READY)];
+      // GitHub's own lines only while GitHub's Mac is the route.
+      if (!i.mac && i.press === 'write') kids.push(h('p.pv-note', IOS_WRITE_LINE));
+      else if (!i.mac && i.cloud.state !== 'ready') kids.push(h('p.pv-note', iosMissing(i.cloud)));
+      const w = iosRunWords(i.run);
+      if (w) {
+        kids.push(h('p.pv-state', { dataset: { tone: w.tone } }, h('span.pv-dot', { 'aria-hidden': 'true' }), w.head), w.line ? h('p.pv-line', { role: 'status' }, w.line) : null);
+        const alt = i.run.where ? iosMacPicture(i.run.where) : IOS_PICTURE;
+        const pics = (i.run.pictures || []).map((src) => h('img.pv-iosshot', { src: `${src}?${qs()}`, alt, title: alt, loading: 'lazy' }));
+        if (pics.length) kids.push(h('div.pv-iospics', pics));
+        if (i.run.video) kids.push(h('video.pv-iosvideo', { src: `${i.run.video}?${qs()}`, controls: true, preload: 'metadata', title: IOS_VIDEO, 'aria-label': IOS_VIDEO }));
+      }
+      const actions = [];
+      if (i.press === 'write') actions.push(h('button.btn.secondary', { type: 'button', onclick: () => iosPost('workflow') }, IOS_WRITE));
+      if (i.press === 'run') actions.push(h('button.btn.secondary', { type: 'button', onclick: () => iosPost('run') }, i.mac ? iosMacRun(i.mac.name) : IOS_RUN));
+      if (i.run && i.run.url) actions.push(h('a.btn.ghost', { href: i.run.url, target: '_blank', rel: 'noopener' }, icon('external', { size: 15 }), IOS_ON_GITHUB));
+      if (actions.length) kids.push(h('div.pv-actions', actions));
+      if (!i.mac) kids.push(h('p.pv-note', i.cost)); // a Mac of his costs nothing
+      return h('div.pv-ios', kids);
     };
     const chooseOrStart = () => {
       if (asksDevice(devices)) {
@@ -354,6 +414,30 @@ export function createPreview(o) {
       if (a.state === 'running') kids.push(h('div.pv-pics', h('img.pv-emushot', { src: `/api/preview/emulator/shot?${qs()}&n=${shotAt}`, alt: EMU_PICTURE, title: EMU_PICTURE })));
       return h('div.pv-emu', kids);
     };
+    // The iPhone simulator's block: the app on it as it stands, Open screen, Reload, Restart, Stop, a picture.
+    const simBlock = (a, more = []) => {
+      const w = simWords(a);
+      if (!w) return null;
+      const kids = [h('p.pv-state', { dataset: { tone: w.tone } }, h('span.pv-dot', { 'aria-hidden': 'true' }), w.head), w.line ? h('p.pv-line', { role: 'status' }, w.line) : null];
+      if (w.note) kids.push(h('p.pv-note', w.note));
+      if (a.state === 'failed' && a.tail && a.tail.length) kids.push(h('pre.pv-tail', a.tail.slice(-12).join('\n')));
+      const actions = [];
+      const sc = sim.screen && sim.screen.state === 'ready' ? sim.screen : null;
+      if (sc && (a.state === 'building' || a.state === 'running')) actions.push(h('button.btn.primary', { type: 'button', onclick: () => openScreen(sc) }, OPEN_SCREEN));
+      if (a.state === 'running') {
+        actions.push(h('button.btn.secondary', { type: 'button', onclick: () => simPost('reload', { how: 'reload' }) }, EMU_RELOAD));
+        actions.push(h('button.btn.secondary', { type: 'button', onclick: () => simPost('reload', { how: 'restart' }) }, EMU_RESTART));
+      }
+      if (a.state === 'failed' || a.state === 'stopped') {
+        if (a.state === 'failed' && a.tail && a.tail.length) actions.push(h('button.btn.primary', { type: 'button', onclick: () => ask(emuFailedMessage(a)) }, 'Ask the chat to fix it'));
+        actions.push(h('button.btn.secondary', { type: 'button', onclick: () => simPost('open') }, EMU_AGAIN));
+        actions.push(...more);
+        if (a.emulator && (a.emulator.state === 'starting' || a.emulator.state === 'ready')) actions.push(h('button.btn.ghost.danger-text', { type: 'button', onclick: () => simPost('stop') }, EMU_STOP));
+      } else actions.push(...more, h('button.btn.ghost.danger-text', { type: 'button', onclick: () => simPost('stop') }, EMU_STOP));
+      kids.push(h('div.pv-actions', actions));
+      if (a.state === 'running') kids.push(h('div.pv-pics', h('img.pv-emushot', { src: `/api/preview/iphone/shot?${qs()}&n=${simShotAt}`, alt: SIM_PICTURE, title: SIM_PICTURE })));
+      return h('div.pv-emu', kids);
+    };
     // The set-up block: what it installs and where, the commands and the licences before his yes; its progress; Remove.
     const setupBlock = (st) => {
       const w = emuSetupWords(st);
@@ -401,9 +485,11 @@ export function createPreview(o) {
       const dev = { ...now, id: sc.id, screen: sc };
       if (pane && paneFits() && paneShows(dev) === 'screen' && pane.show(dev)) return close(null);
       close(null);
-      const v = createDeviceScreen({ id: sc.id, name: screenName(dev), full: true, reload: reloadQuiet });
+      const iphone = isIphoneScreen(sc);
+      const v = createDeviceScreen({ id: sc.id, name: screenName(dev), full: true, reload: iphone ? simReloadQuiet : reloadQuiet, ...(iphone ? IPHONE_SCREEN : {}) });
       add(document.body, v.el);
     };
+    const simReloadQuiet = () => papi('/api/preview/iphone/reload', { ...who(), how: 'reload' }).then((r) => toast(reloadWords(r.app && r.app.reload) || simWords(r.app).line, { kind: r.reloaded === 'done' ? 'info' : 'error' }), (e) => toast(failText(e), { from: e, kind: 'error' }));
     const reloadQuiet = () => papi('/api/preview/emulator/reload', { ...who(), how: 'reload' }).then((r) => toast(reloadWords(r.app && r.app.reload) || emuWords(r.app).line, { kind: r.reloaded === 'done' ? 'info' : 'error' }), (e) => toast(failText(e), { from: e, kind: 'error' }));
     const startAgain = () => run(async () => {
       await papi('/api/preview/stop', { ...who() });
@@ -575,6 +661,12 @@ export function createPreview(o) {
       if (choosing && mobile()) return put(chooser(devices));
       // The emulator in use (or being set up) is the sheet: the Web look's own block stays below only while it runs.
       const emuShown = !!emu && ((emu.app && emu.app.state !== 'none') || (emu.setup && emu.setup.state !== 'none' && emu.setup.state !== 'done') || (emu.setup && emu.setup.state === 'done' && emu.app && emu.app.state === 'none'));
+      // The iPhone simulator in use is the sheet the same way.
+      const simShown = !!sim && !!sim.app && sim.app.state !== 'none';
+      if (simShown && s.state !== 'running' && s.state !== 'starting') {
+        const device = h('button.btn.secondary', { type: 'button', onclick: () => { choosing = true; paint(); } }, DEVICE_ITEM);
+        return put(simBlock(sim.app, [device]));
+      }
       if (emuShown && s.state !== 'running' && s.state !== 'starting') {
         const device = h('button.btn.secondary', { type: 'button', onclick: () => { choosing = true; paint(); } }, DEVICE_ITEM);
         return put(emu.app && emu.app.state !== 'none' ? emuBlock(emu.app, [device]) : [setupBlock(emu.setup), h('div.pv-actions', device)]);
@@ -595,6 +687,7 @@ export function createPreview(o) {
         if (idle) kids.push(h('p.pv-note', idle));
       }
       if (s.state === 'running' && s.address && s.note) kids.push(h('p.pv-note', s.note));
+      if ((s.state === 'running' || s.state === 'starting') && s.look === 'iphone') kids.push(h('p.pv-note', LOOK_RUNNING));
       // Lines that come by themselves: the branch moved under it; the app sent the browser to this computer.
       if (s.state === 'running' && s.moved && s.moved.was && s.moved.now) kids.push(h('p.pv-line', { dataset: { tone: 'bad' }, role: 'status' }, movedWords(s.moved)));
       if (s.state === 'running' && s.hint && s.hint.to) kids.push(h('p.pv-line', { dataset: { tone: 'bad' }, role: 'status' }, hintWords(s.hint)));
@@ -650,6 +743,7 @@ export function createPreview(o) {
       if (result) kids.push(h('div.pv-card', card(result)));
       if (apk) kids.push(apkBlock(apk));
       if (emuShown) kids.push(emu.app && emu.app.state !== 'none' ? emuBlock(emu.app) : setupBlock(emu.setup));
+      if (simShown) kids.push(simBlock(sim.app));
       put(kids);
     };
 
@@ -657,8 +751,9 @@ export function createPreview(o) {
     // again); a project that cannot be started yet asks how; a first press starts it at once.
     const firstLook = async () => {
       await Promise.all([read(), readDevices()]);
-      await Promise.all([readApk(), readEmu()]);
-      const emuOn = !!emu && ((emu.app && emu.app.state !== 'none') || (emu.setup && !['none', 'done'].includes(emu.setup.state)));
+      await Promise.all([readApk(), readEmu(), readSim()]);
+      readIos().then(paint, () => {}); // gh answers slower than the rest: the list shows first, the iPhone block after
+      const emuOn = (!!emu && ((emu.app && emu.app.state !== 'none') || (emu.setup && !['none', 'done'].includes(emu.setup.state)))) || (!!sim && !!sim.app && sim.app.state !== 'none');
       if (!emuOn && (now.state === 'none' || now.state === 'stopped')) {
         // the APK made last time, or a web build that failed, shows first; Start opens the Device list
         // (and a website that crashed: its reason and last lines show, its command is not run again by opening the sheet)
@@ -693,6 +788,12 @@ export function createPreview(o) {
       // Ready: a slow look, so that a stop made elsewhere (another tab, the program ended, archived) shows within 5 s
       else if (now && now.state === 'running' && ticks % Math.round(READY_POLL_MS / POLL_MS) === 0) read().then(paint, () => {});
       else if (apk && apk.state === 'building' && ticks % 4 === 0) run(readApk); // a build takes minutes: about once a second
+      if (iosBusy() && ticks % 10 === 0) run(readIos); // a run on GitHub's Mac takes minutes: its step, then its pictures
+      if (simBusy() && ticks % 3 === 0) run(readSim); // the iPhone simulator starts, the app builds
+      else if (sim && sim.app && sim.app.state === 'running' && ticks % 7 === 0) {
+        simShotAt += 1;
+        run(readSim);
+      }
       if (emuBusy() && ticks % 3 === 0) run(readEmu); // the emulator starts, the app builds, the set-up runs
       else if (emu && emu.app && emu.app.state === 'running' && ticks % 7 === 0) {
         shotAt += 1; // a new picture of its screen, about every 2 s

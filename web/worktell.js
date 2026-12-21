@@ -15,6 +15,16 @@ const ITEMS = [
 ];
 
 /**
+ * What the page's Save keeps as server.notify: the push address with its events and format, and Work's choices, also
+ * without an address of his own (a paired phone gets Work's messages then). null when there is neither.
+ */
+export function notifySetting(st) {
+  const work = Object.keys(st.work || {}).length ? { work: st.work } : null;
+  if (st.url) return { url: st.url, events: st.events, ...(st.format !== 'auto' ? { format: st.format } : {}), ...(work || {}) };
+  return work;
+}
+
+/**
  * The notice for a teller that cannot keep its record (GET /api/work/tell): nothing can be told then, and he should
  * know. `s`: { ok } or { ok: false, since, error }. → an element, or null.
  */

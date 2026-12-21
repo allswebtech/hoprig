@@ -62,7 +62,7 @@ async function endToEnd(t, kind) {
   // server.backend picks the backend, as a user's config.json would.
   saveConfig({ launcher: [process.execPath, FAKE], server: { backend: kind, roots: [box.root], passwordHash: await hashPassword('test-password-1') } });
   writeProfile('work', { label: 'Work' });
-  writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
+  writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });
 
   const emptyConf = path.join(box.root, 'empty.conf'); // so the user's tmux.conf does not apply
   fs.writeFileSync(emptyConf, '');
@@ -129,7 +129,7 @@ async function endToEnd(t, kind) {
 
   // --- profiles never carry values ---
   const { profiles } = (await req('/api/profiles')).json;
-  assert.deepEqual(profiles.map(({ name, label, kind: k }) => ({ name, label, kind: k })), [{ name: 'backup', label: 'Backup', kind: 'api' }, { name: 'work', label: 'Work', kind: 'login' }]);
+  assert.deepEqual(profiles.map(({ name, label, kind: k }) => ({ name, label, kind: k })), [{ name: 'reserve', label: 'Reserve', kind: 'api' }, { name: 'work', label: 'Work', kind: 'login' }]);
   assert.equal(JSON.stringify(profiles).includes('127.0.0.1:9'), false, 'no profile values');
 
   // --- start a session ---
@@ -233,16 +233,16 @@ async function endToEnd(t, kind) {
   } else assert.equal(first.tmuxPane, (await termOf(name)).id);
 
   // --- switch profile ---
-  const sw = await req(`/api/sessions/${name}/switch`, { body: { profile: 'backup' } });
+  const sw = await req(`/api/sessions/${name}/switch`, { body: { profile: 'reserve' } });
   assert.equal(sw.status, 200, sw.text);
   const moved = await until('session on the new profile', async () => {
     const s = (await req('/api/state')).json.sessions.find((x) => x.name === name);
-    return s && s.profile && s.profile.name === 'backup' ? s : null;
+    return s && s.profile && s.profile.name === 'reserve' ? s : null;
   });
-  await until('relaunch arguments', () => screen.includes('FAKE-LAUNCH profile=backup args=["--verbose","--resume","0b6c3c9e-1f7e-4e4b-9b1a-3f6a1e2d4c5b"]'));
+  await until('relaunch arguments', () => screen.includes('FAKE-LAUNCH profile=reserve args=["--verbose","--resume","0b6c3c9e-1f7e-4e4b-9b1a-3f6a1e2d4c5b"]'));
   assert.equal(moved.limit, null, 'the old limit line is gone after the move');
   await until('the old launcher stopped', () => !alive(first.pid));
-  const movedRun = listRuns().find((r) => r.profile === 'backup');
+  const movedRun = listRuns().find((r) => r.profile === 'reserve');
   if (kind === 'pty') assert.equal(movedRun.termId, first.termId, 'same terminal id after the relaunch');
 
   // --- rename, kill ---

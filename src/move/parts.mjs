@@ -40,50 +40,79 @@ function ownerOnlyDir(dir) {
 
 // ---- the container ----
 
-/** Writes the container to `file` (600): add(g, p, data | { file }, mode), then end() → { size, sha }. */
-export function containerWriter(file) {
-  ownerOnlyDir(path.dirname(file));
-  const fd = fs.openSync(file, 'wx', 0o600);
+/**
+ * Writes the container to `file` (600): add(g, p, data | { file }, mode), then end() → { size, sha }. `file` may also be
+ * a sink { write(buf), end(), abort() } (a backup seals the bytes as they come, so no plain copy is ever on the disk);
+ * `groups`: the groups it may hold (a backup has more than a move).
+ */
+export function containerWriter(file, { groups = GROUPS } = {}) {
+  const sink = typeof file === 'string' ? null : file;
+  let fd = null;
+  if (!sink) {
+    ownerOnlyDir(path.dirname(file));
+    fd = fs.openSync(file, 'wx', 0o600);
+  }
   const hash = crypto.createHash('sha256');
   let size = 0;
   const put = (buf) => {
-    fs.writeSync(fd, buf);
+    if (sink) sink.write(buf);
+    else fs.writeSync(fd, buf);
     hash.update(buf);
     size += buf.length;
   };
   const head = (o) => put(Buffer.from(`${JSON.stringify(o)}\n`));
+  // One file in: its header, then its bytes a chunk at a time. `pause` (or none) runs after each chunk.
+  function* adding(g, p, source, mode) {
+    if (!groups.includes(g)) throw fail(500, 'a group of the bundle is not known');
+    if (!cleanPath(p)) throw fail(400, 'a file of the bundle has a name that is not allowed');
+    if (Buffer.isBuffer(source)) {
+      head({ g, p, n: source.length, m: mode });
+      put(source);
+      return source.length;
+    }
+    const src = fs.openSync(source.file, 'r');
+    try {
+      const n = fs.fstatSync(src).size;
+      head({ g, p, n, m: mode });
+      const buf = Buffer.alloc(1024 * 1024);
+      let left = n;
+      while (left > 0) {
+        const k = fs.readSync(src, buf, 0, Math.min(buf.length, left), null);
+        if (k <= 0) throw fail(409, 'a file changed while it was read: try again');
+        put(Buffer.from(buf.subarray(0, k)));
+        left -= k;
+        if (left > 0) yield;
+      }
+      return n;
+    } finally {
+      fs.closeSync(src);
+    }
+  }
   return {
     add(g, p, source, mode = 0o600) {
-      if (!GROUPS.includes(g)) throw fail(500, 'a group of the bundle is not known');
-      if (!cleanPath(p)) throw fail(400, 'a file of the bundle has a name that is not allowed');
-      if (Buffer.isBuffer(source)) {
-        head({ g, p, n: source.length, m: mode });
-        put(source);
-        return source.length;
+      const it = adding(g, p, source, mode);
+      for (;;) {
+        const r = it.next();
+        if (r.done) return r.value;
       }
-      const src = fs.openSync(source.file, 'r');
-      try {
-        const n = fs.fstatSync(src).size;
-        head({ g, p, n, m: mode });
-        const buf = Buffer.alloc(1024 * 1024);
-        let left = n;
-        while (left > 0) {
-          const k = fs.readSync(src, buf, 0, Math.min(buf.length, left), null);
-          if (k <= 0) throw fail(409, 'a file changed while it was read: try again');
-          put(Buffer.from(buf.subarray(0, k)));
-          left -= k;
-        }
-        return n;
-      } finally {
-        fs.closeSync(src);
+    },
+    /** The same bytes as add, with a turn of the event loop after each chunk (a backup inside the dashboard). */
+    async addAsync(g, p, source, mode = 0o600) {
+      const it = adding(g, p, source, mode);
+      for (;;) {
+        const r = it.next();
+        await new Promise((ok) => setImmediate(ok));
+        if (r.done) return r.value;
       }
     },
     end() {
       head({ end: true });
-      fs.closeSync(fd);
+      if (sink) sink.end();
+      else fs.closeSync(fd);
       return { size, sha: hash.digest('hex') };
     },
     abort() {
+      if (sink) return sink.abort();
       try {
         fs.closeSync(fd);
       } catch {
@@ -97,8 +126,9 @@ export function containerWriter(file) {
 /**
  * Reads a container from chunks (an iterable or async iterable of Buffers). `onEntry(header)` returns a sink
  * { write(buf), end() } for a file, or null to skip its bytes. Throws 400 when the container is cut or not right.
+ * `groups`: the groups it may hold.
  */
-export async function readContainer(chunks, onEntry) {
+export async function readContainer(chunks, onEntry, { groups = GROUPS } = {}) {
   let buf = Buffer.alloc(0);
   let sink = null;
   let left = 0;
@@ -138,7 +168,7 @@ export async function readContainer(chunks, onEntry) {
         ended = true;
         continue;
       }
-      if (!h || !GROUPS.includes(h.g) || !cleanPath(h.p) || !Number.isInteger(h.n) || h.n < 0) throw fail(400, 'a file of the bundle has a name that is not allowed', 'bundle');
+      if (!h || !groups.includes(h.g) || !cleanPath(h.p) || !Number.isInteger(h.n) || h.n < 0) throw fail(400, 'a file of the bundle has a name that is not allowed', 'bundle');
       sink = onEntry(h);
       left = h.n;
       if (left === 0) {

@@ -365,7 +365,8 @@ served only to your signed-in page. The pictures of an unfinished site never lea
 ## A mobile app: where it opens
 
 For a Flutter, Expo or React Native app, a native Android app or a native iPhone app, Preview first asks where to open
-it: Android emulator, iPhone simulator, Web look (the app's web version in a phone frame) or My own phone. Hoprig
+it: Android emulator, iPhone simulator, Web look (the app's web version in a phone frame), iPhone look (the same
+web version with Flutter's iPhone widgets, for a Flutter app built for iPhone) or My own phone. Hoprig
 reads the app's own files and this computer (hardware virtualisation, free memory, processors, the Android SDK and its
 emulator, Xcode on a Mac) and starts nothing until you press. Every device that can be used here is listed, each with one line
 of how long its start takes here: measured once it has started here, else "not measured here yet" or the stated cost
@@ -375,7 +376,9 @@ when the computer has the memory and is not busy, else the Web look (after your 
 have no web version), else your own phone's APK. Only a device Hoprig can open is ever Recommended. The rest fold into
 **Not on this computer**, each with why. In this version the Web look of a Flutter app opens from the sheet, My own
 phone makes its APK (not on Windows, and not on Linux on ARM) and the Android emulator opens the app (not on Windows);
-the iPhone simulator says what it would take and has no button yet.
+on a Mac with Xcode the iPhone simulator opens the app too (below, **An iPhone app on a Mac**). The iPhone look opens
+from the sheet wherever the Web look does; an app built for iPhone also gets the block **iPhone on GitHub's Mac** under
+the rows (below), or, when a Mac of yours runs it, the same block named after that Mac.
 
 **The Android emulator.** It is offered where the computer has hardware virtualisation that your user may use
 (`/dev/kvm` on Linux; on Linux a `/dev/kvm` you may not use says to add your user to the kvm group), 4 GB of free
@@ -446,6 +449,95 @@ only on the computer that runs the project). Presses, keys and text are checked 
 the device's size, a key of a closed list, at most 200 characters at a time) before they reach the device. Nothing of
 the stream is kept. The framing is described at the top of `src/preview/screenwire.mjs`.
 
+## An iPhone app without a Mac
+
+No step of this asks for an Apple ID, in Hoprig or in any program it starts. Two routes work from Linux and Windows:
+
+**The iPhone look** is a row of the device list for a Flutter app built for iPhone that has a web version. It is the
+Web look started with one small entry file of Hoprig's that sets Flutter's target platform to iOS before the app's own
+`main()` runs (Flutter has no flag for it, so the file is passed with `-t`): where the app uses Flutter's adaptive
+widgets it gets the iPhone ones, and it gets the iPhone's bouncing scroll, page transitions and text style. Its row says
+the file before you press: **Open writes .dart_tool/hoprig/iphone_look.dart into the app** (Flutter's own tool folder,
+which Flutter's .gitignore leaves out; when the app's .gitignore does not, the row says git would see it). While it
+runs the sheet says **iPhone look: the web version with Flutter's iPhone widgets, scrolling and text style. It is not a
+real iPhone.** Native plugins, the iPhone's own fonts and anything of the device are not covered. Picking the Web look
+again starts the same preview again without the file.
+
+**GitHub's Mac** builds and tests the app on a Mac of GitHub's, started through your own `gh` sign-in (Hoprig keeps no
+GitHub token). The block **iPhone on GitHub's Mac** has one press at a time: **Write the workflow** writes
+`.github/workflows/hoprig-ios.yml` into the app (then you commit and push it; GitHub starts a workflow only from the
+default branch's copy), and once it is on GitHub, **Run on GitHub's Mac** starts the Simulator test: the app's tests
+(`integration_test`, else `test`; for a plain Xcode project its scheme's tests), then the app started on an iPhone
+simulator, two pictures and a video of about ten seconds. The block follows the run step by step and shows the
+pictures and the video when they are fetched; **Open on GitHub** opens the run. A run takes about 10 to 20 minutes.
+Its line says the cost: free on GitHub's standard Mac runner in a public repository; in a private one $0.062 a minute
+after the usage your plan includes (GitHub's price page, docs.github.com/en/billing/reference/actions-runner-pricing,
+read 20 Dec 2026).
+
+The workflow: every action pinned by its commit, a token that only reads, no push or pull request starts it, the job
+(`build`, `test`, `signed`) and the runner (`xcode-27` by default, GitHub's newest Xcode) chosen when it is started.
+Hoprig never writes over a copy you changed. `hoprig ios` does the same from a terminal in the app's folder:
+
+- `hoprig ios doctor`: the routes this computer has, what each misses, the one next step and the cost.
+- `hoprig ios test` and `hoprig ios build` (an unsigned build): start, follow and fetch a run; they ask before they
+  write the workflow (`--yes` says yes; `--runner`, `--ref` choose the runner and the branch).
+- `hoprig ios key <AuthKey_<key id>.p8> --issuer <issuer id>`: the App Store Connect API key, given once. It is the
+  same key as `hoprig store key apple` and is kept in the same place, Hoprig's store key folder, which a session's own
+  tools cannot read in any mode: give it to one of the two commands. A key an older Hoprig kept for `hoprig ios` is
+  moved there once, and the command says so.
+- `hoprig ios publish`: an App Store build signed with that key. It asks before it puts the key into the repository's
+  secrets on GitHub. It runs only in your own terminal: in the shell of a coding session or a terminal of the dashboard
+  it is refused, `--yes` or not, as `hoprig store upload` is. On GitHub's Mac a keychain is made for the run only; `xcodebuild archive` and `-exportArchive` get
+  the key (Flutter's `build ipa` cannot pass it), so Xcode's own signing makes or fetches the certificate and the
+  profile; the keychain and the key file are removed at the end, whatever happened. The signed build comes back to
+  this computer, its copy on GitHub is deleted, and the upload to App Store Connect is handed to the store part of
+  Hoprig (`hoprig store`); without it the build stays on this computer and the command says so.
+- `hoprig ios runs`: the last runs of the app and where their files are (Hoprig's state folder keeps the last 10).
+
+## An iPhone app on a Mac
+
+With a Mac the same commands and the same sheet use it, and no step asks for an Apple ID there either. Each run takes
+the first route that holds, and `hoprig ios doctor` says which one with its reason (**Route now:**):
+
+1. this computer is a Mac with Xcode;
+2. a linked Mac (Computers, added by SSH) answers;
+3. a linked Mac does not answer, and Hoprig kept its network card addresses when it was added: one wake packet
+   (Wake on LAN) goes out on the network of this computer, Hoprig waits up to a minute, then uses it. A Mac wakes this
+   way while it sleeps with **Wake for network access** on, not when it is shut down; over Wi-Fi only through a sleep
+   proxy of Apple's on that network (an Apple TV or a HomePod). One that does not wake is said, and the order goes on;
+4. GitHub's Mac (above);
+5. for a test, the iPhone look.
+
+`--on this`, `--on github` or `--on <computer>` runs there and nowhere else; a route that cannot run is said, never
+swapped for another. The live simulator needs a Mac: it never goes to GitHub's Mac by itself.
+
+**The iPhone simulator in Preview** (a Mac with Xcode and an iOS simulator). Its row's **Open** starts Hoprig's own
+iPhone (`hoprig-iphone`, made at the first Open from the newest iOS runtime and iPhone this Xcode has) without a
+Simulator window, ready when it has booted and its screen shows something, then runs `flutter run -d <the simulator>` in
+a terminal tab of the chat: **Reload** and **Restart** are the tool's own keys, as on the Android emulator. **Open** on
+its block shows its screen beside the chat or over the page: a new picture every second, taps, swipes and typing, and
+Home (an iPhone has no Back or Recents key). Taps and typing go through idb (Meta's open-source tool), which PC setup
+names with its commands and does not install; without it the screen still shows. The simulator stops with **Stop**,
+after 30 minutes unused, and with Hoprig. A session that runs on a linked Mac has its Preview there, and the main
+computer shows that Mac's simulator through the same link as its other pages.
+
+**Set up a Mac** in one yes: Set up this computer has the optional kit **iPhone (Mac)**, shown on a Mac only. Xcode is
+found, never downloaded (Apple's download needs an Apple ID): from the App Store, or `Xcode.xip` from
+developer.apple.com/download in your browser. The rest is one plan: Xcode's command line tools chosen with
+`xcode-select -s`, its licence accepted and its first start done (one password for `sudo`), the iOS simulator
+(`xcodebuild -downloadPlatform iOS`, about 8 GB from Apple, no sign-in) and CocoaPods.
+
+**Build, test and publish on a Mac.** On this Mac the app's folder itself is built. A linked Mac gets the last commit
+of the folder as a git bundle over its SSH link, into a folder of its own there (`~/.cache/hoprig-ios`): that Mac needs
+no access to the repository, and what is not committed is not built. `hoprig ios build` makes an unsigned build;
+`hoprig ios test` boots the simulator, builds the app for it, runs its `integration_test` when it has one, starts it
+and keeps two pictures, which show in the iPhone block. `hoprig ios publish` signs with the App Store Connect API key
+you gave once (`hoprig ios key`; on a linked Mac copied into the run's folder with mode 600 and removed after): a
+keychain of the run's own is made, unlocked and put first while it runs (over SSH the login keychain is locked), then
+`xcodebuild archive` and `-exportArchive` with the key and `-allowProvisioningUpdates`; your own keychain list and
+default come back after it, whatever happened. The .ipa comes to this computer and goes up through the store part
+(`hoprig store`), as from GitHub's Mac. On a Mac of yours a run costs nothing, and the block says no cost.
+
 ## For another program
 
 The routes are the owner's own page only (a token of another computer and the assistant's door are refused):
@@ -513,5 +605,5 @@ A private link with a sign-in in front of a temporary address; open paths for an
 sign-in provider); a production build as a second choice ("Test what will be deployed"); a second preview of one
 repository in a worktree Hoprig makes; a static folder served by Hoprig, an app in a subfolder, two ports in one
 preview; Expo's and React Native's dev client, an APK for other kinds than Flutter; a terminal tab for the output,
-**Test**, links followed by the Check, the iPhone simulator, and the rest of a device's Check (walking its tabs, crashes and Flutter errors from its
+**Test**, links followed by the Check, the Check of the iPhone simulator, and the rest of a device's Check (walking its tabs, crashes and Flutter errors from its
 log, the dark theme).

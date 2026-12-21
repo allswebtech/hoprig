@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48 commands, 400 changes in the dashboard, 9 skills). Tia does 123 of them with a tool of hers, 6 more by another route of the same effect, and 348 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 510 in all (52 commands, 428 changes in the dashboard, 10 skills). Tia does 124 of them with a tool of hers, 6 more by another route of the same effect, and 380 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -525,6 +525,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 | `skill handle-usage-limit` | manage_procedures find | does it |
 | `skill morning-status` | manage_procedures find | does it |
 | `skill triage-sessions` | manage_procedures find | does it |
+| `skill store-release` | manage_procedures find | does it (the rest is yours: each upload, the move to production and the submission for review stay your yes, on a card or in your own terminal) |
 | `act restart-gateway` | hoprig_act restart-gateway | always asks you |
 | `act stop-gateway` | hoprig_act stop-gateway | always asks you |
 | `act restart-hoprig` | hoprig_act restart-hoprig | always asks you |
@@ -570,11 +571,13 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
 - `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (110):
+**A sign-in, a password, a key or a token, and who may control this computer** (118):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
 - `hoprig router-url`: The router's address carries its key.
+- `hoprig backup`: A backup carries Hoprig's keys sealed with your recovery code, and a restore replaces your settings and providers: your own terminal only.
+- `hoprig host`: Linking a hosting panel handles its token or its password.
 - `hoprig open`: It opens the dashboard by a sign-in link that signs a browser in, or starts the dashboard.
 - `hoprig link`: A sign-in link signs a browser in.
 - `hoprig join`: Joining gives another dashboard control of this computer.
@@ -596,6 +599,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/connectors/<id>/allow`: A project's connector starts a program only after you read its review card and said yes yourself.
 - `POST /api/connectors/<id>/move`: Moving a connector copies its key and runs claude mcp remove: only by your press.
 - `POST /api/connectors/<id>/signin`: Signing in to a connector is yours alone.
+- `POST /api/connectors/<id>/pair`: Linking a panel again trades its new one-time code for a key that is yours alone.
 - `POST /api/login/links`: Signing in, sign-in links and signing out are yours alone.
 - `POST /api/logout`: Signing in, sign-in links and signing out are yours alone.
 - `POST /api/hubprov/switch`: Whether your other computers may use this computer's providers spends its keys and limits; it is your own choice on your page.
@@ -621,6 +625,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/gatewayhost/<id>/add/cancel`: Adding an account to the gateway hands it a provider key or a sign-in, so it is your own step on Providers.
 - `POST /api/gatewayhost/<id>/preset`: Adding a ready provider through the gateway hands it a provider key and makes a provider billed per use, so it is your own step on Providers.
 - `POST /api/gatewayhost/<id>/preset/<id>/remove`: Undo of a ready provider added through the gateway removes its account, its key and the provider: your own press on Providers.
+- `POST /api/gatewayhost/<id>/free/use`: Using the gateway's Free combo makes a key in the gateway and a provider for it, and its consent tick says yes to free tiers that may use your prompts: your own press on Providers.
 - `POST /api/gatewayhost/<id>/keys/<id>/remove`: A key of the gateway lets a program use it: removing one is your own press on Providers.
 - `POST /api/gatewayhost/<id>/open`: The one-time link signs you in to the gateway's own page, so it is made only on your press.
 - `POST /api/accounts/probe`: Adding, testing, naming or removing a provider handles its key or its sign-in.
@@ -675,10 +680,14 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/devices/<id>/revoke`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
 - `POST /api/devices/<id>/rename`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
 - `POST /api/devices/self/signout`: Signing a phone in or out is yours alone: a phone is signed in only by your own code or password, and ended only by your own press.
+- `POST /api/devices/self/push`: A phone's push address is given by the app on that phone, with its own key: it goes with the phone's sign-in.
+- `POST /api/devices/self/push/test`: A test push to a phone is pressed in the app on that phone, with its own key.
 - `POST /api/accounts/own-endpoint/remove`: It takes a gateway's address and key out of the coding tool's own settings file.
 - `POST /api/accounts/own-endpoint/restore`: It puts a gateway's address and key back into the coding tool's own settings file.
 - `POST /api/accounts/own-endpoint/takeover`: It reads a gateway's key from the coding tool's settings file into a provider of its own.
 - `act add-computer`: Adding or pairing a computer makes a token that lets it be controlled: she refuses in words and shows the Computers page; no card.
+- `POST /api/backup/now`: A backup carries every key of Hoprig off the computer, sealed with your recovery code: only your own press or the daily time you set.
+- `POST /api/backup/setup`: Setting up the backup makes its recovery code and keeps a bucket's key: your own page only.
 - `POST /api/follow/cancel`: Pairing, joining, links and tokens decide who may control a computer.
 - `POST /api/follow/stop`: Pairing, joining, links and tokens decide who may control a computer.
 - `POST /api/follow/regrant`: Pairing, joining, links and tokens decide who may control a computer.
@@ -692,9 +701,11 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/chats/<id>/pr/merge`: Merging a pull request is seen by others; it is your own press in the chat's rail, behind a confirmation.
 - `POST /api/chats/<id>/bring`: Bringing a chat's branch into your project merges it into the branch your project folder is on: your own press in the chat's rail, behind a confirmation.
 
-**A release** (12):
+**A release** (17):
 
+- `hoprig ios`: A run on GitHub's Mac spends your GitHub minutes and starts through your own gh sign-in; publish sends your API key to the repository's secrets and your build to Apple.
 - `hoprig ship`: Going live runs a project's own check and live commands, and your yes for those commands is yours alone.
+- `hoprig store`: Sending an app to Google Play or the App Store is seen by its testers and users, and your yes for it is yours alone.
 - `POST /api/ship/p/<id>/together`: Putting branches together for a go-live is a step of your release on the Go live page.
 - `POST /api/ship/p/<id>/goon`: Merging the next branch after a conflict is a step of your release on the Go live page.
 - `POST /api/ship/p/<id>/handoff`: Giving a release's conflict to a session is your press on the Go live page.
@@ -706,10 +717,27 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/ship/p/<id>/drop`: Dropping a put-together is a step of your release on the Go live page.
 - `POST /api/ship/p/<id>/auto`: Going live by itself is a switch you turn on with the project's name typed.
 - `POST /api/ship/limiter`: The limiter's words, run before every check and go-live, are your yes as you were shown them.
+- `POST /api/store/p/<id>/upload`: An upload is seen by the app's testers: your tap on the card first.
+- `POST /api/store/p/<id>/promote`: Production is seen by the app's users: your tap on the card first.
+- `POST /api/store/p/<id>/submit`: App Review and then the app's users see what is sent: your tap on the card first.
 
-**Anything sent out of the computer or opened to the internet** (7):
+**Anything sent out of the computer or opened to the internet** (21):
 
 - `hoprig field`: Field reports leave the computer only by your choice.
+- `POST /api/host/<id>/subdomain`: A new subdomain answers on the internet, on a panel outside this computer.
+- `POST /api/host/<id>/addon`: A new domain answers on the internet, on a panel outside this computer.
+- `POST /api/host/<id>/docroot`: What a live site serves changes, on a panel outside this computer.
+- `POST /api/host/<id>/php`: A live site runs on another PHP version, on a panel outside this computer.
+- `POST /api/host/<id>/autossl`: It asks for certificates for live sites, on a panel outside this computer.
+- `POST /api/host/<id>/database`: It makes a database and a password on a panel outside this computer.
+- `POST /api/host/<id>/db-reset`: A site that uses the user loses its database until its settings get the new password.
+- `POST /api/host/<id>/cron-add`: A command runs on a schedule on a panel outside this computer.
+- `POST /api/host/<id>/cron-remove`: A scheduled command stops running on a panel outside this computer.
+- `POST /api/host/<id>/backup`: It writes a large file on a panel outside this computer and uses its disk.
+- `POST /api/host/<id>/git-repo`: It clones a repository into a folder on a panel outside this computer.
+- `POST /api/host/<id>/deploy`: A live site changes, on a panel outside this computer.
+- `POST /api/host/<id>/test-account`: It makes a real account with a password on a server outside this computer.
+- `POST /api/host/<id>/test-account-remove`: The account and all its files, databases and e-mail are deleted for good.
 - `POST /api/notify/test`: A test notification is sent out of the computer to your push channel.
 - `POST /api/addons/<id>/do/<id>`: An add-on's own actions set up the public link's addresses and sign-in, which open the computer to the internet.
 - `POST /api/public-link/(custom|temporary)/<id>`: The Custom and temporary public links open services of this computer to the internet.
@@ -888,7 +916,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/code/git/discard`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 - `POST /api/code/git/commit`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 
-**Not an act of a person: a view of the page, a file from your device, a program's own door** (51):
+**Not an act of a person: a view of the page, a file from your device, a program's own door** (56):
 
 - `hoprig hook`: Claude Code starts it for a hook event; no person runs it.
 - `hoprig router`: The local router is a program's own door, started by the dashboard.
@@ -930,7 +958,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/chat-setup/preview`: It is the door of one App chat's preview tool, reached only with that chat's own token while your own message runs, never by a person.
 - `POST /api/preview/address`: Getting the address of a preview (set up previews on your domain, a temporary address, installing cloudflared) is your own press on the Preview sheet.
 - `POST /api/preview/check`: The Check opens the running site in a browser and shows you pictures: it is for your eyes on the Preview sheet.
-- `POST /api/preview/device`: Which device a mobile app opens on is your own press on the Preview sheet; it only remembers your choice for the project.
+- `POST /api/preview/device`: Which device a mobile app opens on is your own press on the Preview sheet; the iPhone look also writes one file into the app.
 - `POST /api/preview/reload`: Reloading a Flutter app's web look (its hot restart) is your own press on the Preview sheet.
 - `POST /api/preview/apk`: Making an APK of the app for your own phone is your own press on the Preview sheet; it runs the Flutter build on this computer.
 - `POST /api/preview/apk/stop`: Stopping the APK build or removing the built APK is your own press on the Preview sheet.
@@ -940,6 +968,11 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 477 in all (48
 - `POST /api/preview/emulator/setup`: Setting up the Android emulator downloads parts from Google after you read their licences and say yes on the Preview sheet: your own press.
 - `POST /api/preview/emulator/setup/stop`: Stopping the Android emulator's set-up is your own press on the Preview sheet.
 - `POST /api/preview/emulator/remove`: Removing what Hoprig set up for the Android emulator is your own press on the Preview sheet.
+- `POST /api/preview/iphone/open`: Opening the app on the iPhone simulator of this Mac is your own press on the Preview sheet; it starts the simulator and runs the app on it.
+- `POST /api/preview/iphone/reload`: Reloading or restarting the app on the iPhone simulator is your own press on the Preview sheet.
+- `POST /api/preview/iphone/stop`: Stopping the app and the iPhone simulator is your own press on the Preview sheet.
+- `POST /api/preview/ios/workflow`: Writing the iPhone workflow into the app is your own press on the Preview sheet; it writes .github/workflows/hoprig-ios.yml.
+- `POST /api/preview/ios/run`: Running the app's Simulator test on a Mac of yours, else on GitHub's Mac, is your own press on the Preview sheet; on GitHub's Mac it spends your GitHub minutes.
 - `hoprig keep`: The service manager runs it while the dashboard is down; no person or Tia does.
 
 <!-- /tia-acts -->

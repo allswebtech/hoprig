@@ -39,7 +39,7 @@ const DONE = Array.from({ length: 3 }, (_, i) => ({ at: Date.now() - (i + 1) * 6
 const BASE = { launcher: ['launcher'], usage: false, server: { roots: [box.home], passwordHash: await hashPassword('right-password') } };
 saveConfig(BASE);
 writeProfile('work', { label: 'Work', env: { ANTHROPIC_API_KEY: 'sk-test-not-real' } });
-writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
+writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
 
 let screenNow = '';
 let failNext = false;
@@ -89,7 +89,7 @@ const current = () => R.listRuns({ usage: false }).find((r) => r.termId === 'pty
 // The session as it stands before a move: the live record of terminal pty-1 on `profile`, with the stops given.
 function session(profile, { stops = true, limit = null, entry = { on: false } } = {}) {
   for (const r of R.listRuns({ usage: false })) R.removeRun(path.join(runsDir(), `${r.runId}.json`));
-  for (const p of ['work', 'backup']) clearLimited(p); // Auto mode marks the provider it left (an earlier case)
+  for (const p of ['work', 'reserve']) clearLimited(p); // Auto mode marks the provider it left (an earlier case)
   const { file, run } = R.createRun({ profile, cwd: SHOP, conversation: CONV });
   fs.writeFileSync(file, JSON.stringify({ ...run, sessionId: CONV, status: 'waiting', ...(stops ? { handsOffStop: 'hour', handsOffRow: 2, handsOffDone: DONE } : {}), ...(limit ? { limit } : {}) }));
   giveHold(run.runId);
@@ -119,7 +119,7 @@ const LIMIT_SCREEN = "You've hit your usage limit · resets 5pm\n";
 
 const CALLERS = [
   ['the session route (the page, Tia\'s switch_account)', async () => {
-    const r = await call('POST', '/api/sessions/shop/switch', { profile: 'backup' });
+    const r = await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' });
     assert.equal(r.status, 200, JSON.stringify(r.json));
   }, {}],
   ['the continue route\'s restart in place', async () => {
@@ -130,7 +130,7 @@ const CALLERS = [
     screenNow = LIMIT_SCREEN;
     await app.watcher.tick();
     screenNow = '';
-  }, { extra: { autoSwitch: { enabled: true, order: ['work', 'backup'] } } }],
+  }, { extra: { autoSwitch: { enabled: true, order: ['work', 'reserve'] } } }],
   ['the Operator\'s tap "Continue on the next provider"', async () => {
     screenNow = LIMIT_SCREEN;
     operator().forget(); // the rules that cost nothing look at the board every tick: what the screen shows now is not in that look
@@ -140,21 +140,21 @@ const CALLERS = [
     const r = await call('POST', '/api/operator/act', { item: it.id, act: 'switch', seen: it.rev });
     screenNow = '';
     assert.equal(r.status, 200, JSON.stringify(r.json));
-  }, { extra: { autoSwitch: { enabled: false, order: ['work', 'backup'] } } }],
-  // backup has an API key: the rule moves a session onto it only at Hands off and inside her daily cap.
+  }, { extra: { autoSwitch: { enabled: false, order: ['work', 'reserve'] } } }],
+  // reserve has an API key: the rule moves a session onto it only at Hands off and inside her daily cap.
   ['Tia\'s rule "limit", and its Undo', async () => {
     for (const f of ['moves.json', 'runs-ended.jsonl']) fs.rmSync(path.join(box.state, f), { force: true });
     fs.rmSync(path.join(box.state, 'operator'), { recursive: true, force: true });
     operator().forget();
     const r = await operator().reflex.round();
     assert.equal(r.acted, 1, JSON.stringify(r));
-  }, { limit: true, extra: { autoSwitch: { enabled: false, order: ['work', 'backup'] }, assistant: { enabled: true, level: 'handsoff', accounts: ['work', 'backup'], dailyCapUsd: 5 }, operator: { acts: true, rules: { limit: true } } } }],
+  }, { limit: true, extra: { autoSwitch: { enabled: false, order: ['work', 'reserve'] }, assistant: { enabled: true, level: 'handsoff', accounts: ['work', 'reserve'], dailyCapUsd: 5 }, operator: { acts: true, rules: { limit: true } } } }],
 ];
 
 for (const [name, move, o] of CALLERS) {
   test(`a move by ${name} carries the hour stop, the count, the hour's answers and the owner's Off`, OFFERED, async () => {
     const from = 'work';
-    const to = o.to || 'backup';
+    const to = o.to || 'reserve';
     const { runId, own } = session(from, { limit: o.limit ? { at: Date.now() - 60_000, error: 'rate_limit', text: "You've hit your usage limit" } : null });
     config(o.extra || {}, runId, own);
     launches.length = 0;
@@ -178,8 +178,8 @@ for (const [name, move, o] of CALLERS) {
 test('the owner\'s On is carried as On; two moves in a row keep everything; no entry and no stops: nothing is written', OFFERED, async () => {
   const { runId, own } = session('work', { entry: { on: true } });
   config({}, runId, own);
-  assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
-  const one = carried('first move', runId, { to: 'backup', own });
+  assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
+  const one = carried('first move', runId, { to: 'reserve', own });
   assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'work' })).status, 200);
   carried('second move', one.runId, { to: 'work', own });
   // A session whose owner never turned the switch, with nothing to carry: the launch file is the old shape, no config.
@@ -187,13 +187,13 @@ test('the owner\'s On is carried as On; two moves in a row keep everything; no e
   config({}, plain.runId, null);
   const before = fs.readFileSync(path.join(box.config, 'config.json'), 'utf8');
   launches.length = 0;
-  assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+  assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   assert.deepEqual(Object.keys(launches[0].body).sort(), ['argv', 'at', 'cwd', 'v']);
   assert.equal(fs.readFileSync(path.join(box.config, 'config.json'), 'utf8'), before, 'the config is not written');
   // No entry but its stops: carried, and still no entry is made.
   const stops = session('work', { entry: null });
   config({}, stops.runId, null);
-  assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+  assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   const now = current();
   assert.equal(now.handsOffStop, 'hour');
   assert.equal(now.handsOffRow, 2);
@@ -206,7 +206,7 @@ test('a failed restart puts everything back as it was', async () => {
     config({}, runId, own);
     const before = loadConfig().handsOff;
     failNext = true;
-    const r = await call('POST', '/api/sessions/shop/switch', { profile: 'backup' });
+    const r = await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' });
     assert.notEqual(r.status, 200);
     assert.deepEqual(loadConfig().handsOff, before, `config as before (${JSON.stringify(entry)})`);
     assert.equal(current().runId, runId, 'the old run goes on');
@@ -219,7 +219,7 @@ test('offered:false (hidden): a move writes no config and the launch file is the
   saveConfig({ ...BASE, handsOff: { offered: false, sessions: { [runId]: own } } });
   const before = fs.readFileSync(path.join(box.config, 'config.json'), 'utf8');
   launches.length = 0;
-  assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+  assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   assert.deepEqual(Object.keys(launches[0].body).sort(), ['argv', 'at', 'cwd', 'v']);
   assert.equal(fs.readFileSync(path.join(box.config, 'config.json'), 'utf8'), before);
   for (const k of ['handsOffStop', 'handsOffRow', 'handsOffDone']) assert.equal(k in current(), false, k);
@@ -244,7 +244,7 @@ test('the old tool, still running while the move waits for it, gets no answer; t
     seen.row = readRun(path.join(runsDir(), `${runId}.json`)).handsOffRow;
   };
   try {
-    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'backup' })).status, 200);
+    assert.equal((await call('POST', '/api/sessions/shop/switch', { profile: 'reserve' })).status, 200);
   } finally {
     beforeEnd = null;
   }

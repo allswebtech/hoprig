@@ -838,10 +838,12 @@ nothing else (not Tia, not an automation, not another computer) types into that 
   Agent) that fit your projects are offered with the reason; nothing is added without you.
 - **Working rules**: a starting set, such as the right model and effort for the task and "done means proven".
 - **Kits**: Basics, Node.js, Python, GitHub and Terminal extras are set up by default; Docker, PHP + database,
-  Flutter versions (fvm), Flutter, Android and Light browser are optional, off until you choose them. On Windows, Python and Terminal extras are optional too. Flutter and the Android SDK's
+  Flutter versions (fvm), Flutter, Android, iPhone (Mac) and Light browser are optional, off until you choose them. On Windows, Python and Terminal extras are optional too. Flutter and the Android SDK's
   command-line tools go into the workspace's `development/` folder, downloaded only from Google's own hosts and checked
   against the vendor's own list; one you already have (and an Android Studio) is used where it is. Android Studio is
-  not downloaded, and Google's licence stays yours to accept. Light browser brings Chrome's headless shell into
+  not downloaded, and Google's licence stays yours to accept. iPhone (Mac) is shown on a Mac only: it finds Xcode (never
+  downloaded, no step asks for your Apple ID) and sets up its command line tools, licence and first start, the iOS
+  simulator and CocoaPods. Light browser brings Chrome's headless shell into
   Hoprig's own folder where Playwright has not put one, checked against the sha256 this Hoprig release pins. The sheet
   says what it downloads, how big it is and what it changes before the one yes.
 
@@ -1105,8 +1107,8 @@ Her administrator rights (Off, Ask each time, Full) and the git sign-in of the s
 Settings. On a phone the bar holds Home, Code, Work and More, and More lists the other pages too. **Settings** is a short list of
 pages: New sessions (with the coding tools, quick messages and voice typing), Phones (connect your phone, and sign
 phones out), Notifications, Public link, Appearance (with the Editor), Security and sign-in (with who can get in, the
-folders Hoprig may open and Sign out), Workspace, Automations, Tia, Version and updates (with the field reports) and
-Add-ons; Hands-off and Runs as root appear only when they apply. Work's own settings are
+folders Hoprig may open and Sign out), Workspace, Backup (a sealed copy of Hoprig's own state, every day),
+Automations, Tia, Version and updates (with the field reports) and Add-ons; Hands-off and Runs as root appear only when they apply. Work's own settings are
 at the foot of **Work → Tasks**, the schedules' two at the top of **Work → Schedules**. Each
 option has one plain sentence under it. **Notifications**:
 a notification in this browser, and under Advanced a push to your phone (an ntfy address), when a session waits for
@@ -1342,6 +1344,10 @@ hop project new | add | start | clone | setup | status | sync | link   projects 
 hop workspace status | setup | link | map | restore | sync | git   the workspace, its map, the AI brain
 hop workspace group | find | tool | mylink | rules | needs | label   groups, their commands, your own links
 hop ship status | together | check | allow | live | back | auto | drop   Go live: finished task branches together, checked (docs/GO-LIVE.md)
+hop store doctor | key | upload | promote | submit | review | status   Stores: an app to Google Play and the App Store, on your yes (docs/STORES.md)
+hop ios doctor | test | build | publish | key | runs   an iPhone app: on your Mac, a linked Mac, or GitHub's Mac through your gh (docs/PREVIEW.md)
+hop host link | list | look | probe | unlink   Hosting panels: a cPanel account or a WHM server, each change on a card (docs/HOST.md)
+hop backup setup | now | list | export | import   Backup: Hoprig's own state in one sealed file, every day, off this computer (docs/BACKUP.md)
 hop check [--base <commit>] [--look <address>]   before you say done: tests, leftovers, secrets, copies, new dependencies (docs/CHECK.md)
 hop box check | run              run a command in a box: no network, and it cannot see your home folder (docs/BOX.md)
 hop skills suggest | find | add | list | update  skills

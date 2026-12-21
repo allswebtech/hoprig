@@ -435,7 +435,9 @@ async function defaultPush(text) {
   try {
     const { loadConfig } = await import('../config.mjs');
     const { sendNotification } = await import('../server/notify.mjs');
-    return await sendNotification(loadConfig().server?.notify, { title: 'Hoprig keeper', message: text, status: 'automation', force: true });
+    const { phonePushes } = await import('../server/devices.mjs');
+    const c = loadConfig();
+    return await sendNotification(c.server?.notify, { title: 'Hoprig keeper', message: text, status: 'automation', force: true }, { phones: phonePushes(path.join(stateDir(), 'devices.json'), c) });
   } catch {
     return { sent: false };
   }

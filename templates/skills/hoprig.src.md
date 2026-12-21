@@ -54,6 +54,29 @@ Common jobs:
 - **Hoprig's MCP tools** (`hop mcp`), when connected: prefer them; the dashboard checks each call and shows the
   user a card to confirm anything risky.
 
+## A site on cPanel
+
+`hop host look <link>` shows a linked cPanel account: domains, databases, SSL, PHP, cron jobs, backups (`hop host
+list` names the links; linking is the user's own step, `hop host link`). Every change is one card the user confirms
+on the dashboard, and nothing changes before that yes. With Hoprig's MCP tools: `find_acts` with "host", `look` the
+fact `host.list` for the link's name, then `do_act` with the act and its `args` (`target` is the link's name). The
+fact `host.journal` shows each change and how to go back. A password Hoprig makes (a database user's) stays in its key
+folder: never ask for one, and never write one into a file or a commit.
+
+- **Git deploy with `.cpanel.yml`**: commit a `.cpanel.yml` at the top of the repository (`deployment:` then
+  `tasks:`, with `- export DEPLOYPATH=` and the account's `public_html` folder, then one `- /bin/cp -R <file or
+  folder> $DEPLOYPATH` line each; never a `*`, which copies `.git` too) and push. Then `host.git-repo` once (repo, dir, url)
+  and `host.deploy` (dir, branch): it makes a full backup first, waits for it, then pulls and deploys.
+- **Backup, then edit**: `host.backup` first; change the files in the project and deploy them, not on the server.
+- **Database copy**: `host.database` makes the new database and its user; the rows are copied by the user in
+  phpMyAdmin (Export from the old one, Import into the new one). The new password is in Hoprig's key folder: the user
+  puts it into the site's settings.
+- **SSL**: `host.autossl`; a few minutes later `hop host look <link>` shows what AutoSSL could not do (a domain
+  whose DNS does not point to the server is the usual cause).
+- **Move a site to SixPanel**: `host.backup` makes `backup-<date>_<account>.tar.gz` in the account's home folder;
+  the user downloads it (cPanel » Backup), and SixPanel imports that file (the `sixpanel` skill, its cPanel import).
+  Check the site on SixPanel before its DNS moves.
+
 ## `/hoprig doctor` and `/hoprig update`
 
 When the user types `/hoprig doctor` or `/hoprig update`, do this. Claude Code's own `/doctor` is another command and

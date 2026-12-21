@@ -29,6 +29,7 @@ import { canDeleteConversation, deleteConversation } from './chat/deletes.js';
 import { editorButton } from './editor/index.js';
 import { openNewSession } from './newsession-popup.js';
 import { needsBlock } from './projectneeds.js';
+import { hostingBlock } from './projecthosting.js';
 import { needsAfterGet, restartedWords } from './getneeds.js';
 import { aiReady, briefFields, markCards, newBody, optionsPart, previewQuery, startLater, startPart, startSession, willLines } from './newproject.js';
 import { projectOutSwitch } from './operator-tia.js';
@@ -725,6 +726,7 @@ function viewProject(frame, id) {
   const skillsBox = h('div.pj-wrapsub', skeleton(1));
   const brainBox = h('div.pj-wrapsub', skeleton(1));
   const needsBox = h('div.pj-wrapsub');
+  const hostingBox = h('div.pj-wrapsub');
   const advanced = h('div');
   const projectOutBox = h('div');
   const noteBox = h('div.op-note-box');
@@ -748,6 +750,7 @@ function viewProject(frame, id) {
       groupHead('Sessions'), sessionsBox, pastBox,
       groupHead('Repositories'), h('p.hint.pj-lead', 'Where the code is kept with its history (git). Sync downloads new changes and uploads saved ones; it never merges, rebases or overwrites.'),
       reposBox, resultBox,
+      hostingBox,
       needsBox,
       groupHead('Skills'), skillsBox,
       groupHead('AI brain'), brainBox,
@@ -941,6 +944,7 @@ function viewProject(frame, id) {
       loadPast();
       loadSkills();
       needsBlock(needsBox, p.dir);
+      hostingBlock(hostingBox, p.dir); // only a project with a panel connector shows it
       projectBrain(brainBox, p.name);
     }
     paintSessions();

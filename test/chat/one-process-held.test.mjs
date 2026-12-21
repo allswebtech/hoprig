@@ -77,7 +77,7 @@ test('a chat\'s record sits with the launchers\' records, but only the readers o
   R.removeRun(bFile);
   // The launcher's own move writes its record anew and keeps when it first held the conversation.
   const first = R.createRun({ profile: 'work', cwd: box.root, conversation: ID });
-  const again = R.createRun({ profile: 'backup', cwd: box.root, conversation: ID, file: first.file });
+  const again = R.createRun({ profile: 'reserve', cwd: box.root, conversation: ID, file: first.file });
   assert.equal(again.run.startedAt, first.run.startedAt);
   clear();
 });
@@ -377,10 +377,10 @@ test('the dashboard\'s note of a start ends when the terminal is back at its she
     },
     capture: async () => '',
   };
-  writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
+  writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_API_KEY: 'sk-test-not-real-2' } });
   const deck = new Deck({ backend, config: () => ({}), profiles: () => [] });
   const run = { runId: 'r1', sessionId: ID, cwd: box.root, carryArgs: [], tool: 'claude' };
-  const out = await Promise.allSettled([deck.move(terms[0], run, 'backup'), deck.move(terms[0], run, 'work')]);
+  const out = await Promise.allSettled([deck.move(terms[0], run, 'reserve'), deck.move(terms[0], run, 'work')]);
   assert.deepEqual(out.map((o) => o.status), ['fulfilled', 'rejected']);
   assert.equal(out[1].reason.status, 409);
   assert.equal(respawns.length, 1, 'one restart of the terminal, one launcher');
@@ -399,7 +399,7 @@ test('the dashboard\'s note of a start ends when the terminal is back at its she
   await deck.list();
   assert.equal(deck.launchOf(ID), null, 'the next look ends it: no timer');
   // A move of the record the new launcher wrote is a move again.
-  await deck.move(terms[0], { ...run, runId: 'r2' }, 'backup');
+  await deck.move(terms[0], { ...run, runId: 'r2' }, 'reserve');
   assert.equal(respawns.length, 2);
   deck.launchOf(ID, 'claude', { drop: true });
   assert.equal(fs.existsSync(respawns[1]), false, 'a note that ends takes its mark along');

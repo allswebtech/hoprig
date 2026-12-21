@@ -1,0 +1,290 @@
+{
+ "panel": "whm",
+ "spec": {
+  "source": "https://api.docs.cpanel.net/_spec/specifications/whm.openapi.json",
+  "version": "11.140.0.0",
+  "sha256": "570b7bbf53118c60b7a8b68a99dd25a66943b706a8b123f2a0accc141fb3630e"
+ },
+ "examples": {
+  "version": {
+   "version": "11.88.0.9999"
+  },
+  "privileges": {
+   "privileges": [
+    {
+     "acct-summary": 0,
+     "add-pkg": 0,
+     "add-pkg-ip": 0,
+     "add-pkg-shell": 0,
+     "all": 0,
+     "allow-addoncreate": 0,
+     "allow-emaillimits-pkgs": 0,
+     "allow-parkedcreate": 0,
+     "allow-shell": 0,
+     "allow-unlimited-bw-pkgs": 0,
+     "allow-unlimited-disk-pkgs": 0,
+     "allow-unlimited-pkgs": 0,
+     "basic-system-info": 0,
+     "basic-whm-functions": 0,
+     "clustering": 0,
+     "cors-proxy-get": 0,
+     "cpanel-api": 0,
+     "cpanel-integration": 0,
+     "create-acct": 0,
+     "create-dns": 0,
+     "create-user-session": 0,
+     "demo-setup": 0,
+     "digest-auth": 0,
+     "edit-account": 0,
+     "edit-dns": 0,
+     "edit-mx": 0,
+     "edit-pkg": 0,
+     "file-restore": 0,
+     "generate-email-config": 0,
+     "kill-acct": 0,
+     "kill-dns": 0,
+     "limit-bandwidth": 0,
+     "list-accts": 0,
+     "list-pkgs": 0,
+     "locale-edit": 0,
+     "mailcheck": 0,
+     "manage-api-tokens": 0,
+     "manage-dns-records": 0,
+     "manage-oidc": 0,
+     "manage-styles": 0,
+     "mysql-info": 0,
+     "news": 0,
+     "ns-config": 0,
+     "park-dns": 0,
+     "passwd": 0,
+     "quota": 0,
+     "rearrange-accts": 0,
+     "resftp": 0,
+     "restart": 0,
+     "show-bandwidth": 0,
+     "ssl": 0,
+     "ssl-buy": 0,
+     "ssl-gencrt": 0,
+     "ssl-info": 0,
+     "stats": 0,
+     "status": 0,
+     "suspend-acct": 0,
+     "thirdparty": 0,
+     "track-email": 0,
+     "upgrade-account": 0,
+     "viewglobalpackages": 0
+    }
+   ]
+  },
+  "hostname": {
+   "hostname": "hostname.example.com"
+  },
+  "accounts": {
+   "acct": [
+    {
+     "backup": 0,
+     "child_nodes": [
+      {
+       "alias": "nodealias",
+       "workload": "Mail"
+      }
+     ],
+     "disklimit": "",
+     "diskused": "14M",
+     "domain": "example.com",
+     "email": "username@example.com",
+     "has_backup": 1,
+     "inodeslimit": "",
+     "inodesused": 1,
+     "ip": "192.168.0.128",
+     "ipv6": [
+      "0101:ca75:0101:ca75:0101:ca75:0101:ca77"
+     ],
+     "is_locked": 0,
+     "is_temporary_domain": 0,
+     "legacy_backup": 0,
+     "mailbox_format": "mdbox",
+     "max_defer_fail_percentage": "",
+     "max_email_per_hour": "",
+     "max_emailacct_quota": "",
+     "maxaddons": "",
+     "maxftp": "",
+     "maxlst": "",
+     "maxparked": "",
+     "maxpop": "",
+     "maxsql": "",
+     "maxsub": "",
+     "min_defer_fail_to_trigger_protection": "",
+     "outgoing_mail_hold": 1,
+     "outgoing_mail_suspended": 0,
+     "owner": "root",
+     "partition": "home",
+     "plan": "packagename",
+     "shell": "/bin/bash",
+     "startdate": "13 May 22 16:03",
+     "suspended": 0,
+     "suspendreason": "",
+     "suspendtime": 1594040856,
+     "temporary": 0,
+     "theme": "jupiter",
+     "uid": 1001,
+     "unix_startdate": 1369256589,
+     "user": "username",
+     "standalone_feature": "standalone-nova",
+     "standalone_feature_name": "AI App Builder"
+    }
+   ]
+  },
+  "account": {
+   "acct": [
+    {
+     "backup": 0,
+     "child_nodes": [
+      {
+       "alias": "nodealias",
+       "workload": "Mail"
+      }
+     ],
+     "disklimit": "",
+     "diskused": "14M",
+     "domain": "example.com",
+     "email": "username@example.com",
+     "inodeslimit": "",
+     "inodesused": 1,
+     "ip": "192.168.0.128",
+     "ipv6": [
+      "0101:ca75:0101:ca75:0101:ca75:0101:ca77"
+     ],
+     "is_locked": 0,
+     "legacy_backup": 0,
+     "mailbox_format": "maildir",
+     "max_defer_fail_percentage": "",
+     "max_email_per_hour": "",
+     "max_emailacct_quota": "",
+     "maxaddons": "",
+     "maxftp": "",
+     "maxlst": "",
+     "maxparked": "",
+     "maxpop": "",
+     "maxsql": "",
+     "maxsub": "",
+     "min_defer_fail_to_trigger_protection": "",
+     "outgoing_mail_hold": 0,
+     "outgoing_mail_suspended": 0,
+     "owner": "root",
+     "partition": "home",
+     "plan": "packagename",
+     "shell": "/bin/bash",
+     "startdate": "13 May 22 16:03",
+     "suspended": 0,
+     "suspendreason": "not suspended",
+     "suspendtime": null,
+     "temporary": 0,
+     "is_temporary_domain": 0,
+     "theme": "jupiter",
+     "uid": 0,
+     "unix_startdate": 1369256589,
+     "user": "username"
+    }
+   ]
+  },
+  "bandwidth": {
+   "acct": [
+    {
+     "bwusage": [
+      {
+       "deleted": 0,
+       "domain": "example.com",
+       "usage": 0
+      }
+     ],
+     "deleted": 0,
+     "limit": 0,
+     "maindomain": "example.com",
+     "owner": "root",
+     "reseller": 0,
+     "totalbytes": 352,
+     "user": "user"
+    }
+   ],
+   "month": 12,
+   "reseller": "root",
+   "totalused": 352,
+   "year": 2019
+  },
+  "token-list": {
+   "tokens": {
+    "my-controller-token": {
+     "acls": {
+      "create-acct": 0,
+      "edit-account": 0,
+      "limit-bandwidth": 1,
+      "list-accts": 1,
+      "suspend-acct": 1,
+      "upgrade-account": 0
+     },
+     "create_time": 1483625276,
+     "expires_at": 1609372800,
+     "name": "my-controller-token",
+     "whitelist_ips": [
+      "192.0.2.1",
+      "192.0.2.2",
+      "192.0.2.8/29",
+      "fc00:abcd:0000:0000:0000:0000:0000:000f",
+      "2620:0000:28a4:0000:0000:0000:0000:0000/48"
+     ]
+    },
+    "my-read-only-token": {
+     "acls": {
+      "create-acct": 0,
+      "edit-account": 0,
+      "limit-bandwidth": 0,
+      "list-accts": 1,
+      "suspend-acct": 0,
+      "upgrade-account": 0
+     },
+     "create_time": 1490882281,
+     "expires_at": null,
+     "name": "my-read-only-token",
+     "whitelist_ips": null
+    }
+   }
+  },
+  "uapi": {
+   "uapi": {
+    "data": "",
+    "errors": [
+     ""
+    ],
+    "messages": [
+     ""
+    ],
+    "metadata": {
+     "transformed": 1
+    },
+    "status": 1,
+    "warnings": [
+     ""
+    ]
+   }
+  },
+  "api2": null,
+  "make-account": {
+   "ip": "192.0.2.0",
+   "nameserver": "ns1.example.com",
+   "nameserver2": "ns2.example.com",
+   "nameserver3": "ns3.example.com",
+   "nameserver4": "ns4.example.com",
+   "nameservera": "192.0.2.1",
+   "nameservera2": "192.0.2.2",
+   "nameservera3": "192.0.2.3",
+   "nameservera4": "192.0.2.4",
+   "nameserverentry": "dnsentry1",
+   "nameserverentry2": "dnsentry2",
+   "nameserverentry3": "dnsentry3",
+   "nameserverentry4": "dnsentry4",
+   "package": "my_new_package"
+  },
+  "remove-account": null
+ }
+}

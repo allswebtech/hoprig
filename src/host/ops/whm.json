@@ -1,0 +1,575 @@
+{
+ "panel": "whm",
+ "spec": {
+  "source": "https://api.docs.cpanel.net/_spec/specifications/whm.openapi.json",
+  "version": "11.140.0.0",
+  "sha256": "570b7bbf53118c60b7a8b68a99dd25a66943b706a8b123f2a0accc141fb3630e"
+ },
+ "ops": {
+  "version": {
+   "call": "version",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel & WHM version",
+   "since": "11.38",
+   "params": {},
+   "fields": [
+    "version"
+   ]
+  },
+  "privileges": {
+   "call": "myprivs",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel account system privileges",
+   "since": "11",
+   "params": {},
+   "fields": [
+    "privileges"
+   ]
+  },
+  "hostname": {
+   "call": "gethostname",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return server's hostname",
+   "since": "11",
+   "params": {},
+   "fields": [
+    "hostname"
+   ]
+  },
+  "accounts": {
+   "call": "listaccts",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel accounts",
+   "since": "11",
+   "params": {
+    "search": {
+     "type": "string",
+     "required": false
+    },
+    "searchmethod": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "exact",
+      "regex"
+     ]
+    },
+    "searchtype": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "domain",
+      "owner",
+      "user",
+      "ip",
+      "package"
+     ]
+    },
+    "want": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fixed": {
+    "want": "user,domain,diskused,disklimit,suspended,plan,email"
+   },
+   "fields": [
+    "acct"
+   ]
+  },
+  "account": {
+   "call": "accountsummary",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel account summary",
+   "since": "11.32",
+   "params": {
+    "domain": {
+     "type": "string",
+     "required": false
+    },
+    "search": {
+     "type": "string",
+     "required": false
+    },
+    "searchmethod": {
+     "type": "string",
+     "required": false
+    },
+    "searchtype": {
+     "type": "string",
+     "required": false
+    },
+    "user": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fields": [
+    "acct"
+   ]
+  },
+  "bandwidth": {
+   "call": "showbw",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return cPanel account bandwidth information",
+   "since": "11",
+   "params": {
+    "month": {
+     "type": "integer",
+     "required": false
+    },
+    "search": {
+     "type": "string",
+     "required": false
+    },
+    "searchtype": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "domain",
+      "owner",
+      "user",
+      "ip",
+      "package"
+     ]
+    },
+    "showres": {
+     "type": "string",
+     "required": false
+    },
+    "year": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "fields": [
+    "acct",
+    "month",
+    "reseller",
+    "totalused",
+    "year"
+   ]
+  },
+  "token-list": {
+   "call": "api_token_list",
+   "method": "GET",
+   "kind": "read",
+   "marked": true,
+   "title": "Return WHM API tokens",
+   "since": "64",
+   "params": {},
+   "fields": [
+    "tokens"
+   ]
+  },
+  "uapi": {
+   "call": "uapi_cpanel",
+   "method": "GET",
+   "kind": "through",
+   "marked": true,
+   "title": "Run UAPI function through WHM API",
+   "since": "86",
+   "params": {
+    "cpanel.function": {
+     "type": "string",
+     "required": true
+    },
+    "cpanel.module": {
+     "type": "string",
+     "required": true
+    },
+    "cpanel.user": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "fields": [
+    "uapi"
+   ]
+  },
+  "api2": {
+   "call": "cpanel",
+   "method": "GET",
+   "kind": "through",
+   "marked": true,
+   "title": "Run cPanel API or UAPI function",
+   "since": "84",
+   "params": {
+    "cpanel_jsonapi_func": {
+     "type": "string",
+     "required": true
+    },
+    "cpanel_jsonapi_module": {
+     "type": "string",
+     "required": true
+    },
+    "cpanel_jsonapi_user": {
+     "type": "string",
+     "required": true
+    },
+    "cpanel_jsonapi_apiversion": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      1,
+      2,
+      3
+     ]
+    }
+   },
+   "fields": []
+  },
+  "make-account": {
+   "call": "createacct",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Create cPanel account",
+   "since": "11.32",
+   "params": {
+    "username": {
+     "type": "string",
+     "required": true,
+     "maxLength": 16
+    },
+    "account_enhancements": {
+     "type": "string",
+     "required": false
+    },
+    "bwlimit": {
+     "type": "string",
+     "required": false
+    },
+    "cgi": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      1,
+      0
+     ]
+    },
+    "contactemail": {
+     "type": "string",
+     "required": false
+    },
+    "cpmod": {
+     "type": "string",
+     "required": false
+    },
+    "customip": {
+     "type": "string",
+     "required": false
+    },
+    "digestauth": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "dkim": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "dmarc": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "domain": {
+     "type": "string",
+     "required": false
+    },
+    "enabledigest": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "featurelist": {
+     "type": "string",
+     "required": false
+    },
+    "forcedns": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "frontpage": {
+     "type": "integer",
+     "required": false
+    },
+    "gid": {
+     "type": "integer",
+     "required": false
+    },
+    "hasshell": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "hasuseregns": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "homedir": {
+     "type": "string",
+     "required": false
+    },
+    "ip": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "y",
+      "n"
+     ]
+    },
+    "language": {
+     "type": "string",
+     "required": false
+    },
+    "mail_node_alias": {
+     "type": "string",
+     "required": false
+    },
+    "mailbox_format": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "mdbox",
+      "maildir"
+     ]
+    },
+    "max_defer_fail_percentage": {
+     "type": "string",
+     "required": false
+    },
+    "max_email_per_hour": {
+     "type": "string",
+     "required": false
+    },
+    "max_emailacct_quota": {
+     "type": "string",
+     "required": false
+    },
+    "max_team_users": {
+     "type": "integer",
+     "required": false
+    },
+    "maxaddon": {
+     "type": "string",
+     "required": false
+    },
+    "maxftp": {
+     "type": "string",
+     "required": false
+    },
+    "maxlst": {
+     "type": "string",
+     "required": false
+    },
+    "maxpark": {
+     "type": "string",
+     "required": false
+    },
+    "maxpop": {
+     "type": "string",
+     "required": false
+    },
+    "maxsql": {
+     "type": "string",
+     "required": false
+    },
+    "maxsub": {
+     "type": "string",
+     "required": false
+    },
+    "mxcheck": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "local",
+      "secondary",
+      "remote",
+      "auto"
+     ]
+    },
+    "owner": {
+     "type": "string",
+     "required": false
+    },
+    "ownerself": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "pass": {
+     "type": "string",
+     "required": false
+    },
+    "password": {
+     "type": "string",
+     "required": false
+    },
+    "pkgname": {
+     "type": "string",
+     "required": false
+    },
+    "plan": {
+     "type": "string",
+     "required": false
+    },
+    "quota": {
+     "type": "integer",
+     "required": false
+    },
+    "reseller": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "reseller_without_domain": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "savepkg": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "showpass": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "y",
+      "n"
+     ]
+    },
+    "spamassassin": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "spambox": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "y",
+      "n"
+     ]
+    },
+    "spf": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "uid": {
+     "type": "integer",
+     "required": false
+    },
+    "useregns": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    }
+   },
+   "fields": [
+    "ip",
+    "nameserver",
+    "nameserver2",
+    "nameserver3",
+    "nameserver4",
+    "nameservera",
+    "nameservera2",
+    "nameservera3",
+    "nameservera4",
+    "nameserverentry",
+    "nameserverentry2",
+    "nameserverentry3",
+    "nameserverentry4",
+    "package"
+   ]
+  },
+  "remove-account": {
+   "call": "removeacct",
+   "method": "POST",
+   "kind": "change",
+   "marked": true,
+   "title": "Delete cPanel account",
+   "since": "11",
+   "params": {
+    "username": {
+     "type": "string",
+     "required": true
+    },
+    "keepdns": {
+     "type": "integer",
+     "required": false,
+     "enum": [
+      0,
+      1
+     ]
+    },
+    "user": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "fields": []
+  }
+ }
+}

@@ -74,7 +74,7 @@ async function machine(root, name, extraEnv = {}) {
     const { hashPassword } = await import(${JSON.stringify(path.join(REPO, 'src', 'server', 'auth.mjs'))});
     saveConfig({ addons: ${JSON.stringify(closedGateways())}, launcher: [process.execPath, ${JSON.stringify(FAKE_LAUNCHER)}], server: { backend: 'pty', host: '127.0.0.1', port: ${port}, roots: [${JSON.stringify(dir)}], passwordHash: await hashPassword(${JSON.stringify(PASSWORD)}) } });
     writeProfile('work', { label: 'Work' });
-    writeProfile('backup', { label: 'Backup', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });`;
+    writeProfile('reserve', { label: 'Reserve', env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' } });`;
   execFileSync(process.execPath, ['--input-type=module', '-e', setup], { env });
   const cli = (...args) => execFileSync(process.execPath, [BIN, ...args], { env, encoding: 'utf8' });
   return { name, dir, port, env, base: `http://127.0.0.1:${port}`, work: d.work, cli, ...d };
@@ -227,8 +227,8 @@ test('two dashboards: pair, see, drive and revoke through the hub', { skip, time
   assert.equal(up.status, 200, up.text);
   assert.equal(path.dirname(up.json.path), path.join(fs.realpathSync(b.work), '.uploads'));
   assert.equal(fs.readFileSync(up.json.path, 'utf8'), 'bytes-through-the-hub');
-  assert.equal((await hub(`/m/b/api/sessions/${name}/switch`, { body: { profile: 'backup' } })).status, 200);
-  await until('the session on the other profile', () => screen.includes('FAKE-LAUNCH profile=backup'));
+  assert.equal((await hub(`/m/b/api/sessions/${name}/switch`, { body: { profile: 'reserve' } })).status, 200);
+  await until('the session on the other profile', () => screen.includes('FAKE-LAUNCH profile=reserve'));
 
   // --- B's password stays B's: not reachable through the hub ---
   const pw = await hub('/m/b/api/settings/password', { body: { current: PASSWORD, next: 'another-password' } });

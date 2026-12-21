@@ -19,6 +19,7 @@ import './work.js';
 import './accounts.js';
 import './computers.js';
 import './leave.js';
+import './backup.js';
 import './pc.js';
 import './automation.js';
 import './sessiondefaults.js';
