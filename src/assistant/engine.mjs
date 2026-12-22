@@ -68,7 +68,7 @@ export async function providerEnv(name, base = process.env, { avoid = [], prefer
   const env = profileEnv(p, base);
   for (const k of ['HOPRIG_RUN_FILE', 'HOPRIG_TERM_ID', 'TMUX', 'TMUX_PANE']) delete env[k];
   if (p.prerun) {
-    const r = spawnSync(p.prerun, { shell: true, stdio: ['ignore', 'ignore', 'pipe'], env, timeout: 60_000 });
+    const r = spawnSync(p.prerun, { shell: true, stdio: ['ignore', 'ignore', 'pipe'], env, timeout: 60_000, windowsHide: true });
     if (r.status !== 0) throw new Error(`the provider's start command failed (${r.status ?? r.signal})`);
   }
   return env;

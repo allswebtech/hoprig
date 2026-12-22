@@ -69,7 +69,9 @@ test('h(), fill() and add() skip nothing-children', () => {
 });
 
 test('views build DOM only through the helpers', () => {
-  const allowed = new Set(['lib.js', 'icons.js', 'login.js']);
+  // Desk's page (web/desk/desk.js) is its own origin and loads only /desk.js: it keeps the same helpers of its own
+  // (test/desk/pages-contract.test.mjs holds it to text only).
+  const allowed = new Set(['lib.js', 'icons.js', 'login.js', path.join('desk', 'desk.js')]);
   for (const f of pageFiles()) {
     const src = fs.readFileSync(path.join(WEB, f), 'utf8');
     assert.doesNotMatch(src, /\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML\(|document\.write\(/, `${f} must not build HTML from strings`);
@@ -79,7 +81,8 @@ test('views build DOM only through the helpers', () => {
 });
 
 test('every API and WebSocket URL goes through lib.js url()/wsUrl()', () => {
-  for (const f of pageFiles().filter((x) => x !== 'lib.js' && x !== 'login.js')) {
+  // Desk's page calls Desk's own routes (src/desk/routes.list.mjs) through its own api(), held in test/desk/pages-contract.test.mjs.
+  for (const f of pageFiles().filter((x) => x !== 'lib.js' && x !== 'login.js' && x !== path.join('desk', 'desk.js'))) {
     const src = fs.readFileSync(path.join(WEB, f), 'utf8');
     assert.doesNotMatch(src, /fetch\(|new WebSocket\(\s*[`'"]/, `${f} must call api()/wsUrl() instead of fetch or a literal socket URL`);
     assert.doesNotMatch(src, /\.open\(\s*'POST',\s*[`'"]/, `${f} must pass upload URLs through url()`);
@@ -135,7 +138,7 @@ test('structure: the main pages, the second group, the Settings pages, and old a
   const group = (g) => pages.filter((m) => m[2] === g).sort((a, b) => a[3] - b[3]).map((m) => m[1]);
   assert.deepEqual(group('main'), ['chat', 'work', 'workspace', 'providers', 'computers'], 'Home is the router\'s own, then Code · Work · Workspace · Providers · Computers');
   // Automations has no page of its own any more: Work → Schedules, Settings → Automations, Work → Activity.
-  assert.deepEqual(group('more'), ['operator', 'skills', 'connectors', 'brain', 'tia', 'settings']);
+  assert.deepEqual(group('more'), ['operator', 'skills', 'connectors', 'brain', 'tia', 'desk', 'settings']);
   // Every address in PAGE_ADDRESSES (what Tia's open_screen may open) leads to a page that exists.
   const ids = new Set([...pages.map((m) => m[1]), ...[...pageFiles().map(src).join('\n').matchAll(/registerPage\(\{\s*id: '([a-z-]+)'/g)].map((m) => m[1])]);
   const list = /export const PAGE_ADDRESSES = \[([\s\S]*?)\];/.exec(src('app.js'))[1];

@@ -13,11 +13,13 @@
 //   gateway (optional)  { port() }: an AI gateway with Claude's API on 127.0.0.1:<port> (src/gateway); a gateway also
 //                       has words (the page's sentences), page() (its own page), command() (what it runs), defined
 //                       (the owner's own) and, for a program that is not a package, installable: false
+//   ownerPress          install, update, start and stop are the owner's own press, as a gateway's (Desk)
 import { gatewayAddons } from './gateways.mjs';
 import { publicLink } from './linkaddon.mjs';
+import { desk } from './desk.mjs';
 
-/** Every add-on, as the configuration says now: the gateways (shipped, then the owner's), then the public link. */
-export const allAddons = () => [...gatewayAddons(), publicLink];
+/** Every add-on, as the configuration says now: the gateways (shipped, then the owner's), the public link, then Desk. */
+export const allAddons = () => [...gatewayAddons(), publicLink, desk];
 
 export const findAddon = (id) => allAddons().find((a) => a.id === id) || null;
 

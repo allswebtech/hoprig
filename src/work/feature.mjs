@@ -33,7 +33,7 @@
 // route reads or returns anything but the Work list file, and no full path leaves the server.
 import { noteCorrection } from '../operator/corrections.mjs';
 import { listMissions } from '../mission/file.mjs';
-import { todayView } from './today.mjs';
+import { deskRow, todayView } from './today.mjs';
 import { cleanSettings, projectNames, resolvePlace, workSettings } from './place.mjs';
 import { dropInterrupted, publicPlan, savePlan, saveWork } from './save.mjs';
 import { finishInterrupted } from './resume.mjs';
@@ -113,6 +113,10 @@ export function workFeature(sctx, opts = {}) {
     if (/^Bearer\s+tia_/i.test(String((req.headers && req.headers.authorization) || ''))) throw fail(403, 'Work is the owner\'s only for now');
   };
   const run = opts.run ? { run: opts.run } : {};
+  const deskOf = async () => {
+    const r = opts.desk ? deskRow(await Promise.resolve(opts.desk()).catch(() => null)) : null;
+    return r ? { desk: r } : {};
+  };
   const place = () => resolvePlace(cfg(), places());
   const store = () => workStore(place(), { projects: projectNames(cfg(), places()), ...(opts.now ? { now: opts.now } : {}) });
   const where = (p) => ({ kind: p.kind, label: p.label, fileName: p.fileName, ...(p.project ? { project: p.project } : {}) });
@@ -194,6 +198,8 @@ export function workFeature(sctx, opts = {}) {
       }
       return {
         today, place: { ...where(st.place), exists: list.exists }, settings, projects, items, planTitles, todayView: todayView(items, today, latest || {}, heldOf(items)),
+        // Desk's one row under Needs you (counts only), while Desk is on (opts.desk: the add-on's summary).
+        ...(await deskOf()),
         // The people a task can be given to (src/team), for its "Who does it": names and roles only.
         ...(teamPeople().length ? { people: teamPeople() } : {}),
         ...(runs ? { runs: latest, doIt: true } : {}),
@@ -452,6 +458,7 @@ export function workFeature(sctx, opts = {}) {
     sched: sched.hooks, // for the automations (src/automation/feature.mjs)
     missionsOff: () => missions.off(), // the Operator's Tia OFF turns her team off too (src/operator/feature.mjs)
     tokens, // the door of a Work token: its own entry in the server's features list
+    store, // Work's store, for Desk's "Make a task" (src/desk/dashfeature.mjs), which adds through Desk's Work token
     boxTool: missions.door, // the door of a mission session's one tool (src/mission/boxtool.mjs): its own entry, first
     hooks, // the webhooks' deliveries (tests look at them)
     // `hoprig tasks do` on this computer: its one route, with the command token (dofeature.mjs).

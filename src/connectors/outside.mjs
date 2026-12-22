@@ -424,7 +424,7 @@ export function outsideList(project, o = {}) {
 export function removeFromTool(name, how, project, o = {}) {
   const scope = how === 'claude-user' ? 'user' : how === 'claude-local' ? 'local' : null;
   if (!scope) return Promise.resolve({ ok: false, error: 'Hoprig removes only what Claude Code holds itself' });
-  const run = o.run || ((bin, args, opts) => new Promise((resolve) => execFile(bin, args, opts, (err, stdout, stderr) => resolve({ code: err ? err.code ?? 1 : 0, stderr: String(stderr || '') }))));
+  const run = o.run || ((bin, args, opts) => new Promise((resolve) => execFile(bin, args, { ...opts, windowsHide: true }, (err, stdout, stderr) => resolve({ code: err ? err.code ?? 1 : 0, stderr: String(stderr || '') }))));
   let bin = o.bin;
   if (!bin) {
     try {

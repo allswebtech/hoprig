@@ -93,8 +93,12 @@ test('Windows task XML: logon trigger for this user only, no admin, no time limi
   assert.match(x, /<LogonType>InteractiveToken<\/LogonType><RunLevel>LeastPrivilege<\/RunLevel>/);
   assert.match(x, /<ExecutionTimeLimit>PT0S<\/ExecutionTimeLimit>/);
   assert.match(x, /<DisallowStartIfOnBatteries>false<\/DisallowStartIfOnBatteries>/);
-  assert.match(x, /<Command>powershell\.exe<\/Command>/);
-  assert.match(x, /<Arguments>-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;C:\\Users\\me\\AppData\\Local\\x y\\service\\dashboard-service\.ps1&quot;<\/Arguments>/);
+  // Started through the launcher beside the script (no console window), or by the task itself where it cannot run.
+  assert.match(x, /<Command>wscript\.exe<\/Command>/);
+  assert.match(x, /<Arguments>\/\/B \/\/E:JScript \/\/Nologo &quot;C:\\Users\\me\\AppData\\Local\\x y\\service\\start-hidden\.js&quot; dashboard-service\.ps1<\/Arguments>/);
+  const plain = winsvc.taskXml({ user: 'PC\\me & co', script: 'C:\\Users\\me\\AppData\\Local\\x y\\service\\dashboard-service.ps1', home: 'C:\\Users\\me', hidden: false });
+  assert.match(plain, /<Command>powershell\.exe<\/Command>/);
+  assert.match(plain, /<Arguments>-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;C:\\Users\\me\\AppData\\Local\\x y\\service\\dashboard-service\.ps1&quot;<\/Arguments>/);
   assert.equal((x.match(/<[A-Za-z]/g) || []).length, (x.match(/<\/[A-Za-z]/g) || []).length + (x.match(/\/>/g) || []).length, 'every element is closed');
   try {
     // where libxml2's xmllint exists (macOS, most Linux), a real well-formedness check of the UTF-16 file

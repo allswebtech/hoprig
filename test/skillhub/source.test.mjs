@@ -1,6 +1,7 @@
 // Skills → where a skill comes from (src/skillhub/source.mjs): what a person reads when git cannot fetch it. Only local
 // addresses: a dead port on this computer stands for a host that cannot be reached, a missing folder for a wrong name.
 import assert from 'node:assert/strict';
+import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -8,7 +9,7 @@ import { gitRepo, sandbox, skillMd } from './helpers.mjs';
 
 const box = sandbox('skills-source');
 test.after(() => box.cleanup());
-const { chooseFolder, latestCommit, fetchCommit, parseSpec } = await import('../../src/skillhub/source.mjs');
+const { chooseFolder, git, latestCommit, fetchCommit, parseSpec } = await import('../../src/skillhub/source.mjs');
 
 // A link's branch was given to git fetch as its last word: "tree/--prune/tidy" made fetch read --prune as its own
 // option and review a branch nobody named. git allows no branch or tag that begins with "-".
@@ -58,4 +59,24 @@ test('SKILLS-21: a folder that is not in the repository is called missing; one w
   assert.equal(await pick('skills/tidy'), 'skills/tidy');
   await assert.rejects(pick('skills/nothere'), (e) => e.status === 404 && e.message === `There is no folder skills/nothere in ${repo.url}`);
   await assert.rejects(pick('skills/empty'), (e) => e.status === 404 && e.message === `skills/empty has no SKILL.md in ${repo.url}`);
+});
+
+// F6 of the live check (21 Dec 2026): Skills → Suggested said "Hermes Agent: git ls-remote: exit null", git stopped at
+// its time limit with nothing said. A plain sentence of what failed now.
+test('a host that does not answer in time is said in plain words, not as git exit null', async () => {
+  const held = [];
+  const quiet = net.createServer((s) => held.push(s.on('error', () => {}))); // takes the connection and never answers
+  await new Promise((r) => quiet.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${quiet.address().port}/someone/some-skills.git`;
+  try {
+    await assert.rejects(() => git(['ls-remote', '--', url, 'HEAD'], { timeout: 2000, url }), (e) => {
+      assert.equal(e.message, '127.0.0.1 did not answer within 2 s, so the skill could not be read. Try again later.');
+      assert.equal(e.status, 504);
+      assert.doesNotMatch(e.message, /exit|null|ls-remote/);
+      return true;
+    });
+  } finally {
+    for (const s of held) s.destroy();
+    quiet.close();
+  }
 });

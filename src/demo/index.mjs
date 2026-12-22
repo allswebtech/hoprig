@@ -273,7 +273,7 @@ const CLAUDE_INFO = { installed: CLAUDE_VERSION, path: '~/.local/bin/claude', la
 
 // git for the demo's own sample repositories: never the owner's git settings, a made-up author.
 const gitEnv = () => ({ ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
-const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid', ...args], { cwd: dir, stdio: 'ignore', timeout: 10_000, env: gitEnv() });
+const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.invalid', ...args], { cwd: dir, stdio: 'ignore', timeout: 10_000, env: gitEnv(), windowsHide: true });
 
 /** A real (tiny) git repository in `dir`, when git is there; the demo works without one. */
 function gitInit(dir) {
@@ -312,7 +312,7 @@ function gitStories(projects, remotes) {
     fs.writeFileSync(path.join(projects, 'docs-site', 'README.md'), '# Docs\n\nWork in progress.\n');
     const bare = online('data-pipeline');
     const other = path.join(remotes, 'data-pipeline-elsewhere'); // someone else's computer, two commits ahead
-    execFileSync('git', ['clone', '-q', bare, other], { stdio: 'ignore', timeout: 10_000, env: gitEnv() });
+    execFileSync('git', ['clone', '-q', bare, other], { stdio: 'ignore', timeout: 10_000, env: gitEnv(), windowsHide: true });
     for (const n of [1, 2]) {
       fs.writeFileSync(path.join(other, `step${n}.py`), `# step ${n}\n`);
       git(other, 'add', '-A');
@@ -379,7 +379,7 @@ function demoWorkspaceMore(home, secondary) {
     if (!fs.existsSync(path.join(dir, '.git'))) return;
     let local = null;
     try {
-      local = execFileSync('git', ['config', '--get', 'remote.origin.url'], { cwd: dir, encoding: 'utf8', env: gitEnv() }).trim();
+      local = execFileSync('git', ['config', '--get', 'remote.origin.url'], { cwd: dir, encoding: 'utf8', env: gitEnv(), windowsHide: true }).trim();
     } catch {
       /* no remote yet */
     }
@@ -387,7 +387,7 @@ function demoWorkspaceMore(home, secondary) {
       if (!local) {
         local = path.join(remotes, `${path.basename(dir)}-${crypto.randomBytes(3).toString('hex')}.git`);
         fs.mkdirSync(remotes, { recursive: true });
-        execFileSync('git', ['clone', '-q', '--bare', dir, local], { stdio: 'ignore', timeout: 10_000, env: gitEnv() });
+        execFileSync('git', ['clone', '-q', '--bare', dir, local], { stdio: 'ignore', timeout: 10_000, env: gitEnv(), windowsHide: true });
         git(dir, 'remote', 'add', 'origin', url);
       } else git(dir, 'remote', 'set-url', 'origin', url);
       git(dir, 'config', `url.${local}.insteadOf`, url);
@@ -771,7 +771,7 @@ function openBrowser(url, env) {
 async function startLaptop(started = () => {}) {
   const ready = path.join(os.tmpdir(), `hoprig-demo-ready-${crypto.randomBytes(4).toString('hex')}.json`);
   // stdin is a pipe from us: when this process ends in any way, the pipe closes and the second computer stops too.
-  const child = spawn(process.execPath, [SELF, '--secondary', '--no-open', '--quiet', '--ready-file', ready], { stdio: ['pipe', 'ignore', 'inherit'], env: { ...process.env } });
+  const child = spawn(process.execPath, [SELF, '--secondary', '--no-open', '--quiet', '--ready-file', ready], { stdio: ['pipe', 'ignore', 'inherit'], env: { ...process.env }, windowsHide: true });
   const ended = new Promise((resolve) => child.once('exit', resolve)); // from the start: an early end is not missed
   const laptop = { child, info: null, ended, signalled: false };
   started(laptop);

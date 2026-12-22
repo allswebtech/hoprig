@@ -217,3 +217,18 @@ test('the sign-in state is asked with no token, keeps three yes-or-no answers an
   await fails(callGateway('POST', '/api/settings/require-login', on({ port: 20999 })), 'not-allowed');
   assert.equal(ALLOWED.filter((e) => /settings/.test(String(e.re))).length, 1);
 });
+
+// F3 of the live check (21 Dec 2026): a Kiro account past its included credits runs on paid overage (TRouteAI's quota:
+// overageEnabled, unlimited, overageUsed), and the page said a bare "0% left". The pick keeps that one fact.
+test('limits: an account past its included quota that runs on overage is kept as on overage', () => {
+  const pick = ALLOWED.find((e) => e.id === 'limits').pick;
+  const reset = '2027-01-01T00:00:00.000Z';
+  const r = pick({ caches: {
+    over: { plan: 'Pro', quotas: { credit: { used: 13249, total: 10000, remaining: -3249, remainingPercentage: 0, resetAt: reset, unlimited: true, overageEnabled: true, overageUsed: 3248.93 } } },
+    plain: { quotas: { credit: { used: 10000, total: 10000, remaining: 0, resetAt: reset, unlimited: false } } },
+    capped: { quotas: { credit: { used: 12000, total: 10000, remaining: -2000, remainingPercentage: 0, resetAt: reset, unlimited: false, overageEnabled: true, overageUsed: 2000, overageCap: 2000 } } },
+    before: { quotas: { credit: { used: 9964, total: 10000, remaining: 36, remainingPercentage: 0.36, resetAt: reset, unlimited: true, overageEnabled: true, overageUsed: 0 } } },
+  } });
+  assert.deepEqual(r.limits.over.windows, [{ name: 'credit', percentLeft: 0, resetsAt: Date.parse(reset), onOverage: true }]);
+  for (const id of ['plain', 'capped', 'before']) assert.equal(r.limits[id].windows[0].onOverage, false, id);
+});

@@ -46,6 +46,7 @@ One rule: what is in git is pointed to, what is in no git is carried, what can b
 | The gateway's own settings export, asked of the running gateway | | |
 | Work's team (the people, their linked Telegram chats, the bot's token, which tasks went to whom and which sends you approved) and the calendar's private address | | |
 | Claude Code's conversations, as chosen | | |
+| Desk: its store (a copy the running Desk makes), media and each API number's key (`docs/DESK.md`) | | Desk's WhatsApp links, its local key and its people's sign-ins: link each number again in Desk |
 
 What has no git server is carried instead: the map and Work's tasks when the AI brain has none, the credentials
 folder when it is not a repository.
@@ -58,8 +59,12 @@ The gateway part is its settings only: its settings, accounts, nodes, combos, te
 does not carry its model-to-combo mappings, reasoning routing rules, key groups, model aliases, custom models, pricing,
 proxy settings or usage; after a restore on a new computer, set those again on the gateway's own page.
 
-A backup holds at most 2 GB. Above that the oldest conversations are left out first, then the oldest chat turns and
-Work history. Every backup lists what it left out and why; `hoprig backup` and the row of the page say it too, never
+Desk is asked for a copy of its store while it runs (SQLite's own backup, never a plain copy of a file in use); when
+it does not run, the dashboard makes that copy itself. A restore stops a running Desk first, starts it again after, and
+every QR number then asks to be linked again.
+
+A backup holds at most 2 GB. Above that the oldest conversations are left out first, then the oldest chat turns,
+Work history and Desk's media. Every backup lists what it left out and why; `hoprig backup` and the row of the page say it too, never
 in silence.
 
 ## The seal

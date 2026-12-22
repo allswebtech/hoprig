@@ -64,6 +64,11 @@ function CHANGED(old) {
   Object.assign(old.routes.addons.gateway, { builds, installCommand: `npm install --prefix <HOME>/state/tools/trouteai --save-exact --loglevel=error trouteai@${GATEWAY_PIN}`, copy: 'global' });
   // It is marked as a gateway, so the page asks before an install or update, naming the computer: one field added.
   old.routes.addons.gateway.gateway = true;
+  // Desk (0.7.0, docs/DESK.md) is one more add-on, off until turned on: its id is added to the lists, after the public
+  // link. Nothing of the gateway's own entry, lines or answers changes.
+  old.commands.find((c) => c.args === 'addons').ids.push('desk');
+  for (const c of old.commands) c.stderr = c.stderr.replace('add-ons: trouteai, public-link\n', 'add-ons: trouteai, public-link, desk\n');
+  old.routes.addons.ids.push('desk');
   // The owner's page reads what `hoprig gateways` says of each gateway (what it runs, why it waits) from GET
   // /api/gateways, so a missing program is explained on the page: two fields added there only, every field kept.
   for (const g of old.routes.gateways.json.gateways) Object.assign(g, { needsConfirm: null, runs: ['trouteai', '--port', '<PORT>', '--host', '127.0.0.1', '--data-dir', '<HOME>/.trouteai'] });

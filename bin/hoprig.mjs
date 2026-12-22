@@ -56,7 +56,7 @@ The dashboard and this computer
   hoprig setup                install what is missing and set everything up, step by step
   hoprig machines             Computers: the other computers your dashboard shows
 
-More: workspace, project, pc, drop, adopt, sessions, ship, store, hisab, check, preview, ios, box, backup, field, skills,
+More: workspace, project, pc, drop, adopt, sessions, ship, store, hisab, check, preview, ios, box, backup, field, skills, desk,
   addons, gateways (one press sets up a gateway for other providers: hoprig addons), mcp, join, pair, tokens,
   passwd, service, move-to-user, tools, claude, demo, host, version, help.
   hoprig help <command> explains each one; hoprig help all lists every command with its options.
@@ -338,6 +338,16 @@ async function main(words) {
     case 'public': {
       const pub = await import('../src/addons/publiccli.mjs');
       return pub.main(rest);
+    }
+    case 'desk': {
+      // `desk serve` is Desk's own process (what the add-on starts); the rest is the owner's (src/addons/deskcli.mjs).
+      if (rest[0] === 'serve') {
+        const [{ serve }, { CODING_TOOL_VARS }] = await Promise.all([import('../src/desk/cli.mjs'), import('../src/addons/gatewaycli.mjs')]);
+        const running = await serve({ argv: rest.slice(1), toolVars: CODING_TOOL_VARS });
+        return running ? null : 1; // a Desk that runs keeps the process until it is stopped
+      }
+      const desk = await import('../src/addons/deskcli.mjs');
+      return desk.main(rest);
     }
     case 'mcp': {
       const assistant = await import('../src/assistant/cli.mjs');

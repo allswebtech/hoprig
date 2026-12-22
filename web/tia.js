@@ -219,9 +219,11 @@ export function plainCard(card, { accounts = [], computerLabel = null, tools = 1
 
 /**
  * What the page knows of computer `c` ("this" or none: this one), for her words: its providers and name, its sessions
- * (a chat by its title or folder), how many coding tools are on there.
+ * (a chat by its title or folder), how many coding tools are on there. A computer no longer in the hub's list (an old
+ * entry names one that was removed) is never asked for its tools (it answers 404): its words then name no coding tool,
+ * as for a computer with Claude Code alone.
  */
-function placeAt(c) {
+export function placeAt(c) {
   const other = !!c && c !== 'this';
   const m = (other ? store.all.find((x) => x.machine === c) : store.all.find((x) => !x.machine)) || null;
   const accounts = (m && m.profiles) || [];
@@ -229,7 +231,7 @@ function placeAt(c) {
   return {
     accounts,
     computerLabel: other ? (m && m.machineLabel) || c : null,
-    tools: knownChatTools(other ? c : null).length,
+    tools: other && !m ? 1 : knownChatTools(other ? c : null).length,
     provider: (n) => (n === 'auto' ? 'Auto mode' : (accounts.find((x) => x.name === n) || {}).label || n),
     computer: (n) => (!n || n === 'this' ? null : (store.all.find((x) => x.machine === n) || {}).machineLabel || n),
     chat: (n) => sessionWords(n, sessions),

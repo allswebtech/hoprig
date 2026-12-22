@@ -24,7 +24,7 @@ class FakeElement extends FakeNode {
 }
 globalThis.Node = FakeNode;
 globalThis.document ??= { createElement: (t) => new FakeElement(t), createElementNS: (ns, t) => new FakeElement(t), createTextNode: (t) => t, getElementById: () => null, addEventListener: () => {}, visibilityState: 'visible' };
-const { windowLabel } = await import('../../web/trouteai.js');
+const { limitLine, windowLabel } = await import('../../web/trouteai.js');
 const read = (f) => fs.readFileSync(new URL(`../../web/${f}`, import.meta.url), 'utf8');
 const src = read('trouteai.js');
 
@@ -99,4 +99,13 @@ test('PROVIDERS-24: Add account shows the common choices first and the rest one 
 test('PROVIDERS-25: a blocked new tab is said as an error, never with the tick of a success', () => {
   const src = fs.readFileSync(new URL('../../web/trouteai.js', import.meta.url), 'utf8');
   assert.match(src, /toast\('Your browser blocked the new tab\. Allow pop-ups for this page and press again\.', \{ kind: 'error', ms: 9000 \}\)/);
+});
+
+// F3 of the live check (21 Dec 2026): 32 accounts said "0% left" while TRouteAI ran them on paid overage.
+test('a window past its included quota on overage says so, in place of a bare 0% left', () => {
+  const words = (el) => (typeof el === 'string' ? el : (el && el.children ? el.children.map(words).join('') : ''));
+  const textOf = (w) => words(limitLine(w).children.find((c) => c && /tr-win-text/.test(c.className)));
+  assert.equal(textOf({ name: 'credit', percentLeft: 0, onOverage: true }), 'Included used up, on overage');
+  assert.equal(textOf({ name: 'credit', percentLeft: 0, onOverage: false }), '0% left');
+  assert.equal(textOf({ name: 'credit', percentLeft: 40 }), '40% left');
 });

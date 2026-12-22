@@ -1,0 +1,10 @@
+{
+  "name": "hoprig-desk-deps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The outside library of Hoprig's Desk (Baileys, for the QR way), installed only when Desk is turned on: npm ci --ignore-scripts from this folder's exact lock into a folder of its own (src/desk/deps.mjs).",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "baileys": "7.2.4"
+  }
+}
