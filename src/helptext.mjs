@@ -109,6 +109,7 @@ const COMMAND = {
   addons: async () => (await import('./addons/cli.mjs')).usage(),
   gateways: async () => (await import('./addons/gatewaycli.mjs')).USAGE,
   public: async () => (await import('./addons/publiccli.mjs')).USAGE,
+  desk: async () => (await import('./addons/deskcli.mjs')).USAGE,
   mcp: async () => (await import('./assistant/cli.mjs')).USAGE,
   open: async () => (await import('./opendashboard.mjs')).OPEN_USAGE,
   link: machinesCli,

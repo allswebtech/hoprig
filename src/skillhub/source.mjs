@@ -46,6 +46,7 @@ const hostOf = (url) => {
  * not there), else git's own words. git's own last lines are kept in details.gitSaid. `url`: the address fetched.
  */
 export async function git(args, { cwd, timeout = 180_000, url = null } = {}) {
+  const began = Date.now();
   const r = await capture(['git', ...SAFE, ...args], { cwd, env: GIT_ENV(), timeout });
   if (r.error === 'ENOENT') throw new SourceError('git is not installed; it is needed to fetch skills', 500);
   if (r.ok) return r.stdout;
@@ -54,8 +55,14 @@ export async function git(args, { cwd, timeout = 180_000, url = null } = {}) {
   let e;
   if (UNREACHABLE.test(said)) e = new SourceError(`Could not reach ${hostOf(where) || 'the skill\'s host'} to fetch the skill. Check the connection and try again.`, 502);
   else if (NOT_FOUND.test(said)) e = new SourceError(`That repository was not found, or it is private: ${where || 'the address given'}`, 404);
-  else e = new SourceError(`git ${args[0]}: ${said || `exit ${r.code}`}`, 502);
-  e.details = { gitSaid: said.slice(0, 600) };
+  // Stopped with no exit code and nothing said: its time ran out (the page said "git ls-remote: exit null"), or it
+  // was ended from outside.
+  else if (!said && r.code === null) {
+    e = Date.now() - began >= timeout - 50
+      ? new SourceError(`${hostOf(where) || 'The skill\'s host'} did not answer within ${Math.round(timeout / 1000)} s, so the skill could not be read. Try again later.`, 504)
+      : new SourceError('git was stopped before it had read the skill. Try again later.', 502);
+  } else e = new SourceError(`git ${args[0]}: ${said || `exit ${r.code}`}`, 502);
+  e.details = { gitSaid: said.slice(0, 600), exit: r.code };
   throw e;
 }
 

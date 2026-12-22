@@ -99,6 +99,7 @@ export const REAL_PROGRAMS = [
   'test/preview/screen-browser.test.mjs', // the browser: its own WebCodecs decoder draws the recorded H.264 stream on a page of the test's own on 127.0.0.1
   'test/preview/screen-layout-browser.test.mjs', // the browser: it lays out the viewer's bar with the page's own CSS on a page of the test's own on 127.0.0.1
   'test/runner-ends.test.mjs', // ps on macOS: whether a child the runner ended is gone (a zombie or none); it only reads
+  'test/server/service-windows-task-real.test.mjs', // wscript on Windows: the check of the hidden start runs the system's own on a launcher and a script in the test's own folder
   'test/server/web-worktabs-browser.test.mjs', // the browser: it lays out Work's tab strip with the page's own CSS on a page of the test's own on 127.0.0.1
   'test/setup/doctor-readonly.test.mjs', // whoami on Windows: doctor as its own process reads this account's SID; it only reads
   'test/setup/doctor.test.mjs', // whoami on Windows: doctor as its own process reads this account's SID; it only reads

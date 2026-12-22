@@ -279,6 +279,10 @@ Hands-off's holds stay exactly as they are for every session that is not in this
 - a question the coding tool puts to you, a plan it wants approved, a sign-in and a usage limit: they are your answers, not permissions;
 - every session that is not your own choice: one Tia started or that carries her mark, a schedule, Work, a part of a split session, a start by a token or by another computer. They never get the mode and keep their holds.
 
+A session's read of Hoprig's key files (SECURITY.md) is never allowed in the mode either, and it does not ask you: it is
+refused at once, with a reason that tells the session to use Hoprig's own commands, which read the keys themselves. In
+every other mode such a read is your card.
+
 It is off by default, offered where Allow bypass permissions mode is on, and the first time on a computer it asks once in
 plain words. Only you choose it, on your own dashboard page, never Tia, a schedule, Work, a part of a split session, a
 token or another computer: whatever takes the default of new sessions without your page starts in Bypass permissions, and

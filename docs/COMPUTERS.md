@@ -160,7 +160,9 @@ The link under a running gateway on the Providers page (its steps in Add provide
 its dashboard**) follows the same rule. Opened on a loopback name, the page links under a loopback name you are not
 signed in under; signed in under both, it says to sign out under one first. Opened by the computer's name or the
 public link, it shows no link but one sentence: the gateway's own page opens only in a browser on the computer the
-dashboard runs on, at its `127.0.0.1` address. On another computer's page it says that page opens only on that
+dashboard runs on, at its `127.0.0.1` address. For TRouteAI, the gateway Hoprig sets up itself, Settings → Add-ons
+says instead to press **Open TRouteAI** on Providers → TRouteAI, which opens it from anywhere through its public
+address (or says how to turn that on). On another computer's page it says that page opens only on that
 computer itself, and that for a computer added by SSH **Open its page** under that computer's Health opens it in a
 browser on the computer this dashboard runs on. The dashboard passes no request on to a gateway's own page: only
 Claude's API (`/gateway/<id>/v1/…`) goes through it, with a gateway key made here and while sharing is on.

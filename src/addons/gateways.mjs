@@ -45,7 +45,7 @@ import { changeableByOthers, executable, fileSha256, insideWorkspace, localGatew
 // The version of the shipped gateway that Install puts into Hoprig's own folder (the one this Hoprig is tested with).
 // The one place that names it; Update puts this version there too, never the newest. A copy of an older version is not changed
 // by itself: the page only says that a newer one is there.
-export const GATEWAY_PIN = '1.3.1';
+export const GATEWAY_PIN = '1.3.2';
 // The first version that writes its command token file and takes --data-dir (the floors of the copies older than the pin).
 export const GATEWAY_MANAGED_FROM = '1.0.11';
 // GATEWAY_NEEDS (owncopy.mjs): the first version that the public address, the list of providers and the sign-in link need.
@@ -111,7 +111,7 @@ export const CACHE_HEADERS = SHIPPED.flatMap((g) => g.cacheHeaders || []);
 
 // Ids a definition may not take: the other add-ons (index.mjs; a test keeps this in step), the words the routes use
 // after /gateway/ and /api/gateways/, and the ways of the accounts route's `via`.
-export const NOT_IDS = ['public-link', 'm', 'all', 'use', 'add', 'keys', 'defined', 'api', 'openai'];
+export const NOT_IDS = ['public-link', 'desk', 'm', 'all', 'use', 'add', 'keys', 'defined', 'api', 'openai'];
 
 const ARG_RE = /^[A-Za-z0-9._=:,@/+-]{1,200}$/;
 const PLAIN_BIN_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;

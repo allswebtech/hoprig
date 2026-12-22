@@ -28,7 +28,7 @@ export function runMeans(file, args, { timeoutMs, maxOut = 1 << 20, data = [], s
     try {
       // Nothing of the caller's environment reaches the means: only the plan's closed list. Detached: a process group
       // of its own, which the timeout ends whole, and no terminal of the caller's.
-      child = spawn(file, args, { cwd, env, stdio, detached: true });
+      child = spawn(file, args, { cwd, env, stdio, detached: true, windowsHide: true });
     } catch (e) {
       resolve({ started: false, code: null, signal: null, out: '', dropped: 0, timedOut: false, failure: e.message });
       return;

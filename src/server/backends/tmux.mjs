@@ -151,7 +151,7 @@ export class TmuxBackend {
     // One program start per turn of the server's thread (oneturn.mjs startInTurn), in the order asked.
     const start = now ? (fn) => Promise.resolve().then(fn) : startInTurn;
     return new Promise((resolve, reject) => start(() => {
-      const child = execFile(this.bin, this.argv(...args), { env: this.#env(pathValue), timeout: 10_000, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+      const child = execFile(this.bin, this.argv(...args), { env: this.#env(pathValue), timeout: 10_000, maxBuffer: 16 << 20, windowsHide: true }, (err, stdout, stderr) => {
         if (err) {
           const e = new Error((stderr || err.message).trim());
           e.noServer = NO_SERVER.test(stderr || '');

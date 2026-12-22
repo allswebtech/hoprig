@@ -32,13 +32,14 @@ export const configFile = () => path.join(configDir(), 'config.json');
  * the keys themselves: a restore's stage (<state>/backup-in), the files a move or a restore replaced (<state>/move-kept),
  * and a move's own folders, each of which holds a plain bundle with the providers' keys for a while (move-in: the
  * stage on the new computer; move-out: the bundle before it is sealed; move-backup: the bundle before it is sealed to
- * this computer's own key).
+ * this computer's own key). Last, Desk's two folders (src/desk/paths.mjs): its keys and its customers' data.
  */
 export const keyDirs = () => [profilesDir(), path.join(configDir(), 'connectors'), path.join(stateDir(), 'connectors', 'run'), path.join(configDir(), 'host'), path.join(configDir(), 'store'),
   path.join(configDir(), 'team'), path.join(configDir(), 'calendar'),
   path.join(configDir(), 'backup'), path.join(stateDir(), 'backup-in'), path.join(stateDir(), 'move-kept'), path.join(configDir(), 'ssh-keys'),
   path.join(stateDir(), 'move-in'), path.join(stateDir(), 'move-out'), path.join(stateDir(), 'move-backup'),
-  path.join(stateDir(), 'part-servers'), path.join(stateDir(), 'setup-servers'), path.join(stateDir(), 'addons', 'fixed-link'), path.join(dataFolder(env, home()), 'db_backups')];
+  path.join(stateDir(), 'part-servers'), path.join(stateDir(), 'setup-servers'), path.join(stateDir(), 'addons', 'fixed-link'), path.join(dataFolder(env, home()), 'db_backups'),
+  path.join(configDir(), 'desk'), path.join(stateDir(), 'desk')];
 
 /**
  * Hoprig's single key files, after keyDirs in keywall.mjs keyFolders (which says what each holds): each lies beside

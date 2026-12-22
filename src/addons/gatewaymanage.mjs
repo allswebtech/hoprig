@@ -7,7 +7,7 @@
 //   GET  /api/gatewayhost/<id>/accounts            { computer, accounts: [{ id, provider, name, email, on, state, says,
 //                                                      lastTested, limitedUntil }] }   state: ok | off | limited | error | new
 //   GET  /api/gatewayhost/<id>/limits[?account=id] { limits: { <account id>: { plan, message, windows: [{ name,
-//                                                      percentLeft, resetsAt }] } } }  cached; with ?account= read live
+//                                                      percentLeft, resetsAt, onOverage }] } } }  cached; with ?account= read live
 //   POST /api/gatewayhost/<id>/accounts/<id>/(test|remove) { confirm }       test: { valid, says }
 //   POST /api/gatewayhost/<id>/accounts/<id>/on { confirm, on }
 //   GET  /api/gatewayhost/<id>/providers           { catalog: true, providers: [{ id, name, category, authHint, apiHint,

@@ -15,7 +15,7 @@ import readline from 'node:readline';
 const argv = process.argv.slice(2);
 const cfg = JSON.parse(fs.readFileSync(argv[argv.indexOf('--mcp-config') + 1], 'utf8'));
 const srv = cfg.mcpServers.hoprig;
-const mcp = spawn(srv.command, srv.args, { env: { ...process.env, ...srv.env }, stdio: ['pipe', 'pipe', 'inherit'] });
+const mcp = spawn(srv.command, srv.args, { env: { ...process.env, ...srv.env }, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
 const waiting = new Map();
 let n = 0;
 readline.createInterface({ input: mcp.stdout }).on('line', (l) => {

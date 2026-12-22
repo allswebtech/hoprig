@@ -186,7 +186,7 @@ async function start(bin, sandbox, realHome) {
   const home = path.join(profile, 'home');
   fs.mkdirSync(home);
   const env = { ...process.env, ...sandbox, HOME: realHome ? os.userInfo().homedir : home };
-  const proc = spawn(bin, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--force-color-profile=srgb', ...(process.platform === 'darwin' ? ['--use-mock-keychain', '--password-store=basic'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env });
+  const proc = spawn(bin, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--force-color-profile=srgb', ...(process.platform === 'darwin' ? ['--use-mock-keychain', '--password-store=basic'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env, windowsHide: true });
   // Its last error lines and how it ended, for the error when it does not start (a busy runner, or a browser that exits).
   let tail = '';
   proc.stderr.on('data', (d) => { tail = (tail + d).slice(-4000); });

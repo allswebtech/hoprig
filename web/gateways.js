@@ -48,13 +48,16 @@ const LOOPBACK = ['localhost', '127.0.0.1', '[::1]', '::1'];
  * gateway. → { href } on a loopback name: a link under the loopback name the page is not on (a browser sends a host's
  * sign-in cookie to every port of it); else { text }: the one sentence of where it opens, never a dead localhost link.
  * The dashboard never passes a gateway's page through (its scripts would run on the dashboard's address as the owner).
+ * `shipped`: the gateway Hoprig sets up itself, whose page Providers → <title> → Open <title> opens from anywhere
+ * (signed in through its public address, or saying how to turn that on).
  */
-export function gatewayPageLink(page, { title = 'The gateway', pageHost = '', signedIn = [], other = false } = {}) {
+export function gatewayPageLink(page, { title = 'The gateway', pageHost = '', signedIn = [], other = false, shipped = false } = {}) {
   if (!page) return null;
   if (other) return { text: `${title}'s own page opens only in a browser on that computer itself. For a computer added by SSH, Open its page under that computer's Health opens it in a browser on the computer this dashboard runs on.` };
   const u = new URL(page);
   const own = String(pageHost).toLowerCase();
   if (!LOOPBACK.includes(own)) {
+    if (shipped) return { text: `To open ${title}'s own page from here, press Open ${title} on Providers → ${title}.` };
     u.hostname = '127.0.0.1';
     return { text: `${title}'s own page opens only in a browser on the computer this dashboard runs on, at ${u.href}` };
   }

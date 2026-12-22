@@ -51,7 +51,7 @@ test('add: the question first with exactly what it runs, then the owner\'s yes',
   assert.deepEqual(defined().map((d) => d.id), ['relay']);
 
   const list = (await call('/api/addons')).json.addons;
-  assert.deepEqual(list.map((a) => a.id), ['trouteai', 'relay', 'public-link']);
+  assert.deepEqual(list.map((a) => a.id), ['trouteai', 'relay', 'public-link', 'desk']);
   const a = list.find((x) => x.id === 'relay');
   assert.deepEqual([a.installable, a.defined, a.command, a.installed, a.page], [false, true, [relay, '--port', String(PORT)], true, `http://localhost:${PORT}`]);
   assert.equal('installable' in list[0] || 'defined' in list[0], false, 'the shipped one answers as before');

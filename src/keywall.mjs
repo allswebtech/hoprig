@@ -5,13 +5,16 @@
 // calendar's private address (<config>/calendar), the backup's key and the bucket's key (<config>/backup), the SSH
 // keys of the computers linked with a key file (<config>/ssh-keys), and a restore's and a move's own folders, which
 // hold keys in clear for a while (<state>/backup-in, move-kept, move-in, move-out, move-backup), the tokens of a
-// lead's parts and a chat's set-up door, the fixed link's tunnel key and the gateway's database copies. Single files beside others that hold no key are held as files (paths.mjs keyFiles): the dashboard
+// lead's parts and a chat's set-up door, the fixed link's tunnel key, the gateway's database copies, and Desk's two
+// folders (<config>/desk: the WhatsApp links, the API tokens, the sign-ins; <state>/desk: the customers' chats and media). Single files beside others that hold no key are held as files (paths.mjs keyFiles): the dashboard
 // password, the other computers' tokens, Tia's token, the transfer keys, the coding tools' sign-ins, the gateway's
 // command token, keys and database, and the like. Hoprig itself reads them in its own process (the dashboard, the hub,
 // the router, `hoprig` commands and the ssh they start): none of that is a tool call of a session, so none of it is held.
 //
 // What is held (PreToolUse "ask": the coding tool draws the owner's card; the PermissionRequest that follows is never
-// allowed by Hoprig's hook, so no mode answers it for him):
+// allowed by Hoprig's hook, so no mode answers it for him). In "Allow everything" (his own choice that nothing asks
+// him: hook.mjs keysRefused) the same read is refused at once instead ("deny", keyRefusal): no card, and the reason
+// tells the session to use Hoprig's own commands, which read the keys themselves.
 //   Read          a file inside a key folder
 //   Grep          a search in a key folder, or in a folder around one below the home folder (it searches inside)
 //   Glob          a pattern matched in a key folder, or one that can reach into one
@@ -46,6 +49,7 @@ const WHAT = ['the providers\' sign-ins and keys', 'the connectors\' keys', 'the
   'the backup\'s key and the bucket\'s key', 'the files of a restore while it runs', 'the files a move or a restore replaced', 'the SSH keys of your linked computers',
   'the files of a move coming in', 'the files of a move going out', 'what a move took off this computer',
   'the tokens of the lead sessions\' parts', 'the tokens of the chats\' set-up doors', 'the fixed link\'s tunnel key', 'the gateway\'s database copies',
+  'Desk\'s WhatsApp links, API tokens and sign-ins', 'Desk\'s customer chats and media',
   // the single files (paths.mjs keyFiles)
   'the dashboard password', 'the tokens of your other computers', 'the link to the hub this computer joined', 'the Work webhooks\' secrets', 'your push address and its headers',
   'Tia\'s token', 'this computer\'s transfer keys', 'the key that signs your yes for a project\'s commands', 'the hubs\' relay secrets',
@@ -287,16 +291,27 @@ function wordHit(w, cwd, whole, o) {
 /** The line in the coding tool's dialog for a held read. */
 export const keyLine = (h) => `Hoprig holds this in every mode: it reads ${h.what} in ${tilde(h.dir)}, which only Hoprig itself reads. Yes runs it once; No does not run it.`;
 
+/** The reason of a read refused in "Allow everything": what the session reads in the tool's result. */
+export const keyRefusal = (h) => `Hoprig keeps its key files from sessions: this reads ${h.what} in ${tilde(h.dir)}. Use hoprig commands instead (they read the keys themselves); do not read the files another way.`;
+
 /**
- * The hook's answer for a PreToolUse event that reads a key folder: { output, held, act } or null. `act` is the hold as
- * the wall's own kind of Hoprig's own files (wall.mjs WALL_TITLE settings), what the run record keeps (askcard.mjs
- * heldRecord), so a terminal's card says why it waits: the call's path or command is its part.
+ * The hook's answer for a PreToolUse event that reads a key folder: { output, held, act, refused } or null. `act` is the
+ * hold as the wall's own kind of Hoprig's own files (wall.mjs WALL_TITLE settings), what the run record keeps (askcard.mjs
+ * heldRecord), so a terminal's card says why it waits: the call's path or command is its part. `refuse` (asked only for
+ * a held read): the session is in "Allow everything", so the read is refused at once ("deny", no card, refused: true).
  */
-export function keyHold(ev, { home = os.homedir(), folders = keyFolders() } = {}) {
+export function keyHold(ev, { home = os.homedir(), folders = keyFolders(), refuse = null } = {}) {
   if (!ev || ev.hook_event_name !== 'PreToolUse') return null;
   const held = keyHeld({ tool: ev.tool_name, input: ev.tool_input, cwd: typeof ev.cwd === 'string' ? ev.cwd : null, home, folders });
   if (!held) return null;
   const i = ev.tool_input && typeof ev.tool_input === 'object' ? ev.tool_input : {};
   const part = [i.command, i.file_path, i.notebook_path, i.path, i.pattern].find((v) => typeof v === 'string' && v) || held.dir;
-  return { output: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: keyLine(held) } }, held, act: { kind: 'settings', why: 'settings', part } };
+  let refused = false;
+  try {
+    refused = typeof refuse === 'function' && refuse() === true;
+  } catch {
+    refused = false; // not known: his card, as in every other mode
+  }
+  const decision = refused ? { permissionDecision: 'deny', permissionDecisionReason: keyRefusal(held) } : { permissionDecision: 'ask', permissionDecisionReason: keyLine(held) };
+  return { output: { hookSpecificOutput: { hookEventName: 'PreToolUse', ...decision } }, held, act: { kind: 'settings', why: 'settings', part }, refused };
 }

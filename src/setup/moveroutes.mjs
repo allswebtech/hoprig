@@ -17,7 +17,7 @@ export const PAGE_ONLY = 'The move is started only from this server\'s own page,
 
 /** The detached process of the move. `spawnFn` is handed in by tests. */
 export function startMoveProcess(file, { spawnFn = spawn, env = process.env, noAdmin = false } = {}) {
-  const child = spawnFn(process.execPath, [binFile(), 'move-to-user', '--yes', ...(noAdmin ? ['--no-admin'] : []), '--job', file], { detached: true, stdio: 'ignore', env });
+  const child = spawnFn(process.execPath, [binFile(), 'move-to-user', '--yes', ...(noAdmin ? ['--no-admin'] : []), '--job', file], { detached: true, stdio: 'ignore', env, windowsHide: true });
   child.unref?.();
   return child.pid;
 }

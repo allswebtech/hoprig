@@ -116,7 +116,7 @@ export async function selfTest({ kind, file, run, plan, homes }) {
     }
 
     const [markA, markB] = [`hoprig-box-trial-${process.pid}-`, `${Date.now()}`];
-    other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', markA + markB], { stdio: 'ignore', env: {} });
+    other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', markA + markB], { stdio: 'ignore', env: {}, windowsHide: true });
     for (let i = 0; i < 40; i++) {
       try {
         if (fs.readFileSync(`/proc/${other.pid}/cmdline`, 'utf8').includes(markA + markB)) break;

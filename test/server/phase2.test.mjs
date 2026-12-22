@@ -113,7 +113,7 @@ test(`settings, notifications, auto-switch safety net, password change (${kind})
   let s = (await call('/api/settings', { cookie: A })).json;
   assert.deepEqual(s.server.quickActions.map((q) => q.label), ['continue']);
   assert.equal(s.server.notify, null);
-  assert.deepEqual(s.notifyEvents, ['waiting', 'attention', 'limit', 'ended', 'switched', 'automation']);
+  assert.deepEqual(s.notifyEvents, ['waiting', 'attention', 'limit', 'ended', 'switched', 'automation', 'desk']);
   assert.equal(s.backend.kind, kind);
   const before = JSON.stringify(loadConfig());
   for (const [bad, why] of [

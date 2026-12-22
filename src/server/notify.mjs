@@ -11,7 +11,8 @@
 //
 // Events: "waiting" (Claude finished and waits for you), "attention" (Claude asks for your OK), "limit" (a usage
 // limit was reached), "ended" (Claude exited), "switched" (the server moved a session to another profile),
-// "automation" (an automation needs you: a retry gave up, a schedule failed, an update; see src/automation).
+// "automation" (an automation needs you: a retry gave up, a schedule failed, an update; see src/automation),
+// "desk" (Desk, the WhatsApp inbox add-on: a chat waits for a person, a link ended, a token ends; deskEvent).
 // One more is sent whenever a push address is set, whatever events are chosen: "link", the new address of a
 // temporary public link (src/addons/publiclink.mjs), which changes at every start; without it the phone could not
 // find the dashboard again. It holds the plain address only, never a sign-in link.
@@ -40,8 +41,8 @@ import { cleanTell } from '../work/tellsettings.mjs';
 
 // What a message keeps (Work's digest is made to fit in it whole: src/work/tellmsg.mjs).
 export const MESSAGE_MAX = 300;
-export const EVENTS = ['waiting', 'attention', 'limit', 'ended', 'switched', 'automation'];
-const TAGS = { waiting: 'hourglass', attention: 'raising_hand', limit: 'warning', ended: 'checkered_flag', switched: 'twisted_rightwards_arrows', automation: 'gear', link: 'link' };
+export const EVENTS = ['waiting', 'attention', 'limit', 'ended', 'switched', 'automation', 'desk'];
+const TAGS = { waiting: 'hourglass', attention: 'raising_hand', limit: 'warning', ended: 'checkered_flag', switched: 'twisted_rightwards_arrows', automation: 'gear', link: 'link', desk: 'speech_balloon' };
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 const FORBIDDEN_HEADERS = new Set(['host', 'content-length', 'content-type', 'connection', 'transfer-encoding']);
 
@@ -162,7 +163,7 @@ export function buildRequest(cfg, ev) {
 }
 
 /** What a phone gets when its app did not choose: what needs the owner (the app's "When a session needs you"). */
-export const PHONE_EVENTS = Object.freeze(['attention', 'limit', 'automation']);
+export const PHONE_EVENTS = Object.freeze(['attention', 'limit', 'automation', 'desk']);
 export const PHONE_LINE_MAX = 140;
 
 /**
@@ -258,4 +259,29 @@ export function describe(status, name, extra = '', { error = false } = {}) {
   // A chat turn that ended in an error is still the event "waiting" (a chosen list matches), in words that say it failed.
   const words = error && status === 'waiting' ? 'stopped with an error' : WORDS[status] || status;
   return { title: `${name} ${words}`, message: error && status === 'waiting' ? '' : extra };
+}
+
+// ---- Desk's push (src/desk/dashfeature.mjs, POST /api/desk/push) ----
+
+/** The words of each kind Desk may push: closed, so nothing of a customer is ever in a push. `label`: a number's own short label. */
+export const DESK_PUSH = Object.freeze({
+  'chat-waits': { title: ({ count }) => (count > 1 ? `Desk: ${count} chats wait for a person` : 'Desk: a chat waits for a person'), message: 'Open Desk to answer.' },
+  'link-ended': { title: ({ label }) => `Desk: ${label} is no longer linked`, message: 'Link WhatsApp again in Desk: Settings, Numbers.' },
+  'token-ends': { title: ({ label }) => `Desk: the API token of ${label} ends soon`, message: 'Make a new token at Meta and paste it in Desk.' },
+  'token-ended': { title: ({ label }) => `Desk: the API token of ${label} ended`, message: 'Make a new token at Meta and paste it in Desk.' },
+  'rule-proposed': { title: () => 'Desk: Tia suggests a rule', message: 'Look at it in Desk: Rules.' },
+});
+
+/** A number's label as a push may say it: plain, short, never anything that looks like a secret; else "a number". */
+const deskLabel = (v) => {
+  const t = String(v || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return t && !looksSecret(t) ? t : 'a number';
+};
+
+/** The event of a Desk push of `kind` (one of DESK_PUSH), or null for another kind. `url`: Desk's address (no sign-in in it). */
+export function deskEvent(kind, { count, label } = {}, url = '') {
+  const w = Object.hasOwn(DESK_PUSH, kind) ? DESK_PUSH[kind] : null;
+  if (!w) return null;
+  const n = Number.isInteger(count) && count > 0 ? Math.min(count, 9999) : 1;
+  return { status: 'desk', session: 'desk', title: w.title({ count: n, label: deskLabel(label) }), message: w.message, url: typeof url === 'string' ? url : '' };
 }
