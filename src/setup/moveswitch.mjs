@@ -136,7 +136,7 @@ export function realSwitchSys(user, { run = capture, env = process.env, has = (c
     startTrial: (port) => {
       const argv = asUserArgv(user, ['hoprig', 'serve', '--trial', '--port', String(port)], { nodeBin: userNodeBin(user.home) });
       // Without root's own folders, as every step as the user (asuser.mjs): its key goes to the user's state, read below.
-      const child = start(argv[0], argv.slice(1), { stdio: 'ignore', env: userEnv(env) });
+      const child = start(argv[0], argv.slice(1), { stdio: 'ignore', env: userEnv(env), windowsHide: true });
       return { stop: async () => { try { child.kill('SIGTERM'); } catch { /* gone */ } await nap(1000); } };
     },
     facts: (port) => localFacts(stateOf, port, { fetch: ask }),

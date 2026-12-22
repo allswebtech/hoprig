@@ -102,7 +102,7 @@ export function files({ env = process.env, node, bin } = {}) {
 // `env` is the caller's: set-up passes its own (sys.env), so the systemctl and loginctl it means are the ones started.
 const runReal = (cmd, args, env = process.env) =>
   new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 20_000, env }, (err, stdout, stderr) =>
+    execFile(cmd, args, { timeout: 20_000, env, windowsHide: true }, (err, stdout, stderr) =>
       resolve({ ok: !err, out: (stdout || '').trim(), err: (stderr || (err && err.message) || '').trim() }),
     );
   });

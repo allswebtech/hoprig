@@ -441,6 +441,18 @@ export function leadAnswer(ev) {
 }
 
 /**
+ * Is a read of a key folder (keywall.mjs) refused at once for `ev`, instead of asking? Only in "Allow everything": the
+ * coding tool says the call runs in bypassPermissions (the event's permission_mode, so a session moved to another mode
+ * with Shift+Tab asks again) and the session carries the mode (facts.floorOn: the launcher's variable or the dashboard's
+ * mark beside its handed settings, the mode accepted on this computer, never root, never a session of Tia's). The owner
+ * chose that nothing asks him there, so the read gets the tool's refusal with a reason, and Hoprig's own commands, which
+ * read the keys in their own process, keep working. Every other mode keeps his card.
+ */
+export function keysRefused(ev, facts) {
+  return !!ev && ev.permission_mode === BYPASS && !!facts && typeof facts.floorOn === 'function' && facts.floorOn() === true;
+}
+
+/**
  * What the hook answers Claude Code for `ev`, or null (nothing: Claude Code goes on as it would, and asks the owner).
  * In bypass mode a permission is allowed here when the one rule allows it (asking.mjs bypassAllows); `facts` says
  * what that rule needs to know about the session (sessionFacts). This is the output a PermissionRequest hook allows
@@ -482,10 +494,11 @@ export function answerEvent(file, ev) {
   let quiet = false; // "Allow everything" let a call through that the wall would have held: only a line says so
   try {
     // The answer does not wait on the record: a run file that could not be written must not leave a question open.
-    // A read of a key folder is held first, in every mode (keywall.mjs): nothing below may answer it otherwise.
-    const keys = keyHold(ev);
+    // A read of a key folder is held first, in every mode (keywall.mjs): nothing below may answer it otherwise. In
+    // "Allow everything" it is refused at once (keysRefused): no card, so nothing is kept as held for one.
+    const keys = keyHold(ev, { refuse: () => keysRefused(ev, sessionFacts(ev)) });
     answer = keys ? keys.output : hookAnswer(ev);
-    if (keys) held = heldRecord(keys.act, ev.tool_name);
+    if (keys && !keys.refused) held = heldRecord(keys.act, ev.tool_name);
     if (!answer && ev.hook_event_name === 'PreToolUse') {
       // The wall holds a command that is the owner's alone (preToolHold): "ask", so the tool draws his card. The
       // config is read with its failure flag, and whether this session carries the hold, so the wall holds on even if

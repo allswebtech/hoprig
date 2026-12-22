@@ -50,7 +50,7 @@ export function scanHostKey(host, port, { bin = 'ssh-keyscan', env = process.env
     let err = '';
     let child;
     try {
-      child = spawnImpl(bin, ['-T', '10', '-p', String(port), '-t', KINDS.filter((k) => !k.startsWith('ecdsa-sha2-nistp3') && !k.startsWith('ecdsa-sha2-nistp5')).map((k) => (k.startsWith('ecdsa') ? 'ecdsa' : k.replace(/^ssh-/, ''))).join(','), '--', host], { stdio: ['ignore', 'pipe', 'pipe'], env });
+      child = spawnImpl(bin, ['-T', '10', '-p', String(port), '-t', KINDS.filter((k) => !k.startsWith('ecdsa-sha2-nistp3') && !k.startsWith('ecdsa-sha2-nistp5')).map((k) => (k.startsWith('ecdsa') ? 'ecdsa' : k.replace(/^ssh-/, ''))).join(','), '--', host], { stdio: ['ignore', 'pipe', 'pipe'], env, windowsHide: true });
     } catch (e) {
       return resolve({ ok: false, message: `The host key of ${host} could not be read (${e.message}).` });
     }
@@ -108,7 +108,7 @@ export function sshView(target, { sshBin = 'ssh', env = process.env, spawnImpl =
     let out = '';
     let child;
     try {
-      child = spawnImpl(sshBin, ['-G', '--', target], { stdio: ['ignore', 'pipe', 'ignore'], env });
+      child = spawnImpl(sshBin, ['-G', '--', target], { stdio: ['ignore', 'pipe', 'ignore'], env, windowsHide: true });
     } catch {
       return resolve(null);
     }

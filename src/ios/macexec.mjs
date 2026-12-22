@@ -31,7 +31,7 @@ export function spawnRun(bin, args, { input = null, timeoutMs = 60_000, onLine, 
     let timedOut = false;
     let child;
     try {
-      child = spawnImpl(bin, args, { cwd, env, stdio: [input !== null ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+      child = spawnImpl(bin, args, { cwd, env, stdio: [input !== null ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (e) {
       return resolve({ ok: false, code: -1, out: Buffer.alloc(0), err: String(e.message), timedOut: false });
     }

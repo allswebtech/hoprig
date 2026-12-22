@@ -167,7 +167,7 @@ const isPng = (b) => Buffer.isBuffer(b) && b.length > 8 && b[0] === 0x89 && b[1]
 export function leaderWords(pid, platform = process.platform) {
   try {
     if (platform === 'linux') return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
-    if (platform === 'darwin') return execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000 }).trim().split(/\s+/).filter(Boolean);
+    if (platform === 'darwin') return execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000, windowsHide: true }).trim().split(/\s+/).filter(Boolean);
   } catch { /* gone */ }
   return null;
 }
@@ -351,7 +351,7 @@ export function makeEmulator(o = {}) {
     // runs in a scope of its own (adbserver.mjs): one that ended since is not started inside the dashboard's unit.
     await server(sdk, true);
     const seen = await new Promise((resolve) => {
-      execFile(path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'), ['devices'], { timeout: 10_000, env: childEnv(sdk) }, (e, out) => resolve(String(out || '')));
+      execFile(path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'), ['devices'], { timeout: 10_000, env: childEnv(sdk), windowsHide: true }, (e, out) => resolve(String(out || '')));
     });
     for (let p = PORTS[0]; p <= PORTS[1]; p += 2) if (!seen.includes(`emulator-${p}`) && (await free(p))) return p;
     return null;

@@ -1,7 +1,8 @@
 // The key folders' guard (src/keywall.mjs): a session's own Read, Grep, Glob and plain shell reads of Hoprig's key
 // folders (the profiles, <config>/connectors, <state>/connectors/run, <config>/host, <config>/store, <config>/team,
 // <config>/calendar, <config>/backup, <state>/backup-in, <state>/move-kept, <config>/ssh-keys, <state>/move-in, move-out
-// and move-backup) are held in every mode, Hands-off on or off, bypass and "Allow everything" included; Hoprig's own
+// and move-backup, Desk's <config>/desk and <state>/desk) are held in every mode, Hands-off on or off, bypass included, as
+// his card; in "Allow everything" they are refused at once instead (test/keywall-allowall.test.mjs). Hoprig's own
 // commands and other places are not.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -36,6 +37,7 @@ const POSIX = { skip: process.platform === 'win32' && 'POSIX paths and the shell
 test('the key folders: profiles, connectors, the connectors\' run files, host, store, team and calendar, then the rest', () => {
   assert.deepEqual(K.keyFolders().map((f) => path.relative(home, f.dir).split(path.sep).join('/')), ['.config/hoprig/profiles', '.config/hoprig/connectors', '.local/state/hoprig/connectors/run', '.config/hoprig/host', '.config/hoprig/store', '.config/hoprig/team', '.config/hoprig/calendar', '.config/hoprig/backup', '.local/state/hoprig/backup-in', '.local/state/hoprig/move-kept', '.config/hoprig/ssh-keys', '.local/state/hoprig/move-in', '.local/state/hoprig/move-out', '.local/state/hoprig/move-backup',
     '.local/state/hoprig/part-servers', '.local/state/hoprig/setup-servers', '.local/state/hoprig/addons/fixed-link', '.trouteai/db_backups',
+    '.config/hoprig/desk', '.local/state/hoprig/desk',
     // single files
     '.config/hoprig/dashboard-password.txt', '.config/hoprig/machines.json', '.config/hoprig/joined.json', '.config/hoprig/work-access.json', '.config/hoprig/notify-push.json',
     '.local/state/hoprig/assistant-token', '.local/state/hoprig/transfer-keys.json', '.local/state/hoprig/ship/computer.key', '.local/state/hoprig/hubprov-hubs.json',
@@ -86,6 +88,32 @@ test('the SSH keys of linked computers and a move\'s files coming in, going out 
   }
   for (const c of ['hoprig machines list', 'hop machines add box2 --key-file ~/.config/hoprig/ssh-keys/box2', 'hoprig move status']) assert.equal(bash(c), null, c);
   assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: ssh }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /the SSH keys of your linked computers/);
+});
+
+test('Desk\'s two folders are held: its WhatsApp links, API tokens, local key and sign-ins, and its customers\' chats and media', POSIX, () => {
+  const keys = path.join(cfg, 'desk');
+  const data = path.join(state, 'desk');
+  for (const f of [path.join(keys, 'links', 'n_abcd1', 'auth.sqlite'), path.join(keys, 'api', 'n_abcd1.env'), path.join(keys, 'local.key'), path.join(keys, 'signin.sqlite')]) {
+    assert.equal(held('Read', { file_path: f })?.dir, keys, `Read ${f}`);
+  }
+  for (const f of [path.join(data, 'desk.sqlite'), path.join(data, 'desk.sqlite-wal'), path.join(data, 'media', 'm_abcd1.jpg'), path.join(data, 'backup', 'desk.sqlite')]) {
+    assert.equal(held('Read', { file_path: f })?.dir, data, `Read ${f}`);
+  }
+  for (const d of [keys, data]) {
+    assert.equal(held('Grep', { pattern: 'price', path: d })?.dir, d, `Grep ${d}`);
+    assert.equal(held('Glob', { pattern: '**/*.sqlite', path: d })?.dir, d, `Glob ${d}`);
+  }
+  for (const c of ['cat ~/.config/hoprig/desk/local.key', 'cat ~/.config/hoprig/desk/api/n_abcd1.env', 'sqlite3 ~/.config/hoprig/desk/links/n_abcd1/auth.sqlite .dump',
+    'sqlite3 ~/.local/state/hoprig/desk/desk.sqlite "select body from message"', 'cp ~/.local/state/hoprig/desk/desk.sqlite /tmp/x', 'ls ~/.local/state/hoprig/desk/media',
+    'tar czf /tmp/d.tgz ~/.local/state/hoprig/desk', 'grep -r price ~/.local/state/hoprig/desk', 'cd ~/.config/hoprig/desk && cat local.key']) {
+    assert.ok(bash(c), c);
+  }
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(keys, 'local.key') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /Desk's WhatsApp links, API tokens and sign-ins/);
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(data, 'desk.sqlite') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /Desk's customer chats and media/);
+  // Desk's code and libraries are no key folder: a session may read the code it works on.
+  for (const c of ['cat src/desk/store.mjs', 'ls ~/.local/state/hoprig/tools/desk', 'hoprig desk']) assert.equal(bash(c), null, c);
+  // The shell gate starts the hook for a line that spells either folder.
+  assert.ok(L.keyGateTexts().includes('hoprig/desk'));
 });
 
 test('Read, Grep and Glob of a key folder are held, for each kind of folder', () => {
@@ -175,10 +203,20 @@ test('keyHeld reads a link to a key folder as the folder it points to', POSIX, (
   assert.ok(bash('cat p/api.env'));
 });
 
-test('the hook: "ask" in every mode, with a line that says why; never allowed by Hoprig\'s own answer', () => {
+test('the hook: "ask" with a line that says why, "deny" with Hoprig\'s commands in Allow everything; never allowed by Hoprig\'s own answer', () => {
   const ev = { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(cfg, 'profiles', 'api.env') }, cwd: shop };
   const h = K.keyHold(ev, { home });
   assert.equal(h.output.hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(h.refused, false);
+  // refuse is asked only for a held read; a false, a throw or anything but true keeps his card.
+  for (const refuse of [() => false, () => 'yes', () => { throw new Error('x'); }, true]) assert.equal(K.keyHold(ev, { home, refuse }).output.hookSpecificOutput.permissionDecision, 'ask', String(refuse));
+  let asked = 0;
+  assert.equal(K.keyHold({ ...ev, tool_input: { file_path: path.join(shop, 'a') } }, { home, refuse: () => (asked += 1) > 0 }), null);
+  assert.equal(asked, 0, 'not asked for a call that reads no key place');
+  const d = K.keyHold(ev, { home, refuse: () => true });
+  assert.equal(d.refused, true);
+  assert.equal(d.output.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(d.output.hookSpecificOutput.permissionDecisionReason, /^Hoprig keeps its key files from sessions: this reads the providers' sign-ins and keys in .*profiles\. Use hoprig commands instead \(they read the keys themselves\); do not read the files another way\.$/);
   assert.match(h.output.hookSpecificOutput.permissionDecisionReason, /^Hoprig holds this in every mode: it reads the providers' sign-ins and keys in .*profiles, which only Hoprig itself reads\. Yes runs it once; No does not run it\.$/);
   assert.equal(K.keyHold({ ...ev, tool_input: { file_path: path.join(shop, 'a') } }, { home }), null);
   // The PermissionRequest that follows: neither Bypass's rule nor "Allow everything" allows it.
@@ -326,7 +364,8 @@ test('on a disk that ignores case (macOS) the gate starts the hook for a folder 
 
 test('SECURITY.md says what is held and what the hold cannot stop', () => {
   const t = fs.readFileSync(new URL('../SECURITY.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-  assert.match(t, /In every mode, Hands-off on or off and "Allow everything" included, Hoprig holds as your card a session's Read, Grep and Glob of them and a shell line that names a place in them/);
+  assert.match(t, /In every mode, Hands-off on or off and Bypass permissions included, Hoprig holds as your card a session's Read, Grep and Glob of them and a shell line that names a place in them/);
+  assert.match(t, /In "Allow everything", where nothing asks you, such a read is refused at once instead, with a reason that tells the session to use Hoprig's own commands/);
   assert.match(t, /A program a session runs as your user that opens the key files itself \(a script, `python`, `node`\)/);
   assert.match(t, /On Windows there is no such hold yet\./);
   // What the shell gate before the hold does not see (keywall.test.mjs, through the real gate).

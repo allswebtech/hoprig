@@ -30,7 +30,7 @@ test('request shape: ntfy by host, json otherwise, ASCII headers', () => {
   assert.equal(j.headers['X-Key'], 'k');
   assert.equal(buildRequest({ url: 'https://x' }, { title: 'Ünïcode ✓', status: 'waiting' }).headers.Title, '?n?code ?');
   assert.equal(buildRequest({ url: 'https://x' }, { message: 'm'.repeat(400) }).payload.message.length, 300);
-  assert.deepEqual(EVENTS, ['waiting', 'attention', 'limit', 'ended', 'switched', 'automation']);
+  assert.deepEqual(EVENTS, ['waiting', 'attention', 'limit', 'ended', 'switched', 'automation', 'desk']);
 });
 
 test('delivery to a local receiver; event filter; timeout; error answer', async () => {

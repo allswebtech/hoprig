@@ -66,7 +66,7 @@ test('the app gives its push address at sign-in; the list never shows it; it end
       const r = await call('POST', '/api/devices/signin', { body: { password: PW, name: 'Pixel 8', platform: 'android', push: { url: phone } } });
       assert.equal(r.status, 200, JSON.stringify(r.body));
       const tag = passwordTagOf(loadConfig().server.passwordHash);
-      assert.deepEqual(new DeviceStore(file).pushes(tag), [{ id: r.body.device.id, name: 'Pixel 8', push: { url: phone, format: 'json', events: ['attention', 'limit', 'automation'] } }]);
+      assert.deepEqual(new DeviceStore(file).pushes(tag), [{ id: r.body.device.id, name: 'Pixel 8', push: { url: phone, format: 'json', events: ['attention', 'limit', 'automation', 'desk'] } }]);
       assert.deepEqual(phonePushes(file, loadConfig()).map((p) => p.id), [r.body.device.id], 'a sender outside the dashboard reads the same');
       const list = await call('GET', '/api/devices', { key: r.body.key });
       assert.equal(JSON.stringify(list.body).includes(phone), false, 'the list does not show a push address');

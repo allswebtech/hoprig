@@ -367,3 +367,56 @@ export function teamDoor(o = {}) {
     done: () => (loop ? loop.done : Promise.resolve()),
   };
 }
+
+// ---- Desk (src/desk/dashfeature.mjs, POST /api/desk/tell): a person of the team told on his chat, in fixed words ----
+
+/** Desk's closed kinds: what a person gets, each with Desk's link and nothing of a customer. */
+export const DESK_WORDS = Object.freeze({
+  'chat-given': (link) => `A chat in Desk is given to you. Open it here: ${link}`,
+  'signin-link': (link) => `Your sign-in link for Desk. It works once, within 10 minutes: ${link}`,
+});
+/** At most this many tells a person an hour, whatever Desk asks (a Desk gone wrong cannot flood a chat). */
+export const DESK_TELLS_PER_HOUR = 30;
+const HOUR_MS = 3_600_000;
+const deskTold = new Map(); // person id → the times of his tells in the last hour
+
+/** A link of Desk's own: an http(s) address on `origin` (Desk's public one), no sign-in in it, no space or control character. */
+export function deskLink(link, origin) {
+  if (typeof link !== 'string' || !link || link.length > 2000 || /[\s\u0000-\u001f\u007f-\u009f]/.test(link) || typeof origin !== 'string' || !origin) return null;
+  try {
+    const u = new URL(link);
+    const o = new URL(origin);
+    if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || u.origin !== o.origin) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tell `person` (a team person's id) on his linked Telegram chat, in the fixed words of `kind`, with `link`. Desk gives
+ * no words of its own: a kind not in DESK_WORDS, or a link that is not on Desk's own address (`origin`), is refused, so
+ * a customer's text can never reach a person's chat this way. Whether the owner allowed Desk to tell this person is
+ * Desk's own record (its person's `tell`, set by the owner when he adds him); this side holds the words, the link and
+ * the hourly limit. → { state: sent | unlinked | refused }.
+ */
+export async function tellPerson({ person, kind, link } = {}, { origin, fetch, base, now = Date.now(), team = readTeam(), bot = readBot(), log = () => {} } = {}) {
+  if (!Object.hasOwn(DESK_WORDS, kind)) return { state: 'refused' };
+  const href = deskLink(link, origin);
+  if (!href) return { state: 'refused' };
+  const p = typeof person === 'string' ? team.people.find((x) => x.id === person) : null;
+  if (!p || !p.chat || !bot) return { state: 'unlinked' };
+  const recent = (deskTold.get(p.id) || []).filter((t) => t > now - HOUR_MS && t <= now);
+  if (recent.length >= DESK_TELLS_PER_HOUR) {
+    deskTold.set(p.id, recent);
+    return { state: 'refused' };
+  }
+  try {
+    await botApi(bot.token, { fetch, base }).sendMessage(p.chat.id, DESK_WORDS[kind](href));
+  } catch (e) {
+    log(`team chat: Desk's ${kind} was not sent to ${p.id} (${e.message})`);
+    return { state: 'refused' };
+  }
+  deskTold.set(p.id, [...recent, now]);
+  return { state: 'sent' };
+}

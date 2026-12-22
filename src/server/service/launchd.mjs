@@ -125,7 +125,7 @@ export const launchctlArgs = {
 
 const runReal = (cmd, args) =>
   new Promise((resolve) => {
-    execFile(cmd, args, { timeout: 20_000 }, (err, stdout, stderr) =>
+    execFile(cmd, args, { timeout: 20_000, windowsHide: true }, (err, stdout, stderr) =>
       resolve({ ok: !err, out: (stdout || '').trim(), err: (stderr || (err && err.message) || '').trim() }),
     );
   });

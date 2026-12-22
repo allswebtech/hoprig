@@ -11,7 +11,9 @@ import { redact, uniquePorts } from './common.mjs';
 import { NO_MODULE_PRELUDE, POWERSHELL, psArgs } from './win32.mjs';
 
 const arr = (x) => (Array.isArray(x) ? x : x === null || x === undefined ? [] : [x]);
-const ps = (io, script) => io.run(POWERSHELL, psArgs(script), { timeout: 30_000, env: process.env });
+/** How long one of these PowerShell reads may take before it is given up. */
+export const PS_MS = 30_000;
+const ps = (io, script) => io.run(POWERSHELL, psArgs(script), { timeout: PS_MS, env: process.env });
 const json = (r) => {
   if (!r.ok) throw new Error(r.stderr || 'PowerShell failed');
   return arr(JSON.parse(r.stdout || '[]'));

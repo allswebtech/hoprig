@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { writeAtomic } from '../automation/store.mjs';
+import { plainBack } from '../server/service/winaction.mjs';
 
 export const DAY = 24 * 3600 * 1000;
 export const NOTE_KEEP = 7 * DAY;
@@ -268,8 +269,19 @@ export function canRollBack({ state = stateDir(), now = Date.now } = {}) {
  * Put the kept version back in the folder of the update. The failed folder is set aside first and removed only when the
  * old one is in place; when the copy fails it is set back. → { ok, from, to } or { ok: false, error }.
  */
-export function rollBack({ state = stateDir(), now = Date.now, ...held } = {}) {
+export function rollBack({ state = stateDir(), now = Date.now, platform = process.platform, tasksBack = plainBack, ...held } = {}) {
   if (!canRollBack({ state, now })) return { ok: false, error: 'no kept version to go back to' };
+  // Windows: the version put back may not know the hidden start, and its dashboard script then has no loop guard. So the
+  // two tasks get the plain start first (service/winaction.mjs plainBack), while this version's code is still the one
+  // loaded; a version that knows the hidden start writes it again at its own start, after its own check.
+  if (platform === 'win32') {
+    try {
+      const got = tasksBack();
+      if (got) logLine(state, `before going back: the background tasks start PowerShell themselves again (${Object.entries(got).map(([n, g]) => `${n} ${g}`).join(', ')})`, now);
+    } catch (e) {
+      logLine(state, `before going back: the background tasks were not changed (${String(e?.message || e).slice(0, 120)})`, now);
+    }
+  }
   const u = readUpdate(state);
   const root = u.root;
   const failed = readJson(path.join(root, 'package.json'), {}).version || u.to || 'the new version';
