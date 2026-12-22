@@ -98,7 +98,7 @@
    "id": "sixpanel", "name": "SixPanel", "kind": "address", "host": "yours", "path": "/mcp",
    "for": "Put this project live on your own SixPanel server: a new site is deployed, a live one gets a staging copy first.",
    "requires": "SixPanel 1.6.0 or newer on your server: its Connect Hoprig card shows the line to paste here.",
-   "source": "https://github.com/allswebtech/sixpanel-skill", "docs": "https://github.com/allswebtech/sixpanel-skill/blob/v1.6.0/skills/sixpanel/references/ai-assistant-mcp-ai-coding.md",
+   "source": "https://github.com/allswebtech/sixpanel-skill", "docs": "https://github.com/allswebtech/sixpanel-skill/blob/v1.6.1/skills/sixpanel/references/ai-assistant-mcp-ai-coding.md",
    "domains": ["github.com/allswebtech"],
    "needs": "code", "secrets": [], "scope": "project", "signals": ["has:sixpanel.json"], "authors": true, "panel": "sixpanel", "reviewed": "2026-12-20"
   },

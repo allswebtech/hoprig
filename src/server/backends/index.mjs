@@ -69,7 +69,7 @@ const TmuxBackend = HUB ? null : (await import('./tmux.mjs')).TmuxBackend;
 export function tmuxUsable(bin = 'tmux', platform = process.platform) {
   if (platform === 'win32') return false;
   try {
-    return tmuxNewEnough(execFileSync(bin, ['-V'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }));
+    return tmuxNewEnough(execFileSync(bin, ['-V'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }));
   } catch {
     return false;
   }

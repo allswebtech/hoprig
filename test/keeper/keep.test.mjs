@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   DAY, announceNote, beginUpdate, canRollBack, clearStopped, confirmStart, isStopped, keep, keeperDir, markStopped, markVerified,
-  prepareUpdate, readNote, refreshFiles, readUpdate, startCheck, undoUpdate,
+  prepareUpdate, readNote, refreshFiles, readUpdate, rollBack, startCheck, undoUpdate,
 } from '../../src/keeper/keep.mjs';
 
 const made = [];
@@ -218,6 +218,34 @@ test('an update that cannot keep the running version aside does not start; only 
   assert.equal(readUpdate(state), null);
   assert.deepEqual(beginUpdate({ kind: 'npm', root, version: '0.3.5', state }), { kept: true });
   assert.match(undoUpdate({ state }), /Version 0\.3\.5 is back/);
+});
+
+test('on Windows a rollback first gives the background tasks the plain start, while the newer version is still in place; elsewhere nothing', () => {
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    const state = tmp();
+    const root = install(state, '0.6.0');
+    beginUpdate({ kind: 'npm', root, version: '0.6.0', state });
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.7.0' }));
+    const seen = [];
+    const tasksBack = () => {
+      seen.push(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version);
+      return { 'hoprig-keeper': 'done', hoprig: 'done' };
+    };
+    const rb = rollBack({ state, platform, tasksBack });
+    assert.deepEqual([rb.ok, rb.to], [true, '0.6.0'], platform);
+    assert.deepEqual(seen, platform === 'win32' ? ['0.7.0'] : [], `${platform}: before the older version is put back`);
+    const logFile = path.join(keeperDir(state), 'keeper.log');
+    const log = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
+    assert.equal(log.includes('before going back: the background tasks start PowerShell themselves again (hoprig-keeper done, hoprig done)'), platform === 'win32');
+  }
+  // A step that throws (no PowerShell) does not stop the rollback; it is a line in the log.
+  const state = tmp();
+  const root = install(state, '0.6.0');
+  beginUpdate({ kind: 'npm', root, version: '0.6.0', state });
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.7.0' }));
+  assert.equal(rollBack({ state, platform: 'win32', tasksBack: () => { throw new Error('spawnSync powershell.exe ENOENT'); } }).ok, true);
+  assert.match(fs.readFileSync(path.join(keeperDir(state), 'keeper.log'), 'utf8'), /before going back: the background tasks were not changed \(spawnSync powershell\.exe ENOENT\)/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, '0.6.0');
 });
 
 test('start check after an update: a new version that answers stays, one that does not goes back and says so', async () => {

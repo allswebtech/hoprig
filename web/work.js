@@ -14,6 +14,7 @@
 // file). Rows and sheets are workitems.js.
 import { icon } from './icons.js';
 import { add as addTo, api, btn, chooseSheet, decodePart, fill, h, machine, needsYou, needsYouFirst, openSheet, prefs, press, statusPill, toast } from './lib.js';
+import { openDesk } from './deskaddon.js';
 import { registerPage } from './registry.js';
 import { accessPanel } from './workaccess.js';
 import { emptyState, errorBox, field, fold, groupHead, panel, radioCards, saveBar, skeletonRows, tabBar } from './shell.js';
@@ -127,7 +128,7 @@ function viewWork({ frame, sub, query }) {
     if (!needsSlot) return;
     const items = data.todayView.needsYou;
     const sessions = sessionsSlot.childElementCount;
-    const asks = [...asksRows(pulseAsks), ...missedNow];
+    const asks = [...deskNeeds(data.desk), ...asksRows(pulseAsks), ...missedNow];
     const head = groupHead('Needs you', items.length + sessions + asks.length);
     if (!items.length && !sessions && !asks.length) {
       // A new install (no task yet): no "Needs you 0" over the one sentence that says what the list is for.
@@ -496,6 +497,15 @@ export function aloneBand(plan, place) {
 }
 
 /** Today's line for the open tasks without a date ("2 tasks without a date"), or null when there are none. */
+/** Desk's one row under Needs you (src/work/today.mjs deskRow: counts only), which opens Desk; none while Desk is off. */
+export function deskNeeds(row) {
+  if (!row || typeof row.title !== 'string') return [];
+  return [h('button.row.wk-asks', { type: 'button', onclick: openDesk },
+    h('span.row-icon', icon('comment')),
+    h('span.row-main', h('span.row-title', row.title), h('span.row-sub', row.sub || '')),
+    h('span.row-end', icon('chevronRight', { size: 18 })))];
+}
+
 /**
  * Today's Needs you rows for the schedules' runs that stopped at a step that needed an OK (src/work/pulse.mjs `asks`):
  * what stopped, and where such a step is allowed, as a way to Schedules (WORKREST-4).

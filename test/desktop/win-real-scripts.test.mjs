@@ -12,15 +12,19 @@ const W = await import('../../src/server/platform/win32-system.mjs');
 const T = await import('../../src/server/takeover.mjs');
 const { run } = await import('../../src/server/platform/common.mjs');
 const io = { run };
-const timed = async (what, fn) => {
+const timed = async (what, fn, bound = BOUND_MS) => {
   const t = Date.now();
   const v = await fn();
   const ms = Date.now() - t;
-  assert.ok(ms < BOUND_MS, `${what} took ${ms} ms`);
+  assert.ok(ms < bound, `${what} took ${ms} ms (at most ${bound} ms)`);
   return v;
 };
 
 test('the disks of this computer: each fixed drive with its size', WINDOWS, async () => {
+  // The first read of the file pays for the cold start of PowerShell and WMI on the computer (10.1 s seen on a busy
+  // runner, the whole file alone 1.9 s): held to the product's own limit for a read (PS_MS). Asked again, the same
+  // script is held to BOUND_MS, which a module's first cmdlet in a new PowerShell (17 s) would not keep.
+  await timed('disks, the first read', () => W.disks(io), W.PS_MS);
   const d = await timed('disks', () => W.disks(io));
   assert.ok(d.length >= 1, 'the system drive at least');
   for (const x of d) {

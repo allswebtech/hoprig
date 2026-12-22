@@ -30,7 +30,7 @@ export function installedLocales(platform = process.platform) {
   if (platform !== 'linux') return null;
   if (mine !== undefined) return mine;
   try {
-    mine = parseLocales(execFileSync('locale', ['-a'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }));
+    mine = parseLocales(execFileSync('locale', ['-a'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }));
   } catch {
     mine = null;
   }

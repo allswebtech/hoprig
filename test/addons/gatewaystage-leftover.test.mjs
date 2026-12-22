@@ -22,7 +22,7 @@ async function wayBack(version) {
   const lines = [];
   const r = await g.update({ target: version, onLine: (l) => lines.push(l), proofMs: 3000 });
   assert.deepEqual([r.ok, r.rolledBack], [false, true], JSON.stringify(r));
-  assert.match(r.error, new RegExp(`^TRouteAI ${version.replaceAll('.', '\\.')} did not pass its check: TRouteAI did not answer on port ${W.port} within 30 seconds\\.`));
+  assert.match(r.error, new RegExp(`^TRouteAI ${version.replaceAll('.', '\\.')} did not pass its check: TRouteAI did not answer on port ${W.port} within \\d+ seconds[.,]`)); // 30 s, or longer while it shows work (slow runners)
   assert.ok(r.error.endsWith(`${W.GATEWAY_PIN} and its database are back and ready.`), r.error);
   const mine = W.starts().filter((s) => s.version === version);
   assert.ok(mine.length >= 1, 'the new version did start');

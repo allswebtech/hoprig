@@ -59,7 +59,7 @@ export function runSsh(args, { sshBin = 'ssh', spawnImpl = spawn, timeoutMs = 30
     let timedOut = false;
     let child;
     try {
-      child = spawnImpl(sshBin, args, { stdio: [input || stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'], env });
+      child = spawnImpl(sshBin, args, { stdio: [input || stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'], env, windowsHide: true });
     } catch (e) {
       return resolve({ code: -1, stdout: '', stderr: e.message, timedOut: false });
     }

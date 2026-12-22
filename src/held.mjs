@@ -7,7 +7,7 @@ import { heldBefore } from './runs.mjs';
 /** The dashboard's name of the terminal that `r` runs in: tmux knows it now (also after a rename), else the record. */
 function sessionName(r) {
   if (r.tmuxPane && r.tmuxSocket) {
-    const out = spawnSync('tmux', ['-S', r.tmuxSocket, 'display-message', '-p', '-t', r.tmuxPane, '#{session_name}'], { encoding: 'utf8', timeout: 3000 });
+    const out = spawnSync('tmux', ['-S', r.tmuxSocket, 'display-message', '-p', '-t', r.tmuxPane, '#{session_name}'], { encoding: 'utf8', timeout: 3000, windowsHide: true });
     const name = out.status === 0 ? String(out.stdout || '').trim() : '';
     if (name) return name;
   }

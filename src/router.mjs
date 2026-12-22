@@ -409,7 +409,7 @@ export function createRouter({ key = routerAddress().key, log = () => {}, versio
     const g = gatewayOf(profile.prerun);
     if (g?.id) await updateWait(g.id, { any: true });
     await new Promise((resolve) => {
-      const child = spawn(profile.prerun, { shell: true, stdio: 'ignore' });
+      const child = spawn(profile.prerun, { shell: true, stdio: 'ignore', windowsHide: true });
       const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(); }, 30_000);
       child.on('exit', () => { clearTimeout(timer); resolve(); });
       child.on('error', () => { clearTimeout(timer); resolve(); });

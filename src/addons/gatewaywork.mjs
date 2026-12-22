@@ -28,7 +28,7 @@ export const workLimitMs = (bytes) => 60_000 * Math.min(10, Math.max(2, Math.cei
 
 /** macOS: every process as `pid ppid time`, one line each (null where ps does not answer within 2 seconds). */
 const psList = () => {
-  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,time='], { encoding: 'utf8', timeout: 2000 });
+  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,time='], { encoding: 'utf8', timeout: 2000, windowsHide: true });
   return r.status === 0 ? r.stdout : null;
 };
 /** [[dd-]hh:]mm:ss.cc in milliseconds, or null. */

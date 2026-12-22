@@ -229,7 +229,7 @@ back, and then it stays). A copy you changed stays where it is, and so does one 
 update (the set-up does it there).
 
 The `sixpanel` skill asks before every risky step. It is a copy of its public repository (`allswebtech/sixpanel-skill`,
-its folder `skills/sixpanel`) at the tag that was read and reviewed (`v1.6.0`), with that repository's `LICENSE`
+its folder `skills/sixpanel`) at the tag that was read and reviewed (`v1.6.1`), with that repository's `LICENSE`
 beside it. The catalog's `from` names the tag, its commit, the git tree of the skill folder and the git blob of the
 licence; a test checks the copy against them without a network. `node tools/vendor-skill.mjs sixpanel --tag <tag>`
 takes a newer tag at release time (read its changes before the commit), and `--check` says whether the copy is still

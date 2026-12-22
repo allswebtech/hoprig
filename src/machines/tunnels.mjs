@@ -117,7 +117,7 @@ export class Tunnel extends EventEmitter {
     this.reversePort = null;
     try {
       const args = this.buildArgs ? this.buildArgs(port) : tunnelArgs({ target, localPort: port, remoteHost, remotePort, extra, reverse: this.reverseOff ? null : reverse });
-      child = this.spawnImpl(this.sshBin, args, { stdio: ['ignore', 'ignore', 'pipe'], env: this.env });
+      child = this.spawnImpl(this.sshBin, args, { stdio: ['ignore', 'ignore', 'pipe'], env: this.env, windowsHide: true });
     } catch (e) {
       return this.#failed(`cannot start ssh: ${e.message}`);
     }

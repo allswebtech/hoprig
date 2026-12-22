@@ -33,7 +33,7 @@ test('a phone push address: json by default with the events of "needs you", ntfy
   assert.equal(cleanPhonePush(null), null);
   assert.equal(cleanPhonePush({ url: null }), null, 'no address: none');
   assert.deepEqual(cleanPhonePush({ url: 'https://push.example/up/abc?up=1' }), { url: 'https://push.example/up/abc?up=1', format: 'json', events: [...PHONE_EVENTS] });
-  assert.deepEqual(PHONE_EVENTS, ['attention', 'limit', 'automation']);
+  assert.deepEqual(PHONE_EVENTS, ['attention', 'limit', 'automation', 'desk']);
   assert.deepEqual(cleanPhonePush({ url: 'https://ntfy.sh/hoprig-topic', format: 'ntfy', events: ['waiting', 'attention', 'waiting'] }), { url: 'https://ntfy.sh/hoprig-topic', format: 'ntfy', events: ['waiting', 'attention'] });
   assert.throws(() => cleanPhonePush({ url: 'file:///etc/passwd' }), /https/);
   assert.throws(() => cleanPhonePush({ url: 'http://push.example/up/abc' }), /must start with https:\/\//, 'a phone takes https only');

@@ -28,8 +28,8 @@ const ALLOWED = [
   ['web/lib.js', 'export const chatFullTime', `${CHAT}: its time tips`],
   ['web/lib.js', "toLocaleDateString([], { day: 'numeric', month: 'short'", `${CHAT}: its older dates (ago with dates)`],
   ['web/lib.js', "toLocaleDateString([], { day: 'numeric', month: 'long'", `${CHAT}: its day line (dayWords)`],
-  ['web/lib.js', "toLocaleDateString([], { weekday: 'short' })", `${CHAT}: until, clockAt and the reset line are the chat's too`],
-  ['web/lib.js', "String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes())", `${CHAT}: until and the reset line are the chat's too`],
+  ['web/lib.js', "toLocaleDateString([], { weekday: 'short' })", `${CHAT}: clockAt and the reset line are the chat's too`],
+  ['web/lib.js', "String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes())", `${CHAT}: the reset line is the chat's too`],
   ['web/chat/deletes.js', "toLocaleDateString('en-GB'", `${CHAT}: the trash's day`],
   ['web/chat/previewwords.js', 'getHours', `${CHAT}: the preview's build line`],
   ['web/timeform.js', 'getHours', 'the helper itself'],
@@ -39,6 +39,10 @@ const ALLOWED = [
   ['web/automation.js', 'new Intl.DateTimeFormat', 'the next run in the computer\'s own time zone, which the helper does not take; the same form'],
   ['web/automation.js', 'toLocaleDateString', 'the next run\'s day in the computer\'s own time zone; the form of dateOf'],
   ['web/byitself.js', 'new Intl.DateTimeFormat', 'a time in the computer\'s own time zone; the form of timeOf and dateOf'],
+  ['web/desk/desk.js', "['Sun', 'Mon'", 'Desk\'s page is its own origin and loads only /desk.js: a copy of the helper, held equal in test/desk/pages-contract.test.mjs'],
+  ['web/desk/desk.js', "['Jan', 'Feb'", 'the same copy of the helper in Desk\'s page'],
+  ['web/desk/desk.js', 'two(d.getHours())', 'the same copy of the helper in Desk\'s page'],
+  ['web/desk/desk.js', 'new Intl.DateTimeFormat().resolvedOptions().timeZone', 'the browser\'s time zone as the default of Desk\'s opening hours, not a time shown'],
   ['web/ship.js', "toLocaleDateString('en-GB', { weekday: 'long' })", 'the day\'s name as the default name of a put-together, not a date shown'],
 ];
 

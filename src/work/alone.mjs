@@ -327,7 +327,7 @@ export function readStream(lines) {
 
 /** The computer's process table as `ps -A -o pid=,ppid=` prints it (the same on macOS, the BSDs and Linux), or null. */
 function psTable() {
-  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, LC_ALL: 'C' } });
+  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, LC_ALL: 'C' }, windowsHide: true });
   return r.error || r.status !== 0 ? null : r.stdout || '';
 }
 
