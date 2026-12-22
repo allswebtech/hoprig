@@ -85,3 +85,13 @@ test('the warning under a key\'s address says exactly where another address come
   assert.doesNotMatch(src, /Open this page by the computer\\'s name on your network or by its public link/, 'the old sentence promised the name always works');
 });
 
+
+// F4 of the live check (21 Dec 2026): Settings → Add-ons said the shipped TRouteAI opens only on this computer, while
+// Providers → TRouteAI → Open TRouteAI opens it from anywhere (signed in through its public address).
+test('the shipped gateway, opened from elsewhere: the sentence names its Open press, never only on this computer', () => {
+  const r = gatewayPageLink(PAGE, { title: 'TRouteAI', pageHost: 'shop.example.com', shipped: true });
+  assert.equal(r.href, undefined);
+  assert.equal(r.text, 'To open TRouteAI\'s own page from here, press Open TRouteAI on Providers → TRouteAI.');
+  assert.deepEqual(gatewayPageLink(PAGE, { title: 'TRouteAI', pageHost: '127.0.0.1', shipped: true }), { href: 'http://localhost:4123/dashboard' }, 'on a loopback name still the link');
+  assert.match(read('addons.js'), /gatewayPageLink\(pageOf\(a\), \{ title: a\.title, pageHost: location\.hostname, signedIn, other: !here, shipped: own \}\)/);
+});

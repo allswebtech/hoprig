@@ -109,16 +109,19 @@ export function belowLine(chat, allowed = allowedNow()) {
     return null;
   }
   if (!allowed(here)) return null;
-  const mine = (() => {
+  // The owner's own skills folder, read in every folder: by its real path, as each folder above is compared by its
+  // own real path (~/.claude/skills may be a link, into a brain repository; F10 of the live check of 21 Dec 2026).
+  const real = (p) => {
     try {
-      return fs.realpathSync(path.join(claudeDir(), 'skills'));
+      return fs.realpathSync(p);
     } catch {
-      return path.join(claudeDir(), 'skills');
+      return p;
     }
-  })();
+  };
+  const mine = real(path.join(claudeDir(), 'skills'));
   for (let up = path.dirname(here); allowed(up) && up !== path.dirname(up); up = path.dirname(up)) {
     const dir = path.join(up, '.claude', 'skills');
-    if (dir === mine || !fs.existsSync(path.join(dir, MANIFEST))) continue;
+    if (real(dir) === mine || !fs.existsSync(path.join(dir, MANIFEST))) continue;
     const kept = Object.keys(readManifest(dir).skills || {});
     const missing = listInstalled(scopeOf({ project: up }, allowed)).map((x) => x.name).filter((n) => kept.includes(n) && !own.has(n));
     if (!missing.length) return null;

@@ -15,7 +15,7 @@ const writeRecord = (patch) => writeAtomic(linkRecordFile(), JSON.stringify({ ..
 function commandLine(pid, wait = true) {
   try {
     if (process.platform === 'linux') return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ');
-    if (process.platform === 'darwin' && wait) return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+    if (process.platform === 'darwin' && wait) return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || null;
   } catch {
     /* gone, or not ours to read */
   }

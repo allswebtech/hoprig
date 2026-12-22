@@ -1,7 +1,8 @@
 // "Allow everything" in the App chat (src/chat/asks.mjs allAllows): in a chat of the owner whose permission mode is
 // Allow everything (Claude Code runs in bypassPermissions) every permission is answered Allow at once, with one quiet
 // line "allowed" marked by all; its plans still come to him, and its questions where Questions is Ask me; the one removal of a whole
-// home, workspace, projects folder or disk still shows a card with the floor line. Nothing else is held, also not what
+// home, workspace, projects folder or disk still shows a card with the floor line; a read of a key folder is refused with
+// its reason, no card. Nothing else is held, also not what
 // Hands-off holds in a session that is not in the mode: it runs and leaves one quiet line. Against the stand-in Claude Code (fixtures/fake-claude.mjs).
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -85,25 +86,39 @@ test('what Claude Code still asks in bypass (its own stop before a delete, an as
   assert.ok(!c.events.some((e) => e.kind === 'status' && e.status === 'attention'));
 });
 
-test('a read of a key folder is never answered by the mode: his card shows, and nothing is allowed (keywall.mjs)', { skip: POSIX }, async (t) => {
+test('a read of a key folder in the mode is refused at once with the reason: no card, no waiting, never allowed (keywall.mjs)', { skip: POSIX }, async (t) => {
   const { profilesDir } = await import('../../src/paths.mjs');
   fs.mkdirSync(profilesDir(), { recursive: true });
   const key = path.join(profilesDir(), 'api.env');
   fs.writeFileSync(key, 'X=1\n');
+  // Its hook refuses the read before anything asks (hook.mjs keysRefused, test/keywall.test.mjs); an ask that comes all
+  // the same (the stand-in asks through the hook) is refused by the chat with the same reason.
   for (const handsOff of [null, { on: true, version: hoprigVersion(), at: Date.now() }]) {
     const c = newChat(handsOff ? { handsOff } : {});
     t.after(() => c.stopAndWait());
-    const done = turnEnd(c);
-    await c.send(`hookread ${key}`);
-    const up = await card(c);
-    assert.equal(up.input.file_path, key);
-    assert.equal(allowed(c).length, 0, 'no quiet line');
-    assert.equal(answers(c).length, 0, 'nothing answered before his press');
-    c.answer(up.request, { allow: false });
-    await done;
-    assert.equal(allowed(c).length, 0);
+    await turn(c, `hookread ${key}`);
+    assert.equal(asks(c).length, 0, 'no card');
+    assert.equal(c.pending.size, 0, 'nothing waits');
+    assert.equal(allowed(c).length, 0, 'not allowed, no quiet line');
+    assert.equal(answers(c).length, 1);
     assert.equal(answers(c)[0].behavior, 'deny');
+    assert.match(answers(c)[0].message, /^Hoprig keeps its key files from sessions: this reads the providers' sign-ins and keys in .*profiles\. Use hoprig commands instead \(they read the keys themselves\); do not read the files another way\.$/);
+    const r = lastResult(c);
+    assert.equal(r.ok, false);
+    assert.match(r.text, /^Hoprig keeps its key files from sessions/, 'the chat shows the refusal as the call\'s result');
+    assert.ok(!c.events.some((e) => e.kind === 'status' && e.status === 'attention'), 'no needs-you state');
   }
+  // In Bypass permissions (not the mode) his card shows, as before.
+  const b = newChat({ permissionMode: 'bypassPermissions' });
+  t.after(() => b.stopAndWait());
+  const done = turnEnd(b);
+  await b.send(`hookread ${key}`);
+  const up = await card(b);
+  assert.equal(up.input.file_path, key);
+  assert.equal(answers(b).length, 0, 'nothing answered before his press');
+  b.answer(up.request, { allow: false });
+  await done;
+  assert.equal(answers(b)[0].behavior, 'deny');
   // Another file the same hook asks for is answered at once, as before.
   const c = newChat();
   t.after(() => c.stopAndWait());

@@ -90,11 +90,14 @@ export function digestWorder(o) {
  * One call of Claude Code on Tia's provider, no tools, no instructions of the owner: o: { env (engineEnv of her
  * provider), command (claudeCommand), model, record (her usage), cwd (a folder of its own: never the dashboard's), timeoutMs,
  * budgetUsd (on a provider billed by use: what is left of the daily limit, so the call stops there) }.
+ * Nothing of the call is kept as a session (--no-session-persistence): its prompt holds his message or a customer's
+ * chat, and a session file would sit in the coding tool's own folder, where every coding session can read it and a
+ * move carries it. Nothing ever resumes such a call.
  * → the answer's text.
  */
 export function tiaCall(o) {
   return (prompt, system) => new Promise((resolve, reject) => {
-    const args = ['-p', '--output-format', 'json', '--system-prompt', system, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', ...(o.model ? ['--model', o.model] : []), ...(o.budgetUsd ? ['--max-budget-usd', String(o.budgetUsd)] : [])];
+    const args = ['-p', '--output-format', 'json', '--system-prompt', system, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', ...(o.model ? ['--model', o.model] : []), ...(o.budgetUsd ? ['--max-budget-usd', String(o.budgetUsd)] : [])];
     const plan = o.command(args);
     const child = spawn(plan.command, plan.args, { ...(o.cwd ? { cwd: o.cwd } : {}), env: o.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...(plan.options || {}) });
     let out = '';

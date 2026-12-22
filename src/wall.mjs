@@ -1552,7 +1552,7 @@ export function publishStep(line) {
 // failure or where git is not there, null, which the readers above turn into "held" (the default branch is not known).
 function realGit(cwd, args) {
   try {
-    const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     return r.status === 0 ? String(r.stdout).trim() : null;
   } catch {
     return null;

@@ -41,3 +41,15 @@ test('a time days away takes the same form; the chat keeps its own dates (the ow
   assert.equal(dayWords(at, later), new Date(at).toLocaleDateString([], { day: 'numeric', month: 'long' }));
   assert.equal(chatFullTime(at), new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }));
 });
+
+// A reset 10 days away read "starts again Fri 00:00" (the live check of 21 Dec 2026): a weekday only says when within
+// the week. Past about six days the date is said; later the same day the time alone; soon, how long.
+test('a time ahead: soon how long, later today the time, within the week the weekday, further the date', () => {
+  const from = new Date(2026, 11, 22, 9, 0).getTime(); // Tue 22 Dec 2026, 09:00 local
+  assert.equal(until(new Date(2026, 11, 22, 9, 40).getTime(), from), 'in 40 min');
+  assert.equal(until(new Date(2026, 11, 22, 23, 30).getTime(), from), '23:30', 'later today, 14 h away');
+  assert.equal(until(new Date(2026, 11, 25, 0, 0).getTime(), from), 'Fri 00:00', 'this Friday');
+  assert.equal(until(new Date(2026, 11, 28, 5, 0).getTime(), from), 'Mon 05:00', 'less than six days away');
+  assert.equal(until(new Date(2027, 0, 1, 5, 30).getTime(), from), '1 Jan 05:30', 'ten days away: its date, no weekday');
+  assert.equal(until(new Date(2027, 11, 24, 5, 30).getTime(), from), '24 Dec 2027 05:30', 'a year away: with its year');
+});

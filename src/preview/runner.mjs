@@ -187,7 +187,7 @@ let ownGroup;
 const groupOfMine = () => {
   if (ownGroup === undefined) {
     try {
-      ownGroup = Number(String(execFileSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { timeout: 5000 })).trim()) || null;
+      ownGroup = Number(String(execFileSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { timeout: 5000, windowsHide: true })).trim()) || null;
     } catch {
       ownGroup = null;
     }

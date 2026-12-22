@@ -222,3 +222,27 @@ test('W1-7: a skill offered only because it comes with Hoprig is never said in a
   for (const name of ALWAYS) assert.doesNotMatch(docker.text, new RegExp(`\\b${name}\\b`), name);
   assert.deepEqual(docker.mine, []);
 });
+
+// F10 of the live check (21 Dec 2026): a chat in a plain folder under the home was told that the project's skills
+// (adopt-projects, plan-work) are not read, though both were the owner's own skills: ~/.claude/skills was a link into
+// his brain repository, so the folder of his own skills was not seen as his and the home counted as a project.
+test('F10: the own skills folder is a link: the home is no project and no line is said', () => {
+  const was = process.env.CLAUDE_CONFIG_DIR;
+  const own = path.join(box.home, '.claude');
+  const brain = path.join(box.root, 'brain', 'skills');
+  writeTree(brain, { 'mine1/SKILL.md': skillMd('mine1'), '.hoprig-skills.json': JSON.stringify({ version: 1, skills: { mine1: { source: 'local' } } }) });
+  fs.mkdirSync(own, { recursive: true });
+  fs.symlinkSync(brain, path.join(own, 'skills'), 'junction');
+  process.env.CLAUDE_CONFIG_DIR = own;
+  try {
+    const scratch = path.join(box.home, 'scratch', 'chat');
+    fs.mkdirSync(scratch, { recursive: true });
+    assert.equal(belowLine(chat(scratch)), null, 'the own skills are read in every folder');
+    const { code } = withSkill();
+    assert.match(belowLine(chat(code)).text, /the project's skills \(x\) are not read/, 'a real project below still gets its line');
+  } finally {
+    if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = was;
+    fs.rmSync(path.join(own, 'skills'), { force: true, recursive: true });
+  }
+});

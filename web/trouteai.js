@@ -30,13 +30,17 @@ export function windowLabel(name) {
   return n.charAt(0).toUpperCase() + n.slice(1);
 }
 
-/** One quota window: its name, how much is left, and when it starts again. */
+/** An account past its included quota that TRouteAI keeps in use through paid overage (the provider may bill it). */
+export const OVERAGE_WORDS = 'Included used up, on overage';
+
+/** One quota window: its name, how much is left (or that it runs on overage), and when it starts again. */
 export function limitLine(w) {
   const left = w.percentLeft === null || w.percentLeft === undefined ? null : w.percentLeft;
+  const said = left === null ? 'no figure' : w.onOverage && left === 0 ? OVERAGE_WORDS : `${left}% left`;
   return h('div.tr-win',
     h('span.tr-win-name', windowLabel(w.name)),
-    left === null ? null : h('span.tr-bar', { role: 'img', 'aria-label': `${left}% left` }, h('i', { style: { width: `${left}%` } })),
-    h('span.tr-win-text', [left === null ? 'no figure' : `${left}% left`, w.resetsAt ? `starts again ${until(w.resetsAt)}` : null].filter(Boolean).join(' · ')));
+    left === null ? null : h('span.tr-bar', { role: 'img', 'aria-label': said }, h('i', { style: { width: `${left}%` } })),
+    h('span.tr-win-text', [said, w.resetsAt ? `starts again ${until(w.resetsAt)}` : null].filter(Boolean).join(' · ')));
 }
 
 const say = (e) => toast(e, { kind: 'error', ms: 9000 });

@@ -100,7 +100,10 @@ const pickLimits = (j) => {
       windows: Object.entries(q).map(([name, w]) => {
         const left = Number.isFinite(rec(w).remainingPercentage) ? rec(w).remainingPercentage
           : Number.isFinite(rec(w).remaining) && Number.isFinite(rec(w).total) && rec(w).total > 0 ? (rec(w).remaining / rec(w).total) * 100 : null;
-        return { name: str(name, 60), percentLeft: left === null ? null : Math.max(0, Math.min(100, Math.round(left))), resetsAt: when(rec(w).resetAt) };
+        // On overage: past its included quota and still in use through paid overage (a Kiro account: TRouteAI's
+        // overageEnabled, unlimited while under its overage cap, overageUsed above 0). A bare "0% left" hid that.
+        const onOverage = rec(w).overageEnabled === true && rec(w).unlimited === true && Number.isFinite(rec(w).overageUsed) && rec(w).overageUsed > 0;
+        return { name: str(name, 60), percentLeft: left === null ? null : Math.max(0, Math.min(100, Math.round(left))), resetsAt: when(rec(w).resetAt), onOverage };
       }),
     };
   }

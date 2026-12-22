@@ -41,7 +41,7 @@ function runAlone(cmd, args, { timeout, env }) {
   return new Promise((resolve) => startInTurn(() => {
     let child;
     try {
-      child = spawn(cmd, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(cmd, args, { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (err) {
       resolve({ ok: false, stdout: '', stderr: err.message });
       return;

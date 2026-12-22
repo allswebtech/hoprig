@@ -51,6 +51,10 @@ const resultText = (content) => {
 // planning" with his note).
 const STOPPED_RESULT = /^\s*(<tool_use_error>)?\s*The user doesn't want to (proceed with this tool use|take this action)/;
 const DENIED_RESULT = /(?:The user said no to this \S+ call in the dashboard|The user wants to keep planning)(?:: ([\s\S]*?))?\. (?:Do not do it another way|Change the plan and present it again)/;
+// A read of Hoprig's key files refused in Allow everything (keywall.mjs keyRefusal, whose words start so): Claude Code
+// 2.1.353 writes the hook's reason after "PreToolUse:<tool> hook error: ", which reads as a fault. The chat shows the
+// reason alone. Only Hoprig's own words: another hook's refusal keeps the text Claude Code wrote.
+const KEY_REFUSED = /^\s*PreToolUse:[A-Za-z0-9_]+ hook error: (Hoprig keeps its key files from sessions: [\s\S]*)$/;
 
 /** The tool-result events of one user message (tool_use_result: what Claude Code adds, an edit's patch among it). */
 export function toolResults(content, extra, agent) {
@@ -67,6 +71,11 @@ export function toolResults(content, extra, agent) {
     const no = c.is_error === true ? DENIED_RESULT.exec(text) : null;
     if (no) {
       out.push({ kind: 'tool-result', id, ok: false, denied: true, text: no[1] ? plainText(no[1], 1000) : '', agent });
+      continue;
+    }
+    const key = c.is_error === true ? KEY_REFUSED.exec(text) : null;
+    if (key) {
+      out.push({ kind: 'tool-result', id, ok: false, text: clipText(key[1].trim()), agent });
       continue;
     }
     const diff = extra && typeof extra === 'object' ? clipDiff(extra.structuredPatch) : null;

@@ -18,7 +18,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Every descendant of `root` (by `ps`), so nothing a session started outlives a kill. */
 export function descendants(root) {
   return new Promise((resolve) => {
-    execFile('ps', ['-A', '-o', 'pid=,ppid='], { timeout: 3000 }, (err, stdout) => {
+    execFile('ps', ['-A', '-o', 'pid=,ppid='], { timeout: 3000, windowsHide: true }, (err, stdout) => {
       if (err) return resolve([]);
       const kids = new Map();
       for (const [pid, ppid] of parseParents(stdout)) kids.set(ppid, [...(kids.get(ppid) || []), pid]);

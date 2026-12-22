@@ -57,7 +57,7 @@ function groupsWith(marker, ps) {
   return [...out];
 }
 
-const defaultPs = () => execFileSync('ps', ['-A', '-o', 'pgid=', '-o', 'args='], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+const defaultPs = () => execFileSync('ps', ['-A', '-o', 'pgid=', '-o', 'args='], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
 
 /**
  * Run the cleanup once. `stateDir`: the dashboard's state directory. Options (tests): tmpDir, platform, ps (a

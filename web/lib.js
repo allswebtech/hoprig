@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { keepTabIn } from './tabwrap.js';
 import { chrome } from './sessionchrome.js';
 import { wayOf } from './errorways.js';
-import { fullTime, timeOf } from './timeform.js';
+import { DAYS, dateOf, fullTime, timeOf } from './timeform.js';
 
 // ---------- DOM ----------
 
@@ -751,8 +751,9 @@ export function span(ms) {
 }
 
 /**
- * "in 2 h 10 min" / "Mon 17:00" for a time in the future. Always the 24-hour clock, as schedules write their rule
- * ("Weekdays at 18:00"), so one list never mixes "18:00" with "06:00 PM".
+ * A time in the future: "in 2 h 10 min" soon, "23:30" later today, "Mon 17:00" within six days, "1 Jan 05:30" further
+ * (a weekday alone would read as this week's), with its year only when it is about a year away. Always the 24-hour
+ * clock, as schedules write their rule ("Weekdays at 18:00"), so one list never mixes "18:00" with "06:00 PM".
  */
 export function until(ms, now = Date.now()) {
   if (!ms) return '';
@@ -761,9 +762,9 @@ export function until(ms, now = Date.now()) {
   if (s < 3600) return `in ${Math.round(s / 60)} min`;
   const min = Math.round(s / 60); // whole minutes first: 1 h 59.7 min is "2 h 0 min", never "1 h 60 min"
   if (s < 12 * 3600) return `in ${Math.floor(min / 60)} h ${min % 60} min`;
-  const d = new Date(ms);
-  const day = d.toLocaleDateString([], { weekday: 'short' });
-  return `${day} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (new Date(ms).toDateString() === new Date(now).toDateString()) return timeOf(ms);
+  if (s < 6 * 86400) return `${DAYS[new Date(ms).getDay()]} ${timeOf(ms)}`;
+  return `${dateOf(ms, s < 300 * 86400 ? ms : now, { weekday: false })} ${timeOf(ms)}`;
 }
 
 export function bytes(n) {

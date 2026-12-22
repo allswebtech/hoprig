@@ -46,6 +46,14 @@ async function afterStart() {
       const reload = process.platform === 'linux' ? () => service('reload') : null;
       const written = await keeper.refreshFiles({ files: () => serviceFiles(process.platform), reload });
       if (written.length) keeper.logLine(state, `wrote the service files again at a start (${written.length} of them differed)`);
+      // Windows: the two scheduled tasks of an older install start PowerShell themselves (a console window at every
+      // run of the keeper): they are registered again with the hidden start (service/windows.mjs refreshTasks).
+      // Not waited for: two PowerShell calls must not hold up the rest of the start or its start check.
+      if (process.platform === 'win32') {
+        import('./service/windows.mjs')
+          .then((w) => w.refreshTasks({ log: (line) => keeper.logLine(state, line) }))
+          .catch((e) => keeper.logLine(state, `the background tasks were not looked at: ${e.message}`));
+      }
       // The `hoprig` command in ~/.local/bin starts the copy the service runs now (an install on another Node.js moves
       // it): ours is written again, a file there that is not ours stays (localbin.mjs). Never the shell start files here.
       const { refreshWrapper } = await import('../setup/localbin.mjs');

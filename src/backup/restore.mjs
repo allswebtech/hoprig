@@ -27,13 +27,14 @@ import { mkParents, rewriteHome } from '../move/place.mjs';
 import { bump } from '../move/swapped.mjs';
 import { BACKUP_GROUPS, allowedBackupEntry, placeOfBackup } from './content.mjs';
 import { gatewayImportSeam } from './gateway.mjs';
+import { deskRestoreSeam } from './desk.mjs';
 import { openSealed } from './seal.mjs';
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code, details: { code } });
 
 export const TITLES = Object.freeze({
   settings: 'Settings', providers: 'Providers', connectors: 'Connectors', host: 'Server links and keys', store: 'Store keys', assistant: 'Tia', records: 'Chats and conversations',
-  schedules: 'Schedules', work: 'Work', map: 'Workspace map', credentials: 'Workspace credentials', gateway: 'Gateway settings',
+  schedules: 'Schedules', work: 'Work', map: 'Workspace map', credentials: 'Workspace credentials', gateway: 'Gateway settings', desk: 'Desk',
 });
 /** What a backup never brings, and why: one line each. */
 export const STAYS = Object.freeze([
@@ -42,6 +43,7 @@ export const STAYS = Object.freeze([
   { what: 'The links to your other computers', why: 'Link each one again with a code (Computers, Add).' },
   { what: 'Projects and the AI brain', why: 'They are in git: the backup points to each one.' },
   { what: 'Tools, add-ons and work trees', why: 'Set up this computer installs them again.' },
+  { what: 'Desk\'s WhatsApp links and its people\'s sign-ins', why: 'Link each WhatsApp number again in Desk; people sign in again with a new link.' },
 ]);
 
 const MERGED = { 'state/chats.json': 'id', 'state/chat-archived.json': 'conversationId', 'state/session-names.json': 'map' };
@@ -199,8 +201,9 @@ export async function lookBackup({ file, secret = null, key = null, dir, home = 
  * When the gateway cannot take it, the file waits in <state>/backup-gateway, owner-only → `gateway` { imported: false,
  * why } and `gatewayExport`. The passphrase is never written anywhere.
  */
-export async function restoreBackup({ file, secret = null, key = null, dir, home = os.homedir(), now = Date.now(), gateway, foldsCase: folds = foldsCase(home) } = {}) {
+export async function restoreBackup({ file, secret = null, key = null, dir, home = os.homedir(), now = Date.now(), gateway, desk, foldsCase: folds = foldsCase(home) } = {}) {
   const importGateway = gateway === undefined ? gatewayImportSeam() : gateway;
+  const deskSide = desk === undefined ? deskRestoreSeam() : desk;
   healRestore();
   const o = checkedChunks(file, secret, key);
   const clash = folds ? caseClash() : null;
@@ -269,6 +272,18 @@ export async function restoreBackup({ file, secret = null, key = null, dir, home
     }
     return out;
   };
+  // Desk's store is swapped only while Desk does not run: a running Desk is stopped first and started again after.
+  const withDesk = deskSide && fs.existsSync(path.join(stage, 'desk'));
+  let deskSaid = null;
+  if (withDesk) {
+    try {
+      await deskSide.before();
+    } catch (e) {
+      fs.rmSync(inDir(), { recursive: true, force: true });
+      fs.rmSync(keptDir, { recursive: true, force: true });
+      throw fail(500, `Desk could not be stopped for the restore, so nothing was changed: ${String(e.message || e).slice(0, 160)}`, 'desk');
+    }
+  }
   let config = null;
   let gatewayExport = null;
   let gatewayFile = null;
@@ -297,6 +312,13 @@ export async function restoreBackup({ file, secret = null, key = null, dir, home
       else if (at.kind === 'file') {
         if (g === 'work' && p === TEAM_OK && fs.existsSync(at.abs)) continue;
         keep(at.abs, f);
+        // A SQLite file comes back whole: the write-ahead files of the one it replaces are kept and taken away.
+        if (at.sqlite) {
+          for (const x of ['-wal', '-shm']) {
+            keep(`${at.abs}${x}`, `${f}${x}`);
+            fs.rmSync(`${at.abs}${x}`, { force: true });
+          }
+        }
         const existed = fs.existsSync(at.abs);
         for (const d of mkParents(at.abs)) mark(d);
         let data = at.text && from ? Buffer.from(rewriteHome(fs.readFileSync(src, 'utf8'), from, home)) : fs.readFileSync(src);
@@ -334,11 +356,13 @@ export async function restoreBackup({ file, secret = null, key = null, dir, home
   } catch (e) {
     rollbackKept(keptDir);
     fs.rmSync(inDir(), { recursive: true, force: true });
+    if (withDesk) await deskSide.after({ restored: false }).catch(() => null);
     throw fail(500, `the restore stopped before it was finished and this computer was put back as it was: ${String(e.message || e).slice(0, 160)}`, 'swap');
   }
+  if (withDesk) deskSaid = ((await deskSide.after({ restored: true }).catch((e) => ({ said: `Desk did not start again: ${e.message}` }))) || {}).said || null;
   fs.rmSync(path.join(keptDir, 'journal.jsonl'), { force: true });
   fs.rmSync(inDir(), { recursive: true, force: true });
   if (!replaced.length) fs.rmSync(keptDir, { recursive: true, force: true });
   bump(); // a running dashboard reads its chats again
-  return { ok: true, kept: replaced.length ? keptName : null, gateway: gatewayDone, gatewayExport, pointers: manifest.pointers || [], left: manifest.left || [], made: manifest.made || null };
+  return { ok: true, kept: replaced.length ? keptName : null, gateway: gatewayDone, gatewayExport, pointers: manifest.pointers || [], left: manifest.left || [], made: manifest.made || null, ...(deskSaid ? { desk: deskSaid } : {}) };
 }
