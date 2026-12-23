@@ -93,7 +93,12 @@ public name is set in 6amMart's own admin under business settings.
    the app**.
 
 Plan about 2 GB more RAM and 1–2 more cores per extra busy project. A 2-core / 4 GB server is a
-one-project server. After resizing a server: **Settings → Auto-tune → Apply tuning**.
+one-project server.
+
+A reseller or a user makes one the same way from its own **Projects** when its package has **May hold
+6amMart projects** and room in **6amMart projects** (the tile is absent otherwise); it installs with its own
+6amMart purchase code, points its name at the server itself, and the wizard takes HTTPS once it points here. See
+`accounts-and-resellers.md` step 7. After resizing a server: **Settings → Auto-tune → Apply tuning**.
 
 ### C. Install the admin app
 
@@ -312,7 +317,8 @@ two SixPanel servers, the migration page's **Bring a project or website here**.
 **Projects** → card → delete → leave **Also delete its database, files and certificates** unticked (7-day restore window) or
 tick it (gone now) → separate DNS tick-box → type the short id. Take `sudo sixpanel backup run
 full` first. **Recently deleted** → **Restore** within 7 days. The default project cannot be
-deleted.
+deleted. A reseller or a user deletes only a shop it made itself, always the 7-day kind (no data or DNS tick-box);
+restoring it is the owner's.
 
 ## If it fails
 

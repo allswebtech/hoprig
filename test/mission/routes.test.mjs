@@ -96,6 +96,8 @@ test('"Run them outside the box" comes only from his page: another computer\'s t
   const p = '/api/work/missions/m-20261117-aaaaaa/tasks/fix-the-cart/run-tests';
   await rejects(['POST', p], 403, { body: { outside: true }, caller: 'computer' });
   await rejects(['POST', p], 403, { body: { outside: true }, caller: 'self' });
+  // The refusal names its code, as the engine's refusals do: the page can tell it from another 403.
+  await assert.rejects(() => Promise.resolve(call('POST', p, { body: { outside: true }, caller: 'computer' })), (e) => e.status === 403 && e.details?.code === 'page-only');
   // The press in the box stays open to them as before (it reaches the engine, which finds no such mission).
   await rejects(['POST', p], 404, { body: {}, caller: 'computer' });
   await rejects(['POST', p], 404, { body: { outside: true }, caller: 'page' });

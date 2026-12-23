@@ -48,7 +48,7 @@ const { loadConfig, saveConfig } = await import('../../src/config.mjs');
 const { hashPassword } = await import('../../src/server/auth.mjs');
 const { putMachine } = await import('../../src/machines/store.mjs');
 const { createToken } = await import('../../src/machines/tokens.mjs');
-const { fixedDir, fixedStateFile, quickStateFile, readFixed, alive, writeAtomic, linkRecordFile } = await import('../../src/addons/cloudflared.mjs');
+const { fixedDir, fixedStateFile, quickStateFile, readFixed, writeAtomic, linkRecordFile } = await import('../../src/addons/cloudflared.mjs');
 const { createServer } = await import('../../src/server/server.mjs');
 
 // A local service with a sign-in of its own (401): it may get an address without a question.

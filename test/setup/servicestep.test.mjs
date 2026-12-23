@@ -52,7 +52,7 @@ test('another version runs: restarted and said "it ran X, now Y"; with sessions 
   let n = 0;
   const { ui: u, rec } = ui({ yes: true });
   await SU.stepService(u, sys(async () => (n++ ? { version: mine, pid: 22, host: '127.0.0.1', port: 7433, backend: 'tmux', terminals: [] } : { version: '0.0.1', pid: 21, host: '127.0.0.1', port: 7433, backend: 'tmux', terminals: [] })), { service: true }, { changed: false });
-  assert.match(rec.text, new RegExp(`✓ The dashboard ran 0\\.0\\.1, now ${mine.replace(/\./g, '\\.')}`), rec.text);
+  assert.match(rec.text, new RegExp(`✓ The dashboard ran 0\\.0\\.1, now ${RegExp.escape(mine)}`), rec.text);
   assert.doesNotMatch(rec.text, /running now is version/, 'said once, by the result');
   fs.rmSync(calls, { force: true });
   const p = ui({ yes: true });
@@ -108,7 +108,7 @@ test('an earlier version runs (no key, no route) on every address: restarted, sa
   assert.equal(ok, true, rec.text);
   assert.match(fs.readFileSync(calls, 'utf8'), /--user restart hoprig\.service/, rec.text);
   assert.match(rec.text, /! The dashboard running now listens on every address \(open to the network\); its settings say on this computer only/);
-  assert.match(rec.text, new RegExp(`✓ The dashboard ran an earlier version, now ${mine.replace(/\./g, '\\.')}`));
+  assert.match(rec.text, new RegExp(`✓ The dashboard ran an earlier version, now ${RegExp.escape(mine)}`));
 });
 
 test('an earlier version that a "hoprig serve" started by hand keeps on the port: ✗, never "running in the background"', { skip: process.platform === 'win32' && 'the Linux service (systemd) is handed in, and Linux PATH rules cannot read a Windows PATH' }, async (t) => {
@@ -263,7 +263,7 @@ test('"Restart it now anyway?" is asked when sessions in the built-in terminals 
   // "y": restarted, and the new version said.
   const yes = await answered('y');
   assert.equal(yes.restarted, true, yes.text);
-  assert.match(yes.text, new RegExp(`✓ The dashboard ran 0\\.0\\.1, now ${mine.replace(/\./g, '\\.')}`));
+  assert.match(yes.text, new RegExp(`✓ The dashboard ran 0\\.0\\.1, now ${RegExp.escape(mine)}`));
   assert.equal(yes.ok, true);
   // --yes takes the default (no) without putting the question, and says it was not restarted.
   fs.rmSync(calls, { force: true });

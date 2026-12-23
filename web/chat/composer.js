@@ -766,7 +766,6 @@ export function createComposer(o) {
     setChoice,
     chooseMode,
     settingsSheet,
-    queueEl: queueBox,
     plusMenu,
     nextMode: () => v && setMode(nextMode(modeOf(v), v.choices ? v.choices.modes : undefined)),
     /** Esc while a "!" command runs stops that command (not the coding tool's turn). → whether one ran */

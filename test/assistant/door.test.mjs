@@ -17,7 +17,7 @@ import { Skills } from '../../src/assistant/skills.mjs';
 import { tokenMayReach } from '../../src/machines/index.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const refused = (fn) => assert.throws(fn, (e) => e.status === 403 && e.code === 'tia-route');
+const refused = (fn, why) => assert.throws(fn, (e) => e.status === 403 && e.code === 'tia-route', why);
 
 /** A ctx whose dispatch records what reached it and answers like a friendly dashboard. */
 function stubCtx(answer = () => ({})) {

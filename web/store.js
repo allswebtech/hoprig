@@ -6,7 +6,7 @@
 // It also raises the in-page notifications: a count in the tab title, an optional sound and vibration, and
 // browser notifications where the browser allows them.
 import { APP_NAME } from './brand.js';
-import { BARE, NOT_ONLINE, api, askChanged, desktopParent, link, machine, prefs, stateOf } from './lib.js';
+import { BARE, NOT_ONLINE, askChanged, desktopParent, link, machine, prefs, stateOf } from './lib.js';
 
 const listeners = new Set();
 let all = null;

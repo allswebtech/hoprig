@@ -1,7 +1,6 @@
 // Reading a chat's conversation back (chat.mjs): from the coding tool's file (Claude Code), or through its server
 // (OpenCode), which answers later. The page starts over with what was read; a terminal that went on with the
 // conversation is followed by reading it again when it changed.
-import fs from 'node:fs';
 import { oneLine } from './events.mjs';
 import { look, statOf } from './growth.mjs';
 import { EVENTS_MAX } from './timeline.mjs';

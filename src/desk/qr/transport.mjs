@@ -17,7 +17,7 @@ import { linkLockFile, mediaDir } from '../paths.mjs';
 import { SYSTEM } from '../store.mjs';
 import { checkEvent, checkOut, checkSendChat, SendError } from '../transport.mjs';
 import { forgetAuth, openAuth } from './auth.mjs';
-import { groupCache, groupEventOf } from './groups.mjs';
+import { groupCache } from './groups.mjs';
 import { historyImport, HISTORY_CAP } from './history.mjs';
 import { cleanCode, linkClock, LINK_TIMEOUT_MS, pairPhone, PAIR_READY_MS, readyGate } from './link.mjs';
 import { BEAT_MS, takeLock } from './lock.mjs';

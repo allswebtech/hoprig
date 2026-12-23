@@ -383,7 +383,7 @@ test('suggestions on the disk: a link out of the projects folder and a loop of l
   const text = 'Only the first 300 projects (by name) were read for suggestions and PHP versions: 202 more were not.';
   assert.equal(leftOutText(202), text);
   assert.ok(extraChecks({ php: [], java: null, leftOut: 202 }, 'linux').some((c) => c.detail === text && c.note), 'pc status and the Setup tab');
-  assert.match(formatKits({}, [], { suggested: [], php: [], java: null, leftOut: 202 }), new RegExp(text.replace(/[().]/g, '\\$&')), 'pc setup');
+  assert.match(formatKits({}, [], { suggested: [], php: [], java: null, leftOut: 202 }), new RegExp(RegExp.escape(text)), 'pc setup');
 });
 
 test('Java is looked for only when a project here needs it: a Gradle or Maven file at its top or in its android folder', async () => {

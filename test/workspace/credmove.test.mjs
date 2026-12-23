@@ -18,7 +18,6 @@ const OTHER = 'MARKOTHER-credmove-91ab';
 const label = (c) => c.home.split(path.sep).pop();
 const { workspaceFeature } = await import('../../src/workspace/feature.mjs');
 const K = await import('../../src/workspace/transferkeys.mjs');
-const { writeOwnFile } = await import('../../src/workspace/computer.mjs');
 
 const clock = { t: Date.now() };
 const features = new Map();

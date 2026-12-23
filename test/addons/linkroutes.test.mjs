@@ -80,7 +80,7 @@ test('off with a kind: that kind is chosen for the next time, nothing starts; an
   let r = (await call('/api/public-link', { on: false, kind: 'custom' })).json;
   assert.deepEqual([r.ok, r.on, r.kind], [true, false, 'custom']);
   assert.deepEqual(loadConfig().publicLink, { on: false, kind: 'custom' });
-  r = (await call('/api/public-link', { on: false })).json;
+  await call('/api/public-link', { on: false });
   assert.deepEqual(loadConfig().publicLink, { on: false, kind: 'custom' }, 'off alone keeps the chosen kind');
   assert.equal((await call('/api/public-link', { on: false, kind: 'both' })).status, 400);
   r = (await call('/api/public-link', { on: false, kind: 'temporary' })).json;

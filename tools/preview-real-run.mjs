@@ -235,7 +235,7 @@ try {
   const link = String(live.address).replace(/\/$/, '');
   const readyS = Math.round((Date.now() - press) / 1000);
   row(1, 'from the press to Ready no answer carries an address', early.length === 0 && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(link), `${readyS} s; asked first: ${ok.join(', ') || 'nothing'}; phases seen: ${[...phases].join(', ')}; an address before Ready: ${early.length}`);
-  let sysDns = 'not asked';
+  let sysDns;
   try {
     await dns.promises.lookup(new URL(link).host);
     sysDns = 'the system resolver knows the name at Ready';

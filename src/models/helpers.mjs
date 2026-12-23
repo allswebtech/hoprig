@@ -17,7 +17,6 @@ import { MODEL_RE, knownModelsFor, modelProblem } from './catalog.mjs';
 import { labelsOf } from './others.mjs';
 import { KINDS, TIERS, pickTiers, servedTier } from './tiers.mjs';
 
-export const HELPERS_LABEL = 'Helpers run on';
 export const HELPERS_NEED_LEAD = 'Helpers are Lead model\'s: turn Lead model on first.';
 export const KIND_IDS = Object.freeze(KINDS.kinds.map((k) => k.id));
 /** Why a Claude sign-in cannot take helpers, in the list (after its label and " · "). */

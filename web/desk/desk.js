@@ -283,7 +283,6 @@ const val = (el) => String(el?.value ?? '');
 const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
 const sizeWord = (n) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`);
-const wide = () => typeof matchMedia === 'function' && matchMedia('(min-width: 900px)').matches;
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 /** A customer's text: plain text; an http(s) address becomes a tap that opens it with noopener, never a live link in the page. */

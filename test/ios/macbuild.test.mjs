@@ -206,3 +206,20 @@ test('an Xcode project: its container and its shared scheme; the export options 
   assert.doesNotMatch(B.exportOptions(null), /teamID/);
   assert.deepEqual(B.buildWords(p).build.slice(-2), ['build', 'CODE_SIGNING_ALLOWED=NO']);
 });
+
+test('a run that stops on an error of no known kind ends its record with the error, never left running', async () => {
+  // Before, the record stayed "running" and the iPhone block later said the dashboard had restarted while it ran.
+  const dir = app();
+  const mac = {
+    remote: false, name: null, label: 'this Mac', target: null,
+    async run(argv) {
+      if (argv[0] === 'xcodebuild') return { ok: true, code: 0, out: Buffer.from('Xcode 27.2\n'), err: '', timedOut: false };
+      throw new Error('the disk is full');
+    },
+  };
+  await assert.rejects(B.macRun(dir, { job: 'build', mac }, io()), /the disk is full/);
+  const rec = listRuns(dir)[0];
+  assert.equal(rec.state, 'done');
+  assert.equal(rec.conclusion, 'failure');
+  assert.equal(rec.why, 'The run stopped: the disk is full');
+});

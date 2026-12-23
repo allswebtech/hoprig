@@ -15,7 +15,7 @@ const { writeProfile } = await import('../../src/profiles.mjs');
 const { resolvePlace, projectNames } = await import('../../src/work/place.mjs');
 const { workStore, readDoc } = await import('../../src/work/store.mjs');
 const { workRuns } = await import('../../src/work/doit.mjs');
-const { isRunFile, listRuns, readRun, writeRun, writerId } = await import('../../src/work/runs.mjs');
+const { isRunFile, listRuns, readRun, writeRun } = await import('../../src/work/runs.mjs');
 
 const shop = path.join(t.projects, 'shop');
 t.repo(shop, { 'README.md': '# shop\n', 'docs/plans/tasks.json': '{\n  "items": []\n}\n' });

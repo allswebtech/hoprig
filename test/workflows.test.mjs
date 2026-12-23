@@ -2,7 +2,9 @@
 // full commit hash with its version beside it, and none is of a major that still runs on Node 20 (the runner warns at
 // each such step: one test run showed 32 of those warnings).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -79,4 +81,53 @@ test('each workflow gives its jobs only contents: read; a job that writes asks f
     const asked = [...wf.matchAll(/^ {6}([a-z-]+: write)\b/gm)].map((m) => m[1]).sort();
     assert.deepEqual(asked, [...(writes[f] || [])].sort(), `${f}: the rights its jobs ask for`);
   }
+});
+
+// Only spaces typed into Run workflow's files once picked the single part with no file named: the whole suite in one job,
+// cut at its time limit. The parts job's own script decides, run here as it stands in the file.
+test('windows.yml: files of only spaces are no files (the three parts), any file named is one part', (t) => {
+  const job = /^ {2}parts:\n((?: {4}[^\n]*\n|\n)*)/m.exec(read('windows.yml'))?.[1] || '';
+  const script = /^ {8}run: \|\n((?: {10}[^\n]*\n)+)/m.exec(job)?.[1].replace(/^ {10}/gm, '');
+  assert.ok(script, 'the parts job has a run script');
+  assert.match(job, /^ {10}FILES: \$\{\{ github\.event\.inputs\.files \}\}$/m);
+  // The job runs on ubuntu-latest; Windows' bash may be WSL's, which takes no variables from here.
+  if (process.platform === 'win32' || spawnSync('bash', ['-c', 'exit 0']).status !== 0) return t.skip('the parts script runs in bash, as on ubuntu-latest');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'windows-parts-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const partFor = (files, i) => {
+    const out = path.join(dir, `out-${i}`);
+    const r = spawnSync('bash', ['-c', script], { env: { ...process.env, FILES: files, GITHUB_OUTPUT: out }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return fs.readFileSync(out, 'utf8');
+  };
+  const three = 'part=["1/3","2/3","3/3"]\n';
+  [['', three], ['   ', three], [' \t\n ', three], ['test/server', 'part=["1/1"]\n'], ['  test/a.test.mjs  ', 'part=["1/1"]\n']]
+    .forEach(([files, want], i) => assert.equal(partFor(files, i), want, JSON.stringify(files)));
+});
+
+// A run step's script is a shell script: text of an event (an input typed in Run workflow, a branch name, a title) put
+// into it with ${{ }} is run as code. Such text reaches a step only through env, as a variable.
+test('no run step puts the text of an event or an input into its script', () => {
+  for (const f of files) {
+    const lines = read(f).split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const m = /^( *(?:- )?)run: ?(.*)$/.exec(lines[i]);
+      if (!m) continue;
+      const body = [m[2]];
+      for (let j = i + 1; j < lines.length && (lines[j].trim() === '' || lines[j].search(/\S/) > m[1].length); j++) body.push(lines[j]);
+      assert.doesNotMatch(body.join('\n'), /\$\{\{[^}]*\b(github\.event|github\.head_ref|inputs\.)/, `${f}:${i + 1}: an event's text goes through env`);
+    }
+  }
+});
+
+// A whole Windows run is longer than any one job: a third of it took 22 to 39 minutes in test.yml (23 Dec 2026).
+test('windows.yml runs the whole suite in the three parts of test.yml, each with the same limit', () => {
+  const wf = read('windows.yml');
+  const limit = (text) => Number(/^ {4}timeout-minutes: (\d+)$/m.exec(text)?.[1]);
+  const testWindows = read('test.yml').slice(read('test.yml').indexOf('\n  windows:'));
+  assert.match(testWindows, /part: \['1\/3', '2\/3', '3\/3'\]/);
+  assert.match(wf, /^ {8}part: \$\{\{ fromJSON\(needs\.parts\.outputs\.part\) \}\}$/m);
+  assert.match(wf, /^ {4}needs: parts$/m);
+  assert.equal(limit(wf.slice(wf.indexOf('\n  test:'))), limit(testWindows));
+  assert.match(wf, /^ {6}- run: node tools\/test\.mjs --again "--part=\$env:PART" @\(\$env:FILES -split '\\s\+' -ne ''\)$/m);
 });

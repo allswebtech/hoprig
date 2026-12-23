@@ -12,7 +12,7 @@ export const TOOLS = Object.freeze({
   claude: Object.freeze({ installed: '2.1.330', latest: '2.1.332' }),
   codex: Object.freeze({ installed: '0.169.0', latest: '0.170.1' }),
   opencode: Object.freeze({ installed: '2.3.0', latest: '2.3.0' }),
-  cloudflared: Object.freeze({ installed: '2026.10.1', latest: '2026.10.1' }),
+  cloudflared: Object.freeze({ installed: '2026.11.2', latest: '2026.11.2' }),
 });
 
 /** The pretend gateway add-on, once "installed". */

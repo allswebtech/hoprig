@@ -43,7 +43,7 @@ export const activityLine = (e) => {
   }
 };
 
-const fail = (status, message) => Object.assign(new Error(message), { status });
+const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { details: { code } } : {}) });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const keys = (b, allowed) => {
   if (!isObj(b)) throw fail(400, 'the body must be a JSON object');

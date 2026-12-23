@@ -103,7 +103,7 @@ test('Ask on a computer whose sudo asks no password: the card says so and has no
 
 test('decision 4 holds under Ask: a form that could raise her rights is still refused with no card at every level', async () => {
   for (const command of ['sudo -i', 'sudo bash', 'su', 'sudo visudo', 'sudo passwd root', 'sudo -u bob id']) {
-    const { ops, core, call } = setup({ level: 'ask' });
+    const { ops, call } = setup({ level: 'ask' });
     const r = await call(command);
     assert.ok(r.isError && !r.card, `${command} must be refused with no card`);
     assert.match(r.text, /at every level/, command);

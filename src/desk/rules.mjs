@@ -16,7 +16,6 @@
 // Only node: imports, so Desk's process loads it under its permissions.
 import crypto from 'node:crypto';
 
-export const WHEN_KINDS = Object.freeze(['words', 'first', 'closed', 'pick']);
 export const HOLD_MS = 12 * 3600_000;
 export const LOOP_MS = 12 * 3600_000;
 export const REPLY_WINDOW_MS = 24 * 3600_000;

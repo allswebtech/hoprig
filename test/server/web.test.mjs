@@ -1239,7 +1239,10 @@ test('Providers: one whose gateway was removed is muted, listed last, and its pa
   assert.match(src, /a\.unusable \|\| a\.gatewayGone \? unusableBox\(a, d\)/, 'its page: the box with Remove');
   assert.match(src, /Its gateway \$\{a\.gatewayGone\.id\} was removed from this computer, so its sessions will not start\./);
   assert.match(src, /Its gateway \$\{a\.gatewayGone\.id\} is in config\.json but was not loaded \(\$\{a\.gatewayGone\.notLoaded\}\), so its sessions will not start\. Fix it there, or remove this provider\./, 'one not loaded: not "removed", and why');
-  assert.match(src, /a\.unusable \|\| a\.gatewayGone \? 2/, 'listed last');
+  // The list's own grouping (web/providerwords.js groupRows), not a sort the page no longer calls: the last group.
+  const { groupRows } = await import('../../web/providerwords.js');
+  const groups = groupRows([{ kind: 'api', name: 'gone', gatewayGone: { id: 'relay' } }, { kind: 'api', name: 'ok' }]);
+  assert.deepEqual(groups.map((g) => g.rows.map((r) => r.name)), [['ok'], ['gone']], 'listed last');
 });
 
 test('Other providers: a gateway whose program is missing says so without saying it is there, and can be checked again', async () => {

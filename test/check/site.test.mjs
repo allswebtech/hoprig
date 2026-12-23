@@ -145,7 +145,7 @@ test('a site he said yes to, with nothing built and no preview, is not checked a
 
 test('a running preview is read over its address: pages, links, robots.txt and sitemap.xml', async () => {
   const pages = {
-    '/': CLEAN.replace('href="/about/"', 'href="/about/"').replace('</body>', '<a href="/missing">m</a></body>'),
+    '/': CLEAN.replace('</body>', '<a href="/missing">m</a></body>'),
     '/about/': CLEAN,
     '/a.css': 'body{}', '/app.js': 'let a;', '/leaf.png': 'png', '/robots.txt': 'User-agent: *', '/sitemap.xml': '<urlset/>',
   };

@@ -3,8 +3,6 @@
 // named it until the next start, and an Undo found it ticked again.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sealed } from '../seal.mjs';

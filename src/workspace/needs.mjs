@@ -24,7 +24,6 @@
 // there; Read denied under its private folders and its credential links; and its own deny rules for files from its
 // .claude/settings.json and settings.local.json, re-based onto it. Its allow rules never travel. A shell command can
 // still write there: the deny rules hold the coding tool's own file tools only (docs/WORKSPACE.md says so).
-import fs from 'node:fs';
 import path from 'node:path';
 import { FOLD, PRIVATE_DIRS } from '../pcsetup/projects.mjs';
 import { NEED_RE, readManifest } from '../pcsetup/workspace.mjs';

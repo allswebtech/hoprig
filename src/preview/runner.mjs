@@ -50,7 +50,6 @@ const ENDED = /\[preview ended: exit (\d+)\]/;
 const FLUTTER_CONNECTED = /Debug service listening on ws:|Restarted application in/;
 const RESTART_DONE = /Restarted application in/;
 const RESTART_NONE = /No client connected/;
-const RESTART_FAILED = /Hot restart failed/;
 export const RESTART_WAIT_MS = 15_000;
 // A Reload pressed while no page of the app is connected waits this long for one (the app opened at Ready connects in
 // about 4 s on a small computer; a page loaded again to connect, a few more): after it, the sheet says it is not in.

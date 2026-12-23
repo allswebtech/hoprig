@@ -63,6 +63,6 @@ test('the docs and the changelog say the page\'s words', () => {
   assert.ok(line, 'the changelog line');
   for (const s of [W.OLD_FORM, 'See what the upgrade changes', 'Undo the upgrade', 'The folder Shop is shop in the map', '`hoprig workspace map --fix-case`']) assert.ok(line.includes(s), `changelog: ${s}`);
   const CHANGED = 'This changed since you looked: look again.';
-  assert.match(read('src/workspace/mapundo.mjs'), new RegExp(CHANGED.replace(/[.:]/g, '\\$&')));
-  assert.match(read('src/workspace/mapcase.mjs'), new RegExp(CHANGED.replace(/[.:]/g, '\\$&')));
+  assert.match(read('src/workspace/mapundo.mjs'), new RegExp(RegExp.escape(CHANGED)));
+  assert.match(read('src/workspace/mapcase.mjs'), new RegExp(RegExp.escape(CHANGED)));
 });

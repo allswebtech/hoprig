@@ -1,10 +1,12 @@
 // The dashboard's commands, called by the launcher's bin script: serve, passwd, service.
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig, saveConfig } from '../config.mjs';
 import { exitWatched } from '../exitwatch.mjs';
 import { configDir, stateDir } from '../paths.mjs';
+import { replaceFile } from '../replacefile.mjs';
 import { generatePassword, hashPassword } from './auth.mjs';
 import { DEFAULT_HOST, DEFAULT_PORT, createServer, hasPassword } from './server.mjs';
 import { isLoopback } from './security.mjs';
@@ -133,8 +135,36 @@ async function passwd(args) {
       return 2;
     }
     const pw = generatePassword();
-    fs.writeFileSync(target, pw + '\n', { mode: 0o600 });
-    fs.chmodSync(target, 0o600); // writeFileSync keeps the mode of a file that already existed
+    let st = null;
+    try {
+      st = fs.lstatSync(target);
+    } catch {
+      /* none there yet */
+    }
+    if (st?.isFile()) {
+      // A file that is there may be open in another process from while others could read it: that descriptor would
+      // read what is written into it. The password goes into a new owner-only file beside it, renamed over it.
+      const tmp = `${target}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+      const fd = fs.openSync(tmp, 'wx', 0o600);
+      let written = false;
+      try {
+        fs.writeSync(fd, pw + '\n');
+        written = true;
+      } finally {
+        fs.closeSync(fd);
+        if (!written) fs.rmSync(tmp, { force: true });
+      }
+      replaceFile(tmp, target);
+    } else {
+      // A new file, or a link (a credentials link): written through it, made owner-only BEFORE the password goes in.
+      const fd = fs.openSync(target, 'w', 0o600);
+      try {
+        fs.fchmodSync(fd, 0o600);
+        fs.writeSync(fd, pw + '\n');
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
     await setPassword(pw, { file: target });
     console.log(`New dashboard password written to ${target}`);
     return 0;

@@ -21,7 +21,7 @@ export function fakeBaileys() {
     Browsers: { macOS: (b) => ['Mac OS', b, '14.4.1'], ubuntu: (b) => ['Ubuntu', b, '22.04'] },
     DisconnectReason: { loggedOut: 401, connectionReplaced: 440, restartRequired: 515 },
     makeWASocket(opts) {
-      const s = fakeSocket(opts, lib);
+      const s = fakeSocket(opts);
       sockets.push(s);
       return s;
     },

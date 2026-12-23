@@ -2,7 +2,6 @@
 // projects folder AND in a group is refused with both <place>/<name> forms (projects/<name> for the projects
 // folder's); <place>/<name> and projects/<name> always name one.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';

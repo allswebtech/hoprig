@@ -40,13 +40,12 @@ test('a session open in a repository is seen when the projects folder is reached
   const link = path.join(w.root, 'linked-ws');
   try { fs.symlinkSync(D.ws, link); } catch { /* there */ }
   const lp = path.join(link, path.relative(D.ws, D.projects));
-  const linkedApi = path.join(lp, 'shop', 'code', 'shop-api');
   // a session's cwd is its real folder (the start route takes insideRoots, real paths)
   const busy = I.sessionOpenIn([fs.realpathSync(api)]);
   w.commit(peerApi, `p${Date.now()}.txt`, 'x\n');
   w.sh(peerApi, 'push', '-q');
   const before = head(api);
-  const r = await I.lookProjects({ dir: link, projects: lp, ff: { projects: true }, busy, file: tmp() });
+  await I.lookProjects({ dir: link, projects: lp, ff: { projects: true }, busy, file: tmp() });
   assert.equal(head(api), before, 'moved under an open session');
 });
 

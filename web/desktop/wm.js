@@ -206,7 +206,7 @@ export function windowManager({ root, area, machineName, onChange = () => {}, as
 
   function sync(v) {
     let title = '';
-    let hash = v.hash;
+    let hash;
     try {
       const doc = v.frame.contentDocument;
       const w = v.frame.contentWindow;

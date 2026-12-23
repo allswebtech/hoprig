@@ -15,7 +15,7 @@ export async function startCheck(outName) {
   const argv = process.argv.slice(2);
   const opt = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : dflt);
   const PORT = Number(opt('--port', '7680'));
-  const OUT = path.resolve(opt('--out', path.join(os.tmpdir(), outName)));
+  const OUT = path.resolve(opt('--out', '') || fs.mkdtempSync(path.join(os.tmpdir(), `${outName}-`)));
   const ONLY = opt('--only', '') ? new Set(opt('--only', '').split(',')) : null;
   const want = (p) => !ONLY || ONLY.has(p);
   fs.mkdirSync(OUT, { recursive: true });

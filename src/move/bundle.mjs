@@ -21,7 +21,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadConfig } from '../config.mjs';
 import { claudeDir, configFile, profilesDir, stateDir } from '../paths.mjs';
 import { dataFolder } from '../gateway/trouteaibase.mjs';
 import { readProfile } from '../profiles.mjs';

@@ -30,7 +30,7 @@ fs.symlinkSync(outside, path.join(seed, 'builds'));
 w.sh(seed, 'add', '-A');
 w.sh(seed, 'commit', '-q', '-m', 'builds');
 w.sh(seed, 'push', '-q', 'origin', 'main');
-const kits = w.clone(w.url('kits'), path.join(C.ws, 'kits'));
+w.clone(w.url('kits'), path.join(C.ws, 'kits'));
 // Outside: acme, one commit behind the server, and site with a commit only it has (only ahead: --push would push it).
 w.bare('acme');
 const acme = w.clone(w.url('acme'), path.join(outside, 'acme'));

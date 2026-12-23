@@ -740,7 +740,10 @@ export function pausedBanner(st, after) {
 /** "At most this many at once": how many runs that end by themselves this computer runs side by side. */
 function atOnceRow(st, after) {
   return choiceRow('At most this many at once', st.settings.schedules.atOnce || 1, [1, 2, 3, 4].map((n) => [n, String(n)]),
-    async (v) => after(await saveSettings({ schedules: { atOnce: Number(v) } })),
+    async (v) => {
+      await saveSettings({ schedules: { atOnce: Number(v) } });
+      return after();
+    },
     'Never two of one project; a run that has to wait starts when a place is free.');
 }
 

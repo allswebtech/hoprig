@@ -94,7 +94,7 @@ test('get shop without a terminal, with --yes, with --dry-run: nothing more come
     assert.deepEqual(shop.notAccepted, [{ name: 'kits/parts' }, { name: 'tools', of: 'kits/parts' }]);
     assert.deepEqual(shop.allowCommands, ['hoprig workspace needs allow shop kits/parts', 'hoprig workspace needs allow kits/parts tools']);
     assert.ok(!here('kits/parts'), '--json asks nothing and brings nothing');
-    r = await get(['tools', '--dry-run']);
+    await get(['tools', '--dry-run']);
     assert.ok(!here('projects/tools'));
     assert.deepEqual(accepted(), {}, 'no terminal, --yes, --json and --dry-run allow nothing');
     r = await get(['shop', '--with-needs']);

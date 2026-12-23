@@ -18,8 +18,6 @@ export const STAYS = Object.freeze([
   { what: 'The gateway\'s logs, backups and command token', why: 'They are history; the command token is made again.' },
 ]);
 
-const sumSize = (files, g) => files.filter((f) => f.g === g).reduce((a, f) => a + f.size, 0);
-
 /**
  * The dry run. `gw`: the gateway adapter (look() → { accounts, combos, keys }); `linkState(label)` → 'online' | 'offline' | null.
  * → the view; `plan` (not for the page): the gathered files.

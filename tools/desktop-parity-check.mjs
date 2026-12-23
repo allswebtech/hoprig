@@ -18,11 +18,10 @@ import WebSocket from 'ws';
 import { startCheck } from './desktop-check-lib.mjs';
 
 const {
-  PORT, OUT, hooks, want, sleep, check, chrome, ev, J, shot, waitFor, mouse, click, dblclick, drag, key, rectOf, center, area, open, finish, done,
+  OUT, hooks, want, sleep, check, chrome, ev, J, shot, waitFor, mouse, click, dblclick, drag, key, rectOf, center, area, open, finish, done,
 } = await startCheck('hoprig-desktop-parity');
 
 const ALT = 1;
-const CTRL = 2;
 const SHIFT = 8;
 const AS = ALT | SHIFT;
 const W = (id) => `.dwin[data-id="${id}"]`;

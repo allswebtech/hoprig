@@ -374,7 +374,7 @@ test('history: at most the cap a link, the rest counted; messaging-history.statu
 });
 
 test('send: replies only, typing first, the id from the key, one send per key, the echo and the outbox row as one', async () => {
-  const { B, t, s, n, sys, settle, slept, clock, errors } = await setup({ linked: true });
+  const { B, t, s, n, settle, slept, clock, errors } = await setup({ linked: true });
   const chat = { thread: '100000000001@lid', kind: 'direct' };
   await assert.rejects(t.send(chat, { key: 'o_first01', body: 'hello' }), (e) => e.code === 'replies-only', 'never a first message');
   B.last.upsert([waText(1, 'rate list bhejo', { at: Math.floor(clock.t / 1000) })]);

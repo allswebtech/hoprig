@@ -56,7 +56,7 @@ test('Full where sudo needs no password: an administrator command runs with no c
 });
 
 test('Full where sudo asks a password: it falls back to the Ask card (his tap), never cardless', async () => {
-  const { ops, core, call } = setup({ adminPw: true });
+  const { ops, call } = setup({ adminPw: true });
   const r = await call(CMD);
   assert.ok(!r.isError && r.card, 'a card, not a cardless run');
   assert.ok(!ops.calls.some((c) => c.op === 'runAdmin'), 'nothing ran before the tap');

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  DAY, announceNote, beginUpdate, canRollBack, clearStopped, confirmStart, isStopped, keep, keeperDir, markStopped, markVerified,
+  DAY, announceNote, beginUpdate, canRollBack, clearStopped, confirmStart, dashboardAnswers, dashboardVersion, isStopped, keep, keeperDir, markStopped, markVerified,
   prepareUpdate, readNote, refreshFiles, readUpdate, rollBack, startCheck, undoUpdate,
 } from '../../src/keeper/keep.mjs';
 
@@ -305,4 +305,25 @@ test('started by the service manager at a failure, it first gives the dashboard 
   // One that stays down for the whole time is looked after.
   const r2 = rig({ state: tmp() });
   assert.equal((await keep({ ...r2.deps, failed: true, settle: 3000, step: 1000 })).did, 'gaveup');
+});
+
+test('a dashboard that listens on one address is asked there for its health and its version, one on every address on loopback', async () => {
+  // A dashboard started with --host <address> answers there only: its version read on 127.0.0.1 never came, so the
+  // start check of a staged update rolled a good update back.
+  for (const [host, asked] of [['dash.example', 'dash.example'], ['0.0.0.0', '127.0.0.1'], ['::', '[::1]'], ['fd00::5', '[fd00::5]']]) {
+    const state = tmp();
+    fs.writeFileSync(path.join(state, 'dashboard.json'), JSON.stringify({ pid: 1, port: 4711, host, key: 'local-key' }));
+    const urls = [];
+    const fetchImpl = async (url, o = {}) => {
+      urls.push(url);
+      if (new URL(url).host !== `${asked}:4711`) throw Object.assign(new Error('refused'), { cause: { code: 'ECONNREFUSED' } });
+      if (url.endsWith('/api/local/facts')) {
+        assert.equal(o.headers['x-hoprig-local-key'], 'local-key');
+        return { ok: true, status: 200, json: async () => ({ version: '9.9.9' }) };
+      }
+      return { ok: true, status: 200 };
+    };
+    assert.equal(await dashboardAnswers({ state, fetchImpl }), true, `${host}: its health`);
+    assert.equal(await dashboardVersion({ state, fetchImpl }), '9.9.9', `${host}: its version (asked ${urls.join(', ')})`);
+  }
 });

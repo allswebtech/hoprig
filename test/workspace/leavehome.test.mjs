@@ -14,7 +14,6 @@ import { tempHome, writeTree } from './helpers.mjs';
 const h = tempHome('leavehome');
 test.after(() => h.cleanup());
 const { homeLook, MIN_SIZE } = await import('../../src/workspace/leavehome.mjs');
-const { projectSlug } = await import('../../src/sessions.mjs');
 
 const MB = 1024 * 1024;
 const MARKER = 'leavehome-marker-k3y-7f2a9c';

@@ -147,7 +147,7 @@ export class PreviewProxy {
   add(e) {
     if (!e || typeof e.id !== 'string' || !e.id) throw new Error('a preview needs an id');
     if (e.local === true) return this.#addLocal(e);
-    const u = originHost(e && e.origin);
+    const u = originHost(e.origin);
     if (!u) throw new Error('the origin must be an http or https address');
     if (!Number.isInteger(e.port) || e.port < 1 || e.port > 65535) throw new Error('the port is a number from 1 to 65535');
     if (e.port === this.port) throw new Error('that is the preview proxy\'s own port');
@@ -389,7 +389,7 @@ export class PreviewProxy {
     const up = http.request({ host: entry.target, port: entry.port, method: req.method, path: req.url, headers: requestHeaders(req.headers, entry), agent: false });
     up.on('response', (pres) => {
       const headers = responseHeaders(pres.headers, entry, { ancestors: entry.ancestors });
-      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(pathOf(req.url))) return this.#debugLink(pres, res, entry, headers);
+      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(pathOf(req.url))) return debugLink(pres, res, entry, headers);
       res.writeHead(pres.statusCode, pres.statusMessage, headers);
       res.flushHeaders();
       pres.pipe(res);
@@ -406,25 +406,6 @@ export class PreviewProxy {
     });
     if (plain) up.end(); // no body: it can be asked again of the other loopback address
     else req.pipe(up);
-  }
-
-  /** A Flutter app's bootstrap script, read whole (up to DEBUG_LINK_MAX) so its debug client connects through here. */
-  #debugLink(pres, res, entry, headers) {
-    const parts = [];
-    let size = 0;
-    pres.on('data', (c) => {
-      size += c.length;
-      if (size > DEBUG_LINK_MAX) return void (pres.destroy(), res.destroy());
-      parts.push(c);
-    });
-    pres.on('error', () => res.destroy());
-    pres.on('end', () => {
-      const body = Buffer.from(debugLinkHere(Buffer.concat(parts).toString('utf8'), entry));
-      const out = { ...headers, 'content-length': String(body.length) };
-      delete out.etag; // the script is not the one the program's tag names
-      res.writeHead(pres.statusCode, pres.statusMessage, out);
-      res.end(body);
-    });
   }
 
   // ---- a websocket (hot reload): checked once at the upgrade, then both sockets are piped ----
@@ -502,6 +483,28 @@ const pathOf = (url) => {
     return String(url || '').split('?')[0];
   }
 };
+/**
+ * A Flutter app's bootstrap script, read whole (up to DEBUG_LINK_MAX) so its debug client connects through here; for the
+ * private proxy and the public listener alike. The app's line that breaks before the end ends the browser's too: a
+ * listener of no time limit would otherwise keep that request open for ever.
+ */
+function debugLink(pres, res, entry, headers) {
+  const parts = [];
+  let size = 0;
+  pres.on('data', (c) => {
+    size += c.length;
+    if (size > DEBUG_LINK_MAX) return void (pres.destroy(), res.destroy());
+    parts.push(c);
+  });
+  pres.on('error', () => res.destroy());
+  pres.on('end', () => {
+    const body = Buffer.from(debugLinkHere(Buffer.concat(parts).toString('utf8'), entry));
+    const out = { ...headers, 'content-length': String(body.length) };
+    delete out.etag; // the script is not the one the program's tag names
+    res.writeHead(pres.statusCode, pres.statusMessage, out);
+    res.end(body);
+  });
+}
 const LOOPBACK_TO =/^(?:https?:)?\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::(\d+))?(?:[/?#]|$)/i;
 
 export function openPublic({ id, port = 0, status = () => ({ state: 'ready' }), portOf, origin = null, now = Date.now }) {
@@ -530,23 +533,7 @@ export function openPublic({ id, port = 0, status = () => ({ state: 'ready' }), 
       const to = typeof pres.headers.location === 'string' ? LOOPBACK_TO.exec(pres.headers.location) : null;
       if (to && Number(to[2] || 80) !== entry.port) box.hint = { to: pres.headers.location };
       const headers = responseHeaders(pres.headers, entry, { ancestors: [] });
-      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(pathOf(req.url))) {
-        const parts = [];
-        let size = 0;
-        pres.on('data', (c) => {
-          size += c.length;
-          if (size > DEBUG_LINK_MAX) return void (pres.destroy(), res.destroy());
-          parts.push(c);
-        });
-        pres.on('end', () => {
-          const body = Buffer.from(debugLinkHere(Buffer.concat(parts).toString('utf8'), entry));
-          const out = { ...headers, 'content-length': String(body.length) };
-          delete out.etag;
-          res.writeHead(pres.statusCode, pres.statusMessage, out);
-          res.end(body);
-        });
-        return;
-      }
+      if (req.method === 'GET' && pres.statusCode === 200 && !pres.headers['content-encoding'] && mayCarryDebugLink(pathOf(req.url))) return debugLink(pres, res, entry, headers);
       res.writeHead(pres.statusCode, pres.statusMessage, headers);
       res.flushHeaders();
       pres.pipe(res);

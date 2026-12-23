@@ -5,11 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { assert, dropOn, dropWorld, getOn, onServer, owner, reset, serverHeads, treeOf } from './dropfix.mjs';
+import { assert, dropOn, dropWorld, getOn, onServer, reset, serverHeads, treeOf } from './dropfix.mjs';
 
 const w = await dropWorld('main', { labels: ['alpha', 'beta'] });
 test.after(() => w.cleanup());
-const [A, B] = w.computers;
+const [A] = w.computers;
 const api = () => path.join(A.shop, 'code', 'shop-api');
 const web = () => path.join(A.shop, 'code', 'shop-web');
 const memLinks = (c) => {

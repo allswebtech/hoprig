@@ -20,7 +20,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : dflt);
 const PORT = Number(opt('--port', '7905'));
-const OUT = path.resolve(opt('--out', path.join(os.tmpdir(), 'app-chat-drive')));
+const OUT = path.resolve(opt('--out', '') || fs.mkdtempSync(path.join(os.tmpdir(), 'app-chat-drive-')));
 const THEME = opt('--theme', 'light');
 const W = Number(opt('--width', '1440'));
 const H = W < 600 ? 844 : 900;

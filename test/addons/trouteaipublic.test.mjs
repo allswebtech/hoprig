@@ -54,7 +54,6 @@ const writeFixed = (st) => {
 };
 const NAMED = { mode: 'named', hostname: 'pc.example.com', tunnelId: ID, tunnelName: 'hoprig-pc-example-com', extra: [] };
 const calls = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
-const answers = async () => 'yes';
 test.after(() => {
   gw.close();
   fs.rmSync(tmp, { recursive: true, force: true });

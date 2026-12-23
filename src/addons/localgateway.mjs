@@ -39,7 +39,7 @@ import { windowsSpawnPlan } from '../winspawn.mjs';
 import { DASHBOARD_SCORE, atScore, keepOwnScore } from '../server/service/oomscore.mjs';
 import { chatScopeKept, fromDashboardUnit, inScope, scopesForChat, scopesOn, startInScope } from '../server/service/scopes.mjs';
 import { forGateway, forInstalls } from '../secretenv.mjs';
-import { makeService, removalPlan, removeService, rewriteService, serviceFileCurrent, servicePid, servicePlan, serviceNow } from './gatewayservice.mjs';
+import { removalPlan, removeService, rewriteService, serviceFileCurrent, servicePid, servicePlan, serviceNow } from './gatewayservice.mjs';
 import { runFacts, stagedUpdate } from './gatewaystage.mjs';
 import { filesLook, waitForPort, workWatch } from './gatewaywork.mjs';
 import { FirstLines } from './firstlines.mjs';

@@ -526,7 +526,6 @@ async function prove(ctx, { dir, version, readyBefore, ms }) {
 }
 
 const UNIT_RE = /^[A-Za-z0-9][A-Za-z0-9@._-]{0,80}\.service$/;
-const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 
 /**
  * The units or agents of this user, other than Hoprig's own, that start gateway `id`'s program at login or boot (a unit

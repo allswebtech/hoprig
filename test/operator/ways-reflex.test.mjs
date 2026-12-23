@@ -24,7 +24,6 @@ const projects = path.join(box.workspace, 'projects');
 fs.mkdirSync(path.join(projects, 'shop'), { recursive: true });
 fs.mkdirSync(path.join(projects, 'alpha'), { recursive: true });
 const opDir = path.join(box.state, 'operator');
-const recFile = path.join(opDir, 'reflexes.json');
 const lines = () => {
   try {
     return fs.readFileSync(path.join(opDir, 'timeline.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -32,8 +31,6 @@ const lines = () => {
     return [];
   }
 };
-const MIN = 60_000;
-const oldTmux = (pid, over = {}) => ({ what: 'tmux', pid, socket: `test-${pid}`, startedAt: ago(90), clients: 0, parentAlive: false, panes: [{ command: 'sh', children: 0 }], cwd: path.join(projects, 'alpha'), temp: true, proc: `p${pid}`, ...over });
 
 /** A fresh state folder, the given settings, a made-up world and stand-in acts. */
 function rig({ rules = {}, acts = true, tia = true, operator = {}, assistant = {}, world: w = {}, slow = null } = {}) {

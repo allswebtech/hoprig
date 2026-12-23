@@ -5,7 +5,7 @@
 // in, not at its limit and not slow or refusing itself serves Claude Code: then that one, so work he waits on starts
 // on the fastest provider that costs nothing more. Off: what a person expects is the provider used last in that folder (a project worked on a
 // team plan stays on it), else the first one not at its limit in the order the Providers page shows them: the Auto
-// order, then the rest, subscriptions and gateways before API keys (web/accounts.js inOrder). Pay-per-use keys are
+// order, then the rest, subscriptions and gateways before API keys. Pay-per-use keys are
 // passed over there unless the owner allows them ("Also use pay-per-use providers"), as Auto does: a default never
 // spends money by itself while another provider can work. Only when nothing else can work is a limited one or a
 // paid key the default.

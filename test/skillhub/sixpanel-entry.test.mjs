@@ -18,8 +18,8 @@ test('the entry: for projects, built in, a copy of its public repository at a re
   const e = catalogEntry('sixpanel');
   assert.ok(e);
   assert.deepEqual([e.skill, e.bundled, e.builtIn, e.scope, e.license, e.repo], ['sixpanel', 'templates/skills/sixpanel', true, 'project', 'MIT', undefined]);
-  // v1.6.1 of allswebtech/sixpanel-skill (its tag names the commit the catalog pins).
-  assert.deepEqual([e.from.repo, e.from.path, e.from.tag, e.from.commit], ['allswebtech/sixpanel-skill', 'skills/sixpanel', 'v1.6.1', '9f93530b4ffc87dda7e6bd7d1aea9efa1c0a119c']);
+  // v1.7.0 of allswebtech/sixpanel-skill (its tag names the commit the catalog pins).
+  assert.deepEqual([e.from.repo, e.from.path, e.from.tag, e.from.commit], ['allswebtech/sixpanel-skill', 'skills/sixpanel', 'v1.7.0', '4400f582df13fbfe95efb4d2ca494979a44b9561']);
   assert.deepEqual(e.signals, ['file:sixpanel']);
   assert.match(e.notes, /asks before/);
 });

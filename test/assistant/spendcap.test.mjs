@@ -132,14 +132,14 @@ test('the same paid start twice: one hold, one start, also at once; a repeat nea
   const two = await Promise.all([call('start_session', START), call('start_session', START)]);
   assert.equal(reached(), 1, two.map((r) => r.text.slice(0, 90)).join('\n'));
   assert.equal(core.spend.today().held, HOLD_USD);
-  ({ core, call, reached } = setup({ cap: 2 * HOLD_USD }));
+  ({ core, call } = setup({ cap: 2 * HOLD_USD }));
   assert.ok(!(await call('start_session', START)).card);
   const again = await call('start_session', START);
   assert.ok(!again.card && /it was done once/.test(again.text), again.text);
   assert.equal(core.spend.today().held, HOLD_USD, 'a repeat took a hold');
   assert.ok(!(await call('start_session', { ...START, message: 'another' })).card, 'room was left for a different start');
   // At the cap: the repeat is answered from memory, not staged as a card whose tap would start it twice.
-  ({ core, call, reached } = setup({ cap: HOLD_USD }));
+  ({ call, reached } = setup({ cap: HOLD_USD }));
   assert.ok(!(await call('start_session', START)).card);
   const third = await call('start_session', START);
   assert.ok(!third.card, third.text);

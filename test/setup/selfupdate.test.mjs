@@ -8,8 +8,7 @@ import { sealedPath } from '../seal.mjs';
 const s = scratch();
 test.after(s.cleanup);
 const U = await import('../../src/setup/selfupdate.mjs');
-const { appRoot } = await import('../../src/setup/checks.mjs');
-const { nodeNpm, showCommand } = await import('../../src/setup/system.mjs');
+const { nodeNpm } = await import('../../src/setup/system.mjs');
 
 const { hoprigSource } = await import('../../src/paths.mjs');
 const { appVersion } = await import('../../src/setup/checks.mjs');

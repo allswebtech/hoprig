@@ -3,7 +3,7 @@
 // it thinks, the model, Lead) is changed in the chat itself and in Settings → New sessions; a start leaves it out, so
 // the server takes the folder's last chat, else Settings.
 import { icon } from './icons.js';
-import { TOOL_NAMES, h } from './lib.js';
+import { h } from './lib.js';
 
 /**
  * The one line under the projects that says what a tap on a project uses (R-10): "Claude Code · Claude Max ·
