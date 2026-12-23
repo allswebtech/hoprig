@@ -169,7 +169,6 @@ export function computersHere(dir = workspaceDir()) {
   const brain = path.join(dir, 'ai_brain');
   const folder = folderOf(dir);
   const out = { files: [], refused: [] };
-  const mine = thisComputer().label;
   if (kindAt(folder) === 'none') return out;
   const b = leaves(brain, folder, { dir }, { below: true });
   if (b || kindAt(folder) !== 'other') return { ...out, folderWhy: b ? `${leavesWords(b)}: not read` : `ai_brain/${COMPUTERS} is not a folder: not read` };

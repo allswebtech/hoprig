@@ -14,7 +14,7 @@ test.after(() => box.cleanup());
 
 const { saveConfig, loadConfig } = await import('../../src/config.mjs');
 const { operatorFeature } = await import('../../src/operator/feature.mjs');
-const { readOperator, ruleFor, RULE_IDS } = await import('../../src/operator/rules.mjs');
+const { readOperator, ruleFor } = await import('../../src/operator/rules.mjs');
 const { NEVER, checkRoute } = await import('../../src/assistant/door.mjs');
 const { listCorrections } = await import('../../src/operator/corrections.mjs');
 const { nothingUsable } = await import('../../src/router.mjs');

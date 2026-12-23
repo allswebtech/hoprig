@@ -4,7 +4,7 @@
 // through another computer's page.
 import { APP_NAME } from './brand.js';
 import { icon } from './icons.js';
-import { ago, api, at, btn, confirmSheet, copyText, fill, h, insecure, link, machine, machinePill, openSheet, press, promptSheet, toast } from './lib.js';
+import { ago, api, btn, confirmSheet, copyText, fill, h, insecure, link, machinePill, openSheet, press, promptSheet, toast } from './lib.js';
 import { errorBox, field, fold, panel, skeletonRows, steps, toggle } from './shell.js';
 import { plainHost } from './health.js';
 

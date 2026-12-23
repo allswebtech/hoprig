@@ -11,8 +11,6 @@
 // Only node: imports and Desk's own modules, so Desk's process loads it under its permissions.
 import { SYSTEM } from './store.mjs';
 
-export const ROUTINGS = Object.freeze(['in-turn', 'per-number', 'none']);
-
 export class AssignError extends Error {
   constructor(code, message) {
     super(message);

@@ -21,6 +21,7 @@ import { APP, appRoot, appVersion } from './checks.mjs';
 import { hoprigSource, stateDir } from '../paths.mjs';
 import { forInstalls } from '../secretenv.mjs';
 import { GATEWAY_ID } from '../automation/updates.mjs';
+import { portBase } from '../server/takeover.mjs';
 import { beginStaged, dashboardAnswers, dropStaged, markVerified, rollBack, stagePaths, switchStaged } from '../keeper/keep.mjs';
 import { capture, compareVersions, nodeNpm, npmArgv, npmMajor, npmSourceFlags, showCommand, stream } from './system.mjs';
 
@@ -263,10 +264,11 @@ export async function localDashboard({ state = stateDir(), fetchImpl = globalThi
     }
   };
   const call = async (method, p, body) => {
-    // Read again each time: after the restart the new dashboard has a new key (and may listen elsewhere).
+    // Read again each time: after the restart the new dashboard has a new key (and may listen elsewhere). Its own
+    // address: one that listens on one address alone answers there only (takeover.mjs portBase).
     const rec = read();
     if (!rec || !Number.isInteger(rec.port) || typeof rec.key !== 'string') throw Object.assign(new Error('no dashboard runs'), { code: 'NONE' });
-    const r = await fetchImpl(`http://127.0.0.1:${rec.port}${p}`, {
+    const r = await fetchImpl(`${portBase(rec)}${p}`, {
       method, headers: { 'x-hoprig-local-key': rec.key, ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15_000),
     });

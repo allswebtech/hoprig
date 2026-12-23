@@ -147,11 +147,15 @@ export class TmuxBackend {
   // it: the owner waits for the keys, which must go right after the check's answer, and never behind a tick's starts.
   // `path`: the PATH of this call (a new pane takes it: #codePath).
   run(args, { input, now = false, path: pathValue = null } = {}) {
-    if (!READS.has(args[0])) this.gen++; // a change: the next list() asks tmux again
+    // A change: the next list() asks tmux again. Also once it is done: a listing asked while it ran may hold what was
+    // before it (a session renamed, still under its old name) and must not be used again after it.
+    const change = !READS.has(args[0]);
+    if (change) this.gen++;
     // One program start per turn of the server's thread (oneturn.mjs startInTurn), in the order asked.
     const start = now ? (fn) => Promise.resolve().then(fn) : startInTurn;
     return new Promise((resolve, reject) => start(() => {
       const child = execFile(this.bin, this.argv(...args), { env: this.#env(pathValue), timeout: 10_000, maxBuffer: 16 << 20, windowsHide: true }, (err, stdout, stderr) => {
+        if (change) this.gen++;
         if (err) {
           const e = new Error((stderr || err.message).trim());
           e.noServer = NO_SERVER.test(stderr || '');

@@ -2,6 +2,7 @@
 // it really listens, its pid and the sessions of its built-in terminals. Set-up and doctor ask it instead of guessing
 // from a probe of 127.0.0.1, which a dashboard listening on every address answers too.
 import { runningDashboard, runningKey } from '../server/dashboardfile.mjs';
+import { portBase } from '../server/takeover.mjs';
 import { openHost } from './server.mjs';
 
 /**
@@ -15,9 +16,9 @@ export async function runningFacts({ timeout = 2000 } = {}) {
   if (!d) return null;
   const key = runningKey();
   if (key) {
-    const host = ['0.0.0.0', '::', ''].includes(d.host) ? '127.0.0.1' : d.host;
     try {
-      const r = await fetch(`http://${host.includes(':') ? `[${host}]` : host}:${d.port}/api/local/facts`, { headers: { 'x-hoprig-local-key': key }, signal: AbortSignal.timeout(timeout) });
+      // Its own address (takeover.mjs portBase): one that listens on every IPv6 address is asked on ::1.
+      const r = await fetch(`${portBase(d)}/api/local/facts`, { headers: { 'x-hoprig-local-key': key }, signal: AbortSignal.timeout(timeout) });
       if (r.ok) return await r.json();
     } catch {
       /* below: what its file says */

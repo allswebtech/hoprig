@@ -143,7 +143,7 @@ export async function gatherBackup({ dir, projects, conversations = 'recent', ga
     addTree('work', 'brain/', path.join(brain, 'work'), () => false);
     if (lst(brain)) left.push(leftRow('Your AI brain\'s rules, skills and memory', null, null, 'the AI brain is on no git server: give it one, then every backup points to it'));
   }
-  const map = (readMap(dir) || {}).map || {};
+  const map = readMap(dir).map || {};
   for (const p of Array.isArray(map.projects) ? map.projects : []) {
     if (!p || typeof p.name !== 'string' || typeof p.url !== 'string') continue;
     const here = p.in ? null : await pointerOf('project', path.join(projects || '', p.name), { name: p.name, run });

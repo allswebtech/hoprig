@@ -28,7 +28,7 @@ test('a code repository that is not here: sync names `hoprig get shop`, never a 
 
 test('the restore dry run: shop is here, one code repository is missing', async () => {
   D.use();
-  const { ui, text } = await quietUi();
+  const { ui } = await quietUi();
   const r = await restoreWorkspace(w.u.brain, { ui, dryRun: true, dir: D.ws, projects: D.projects });
   assert.deepEqual(r.codeMissing, { shop: 1 });
   assert.ok(!(r.notHere || []).includes('shop'), JSON.stringify(r.notHere));

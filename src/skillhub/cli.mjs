@@ -172,7 +172,8 @@ async function toolsReport(ui, { installedOnly = false, run = undefined } = {}) 
   const checked = await Promise.all(tools.map((t) => checkTool(t, run ? { run } : {})));
   const show = checked.filter((t) => !installedOnly || t.installed);
   if (!show.length) return checked;
-  ui.say('', 'Tools:');
+  ui.say('');
+  ui.say('Tools:');
   for (const t of show) {
     ui.say(`  ${t.bin} (npm ${t.npm}, for ${t.for}): ${t.installed ? `installed ${t.version || '(version unknown)'}` : 'not installed'}, latest ${t.latest || 'unknown'}${t.updateAvailable ? '  — UPDATE AVAILABLE' : ''}`);
     if (!t.installed || t.updateAvailable) ui.say(`      ${t.installed ? 'update' : 'install'}: ${t.commandText}   (or: hoprig skills tools --update ${t.id})`);

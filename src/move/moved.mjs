@@ -28,10 +28,6 @@ const DAY = 24 * 3600_000;
 export const backupDir = () => path.join(stateDir(), 'move-backup');
 const metaFile = () => path.join(backupDir(), 'backup.json');
 const binFile = () => path.join(backupDir(), 'backup.bin');
-const OWN_AGE = (BACKUP_DAYS + 2) * DAY;
-
-// ---- the mode (mode.mjs: small, so the automations can ask it without loading the rest) ----
-export { MOVED_REFUSES, movedGate, movedMode, movedWords, refuseIfMoved } from './mode.mjs';
 
 // ---- the sealed backup ----
 

@@ -59,7 +59,7 @@ test('his one tap runs the steps; the plan card follows each step and ends done'
 });
 
 test('a failed step is on the card with its note, the earlier step is taken back', async () => {
-  const { core, call, calls } = setup();
+  const { core, calls } = setup();
   const acts = actsAdapter({ run: async (id, a, m) => { calls.push(['run', m.step]); if (m.step === 2) throw new Error('no space left'); return { ok: true, summary: 'ok', undo: 'u1' }; }, undo: async (u) => { calls.push(['undo', u]); return { ok: true }; }, fact: async () => ({}) });
   const c2 = showAll(createAssistantCore({ ops: new FakeOps(baseState()), cards: new CardStore(), audit: new AuditLog({ file: null }), jobs: new JobStore({ dir: null }), skills: new Skills({ dirs: [] }), acts }));
   const staged = await c2.call('plan_acts', plan(), { conversation: 'page-1' });

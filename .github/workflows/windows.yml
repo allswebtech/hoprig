@@ -16,14 +16,32 @@ permissions:
   contents: read
 
 jobs:
+  # Files typed in (anything but spaces): one part; none, or only spaces: the three parts of the whole suite. An
+  # expression cannot trim, so a shell says it: only spaces once made one part that ran the whole suite and timed out.
+  parts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      part: ${{ steps.parts.outputs.part }}
+    steps:
+      - id: parts
+        run: |
+          if [ -n "${FILES//[[:space:]]/}" ]; then part='["1/1"]'; else part='["1/3","2/3","3/3"]'; fi
+          echo "part=$part" >> "$GITHUB_OUTPUT"
+        env:
+          FILES: ${{ github.event.inputs.files }}
   test:
-    name: windows-latest · node ${{ matrix.node }}
+    needs: parts
+    name: windows-latest · node ${{ matrix.node }}${{ matrix.part != '1/1' && format(' · part {0}', matrix.part) || '' }}
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         node: [24, 26]
+        # The whole suite (no files named, and every push of a windows/… branch) runs in three parts side by side, as in
+        # test.yml: a third of it took 22 to 39 minutes on Windows there, so the whole of it never ends within one job.
+        part: ${{ fromJSON(needs.parts.outputs.part) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,4 +50,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
-      - run: node tools/test.mjs --again ${{ github.event.inputs.files }}
+      # The folders or files typed in reach the script as words of a variable (PowerShell, as in the Windows jobs of
+      # test.yml), never as text of the script itself.
+      - run: node tools/test.mjs --again "--part=$env:PART" @($env:FILES -split '\s+' -ne '')
+        env:
+          FILES: ${{ github.event.inputs.files }}
+          PART: ${{ matrix.part }}

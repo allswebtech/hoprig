@@ -222,7 +222,9 @@ export async function main(args = [], deps = {}) {
       if (!key) {
         const s = await R.setUpBackup({});
         say('Your recovery code (it opens every backup of this computer; Hoprig shows it only now):');
-        say('', `    ${s.code}`, '');
+        say('');
+        say(`    ${s.code}`);
+        say('');
         say(R.WHERE_TO_KEEP);
         key = R.readKey();
       }

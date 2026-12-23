@@ -21,7 +21,7 @@ test('every route of the feature is named in the section', () => {
   const routes = [...src.matchAll(/\['(GET|POST)', \/\^((?:\\\/|[a-z])+)\$\//g)].map((m) => [m[1], m[2].replace(/\\\//g, '/')]);
   assert.equal(routes.length, 3, 'the feature has its three routes');
   const page = part('docs/WORKSPACE.md', TITLE);
-  for (const [method, p] of routes) assert.match(page, new RegExp(`\`${method} ${p.replace(/\//g, '\\/')}\``), `${method} ${p} is named`);
+  for (const [method, p] of routes) assert.match(page, new RegExp(`\`${method} ${RegExp.escape(p)}\``), `${method} ${p} is named`);
 });
 
 test('the page\'s title is in web/leave.js and in the section; the section comes after Drop', () => {

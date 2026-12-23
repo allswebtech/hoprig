@@ -75,3 +75,16 @@ test('an older Node.js for all users never wins over the one unpacked for the pe
   assert.match(code, /if \(\$script:NodeUnpacked\) \{ \$env:Path = "\$NodeDir;\$env:Path" \}/);
   assert.match(code, /@\('--prefix', \$NodeDir\)/);
 });
+
+test('the Start menu entry still starts when the profile folder holds an apostrophe (C:\\Users\\O\'Brien)', () => {
+  // The command is single-quoted for PowerShell: a quote in the path is doubled, or the shortcut does nothing.
+  // PowerShell also takes U+2018, U+2019, U+201A and U+201B for a single quote: each is doubled as itself. The pattern and
+  // its replacement are read from the file and used here as they are (the same in .NET's and in JavaScript's regex).
+  const [, pattern, by] = /\$quoted = \$bin -replace "([^"]+)", '([^']+)'/.exec(code) || [];
+  assert.ok(pattern, 'the path is quoted by one -replace');
+  for (const q of ["'", '\u2018', '\u2019', '\u201A', '\u201B']) {
+    assert.equal(`C:\\Users\\O${q}Brien\\hoprig.cmd`.replace(new RegExp(pattern, 'g'), by), `C:\\Users\\O${q}${q}Brien\\hoprig.cmd`, `U+${q.codePointAt(0).toString(16)}`);
+  }
+  assert.match(code, /-Command `"& '\$quoted' link --open`"/);
+  assert.doesNotMatch(code, /& '\$bin'/);
+});

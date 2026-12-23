@@ -108,7 +108,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const argv = process.argv.slice(2);
   const opt = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : dflt);
   const PORT = Number(opt('--port', '8240'));
-  const OUT = path.resolve(opt('--out', path.join(os.tmpdir(), 'person-guard')));
+  const OUT = path.resolve(opt('--out', '') || fs.mkdtempSync(path.join(os.tmpdir(), 'person-guard-')));
   const SIZES = opt('--sizes', '393x852,1440x900').split(',').map((t) => { const [w, h] = t.split('x').map(Number); return { w, h, name: t, phone: w < 600 }; });
   const SHOTS = argv.includes('--shots'); // a picture of each page that breaks a rule other than the press areas
   const ONLY = opt('--pages', '').split(',').filter(Boolean);

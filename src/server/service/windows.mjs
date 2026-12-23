@@ -31,7 +31,7 @@ import { NO_MODULE_PRELUDE, WHOAMI, parseWhoami } from '../platform/win32.mjs';
 import { whoamiBin } from '../../setup/winowner.mjs';
 
 import {
-  HIDDEN_WORD, KEEP_TASK, LAUNCHER, PS_ARGS, TASK, cmdArg, hiddenArguments, keepScriptFile, launcherFile, ourTasks, parseSwap, psArgs,
+  HIDDEN_WORD, KEEP_TASK, LAUNCHER, PS_ARGS, TASK, hiddenArguments, keepScriptFile, launcherFile, ourTasks, parseSwap, psArgs,
   psQuote, scriptFile, serviceDir, startKind, swapScript, taskAction, taskArguments,
 } from './winaction.mjs';
 

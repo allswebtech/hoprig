@@ -262,7 +262,16 @@ export async function macRun(dir, { job, mac, team = null } = {}, io = {}) {
     saveRun(dir, { id, upload: u });
     return ended(u.ok ? 'success' : 'failure', u.ok ? null : u.line, u.detail || null);
   } catch (e) {
-    if (!(e instanceof MacError)) throw e;
+    if (!(e instanceof MacError)) {
+      // Not one of the run's own refusals (a file that cannot be written, a fault): the record still ends with its words,
+      // or it says running until the iPhone block calls it cut by a restart of the dashboard.
+      try {
+        ended('failure', `The run stopped: ${String((e && e.message) || e).slice(0, 200)}`);
+      } catch {
+        /* the record cannot be written either */
+      }
+      throw e;
+    }
     return ended('failure', e.message, e.detail);
   } finally {
     for (const c of cleanups) await Promise.resolve().then(c).catch(() => {});

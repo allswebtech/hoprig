@@ -12,16 +12,16 @@
     "test": "node ../tools/test.mjs ../test/site/site.test.mjs"
   },
   "dependencies": {
-    "next": "16.5.2",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sharp": "file:./stubs/no-sharp"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
-    "@types/react": "19.3.3",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "overrides": {
     "sharp": "$sharp"

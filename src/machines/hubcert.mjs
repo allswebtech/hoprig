@@ -311,7 +311,7 @@ export async function hubCertificate(base, { root = caddyRoot, timeoutMs = 3000,
         value = { kind: 'unknown', why: 'its certificate is not publicly trusted, and not signed by Caddy\'s own authority on this computer' };
       }
     }
-    if (value) break;
+    break;
   }
   value ||= { kind: 'unknown', why: `its own address did not answer here (${last ? last.message : 'no answer'})` };
   cache.set(u.origin, { value, until: now + 5000 });

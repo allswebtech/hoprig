@@ -17,6 +17,7 @@ import path from 'node:path';
 import { stateDir } from '../paths.mjs';
 import { writeAtomic } from '../automation/store.mjs';
 import { plainBack } from '../server/service/winaction.mjs';
+import { portBase } from '../server/takeover.mjs';
 
 export const DAY = 24 * 3600 * 1000;
 export const NOTE_KEEP = 7 * DAY;
@@ -78,13 +79,14 @@ export async function dashboardAnswers({ state = stateDir(), fetchImpl = globalT
     lastWhy = `no record of a running dashboard in ${state}`;
     return false;
   }
-  const host = !rec.host || rec.host === '0.0.0.0' ? '127.0.0.1' : rec.host === '::' ? '::1' : rec.host;
+  // Its own address: one that listens on one address alone answers there only (takeover.mjs portBase).
+  const base = portBase(rec);
   try {
-    const r = await fetchImpl(`http://${host.includes(':') ? `[${host}]` : host}:${rec.port}/healthz`, { signal: AbortSignal.timeout(ms) });
+    const r = await fetchImpl(`${base}/healthz`, { signal: AbortSignal.timeout(ms) });
     lastWhy = r.ok ? '' : `/healthz answered ${r.status}`;
     return r.ok;
   } catch (e) {
-    lastWhy = `${host}:${rec.port} did not answer (${String(e?.cause?.code || e?.name || e).slice(0, 40)})`;
+    lastWhy = `${base.slice('http://'.length)} did not answer (${String(e?.cause?.code || e?.name || e).slice(0, 40)})`;
     return false;
   }
 }
@@ -97,7 +99,7 @@ export async function dashboardVersion({ state = stateDir(), fetchImpl = globalT
   const rec = readJson(path.join(state, 'dashboard.json'));
   if (!rec || !Number.isInteger(rec.port) || typeof rec.key !== 'string') return null;
   try {
-    const r = await fetchImpl(`http://127.0.0.1:${rec.port}/api/local/facts`, { headers: { 'x-hoprig-local-key': rec.key }, signal: AbortSignal.timeout(ms) });
+    const r = await fetchImpl(`${portBase(rec)}/api/local/facts`, { headers: { 'x-hoprig-local-key': rec.key }, signal: AbortSignal.timeout(ms) });
     if (!r.ok) return null;
     const v = (await r.json()).version;
     return typeof v === 'string' ? v : null;

@@ -175,7 +175,7 @@ esac`,
   const by = (id) => checks.find((c) => c.id === id);
   assert.deepEqual(checks.filter((c) => c.status === 'fail').map((c) => `${c.id}: ${c.detail}`), [], 'nothing fails');
   assert.equal(doc.code, 0);
-  assert.match(by('app').detail, new RegExp(`^${pkg.version.replace(/\./g, '\\.')} \\(~/\\.npm-global/lib/node_modules/hoprig\\)$`));
+  assert.match(by('app').detail, new RegExp(`^${RegExp.escape(pkg.version)} \\(~/\\.npm-global/lib/node_modules/hoprig\\)$`));
   // Who may open it: doctor's words are set-up's.
   const opened = /✓ Open to: (.+)/.exec(inst.out)?.[1];
   assert.ok(opened, inst.out);

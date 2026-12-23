@@ -72,7 +72,7 @@ test('look: a fact that is not a read says its answer and the act id for do_act'
   show(CARD.id);
   const r = await call('look', { facts: [{ id: CARD.id }] });
   assert.match(r.text, /not a read/);
-  assert.match(r.text, new RegExp(CARD.id.replace(/\./g, '\\.')));
+  assert.match(r.text, new RegExp(CARD.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.equal(routed.length, 0, 'nothing ran');
 });
 

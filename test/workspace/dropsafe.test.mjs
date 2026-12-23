@@ -144,7 +144,7 @@ test('a leftover that cannot be deleted is named with the command; get does not 
   } finally {
     fs.chmodSync(A.projects, 0o755);
   }
-  assert.match(g.text, new RegExp(`${away.replace(/\./g, '\\.')}: left by a drop that was cut off, it passed its check again but it could not be deleted \\(.*\\): delete it yourself\\n\\s+chmod -R u\\+w \\S+ && rm -rf \\S+`));
+  assert.match(g.text, new RegExp(`${RegExp.escape(away)}: left by a drop that was cut off, it passed its check again but it could not be deleted \\(.*\\): delete it yourself\\n\\s+chmod -R u\\+w \\S+ && rm -rf \\S+`));
   assert.ok(fs.existsSync(path.join(A.projects, away)));
   const d = await dropOn(A, ['shop']);
   assert.equal(d.code, 0, d.text);

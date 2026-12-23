@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { apiKeyFile, linkDir, mediaDir, uploadsDir } from './paths.mjs';
-import { ID_PREFIX, newId, SYSTEM } from './store.mjs';
+import { newId, SYSTEM } from './store.mjs';
 import { kindOfType, queueOut, textHash } from './outbox.mjs';
 import { clearCookie, setCookie } from './signin.mjs';
 import { readJson } from './localapi.mjs';
@@ -893,7 +893,7 @@ export const HANDLERS = Object.freeze({
 
 function readSettings(view) {
   const rows = new Map(view.all('SELECT key, value FROM setting WHERE key IN (\'business\', \'hours\', \'tiaDrafts\', \'routing\')').map((r) => [r.key, JSON.parse(r.value)]));
-  let zone = 'UTC';
+  let zone;
   try {
     zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   } catch {

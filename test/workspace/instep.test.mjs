@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { assert, dropWorld, getOn, reset } from './dropfix.mjs';
+import { assert, dropWorld, reset } from './dropfix.mjs';
 
 const w = await dropWorld('instep', { labels: ['desk', 'peer'], group: true });
 test.after(() => w.cleanup());

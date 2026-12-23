@@ -104,7 +104,7 @@ test.after(async () => {
 
 test('the shipped gateway names the version Install puts into Hoprig\'s own folder, and no defined one can', () => {
   assert.equal(SHIPPED[0].own.pin, GATEWAY_PIN);
-  assert.equal(GATEWAY_PIN, '1.3.2');
+  assert.equal(GATEWAY_PIN, '1.3.3');
 });
 
 test('an own copy older than the pin is not changed by itself: status says a newer one is there, and nothing is run', { skip }, async () => {
@@ -363,7 +363,7 @@ exit 0
 }
 
 test('Update of a gateway that its service runs: stopped through the service, updated, started through it; a refused stop is not ignored', { skip: skip || process.platform !== 'linux' }, async () => {
-  const { g, npm } = make();
+  const { g } = make();
   await g.install({ onLine: () => {} });
   older();
   systemdStandin();

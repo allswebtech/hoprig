@@ -11,7 +11,7 @@ import { checkRoute } from '../../src/assistant/door.mjs';
 import { JobStore, wakeMessage } from '../../src/assistant/jobs.mjs';
 import { Skills } from '../../src/assistant/skills.mjs';
 import { BASE_PROMPT } from '../../src/assistant/prompt.mjs';
-import { MCP_TOOLS, TOOLS, byName } from '../../src/assistant/tools.mjs';
+import { TOOLS, byName } from '../../src/assistant/tools.mjs';
 import { KIND_CHOICE } from '../../src/assistant/worktool.mjs';
 import { FakeOps, baseState } from './fake-dashboard.mjs';
 
@@ -112,6 +112,7 @@ test('acts run at once and say so; undo takes her last act back, also an add', a
   assert.match(r.text, /is done\. Next: say so/);
   assert.equal(ops.s.work.items[0].status, 'done');
   r = await call({ action: 'undo' });
+  assert.equal(r.isError, false, r.text);
   assert.equal(ops.s.work.items[0].status, 'open');
   assert.match((await call({ action: 'undo' })).text, /nothing of yours to take back/);
 });

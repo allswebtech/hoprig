@@ -200,14 +200,12 @@ export function rememberServer(live, sys = {}) {
   if (live && live.kind === 'public') live = liveReason({ ...sys, publicIps: [] });
   if (!live) return; // only a public address, or a desktop: the saved reason stays as it is
   try {
-    if (live) {
-      const keep = readSaved();
-      // The ssh port is kept from an earlier ssh run only when this run has no ssh session (a terminal of the
-      // dashboard); a session on port 22 replaces an older port.
-      const sshPort = sessionPort(sys.env || process.env) ? live.sshPort : live.sshPort || (keep && keep.sshPort);
-      fs.mkdirSync(stateDir(), { recursive: true });
-      fs.writeFileSync(savedFile(), `${JSON.stringify(sshPort ? { ...live, sshPort } : live)}\n`);
-    }
+    const keep = readSaved();
+    // The ssh port is kept from an earlier ssh run only when this run has no ssh session (a terminal of the
+    // dashboard); a session on port 22 replaces an older port.
+    const sshPort = sessionPort(sys.env || process.env) ? live.sshPort : live.sshPort || (keep && keep.sshPort);
+    fs.mkdirSync(stateDir(), { recursive: true });
+    fs.writeFileSync(savedFile(), `${JSON.stringify(sshPort ? { ...live, sshPort } : live)}\n`);
     // A desktop seen now never deletes a saved reason: serverReason leaves it unused while the desktop is there.
   } catch {
     /* not kept: the next run finds it again */

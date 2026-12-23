@@ -120,7 +120,6 @@ export function openCredMove() {
         const src = await api(at(o.from, MOVE));
         const rec = await api(at(o.to, `${MOVE}/expect`), { from: src.label });
         busy('Sealing the files…');
-        const toItem = list.find((m) => m.name === o.to);
         const body = { to: rec.label, nonce: rec.nonce, ...(o.what === 'all' ? { all: true } : { project: o.what.slice(8) }), ...(o.typed ? { typed: o.typed } : {}), ...(!o.from && o.to ? { machine: o.to } : {}) };
         let pk;
         try {
@@ -140,7 +139,7 @@ export function openCredMove() {
           if (code === 'key-changed' || code === 'key-unknown') return trustStep(o, e, { on: o.to, label: pk.from.label, who: pk.from.label });
           throw e;
         }
-        if (!go) return listStep(o, dry, sealed, toItem);
+        if (!go) return listStep(o, dry, sealed);
         const real = await upload(o.to, `?seen=${dry.seen}${o.replace ? '&replace=1' : ''}`, sealed);
         done(o, real);
       } catch (e) {

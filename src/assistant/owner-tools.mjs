@@ -11,7 +11,7 @@ import { hoprigOwnDirs } from '../paths.mjs';
 import { wallKind } from '../wall.mjs';
 import { isSecretFolder } from '../server/folders.mjs';
 import { commandPlaces } from './commandplaces.mjs';
-import { account, comp, computer, conversation, findSession, folder, providerNote, session, statusOf, tool, toolError } from './toolkit.mjs';
+import { account, comp, computer, findSession, folder, providerNote, session, statusOf, tool, toolError } from './toolkit.mjs';
 
 const ABS = /^(\/|~\/|~$|[A-Za-z]:[\\/])/;
 

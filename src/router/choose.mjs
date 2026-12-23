@@ -82,7 +82,7 @@ export function choose(facts, need) {
     const sentence = plans.length
       ? comparable
         ? plainSentence(pick.p, now, fmtDay)
-        : orderSentence(pick.p, pool, now)
+        : orderSentence(pick.p, pool)
       : restSentence(pick.p, filtered, fmtTime);
     return done(chosenOf(pick, wanted), how, passing, sentence);
   }

@@ -176,7 +176,7 @@ test('a program others can change, or one inside the workspace, is refused; so a
   const base = { id: 'relay', title: 'Relay', port: 20100 };
   const check = (bin, o = {}) => G.checkDefinition({ ...base, bin }, { forAdd: true, ...o }).error || '';
   assert.match(check(loose), /other users of this computer can change /);
-  assert.match(check(path.join(open, 'relay')), new RegExp(`other users of this computer can change ${open.replace(/[/.]/g, '\\$&')} `));
+  assert.match(check(path.join(open, 'relay')), new RegExp(`other users of this computer can change ${RegExp.escape(open)} `));
   assert.match(check(inWs), /inside the workspace, where sessions write/);
   assert.match(check(loose), /: copy it to a folder only you can change \(such as ~\/bin\) and add it from there$/, 'what to do instead');
   // A folder of the owner's that his own group may change: fine on Linux (a group of his alone, by default), not on a
@@ -186,7 +186,7 @@ test('a program others can change, or one inside the workspace, is refused; so a
   fs.chmodSync(grp, 0o775);
   standIn(path.join(grp, 'relay'), 'IN-GROUP-DIR');
   assert.equal(check(path.join(grp, 'relay'), { platform: 'linux' }), '');
-  assert.match(check(path.join(grp, 'relay'), { platform: 'darwin' }), new RegExp(`other users of this computer can change ${grp.replace(/[/.]/g, '\\$&')} .*: copy it to a folder only you can change`));
+  assert.match(check(path.join(grp, 'relay'), { platform: 'darwin' }), new RegExp(`other users of this computer can change ${RegExp.escape(grp)} .*: copy it to a folder only you can change`));
   for (const bin of ['\\\\host\\share\\relay.exe', '\\relay.exe']) assert.match(check(bin, { platform: 'win32' }), /an absolute path or a plain name/, bin);
   // In config.json a program is the file itself: a name there is not looked up.
   assert.match(G.checkDefinition({ ...base, bin: 'relay' }).error || '', /the absolute path of a file/);

@@ -6,7 +6,7 @@
 - Make or change **packages** (limits), **resellers** (sell to their own customers) or **users** (one customer and their websites).
 - Hand a website to an account, take it back, or move it between accounts (`sixpanel site <slug> transfer`).
 - Suspend, unsuspend or delete an account; require two-factor; read usage and bandwidth.
-- Hand a 6amMart shop to a reseller.
+- Hand a 6amMart shop to a reseller or a user, or let accounts make their own.
 
 ## Before you start
 
@@ -50,7 +50,7 @@ It cannot: a website's terminal and SSH users, staging sites, the AI agent, Apac
 | PHP workers | concurrent PHP requests |
 | User accounts | (reseller packages) how many users it may make |
 
-3. Reseller packages only: **May hold 6amMart projects** (off by default).
+3. **May hold 6amMart projects** (off by default; on reseller packages and the owner's user packages): the account may hold 6amMart shops and make its own. **6amMart projects** beside it is how many (1 is filled in when ticked; empty = as many as Websites allows; each shop is also one website and one database). A reseller sets that number on its users' packages (0 stops them making one), never above its own.
 4. **Save**.
 
 **Verify:** the package is listed. Changing a package applies to every account on it at once (a running app moves into its new limits with one restart). A package in use cannot be deleted.
@@ -114,21 +114,30 @@ Note: PostgreSQL, MongoDB and SQL Server password changes are one-step, so new c
 - its websites show "This website is suspended"; no app, scheduled task or deploy starts; HTTPS keeps renewing;
 - its running Node.js, Python and Java apps stop;
 - SSH, SFTP and FTP sign-ins stop (keys and FTP users kept);
-- a 6amMart shop it holds is **not** stopped: take the shop back first.
+- a 6amMart shop it holds stops the same way (admin, customer website, queue worker, scheduler, Reverb) and shows the suspended page.
 
 **Unsuspend** restarts exactly what the suspension stopped. Suspending a reseller suspends its users; when the owner suspends a reseller's user, the reseller cannot lift it.
 
 **Verify:** the account's status reads Suspended; a website of it shows the suspended page.
 
-### 7. 6amMart shops in a reseller's account
+### 7. 6amMart shops in an account
 
-1. Package for resellers: tick **May hold 6amMart projects**.
-2. Install the shop yourself (addon, install and licence stay the owner's).
-3. **Accounts** → the reseller → **6amMart projects** → pick the shop → **Hand over**. The reseller may hand it on to a user. **Take back** returns it.
+Who may have one: a reseller by its own package's switch, a reseller's user by its reseller's package, one of the owner's own users by its own package.
 
-Warn the user before handing over: the account runs the shop's code, so its deploys and scheduled tasks can read the shop's `.env` (database password, app key) and the 6amMart purchase code. A hand-over gives the deploy webhook a new secret (paste it again under **Deploys → Automatic deploys**) but does not change the database password. After taking a shop back from an untrusted account, change the shop's database password (MariaDB and the shop's `.env`, then rebuild its config cache) yourself.
+**The account makes its own:** with the switch, while the **6amMart for SixPanel** addon is active and licensed on the server, the account's **Projects** → **Create a new project** offers **6amMart** (an account with no project yet sees the kind tiles straight away; the tile is absent otherwise, and when its **6amMart projects** is 0). It installs the shop with its own 6amMart purchase code (one CodeCanyon purchase per shop); the owner's addon licence covers every shop on the server. One create at a time per account; a full package refuses with the limit's sentence. Owner-only install steps (the owner's Cloudflare DNS, a move over SSH) are refused: the account points its domain at the server where its DNS is. The wizard's **Point the name at this server** step checks where it points, and **HTTPS for the admin panel** follows once it points here (at once, or with **Check DNS and get HTTPS**; also on the shop's **Domains** page).
 
-A shop counts as one website and one database; its workers, builds and composer/artisan runs live in the account's CPU, memory and process limits.
+**Or the owner hands one over:**
+
+1. Install the shop yourself (a shop the owner made is handed over installed).
+2. **Accounts** → the account → **Projects** → **Hand a project to this account** → pick the shop → **Hand over**. A reseller may hand a shop on to its users (one it made also before it is installed). **Take back** returns it.
+
+**Verify:** the account's **Projects** tab lists the shop beside its websites, with its kind (6amMart), address and **Take back**; the account's own Accounts page lists it too, under **Projects** (a reseller's lists its own and its users' projects); the shop's admin answers on `https://`.
+
+What the account has on a shop: Overview, Deploys, Domains and HTTPS, Database, Logs, the app settings to read, Web rules to read, Advanced → Scheduled tasks and Services. On a shop it **made itself** also Advanced → **Files**, the app settings' values and changes, and **delete** (always the 7-day soft delete with DNS left alone; the owner restores it from **Recently deleted**). A shop the owner made and handed over is deleted only by the owner.
+
+Warn the user before handing over a shop the owner made: the account runs the shop's code, so its deploys and scheduled tasks can read the shop's `.env` (database password, app key) and the owner's 6amMart purchase code (a shop an account made carries that account's own). A hand-over gives the deploy webhook a new secret (paste it again under **Deploys → Automatic deploys**) but does not change the database password. After taking a shop back from an untrusted account, change the shop's database password (MariaDB and the shop's `.env`, then rebuild its config cache) yourself.
+
+A shop counts as one website, one database and one of **6amMart projects**, and its disk and traffic count like a website's; its workers, builds and composer/artisan runs live in the account's CPU, memory and process limits. Its Redis and database memory are in no package: about 2 GB RAM per busy shop.
 
 ### 8. Delete an account
 
@@ -168,7 +177,8 @@ Over **Monthly bandwidth**: marked **Over its limit**, written to Activity once 
 - Any transfer, especially unticking **Close the previous owner's access** or accepting warnings (`--accept`).
 - Suspend, unsuspend, bulk actions, change of reseller, make reseller/user (sessions end).
 - Delete account, **Delete now**, and the choice for its websites and users.
-- Handing a 6amMart shop to a reseller (it can read the shop's secrets and purchase code).
+- Handing a 6amMart shop the owner made to an account (it can read the shop's secrets and the owner's purchase code).
+- Ticking **May hold 6amMart projects** on a package (its accounts can then make shops, about 2 GB RAM each).
 - Requiring two-factor for all accounts.
 - **Log in as** (acts as the customer; recorded).
 

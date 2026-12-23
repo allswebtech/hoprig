@@ -236,7 +236,7 @@ export function pictureOf(top, keep) {
 /** Whether the url answers `status` within `seconds` (asked once a second). */
 async function answers({ url, status, seconds }) {
   const until = Date.now() + seconds * 1000;
-  let seen = 'no answer';
+  let seen;
   for (;;) {
     try {
       const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(Math.max(1000, Math.min(5000, until - Date.now()))) });

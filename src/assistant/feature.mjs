@@ -276,7 +276,8 @@ export function assistantFeature(ctx, o = {}) {
     return c;
   }
   function push(c, ev) {
-    const e = { i: c.events.length, at: Date.now(), ...ev };
+    // The next number after the last one: once the oldest are cut off (EVENTS_MAX), the length is no longer it.
+    const e = { i: c.events.length ? c.events[c.events.length - 1].i + 1 : 0, at: Date.now(), ...ev };
     c.events.push(e);
     if (c.events.length > EVENTS_MAX) c.events.splice(0, c.events.length - EVENTS_MAX);
     for (const fn of c.listeners) fn(e);

@@ -60,7 +60,7 @@ export function herTokenPath(credsDir, file) {
   const rel = path.relative(base, full);
   if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('the sign-in file is not inside the credentials folder');
   // A link on the way (or the file itself a link) could lead out: resolve what is really there and check again.
-  let real = full;
+  let real;
   try {
     real = fs.realpathSync(full);
   } catch {

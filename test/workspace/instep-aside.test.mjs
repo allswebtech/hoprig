@@ -8,9 +8,7 @@ import { gitWorld, quietUi } from './gitfix.mjs';
 const w = gitWorld('ws-instep-aside');
 test.after(() => w.cleanup());
 const { restoreWorkspace } = await import('../../src/workspace/restore.mjs');
-const { syncAll } = await import('../../src/workspace/sync.mjs');
 const cr = await import('../../src/workspace/credrepo.mjs');
-const I = await import('../../src/workspace/instep.mjs');
 const posix = process.platform !== 'win32';
 const MARK = 'MADEUP-MARKER-VALUE-0001';
 
@@ -27,19 +25,6 @@ w.sh(brainA, 'push', '-q', '-u', 'origin', 'main');
 const seed = w.clone(u.creds, path.join(w.root, 'seed-creds'));
 w.commit(seed, 'shop/app.env', `KEY=${MARK}\n`);
 w.sh(seed, 'push', '-q');
-const modes = (dir) => {
-  const out = [];
-  const walk = (d) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.name === '.git') continue;
-      const p = path.join(d, e.name);
-      out.push([path.relative(dir, p), fs.lstatSync(p).mode & 0o777, e.isDirectory()]);
-      if (e.isDirectory()) walk(p);
-    }
-  };
-  walk(dir);
-  return out;
-};
 
 
 test('after Get it, the set-aside folder with the old credentials is no secret place', { skip: !posix }, async () => {

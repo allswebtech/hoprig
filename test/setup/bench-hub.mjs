@@ -20,6 +20,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
@@ -31,7 +32,8 @@ const arg = (name, def) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : def;
 };
-const ROOT = path.resolve(arg('root', '/tmp/hoprig-bench'));
+// Without --root a new folder of its own (a fixed name in the shared temporary folder could be another user's).
+const ROOT = arg('root') ? path.resolve(arg('root')) : fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-bench-'));
 const PCS = Number(arg('pcs', '20'));
 const HEAPS = arg('heaps', '0,64,48,32,24,16').split(',').map(Number);
 const WINDOW_S = Number(arg('window', '20'));

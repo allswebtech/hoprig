@@ -69,7 +69,8 @@ test('start_chat with coding_tool opencode: a provider that serves OpenCode is p
 });
 
 test('start_chat with OpenCode off, or on a provider that does not serve it: refused with the next step', async () => {
-  let { call, ops } = setup();
+  let ops;
+  let { call } = setup();
   let r = await call('start_chat', { folder: '/home/owner/projects/hoprig', coding_tool: 'opencode' });
   assert.equal(r.isError, true);
   assert.match(r.text, /no provider Tia may use serves OpenCode/);

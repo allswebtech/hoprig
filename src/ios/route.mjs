@@ -21,7 +21,6 @@ import { localMac, sshMac } from './macexec.mjs';
 import { sendWake, waitAwake } from './wake.mjs';
 import { MINUTES } from './doctor.mjs';
 
-export const NEEDS = Object.freeze(['build', 'test', 'publish', 'live']);
 // Read at call time: doctor.mjs imports this file too.
 const cloudTime = () => `about ${MINUTES[0]} to ${MINUTES[1]} minutes`;
 const LIVE_NO_MAC = 'GitHub\'s Mac gives pictures and a short video of a test instead (hoprig ios test).';

@@ -135,7 +135,7 @@ export async function playMock(o = {}) {
       case 'edits.validate':
         return send(res, 200, { id: e.id, expiryTimeSeconds: e.expiry });
       case 'edits.commit': {
-        for (const [track, releases] of Object.entries(e.tracks)) for (const r of releases) for (const v of r.versionCodes || []) if (!e.codes.has(Number(v))) return err(res, 400, `Version code ${v} has not been uploaded.`, 'FAILED_PRECONDITION');
+        for (const releases of Object.values(e.tracks)) for (const r of releases) for (const v of r.versionCodes || []) if (!e.codes.has(Number(v))) return err(res, 400, `Version code ${v} has not been uploaded.`, 'FAILED_PRECONDITION');
         Object.assign(app, { tracks: e.tracks, listings: e.listings, images: e.images, codes: e.codes });
         for (const [track, releases] of Object.entries(e.tracks)) if (releases.some((r) => r.status !== 'draft') && !app.review[track]) app.review[track] = 'RELEASE_LIFECYCLE_STATE_IN_REVIEW';
         e.gone = true;

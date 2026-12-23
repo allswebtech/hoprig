@@ -1,6 +1,6 @@
 {
   "name": "hoprig",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Hoprig sets up and keeps Claude Code and OpenCode on any computer or server, syncs projects through GitHub, and runs it all from one dashboard, also on a phone.",
   "keywords": [
     "claude-code",
@@ -76,14 +76,14 @@
     "@xterm/xterm": "6.0.0",
     "monaco-editor": "0.58.0",
     "qrcode-terminal": "0.12.0",
-    "ws": "8.23.2"
+    "ws": "8.23.4"
   },
   "optionalDependencies": {
     "node-pty": "1.1.0"
   },
   "overrides": {
     "monaco-editor": {
-      "dompurify": "3.5.1"
+      "dompurify": "3.5.2"
     }
   },
   "allowScripts": {
@@ -91,8 +91,8 @@
   },
   "hoprig": {
     "pins": {
-      "trouteai": "1.3.2",
-      "cloudflared": "2026.10.1"
+      "trouteai": "1.3.3",
+      "cloudflared": "2026.11.2"
     }
   }
 }

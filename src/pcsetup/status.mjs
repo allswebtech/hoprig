@@ -11,7 +11,7 @@ import { PRESSURE_FILE, pressureHigh } from '../server/memwatch.mjs';
 import { claudeCheck, loginCheck } from '../setup/checks.mjs';
 import { osName, showCommand } from '../setup/system.mjs';
 import { detectKits, ghAuth, gitIdentity, sshKeys } from './detect.mjs';
-import { KITS, buildPlan, kitCovered, listWords, notCoveredHere, stepLine } from './kits.mjs';
+import { KITS, buildPlan, listWords, notCoveredHere, stepLine } from './kits.mjs';
 import { brokenText, javaHomeText } from './java.mjs';
 import { extraSteps, optionalExtras } from './optional.mjs';
 import { leftOutText } from './suggest.mjs';

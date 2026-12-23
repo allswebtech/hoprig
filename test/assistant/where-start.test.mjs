@@ -61,7 +61,7 @@ test('box2 has room but not the project: she starts here and says why; the proje
   assert.equal(r.isError, false, r.text);
   assert.deepEqual(started(), ['this']);
   assert.match(r.text, /Build box cannot take it: the project is not there/);
-  assert.ok(!ops.calls.some((c) => /^project|workspace/.test(c.op)), 'no project, sync or setup on box2');
+  assert.ok(!ops.calls.some((c) => /(?:^project)|workspace/.test(c.op)), 'no project, sync or setup on box2');
 });
 
 test('a computer he did not allow is refused, also when she names it; one he allowed may be named', async () => {
@@ -135,7 +135,7 @@ test('a computer he allowed and she names is asked what it has: one without the 
   assert.equal(r.isError, true, r.text);
   assert.match(r.text, /Build box \(box2\) cannot take it: the project is not there/);
   assert.deepEqual(started(), []);
-  assert.ok(!ops.calls.some((c) => /^project|workspace/.test(c.op)), 'nothing brought there');
+  assert.ok(!ops.calls.some((c) => /(?:^project)|workspace/.test(c.op)), 'nothing brought there');
 });
 
 test('while the hold stands on box2 and box2 is full, she starts here and says why in true words: this computer is not full', async () => {

@@ -506,9 +506,9 @@
       "from": {
         "repo": "allswebtech/sixpanel-skill",
         "path": "skills/sixpanel",
-        "tag": "v1.6.1",
-        "commit": "9f93530b4ffc87dda7e6bd7d1aea9efa1c0a119c",
-        "tree": "406c6b48578999a75676591777ef5f119b92da19",
+        "tag": "v1.7.0",
+        "commit": "4400f582df13fbfe95efb4d2ca494979a44b9561",
+        "tree": "5e427a9f09ac6ea9cba6f69eb0c8583606b6d630",
         "license": "0ab6d83777031d9bd7d6aa470118c6209945701a"
       },
       "scope": "project",

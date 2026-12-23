@@ -16,7 +16,8 @@
 //   - "up to 200 in-flight requests", "no uptime guarantee", "do not support Server-Sent Events" (the dashboard uses
 //     WebSockets and plain requests, no SSE).
 // WebSockets are not named on that page; they were tested end to end (login, a terminal typed into and read back
-// through a trycloudflare address) with cloudflared 2026.10.1 on 14 Nov 2026.
+// through a trycloudflare address) with cloudflared 2026.10.1 on 14 Nov 2026. With 2026.11.2 (23 Dec 2026) the same
+// command line and parsers found the address and the connection, and a page and a WebSocket came through it.
 //
 // Install: the official release files at https://github.com/cloudflare/cloudflared/releases (listed on
 // https://developers.cloudflare.com/tunnel/downloads/), saved into hoprig's own folder: no administrator rights,
@@ -46,7 +47,7 @@ import { replaceFile } from '../replacefile.mjs';
 export { findBin, patchFor, restoreFor };
 
 /** The release we install: a few weeks old, so it is not a fresh, unproven one. */
-export const CLOUDFLARED_VERSION = '2026.10.1';
+export const CLOUDFLARED_VERSION = '2026.11.2';
 const RELEASES = 'https://github.com/cloudflare/cloudflared/releases/download';
 
 /**
@@ -58,16 +59,16 @@ const RELEASES = 'https://github.com/cloudflare/cloudflared/releases/download';
  * the program inside, so the hash here is the archive's own (GitHub's digest; downloaded and measured as well).
  */
 export const CLOUDFLARED_SHA256 = Object.freeze({
-  version: '2026.10.1',
+  version: '2026.11.2',
   files: Object.freeze({
-    'cloudflared-linux-amd64': '3bfc539f45d2620c71debb7a86be0efa737ed5ccbad9eb85c787116900e5c586',
-    'cloudflared-linux-arm64': '2c65dfabf616c40efc7545d107d7a57ad5e21377e2964b7e88af19a238074a46',
-    'cloudflared-linux-arm': '598445dbe19d789d2901c57bb9df5b070cc2c4f817c48b0ae2702a93d15a468e',
-    'cloudflared-linux-386': '9f5794f4e0bf2a4be8b3a3b8cc97720f60b3686089e07cebfd90aa9826b31749',
-    'cloudflared-darwin-amd64.tgz': '3b0dbaf378337e9d7fb6cd235a76d1d6a7dee434c2d8edf9281164fb6a3837ab',
-    'cloudflared-darwin-arm64.tgz': '647615df99d49cd179ea5e13ef760b9bbfb33630f6ae62f87e33dfadda60adcc',
-    'cloudflared-windows-amd64.exe': '4d2490e74082c5d48dbfedaf92576fa5bd1702379ab88eb7faa0cfbe8dc891b6',
-    'cloudflared-windows-386.exe': 'a0c9a47af2cbd681005e4c1210edf95f986ecc66cee6d68b0e42c484af465d2e',
+    'cloudflared-linux-amd64': '56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf',
+    'cloudflared-linux-arm64': '04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281',
+    'cloudflared-linux-arm': 'd219494581180764c6d2454409691bb06879d01b43cdeae12476070a7e4e4762',
+    'cloudflared-linux-386': '6bfb8ee3731194223d9a07f4a70f52c203525db5cccccbd55647a0d3c01641b1',
+    'cloudflared-darwin-amd64.tgz': '6153d9ec629174882a3adbff2f7dc5a24b4f3bdd7ccc38eaa84fba26eb890311',
+    'cloudflared-darwin-arm64.tgz': 'f6d58eeec91ad1ec5fd1f7e4a587303772929b2625be5d24068033851c36ff55',
+    'cloudflared-windows-amd64.exe': '555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113',
+    'cloudflared-windows-386.exe': '272154d4b8a83a2a9bd55502ab27e721838c42772396751eb5a5fc4739c9f23a',
   }),
 });
 

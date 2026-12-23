@@ -234,7 +234,7 @@ test('her own chat\'s OK of a call her rules cannot judge (an MCP tool, any tool
   ]) {
     const r = await judge(tool, input);
     assert.match(r.text, cannotJudge, `${tool} ${JSON.stringify(input)}`);
-    assert.match(r.text, new RegExp(`In full: ${tool.replace(/[$^*]/g, '\\$&')} \\{`), 'the owner reads the tool and its input on his card');
+    assert.match(r.text, new RegExp(`In full: ${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{`), 'the owner reads the tool and its input on his card');
   }
   // The coding tool's own tools in a shape the list knows: her rules judge the short subject.
   assert.equal((await judge('Bash', { command: 'npm test', description: 'sudo reboot' })).isError, false, 'a known tool\'s label is not what runs');
@@ -383,7 +383,7 @@ test('start_chat follows the start rules: "Ask me" and a paid provider are cards
   let { call, ops } = setup({ level: 'ask', cards: [] });
   assert.ok(staged(await call('start_chat', { folder: '/home/owner/projects/api', account: 'sub' })));
   assert.deepEqual(writes(ops), []);
-  ({ call, ops } = setup({ cards: [] }));
+  ({ call } = setup({ cards: [] }));
   const r = await call('start_chat', { folder: '/home/owner/projects/api', account: 'api', message: 'x' });
   assert.equal(r.isError, true);
   assert.match(r.text, /not one Tia may use/);

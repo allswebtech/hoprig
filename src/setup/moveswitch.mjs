@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { stateKey } from '../server/dashboardfile.mjs';
+import { portBase } from '../server/takeover.mjs';
 import { forInstalls } from '../secretenv.mjs';
 import { capture, which } from './system.mjs';
 import { NO_RUNUSER, asUserArgv, runAsUser, userEnv, userNodeBin, waitForBus } from './asuser.mjs';
@@ -165,14 +166,16 @@ export function realSwitchSys(user, { run = capture, env = process.env, has = (c
 
 /** The answer of the dashboard on `port` whose state folder is `state` (its dashboard.json holds the key), or null. */
 export async function localFacts(state, port, { fetch: ask = fetch } = {}) {
-  let key;
+  let rec;
   try {
-    key = JSON.parse(fs.readFileSync(path.join(state, 'dashboard.json'), 'utf8')).key;
+    rec = JSON.parse(fs.readFileSync(path.join(state, 'dashboard.json'), 'utf8'));
   } catch {
     return null;
   }
+  if (!rec || typeof rec !== 'object') return null;
   try {
-    const r = await ask(`http://127.0.0.1:${port}/api/local/facts`, { headers: { 'x-hoprig-local-key': String(key) }, signal: AbortSignal.timeout(3000) });
+    // On the address it listens on (takeover.mjs portBase): the copied settings may hold one address (server.host).
+    const r = await ask(`${portBase({ host: rec.host, port })}/api/local/facts`, { headers: { 'x-hoprig-local-key': String(rec.key) }, signal: AbortSignal.timeout(3000) });
     return r.ok ? await r.json() : null;
   } catch {
     return null;

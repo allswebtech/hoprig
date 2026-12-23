@@ -201,7 +201,10 @@ function New-StartMenuEntry($bin) {
         $shell = New-Object -ComObject WScript.Shell
         $lnk = $shell.CreateShortcut((Join-Path $dir 'Hoprig.lnk'))
         $lnk.TargetPath = (Get-Command powershell.exe).Source
-        $lnk.Arguments = "-NoProfile -WindowStyle Hidden -Command `"& '$bin' link --open`""
+        # Single-quoted for PowerShell: a quote in the path (a profile folder such as O'Brien) is doubled, and so is each
+        # character PowerShell also takes for one (U+2018, U+2019, U+201A, U+201B: a name typed with a curly quote).
+        $quoted = $bin -replace "(['\u2018\u2019\u201A\u201B])", '$1$1'
+        $lnk.Arguments = "-NoProfile -WindowStyle Hidden -Command `"& '$quoted' link --open`""
         $lnk.Description = 'Open Hoprig in your browser'
         $lnk.Save()
         Note "start menu entry: $dir\Hoprig.lnk"

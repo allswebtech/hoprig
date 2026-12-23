@@ -345,7 +345,7 @@ export function trouteaiPage({ frame }) {
     }
     const hint = h('div.tr-open-hint', { role: 'status' });
     let pub = { state: 'unavailable', need: 'not-running' };
-    let accounts = { accounts: [] };
+    let accounts;
     let limits = null;
     try {
       [pub, accounts] = await Promise.all([api(T('/public')).catch(() => pub), api(T('/accounts'))]);

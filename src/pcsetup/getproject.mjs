@@ -141,7 +141,7 @@ async function findOnGithub(name, { ui, gh, ask }) {
   if (found.length > 1) for (const f of found) f.parent = await isParentOnGithub(`${f.owner}/${f.repo}`, gh);
   const parents = found.filter((f) => f.parent);
   const pool = parents.length ? parents : found;
-  let pick = pool[0];
+  let pick;
   const names = pool.map((f) => `${f.owner}/${f.repo}`);
   const why = `"${name}" fits ${names.length} repositories (${names.join(', ')}) and it cannot be told which one is the project`;
   // Without a question (no terminal, --json, --yes) it stops with an error that names them all: never one taken silently.

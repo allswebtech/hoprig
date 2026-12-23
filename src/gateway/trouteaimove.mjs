@@ -32,8 +32,7 @@ export class MoveError extends Error {
 /** The files of the data folder that move, in this order. The first two are needed; the rest only when they are there. */
 export const NEEDED = ['storage.sqlite', 'server.env'];
 export const OPTIONAL = ['storage.sqlite-wal', 'storage.sqlite-shm', 'initial-admin-password.txt', '.env'];
-/** Left behind by default (the dry run says so), and the folder kinds that go only with their switch. */
-export const LEFT = ['cli-token', 'db_backups', 'call_logs', 'logs'];
+/** The folder kinds that go only with their switch (else left behind, as the dry run says). */
 const FOLDERS_BY_SWITCH = ['call_logs', 'logs', 'db_backups'];
 /** Names a bundle may hold: anything else is refused on N, so a folder name cannot come out of the data folder. */
 const ENTRY_RE = /^(?:storage\.sqlite(?:-wal|-shm)?|server\.env|initial-admin-password\.txt|\.env|manifest\.json|(?:call_logs|logs|db_backups)\/[A-Za-z0-9._-]{1,200})$/;

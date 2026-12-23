@@ -157,6 +157,7 @@ const LET_IN = [
   /^CHROME$/, // tools/chrome.mjs: which browser the page tests drive
   /^HOPRIG_TEST_FISH$/, // test/server/launchline.test.mjs: a fish shell to check as well
   /^GUARD_FIXTURE_HOME$/, // test/homeguard.test.mjs: where its fixture writes, so the sub-runner passes it on to prove the home guard fires
+  /^TIA_CORE$/, // test/assistant/acts-core.test.mjs: the shared core's checkout whose check-acts reads the acts file
 ];
 const env = {};
 for (const [k, v] of Object.entries(process.env)) {

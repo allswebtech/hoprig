@@ -36,7 +36,7 @@ panel's own (hidden) fields, typed by the user.
 | SSH + `sixpanel` CLI | Everything in this skill's runbooks; rescue when the panel is down | Root/sudo. `sixpanel help`, `sixpanel help <cmd>`, `man sixpanel`. |
 | Panel pages | Wizard, Pro/AllsWeb account, addons, anything visual | The user's browser. |
 | SixPanel API | A billing system or script | Keys made on **Settings → API keys** (shown once). |
-| MCP | The user's own AI agent connected to the server | **AI → Connect**, or one project only on the project's **AI agent** page. Needs no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it). |
+| MCP | The user's own AI agent connected to the server | **AI agent** in the main menu (**AI → Connect** on 1.6.1 or older), or one project only on the project's **AI agent** page. Needs no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it). |
 
 ## Steps — first login and the setup wizard
 

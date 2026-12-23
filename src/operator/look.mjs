@@ -402,7 +402,7 @@ export function looks({ ctx, runner, accounts, now = Date.now, model = null, dir
 
   async function finish(it, lookId, factsDir, fin, provider, payId = null, budget = null) {
     const p = fin.state === 'done' ? parseFinding(fin.answer) : { fault: fin.reason || `it ${fin.state}` };
-    let drop = { removed: false, why: 'its worktree could not be looked at' };
+    let drop;
     try {
       drop = await runner().drop(fin.id);
     } catch (e) {

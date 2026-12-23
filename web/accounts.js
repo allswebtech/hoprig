@@ -118,12 +118,6 @@ export function noFiguresWords(a) {
 
 const ORDINAL = (n) => `${n}${[, 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
 
-/** The accounts in the Auto order; the others after it, subscriptions first. */
-function inOrder(accounts, order) {
-  const rank = (a) => (order.includes(a.name) ? order.indexOf(a.name) : order.length + (a.unusable || a.gatewayGone ? 2 : CLAUDE_SIGNIN.includes(a.kind) ? 0 : 1));
-  return [...accounts].sort((a, b) => rank(a) - rank(b));
-}
-
 /** The accounts of the open computer: from its accounts route, or (an older computer) from its state. */
 async function loadAccounts() {
   try {

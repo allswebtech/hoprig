@@ -20,7 +20,7 @@ import { MAX_BYTES, SAFE_NAME, checkFile, listable, readChecked, within } from '
 import { isGitRepo, listProjects, workspaceDir } from './layout.mjs';
 
 const MAX_LIST = 200; // per list; `count` still says how many there are
-const ID_RE = /^[a-z-]{1,20}(:[A-Za-z0-9_ ._()+-]{1,151}){0,3}$/;
+const ID_RE = /^[a-z-]{1,20}(:[A-Za-z0-9_ .()+-]{1,151}){0,3}$/;
 const real = (p) => {
   try {
     return fs.realpathSync(p);

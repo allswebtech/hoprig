@@ -409,12 +409,10 @@ export function makeUnits(o = {}) {
     if (u.pub && u.pub.origin) {
       u.phase = 'answer';
       const end = now() + answerMs;
-      let reached = false;
-      while (!reached) {
+      for (;;) {
         if (!alive()) return;
         const a = await ask(u.pub.origin, '/', { [PROBE_HEADER]: u.pub.box.probe }, 5000);
-        reached = !!a && a.status === 204 && a.headers['x-hoprig-preview'] === '1';
-        if (reached) break;
+        if (a && a.status === 204 && a.headers['x-hoprig-preview'] === '1') break;
         if (now() > end) {
           // A quick tunnel that never comes through: one new address before it fails (seen in a real run).
           if (!u.remade) return void remakeAddress(u).catch((e) => failNow(u, String((e && e.message) || e), e.lines || []));

@@ -162,7 +162,6 @@ test('a unit made by hand that names another data folder is left as it is at a s
 });
 
 test('a unit made by hand that names another port: a start that fails says why the file was left as it is', { skip }, async () => {
-  const plan = servicePlan(g);
   const [node, entry] = g.command();
   const other = await ownPort();
   const hand = `[Unit]\nDescription=my gateway\n\n[Service]\nExecStart=${node} ${entry} --port ${other}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n`;

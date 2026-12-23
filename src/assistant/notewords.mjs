@@ -25,7 +25,6 @@ export function copiedFromNote(brief, note, his = '') {
   const b = tokens(brief);
   const h = tokens(his);
   const hisSet = new Set(h);
-  const bSet = new Set(b);
   // The note's marks: its command-like words, the host of each address in it, and the programs it names (a word
   // before a flag such as -fsSL, or right after a | ; && of the note). A brief that names one of them carries the order.
   const marks = new Set();

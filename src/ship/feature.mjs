@@ -27,7 +27,6 @@
 // (live.mjs openSteps: a step his press started). With no open step and no switch on nothing here reads a project or
 // starts a program. A check that passes is followed by a go-live by itself only where his switch is on (auto.mjs).
 import fs from 'node:fs';
-import path from 'node:path';
 import { bearerOf } from '../machines/tokens.mjs';
 import { fromHerDoor } from '../server/herdoor.mjs';
 import { tilde } from '../paths.mjs';

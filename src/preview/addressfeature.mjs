@@ -42,7 +42,7 @@ export async function startQuickTunnel(toPort, { bin = findBin(), waitMs = 60_00
     for (let i = 0; i < 20 && !gone; i++) await new Promise((r) => setTimeout(r, 100));
     if (!gone) try { child.kill('SIGKILL'); } catch { /* gone */ }
   };
-  let seen = tunnelState(text);
+  let seen;
   for (let waited = 0; waited < waitMs && !gone; waited += 100) {
     seen = tunnelState(text);
     if (seen.url && seen.registered) return { ok: true, url: seen.url, stop };

@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | **SSH + `sixpanel` CLI** (root) | the whole server | the CLI's own confirmations (`--yes` skips most; deletes still need the typed name) | root SSH (or `sudo`) | rescue when the panel is down, logins/locks, services, logs, backups, db, scripted ops |
 | **SSH + `sixpanel mcp`** (MCP over stdio) | the whole server, as root | changes run without the panel asking; a root command still needs **Root commands** on and the owner's password in the panel | SSH as root or `sudo -n`; `python3` and the panel running on the server | an agent on the user's computer when the panel has no domain yet, or no token is wanted |
-| **HTTP MCP with a token** (**AI → Connect**) | whole server, or chosen projects | per connection: look only, look + undoable changes, everything Tia can (with approvals), or **Full access** | a **panel domain** with a real certificate; no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it) | day-to-day agent work with the panel's approval cards, project-scoped access |
+| **HTTP MCP with a token** (**AI agent**; **AI → Connect** on 1.6.1 or older) | whole server, or chosen projects | per connection: **Look only**, **Changes that can be undone**, **Change, with your OK** (what cannot be undone waits for a yes), or **Full access** | a **panel domain** with a real certificate; no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it) | day-to-day agent work with the panel's approval cards, project-scoped access |
 | **HTTP MCP from a project's AI agent page** | that one project | as above | panel domain (no Pro since 1.6.0) | an agent that must never touch other projects |
 | **Project account on the server** (`sixpanel` as `six-<name>` / `site-<name>`) | one project | irreversible actions wait for owner approval | **Let an agent work on the server itself** switched on (no plan needed); its `sixpanel` commands need no Pro since SixPanel 1.6.0 (a server on 1.5.8 still needs Pro for it) | an agent running in a shell on the server, editing files in place |
 | **API key** (`/api/v1`) | accounts, packages, websites, jobs, webhooks, usage | scope-limited; no approval cards (`confirm_required` when a person must act) | Pro+ for accounts/packages; free for own websites | billing systems, CI deploys, scripts. See `api-reference.md` |
@@ -24,7 +24,7 @@ Rule of thumb: prefer **HTTP MCP with the narrowest permission and project list*
 - **AI features need SixPanel Pro** (bought on allsweb.com): Tia, Automations, AI analysis, AI providers. Monitoring itself and its alert emails stay free.
 - **MCP needs no Pro since SixPanel 1.6.0**: MCP connections (a token, `sixpanel mcp` over SSH, a project's AI agent page), their approvals and the project-account `sixpanel` command work on every panel, because the agent runs on the user's own AI. A server still on **1.5.8** needs Pro for them: read the version on the panel (or `sudo sixpanel version`). A tool that reaches a Pro feature (Create with AI, an automation) answers that this one part needs Pro; tell the user, do not retry, carry on with the rest. Without Pro each AI tab shows an upgrade card and no AI request is made.
 - AI belongs to the **owner's login**. A temporary login and the demo do not see **AI**.
-- Everything is under **AI** in the main menu: **Tia**, **AI Coding** (only the notice that it was removed, and its archive), **Automations**, **Monitoring**, **Connect**, **Chat apps**, **Providers**, **Settings**, **Skills**. The **Ask Tia** button sits at the bottom corner of every other page.
+- Everything is under **AI** in the main menu: **Tia**, **AI Coding** (only the notice that it was removed, and its archive), **Automations**, **Monitoring**, **Chat apps**, **Providers**, **Settings**, **Skills**. Your own agent connects on **AI agent**, the menu page right under **AI** (on a server on 1.6.1 or older it is AI's **Connect** tab; `#/ai?tab=connect` opens the new page). The **Ask Tia** button sits at the bottom corner of every other page.
 - Tokens and keys: never ask the user to paste a token, provider key or bot token into this chat. They paste it into the panel, or into their own shell/config.
 
 ## Steps
@@ -53,18 +53,18 @@ Rule of thumb: prefer **HTTP MCP with the narrowest permission and project list*
 
 ### 3. Connect your agent over HTTP MCP (needs a panel domain; Pro only on a server before 1.6.0)
 
-1. Ask the user where the agent should reach: **AI → Connect** (whole server) or a project's **AI agent** page (that project only; also present for staging sites).
+1. Ask the user where the agent should reach: **AI agent** (the whole server, one project, or only the websites it makes — chosen under **Which projects**) or a project's **AI agent** page (that project only; also present for staging sites).
 2. **Pick your agent**: **Claude Code**, **Claude Desktop**, **Cursor**, **VS Code**, **Windsurf**, **Codex**, **Hermes Agent**, **Hoprig** (since 1.6.0) or **Other**.
-3. Choose **Permission**: *look + changes that can be undone* (default, 90 days) or **Full access** (30 days; see below). For other limits use **AI → Connect → Custom connection**.
+3. Choose **What it may do**: **Look only** (no password), the agent's own level (chosen by default, 90 days) or **Full access** (30 days; see below). The agent's own level is **Change, with your OK** for Hoprig (changes run, and what cannot be undone waits for the owner's yes in the bell) and **Changes that can be undone** for every other agent (only what the server can take back; the rest is refused). On 1.6.1 or older the choices are that same level (*look + changes that can be undone* for the other agents) or **Full access**. For other limits use **AI agent → Custom connection**.
 4. Press **Connect <agent>** (e.g. **Connect Claude Code**). The user confirms it is them (6-digit code or admin password).
 5. The page shows numbered steps with the exact thing to paste: for Claude Code a `claude mcp add --transport http …` command; for Codex lines for `~/.codex/config.toml`; JSON for Claude Desktop, Cursor, VS Code, Windsurf; YAML for Hermes Agent; address and token for others. **The token is shown once.** Have the user run/paste it themselves, in the folder where they work on that project (Claude Code keeps a connection per folder; add `--scope user` for every folder).
 6. **Verify:** step 3 on the page turns green by itself: "Connected — first call at <date and time> from <address>". In your client, the server appears as `sixpanel-<project>` or `sixpanel-<server>`.
 - Copy the command **exactly as the panel prints it**; do not reconstruct the URL or header yourself. (The CLI help names the endpoint as `https://<panel domain>/mcp`.)
 - "MCP server … already exists": run `claude mcp remove sixpanel-<name>` (the page prints the line), then paste the command again.
 
-**Custom connection** (**AI → Connect → Custom connection**): **Name**; **Permission** = **look only** (default), *look + changes that can be undone*, *everything Tia can*, or **Full access**; **Dangerous actions** (for *everything Tia can*: wait for approval in the panel, or let the agent's own confirmation count); **Tools it lists** = **compact** (default: Tia's starting tools plus `find_tools`, and `run_read`, `run_change`, `run_danger` that run the others: `find_tools` names which one for each tool) or **every tool** (about 150, for a client that handles a long list well); **Projects**; **Expires after** 30 days, **90 days** (default), 1 year, never. A look-only one is made at once; anything that can change asks the user to confirm it is them.
+**Custom connection** (**AI agent → Custom connection**): **Name**; **Permission** = **Look only** (default), **Changes that can be undone**, **Change, with your OK**, or **Full access**; **Dangerous actions** (for **Change, with your OK**: wait for approval in the panel, or let the agent's own confirmation count); **Tools it lists** = **compact** (default: Tia's starting tools plus `find_tools`, and `run_read`, `run_change`, `run_danger` that run the others: `find_tools` names which one for each tool) or **every tool** (about 150, for a client that handles a long list well); **Projects**; **Expires after** 30 days, **90 days** (default), 1 year, never. A look-only one is made at once; anything that can change asks the user to confirm it is them.
 
-**Edit** on **AI → Connect → Connections** changes name, permission, approver, projects and expiry in place; the token stays the same. Lowering applies at once; raising asks for confirmation. **Remove** stops an agent at once.
+**Edit** on **AI agent → Connections** changes name, permission, approver, projects and expiry in place; the token stays the same. Lowering applies at once; raising asks for confirmation. **Remove** stops an agent at once. **Details** on a connection's row has **Test** (what the panel answers that connection: the version and how many tools; not counted as the agent's call), **Rename** (no password), **Renew** for the lifetime it was made with (asks for confirmation; shown in the row when it ends within 14 days) and the changes it made lately, from the Activity page.
 
 ### 4. Connect your agent over SSH (stdio MCP, no token)
 
@@ -94,7 +94,7 @@ mcp_servers:
 - The word after `add` is any name you choose.
 - `sudo -n` never prompts: the SSH user must have passwordless sudo, or the call fails.
 - Over SSH you are root: the agent reaches the **whole server** and changes run **without the panel asking**. A root command still needs **Root commands** on (**AI → Settings**) and the owner's password in the panel. Tool calls are recorded on **Activity** as `ai:mcp:ssh`.
-- **Verify:** your client lists the SixPanel tools. While the panel has no domain, **AI → Connect** step 2 shows the SSH line for this server and step 3 waits for a call over SSH.
+- **Verify:** your client lists the SixPanel tools. While the panel has no domain, **AI agent** step 2 shows the SSH line for this server and step 3 waits for a call over SSH.
 - A project's AI agent page offers **no** SSH way: over SSH an agent is root.
 
 ### 5. Full access (only when the user asks for it explicitly)
@@ -108,7 +108,7 @@ mcp_servers:
 
 ### 6. Working through MCP tools
 
-- Tools refused for lack of permission still appear; calling one returns which permission it needs and where to raise it ("press Edit on this connection under AI → Connect → Connections"). Relay that to the user; do not look for another route.
+- Tools refused for lack of permission still appear; calling one returns which permission it needs and where to raise it ("press Edit on this connection under AI agent → Connections"; a server on 1.6.1 or older says AI → Connect → Connections). Relay that to the user; do not look for another route.
 - Long jobs (deploy, build, backup) answer within about 15 seconds: a quick job with its result, a longer one with a job id. Follow it with `job_status` (each call waits at most 90 s). Finished jobs report duration and each step's time.
 - Useful tools the manual names: `launch_website` (make a website from files: up to 200 files, 5 MB per call; adds domain, Cloudflare-proxied DNS, HTTPS, waits for the page), `put_files` (new release of a static or PHP site; on PHP, files not sent that the last deploy brought are removed), `launch_6ammart`, `update_6ammart` (backup, deploy, health compare; offers rollback, never does it on its own), `setup_status`, `database_action upload_piece` / `import` (`.sql`/`.sql.gz` in pieces of at most 3 MB, up to 1 GB, owner connections only; import keeps a copy first and needs approval), `domain_action redirect` / `canonical`, `web_rules`, `cancel_deploy`, `deploy_investigate`, `build_report`, `website_settings`, `check_sixpanel_json`, `find_tools` / `use_tool` (compact lists).
 - More than 5 MB of files: the user uploads a zip on the website's **Deploys** page.
@@ -117,7 +117,7 @@ mcp_servers:
 
 ### 7. Approvals (cards)
 
-- A card appears in the conversation that asked, in the **bell** at the top of every page, and for a connected agent also on **AI → Connect** and the project's **AI agent** page. Alerts can go to monitoring channels too.
+- A card appears in the conversation that asked, in the **bell** at the top of every page, and for a connected agent also on **AI agent** and the project's **AI agent** page. Alerts can go to monitoring channels too.
 - The card shows the action in plain words, whether it can be taken back, and **What exactly will run** (commands and file contents shown whole). Some cards also ask the owner to confirm it is them (6-digit code or admin password; every time for a root command).
 - **Approve** or **Decline**. A decline is final: do not try to reach the same result another way.
 - **Timeouts:** a card expires after **30 minutes** without an answer (**10 minutes for MCP clients**). If it expired, ask again.
@@ -197,7 +197,7 @@ sixpanel help                    this list
 | "not run — … is not an address of this server" | A look-only connection, automation or monitoring tried an external address. Ask Tia in chat and approve, or add the domain to its project. |
 | "root commands are switched off" | Owner turns on **AI → Settings → Root commands** if wanted. |
 | "not run — composer is never run as root on this server" | Run it as the project account, using the line the message gives. |
-| MCP client gets "not found" | Token wrong or expired, connection removed, or the address is not the panel's domain. Ask the user to reconnect from **AI → Connect**. |
+| MCP client gets "not found" | Token wrong or expired, connection removed, or the address is not the panel's domain. Ask the user to reconnect from **AI agent** (or test it there: **Details → Test** says whether it expired). |
 | MCP client says the certificate is not trusted | Panel has no domain: set one (**Security → Access**) or use SSH. |
 | "MCP server … already exists" | `claude mcp remove sixpanel-<name>`, then paste the command again. |
 | `sixpanel mcp`: "needs python3" | `sudo apt-get install -y python3` on the server (ask first). |
