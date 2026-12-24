@@ -55,11 +55,13 @@ export function ruleAtOrBefore(rule, ymd, anchor = ymd) {
 /** The date a rule gives an item that has none: today when it is one of its days (every N days: today), else the next. */
 export const firstDayOf = (rule, today) => (ruleAtOrBefore(rule, today) === today ? today : ruleNext(rule, today));
 
+/** The keys of each kind of repeat (Tia's acts file, src/assistant/acts.json, holds the same: test/work/repeat-acts.test.mjs). */
+export const REPEAT_KEYS = Object.freeze({ daily: ['kind'], weekly: ['kind', 'days'], monthly: ['kind', 'day'], every: ['kind', 'days'] });
 /** A repeat rule from the page or the command, checked strictly: the clean rule, or null (no repeat). */
 export function checkRepeat(v) {
   if (v === null) return null;
   if (!isObj(v)) throw bad('a repeat is a rule: daily, weekly on days, monthly on a day, or every few days');
-  const allow = { daily: ['kind'], weekly: ['kind', 'days'], monthly: ['kind', 'day'], every: ['kind', 'days'] }[v.kind];
+  const allow = Object.hasOwn(REPEAT_KEYS, v.kind) ? REPEAT_KEYS[v.kind] : null;
   if (!allow) throw bad('a repeat is "daily", "weekly", "monthly" or "every"');
   for (const k of Object.keys(v)) if (!allow.includes(k)) throw bad(`"${String(k).slice(0, 20)}" is not part of ${v.kind === 'every' ? 'an' : 'a'} ${v.kind} repeat`);
   if (v.kind === 'weekly') {
@@ -79,7 +81,7 @@ export function checkRepeat(v) {
 
 // No permission mode: the Work file is shared (a collaborator's push, a merge from another computer), so a mode in it
 // would let anyone who can write there choose what a run on this computer is allowed. A task's run asks (alone.mjs).
-const RUN_AT_KEYS = ['time', 'computer', 'provider', 'model', 'effort', 'minutes', 'tell', 'folder'];
+export const RUN_AT_KEYS = ['time', 'computer', 'provider', 'model', 'effort', 'minutes', 'tell', 'folder'];
 /**
  * "Run by AI at 07:30" on an item (`work.at`): { time, computer, provider?, model?, effort?, mode?, minutes?, tell?, folder? }
  * checked, or null. `computer`: the stable id of the computer that runs it (runs.mjs writerId), or null: then it runs

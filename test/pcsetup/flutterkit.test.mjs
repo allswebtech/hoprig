@@ -367,7 +367,7 @@ test('a new nvm goes into development/nodejs/nvm when a workspace exists, with N
   const place = path.join(w.ws, 'development', 'nodejs', 'nvm');
   const plan = buildPlan(['node'], { node: [{ id: 'node', state: 'missing' }, { id: 'npm', state: 'missing' }] }, sys, { named: ['node'] });
   assert.deepEqual(plan.steps.map((s) => s.argv && s.argv.slice(3)), [['bash', place], ['bash', place], undefined]);
-  assert.match(plan.steps[0].argv[2], /^mkdir -p "\$1" && export NVM_DIR="\$1" && \{ \[ -s "\$NVM_DIR\/nvm\.sh" \] \|\| curl -o- https:\/\/raw\.githubusercontent\.com\/nvm-sh\/nvm\/v0\.40\.8\/install\.sh \| bash; \}$/);
+  assert.match(plan.steps[0].argv[2], /^mkdir -p "\$1" && export NVM_DIR="\$1" && \{ \[ -s "\$NVM_DIR\/nvm\.sh" \] \|\| curl -o- https:\/\/raw\.githubusercontent\.com\/nvm-sh\/nvm\/v0\.41\.0\/install\.sh \| bash; \}$/);
   assert.deepEqual(plan.steps[2].lines, [{ key: 'nvm', var: 'NVM_DIR', value: '$HOME/Workspace/development/nodejs/nvm' }]);
   // Without a workspace: nvm's own default (~/.nvm), as before.
   const bare = await sysOf(w, { ws: null, env, nvm: findNvm({ env, home: w.home, ws: null }) });

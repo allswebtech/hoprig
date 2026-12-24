@@ -7,6 +7,18 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.7.2 (24 December 2026)
+
+- **A linked computer whose dashboard listens on one address can use the main computer's providers.** On a computer linked to a main computer, with its dashboard started to listen on one address (`hop serve --host <address>`), the sessions on the main computer's providers were pointed at 127.0.0.1, where that dashboard does not listen, and the dashboard took such a call only from 127.0.0.1. The sessions now get the address the dashboard listens on, and the dashboard takes the call from this computer's own address too. The session's key is still checked, and a call that comes through a proxy is still refused.
+- **With tmux, a new session no longer fails now and then right after the last one ended.** For a moment after its last session ends, tmux answers "no current target" when asked for its sessions. On a busy computer a session started in that moment failed, and the dashboard's watcher logged the same error. Hoprig now takes that answer as "no sessions".
+- **Linking a SixPanel panel with a code reads at most 64 KB of its answer.** The dashboard read the whole answer of the address you gave before it looked at its size, so an address that answered with a very large body could fill the dashboard's memory. It stops reading at 64 KB now and says that the address answered, but not with a key.
+- **A repeat rule with a made-up kind gets the plain answer.** A task's repeat rule with a kind such as "toString" made the server fail with an error. It now answers, as for any other unknown kind, that a repeat is "daily", "weekly", "monthly" or "every".
+- **Tia knows exactly what a task's repeat rule and run time may hold.** Her tools now list the fields that each kind of repeat rule and a task's run time accept, the same ones the server checks, so she makes fewer calls that it refuses. Her tool that turns the public link off no longer asks her for a field that can have only one value: it sends that value itself.
+- **SixPanel's skill is its v1.7.1.** The built-in copy is now pinned to SixPanel's v1.7.1 release, which matches SixPanel 1.7.1. What it teaches is the same as in v1.7.0.
+- **Hoprig installs nvm v0.41.0.** The installer and **Set up this computer** install this version of nvm, the Node.js version manager, in place of v0.40.8.
+- **The Docker image of a main computer is built and checked on every change.** A job of the repository's checks builds the image from the `Dockerfile` (docs/HUB.md) and checks its version and that every file the package ships is in it, so an image that lacks files, as 0.7.0's did, is found before a release.
+- **The tests also run on arm64 Linux.** The whole suite runs on Node.js 26 on an arm64 Linux machine as well. Until its runs are green, a failure there does not stop a release.
+
 ## 0.7.1 (23 December 2026)
 
 - **Hoprig now sets up TRouteAI 1.3.3.** A failed sign-in cookie refresh of a web chat provider no longer stops the gateway, the copy of a provider sign-in page it saves is private, and ws 8.23.4 and Next.js 16.5.3 bring their security fixes. Set up and **Update** bring it; your accounts, keys and combos stay, and its database is not changed.

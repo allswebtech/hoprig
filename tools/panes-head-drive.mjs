@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Dev-only (not in the published package): the title bar's Terminal pane, Fork, rename in place and the new keys in a real browser; the head below is the first drive's: the App chat's states in a real browser, as pictures to look at. It runs
-// `hoprig demo` from a copy of this tree in a temp folder, with the demo's coding-tool stand-in wrapped by
-// tools/app-chat-standin.mjs (scenes with background tasks and a turn that keeps running), and the local Chrome.
+// Dev-only (not in the published package): the App chat's title bar in a real browser, as pictures to look at: the
+// Terminal pane (its button, Ctrl+backtick, a second tab), the title edited in place (Enter keeps, Esc goes back),
+// the session menu (Fork, Open in > Continue in Terminal), Ctrl+Alt+N for a new session and Ctrl+/ for the keys
+// sheet. It runs `hoprig demo` from a copy of this tree in a temp folder, with the demo's coding-tool stand-in
+// wrapped by tools/app-chat-standin.mjs, and the local Chrome.
 //
 //   TMPDIR=/tmp node tools/panes-head-drive.mjs [--port 7905] [--out <folder>] [--theme light|dark] [--width 1440]
 //
-// Sessions it makes: shop-frontend (the demo's story, waiting for an OK), api-server (a turn that runs, with four
-// background tasks, then one and two messages queued behind it), docs-site (the turn over, four tasks still running in
-// the background), mobile-app (a turn that finished). Pictures: Home, each chat, the queue, the list hidden where
-// the page has a way to hide it, and the Background tasks sheet. It prints what the page says in each state.
+// It makes one session (api-server, beside the demo's own project) and drives it. Pictures 20 to 27 go to the out
+// folder (below 600 px wide only 20, 26 and 27); it prints what the page says in each state and the page's errors.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

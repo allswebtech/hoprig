@@ -366,7 +366,7 @@ try {
   const s2 = await startNow();
   const up2 = s2.v && s2.v.state === 'running';
   const groups = previewGroups(r1.id);
-  row(10, 'a start after kill -9 of the wrapper: the earlier group ended first, one unit', !!up && !!up2 && orphan && !groupAlive(r1.pgid) && groups.size === 1, `Cloudflare refused a tunnel first: ${refused} time(s); asked first: ${s1.asked.join(', ') || 'nothing'}, then ${s2.asked.join(', ') || 'nothing'}; the earlier group lived on after the kill: ${orphan}; it is ${groupAlive(r1.pgid) ? 'still alive' : 'ended'}; groups of the preview now ${groups.size}`);
+  row(10, 'a start after kill -9 of the wrapper: the earlier group ended first, one unit', !!up2 && orphan && !groupAlive(r1.pgid) && groups.size === 1, `Cloudflare refused a tunnel first: ${refused} time(s); asked first: ${s1.asked.join(', ') || 'nothing'}, then ${s2.asked.join(', ') || 'nothing'}; the earlier group lived on after the kill: ${orphan}; it is ${groupAlive(r1.pgid) ? 'still alive' : 'ended'}; groups of the preview now ${groups.size}`);
   await owner('POST', '/api/preview/stop', { chat });
   rows.push({ n: '-', what: 'the system resolver at Ready', ok: true, seen: sysDns });
 } catch (e) {

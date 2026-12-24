@@ -1,9 +1,9 @@
 // The keys of a session on a linked computer for one of the hub's providers (hop_hl_...), and the check of a request
 // that carries one.
 //
-// A hub provider's real key is never on this computer. A session gets an address of this very dashboard on loopback
-// (/hub/p/<name>) and one of these keys, made for it. A key works only for a request that came in on a loopback socket
-// without a proxy header, and only until it expires (a session's own length) or it is revoked. Only the SHA-256 of a key
+// A hub provider's real key is never on this computer. A session gets an address of this very dashboard (/hub/p/<name>,
+// on loopback or on the one address the dashboard listens on) and one of these keys, made for it. A key works only for a
+// request that came from this computer (feature.mjs fromHere) without a proxy header, and only until it expires (a session's own length) or it is revoked. Only the SHA-256 of a key
 // is kept (one file each in <state>/hub-keys, mode 600), so a dashboard restart does not cut a session that is still
 // running, a terminal's launcher can make a key without the dashboard, and nobody who reads the files finds a key.
 import crypto from 'node:crypto';

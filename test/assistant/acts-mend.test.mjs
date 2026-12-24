@@ -11,9 +11,12 @@ const row = (source) => {
   return r;
 };
 
-test('the public link is turned on by his own press: the row only turns it off', () => {
+test('the public link is turned on by his own press: the row only turns it off', async () => {
   const r = row('POST /api/public-link');
-  assert.deepEqual(r.input.properties.on, { const: false });
+  // No field with one possible value for her to send (the core's contract): the call fills it (test/work/repeat-acts.test.mjs).
+  assert.deepEqual(r.input.properties, {});
+  const { callOf } = await import('../../src/assistant/catalog.mjs');
+  assert.deepEqual(callOf(r, {}).body, { on: false });
   assert.match(r.why, /on is his own press/);
 });
 

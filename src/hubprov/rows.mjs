@@ -1,6 +1,7 @@
 // The hub's providers as this computer's provider rows: a file the dashboard keeps (<state>/hub-rows.json, mode 600,
-// no key in it: names, kinds, labels, limit marks and this dashboard's port), read by profiles.mjs in every process
-// (the dashboard, a terminal's launcher, the router), so a session started from a terminal sees the same rows.
+// no key in it: names, kinds, labels, limit marks and the address of this dashboard), read by profiles.mjs in every
+// process (the dashboard, a terminal's launcher, the router), so a session started from a terminal sees the same rows.
+// It imports nothing that starts a program: the editor's search loads it (test/editor/patterns.test.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { stateDir } from '../paths.mjs';
@@ -11,7 +12,7 @@ const HUB_PREFIX = 'hub-';
 export const hubRowName = (name) => `${HUB_PREFIX}${name}`.slice(0, 32);
 export const rowsFile = () => path.join(stateDir(), 'hub-rows.json');
 
-/** What the dashboard saves: { port, rows: [{ name, hubRow, label, kind, paid, signin, map, limited, hubLabel, offline }] }. */
+/** What the dashboard saves: { port, base, rows: [{ name, hubRow, label, kind, paid, signin, map, limited, hubLabel, offline }] }. */
 export function saveRows(data) {
   fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
   const file = rowsFile();
@@ -58,7 +59,9 @@ export function renewRouterKey(name) {
   if (r) routerKeys.delete(r.hubRow);
 }
 
-const baseOf = (data, r) => `http://127.0.0.1:${data.port || 0}/hub/p/${r.hubRow}`;
+// `base`: the address the dashboard answers on (feature.mjs writeRows): one started with `hoprig serve --host <address>`
+// answers there alone. A file without it (an older build wrote none) means loopback.
+const baseOf = (data, r) => `${typeof data.base === 'string' && /^http:\/\/\S+$/.test(data.base) ? data.base : `http://127.0.0.1:${data.port || 0}`}/hub/p/${r.hubRow}`;
 
 function toProfile(data, r) {
   const common = { name: r.name, label: r.label, prerun: '', models: r.map || '', mapSessions: false, paid: r.paid === true, api: r.kind === 'openai' ? ['responses', 'chat'] : ['messages'], tools: [], signin: '', hub: true, hubLabel: r.hubLabel || '', hubOffline: r.offline === true, limited: r.limited || null, ...(r.queued === true && !r.signin && r.kind !== 'openai' ? { queued: true } : {}) };
@@ -81,7 +84,7 @@ export const hubRows = {
     const r = d.rows.find((x) => x.name === name);
     return r ? toProfile(d, r) : null;
   },
-  /** The environment pieces for a session on a hub row: this computer's loopback address and its own key, never the hub's. */
+  /** The environment pieces for a session on a hub row: this dashboard's own address and its own key, never the hub's. */
   sessionEnv: (profile) => {
     const d = load();
     const r = d.rows.find((x) => x.name === profile.name);

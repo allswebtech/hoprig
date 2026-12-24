@@ -73,6 +73,28 @@ test('the trade: one POST with the code as its bearer, no redirect followed; the
   assert.equal(P.timeOf(undefined), null);
 });
 
+test('an answer longer than MAX_ANSWER: refused as no key, and the read stops at the cap', async () => {
+  const pair = { origin: 'https://panel.example.com', door: '/mcp/pair', code: 'ABCDEF' };
+  // A stand-in panel that answers 1 MB, starting like a real answer, 16 KB a read; it counts what was read of it.
+  const CHUNK = 16 * 1024;
+  const head = new TextEncoder().encode(JSON.stringify({ token: TOKEN, pad: '' }).slice(0, -2));
+  let pulled = 0;
+  let cancelled = false;
+  const big = async () => new Response(new ReadableStream({
+    pull(c) {
+      if (pulled >= 1024 * 1024) return c.close();
+      const part = pulled ? new Uint8Array(CHUNK).fill(0x61) : head;
+      pulled += part.length;
+      c.enqueue(part);
+    },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 }), { status: 200, headers: { 'content-type': 'application/json' } });
+  assert.deepEqual(await P.exchange(pair, { fetchImpl: big }), { error: P.PAIR_WORDS.notPanel('panel.example.com') });
+  // One read past the cap ends it (and a stream may fetch one chunk ahead): far from the whole megabyte.
+  assert.ok(pulled <= P.MAX_ANSWER + 2 * CHUNK, `read ${pulled} bytes of 1 MB`);
+  assert.equal(cancelled, true, 'the rest of the answer is not read');
+});
+
 test('Review: the card shows the panel\'s address and that a code is traded at Add; the code stays on the server', async () => {
   await assert.rejects(call('POST', '/api/connectors/review', { from: 'catalog', id: 'sixpanel', project: PROJ, line: 'http://panel.example.com K7QM-4XPA' }), { status: 400, message: /https/ });
   await assert.rejects(call('POST', '/api/connectors/review', { from: 'catalog', id: 'sixpanel', project: PROJ }), { status: 400, message: /Paste the line/ });

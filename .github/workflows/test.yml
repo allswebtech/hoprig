@@ -76,3 +76,23 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm test -- --part=${{ matrix.part }} --again
+
+  # Linux on arm64 (servers such as AWS Graviton or Ampere, a Raspberry Pi): the whole suite on Node 26, tmux as on
+  # ubuntu-latest. Its first results are not known yet, so it tells and does not block, as the Windows jobs; it is made
+  # blocking once its runs are green.
+  linux-arm:
+    name: ubuntu-24.04-arm · node 26 (allowed to fail)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: tmux (the end-to-end test also runs on it where it exists)
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - run: npm ci
+      - run: npm test -- --again

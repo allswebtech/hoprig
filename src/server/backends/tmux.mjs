@@ -51,7 +51,9 @@ export function parsePanes(out) {
   return panes;
 }
 
-const NO_SERVER = /no server running|error connecting to|server exited unexpectedly/i;
+// "no current target": a server with no session left (its last one just ended and it has not exited yet, which takes a
+// while on a loaded computer, or exit-empty is off) answers so to `list-panes -a`. For a listing that is no panes too.
+const NO_SERVER = /no server running|error connecting to|server exited unexpectedly|no current target/i;
 const KEYS = new Set(['Enter', 'Escape', 'Tab', 'BTab', 'C-c', 'Up', 'Down', 'Left', 'Right']);
 // tmux turns "." and ":" in session names into "_", so names it accepts as-is avoid them. No leading "-": a
 // name must never look like an option.

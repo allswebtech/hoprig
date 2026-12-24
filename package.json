@@ -1,6 +1,6 @@
 {
   "name": "hoprig",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Hoprig sets up and keeps Claude Code and OpenCode on any computer or server, syncs projects through GitHub, and runs it all from one dashboard, also on a phone.",
   "keywords": [
     "claude-code",

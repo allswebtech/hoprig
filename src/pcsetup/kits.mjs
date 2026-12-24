@@ -61,7 +61,7 @@
 //                        https://github.com/BurntSushi/ripgrep/releases, https://jqlang.org/download/,
 //                        https://docs.docker.com/desktop/setup/install/windows-install/
 
-export const NVM_VERSION = 'v0.40.8'; // the same pinned release as install.sh
+export const NVM_VERSION = 'v0.41.0'; // the same pinned release as install.sh
 export const NVM_INSTALL = `https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh`;
 export const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"';
 import { DEV_PLACES } from '../workspace/layout.mjs';
